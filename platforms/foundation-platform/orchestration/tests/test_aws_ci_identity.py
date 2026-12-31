@@ -661,11 +661,9 @@ SSM_CALLS = {"ssm:AddTagsToResource", "ssm:DeleteParameter", "ssm:DescribeParame
 # A key's cryptography: who may do these is the key's own policy, never the CI roles' IAM.
 KEY_CRYPTOGRAPHY = ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey", "kms:GenerateDataKeyWithoutPlaintext",
                     "kms:ReEncryptFrom", "kms:ReEncryptTo", "kms:CreateGrant"]
-# What a key's one role may do with it when it calls KMS itself, by the key's usage: a signing key's (sigstore
-# pkg/signature/kms/aws v1.10.8 client.go: the audit witness), a contact's sealing key and a phone's
+# What a key's one role may do with it when it calls KMS itself, by the key's usage: a contact's sealing key and a phone's
 # HMAC key (the member service).
 DIRECT_USE = {
-    "SIGN_VERIFY": {"kms:DescribeKey", "kms:GetPublicKey", "kms:Sign"},
     # GenerateDataKey: envelope encryption, a data key made and wrapped (the member contacts' keys).
     "ENCRYPT_DECRYPT": {"kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey"},
     "GENERATE_VERIFY_MAC": {"kms:GenerateMac"},

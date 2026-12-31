@@ -235,7 +235,7 @@ resource "aws_iam_role_policy" "member_api_certificates" {
 }
 
 locals {
-  # What the account's root does with a key: administer it, never use it (as the audit witness key's, infra/aws-base audit.tf).
+  # What the account's root does with a key: administer it, never use it.
   member_key_administration = ["kms:CancelKeyDeletion", "kms:CreateAlias", "kms:DeleteAlias", "kms:Describe*",
     "kms:DisableKey", "kms:EnableKey", "kms:EnableKeyRotation", "kms:DisableKeyRotation", "kms:Get*", "kms:List*",
     "kms:PutKeyPolicy", "kms:RevokeGrant", "kms:ScheduleKeyDeletion", "kms:TagResource", "kms:UntagResource",

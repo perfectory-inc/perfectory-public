@@ -1,4 +1,4 @@
-# The audit chain on AWS: the bucket the GitHub events wait in, the witness key, and the two run roles,
+# The audit chain on AWS: the bucket the GitHub events wait in and the record's copy stays in, and the two run roles,
 # under the run path Dagster may pass (dagster.tf), as the source delivery read's (source-delivery.tf). Made dark: no asset runs until
 # the contract's audit.enabled (the audit tables come to RDS in W130's staff-plane window).
 
@@ -52,66 +52,13 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "audit" {
   }
 }
 
-# The witness key (replacing root's key file on the host): an asymmetric P-256
-# signing key whose private half never leaves KMS. cosign signs with it through its awskms:// provider. An asymmetric
-# key has no automatic rotation (KMS supports it only for symmetric encryption keys); a new key is a new alias target,
-# and the old public key stays declared for the bundles it signed.
-data "aws_iam_policy_document" "audit_witness_key" {
-  statement {
-    sid = "TheAccountAdministersTheKey"
-    actions = [
-      "kms:CancelKeyDeletion",
-      "kms:CreateAlias",
-      "kms:DeleteAlias",
-      "kms:Describe*",
-      "kms:DisableKey",
-      "kms:EnableKey",
-      "kms:Get*",
-      "kms:List*",
-      "kms:PutKeyPolicy",
-      "kms:RevokeGrant",
-      "kms:ScheduleKeyDeletion",
-      "kms:TagResource",
-      "kms:UntagResource",
-      "kms:UpdateAlias",
-      "kms:UpdateKeyDescription",
-    ]
-    resources = ["*"]
-    principals {
-      type        = "AWS"
-      identifiers = ["arn:aws:iam::${local.contract.account.id}:root"]
-    }
+# The key that signed each digest before the record had its copy. No CI role deletes a key (infra/aws-ci-root keep.tf), so
+# this layer lets go of it, and a person's administrator session schedules its deletion.
+removed {
+  from = aws_kms_key.audit_witness
+  lifecycle {
+    destroy = false
   }
-  # Only the digest's run role signs (sigstore pkg/signature/kms/aws v1.10.8 client.go: DescribeKey, GetPublicKey, Sign).
-  statement {
-    sid       = "TheDigestSigns"
-    actions   = ["kms:DescribeKey", "kms:GetPublicKey", "kms:Sign"]
-    resources = ["*"]
-    principals {
-      type        = "AWS"
-      identifiers = ["*"]
-    }
-    condition {
-      test     = "ArnEquals"
-      variable = "aws:PrincipalArn"
-      values   = ["arn:aws:iam::${local.contract.account.id}:role${local.contract.ecs.run_role_path}${local.project}-${local.contract.audit.digest.role}"]
-    }
-  }
-}
-
-resource "aws_kms_key" "audit_witness" {
-  provider                 = aws.shared
-  description              = "The audit chain's witness key: signs each hourly digest's hash for the public Rekor log."
-  key_usage                = "SIGN_VERIFY"
-  customer_master_key_spec = local.contract.audit.witness_key_spec
-  enable_key_rotation      = false
-  deletion_window_in_days  = 30
-  policy                   = data.aws_iam_policy_document.audit_witness_key.json
-}
-
-resource "aws_kms_alias" "audit_witness" {
-  name          = local.contract.audit.witness_key_alias
-  target_key_id = aws_kms_key.audit_witness.key_id
 }
 
 resource "aws_iam_role" "audit_import" {
@@ -168,11 +115,6 @@ data "aws_iam_policy_document" "audit_digest" {
     sid       = "ReadTheDatabaseRole"
     actions   = ["secretsmanager:GetSecretValue"]
     resources = [aws_secretsmanager_secret.foundation_audit_importer.arn]
-  }
-  statement {
-    sid       = "SignWithTheWitnessKey"
-    actions   = ["kms:DescribeKey", "kms:GetPublicKey", "kms:Sign"]
-    resources = [aws_kms_key.audit_witness.arn]
   }
   statement {
     sid       = "ListTheCopy"

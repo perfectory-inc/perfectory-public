@@ -373,9 +373,7 @@ function ImportStatus({ client }: { client: DawneerClient }) {
           {status.data && (
             <Text as="p" typography="caption" color="tertiary">
               {digest
-                ? `${formatTime(digest.made_at)}에 ${formatNumber(digest.row_count)}줄을 고칠 수 없게 묶었습니다. ${
-                    digest.rekor_log_index == null ? "바깥의 공개 장부에는 아직 올리지 않았습니다." : "바깥의 공개 장부에도 올렸습니다."
-                  }`
+                ? `${formatTime(digest.made_at)}에 ${formatNumber(digest.row_count)}줄을 고칠 수 없게 묶었습니다.`
                 : "아직 고칠 수 없게 묶은 줄이 없습니다."}
             </Text>
           )}

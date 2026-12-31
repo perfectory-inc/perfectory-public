@@ -299,9 +299,8 @@ class RegistryTest(unittest.TestCase):
         spec = {"os": {"linux": "linux"}}
         self.assertTrue(fetch_pinned.used_by_ci({**spec, "ci": ["linux"]}, "linux"))
         self.assertFalse(fetch_pinned.used_by_ci({**spec, "ci": ["linux"]}, "windows"))
-        self.assertFalse(fetch_pinned.used_by_ci({**spec, "ci": False}, "linux"))
         self.assertTrue(fetch_pinned.used_by_ci(spec, "linux"))
-        for bad in (["windows"], "linux", [1]):
+        for bad in (["windows"], "linux", [1], False):
             with self.assertRaises(fetch_pinned.FetchError):
                 fetch_pinned.used_by_ci({**spec, "ci": bad}, "linux")
 
@@ -321,14 +320,6 @@ class RegistryTest(unittest.TestCase):
             for hashed in ("tools/pinned-artifacts.json", "tools/*.env", "aqua.yaml", "aqua-checksums.json",
                            "tools/aqua/registry.yaml", *registry["contracts"]):
                 self.assertIn(f"'{hashed}'", line, f"{name} saves the pinned cache without hashing {hashed}")
-
-    def test_a_tool_only_the_image_build_takes_stays_out_of_the_ci_cache(self) -> None:
-        # cosign goes into one image only; prefetching it
-        # put 52 MB into every CI pinned cache (2026-10-19).
-        registry = fetch_pinned.load_registry()
-        names = {name for name, _, _ in fetch_pinned.all_pins(registry, "linux", "x86_64")}
-        self.assertNotIn("cosign", names)
-        self.assertIsNotNone(fetch_pinned.tool_pin(registry, "cosign", "linux", "x86_64"))
 
     def test_a_pin_file_missing_its_checksum_is_refused(self) -> None:
         registry = fetch_pinned.load_registry()

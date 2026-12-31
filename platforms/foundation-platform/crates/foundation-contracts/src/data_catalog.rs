@@ -266,7 +266,7 @@ pub struct AuditImportSource {
     pub advanced_at: DateTime<Utc>,
 }
 
-/// One digest of the record and its public witness: it covers the rows written
+/// One digest of the record: it covers the rows written
 /// by transactions its `to_snapshot` sees and its `from_snapshot` did not.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct AuditDigestView {
@@ -282,10 +282,8 @@ pub struct AuditDigestView {
     pub rows_sha256: String,
     /// The digest before's `digest_sha256`; absent for the first.
     pub previous_digest_sha256: Option<String>,
-    /// The digest's SHA-256, lowercase hex: what the public log holds.
+    /// The digest's SHA-256, lowercase hex.
     pub digest_sha256: String,
-    /// Its entry in the public Rekor log, once witnessed.
-    pub rekor_log_index: Option<i64>,
     /// When it was made.
     pub made_at: DateTime<Utc>,
 }

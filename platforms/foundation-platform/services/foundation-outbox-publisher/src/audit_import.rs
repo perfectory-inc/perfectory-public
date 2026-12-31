@@ -14,7 +14,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use anyhow::{bail, ensure, Context};
+use anyhow::{ensure, Context};
 use chrono::{DateTime, Utc};
 use foundation_shared_kernel::settings;
 use serde::Deserialize;
@@ -212,33 +212,7 @@ pub async fn run() -> anyhow::Result<()> {
     check(&file, &vocabulary(Path::new(&contract))?)?;
     let mut conn = PgConnection::connect(&settings::required("DATABASE_URL")?).await?;
     let appended = append(&mut conn, &file).await?;
-    finish(&mut conn, appended).await
-}
-
-/// The check every import ends with, and its one line.
-async fn finish(conn: &mut PgConnection, appended: u64) -> anyhow::Result<()> {
-    // A row no witnessed digest has covered for two hours: the hourly witness stopped. This job says
-    // so, because the stopped job cannot. Only rows the newest witnessed snapshot may not see are
-    // read (`txid >= xmin`, on the txid index), never the whole record.
-    let unwitnessed: i64 = sqlx::query_scalar(
-        "WITH w AS (SELECT d.to_snapshot AS snap FROM audit.digest d
-                    JOIN audit.digest_witness USING (digest_no) ORDER BY d.digest_no DESC LIMIT 1)
-         SELECT count(*) FROM audit.event e LEFT JOIN w ON true
-         WHERE (w.snap IS NULL OR (e.txid >= pg_snapshot_xmin(w.snap)
-                                   AND NOT pg_visible_in_snapshot(e.txid, w.snap)))
-           AND e.recorded_at < now() - interval '2 hours'",
-    )
-    .fetch_one(&mut *conn)
-    .await?;
-    if unwitnessed > 0 {
-        bail!("{unwitnessed} audit rows have waited more than two hours for a witnessed digest; see audit/digest");
-    }
-
-    if appended > 0 {
-        println!("audit-import changed appended={appended}");
-    } else {
-        println!("audit-import unchanged appended=0");
-    }
+    println!("audit-import appended={appended}");
     Ok(())
 }
 
