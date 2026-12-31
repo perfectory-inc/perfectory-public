@@ -11,8 +11,10 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::{
-    assignee::DealAssignee, Actor, Again, Card, Conditions, DealContract, EndReason, HandledBy,
-    Purpose, Said, Side, Status, Words,
+    assignee::DealAssignee,
+    notice::{DealNoticeWords, FILLED},
+    Actor, Again, Card, Conditions, DealContract, EndReason, HandledBy, Purpose, Said, Side,
+    Status, Words,
 };
 pub(crate) use crate::erasure::lock;
 use crate::{
@@ -38,6 +40,8 @@ pub struct DealNotice {
     pub brokerage: BrokerageNotice,
     /// 물어본 매물의 파는 분이 이 중개법인의 연락을 받지 않는다. 화면은 중개 맡기기를 고를 수 없게 하고 직접 연락하기만 보인다.
     pub direct_only: bool,
+    /// 화면에 보일 글: 중개보수의 조건과 누가 이름과 연락처를 보는지. 화면은 옮기기만 한다.
+    pub words: DealNoticeWords,
     /// The third-party terms in force, which list that brokerage.
     #[serde(skip)]
     #[schema(ignore)]
@@ -53,14 +57,14 @@ pub async fn notice(
     reads: &mut PgConnection,
     listing_id: Option<Uuid>,
 ) -> sqlx::Result<Option<DealNotice>> {
-    let newest: Option<(i32, f64, Uuid, String)> = sqlx::query_as(
-        "SELECT version, n.fee_percent::float8, organization_id, b.terms_id \
+    let newest: Option<(i32, f64, Uuid, String, Json<DealNoticeWords>)> = sqlx::query_as(&format!(
+        "SELECT version, n.fee_percent::float8, organization_id, b.terms_id, {FILLED} \
          FROM member.deal_recipient b JOIN member.deal_notice n USING (version, organization_id) \
          JOIN member.organization_open USING (organization_id)",
-    )
+    ))
     .fetch_optional(&mut *reads)
     .await?;
-    let Some((version, fee_percent, organization_id, terms_id)) = newest else {
+    let Some((version, fee_percent, organization_id, terms_id, Json(words))) = newest else {
         return Ok(None);
     };
     let direct_only = match listing_id {
@@ -73,6 +77,7 @@ pub async fn notice(
         fee_percent,
         brokerage,
         direct_only,
+        words,
         terms_id,
     }))
 }
@@ -358,6 +363,8 @@ pub struct Asked<'a> {
     pub conditions: &'a Conditions,
     /// The listing it sells.
     pub listing_id: Option<Uuid>,
+    /// Whether it is begun to leave a listing, not theirs, to the brokerage.
+    pub leaves_one: bool,
     /// What they tell the agent.
     pub words: &'a Words,
 }
@@ -382,6 +389,12 @@ pub async fn ask(
     .fetch_optional(&mut *tx)
     .await?;
     let request_id = Uuid::now_v7();
+    let mut detail = json!({ "purpose": asked.purpose, "conditions": asked.conditions });
+    // One begun to leave a listing to the brokerage was agreed to by that listing's words: the answer keeps them.
+    if !asked.leaves_one {
+        detail["notice_version"] = json!(agreed.0);
+        detail["terms_id"] = json!(agreed.1);
+    }
     sqlx::query(
         "INSERT INTO member.deal_request \
              (request_id, member_id, version, purpose, conditions, status, notice_version, terms_id, idempotency_key, listing_id) \
@@ -403,7 +416,7 @@ pub async fn ask(
     )
     .bind(request_id)
     .bind(asked.words.step_id)
-    .bind(json!({ "purpose": asked.purpose, "conditions": asked.conditions }))
+    .bind(detail)
     .bind(&asked.words.sealed)
     .execute(&mut *tx)
     .await?;

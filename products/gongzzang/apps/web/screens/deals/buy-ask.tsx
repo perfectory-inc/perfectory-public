@@ -223,6 +223,7 @@ function Questions({
   const questions = useQuestions(now, set, dropped);
   const { agree, unverified, refused, submit, busy, ask } = dealing;
   const doing = editing ? "Edit" : "";
+  const terms = notice.words.buy;
   return (
     <Flow
       title={editing ? deals("flow.editing") : t("title")}
@@ -233,12 +234,12 @@ function Questions({
       check={{
         title: deals(`flow.check${doing}`),
         description: t("check"),
-        note: refused ?? <MoneyLine of="buy" fee={notice.fee_percent} />,
+        note: refused ?? <MoneyLine of={terms} />,
         body: (
           <>
-            <Money of="buy" fee={notice.fee_percent} />
+            <Money of={terms} />
             <Named name={deals("who.title")}>
-              <Who asks />
+              <Who of={terms.seen_by} />
             </Named>
             <Firm of={notice.brokerage} />
             {agree}
