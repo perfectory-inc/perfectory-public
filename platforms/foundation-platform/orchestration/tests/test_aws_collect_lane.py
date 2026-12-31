@@ -353,6 +353,7 @@ class AFailureIsRetriedInItsRunOnlyWhenARetryCanPass(unittest.TestCase):
             # W145: an OOM kill meets the same limit at the same size.
             "a command killed for its memory": (report(failed="x", code=-9), False, False),
             "a refusal of the inputs": (report(failed="x", code=collect_lane.REFUSED_EXIT), False, False),
+            "a rule that ended the run": (report(outcome=collect_lane.STOPPED), False, False),
             "any other exit": (report(failed="x", code=1), False, True),
         }
         for name, (failed, load, collector) in cases.items():

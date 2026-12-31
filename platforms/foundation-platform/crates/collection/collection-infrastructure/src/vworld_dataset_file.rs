@@ -37,9 +37,8 @@ const LOGIN_PATH: &str = "v4po_usrlogin_a004.do";
 const MAX_DATASET_FILE_PAGE_COUNT: u64 = 10_000;
 const LARGE_FILE_THRESHOLD_KIB: u64 = 512_000;
 const SESSION_BEARING_LOGIN_RESULTS: &[&str] = &["success", "expirePw"];
-/// The endpoint catalog's provider for this login: the key of
-/// `config/provider-accounts.contract.json`, which holds the owner action.
-pub const ACCOUNT_PROVIDER: &str = "vworld.kr";
+/// The endpoint catalog's provider for this login.
+const ACCOUNT_PROVIDER: &str = "vworld.kr";
 
 /// Configuration for a `VWorld` provider dataset-file client.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1074,7 +1073,7 @@ fn selection_download_page_mentions_raon_agent(
 }
 
 /// A response `VWorld` served from its service notice instead of the page asked: the site is down for
-/// maintenance. That is the provider not serving (exit 75, the input waits), not a page
+/// maintenance. That is the provider not serving, not a page
 /// the release cannot read, and not worth asking again within one run: a maintenance lasts hours.
 fn not_a_service_notice(response: &reqwest::Response) -> Result<(), AttemptError> {
     if response.url().path() == SERVICE_NOTICE_PATH {

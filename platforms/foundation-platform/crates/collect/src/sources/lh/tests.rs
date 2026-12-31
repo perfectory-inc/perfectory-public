@@ -1,7 +1,8 @@
 use wiremock::{matchers::path, Mock, MockServer, ResponseTemplate};
 
 use super::*;
-use crate::{run::waits_for_the_owner, sources};
+use crate::sources;
+use foundation_publisher_core::provider_outcome::is_blocked;
 
 fn list() -> JsonValue {
     json!([
@@ -58,7 +59,7 @@ fn an_answer_lists_its_notices_and_a_detail_its_files() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn a_service_the_account_has_not_applied_for_waits_for_the_owner() -> anyhow::Result<()> {
+async fn a_service_the_account_has_not_applied_for_refuses_the_collector() -> anyhow::Result<()> {
     let site = MockServer::start().await;
     Mock::given(path("/lhLeaseNoticeInfo1/lhLeaseNoticeInfo1"))
         .respond_with(ResponseTemplate::new(200).set_body_string("<OpenAPI_ServiceResponse><cmmMsgHeader><returnAuthMsg>SERVICE_KEY_IS_NOT_REGISTERED_ERROR</returnAuthMsg></cmmMsgHeader></OpenAPI_ServiceResponse>"))
@@ -74,7 +75,7 @@ async fn a_service_the_account_has_not_applied_for_waits_for_the_owner() -> anyh
     };
     let http = Http::new(&spec, &site.uri())?;
     let error = board.page(1, &http).await.err().context("a refusal")?;
-    assert!(waits_for_the_owner(&error), "{error:#}");
+    assert!(is_blocked(&error), "{error:#}");
     assert!(!format!("{error:#}").contains("the-key"));
     Ok(())
 }

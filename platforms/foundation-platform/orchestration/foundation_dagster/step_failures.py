@@ -14,6 +14,10 @@ def step_retry(platform):
             "jitter": retry["jitter"]}
 
 
+# A rule ended the run (a provider's block or refusal, or every planned API parked until its quota's reset;
+# foundation_publisher_core::provider_outcome::STOPPED).
+STOPPED = "stopped"
+BLOCKED_TAG = "perfectory-platform/blocked"  # a failed run whose provider refused the collector: its alarm says so
 # A refusal of the inputs, which a retry refuses again: sysexits' EX_DATAERR, foundation_publisher_core::refusal's code.
 REFUSED_EXIT = 65
 OOM_KILLED = (-9, 137)  # SIGKILL, as Popen (-9) and as a shell (128 + 9) report it
@@ -28,6 +32,7 @@ def retried_in_run(load, report):
     """Whether a failed step runs again within its run (the lane's RetryPolicy, step_retry): the lanes' one
     classification of a failure as passing or deterministic.
 
+    - A rule's (STOPPED): a retry only meets it again. Not retried.
     - The platform's: the command did not run (an AWS call before it failed: `report` is None), or a signal other than
       SIGKILL ended it (a lost worker's SIGTERM; a negative code), or it is not known how it exited. Retried.
     - An OOM kill (SIGKILL: OOM_KILLED): the same command in the same task size meets the same limit (W145, coordinator
@@ -38,10 +43,12 @@ def retried_in_run(load, report):
       the run the RetryPolicy only ran a deterministic failure five times (2026-12-10..11: about 51 minutes a failed
       bake run, 81 such failures in a day, some 37 vCPU-h). A collector's is retried: nothing asks for it again before
       its next beat, and it resumes from the state it saved."""
-    if report is None or report.code is None:
+    if report is None:
         return True
-    if met_again(report):
+    if met_again(report) or report.outcome == STOPPED:
         return False
+    if report.code is None:
+        return True
     if report.code < 0:
         return True
     return not load
@@ -56,6 +63,12 @@ def no_run_retry(context):
     """Keeps Dagster's run retry off this run (NO_RUN_RETRY): a step of it failed in a way a later run meets again.
     Dagster's run retry does not read a step's Failure(allow_retries=False); its own tag on the run is the switch."""
     context.instance.add_run_tags(context.run.run_id, NO_RUN_RETRY)
+
+
+def tell_blocked(context, report):
+    """Says on the run that its provider refused the collector, which the run's alarm reads (alerts.py)."""
+    if report is not None and (report.summary or {}).get("blocked"):
+        context.instance.add_run_tags(context.run.run_id, {BLOCKED_TAG: "true"})
 
 
 PLAN_TAG = "perfectory-platform/approved-rebuild"  # a run of the approved plan (approved_rebuilds.py)

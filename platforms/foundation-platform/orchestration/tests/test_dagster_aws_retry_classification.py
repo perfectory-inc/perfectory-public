@@ -99,6 +99,8 @@ class TheOneClassification(unittest.TestCase):
         # retry_on_asset_or_op_failure; Dagster's run retry reads only its run tag, never the step's allow_retries).
         failed = self.collect_lane.RunFailed("boom", self.report(1))
         oom = self.collect_lane.RunFailed("killed", self.report(-9))
+        refused = self.collect_lane.RunFailed("the provider refused the account", self.collect_lane.Report(
+            outcome=self.collect_lane.STOPPED, summary={"blocked": True}))
         cases = [
             ((self.collect_lane.step_failure, "lane", "export", failed), {"load": False}, True),
             ((self.collect_lane.step_failure, "lane", "commit", failed), {"load": True}, False),
@@ -110,6 +112,10 @@ class TheOneClassification(unittest.TestCase):
                 failure, tags = self.failure(make, *args, **kwargs)
                 self.assertEqual(failure.allow_retries, passing)
                 self.assertEqual(tags, {} if passing else self.collect_lane.NO_RUN_RETRY)
+        # The files of a lane whose provider refuses it are asked for no more that day, and its alarm says why.
+        failure, tags = self.failure(self.collect_lane.step_failure, "lane", "files", refused, load=False)
+        self.assertFalse(failure.allow_retries)
+        self.assertEqual(tags, {**self.collect_lane.NO_RUN_RETRY, self.collect_lane.BLOCKED_TAG: "true"})
 
     def test_a_load_of_the_approved_plan_is_left_to_dagster_s_run_retries(self):
         # The plan asks for each lane once and failed_again is stopped meanwhile (approved_rebuilds.py): one passing

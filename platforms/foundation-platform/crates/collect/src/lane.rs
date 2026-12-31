@@ -31,7 +31,6 @@ use crate::{
     },
     content_spool::SpoolDir,
     mode::releases::{distinct, newest_first, receive, within, Body, Catalogue, Listed, Spool},
-    run::waits_for_the_owner,
     seen::Seen,
     sources,
     spec::{Dataset, Limits, Spec},
@@ -324,11 +323,7 @@ pub async fn files() -> anyhow::Result<()> {
         }
     }
     shelves.retain(|shelf| !shelf.files.is_empty());
-    let failed = match received(&lane, &shelves, brought.as_ref()).await {
-        Ok(failed) => failed,
-        Err(error) if waits_for_the_owner(&error) => return Ok(()),
-        Err(error) => return Err(error),
-    };
+    let failed = received(&lane, &shelves, brought.as_ref()).await?;
     let mut sources = BTreeSet::new();
     for shelf in &shelves {
         let source = lane.spec.bronze_source(shelf.dataset)?;

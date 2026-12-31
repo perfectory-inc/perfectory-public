@@ -26,7 +26,7 @@ pub enum CollectionError {
     /// 2026-10-30 `VWorld` answered the login `useChk`, new terms to accept.
     #[error("provider account action required: {provider} answered {reason}: {message}")]
     ProviderAccountActionRequired {
-        /// Endpoint catalog provider, the key of `config/provider-accounts.contract.json`.
+        /// The endpoint catalog's provider.
         provider: String,
         /// The provider's result code.
         reason: String,

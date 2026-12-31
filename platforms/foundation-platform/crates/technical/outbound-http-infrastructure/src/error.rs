@@ -28,7 +28,7 @@ pub enum OutboundFailureClass {
     /// to accept, a locked or expired account). `provider` is the endpoint catalog's provider
     /// (`vworld.kr`) and `reason` the provider's own code (`useChk`).
     ProviderAccountActionRequired {
-        /// Endpoint catalog provider, the key of `config/provider-accounts.contract.json`.
+        /// The endpoint catalog's provider.
         provider: String,
         /// The provider's result code, never a credential.
         reason: String,
