@@ -93,7 +93,7 @@ function Handing({
   const way = useWay(held);
   const { organization_id, kind } = of;
   const path = { organization_id };
-  const people = [...usePeople([of]).values()].filter(({ role }) => role !== "assistant");
+  const people = [...usePeople([of]).values()].filter(({ can }) => can.includes("take_charge"));
   const noteOf = useNote(organization_id);
   const open = useEveryListing(organization_id, "office", isOpen, !held);
   const [ids, setIds] = useState<ReadonlySet<string>>(new Set());

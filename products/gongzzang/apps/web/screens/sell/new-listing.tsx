@@ -98,8 +98,8 @@ export function NewListing(): React.ReactElement {
 function useListers() {
   const business = useBusiness();
   const open = business.memberships
-    .filter(({ role, organization }) => role !== "assistant" && organization.standing === "open")
-    .map(({ organization }) => organization);
+    .map(({ organization }) => organization)
+    .filter(({ standing }) => standing === "open");
   const reads = useQueries({
     queries: open.map(({ organization_id }) => restrictionQuery(organization_id)),
   });

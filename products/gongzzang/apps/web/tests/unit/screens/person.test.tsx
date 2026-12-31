@@ -17,6 +17,10 @@ afterEach(() => {
 const T = words.business.person;
 const NONE = T.roster.none;
 const OTHER = "중개사 명부에는 중개보조원으로 나와요";
+const MAY_BE: OrganizationMember["may_be"] = [
+  { role: "broker", can: ["write_listings", "take_charge", "answer", "offer"] },
+  { role: "assistant", can: ["write_listings"] },
+];
 
 it.each([
   ["broker", { division: "공인중개사", role: "broker" }, null],
@@ -31,7 +35,7 @@ it.each([
     contact_hint: null,
     joined_at: "2026-12-01T00:00:00Z",
     role,
-    may_be: [],
+    may_be: MAY_BE,
     roster,
   };
   answerPlatform(() => Response.json([person]));
@@ -40,6 +44,9 @@ it.each([
   for (const each of [NONE, OTHER]) {
     expect(screen.queryByText(each) !== null).toBe(each === said);
   }
+  // 직위마다 할 수 있는 일은 서버가 준 대로 말해요.
+  expect(screen.getByText("매물을 맡고, 손님에게 답하고, 의뢰에 제안해요")).toBeTruthy();
+  expect(screen.getByText("매물을 대신 적어요. 대화는 읽기만 해요")).toBeTruthy();
 });
 
 it("직위를 바꾼 뒤에는 들고 있던 그 사무소의 이름과 직위를 다시 읽는다", async () => {

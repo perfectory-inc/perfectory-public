@@ -2,7 +2,7 @@
 "use client";
 
 import { formatDay } from "@perfectory/korean";
-import type { OrganizationMember } from "@perfectory/platform/member";
+import type { Duty, OrganizationMember } from "@perfectory/platform/member";
 import {
   endMembershipMutation,
   organizationMembersOptions,
@@ -25,7 +25,7 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { peopleChanged, STAFF_ROLES, type StaffRole } from "@/lib/data/business";
+import { peopleChanged } from "@/lib/data/business";
 import { useRefusal } from "@/lib/members/use-refusal";
 import { ROUTES } from "@/lib/routes";
 import { WaitingPanel } from "./waiting-panel";
@@ -42,7 +42,7 @@ export function PersonPanel({
   const t = useTranslations("business.person");
   const people = useQuery(organizationMembersOptions({ path: { organization_id: id } }));
   const person = people.data?.find(
-    ({ member_id, role }) => member_id === member && role !== "representative",
+    ({ member_id, may_be }) => member_id === member && may_be.length > 0,
   );
   if (person) return <One id={id} person={person} />;
   return (
@@ -58,6 +58,19 @@ export function PersonPanel({
   );
 }
 
+/** 직위가 할 수 있는 일을 한 문장으로. 매물을 맡는 사람은 적기도 하니 맡는다고만 해요. */
+function useDoes() {
+  const t = useTranslations("business.person.does");
+  return (can: readonly Duty[]): string => {
+    const writes = can.includes("take_charge") ? "take_charge" : "write_listings";
+    const said = ([writes, "answer", "offer"] as const).filter((duty) => can.includes(duty));
+    const does = said
+      .map((duty, at) => t(duty, { last: String(at === said.length - 1) }))
+      .join(", ");
+    return can.includes("answer") ? does : `${does}. ${t("readOnly")}`;
+  };
+}
+
 function One({
   id,
   person,
@@ -67,12 +80,13 @@ function One({
 }): React.ReactElement {
   const t = useTranslations("business.person");
   const roleOf = useTranslations("business.role.brokerage");
+  const doesOf = useDoes();
   const router = useRouter();
   const back = ROUTES.me.organization(id);
   const wayOut = useWayOut(back);
   const refusal = useRefusal();
   const queryClient = useQueryClient();
-  const [role, setRole] = useState(person.role as StaffRole);
+  const [role, setRole] = useState(person.role);
   const [asking, setAsking] = useState(false);
   const name = person.name ?? person.contact_hint ?? t("unknown");
   const path = { organization_id: id, member_id: person.member_id };
@@ -159,10 +173,10 @@ function One({
             label={t("role")}
             value={role}
             onChange={setRole}
-            items={STAFF_ROLES.map((each) => ({
+            items={person.may_be.map(({ role: each, can }) => ({
               value: each,
               label: roleOf(each),
-              note: t(`does.${each}`),
+              note: doesOf(can),
             }))}
           />
           {differs && (

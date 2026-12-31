@@ -14,13 +14,12 @@ import { useSellOut } from "../me/way-out";
 import { useDay } from "../notifications/when";
 import { Ready, ToAgent } from "./home";
 
-type Why = "none" | "assistant" | "paused" | "closed" | "restricted";
+type Why = "none" | "paused" | "closed" | "restricted";
 
 function whyOf(memberships: readonly Membership[]): Why {
   if (memberships.length === 0) return "none";
-  const own = memberships.filter(({ role }) => role !== "assistant");
-  if (own.length === 0) return "assistant";
-  return own.some(({ organization }) => organization.standing === "paused") ? "paused" : "closed";
+  const paused = memberships.some(({ organization }) => organization.standing === "paused");
+  return paused ? "paused" : "closed";
 }
 
 /** 아직 올릴 수 없는 이유와, 그러면 할 일. */

@@ -33,10 +33,10 @@ const Propose = dynamic(() => import("./propose").then((loaded) => loaded.Propos
   loading: () => null,
 });
 
-/** 매물을 올리고 제안할 수 있는 사람: 중개보조원은 아니에요. */
+/** 받은 의뢰에 매물을 제안하고 활동지역을 정할 수 있는 사람. */
 export const useActs = (office: string | undefined): boolean =>
   useBusiness().memberships.some(
-    ({ organization, role }) => organization.organization_id === office && role !== "assistant",
+    ({ organization, can }) => organization.organization_id === office && can.includes("offer"),
   );
 
 /** `/me/leads/<번호>`: 찾는 분의 조건 하나와 우리가 제안한 매물. `?propose` 는 제안하기. */

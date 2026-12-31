@@ -9,7 +9,7 @@ import { HandOver } from "@/screens/sell/hand-over";
 import { HeldListing } from "@/screens/sell/held-listing";
 import { MyListings } from "@/screens/sell/my-listings";
 import { dealOf, NOTICE } from "../../deals";
-import { held, landAnswer, membership, PNU, register, unit } from "../../selling";
+import { canOf, held, landAnswer, membership, PNU, register, unit } from "../../selling";
 import { answerPlatform, press, refusal, show, words } from "../../show";
 
 const router = vi.hoisted(() => ({ push: vi.fn() }));
@@ -537,6 +537,7 @@ describe("담당자 바꾸기", () => {
     member_id,
     name,
     role,
+    can: canOf("brokerage", role),
     joined_at: "2026-12-01T00:00:00Z",
     roster: null,
   });
@@ -582,6 +583,12 @@ describe("담당자 바꾸기", () => {
     fireEvent.click(await screen.findByRole("radio", { name: T.mine.office.brokerage }));
     expect(await screen.findByText("담당 나소속")).toBeTruthy();
     expect(screen.queryByRole("button", { name: T.mine.handOver })).toBeNull();
+  });
+
+  it("매물을 맡지 못하는 분은 적은 매물이 있는 사무소의 것부터 봐요", async () => {
+    memberships = [membership("brokerage", { role: "assistant" })];
+    show(<MyListings>{null}</MyListings>);
+    expect(await screen.findByText("담당 나소속")).toBeTruthy();
   });
 
   it("끝난 매물은 빼고 끝까지 읽고, 실제로 바뀌는 것만 세어 넘겨요", async () => {

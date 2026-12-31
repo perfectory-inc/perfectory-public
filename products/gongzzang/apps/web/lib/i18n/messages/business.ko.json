@@ -370,8 +370,11 @@
       "what": "바꾸면 바로 할 수 있는 일이 달라져요.",
       "role": "직위",
       "does": {
-        "broker": "매물을 맡고, 손님에게 답하고, 의뢰에 제안해요",
-        "assistant": "매물을 대신 적어요. 대화는 읽기만 해요"
+        "write_listings": "매물을 대신 {last, select, true {적어요} other {적고}}",
+        "take_charge": "매물을 {last, select, true {맡아요} other {맡고}}",
+        "answer": "손님에게 {last, select, true {답해요} other {답하고}}",
+        "offer": "의뢰에 {last, select, true {제안해요} other {제안하고}}",
+        "readOnly": "대화는 읽기만 해요"
       },
       "roster": {
         "other": "중개사 명부에는 {division}으로 나와요",

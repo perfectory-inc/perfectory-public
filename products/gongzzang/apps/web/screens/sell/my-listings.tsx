@@ -68,11 +68,20 @@ export function MyListings({ children }: { readonly children: ReactNode }): Reac
 
 const ALL = "all";
 
+/** 내 것부터 보여요. 매물을 맡지 못하는 사람이 적은 매물은 사무소의 다른 분이 맡아서, 그 사람에게는 사무소의 것부터예요. */
+function useScope() {
+  const { memberships } = useBusiness();
+  const [picked, setScope] = useState<MyListingsScope>();
+  const helps =
+    memberships.length > 0 && memberships.every(({ can }) => !can.includes("take_charge"));
+  return [picked ?? (helps ? "office" : "own"), setScope] as const;
+}
+
 function ListPanel({ on }: { readonly on: string | undefined }) {
   const t = useTranslations("sell.mine");
   const router = useRouter();
   const wayOut = useSellOut();
-  const [scope, setScope] = useState<MyListingsScope>("own");
+  const [scope, setScope] = useScope();
   const [standing, setStanding] = useState<Standing | typeof ALL>(ALL);
   const mine = useMyListings(scope);
   // 소속의 매물은 누가 맡았는지도 말해요.

@@ -93,10 +93,6 @@ export async function uploadPaper(
   }
 }
 
-/** 대표가 줄 수 있는 직위. */
-export const STAFF_ROLES = ["broker", "assistant"] as const;
-export type StaffRole = (typeof STAFF_ROLES)[number];
-
 /** 보여 줄 신청: 아직 끝나지 않은 것과 가장 새것. 인증된 뒤 그곳에서 나갔으면 그 신청은 보이지 않아요. */
 export function claimsToShow(
   claims: readonly Claim[],
