@@ -2,7 +2,7 @@
 
 use chrono::{DateTime, Utc};
 use service_shell::PageQuery;
-use sqlx::{types::Json, PgConnection, PgPool};
+use sqlx::{types::Json, PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::{
@@ -10,7 +10,7 @@ use super::{
     values::Values,
     Kind, MaskingWait, State, UnreadReason,
 };
-use crate::{staff::names, vault::Vault};
+use crate::{staff::names, vault::Vault, Answer};
 
 /// Holds the paper `document_id` for this transaction, or says that another has it: painted, asked to be read again.
 ///
@@ -23,6 +23,17 @@ pub async fn hold(tx: &mut PgConnection, document_id: Uuid) -> sqlx::Result<bool
     .bind(document_id)
     .fetch_one(tx)
     .await
+}
+
+/// Ends the `tx` that asked to [`hold`] a paper, as `answer` has it, and only then gives it: a transaction merely dropped
+/// is undone later, and until then who corrects a refusal and asks again is told that another has the paper.
+pub(super) async fn let_go<T>(tx: Transaction<'_, Postgres>, answer: Answer<T>) -> Answer<T> {
+    if answer.is_ok() {
+        tx.commit().await?;
+    } else {
+        tx.rollback().await?;
+    }
+    answer
 }
 
 /// Has the machine read `document_id`, for the staff member `by` who asked: whether it was not to be read already.
