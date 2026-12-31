@@ -11,7 +11,7 @@ use wiremock::{
 use super::*;
 
 /// A real contracted table, so the declaration's table names resolve against the one registry.
-const TABLE: lakehouse_domain::TableName = lakehouse_domain::GOLD_BUILDING_PANEL.table_name;
+const TABLE: lakehouse_domain::TableName = lakehouse_domain::GOLD_BUILDING_PROFILE.table_name;
 const LANE: &str = "oidc~lane";
 const OPERATOR: &str = "oidc~operator";
 
@@ -130,7 +130,7 @@ fn only_the_tables_of_a_protected_namespace_are_protected() -> anyhow::Result<()
     assert!(!declared.protects(TABLE.as_str()));
     declared.protected_namespaces = vec!["gold".to_owned()];
     assert!(declared.protects(TABLE.as_str()));
-    assert!(!declared.protects("silver.building_panel"));
+    assert!(!declared.protects("silver.building_profile"));
     assert!(!declared.protects("golden.x"));
     validate(&declared)?;
     declared.protected_namespaces = vec!["bronze".to_owned()];
@@ -141,7 +141,7 @@ fn only_the_tables_of_a_protected_namespace_are_protected() -> anyhow::Result<()
 #[test]
 fn a_declaration_outside_the_contracts_or_its_namespaces_is_refused() -> anyhow::Result<()> {
     assert!(validate(&declaration(&["gold.no_such_table_99999"], json!({}))?).is_err());
-    assert!(validate(&declaration(&["bronze.building_panel"], json!({}))?).is_err());
+    assert!(validate(&declaration(&["bronze.building_profile"], json!({}))?).is_err());
     assert!(validate(&declaration(
         &[TABLE.as_str()],
         json!({LANE: {"write": ["gold.other"]}})
@@ -655,11 +655,11 @@ fn a_declared_property_missing_is_set_and_one_held_otherwise_is_drift() -> anyho
 #[test]
 fn the_newest_dropped_table_of_each_name_is_the_one_brought_back() -> anyhow::Result<()> {
     let listed: Vec<Deleted> = serde_json::from_value(json!([
-        {"id": "00000000-0000-0000-0000-000000000001", "name": "building_panel", "namespace": ["gold"],
+        {"id": "00000000-0000-0000-0000-000000000001", "name": "building_profile", "namespace": ["gold"],
          "typ": "table", "deleted-at": "2099-01-01T00:00:00Z"},
-        {"id": "00000000-0000-0000-0000-000000000002", "name": "building_panel", "namespace": ["gold"],
+        {"id": "00000000-0000-0000-0000-000000000002", "name": "building_profile", "namespace": ["gold"],
          "typ": "table", "deleted-at": "2099-01-02T00:00:00+00:00"},
-        {"id": "00000000-0000-0000-0000-000000000003", "name": "building_panel_view", "namespace": ["gold"],
+        {"id": "00000000-0000-0000-0000-000000000003", "name": "building_profile_view", "namespace": ["gold"],
          "typ": "view", "deleted-at": "2099-01-03T00:00:00Z"}
     ]))?;
     let newest = newest_deleted(listed);

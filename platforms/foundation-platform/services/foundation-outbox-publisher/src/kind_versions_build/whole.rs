@@ -1,8 +1,8 @@
 //! A whole-table lane of the shared versions build (revision 2026-11-26): one
-//! partition, keyed by the versions table's current-row key.
+//! partition, keyed by the table's current-row key.
 //!
-//! The run is the shared one without the 시도: the same plan ([`plan`]: the inputs' pins, a shadow's
-//! replaced build, the base commit), the stage's one-pass build into `built`, the shared diff over the
+//! The run is the shared one without the 시도: the same plan ([`plan`]: the inputs' pins, the base
+//! commit), the stage's one-pass build into `built`, the shared diff over the
 //! whole table, the shared result checks and bounds, one file and one commit, the build's tags. Its
 //! rehearsal stops at the diff and says which columns it moves.
 
@@ -56,14 +56,10 @@ pub(super) async fn run(
                 head,
                 pins,
                 edition,
-                shadow,
                 currents,
                 ..
             },
     } = plan(kind).await?;
-    let shadow_build = shadow
-        .as_ref()
-        .map(|shadow| json!({"table": shadow.replaced, "build": shadow.build}));
     let code = crate::gold_versions_commit::code_version()?;
     if let (Some(base), false) = (&base, rehearsal) {
         versions::pin(&catalog, table, base.snapshot_id, &base.pins).await?;
@@ -85,8 +81,7 @@ pub(super) async fn run(
             &summary_path,
             &json!({
                 "job": kind.job, "engine": "duckdb", "table": table, "outcome": "unchanged",
-                "pins": pins, "shadow_of": shadow_build,
-                "seconds": started.elapsed().as_secs_f64(),
+                "pins": pins, "seconds": started.elapsed().as_secs_f64(),
             }),
         )?;
         println!("gold-versions {table} nothing to do: its inputs and code are the base commit's");
@@ -102,7 +97,7 @@ pub(super) async fn run(
         }
     };
     let declared = declared(kind)?;
-    let max_loss = max_row_loss_fraction_of(kind.replaced)?;
+    let max_loss = max_row_loss_fraction_of(table.as_str())?;
 
     // Compute: the whole table in one pass.
     // Asked before the DuckDB session opens: the session is not `Send` across an await.
@@ -222,7 +217,7 @@ pub(super) async fn run(
             "job": kind.job, "engine": "duckdb", "table": table, "outcome": "committed",
             "created_table": created, "snapshot_id": snapshot, "parent_snapshot_id": head,
             "version_seq": version_seq, "run": run, "pins": pins, "moved": moved,
-            "shadow_of": shadow_build, "code_version": code, "rows": built.rows,
+            "code_version": code, "rows": built.rows,
             "recorded_explanation": recorded_explanation, "diff": diff, "checks": checks,
             "current_records": current_records,
             "content_fingerprint": versions::fingerprint_text(fingerprint),

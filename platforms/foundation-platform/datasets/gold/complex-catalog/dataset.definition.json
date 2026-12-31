@@ -4,22 +4,10 @@
   "group": "gold-complex-catalog",
   "assets": [
     {
-      "id": "gold-complex-catalog",
-      "type": "gold_table",
-      "title": "산업단지 제공용 프로필",
-      "description": "산업단지 제공용 프로필. 넘겨받기 뒤로는 쓰지 않고 남긴다(쌓기만 한다): 정본 적재와 프로필·엣지 내보내기는 gold.industrial_complex_profile 의 현재 행을 읽는다.",
-      "status": "implemented",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "unscheduled": "replaced"
-    },
-    {
       "id": "gold-industrial-complex-profile",
       "type": "gold_table",
       "title": "산업단지 목록(판을 쌓는 표)",
-      "description": "산업단지 목록을 판을 쌓는 표로: gold.complex_catalog 의 칸에 row_digest·version_seq·row_state 를 더해 내용이 바뀐 단지의 행만 덧붙인다. 현재 행은 단지마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 단지는 없다. 1,442행이라 나눔(partition) 없이 한 번에 짓는다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. 읽는 쪽이 옛 표를 읽는 동안은 그 표의 그림자다(옛 표의 가장 새 커밋 시각의 입력으로 짓는다).",
+      "description": "산업단지 목록을 판을 쌓는 표로: 내용이 바뀐 단지의 행만 덧붙인다. 현재 행은 단지마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 단지는 없다. 1,442행이라 나눔(partition) 없이 한 번에 짓는다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [

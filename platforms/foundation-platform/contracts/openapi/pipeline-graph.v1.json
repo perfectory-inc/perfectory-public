@@ -127,7 +127,6 @@
               "source_group",
               "silver_table",
               "gold_table",
-              "intelligence_table",
               "serving_group",
               "serving_surface"
             ]
@@ -146,16 +145,6 @@
           },
           "description": {
             "type": "string"
-          },
-          "unscheduled": {
-            "type": "string",
-            "enum": [
-              "on_event",
-              "not_started",
-              "needs_job",
-              "replaced"
-            ],
-            "description": "Why no scheduled job writes this lakehouse dataset: on_event = made by hand when its input event comes; not_started = production has never written it; needs_job = it should have a job and has none yet; replaced = its lane took over its _versions table and its writes ended. Absent when a job in orchestration/jobs.v1.json writes it."
           },
           "blocking_reason": {
             "type": "string"

@@ -4,54 +4,6 @@
   "group": "intelligence-documents",
   "assets": [
     {
-      "id": "intelligence-document-text-outcome",
-      "type": "intelligence_table",
-      "title": "고시 첨부 텍스트 결과",
-      "description": "intelligence platform 이 첨부 해시·추출기 판마다 한 번 읽은 결과(text·partial_ocr·ocr·empty·unsupported_format·failed, 쪽 수, OCR 쪽 수, 걸린 시간)를 쌓는다. 이 판으로 다시 읽지 않는 기록이다. intelligence 만 쓰고 foundation 은 읽기만 한다. 첫 run 전이라 아직 흐르지 않는다.",
-      "status": "contract_only",
-      "owner": "intelligence-platform",
-      "evidence_refs": [
-        "platforms/intelligence-platform/config/document-extraction.contract.json",
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ]
-    },
-    {
-      "id": "intelligence-document-text-page",
-      "type": "intelligence_table",
-      "title": "고시 첨부 쪽 텍스트",
-      "description": "쪽마다 텍스트와 그 쪽이 문서 전체 텍스트(쪽을 \\f 로 이은 것)에서 차지하는 위치, 읽은 방법(text_layer·ocr)을 쌓는다. 인용은 (sha256, page_number, char_start, char_end) 이고 그 구간이 인용문과 같을 때만 유효하다. 첫 run 전이라 아직 흐르지 않는다.",
-      "status": "contract_only",
-      "owner": "intelligence-platform",
-      "evidence_refs": [
-        "platforms/intelligence-platform/config/document-extraction.contract.json",
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ]
-    },
-    {
-      "id": "intelligence-document-fact",
-      "type": "intelligence_table",
-      "title": "고시 첨부에서 뽑은 사실",
-      "description": "값 하나와 그 인용 하나: 토지이용계획의 용지별 면적·비율, 유치업종, 지번, 분양가. 읽은 방법은 method 에 적는다. 검산을 넘은 값만 쌓는다. 사실 종류마다 손 확인 정밀도가 관문을 넘기 전에는 화면에 싣지 않는다. 첫 run 전이라 아직 흐르지 않는다.",
-      "status": "contract_only",
-      "owner": "intelligence-platform",
-      "evidence_refs": [
-        "platforms/intelligence-platform/config/document-extraction.contract.json",
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ]
-    },
-    {
-      "id": "intelligence-document-fact-outcome",
-      "type": "intelligence_table",
-      "title": "고시 첨부 사실 결과",
-      "description": "사실 판마다 문서 하나를 읽은 기록: 종류별 사실 수, 규칙이 못 닫은 쪽, 검산에서 버린 값, 모델 호출 수. 이 판으로 다시 읽지 않는 기록이다. 첫 run 전이라 아직 흐르지 않는다.",
-      "status": "contract_only",
-      "owner": "intelligence-platform",
-      "evidence_refs": [
-        "platforms/intelligence-platform/config/document-extraction.contract.json",
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ]
-    },
-    {
       "id": "gold-industrial-complex-document-fact",
       "type": "gold_table",
       "title": "산업단지 고시에서 읽은 사실(패널용)",
@@ -67,48 +19,6 @@
     }
   ],
   "dependencies": [
-    {
-      "from": "silver-industrial-complex-notice-attachment",
-      "to": "intelligence-document-text-outcome",
-      "relation": "feeds",
-      "status": "partial",
-      "via": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/intelligence_documents_load.rs",
-        "platforms/intelligence-platform/jobs/document_text/document_text/run.py"
-      ],
-      "description": "색인의 해시 중 이 판의 결과가 없는 것을 새 고시부터 읽고, 문서마다 결과를 쌓는다. 첫 run 전이라 아직 흐르지 않는다."
-    },
-    {
-      "from": "silver-industrial-complex-notice-attachment",
-      "to": "intelligence-document-text-page",
-      "relation": "feeds",
-      "status": "partial",
-      "via": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/intelligence_documents_load.rs",
-        "platforms/intelligence-platform/jobs/document_text/document_text/run.py"
-      ],
-      "description": "읽은 문서의 쪽마다 텍스트와 위치를 결과보다 먼저 쌓는다. 첫 run 전이라 아직 흐르지 않는다."
-    },
-    {
-      "from": "intelligence-document-text-page",
-      "to": "intelligence-document-fact",
-      "relation": "feeds",
-      "status": "partial",
-      "via": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/intelligence_documents_load.rs"
-      ],
-      "description": "쪽 텍스트에서 뽑아 검산을 넘은 사실만 쌓는 자리다. 사실을 뽑는 작업이 없어 흐르지 않는다."
-    },
-    {
-      "from": "intelligence-document-text-page",
-      "to": "intelligence-document-fact-outcome",
-      "relation": "feeds",
-      "status": "partial",
-      "via": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/intelligence_documents_load.rs"
-      ],
-      "description": "사실 판마다 문서 하나를 읽은 기록을 사실보다 뒤에 쌓는 자리다. 사실을 뽑는 작업이 없어 흐르지 않는다."
-    },
     {
       "from": "silver-industrial-complex-notice-attachment",
       "to": "gold-industrial-complex-document-fact",

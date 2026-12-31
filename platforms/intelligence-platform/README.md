@@ -16,7 +16,7 @@ intelligence-platform/
 └── config/              위 둘이 읽는 계약
 ```
 
-- 결과 표(`intelligence.document_*`)를 싣는 것은 Foundation 의 레인이다
+- 읽은 것을 표에 싣는 것은 Foundation 의 레인이다
   ([정의](../foundation-platform/datasets/intelligence/documents/dataset.definition.json)).
 - AI 노드의 실제 이름과 주소는 커밋하지 않는다.
 

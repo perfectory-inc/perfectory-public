@@ -334,7 +334,7 @@ mod tests {
             base_generation: 3,
             base_object_count: 10,
             document_schema_version: "doc.v1".to_owned(),
-            gold_table: "gold.parcel_panel".to_owned(),
+            gold_table: "gold.parcel_profile".to_owned(),
             gold_iceberg_snapshot_id: SNAPSHOT.to_owned(),
             reflected_gold_iceberg_snapshot_id: SNAPSHOT.to_owned(),
             pnu_prefix_length: 5,
@@ -363,7 +363,7 @@ mod tests {
         // The one-generation manifest before patches: no reader takes it (pre-launch, one version).
         let older = format!(
             "{{\"schema_version\":1,\"unit\":\"building-by-pnu\",\"current_generation\":4,\
-             \"gold_table\":\"gold.building_panel\",\"gold_iceberg_snapshot_id\":\"{SNAPSHOT}\",\
+             \"gold_table\":\"gold.building_profile\",\"gold_iceberg_snapshot_id\":\"{SNAPSHOT}\",\
              \"object_count\":7,\"published_at_utc\":\"2026-01-01T00:00:00Z\"}}"
         );
         assert!(ServedManifest::parse(ByPnuLane::Building, older.as_bytes()).is_err());

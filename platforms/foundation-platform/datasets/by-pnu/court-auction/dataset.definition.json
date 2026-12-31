@@ -416,8 +416,6 @@
       ],
       "producer": "court_auction_silver_to_gold",
       "spark_held_test": "crates/publisher/foundation-publisher-silver/src/dataset_stage/tests/auctions.rs",
-      "versions_table": true,
-      "versions_twin": "gold.parcel_court_auction",
       "gold_table": "gold.parcel_court_auction"
     }
   },

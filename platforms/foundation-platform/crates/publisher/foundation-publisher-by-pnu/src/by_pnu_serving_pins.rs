@@ -413,7 +413,7 @@ mod tests {
     use crate::by_pnu_gateway_contract::ByPnuLane;
     use uuid::Uuid;
 
-    const TABLE: lakehouse_domain::TableName = lakehouse_domain::GOLD_PARCEL_PANEL.table_name;
+    const TABLE: lakehouse_domain::TableName = lakehouse_domain::GOLD_PARCEL_PROFILE.table_name;
     const SNAPSHOT: &str = "999990000000000001";
 
     fn pins(label: &str) -> (SnapshotPins, std::path::PathBuf) {

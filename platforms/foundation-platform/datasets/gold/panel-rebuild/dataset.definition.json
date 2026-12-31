@@ -55,18 +55,6 @@
   ],
   "assets": [
     {
-      "id": "gold-building-panel",
-      "type": "gold_table",
-      "title": "건물·층·호 by-PNU 제공용 패널",
-      "description": "독립 R2 서빙 문서 원천이다. 미연결 호도 명시하며 운영 적재 여부는 실행 증거로 판단한다. 생산자 없음: 호스트 Spark 생산 잡은 2026-12-17 지웠고, 같은 칸은 AWS 판 표 gold.building_profile 이 짓는다. 표는 R2 에 남아 있다.",
-      "status": "implemented",
-      "unscheduled": "replaced",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ]
-    },
-    {
       "id": "gold-building-profile",
       "type": "gold_table",
       "title": "건물 프로필(판을 쌓는 표)",
@@ -78,18 +66,6 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
       "catalog": "lakekeeper"
-    },
-    {
-      "id": "gold-parcel-panel",
-      "type": "gold_table",
-      "title": "필지 by-PNU 제공용 패널",
-      "description": "R2 미리굽기 레인의 원천 표. 생산자 없음: 호스트 Spark 생산 잡은 2026-12-17 지웠고, 같은 칸은 AWS 판 표 gold.parcel_profile 이 짓는다. 표는 R2 에 남아 있다.",
-      "status": "implemented",
-      "unscheduled": "replaced",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ]
     },
     {
       "id": "gold-parcel-profile",
@@ -216,16 +192,6 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/by_pnu_bake_lane.rs"
       ],
       "description": "건물 레인의 AWS 굽기(by_pnu_building_bake, run-by-pnu-bake)가 이 표의 현재 행을 장소가 태어난 법정동의 묶음으로 굽는다."
-    },
-    {
-      "from": "silver-parcel-registry",
-      "to": "gold-parcel-panel",
-      "relation": "feeds",
-      "status": "planned",
-      "via": [
-        "platforms/foundation-platform/datasets/by-pnu/parcel-land/document.sql"
-      ],
-      "description": "속성을 parcel_id 로 붙이고 스냅숏마다 ID 목록·연결 파일·변경 내역을 낸다."
     },
     {
       "from": "gold-place-id-registry",
@@ -365,7 +331,7 @@
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/by_pnu_bake_lane.rs"
       ],
-      "description": "필지 레인의 AWS 굽기(by_pnu_parcel_bake, run-by-pnu-bake)가 이 표의 현재 행을 PNU 묶음으로 굽는다(W129). 첫 실행은 호스트가 gold.parcel_panel 에서 구운 묶음을 넘겨받는 전량 굽기다."
+      "description": "필지 레인의 AWS 굽기(by_pnu_parcel_bake, run-by-pnu-bake)가 이 표의 현재 행을 PNU 묶음으로 굽는다(W129)."
     }
   ],
   "published_schemas": [

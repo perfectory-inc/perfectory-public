@@ -83,7 +83,8 @@ fn a_lane_with_a_host_is_its_hosts_block_with_the_kind_in_its_paths() -> anyhow:
     assert!(!vectors.is_empty());
     for vector in vectors {
         let field = |name: &str| vector[name].as_str().map(str::to_owned).unwrap_or_default();
-        let entry = json!({"host": vector["host"], "kind": vector["kind"], "section": "s", "columns": ["s_json"]});
+        let entry = json!({"host": vector["host"], "kind": vector["kind"], "section": "s",
+                           "columns": ["s_json"], "gold_table": "gold.example"});
         let lane =
             resolve_lane_entry(&field("lane"), &entry, &contract).map_err(anyhow::Error::msg)?;
         for (pointer, expected) in [
@@ -106,9 +107,8 @@ fn a_lane_with_a_host_is_its_hosts_block_with_the_kind_in_its_paths() -> anyhow:
         assert_eq!(lane["pack_only"], json!(true));
         assert_eq!(lane["request_path"]["accepted_queries"], json!([]));
         assert_eq!(lane["section_packs"]["sections"], json!(["documents"]));
-        // The kind line names nothing else: its table and follow lane are derived.
-        let snake = field("lane").replace('-', "_");
-        assert_eq!(lane["gold_table"], json!(format!("gold.{snake}")));
+        // The kind line names its table; the lane it follows is derived.
+        assert_eq!(lane["gold_table"], entry["gold_table"]);
         let host_lane = vector["host"]
             .as_str()
             .unwrap_or_default()
@@ -128,11 +128,6 @@ fn a_lane_with_a_host_that_writes_a_derived_field_or_names_no_host_block_is_refu
         ("section_packs", json!({"root": "serving/elsewhere/packs"})),
         ("host", json!("by_pnu_lanes")),
         ("kind", json!("Energy")),
-        ("gold_table", json!("gold.elsewhere")),
-        // Only the versions table, and only beside its declaration.
-        ("gold_table", json!("gold.parcel_energy")),
-        ("gold_table", json!("gold.parcel_energy_versions")),
-        ("versions_table", json!(false)),
     ] {
         let mut entry = lane.clone();
         entry[field] = value;
@@ -141,23 +136,12 @@ fn a_lane_with_a_host_that_writes_a_derived_field_or_names_no_host_block_is_refu
             "{field}"
         );
     }
-    // A kind that declares its versions table still bakes the replaced one, until its line
-    // names the versions table as its Gold (the take-over).
-    let mut shadow = lane.clone();
-    shadow["versions_table"] = json!(true);
-    assert_eq!(
-        resolve_lane_entry("parcel-energy", &shadow, &contract).map_err(anyhow::Error::msg)?
-            ["gold_table"],
-        json!("gold.parcel_energy")
-    );
-    shadow["gold_table"] = json!("gold.parcel_energy_versions");
-    assert_eq!(
-        resolve_lane_entry("parcel-energy", &shadow, &contract).map_err(anyhow::Error::msg)?
-            ["gold_table"],
-        json!("gold.parcel_energy_versions")
-    );
-    shadow["gold_table"] = json!("gold.parcel_price_versions");
-    assert!(resolve_lane_entry("parcel-energy", &shadow, &contract).is_err());
+    // A line that names no Gold table is no lane.
+    let unnamed =
+        resolve_lane_entry("parcel-energy", &lane, &contract).map_err(anyhow::Error::msg)?;
+    let error = serde_json::from_value::<PackLaneEntry>(unnamed)
+        .expect_err("a kind line names its Gold table");
+    assert!(error.to_string().contains("gold_table"), "{error}");
     // A kind's document schema is the registry's: its line states none.
     for field in [
         "document_schema_version",
@@ -256,17 +240,16 @@ fn a_registered_lane_takes_its_document_schema_from_the_registry_alone() -> anyh
 #[test]
 fn a_versions_table_s_order_and_removal_columns_are_no_part_of_a_document() {
     // The parcel-factories lane bakes gold.parcel_factory, whose rows carry
-    // version_seq and row_state; the documents are the replaced table's, byte for byte.
+    // version_seq and row_state.
     for column in PACK_LANE_VERSION_COLUMNS {
         assert!(!pack_lane_content_column(column), "{column}");
     }
     assert!(pack_lane_content_column("factories_json"));
 }
 
-/// The parcel and building lanes bake their panels' tables of appended row versions, built on
-/// AWS, and the unit price lane its prices'.
+/// The parcel and building lanes bake their profiles, and the unit price lane its prices.
 #[test]
-fn every_host_lane_bakes_its_panels_versions_table() -> anyhow::Result<()> {
+fn every_host_lane_bakes_a_table_of_appended_row_versions() -> anyhow::Result<()> {
     let unit_price = ByPnuLane::named("unit-price")?.context("the unit price lane")?;
     for (lane, table) in [
         (ByPnuLane::Parcel, "gold.parcel_profile"),
@@ -275,7 +258,7 @@ fn every_host_lane_bakes_its_panels_versions_table() -> anyhow::Result<()> {
     ] {
         assert_eq!(lane.gold().table_name, table, "{}", lane.name());
         assert!(
-            lakehouse_domain::replaced_of(table).is_some(),
+            lane.gold().current_row_latest().is_some(),
             "{table} is a table of appended row versions"
         );
     }

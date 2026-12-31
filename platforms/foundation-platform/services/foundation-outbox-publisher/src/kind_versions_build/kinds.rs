@@ -6,8 +6,6 @@ use super::*;
 /// Lane 1: the 총괄표제부.
 pub(crate) const REGISTER_MASTERS_BUILD: KindBuild = KindBuild {
     table: "gold.parcel_register_master",
-    lane: Serves::ByPnuLane("parcel-register-masters"),
-    replaced: "gold.parcel_register_masters",
     job: "build-parcel-register-masters-versions",
     partitioning: Partitioning::Folder("by-pnu/register-masters"),
 };
@@ -15,8 +13,6 @@ pub(crate) const REGISTER_MASTERS_BUILD: KindBuild = KindBuild {
 /// Lane 2: the 철거·멸실 reports.
 pub(crate) const DEMOLITIONS_BUILD: KindBuild = KindBuild {
     table: "gold.parcel_demolition",
-    lane: Serves::ByPnuLane("parcel-demolitions"),
-    replaced: "gold.parcel_demolitions",
     job: "build-parcel-demolitions-versions",
     partitioning: Partitioning::Folder("by-pnu/demolitions"),
 };
@@ -24,8 +20,6 @@ pub(crate) const DEMOLITIONS_BUILD: KindBuild = KindBuild {
 /// Lane 3: the building energy.
 pub(crate) const ENERGY_BUILD: KindBuild = KindBuild {
     table: "gold.parcel_energy_use",
-    lane: Serves::ByPnuLane("parcel-energy"),
-    replaced: "gold.parcel_energy",
     job: "build-parcel-energy-versions",
     partitioning: Partitioning::Folder("by-pnu/energy"),
 };
@@ -33,8 +27,6 @@ pub(crate) const ENERGY_BUILD: KindBuild = KindBuild {
 /// Lane 4: the 부속지번, read from both of a link's parcels.
 pub(crate) const SUB_PARCELS_BUILD: KindBuild = KindBuild {
     table: "gold.parcel_sub_parcel",
-    lane: Serves::ByPnuLane("parcel-sub-parcels"),
-    replaced: "gold.parcel_sub_parcels",
     job: "build-parcel-sub-parcels-versions",
     partitioning: Partitioning::Folder("by-pnu/sub-parcels"),
 };
@@ -42,33 +34,20 @@ pub(crate) const SUB_PARCELS_BUILD: KindBuild = KindBuild {
 /// Lane 5: the 건축인허가 and the other files of the permit family.
 pub(crate) const BUILDING_PERMITS_BUILD: KindBuild = KindBuild {
     table: "gold.parcel_building_permit",
-    lane: Serves::ByPnuLane("parcel-building-permits"),
-    replaced: "gold.parcel_building_permits",
     job: "build-parcel-building-permits-versions",
     partitioning: Partitioning::Folder("by-pnu/building-permits"),
 };
 
-/// The parcel panel's versions table, the parcel profile:
-/// built on AWS from its inputs' heads since B5 of the Basin move.
-/// Its readers read it (`Serves::Table`), so no run is a shadow; the host lane's bake still names
-/// the Spark `gold.parcel_panel` left in Basin until it moves.
+/// The parcel profile: the land facts of each parcel.
 pub(crate) const PARCEL_PANEL_BUILD: KindBuild = KindBuild {
     table: "gold.parcel_profile",
-    lane: Serves::Table("gold.parcel_profile"),
-    replaced: "gold.parcel_panel",
     job: "build-parcel-panel-versions",
     partitioning: Partitioning::Folder("by-pnu/parcel-land"),
 };
 
-/// The building panel's versions table, the building profile:
-/// the parcel profile's shape (B5 of the Basin move, W136), built on AWS from its inputs' heads.
-/// Its readers read it (`Serves::Table`), so no run is a shadow; the building lane's bake still
-/// names the Spark `gold.building_panel` left in Basin until it moves (W129), and the verdict is the
-/// T17 compare of one 시도 against it.
+/// The building profile: the buildings of each parcel, by their registers.
 pub(crate) const BUILDING_PROFILE_BUILD: KindBuild = KindBuild {
     table: "gold.building_profile",
-    lane: Serves::Table("gold.building_profile"),
-    replaced: "gold.building_panel",
     job: "build-building-profile-versions",
     partitioning: Partitioning::FolderAtOnce("by-pnu/building-profile"),
 };
@@ -76,8 +55,6 @@ pub(crate) const BUILDING_PROFILE_BUILD: KindBuild = KindBuild {
 /// Lane 6: the owners.
 pub(crate) const OWNERSHIP_BUILD: KindBuild = KindBuild {
     table: "gold.parcel_ownership",
-    lane: Serves::ByPnuLane("parcel-ownership"),
-    replaced: "gold.parcel_ownership",
     job: "build-parcel-ownership-versions",
     partitioning: Partitioning::Folder("by-pnu/ownership"),
 };
@@ -85,8 +62,6 @@ pub(crate) const OWNERSHIP_BUILD: KindBuild = KindBuild {
 /// Lane 7: the registered factories.
 pub(crate) const FACTORIES_BUILD: KindBuild = KindBuild {
     table: "gold.parcel_factory",
-    lane: Serves::ByPnuLane("parcel-factories"),
-    replaced: "gold.parcel_factories",
     job: "build-parcel-factories-versions",
     partitioning: Partitioning::Folder("by-pnu/factories"),
 };
@@ -94,8 +69,6 @@ pub(crate) const FACTORIES_BUILD: KindBuild = KindBuild {
 /// Lane 8: the 공매 rounds.
 pub(crate) const PUBLIC_AUCTION_BUILD: KindBuild = KindBuild {
     table: "gold.parcel_public_auction",
-    lane: Serves::ByPnuLane("parcel-public-auction"),
-    replaced: "gold.parcel_public_auction",
     job: "build-parcel-public-auction-versions",
     partitioning: Partitioning::FolderAtOnce("by-pnu/public-auction"),
 };
@@ -106,8 +79,6 @@ pub(crate) const PUBLIC_AUCTION_BUILD: KindBuild = KindBuild {
 /// committed.
 pub(crate) const REAL_TRANSACTION_BUILD: KindBuild = KindBuild {
     table: "gold.parcel_real_transaction",
-    lane: Serves::ByPnuLane("parcel-real-transaction"),
-    replaced: "gold.parcel_real_transaction",
     job: "build-parcel-real-transaction-versions",
     partitioning: Partitioning::Sido {
         stage: &REAL_TRANSACTION,
@@ -117,14 +88,9 @@ pub(crate) const REAL_TRANSACTION_BUILD: KindBuild = KindBuild {
 
 /// The served parcel boundaries: one edition as the source holds it (parcel geometry takes no
 /// edits), read a 시도 at a time by its key ranges (the stage's ranged read). A 시도 is its own
-/// commit: the tile bake's inputs are each 시도's state. The tile bake reads this table: the build
-/// is no shadow.
+/// commit: the tile bake's inputs are each 시도's state.
 pub(crate) const BOUNDARY_SERVED_BUILD: KindBuild = KindBuild {
     table: "gold.parcel_boundary",
-    lane: Serves::Table("gold.parcel_boundary"),
-    replaced: lakehouse_domain::lakehouse::GOLD_PARCEL_BOUNDARY_SERVED
-        .table_name
-        .as_str(),
     job: "build-parcel-boundary-served-versions",
     partitioning: Partitioning::Sido {
         stage: &SERVED_BOUNDARIES,
@@ -136,15 +102,9 @@ pub(crate) const BOUNDARY_SERVED_BUILD: KindBuild = KindBuild {
 /// committed (no table created, no tag moved). The lane's `rehearsal` job sets it (rehearsal_lane.py).
 pub(crate) const REHEARSAL_ENV: &str = "FOUNDATION_PLATFORM_GOLD_VERSIONS_REHEARSAL";
 
-/// The unit price Gold's versions table, the unit official price: built on AWS from its inputs' heads since B5 of the Basin move, the
-/// registers pinned to the building profile's build (`host_pins`). Its readers read it
-/// (`Serves::Table`), so no run is a shadow; the unit-price lane's bake still names the Spark
-/// `gold.unit_price` left in Basin until it moves with the building lane it follows (W129), and
-/// the verdict is the T17 compare of one 시도 against it.
+/// The unit official prices, the registers pinned to the building profile's build (`host_pins`).
 pub(crate) const UNIT_PRICE_BUILD: KindBuild = KindBuild {
     table: "gold.unit_official_price",
-    lane: Serves::Table("gold.unit_official_price"),
-    replaced: "gold.unit_price",
     job: "build-unit-price-versions",
     partitioning: Partitioning::FolderAtOnce("by-pnu/unit-price"),
 };
@@ -152,30 +112,22 @@ pub(crate) const UNIT_PRICE_BUILD: KindBuild = KindBuild {
 /// Lane 9: the 경매 items in progress and sale results.
 pub(crate) const COURT_AUCTION_BUILD: KindBuild = KindBuild {
     table: "gold.parcel_court_auction",
-    lane: Serves::ByPnuLane("parcel-court-auction"),
-    replaced: "gold.parcel_court_auction",
     job: "build-parcel-court-auction-versions",
     partitioning: Partitioning::FolderAtOnce("by-pnu/court-auction"),
 };
 
-/// The industrial-complex catalog: one partition, keyed by its complex (revision 2026-11-26). Its
-/// readers (the canonical load and the profile export) read this table's current rows since the
-/// takeover: the build is no shadow.
+/// The industrial-complex profiles: one partition, keyed by its complex (revision 2026-11-26). The
+/// canonical load and the profile export read its current rows.
 pub(crate) const COMPLEX_CATALOG_BUILD: KindBuild = KindBuild {
     table: "gold.industrial_complex_profile",
-    lane: Serves::Table("gold.industrial_complex_profile"),
-    replaced: "gold.complex_catalog",
     job: "build-complex-catalog-versions",
     partitioning: Partitioning::Folder("national/industrial-complexes"),
 };
 
 /// The served administrative boundaries: one partition,
-/// keyed by the 읍면동 unit. The admin tile lane and the map-edit fold lane read its current rows:
-/// the build is no shadow, and the Spark served Gold it replaces stayed in Basin.
+/// keyed by the 읍면동 unit. The admin tile lane and the map-edit fold lane read its current rows.
 pub(crate) const ADMINISTRATIVE_BOUNDARY_BUILD: KindBuild = KindBuild {
     table: "gold.administrative_boundary",
-    lane: Serves::Table("gold.administrative_boundary"),
-    replaced: administrative_boundary_served_stage::REPLACED.as_str(),
     job: "build-administrative-boundary-versions",
     partitioning: Partitioning::Whole {
         stage: &administrative_boundary_served_stage::SERVED_ADMINISTRATIVE_BOUNDARIES,
@@ -186,8 +138,6 @@ pub(crate) const ADMINISTRATIVE_BOUNDARY_BUILD: KindBuild = KindBuild {
 /// partition, keyed by the complex. The complex tile lane reads its current rows.
 pub(crate) const COMPLEX_BOUNDARY_BUILD: KindBuild = KindBuild {
     table: "gold.industrial_complex_boundary",
-    lane: Serves::Table("gold.industrial_complex_boundary"),
-    replaced: industrial_complex_boundary_served_stage::REPLACED.as_str(),
     job: "build-industrial-complex-boundary-versions",
     partitioning: Partitioning::Whole {
         stage: &industrial_complex_boundary_served_stage::SERVED_COMPLEX_BOUNDARIES,
@@ -195,21 +145,17 @@ pub(crate) const COMPLEX_BOUNDARY_BUILD: KindBuild = KindBuild {
 };
 
 /// The names text search serves: one partition, keyed by the name. The search
-/// index's sync reads its appended rows; nothing is replaced, so no takeover compares it.
+/// index's sync reads its appended rows.
 pub(crate) const SEARCH_NAME_BUILD: KindBuild = KindBuild {
     table: "gold.search_name",
-    lane: Serves::Table("gold.search_name"),
-    replaced: "gold.search_name",
     job: "build-search-name-versions",
     partitioning: Partitioning::Folder("national/search-names"),
 };
 
 /// The industry each registered factory reports: one partition, keyed by the factory. The factories' map file reads
-/// its current rows; nothing is replaced, so no takeover compares it.
+/// its current rows.
 pub(crate) const FACTORY_INDUSTRY_BUILD: KindBuild = KindBuild {
     table: "gold.factory_industry",
-    lane: Serves::Table("gold.factory_industry"),
-    replaced: "gold.factory_industry",
     job: "build-factory-industry-versions",
     partitioning: Partitioning::Folder("national/factory-industries"),
 };
@@ -218,8 +164,6 @@ pub(crate) const FACTORY_INDUSTRY_BUILD: KindBuild = KindBuild {
 /// a lane of its own, so building it writes nothing the boundaries' readers follow.
 pub(crate) const PARCEL_MARKER_BUILD: KindBuild = KindBuild {
     table: parcel_marker_stage::TABLE.as_str(),
-    lane: Serves::Table(parcel_marker_stage::TABLE.as_str()),
-    replaced: parcel_marker_stage::TABLE.as_str(),
     job: "build-parcel-marker-versions",
     partitioning: Partitioning::Sido {
         stage: &parcel_marker_stage::PARCEL_MARKERS,

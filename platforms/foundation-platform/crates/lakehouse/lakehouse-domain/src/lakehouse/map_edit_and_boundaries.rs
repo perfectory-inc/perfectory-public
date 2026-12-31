@@ -273,15 +273,13 @@ pub(super) const GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED_COLUMNS: &[LakehouseCol
 /// Gold projection of industrial complex boundaries, a complex's parts among them: current official Silver boundaries with every ledgered admin edit applied.
 pub const GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED: LakehouseTableContract =
     LakehouseTableContract {
-        table_name: crate::TableName::new("gold.industrial_complex_boundary_served"),
+        table_name: crate::TableName::new("gold.industrial_complex_boundary"),
         layer: LakehouseLayer::Gold,
         physical_format: LakehousePhysicalFormat::Parquet,
         serving_role: LakehouseServingRole::Projection,
         current_row_predicate: None,
         row_versions: LakehouseRowVersions::Replaced {
             key: LakehouseRowKey::Columns(&["complex_id"]),
-            // Its versions table since it moved to AWS.
-            twin: Some("gold.industrial_complex_boundary"),
         },
         columns: GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED_COLUMNS,
         partition_spec: &[],
@@ -293,7 +291,7 @@ pub const GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED: LakehouseTableContract =
             "origin is source or edit",
             "geometry_checksum_sha256 is 64 lowercase hex",
         ],
-        // silver.industrial_complex_boundary 와 silver.map_edit_ledger 에서 파생. 생산자가 overwrite 로 돌아 덮어쓴다.
+        // silver.industrial_complex_boundary 와 silver.map_edit_ledger 에서 파생.
         load: LakehouseLoadUnit::Derived,
     };
 
@@ -460,15 +458,13 @@ pub(super) const GOLD_ADMINISTRATIVE_BOUNDARY_SERVED_COLUMNS: &[LakehouseColumn]
 /// The administrative boundaries exactly as they are tiled: the newest Silver snapshot with every
 /// ledgered `admin` edit applied.
 pub const GOLD_ADMINISTRATIVE_BOUNDARY_SERVED: LakehouseTableContract = LakehouseTableContract {
-    table_name: crate::TableName::new("gold.administrative_boundary_served"),
+    table_name: crate::TableName::new("gold.administrative_boundary"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["administrative_unit_id"]),
-        // Its versions table since it moved to AWS.
-        twin: Some("gold.administrative_boundary"),
     },
     columns: GOLD_ADMINISTRATIVE_BOUNDARY_SERVED_COLUMNS,
     partition_spec: &[],
@@ -481,7 +477,7 @@ pub const GOLD_ADMINISTRATIVE_BOUNDARY_SERVED: LakehouseTableContract = Lakehous
         "origin is source or edit",
         "geometry_checksum_sha256 is 64 lowercase hex",
     ],
-    // silver.administrative_boundary 와 silver.map_edit_ledger 에서 파생. 생산자가 overwrite 로 돌아 덮어쓴다.
+    // silver.administrative_boundary 와 silver.map_edit_ledger 에서 파생.
     load: LakehouseLoadUnit::Derived,
 };
 
@@ -547,21 +543,17 @@ pub(super) const GOLD_PARCEL_BOUNDARY_SERVED_COLUMNS: &[LakehouseColumn] = &[
 ];
 
 /// The parcel boundaries exactly as they are tiled: one Silver `source_snapshot_id` with every
-/// ledgered `parcels` edit applied, built on the Spark executors.
+/// ledgered `parcels` edit applied.
 pub const GOLD_PARCEL_BOUNDARY_SERVED: LakehouseTableContract = LakehouseTableContract {
-    table_name: crate::TableName::new("gold.parcel_boundary_served"),
+    table_name: crate::TableName::new("gold.parcel_boundary"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["pnu"]),
-        // Its versions table since it moved to AWS.
-        twin: Some("gold.parcel_boundary"),
     },
     columns: GOLD_PARCEL_BOUNDARY_SERVED_COLUMNS,
-    // No partitions, for the reason silver.parcel_boundary has none: every reader takes the
-    // whole snapshot.
     partition_spec: &[],
     sort_order: &["pnu"],
     write_distribution: LakehouseWriteDistribution::Hash,
@@ -571,6 +563,6 @@ pub const GOLD_PARCEL_BOUNDARY_SERVED: LakehouseTableContract = LakehouseTableCo
         "origin is source or edit",
         "geometry_checksum_sha256 is 64 lowercase hex",
     ],
-    // silver.parcel_boundary 의 한 판과 silver.map_edit_ledger 에서 파생. 생산자가 overwrite 로 돌아 덮어쓴다.
+    // silver.parcel_boundary 의 한 판과 silver.map_edit_ledger 에서 파생.
     load: LakehouseLoadUnit::Derived,
 };

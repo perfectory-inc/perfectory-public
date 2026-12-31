@@ -133,7 +133,7 @@ es-toolkit의 `recommend`는 이 표가 노리는 행동 그 자체다 — 필�
 | Gongzzang | Rust/Axum API·worker, Next.js web | PostgreSQL/PostGIS, Valkey, listing R2 namespace |
 | Foundation | collection, Bronze, Catalog, normalization apply, lakehouse control | PostgreSQL/PostGIS ledger, R2 raw/object, Iceberg contracts |
 | Identity | identity-api, provisioner/migrator | PostgreSQL identity schema, Zitadel issuer contract |
-| Intelligence | 문서 글자·사실 뽑기 작업(Python), AI 노드 | Foundation 의 `intelligence.document_*` 표, 로컬 모델 런타임 |
+| Intelligence | 문서 글자·사실 뽑기 작업(Python), AI 노드 | 자기 표 없음(읽은 것은 Foundation 의 레인이 싣는다), 로컬 모델 런타임 |
 
 플랫폼 간 직접 DB/Cargo path 결합은 금지하고 published HTTP contract만 사용한다.
 

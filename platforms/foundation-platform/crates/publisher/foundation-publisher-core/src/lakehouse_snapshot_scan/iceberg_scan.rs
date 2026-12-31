@@ -443,7 +443,7 @@ fn set_null_value_count(column: &mut ColumnStatistics, value: &AvroValue) {
 /// Decodes one Parquet data file into contract-shaped rows, handing each to `visit` as it decodes.
 ///
 /// A row `visit` does not keep is dropped before the next one decodes: what a scan holds is what
-/// it keeps plus one record batch, never the whole file. A `gold.building_panel` data file of
+/// it keeps plus one record batch, never the whole file. A building table's data file of
 /// 900 thousand rows decoded whole took a 47 thousand row patch past its 14G cap six times on
 /// 2026-10-11. `visit` answers whether to go on; the decoding stops at the first `false`.
 /// Returns the number of rows decoded.

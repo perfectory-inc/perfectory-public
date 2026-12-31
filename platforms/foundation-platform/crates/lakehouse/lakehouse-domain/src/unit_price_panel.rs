@@ -54,19 +54,16 @@ const COLUMNS: &[LakehouseColumn] = &[
         required: true,
     },
 ];
-/// Gold unit price panel: each priced unit under the PNU whose building document carries it, one
+/// Gold unit prices: each priced unit under the PNU whose building document carries it, one
 /// row per building there (the nil UUID for units linked to no building).
-pub const GOLD_UNIT_PRICE_PANEL: LakehouseTableContract = LakehouseTableContract {
-    table_name: crate::TableName::new("gold.unit_price"),
+pub const GOLD_UNIT_OFFICIAL_PRICE: LakehouseTableContract = LakehouseTableContract {
+    table_name: crate::TableName::new("gold.unit_official_price"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["pnu", "building_id"]),
-        // Naming rule 7 and its renames: its versions table since its build moved to AWS
-        // (B5 W136), the unit official price.
-        twin: Some("gold.unit_official_price"),
     },
     columns: COLUMNS,
     partition_spec: &["source_snapshot_id"],

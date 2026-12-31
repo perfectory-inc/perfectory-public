@@ -14,9 +14,8 @@ use crate::gold_versions_support::contract;
 pub(crate) const CATALOG_VERSIONS: &str = "gold.industrial_complex_profile";
 
 /// The current rows among `rows` (a snapshot of [`CATALOG_VERSIONS`]), each with only the columns
-/// of the replaced table (`gold.complex_catalog`): what the readers were built on. The versions
-/// table's own columns (the row digest, the version and the removal marker) are not the complex's
-/// content, so a profile written before the takeover keeps its content hash.
+/// that say something of the complex: the row digest, the version and the removal marker a commit
+/// adds are not its content, so a profile's content hash does not move with them.
 pub(crate) fn current_rows(
     rows: &[JsonMap<String, JsonValue>],
 ) -> anyhow::Result<Vec<JsonMap<String, JsonValue>>> {

@@ -147,7 +147,7 @@ def kebab(name):
 
 # A table node's name is its data contract's (SSOT item 6): the node id is the table name in kebab
 # case, and the table name is filled from the Rust contract artifact, never written.
-TABLE_TYPES = ("silver_table", "gold_table", "intelligence_table")
+TABLE_TYPES = ("silver_table", "gold_table")
 TABLE_FIELDS = ("table_name",)
 CONTRACTS_PATH = "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
 
@@ -291,8 +291,6 @@ def naming_registry(naming):
     for old, new in naming["renames"]["tables"].items():
         if new.split(".", 1)[0] not in namespaces:
             raise DefinitionError(f"{NAMING}: renames.tables {old} -> {new}: {new} is outside the namespaces {sorted(namespaces)}")
-    if set(naming["renames"]["tables"]) & set(naming["renames"]["not_recreated"]):
-        raise DefinitionError(f"{NAMING}: a table is both renamed and not recreated")
     for bucket, entry in naming["buckets"].items():
         suffix = f"-{entry['purpose']}-{entry['environment']}"
         if entry["environment"] not in ("prod", "dev") or not bucket.endswith(suffix) or not bucket[: -len(suffix)]:
@@ -399,7 +397,7 @@ def naming_problems(root, documents):
     for old, new in naming["renames"]["sources"].items():
         if new not in declared:
             problems.append(f"{NAMING}: renames.sources {old} -> {new}: {new} is not a source id of {ENDPOINTS}")
-    pending = set(naming["renames"]["tables"]) | set(naming["renames"]["not_recreated"])
+    pending = set(naming["renames"]["tables"])
     for node in documents[GRAPH]["nodes"]:
         table = node.get("table_name")
         if table and table not in pending and table.split(".", 1)[0] not in naming["namespaces"]:

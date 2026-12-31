@@ -3,8 +3,7 @@
 //! `gold.parcel_marker` holds the point and the digest of the boundary it was worked out from (the
 //! `row_digest` of `gold.parcel_boundary`), so a reader that puts parcels on a map takes a point and
 //! not a shape. The shared Gold versions driver appends the parcels whose boundary moved and a
-//! removal marker for one that left. Born as a table of appended row versions under its own name:
-//! nothing is replaced.
+//! removal marker for one that left.
 use crate::lakehouse::{
     LakehouseColumn, LakehouseLayer, LakehouseLoadUnit, LakehousePhysicalFormat, LakehouseRowKey,
     LakehouseRowVersions, LakehouseServingRole, LakehouseTableContract, LakehouseWriteDistribution,
@@ -45,7 +44,6 @@ pub const GOLD_PARCEL_MARKER: LakehouseTableContract = LakehouseTableContract {
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["pnu"]),
-        twin: Some("gold.parcel_marker"),
     },
     columns: PARCEL_MARKER_COLUMNS,
     partition_spec: &[],

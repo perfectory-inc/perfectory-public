@@ -5,9 +5,7 @@
 //! needs beyond its SQL is declared, never a driver of its own: inputs pinned to another Gold's build (the rebuild
 //! contract's `pins_from`).
 //!
-//! While a lane serves the Spark table its versions table replaces, the versions table is its shadow:
-//! its inputs are pinned to that table's build-tag commit (`planned_inputs`), so the takeover verdict
-//! compares two engines over one set of inputs, and its first build holds every key. One run: create
+//! One run: create
 //! the table if it is not there, plan, mend the tags, stop when the inputs, the code and (for a kind that
 //! reads the parcels' shapes) the served edition are what the base commit was built from; otherwise rebuild the PNUs the stage names
 //! (every PNU for a first build, a new code version, or a moved whole-table input), diff
@@ -65,7 +63,6 @@ mod explained;
 mod kinds;
 mod plan;
 pub(crate) use plan::{part_ranges, requested_partitions, sido_range};
-mod replaced;
 mod same_rows;
 mod whole;
 
@@ -73,7 +70,6 @@ pub(crate) use kinds::*;
 
 pub(crate) use checks::{declared, report};
 use checks::{run_result_checks, DOCUMENTS_CHECK};
-use replaced::replaced_edition;
 use same_rows::same_rows;
 
 pub(crate) const SUMMARY_ENV: &str =
@@ -83,23 +79,10 @@ pub(crate) const SUMMARY_ENV: &str =
 /// partition; only a rehearsal of one, which builds every row, and a table committed whole name none.
 pub(crate) const PARTITIONS_ENV: &str = "FOUNDATION_PLATFORM_GOLD_VERSIONS_PARTITIONS";
 
-/// What a lane's reader reads, which says whether a run of the lane is a shadow.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Serves {
-    /// A by-PNU lane: the lane contract names the Gold it bakes.
-    ByPnuLane(&'static str),
-    /// A Gold outside the by-PNU lanes (`gold_versions_tables_outside_the_lanes`): its reader reads
-    /// this table.
-    Table(&'static str),
-}
-
-/// One lane's build: the versions table, what its reader reads (whether this run is a shadow), the
-/// table whose columns it carries and whose build a shadow follows, and how the table is cut into
+/// One lane's build: the table, the command that builds it, and how the table is cut into
 /// the parts that carry state with the stage that computes it.
 pub(crate) struct KindBuild {
     pub table: &'static str,
-    pub lane: Serves,
-    pub replaced: &'static str,
     pub job: &'static str,
     pub partitioning: Partitioning,
 }
@@ -252,7 +235,6 @@ async fn run_by_sido(
                 head,
                 pins,
                 edition,
-                shadow,
                 currents,
                 editions,
             },
@@ -272,9 +254,6 @@ async fn run_by_sido(
         }
     };
     let declared = declared(kind)?;
-    let shadow_build = shadow
-        .as_ref()
-        .map(|shadow| json!({"table": shadow.replaced, "build": shadow.build}));
     let code = crate::gold_versions_commit::code_version()?;
     if let (Some(base), false) = (&base, rehearsal) {
         versions::pin(&catalog, table, base.snapshot_id, &base.pins).await?;
@@ -283,13 +262,6 @@ async fn run_by_sido(
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    // A shadow whose replaced build records no edition builds the one that build's rows carry.
-    let edition = match (&shadow, stage.replaced_edition_sql()) {
-        (Some(shadow), Some(sql)) if shadow.served_edition.is_none() => {
-            replaced_edition(work, &shadow.replaced, shadow.build, sql)?
-        }
-        _ => edition,
-    };
     // Only a kind that reads the parcels' shapes is built from an edition; every other reads the
     // places that stand today, and a place that came, went or changed its code is a changed key.
     let edition_moved = pins.contains_key(PARCEL_SOURCE.as_str())
@@ -347,7 +319,7 @@ async fn run_by_sido(
             &summary_path,
             &json!({
                 "job": kind.job, "engine": "duckdb", "table": table, "outcome": "unchanged",
-                "checks": same_rows, "pins": pins, "served_edition": edition, "shadow_of": shadow_build,
+                "checks": same_rows, "pins": pins, "served_edition": edition,
                 "seconds": started.elapsed().as_secs_f64(),
             }),
         )?;
@@ -405,12 +377,8 @@ async fn run_by_sido(
         None => None,
     };
     // The renderer and schema every changed document is held to, loaded here for
-    // the same reason. The lane's renderer is found by the table its lane bakes: the replaced
-    // table while this one shadows it, this one once the lane took it over.
-    let document_rules = match DocumentRules::load(kind.replaced).await? {
-        Ok(rules) => Ok(rules),
-        Err(_) => DocumentRules::load(table.as_str()).await?,
-    };
+    // the same reason. The lane's renderer is found by the table its lane bakes.
+    let document_rules = DocumentRules::load(table.as_str()).await?;
     let read = LakehouseRead::from_env()?;
     // The spool a run of this identity kept in the work store (W129, `kind_versions_spool_store`):
     // a restart takes it back instead of reading every input again. A rehearsal keeps nothing.
@@ -524,7 +492,7 @@ async fn run_by_sido(
     // Every 시도 is diffed against the head the run read (a commit of one 시도 changes no other's
     // rows); each commit is appended at the head the one before it made.
     let mut append_head = head;
-    let max_loss = max_row_loss_fraction_of(kind.replaced)?;
+    let max_loss = max_row_loss_fraction_of(table.as_str())?;
     let mut phases = Phases::default();
     *phases.0.entry("targets").or_default() += targets_millis;
     let mut checks = Vec::new();
@@ -897,7 +865,7 @@ async fn run_by_sido(
                 "outcome": if newest.is_some() { "committed" } else { "unchanged" },
                 "created_table": created, "snapshot_id": newest, "parent_snapshot_id": head,
                 "run": run, "pins": pins, "moved": moved, "served_edition": edition,
-                "shadow_of": shadow_build, "code_version": code,
+                "code_version": code,
                 "data_version": wanted,
                 "version_seq": commit.base.as_ref().map(|base| base.version_seq),
                 // What the table was built under before this run: a probe of one 시도 that changed
@@ -970,7 +938,7 @@ async fn run_by_sido(
             "job": kind.job, "engine": "duckdb", "table": table, "outcome": "committed",
             "created_table": created, "snapshot_id": snapshot, "parent_snapshot_id": head,
             "version_seq": version_seq, "run": run, "pins": pins, "moved": moved,
-            "served_edition": edition, "shadow_of": shadow_build, "code_version": code,
+            "served_edition": edition, "code_version": code,
             "lost_base_pins": lost,
             "every_pnu": every_pnu, "targets": targets, "recorded_explanation": recorded_explanation,
             "served_parcels": read.served_parcels, "rows": rows, "read_millis": read.read_millis,
@@ -1016,66 +984,47 @@ fn hold(table: &str, sido: &str, why: String) -> Value {
     json!({"sido": sido, "why": why})
 }
 
-/// The pins the rebuild contract's `pins_from` of `replaced` names:
+/// The pins the rebuild contract's `pins_from` of `table` names:
 /// the snapshots the followed Gold's build read of those inputs; none when it names none.
 async fn host_pins(
     catalog: &IcebergRestCatalog,
-    replaced: &str,
+    table: &str,
 ) -> anyhow::Result<BTreeMap<String, i64>> {
     let contract: Value = serde_json::from_str(REBUILD_CONTRACT)?;
-    let from = &contract["tables"][replaced]["pins_from"];
+    let from = &contract["tables"][table]["pins_from"];
     if from.is_null() {
         return Ok(BTreeMap::new());
     }
     let host = from["gold_table"].as_str().with_context(|| {
-        format!("the rebuild contract's pins_from of {replaced} names no gold_table")
+        format!("the rebuild contract's pins_from of {table} names no gold_table")
     })?;
-    let host_versions = lakehouse_domain::versions_of(host)
-        .with_context(|| format!("{host} has no versions table to pin {replaced}'s inputs to"))?;
-    // The followed build: once the followed Gold's versions table serves its readers itself (the
-    // building profile on AWS), that table's base commit, whose pins its build
-    // read (the build tag names it); while it shadows the host Gold, the host Gold's build-tag
-    // commit, as the shadow reads it.
-    let (source, build, recorded) = if serves_itself(host_versions) {
-        // A followed table with no build yet is an input not ready: the run waits for its first
-        // build, as for an input with no snapshot.
-        let not_ready = || anyhow::Error::new(versions::InputNotReady(host_versions.to_owned()));
-        let history = catalog
-            .load_main_snapshot_history(
-                foundation_publisher_core::lakehouse_catalog::contract_table(host_versions)?,
-            )
-            .await?
-            .ok_or_else(not_ready)?;
-        let base = versions::base(&history)?.ok_or_else(not_ready)?;
-        (host_versions, base.snapshot_id, base.pins)
-    } else {
-        let shadow = versions::shadow_of(catalog, host_versions, host)
-            .await?
-            .with_context(|| format!("{host} has no build to pin {replaced}'s inputs to"))?;
-        (host, shadow.build, shadow.pins)
-    };
+    // A followed table with no build yet is an input not ready: the run waits for its first
+    // build, as for an input with no snapshot.
+    let not_ready = || anyhow::Error::new(versions::InputNotReady(host.to_owned()));
+    let history = catalog
+        .load_main_snapshot_history(
+            foundation_publisher_core::lakehouse_catalog::contract_table(host)?,
+        )
+        .await?
+        .ok_or_else(not_ready)?;
+    let followed = versions::base(&history)?.ok_or_else(not_ready)?;
     let mut pins = BTreeMap::new();
     for input in from["inputs"]
         .as_array()
-        .with_context(|| format!("the pins_from of {replaced} names no inputs"))?
+        .with_context(|| format!("the pins_from of {table} names no inputs"))?
     {
         let input = input
             .as_str()
             .context("a pins_from input is not a table name")?;
-        let snapshot = recorded
-            .get(input)
-            .with_context(|| format!("{source} build {build} records no pin of {input}"))?;
+        let snapshot = followed.pins.get(input).with_context(|| {
+            format!(
+                "{host} build {} records no pin of {input}",
+                followed.snapshot_id
+            )
+        })?;
         pins.insert(input.to_owned(), *snapshot);
     }
     Ok(pins)
-}
-
-/// Whether the versions table `table`'s own build serves its readers (`Serves::Table` of itself):
-/// no run of it is a shadow, so its own commits are the build a follower pins to.
-fn serves_itself(table: &str) -> bool {
-    KIND_BUILDS.iter().any(|kind| {
-        kind.table == table && matches!(kind.lane, Serves::Table(served) if served == table)
-    })
 }
 
 /// The rows of `sido` a build reads and replaces: the whole 시도's, or when `changed` those of its changed places in

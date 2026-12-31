@@ -418,7 +418,7 @@ pub async fn scan_snapshot_rows(
 ///
 /// With `prefix`, rows outside it are dropped before `keep` sees them, and a data file whose
 /// manifest bounds prove it holds none of the prefix is not opened at all. The parcel bake's 126
-/// shards each read all 33 files of `gold.parcel_panel` for one prefix on 2026-10-08; once the
+/// shards each read all 33 files of the parcel table for one prefix on 2026-10-08; once the
 /// table is written in PNU order, a shard reads the few files of its own range.
 /// `ScannedRows::ensure_complete` still accounts for every row of the snapshot.
 pub async fn scan_snapshot_rows_kept(

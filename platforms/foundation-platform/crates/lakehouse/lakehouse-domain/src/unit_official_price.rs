@@ -6,27 +6,16 @@ use crate::lakehouse::{
     LakehouseWriteDistribution,
 };
 
-/// The unit prices stored as versions under the entity's name.
+/// The unit prices of every vintage, stored as versions.
 ///
-/// No table name says `versions`. The publisher composes each
+/// The publisher composes each
 /// vintage in `DuckDB` (`build-unit-official-price-versions`, `unit_official_price_stage`) and
 /// compares it into this table: the first vintage is stored
 /// whole, then per vintage only the rows of the `(mgm_bldrgst_pk, base_date)` keys whose row
 /// changed and a removal marker per vanished key. Any vintage is the newest version of every key at
-/// or before it. Basin's table of this name holds the retired Spark join's batches, and its
-/// versions are [`SILVER_UNIT_OFFICIAL_PRICE_VERSIONS`], until Basin is switched off.
+/// or before it.
 pub const SILVER_UNIT_OFFICIAL_PRICE: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("silver.unit_official_price"),
-    ..SILVER_UNIT_OFFICIAL_PRICE_VERSIONS
-};
-
-/// Basin's unit price versions beside the Spark join's batches.
-///
-/// The host's one-time migration wrote it, equal per vintage on every column but the load's to the
-/// batch Basin's `silver.unit_official_price` holds for it. Lakekeeper holds this shape under the
-/// entity's name, [`SILVER_UNIT_OFFICIAL_PRICE`].
-pub const SILVER_UNIT_OFFICIAL_PRICE_VERSIONS: LakehouseTableContract = LakehouseTableContract {
-    table_name: crate::TableName::new("silver.unit_official_price_versions"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -51,9 +40,9 @@ pub const SILVER_UNIT_OFFICIAL_PRICE_VERSIONS: LakehouseTableContract = Lakehous
             logical_type: "string",
             required: true,
         },
-        // The exclusive unit's names, null where it has none (`compose.sql`; the Spark join wrote an
-        // empty string): optional as in `silver.building_register_exclusive_unit` (vintage 202606
-        // holds 11,825,665 units without a building name).
+        // The exclusive unit's names, null where it has none (`compose.sql`): optional as in
+        // `silver.building_register_exclusive_unit` (vintage 202606 holds 11,825,665 units without a
+        // building name).
         LakehouseColumn {
             name: "dong_name",
             logical_type: "string",

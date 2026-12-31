@@ -27,18 +27,6 @@
   ],
   "assets": [
     {
-      "id": "gold-unit-price",
-      "type": "gold_table",
-      "title": "호 공시가격 by-PNU 패널",
-      "description": "PNU의 건물마다 그 건물이 싣는 호들의 공시가격 이력. 건물에 연결되지 않은 호는 nil UUID 행에 모인다. 건물 패널과 떨어져 있어 가격 판은 건물 행을 건드리지 않는다. 생산자 없음: 호스트 Spark 생산 잡은 2026-12-17 지웠고, 같은 칸은 AWS 판 표 gold.unit_official_price 이 짓는다. 표는 R2 에 남아 있다.",
-      "status": "implemented",
-      "unscheduled": "replaced",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ]
-    },
-    {
       "id": "gold-unit-official-price",
       "type": "gold_table",
       "title": "호 공시가격(판을 쌓는 표)",
@@ -132,13 +120,6 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/by_pnu_bake_lane.rs"
       ],
       "description": "호 공시가격 레인의 AWS 굽기(by_pnu_unit_price_bake, run-by-pnu-bake)가 이 표의 현재 행을 장소가 태어난 법정동의 묶음으로 굽는다. 건물 레인이 서빙하는 건물 Gold 와 같은 대장 스냅숏으로 지은 스냅숏만 굽고, 아니면 기다린다."
-    }
-  ],
-  "asset_checks": [
-    {
-      "asset": "gold-unit-price",
-      "check": "rows_valid_per_sido",
-      "blocking": false
     }
   ]
 }

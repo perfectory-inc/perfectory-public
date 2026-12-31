@@ -142,8 +142,6 @@
         "place_id"
       ],
       "producer": "land_ownership_silver_to_gold",
-      "versions_table": true,
-      "versions_twin": "gold.parcel_ownership",
       "gold_table": "gold.parcel_ownership",
       "spark_held_test": "crates/publisher/foundation-publisher-silver/src/dataset_stage/tests/ownership.rs"
     }

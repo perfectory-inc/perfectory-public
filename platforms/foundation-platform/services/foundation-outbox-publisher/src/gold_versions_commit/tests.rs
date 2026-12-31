@@ -87,8 +87,7 @@ fn digest(n: u32) -> String {
 
 #[test]
 fn only_changed_keys_are_appended_and_a_key_that_left_gets_a_marker() -> anyhow::Result<()> {
-    // The 실거래 versions table took the name of the Gold it replaced: its
-    // contract is the one listed, and its content is every column but the two it adds.
+    // Its content is every column but the two a commit adds.
     let versions = industrial_complex_lakehouse_contracts()
         .iter()
         .find(|contract| contract.table_name == "gold.parcel_real_transaction")
@@ -443,98 +442,6 @@ fn a_partition_splits_files_by_the_sido_of_the_pnu_or_by_its_identity_column() {
     assert!(partition_expression("bucket(4, item_id)").is_err());
 }
 
-fn build_tag(snapshot_id: i64) -> lakehouse_infrastructure::IcebergSnapshotRef {
-    lakehouse_infrastructure::IcebergSnapshotRef {
-        snapshot_id,
-        kind: "tag".to_owned(),
-    }
-}
-
-#[test]
-fn a_lane_serving_the_replaced_table_shadows_its_build_tags_inputs() -> anyhow::Result<()> {
-    let history = [
-        snapshot(9, &[("operation", "replace")]),
-        snapshot(
-            8,
-            &[
-                (
-                    SOURCE_SNAPSHOTS_PROPERTY,
-                    r#"{"silver.a":"11","silver.b":"12"}"#,
-                ),
-                (SERVED_EDITION_PROPERTY, "vworld-202611"),
-            ],
-        ),
-    ];
-    let found = shadow(
-        "gold.parcel_energy_use",
-        "gold.parcel_energy",
-        Some(&build_tag(8)),
-        &history,
-    )?
-    .context("a shadow")?;
-    assert_eq!(found.replaced, "gold.parcel_energy");
-    assert_eq!(found.build, 8);
-    assert_eq!(
-        found.pins,
-        BTreeMap::from([("silver.a".to_owned(), 11), ("silver.b".to_owned(), 12)])
-    );
-    assert_eq!(found.served_edition.as_deref(), Some("vworld-202611"));
-    Ok(())
-}
-
-#[test]
-fn a_lane_serving_its_versions_table_has_no_shadow() -> anyhow::Result<()> {
-    assert_eq!(
-        shadow(
-            "gold.parcel_energy_use",
-            "gold.parcel_energy_use",
-            None,
-            &[]
-        )?,
-        None
-    );
-    Ok(())
-}
-
-#[test]
-fn a_shadow_refuses_what_it_cannot_compare_with() {
-    let pinned = [snapshot(
-        8,
-        &[(SOURCE_SNAPSHOTS_PROPERTY, r#"{"silver.a":"11"}"#)],
-    )];
-    let unpinned = [snapshot(8, &[("operation", "append")])];
-    for (served, tag, history, says) in [
-        ("gold.y", Some(build_tag(8)), &pinned[..], "neither"),
-        (
-            "gold.parcel_energy",
-            None,
-            &pinned[..],
-            "no foundation-gold-build tag",
-        ),
-        (
-            "gold.parcel_energy",
-            Some(build_tag(7)),
-            &pinned[..],
-            "not in its main lineage",
-        ),
-        (
-            "gold.parcel_energy",
-            Some(build_tag(8)),
-            &unpinned[..],
-            "records no",
-        ),
-    ] {
-        let error = shadow("gold.parcel_energy_use", served, tag.as_ref(), history)
-            .err()
-            .map(|error| error.to_string())
-            .unwrap_or_default();
-        assert!(error.contains(says), "{served} {tag:?}: {error}");
-    }
-}
-
-/// The steward queue's Spark jobs record their pins under their own properties and tag no build:
-/// the shadow is the replaced table's head, each input at the newest snapshot its history records,
-/// and an input it never named at its head.
 fn coverage(counts: &[(&str, u64)]) -> Coverage {
     counts
         .iter()
@@ -578,8 +485,7 @@ fn a_small_sido_is_held_to_its_own_noise_not_skipped() {
 /// two ranges and added up: the rows to append and the fingerprint after are the whole diff's.
 #[test]
 fn a_build_diffed_range_by_range_appends_and_counts_what_one_diff_does() -> anyhow::Result<()> {
-    // The 실거래 versions table took the name of the Gold it replaced: its
-    // contract is the one listed, and its content is every column but the two it adds.
+    // Its content is every column but the two a commit adds.
     let versions = industrial_complex_lakehouse_contracts()
         .iter()
         .find(|contract| contract.table_name == "gold.parcel_real_transaction")

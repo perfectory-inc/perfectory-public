@@ -52,8 +52,6 @@ struct Identifier {
 pub struct Renames {
     /// Old name -> the name its component's switch creates.
     pub tables: BTreeMap<String, String>,
-    /// Old names replaced by their versioned twin under the entity name.
-    pub not_recreated: Vec<String>,
 }
 
 impl NamingRegistry {
@@ -70,7 +68,6 @@ impl NamingRegistry {
     #[must_use]
     pub fn is_pending_rename(&self, name: &str) -> bool {
         self.renames.tables.contains_key(name)
-            || self.renames.not_recreated.iter().any(|n| n == name)
     }
 
     /// Holds `name` to the table rules.
@@ -220,7 +217,7 @@ mod tests {
       "singular_words_ending_in_s": ["gas"],
       "forbidden_table_words": ["smoke", "versions", "served"],
       "forbidden_table_word_patterns": ["v[0-9]+", "[0-9]{6,8}"],
-      "renames": {"tables": {"silver.synthetic_rows": "silver.synthetic_row"}, "not_recreated": ["gold.synthetic_panel"]}
+      "renames": {"tables": {"silver.synthetic_rows": "silver.synthetic_row"}}
     }"#;
 
     #[test]
@@ -276,7 +273,6 @@ mod tests {
             Some(TableNameError::PluralLastWord { .. })
         ));
         assert!(registry.is_pending_rename("silver.synthetic_rows"));
-        assert!(registry.is_pending_rename("gold.synthetic_panel"));
         assert!(!registry.is_pending_rename("silver.synthetic_row"));
         Ok(())
     }

@@ -65,9 +65,7 @@ describe("the datasets", () => {
 describe("what makes a dataset", () => {
   it("says there is no automatic job only for one that should have a lane", () => {
     expect(madeBy({ id: "x", type: "silver_table", status: "implemented" }, [])).toBe("자동 작업 없음");
-    expect(madeBy({ id: "x", type: "silver_table", unscheduled: "needs_job" }, [])).toBe("자동 작업 없음");
     expect(madeBy({ id: "x", type: "serving_surface", surface_kind: "tiles" }, [])).toBe("자동 작업 없음");
-    expect(madeBy({ id: "x", type: "gold_table", unscheduled: "replaced", status: "implemented" }, [])).toBe("새 표로 바뀜");
     expect(madeBy({ id: "x", type: "silver_table", status: "contract_only" }, [])).toBe("아직 안 만듦");
     expect(madeBy({ id: "x", type: "source_group", status: "disabled" }, [])).toBe("꺼 둠");
     expect(madeBy({ id: "x", type: "serving_group", status: "schema_defined" }, [])).toBe("해당 없음");

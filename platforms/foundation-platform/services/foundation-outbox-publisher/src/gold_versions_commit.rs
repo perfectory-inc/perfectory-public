@@ -3,8 +3,8 @@
 //! check, append only the keys that changed (a removal marker for a key that left) while `main` is
 //! still the head the diff read, and pin what the next run plans from.
 //!
-//! The table's producer computes its rows into a `DuckDB` table (`built`: the replaced table's
-//! columns, one row per key) for the keys it recomputed; everything after that is here, so every
+//! The table's producer computes its rows into a `DuckDB` table (`built`: the table's columns but
+//! the two a commit adds, one row per key) for the keys it recomputed; everything after that is here, so every
 //! versions table is written the same way. No Spark session.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -505,7 +505,7 @@ pub(crate) fn advanced(connection: &Connection, commit: &Commit<'_>) -> anyhow::
 pub(crate) struct Commit<'a> {
     pub table: lakehouse_domain::TableName,
     pub versions: &'a LakehouseTableContract,
-    /// The replaced table's columns: what `built` holds, in the table's order.
+    /// The table's columns but the two a commit adds: what `built` holds, in the table's order.
     pub content_columns: Vec<&'static str>,
     /// `main`'s head the diff reads (`None`: the table has no snapshot).
     pub head: Option<i64>,
@@ -518,9 +518,9 @@ pub(crate) struct Commit<'a> {
     pub appended_columns: Option<AppendedColumns>,
 }
 
-/// The columns each build stamps on the rows it writes: the replaced table's per-commit partition
+/// The columns each build stamps on the rows it writes: the source edition
 /// and the run's start (`appended_sql` stamps both on a removal marker). They differ on every commit
-/// and say nothing of the content, so neither a digest nor a takeover verdict reads them.
+/// and say nothing of the content, so no digest reads them.
 pub(crate) const PER_COMMIT_STAMPS: [&str; 2] = ["source_snapshot_id", "published_at_utc"];
 
 impl Commit<'_> {
@@ -1231,118 +1231,12 @@ pub(crate) async fn pin(
     Ok(json!({"build": build, "input_tag": input_tag, "inputs": pins.len()}))
 }
 
-// one-off: until the last served Gold has moved to its `_versions` table (no lane line says
-// `versions_table` while it serves the replaced table): `Shadow`, `shadow`, `shadow_of`,
-// and the shadow branch of `planned_inputs` go with it.
-/// What a versions table is built from while its lane still serves the table it replaces: the
-/// inputs that table's newest build read, so the takeover verdict compares two engines over one
-/// set of inputs, and so that every key is built the first time.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct Shadow {
-    /// The served table it replaces (`gold.<x>` of `gold.<x>_versions`).
-    pub replaced: String,
-    /// The replaced table's commit its build tag names.
-    pub build: i64,
-    /// The input pins that commit records. An input that build did not read is absent here, and
-    /// the shadow reads it at its head ([`planned_inputs`]).
-    pub pins: BTreeMap<String, i64>,
-    /// The served parcel edition that commit was built from, if it records one.
-    pub served_edition: Option<String>,
-}
-
-/// The replaced table of a versions table.
-fn replaced_of(versions: &str) -> anyhow::Result<&'static str> {
-    lakehouse_domain::replaced_of(versions)
-        .with_context(|| format!("{versions} is no versions table the contracts pair with a Gold"))
-}
-
-/// The shadow of `versions` while its lane serves `served`, from the replaced table's build tag and
-/// `main` lineage; `None` once the lane serves `versions` itself (its pins are the input heads).
-///
-/// # Errors
-/// Refuses a lane that serves neither table, and a replaced table whose build tag names no commit
-/// of its `main` lineage or one that records no input pins: there is nothing to compare with.
-pub(crate) fn shadow(
-    versions: &str,
-    served: &str,
-    build_tag: Option<&lakehouse_infrastructure::IcebergSnapshotRef>,
-    history: &[IcebergSnapshotSummary],
-) -> anyhow::Result<Option<Shadow>> {
-    if served == versions {
-        return Ok(None);
-    }
-    let replaced = replaced_of(versions)?;
-    ensure!(
-        served == replaced,
-        "the lane serves {served}, neither {versions} nor the {replaced} it replaces"
-    );
-    let tag = build_tag
-        .filter(|tag| tag.kind == "tag")
-        .with_context(|| format!("{replaced} has no {BUILD_TAG} tag: no build to shadow"))?;
-    let commit = history
-        .iter()
-        .find(|snapshot| snapshot.snapshot_id == tag.snapshot_id)
-        .with_context(|| {
-            format!(
-                "{replaced}'s {BUILD_TAG} names snapshot {}, not in its main lineage",
-                tag.snapshot_id
-            )
-        })?;
-    let pins = commit.source_snapshots();
-    ensure!(
-        !pins.is_empty(),
-        "{replaced} snapshot {} records no {SOURCE_SNAPSHOTS_PROPERTY}",
-        commit.snapshot_id
-    );
-    Ok(Some(Shadow {
-        replaced: replaced.to_owned(),
-        build: commit.snapshot_id,
-        pins,
-        served_edition: commit.summary.get(SERVED_EDITION_PROPERTY).cloned(),
-    }))
-}
-
-/// [`shadow`], read from the catalog: the replaced table's refs and `main` lineage.
-pub(crate) async fn shadow_of(
-    catalog: &IcebergRestCatalog,
-    versions: &str,
-    served: &str,
-) -> anyhow::Result<Option<Shadow>> {
-    if served == versions {
-        return Ok(None);
-    }
-    let replaced = replaced_of(versions)?;
-    let refs = catalog
-        .load_snapshot_refs(foundation_publisher_core::lakehouse_catalog::contract_table(replaced)?)
-        .await?
-        .with_context(|| format!("{replaced} does not exist"))?;
-    let history = catalog
-        .load_main_snapshot_history(
-            foundation_publisher_core::lakehouse_catalog::contract_table(replaced)?,
-        )
-        .await?
-        .with_context(|| format!("{replaced} does not exist"))?;
-    shadow(versions, served, refs.refs.get(BUILD_TAG), &history)
-}
-
-/// The pins one run of `versions` builds from, and its shadow, if any: while its lane serves the
-/// replaced table, the replaced table's build-tag commit's, and an input that build did not read at
-/// its head; otherwise every input at its head.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct Planned {
-    pub pins: BTreeMap<String, i64>,
-    pub shadow: Option<Shadow>,
-}
-
 /// What an input that is not ready is said to be.
 pub(crate) const NOT_LOADED: &str =
     "is not loaded yet: it holds no rows, or its rebuild is not published";
 
-/// [`Planned`] of `versions` whose lane serves `served`. An input the build reads holds no
-/// row yet, or is being rebuilt (its own load comes first): the run waits for it rather than fails
-/// (`kind_versions_build::run`). A table born empty
-/// (`lakehouse_domain::lakehouse::BORN_EMPTY_TABLES`) is no such input: it is read empty while
-/// nothing was ever written to it.
+/// An input the build reads holds no row yet, or is being rebuilt (its own load comes first): the
+/// run waits for it rather than fails (`kind_versions_build::run`).
 #[derive(Debug)]
 pub(crate) struct InputNotReady(pub(crate) String);
 
@@ -1354,26 +1248,18 @@ impl std::fmt::Display for InputNotReady {
 
 impl std::error::Error for InputNotReady {}
 
-pub(crate) async fn planned_inputs(
+/// The pins one run builds from: every input at its head. A table born empty
+/// (`lakehouse_domain::lakehouse::BORN_EMPTY_TABLES`) is no input to wait for: it is read empty
+/// while nothing was ever written to it.
+///
+/// # Errors
+/// [`InputNotReady`] for an input to wait for, and the catalog's failure.
+pub(crate) async fn input_pins(
     catalog: &IcebergRestCatalog,
-    versions: &str,
-    served: &str,
     inputs: &[&str],
-) -> anyhow::Result<Planned> {
-    let shadow = shadow_of(catalog, versions, served).await?;
-    let mut pins = shadow
-        .as_ref()
-        .map(|shadow| shadow.pins.clone())
-        .unwrap_or_default();
-    // An input the replaced build did not read has no pin to compare over (the unit prices' Spark
-    // build read neither the served parcels nor the code change table the shared renumbering
-    // reads): it is read at its head, as an input is once the lane is no shadow.
-    let unpinned: Vec<&str> = inputs
-        .iter()
-        .copied()
-        .filter(|input| !pins.contains_key(*input))
-        .collect();
-    for input in unpinned {
+) -> anyhow::Result<BTreeMap<String, i64>> {
+    let mut pins = BTreeMap::new();
+    for input in inputs.iter().copied() {
         let pin = match catalog
             .load_input_pin(foundation_publisher_core::lakehouse_catalog::contract_table(input)?)
             .await
@@ -1400,7 +1286,28 @@ pub(crate) async fn planned_inputs(
             _ => return Err(anyhow::Error::new(InputNotReady(input.to_owned()))),
         }
     }
-    Ok(Planned { pins, shadow })
+    Ok(pins)
+}
+
+// one-off: until the place registry's build (`place_id_versions_build`), whose code asks for its
+// pins so, is built anew: `Planned` and `planned_inputs` go with it.
+/// What [`planned_inputs`] answers.
+pub(crate) struct Planned {
+    pub pins: BTreeMap<String, i64>,
+}
+
+/// [`input_pins`]; the two names of the table say nothing.
+///
+/// # Errors
+/// As [`input_pins`].
+pub(crate) async fn planned_inputs(
+    catalog: &IcebergRestCatalog,
+    _versions: &str,
+    _served: &str,
+    inputs: &[&str],
+) -> anyhow::Result<Planned> {
+    let pins = input_pins(catalog, inputs).await?;
+    Ok(Planned { pins })
 }
 
 /// The current tables a run reads beside its inputs: for each pinned input that

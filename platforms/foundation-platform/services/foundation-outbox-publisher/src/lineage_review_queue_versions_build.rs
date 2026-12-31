@@ -253,7 +253,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let summary_path = settings::required(SUMMARY_ENV)?;
     let published_at_utc = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
     let versions_contract = contract(TABLE.as_str())?;
-    // The replaced table's columns, then the `row_digest` the versions table adds.
+    // The shape's columns, then the `row_digest` the table adds.
     let content_columns: Vec<&'static str> = versions_contract
         .columns
         .iter()

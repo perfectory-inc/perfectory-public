@@ -370,7 +370,7 @@ mod tests {
             base_generation: 3,
             base_object_count: 1,
             document_schema_version: "older.v0".to_owned(),
-            gold_table: "gold.building_panel".to_owned(),
+            gold_table: "gold.building_profile".to_owned(),
             gold_iceberg_snapshot_id: "999990000000000001".to_owned(),
             reflected_gold_iceberg_snapshot_id: "999990000000000001".to_owned(),
             pnu_prefix_length: policy.pnu_prefix_length,
@@ -413,7 +413,7 @@ mod tests {
         assert_eq!(value["published"]["base_generation"], 3);
         assert_eq!(value["published"]["document_schema_version"], "older.v0");
         // The table the served state was baked from, as the manifest names it.
-        assert_eq!(value["published"]["gold_table"], "gold.building_panel");
+        assert_eq!(value["published"]["gold_table"], "gold.building_profile");
         assert_eq!(
             value["published"]["reflected_gold_iceberg_snapshot_id"],
             "999990000000000001"
@@ -466,7 +466,7 @@ mod tests {
         let manifest = serde_json::json!({
             "schema_version": 2, "unit": "building-by-pnu", "base_generation": 1,
             "base_object_count": 2, "document_schema_version": "doc.v2",
-            "gold_table": "gold.building_panel", "gold_iceberg_snapshot_id": "999990000000000001",
+            "gold_table": "gold.building_profile", "gold_iceberg_snapshot_id": "999990000000000001",
             "reflected_gold_iceberg_snapshot_id": "999990000000000001", "pnu_prefix_length": 5,
             "patches": [], "object_count": 2, "published_at_utc": "2026-01-01T00:00:00Z",
             "section_packs": packs,

@@ -3,7 +3,7 @@
 //! Every check a run can report is in [`declared`], read from the same places the run reads it, and
 //! `describe-checks` answers with it: the code location declares the checks from that answer, never
 //! from a list of its own. A check is reported as the Pipes
-//! `report_asset_check` message of the versions table ([`report`]), on a line that still carries
+//! `report_asset_check` message of the table ([`report`]), on a line that still carries
 //! [`CHECK_LINE_PREFIX`]: ai-server's runner fails a run that reports a check no declaration names,
 //! so the message goes out bare in the same PR that declares the checks (the lanes' Dagster assets on
 //! AWS).
@@ -32,9 +32,8 @@ pub(crate) struct DeclaredCheck {
     pub blocking: bool,
 }
 
-/// Every check a run of `kind` can report: the counts, the documents check where the lane's
-/// documents are checked (by the table whose renderer the run loads: the replaced one, else its
-/// own) and the lane's result checks.
+/// Every check a run of `kind` can report: the counts, the documents check where a lane that bakes
+/// the table has its documents checked, and the build's result checks.
 ///
 /// # Errors
 /// Returns an error when the by-PNU lane contract cannot be read.
@@ -43,9 +42,7 @@ pub(crate) fn declared(kind: &KindBuild) -> anyhow::Result<Vec<DeclaredCheck>> {
         name: ROWS_AND_KEYS_CHECK,
         blocking: false,
     }];
-    if DocumentRules::checked_lane(kind.replaced)?.is_ok()
-        || DocumentRules::checked_lane(kind.table)?.is_ok()
-    {
+    if DocumentRules::checked_lane(kind.table)?.is_ok() {
         found.push(DeclaredCheck {
             name: DOCUMENTS_CHECK,
             blocking: true,

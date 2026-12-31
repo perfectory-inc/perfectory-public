@@ -3,9 +3,9 @@
   "decision": "ADR-0139",
   "purpose": "What is left of the panel Gold rebuild's contract once its Spark producers were deleted (2026-12-17, the Gold tables are built on AWS as tables of appended row versions): the pins the unit prices follow (read by the publisher's kind_versions_build and by_pnu_bake_lane follow) and the contract fields that cannot change a row (read by the AWS lanes' code version, orchestration/foundation_dagster/job_code_version.py). Its acceptance gates are in acceptance-gates.contract.json.",
   "tables": {
-    "gold.unit_price": {
+    "gold.unit_official_price": {
       "pins_from": {
-        "gold_table": "gold.building_panel",
+        "gold_table": "gold.building_profile",
         "inputs": [
           "silver.building_register_title",
           "silver.building_register_unit"

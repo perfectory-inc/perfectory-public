@@ -198,13 +198,13 @@
         "keyedBy": "table",
         "default": "by_pnu_kind",
         "thresholds": {
-          "gold.parcel_panel": {
+          "gold.parcel_profile": {
             "measure": "the share of the served Gold's current rows a rebuild would no longer hold",
             "mustBeLessOrEqualTo": 0.01,
             "unit": "share",
             "reason": "One row per current parcel. A monthly national parcel refresh moves the count by far less than 1% (parcels split, merge or retire a few thousand at a time out of about 40 million); losing more means an input lost a region or a join broke, which must not reach the bake."
           },
-          "gold.building_panel": {
+          "gold.building_profile": {
             "measure": "the share of the served Gold's current rows a rebuild would no longer hold",
             "mustBeLessOrEqualTo": 0.01,
             "unit": "share",
@@ -216,7 +216,7 @@
             "unit": "share",
             "reason": "The served table holds a document for every number a title register writes; the rebuild holds one for every place. Counted 2026-12-29 over the November title file and the place numbers: of 5,945,980 numbers 282,399 are of no lot, and at most 3,131 former numbers join the document of the present one, 4.8% together. No screen opens a document of a number no lot has. This rebuild's alone: the table's next loads keep the bound of its kind."
           },
-          "gold.unit_price": {
+          "gold.unit_official_price": {
             "measure": "the share of the served Gold's current rows a rebuild would no longer hold",
             "mustBeLessOrEqualTo": 0.01,
             "unit": "share",
@@ -317,7 +317,7 @@
             "measure": "how far a section's share (a panel) or count (a kind table) of PNUs fell, as a share of the served snapshot's",
             "mustBeLessOrEqualTo": 0.05,
             "unit": "share",
-            "reason": "Measured 2026-10-17 on gold.parcel_panel (Trino, read-only): between the served snapshots of 10-14 and today no section of any 시도 fell by more than 1.3% (land rights of 시도 28; the transfer history of 시도 41 grew 11% as the 10-14 build had missed it). The 10-16 morning snapshot, rows unchanged at 39,861,511, had the forest ledger, transfer history and land rights of 시도 29 and 46 at 0 and lost 21-22% of 시도 28's forest ledger and land rights; 5% leaves four times the measured drift and refuses every one of those. A small 시도 (land rights of 시도 36: 865) can move by more than 5% in one refresh; there the region's own noise bound is wider than the share and holds instead."
+            "reason": "Measured 2026-10-17 on the parcel table (Trino, read-only): between the served snapshots of 10-14 and today no section of any 시도 fell by more than 1.3% (land rights of 시도 28; the transfer history of 시도 41 grew 11% as the 10-14 build had missed it). The 10-16 morning snapshot, rows unchanged at 39,861,511, had the forest ledger, transfer history and land rights of 시도 29 and 46 at 0 and lost 21-22% of 시도 28's forest ledger and land rights; 5% leaves four times the measured drift and refuses every one of those. A small 시도 (land rights of 시도 36: 865) can move by more than 5% in one refresh; there the region's own noise bound is wider than the share and holds instead."
           }
         }
       }

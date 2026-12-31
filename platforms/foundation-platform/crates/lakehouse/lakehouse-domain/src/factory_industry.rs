@@ -39,7 +39,6 @@ pub const GOLD_FACTORY_INDUSTRY: LakehouseTableContract = LakehouseTableContract
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["factory_id"]),
-        twin: Some("gold.factory_industry"),
     },
     columns: FACTORY_INDUSTRY_COLUMNS,
     partition_spec: &[],

@@ -111,7 +111,7 @@ struct ParcelRegulation {
     remark: Option<String>,
 }
 
-/// One `silver.parcel_lineage` edge as `gold.parcel_panel.lineage_json` carries it.
+/// One `silver.parcel_lineage` edge as `gold.parcel_profile.lineage_json` carries it.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(test, derive(utoipa::ToSchema))]
@@ -127,7 +127,7 @@ struct ParcelLineageEdge {
     grade: String,
 }
 
-/// `gold.parcel_panel.legal_dong_json`: names only, never the code they stand for.
+/// `gold.parcel_profile.legal_dong_json`: names only, never the code they stand for.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(test, derive(utoipa::ToSchema))]
@@ -163,7 +163,7 @@ const CARRIED_SECTIONS: [&str; 6] = [
     "land_rights",
 ];
 
-/// Builds the serving artifact for one `gold.parcel_panel` row.
+/// Builds the serving artifact for one `gold.parcel_profile` row.
 ///
 /// # Errors
 /// Returns an error when a required column is absent or a section column does not parse as the
@@ -175,7 +175,7 @@ pub fn build(
     let pnu = row
         .get("pnu")
         .and_then(JsonValue::as_str)
-        .context("gold.parcel_panel row is missing pnu")?;
+        .context("gold.parcel_profile row is missing pnu")?;
 
     let document = ParcelByPnuDocument {
         schema_version: PARCEL_DOCUMENT_SCHEMA_VERSION,
@@ -216,9 +216,9 @@ fn required_section<T: DeserializeOwned>(
     let raw = row
         .get(column)
         .and_then(JsonValue::as_str)
-        .with_context(|| format!("gold.parcel_panel row is missing {column}"))?;
+        .with_context(|| format!("gold.parcel_profile row is missing {column}"))?;
     serde_json::from_str(raw).with_context(|| {
-        format!("gold.parcel_panel column {column} does not parse as its contract shape")
+        format!("gold.parcel_profile column {column} does not parse as its contract shape")
     })
 }
 
@@ -230,10 +230,10 @@ fn optional_section<T: DeserializeOwned>(
     match row.get(column) {
         None | Some(JsonValue::Null) => Ok(None),
         Some(JsonValue::String(raw)) => serde_json::from_str(raw).map(Some).with_context(|| {
-            format!("gold.parcel_panel column {column} does not parse as its contract shape")
+            format!("gold.parcel_profile column {column} does not parse as its contract shape")
         }),
         Some(other) => anyhow::bail!(
-            "gold.parcel_panel column {column} must be a JSON string or null, got {other}"
+            "gold.parcel_profile column {column} must be a JSON string or null, got {other}"
         ),
     }
 }
@@ -249,11 +249,11 @@ fn attached_via(
     for (section, path) in &paths {
         anyhow::ensure!(
             CARRIED_SECTIONS.contains(&section.as_str()),
-            "gold.parcel_panel column {COLUMN} names an unknown section {section}"
+            "gold.parcel_profile column {COLUMN} names an unknown section {section}"
         );
         anyhow::ensure!(
             path.starts_with("lineage:"),
-            "gold.parcel_panel column {COLUMN} gives {section} an unknown path {path}"
+            "gold.parcel_profile column {COLUMN} gives {section} an unknown path {path}"
         );
     }
     Ok((!paths.is_empty()).then_some(paths))
@@ -267,7 +267,9 @@ fn optional_string(
         None | Some(JsonValue::Null) => Ok(None),
         Some(JsonValue::String(value)) => Ok(Some(value.clone())),
         Some(other) => {
-            anyhow::bail!("gold.parcel_panel column {column} must be a string or null, got {other}")
+            anyhow::bail!(
+                "gold.parcel_profile column {column} must be a string or null, got {other}"
+            )
         }
     }
 }
@@ -276,17 +278,17 @@ fn optional_u64(row: &JsonMap<String, JsonValue>, column: &str) -> anyhow::Resul
     match row.get(column) {
         None | Some(JsonValue::Null) => Ok(None),
         Some(value) => value.as_u64().map(Some).with_context(|| {
-            format!("gold.parcel_panel column {column} must be a non-negative integer")
+            format!("gold.parcel_profile column {column} must be a non-negative integer")
         }),
     }
 }
 
 fn required_u64(row: &JsonMap<String, JsonValue>, column: &str) -> anyhow::Result<u64> {
     row.get(column)
-        .with_context(|| format!("gold.parcel_panel row is missing {column}"))?
+        .with_context(|| format!("gold.parcel_profile row is missing {column}"))?
         .as_u64()
         .with_context(|| {
-            format!("gold.parcel_panel column {column} must be a non-negative integer")
+            format!("gold.parcel_profile column {column} must be a non-negative integer")
         })
 }
 
@@ -301,7 +303,7 @@ mod tests {
     // integer and is indistinguishable by shape from a parcel number.
     fn provenance() -> GoldSnapshotProvenance {
         GoldSnapshotProvenance {
-            table: "gold.parcel_panel".to_owned(),
+            table: "gold.parcel_profile".to_owned(),
             iceberg_snapshot_id: "999990000000000001".to_owned(),
             metadata_location: "s3://lakehouse/metadata/00001.metadata.json".to_owned(),
             manifest_list_location: "s3://lakehouse/metadata/snap-1.avro".to_owned(),
@@ -350,7 +352,7 @@ mod tests {
         let document: JsonValue = serde_json::from_slice(&first.body)?;
         assert_eq!(document["schema_version"], PARCEL_DOCUMENT_SCHEMA_VERSION);
         assert_eq!(document["pnu"], "9999900000100000000");
-        assert_eq!(document["source"]["table"], "gold.parcel_panel");
+        assert_eq!(document["source"]["table"], "gold.parcel_profile");
         assert_eq!(document["kind"], JsonValue::Null);
         assert_eq!(document["area_m2"], 331);
         assert_eq!(document["zonings"][0]["zone_code"], "UQA320");
