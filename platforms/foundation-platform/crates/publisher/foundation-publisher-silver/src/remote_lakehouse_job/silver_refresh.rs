@@ -117,8 +117,12 @@ pub(super) async fn run() -> anyhow::Result<()> {
     if lane.contract()?.land.is_some() {
         return run_land(lane, &mut lookup, plan).await;
     }
-    let line = run_lane(lane, &mut lookup, plan).await?.0;
-    finish(&line, plan, serde_json::json!({ "line": line }))
+    let (line, _, left_out) = run_lane(lane, &mut lookup, plan).await?;
+    finish(
+        &line,
+        plan,
+        serde_json::json!({ "line": line, "left_out": { (lane.table()): left_out } }),
+    )
 }
 
 /// Prints the run's line. A run's outcome (not a plan's) is also the job's, reported as every lane reports it
@@ -126,8 +130,10 @@ pub(super) async fn run() -> anyhow::Result<()> {
 /// and its tables' materializations.
 /// `summary` holds the line and what else the run reports: a family run's `tables`, the tables it finished (a run that
 /// stopped at its time limit names only the members it ran, so Dagster materializes those and asks for the others
-/// again, definitions.py, W121g); a land step's editions, export or commits (edition_lane.py). A run whose newest
-/// release the table holds under its code version already says so (`code_change::settled`).
+/// again, definitions.py, W121g); a land step's editions, export or commits (edition_lane.py); and `left_out`, by table
+/// what Bronze holds newer than the newest release a run can load (an edition short of a file), which Dagster tells once
+/// it lasts a day (alerts.behind_loads). A run whose newest release the table holds under its code version already says
+/// so (`code_change::settled`).
 fn finish(line: &str, plan: bool, mut summary: serde_json::Value) -> anyhow::Result<()> {
     if plan {
         println!("{}", as_plan(line));
@@ -176,6 +182,7 @@ async fn run_family(
     ensure!(!lanes.is_empty(), "the HUB lane family has no lanes");
     let mut changed = Vec::new();
     let mut finished = Vec::new();
+    let mut left_out = std::collections::BTreeMap::new();
     let mut settled = true;
     let mut resumes = None;
     for lane in lanes {
@@ -187,7 +194,8 @@ async fn run_family(
             resumes = Some(lane.id());
             break;
         }
-        let (line, decision) = run_lane(lane, lookup, plan).await?;
+        let (line, decision, lacking) = run_lane(lane, lookup, plan).await?;
+        left_out.insert(lane.table(), lacking);
         // A lane's line is not the run's: the script reads the last `silver-refresh-outcome`.
         println!(
             "{}",
@@ -215,7 +223,7 @@ async fn run_family(
         &line,
         plan,
         code_change::settled(
-            serde_json::json!({ "line": line, "tables": finished }),
+            serde_json::json!({ "line": line, "tables": finished, "left_out": left_out }),
             code_change::rebuild()?.filter(|_| settled).as_deref(),
         ),
     )
@@ -227,12 +235,12 @@ pub(super) fn family_lane_line(line: &str) -> String {
         .replacen("silver-refresh-plan ", "silver-refresh-lane-plan ", 1)
 }
 
-/// One lane's refresh: its outcome line and its decision.
+/// One lane's refresh: its outcome line, its decision and the months newer than its newest complete release.
 async fn run_lane(
     lane: Lane,
     lookup: &mut impl FnMut(&str) -> Option<String>,
     plan: bool,
-) -> anyhow::Result<(String, Decision)> {
+) -> anyhow::Result<(String, Decision, Vec<String>)> {
     let contract = lane.contract()?.under(&code_version()?);
     let runtime = runtime(lane, lookup)?;
     // One step at a time: the ledger read, then nothing else.
@@ -264,14 +272,17 @@ async fn run_lane(
     } else {
         release::select_all(&contract.roles, &ledger)?
     };
-    if let Some(newest) = releases.last() {
-        for month in &newest.skipped_incomplete {
-            println!(
-                "silver-refresh lane={} skipped_incomplete_release={}",
-                lane.id(),
-                crate::hub_provider_release::ProviderMonth::containing(*month).vintage()
-            );
-        }
+    let left_out: Vec<String> = releases
+        .last()
+        .into_iter()
+        .flat_map(|newest| &newest.skipped_incomplete)
+        .map(|month| crate::hub_provider_release::ProviderMonth::containing(*month).vintage())
+        .collect();
+    for month in &left_out {
+        println!(
+            "silver-refresh lane={} skipped_incomplete_release={month}",
+            lane.id()
+        );
     }
     let known: BTreeSet<String> = releases.iter().map(Release::vintage).collect();
     ensure!(
@@ -325,7 +336,7 @@ async fn run_lane(
         let loads = !matches!(decision, Decision::Unchanged(_));
         if loads && plan {
             // A plan names the first release a run would load.
-            return Ok((line, decision));
+            return Ok((line, decision, left_out));
         }
         if loads {
             println!("{line}");
@@ -334,9 +345,10 @@ async fn run_lane(
             held = Some((line, decision));
         }
     }
-    loaded
+    let (line, decision) = loaded
         .or(held)
-        .context("the ledger holds no complete release")
+        .context("the ledger holds no complete release")?;
+    Ok((line, decision, left_out))
 }
 
 /// What becomes of a release older than one the table holds (`held`), `None` for one that is not: set under the ones held
@@ -477,7 +489,7 @@ async fn refresh_land(
     let export = crate::land_use_silver_export::export_command(&contract.export)
         .context("a land lane runs a land export")?;
     let candidates = land::candidates(rule, measured, |name| export.converts_member(name))?;
-    for refused in &candidates.refused {
+    for (_, refused) in &candidates.refused {
         println!("silver-refresh lane={lane} refused_object={refused}");
     }
     let catalog = lakehouse_catalog().await?;
@@ -498,7 +510,9 @@ async fn refresh_land(
             .all(|named| releases.iter().any(|release| release.vintage == *named)),
         "lane {lane}: {PAST_EDITIONS_ENV} names {named:?}, and the ledger holds no complete release of some of them"
     );
+    let mut left_out = Vec::new();
     if let Some(newest) = releases.last() {
+        left_out = land::left_out(newest, &candidates.refused);
         for skipped in &newest.skipped_incomplete {
             println!("silver-refresh lane={lane} skipped_incomplete_release={skipped}");
         }
@@ -557,7 +571,9 @@ async fn refresh_land(
             let line = editions_line(contract.lane, &editions);
             Ok((
                 line.clone(),
-                serde_json::json!({ "line": line, "editions": editions }),
+                serde_json::json!({
+                    "line": line, "editions": editions, "left_out": { (contract.table): left_out },
+                }),
             ))
         }
         LandStep::Export(edition) => {

@@ -176,8 +176,10 @@ class ALaneByEdition(unittest.TestCase):
     def test_the_editions_step_adds_each_new_edition_as_a_partition(self):
         instance = dagster.DagsterInstance.ephemeral()
         instance.add_dynamic_partitions(f"{JOB_ID}_editions", ["20990101"])
-        env, _ = self.run_step(self.edition_lane.editions_key(JOB_ID), {"editions": ["20990101", "20990201"]},
+        env, _ = self.run_step(self.edition_lane.editions_key(JOB_ID),
+                               {"editions": ["20990101", "20990201"], "left_out": {"silver.t": ["20990301 regions=97"]}},
                                instance=instance)
+        self.assertEqual(self.edition_lane.said(instance, JOB_ID, "left_out"), "20990301 regions=97")
         self.assertEqual(env[f"{self.lane['env_prefix']}_STEP"], "editions")
         self.assertEqual(instance.get_dynamic_partitions(f"{JOB_ID}_editions"), ["20990101", "20990201"])
 
