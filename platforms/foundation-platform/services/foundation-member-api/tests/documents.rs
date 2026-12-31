@@ -196,10 +196,13 @@ async fn staff_find_every_paper_one_no_claim_uses_and_one_that_was_never_read() 
         let name = "합성 회원";
         let member_id = member(&rig.admin, "sub-1", name).await?;
         let unopened = member(&rig.admin, "sub-2", name).await?;
-        sqlx::query("UPDATE member.contact_version SET name = 'synthetic' WHERE member_id = $1")
-            .bind(unopened)
-            .execute(&rig.admin)
-            .await?;
+        sqlx::query(
+            "INSERT INTO member.contact_version (contact_id, version, member_id, name) \
+             SELECT contact_id, version + 1, member_id, 'synthetic' FROM member.contact WHERE member_id = $1",
+        )
+        .bind(unopened)
+        .execute(&rig.admin)
+        .await?;
         let gone = member(&rig.admin, "sub-3", name).await?;
         left(&rig.admin, gone).await?;
         rows::paper(&rig.admin, gone, "title_deed", Some("unread")).await?;

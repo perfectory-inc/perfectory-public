@@ -554,7 +554,7 @@ const ROW: &str = "c.claim_id, c.member_id, c.kind, c.registration_number, c.rec
 pub async fn one(reads: &mut PgConnection, claim_id: Uuid) -> sqlx::Result<Option<Row>> {
     sqlx::query_as(&format!(
         "SELECT {ROW} FROM member.claim c \
-         JOIN member.member_current v ON v.member_id = c.member_id AND v.left_at IS NULL WHERE c.claim_id = $1"
+         JOIN member.member v ON v.member_id = c.member_id AND v.left_at IS NULL WHERE c.claim_id = $1"
     ))
     .bind(claim_id)
     .fetch_optional(&mut *reads)
@@ -571,7 +571,7 @@ pub async fn to_ask(conn: &mut PgConnection) -> sqlx::Result<Option<Row>> {
         "UPDATE member.claim c SET ask_again_at = now() \
                 + least(greatest((now() - c.recorded_at) / 2, interval '30 seconds'), interval '10 minutes') \
          WHERE c.claim_id = (SELECT d.claim_id FROM member.claim d \
-              JOIN member.member_current v ON v.member_id = d.member_id AND v.left_at IS NULL \
+              JOIN member.member v ON v.member_id = d.member_id AND v.left_at IS NULL \
               WHERE d.ask_again_at <= now() AND d.state IN ('checking', 'waiting') ORDER BY d.ask_again_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED) \
          RETURNING {ROW}"
     ))
@@ -601,7 +601,7 @@ pub async fn still_asked(tx: &mut PgConnection, claim: &Row) -> sqlx::Result<boo
 pub async fn unanswered_for_a_day(reads: &mut PgConnection) -> sqlx::Result<Vec<(Uuid, Uuid)>> {
     sqlx::query_as(
         "SELECT c.claim_id, c.member_id FROM member.claim c \
-         JOIN member.member_current v ON v.member_id = c.member_id AND v.left_at IS NULL \
+         JOIN member.member v ON v.member_id = c.member_id AND v.left_at IS NULL \
          WHERE c.state = 'checking' AND c.ask_again_at IS NOT NULL AND c.recorded_at < now() - interval '1 day' \
          ORDER BY c.recorded_at LIMIT 100",
     )
@@ -651,7 +651,7 @@ pub async fn undecided(reads: &mut PgConnection, for_the_lane: &[Uuid]) -> sqlx:
 pub async fn late(reads: &mut PgConnection, minutes: i32) -> sqlx::Result<BTreeSet<(Uuid, bool)>> {
     let late: Vec<(Uuid, bool)> = sqlx::query_as(
         "SELECT c.claim_id, c.placed_at IS NOT NULL FROM member.claim c \
-         JOIN member.member_current v ON v.member_id = c.member_id AND v.left_at IS NULL \
+         JOIN member.member v ON v.member_id = c.member_id AND v.left_at IS NULL \
          WHERE c.state = 'checking' AND c.kind = 'business' \
            AND c.recorded_at < now() - make_interval(mins => $1)",
     )
@@ -669,7 +669,7 @@ pub async fn late(reads: &mut PgConnection, minutes: i32) -> sqlx::Result<BTreeS
 pub async fn listed(reads: &mut PgConnection, days: i32) -> sqlx::Result<Vec<Row>> {
     sqlx::query_as(&format!(
         "SELECT {ROW} FROM member.claim c \
-         JOIN member.member_current v ON v.member_id = c.member_id AND v.left_at IS NULL \
+         JOIN member.member v ON v.member_id = c.member_id AND v.left_at IS NULL \
          WHERE c.state = 'checking' AND c.kind = 'brokerage' \
            AND (c.recorded_at < now() - make_interval(days => $1) OR EXISTS ( \
                SELECT FROM member.real_estate_broker_office o WHERE o.retired_by_load_id IS NULL \
