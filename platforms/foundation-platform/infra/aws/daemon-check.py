@@ -1,6 +1,7 @@
-"""What `dagster-daemon liveness-check` asks, without starting Dagster's command line (code-server-check.py): every
-daemon's heartbeat is within Dagster's 30 minutes. Every daemon of one process writes that process's id, so the rows
-of the newest id are the daemons that run now; one a deploy turned off keeps its last row under an older id."""
+"""What `dagster-daemon liveness-check` asks, without starting Dagster's command line, which took one to two seconds of
+CPU every check: every daemon's heartbeat is within Dagster's 30 minutes. Every daemon of one process writes that
+process's id, so the rows of the newest id are the daemons that run now; one a deploy turned off keeps its last row
+under an older id."""
 import os
 
 import psycopg2
