@@ -45,19 +45,13 @@ pub(crate) struct Asked {
     pub(crate) tables: Vec<String>,
 }
 
-/// One table at the new place, as its files there say.
+/// One table at the new place.
 #[derive(Debug, Serialize)]
 struct Copied {
     table: String,
+    /// The file there that is its metadata, which says all the rest of it.
     metadata_location: String,
-    location: String,
-    /// The current schema, as Iceberg writes one.
-    schema: Value,
-    snapshot_id: Option<i64>,
-    /// Its branches and tags.
-    refs: Value,
-    rows: Option<u64>,
-    /// The parts of the metadata that are not what the old catalog says, by their names in Iceberg.
+    /// The parts of that file that are not what the old catalog says, by their names in Iceberg.
     differs: BTreeSet<String>,
     files: usize,
     bytes: u64,
@@ -116,17 +110,8 @@ async fn copy_table(catalog: &dyn Catalog, new: &FileIO, name: &str) -> anyhow::
 
     let metadata_location = table.metadata_location_result()?.to_owned();
     let there = TableMetadata::read_from(new, &metadata_location).await?;
-    let rows = there.current_snapshot().and_then(|snapshot| {
-        let summary = &snapshot.summary().additional_properties;
-        summary.get("total-records")?.parse().ok()
-    });
     Ok(Copied {
         table: name.to_owned(),
-        location: there.location().to_owned(),
-        schema: serde_json::to_value(there.current_schema())?,
-        snapshot_id: there.current_snapshot_id(),
-        refs: serde_json::to_value(&there)?["refs"].take(),
-        rows,
         differs: differing(&there, table.metadata())?,
         metadata_location,
         files: files.len(),
