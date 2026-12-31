@@ -250,7 +250,8 @@ pub(crate) async fn waiting(
     Query(page): Query<PageQuery>,
 ) -> Answer<Json<Page<ConversationReport>>> {
     let rows: Vec<ConversationReport> = sqlx::query_as(&format!(
-        "{REPORT} WHERE d.report_id IS NULL AND ($1::uuid IS NULL OR (r.reported_at, r.report_id) > \
+        "{REPORT} WHERE r.report_id IN (SELECT w.item::uuid FROM member.staff_waiting w \
+             WHERE w.queue = 'conversation_report') AND ($1::uuid IS NULL OR (r.reported_at, r.report_id) > \
              (SELECT a.reported_at, a.report_id FROM member.conversation_report a WHERE a.report_id = $1)) \
          ORDER BY r.reported_at, r.report_id LIMIT $2"
     ))

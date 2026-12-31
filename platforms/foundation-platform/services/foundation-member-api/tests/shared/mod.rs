@@ -1,5 +1,5 @@
 //! Synthetic papers for the tests: pages drawn letter by letter at any angle, a reader that says only what their pixels
-//! still show, a store of papers, the erasure ledger and the members' keys in memory.
+//! still show, a store of papers, a mailbox, the erasure ledger and the members' keys in memory.
 #![allow(dead_code, reason = "each test file takes what it needs")]
 
 pub mod claims;
@@ -13,9 +13,10 @@ use std::{
 };
 
 use async_trait::async_trait;
-use chrono::{TimeDelta, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use foundation_member_api::{
     erasure::{ErasureLedger, Record, Step},
+    inquiry::{Mail, Mailbox},
     papers::{
         open::{self, Opener},
         reader::{TextReader, Word},
@@ -512,5 +513,27 @@ impl TextReader for Reads {
             .iter()
             .find(|sheet| sheet.width == page.width())
             .map(|sheet| sheet.read(&page)))
+    }
+}
+
+/// A mailbox of the synthetic mails `a` and `b`, `b` the newer by a minute.
+pub struct TwoMails;
+
+#[async_trait]
+impl Mailbox for TwoMails {
+    async fn list(&self) -> anyhow::Result<Vec<(DateTime<Utc>, String)>> {
+        Ok(vec![
+            (DateTime::UNIX_EPOCH, "a".to_owned()),
+            (DateTime::UNIX_EPOCH + TimeDelta::minutes(1), "b".to_owned()),
+        ])
+    }
+
+    async fn read(&self, id: &str, _bytes: u64) -> anyhow::Result<Option<Mail>> {
+        Ok(["a", "b"].contains(&id).then(|| Mail {
+            bytes: b"X-SES-Virus-Verdict: PASS\r\nFrom: x@example.test\r\nSubject: s\r\n\r\nhi\r\n"
+                .to_vec(),
+            size: 9,
+            at: DateTime::UNIX_EPOCH,
+        }))
     }
 }

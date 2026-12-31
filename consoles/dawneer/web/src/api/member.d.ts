@@ -1751,6 +1751,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/staff/inquiries/{inquiry_id}/done": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 직원이 메일을 끝냈다고 적거나 되돌린다. 끝낸 메일은 직원을 기다리는 수에서 빠진다. 같은 것을 다시 적으면 바뀌지 않는다. */
+        put: operations["staffInquiryDone"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/staff/listings-under-contract": {
         parameters: {
             query?: never;
@@ -1989,6 +2006,23 @@ export interface paths {
         put?: never;
         /** 직원: 열린 초안의 다음 개정. 앞 개정은 그대로 남는다. */
         post: operations["reviseTermsDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/waiting/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 직원을 기다리는 회원의 일이 목록마다 몇 건이고 언제부터인지. 이 직원이 열 수 있는 목록만 답한다. */
+        get: operations["staffMembersWaiting"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3349,6 +3383,16 @@ export interface components {
             /** @description Its name, as the policy file gives it (`kakao`, `naver`, `google`). */
             name: string;
         };
+        /** @description 메일을 누가 언제 끝냈는지. */
+        InquiryDone: {
+            /**
+             * Format: date-time
+             * @description 끝냈다고 적은 때. 끝내지 않았으면 null.
+             */
+            done_at: string | null;
+            /** @description 끝냈다고 적은 직원의 id. 끝내지 않았으면 null. */
+            done_by_staff_id: string | null;
+        };
         /** @description 회원이 관심 둔 것 하나 (공짱의 찜). 대상은 id 로만 가리키고 이름은 대상의 도메인에서 읽는다. */
         Interest: {
             /**
@@ -3773,6 +3817,11 @@ export interface components {
             memo?: string | null;
             /** @description 무엇을 했나. */
             what: components["schemas"]["DealWork"];
+        };
+        /** @description 메일을 끝냈는지. */
+        NewInquiryDone: {
+            /** @description 끝냈으면 true, 끝낸 것을 되돌리면 false. */
+            done: boolean;
         };
         /** @description 가입: 로그인 토큰의 사람을 회원으로 만든다. */
         NewMember: {
@@ -5002,6 +5051,13 @@ export interface components {
              * @enum {unknown}
              */
             blocked: "virus" | "too_large" | null;
+            /**
+             * Format: date-time
+             * @description 직원이 끝냈다고 적은 때. 끝내지 않았으면 null.
+             */
+            done_at: string | null;
+            /** @description 끝냈다고 적은 직원의 id. 끝내지 않았으면 null. */
+            done_by_staff_id: string | null;
             /** @description 보낸 주소. 없으면 null. */
             from_address: string | null;
             /** @description 보낸 사람이 적은 이름. 없으면 null. */
@@ -5029,6 +5085,13 @@ export interface components {
              * @enum {unknown}
              */
             blocked: "virus" | "too_large" | null;
+            /**
+             * Format: date-time
+             * @description 직원이 끝냈다고 적은 때. 끝내지 않았으면 null.
+             */
+            done_at: string | null;
+            /** @description 끝냈다고 적은 직원의 id. 끝내지 않았으면 null. */
+            done_by_staff_id: string | null;
             /** @description 보낸 주소. 없으면 null. */
             from_address: string | null;
             /** @description 보낸 사람이 적은 이름. 없으면 null. */
@@ -5102,6 +5165,11 @@ export interface components {
             /** @description 중개사무소의 시군구 코드(5자리). 사업자면 뺀다. */
             sigungu_code?: string | null;
         };
+        /**
+         * @description 직원을 기다리는 일의 목록.
+         * @enum {string}
+         */
+        StaffQueue: "claim" | "conversation_report" | "document" | "deal_request" | "inquiry";
         /** @description 직원 콘솔이 알리는 직원의 로그인이나 로그아웃. 누구인지는 토큰이 말한다. */
         StaffSession: {
             /**
@@ -5109,6 +5177,11 @@ export interface components {
              * @enum {unknown}
              */
             event: "sign_in" | "sign_out";
+        };
+        /** @description 직원을 기다리는 일의 수. */
+        StaffWaiting: {
+            /** @description 이 직원이 열 수 있는 목록들. 열 수 있는 것이 없으면 비었다. */
+            queues: components["schemas"]["WaitingQueue"][];
         };
         /** @description 시작한 대화와 쓴 글. */
         StartedConversation: {
@@ -5230,6 +5303,21 @@ export interface components {
          * @enum {string}
          */
         VisitStep: "proposed" | "agreed" | "cancelled";
+        /** @description 목록 하나에서 기다리는 것. */
+        WaitingQueue: {
+            /** @description 목록. */
+            queue: components["schemas"]["StaffQueue"];
+            /**
+             * Format: date-time
+             * @description 가장 오래 기다린 것이 기다리기 시작한 때. 기다리는 것이 없으면 null.
+             */
+            since: string | null;
+            /**
+             * Format: int64
+             * @description 기다리는 수. 그 목록을 끝까지 넘긴 줄의 수와 같다.
+             */
+            waiting: number;
+        };
         /** @description 사업자의 사업장 하나. 사업자등록번호마다 하나다. */
         Workplace: {
             /** @description 사업자등록번호 10자리. */
@@ -10579,7 +10667,7 @@ export interface operations {
     staffDocuments: {
         parameters: {
             query?: {
-                /** @description `attention` 은 볼 것만: 읽지 못함, 일부 못 읽음, 직원이 번호를 가려야 함. 없으면 `attention`, 신청이나 매물을 주면 `all`. */
+                /** @description `attention` 은 볼 것만: 직원이 번호를 가려야 하는 서류와, 기다리는 신청이나 심사 중인 매물에 붙었는데 읽지 못했거나 일부 못 읽은 서류. 없으면 `attention`, 신청이나 매물을 주면 `all`. */
                 show?: "attention" | "all";
                 /** @description 갈래. */
                 kind?: "business_certificate" | "title_deed" | "power_of_attorney" | "seal_certificate" | "other";
@@ -10775,6 +10863,8 @@ export interface operations {
             query?: {
                 /** @description 앞 쪽의 마지막 메일(`next_before`). */
                 before?: string;
+                /** @description `waiting` 은 끝내지 않은 것만. 없으면 `all`. */
+                show?: "waiting" | "all";
             };
             header?: never;
             path?: never;
@@ -10823,6 +10913,48 @@ export interface operations {
                 };
             };
             /** @description 그런 메일이 없거나 보관 기간이 지났다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffInquiryDone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inquiry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewInquiryDone"];
+            };
+        };
+        responses: {
+            /** @description 지금 끝냈는지. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InquiryDone"];
+                };
+            };
+            /** @description 그런 메일이 없거나 보관 기간이 지났다(`no_such_inquiry`). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -11536,6 +11668,35 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffMembersWaiting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 목록마다의 수. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffWaiting"];
+                };
             };
             /** @description 거절이나 실패. `code` 로 가른다. */
             default: {
