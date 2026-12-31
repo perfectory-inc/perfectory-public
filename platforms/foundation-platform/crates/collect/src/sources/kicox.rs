@@ -67,6 +67,10 @@ impl Board for Kicox {
 /// The posts of list page `number`, and how many the page says there are.
 fn page(html: &str, number: u32, page_rows: u32) -> anyhow::Result<Page> {
     let document = Html::parse_document(html);
+    ensure!(
+        document.select(&selector("table.board")?).next().is_some(),
+        "the page is not the list"
+    );
     let (row, link) = (selector("table.board tbody tr")?, selector("td.cont a")?);
     let (date, icon) = (selector("td.b_date")?, selector("img[alt]")?);
     let views = selector(r#"td[data-cell-header="조회"]"#)?;

@@ -327,6 +327,66 @@ async fn every_file_is_stored_once_and_its_line_says_what_became_of_it() -> anyh
 }
 
 #[tokio::test]
+async fn a_page_in_place_of_a_file_is_not_kept_and_its_post_is_asked_again() -> anyhow::Result<()> {
+    let mut rig = Rig::new("ilis", "industrial_complex_notice_detail").await?;
+    let list = json!({"result": {"dataList": [{"ref_seq": 99_001}]}});
+    Mock::given(method("POST"))
+        .and(path("/il/danref/list.do"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&list))
+        .mount(&rig.site)
+        .await;
+    let file = |name: &str| json!({"real_file_name": name, "file_path": "/up/1", "use_yn": "Y"});
+    let post = json!({"result": {"saveFiles": [file("f-login"), file("f-table")]}});
+    let answer = ResponseTemplate::new(200).set_body_json(&post);
+    rig.serve("/il/danref/det.do/99001", answer).await;
+    let login = "\r\n<!DOCTYPE html><html><body><input type=\"password\"></body></html>";
+    let login = ResponseTemplate::new(200).set_body_string(login);
+    // A table of a spreadsheet program is a page by its bytes and a file by what the provider says of it.
+    let table = ResponseTemplate::new(200)
+        .insert_header("content-disposition", "attachment; filename=\"a.xls\"")
+        .set_body_string("<html><table><tr><td>99</td></tr></table></html>");
+    let whole = ResponseTemplate::new(200).set_body_bytes(b"%PDF-1.7 synthetic".to_vec());
+    for (name, answer, times) in [
+        ("f-login", login, 1),
+        ("f-login", whole, 1),
+        ("f-table", table, 2),
+    ] {
+        Mock::given(method("GET"))
+            .and(path("/cmm/file/download"))
+            .and(query_param("real_file_name", name))
+            .respond_with(answer)
+            .up_to_n_times(times)
+            .mount(&rig.site)
+            .await;
+    }
+
+    let mut days = Vec::new();
+    for at in ["2099-01-01T03:00:00Z", "2099-01-02T03:00:00Z"] {
+        let (walked, lines) = rig.run(at).await?;
+        walked?;
+        let files = lines[0]["body"]["result"]["saveFiles"].clone();
+        let became = [0, 1].map(|place: usize| files[place]["store_outcome"].clone());
+        days.push((lines[0]["read_outcome"].clone(), became));
+        let sha256 = files[0]["sha256"].as_str().context("a hash")?;
+        let format = files[0]["media_format"].as_str().context("a format")?;
+        let storage = FileObjectStorage::new(rig.root.path())?;
+        let stored = format!("media/received/sha256/{sha256}.{format}");
+        let stored = storage.read_object_sha256(&stored).await?;
+        assert_eq!(stored.is_some(), at.starts_with("2099-01-02"));
+    }
+    assert_eq!(
+        days,
+        [
+            (json!("incomplete"), [json!("no_file"), json!("stored")]),
+            (json!("read"), [json!("stored"), json!("deduplicated")]),
+        ]
+    );
+    let (_, lines) = rig.run("2099-01-03T03:00:00Z").await?;
+    assert!(lines.is_empty(), "a post read whole is settled");
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_kept_list_lands_when_it_changed_and_a_post_is_asked_again_when_its_row_did(
 ) -> anyhow::Result<()> {
     let mut rig = Rig::new("ilis", "industrial_land_sale_notice_detail").await?;

@@ -37,10 +37,6 @@ const ORIGINAL: &str = "Original";
 /// none, and stored pictures and PDF alone.
 const FILES: &str = "files";
 
-/// How a page of the provider's in place of a file tells itself. `<` alone does not: a file its owner's document guard
-/// wrapped starts with it too, and is kept.
-const PAGE: [&str; 3] = ["<!doctype html", "<html", "<script"];
-
 /// The item that keeps what was stored of `url`.
 fn file_of(url: &str) -> String {
     format!("file {url}")
@@ -320,9 +316,7 @@ impl Media {
             return Ok(Stored::Deduplicated(held));
         }
         let spooled = spool_response(response, cap).await?;
-        let start = String::from_utf8_lossy(&spooled.start).to_ascii_lowercase();
-        let is_no_file = start.is_empty() || PAGE.iter().any(|page| start.contains(page));
-        if spooled.format == MediaFormat::Binary && is_no_file {
+        if spooled.is_no_file() {
             return Ok(Stored::UnknownFormat);
         }
         if is_paper || spooled.format == MediaFormat::Pdf {
