@@ -330,7 +330,7 @@ class UnderPipes(unittest.TestCase):
 
     def test_a_rollback_runs_the_lane_s_command_and_records_nothing_as_built(self):
         prefix = "FOUNDATION_PLATFORM_PARCEL_ENERGY_BY_PNU_SERVING"
-        given = {f"{prefix}_CONFIRM_PUBLISH": "true", f"{prefix}_OUTPUT_STORAGE_DRIVER": "r2",
+        given = {f"{prefix}_CONFIRM_PUBLISH": "true", f"{prefix}_OUTPUT_STORAGE_DRIVER": "s3",
                  f"{prefix}_ROLLBACK_REASON": "a bad bake"}
         # Its ready check failed is what its waiting tick asks for: a held lane then says it is held, a released one
         # bakes, though no input changed. A dry run moved nothing and asks for nothing.

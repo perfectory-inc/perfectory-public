@@ -23,8 +23,8 @@ use std::{
 use anyhow::{bail, ensure, Context as _};
 use foundation_outbox::object_storage::{
     ConditionalWrite, ObjectStorageService as _, ObjectWriteMode, PutObjectRequest,
-    R2ObjectStorage, R2ObjectStorageConfig, ServingFileKind, ServingFileStore, WorkStoreSettings,
-    DEAL_YEARS, FACTORY_POINTS, PARCEL_COPY,
+    R2ObjectStorage, ServingFileKind, ServingFileStore, WorkStoreSettings, DEAL_YEARS,
+    FACTORY_POINTS, PARCEL_COPY,
 };
 use foundation_publisher_by_pnu::{
     building_by_pnu_serving_export::section_packs::numbers,
@@ -55,6 +55,7 @@ use serde_json::{json, Value};
 
 use super::{follow, history, lane_env, PREFIX};
 use crate::{
+    edge_copy,
     gold_versions_support::served_edition,
     kind_versions_build::BOUNDARY_SERVED_BUILD,
     parcel_number_gate::{self, Bundle, Door, Found},
@@ -150,10 +151,12 @@ fn client() -> anyhow::Result<reqwest::Client> {
 /// A store or the catalog does not answer, two doors differ, or the data API did not open the edition: the one in service
 /// stays.
 pub(super) async fn settle(work: &Path) -> anyhow::Result<Step> {
-    let stores = Stores::open()?;
+    let stores = Stores::open().await?;
     let Some(mut held) = stores.edition().await? else {
         return Ok(Step::Nothing);
     };
+    // A run cut between the file and its copy left the tile gateway on the one before.
+    edge_copy::keep(&stores.own, &policy()?.object_key).await?;
     held.drop_next(&stores).await?;
     let catalog = catalog_from_env().await?;
     let releases = history(&catalog, GOLD_PLACE_ID_REGISTRY.table_name).await?;
@@ -554,32 +557,27 @@ impl Map {
 
 /// Where the edition file and the parts of an edition are.
 struct Stores {
-    /// The lakehouse bucket as this lane writes it: its own folders and the edition file.
+    /// The work store: the edition file and every lane's list of its documents.
     own: R2ObjectStorage,
-    /// The same bucket as this lane reads the other lanes' folders.
-    lists: R2ObjectStorage,
     /// The bucket of the map's tiles and their lists, as this lane reads it.
     tiles: R2ObjectStorage,
-    /// The data API's files.
+    /// Where the data API's files are: the work store, under `copies`.
     work: WorkStoreSettings,
     copies: String,
 }
 
 impl Stores {
-    fn open() -> anyhow::Result<Self> {
+    async fn open() -> anyhow::Result<Self> {
+        let work = WorkStoreSettings::from_env()?;
         Ok(Self {
-            own: R2ObjectStorage::from_config(R2ObjectStorageConfig::from_env()?),
-            lists: R2ObjectStorage::from_config(R2ObjectStorageConfig::lakehouse_reader_from_env()?),
+            own: R2ObjectStorage::work_store(&work).await?,
             tiles: R2ObjectStorage::from_config(TileDerivativeR2Config::reader_from_env()?),
-            work: WorkStoreSettings {
-                bucket: lane_env("COPY_STORE")?,
-                region: lane_env("COPY_REGION")?,
-            },
+            work,
             copies: lane_env("COPY_PREFIX")?,
         })
     }
 
-    /// The edition file, from the bucket itself: the gateway's answer may be its hold old. `None` while there is none.
+    /// The edition file, from the store itself: the gateway's answer may be its hold old. `None` while there is none.
     async fn edition(&self) -> anyhow::Result<Option<Held>> {
         let key = &policy()?.object_key;
         if !self.own.object_exists(key).await? {
@@ -590,10 +588,11 @@ impl Stores {
         Ok(Some(Held { file, version }))
     }
 
-    /// Writes the edition file over the version `over`, or where there is none yet: its new version.
+    /// Writes the edition file over the version `over`, or where there is none yet, and the tile gateway's copy of it:
+    /// the file's new version.
     ///
     /// # Errors
-    /// Another run wrote it meanwhile, or the bucket refuses.
+    /// Another run wrote it meanwhile, or a store refuses.
     async fn write(&self, file: &ServingEdition, over: Option<&str>) -> anyhow::Result<String> {
         let key = &policy()?.object_key;
         let body = serde_json::to_vec(file)?;
@@ -620,11 +619,12 @@ impl Stores {
         }
         let (written, version) = self.own.get_object_bytes_and_e_tag(key).await?;
         ensure!(written == body, "another run wrote {key} meanwhile");
+        edge_copy::keep(&self.own, key).await?;
         Ok(version)
     }
 
     async fn has(&self, key: &str) -> anyhow::Result<bool> {
-        Ok(self.lists.object_exists(key).await?)
+        Ok(self.own.object_exists(key).await?)
     }
 
     /// The name of the table `lane`'s list at `key` was baked from and the snapshot it reflects; `None` when there is no
@@ -633,7 +633,7 @@ impl Stores {
         if !self.has(key).await? {
             return Ok(None);
         }
-        let list = ServedManifest::parse(lane, &self.lists.get_object_bytes(key).await?)?;
+        let list = ServedManifest::parse(lane, &self.own.get_object_bytes(key).await?)?;
         let packs = list
             .section_packs
             .with_context(|| format!("{key} serves no section packs"))?;
@@ -810,7 +810,7 @@ async fn unopened(
 pub(super) async fn by_hand() -> anyhow::Result<()> {
     let to = lane_env("EDITION_TO")?;
     let dry_run = settings::one_switch(&format!("{PREFIX}_EDITION_DRY_RUN"))?.unwrap_or(true);
-    let stores = Stores::open()?;
+    let stores = Stores::open().await?;
     let catalog = catalog_from_env().await?;
     let written = match (to.as_str(), stores.edition().await?) {
         (FIRST, None) => {

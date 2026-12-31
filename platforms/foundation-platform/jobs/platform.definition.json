@@ -881,7 +881,7 @@
           "prefix": "serving/",
           "class": "derived",
           "status": "live",
-          "reason": "Gold's published form; serving/industrial_complex/ holds the complex profiles and index"
+          "reason": "Gold's published form; serving/industrial_complex/ holds the complex profiles and index. The by-PNU documents' part is under the same keys in the work store (config/aws-platform.contract.json collect.work_store.prefixes)"
         },
         "tables": {
           "bucket": "foundation-platform-lakehouse-prod",

@@ -87,7 +87,7 @@ def command_of(lane, to, dry_run, reason):
     prefix = f"FOUNDATION_PLATFORM_{name.upper().replace('-', '_')}_BY_PNU_SERVING"
     target = {PREVIOUS: {"ROLLBACK_TO_PREVIOUS_PACK_STATE": "true"}, RELEASE: {"ROLLBACK_RELEASE": "true"}}.get(
         to, {"ROLLBACK_TO_MANIFEST_KEY": to})
-    settings = {"CONFIRM_PUBLISH": "true", "OUTPUT_STORAGE_DRIVER": "r2", "ROLLBACK_DRY_RUN": str(dry_run).lower(),
+    settings = {"CONFIRM_PUBLISH": "true", "OUTPUT_STORAGE_DRIVER": "s3", "ROLLBACK_DRY_RUN": str(dry_run).lower(),
                 "ROLLBACK_REASON": reason, **target}
     return f"rollback-{name}-by-pnu-section-packs", {f"{prefix}_{key}": value for key, value in settings.items()}
 

@@ -1254,19 +1254,16 @@ class ADeclaredRebuild(unittest.TestCase):
         self.assertEqual(source.count("collect_lane.asset_code_version("), 3)
 
 
-class AHandoffLaneGetsTheWorkStore(unittest.TestCase):
-    def test_only_a_lane_naming_a_work_prefix_gets_the_bucket_and_region(self):
+class ALaneWithAPlaceInTheWorkStoreGetsIt(unittest.TestCase):
+    def test_only_such_a_lane_gets_the_bucket_and_region(self):
         platform = collect_lane.contract()
         lanes = platform["collect"]["lanes"]
-        handoff = [lane for lane in lanes.values()
-                   if any(p.startswith("work/") for p in [*lane["write_prefixes"], *lane.get("read_prefixes", [])])]
-        self.assertTrue(handoff)
-        self.assertEqual(collect_lane.work_environment(platform, handoff[0]), {
-            "FOUNDATION_PLATFORM_WORK_BUCKET": platform["collect"]["work_store"]["bucket"],
-            "FOUNDATION_PLATFORM_WORK_REGION": platform["region"],
-        })
-        plain = next(lane for lane in lanes.values() if lane not in handoff)
-        self.assertEqual(collect_lane.work_environment(platform, plain), {})
+        store = {"FOUNDATION_PLATFORM_WORK_BUCKET": platform["collect"]["work_store"]["bucket"],
+                 "FOUNDATION_PLATFORM_WORK_REGION": platform["region"]}
+        # A handoff between two steps, a by-PNU bake's documents, the closed list, a tile lane's pieces.
+        for name in ("silver_refresh_land_ownership", "by_pnu_parcel_energy_bake", "public_closing", "parcel_tile_bake"):
+            self.assertEqual(collect_lane.work_environment(platform, lanes[name]), store, name)
+        self.assertEqual(collect_lane.work_environment(platform, lanes["court_auction_collect"]), {})
 
 
 if __name__ == "__main__":

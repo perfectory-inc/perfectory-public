@@ -22,8 +22,7 @@ use futures_util::{stream, StreamExt};
 use serde::{Deserialize, Serialize};
 
 use crate::by_pnu_gateway_contract::{section_pack_policy, ByPnuLane};
-use crate::by_pnu_serving_store::{local_root, ByPnuServingStore};
-use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
+use crate::by_pnu_serving_store::{ByPnuServingStore, ServingStoreConfig};
 use crate::r2_layout::{by_pnu, by_pnu_packs};
 use foundation_shared_kernel::settings;
 
@@ -88,15 +87,10 @@ pub struct Plan {
 pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
     let env =
         |name: &str| -> anyhow::Result<Option<String>> { Ok(settings::one(&lane.env(name))?) };
-    let output = ProfileStoreConfig::parse(
-        env("OUTPUT_STORAGE_DRIVER")?
-            .unwrap_or_else(|| "local".to_owned())
-            .as_str(),
-        local_root(env("OUTPUT_ROOT")?),
-    )?;
+    let output = ServingStoreConfig::from_env(lane)?;
     let execute =
         env("PACK_RETIRE_EXECUTE")?.is_some_and(|value| value.eq_ignore_ascii_case("true"));
-    let store = ByPnuServingStore::open(lane, &output)?;
+    let store = ByPnuServingStore::open(lane, &output).await?;
     let plan = plan(&store, Utc::now()).await?;
     if execute {
         retire(&store, &plan).await?;
@@ -350,8 +344,7 @@ mod tests {
             &by_pnu_packs::parts_index_key(lane, SECTION, 1)?,
             b"{}",
         )?;
-        let store =
-            ByPnuServingStore::open(lane, &ProfileStoreConfig::Local { root: root.clone() })?;
+        let store = ByPnuServingStore::local(lane, &root)?;
         Ok((root, store))
     }
 

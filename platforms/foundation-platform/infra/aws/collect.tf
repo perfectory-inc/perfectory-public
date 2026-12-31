@@ -22,17 +22,22 @@ locals {
   # The Worker deploys' smoke in CI is one more alias, read-only on the serving monitors' gate samples and nothing else;
   # the edge probe (edge-probe.tf) reads them through it too.
   # The production checks' r2-list is another, read-only on its areas alone (contract checks.r2_list).
-  # A tile lane's tile prefixes (its unit's releases and prefix cache, and the runtime manifest its release writes) are on
+  # A tile lane's tile prefixes (its unit's releases and merges, and the runtime manifest its release writes) are on
   # the tile derivatives bucket; every other lane has none.
   # A by-PNU bake lane may also be minted read-only on the one Basin table its packs still answer from, as the resolver
   # wrote it (basin_reads; infra/aws-lakekeeper/basin.tf); none once Basin is off.
   # Each lane's prefixes, a Silver refresh lane's from its source contract (generated, SSOT item 35).
   lane_prefixes = jsondecode(file("${path.module}/../../config/collect-lane-prefixes.v1.json")).lanes
+  # All a lane writes: a by-PNU bake also its lane's gate sample, which the edge probe reads.
+  lane_writes = { for id, lane in local.collect.lanes : id => concat(local.lane_prefixes[id].write_prefixes,
+    ["${local.collect.state_prefix}${id}/"], lane.command == "run-by-pnu-bake" ? ["${local.gate_samples}${lane.environment.LANE}/"] : []) }
+  # Which of them are in the work store (contract collect.work_store.prefixes), where the run's own role reaches them
+  # (lane_work), and which are on R2.
+  in_work_store = { for prefix in distinct(flatten([values(local.lane_writes), [for lane in values(local.lane_prefixes) : lane.read_prefixes]])) :
+  prefix => anytrue([for stored in local.collect.work_store.prefixes : startswith(prefix, stored)]) }
   vendor_lanes = merge({ for id, lane in local.collect.lanes : id => {
-    # A by-PNU bake also writes its lane's gate sample, which the edge probe reads.
-    write_prefixes = concat(local.lane_prefixes[id].write_prefixes, ["${local.collect.state_prefix}${id}/"],
-    lane.command == "run-by-pnu-bake" ? ["${local.gate_samples}${lane.environment.LANE}/"] : [])
-    read_prefixes      = local.lane_prefixes[id].read_prefixes
+    write_prefixes     = [for prefix in local.lane_writes[id] : prefix if !local.in_work_store[prefix] || contains(local.collect.work_store.copied_to_r2, prefix)]
+    read_prefixes      = [for prefix in local.lane_prefixes[id].read_prefixes : prefix if !local.in_work_store[prefix]]
     tile_prefixes      = try(concat(lane.tiles.r2_prefixes, local.tile_lists), [])
     tile_read_prefixes = id == local.collect.serving_edition_lane ? local.tile_lists : []
     basin_reads        = local.basin_on && lane.command == "run-by-pnu-bake"
@@ -63,12 +68,12 @@ locals {
       read_prefixes  = []
     }
   })
-  # A lane's work/<source>/ prefixes (contract collect.work_store): the ones it writes and the ones it only reads, in the
-  # work store's bucket (work.tf), not on R2.
+  # A lane's prefixes in the work store's bucket (work.tf): the ones it writes, a tile lane's pieces with them, and the
+  # ones it only reads.
   work_bucket = "arn:aws:s3:::${local.contract.collect.work_store.bucket}"
-  lane_work = { for id, prefixes in local.lane_prefixes : id => {
-    write = [for prefix in prefixes.write_prefixes : prefix if startswith(prefix, "work/")]
-    read  = [for prefix in prefixes.read_prefixes : prefix if startswith(prefix, "work/") && !contains(prefixes.write_prefixes, prefix)]
+  lane_work = { for id, lane in local.collect.lanes : id => {
+    write = concat([for prefix in local.lane_writes[id] : prefix if local.in_work_store[prefix]], try([lane.tiles.work_prefix], []))
+    read  = [for prefix in local.lane_prefixes[id].read_prefixes : prefix if local.in_work_store[prefix] && !contains(local.lane_writes[id], prefix)]
   } }
   # Its callers are infra/aws-ci's role perfectory-ci-cloudflare (the Worker deploy's smoke) and the edge probe's Lambda
   # (edge-probe.tf), each of which may invoke this alias alone.
@@ -334,8 +339,44 @@ resource "aws_iam_role" "lane" {
   permissions_boundary = local.workload_boundary
 }
 
+# A lane's places in the work store (work.tf): list, write and delete the prefixes it writes, read the ones it only reads.
+# Its run's role takes this, and the role of the task its command runs in, where it has one (task-lanes.tf).
+data "aws_iam_policy_document" "lane_work" {
+  for_each = local.lane_work
+  dynamic "statement" {
+    for_each = length(concat(each.value.write, each.value.read)) > 0 ? [concat(each.value.write, each.value.read)] : []
+    content {
+      sid       = "ListItsWorkPrefixes"
+      actions   = ["s3:ListBucket"]
+      resources = [local.work_bucket]
+      condition {
+        test     = "StringLike"
+        variable = "s3:prefix"
+        values   = [for prefix in statement.value : "${prefix}*"]
+      }
+    }
+  }
+  dynamic "statement" {
+    for_each = length(each.value.write) > 0 ? [each.value.write] : []
+    content {
+      sid       = "WriteItsWorkPrefixes"
+      actions   = ["s3:AbortMultipartUpload", "s3:DeleteObject", "s3:GetObject", "s3:PutObject"]
+      resources = [for prefix in statement.value : "${local.work_bucket}/${prefix}*"]
+    }
+  }
+  dynamic "statement" {
+    for_each = length(each.value.read) > 0 ? [each.value.read] : []
+    content {
+      sid       = "ReadItsWorkPrefixes"
+      actions   = ["s3:GetObject"]
+      resources = [for prefix in statement.value : "${local.work_bucket}/${prefix}*"]
+    }
+  }
+}
+
 data "aws_iam_policy_document" "lane" {
-  for_each = local.collect.lanes
+  for_each                = local.collect.lanes
+  source_policy_documents = [data.aws_iam_policy_document.lane_work[each.key].json]
   statement {
     sid       = "AskTheVendorForThisLane"
     actions   = ["lambda:InvokeFunction"]
@@ -352,36 +393,6 @@ data "aws_iam_policy_document" "lane" {
       sid       = "ReadItsSourceKeys"
       actions   = ["secretsmanager:GetSecretValue"]
       resources = [for name in statement.value : aws_secretsmanager_secret.source[name].arn]
-    }
-  }
-  # Its handoffs in the work store (work.tf): list, write and delete its own work/ prefixes, read the ones it only reads.
-  dynamic "statement" {
-    for_each = length(concat(local.lane_work[each.key].write, local.lane_work[each.key].read)) > 0 ? [local.lane_work[each.key]] : []
-    content {
-      sid       = "ListItsWorkPrefixes"
-      actions   = ["s3:ListBucket"]
-      resources = [local.work_bucket]
-      condition {
-        test     = "StringLike"
-        variable = "s3:prefix"
-        values   = [for prefix in concat(statement.value.write, statement.value.read) : "${prefix}*"]
-      }
-    }
-  }
-  dynamic "statement" {
-    for_each = length(local.lane_work[each.key].write) > 0 ? [local.lane_work[each.key].write] : []
-    content {
-      sid       = "WriteItsWorkPrefixes"
-      actions   = ["s3:AbortMultipartUpload", "s3:DeleteObject", "s3:GetObject", "s3:PutObject"]
-      resources = [for prefix in statement.value : "${local.work_bucket}/${prefix}*"]
-    }
-  }
-  dynamic "statement" {
-    for_each = length(local.lane_work[each.key].read) > 0 ? [local.lane_work[each.key].read] : []
-    content {
-      sid       = "ReadItsWorkPrefixes"
-      actions   = ["s3:GetObject"]
-      resources = [for prefix in statement.value : "${local.work_bucket}/${prefix}*"]
     }
   }
   # The customer photo copy lane (contract customer_photos.lane): list the copy bucket (customer-photos.tf) and add to

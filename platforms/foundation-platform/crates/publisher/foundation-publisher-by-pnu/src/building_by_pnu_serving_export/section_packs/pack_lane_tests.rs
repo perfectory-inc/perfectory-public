@@ -16,8 +16,7 @@ use super::sections::{PackProvenance, Renderer};
 use super::PackCommand;
 use crate::by_pnu_gateway_contract::ByPnuLane;
 use crate::by_pnu_serving_manifest::ServedManifest;
-use crate::by_pnu_serving_store::ByPnuServingStore;
-use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
+use crate::by_pnu_serving_store::{ByPnuServingStore, ServingStoreConfig};
 use crate::r2_layout::by_pnu;
 
 const SNAPSHOT: &str = "999990000000000001";
@@ -110,10 +109,10 @@ async fn a_pack_only_lane_is_cut_over_without_objects() -> anyhow::Result<()> {
     };
     std::fs::create_dir_all(&dirs.root)?;
     std::fs::create_dir_all(&dirs.work)?;
-    let output = ProfileStoreConfig::Local {
+    let output = ServingStoreConfig::Local {
         root: dirs.root.clone(),
     };
-    let store = ByPnuServingStore::open(lane, &output)?;
+    let store = ByPnuServingStore::local(lane, &dirs.root)?;
     // PNU A holds two buildings: two documents under one PNU, each its own key.
     let rows = vec![
         row(PNU_A, BUILDING_1, 100),
@@ -250,7 +249,7 @@ async fn unit_price_patch_scan_keeps_the_change_set_by_key_2026_10_30() -> anyho
     };
     let config = BakeConfig {
         lane,
-        output: ProfileStoreConfig::Local {
+        output: ServingStoreConfig::Local {
             root: std::env::temp_dir(),
         },
         generation: None,

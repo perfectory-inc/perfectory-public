@@ -1144,12 +1144,13 @@ MAP_EDIT_WRITE_TOKEN = env_name("MAP_EDIT_WRITE_TOKEN")
 
 
 def work_environment(platform, lane):
-    """The work store (contract collect.work_store, W140) for a lane that names a work/ prefix: the S3 bucket in the
-    account's Region its run hands its intermediate files through, reached with its task role (infra/aws collect.tf)."""
+    """The work store for a lane with a place in it (contract collect.work_store.prefixes, a tile lane's
+    tiles.work_prefix): the S3 bucket in the account's Region, reached with its task role (infra/aws collect.tf)."""
+    store = platform["collect"]["work_store"]
     prefixes = [*lane["write_prefixes"], *lane.get("read_prefixes", [])]
-    if not any(prefix.startswith("work/") for prefix in prefixes):
+    if "tiles" not in lane and not any(prefix.startswith(tuple(store["prefixes"])) for prefix in prefixes):
         return {}
-    return {env_name("WORK_BUCKET"): platform["collect"]["work_store"]["bucket"],
+    return {env_name("WORK_BUCKET"): store["bucket"],
             env_name("WORK_REGION"): platform["region"]}
 
 
