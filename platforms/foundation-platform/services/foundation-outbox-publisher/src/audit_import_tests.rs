@@ -211,7 +211,8 @@ fn the_auto_promotion_is_the_system_and_an_unlisted_action_keeps_nothing() {
     );
 }
 
-/// A service's audit event reaches the chain once, through the importer, and its own row is only ever marked chained.
+/// What the services' release before this one wrote reaches the log once, without what a person wrote in it, and its own
+/// row is only ever marked chained.
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_service_s_audit_event_is_chained_once_and_its_row_only_marked(
@@ -225,8 +226,8 @@ async fn a_service_s_audit_event_is_chained_once_and_its_row_only_marked(
                 let id = uuid::Uuid::now_v7();
                 sqlx::query(
                     "SELECT listing.audit($1, now(), $2, $1::text, 'listing.create', 'create', 'unlinked', NULL, \
-                     'synthetic-sub', NULL, true, NULL, 'listing', 'synthetic-listing', NULL, '{}', NULL, NULL, \
-                     NULL, 'succeeded', NULL, NULL)",
+                     'synthetic-sub', NULL, true, NULL, 'listing', 'synthetic-listing', NULL, \
+                     '{\"version\": 1, \"note\": \"합성 글\"}', E'합성\\n글', NULL, NULL, 'succeeded', NULL, NULL)",
                 )
                 .bind(id)
                 .bind(source)
@@ -243,9 +244,12 @@ async fn a_service_s_audit_event_is_chained_once_and_its_row_only_marked(
         assert_eq!(super::chain_service_events(&mut conn).await?, 2);
         assert_eq!(super::chain_service_events(&mut conn).await?, 0);
         let chained: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM audit.event WHERE source = 'listing'")
-                .fetch_one(&admin)
-                .await?;
+            sqlx::query_scalar(
+                "SELECT count(*) FROM audit.event \
+                  WHERE source = 'listing' AND reason IS NULL AND after = '{\"version\": 1}'",
+            )
+            .fetch_one(&admin)
+            .await?;
         assert_eq!(chained, 2);
         let unmarked: i64 =
             sqlx::query_scalar("SELECT count(*) FROM listing.audit_event WHERE chained_at IS NULL")
@@ -259,6 +263,47 @@ async fn a_service_s_audit_event_is_chained_once_and_its_row_only_marked(
             "TRUNCATE listing.audit_event",
         ] {
             assert!(sqlx::query(change).execute(&admin).await.is_err(), "{change}");
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// The services' roles add their own events to the one log, and read, change and remove none.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_service_adds_its_own_events_to_the_log_and_does_nothing_else_there(
+) -> foundation_disposable_database::TestResult {
+    foundation_disposable_database::run_in_production_database("service_audit_door", |admin| async move {
+        for (role, source) in [
+            ("foundation_listing", "listing"),
+            ("foundation_listing_eraser", "erasure"),
+            ("foundation_listing_holder", "standing"),
+            ("foundation_member", "member"),
+            ("foundation_member_erase", "erasure"),
+            ("foundation_member_import", "member_import"),
+        ] {
+            let pool = foundation_disposable_database::login(&admin, role).await?;
+            let event = |door: &str, source: &str| {
+                format!(
+                    "SELECT audit.{door}(gen_random_uuid(), now(), '{source}', gen_random_uuid()::text, 'member.synthetic', \
+                     'access', 'system', NULL, 'synthetic', NULL, false, NULL, 'member', 'synthetic', NULL, NULL, NULL, \
+                     NULL, NULL, 'succeeded', NULL, NULL, 'synthetic-request')"
+                )
+            };
+            sqlx::query(&event("append", source)).execute(&pool).await?;
+            for refused in [
+                event("append", "dawneer"),
+                event("record", source),
+                "SELECT FROM audit.event".to_owned(),
+                "UPDATE audit.event SET reason = NULL".to_owned(),
+                "DELETE FROM audit.event".to_owned(),
+                "TRUNCATE audit.event".to_owned(),
+            ] {
+                let answer = sqlx::query(&refused).execute(&pool).await;
+                let code = answer.as_ref().err().and_then(|error| error.as_database_error()?.code());
+                assert_eq!(code.as_deref(), Some("42501"), "{role}: {refused}: {answer:?}");
+            }
         }
         Ok(())
     })

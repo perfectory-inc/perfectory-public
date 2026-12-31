@@ -108,7 +108,7 @@ async fn a_terms_draft_is_approved_once_nothing_is_left_to_confirm_and_never_cha
             Decided::Recorded(_)
         ));
         let steps: Vec<String> = sqlx::query_scalar(
-            "SELECT action FROM member.audit_event WHERE source = 'member' AND action LIKE 'terms.%' ORDER BY occurred_at, event_id",
+            "SELECT action FROM audit.event WHERE source = 'member' AND action LIKE 'terms.%' ORDER BY occurred_at, event_id",
         )
         .fetch_all(&admin)
         .await?;

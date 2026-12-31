@@ -48,7 +48,7 @@ async fn each_look_at_a_mail_is_one_audit_event_of_ids_and_the_staff_address_alo
         assert_eq!(read["subject"], "s");
         looked(&pool, "s1", "staff.sign_out", "s1", &json!({})).await?;
         let events: Vec<(String, String, String, Value)> = sqlx::query_as(
-            "SELECT action, actor_subject, object_id, after FROM member.audit_event ORDER BY event_id",
+            "SELECT action, actor_subject, object_id, after FROM audit.event ORDER BY event_id",
         )
         .fetch_all(&admin)
         .await?;
@@ -68,7 +68,11 @@ async fn each_look_at_a_mail_is_one_audit_event_of_ids_and_the_staff_address_alo
                     "inquiries",
                     json!({ "inquiry_ids": ["b", "a"], "address": null })
                 ),
-                event("inquiry.read", "a", json!({ "attributes": ["mail"], "address": "192.0.2.7" })),
+                event(
+                    "inquiry.read",
+                    "a",
+                    json!({ "attributes": ["mail"], "address": "192.0.2.7" })
+                ),
                 event("staff.sign_out", "s1", json!({ "address": null })),
             ]
         );

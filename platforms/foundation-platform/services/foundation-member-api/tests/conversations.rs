@@ -939,7 +939,7 @@ async fn a_message_taken_back_is_shut_to_both_sides_and_staff_see_it_once_report
         let large = format!("{one}/photos/{photo_id}?size=large");
         assert_eq!(rig.get(&staff, &large).await?.0, 200);
         let looks: Vec<Value> = sqlx::query_scalar(
-            "SELECT after FROM member.audit_event WHERE action = 'staff.conversation_report_read' ORDER BY event_id",
+            "SELECT after FROM audit.event WHERE action = 'staff.conversation_report_read' ORDER BY event_id",
         )
         .fetch_all(&rig.admin)
         .await?;

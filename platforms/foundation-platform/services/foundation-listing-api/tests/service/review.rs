@@ -62,7 +62,7 @@ async fn a_direct_listing_goes_out_only_on_the_papers_staff_opened() -> TestResu
         assert_eq!(stage.decide(listing, &no_word, None).await?.refused(), (409, "owner_uncovered"));
         let approved = stage.decide(listing, &approve(), Some("확인함")).await?.ok()?;
         assert_eq!(approved["listing"]["listing"]["real_ownership_verified"], true);
-        let said: Value = sqlx::query_scalar("SELECT after FROM listing.audit_event WHERE action = 'listing.approve'")
+        let said: Value = sqlx::query_scalar("SELECT after FROM audit.event WHERE action = 'listing.approve'")
             .fetch_one(&stage.admin)
             .await?;
         assert_eq!(said["owners"], json!(["self"]));
@@ -258,7 +258,7 @@ async fn a_decision_is_on_the_case_as_it_was_read() -> TestResult {
             .ok()?;
         assert!(!stage.sees(As::Guest, listing).await?);
         let looks: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM listing.audit_event WHERE action = 'listing.review_read'",
+            "SELECT count(*) FROM audit.event WHERE action = 'listing.review_read'",
         )
         .fetch_one(&stage.admin)
         .await?;

@@ -22,6 +22,7 @@ use chrono::{DateTime, TimeDelta, Utc};
 use foundation_shared_kernel::settings::non_blank;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use service_shell::audit::{record, By, Event};
 use service_shell::{Caller, MemberEvenSuspended, Problem};
 use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
 use uuid::Uuid;
@@ -652,22 +653,21 @@ async fn restore(tx: &mut PgConnection, member_id: Uuid, leaves: bool) -> sqlx::
     let Some(version) = follow(tx, member_id, leaves).await? else {
         return Ok(false);
     };
-    let event_id = Uuid::now_v7();
-    sqlx::query(
-        "SELECT member.audit($1, now(), 'erasure', $2, $5, 'modify', 'system', NULL, 'erase', \
-         NULL, false, NULL, 'member', $3, NULL, $4, NULL, NULL, NULL, 'succeeded', NULL, NULL)",
-    )
-    .bind(event_id)
-    .bind(event_id.to_string())
-    .bind(member_id.to_string())
-    .bind(json!({ "version": version, "restored": true }))
-    .bind(if leaves {
-        "member.leave"
-    } else {
-        "member.return"
-    })
-    .execute(&mut *tx)
-    .await?;
+    let after = json!({ "version": version, "restored": true });
+    let event = Event {
+        source: "erasure",
+        action: if leaves {
+            "member.leave"
+        } else {
+            "member.return"
+        },
+        operation: "modify",
+        by: By::Program("erase"),
+        to: ("member", &member_id.to_string()),
+        before: None,
+        after: Some(&after),
+    };
+    record(tx, &event).await?;
     Ok(true)
 }
 
@@ -682,19 +682,25 @@ pub struct Order<'a> {
 /// Records `order`'s erasing of `member_id`, if the store knows them: an audit event of source `erasure`. It says no
 /// word of why: such an order has one reason, that they asked, and what is written there stays after they are erased.
 async fn ordered(tx: &mut PgConnection, member_id: Uuid, order: &Order<'_>) -> anyhow::Result<()> {
-    let event_id = Uuid::now_v7();
-    sqlx::query(
-        "SELECT member.audit($1, now(), 'erasure', $2, 'member.erase', 'remove', 'unlinked', NULL, NULL, \
-         $3, false, NULL, 'member', m.member_id::text, NULL, NULL, NULL, NULL, NULL, 'requested', NULL, NULL) \
-         FROM member.member m WHERE m.member_id = $4",
-    )
-    .bind(event_id)
-    .bind(event_id.to_string())
-    .bind(order.by)
-    .bind(member_id)
-    .execute(tx)
-    .await
-    .context("recording who ordered an erasure")?;
+    let known: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT FROM member.member WHERE member_id = $1)")
+            .bind(member_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    if known {
+        let event = Event {
+            source: "erasure",
+            action: "member.erase",
+            operation: "remove",
+            by: By::Order(order.by),
+            to: ("member", &member_id.to_string()),
+            before: None,
+            after: None,
+        };
+        record(tx, &event)
+            .await
+            .context("recording who ordered an erasure")?;
+    }
     Ok(())
 }
 
