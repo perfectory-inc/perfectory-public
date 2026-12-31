@@ -80,4 +80,5 @@ def main():
         print("   ", subprocess.run(["docker", "logs", "--tail", "2", f"api{at}"], capture_output=True, text=True).stdout[-500:].strip())
 
 
-main()
+if __name__ == "__main__":
+    main()
