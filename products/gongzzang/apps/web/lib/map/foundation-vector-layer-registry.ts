@@ -6,8 +6,6 @@ import {
 /** One Foundation v2 layer's stable Mapbox source identity and style contract. */
 export type FoundationVectorLayerDefinition = {
   sourceId: string;
-  /** Absent for a unit served only as static PMTiles: a dynamic source for it fails closed. */
-  dynamicMartinSourceId?: string;
   layerName: string;
   sourceLayer: string;
   promoteId: string;
@@ -17,14 +15,12 @@ export type FoundationVectorLayerDefinition = {
 export const FOUNDATION_VECTOR_LAYER_REGISTRY: Record<string, FoundationVectorLayerDefinition> = {
   parcels: {
     sourceId: "parcels",
-    dynamicMartinSourceId: "parcels",
     layerName: "parcels",
     sourceLayer: "parcels",
     promoteId: "pnu",
   },
   admin: {
     sourceId: "admin",
-    dynamicMartinSourceId: "admin",
     layerName: "admin",
     sourceLayer: "admin",
     promoteId: "administrative_unit_id",
@@ -38,13 +34,11 @@ export const FOUNDATION_VECTOR_LAYER_REGISTRY: Record<string, FoundationVectorLa
   // rejects the manifest outright if the two disagree.
   complex: {
     sourceId: "complex",
-    dynamicMartinSourceId: "complex",
     layerName: "complex",
     sourceLayer: "complex",
     promoteId: "complex_id",
   },
-  // 용도지역지구 규제 구역: baked to static PMTiles only, feature id
-  // `D032:<A1>`.
+  // 용도지역지구 규제 구역: feature id `D032:<A1>`.
   zoning: {
     sourceId: "zoning",
     layerName: "zoning",
@@ -89,12 +83,6 @@ export function validateFoundationVectorManifest(manifest: VectorTileRuntimeMani
     const layerNames = Object.keys(unit.layers);
     if (layerNames.length !== 1 || layerNames[0] !== definition.layerName) {
       throw new Error(`Foundation vector layer contract drift: ${unitName}`);
-    }
-    if (unit.source.kind === "dynamic_postgis") {
-      if (unit.source.martin_source_id !== definition.dynamicMartinSourceId) {
-        throw new Error(`Foundation dynamic Martin source id drift: ${unitName}`);
-      }
-      continue;
     }
     const expectedFilename = `${unitName}-${unit.active_release_id}.pmtiles`;
     const objectFilename = unit.source.pmtiles_object_key.split("/").at(-1);
