@@ -232,6 +232,7 @@ pub(super) struct StaffNames {
 #[utoipa::path(
     get,
     path = "/identity/v1/staff-accounts",
+    operation_id = "listStaffAccounts",
     responses(
         (status = 200, description = "Everybody of the staff and the roles there are", body = StaffAccounts),
     )
@@ -248,6 +249,7 @@ async fn list(caller: Caller<Staff>, State(state): State<AppState>) -> Answer<Js
 #[utoipa::path(
     post,
     path = "/identity/v1/staff-accounts",
+    operation_id = "inviteStaff",
     request_body = InviteStaffRequest,
     responses(
         (status = 200, description = "Let in, or by half: `steps` says which", body = InviteStaffResponse),
@@ -289,6 +291,7 @@ async fn invite(
 #[utoipa::path(
     put,
     path = "/identity/v1/staff-accounts/{user_id}/roles",
+    operation_id = "changeStaffRoles",
     params(("user_id" = String, Path, description = "Their number at the login server")),
     request_body = ChangeStaffRolesRequest,
     responses(
@@ -317,6 +320,7 @@ async fn change_roles(
 #[utoipa::path(
     put,
     path = "/identity/v1/staff-accounts/{user_id}/name",
+    operation_id = "renameStaff",
     params(("user_id" = String, Path, description = "Their number at the login server")),
     request_body = RenameStaffRequest,
     responses(
@@ -344,6 +348,7 @@ async fn rename(
 #[utoipa::path(
     post,
     path = "/identity/v1/staff-accounts/{user_id}/deactivate",
+    operation_id = "deactivateStaff",
     params(("user_id" = String, Path, description = "Their number at the login server")),
     request_body = StaffChangeReason,
     responses(
@@ -367,6 +372,7 @@ async fn deactivate(
 #[utoipa::path(
     post,
     path = "/identity/v1/staff-accounts/{user_id}/password-link",
+    operation_id = "makeStaffPasswordLink",
     params(("user_id" = String, Path, description = "Their number at the login server")),
     request_body = StaffChangeReason,
     responses(
@@ -396,6 +402,7 @@ async fn password_link(
 #[utoipa::path(
     get,
     path = "/identity/v1/staff-names",
+    operation_id = "staffNames",
     params(StaffNamesQuery),
     responses(
         (status = 200, description = "The names, of those let out too", body = StaffNames),
@@ -419,6 +426,7 @@ async fn names(
 #[utoipa::path(
     get,
     path = "/identity/v1/staff/password",
+    operation_id = "staffPasswordChangedAt",
     responses(
         (status = 200, description = "When the caller's own password was last set", body = StaffPassword),
     )
