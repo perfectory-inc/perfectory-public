@@ -3,7 +3,7 @@
 #   api          foundation-listing-api on api_port, from the release's code-location image. Listings it reads from the
 #                store as its own database role; the places they stand on from the data API and the served documents.
 #   cloudflared  the tunnel infra/identity-edge makes, healthy only while connected.
-# The tunnel is the public's one way in; the contract's internal callers reach the port (internal-apis.tf).
+# The tunnel is the public's one way in; the services that call it reach the port (internal-apis.tf).
 
 locals {
   listing_api         = local.contract.listing_api
@@ -229,7 +229,7 @@ resource "aws_ecs_task_definition" "listing_api" {
       ]
       secrets = [
         { name = "PGPASSWORD", valueFrom = "${data.aws_secretsmanager_secret.foundation_listing.arn}:password::" },
-        # Its bearer on the member API's routes only it asks (member-api.tf member_listing_caller).
+        # Its bearer on the member API's routes only it asks when its role's token is not taken (member-api.tf member_listing_caller).
         { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_CALLER", valueFrom = aws_ssm_parameter.member_listing_caller.arn },
         { name = "FOUNDATION_PLATFORM_LISTING_API_OIDC_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:listing_api_audience::" },
         # The staff project, for the console's staff routes alone (contract identity.audiences).
@@ -282,7 +282,7 @@ resource "aws_ecs_service" "listing_api" {
   }
   wait_for_steady_state = true
   # The identity configuration writes the results' <service>_audience its task reads; it runs first.
-  depends_on = [aws_iam_role_policy.listing_api_execution, aws_iam_role_policy.listing_api, terraform_data.identity_config]
+  depends_on = [aws_iam_role_policy.listing_api_execution, aws_iam_role_policy.listing_api, aws_iam_role_policy.member_caller, terraform_data.identity_config]
   # Application Auto Scaling owns the count (autoscaling.tf).
   lifecycle {
     ignore_changes = [desired_count]

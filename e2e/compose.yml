@@ -61,7 +61,7 @@ services:
   edge:
     <<: *service
     image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
-    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "${RUN}/edge.pem:/e2e/edge.pem:ro", "${RUN}/edge.key:/e2e/edge.key:ro", "${RUN}/tax:/e2e/tax:ro"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "${RUN}/edge.pem:/e2e/edge.pem:ro", "${RUN}/edge.key:/e2e/edge.key:ro", "${RUN}/tax:/e2e/tax:ro", "${RUN}/roles:/e2e/roles:ro"]
     environment: { ISSUER_HOST: "${ISSUER_HOST}", API_HOST: "${API_HOST}", WEB_HOST: "${WEB_HOST}", CONSOLE_HOST: "${CONSOLE_HOST}", R2_BUCKET: "${R2_BUCKET}", REGION: "${REGION}", MEMBER_KEYS_BUCKET: "${MEMBER_KEYS_BUCKET}", LEDGER_BUCKET: "${LEDGER_BUCKET}", MEMBER_PAPERS_BUCKET: "${MEMBER_PAPERS_BUCKET}", WORK_BUCKET: "${WORK_BUCKET}" }
     ports: ["127.0.0.1:443:443"]
     networks:
@@ -81,6 +81,8 @@ services:
           - s3.${REGION}.amazonaws.com
           - secretsmanager.${REGION}.amazonaws.com
           - ssm.${REGION}.amazonaws.com
+          - sts.${REGION}.amazonaws.com
+          - roles.${REGION}.amazonaws.com
           - api.cloudflare.com
           - ${MEMBER_KEYS_BUCKET}.s3.${REGION}.amazonaws.com
           - ${LEDGER_BUCKET}.s3.${REGION}.amazonaws.com
@@ -239,6 +241,8 @@ services:
       FOUNDATION_PLATFORM_MEMBER_API_LOOKUP_KEY: ${LOOKUP_KEY:?run.sh sets it}
       FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEYS: s3://${MEMBER_KEYS_BUCKET}/members/
       FOUNDATION_PLATFORM_MEMBER_API_PAPERS: s3://${MEMBER_PAPERS_BUCKET}/papers/
+      FOUNDATION_PLATFORM_MEMBER_API_CALLERS: ${MEMBER_CALLERS:?run.sh sets it}
+      FOUNDATION_PLATFORM_MEMBER_API_CALLERS_ISSUER: https://roles.${REGION}.amazonaws.com
       FOUNDATION_PLATFORM_MEMBER_API_LISTING_CALLER: ${SECRET:?run.sh sets it}
       FOUNDATION_PLATFORM_MEMBER_API_ERASURE_LEDGER: s3://${LEDGER_BUCKET}/erasure/
       FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_URL: http://zitadel:8080
@@ -286,7 +290,9 @@ services:
       FOUNDATION_PLATFORM_LISTING_API_OIDC_AUDIENCE: ${LISTING_API_AUDIENCE:-}
       FOUNDATION_PLATFORM_LISTING_API_STAFF_AUDIENCE: ${PROJECT_ID:-}
       FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_URL: http://member-api:8080
-      FOUNDATION_PLATFORM_LISTING_API_MEMBER_CALLER: ${SECRET:?run.sh sets it}
+      # The member service knows it by its role's token (Caddyfile's STS), found by this key, and not by this secret.
+      AWS_ACCESS_KEY_ID: ${LISTING_ACCESS_KEY:?run.sh sets it}
+      FOUNDATION_PLATFORM_LISTING_API_MEMBER_CALLER: not-the-one-the-member-service-has
       FOUNDATION_PLATFORM_LISTING_API_DATA_API_URL: https://${API_HOST}
       FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR: r2-vend
       FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR_ALIAS: listing_photos
@@ -324,7 +330,10 @@ services:
     <<: *service
     image: e2e-gongzzang-web:local
     environment:
-      <<: *trust
+      <<: [*trust, *aws]
+      # As the listing service's.
+      AWS_ACCESS_KEY_ID: ${WEB_ACCESS_KEY:?run.sh sets it}
+      FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER: not-the-one-the-member-service-has
       HOSTNAME: 0.0.0.0
       PORT: "3000"
       FOUNDATION_PLATFORM_LISTING_API_URL: http://listing-api.e2e.internal:8080
@@ -333,7 +342,6 @@ services:
       ZITADEL_AUDIENCE: ${GONGZZANG_AUDIENCE:-}
       GONGZZANG_LOAD_TOKEN: ${SECRET:?run.sh sets it}
       PGPASSWORD: ${SECRET:?run.sh sets it}
-      FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER: ${SECRET}
       DATABASE_URL: postgres://gongzzang_web@db:5432/${GONGZZANG_DB}?sslmode=verify-full&sslrootcert=/e2e/ca.pem
       DB_POOL_MAX: "2"
       ZITADEL_CLIENT_ID: ${GONGZZANG_CLIENT_ID:-}

@@ -16,7 +16,9 @@ use foundation_shared_kernel::{panics::in_background, settings::non_blank};
 use roster::PgRealEstateBrokerRoster;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use service_shell::{Caller, Identities, Json, MemberEvenSuspended, Problem, SignedIn, Standing};
+use service_shell::{
+    Caller, Identities, Json, MemberEvenSuspended, Problem, Services, SignedIn, Standing,
+};
 use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -874,10 +876,17 @@ pub struct MemberApiSettings {
     /// The member apps' client ids, comma-separated: the only auth requests a sign-in finishes.
     #[arg(long = "sign-in-clients", env = "FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CLIENTS", value_parser = non_blank, requires = "sign_in_token")]
     pub sign_in_clients: Option<String>,
-    /// The secret the product's API sends as its bearer on the sign-in routes.
+    /// Our services that call this one and the role each runs as (`{"<service>": "<role ARN>"}`): those whose
+    /// `service.json` says so (`infra/aws/service-callers.tf`).
+    #[arg(long = "callers", env = "FOUNDATION_PLATFORM_MEMBER_API_CALLERS", value_parser = non_blank)]
+    pub callers: String,
+    /// The issuer of the tokens AWS signs for this account's roles.
+    #[arg(long = "callers-issuer", env = "FOUNDATION_PLATFORM_MEMBER_API_CALLERS_ISSUER", value_parser = non_blank)]
+    pub callers_issuer: String,
+    /// The secret the product's web sends as its bearer on the sign-in routes when it has no role token.
     #[arg(long = "sign-in-caller", env = "FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CALLER", hide_env_values = true, value_parser = non_blank)]
     pub sign_in_caller: String,
-    /// The secret the listing service sends as its bearer on the routes it asks.
+    /// The secret the listing service sends as its bearer on the routes it asks when it has no role token.
     #[arg(long = "listing-caller", env = "FOUNDATION_PLATFORM_MEMBER_API_LISTING_CALLER", hide_env_values = true, value_parser = non_blank)]
     pub listing_caller: String,
     /// Where SES keeps customers' mail (`s3://<bucket>/<prefix>/`).
@@ -977,29 +986,38 @@ fn members_sign_in(
     ))))
 }
 
-/// Who the callers are known by: the two projects' tokens, the store's members and our services' secrets.
+/// This service as our others name it: the one audience of the tokens they show it.
+const AUDIENCE: &str = "member-api";
+
+/// Who the callers are known by: the two projects' tokens, the store's members and our services' roles.
 ///
 /// # Errors
-/// A verifier cannot be built.
+/// A verifier cannot be built, or the callers' roles do not read.
 fn identities(settings: &MemberApiSettings, pool: &PgPool) -> anyhow::Result<Identities> {
-    let verifier = |audience: &str| {
+    let verifier = |issuer: &str, audience: &str| {
         IdentityTokenVerifier::new(
-            &settings.oidc_issuer,
+            issuer,
             audience,
             Duration::from_secs(2),
             Duration::from_secs(5),
         )
         .map_err(|error| anyhow!("the token verifier: {error}"))
     };
+    let issuer = &settings.oidc_issuer;
     Ok(Identities {
-        member_tokens: Some(Arc::new(verifier(&settings.oidc_audience)?)),
-        staff_tokens: Some(Arc::new(verifier(&settings.staff_audience)?)),
+        member_tokens: Some(Arc::new(verifier(issuer, &settings.oidc_audience)?)),
+        staff_tokens: Some(Arc::new(verifier(issuer, &settings.staff_audience)?)),
         members: Some(Arc::new(StoredMembers(pool.clone()))),
-        services: [
-            (GONGZZANG, settings.sign_in_caller.clone()),
-            (LISTING, settings.listing_caller.clone()),
-        ]
-        .into(),
+        services: Some(Arc::new(Services {
+            tokens: Arc::new(verifier(&settings.callers_issuer, AUDIENCE)?),
+            roles: serde_json::from_str(&settings.callers)
+                .context("the calling services' roles do not read")?,
+            secrets: [
+                (GONGZZANG.to_owned(), settings.sign_in_caller.clone()),
+                (LISTING.to_owned(), settings.listing_caller.clone()),
+            ]
+            .into(),
+        })),
     })
 }
 
