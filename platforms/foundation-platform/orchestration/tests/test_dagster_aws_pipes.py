@@ -505,7 +505,7 @@ sys.modules["boto3"] = mock.MagicMock()
 from foundation_dagster import collect_lane, task_lane
 
 
-def collect(job_id, run_id, *_clients, files, task):
+def collect(job_id, run_id, *_clients):
     report = _clients[-1]([sys.executable, os.environ["FAKE_PUBLISHER"]], {})
     if report.failed:
         raise collect_lane.RunFailed(report.failed, report)

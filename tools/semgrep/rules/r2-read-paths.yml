@@ -56,6 +56,9 @@ rules:
       # platform's AWS S3 audit bucket and puts a result under its results/ prefix only, its run role's one grant.
       # The tables' move (orchestration/foundation_dagster/table_move.py, gone with it) reads no R2: it gets each copied
       # table's metadata file from the tables' own AWS S3 bucket, to compare it with what Glue answers.
+      # The task that fetches the files V-World gives only through its own agent (raon_batch.py) reads no R2 and no
+      # object at all: it puts each file into the platform's AWS S3 work store, under its lane's own prefix only, its
+      # task role's one grant, and the lane's own command lands it from there.
       exclude:
         - /platforms/foundation-platform/infra/aws-lakekeeper/probes/
         - /platforms/foundation-platform/orchestration/foundation_dagster/collect_lane.py
@@ -63,6 +66,7 @@ rules:
         - /platforms/foundation-platform/orchestration/foundation_dagster/prod_check.py
         - /platforms/foundation-platform/orchestration/foundation_dagster/privacy.py
         - /platforms/foundation-platform/orchestration/foundation_dagster/table_move.py
+        - /platforms/foundation-platform/services/foundation-provider-acquisition-worker/src/foundation_provider_acquisition/raon_batch.py
     pattern-either:
       - pattern: boto3.client("s3", ...)
       - pattern: boto3.resource("s3", ...)

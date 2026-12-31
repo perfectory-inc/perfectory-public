@@ -15,7 +15,6 @@ import unittest
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 SERVICE = "services/foundation-outbox-publisher/src"
-COLLECTION = "crates/publisher/foundation-publisher-collection/src"
 SILVER = "crates/publisher/foundation-publisher-silver/src"
 CONTRACT = PLATFORM / "config" / "ledger-database.contract.json"
 
@@ -32,9 +31,6 @@ LANE_COMMANDS = {
     "collect-plan": {"crates/collect/src/lane.rs": {"connect", "connect_concurrent"}},
     "collect-files": {"crates/collect/src/lane.rs": {"connect", "connect_concurrent"}},
     # The ILIS address source: its pages one at a time, its ledger writes one step at a time (W123g).
-    # The files run whose files the worker's batch lands, each through a child import-provider-acquisition-landing.
-    "collect-vworld-raon-archives": {"crates/collect/src/lane.rs": {"connect", "connect_concurrent"},
-                                     f"{COLLECTION}/provider_acquisition_import.rs": {"connect"}},
     # A Silver refresh reads the Bronze ledger once, then loads with DuckDB (the HUB titles lane).
     "run-silver-refresh": {f"{SILVER}/remote_lakehouse_job/silver_refresh.rs": {"connect"}},
     # The root switch's loads: each plans its owed objects from the Bronze ledger once a pass
@@ -101,7 +97,6 @@ class EveryLanesPoolIsTheContracts(unittest.TestCase):
         lanes = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))["collect"]["lanes"]
         commands = {lane["command"] for lane in lanes.values()} | {lane["files"]["command"] for lane in lanes.values()
                                                                     if "files" in lane}
-        commands |= {lane["files"]["task"]["command"] for lane in lanes.values() if "task" in lane.get("files", {})}
         self.assertEqual(commands, set(LANE_COMMANDS))
 
     def test_each_lane_s_declared_pool_is_what_its_command_opens(self) -> None:

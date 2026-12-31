@@ -10,6 +10,16 @@ apify-fingerprint-datapoints==0.17.0 \
     # via
     #   browserforge
     #   scrapling
+boto3==1.45.3 \
+    --hash=sha256:44ce64993ebd67427820b4aa902a80e4f7edd46ea53e4748d1847f606eeb9163 \
+    --hash=sha256:814c585630223140830d721bfcf989db9fa508392c72bf13238f9bf370131d26
+    # via -r requirements.in
+botocore==1.45.9 \
+    --hash=sha256:857414935cdea08675fce33a557246af2cacccb30e9f0017347ab8659ea39e0f \
+    --hash=sha256:dba4c1df6fc3ee5e4f718332628146c87f1897877ddfcb733a9de0670ece6973
+    # via
+    #   boto3
+    #   s3transfer
 browserforge==1.2.4 \
     --hash=sha256:05686473793769856ebd3528c69071f5be0e511260993e8b2ba839863711a0c4 \
     --hash=sha256:fb1c14e62ac09de221dcfc73074200269f697596c642cb200ceaab1127a17542
@@ -341,6 +351,10 @@ curl-cffi==0.17.1 \
     --hash=sha256:f8bd3063ff7d1585df91f04ae562fb4d14a7ecb2266636b2e557756d7b432f78 \
     --hash=sha256:ff04c638ce020e3b2925184f83aa7ef8039557b94c0e3dacf39cc6040a59f254
     # via scrapling
+dagster-pipes==1.13.27 \
+    --hash=sha256:71a3bb773828c096e8056867357e03adc7083fcef396970bb2726142c1d6968d \
+    --hash=sha256:8e33fd710c3654cca93ba4b0063f69173bd0d63fcd8d882a563580f45b02702d
+    # via -r requirements.in
 frostwork==0.2.2 \
     --hash=sha256:0e4d32156f366b20c7ffafc0f8d4413ddab9a952f6d990b7429810d9f518532b \
     --hash=sha256:13a84aa5cc734c9f83dad7b4a61e823e91d59acc415255658d629fe8afdefde7 \
@@ -449,6 +463,12 @@ idna==3.22 \
     # via
     #   anyio
     #   requests
+jmespath==1.1.0 \
+    --hash=sha256:472c87d80f36026ae83c6ddd0f1d05d4e510134ed462851fd5f754c8c3cbb88d \
+    --hash=sha256:a5663118de4908c91729bea0acadca56526eb2698e83de10cd116ae0f4e97c64
+    # via
+    #   boto3
+    #   botocore
 lxml==6.2.1 \
     --hash=sha256:0089840a7c503e21c0aa8d460ab2c92086c54205bf2ff77007d14cf14a812c1c \
     --hash=sha256:03208ce61adece89b583a81e2ad3b87d8b3df6a716452bdbac7fb14281d16295 \
@@ -794,10 +814,18 @@ pyee==13.0.1 \
     # via
     #   patchright
     #   playwright
+python-dateutil==4.0.0 \
+    --hash=sha256:a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c \
+    --hash=sha256:d7295ff14fdc0f92f662100bfb6c551d160ca090f2939f1ec5b9794265c03f06
+    # via botocore
 requests==2.34.2 \
     --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0 \
     --hash=sha256:f288924cae4e29463698d6d60bc6a4da69c89185ad1e0bcc4104f584e960b9ed
     # via -r requirements.in
+s3transfer==0.19.5 \
+    --hash=sha256:0b4f8516a5dda809eba31d0838da0222a267363f9d7666fb7f8e03aeed69790f \
+    --hash=sha256:7678443a7355e24cf8ccd23626211aa95080518465c5a89e8b2e74e3989e40bb
+    # via boto3
 scrapling==0.4.11 \
     --hash=sha256:10b781f9214502f293a46048062c4d3c211e9a05a897559f674edcbea1876e56 \
     --hash=sha256:92500fe60b601a52279842fa2505fcddd3954f14f657bd38d7e6ba09f02da947
@@ -814,10 +842,16 @@ typing-extensions==4.16.0 \
     #   frostwork
     #   pyee
     #   scrapling
+tzdata==2026.6 \
+    --hash=sha256:0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec \
+    --hash=sha256:85d2cd9c09f81f0bb29db27759fc83af4f1e620efb814f8c5bf8b4cc4feece6d
+    # via python-dateutil
 urllib3==2.8.1 \
     --hash=sha256:12e17a1ecf5a4b92c85b50e43c624b039033bf0ffadb98f77cd8e53fa57b0435 \
     --hash=sha256:e7d3300530d62cdca7358781619e2d9ec169098e948ec0a2c5bef45b652f6b95
-    # via requests
+    # via
+    #   botocore
+    #   requests
 w3lib==2.6.0 \
     --hash=sha256:821f78cfdeb9e675c736ffe0b874bd1e50e9e02997e675ce046b373c009f27be \
     --hash=sha256:e62ce6b7f845b5e8588223d44e64990673a0fefd6815d6b3f2e6d39bf9ef308c

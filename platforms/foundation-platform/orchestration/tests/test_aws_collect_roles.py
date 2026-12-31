@@ -262,6 +262,9 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
             # (W129, kind_versions_spool_store).
             if lane["command"] == "run-gold-versions":
                 owned |= {f"work/{lane['environment']['BUILD']}/"}
+            # The files its own task brings wait in the lane's work store folder until the lane lands them.
+            if "task" in lane.get("files", {}):
+                owned |= {lane["environment"]["AGENT_PREFIX"]}
             # The industrial-complex profile export writes the profile gateway's objects and the complex index with its
             # history only (W129; W134 2026-12-10: without the index folder every run's HEAD of the index was 403).
             if lane["command"] == "export-industrial-complex-gold-profiles":

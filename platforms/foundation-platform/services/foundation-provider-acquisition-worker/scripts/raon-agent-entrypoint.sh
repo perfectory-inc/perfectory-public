@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# The vendor's RAON K agent in a container of its own (the contract's files.task.agent, W123o): the display and the
-# agent, as the agent's own user, apart from the task's container where the lane runner, the batch and the publisher
-# hold the database URL, the lane's writer pair and the task role's credential URI. The container starts this under
-# `env -i` (the agent's entry_point), so nothing here holds what ECS puts in every container's environment.
+# The vendor's RAON K agent in a container of its own (the contract's files.task.agent): the display and the agent, as the
+# agent's own user, apart from the task's container, which holds the provider's login and the task role's credential URI. The
+# container starts this under `env -i` (the agent's entry_point), so nothing here holds what ECS puts in every container's
+# environment.
 #
 # The agent says when it listens ("[AGENT] Opened http port. : <port>" on its standard output): that output goes to
-# the one directory the two containers share, where raon-batch-entrypoint.sh waits for the line. A stop signal ends the
+# the one directory the two containers share, where raon_batch.py waits for the line. A stop signal ends the
 # display and the agent with status 0: the task's container has ended, and Dagster Pipes fails a run whose task has
 # any container ending otherwise (dagster-aws 0.29.27 PipesECSClient). Either one ending first ends this with its
 # status.

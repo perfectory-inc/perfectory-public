@@ -83,6 +83,8 @@ jobs:
       - name: Generate the declared artifacts
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Room for the build
+        # The one x86 image compiles nothing of ours.
+        if: ${{ !matrix.x86 }}
         run: bash scripts/ci/release-build-runner-room.sh
       - name: Restore pinned release binaries
         uses: ./.github/actions/pinned-cache
