@@ -28,6 +28,7 @@ const ME: SessionInfo = {
   name: "한보기",
   email: "s@example.test",
   roles: ["DealAgent"],
+  can: [],
   csrf: "x",
   gongzzang: "https://site.example.test",
   photos: "https://api.example.test",

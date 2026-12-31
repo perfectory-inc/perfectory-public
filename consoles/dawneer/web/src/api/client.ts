@@ -180,6 +180,8 @@ export interface SessionInfo {
 	email: string;
 	/** The platform project's roles the person holds. */
 	roles: string[];
+	/** What they can do: the names (`operationId`) of the routes that answer them. */
+	can: string[];
 	csrf: string;
 	/** The member site's origin, where a listing's own page is. */
 	gongzzang: string;

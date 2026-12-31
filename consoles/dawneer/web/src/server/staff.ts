@@ -3,6 +3,7 @@ import { once } from "es-toolkit";
 import { cookies } from "next/headers";
 import { Pool } from "pg";
 import type { SessionInfo } from "../api/client";
+import doors from "../api/staff-doors.json";
 import { settings } from "./settings";
 
 const TWELVE_HOURS = 12 * 60 * 60;
@@ -55,16 +56,25 @@ export const staff = once(() => {
   });
 });
 
+/** What a person with these roles can do: the routes of staff whose doors let them in. */
+export function opened(roles: readonly string[]): string[] {
+  return Object.entries<string[]>(doors)
+    .filter(([, open]) => open.length === 0 || open.some((role) => roles.includes(role)))
+    .map(([name]) => name);
+}
+
 /** Who is signed in, as the screens may know it; null for nobody. */
 export async function signedIn(): Promise<SessionInfo | null> {
   const session = await staff().read((await cookies()).get(staff().cookieName)?.value);
   if (!session) return null;
   const { staff_name } = session.claims;
+  const roles = rolesOf(session.claims);
   return {
     sub: session.person,
     name: typeof staff_name === "string" ? staff_name : "",
     email: session.email ?? "",
-    roles: [...rolesOf(session.claims)],
+    roles,
+    can: opened(roles),
     csrf: session.csrf,
     gongzzang: settings().gongzzang,
     photos: settings().photoOrigin,
