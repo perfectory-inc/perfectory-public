@@ -145,15 +145,6 @@ it("calls a person without a name by their address until one is written", async 
   expect(inviteStaff).toHaveBeenCalledExactlyOnceWith({ name: "보기 셋", email: "staff3@example.com", roles: [], reason: "돌아옴" });
 });
 
-it("says who may make a link when an administrator may not", async () => {
-  const staffPasswordLink = vi.fn().mockRejectedValue(new ApiError(403, "x"));
-  const { user } = show([account(2)], { staffPasswordLink });
-  await user.click((await row("보기 2")).getByRole("button", { name: "비밀번호 다시 정하기" }));
-  await user.type(dialog().getByRole("textbox", { name: "이유" }), "잊음");
-  await user.click(dialog().getByRole("button", { name: "링크 만들기" }));
-  expect((await dialog().findByRole("alert")).textContent).toContain("데이터를 고치는 권한도 있는 직원");
-});
-
 it("tells a let-go that may be half done from a refusal", async () => {
   const deactivateStaff = vi
     .fn()

@@ -44,8 +44,8 @@ pub async fn append_in(
             (Some(kind.as_str()), Some(id.as_str()))
         });
     sqlx::query_scalar(
-        "SELECT audit.append($1, $2, $3, $4, $5, $6, $7, $8, $19, NULL, $9, NULL, $10, $11,
-                             $20, $12, $13, $14, $15, $16, $17, $18, $21)",
+        "SELECT audit.append($1, $2, $3, $4, $5, $6, $7, NULL, $8, NULL, $9, NULL, $10, $11,
+                             $12, $13, $14, $15, $16, $17, $18, $19, $20)",
     )
     .bind(event.event_id)
     .bind(event.occurred_at)
@@ -54,10 +54,11 @@ pub async fn append_in(
     .bind(&event.action)
     .bind(&event.operation)
     .bind(&event.actor_kind)
-    .bind(event.actor_staff_id)
+    .bind(&event.actor_subject)
     .bind(event.actor_kind == "staff")
     .bind(&event.object_type)
     .bind(&event.object_id)
+    .bind(&event.before)
     .bind(&event.after)
     .bind(&event.reason)
     .bind(via_kind)
@@ -65,8 +66,6 @@ pub async fn append_in(
     .bind(&event.result)
     .bind(&event.error)
     .bind(event.change_id)
-    .bind(&event.actor_subject)
-    .bind(&event.before)
     .bind(&event.request_id)
     .fetch_one(&mut **tx)
     .await
