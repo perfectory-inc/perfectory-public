@@ -23,4 +23,5 @@ rules:
     patterns:
       - pattern: self.client.$METHOD(...)
       - pattern-not-inside: self.with_catalog_headers(self.client.$METHOD(...))
+      - pattern-not-inside: self.with_catalog_headers(self.client.$METHOD(...).json(...))
       - pattern-not-inside: self.attempt_headers(self.client.$METHOD(...))
