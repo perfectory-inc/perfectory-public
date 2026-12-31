@@ -17,6 +17,8 @@ reads:
     columns: [ownership_kind_code, ownership_kind_name, co_owner_count]
 other_sources: [ledgers]
 functions:
+  day_of: datasets/functions/day_of.sql
+  if_unread: datasets/functions/if_unread.sql
   ownership_kind_name: datasets/functions/ownership_kind_name.sql
 value:
   type: object
