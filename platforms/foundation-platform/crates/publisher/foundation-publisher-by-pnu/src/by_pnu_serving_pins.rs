@@ -32,7 +32,6 @@ use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary};
 use uuid::Uuid;
 
 use crate::by_pnu_gateway_contract::ByPnuLane;
-use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
 
 /// File a local rehearsal store keeps its tags in, at the store root.
 pub const LOCAL_TAGS_FILE: &str = "gold-snapshot-tags.json";
@@ -84,14 +83,14 @@ pub fn tag_order(lane: ByPnuLane, name: &str) -> Option<Uuid> {
 }
 
 impl SnapshotPins {
-    /// The pins that go with the output store: the catalog for R2, a file for a local root.
+    /// The pins that go with the output store: the catalog for the work store, a file for a local root.
     ///
     /// # Errors
     /// Returns an error when the catalog is not configured.
-    pub async fn for_output(output: &ProfileStoreConfig) -> anyhow::Result<Self> {
+    pub async fn for_output(output: &ServingStoreConfig) -> anyhow::Result<Self> {
         Ok(match output {
-            ProfileStoreConfig::Local { root } => Self::LocalFile(root.join(LOCAL_TAGS_FILE)),
-            ProfileStoreConfig::R2 => Self::Catalog(Box::new(
+            ServingStoreConfig::Local { root } => Self::LocalFile(root.join(LOCAL_TAGS_FILE)),
+            ServingStoreConfig::S3 => Self::Catalog(Box::new(
                 foundation_publisher_core::lakehouse_catalog::catalog_from_env()
                     .await
                     .context("the publish pins the reflected Gold snapshot in the catalog")?,

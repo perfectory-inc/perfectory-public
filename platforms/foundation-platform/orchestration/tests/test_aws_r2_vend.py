@@ -281,7 +281,7 @@ class TheStackFeedsTheVendorTheContractsLanes(unittest.TestCase):
         self.assertIn("lanes.json", json.dumps(package))
         self.assertEqual(vend.LANES_FILE.name, "lanes.json")
         lanes = aws_stack.body("local.vendor_lanes")
-        self.assertIn("local.collect.state_prefix", aws_stack.references(lanes))
+        self.assertIn("local.collect.state_prefix", aws_stack.references(aws_stack.body("local.lane_writes")))
         self.assertNotIn("read_tables", json.dumps(lanes))
         # The map's lists of tiles: every tile lane writes them, the one lane that switches the edition reads them.
         lanes = " ".join(lanes.split())
@@ -298,7 +298,8 @@ class TheStackFeedsTheVendorTheContractsLanes(unittest.TestCase):
         self.assertIn('(local.by_pnu_smoke) = { write_prefixes = [] read_prefixes = [local.gate_samples] }', lanes)
         self.assertEqual(aws_stack.body("local.gate_samples"), "control/by-pnu-gate-sample/")
         # Each bake writes its own lane's sample and no other's; the publisher names the key.
-        self.assertIn('lane.command == "run-by-pnu-bake" ? ["${local.gate_samples}${lane.environment.LANE}/"] : []', lanes)
+        self.assertIn('lane.command == "run-by-pnu-bake" ? ["${local.gate_samples}${lane.environment.LANE}/"] : []',
+                      " ".join(aws_stack.body("local.lane_writes").split()))
         layout = (PLATFORM / "crates/publisher/foundation-publisher-core/src/r2_layout/by_pnu.rs").read_text(encoding="utf-8")
         self.assertIn('"control/by-pnu-gate-sample/{}/{published_compact}-{}.json"', layout)
 

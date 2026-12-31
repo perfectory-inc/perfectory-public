@@ -2,7 +2,7 @@
 //! asset's step runs inside the tiles task. A caller (the publisher's tile asset commands) reads the
 //! served rows of one prefix (§10) into a handoff and its summary, then calls these in turn.
 //!
-//! - [`bake_partition`]: one prefix's archive, cached on R2 under the hash of its served rows and the
+//! - [`bake_partition`]: one prefix's archive, kept in the work store under the hash of its served rows and the
 //!   bake recipe (§3): a prefix whose rows and recipe did not move is not baked again. Its own maxzoom
 //!   id gate runs beside it; the ids it served and the ids it allowed to be missing (sub-pixel) are kept
 //!   with the archive for the merge.
@@ -41,7 +41,7 @@ const DOWNLOAD_CHUNK_BYTES: usize = 8 << 20;
 pub struct Partition {
     /// The feature-id prefix (a 시도, or `all` for a unit baked whole).
     pub prefix: String,
-    /// The archive's R2 key; its side files share the stem.
+    /// The archive's key in the work store; its side files share the stem.
     pub key: String,
     /// The served rows the archive holds.
     pub rows: usize,
@@ -93,14 +93,14 @@ fn behind(head: &Head, partitions: &[Partition]) -> Option<String> {
 
 /// The served summaries of `partitions`, as their prefixes' bakes kept them.
 async fn summaries(
-    reader: &R2ObjectStorage,
+    pieces: &R2ObjectStorage,
     partitions: &[Partition],
 ) -> anyhow::Result<Vec<ServedSummary>> {
     let mut out = Vec::with_capacity(partitions.len());
     for partition in partitions {
         let key = summary_key(partition)?;
         out.push(
-            serde_json::from_slice(&reader.get_object_bytes(&key).await?)
+            serde_json::from_slice(&pieces.get_object_bytes(&key).await?)
                 .with_context(|| format!("the served summary {key}"))?,
         );
     }
@@ -277,13 +277,13 @@ fn fresh_work(config: &Config, label: &str) -> anyhow::Result<PathBuf> {
     Ok(work)
 }
 
-/// Bakes the prefix `prefix` from its handoff (`handoff`, `summary`), unless R2 holds its archive.
+/// Bakes the prefix `prefix` from its handoff (`handoff`, `summary`), unless the work store holds its archive.
 /// The archive is named after its rows and the recipe, so a code change that moves neither bakes
 /// nothing again; the lane's code version moves with modules no tile reads.
 ///
 /// # Errors
-/// The handoff, the active release or R2 cannot be read, the bake fails, or its own maxzoom gate
-/// refuses it.
+/// The handoff, the active release or the work store cannot be read, the bake fails, or its own maxzoom
+/// gate refuses it.
 pub async fn bake_partition(
     (prefix, input_version): (&str, &str),
     (handoff, summary): (PathBuf, PathBuf),
@@ -325,9 +325,9 @@ pub async fn bake_partition(
         &work.join("served.csv"),
         &recipe_inputs,
     )?;
-    let (writer, reader) = storage()?;
+    let pieces = pieces().await?;
     let rows = ids.len();
-    let cached = reader.object_exists(&key).await?;
+    let cached = pieces.object_exists(&key).await?;
     if !cached {
         bake_unit(
             &config,
@@ -366,7 +366,7 @@ pub async fn bake_partition(
         // The side files first: the archive's presence says its prefix is whole.
         let ids_file = work.join("ids.bin");
         std::fs::write(&ids_file, ids_bytes(&ids))?;
-        put((&writer, &reader), &sibling(&key, IDS), &ids_file).await?;
+        put((&pieces, &pieces), &sibling(&key, IDS), &ids_file).await?;
         let gate_file = work.join("gate.json");
         std::fs::write(
             &gate_file,
@@ -376,8 +376,8 @@ pub async fn bake_partition(
                 subpixel: gate.subpixel,
             })?,
         )?;
-        put((&writer, &reader), &sibling(&key, GATE), &gate_file).await?;
-        let _ = create_only_upload_and_rehash(&writer, &reader, &archive, &key).await?;
+        put((&pieces, &pieces), &sibling(&key, GATE), &gate_file).await?;
+        let _ = create_only_upload_and_rehash(&pieces, &pieces, &archive, &key).await?;
     }
     if let Err(error) = std::fs::remove_dir_all(&work) {
         tracing::warn!(path = %work.display(), error = %error, "failed to remove the prefix work directory");
@@ -390,7 +390,7 @@ pub async fn bake_partition(
         snapshot: served.canonical_iceberg_snapshot_id.clone(),
         input_version: input_version.to_owned(),
     };
-    put((&writer, &reader), &summary_key(&partition)?, &summary).await?;
+    put((&pieces, &pieces), &summary_key(&partition)?, &summary).await?;
     println!(
         "lakehouse-tile-partition-json {}",
         serde_json::to_string(&partition)?
@@ -403,7 +403,7 @@ pub async fn bake_partition(
 /// one per head, and returns it.
 ///
 /// # Errors
-/// R2 or the active release cannot be read, or the merge fails. A gate that refuses, or a prefix
+/// A store or the active release cannot be read, or the merge fails. A gate that refuses, or a prefix
 /// behind the head, is not an error: the evidence says it.
 #[allow(clippy::too_many_lines)]
 pub async fn merge_partitions(
@@ -471,10 +471,11 @@ async fn gate_merge(
     evidence: &mut MergeEvidence,
 ) -> anyhow::Result<()> {
     let partitions = &evidence.partitions;
+    let pieces = pieces().await?;
     let served = unit_summary(
         &config.unit_key,
         partitions,
-        summaries(reader, partitions).await?,
+        summaries(&pieces, partitions).await?,
         &evidence.snapshot,
     )?;
     let mut hashes = Vec::with_capacity(served.served_row_count);
@@ -482,12 +483,12 @@ async fn gate_merge(
     let mut gates = Vec::with_capacity(partitions.len());
     for partition in partitions {
         hashes.extend(ids_of(
-            &reader
+            &pieces
                 .get_object_bytes(&sibling(&partition.key, IDS))
                 .await?,
         )?);
         let gate: PartitionGate = serde_json::from_slice(
-            &reader
+            &pieces
                 .get_object_bytes(&sibling(&partition.key, GATE))
                 .await?,
         )?;
@@ -516,7 +517,7 @@ async fn gate_merge(
         let mut archives = Vec::with_capacity(partitions.len());
         for partition in partitions {
             let archive = work.join(format!("{}.pmtiles", partition.prefix));
-            download(reader, &partition.key, &archive).await?;
+            download(&pieces, &partition.key, &archive).await?;
             archives.push(archive);
         }
         let (inputs, out) = (archives.clone(), target.clone());
@@ -616,7 +617,7 @@ pub async fn release(evidence_key: &str, run_id: &str) -> anyhow::Result<bool> {
     let served = unit_summary(
         &config.unit_key,
         &evidence.partitions,
-        summaries(&reader, &evidence.partitions).await?,
+        summaries(&pieces().await?, &evidence.partitions).await?,
         &evidence.snapshot,
     )?;
     let pool = ledger_pool::connect(&settings::load::<Database>()?.url).await?;

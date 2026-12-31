@@ -13,8 +13,7 @@ use super::{
 };
 use crate::by_pnu_gateway_contract::{by_pnu_serving_patch_policy, section_pack_policy, ByPnuLane};
 use crate::by_pnu_serving_manifest::{PatchEntry, ServedManifest, ServingManifest};
-use crate::by_pnu_serving_store::ByPnuServingStore;
-use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
+use crate::by_pnu_serving_store::{ByPnuServingStore, ServingStoreConfig};
 use crate::r2_layout::by_pnu;
 
 const PNU_A: &str = "9999900000100000000";
@@ -46,8 +45,7 @@ impl Fixture {
             uuid::Uuid::now_v7()
         ));
         std::fs::create_dir_all(&root)?;
-        let store =
-            ByPnuServingStore::open(lane, &ProfileStoreConfig::Local { root: root.clone() })?;
+        let store = ByPnuServingStore::local(lane, &root)?;
         let fx = Self { lane, root, store };
         for (count, reflected) in [BASE_SNAPSHOT, NEXT_SNAPSHOT, LATER_SNAPSHOT]
             .into_iter()
@@ -101,7 +99,7 @@ impl Fixture {
 
     fn config(&self, target: String) -> RollbackConfig {
         RollbackConfig {
-            output: ProfileStoreConfig::Local {
+            output: ServingStoreConfig::Local {
                 root: self.root.clone(),
             },
             target,

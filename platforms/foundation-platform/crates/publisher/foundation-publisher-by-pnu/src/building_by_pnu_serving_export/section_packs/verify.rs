@@ -24,8 +24,7 @@ use super::expansion::{self, Probe};
 use super::live;
 use super::sections::{self, Renderer};
 use crate::by_pnu_gateway_contract::ByPnuLane;
-use crate::by_pnu_serving_store::{local_root, ByPnuServingStore};
-use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
+use crate::by_pnu_serving_store::{ByPnuServingStore, ServingStoreConfig};
 
 /// The sample a whole lane would yield at the draw's rate: about 200 documents for a 시도 that holds
 /// a twentieth of the lane's, enough that a fault in 2% of them escapes with probability under 2%.
@@ -52,13 +51,8 @@ pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
         "{} must be digits, a 시도's two or a 시군구's five",
         lane.env("PNU_PREFIX")
     );
-    let output = ProfileStoreConfig::parse(
-        env("OUTPUT_STORAGE_DRIVER")?
-            .unwrap_or_else(|| "r2".to_owned())
-            .as_str(),
-        local_root(env("OUTPUT_ROOT")?),
-    )?;
-    let store = ByPnuServingStore::open(lane, &output)?;
+    let output = ServingStoreConfig::from_env(lane)?;
+    let store = ByPnuServingStore::open(lane, &output).await?;
     let base_url = match env("VERIFY_BASE_URL")? {
         Some(url) => url,
         None => format!("https://{}", lane.policy()?.public_hostname),
@@ -89,7 +83,7 @@ pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
 /// The lane serves no packs, or Gold, a pack or the catalog cannot be read.
 pub async fn verify(
     store: &ByPnuServingStore,
-    output: ProfileStoreConfig,
+    output: ServingStoreConfig,
     prefix: &str,
     base_url: &str,
 ) -> anyhow::Result<ServedVsGold> {
