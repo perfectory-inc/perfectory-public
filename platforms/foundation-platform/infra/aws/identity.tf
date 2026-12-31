@@ -642,10 +642,8 @@ resource "aws_ecs_task_definition" "identity" {
       dependsOn       = [module.database_trust.after]
       mountPoints     = [module.database_trust.mount]
       linuxParameters = { initProcessEnabled = true }
-      # Its image holds the one program, whose only probe reads the database too (/debug/ready; v4.23.2 cmd/ready). A copy
-      # is replaced only after 180 seconds of it, so a database that is away for a moment does not take the service along.
-      # Starting that program for one question takes a second of CPU (2026-12-24), so it is asked once a minute.
-      healthCheck      = merge(local.health_check, { command = local.health_commands["zitadel"], interval = 60, timeout = 10, startPeriod = 60, retries = 3 })
+      # The login's health check asks it: its image holds the one program, and starting that to ask took 0.33 seconds of CPU
+      # each time (2026-12-31), more than the rest of what an idle Zitadel uses.
       logConfiguration = local.identity_logs
     },
     {
@@ -670,11 +668,14 @@ resource "aws_ecs_task_definition" "identity" {
         { name = "ZITADEL_SERVICE_USER_TOKEN", valueFrom = "${aws_secretsmanager_secret.identity_tokens.arn}:login::" },
         { name = "ZITADEL_SESSION_COOKIE_SECRET", valueFrom = aws_secretsmanager_secret.identity_login_cookie.arn },
       ]
-      dependsOn       = [{ containerName = "zitadel", condition = "HEALTHY" }]
+      # Stopped before Zitadel, which it calls. It comes up without one and is unhealthy until Zitadel answers.
+      dependsOn       = [{ containerName = "zitadel", condition = "START" }]
       linuxParameters = { initProcessEnabled = true }
-      # Itself only: /ready asks Zitadel, which asks the database. The sign-in proof below walks the rest before traffic.
-      # By the image's own wget: its healthcheck.mjs starts a Node for each question, sixty times the CPU.
-      healthCheck      = merge(local.health_check, { command = local.health_commands["login"], startPeriod = 60 })
+      # Both: /ready asks Zitadel's /debug/ready, which asks the database (v4.23.2 apps/login/src/app/ready/route.ts; the
+      # image's own health check asks it as well). By the image's wget: its healthcheck.mjs starts a Node for each question,
+      # sixty times the CPU. A copy is replaced only after 180 seconds of it, so a database that is away for a moment does
+      # not take the service along.
+      healthCheck      = merge(local.health_check, { command = local.health_commands["login"], interval = 20, timeout = 10, startPeriod = 120, retries = 9 })
       logConfiguration = local.identity_logs
     },
     {

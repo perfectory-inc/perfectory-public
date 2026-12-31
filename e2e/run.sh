@@ -359,6 +359,19 @@ kept="$(rights)"
 
 kept_as "argon2id m=19456,t=2,p=1"  # each member signed in with the old password, which the login server then keeps its own way
 
+echo "== a login server that stopped is seen"
+# By the question AWS asks each copy (infra/aws/identity.tf): a Zitadel that died, one that hangs, and one that comes back,
+# also to a login that came up before it.
+question="$(contract '.ecs.health_checks.login[1:][]')"
+mapfile -t question <<<"$question"
+well() { compose exec -T login "${question[@]}" 2>/dev/null; }
+unwell() { ! well; }
+well
+compose pause zitadel; soon unwell; compose unpause zitadel; soon well
+compose stop --timeout 30 zitadel; soon unwell
+compose restart --timeout 30 login; soon unwell
+compose start zitadel; soon well
+
 echo "== the daily standing run"
 # The secrets the contract lets the run's role read (infra/aws/member-standing.tf), and no other: a run that asks for
 # another is refused, as AWS refuses it.
