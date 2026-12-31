@@ -1,5 +1,6 @@
 import { after, type NextRequest } from "next/server";
 import { note } from "../../../server/services";
+import { forgetting } from "../../../server/signIn";
 import { staff } from "../../../server/staff";
 
 export async function POST(request: NextRequest): Promise<Response> {
@@ -12,7 +13,5 @@ export async function POST(request: NextRequest): Promise<Response> {
   if (opened.state === "open") after(note("sign_out", request, opened.session.accessToken));
   const { location, cookies } = await staff().end(cookie);
   for (const each of cookies) headers.append("set-cookie", each);
-  // What a service let the browser keep, such as a conversation's photos, is not the next person's to open.
-  headers.set("clear-site-data", '"cache"');
-  return Response.json({ end_session_url: location }, { headers });
+  return forgetting(Response.json({ end_session_url: location }, { headers }));
 }

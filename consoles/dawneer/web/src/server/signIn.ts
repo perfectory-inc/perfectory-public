@@ -1,6 +1,13 @@
 import { settings } from "./settings";
 import { staff } from "./staff";
 
+/** `answer`, on which the browser drops what a service let it keep, such as a conversation's photos: the next person at it
+ * is not to open them. */
+export function forgetting(answer: Response): Response {
+  answer.headers.set("clear-site-data", '"cache"');
+  return answer;
+}
+
 /** Sends the browser on, with the cookies it is given. */
 export function sent(to: string, cookies: readonly string[]): Response {
   const headers = new Headers({ location: to, "cache-control": "no-store" });
@@ -22,7 +29,8 @@ function ours(to: string | null): string {
 export async function leave(to: string | null, asked?: readonly string[]): Promise<Response> {
   try {
     const { location, cookies } = await staff().startSignIn({ returnTo: ours(to), askAgain: asked !== undefined });
-    return sent(location, [...(asked ?? []), ...cookies]);
+    // A session that ran out, or was ended elsewhere, had no answer of its own to say it on.
+    return forgetting(sent(location, [...(asked ?? []), ...cookies]));
   } catch (error) {
     console.error("[session] a sign-in could not start:", error);
     return sent("/sign-in-failed", asked ?? []);

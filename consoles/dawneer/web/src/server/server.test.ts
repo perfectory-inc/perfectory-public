@@ -114,7 +114,9 @@ describe("signing in", () => {
   });
 
   it("asks for the staff's organization and the project, and comes back to the page it began at", async () => {
-    const { query } = await begin(await login(ask("/auth/login")));
+    const out = await login(ask("/auth/login"));
+    expect(out.headers.get("clear-site-data")).toBe('"cache"');
+    const { query } = await begin(out);
     expect(query.get("redirect_uri")).toBe(`${ORIGIN}/auth/callback`);
     expect(query.get("scope")?.split(" ")).toEqual(
       expect.arrayContaining(["openid", "offline_access", `urn:zitadel:iam:org:id:${ORG}`, `urn:zitadel:iam:org:project:id:${PROJECT}:aud`]),
@@ -252,7 +254,8 @@ describe("the relay", () => {
     const { cookie } = await signIn();
     expect((await relay(LIST, { cookie })).status).toBe(200);
     issuer.off = true;
-    expect((await relay(LIST, { cookie })).status).toBe(401);
+    const gone = await relay(LIST, { cookie });
+    expect([gone.status, gone.headers.get("clear-site-data")]).toEqual([401, '"cache"']);
     // Gone, not only refused once.
     issuer.off = false;
     expect((await relay(LIST, { cookie })).status).toBe(401);

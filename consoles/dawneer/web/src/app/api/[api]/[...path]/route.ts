@@ -3,6 +3,7 @@ import { asked } from "@perfectory/web-session/again";
 import type { NextRequest } from "next/server";
 import { addressOf } from "../../../../server/relay";
 import { ANSWERS_WITHIN_MS, asStaff } from "../../../../server/services";
+import { forgetting } from "../../../../server/signIn";
 import { staff } from "../../../../server/staff";
 
 /** The largest body relayed: a decision is a few hundred bytes. */
@@ -23,7 +24,7 @@ const refuse = (status: number, error: string) =>
   Response.json({ error }, { status, headers: { "cache-control": "no-store" } });
 
 const CLOSED = {
-  "signed-out": () => refuse(401, "로그인이 끝났습니다. 다시 로그인하세요."),
+  "signed-out": () => forgetting(refuse(401, "로그인이 끝났습니다. 다시 로그인하세요.")),
   "no-role": () => refuse(403, "이 계정에는 권한이 없습니다. 관리자에게 권한을 받으세요."),
   unavailable: () => refuse(503, "로그인을 확인하지 못했습니다. 잠시 뒤 다시 하세요."),
 } satisfies Record<Exclude<Opened["state"], "open">, () => Response>;
