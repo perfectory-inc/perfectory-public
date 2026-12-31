@@ -141,7 +141,6 @@ describe("올릴 수 없을 때", () => {
   });
 
   it.each([
-    [membership("brokerage", { role: "assistant" }), T.why.assistant],
     [membership("brokerage", { standing: "paused" }), T.why.paused],
     [membership("business", { standing: "closed" }), T.why.closed],
   ])("%# 이유를 말하고 물음은 보이지 않아요", async (office, why) => {
@@ -150,6 +149,12 @@ describe("올릴 수 없을 때", () => {
     expect(await asked(why)).toBeTruthy();
     expect(screen.queryByRole("button", { name: T.go.next })).toBeNull();
   });
+});
+
+it("중개보조원도 사무소의 매물을 올려요", async () => {
+  memberships = [membership("brokerage", { role: "assistant" })];
+  begin();
+  expect(await asked(T.step.kind)).toBeTruthy();
 });
 
 describe("신고로 막혔을 때", () => {

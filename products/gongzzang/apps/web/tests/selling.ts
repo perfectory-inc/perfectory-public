@@ -154,11 +154,22 @@ export const held = (
     ...view,
   }) as unknown as MyListing;
 
+/** 회원 서비스가 답하는, 역할마다 할 수 있는 일. */
+const writes = ["write_listings"];
+const answers = [...writes, "take_charge", "answer"];
+const brokers = [...answers, "offer"];
+export const canOf = (kind: string, role: string): readonly string[] => {
+  if (kind === "business") return answers;
+  if (role === "assistant") return writes;
+  return role === "broker" ? brokers : ["manage_people", ...brokers];
+};
+
 export const membership = (
   kind: "brokerage" | "business",
   { role = "representative", standing = "open", id = kind } = {},
 ) => ({
   member_id: "m",
+  can: canOf(kind, role),
   organization: {
     organization_id: id,
     kind,

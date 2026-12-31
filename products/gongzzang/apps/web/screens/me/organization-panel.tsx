@@ -83,7 +83,7 @@ function One({ mine }: { readonly mine: Membership }): React.ReactElement {
   const refusal = useRefusal();
   const wayOut = useWayOut();
   const [asking, setAsking] = useState(false);
-  const { organization, role, joined_at, member_id } = mine;
+  const { organization, role, can, joined_at, member_id } = mine;
   const { kind, organization_id, registration_number, standing, workplaces } = organization;
   const name = organizationName(organization);
   const only = workplaces.length === 1 ? workplaces[0] : undefined;
@@ -167,7 +167,7 @@ function One({ mine }: { readonly mine: Membership }): React.ReactElement {
         />
       </PanelSection>
       <Workplaces of={workplaces} />
-      {kind === "brokerage" && role === "representative" && <People id={organization_id} />}
+      {can.includes("manage_people") && <People id={organization_id} />}
       {kind === "business" && open && <Brokerage />}
       <PanelSection>
         <List>
@@ -225,7 +225,7 @@ function People({ id }: { readonly id: string }): React.ReactElement {
   const role = useTranslations("business.role.brokerage");
   const router = useRouter();
   const people = useQuery(organizationMembersOptions({ path: { organization_id: id } }));
-  const staff = people.data?.filter((person) => person.role !== "representative") ?? [];
+  const staff = people.data?.filter(({ may_be }) => may_be.length > 0) ?? [];
   return (
     <PanelSection
       title={staff.length > 0 ? t("count", { count: staff.length }) : t("title")}

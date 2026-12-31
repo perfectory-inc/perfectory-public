@@ -47,7 +47,7 @@ import {
 } from "./standing";
 import { photosOf, useAct } from "./use-act";
 
-/** 매물 하나. 맡긴 동안이나 중개보조원에게는 읽기만 하는 판이에요. */
+/** 매물 하나. 맡긴 동안에는 읽기만 하는 판이에요. */
 export const Manage = ({ held }: { readonly held: MyListing }): React.ReactElement =>
   held.state.can_edit ? <Change held={held} /> : <Look held={held} />;
 
