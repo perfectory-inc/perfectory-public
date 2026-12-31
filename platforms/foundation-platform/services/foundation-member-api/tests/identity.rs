@@ -12,7 +12,7 @@ use foundation_member_api::erasure::Step;
 use foundation_member_api::identity::{self, Recorded};
 use foundation_member_api::link::Logins;
 use shared::{
-    rows::acting,
+    rows::{self, acting},
     service::{person, sealed, TestVault},
     MemoryLedger,
 };
@@ -95,12 +95,13 @@ async fn a_member_without_a_verification_records_one_and_a_duplicate_joins_its_h
         // Again with another name (a change of name): it is their contact's from now on, and their e-mail stays.
         assert_eq!(named(imported, "synthetic-imported", &[1_u8; 32], "합성 새이름").await?, Recorded::Verified);
         let (contact_id, name, email): (Uuid, Vec<u8>, Vec<u8>) =
-            sqlx::query_as("SELECT contact_id, name, email FROM member.contact_current WHERE member_id = $1")
+            sqlx::query_as("SELECT contact_id, name, email FROM member.contact WHERE member_id = $1")
                 .bind(imported)
                 .fetch_one(&admin)
                 .await?;
         assert_eq!(name, sealed(imported, "name", contact_id, "합성 새이름"));
         assert_eq!(email, b"sealed");
+        assert_eq!(rows::not_the_newest(&admin).await?, 0, "a contact now is its newest version");
         // Everything each verification gave is kept beside the earlier ones.
         let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM member.identity_record WHERE member_id = $1")
             .bind(imported)

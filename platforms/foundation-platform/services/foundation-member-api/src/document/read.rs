@@ -93,7 +93,7 @@ async fn take(state: &AppState) -> sqlx::Result<Option<Taken>> {
          FROM (SELECT q.reading_id, d.document_id, d.member_id, d.kind, d.object_key, s.room, \
                       q.started_at IS NOT NULL AND q.recorded_at < now() - interval '1 hour' AS given_up \
                FROM member.document_reading q JOIN member.document d USING (document_id) \
-               JOIN member.member_current v ON v.member_id = d.member_id AND v.left_at IS NULL \
+               JOIN member.member v ON v.member_id = d.member_id AND v.left_at IS NULL \
                CROSS JOIN LATERAL (SELECT (SELECT coalesce(sum(pages), 0) FROM day) < $1 \
                     AND (SELECT coalesce(sum(pages), 0) FROM day WHERE day.member_id = d.member_id) < $2 AS room) s \
                WHERE q.finished_at IS NULL AND d.stored_at IS NOT NULL \

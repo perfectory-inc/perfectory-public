@@ -333,7 +333,7 @@ pub async fn read_again(reads: &mut PgConnection, document_id: Option<Uuid>) -> 
 pub async fn member_of(reads: &mut PgConnection, document_id: Uuid) -> sqlx::Result<Option<Uuid>> {
     sqlx::query_scalar(
         "SELECT d.member_id FROM member.document d \
-         JOIN member.member_current v ON v.member_id = d.member_id AND v.left_at IS NULL \
+         JOIN member.member v ON v.member_id = d.member_id AND v.left_at IS NULL \
          WHERE d.document_id = $1 AND d.stored_at IS NOT NULL",
     )
     .bind(document_id)

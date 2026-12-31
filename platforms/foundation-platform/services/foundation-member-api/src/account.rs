@@ -282,7 +282,7 @@ async fn joined(
 async fn email_of(state: &AppState, member_id: Uuid) -> anyhow::Result<Option<String>> {
     let held: Option<(Uuid, Vec<u8>)> = sqlx::query_as(
         "SELECT c.contact_id, c.email FROM member.member m \
-         JOIN member.contact_current c ON c.contact_id = m.contact_id \
+         JOIN member.contact c ON c.contact_id = m.contact_id \
          WHERE m.member_id = $1 AND c.email IS NOT NULL",
     )
     .bind(member_id)
