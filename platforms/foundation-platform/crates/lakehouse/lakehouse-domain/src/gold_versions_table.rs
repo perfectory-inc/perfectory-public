@@ -193,24 +193,6 @@ fn versioned_columns(shape: &LakehouseTableContract) -> (Vec<LakehouseColumn>, b
     (columns, digest_added)
 }
 
-/// `table`'s own name, when it is a Gold made from a shape.
-// one-off: until the by-PNU bakes, whose code asks by this name and the next, are built anew.
-#[must_use]
-pub fn versions_of(table: &str) -> Option<&'static str> {
-    gold_versions_tables_outside_the_lanes()
-        .iter()
-        .chain(crate::by_pnu_kind::by_pnu_kind_tables())
-        .find(|gold| gold.table_name == *table)
-        .map(|gold| gold.table_name.as_str())
-}
-
-/// The same answer as [`versions_of`].
-// one-off: until the by-PNU bakes, whose code asks by this name, are built anew.
-#[must_use]
-pub fn replaced_of(table: &str) -> Option<&'static str> {
-    versions_of(table)
-}
-
 /// The shapes of the Golds outside the by-PNU lanes. The parcel boundaries are
 /// read by the parcel tile bake through its handoff (with the geometry handoff). The
 /// unit prices and the parcel profile are their lanes' Golds, which the lanes name as
@@ -223,7 +205,7 @@ pub fn replaced_of(table: &str) -> Option<&'static str> {
 /// and the map-edit fold lane. The search names are read by the search index's sync alone, the
 /// parcels' marker points by the listings' map, and the factories' industries by their file's sync.
 const VERSIONED_OUTSIDE_THE_LANES: &[&LakehouseTableContract] = &[
-    &crate::lakehouse::GOLD_PARCEL_BOUNDARY_SERVED,
+    &crate::lakehouse::GOLD_PARCEL_BOUNDARY,
     &crate::parcel_panel::GOLD_PARCEL_PROFILE,
     &crate::building_panel::GOLD_BUILDING_PROFILE,
     &crate::lakehouse::GOLD_LINEAGE_REVIEW_QUEUE,
@@ -231,9 +213,9 @@ const VERSIONED_OUTSIDE_THE_LANES: &[&LakehouseTableContract] = &[
     &crate::lakehouse::GOLD_PLACE_ID_REGISTRY,
     &crate::lakehouse::GOLD_PLACE_ID_BRIDGE,
     &crate::lakehouse::GOLD_PLACE_NUMBER,
-    &crate::lakehouse::GOLD_COMPLEX_CATALOG,
-    &crate::lakehouse::GOLD_ADMINISTRATIVE_BOUNDARY_SERVED,
-    &crate::lakehouse::GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED,
+    &crate::lakehouse::GOLD_INDUSTRIAL_COMPLEX_PROFILE,
+    &crate::lakehouse::GOLD_ADMINISTRATIVE_BOUNDARY,
+    &crate::lakehouse::GOLD_INDUSTRIAL_COMPLEX_BOUNDARY,
     &crate::search_name::GOLD_SEARCH_NAME,
     &crate::factory_industry::GOLD_FACTORY_INDUSTRY,
     &crate::parcel_marker::GOLD_PARCEL_MARKER,
@@ -433,7 +415,7 @@ mod tests {
             .iter()
             .find(|table| table.table_name == "gold.parcel_boundary")
             .ok_or("the parcel boundaries have no table")?;
-        let stated = crate::lakehouse::GOLD_PARCEL_BOUNDARY_SERVED.columns;
+        let stated = crate::lakehouse::GOLD_PARCEL_BOUNDARY.columns;
         assert!(!stated
             .iter()
             .any(|column| column.name == GOLD_VERSIONS_DIGEST_COLUMN));

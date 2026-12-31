@@ -723,9 +723,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         let path = directory.join(format!("rows-{number}.jsonl"));
         std::fs::write(&path, rows)?;
         let run_id = now.format("%Y%m%dT%H%M%SZ").to_string();
-        lakehouse
-            .append_run(None, &[(COMPLEX_FACTS.as_str(), "", path)], &run_id)
-            .await?;
+        lakehouse.append_run(COMPLEX_FACTS, &path, &run_id).await?;
     }
     let read: usize = outcomes.values().sum();
     let mut summary = json!({
@@ -1133,12 +1131,7 @@ mod tests {
         let path = root.path().join("rows.jsonl");
         std::fs::write(&path, format!("{row}\n"))?;
         let table = contract(COMPLEX_FACTS.as_str())?;
-        let columns: Vec<String> = table
-            .columns
-            .iter()
-            .map(|column| column.name.to_owned())
-            .collect();
-        assert_eq!(stage_run_rows(&stage, table, &columns, &path, "r1")?, 1);
+        assert_eq!(stage_run_rows(&stage, table, &path, "r1")?, 1);
         Ok(())
     }
 

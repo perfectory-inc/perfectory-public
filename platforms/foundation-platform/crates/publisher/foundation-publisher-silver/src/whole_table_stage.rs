@@ -1,10 +1,10 @@
 //! What a whole-table lane gives the shared versions build (revision 2026-11-26).
 //!
 //! A Gold that no PNU keys (the industrial-complex catalog, keyed by its complex) is one partition:
-//! the shared build plans it as it plans every lane (the inputs' pins, a shadow's replaced build, the
-//! base commit), lets the stage read its inputs and build the whole table in one pass, diffs it by the
-//! versions table's current-row key and appends the keys that changed in one commit. The stage knows
-//! nothing of the plan, the diff or the commit; the build knows nothing of the stage's SQL.
+//! the shared build plans it as it plans every lane (the inputs' pins, the base commit), lets the
+//! stage read its inputs and build the whole table in one pass, diffs it by the versions table's
+//! current-row key and appends the keys that changed in one commit. The stage knows nothing of the
+//! plan, the diff or the commit; the build knows nothing of the stage's SQL.
 
 use std::collections::BTreeMap;
 

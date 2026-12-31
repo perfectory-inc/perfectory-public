@@ -444,9 +444,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         let run_id = format!("revision-{revision}");
         let path = directory.join("rows.jsonl");
         std::fs::write(&path, lines(&moves, revision)?)?;
-        lakehouse
-            .append_run(None, &[(table.as_str(), "", path)], &run_id)
-            .await?;
+        lakehouse.append_run(table, &path, &run_id).await?;
     }
     let closed = after(closed, &moves, revision);
     // While nothing is closed too: where there is no file, the documents' door stays shut.
@@ -681,24 +679,13 @@ mod tests {
     fn the_rows_of_a_move_are_the_tables_and_the_last_of_a_thing_stands() -> anyhow::Result<()> {
         let root = tempfile::tempdir()?;
         let stage = DuckDbParquetStage::open(&root.path().join("stage"))?;
-        let columns: Vec<String> = SILVER_PUBLIC_CLOSING
-            .columns
-            .iter()
-            .map(|column| column.name.to_owned())
-            .collect();
         let [case, document, file] = sale()?;
         let path = root.path().join("rows.jsonl");
         let closing = BTreeMap::from([(case, CLOSED), (document, CLOSED), (file.clone(), CLOSED)]);
         let opening = BTreeMap::from([(file, OPENED)]);
         std::fs::write(&path, lines(&closing, 1)? + &lines(&opening, 2)?)?;
         assert_eq!(
-            stage_run_rows(
-                &stage,
-                &SILVER_PUBLIC_CLOSING,
-                &columns,
-                &path,
-                "revision-1"
-            )?,
+            stage_run_rows(&stage, &SILVER_PUBLIC_CLOSING, &path, "revision-1")?,
             4
         );
         let rows = "(SELECT * FROM id_run_rows)";

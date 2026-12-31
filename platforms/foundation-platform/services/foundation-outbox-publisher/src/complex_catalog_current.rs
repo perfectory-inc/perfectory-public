@@ -5,13 +5,13 @@
 //! the frozen snapshot reader (open question 1: both move to `DuckDB` together with
 //! that reader's removal), and take its current rows here, once.
 
-use lakehouse_domain::GOLD_COMPLEX_CATALOG;
+use lakehouse_domain::GOLD_INDUSTRIAL_COMPLEX_PROFILE;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 
 use crate::gold_versions_support::contract;
 
 /// The table the catalog is read from.
-pub(crate) const CATALOG_VERSIONS: &str = "gold.industrial_complex_profile";
+pub(crate) const CATALOG_VERSIONS: &str = GOLD_INDUSTRIAL_COMPLEX_PROFILE.table_name.as_str();
 
 /// The current rows among `rows` (a snapshot of [`CATALOG_VERSIONS`]), each with only the columns
 /// that say something of the complex: the row digest, the version and the removal marker a commit
@@ -23,7 +23,7 @@ pub(crate) fn current_rows(
     Ok(current
         .into_iter()
         .map(|row| {
-            GOLD_COMPLEX_CATALOG
+            GOLD_INDUSTRIAL_COMPLEX_PROFILE
                 .columns
                 .iter()
                 .filter_map(|column| {

@@ -311,13 +311,6 @@ pub trait KindVersionsStage: Sync {
     fn ranged_reads(&self) -> Vec<RangedRead> {
         Vec::new()
     }
-    /// The edition the replaced table's build served, read from its rows when that build records
-    /// none (a shadow builds the same edition): one text value over `@rows@`, the build's rows. The
-    /// served boundaries' source rows carry it. `None` by default: the build's recorded edition, else
-    /// the served one.
-    fn replaced_edition_sql(&self) -> Option<&'static str> {
-        None
-    }
     /// Leaves an empty `built`, the table [`Self::build`] inserts into.
     ///
     /// # Errors

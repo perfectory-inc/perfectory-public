@@ -1,10 +1,7 @@
 //! What the lanes that read documents share of the lakehouse: each table at the head it is read
 //! at, and a run's rows appended in one commit.
 
-use std::{
-    path::{Path, PathBuf},
-    sync::Mutex,
-};
+use std::{path::Path, sync::Mutex};
 
 use anyhow::Context;
 use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
@@ -89,37 +86,27 @@ impl Lakehouse {
             .collect()
     }
 
-    /// Appends the run's file of each `(table, _, file)` in order, one commit a table. A run a table
-    /// already records is not appended again.
-    // one-off: until `media_paper_check` next moves, its call keeps the shape of the time an extraction
-    // contract named the columns (`None`, `""`).
+    /// Appends the run's file of `table` in one commit. A run the table already records is not appended again.
     pub(crate) async fn append_run(
         &self,
-        _extraction: Option<&Value>,
-        outputs: &[(&str, &str, PathBuf)],
+        table: lakehouse_domain::TableName,
+        path: &Path,
         run_id: &str,
     ) -> anyhow::Result<()> {
-        for (table, _, path) in outputs {
-            let table = contract(table)?;
-            let columns: Vec<String> = table
-                .columns
-                .iter()
-                .map(|column| column.name.to_owned())
-                .collect();
-            if stage_run_rows(&*locked(&self.stage)?, table, &columns, path, run_id)? == 0 {
-                continue;
-            }
-            let mut pass = TablePass::open(
-                &self.catalog,
-                Some(&self.committer),
-                &self.stage,
-                table,
-                false,
-            )
-            .await?;
-            pass.add(&self.stage, &[run_id.to_owned()], Some("id_run_rows"))?;
-            pass.commit(&self.committer, &self.stage).await?;
+        let table = contract(table.as_str())?;
+        if stage_run_rows(&*locked(&self.stage)?, table, path, run_id)? == 0 {
+            return Ok(());
         }
+        let mut pass = TablePass::open(
+            &self.catalog,
+            Some(&self.committer),
+            &self.stage,
+            table,
+            false,
+        )
+        .await?;
+        pass.add(&self.stage, &[run_id.to_owned()], Some("id_run_rows"))?;
+        pass.commit(&self.committer, &self.stage).await?;
         Ok(())
     }
 }

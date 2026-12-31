@@ -211,7 +211,7 @@ pub const GOLD_MAP_EDIT_STALE: LakehouseTableContract = LakehouseTableContract {
     },
 };
 
-pub(super) const GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED_COLUMNS: &[LakehouseColumn] = &[
+pub(super) const GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_COLUMNS: &[LakehouseColumn] = &[
     LakehouseColumn {
         name: "complex_id",
         logical_type: "string",
@@ -271,29 +271,28 @@ pub(super) const GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED_COLUMNS: &[LakehouseCol
 ];
 
 /// Gold projection of industrial complex boundaries, a complex's parts among them: current official Silver boundaries with every ledgered admin edit applied.
-pub const GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED: LakehouseTableContract =
-    LakehouseTableContract {
-        table_name: crate::TableName::new("gold.industrial_complex_boundary"),
-        layer: LakehouseLayer::Gold,
-        physical_format: LakehousePhysicalFormat::Parquet,
-        serving_role: LakehouseServingRole::Projection,
-        current_row_predicate: None,
-        row_versions: LakehouseRowVersions::Replaced {
-            key: LakehouseRowKey::Columns(&["complex_id"]),
-        },
-        columns: GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED_COLUMNS,
-        partition_spec: &[],
-        sort_order: &["complex_id"],
-        write_distribution: LakehouseWriteDistribution::Hash,
-        quality_gates: &[
-            "geometry_srid = 5186",
-            "one row per complex_id",
-            "origin is source or edit",
-            "geometry_checksum_sha256 is 64 lowercase hex",
-        ],
-        // silver.industrial_complex_boundary 와 silver.map_edit_ledger 에서 파생.
-        load: LakehouseLoadUnit::Derived,
-    };
+pub const GOLD_INDUSTRIAL_COMPLEX_BOUNDARY: LakehouseTableContract = LakehouseTableContract {
+    table_name: crate::TableName::new("gold.industrial_complex_boundary"),
+    layer: LakehouseLayer::Gold,
+    physical_format: LakehousePhysicalFormat::Parquet,
+    serving_role: LakehouseServingRole::Projection,
+    current_row_predicate: None,
+    row_versions: LakehouseRowVersions::Replaced {
+        key: LakehouseRowKey::Columns(&["complex_id"]),
+    },
+    columns: GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_COLUMNS,
+    partition_spec: &[],
+    sort_order: &["complex_id"],
+    write_distribution: LakehouseWriteDistribution::Hash,
+    quality_gates: &[
+        "geometry_srid = 5186",
+        "one row per complex_id",
+        "origin is source or edit",
+        "geometry_checksum_sha256 is 64 lowercase hex",
+    ],
+    // silver.industrial_complex_boundary 와 silver.map_edit_ledger 에서 파생.
+    load: LakehouseLoadUnit::Derived,
+};
 
 pub(super) const SILVER_ADMINISTRATIVE_BOUNDARIES_COLUMNS: &[LakehouseColumn] = &[
     LakehouseColumn {
@@ -392,7 +391,7 @@ pub const SILVER_ADMINISTRATIVE_BOUNDARIES: LakehouseTableContract = LakehouseTa
     },
 };
 
-pub(super) const GOLD_ADMINISTRATIVE_BOUNDARY_SERVED_COLUMNS: &[LakehouseColumn] = &[
+pub(super) const GOLD_ADMINISTRATIVE_BOUNDARY_COLUMNS: &[LakehouseColumn] = &[
     LakehouseColumn {
         name: "administrative_unit_id",
         logical_type: "string",
@@ -457,7 +456,7 @@ pub(super) const GOLD_ADMINISTRATIVE_BOUNDARY_SERVED_COLUMNS: &[LakehouseColumn]
 
 /// The administrative boundaries exactly as they are tiled: the newest Silver snapshot with every
 /// ledgered `admin` edit applied.
-pub const GOLD_ADMINISTRATIVE_BOUNDARY_SERVED: LakehouseTableContract = LakehouseTableContract {
+pub const GOLD_ADMINISTRATIVE_BOUNDARY: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("gold.administrative_boundary"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
@@ -466,7 +465,7 @@ pub const GOLD_ADMINISTRATIVE_BOUNDARY_SERVED: LakehouseTableContract = Lakehous
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["administrative_unit_id"]),
     },
-    columns: GOLD_ADMINISTRATIVE_BOUNDARY_SERVED_COLUMNS,
+    columns: GOLD_ADMINISTRATIVE_BOUNDARY_COLUMNS,
     partition_spec: &[],
     sort_order: &["administrative_unit_id"],
     write_distribution: LakehouseWriteDistribution::Hash,
@@ -481,7 +480,7 @@ pub const GOLD_ADMINISTRATIVE_BOUNDARY_SERVED: LakehouseTableContract = Lakehous
     load: LakehouseLoadUnit::Derived,
 };
 
-pub(super) const GOLD_PARCEL_BOUNDARY_SERVED_COLUMNS: &[LakehouseColumn] = &[
+pub(super) const GOLD_PARCEL_BOUNDARY_COLUMNS: &[LakehouseColumn] = &[
     // Null only on the rows written before the table was kept per place.
     LakehouseColumn {
         name: "place_id",
@@ -544,7 +543,7 @@ pub(super) const GOLD_PARCEL_BOUNDARY_SERVED_COLUMNS: &[LakehouseColumn] = &[
 
 /// The parcel boundaries exactly as they are tiled: one Silver `source_snapshot_id` with every
 /// ledgered `parcels` edit applied.
-pub const GOLD_PARCEL_BOUNDARY_SERVED: LakehouseTableContract = LakehouseTableContract {
+pub const GOLD_PARCEL_BOUNDARY: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("gold.parcel_boundary"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
@@ -553,7 +552,7 @@ pub const GOLD_PARCEL_BOUNDARY_SERVED: LakehouseTableContract = LakehouseTableCo
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["pnu"]),
     },
-    columns: GOLD_PARCEL_BOUNDARY_SERVED_COLUMNS,
+    columns: GOLD_PARCEL_BOUNDARY_COLUMNS,
     partition_spec: &[],
     sort_order: &["pnu"],
     write_distribution: LakehouseWriteDistribution::Hash,

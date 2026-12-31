@@ -30,26 +30,22 @@ pub(super) struct Follows {
 /// # Errors
 /// A `pins_from` that is not well formed, or names a Gold no lane bakes.
 pub(super) fn follows(lane: ByPnuLane) -> anyhow::Result<Option<Follows>> {
-    let Some(replaced) = lakehouse_domain::replaced_of(lane.gold().table_name.as_str()) else {
-        return Ok(None);
-    };
+    let table = lane.gold().table_name;
     let contract: Value = serde_json::from_str(REBUILD_CONTRACT)?;
-    let from = &contract["tables"][replaced]["pins_from"];
+    let from = &contract["tables"][table.as_str()]["pins_from"];
     if from.is_null() {
         return Ok(None);
     }
     let host = from["gold_table"]
         .as_str()
-        .with_context(|| format!("the pins_from of {replaced} names no gold_table"))?;
-    let followed = lakehouse_domain::versions_of(host)
-        .with_context(|| format!("{host}, which {replaced} pins to, has no versions table"))?;
+        .with_context(|| format!("the pins_from of {table} names no gold_table"))?;
     let lane = ByPnuLane::all()?
         .into_iter()
-        .find(|other| other.gold().table_name == followed)
-        .with_context(|| format!("no lane bakes {followed}, which {replaced} pins to"))?;
+        .find(|other| other.gold().table_name == host)
+        .with_context(|| format!("no lane bakes {host}, which {table} pins to"))?;
     let inputs = from["inputs"]
         .as_array()
-        .with_context(|| format!("the pins_from of {replaced} names no inputs"))?
+        .with_context(|| format!("the pins_from of {table} names no inputs"))?
         .iter()
         .map(|input| {
             input
@@ -60,7 +56,7 @@ pub(super) fn follows(lane: ByPnuLane) -> anyhow::Result<Option<Follows>> {
         .collect::<anyhow::Result<Vec<_>>>()?;
     ensure!(
         !inputs.is_empty(),
-        "the pins_from of {replaced} names no inputs"
+        "the pins_from of {table} names no inputs"
     );
     Ok(Some(Follows { lane, inputs }))
 }

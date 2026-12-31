@@ -252,8 +252,8 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         &extraction,
     )?)?;
     let directory = PathBuf::from(setting("WORK_ROOT")?);
-    let table = SILVER_MEDIA_PAPER_CHECK.table_name.as_str();
-    let lakehouse = Lakehouse::open(&directory, &[table]).await?;
+    let table = SILVER_MEDIA_PAPER_CHECK.table_name;
+    let lakehouse = Lakehouse::open(&directory, &[table.as_str()]).await?;
 
     let mut at = HashMap::new();
     for contract in TABLES {
@@ -334,9 +334,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         let path = directory.join(format!("rows-{number}.jsonl"));
         std::fs::write(&path, rows)?;
         let run_id = now.format("%Y%m%dT%H%M%SZ").to_string();
-        lakehouse
-            .append_run(None, &[(table, "", path)], &run_id)
-            .await?;
+        lakehouse.append_run(table, &path, &run_id).await?;
     }
     let read: usize = outcomes.values().sum();
     let mut summary = json!({
@@ -491,13 +489,8 @@ mod tests {
                 row(json!({"outcome": "withheld", "page_count": 3, "scan_count": 0})),
             ),
         )?;
-        let columns: Vec<String> = SILVER_MEDIA_PAPER_CHECK
-            .columns
-            .iter()
-            .map(|column| column.name.to_owned())
-            .collect();
         assert_eq!(
-            stage_run_rows(&stage, &SILVER_MEDIA_PAPER_CHECK, &columns, &path, "r1")?,
+            stage_run_rows(&stage, &SILVER_MEDIA_PAPER_CHECK, &path, "r1")?,
             2
         );
         let shown = stage.json_rows(

@@ -149,14 +149,6 @@ impl KindVersionsStage for ServedBoundaries {
         Ok(0)
     }
 
-    // The Spark job tags no build and records no edition: its source rows carry it.
-    fn replaced_edition_sql(&self) -> Option<&'static str> {
-        Some(
-            "SELECT string_agg(DISTINCT CAST(source_snapshot_id AS VARCHAR), ',') FROM @rows@ \
-             WHERE origin = 'source'",
-        )
-    }
-
     fn create_built(&self, connection: &Connection) -> anyhow::Result<()> {
         connection.execute_batch(BUILT_TABLE)?;
         Ok(())

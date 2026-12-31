@@ -1289,27 +1289,6 @@ pub(crate) async fn input_pins(
     Ok(pins)
 }
 
-// one-off: until the place registry's build (`place_id_versions_build`), whose code asks for its
-// pins so, is built anew: `Planned` and `planned_inputs` go with it.
-/// What [`planned_inputs`] answers.
-pub(crate) struct Planned {
-    pub pins: BTreeMap<String, i64>,
-}
-
-/// [`input_pins`]; the two names of the table say nothing.
-///
-/// # Errors
-/// As [`input_pins`].
-pub(crate) async fn planned_inputs(
-    catalog: &IcebergRestCatalog,
-    _versions: &str,
-    _served: &str,
-    inputs: &[&str],
-) -> anyhow::Result<Planned> {
-    let pins = input_pins(catalog, inputs).await?;
-    Ok(Planned { pins })
-}
-
 /// The current tables a run reads beside its inputs: for each pinned input that
 /// keeps one, the snapshot of its current table that holds the input's current rows at its pin
 /// (`IcebergRestCatalog::load_current_pin`), under the current table's name. They are no pins of

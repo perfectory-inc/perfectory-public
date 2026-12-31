@@ -57,7 +57,7 @@ fn a_loaded_row_never_claims_a_legal_dong_code() -> anyhow::Result<()> {
     assert_eq!(plan.rows[0].official_complex_code, "111010");
     assert_eq!(plan.rows[0].kind, IndustrialComplexKind::National);
     assert_eq!(plan.rows[0].area_m2, 3_708_451);
-    // gold.complex_catalog has no such column, so the canonical row must not invent one.
+    // The Gold has no such column, so the canonical row must not invent one.
     assert_eq!(plan.rows[0].primary_bjdong_code, None);
     assert!(plan.skipped.is_empty());
     Ok(())
