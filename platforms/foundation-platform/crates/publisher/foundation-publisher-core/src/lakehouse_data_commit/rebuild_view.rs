@@ -126,8 +126,8 @@ pub(super) fn landed<T>(outcome: Result<T, LakehouseError>) -> iceberg::Result<T
     })
 }
 
-/// `table` as it would be with `metadata`: what a catalog that changes what a run sees hands on.
-pub(super) fn with_metadata(table: &Table, metadata: TableMetadata) -> iceberg::Result<Table> {
+/// `table` as it would be with `metadata`.
+fn with_metadata(table: &Table, metadata: TableMetadata) -> iceberg::Result<Table> {
     let mut shown = Table::builder()
         .identifier(table.identifier().clone())
         .metadata(metadata)

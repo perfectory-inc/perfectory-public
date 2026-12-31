@@ -14,8 +14,8 @@
 //!
 //! A table of appended row versions is appended to with
 //! [`LakehouseDataCommitter::append_at_head`]: its rows were diffed against one snapshot of `main`,
-//! so they are appended only while `main` is still that snapshot. Tables read together are appended
-//! to together ([`LakehouseDataCommitter::append_together`]): every one of them moves, or none.
+//! so they are appended only while `main` is still that snapshot. Tables read together are appended to
+//! one by one, and their readers move together (`table_release`).
 //!
 //! A run that writes a declared rebuild sees the rebuild's
 //! branch as `main` and appends to the branch (`rebuild_view`).
@@ -26,10 +26,12 @@ mod commit_line;
 mod current_table;
 mod glue_tables;
 mod head_snapshot;
+mod landed;
 mod over_inner;
 mod rebuild_view;
 pub mod row_account;
-mod together;
+#[cfg(test)]
+pub(crate) mod served_lake;
 
 use column_type::iceberg_type;
 pub use current_table::{
@@ -39,10 +41,9 @@ pub use current_table::{
 pub(crate) use glue_tables::GlueTables;
 use head_snapshot::snapshot_on_head;
 pub use head_snapshot::{forget_start, reshape_start};
+use landed::Written;
 use over_inner::catalog_over_inner;
 pub use row_account::{Cells, Reason, RowAccount, Said, Unit, Unkept};
-pub use together::CommitTables;
-use together::Written;
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -714,7 +715,7 @@ impl LakehouseDataCommitter {
             files: request.files,
             account,
             parent_snapshot_id,
-            rows_before: current_table::row_snapshots(table.metadata()),
+            rows_before: current_table::row_snapshots(table.metadata())?,
             added_records,
             data_files: locations,
             snapshot_id: committed
@@ -731,7 +732,7 @@ impl LakehouseDataCommitter {
         load_from(self.catalog.as_ref(), table_name).await
     }
 
-    /// [`Self::load`], the table as readers read it: without the run's candidate.
+    /// [`Self::load`], the table's `main` as the catalog holds it: without the run's candidate.
     async fn load_published(
         &self,
         table_name: lakehouse_domain::TableName,

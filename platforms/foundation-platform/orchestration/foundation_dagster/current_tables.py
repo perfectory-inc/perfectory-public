@@ -4,24 +4,15 @@ launched and stopped at six tables the plan itself fills first). prod-check code
 import concurrent.futures
 import json
 
-from foundation_dagster import collect_lane
+from foundation_dagster import collect_lane, table_release
 
 
-def current_state(history, current):
-    """How a table's current table stands: `history` and `current` are their catalog metadata (`current` None when the
-    catalog holds none). A reader takes the current table alone and is held without it (the publisher's
-    load_current_pin): it must stand at the history's rows now, a compaction (`replace`) or an edition set under
-    the ones held (`foundation.past-edition`) since changing none."""
-    marks = (current or {}).get("properties") or {}
-    stands_at = marks.get("foundation.current-of-snapshot") if marks.get("foundation.current-snapshot") else None
-    snapshots = {str(each["snapshot-id"]): each for each in history.get("snapshots") or []}
-    head = at = snapshots.get(str(history.get("current-snapshot-id")))
-    def changed_none(summary):
-        return summary.get("operation") == "replace" or "foundation.past-edition" in summary
-    while at and str(at["snapshot-id"]) != stands_at and changed_none(at.get("summary") or {}):
-        at = snapshots.get(str(at.get("parent-snapshot-id")))
-    return {"empty": head is None, "built": stands_at is not None,
-            "at_head": bool(at) and str(at["snapshot-id"]) == stands_at}
+def current_state(table, marked):
+    """How readers find `table` and its current table, as the mark `marked` of its set names them: a reader takes the
+    current table alone and is held without it (the publisher's load_current_pin). Of a set with no mark yet none is
+    known to be built."""
+    named = marked["tables"].get(table) if marked else {}
+    return {"empty": named is None, "built": "current" in (named or {})}
 
 
 def above(lane, upstream):
@@ -42,10 +33,10 @@ def held_reads(reads, states, writers, planned, upstream):
     for lane in sorted(planned):
         for table in sorted(set(reads.get(lane, ())) & set(states)):
             state, writing = states[table], writers.get(table, set())
-            if state["empty"] or state["at_head"] or lane in writing or writing & planned & above(lane, upstream):
+            if state["empty"] or state["built"] or lane in writing or writing & planned & above(lane, upstream):
                 continue
             held.append({"lane": lane, "table": table,
-                         "why": "its current table does not stand at its rows and no lane before this one fills it"})
+                         "why": "the edition readers read has no current table of it and no lane before this one fills it"})
     return held
 
 
@@ -63,13 +54,11 @@ def check(load, planned, upstream):
     for lane, grants in declared.items():
         for table in grants.get("write", []):
             writers.setdefault(table, set()).add(lane)
-    kept = {table: contracts["contracts"][table]["current_table"] for tables in reads.values() for table in tables
-            if contracts["contracts"].get(table, {}).get("current_table")}
-
-    def state(table):
-        history = load(table)
-        return history and current_state(history, load(kept[table]))
+    first = table_release.carriers(sorted({table for tables in reads.values() for table in tables
+                                           if contracts["contracts"].get(table, {}).get("current_table")}))
+    carrying = sorted(set(first.values()))
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        states = {table: found for table, found in zip(kept, pool.map(state, kept), strict=True) if found}
+        loaded = dict(zip(carrying, pool.map(load, carrying), strict=True))
+    states = {table: current_state(table, table_release.mark(loaded[on])) for table, on in first.items() if loaded[on]}
     return {"read": len(states), "built": sum(state["built"] for state in states.values()),
             "held": held_reads(reads, states, writers, planned, upstream)}

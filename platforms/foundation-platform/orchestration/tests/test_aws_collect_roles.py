@@ -109,8 +109,11 @@ class ALaneRoleReachesOnlyItsOwn(unittest.TestCase):
             "AddFilesToItsOwn": ["s3:AbortMultipartUpload", "s3:PutObject"]})
         for sid in ("MoveWhatItWrites", "AddFilesToItsOwn"):
             self.assertIn("each.value.writes", references(policy[sid]["resources"]), sid)
-        # What it writes is the declaration's word, as at the Lakekeeper catalog, and its role alone takes it.
-        self.assertIn("local.contract.lakehouse.glue_lanes", references(body("data.aws_iam_policy_document.lane_tables")["for_each"]))
+        # What it writes is the declaration's word, as at the Lakekeeper catalog, and its role alone takes it. It reads what
+        # it selects and the tables whose release mark says where to.
+        lanes = body("data.aws_iam_policy_document.lane_tables")["for_each"]
+        self.assertIn("local.contract.lakehouse.glue_lanes", references(lanes))
+        self.assertIn('for right in ["select", "mark"]', str(lanes))
         self.assertLessEqual(set(aws_stack.contract()["lakehouse"]["glue_lanes"]), set(collect_lane.lakekeeper_declaration()["lanes"]))
         taken = body("data.aws_iam_policy_document.lane")["source_policy_documents"]
         self.assertIn("data.aws_iam_policy_document.lane_work", references(taken))

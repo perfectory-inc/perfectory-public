@@ -157,42 +157,58 @@ def input_pins(spark, table, plan, now):
     return done
 
 
-# The newest snapshot a reader's pin stands at (lakehouse_infrastructure IcebergSnapshotSummary::moves_pin, ROWS_TAG).
-ROWS_TAG = "foundation-rows"
+# The mark a set's tables are read at (lakehouse_infrastructure Release), a property of the table the plan's `marks` names.
+RELEASE_PROPERTY = "foundation.release"
+CURRENT = "__current"
+# The snapshot readers read (lakehouse_infrastructure ROWS_TAG), and the one of the edition they can be taken back to.
+ROWS_TAG, ROWS_BEFORE_TAG = "foundation-rows", "foundation-rows-before"
 
 
-def moves_pin(operation, summary):
-    """Not a compaction, nor an edition set under the ones held (`foundation.past-edition`), nor an append that added and
-    removed nothing and records no edition. A summary that counts nothing is taken to have changed rows."""
-    counted = all(total in summary for total in ("total-records", "total-data-files", "total-delete-files"))
-    changed = any(key.startswith(("added-", "deleted-", "removed-")) and value != "0" for key, value in summary.items())
-    adds_nothing = operation == "append" and counted and not changed and "foundation.edition" not in summary
-    return operation != "replace" and "foundation.past-edition" not in summary and not adds_nothing
+def properties(spark, table):
+    return {row["key"]: row["value"] for row in rows(spark, f"SHOW TBLPROPERTIES {quoted(table)}")}
+
+
+def release(spark, table, plan):
+    """The mark this table is read at; {} where its set has none yet."""
+    return json.loads(properties(spark, plan["marks"][table]).get(RELEASE_PROPERTY, "{}"))
 
 
 def rows_tag(spark, table, plan, now):
-    """The snapshot that last changed what this table's readers read, tagged before the expiry: once only commits that
-    change nothing are left in the window, a reader finds it by the tag instead of taking the oldest one left, which moves
-    every day. A tag stays where it is when the window holds no such commit any more."""
-    history = rows(spark, f"SELECT h.snapshot_id, s.operation, s.summary FROM {quoted(table)}.history h "
-                          f"JOIN {quoted(table)}.snapshots s ON h.snapshot_id = s.snapshot_id "
-                          "WHERE h.is_current_ancestor ORDER BY h.made_current_at DESC")
-    newest = next((int(row["snapshot_id"]) for row in history if moves_pin(row["operation"], row["summary"] or {})), None)
-    if newest is None:
+    """The snapshots of this table the mark names, of the edition readers read and of the one before it, tagged before the
+    expiry: a marked snapshot outlives the window when no row moves for longer. The tag of an edition that names none
+    of this table stays where it is, and the other goes once there is no edition before."""
+    mark, which = release(spark, table, plan), "current" if table.endswith(CURRENT) else "log"
+    if not mark:
         return []
-    held = rows(spark, f"SELECT snapshot_id FROM {quoted(table)}.refs WHERE type = 'TAG' AND name = '{ROWS_TAG}'")
-    if not held or int(held[0]["snapshot_id"]) != newest:
-        spark.sql(f"ALTER TABLE {quoted(table)} CREATE OR REPLACE TAG `{ROWS_TAG}` AS OF VERSION {newest}")
-    return [{"tag": ROWS_TAG, "snapshot_id": newest}]
+
+    def named(edition):
+        return (edition or {}).get("tables", {}).get(table.removesuffix(CURRENT), {}).get(which)
+
+    held = {row["name"]: int(row["snapshot_id"])
+            for row in rows(spark, f"SELECT name, snapshot_id FROM {quoted(table)}.refs WHERE type = 'TAG'")}
+    done = []
+    for name, snapshot in ((ROWS_TAG, named(mark)), (ROWS_BEFORE_TAG, named(mark.get("before")))):
+        if snapshot is not None:
+            if held.get(name) != snapshot:
+                spark.sql(f"ALTER TABLE {quoted(table)} CREATE OR REPLACE TAG `{name}` AS OF VERSION {snapshot}")
+            done.append({"tag": name, "snapshot_id": snapshot})
+        elif name in held and name == ROWS_BEFORE_TAG:
+            spark.sql(f"ALTER TABLE {quoted(table)} DROP TAG IF EXISTS `{name}`")
+            done.append({"tag": name, "dropped": True})
+    return done
 
 
 def snapshot_expiry(spark, table, plan, now):
     """Iceberg's expiry with the table's own retention: refused when the table does not hold the declared one, since
-    the procedure would otherwise fall back to Iceberg's five-day default."""
-    held = {row["key"]: row["value"] for row in rows(spark, f"SHOW TBLPROPERTIES {quoted(table)}")}
+    the procedure would otherwise fall back to Iceberg's five-day default. Nothing expires while no mark says what is
+    read, or a person holds readers at the edition before: the commits after it are what they are let go on to."""
+    held = properties(spark, table)
     wrong = {key: held.get(key) for key, value in plan["retention"].items() if held.get(key) != value}
     if wrong:
         raise RuntimeError(f"the table holds {wrong}, not the declared retention {plan['retention']}")
+    mark = release(spark, table, plan)
+    if not mark or mark.get("held"):
+        return [{"kept": "readers are held at the edition before" if mark else "no release mark names what is read"}]
     return rows(spark, f"CALL {CATALOG}.system.expire_snapshots(table => '{table}')")
 
 

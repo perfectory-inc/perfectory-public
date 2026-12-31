@@ -198,9 +198,12 @@ class EveryCheckAnOpIsAskedForHasAResult(unittest.TestCase):
         module, collect_lane, check = self.contract()
         [key, *_] = check.check_keys
         held = [(".".join(key.asset_key.path[1:]), key.name, False, "WARN", {module.alerts.NOT_JUDGED: "held"})]
-        with mock.patch.object(collect_lane, "contract_checks", return_value=held):
+        with mock.patch.object(collect_lane, "contract_checks", return_value=held), \
+                mock.patch.object(collect_lane, "settle_candidates", return_value=[]):
             self.assertEqual(self.evaluations(module, check), {})
-        with mock.patch.object(collect_lane, "contract_checks", side_effect=collect_lane.NotReady("no catalog client")):
+        waits = collect_lane.NotReady("no catalog client")
+        with mock.patch.object(collect_lane, "contract_checks", side_effect=waits), \
+                mock.patch.object(collect_lane, "settle_candidates", side_effect=waits):
             self.assertEqual(self.evaluations(module, check), {})
 
     def test_a_contract_run_that_changed_its_tables_judges_every_check_and_a_verdict_stands(self):
@@ -214,7 +217,6 @@ class EveryCheckAnOpIsAskedForHasAResult(unittest.TestCase):
         with mock.patch.object(module, "changed_in", return_value=True), \
                 mock.patch.object(collect_lane, "contract_checks", return_value=judged), \
                 mock.patch.object(module, "latest_evaluations", return_value=lambda wanted: {}), \
-                mock.patch.object(module, "published_materialization"), \
                 mock.patch.object(module, "approved_first_build", return_value={}), \
                 mock.patch.object(collect_lane, "settle_candidates", return_value=[]):
             found = self.evaluations(module, check, succeeds=False)
@@ -238,7 +240,6 @@ class EveryCheckAnOpIsAskedForHasAResult(unittest.TestCase):
                 mock.patch.object(collect_lane, "contract_checks",
                                   side_effect=lambda job_id, tables, *rest, **named: asked.append(tables) or []), \
                 mock.patch.object(module, "latest_evaluations", return_value=lambda wanted: {}), \
-                mock.patch.object(module, "published_materialization"), \
                 mock.patch.object(module, "approved_first_build", return_value={}), \
                 mock.patch.object(collect_lane, "settle_candidates", return_value=[]):
             self.evaluations(module, check, succeeds=False)

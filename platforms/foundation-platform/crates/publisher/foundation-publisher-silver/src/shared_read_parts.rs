@@ -200,6 +200,8 @@ async fn the_place_identity_inputs_are_on_every_placing_job_s_list() -> anyhow::
             TITLE_TABLE,
             ROAD_ADDRESS_TABLE,
             ADMINISTRATIVE_DONG_TABLE,
+            // Which of its snapshots readers read is that table's to say.
+            lakehouse_domain::released_with(ADMINISTRATIVE_DONG_TABLE)?[0],
             CODE_CURRENT_TABLE
         ]
     );
@@ -213,7 +215,11 @@ async fn the_crosswalk_s_tables_are_on_every_hub_export_s_list() -> anyhow::Resu
         CrosswalkPins::pin(&catalog).await.map(drop)
     })
     .await?;
-    assert_eq!(asked, [CROSSWALK_TABLE, SNAPSHOT_TABLE, CHANGE_TABLE]);
+    // The change table also says which of the crosswalk's snapshots readers read.
+    assert_eq!(
+        asked,
+        [CROSSWALK_TABLE, CHANGE_TABLE, SNAPSHOT_TABLE, CHANGE_TABLE]
+    );
     Ok(())
 }
 

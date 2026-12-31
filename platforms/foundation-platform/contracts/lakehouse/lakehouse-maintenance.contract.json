@@ -59,8 +59,13 @@
         },
         "foundation-rows": {
           "made_by": "spark_maintenance.py rows_tag, before every expiry",
-          "released_by": "moved to the newest commit that is neither a compaction nor an append of no row",
-          "reader": "lakehouse_infrastructure load_main_snapshot_history: where the head's rows last changed, once every commit since is one that changed none"
+          "released_by": "moved to the snapshot the release mark of the table's set names (lakehouse_infrastructure Release), which is the commit that last moved its rows",
+          "reader": "every reader, by the mark; and lakehouse_infrastructure load_main_snapshot_history: where the head's rows last changed, once every commit since is one that changed none"
+        },
+        "foundation-rows-before": {
+          "made_by": "spark_maintenance.py rows_tag, before every expiry",
+          "released_by": "moved with the mark's edition before, dropped once it names none",
+          "reader": "every reader, once a person takes them back to that edition (lakehouse-release before)"
         }
       }
     }

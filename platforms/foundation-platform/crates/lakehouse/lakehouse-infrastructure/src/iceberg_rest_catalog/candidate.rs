@@ -1,6 +1,6 @@
 //! A run's candidate: the rows a lane writes stand on a branch of each table, `candidate-<run>`, until
-//! the lane's checks pass, and then every table's `main` takes its branch in one commit. A load that
-//! fails its checks never reaches a reader.
+//! the lane's checks pass, and then every table's `main` takes its branch. A load that fails its
+//! checks never reaches a reader.
 //!
 //! - The lane runs with [`CANDIDATE_BRANCHES_ENV`] naming each table's branch and sees the branch as
 //!   `main` once it exists ([`view_candidate`]). Its first commit to a table makes the branch on
@@ -8,7 +8,8 @@
 //! - A table property is the table's, not a branch's: a record of a batch a refused candidate loaded
 //!   would say it is loaded. So a candidate's commit sets each property under its branch's name
 //!   (`candidate-<run>/<property>`), and the publishing commit gives it its own.
-//! - [`IcebergRestCatalog::publish_candidates`] makes every branch its table's `main`, or none;
+//! - [`IcebergRestCatalog::publish_candidates`] makes every branch its table's `main`, one table at a
+//!   time: readers follow the release mark, which moves once all of them stand (`release.rs`).
 //!   [`IcebergRestCatalog::discard_candidates`] removes them.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,8 +20,11 @@ use serde_json::{json, Map, Value};
 
 use super::{
     branch_head, lineage, main_head,
-    rebuild::{branch_pairs, only_compacted_since, BATCH_TOKEN_KEY, REBUILD_BRANCH_KEEPS},
-    IcebergRefMetadata, IcebergRestCatalog, IcebergTableMetadata, TableChange,
+    rebuild::{
+        branch_pairs, only_compacted_since, tables_of, BATCH_TOKEN_KEY, REBUILD_BRANCH_KEEPS,
+    },
+    release::stand_at,
+    IcebergRestCatalog, IcebergTableMetadata, TableChange,
 };
 
 /// The variable a run's candidates arrive in: `<table>=<branch>` pairs, comma separated, or `none`
@@ -77,22 +81,18 @@ impl CandidateBranches {
         self.0.is_empty()
     }
 
+    /// The run, as its branches name it; `None` when it writes none.
+    #[must_use]
+    pub fn run(&self) -> Option<&str> {
+        self.0.values().next()?.strip_prefix(PREFIX)
+    }
+
     /// Each table this run writes a candidate of, with its branch.
     ///
     /// # Errors
     /// `LakehouseError::InvalidContract` when one is no contract's table.
     pub fn tables(&self) -> Result<Vec<(TableName, &str)>, LakehouseError> {
-        self.0
-            .iter()
-            .map(|(table, branch)| {
-                let name = TableName::declared(table).ok_or_else(|| {
-                    LakehouseError::InvalidContract(format!(
-                        "{CANDIDATE_BRANCHES_ENV}: {table} is no contract's table"
-                    ))
-                })?;
-                Ok((name, branch.as_str()))
-            })
-            .collect()
+        tables_of(CANDIDATE_BRANCHES_ENV, &self.0)
     }
 }
 
@@ -147,6 +147,15 @@ pub struct CandidatePublished {
     pub base: Option<i64>,
 }
 
+/// A run's candidate that stands on the table, published by no one yet.
+pub(super) fn standing(metadata: &IcebergTableMetadata) -> Option<&str> {
+    metadata
+        .refs
+        .keys()
+        .map(String::as_str)
+        .find(|name| name.starts_with(PREFIX))
+}
+
 /// The name a candidate's commit gives `property`.
 fn held_name(branch: &str, property: &str) -> String {
     format!("{branch}/{property}")
@@ -178,14 +187,7 @@ pub(super) fn view_candidate(metadata: &mut IcebergTableMetadata, branch: &str) 
     for (name, value) in held_properties(&metadata.properties, branch) {
         metadata.properties.insert(name, value);
     }
-    metadata.refs.insert(
-        "main".to_owned(),
-        IcebergRefMetadata {
-            snapshot_id: head,
-            kind: "branch".to_owned(),
-        },
-    );
-    metadata.current_snapshot_id = Value::from(head);
+    stand_at(metadata, Some(head));
 }
 
 /// The table's candidate `branch`, `None` when it has no such branch.
@@ -518,44 +520,45 @@ impl IcebergRestCatalog {
     /// What [`Self::for_candidate`] refuses, and the catalog's refusal.
     pub async fn commit_to_candidate(&self, change: TableChange) -> Result<(), LakehouseError> {
         let change = self.for_candidate(change).await?;
-        self.commit_table(
-            change.table,
-            json!({"requirements": change.requirements, "updates": change.updates}),
-        )
-        .await
+        self.commit_table(change.table, change.body()).await
     }
 
-    /// Publishes every candidate of the run, all in one commit: a reader sees the whole load or none
-    /// of it. Empty when no table has one (the run wrote nothing, or it is published).
+    /// Publishes every candidate of the run, a table at a time: readers follow the release mark, which
+    /// moves once all of them stand (`release.rs`). Empty when no table has one (the run wrote nothing,
+    /// or it is published). A commit whose answer was lost is judged by the table afterwards.
+    ///
+    /// In the order the lane wrote them: a run cut off between two leaves what one cut off between the
+    /// lane's own commits did, which its next run goes on from.
     ///
     /// # Errors
-    /// Returns `LakehouseError` when one candidate cannot be published ([`publication`]) or the
-    /// catalog refuses: every `main` is then as it was.
+    /// Returns `LakehouseError` when one candidate cannot be published ([`publication`]), before any is,
+    /// or the catalog refuses one: the run's next try publishes the rest.
     pub async fn publish_candidates(&self) -> Result<Vec<CandidatePublished>, LakehouseError> {
         let mut changes = Vec::new();
-        let mut published = Vec::new();
         for (table, branch) in self.candidates.tables()? {
             let Some(stored) = self.load_table_as_stored(table).await? else {
                 continue;
             };
             if let Some((change, of)) = publication(table, &stored.metadata, branch)? {
-                changes.push(change);
-                published.push((table, of));
+                let written = lineage(&stored.metadata, Some(of.head))
+                    .next()
+                    .and_then(|head| head.timestamp_ms);
+                changes.push((written, change, of));
             }
         }
-        if changes.is_empty() {
-            return Ok(Vec::new());
-        }
-        if let Err(refused) = self.send_changes(changes).await {
-            // An answer lost after the commit landed: the tables say so.
-            for (table, of) in &published {
-                let after = self.require_stored_refs(*table).await?;
+        changes.sort_by_key(|(written, ..)| *written);
+        let mut published = Vec::with_capacity(changes.len());
+        for (_, change, of) in changes {
+            let table = change.table;
+            if let Err(refused) = self.commit_table(table, change.body()).await {
+                let after = self.require_stored_refs(table).await?;
                 if after.get("main") != Some(&of.head) || after.contains_key(&of.branch) {
                     return Err(refused);
                 }
             }
+            published.push(of);
         }
-        Ok(published.into_iter().map(|(_, of)| of).collect())
+        Ok(published)
     }
 
     /// Removes every candidate of the run, and gives the tables that had one: their checks refused
@@ -564,26 +567,21 @@ impl IcebergRestCatalog {
     /// # Errors
     /// Returns `LakehouseError` when the catalog refuses.
     pub async fn discard_candidates(&self) -> Result<Vec<String>, LakehouseError> {
-        let mut changes = Vec::new();
+        let mut tables = Vec::new();
         for (table, branch) in self.candidates.tables()? {
             let Some(stored) = self.load_table_as_stored(table).await? else {
                 continue;
             };
             if let Some(head) = branch_head(&stored.metadata, branch) {
                 let (requirements, updates) = removal(&stored.metadata, branch, head);
-                changes.push(TableChange {
+                let change = TableChange {
                     table,
                     requirements,
                     updates,
-                });
+                };
+                self.commit_table(table, change.body()).await?;
+                tables.push(table.to_string());
             }
-        }
-        let tables = changes
-            .iter()
-            .map(|change| change.table.to_string())
-            .collect();
-        if !changes.is_empty() {
-            self.send_changes(changes).await?;
         }
         Ok(tables)
     }
