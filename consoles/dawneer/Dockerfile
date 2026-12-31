@@ -19,7 +19,9 @@ RUN NEXT_TELEMETRY_DISABLED=1 pnpm -C consoles/dawneer/web build
 
 FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS runtime
 WORKDIR /app
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3120 HOSTNAME=0.0.0.0
+# The tunnel in front (cloudflared) keeps a quiet connection for 90 seconds, the end-to-end run's front door for 120. Node
+# closes one after 6 by itself, and a write sent as it closes is answered 502: whoever is in front closes first.
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3120 HOSTNAME=0.0.0.0 KEEP_ALIVE_TIMEOUT=125000
 COPY --from=builder /repo/consoles/dawneer/web/.next/standalone /app
 COPY --from=builder /repo/consoles/dawneer/web/.next/static /app/consoles/dawneer/web/.next/static
 # One executable, which the release's start check runs with no settings (scripts/deploy/image_checks.py).

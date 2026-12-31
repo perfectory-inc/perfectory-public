@@ -281,6 +281,12 @@ zitadel=$(compose ps --quiet zitadel)
 settings=$(docker inspect --format '{{json .Config.Env}}' "$zitadel")
 [[ "$settings" == *PASSWORDHASHER* && "$settings" != *ARGON2_MINMEMORY* ]]
 
+# Each web holds a quiet connection longer than the front door does, which would else write into one just closed (their Dockerfiles).
+for web in gongzzang-web:3000/robots.txt console:3120/; do
+  compose exec -T "${web%%:*}" node -e 'fetch(process.argv[1], { redirect: "manual" }).then(({ headers }) => {
+    console.log(process.argv[1], headers.get("keep-alive")); process.exit(headers.get("keep-alive") === "timeout=125" ? 0 : 1); })' "http://localhost:${web#*:}"
+done
+
 echo "== the flow"
 wait "$browsers" || { cat "$RUN/browsers.log"; exit 1; }
 # The browsers find the stack by the public names, as `edge` answers to them.

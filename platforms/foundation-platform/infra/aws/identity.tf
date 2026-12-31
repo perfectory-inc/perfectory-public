@@ -660,6 +660,9 @@ resource "aws_ecs_task_definition" "identity" {
         # Next.js then listens on that address only: the health check's localhost was refused and the task never left
         # PENDING (first apply, 2026-12-08).
         { name = "HOSTNAME", value = "::" },
+        # Longer than cloudflared keeps a quiet connection (90 seconds), as our own webs' images: one closed under a write is
+        # answered 502.
+        { name = "KEEP_ALIVE_TIMEOUT", value = "125000" },
         { name = "CUSTOM_REQUEST_HEADERS", value = "Host:${local.identity_issuer.host},X-Forwarded-Proto:https" },
         # Each sign-in writes the person's login name twice: an info line, and console.log, which has no switch of its own
         # (v4.23.2 apps/login/src/lib/actions). Warnings and errors stay.
