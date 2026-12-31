@@ -39,7 +39,7 @@
   line-height: var(--text-body-small-line);
 }
 
-.shell__skip:not(:focus) {
+.shell__skip:not(:focus-visible) {
   overflow: hidden;
   width: 1px;
   height: 1px;
@@ -124,6 +124,7 @@
     background: none;
   }
 
+  .shell__skip,
   .shell__search,
   .shell__brand,
   .shell__account,
