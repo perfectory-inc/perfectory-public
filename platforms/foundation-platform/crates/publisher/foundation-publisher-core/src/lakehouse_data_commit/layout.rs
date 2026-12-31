@@ -1,5 +1,5 @@
-//! What a table's contract says of its columns, its partitioning and its order, as Iceberg writes them, and the commit
-//! that brings a table's partitioning and order to them.
+//! What a table's contract says of its columns, its partitioning and its order, as Iceberg writes them, and the commits
+//! that bring a table to them.
 
 use std::sync::Arc;
 
@@ -11,9 +11,9 @@ use iceberg::{
     },
     table::Table,
 };
-use lakehouse_domain::LakehouseTableContract;
+use lakehouse_domain::{LakehouseTableContract, TableName};
 use lakehouse_infrastructure::iceberg_rest_catalog::TableChange;
-use serde_json::json;
+use serde_json::{json, Value};
 
 use super::column_type::iceberg_type;
 
@@ -110,6 +110,46 @@ fn layout_over(
     Ok(Some((partition.build(), order)))
 }
 
+/// What gives a table one of its parts: the part `added`, or its `id` alone when the table keeps it from before. A
+/// catalog adds nothing a table keeps, and AWS Glue's (Iceberg 1.6.1's `TableMetadata`) then refuses the last added (-1).
+fn given(kept: bool, added: Value, set: &str, key: &str, id: i64) -> Vec<Value> {
+    if kept {
+        vec![json!({"action": set, key: id})]
+    } else {
+        vec![added, json!({"action": set, key: -1})]
+    }
+}
+
+/// The commit that gives `live`, the lakehouse's `table`, the columns of `schema`, their field ids assigned.
+///
+/// # Errors
+/// `live` cannot have them while it is divided and ordered as it is.
+pub fn recolumned(live: &Table, table: TableName, schema: Schema) -> anyhow::Result<TableChange> {
+    let held = live.metadata();
+    let made = held
+        .clone()
+        .into_builder(None)
+        .add_current_schema(schema)?
+        .build()?
+        .metadata;
+    let id = made.current_schema_id();
+    Ok(TableChange {
+        table,
+        requirements: vec![
+            json!({"type": "assert-current-schema-id", "current-schema-id": held.current_schema_id()}),
+        ],
+        // A column that is gone keeps its id, and AWS Glue's catalog takes the schema's highest for the table's last
+        // unless it is told, and refuses one that is lower than before.
+        updates: given(
+            held.schema_by_id(id).is_some(),
+            json!({"action": "add-schema", "schema": made.current_schema().as_ref(), "last-column-id": made.last_column_id()}),
+            "set-current-schema",
+            "schema-id",
+            id.into(),
+        ),
+    })
+}
+
 /// The commit that gives `live` its contract's partitioning and order, or `None` when it has them, or still lacks a
 /// column they name.
 ///
@@ -136,15 +176,25 @@ pub fn relaid(
         .build()?
         .metadata;
     let mut updates = Vec::new();
-    if made.default_partition_spec_id() != held.default_partition_spec_id() {
-        updates.push(json!({"action": "add-spec", "spec": made.default_partition_spec().as_ref()}));
-        updates.push(json!({"action": "set-default-spec", "spec-id": -1}));
+    let id = made.default_partition_spec_id();
+    if id != held.default_partition_spec_id() {
+        updates.extend(given(
+            held.partition_spec_by_id(id).is_some(),
+            json!({"action": "add-spec", "spec": made.default_partition_spec().as_ref()}),
+            "set-default-spec",
+            "spec-id",
+            id.into(),
+        ));
     }
-    if made.default_sort_order_id() != held.default_sort_order_id() {
-        updates.push(
+    let id = made.default_sort_order_id();
+    if id != held.default_sort_order_id() {
+        updates.extend(given(
+            held.sort_order_by_id(id).is_some(),
             json!({"action": "add-sort-order", "sort-order": made.default_sort_order().as_ref()}),
-        );
-        updates.push(json!({"action": "set-default-sort-order", "sort-order-id": -1}));
+            "set-default-sort-order",
+            "sort-order-id",
+            id,
+        ));
     }
     Ok((!updates.is_empty()).then(|| TableChange {
         table: contract.table_name,

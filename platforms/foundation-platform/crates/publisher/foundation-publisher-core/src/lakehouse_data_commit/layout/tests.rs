@@ -37,20 +37,25 @@ fn after(table: &Table, change: &TableChange) -> anyhow::Result<Table> {
     holding(metadata.build()?.metadata)
 }
 
-#[tokio::test]
-async fn a_table_takes_its_contracts_partitioning_and_order_in_one_commit() -> anyhow::Result<()> {
+/// A table's contract, its rows divided and ordered another way.
+fn laid(
+    partition_spec: &'static [&'static str],
+    sort_order: &'static [&'static str],
+) -> anyhow::Result<LakehouseTableContract> {
     let contract =
         industrial_complex_lakehouse_contract_by_table_name("silver.building_permit_annex_parking")
             .context("its contract")?;
-    let laid = |partition_spec: &'static [&'static str], sort_order: &'static [&'static str]| {
-        LakehouseTableContract {
-            partition_spec,
-            sort_order,
-            ..*contract
-        }
-    };
-    let (schema, partition, order) = contract_layout(&laid(&[], &[]))?;
-    let mut live = holding(
+    Ok(LakehouseTableContract {
+        partition_spec,
+        sort_order,
+        ..*contract
+    })
+}
+
+/// The table of `contract` as it is made.
+fn made(contract: &LakehouseTableContract) -> anyhow::Result<Table> {
+    let (schema, partition, order) = contract_layout(contract)?;
+    holding(
         TableMetadataBuilder::new(
             schema,
             partition,
@@ -61,13 +66,56 @@ async fn a_table_takes_its_contracts_partitioning_and_order_in_one_commit() -> a
         )?
         .build()?
         .metadata,
-    )?;
+    )
+}
+
+#[tokio::test]
+async fn a_table_that_goes_back_is_told_which_of_its_own_to_take() -> anyhow::Result<()> {
+    let once = laid(&[], &[])?;
+    let born = made(&once)?;
+    let first = born.metadata().current_schema().as_ref().clone();
+    let mut fewer = first.as_struct().fields().to_vec();
+    fewer.pop();
+    let fewer = Schema::builder().with_fields(fewer).build()?;
+    let left_out = recolumned(&born, once.table_name, fewer)?;
+    assert_eq!(
+        left_out.updates[0]["last-column-id"],
+        born.metadata().last_column_id(),
+        "the id of the column that goes is not given again"
+    );
+    let divided = relaid(&born, &laid(&["vintage"], &["pnu"])?)?.context("another layout")?;
+    let mut live = after(&after(&born, &divided)?, &left_out)?;
+
+    let back = [
+        relaid(&live, &once)?.context("the layout it had")?,
+        recolumned(&live, once.table_name, first.clone())?,
+    ];
+    assert_eq!(
+        back.iter()
+            .flat_map(|change| change.updates.clone())
+            .collect::<Vec<_>>(),
+        [
+            json!({"action": "set-default-spec", "spec-id": 0}),
+            json!({"action": "set-default-sort-order", "sort-order-id": 0}),
+            json!({"action": "set-current-schema", "schema-id": 0}),
+        ]
+    );
+    for change in &back {
+        live = after(&live, change)?;
+    }
+    assert_eq!(live.metadata().current_schema().as_ref(), &first);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_table_takes_its_contracts_partitioning_and_order_in_one_commit() -> anyhow::Result<()> {
+    let mut live = made(&laid(&[], &[])?)?;
     for wanted in [
-        laid(&["vintage"], &["pnu"]),
-        laid(&["truncate(2, pnu)"], &["pnu"]),
-        laid(&["truncate(3, pnu)", "vintage"], &["vintage", "pnu"]),
-        laid(&[], &[]),
-        laid(&["vintage"], &["pnu"]),
+        laid(&["vintage"], &["pnu"])?,
+        laid(&["truncate(2, pnu)"], &["pnu"])?,
+        laid(&["truncate(3, pnu)", "vintage"], &["vintage", "pnu"])?,
+        laid(&[], &[])?,
+        laid(&["vintage"], &["pnu"])?,
     ] {
         let change = relaid(&live, &wanted)?.context("another layout is a commit")?;
         live = after(&live, &change)?;
@@ -113,7 +161,7 @@ async fn a_table_takes_its_contracts_partitioning_and_order_in_one_commit() -> a
     }
     assert_eq!(ids.len(), 3);
     assert!(
-        relaid(&live, &laid(&["vintage"], &["pnu", "not_yet_a_column"]))?.is_none(),
+        relaid(&live, &laid(&["vintage"], &["pnu", "not_yet_a_column"])?)?.is_none(),
         "it waits for the column"
     );
     Ok(())
