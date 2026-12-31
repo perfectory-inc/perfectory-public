@@ -161,7 +161,13 @@ async fn a_release_cannot_be_written_for_another_units_revision() {
     .expect("foreign publication unit");
 
     let refused = sqlx::query(
-        "UPDATE catalog.vector_tile_release SET publication_unit_id = $1 WHERE id = $2",
+        "INSERT INTO catalog.vector_tile_release
+         SELECT (jsonb_populate_record(
+                    release,
+                    jsonb_build_object('id', gen_random_uuid(), 'publication_unit_id', $1::uuid)
+                )).*
+           FROM catalog.vector_tile_release AS release
+          WHERE release.id = $2",
     )
     .bind(foreign_unit_id)
     .bind(fixture.release_id)
