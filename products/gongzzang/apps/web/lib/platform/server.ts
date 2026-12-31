@@ -1,3 +1,5 @@
+import { finished } from "node:stream";
+import type { ReadableStream as NodeStream } from "node:stream/web";
 import { clientFor } from "@perfectory/platform";
 import type { Service } from "@perfectory/platform/relay";
 import { asked } from "@perfectory/web-session/again";
@@ -17,21 +19,35 @@ const TIMEOUT_MS = 30_000;
 
 type Call = Omit<RequestInit, "body"> & { body?: Uint8Array<ArrayBuffer> | BodyInit | null };
 
-function send(address: string, { body, ...init }: Call, token?: string): Promise<Response> {
+async function send(address: string, { body, ...init }: Call, token?: string): Promise<Response> {
   const headers = new Headers(init.headers);
   if (token) headers.set("authorization", `Bearer ${token}`);
   // Both tries together.
-  const signal = AbortSignal.timeout(TIMEOUT_MS);
-  return asked(headers, () =>
-    fetch(address, {
-      ...init,
-      headers,
-      cache: "no-store",
-      redirect: "manual",
-      signal,
-      ...(body instanceof Uint8Array ? { body: streamOf(body), duplex: "half" } : { body }),
-    } as RequestInit),
+  const cut = new AbortController();
+  const late = setTimeout(
+    () => cut.abort(new DOMException("the service took too long", "TimeoutError")),
+    TIMEOUT_MS,
   );
+  // Left to run out, the timer would hold the page that asked and the body it sent for all that while.
+  const inTime = () => clearTimeout(late);
+  try {
+    const answer = await asked(headers, () =>
+      fetch(address, {
+        ...init,
+        headers,
+        cache: "no-store",
+        redirect: "manual",
+        signal: cut.signal,
+        ...(body instanceof Uint8Array ? { body: streamOf(body), duplex: "half" } : { body }),
+      } as RequestInit),
+    );
+    if (answer.body) finished(answer.body as NodeStream, inTime);
+    else inTime();
+    return answer;
+  } catch (error) {
+    inTime();
+    throw error;
+  }
 }
 
 /**

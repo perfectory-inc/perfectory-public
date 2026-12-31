@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 import { myStanding } from "@perfectory/platform/member";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { env } from "@/lib/env";
 import { heldBy, signedInAs } from "../../web-session";
 
@@ -11,13 +11,14 @@ vi.mock("@perfectory/web-session", async (original) =>
   (await import("../../web-session")).mocked(original),
 );
 
-const { memberClient } = await import("@/lib/platform/server");
+const { memberClient, sendAsNobody } = await import("@/lib/platform/server");
 
 const upstream = vi.fn<typeof fetch>(async () => Response.json({ is_member: true }));
 beforeEach(() => {
   vi.stubGlobal("fetch", upstream);
   signedInAs(heldBy("user_1", "theirs"));
 });
+afterEach(() => vi.useRealTimers());
 
 it("reads the member service as the person who asked for the page", async () => {
   jar.get.mockReturnValue({ value: "cookie_1" });
@@ -31,4 +32,16 @@ it("reads the member service as the person who asked for the page", async () => 
 it("is no client at all when nobody is signed in", async () => {
   jar.get.mockReturnValue(undefined);
   expect(await memberClient()).toBeNull();
+});
+
+it("holds nothing of a call once its answer is read, or none came", async () => {
+  vi.useFakeTimers();
+  const answer = await sendAsNobody("http://service.invalid/", {});
+  expect(vi.getTimerCount()).toBe(1);
+  await answer.text();
+  await vi.waitFor(() => expect(vi.getTimerCount()).toBe(0));
+
+  upstream.mockRejectedValueOnce(new TypeError("fetch failed"));
+  await expect(sendAsNobody("http://service.invalid/", {})).rejects.toThrow("fetch failed");
+  expect(vi.getTimerCount()).toBe(0);
 });
