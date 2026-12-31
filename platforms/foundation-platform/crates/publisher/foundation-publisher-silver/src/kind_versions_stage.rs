@@ -394,7 +394,8 @@ pub fn spool_by_sido(
 /// [`spool_by_sido`] of a query whose `column` begins with the 시도: the one split of every spool.
 ///
 /// Its files are named by `file`, so a second read adds its rows to a spool under a name of its own. A query of no row
-/// leaves the types its rows would have in the file [`TYPES`] names: over text, a rule that reads one as a number is refused.
+/// leaves a file without one in a part of no 시도 (`none`): whoever reads a spool finds a file, of the types its rows
+/// would have (over text, a rule that reads one as a number is refused).
 pub(crate) fn spool_by(
     connection: &Connection,
     query: &str,
@@ -411,16 +412,15 @@ pub(crate) fn spool_by(
               FILENAME_PATTERN '{file}_{{i}}');"
         ))
         .with_context(|| format!("spooling {name} by the 시도 of its {column}"))?;
-    if !holds_parquet(&Path::new(dir_text).join(name)) {
+    let spool = Path::new(dir_text).join(name);
+    if !holds_parquet(&spool) {
+        std::fs::create_dir_all(spool.join("none"))?;
         connection.execute_batch(&format!(
-            "COPY (FROM ({query}) LIMIT 0) TO '{dir_text}/{name}{TYPES}' (FORMAT parquet);"
+            "COPY (FROM ({query}) LIMIT 0) TO '{dir_text}/{name}/none/none.parquet' (FORMAT parquet);"
         ))?;
     }
     Ok(())
 }
-
-/// What the file beside a spool of no row is named by ([`spool_by`]).
-pub(crate) const TYPES: &str = ".types";
 
 /// The 시도 the numbers of `rows` (a table or a `read_parquet`, with a `pnu`) begin with: the parts of a spool that
 /// hold them.
@@ -692,7 +692,7 @@ fn spool_sidos(dir: &Path, name: &str) -> anyhow::Result<BTreeSet<String>> {
     let path = dir.join(name);
     let mut sidos = BTreeSet::new();
     if !path.is_dir() {
-        // A spool no row was written to has no directory.
+        // A spool nothing was read into has no directory.
         return Ok(sidos);
     }
     for entry in
@@ -981,14 +981,6 @@ fn spool_row_set(
     )?;
     if let Some(rule) = rule.as_ref().filter(|rule| !rule.carried.is_empty()) {
         let glob = format!("'{dir_text}/{name}/*/*.parquet'");
-        // A row set no row was written to leaves no file, and holds no tie.
-        let files: i64 =
-            connection.query_row(&format!("SELECT count(*) FROM glob({glob})"), [], |row| {
-                row.get(0)
-            })?;
-        if files == 0 {
-            return Ok(());
-        }
         let (found, allowed): (i64, i64) =
             connection.query_row(&rule.check_sql(&glob), [], |row| {
                 Ok((row.get(0)?, row.get(1)?))
