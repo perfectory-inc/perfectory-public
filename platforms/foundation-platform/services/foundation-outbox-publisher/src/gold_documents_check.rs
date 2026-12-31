@@ -216,18 +216,17 @@ mod tests {
             "CREATE TABLE c (pnu VARCHAR, kind VARCHAR, area_m2 BIGINT, zonings_json VARCHAR, \
                price_json VARCHAR, characteristics_json VARCHAR, forest_ledger_json VARCHAR, \
                transfer_history_json VARCHAR, land_rights_json VARCHAR, land_right_total BIGINT, \
-               lineage_json VARCHAR, attached_via_json VARCHAR, legal_dong_json VARCHAR, \
+               lineage_json VARCHAR, legal_dong_json VARCHAR, \
                place_id VARCHAR DEFAULT '99999999-9999-5999-9999-000000000001', \
                place_unit VARCHAR DEFAULT '9999900000'); \
              INSERT INTO c (pnu, kind, area_m2, zonings_json, price_json, characteristics_json, forest_ledger_json, \
-                transfer_history_json, land_rights_json, land_right_total, lineage_json, attached_via_json, \
-                legal_dong_json) VALUES \
+                transfer_history_json, land_rights_json, land_right_total, lineage_json, legal_dong_json) VALUES \
                ('9999900000100000000', NULL, 512, \
                 '[{\"zone_code\":\"UQA320\",\"zone_name\":\"synthetic zone\",\"anchor_code\":\"UQA320\",\"inclusion_code\":\"1\"}]', \
                 '{\"price_per_m2\":123000,\"base_year\":2026,\"base_month\":1,\"announced_date\":\"2026-01-01\"}', \
-                NULL, NULL, '[]', '[]', 0, NULL, NULL, NULL), \
+                NULL, NULL, '[]', '[]', 0, NULL, NULL), \
                ('9999900000100010000', NULL, NULL, '[{\"zone_code\":1}]', NULL, NULL, NULL, '[]', '[]', \
-                0, NULL, NULL, NULL);",
+                0, NULL, NULL);",
         )?;
         let mut found = DocumentCheck::default();
         rules.check(
@@ -257,20 +256,20 @@ mod tests {
             "CREATE TABLE appended (pnu VARCHAR, kind VARCHAR, area_m2 BIGINT, zonings_json VARCHAR, \
                price_json VARCHAR, characteristics_json VARCHAR, forest_ledger_json VARCHAR, \
                transfer_history_json VARCHAR, land_rights_json VARCHAR, land_right_total BIGINT, \
-               lineage_json VARCHAR, attached_via_json VARCHAR, legal_dong_json VARCHAR, \
+               lineage_json VARCHAR, legal_dong_json VARCHAR, \
                version_seq BIGINT, row_state VARCHAR, change VARCHAR, \
                place_id VARCHAR DEFAULT '99999999-9999-5999-9999-000000000001', \
                place_unit VARCHAR DEFAULT '9999900000'); \
              INSERT INTO appended (pnu, kind, area_m2, zonings_json, price_json, characteristics_json, forest_ledger_json, \
-                transfer_history_json, land_rights_json, land_right_total, lineage_json, attached_via_json, \
-                legal_dong_json, version_seq, row_state, change) VALUES \
+                transfer_history_json, land_rights_json, land_right_total, lineage_json, legal_dong_json, \
+                version_seq, row_state, change) VALUES \
                ('9999900000100000000', NULL, 512, \
                 '[{\"zone_code\":\"UQA320\",\"zone_name\":\"synthetic zone\",\"anchor_code\":\"UQA320\",\"inclusion_code\":\"1\"}]', \
                 '{\"price_per_m2\":123000,\"base_year\":2026,\"base_month\":1,\"announced_date\":\"2026-01-01\"}', \
-                NULL, NULL, '[]', '[]', 0, NULL, NULL, NULL, 2, NULL, 'changed'), \
+                NULL, NULL, '[]', '[]', 0, NULL, NULL, 2, NULL, 'changed'), \
                ('9999900000100010000', NULL, NULL, '[{\"zone_code\":1}]', NULL, NULL, NULL, '[]', '[]', \
-                0, NULL, NULL, NULL, 2, NULL, 'added'), \
-               ('9999900000100020000', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, \
+                0, NULL, NULL, 2, NULL, 'added'), \
+               ('9999900000100020000', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, \
                 NULL, 2, 'removed', 'removed');",
         )?;
         let found =
