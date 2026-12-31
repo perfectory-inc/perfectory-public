@@ -15,3 +15,12 @@ slow-timeout = { period = "20s", terminate-after = 3 }
 retries = 2
 flaky-result = "fail"
 failure-output = "immediate-final"
+
+# A test that needs a database makes its own, except these, whose subject is the audit record of the one database CI
+# migrated: they commit to it and lock its tables, so one runs after the other.
+[test-groups]
+the-migrated-database = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = 'binary(/^(audit_digest_chain|audit_event_record|operator_action_ledger|administrative_boundary_identity)$/)'
+test-group = "the-migrated-database"
