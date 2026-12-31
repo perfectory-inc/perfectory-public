@@ -2,9 +2,9 @@
 import { formatAgo, formatDay } from "@perfectory/korean";
 import { Badge, Card, Count, Grid, Result, SearchField, SegmentedControl, Select, Stack, Table, Text, TextButton } from "@perfectory/ui";
 import { useConversationNews } from "@perfectory/ui/news";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import type { Conversation, DawneerClient, SessionInfo } from "../api/client";
 import { SIDE, sideOf } from "../lib/deals";
@@ -41,8 +41,25 @@ export function TalksPage({ client, me }: { client: DawneerClient; me: SessionIn
     setCursors([]);
   };
   const filter = { unread: shown.unread === "yes", mine: shown.mine === "yes", q: shown.q || undefined, after: cursors.at(-1) };
-  const page = useQuery({ queryKey: ["conversations", filter], queryFn: () => client.conversations(filter) });
-  useConversationNews((...stream) => client.conversationNews(...stream), () => void page.refetch());
+  const queries = useQueryClient();
+  const key = ["conversations", filter];
+  const page = useQuery({ queryKey: key, queryFn: () => client.conversations(filter) });
+  // One after another: an answer that came late would put back what was.
+  const turn = useRef<Promise<void>>(Promise.resolve());
+  /** Reads again the one that changed alone: staff's every look goes on the audit record, with all it showed. */
+  const readOne = async (id: string) => {
+    const now = await client.conversation(id);
+    queries.setQueryData<typeof page.data>(key, (had) => had && { ...had, items: withChanged(had.items, now) });
+  };
+  useConversationNews(
+    (...stream) => client.conversationNews(...stream),
+    (changed) => {
+      // Whether one is among those picked, or on a later page, the service says.
+      if (changed && page.data && !queries.isFetching({ queryKey: key, exact: true }) && !filter.unread && !filter.mine && !filter.q && !filter.after)
+        turn.current = turn.current.then(() => readOne(changed)).catch(() => void page.refetch());
+      else void page.refetch();
+    },
+  );
   const next = page.data?.next_page_token;
   return (
     <Stack as="section" gap="16">
@@ -95,6 +112,13 @@ export function TalksPage({ client, me }: { client: DawneerClient; me: SessionIn
       </Card>
     </Stack>
   );
+}
+
+/** The first page with `now` as it is now: at the top when nothing newer was said, where it was otherwise. */
+export function withChanged(items: Conversation[], now: Conversation): Conversation[] {
+  const at = (one: Conversation | undefined) => Date.parse(one?.last_message?.sent_at ?? "") || 0;
+  const same = (one: Conversation) => one.conversation_id === now.conversation_id;
+  return at(now) > at(items[0]) ? [now, ...items.filter((one) => !same(one))] : items.map((one) => (same(one) ? now : one));
 }
 
 function TalkTable({ rows }: { rows: Conversation[] | undefined }) {

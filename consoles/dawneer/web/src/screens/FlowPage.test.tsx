@@ -25,8 +25,7 @@ const judged = (more: Partial<DataStatus> = {}): DataStatus => ({
 });
 const dataStatus = vi.fn(async () => judged());
 const runLaneNow = vi.fn(async () => ({ id: "x", lane_id: "load", actor: "x", requested_at: "2026-12-25T00:00:00Z", expires_at: "2026-12-25T01:00:00Z" }));
-const client = {
-  pipelineGraph: async () => ({
+const pipelineGraph = vi.fn(async () => ({
     nodes: [
       { id: "source", type: "source_group", title: "보기 원천" },
       { id: "silver", type: "silver_table", title: "보기 표", table_name: "silver.sample" },
@@ -36,7 +35,9 @@ const client = {
       { id: "a", from: "source", to: "silver" },
       { id: "b", from: "silver", to: "gold" },
     ],
-  }),
+}));
+const client = {
+  pipelineGraph,
   lanes: async () => ({ lanes: [{ lane_id: "load", description: "", pipeline_graph_edges: ["a"] }] }),
   catalogEntity: async () => ({ entity: {}, fields: [{ path: "sample_key", native_type: "string" }], upstream: [], downstream: [] }),
   runLaneNow,
@@ -80,6 +81,7 @@ describe("데이터 흐름", () => {
 describe("자료 상태", () => {
   it("says every state's count, and a failure as one under the pause", async () => {
     dataStatus.mockResolvedValueOnce(judged({ paused: "12월 19일부터 멈춰 두었습니다." }));
+    pipelineGraph.mockClear();
     show(null, "status");
     expect(await screen.findByText("자료 3가지: 실패 1, 늦음 0, 일부러 멈춤 0, 확인 전 0, 정상 1, 받지 않음 1")).toBeTruthy();
     expect(screen.getByText("2분 전 확인했습니다. 자동 실행은 12월 19일부터 멈춰 두었습니다.")).toBeTruthy();
@@ -87,6 +89,8 @@ describe("자료 상태", () => {
     expect(screen.getByText("검색, 보기 둘, 보기 하나 외 1곳")).toBeTruthy();
     expect((await screen.findByRole("link", { name: "나무" })).getAttribute("href")).toBe("/flow/status?lane=load");
     expect(screen.getByText("보기 알리기").closest("a")).toBeNull();
+    // The graph is not read for a screen that shows none of it.
+    expect(pipelineGraph).not.toHaveBeenCalled();
   });
 
   it("does not show an old judgement as how things are now", async () => {

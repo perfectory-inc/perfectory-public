@@ -10,13 +10,14 @@ import { GET as whoami } from "../app/api/session/route";
 import { GET as callback } from "../app/auth/callback/route";
 import { GET as login } from "../app/auth/login/route";
 import { POST as logout } from "../app/auth/logout/route";
+import { arrived } from "./staff";
 
 const ORIGIN = "https://console.example.test";
 const ID = "00000000-0000-5000-8000-000000000001";
 const ADDRESS = "192.0.2.7";
 
 const later = vi.hoisted(() => ({ cookie: "", after: [] as Promise<unknown>[] }));
-vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: later.cookie }) }) }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: later.cookie }) }), headers: async () => new Headers({ "cf-connecting-ip": "192.0.2.7" }) }));
 vi.mock("next/server", async (original) => ({
   ...(await original<typeof import("next/server")>()),
   after: (work: Promise<unknown>) => later.after.push(work),
@@ -29,7 +30,7 @@ const services = {
   asked: [] as Asked[],
   noted: [] as { event: string; address: unknown; token: unknown }[],
   changedAt: null as string | null,
-  answer: null as ((response: ServerResponse) => void) | null,
+  answer: null as ((response: ServerResponse, body: string) => void) | null,
 };
 const server = createServer(async (request, response) => {
   const parts: Buffer[] = [];
@@ -43,7 +44,7 @@ const server = createServer(async (request, response) => {
     return json({});
   }
   services.asked.push({ method, url, headers, body });
-  return services.answer ? services.answer(response) : json({});
+  return services.answer ? services.answer(response, body) : json({});
 });
 
 const db = new Pool({ connectionString: process.env.DATABASE_URL });
@@ -164,6 +165,30 @@ describe("signing in", () => {
   });
 });
 
+describe("a page", () => {
+  it("comes with who opens it and what they may do with data, by one look at the session", async () => {
+    expect(await arrived()).toEqual({ first: null });
+    const { me } = await signIn();
+    services.answer = (response, body) =>
+      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ decision: JSON.parse(body).action === "read" ? "allow" : "deny" }));
+    const sees = vi.spyOn(Pool.prototype, "query");
+    expect(await arrived()).toEqual({ first: { ...me, ends_in_seconds: expect.any(Number) }, rights: ["foundation.metadata/read"] });
+    expect(sees).toHaveBeenCalledTimes(1);
+    sees.mockRestore();
+    expect(services.asked[0]).toMatchObject({ method: "POST", url: "/identity/v1/policy/decisions", headers: { authorization: `Bearer ${issuer.access}`, "x-staff-address": ADDRESS } });
+  });
+
+  it("opens for one the identity service does not know, and when it does not answer", async () => {
+    await signIn();
+    services.answer = (response) => response.writeHead(403).end();
+    expect(await arrived()).toMatchObject({ first: { sub: PERSON }, rights: [] });
+    services.answer = (response) => response.writeHead(500).end();
+    expect(await arrived()).toEqual({ first: expect.objectContaining({ sub: PERSON }) });
+    issuer.roles = [];
+    expect(await arrived()).toEqual({ first: expect.objectContaining({ sub: PERSON }) });
+  });
+});
+
 describe("the relay", () => {
   it("carries the session's token and who asks, by Cloudflare's word and not the browser's", async () => {
     const { cookie } = await signIn();
@@ -277,6 +302,22 @@ describe("the relay", () => {
     ]);
     services.answer = (response) => response.destroy();
     expect((await relay(LIST, { cookie })).status).toBe(502);
+  });
+
+  it("lets the service say how long an answer is kept, and by what it is asked again", async () => {
+    const { cookie } = await signIn();
+    services.answer = (response) => response.writeHead(304, { etag: '"a"', "cache-control": "no-cache" }).end();
+    const same = await relay(LIST, { cookie, headers: { "if-none-match": '"a"' } });
+    expect([same.status, same.headers.get("etag"), same.headers.get("cache-control")]).toEqual([304, '"a"', "no-cache"]);
+    expect(services.asked[0]?.headers["if-none-match"]).toBe('"a"');
+  });
+
+  it("looks at the session once a request", async () => {
+    const { cookie } = await signIn();
+    const sees = vi.spyOn(Pool.prototype, "query");
+    expect((await relay(LIST, { cookie })).status).toBe(200);
+    expect(sees).toHaveBeenCalledTimes(1);
+    sees.mockRestore();
   });
 
   it("asks once more what has a key when the service closed the connection without an answer", async () => {
