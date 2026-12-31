@@ -19,15 +19,21 @@ use std::time::Duration;
 
 use anyhow::{anyhow, bail, ensure, Context};
 use async_trait::async_trait;
-use aws_lc_rs::digest::{digest, SHA256};
+use aws_lc_rs::{
+    constant_time::verify_slices_are_equal,
+    digest::{digest, SHA256},
+};
 use axum::extract::State;
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use service_shell::{Json, Problem};
 use utoipa::ToSchema;
+use uuid::Uuid;
 
 use crate::{
     consent,
+    vault::Vault,
     zitadel::{new_number, numbered_user},
     Answer, AppState,
 };
@@ -122,16 +128,17 @@ pub trait Emails: Send + Sync {
     async fn sign_in_of(&self, email: &str) -> anyhow::Result<Option<String>>;
 }
 
-/// Where a sign-in is recorded, and the wrong passwords before it are counted, by every copy of the service together.
+/// Where a sign-in is recorded, and the wrong passwords are counted.
 #[async_trait]
 pub trait Records: Send + Sync {
     /// Records that `user` signed in now.
     async fn signed_in(&self, user: &str) -> anyhow::Result<()>;
-    /// Counts a try at the name of the hash `name` before it is checked, so tries sent together are all counted: whether
-    /// it may be, none after `most` of them within a minute.
-    async fn may_try(&self, name: &[u8], most: i32) -> anyhow::Result<bool>;
-    /// Takes back a try that was not a wrong password.
-    async fn not_wrong(&self, name: &[u8]) -> anyhow::Result<()>;
+    /// When the member of `user` last set a password with us; none when they never did.
+    async fn password_set_at(&self, user: &str) -> anyhow::Result<Option<String>>;
+    /// Counts a try of `counted` before it is checked, so tries sent together are all counted: `Err` when it rests.
+    async fn tried(&self, counted: &[u8]) -> anyhow::Result<Result<(), Turned>>;
+    /// Takes back a try of `counted` that was not a wrong password.
+    async fn not_wrong(&self, counted: &[u8]) -> anyhow::Result<()>;
 }
 
 /// Why no one is signed in.
@@ -145,8 +152,10 @@ pub enum Turned {
     Wrong,
     /// The user is locked by an administrator (wrong passwords never lock one).
     Locked,
-    /// The name rests for up to a minute after [`WRONG_A_MINUTE`] wrong passwords, whether a user has it or not.
+    /// It rests for up to a minute after [`WRONG_A_MINUTE`] wrong passwords, whether a user has the name or not.
     Resting,
+    /// It rests for up to a day after [`WRONG_A_DAY`]: who sets a new password signs in at once.
+    RestingToday,
     /// No one's external login yet, and no new member is taken before the sign-up is open.
     NotOpen,
 }
@@ -155,14 +164,32 @@ pub enum Turned {
 // shortcut: the OpenAPI document of `NewPassword` says it again, until utoipa reads a constant there.
 pub(crate) const LONGEST_PASSWORD: usize = 200;
 
-/// The wrong passwords one name may give in a minute.
-const WRONG_A_MINUTE: i32 = 10;
+/// The wrong passwords one count takes in a minute, and in a day: past what a person types by hand.
+pub(crate) const WRONG_A_MINUTE: i32 = 10;
+pub(crate) const WRONG_A_DAY: i32 = 100;
+
+/// The longest value a browser is known by.
+const LONGEST_KNOWN: usize = 200;
+
+/// The longest name typed that is looked for: no e-mail is longer.
+const LONGEST_NAME: usize = 254;
+
+/// 끝난 로그인.
+// No `Debug`: the callback's code and the browser's value are secret.
+#[derive(Serialize, ToSchema)]
+pub struct SignInFinished {
+    /// 브라우저를 보낼 앱의 callback 주소.
+    pub callback_url: String,
+    /// 이 회원이 들어온 브라우저라는 값. 부른 앱은 이 브라우저에만 두고, 비밀번호로 로그인할 때 함께 낸다.
+    pub known_browser: String,
+}
 
 /// The members' sign-in.
 pub struct SignIn {
     directory: Arc<dyn Directory>,
     emails: Arc<dyn Emails>,
     records: Arc<dyn Records>,
+    vault: Arc<dyn Vault>,
     organization: String,
     clients: Vec<String>,
     origins: Vec<String>,
@@ -178,13 +205,15 @@ pub(crate) fn an_id(value: &str) -> bool {
 }
 
 impl SignIn {
-    /// Sign-ins to `organization` through `directory`, an e-mail found by `emails` and each kept in `records`, for the
-    /// member apps `clients`, sending a person back only to `origins` (the browser origins).
+    /// Sign-ins to `organization` through `directory`, an e-mail found by `emails` and each kept in `records`, a browser
+    /// known by the word of `vault`, for the member apps `clients`, sending a person back only to `origins` (the browser
+    /// origins).
     #[must_use]
     pub fn new(
         directory: Arc<dyn Directory>,
         emails: Arc<dyn Emails>,
         records: Arc<dyn Records>,
+        vault: Arc<dyn Vault>,
         organization: String,
         clients: Vec<String>,
         origins: Vec<String>,
@@ -193,6 +222,7 @@ impl SignIn {
             directory,
             emails,
             records,
+            vault,
             organization,
             clients,
             origins,
@@ -219,6 +249,52 @@ impl SignIn {
             == Some(self.organization.as_str()))
     }
 
+    /// A new value for a browser the member's user `user` came in by.
+    ///
+    /// # Errors
+    /// The store or the vault could not be asked.
+    pub async fn known_browser(&self, user: &str) -> anyhow::Result<String> {
+        self.known(user, &Uuid::new_v4().simple().to_string()).await
+    }
+
+    /// `nonce` and the vault's word that `user` came in by the browser that holds it: no one makes one up, another
+    /// member's is none, and a new password ends them all.
+    async fn known(&self, user: &str, nonce: &str) -> anyhow::Result<String> {
+        let since = self
+            .records
+            .password_set_at(user)
+            .await?
+            .unwrap_or_default();
+        let word = self
+            .vault
+            .proof(&format!("known {user} {nonce} {since}"))
+            .await?;
+        Ok(format!("{nonce}.{}", URL_SAFE_NO_PAD.encode(word)))
+    }
+
+    /// What the wrong passwords for `name`, `user`'s if anyone's, are counted by: a browser `user` came in by before has
+    /// a count of its own, and all the others one together, so no one's guesses keep a member out of their own browser.
+    // shortcut: a browser holds the value of the last member who came in by it; two members of one browser would each
+    // need theirs once such are seen to be kept out.
+    async fn counted(
+        &self,
+        user: Option<&str>,
+        name: &str,
+        given: Option<&str>,
+    ) -> anyhow::Result<Vec<u8>> {
+        let nonce = given
+            .filter(|given| given.len() <= LONGEST_KNOWN)
+            .and_then(|given| given.split_once('.'));
+        if let (Some(user), Some(given), Some((nonce, _))) = (user, given, nonce) {
+            let known = self.known(user, nonce).await?;
+            if verify_slices_are_equal(known.as_bytes(), given.as_bytes()).is_ok() {
+                return Ok(digest(&SHA256, known.as_bytes()).as_ref().to_vec());
+            }
+        }
+        let name = name.trim().to_lowercase();
+        self.vault.proof(&format!("wrong {name}")).await
+    }
+
     /// Finishes `request` with what a check of the member's user `user` answered, and records it. One suspended or who left signs in too: the
     /// web asks what they are (`/v1/me/standing`).
     async fn finish(
@@ -226,20 +302,24 @@ impl SignIn {
         request: &str,
         user: &str,
         checked: Checked,
-    ) -> anyhow::Result<Result<String, Turned>> {
+    ) -> anyhow::Result<Result<SignInFinished, Turned>> {
         let session = match checked {
             Checked::Session(session) => session,
             Checked::Wrong => return Ok(Err(Turned::Wrong)),
             Checked::Locked => return Ok(Err(Turned::Locked)),
         };
-        let Some(url) = self.directory.callback(request, &session).await? else {
+        let known_browser = self.known_browser(user).await?;
+        let Some(callback_url) = self.directory.callback(request, &session).await? else {
             return Ok(Err(Turned::Gone));
         };
         // The person is in already: a record that fails keeps no one out.
         if let Err(error) = self.records.signed_in(user).await {
             tracing::warn!(error = %error, "a sign-in was not recorded");
         }
-        Ok(Ok(url))
+        Ok(Ok(SignInFinished {
+            callback_url,
+            known_browser,
+        }))
     }
 
     /// The providers a member may sign in with for `request`: `Err(turned)` when the request is gone or not ours.
@@ -254,7 +334,8 @@ impl SignIn {
         }
     }
 
-    /// Signs in with a member's e-mail, or a synthetic member's name, and a password.
+    /// Signs in with a member's e-mail, or a synthetic member's name, and a password, from the browser that holds
+    /// `known`.
     ///
     /// # Errors
     /// Zitadel could not be asked.
@@ -263,46 +344,52 @@ impl SignIn {
         request: &str,
         name: &str,
         password: &str,
-    ) -> anyhow::Result<Result<String, Turned>> {
+        known: Option<&str>,
+    ) -> anyhow::Result<Result<SignInFinished, Turned>> {
         match self.ours(request).await? {
             None => return Ok(Err(Turned::Gone)),
             Some(false) => return Ok(Err(Turned::Refused)),
             Some(true) => {}
         }
-        // Its hash: the store keeps no name, and a long one takes no more room.
-        let tried = digest(&SHA256, name.trim().to_lowercase().as_bytes());
-        if !self.records.may_try(tried.as_ref(), WRONG_A_MINUTE).await? {
-            return Ok(Err(Turned::Resting));
+        if name.len() > LONGEST_NAME {
+            return Ok(Err(Turned::Wrong));
+        }
+        let user = self.user(name).await?;
+        let counted = self.counted(user.as_deref(), name, known).await?;
+        if let Err(resting) = self.records.tried(&counted).await? {
+            return Ok(Err(resting));
         }
         // No one's: Zitadel fails on one too long, which would say whose name has a password.
         if password.is_empty() || password.len() > LONGEST_PASSWORD {
             return Ok(Err(Turned::Wrong));
         }
-        let answer = self.check_password(request, name, password).await;
+        let answer = self.check_password(request, user, password).await;
         if !matches!(answer, Ok(Err(Turned::Wrong))) {
-            // It is answered all the same: at worst the name rests a try sooner.
-            if let Err(error) = self.records.not_wrong(tried.as_ref()).await {
-                tracing::warn!(error = %error, "a try that was not wrong stays counted");
+            // Whoever was right is in already: a count that is not put right keeps no one out.
+            if let Err(error) = self.records.not_wrong(&counted).await {
+                tracing::warn!(error = %error, "a right password stayed counted");
             }
         }
         answer
     }
 
-    /// Finishes `request` when `name` is a member's and `password` theirs.
+    /// The user `name` signs in, none when it is no one's.
+    async fn user(&self, name: &str) -> anyhow::Result<Option<String>> {
+        if name.contains('@') {
+            self.emails.sign_in_of(name).await
+        } else {
+            // Found in the members' organization alone: a staff user of the same name is never reached.
+            self.directory.user_by_name(&self.organization, name).await
+        }
+    }
+
+    /// Finishes `request` when `user` is a member and `password` theirs.
     async fn check_password(
         &self,
         request: &str,
-        name: &str,
+        user: Option<String>,
         password: &str,
-    ) -> anyhow::Result<Result<String, Turned>> {
-        let user = if name.contains('@') {
-            self.emails.sign_in_of(name).await?
-        } else {
-            // Found in the members' organization alone: a staff user of the same name is never reached.
-            self.directory
-                .user_by_name(&self.organization, name)
-                .await?
-        };
+    ) -> anyhow::Result<Result<SignInFinished, Turned>> {
         let Some(user) = user else {
             return Ok(Err(Turned::Wrong));
         };
@@ -381,7 +468,7 @@ impl SignIn {
         intent: &str,
         token: &str,
         joins: bool,
-    ) -> anyhow::Result<Result<String, Turned>> {
+    ) -> anyhow::Result<Result<SignInFinished, Turned>> {
         match self.ours(request).await? {
             None => return Ok(Err(Turned::Gone)),
             Some(false) => return Ok(Err(Turned::Refused)),
@@ -743,6 +830,9 @@ pub struct SignInPassword {
     /// 비밀번호.
     #[schema(min_length = 1)]
     password: String,
+    /// 이 브라우저가 앞서 받은 `known_browser`. 이 회원이 들어왔던 브라우저는 틀린 비밀번호를 따로 센다. 없거나 맞지 않으면 다른 브라우저들과 함께 센다.
+    #[serde(default)]
+    known_browser: Option<String>,
 }
 
 /// 외부 로그인 시작.
@@ -792,13 +882,6 @@ pub struct SignInStarted {
     auth_url: String,
 }
 
-/// 끝난 로그인.
-#[derive(Serialize, ToSchema)]
-pub struct SignInFinished {
-    /// 브라우저를 보낼 앱의 callback 주소.
-    callback_url: String,
-}
-
 /// The members' sign-in, once it is set up.
 pub(crate) fn ready(state: &AppState) -> Result<&SignIn, Problem> {
     state
@@ -839,7 +922,8 @@ pub(crate) async fn options(
     Ok(Json(SignInOptions { idps }))
 }
 
-/// How long a wrong name or password takes at least: one no member has is told no sooner than one a member has.
+/// How long a wrong name or password, or one that rests, takes at least: one no member has is told no sooner than one a
+/// member has.
 const WRONG_TAKES: Duration = Duration::from_secs(1);
 
 /// 이메일과 비밀번호로 로그인(시험 회원은 아이디로). 회원 조직 안에서만 찾는다.
@@ -854,7 +938,7 @@ const WRONG_TAKES: Duration = Duration::from_secs(1);
         (status = 403, description = "code refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다). code left: 탈퇴한 회원이다(로그인이 맞을 때만 말한다)."),
         (status = 404, description = "code gone: 로그인 요청(auth request)이 없거나 끝났다. 처음부터 다시 시작한다."),
         (status = 423, description = "code locked: 관리자가 잠근 계정이다(비밀번호를 틀려서는 잠기지 않는다)."),
-        (status = 429, description = "code resting: 이 이메일이나 아이디로 1분에 열 번 틀렸다. 1분 안에 풀린다(없는 것도 똑같이 답한다)."),
+        (status = 429, description = "code resting: 1분에 열 번 틀렸다. 1분 안에 풀린다. code resting_today: 하루에 백 번 틀렸다. 비밀번호를 다시 정하면 그 브라우저는 바로 들어온다. 이 회원이 들어왔던 브라우저는 제 것만, 나머지는 이메일이나 아이디마다 함께 센다(없는 것도 똑같이 답한다)."),
     )
 )]
 pub(crate) async fn password(
@@ -863,13 +947,20 @@ pub(crate) async fn password(
 ) -> Answer<Json<SignInFinished>> {
     let asked = tokio::time::Instant::now();
     let signed_in = ready(&state)?
-        .password(&body.auth_request, &body.login_name, &body.password)
+        .password(
+            &body.auth_request,
+            &body.login_name,
+            &body.password,
+            body.known_browser.as_deref(),
+        )
         .await;
-    if matches!(signed_in, Ok(Err(Turned::Wrong))) {
+    if matches!(
+        signed_in,
+        Ok(Err(Turned::Wrong | Turned::Resting | Turned::RestingToday))
+    ) {
         tokio::time::sleep_until(asked + WRONG_TAKES).await;
     }
-    let callback_url = answered(signed_in)?;
-    Ok(Json(SignInFinished { callback_url }))
+    Ok(Json(answered(signed_in)?))
 }
 
 /// 외부 로그인(카카오·네이버·구글) 시작. 돌아올 주소는 브라우저 출처(`browser_origins`)만 받는다.
@@ -927,8 +1018,7 @@ pub(crate) async fn finish(
             joins,
         )
         .await;
-    let callback_url = answered(signed_in)?;
-    Ok(Json(SignInFinished { callback_url }))
+    Ok(Json(answered(signed_in)?))
 }
 
 #[cfg(test)]

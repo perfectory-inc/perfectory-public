@@ -15,7 +15,7 @@ export type SignInStep =
   | "idp"
   | "idp/finish";
 
-/** 회원 서비스의 답: 200 이면 `callback_url`·`idps`·`auth_url`, 아니면 `code`(gone·refused·wrong·locked·resting·left·not_open·unavailable·internal). */
+/** 회원 서비스의 답: 200 이면 `callback_url`·`idps`·`auth_url`, 아니면 `code`(gone·refused·wrong·locked·resting·resting_today·left·not_open·unavailable·internal). */
 export type SignInAnswer = {
   readonly status: number;
   readonly body: {
@@ -23,6 +23,8 @@ export type SignInAnswer = {
     readonly auth_url?: string;
     /** 이메일과 비밀번호를 정한 회원의 로그인. */
     readonly sub?: string;
+    /** 이 회원이 들어온 브라우저라는 값. */
+    readonly known_browser?: string;
     readonly idps?: readonly { readonly id: string; readonly name: string }[];
     readonly code?: string;
   };
@@ -44,6 +46,18 @@ export async function signInStep(
   const json = (await res.json().catch(() => ({}))) as SignInAnswer["body"];
   return { status: res.status, body: json };
 }
+
+// The names a browser takes over https alone; a developer's own machine has none.
+const secure = process.env.NODE_ENV === "production";
+/** 회원이 들어왔던 브라우저의 값: 남이 그 이메일로 아무리 틀려도 이 브라우저는 막히지 않아요. 로그아웃해도 남아요. */
+export const KNOWN_BROWSER_COOKIE_NAME = secure ? "__Secure-known-browser" : "known-browser";
+/** 브라우저가 쿠키를 두는 가장 긴 기간(400일). */
+const KNOWN_FOR_SEC = 400 * 24 * 60 * 60;
+
+/** 답이 준 값을 이 브라우저에 둬요. */
+export const knownBrowserCookie = ({ body }: SignInAnswer): string | undefined =>
+  body.known_browser &&
+  `${KNOWN_BROWSER_COOKIE_NAME}=${body.known_browser}; ${secure ? "Secure; " : ""}HttpOnly; SameSite=Strict; Path=/api/auth/; Max-Age=${KNOWN_FOR_SEC}`;
 
 /** 200 이 아닌 답이 화면에 할 말. 회원 서비스에 닿지 못하면 코드 없이 502·503 이에요. */
 export function failureOf(answer: SignInAnswer): string {
@@ -72,5 +86,9 @@ export function afterSignIn(authRequest: string, answer: SignInAnswer): Response
     answer.status === 200 && answer.body.callback_url
       ? answer.body.callback_url
       : backToLogin(authRequest, failureOf(answer));
-  return new Response(null, { status: 303, headers: { Location: location } });
+  const known = knownBrowserCookie(answer);
+  return new Response(null, {
+    status: 303,
+    headers: { Location: location, ...(known && { "Set-Cookie": known }) },
+  });
 }
