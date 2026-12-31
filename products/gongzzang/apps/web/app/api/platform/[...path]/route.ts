@@ -6,7 +6,7 @@ import { tStatic } from "@/lib/i18n/static";
 import { BodyRefused, inPlace, readWhole } from "@/lib/platform/body";
 import { SERVICE_ORIGIN, sendAs, sendAsNobody } from "@/lib/platform/server";
 import { checkRate } from "@/lib/ratelimit";
-import { memberOf, members, SessionUnavailable, signOutHere } from "@/lib/session/members";
+import { memberOf, members, SessionUnavailable } from "@/lib/session/members";
 import { fromOurSite } from "@/lib/site-origin";
 
 // The browser's one way to the platform services. `proxy.ts` does not run on this path: Next.js would hold every body a
@@ -33,16 +33,10 @@ const RATE = {
 };
 
 const PASSED_IN = ["accept", "content-type", "idempotency-key", "if-match"];
-const PASSED_BACK = [
-  "cache-control",
-  "content-type",
-  "content-disposition",
-  "etag",
-  "retry-after",
-  "x-request-id",
-];
+const PASSED_BACK = ["content-type", "content-disposition", "etag", "retry-after", "x-request-id"];
 
-/** The answer is data, never a page: nothing in it may run, load or be framed, nor be kept unless its service says so. */
+/** The answer is data, never a page: nothing in it may run, load or be framed. No browser keeps it either: WebKit does
+ * not drop what it kept when a sign-out says `Clear-Site-Data`. */
 const GUARD = {
   "cache-control": "private, no-store",
   "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
@@ -70,14 +64,14 @@ class Refused extends Error {
 }
 
 /** Refuses in the services' own form, so a screen reads one `code` whoever refused. */
-function refuse(req: NextRequest, code: Refusal, requestId: string): Response {
+function refuse(code: Refusal, requestId: string): Response {
   const [status, title, detail] = REFUSALS[code];
   const headers = new Headers({
     ...GUARD,
     "content-type": "application/problem+json",
     "x-request-id": requestId,
   });
-  if (status === 401) signOutHere(req, headers);
+  if (status === 401) headers.set("set-cookie", members.signedOutCookie);
   const text = (key: string) => tStatic(`server.proxy.${key}`);
   return Response.json(
     { status, code, title: text(title), detail: text(detail) },
@@ -169,7 +163,7 @@ async function relay(req: NextRequest): Promise<Response> {
     const code = refusalOf(error);
     if (code === "service-unavailable" && !(error instanceof SessionUnavailable))
       console.error("[relay]", requestId, error);
-    return refuse(req, code, requestId);
+    return refuse(code, requestId);
   }
 }
 
