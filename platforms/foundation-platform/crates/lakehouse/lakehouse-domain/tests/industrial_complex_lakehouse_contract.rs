@@ -317,11 +317,12 @@ fn appends_as_a_declared_family(table_name: &str) -> bool {
 
 /// The versioned tables, and only they, say which row is current. The 법원경매
 /// tables whose newest row per key is current and where none vanishes.
-const COURT_AUCTION_NEWEST_PER_KEY: [TableName; 15] = [
+const COURT_AUCTION_NEWEST_PER_KEY: [TableName; 16] = [
     SILVER_COURT_AUCTION_SALE_RESULT.table_name,
     SILVER_COURT_AUCTION_ITEM_DETAIL.table_name,
     SILVER_COURT_AUCTION_ITEM_PHOTO.table_name,
     lakehouse_domain::SILVER_COURT_AUCTION_CASE.table_name,
+    lakehouse_domain::SILVER_COURT_AUCTION_CASE_SCHEDULE.table_name,
     lakehouse_domain::SILVER_COURT_AUCTION_ITEM_SPEC.table_name,
     lakehouse_domain::SILVER_COURT_AUCTION_CODE.table_name,
     lakehouse_domain::SILVER_COURT_AUCTION_CASE_DOCUMENT_READ.table_name,

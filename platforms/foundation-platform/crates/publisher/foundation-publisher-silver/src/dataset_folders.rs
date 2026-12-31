@@ -97,7 +97,7 @@ impl Folder {
     }
 }
 
-static FOLDERS: [Folder; 46] = [
+static FOLDERS: [Folder; 47] = [
     Folder::new(
         "by-pnu/building-permits",
         include_str!("../../../../datasets/by-pnu/building-permits/dataset.yaml"),
@@ -817,6 +817,28 @@ static FOLDERS: [Folder; 46] = [
             (
                 "datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json",
                 include_str!("../../../../datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"),
+            ),
+        ],
+    ),
+    Folder::new(
+        "silver/court-auction-case-schedule",
+        include_str!("../../../../datasets/silver/court-auction-case-schedule/dataset.yaml"),
+        &[
+            (
+                "rows.sql",
+                include_str!("../../../../datasets/silver/court-auction-case-schedule/rows.sql"),
+            ),
+            (
+                "datasets/functions/court_data.sql",
+                include_str!("../../../../datasets/functions/court_data.sql"),
+            ),
+            (
+                "datasets/functions/court_items.sql",
+                include_str!("../../../../datasets/functions/court_items.sql"),
+            ),
+            (
+                "datasets/functions/court_whole.sql",
+                include_str!("../../../../datasets/functions/court_whole.sql"),
             ),
         ],
     ),
