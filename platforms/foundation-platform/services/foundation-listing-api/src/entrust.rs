@@ -219,7 +219,6 @@ pub(crate) async fn entrust(
         actor: Some(Actor::Staff(&caller.staff_id)),
         member: None,
         written_as: "staff",
-        reason: None,
         beside: Some(&beside),
     };
     commit_in(
@@ -301,7 +300,6 @@ async fn give_back(
         actor: Some(actor),
         member: None,
         written_as,
-        reason: None,
         beside: None::<&Value>,
     };
     commit_in(tx, contract, Some(listing), &next, None, &write).await?;

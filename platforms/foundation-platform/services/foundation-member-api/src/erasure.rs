@@ -386,14 +386,11 @@ pub struct EraseSettings {
     #[arg(long = "at-once", value_parser = non_blank)]
     pub at_once: Vec<String>,
     /// One of `members` whose days are not over, erased because they asked for it.
-    #[arg(long = "now", requires_all = ["ordered_by", "reason"])]
+    #[arg(long = "now", requires = "ordered_by")]
     pub now: Vec<Uuid>,
     /// The person who started that run (`github:<id>`), for the audit event.
     #[arg(long = "ordered-by", value_parser = non_blank)]
     pub ordered_by: Option<String>,
-    /// Why they started it, for the audit event.
-    #[arg(long = "reason", value_parser = non_blank)]
-    pub reason: Option<String>,
     /// Every member the erasure ledger holds a record of; with none the run only ends the kept kinds past their period.
     pub members: Vec<Uuid>,
 }
@@ -668,22 +665,20 @@ pub struct Order<'a> {
     pub members: &'a [Uuid],
     /// Who gave it (`github:<id>`).
     pub by: &'a str,
-    /// Why, for the audit event.
-    pub reason: &'a str,
 }
 
-/// Records `order`'s erasing of `member_id`, if the store knows them: an audit event of source `erasure`.
+/// Records `order`'s erasing of `member_id`, if the store knows them: an audit event of source `erasure`. It says no
+/// word of why: such an order has one reason, that they asked, and what is written there stays after they are erased.
 async fn ordered(tx: &mut PgConnection, member_id: Uuid, order: &Order<'_>) -> anyhow::Result<()> {
     let event_id = Uuid::now_v7();
     sqlx::query(
         "SELECT member.audit($1, now(), 'erasure', $2, 'member.erase', 'remove', 'unlinked', NULL, NULL, \
-         $3, false, NULL, 'member', m.member_id::text, NULL, NULL, $4, NULL, NULL, 'requested', NULL, NULL) \
-         FROM member.member m WHERE m.member_id = $5",
+         $3, false, NULL, 'member', m.member_id::text, NULL, NULL, NULL, NULL, NULL, 'requested', NULL, NULL) \
+         FROM member.member m WHERE m.member_id = $4",
     )
     .bind(event_id)
     .bind(event_id.to_string())
     .bind(order.by)
-    .bind(order.reason)
     .bind(member_id)
     .execute(tx)
     .await
@@ -941,15 +936,10 @@ pub async fn run(settings: &EraseSettings) -> anyhow::Result<Vec<Value>> {
         keys: &S3MemberKeys::new(&settings.contact_keys).await?,
         papers: &papers,
     };
-    let order = settings
-        .ordered_by
-        .as_deref()
-        .zip(settings.reason.as_deref())
-        .map(|(by, reason)| Order {
-            members: &settings.now,
-            by,
-            reason,
-        });
+    let order = settings.ordered_by.as_deref().map(|by| Order {
+        members: &settings.now,
+        by,
+    });
     let terms = Terms {
         after_leave_days: settings.after_leave_days,
         at_once: &settings.at_once,
