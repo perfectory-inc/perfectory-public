@@ -17,22 +17,10 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA catalog, serving_po
 GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA catalog, serving_postgis
     TO foundation_api;
 
--- Temporal legal-identity facts are immutable evidence. The API may read them and
--- may call the publisher function, but it cannot rewrite history directly.
---
--- The two revision ledgers are on this list for a reason the fact tables are not: their append-only
--- triggers guard UPDATE and DELETE, and `catalog.administrative_boundary_revision`'s guards only
--- those — so before this line the grant above let `foundation_api` INSERT a revision claiming any
--- canonical snapshot, with no evidence behind it and nothing to refuse it.
+-- What a publication was made from is evidence: the API may read it and cannot rewrite it.
 -- `catalog.publication_revision` additionally carries a BEFORE INSERT capability trigger, because a
 -- grant is a role boundary and stops protecting the moment someone adds a role.
 REVOKE INSERT, UPDATE, DELETE ON TABLE
-    catalog.administrative_unit_identifier,
-    catalog.administrative_unit_transition,
-    catalog.administrative_unit_parent,
-    catalog.parcel_identifier,
-    catalog.parcel_administrative_unit,
-    catalog.administrative_boundary_revision,
     catalog.publication_revision,
     catalog.parcel_publication_source_evidence,
     serving_postgis.parcel_boundary_mirror_rebuild_run,
