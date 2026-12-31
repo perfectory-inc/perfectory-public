@@ -1185,7 +1185,6 @@ def environment(lane, credentials, url, keys, work, refresh, reader_refresh=None
         "DATABASE_URL": url,
         f"{prefix}_OUTPUT_DIR": str(work / "output"),
         f"{prefix}_STATE_DIR": str(work / "state"),
-        f"{prefix}_LIVE_WRITE": "1",
     }
     for name in lane["work_dirs"]:
         env[f"{prefix}_{name}"] = str(work / name.lower())

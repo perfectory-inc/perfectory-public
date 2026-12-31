@@ -289,10 +289,6 @@ enum Command {
     AppendLineageStewardFold,
     #[command(name = "derive-parcel-lineage")]
     DeriveParcelLineage,
-    #[command(name = "plan-industrial-complex-silver-inputs")]
-    PlanIndustrialComplexSilverInputs,
-    #[command(name = "load-industrial-complex-silver")]
-    LoadIndustrialComplexSilver,
     #[command(name = "export-scoring-pairs")]
     ExportScoringPairs,
     /// `build-<kind>-versions` of a Gold the build registry holds, by its job: the name is said once,
@@ -688,10 +684,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ExportLineageStewardFold => Box::pin(lineage_steward_fold::export()),
         Command::AppendLineageStewardFold => Box::pin(lineage_steward_fold::append()),
         Command::DeriveParcelLineage => Box::pin(parcel_lineage_derive::run()),
-        Command::PlanIndustrialComplexSilverInputs => {
-            Box::pin(industrial_complex_silver_load::plan())
-        }
-        Command::LoadIndustrialComplexSilver => Box::pin(industrial_complex_silver_load::load()),
         Command::ExportScoringPairs => Box::pin(scoring_pairs_export::run()),
         Command::KindVersions(Table(KindVersions(job))) => {
             Box::pin(kind_versions_build::run_named(job))

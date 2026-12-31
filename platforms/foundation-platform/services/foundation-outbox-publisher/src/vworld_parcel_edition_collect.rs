@@ -13,8 +13,7 @@
 //!    create-only object under `accepted_editions.prefix`, which every reader lays after the
 //!    contract's editions.
 //!
-//! A provider that refuses the account ends the run as one that waits for the owner. Without
-//! `..._LIVE_WRITE=1` a run lists and says what it would collect, and collects nothing.
+//! A provider that refuses the account ends the run as one that waits for the owner.
 
 use std::path::{Path, PathBuf};
 
@@ -102,18 +101,12 @@ pub async fn run() -> anyhow::Result<()> {
     let work = PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT_DIR"))?);
     std::fs::create_dir_all(&work)
         .with_context(|| format!("failed to create {}", work.display()))?;
-    let live_write = matches!(
-        settings::one(&format!("{PREFIX}_LIVE_WRITE"))?
-            .map(|value| value.trim().to_ascii_lowercase())
-            .as_deref(),
-        Some("1" | "true" | "yes")
-    );
     let storage = R2ObjectStorage::from_env()
         .context("failed to configure the lakehouse for the V-World parcel edition collection")?;
     let provider = Engine::new(work).await?;
     let contract: Value = serde_json::from_str(CONTRACT_JSON)?;
     let lake = R2Lake { storage };
-    let outcome = match cycle(&contract, &provider, &lake, live_write, Utc::now()).await {
+    let outcome = match cycle(&contract, &provider, &lake, Utc::now()).await {
         Err(error) if waits_for_the_owner(&error) => return Ok(()),
         outcome => outcome?,
     };
@@ -130,7 +123,6 @@ pub(crate) async fn cycle(
     base: &Value,
     provider: &dyn Provider,
     lake: &dyn Lake,
-    live_write: bool,
     now: DateTime<Utc>,
 ) -> anyhow::Result<Outcome> {
     let prefix = accepted_prefix(base)?;
@@ -164,13 +156,6 @@ pub(crate) async fn cycle(
         "the provider lists no file of edition {edition}"
     );
     extend(&mut summary, json!({"files": files.len()}));
-    if !live_write {
-        extend(
-            &mut summary,
-            json!({"status": "dry run: nothing collected"}),
-        );
-        return Ok(Outcome::new("unchanged", summary));
-    }
     let collected = provider.collect(&files).await?;
     let mut measured = Vec::with_capacity(collected.len());
     for object in collected {

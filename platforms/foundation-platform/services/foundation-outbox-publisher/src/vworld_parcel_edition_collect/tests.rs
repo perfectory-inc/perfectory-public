@@ -188,7 +188,6 @@ async fn a_held_edition_asks_for_nothing_more() -> anyhow::Result<()> {
         &contract(),
         &held,
         lake.as_ref(),
-        true,
         at("2099-03-06T04:40:00Z")?,
     )
     .await?;
@@ -207,7 +206,6 @@ async fn a_held_edition_asks_for_nothing_more() -> anyhow::Result<()> {
         &contract(),
         &reuploaded,
         lake.as_ref(),
-        true,
         at("2099-03-06T04:40:00Z")?,
     )
     .await?;
@@ -230,7 +228,7 @@ async fn a_new_edition_is_collected_measured_and_accepted_by_the_rule() -> anyho
     let lake = std::sync::Arc::new(FakeLake::default());
     let new = provider(&lake, listing("209903", "2099-03-04"), false);
     let now = at("2099-03-06T05:40:00Z")?;
-    let outcome = cycle(&contract(), &new, lake.as_ref(), true, now).await?;
+    let outcome = cycle(&contract(), &new, lake.as_ref(), now).await?;
     assert_eq!(outcome.word(), "changed");
     let accepted = lake
         .accepted
@@ -253,7 +251,7 @@ async fn a_new_edition_is_collected_measured_and_accepted_by_the_rule() -> anyho
 
     // The next run reads the acceptance: the edition is held, nothing is collected again.
     let again = provider(&lake, listing("209903", "2099-03-04"), false);
-    let outcome = cycle(&contract(), &again, lake.as_ref(), true, now).await?;
+    let outcome = cycle(&contract(), &again, lake.as_ref(), now).await?;
     assert_eq!(outcome.word(), "unchanged");
     assert_eq!(
         *again
@@ -269,7 +267,6 @@ async fn a_new_edition_is_collected_measured_and_accepted_by_the_rule() -> anyho
         &contract(),
         &reuploaded,
         lake.as_ref(),
-        true,
         at("2099-03-10T05:40:00Z")?,
     )
     .await?;
@@ -308,7 +305,6 @@ async fn a_partial_listing_is_collected_but_never_accepted() -> anyhow::Result<(
         &contract(),
         &partial,
         lake.as_ref(),
-        true,
         at("2099-03-06T05:40:00Z")?,
     )
     .await
@@ -327,36 +323,19 @@ async fn a_partial_listing_is_collected_but_never_accepted() -> anyhow::Result<(
 }
 
 #[tokio::test]
-async fn a_refused_account_accepts_nothing_and_a_dry_run_collects_nothing() -> anyhow::Result<()> {
+async fn a_refused_account_accepts_nothing() -> anyhow::Result<()> {
     let lake = std::sync::Arc::new(FakeLake::default());
     let refused = provider(&lake, listing("209903", "2099-03-04"), true);
     let error = cycle(
         &contract(),
         &refused,
         lake.as_ref(),
-        true,
         at("2099-03-06T05:40:00Z")?,
     )
     .await
     .err()
     .context("a refused collection proposes nothing")?;
     assert!(format!("{error:#}").contains("the account is refused"));
-    let dry = provider(&lake, listing("209903", "2099-03-04"), false);
-    let outcome = cycle(
-        &contract(),
-        &dry,
-        lake.as_ref(),
-        false,
-        at("2099-03-06T05:40:00Z")?,
-    )
-    .await?;
-    assert_eq!(outcome.word(), "unchanged");
-    assert_eq!(
-        *dry.collections
-            .lock()
-            .map_err(|_| anyhow::anyhow!("lock"))?,
-        0
-    );
     assert!(lake
         .accepted
         .lock()
