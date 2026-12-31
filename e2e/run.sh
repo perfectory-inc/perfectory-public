@@ -175,6 +175,7 @@ GONGZZANG_AUDIENCE="$(result gongzzang_app_audience)"
 CONSOLE_CLIENT_ID="$(result dawneer_client_id)"
 CONSOLE_CLIENT_SECRET="$(result dawneer_client_secret)"
 GONGZZANG_CLIENT_ID="$(result gongzzang_client_id)"
+GONGZZANG_CLIENT_SECRET="$(result gongzzang_client_secret)"
 MEMBER_LINK_TOKEN="$(link token)"
 MEMBER_IMPORT_TOKEN="$(jq -er .token "$RUN/results/member_import.json")"
 SIGN_IN_TOKEN="$(link sign_in_token)"
@@ -182,7 +183,7 @@ SIGN_IN_CLIENTS="$(link sign_in_clients)"
 SYNTHETIC="$(link synthetic)"
 STAFF_RIGHTS="$(<"$RUN/results/staff_rights.json")"
 export PROJECT_ID STAFF_ORG_ID MEMBER_ORG_ID MEMBER_API_AUDIENCE LISTING_API_AUDIENCE GONGZZANG_AUDIENCE \
-  CONSOLE_CLIENT_ID CONSOLE_CLIENT_SECRET GONGZZANG_CLIENT_ID MEMBER_IMPORT_TOKEN MEMBER_LINK_TOKEN SIGN_IN_TOKEN SIGN_IN_CLIENTS SYNTHETIC STAFF_RIGHTS
+  CONSOLE_CLIENT_ID CONSOLE_CLIENT_SECRET GONGZZANG_CLIENT_ID GONGZZANG_CLIENT_SECRET MEMBER_IMPORT_TOKEN MEMBER_LINK_TOKEN SIGN_IN_TOKEN SIGN_IN_CLIENTS SYNTHETIC STAFF_RIGHTS
 
 echo "== services"
 MEMBER_LOGIN="$(contract .identity.synthetic_members.load.username_prefix)1"; export MEMBER_LOGIN

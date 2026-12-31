@@ -1,14 +1,14 @@
 // @vitest-environment node
 
-import { CLIENT, fakeIssuer, ORG, PERSON, PROJECT } from "@perfectory/web-session/fake-issuer";
+import { CLIENT, fakeIssuer, ORG, PERSON, PROJECT, SECRET } from "@perfectory/web-session/fake-issuer";
 import { NextRequest } from "next/server";
 import { afterAll, beforeEach, expect, it, vi } from "vitest";
 
 const issuer = await fakeIssuer();
-issuer.publicClient = true;
 // Before the imports: lib/env.ts reads the environment once, when it is first imported.
 vi.stubEnv("ZITADEL_ISSUER", issuer.base);
 vi.stubEnv("ZITADEL_CLIENT_ID", CLIENT);
+vi.stubEnv("ZITADEL_CLIENT_SECRET", SECRET);
 vi.stubEnv("ZITADEL_AUDIENCE", PROJECT);
 vi.stubEnv("ZITADEL_ORGANIZATION_ID", ORG);
 

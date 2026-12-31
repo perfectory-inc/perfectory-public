@@ -358,6 +358,7 @@ jobs:
       NAVER_MAPS_CLIENT_ID: ci-build-naver-client-id
       ZITADEL_ISSUER: https://auth.gongzzang.invalid
       ZITADEL_CLIENT_ID: ci-production-client
+      ZITADEL_CLIENT_SECRET: ci-production-client-secret
       ZITADEL_ORGANIZATION_ID: ci-production-organization
       ZITADEL_AUDIENCE: ci-production-audience
       ZITADEL_REDIRECT_URI: https://gongzzang.invalid/api/auth/callback
