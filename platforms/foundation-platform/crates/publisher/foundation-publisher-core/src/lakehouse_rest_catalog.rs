@@ -55,8 +55,7 @@ pub(crate) async fn opened(
     properties: HashMap<String, String>,
     signing: Option<RoleSession>,
 ) -> anyhow::Result<(Arc<dyn Catalog>, CatalogSession)> {
-    let uri = properties.get("uri").cloned().unwrap_or_default();
-    let client = asking_again(&uri)?;
+    let client = asking_again(properties.get("uri").map_or("", String::as_str))?;
     let signs = signing
         .clone()
         .map(|signing| Arc::new(signing) as Arc<dyn AuthSession>);
@@ -75,7 +74,6 @@ pub(crate) async fn opened(
     let session = CatalogSession {
         kept,
         catalog: Arc::clone(&catalog),
-        uri,
     };
     Ok((catalog, session))
 }
@@ -134,7 +132,6 @@ fn may_pass(status: reqwest::StatusCode) -> bool {
 pub struct CatalogSession {
     kept: Arc<OnceLock<Arc<dyn AuthSession>>>,
     catalog: Arc<dyn Catalog>,
-    uri: String,
 }
 
 impl CatalogSession {
