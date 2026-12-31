@@ -62,8 +62,7 @@ async fn a_members_rows_are_read_by_their_own_service_and_rewritten_by_few() -> 
         .await?;
         assert_eq!(doors, ["foundation_operator_requests address_head", "platform_admin canary_contact"]);
 
-        // Rows are added; what stands now is written again. The erasure run deletes, and the member service a used
-        // pass and the wrong passwords a minute old.
+        // Rows are added; what stands now is written again. The erasure run deletes, and the member service a used pass.
         let rewritten = ask(format!(
             "SELECT format('%s %s %s', r.rolname, p.kind, c.relname) COLLATE \"C\"
              FROM pg_roles r, pg_class c, unnest(ARRAY['UPDATE', 'DELETE', 'TRUNCATE']) AS p (kind)
@@ -82,7 +81,6 @@ async fn a_members_rows_are_read_by_their_own_service_and_rewritten_by_few() -> 
                 "foundation_broker_roster UPDATE real_estate_broker_member",
                 "foundation_broker_roster UPDATE real_estate_broker_office",
                 "foundation_member DELETE stream_pass",
-                "foundation_member DELETE wrong_password",
                 "foundation_member UPDATE alias",
                 "foundation_member UPDATE claim",
                 "foundation_member UPDATE conversation",
@@ -100,7 +98,6 @@ async fn a_members_rows_are_read_by_their_own_service_and_rewritten_by_few() -> 
                 "foundation_member UPDATE password_try",
                 "foundation_member UPDATE saved_reply",
                 "foundation_member UPDATE staff_saved_reply",
-                "foundation_member UPDATE wrong_password",
                 "foundation_member_erase DELETE access_record",
                 "foundation_member_erase DELETE alias",
                 "foundation_member_erase DELETE claim",

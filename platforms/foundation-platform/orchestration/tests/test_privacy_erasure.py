@@ -63,14 +63,14 @@ class TheLedger(unittest.TestCase):
             privacy.ledger(FakeS3([*records, f"{requests}m3.json"]), "bucket", LEDGER)
 
     def test_only_the_erasure_takes_an_order_and_it_names_who_gave_it(self):
-        order = {"reason": " they asked ", "ordered_by": "github:99999", "erase_now": ["99999999-0000-7000-8000-000000000001"]}
+        order = {"ordered_by": "github:99999", "erase_now": ["99999999-0000-7000-8000-000000000001"]}
         self.assertEqual(privacy.run_config("privacy_erasure", {"reason": "after a restore"}), {})
-        self.assertEqual(privacy.run_config("privacy_erasure", order),
-                         {"ops": {privacy.OP: {"config": {**order, "reason": "they asked"}}}})
+        self.assertEqual(privacy.run_config("privacy_erasure", {**order, "reason": "they asked"}),
+                         {"ops": {privacy.OP: {"config": order}}}, "no word of why goes on: it would stay after the erasing")
         for lane, given in (("event_log_cleanup", order), ("privacy_erasure", {**order, "ordered_by": "someone"}),
                             ("privacy_erasure", {**order, "erase_now": []}),
                             ("privacy_erasure", {**order, "erase_now": ["x"]}),
-                            ("privacy_erasure", {key: order[key] for key in ("reason", "erase_now")})):
+                            ("privacy_erasure", {"erase_now": order["erase_now"]})):
             with self.assertRaises(ValueError):
                 privacy.run_config(lane, given)
 
@@ -83,7 +83,7 @@ class TheStores(unittest.TestCase):
             self.assertEqual(command[1:], ["erase", "--keep", "access_record=730", "--keep", "consent_record=1095", "--keep", "dispute_record=1095",
                                            "--keep", "ownership_document=30", "--keep", "rejoin_check=365", "--after-leave-days", "30", "--at-once",
                                            "seal_certificate", "--now", "m1", "--ordered-by=github:9",
-                                           "--reason=they asked", *members])
+                                           *members])
             self.assertIn("FOUNDATION_PLATFORM_MEMBER_API_DATABASE_URL", env)
             self.assertEqual([env[f"FOUNDATION_PLATFORM_MEMBER_API_{name}"] for name in
                               ("CONTACT_KEYS", "PAPERS", "ERASURE_LEDGER")],
@@ -92,7 +92,7 @@ class TheStores(unittest.TestCase):
             out = "\n".join(json.dumps(each) for each in [line("m1", "1"), {"member_id": "m2", "skipped": "unknown"}])
             return type("Done", (), {"returncode": 0, "stdout": out, "stderr": ""})
 
-        order = {"erase_now": ["m1"], "ordered_by": "github:9", "reason": "they asked"}
+        order = {"erase_now": ["m1"], "ordered_by": "github:9"}
         members = ["m1", "m2"]
         found = privacy.erase_members(members, "postgres://x", platform, terms, order, run=run)
         self.assertEqual(found["m2"]["skipped"], "unknown")
@@ -354,7 +354,7 @@ class DefinedWithTheMemberService(unittest.TestCase):
         answers = {"old": line("old", "1", contact_version=1), "asked": line("asked", "2", contact_version=1),
                    "young": {"member_id": "young", "waiting": True, "restored": True, "papers": 1},
                    "back": {"member_id": "back", "returned": True, "restored": False}}
-        order = {"erase_now": ["asked"], "ordered_by": "github:9", "reason": "they asked"}
+        order = {"erase_now": ["asked"], "ordered_by": "github:9"}
         [prefix] = privacy.photo_prefixes(platform)
         photos = [f"{prefix}a.jpg", "media/images/an-old-sites.jpg"]
 

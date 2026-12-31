@@ -258,8 +258,7 @@ impl From<ReportRow> for Report {
 const REPORT: &str = "SELECT r.report_id, r.listing_id, r.listing_version, r.reporter_member_id, r.owner_member_id, \
      r.organization_id, r.reason, r.memo, r.reported_at, \
      (SELECT count(*) FROM listing.listing_report o WHERE o.listing_id = r.listing_id) AS reports_of_listing, \
-     d.decision, d.note, d.restrict_until, d.reasons, d.decided_by, d.decided_at, \
-     (SELECT t.told FROM listing.restriction_reason t WHERE t.report_id = r.report_id::text) AS told, \
+     d.decision, d.note, d.restrict_until, d.reasons, d.told, d.decided_by, d.decided_at, \
      u.reason AS undone_reason, u.undone_by, u.undone_at \
      FROM listing.listing_report r LEFT JOIN listing.listing_report_decision d USING (report_id) \
      LEFT JOIN listing.listing_report_undone u USING (report_id) ";
@@ -764,7 +763,7 @@ pub async fn decide(
                     Step::Close(Ending::Withdrawn),
                     "close",
                     Some(reason),
-                    Map::from_iter([("told_lister".to_owned(), json!(true))]),
+                    Map::new(),
                 )
                 .await?;
         }
@@ -822,12 +821,12 @@ impl Deciding<'_> {
                 return Err(refused.into());
             }
             beside.insert("owners".to_owned(), json!(owners));
-            beside.insert("correction".to_owned(), json!(correction));
             for body in [&mut next.body, &mut next.standing] {
                 body.insert(OWNER_CHECKED.to_owned(), json!(true));
             }
         }
-        self.write(listing, &next, "approve", None, beside).await
+        self.write(listing, &next, "approve", correction, beside)
+            .await
     }
 
     /// Takes a step that needs no more than the case.
@@ -844,27 +843,38 @@ impl Deciding<'_> {
         self.write(listing, &next, action, reason, beside).await
     }
 
+    /// Writes `next` as staff: `beside`, ids and codes, is said in the audit log too; the words only on the version.
     async fn write(
         &mut self,
         listing: &Listing,
         next: &Listing,
         action: &str,
         reason: Option<&str>,
-        mut beside: Map<String, Value>,
+        beside: Map<String, Value>,
     ) -> Answer<()> {
-        if let Some(note) = self.note {
-            beside.insert("note".to_owned(), json!(note));
-        }
+        let beside = Value::Object(beside);
         let write = Write {
             action,
             actor: Some(Actor::Staff(self.staff)),
             member: None,
             written_as: "staff",
-            reason,
-            beside: Some(&Value::Object(beside)),
+            beside: Some(&beside),
         };
         let contract = &self.state.contract;
-        Ok(commit_in(self.tx, contract, Some(listing), next, None, &write).await?)
+        commit_in(self.tx, contract, Some(listing), next, None, &write).await?;
+        sqlx::query(
+            "INSERT INTO listing.staff_act (listing_id, version, staff_id, reason, note, to_mend, report_reason, undoes) \
+             VALUES ($1, $2, $3, $4, $5, $6->'to_mend', $6->>'report_reason', ($6->>'undoes')::integer)",
+        )
+        .bind(next.listing_id)
+        .bind(next.version)
+        .bind(self.staff)
+        .bind(reason)
+        .bind(self.note)
+        .bind(&beside)
+        .execute(&mut *self.tx)
+        .await?;
+        Ok(())
     }
 
     /// The listing back as it was before staff took it down, and with it the end of what the decisions on its reports
@@ -872,18 +882,19 @@ impl Deciding<'_> {
     async fn restore(&mut self, reason: &str) -> Answer<()> {
         let restored = self.case.restored(&self.state.contract)?;
         let listing = self.case.listing.as_ref().ok_or(Reason::NoSuchListing)?;
-        let beside = |said: &Value| said.as_object().cloned().unwrap_or_default();
-        let undoes = beside(&restored.undoes);
+        let undoes = Map::from_iter([("undoes".to_owned(), json!(restored.undoes))]);
         self.write(listing, &restored.back, "restore", Some(reason), undoes)
             .await?;
         if let Some(changing) = &restored.changing {
-            let sent_back = beside(&restored.sent_back);
+            let to_mend = restored
+                .to_mend
+                .map(|places| ("to_mend".to_owned(), places));
             self.write(
                 &restored.back,
                 changing,
                 "restore_draft",
-                Some(reason),
-                sent_back,
+                restored.sent_back.as_deref(),
+                Map::from_iter(to_mend),
             )
             .await?;
         }
@@ -965,16 +976,17 @@ impl Deciding<'_> {
         if decision.effect == Effect::Close {
             if let (Some(listing), Ok(_)) = (&self.case.listing, self.case.step(Step::TakeDown)) {
                 closed = listing.state.publication == Publication::Published;
-                let reason = format!("report {report_id}");
-                let told = Map::from_iter([("report_reason".to_owned(), json!(filed.reason))]);
-                self.take(Step::TakeDown, "take_down", Some(&reason), told)
-                    .await?;
+                let told = Map::from_iter([
+                    ("report_id".to_owned(), json!(report_id)),
+                    ("report_reason".to_owned(), json!(filed.reason)),
+                ]);
+                self.take(Step::TakeDown, "take_down", None, told).await?;
             }
         }
         // The key lets no report have two.
         sqlx::query(
             "INSERT INTO listing.listing_report_decision (report_id, decision, note, restrict_until, decided_by, \
-                 listing_closed, reasons) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                 listing_closed, reasons, told) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
         )
         .bind(report_id)
         .bind(&decision.decision)
@@ -983,14 +995,9 @@ impl Deciding<'_> {
         .bind(self.staff)
         .bind(closed)
         .bind(&reasons)
+        .bind(told)
         .execute(&mut *self.tx)
         .await?;
-        let mut after = json!({ "decision": decision.decision, "restrict_until": until, "listing_closed": closed, "reasons": reasons });
-        // What its lister reads is the event's reason, as of a listing staff took down, and the note goes beside it.
-        if told.is_some() {
-            after["told_lister"] = json!(true);
-            after["note"] = json!(self.note);
-        }
         audit_object(
             self.tx,
             "listing_report",
@@ -998,8 +1005,7 @@ impl Deciding<'_> {
             Actor::Staff(self.staff),
             &report_id.to_string(),
             Some(&json!({ "decision": null })),
-            &after,
-            told.or(self.note),
+            &json!({ "decision": decision.decision, "restrict_until": until, "listing_closed": closed, "reasons": reasons }),
         )
         .await?;
         Ok(())
