@@ -5,7 +5,13 @@ mod shared;
 
 use std::{collections::BTreeSet, time::Duration};
 
-use axum::http::Method;
+use axum::{
+    body::Body,
+    http::{
+        header::{AUTHORIZATION, CACHE_CONTROL},
+        Method, Request,
+    },
+};
 use chrono::{DateTime, SubsecRound as _, TimeDelta, Utc};
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use foundation_member_api::{
@@ -23,6 +29,7 @@ use shared::{
     stands_upright,
 };
 use sqlx::PgPool;
+use tower::ServiceExt as _;
 use uuid::Uuid;
 
 const PATH: &str = "/v1/me/conversations";
@@ -744,8 +751,17 @@ async fn photos_are_sent_with_a_message_and_seen_by_its_two_sides_alone() -> Tes
         member(&rig.admin, "sub-stranger", "합성 남").await?;
         assert_eq!(talk.does(broker, &id, "block").await?.0, 200);
         for who in [buyer, broker] {
-            for size in ["small", "large"] {
-                assert_eq!(rig.get(who, &format!("{one}?size={size}")).await?.0, 200);
+            // Its browser keeps the small one, and asks for the large one each time.
+            for (size, kept) in [
+                ("small", "private, max-age=43200, immutable"),
+                ("large", "private, no-store"),
+            ] {
+                let asked = Request::get(format!("{one}?size={size}"))
+                    .header(AUTHORIZATION, format!("Bearer {who}"))
+                    .body(Body::empty())?;
+                let answer = rig.app.clone().oneshot(asked).await?;
+                assert_eq!(answer.status().as_u16(), 200);
+                assert_eq!(answer.headers()[CACHE_CONTROL], kept);
             }
         }
         assert_eq!(
@@ -1561,11 +1577,7 @@ async fn a_change_rings_the_screens_of_both_sides_and_one_that_missed_some_is_to
             .await?;
         assert_eq!(missed.0, 200);
         let mut opened = Screen::of(rig, &talk.buyer, &back(&cut.heard_to)).await?;
-        opened.hears("again", &json!({})).await?;
-        let unread = format!("{PATH}/{conversation}/messages?after=2");
-        let (_, read) = rig.get(&talk.buyer, &unread).await?;
-        assert_eq!(read["messages"].as_array().map(Vec::len), Some(1), "{read}");
-        assert_eq!(read["messages"][0]["text"], "합성 놓친 글");
+        opened.reads(rig, &talk.buyer, &conversation).await?;
 
         // One who left the office is told of what they knew by its id alone, and one who left us of nothing more.
         let mut colleague = screens.remove(0);
