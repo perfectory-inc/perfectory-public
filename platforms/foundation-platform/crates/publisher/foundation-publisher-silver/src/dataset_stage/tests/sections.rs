@@ -15,10 +15,10 @@ use anyhow::{ensure, Context};
 use duckdb::Connection;
 use serde_json::{json, Value};
 
-use super::{contract, json_paths, schema_paths, section::wholly_ordered, DatasetStage};
+use super::{contract, json_paths, schema_paths, DatasetStage};
 use crate::{
     dataset_folders::sections,
-    dataset_stage::Definition,
+    dataset_stage::{section::wholly_ordered, Definition},
     duckdb_parquet_stage::{duckdb_type, each_json_row, open_engine},
     input_source::Source,
     kind_versions_stage::{load_region, partial_for_test, read_for_test, spool, sql_dir},
@@ -144,8 +144,11 @@ impl Case {
                 .columns
                 .iter()
                 .map(|column| {
-                    duckdb_type(column.logical_type)
-                        .map(|kind| format!("{} {kind}", column.name))
+                    let kind = match column.logical_type {
+                        "array<string>" => Some("VARCHAR[]"),
+                        scalar => duckdb_type(scalar),
+                    };
+                    kind.map(|kind| format!("{} {kind}", column.name))
                         .with_context(|| format!("{} is {}", column.name, column.logical_type))
                 })
                 .collect::<anyhow::Result<Vec<_>>>()?
@@ -469,29 +472,30 @@ fn owned_by_two() -> anyhow::Result<Connection> {
     Ok(connection)
 }
 
-/// A row no reader could take stops the section before any is written.
+/// A row no reader could take stops the section before any is written; one that says nothing is none.
 #[test]
-fn two_values_of_a_place_an_empty_one_and_one_the_schema_does_not_say_are_refused(
-) -> anyhow::Result<()> {
+fn two_values_of_a_place_and_one_the_schema_does_not_say_are_refused() -> anyhow::Result<()> {
     let connection = owned_by_two()?;
-    for (value, refused) in [
+    for (value, told) in [
         (
-            "list(ownership_kind_name ORDER BY ownership_kind_name)",
-            None,
+            "list(ownership_kind_name)",
+            Ok(json!(["[\"개인\",\"법인\"]"])),
         ),
-        ("[]::VARCHAR[]", Some("1 that say nothing")),
-        ("NULL::VARCHAR[]", Some("1 that say nothing")),
-        ("[count(*)]", Some("not what its folder says")),
+        ("[]::VARCHAR[]", Ok(json!([]))),
+        ("NULL::VARCHAR[]", Ok(json!([]))),
+        ("[count(*)]", Err("not what its folder says")),
         (
             "unnest([['개인'], ['법인']])",
-            Some("1 values more than places"),
+            Err("1 values more than places"),
         ),
     ] {
         let stage = read_by(DEFINITION, &connection, &format!("{value} AS value"))?;
-        let given = rows(&stage, &connection, true);
-        match (given, refused) {
-            (Ok((rows, _)), None) => assert_eq!(rows["owned"]["value"], "[\"개인\",\"법인\"]"),
-            (Err(error), Some(why)) => {
+        match (rows(&stage, &connection, true), told) {
+            (Ok((rows, _)), Ok(told)) => {
+                let values: Vec<_> = rows.values().map(|row| &row["value"]).collect();
+                assert_eq!(json!(values), told, "{value}");
+            }
+            (Err(error), Err(why)) => {
                 let said = format!("{error:#}");
                 assert!(said.contains(why), "{value}: {said}");
             }
@@ -525,7 +529,7 @@ fn a_field_left_empty_is_counted_by_its_name_and_a_row_of_nothing_else_is_no_val
         (
             "NULL::INTEGER AS people, [NULL]::VARCHAR[] AS unread",
             0,
-            Err("1 that say nothing"),
+            Ok(json!({"disagrees": {}, "unread": {}})),
         ),
         (
             "count(*) AS people, ['name'] AS disagrees",
