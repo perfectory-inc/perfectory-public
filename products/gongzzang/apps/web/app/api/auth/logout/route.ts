@@ -1,8 +1,7 @@
 import type { NextRequest } from "next/server";
 import { recordSignOut } from "@/lib/auth/sign-out";
 import { ROUTES } from "@/lib/routes";
-import { FORGETS } from "@/lib/session/everywhere";
-import { members } from "@/lib/session/members";
+import { FORGETS, members } from "@/lib/session/members";
 import { sanitizeReturnTo } from "@/lib/url";
 
 /** `returnTo` 가 있으면 다른 계정으로 바로 다시 로그인하고 그리로 가요. */
