@@ -89,7 +89,6 @@ const ServerEnvSchema = z.object({
   NEXT_PUBLIC_BUILDING_EDGE_BASE_URL: requiredProductionPublicUrl,
   NEXT_PUBLIC_PROFILE_EDGE_BASE_URL: requiredProductionPublicUrl,
   NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL: requiredProductionPublicUrl,
-  NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL: requiredProductionPublicUrl,
   NEXT_PUBLIC_PLATFORM_API_BASE_URL: requiredProductionPublicUrl,
   // The platform's services as the server asks them: in AWS their names inside the VPC, over http.
   FOUNDATION_PLATFORM_LISTING_API_URL: serviceUrl,

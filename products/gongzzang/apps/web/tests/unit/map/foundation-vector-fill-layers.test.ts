@@ -292,8 +292,6 @@ describe("Foundation polygon layer setup", () => {
       () => undefined,
     );
 
-    // The admin edit overlay sits directly above the complex base layers it hides
-    // features from, and still under the parcels.
     expect(mb.layerIds()).toEqual([
       "complex-fill",
       "complex-outline",
@@ -307,8 +305,6 @@ describe("Foundation polygon layer setup", () => {
       "complex@z11-fill",
       "complex@z11-outline",
       "complex@z11-opened",
-      "complex-edits-fill",
-      "complex-edits-outline",
       "parcels-fill",
       "parcels-opened",
     ]);
@@ -338,8 +334,6 @@ describe("Foundation polygon layer setup", () => {
       "complex@z11-fill",
       "complex@z11-outline",
       "complex@z11-opened",
-      "complex-edits-fill",
-      "complex-edits-outline",
       "zoning-fill",
       "zoning-outline",
       "zoning@z10-fill",

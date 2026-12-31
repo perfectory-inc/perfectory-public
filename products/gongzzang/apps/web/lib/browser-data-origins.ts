@@ -13,8 +13,6 @@ export function browserDataOrigins() {
   return {
     // The manifest's host; tile URLs follow the manifest.
     tiles: resolveVectorTileAllowedOrigins(),
-    // The admin edit overlay is read alongside the tiles.
-    mapEdits: new URL(env.NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL).origin,
     // The panels' by-PNU edges, each its own lane; every photo is served beside the parcels (parcelMediaStore).
     parcels: new URL(env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL).origin,
     buildings: new URL(env.NEXT_PUBLIC_BUILDING_EDGE_BASE_URL).origin,
@@ -29,22 +27,13 @@ export function browserDataOrigins() {
 export function readDataOrigins(): string[] {
   const o = browserDataOrigins();
   return [
-    ...new Set([
-      ...o.tiles,
-      o.mapEdits,
-      o.parcels,
-      o.buildings,
-      o.unitPrices,
-      o.profiles,
-      o.platformApi,
-    ]),
+    ...new Set([...o.tiles, o.parcels, o.buildings, o.unitPrices, o.profiles, o.platformApi]),
   ];
 }
 
 /**
  * The few origins worth a connection before the first request (web.dev: preconnect only the 2-4
  * critical ones): the runtime manifest the map reads first, and the panel edges a click reads.
- * map-edits is left out: it is read in the same tick as the manifest, so a hint gains nothing.
  */
 export function preconnectDataOrigins(): string[] {
   const o = browserDataOrigins();
