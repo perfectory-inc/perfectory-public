@@ -56,7 +56,7 @@ test("공장 찾기 의뢰 → 담당자가 맡아 매물을 보냄 → 중개�
     await enterConsole(staff, setting("STAFF_LOGIN"), setting("PASSWORD"));
     await staff.goto(`${consoleUrl}/deals`);
     await staff.getByRole("link", { name: /^매수 \d+$/ }).click();
-    await expect(staff.getByText("합성 부탁")).toBeVisible();
+    await expect(staff.getByRole("definition").getByText("합성 부탁")).toBeVisible();
     await staff.getByRole("button", { name: "내가 맡기", exact: true }).click();
     await staff.getByRole("alertdialog").getByRole("button", { name: "내가 맡기", exact: true }).click();
     await expect(staff.getByText("찾는 중", { exact: true })).toBeVisible();
