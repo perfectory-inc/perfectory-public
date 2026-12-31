@@ -3,6 +3,7 @@ export const LOGIN_FAILURES = [
   "wrong",
   "locked",
   "resting",
+  "resting_today",
   "gone",
   "refused",
   "not_open",

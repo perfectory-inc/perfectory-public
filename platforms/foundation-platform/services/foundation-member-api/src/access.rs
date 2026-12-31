@@ -10,7 +10,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
-    sign_in::{an_id, Records, Turned},
+    sign_in::{an_id, Records, Turned, WRONG_A_DAY, WRONG_A_MINUTE},
     Answer, AppState,
 };
 
@@ -27,10 +27,62 @@ async fn add(pool: &PgPool, kind: &str, user: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Counts a try of `$1` unless it gave `$2` in its minute or `$3` in its day: whether it was counted, and whether the
+/// day's are all given. Asking while it rests makes it no longer.
+const TRIED: &str = "WITH tried AS (INSERT INTO member.wrong_password AS w (counted) VALUES ($1) \
+         ON CONFLICT (counted) DO UPDATE SET \
+             in_minute = CASE WHEN w.minute_from <= now() - interval '1 minute' THEN 1 ELSE w.in_minute + 1 END, \
+             minute_from = CASE WHEN w.minute_from <= now() - interval '1 minute' THEN now() ELSE w.minute_from END, \
+             in_day = CASE WHEN w.day_from <= now() - interval '1 day' THEN 1 ELSE w.in_day + 1 END, \
+             day_from = CASE WHEN w.day_from <= now() - interval '1 day' THEN now() ELSE w.day_from END \
+         WHERE (w.in_minute < $2 OR w.minute_from <= now() - interval '1 minute') \
+             AND (w.in_day < $3 OR w.day_from <= now() - interval '1 day') RETURNING 1) \
+     SELECT EXISTS (SELECT FROM tried), EXISTS (SELECT FROM member.wrong_password \
+         WHERE counted = $1 AND in_day >= $3 AND day_from > now() - interval '1 day')";
+
+/// Deletes the counts of wrong passwords whose day is over (the erasure run, every day).
+pub(crate) const PAST: &str =
+    "DELETE FROM member.wrong_password WHERE day_from <= now() - interval '1 day'";
+
 #[async_trait]
 impl Records for PgPool {
     async fn signed_in(&self, user: &str) -> anyhow::Result<()> {
         add(self, "login", user).await
+    }
+
+    async fn password_set_at(&self, user: &str) -> anyhow::Result<Option<String>> {
+        Ok(sqlx::query_scalar::<_, Option<String>>(
+            "SELECT password_set_at::text FROM member.member WHERE zitadel_sub = $1",
+        )
+        .bind(user)
+        .fetch_optional(self)
+        .await?
+        .flatten())
+    }
+
+    async fn tried(&self, counted: &[u8]) -> anyhow::Result<Result<(), Turned>> {
+        let (may, today): (bool, bool) = sqlx::query_as(TRIED)
+            .bind(counted)
+            .bind(WRONG_A_MINUTE)
+            .bind(WRONG_A_DAY)
+            .fetch_one(self)
+            .await?;
+        Ok(match (may, today) {
+            (true, _) => Ok(()),
+            (false, true) => Err(Turned::RestingToday),
+            (false, false) => Err(Turned::Resting),
+        })
+    }
+
+    async fn not_wrong(&self, counted: &[u8]) -> anyhow::Result<()> {
+        sqlx::query(
+            "UPDATE member.wrong_password SET in_minute = greatest(in_minute - 1, 0), \
+             in_day = greatest(in_day - 1, 0) WHERE counted = $1",
+        )
+        .bind(counted)
+        .execute(self)
+        .await?;
+        Ok(())
     }
 }
 

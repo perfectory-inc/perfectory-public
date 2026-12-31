@@ -134,6 +134,7 @@ fn sign_in(state: &AppState, zitadel: &MockServer) -> TestResult<SignIn> {
             vault: state.vault.clone(),
         }),
         Arc::new(state.pool.clone()),
+        state.vault.clone(),
         ORGANIZATION.into(),
         vec!["app".into()],
         Vec::new(),
@@ -261,7 +262,7 @@ async fn a_person_joins_by_a_verification_and_signs_in_by_the_email_they_set() -
             assert_eq!(told(&rig.post(web, SET, sent).await?), wanted);
         }
         let done = rig.post(web, SET, set(MINE, "new@example.com", RIGHT)).await?;
-        assert_eq!(done, (200, json!({ "sub": "sub-new" })));
+        assert_eq!((done.0, &done.1["sub"]), (200, &json!("sub-new")));
 
         let (_, me) = rig.get(&rig.member("sub-new")?, "/v1/me").await?;
         assert_eq!(
@@ -297,6 +298,65 @@ async fn a_person_joins_by_a_verification_and_signs_in_by_the_email_they_set() -
         for consents in [None, Some(agreed)] {
             let (_, found) = rig.post(web, FINISH, finish("ci-new", consents)).await?;
             assert_eq!(found["email"], "New@example.com");
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn wrong_passwords_rest_a_name_and_not_the_browser_its_member_came_in_by() -> TestResult {
+    run_in_production_database("member_wrong_passwords", |admin| async move {
+        let zitadel = zitadel().await;
+        let rig = rig(admin, &zitadel).await?;
+        let web = GONGZZANG_SECRET;
+        rows::publish(&rig.admin, &terms()).await?;
+        let agreed: &[&str] = &["tos-now", "privacy-now"];
+        let (_, joined) = rig.post(web, FINISH, finish("ci-new", Some(agreed))).await?;
+        let set = json!({ "browser": MINE, "proof": joined["proof"], "email": "new@example.com", "password": RIGHT });
+        let (_, before) = rig.post(web, SET, set.clone()).await?;
+        let (status, done) = rig.post(web, SET, set).await?;
+        assert_eq!(status, 200);
+        // Who set a password is known by it, and stays known by what the sign-in gives.
+        let set_here = done["known_browser"].clone();
+        let enter = |name: &str, password: &str, known: &Value| {
+            let sent = json!({ "auth_request": "ours", "login_name": name, "password": password, "known_browser": known });
+            rig.post(web, "/v1/sign-in/password", sent)
+        };
+        let (status, answer) = enter("new@example.com", RIGHT, &set_here).await?;
+        let known = &answer["known_browser"];
+        assert_eq!((status, known.is_string()), (200, true));
+
+        // The counts of the member's own browser are at none: who was right is not counted.
+        for (minute, day, wanted) in [
+            (10, 10, (429, "resting")),
+            (0, 100, (429, "resting_today")),
+        ] {
+            for name in ["new@example.com", "no-one@example.com"] {
+                assert_eq!(told(&enter(name, "wrong", &Value::Null).await?), (422, "wrong"));
+            }
+            sqlx::query("UPDATE member.wrong_password SET in_minute = $1, in_day = $2 WHERE in_day > 0")
+                .bind(minute)
+                .bind(day)
+                .execute(&rig.admin)
+                .await?;
+            // A browser known before the last new password is known no more.
+            for (name, browser) in [
+                ("New@example.com", &Value::Null),
+                ("New@example.com", &before["known_browser"]),
+                ("no-one@example.com", &set_here),
+            ] {
+                assert_eq!(told(&enter(name, RIGHT, browser).await?), wanted, "{name}");
+            }
+            for browser in [&set_here, known] {
+                assert_eq!(enter("new@example.com", RIGHT, browser).await?.0, 200);
+            }
+            // Its minute or its day over, the name is counted from the start.
+            sqlx::query("UPDATE member.wrong_password SET minute_from = minute_from - interval '1 day', day_from = day_from - interval '1 day'")
+                .execute(&rig.admin)
+                .await?;
+            assert_eq!(enter("new@example.com", RIGHT, &Value::Null).await?.0, 200);
         }
         Ok(())
     })

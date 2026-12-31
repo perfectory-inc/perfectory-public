@@ -2,7 +2,9 @@
 //! organization, and only for a member: a staff user is refused whatever their password, a provider's new account
 //! becomes a user of the members' organization, and a person is sent back only to the product's own pages.
 
-use std::collections::HashMap;
+mod shared;
+
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
@@ -10,6 +12,7 @@ use foundation_member_api::sign_in::{
     AuthRequest, Checked, Directory, Emails, Idp, Intent, Records, Session, SignIn, Turned,
 };
 use serde_json::{json, Value};
+use shared::service::TestVault;
 
 const MEMBERS: &str = "900000000000000001";
 const STAFF: &str = "900000000000000002";
@@ -26,9 +29,21 @@ struct Fake {
     created: Mutex<Vec<Value>>,
     finished: Mutex<Vec<String>>,
     recorded: Mutex<Vec<String>>,
+    /// The wrong passwords of each count.
+    wrong: Mutex<BTreeMap<Vec<u8>, u32>>,
 }
 
 impl Fake {
+    /// Changes what `counted` holds by `change`.
+    fn count(&self, counted: &[u8], change: impl FnOnce(&mut u32)) {
+        change(
+            self.wrong
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .entry(counted.to_vec())
+                .or_default(),
+        );
+    }
     fn recorded(&self) -> Vec<String> {
         self.recorded
             .lock()
@@ -46,6 +61,17 @@ impl Records for Fake {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(user.to_owned());
+        Ok(())
+    }
+    async fn password_set_at(&self, _: &str) -> anyhow::Result<Option<String>> {
+        Ok(None)
+    }
+    async fn tried(&self, counted: &[u8]) -> anyhow::Result<Result<(), Turned>> {
+        self.count(counted, |wrong| *wrong += 1);
+        Ok(Ok(()))
+    }
+    async fn not_wrong(&self, counted: &[u8]) -> anyhow::Result<()> {
+        self.count(counted, |wrong| *wrong -= 1);
         Ok(())
     }
 }
@@ -201,6 +227,7 @@ fn sign_in(directory: Arc<Fake>) -> SignIn {
         directory.clone(),
         Arc::new(Confirmed),
         directory,
+        Arc::new(TestVault),
         MEMBERS.to_owned(),
         vec![APP.to_owned()],
         vec!["https://app.example.invalid".to_owned()],
@@ -213,15 +240,17 @@ async fn no_id_reaches_another_path() -> anyhow::Result<()> {
     // An id with a path's characters is never sent to Zitadel: the request is gone, the intent refused.
     assert_eq!(
         sign_in
-            .password("../users/1", "trial", "right-password")
-            .await?,
-        Err(Turned::Gone)
+            .password("../users/1", "trial", "right-password", None)
+            .await?
+            .err(),
+        Some(Turned::Gone)
     );
     assert_eq!(
         sign_in
             .finish_idp("ours", "linked/../x", "intent-token", true)
-            .await?,
-        Err(Turned::Refused)
+            .await?
+            .err(),
+        Some(Turned::Refused)
     );
     Ok(())
 }
@@ -231,42 +260,59 @@ async fn a_password_signs_a_member_in_and_only_a_member() -> anyhow::Result<()> 
     let directory = Arc::new(fake());
     let sign_in = sign_in(directory.clone());
     assert!(matches!(
-        sign_in.password("ours", "trial", "right-password").await?,
-        Ok(url) if url.contains("session=session-user-trial")
+        sign_in.password("ours", "trial", "right-password", None).await?,
+        Ok(done) if done.callback_url.contains("session=session-user-trial")
     ));
     assert_eq!(
-        sign_in.password("ours", "trial", "wrong").await?,
-        Err(Turned::Wrong)
+        sign_in
+            .password("ours", "trial", "wrong", None)
+            .await?
+            .err(),
+        Some(Turned::Wrong)
     );
     assert_eq!(
-        sign_in.password("ours", "nobody", "right-password").await?,
-        Err(Turned::Wrong)
+        sign_in
+            .password("ours", "nobody", "right-password", None)
+            .await?
+            .err(),
+        Some(Turned::Wrong)
     );
     assert_eq!(
-        sign_in.password("ours", "locked", "right-password").await?,
-        Err(Turned::Locked)
+        sign_in
+            .password("ours", "locked", "right-password", None)
+            .await?
+            .err(),
+        Some(Turned::Locked)
     );
     // A staff user is never found here, even with their own password.
     assert_eq!(
-        sign_in.password("ours", "owner", "staff-password").await?,
-        Err(Turned::Wrong)
+        sign_in
+            .password("ours", "owner", "staff-password", None)
+            .await?
+            .err(),
+        Some(Turned::Wrong)
     );
     // Another app's request, a request to another organization, a finished one.
     assert_eq!(
         sign_in
-            .password("other-app", "trial", "right-password")
-            .await?,
-        Err(Turned::Refused)
+            .password("other-app", "trial", "right-password", None)
+            .await?
+            .err(),
+        Some(Turned::Refused)
     );
     assert_eq!(
         sign_in
-            .password("staff-org", "trial", "right-password")
-            .await?,
-        Err(Turned::Refused)
+            .password("staff-org", "trial", "right-password", None)
+            .await?
+            .err(),
+        Some(Turned::Refused)
     );
     assert_eq!(
-        sign_in.password("gone", "trial", "right-password").await?,
-        Err(Turned::Gone)
+        sign_in
+            .password("gone", "trial", "right-password", None)
+            .await?
+            .err(),
+        Some(Turned::Gone)
     );
     assert_eq!(directory.recorded(), ["user-trial"], "who signed in alone");
     Ok(())
@@ -277,42 +323,71 @@ async fn a_password_signs_a_member_in_and_only_a_member() -> anyhow::Result<()> 
 async fn an_email_signs_in_the_member_who_confirmed_it() -> anyhow::Result<()> {
     let sign_in = sign_in(Arc::new(fake()));
     assert!(matches!(
-        sign_in.password("ours", "Trial@example.com", "right-password").await?,
-        Ok(url) if url.contains("session=session-user-trial")
+        sign_in.password("ours", "Trial@example.com", "right-password", None).await?,
+        Ok(done) if done.callback_url.contains("session=session-user-trial")
     ));
     for (email, password) in [
         ("trial@example.com", "wrong"),
         ("nobody@example.com", "right-password"),
     ] {
         assert_eq!(
-            sign_in.password("ours-too", email, password).await?,
-            Err(Turned::Wrong)
+            sign_in
+                .password("ours-too", email, password, None)
+                .await?
+                .err(),
+            Some(Turned::Wrong)
         );
     }
     Ok(())
 }
 
-/// A name no one has rests as a member's does, and a right password waits with it. A sign-in the store does not record
-/// is one still.
+/// Every browser no one came in by counts for the name typed, a member's or not; the member's own has its count, which
+/// no other's value and no made-up one is. A sign-in the store does not record is one still.
 #[tokio::test]
-async fn a_name_tried_too_often_rests() -> anyhow::Result<()> {
-    let sign_in = sign_in(Arc::new(fake()));
-    for name in ["trial", "nobody"] {
-        for _ in 0..10 {
-            assert_eq!(
-                sign_in.password("ours", name, "wrong").await?,
-                Err(Turned::Wrong)
-            );
+async fn a_browser_a_member_came_in_by_has_a_count_of_its_own() -> anyhow::Result<()> {
+    let directory = Arc::new(fake());
+    let sign_in = sign_in(directory.clone());
+    let came_in = |request: &'static str, name: &'static str| {
+        let sign_in = &sign_in;
+        async move {
+            let done = sign_in
+                .password(request, name, "right-password", None)
+                .await?;
+            done.map(|done| done.known_browser)
+                .map_err(|turned| anyhow::anyhow!("{turned:?}"))
         }
-        assert_eq!(
-            sign_in.password("ours", name, "right-password").await?,
-            Err(Turned::Resting)
-        );
+    };
+    let theirs = came_in("ours", "trial").await?;
+    let another = came_in("ours-too", "another").await?;
+    let made_up = format!("{theirs}x");
+    for (name, known) in [
+        ("trial", None),
+        (" Trial@example.com", None),
+        ("trial@example.com", Some(another.as_str())),
+        ("trial@example.com", Some(made_up.as_str())),
+        ("trial@example.com", Some(theirs.as_str())),
+        ("trial", Some(theirs.as_str())),
+        ("nobody", None),
+        ("nobody", Some(theirs.as_str())),
+    ] {
+        let turned = sign_in.password("ours-three", name, "wrong", known).await?;
+        assert_eq!(turned.err(), Some(Turned::Wrong));
     }
-    assert!(sign_in
-        .password("ours", "another", "right-password")
-        .await?
-        .is_ok());
+    // One too long is no one's, and is not counted.
+    let long = "x".repeat(255);
+    let turned = sign_in.password("ours-three", &long, "wrong", None).await?;
+    assert_eq!(turned.err(), Some(Turned::Wrong));
+
+    let mut wrong: Vec<u32> = directory
+        .wrong
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .values()
+        .copied()
+        .collect();
+    wrong.sort_unstable();
+    // `another` was right at once; `trial` once by its name; its own browser and `nobody` twice; its e-mail thrice.
+    assert_eq!(wrong, [0, 1, 2, 2, 3]);
     Ok(())
 }
 
@@ -323,19 +398,21 @@ async fn a_provider_signs_in_its_member_or_makes_one_and_never_a_staff_user() ->
     let sign_in = sign_in(directory.clone());
     assert!(matches!(
         sign_in.finish_idp("ours", "linked", "intent-token", true).await?,
-        Ok(url) if url.contains("session=session-user-trial")
+        Ok(done) if done.callback_url.contains("session=session-user-trial")
     ));
     assert_eq!(
         sign_in
             .finish_idp("ours", "staff-linked", "intent-token", true)
-            .await?,
-        Err(Turned::Refused)
+            .await?
+            .err(),
+        Some(Turned::Refused)
     );
     assert_eq!(
         sign_in
             .finish_idp("ours", "linked", "another-token", true)
-            .await?,
-        Err(Turned::Refused)
+            .await?
+            .err(),
+        Some(Turned::Refused)
     );
     // Before the sign-up is open a member still signs in, and no one new is made.
     assert!(sign_in
@@ -345,8 +422,9 @@ async fn a_provider_signs_in_its_member_or_makes_one_and_never_a_staff_user() ->
     assert_eq!(
         sign_in
             .finish_idp("ours-too", "new", "intent-token", false)
-            .await?,
-        Err(Turned::NotOpen)
+            .await?
+            .err(),
+        Some(Turned::NotOpen)
     );
     assert!(sign_in
         .finish_idp("ours-too", "new", "intent-token", true)
@@ -379,8 +457,9 @@ async fn a_provider_signs_in_its_member_or_makes_one_and_never_a_staff_user() ->
     assert_eq!(
         sign_in
             .finish_idp("staff-org", "linked", "intent-token", true)
-            .await?,
-        Err(Turned::Refused)
+            .await?
+            .err(),
+        Some(Turned::Refused)
     );
     Ok(())
 }
@@ -389,13 +468,13 @@ async fn a_provider_signs_in_its_member_or_makes_one_and_never_a_staff_user() ->
 #[tokio::test]
 async fn a_request_finished_once_is_gone_the_second_time() -> anyhow::Result<()> {
     let by_password = sign_in(Arc::new(fake()));
-    let ask = || by_password.password("ours", "trial", "right-password");
+    let ask = || by_password.password("ours", "trial", "right-password", None);
     assert!(ask().await?.is_ok());
-    assert_eq!(ask().await?, Err(Turned::Gone));
+    assert_eq!(ask().await?.err(), Some(Turned::Gone));
     let by_provider = sign_in(Arc::new(fake()));
     let ask = || by_provider.finish_idp("ours", "linked", "intent-token", true);
     assert!(ask().await?.is_ok());
-    assert_eq!(ask().await?, Err(Turned::Gone));
+    assert_eq!(ask().await?.err(), Some(Turned::Gone));
     Ok(())
 }
 
@@ -413,7 +492,10 @@ async fn a_provider_is_started_only_for_the_members_and_back_to_our_pages() -> a
             name: "kakao".to_owned()
         }])
     );
-    assert_eq!(sign_in.options("staff-org").await?, Err(Turned::Refused));
+    assert_eq!(
+        sign_in.options("staff-org").await?.err(),
+        Some(Turned::Refused)
+    );
     assert!(sign_in
         .start("ours", "idp-kakao", back.0, back.1)
         .await?
@@ -426,16 +508,23 @@ async fn a_provider_is_started_only_for_the_members_and_back_to_our_pages() -> a
                 "https://elsewhere.example.invalid/x",
                 back.1
             )
-            .await?,
-        Err(Turned::Refused)
+            .await?
+            .err(),
+        Some(Turned::Refused)
     );
     assert_eq!(
-        sign_in.start("ours", "idp-staff", back.0, back.1).await?,
-        Err(Turned::Refused)
+        sign_in
+            .start("ours", "idp-staff", back.0, back.1)
+            .await?
+            .err(),
+        Some(Turned::Refused)
     );
     assert_eq!(
-        sign_in.start("gone", "idp-kakao", back.0, back.1).await?,
-        Err(Turned::Gone)
+        sign_in
+            .start("gone", "idp-kakao", back.0, back.1)
+            .await?
+            .err(),
+        Some(Turned::Gone)
     );
     Ok(())
 }

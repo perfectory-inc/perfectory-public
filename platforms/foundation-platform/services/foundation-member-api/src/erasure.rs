@@ -920,6 +920,10 @@ pub async fn end_past(
         .execute(pool)
         .await
         .context("deleting the notifications of over a year ago")?;
+    sqlx::query(crate::access::PAST)
+        .execute(pool)
+        .await
+        .context("deleting the counts of wrong passwords")?;
     Ok(())
 }
 

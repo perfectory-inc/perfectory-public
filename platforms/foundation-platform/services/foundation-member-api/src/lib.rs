@@ -972,11 +972,12 @@ fn members_sign_in(
         .and_then(|issuer| issuer.host_str().map(str::to_owned))
         .context("the issuer names no host")?;
     let api = zitadel::Api::new(url.clone(), issuer_host, token.clone())?;
-    let records = Arc::new(emails.pool.clone());
+    let (records, vault) = (Arc::new(emails.pool.clone()), emails.vault.clone());
     Ok(Some(Arc::new(sign_in::SignIn::new(
         Arc::new(sign_in::ZitadelDirectory::new(api)),
         Arc::new(emails),
         records,
+        vault,
         organization,
         clients,
         listed(settings.identity_return_origins.as_deref()),

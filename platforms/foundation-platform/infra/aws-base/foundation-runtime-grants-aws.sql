@@ -120,6 +120,10 @@ GRANT INSERT ON TABLE member.listing_document, member.listing_document_look TO f
 GRANT INSERT ON TABLE member.identity_verification, member.identity_record TO foundation_member;
 -- When an account signed in or out.
 GRANT INSERT ON TABLE member.access_record TO foundation_member;
+-- How many wrong passwords came in the last minute and the last day.
+GRANT INSERT, UPDATE (minute_from, in_minute, day_from, in_day) ON TABLE member.wrong_password TO foundation_member;
+-- When a member last set a password.
+GRANT UPDATE (password_set_at) ON TABLE member.member TO foundation_member;
 -- When a member read a notification.
 GRANT UPDATE (read_at) ON TABLE member.notification TO foundation_member;
 -- A member's request for help buying as it stands now, each of its steps, and the listings sent for it.
@@ -186,7 +190,7 @@ GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, m
     member.claim, member.document, member.listing_document,
     member.member_suspension, member.gongzzang_import, member.deal_request, member.conversation_message, member.alias,
     member.paper_statement, member.access_record, member.conversation_photo, member.conversation_report,
-    member.conversation_report_memo, member.saved_reply TO foundation_member_erase;
+    member.conversation_report_memo, member.saved_reply, member.wrong_password TO foundation_member_erase;
 GRANT UPDATE (version, status, end_reason, ended_at) ON TABLE member.deal_request TO foundation_member_erase;
 -- Which messages staff wrote a member.
 GRANT SELECT ON TABLE member.conversation TO foundation_member_erase;

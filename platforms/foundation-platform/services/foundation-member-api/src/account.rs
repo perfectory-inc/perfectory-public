@@ -112,6 +112,8 @@ pub struct NewSignIn {
 pub struct SignInSet {
     /// 이 회원의 로그인(토큰의 `sub`). 부른 앱은 이 사람의 세션을 모두 끝낸다.
     sub: String,
+    /// 이 회원의 브라우저라는 값. 로그인을 끝낼 때 받는 것과 같다.
+    known_browser: String,
 }
 
 /// Whose verification a browser's is: no sign-in is named so, and none is a browser.
@@ -372,8 +374,16 @@ pub async fn set(
     if !answered(sign_in.set_password(&sub, &password).await.map(Ok))? {
         return Err(Reason::PasswordWeak.into());
     }
+    sqlx::query("UPDATE member.member SET password_set_at = now() WHERE member_id = $1")
+        .bind(member_id)
+        .execute(&state.pool)
+        .await?;
     kept(&state, member_id, "password", None).await?;
-    Ok(Json(SignInSet { sub }))
+    let known_browser = sign_in
+        .known_browser(&sub)
+        .await
+        .map_err(Problem::unavailable)?;
+    Ok(Json(SignInSet { sub, known_browser }))
 }
 
 /// Why a member may not set `password`: only what they set is asked this, never one they sign in by.
