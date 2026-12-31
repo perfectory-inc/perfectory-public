@@ -405,6 +405,8 @@ standing() {
   local counts status
   tax_office_says "$1"
   counts="$(asset members/standing "member standing")"
+  counts+="$(asset listings/wind_up "listing wind-up")"
+  counts="$(jq -cs add <<<"$counts")"
   status="$(compose exec -T db psql --no-psqlrc --set ON_ERROR_STOP=1 -At -U "$DB_ADMIN" -d foundation -c 'SELECT publication FROM listing.listing')"
   status+=" $(at "$API_HOST" /v1/listings | jq '.items | length')"
   echo "the tax office says '$1': $counts, the listing is $status seen"
@@ -412,8 +414,8 @@ standing() {
 }
 standing "" '.businesses_asked == 1 and .businesses_unknown == 1 and .business_ended == 0' "published 1"
 standing 02 '.businesses_paused == 1 and .business_ended == 0' "published 0"
-standing 01 '.businesses_changed == 1 and .listings_closed == 0' "published 1"
-standing 03 '.business_ended == 1 and .listings_closed == 1' "closed 0"
+standing 01 '.businesses_changed == 1 and .closed == 0' "published 1"
+standing 03 '.business_ended == 1 and .closed == 1' "closed 0"
 
 echo "== a leaving"
 # The seller, who wrote to them and the two old members leave by their own screens. Three of them ask not to wait, and the
