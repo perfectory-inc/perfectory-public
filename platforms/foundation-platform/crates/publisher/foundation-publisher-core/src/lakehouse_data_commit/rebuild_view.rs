@@ -106,11 +106,11 @@ pub(super) fn with_branch_as_main(
     with_metadata(table, shown)
 }
 
-/// The answer of a commit this repository sent for a branch, as iceberg-rust's own.
+/// The answer of a commit this repository sent itself, as iceberg-rust's own.
 ///
 /// A requirement that no longer holds: iceberg-rust's transaction loads the view again and retries, as
 /// it does on the catalog's own conflict.
-pub(super) fn landed_on_branch(outcome: Result<(), LakehouseError>) -> iceberg::Result<()> {
+pub(super) fn landed<T>(outcome: Result<T, LakehouseError>) -> iceberg::Result<T> {
     outcome.map_err(|error| {
         let message = error.to_string();
         let conflict = message.contains("conflicted");
@@ -185,7 +185,7 @@ catalog_over_inner!(RebuildBranchView {
         }
         let requirements = as_json(&commit.take_requirements())?;
         let updates = as_json(&commit.take_updates())?;
-        landed_on_branch(
+        landed(
             self.rest
                 .commit_to_rebuild_branch(declared(&ident)?, requirements, updates)
                 .await,

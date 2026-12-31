@@ -13,7 +13,10 @@ use serde_json::{json, Map, Value};
 use lakehouse_domain::{LakehouseError, CURRENT_SNAPSHOT_PROPERTY};
 use outbound_http_infrastructure::redact_transport_error;
 
-use super::{onto_branch, parse_table_name, IcebergRestCatalog, IcebergSnapshotRefs, RebuildStart};
+use super::{
+    onto_branch, parse_table_name, IcebergRestCatalog, IcebergSnapshotRefs, RebuildStart, TableAt,
+};
+use crate::lakehouse_config::LakehouseCatalogProvider;
 
 /// One table's part of a commit of several ([`IcebergRestCatalog::commit_tables`]), in the REST
 /// spec's JSON forms.
@@ -25,6 +28,12 @@ pub struct TableChange {
     pub requirements: Vec<Value>,
     /// What becomes of it.
     pub updates: Vec<Value>,
+}
+
+impl TableChange {
+    fn body(&self) -> Value {
+        json!({"requirements": self.requirements, "updates": self.updates})
+    }
 }
 
 /// The head rows of `main`, or of a rebuild's branch, under the table's current schema, written but not committed.
@@ -305,11 +314,21 @@ impl IcebergRestCatalog {
         self.send_changes(placed).await
     }
 
-    /// The commit of [`Self::commit_tables`], each change on the branch it names.
+    /// The commit of [`Self::commit_tables`], each change on the branch it names. AWS Glue commits a table at a
+    /// time: there one change is its table's own commit, and several are refused before any is sent.
     pub(super) async fn send_changes(
         &self,
         changes: Vec<TableChange>,
     ) -> Result<(), LakehouseError> {
+        if self.config.provider == LakehouseCatalogProvider::AwsGlue {
+            let [change] = changes.as_slice() else {
+                return Err(LakehouseError::InvalidContract(format!(
+                    "AWS Glue commits a table at a time, not {} as one",
+                    changes.len()
+                )));
+            };
+            return self.commit_change(change).await.map(drop);
+        }
         let mut names = Vec::with_capacity(changes.len());
         let mut table_changes = Vec::with_capacity(changes.len());
         for change in changes {
@@ -333,6 +352,28 @@ impl IcebergRestCatalog {
             json!({"table-changes": table_changes}),
         )
         .await
+        .map(drop)
+    }
+
+    /// Commits `change` to its table as it is, on whatever branch it names, and says where the catalog's answer has
+    /// the table's metadata file since. For the transport of a whole catalog (AWS Glue's); a run's own commits go
+    /// where its candidates and rebuilds are. Not retried, as [`Self::commit_table`].
+    ///
+    /// # Errors
+    ///
+    /// Returns `LakehouseError` when the run may not touch the table, a requirement no longer holds or the catalog
+    /// refuses.
+    pub async fn commit_change(&self, change: &TableChange) -> Result<String, LakehouseError> {
+        self.allowed.check(change.table.as_str())?;
+        let answer = self.post_table(change.table, change.body()).await?;
+        let table: TableAt = answer.json().await.map_err(|error| {
+            LakehouseError::Upstream(format!(
+                "Iceberg REST commit to {} landed, but its answer names no metadata file: {}",
+                change.table,
+                redact_transport_error(&error)
+            ))
+        })?;
+        Ok(table.metadata_location)
     }
 
     /// One `POST .../tables/{table}` commit. Not retried: its requirements make a lost answer
@@ -342,6 +383,14 @@ impl IcebergRestCatalog {
         table_name: lakehouse_domain::TableName,
         body: serde_json::Value,
     ) -> Result<(), LakehouseError> {
+        self.post_table(table_name, body).await.map(drop)
+    }
+
+    async fn post_table(
+        &self,
+        table_name: lakehouse_domain::TableName,
+        body: serde_json::Value,
+    ) -> Result<reqwest::Response, LakehouseError> {
         let catalog_prefix = self.catalog_prefix().await?;
         let url = self.load_table_url(&catalog_prefix, table_name)?;
         self.post_commit(url, table_name.as_str(), body).await
@@ -352,11 +401,10 @@ impl IcebergRestCatalog {
         url: reqwest::Url,
         table_name: &str,
         body: serde_json::Value,
-    ) -> Result<(), LakehouseError> {
+    ) -> Result<reqwest::Response, LakehouseError> {
         let response = self
-            .with_catalog_headers(self.client.post(url))
+            .with_catalog_headers(self.client.post(url).json(&body))
             .await?
-            .json(&body)
             .send()
             .await
             .map_err(|error| {
@@ -367,7 +415,7 @@ impl IcebergRestCatalog {
             })?;
         let status = response.status();
         if status.is_success() {
-            return Ok(());
+            return Ok(response);
         }
         Err(LakehouseError::Upstream(match status {
             StatusCode::CONFLICT => format!(

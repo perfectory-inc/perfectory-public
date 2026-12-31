@@ -25,6 +25,7 @@ use std::{
     ops::Range,
 };
 
+use crate::lakehouse_catalog::CatalogAccess;
 use anyhow::{ensure, Context};
 use async_trait::async_trait;
 use foundation_outbox::{object_storage::R2ObjectStorageConfig, R2ObjectStorage};
@@ -83,17 +84,17 @@ pub trait LakehouseByteReader: Send + Sync {
     async fn read_range(&self, location: &str, range: Range<u64>) -> anyhow::Result<Vec<u8>>;
 }
 
-/// Reads one table's files with the credential the catalog vends for it on load:
-/// in Lakekeeper mode a lane's own key pair reaches its Bronze prefixes only, never `tables/`
+/// Reads one table's files with what the catalog's connection gives for it on load, a vended credential or the
+/// task's role: in Lakekeeper mode a lane's own key pair reaches its Bronze prefixes only, never `tables/`
 /// (W129: the by-PNU bake on AWS). iceberg-rust's `FileIO` of the loaded table.
 pub struct TableFileReader {
     file_io: iceberg::io::FileIO,
 }
 
-/// The reader of one table's files: the table's vended credential in Lakekeeper mode, the
-/// lakehouse key pair on the current catalog.
+/// The reader of one table's files: the table's vended credential in Lakekeeper mode, the task's role at AWS
+/// Glue, the lakehouse key pair on the current catalog.
 pub enum TableReader {
-    /// Lakekeeper mode.
+    /// Lakekeeper mode, and AWS Glue.
     Vended(TableFileReader),
     /// The current catalog.
     Keys(LakehouseObjectReader),
@@ -106,10 +107,10 @@ impl TableReader {
     /// Returns a missing setting, and the catalog's refusal to load the table.
     pub async fn for_table(table_name: lakehouse_domain::TableName) -> anyhow::Result<Self> {
         let settings = crate::lakehouse_catalog::CatalogSettings::reader_from_env()?;
-        if settings.client.is_none() {
+        if matches!(settings.access(), CatalogAccess::Token) {
             return Ok(Self::Keys(LakehouseObjectReader::from_env()?));
         }
-        let catalog = crate::lakehouse_rest_catalog::open(settings.properties(&[])).await?;
+        let (catalog, _) = settings.open(&[]).await?;
         let table = catalog
             .load_table(&crate::lakehouse_catalog::table_ident(table_name)?)
             .await

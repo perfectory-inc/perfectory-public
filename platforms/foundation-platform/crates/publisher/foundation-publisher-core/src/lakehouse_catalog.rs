@@ -5,7 +5,9 @@
 //! table file is reached with the credential the catalog vends for that table on load. No catalog
 //! token and no static storage key may stand beside it: a key set beside a vending catalog wins over
 //! the vended one (iceberg-catalog-rest 0.11 `load_table` lays the properties over the table's config,
-//! T8), so such a run refuses to start. A run without a client is on the current catalog, as before.
+//! T8), so such a run refuses to start. A run on AWS Glue is known by the role its task runs as, which
+//! signs its catalog requests and opens its table files ([`crate::lakehouse_role`]); it holds no key either.
+//! A run with neither is on the current catalog, as before.
 
 use std::{collections::HashMap, sync::Arc};
 
@@ -18,8 +20,13 @@ use lakehouse_infrastructure::{
     TableMetadataSource,
 };
 
-/// The AWS SDKs' own key variables: any S3 client not told its credential picks them up, so a
-/// Lakekeeper-mode run holds none of them.
+use crate::{
+    lakehouse_data_commit::GlueTables,
+    lakehouse_rest_catalog::{open_with_session, CatalogSession},
+};
+
+/// The AWS SDKs' own key variables: any S3 client not told its credential picks them up, and before a task's
+/// role, so a run known by its client or its role holds none of them.
 pub const SDK_KEYS: &[&str] = &[
     "AWS_ACCESS_KEY_ID",
     "AWS_SECRET_ACCESS_KEY",
@@ -52,7 +59,7 @@ const ACCESS_DELEGATION_HEADER: &str = "header.X-Iceberg-Access-Delegation";
 /// key does not start): any of [`SDK_KEYS`], or a pair of [`OBJECT_KEY_PAIRS`] without its renewing
 /// command, with or without a session token. A Lakekeeper-mode run gives no key to the catalog or to `DuckDB`: table
 /// files are reached with the credential the catalog vends; its own R2 client reaches Bronze with
-/// the issuing function's short credential.
+/// the issuing function's short credential. So with a run on AWS Glue, whose table files its role opens.
 ///
 /// # Errors
 /// Names the variables that are set.
@@ -70,9 +77,23 @@ pub fn refuse_static_keys(is_set: impl Fn(&str) -> bool) -> anyhow::Result<()> {
     );
     ensure!(
         held.is_empty(),
-        "{held:?} set without the command that renews them: a run on the Lakekeeper catalog holds only vended credentials and short ones it renews"
+        "{held:?} set without the command that renews them: a run known by its client or its role holds only short credentials it renews"
     );
     Ok(())
+}
+
+/// How a run is known to its catalog, and so what opens its table files.
+#[derive(Clone, Copy, Debug)]
+pub enum CatalogAccess<'a> {
+    /// The current catalog's token; the files with the lakehouse bucket's key pair.
+    Token,
+    /// The lane's Lakekeeper client; the files with the credential the catalog vends for each table.
+    Client(&'a LakehouseCatalogClient),
+    /// The role the task runs as, at AWS Glue in this Region; the files with the same role.
+    Role {
+        /// The catalog's Region, and its tables' bucket's.
+        region: &'a str,
+    },
 }
 
 /// The catalog's settings and, in Lakekeeper mode, the lane's client, as the environment names them.
@@ -118,7 +139,8 @@ impl CatalogSettings {
         Self::checked(config, LakehouseCatalogClient::from_env()?, is_set)
     }
 
-    /// The settings, held to Lakekeeper mode's rules when a client is present.
+    /// The settings, held to Lakekeeper mode's rules when a client is present, and at AWS Glue to its
+    /// role's: no other identity, and an address that names its Region.
     ///
     /// # Errors
     /// As [`Self::from_env`].
@@ -138,12 +160,34 @@ impl CatalogSettings {
                 "a Lakekeeper client and a catalog token are both set: the client is the run's only identity"
             );
             refuse_static_keys(is_set)?;
+        } else if config.provider == LakehouseCatalogProvider::AwsGlue {
+            ensure!(
+                config.aws_region().is_some(),
+                "an aws_glue catalog is at https://glue.<region>.amazonaws.com/iceberg, not {}",
+                config.catalog_uri
+            );
+            ensure!(
+                config.catalog_token.is_none(),
+                "a catalog token beside the aws_glue catalog: the task's role is the run's only identity"
+            );
+            refuse_static_keys(is_set)?;
         }
         Ok(Self { config, client })
     }
 
+    /// How this run is known to the catalog.
+    #[must_use]
+    pub fn access(&self) -> CatalogAccess<'_> {
+        match (&self.client, self.config.aws_region()) {
+            (Some(client), _) => CatalogAccess::Client(client),
+            (None, Some(region)) => CatalogAccess::Role { region },
+            (None, None) => CatalogAccess::Token,
+        }
+    }
+
     /// The iceberg-catalog-rest properties of this catalog. Lakekeeper mode: the client's credential,
-    /// its token endpoint and scope, and vended credentials; no `s3.*` key. The current catalog: its
+    /// its token endpoint and scope, and vended credentials; no `s3.*` key. AWS Glue: its requests signed,
+    /// and no key. The current catalog: its
     /// token, and the storage settings `storage` gives (its static key pair).
     #[must_use]
     pub fn properties(&self, storage: &[(String, String)]) -> HashMap<String, String> {
@@ -151,8 +195,8 @@ impl CatalogSettings {
             ("uri".to_owned(), self.config.catalog_uri.clone()),
             ("warehouse".to_owned(), self.config.warehouse.clone()),
         ]);
-        if let Some(client) = &self.client {
-            properties.extend([
+        match self.access() {
+            CatalogAccess::Client(client) => properties.extend([
                 (
                     "credential".to_owned(),
                     format!("{}:{}", client.client_id, client.client_secret),
@@ -163,18 +207,23 @@ impl CatalogSettings {
                     ACCESS_DELEGATION_HEADER.to_owned(),
                     "vended-credentials".to_owned(),
                 ),
-            ]);
-        } else {
-            properties.extend(storage.iter().cloned());
-            if let Some(token) = &self.config.catalog_token {
-                properties.insert("token".to_owned(), token.clone());
+            ]),
+            CatalogAccess::Role { region } => {
+                properties.extend(crate::lakehouse_role::properties(region));
+            }
+            CatalogAccess::Token => {
+                properties.extend(storage.iter().cloned());
+                if let Some(token) = &self.config.catalog_token {
+                    properties.insert("token".to_owned(), token.clone());
+                }
             }
         }
         properties
     }
 
     /// The `IcebergRestCatalog` of these settings: on the current catalog its own HTTP client, in
-    /// Lakekeeper mode one whose table loads come from iceberg-catalog-rest opened with the client.
+    /// Lakekeeper mode and at AWS Glue one whose table loads come from iceberg-catalog-rest opened with the
+    /// client or the role.
     /// The one constructor of a run's catalog: the workspace's `clippy.toml` refuses
     /// `IcebergRestCatalog::new` anywhere else, since over the token configuration alone it asks
     /// Lakekeeper with no identity.
@@ -183,14 +232,39 @@ impl CatalogSettings {
     /// Returns the catalog's refusal of the configuration.
     #[allow(
         clippy::disallowed_methods,
-        reason = "the one constructor: without a client the settings are the current catalog's token"
+        reason = "the one constructor: with neither a client nor a role the settings are the current catalog's token"
     )]
     pub async fn rest_catalog(&self) -> anyhow::Result<IcebergRestCatalog> {
-        if self.client.is_none() {
+        if matches!(self.access(), CatalogAccess::Token) {
             return Ok(IcebergRestCatalog::new(self.config.clone())?);
         }
-        let (catalog, session) =
-            crate::lakehouse_rest_catalog::open_with_session(self.properties(&[])).await?;
+        let (catalog, session) = self.open(&[]).await?;
+        self.with_tables_of(catalog, session)
+    }
+
+    /// This catalog as iceberg-rust opens it, and the session its own calls go with; `storage` as
+    /// [`Self::properties`] takes it. AWS Glue's tables are opened by their metadata files ([`GlueTables`]).
+    ///
+    /// # Errors
+    /// Returns the catalog's refusal of the configuration.
+    pub async fn open(
+        &self,
+        storage: &[(String, String)],
+    ) -> anyhow::Result<(Arc<dyn Catalog>, CatalogSession)> {
+        let (catalog, session) = open_with_session(self.properties(storage)).await?;
+        let CatalogAccess::Role { region } = self.access() else {
+            return Ok((catalog, session));
+        };
+        let rest = self.with_tables_of(Arc::clone(&catalog), session.clone())?;
+        let files = crate::lakehouse_role::files(region).await;
+        Ok((Arc::new(GlueTables::new(catalog, rest, files)), session))
+    }
+
+    fn with_tables_of(
+        &self,
+        catalog: Arc<dyn Catalog>,
+        session: CatalogSession,
+    ) -> anyhow::Result<IcebergRestCatalog> {
         Ok(IcebergRestCatalog::with_table_source(
             self.config.clone(),
             Arc::new(IcebergRustTables { catalog, session }),
@@ -203,21 +277,19 @@ impl CatalogSettings {
 /// process. Renewed when it stops being attached; a process that outlives the one it was handed
 /// asks its own, as does every process of a run that holds no client or could not open its session.
 pub struct TokenHandover {
-    session: Option<crate::lakehouse_rest_catalog::CatalogSession>,
+    session: Option<CatalogSession>,
     handed: tokio::sync::Mutex<Option<crate::lakehouse_rest_catalog::HandedTokens>>,
 }
 
 impl TokenHandover {
     /// The handover of `settings`' client; one that hands nothing down on the current catalog,
-    /// whose token every process holds already.
+    /// whose token every process holds already, and at AWS Glue, whose role every process of the task has.
     ///
     /// # Errors
     /// Returns the catalog's refusal of the configuration.
     pub async fn open(settings: &CatalogSettings) -> anyhow::Result<Self> {
-        let session = if settings.client.is_some() {
-            let (_, session) =
-                crate::lakehouse_rest_catalog::open_with_session(settings.properties(&[])).await?;
-            Some(session)
+        let session = if matches!(settings.access(), CatalogAccess::Client(_)) {
+            Some(settings.open(&[]).await?.1)
         } else {
             None
         };
@@ -257,7 +329,7 @@ impl TokenHandover {
 }
 
 /// The run's catalog as its environment names it ([`CatalogSettings::from_env`]): in Lakekeeper mode
-/// opened with the lane's client, whose grants decide what it reads; on the
+/// opened with the lane's client, whose grants decide what it reads; at AWS Glue with the task's role; on the
 /// current catalog with its token. Every command opens its catalog here or through
 /// [`CatalogSettings::rest_catalog`], never with `IcebergRestCatalog::new` over the token configuration
 /// alone, which asks Lakekeeper with no identity (W129: the Gold builds and the by-PNU bake; #2256's
@@ -271,10 +343,10 @@ pub async fn catalog_from_env() -> anyhow::Result<IcebergRestCatalog> {
 
 /// Load-table answers from iceberg-catalog-rest, in the REST specification's own shape.
 pub struct IcebergRustTables {
-    /// The catalog, opened with the lane's client.
+    /// The catalog, opened with the lane's client or the task's role.
     pub catalog: Arc<dyn Catalog>,
     /// The catalog's own session, whose authorization the client's own calls carry.
-    pub session: crate::lakehouse_rest_catalog::CatalogSession,
+    pub session: CatalogSession,
 }
 
 impl std::fmt::Debug for IcebergRustTables {
@@ -334,18 +406,12 @@ impl TableMetadataSource for IcebergRustTables {
             .map_err(|error| LakehouseError::Upstream(format!("{table_name}: {error}")))
     }
 
-    async fn authorization(&self) -> Result<reqwest::header::HeaderValue, LakehouseError> {
-        self.session
-            .authorization()
-            .await
-            .map_err(|error| {
-                LakehouseError::Upstream(format!(
-                    "the catalog session did not authenticate: {error:#}"
-                ))
-            })?
-            .ok_or_else(|| {
-                LakehouseError::Upstream("the catalog session attaches no authorization".to_owned())
-            })
+    async fn authorize(&self, request: &mut reqwest::Request) -> Result<(), LakehouseError> {
+        self.session.authorize(request).await.map_err(|error| {
+            LakehouseError::Upstream(format!(
+                "the catalog session did not authenticate: {error:#}"
+            ))
+        })
     }
 }
 

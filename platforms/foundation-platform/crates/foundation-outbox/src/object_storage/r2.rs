@@ -21,7 +21,7 @@ pub use namespace::{
 pub use streaming::{
     R2MultipartUploadReport, R2MultipartUploadWriter, R2ReadRequestMetrics, R2SeekableObjectReader,
 };
-pub use work_store::{WorkStoreSettings, WORK_BUCKET_ENV, WORK_REGION_ENV};
+pub use work_store::{task_role_credentials, WorkStoreSettings, WORK_BUCKET_ENV, WORK_REGION_ENV};
 pub use written::r2_bytes_written;
 
 use std::time::Duration;

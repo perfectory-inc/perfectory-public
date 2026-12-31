@@ -24,6 +24,7 @@ mod candidate_view;
 mod column_type;
 mod commit_line;
 mod current_table;
+mod glue_tables;
 mod head_snapshot;
 mod over_inner;
 mod rebuild_view;
@@ -35,6 +36,7 @@ pub use current_table::{
     register_current_rows, Answer, Appended, Computed, CurrentRows, CurrentTableUnbuilt,
     FirstBuildWaits, COMPUTED_FROM_PROPERTY, CURRENT_OF_PROPERTY,
 };
+pub(crate) use glue_tables::GlueTables;
 use head_snapshot::snapshot_on_head;
 pub use head_snapshot::{forget_start, reshape_start};
 use over_inner::catalog_over_inner;
@@ -50,6 +52,7 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
+use crate::lakehouse_catalog::CatalogAccess;
 use anyhow::{bail, ensure, Context};
 use bytes::Bytes;
 use foundation_outbox::object_storage::R2ObjectStorageConfig;
@@ -274,8 +277,8 @@ impl LakehouseDataCommitter {
     }
 
     /// Commits through the configured lakehouse REST catalog (`lakehouse_catalog::CatalogSettings`).
-    /// In Lakekeeper mode with the lane's client and the credential the catalog vends per table, and
-    /// no storage key; on the current catalog with the writer token and the
+    /// In Lakekeeper mode with the lane's client and the credential the catalog vends per table, at AWS Glue
+    /// with the task's role, and no storage key; on the current catalog with the writer token and the
     /// writer key pair — the same variables `IcebergRestCatalog` and `LakehouseObjectReader` read.
     ///
     /// # Errors
@@ -283,7 +286,7 @@ impl LakehouseDataCommitter {
     pub async fn from_env() -> anyhow::Result<Self> {
         let settings = crate::lakehouse_catalog::CatalogSettings::from_env()
             .context("failed to configure the lakehouse catalog for data commits")?;
-        let storage = if settings.client.is_some() {
+        let storage = if !matches!(settings.access(), CatalogAccess::Token) {
             Vec::new()
         } else {
             let storage = R2ObjectStorageConfig::from_env()
@@ -299,7 +302,7 @@ impl LakehouseDataCommitter {
                 ("s3.disable-config-load".to_owned(), "true".to_owned()),
             ]
         };
-        let catalog = crate::lakehouse_rest_catalog::open(settings.properties(&storage)).await?;
+        let (catalog, _) = settings.open(&storage).await?;
         // A run that writes no declared rebuild and no candidate opens no second client.
         let rebuilds = !RebuildBranches::from_env()?.is_empty();
         if !rebuilds && CandidateBranches::from_env()?.is_empty() {
