@@ -620,7 +620,7 @@ class TheConsoleSignIn(unittest.TestCase):
         service = (aws_stack.PLATFORM / "infra" / "aws" / "identity.tf").read_text(encoding="utf-8")
         proof = service.split('resource "terraform_data" "identity_sign_in_proof"', 1)[1].split("\n}\n", 1)[0]
         self.assertIn('interpreter = ["bash", "-c"]', proof)
-        self.assertIn('if [ \\"$walk\\" = 2 ]; then \\"${path.module}/service-rollback.sh\\"; fi; exit \\"$walk\\";', proof)
+        self.assertIn('if [ \\"$walk\\" = 2 ]; then python3 \\"${path.module}/../../../../scripts/deploy/service_back.py\\" --since \\"$APPLY_BEGAN\\" \\"$SERVICE\\"; fi; exit \\"$walk\\";', proof)
         self.assertIn("SERVICE         = aws_ecs_service.identity.name", proof)
 
 

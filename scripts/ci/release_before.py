@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -39,17 +39,40 @@ def run(*command: str, root: Path = ROOT, may_fail: bool = False) -> str:
     return done.stdout
 
 
-def running(applies: Iterable[int], jobs: Callable[[int], list[dict]], releases: list[dict]) -> str:
-    """The commit the services run: the newest release there was when the last apply that moved them chose one.
-    An apply that failed elsewhere still moved them, and one that failed there left the release before."""
+def applied(
+    applies: Iterable[int], jobs: Callable[[int], list[dict]], releases: list[dict]
+) -> Iterator[tuple[str, str, str]]:
+    """The applies that reached the services, the newest first: the commit each chose (the newest release there was),
+    when it began to move them, and how that ended."""
     for apply in applies:
         named = {job["name"]: job for job in jobs(apply)}
-        if named.get(MOVES, {}).get("conclusion") == "success":
-            chosen = named[CHOOSES]["started_at"]
-            found = next((release["headSha"] for release in releases if release["updatedAt"] <= chosen), None)
-            if found:
-                return found
-            break
+        moved = named.get(MOVES, {})
+        if moved.get("conclusion") in (None, "skipped"):
+            continue
+        chosen = named[CHOOSES]["started_at"]
+        found = next((release["headSha"] for release in releases if release["updatedAt"] <= chosen), None)
+        if not found:
+            return
+        yield found, moved["started_at"], moved["conclusion"]
+
+
+def applied_on_main() -> Iterator[tuple[str, str, str]]:
+    listed = ("gh", "run", "list", "--branch", "main", "--limit", "20", "--workflow")
+    applies = json.loads(run(*listed, APPLY, "--status", "completed", "--json", "databaseId"))
+    releases = json.loads(run(*listed, RELEASE, "--status", "success", "--json", "headSha,updatedAt"))
+
+    def jobs(apply: int) -> list[dict]:
+        return json.loads(run("gh", "api", f"repos/{{owner}}/{{repo}}/actions/runs/{apply}/jobs?per_page=100"))["jobs"]
+
+    return applied((apply["databaseId"] for apply in applies), jobs, releases)
+
+
+def running(moves: Iterable[tuple[str, str, str]]) -> str:
+    """The commit the services run: the one the last apply that moved them chose. An apply that failed elsewhere still
+    moved them, and one that failed there left the release before."""
+    for commit, _, ended in moves:
+        if ended == "success":
+            return commit
     sys.exit(f"::error::the last runs of {APPLY} and {RELEASE} do not say which release production runs")
 
 
@@ -73,14 +96,7 @@ def check_out(before: str, change: str = "HEAD", root: Path = ROOT) -> bool:
 
 
 def main() -> None:
-    listed = ("gh", "run", "list", "--branch", "main", "--limit", "20", "--workflow")
-    applies = json.loads(run(*listed, APPLY, "--status", "completed", "--json", "databaseId"))
-    releases = json.loads(run(*listed, RELEASE, "--status", "success", "--json", "headSha,updatedAt"))
-
-    def jobs(apply: int) -> list[dict]:
-        return json.loads(run("gh", "api", f"repos/{{owner}}/{{repo}}/actions/runs/{apply}/jobs?per_page=100"))["jobs"]
-
-    before = running((apply["databaseId"] for apply in applies), jobs, releases)
+    before = running(applied_on_main())
     if check_out(before):
         print(f"commit={before}")
         print(f"the tests of {before} run on this change's database", file=sys.stderr)

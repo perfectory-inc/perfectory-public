@@ -1113,7 +1113,7 @@ class TheWorkflowsAssumeTheContractsRoles(unittest.TestCase):
             runs = " ".join(str(step.get("run", "")) for step in job["steps"])
             self.assertIn(f"aws-stack.py {expected[job_id]}", runs, job_id)
         self.assertEqual({job_id for job_id, job in jobs.items() if assumed(job)},
-                         set(expected) | {"lakekeeper-canary", "ci", "ci-check", "ci-rollback", "ci-root"})
+                         set(expected) | {"back", "lakekeeper-canary", "ci", "ci-check", "ci-rollback", "ci-root"})
 
     def test_a_stack_runs_after_the_one_it_names(self) -> None:
         jobs = workflow("aws-apply.yml")["jobs"]
@@ -1130,7 +1130,7 @@ class TheWorkflowsAssumeTheContractsRoles(unittest.TestCase):
         # order only, so a failed apply of them skips nothing.
         jobs = workflow("aws-apply.yml")["jobs"]
         for job_id, job in jobs.items():
-            if job_id in ("target", "ci", "ci-check", "ci-rollback", "ci-root"):
+            if job_id in ("target", "back", "ci", "ci-check", "ci-rollback", "ci-root"):
                 continue
             ancestors, queue = set(), list(job["needs"])
             while queue:
@@ -1200,7 +1200,7 @@ class TheCiPipelineJobs(unittest.TestCase):
             [checkout] = [step for step in jobs[job_id]["steps"] if str(step.get("uses", "")).startswith("actions/checkout@")]
             self.assertNotIn("ref", checkout["with"], f"{job_id} checks out main's HEAD")
         for job_id in ("ci", "ci-root"):
-            self.assertEqual(jobs[job_id]["if"], "${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}", job_id)
+            self.assertEqual(jobs[job_id]["if"], "${{ github.ref == 'refs/heads/main' && !inputs.back_to && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}", job_id)
         # The self-check plans HEAD, as a worker branch's plan does.
         self.assertIn("aws-stack.py check-plans", self.runs(jobs["ci-check"]))
         self.assertEqual(jobs["ci-check"]["steps"][0]["with"]["fetch-depth"], 0)
