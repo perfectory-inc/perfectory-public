@@ -769,7 +769,6 @@ class TheLaneAsDeclared(unittest.TestCase):
         env = collect_lane.environment(lane, Vendor().answer, "postgres://x", {"DATA_GO_KR_SERVICE_KEY": "k"}, work,
                                        "refresh")
         self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SESSION_TOKEN"], "t")
-        self.assertEqual(env[f"{lane['env_prefix']}_LIVE_WRITE"], "1")
         self.assertEqual(env["FOUNDATION_PLATFORM_RUN_USAGE"], "1", "measured as the host copy is measured")
         # The version a build records is its lane's, given by the run, never computed by the binary.
         self.assertEqual(env[collect_lane.CODE_VERSION_ENV], collect_lane.code_version(lane))

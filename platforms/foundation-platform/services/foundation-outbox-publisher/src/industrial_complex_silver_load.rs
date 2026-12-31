@@ -1,10 +1,6 @@
-//! The Silver load of the industrial complexes: it was the Spark job
-//! `industrial_complex_bronze_to_silver.py`, started by hand.
+//! The Silver load of the industrial complexes, `run-industrial-complex-silver`: its steps in one process.
 //!
-//! Two commands, run by the AWS lane's `run-industrial-complex-silver` around the two that already build the
-//! export:
-//!
-//! 1. `plan-industrial-complex-silver-inputs` reads the Bronze objects of the export's inputs from
+//! 1. [`plan_in`] reads the Bronze objects of the export's inputs from
 //!    the ledger (it listed R2) and takes the newest landed object of each: the
 //!    profile workbook, the ILIS complex list and notice list, the ILIS detail of each complex the
 //!    list lacks (the newest per complex), and the V-World district boundary whose `.dbf` is the
@@ -15,7 +11,7 @@
 //!    (`bronze/source=<slug>/…`), and writes `plan.json`.
 //! 2. `build-industrial-complex-address-resolution` and `export-industrial-complex-bronze-raw-jsonl`
 //!    build the export from that directory, unchanged.
-//! 3. `load-industrial-complex-silver` stages the export in `DuckDB`
+//! 3. [`load_from`] stages the export in `DuckDB`
 //!    (`foundation_publisher_silver::industrial_complex_silver_stage`) and appends the complexes that
 //!    are new or changed, in one commit that records every input object the table did not record
 //!    yet, even when no complex changed: the export is one unit of a one-pass load
@@ -51,7 +47,6 @@ use crate::public_data_control_support::write_json_file;
 use crate::silver_load_lane::{locked, TablePass};
 use foundation_shared_kernel::settings;
 
-const PREFIX: &str = "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_SILVER";
 const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_SILVER_OUTPUT_DIR";
 const PLAN_SCHEMA: &str = "foundation-platform.industrial_complex_silver_inputs.v1";
 
@@ -158,19 +153,11 @@ fn mirror_path(root: &Path, key: &str) -> anyhow::Result<PathBuf> {
     Ok(root.join(key))
 }
 
-/// `plan-industrial-complex-silver-inputs`: chooses the inputs, asks the table, fetches what is
-/// owed and writes `plan.json` in `..._WORK_DIR`. Its last stdout line says `owed` or `unchanged`.
+/// Chooses the inputs, asks the table, fetches what is owed and writes `plan.json` in `work`.
 ///
 /// # Errors
 /// The ledger, R2 or the catalog cannot be read, a source has no object, or a file cannot be
 /// written.
-pub(crate) async fn plan() -> anyhow::Result<()> {
-    plan_in(&PathBuf::from(settings::required(&format!(
-        "{PREFIX}_WORK_DIR"
-    ))?))
-    .await
-}
-
 async fn plan_in(work: &Path) -> anyhow::Result<()> {
     let storage = R2ObjectStorage::from_config(
         R2ObjectStorageConfig::lakehouse_reader_from_env()
@@ -267,21 +254,6 @@ pub(crate) fn planned_keys(plan: &Value) -> anyhow::Result<Vec<String>> {
     Ok(keys.into_iter().collect())
 }
 
-/// `load-industrial-complex-silver`: stages `..._EXPORT_PATH` and, with `..._LIVE_WRITE=1`, appends
-/// what changed, recording every input of `..._WORK_DIR/plan.json`. Without it nothing is committed:
-/// every row of the export is written to `verdict-rows.parquet` in the work directory, for the
-/// engine verdict to compare with the table (the code that would commit is the code that stages).
-/// The last stdout line is `industrial-complex-silver-summary-json {json}`.
-///
-/// # Errors
-/// The plan or the export cannot be read, a gate refuses the export, or the commit fails.
-pub(crate) async fn load() -> anyhow::Result<()> {
-    let work = PathBuf::from(settings::required(&format!("{PREFIX}_WORK_DIR"))?);
-    let export = PathBuf::from(settings::required(&format!("{PREFIX}_EXPORT_PATH"))?);
-    let live = settings::one_switch(&format!("{PREFIX}_LIVE_WRITE"))?.unwrap_or(false);
-    load_from(&work, &export, live).await.map(|_| ())
-}
-
 /// The AWS lane's one command: the host script's four steps in one process over one
 /// run directory, then the outcome line (`unchanged` when every input is recorded or no complex changed).
 ///
@@ -324,7 +296,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
         &work.join("export-summary.json"),
     )?;
     // A commit that only records the inputs changes no row a reader sees: what reads the table is not woken.
-    let changed = load_from(&work, &export, true).await?;
+    let changed = load_from(&work, &export).await?;
     foundation_publisher_core::pipes::outcome(
         if changed == 0 { "unchanged" } else { "changed" },
         Some(&summary),
@@ -332,24 +304,24 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Stages `export`, appends the changed complexes (when `live`) and prints the summary line; the changed rows.
-async fn load_from(work: &Path, export: &Path, live: bool) -> anyhow::Result<u64> {
+/// Stages `export`, appends what changed, recording every input of `work`'s plan, and prints the summary line; the
+/// changed rows.
+///
+/// # Errors
+/// The plan or the export cannot be read, a gate refuses the export, or the commit fails.
+async fn load_from(work: &Path, export: &Path) -> anyhow::Result<u64> {
     let plan: Value = serde_json::from_slice(
         &std::fs::read(work.join("plan.json"))
             .with_context(|| format!("cannot read the plan in {}", work.display()))?,
     )?;
     let batch = planned_keys(&plan)?;
-    let committer = if live {
-        Some(LakehouseDataCommitter::from_env().await?)
-    } else {
-        None
-    };
+    let committer = LakehouseDataCommitter::from_env().await?;
     let catalog = CatalogSettings::from_env()?.rest_catalog().await?;
     let read = LakehouseRead::from_env()?;
     let stage = Mutex::new(DuckDbParquetStage::open_reading_lakehouse(work, &read)?);
     let mut pass = TablePass::open(
         &catalog,
-        committer.as_ref(),
+        Some(&committer),
         &stage,
         &SILVER_INDUSTRIAL_COMPLEXES,
         true,
@@ -358,41 +330,15 @@ async fn load_from(work: &Path, export: &Path, live: bool) -> anyhow::Result<u64
     let head = pass.head();
     let staged = {
         let stage = locked(&stage)?;
-        let staged = stage_export(&stage, &SILVER_INDUSTRIAL_COMPLEXES, export, pass.current())?;
-        if committer.is_none() {
-            let target = work.join("verdict-rows.parquet");
-            let text = target
-                .to_str()
-                .context("the work path must be UTF-8")?
-                .replace('\\', "/");
-            ensure!(
-                !text.contains('\''),
-                "the work path must not contain a quote"
-            );
-            stage
-                .connection()
-                .execute_batch(&format!(
-                    "COPY (SELECT * FROM complex_rows) TO '{text}' (FORMAT parquet)"
-                ))
-                .context("DuckDB could not write the verdict rows")?;
-        }
-        staged
+        stage_export(&stage, &SILVER_INDUSTRIAL_COMPLEXES, export, pass.current())?
     };
     pass.add(&stage, &batch, Some(CHANGED_ROWS))?;
-    let appended = match &committer {
-        None => false,
-        Some(committer) => pass.commit(committer, &stage).await?.appended,
-    };
+    let appended = pass.commit(&committer, &stage).await?.appended;
     drop(stage);
-    let status = match (live, appended) {
-        (false, _) => "dry_run",
-        (true, true) => "loaded",
-        (true, false) => "already_loaded",
-    };
     let summary = json!({
-        "job": "load-industrial-complex-silver",
+        "job": "run-industrial-complex-silver",
         "engine": "duckdb",
-        "status": status,
+        "status": if appended { "loaded" } else { "already_loaded" },
         "inputs": batch,
         "head": head,
         "rows": staged.rows,

@@ -8,7 +8,7 @@
 
 use crate::lakehouse::SILVER_INDUSTRIAL_COMPLEXES;
 
-/// Dataset name of the JSONL input the Silver load reads (`load-industrial-complex-silver`).
+/// Dataset name of the JSONL input the Silver load reads (`run-industrial-complex-silver`).
 pub const BRONZE_INDUSTRIAL_COMPLEXES_RAW_JSONL: &str = "bronze.industrial_complexes_raw_jsonl";
 
 /// `silver.industrial_complex` columns the Bronze-to-Silver job computes for itself.
