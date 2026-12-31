@@ -146,6 +146,14 @@ impl<S: Clone + Send + Sync + 'static> Api<S> {
         self
     }
 
+    /// These routes and `other`'s as one service. The document stays that of these: a service that publishes several
+    /// writes each from its own routes.
+    #[must_use]
+    pub fn beside(mut self, other: Self) -> Self {
+        self.routes.extend(other.routes);
+        self
+    }
+
     /// The document of the routes: their operations with each door's security, and [`Problem`] as every other answer.
     #[must_use]
     pub fn openapi(&self) -> OpenApi {

@@ -103,7 +103,6 @@ const CALLS: Record<string, (client: DawneerClient) => unknown> = {
 	talkReportPhoto: (c) => c.talkReportPhoto(ID, ID, "small"),
 	decideTalkReport: (c) => c.decideTalkReport(ID, "acted"),
 	regions: (c) => c.regions(["9999900000"]),
-	mayDo: (c) => c.mayDo("foundation.lineage", "review"),
 	staffNames: (c) => c.staffNames([ACCOUNT]),
 	staffAccounts: (c) => c.staffAccounts(),
 	inviteStaff: (c) =>

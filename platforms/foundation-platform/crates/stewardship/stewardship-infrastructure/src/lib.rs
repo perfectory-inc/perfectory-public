@@ -443,7 +443,7 @@ async fn decision_by_id(
 /// The decision a key already produced, if the same steward used it before.
 async fn replay(
     tx: &mut Transaction<'_, Postgres>,
-    decider: Uuid,
+    decider: &str,
     key: &str,
     request_sha256: &str,
 ) -> Result<Option<DecisionRecord>, StewardshipError> {
@@ -567,7 +567,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
     async fn claim(
         &self,
         item_id: Uuid,
-        steward: Uuid,
+        steward: &str,
         now: DateTime<Utc>,
     ) -> Result<Claim, StewardshipError> {
         let mut tx = self.pool.begin().await.map_err(map_sqlx)?;
@@ -580,7 +580,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
             }
         }
         let claim = Claim {
-            claimed_by: steward,
+            claimed_by: steward.to_owned(),
             expires_at: claim_expiry(now),
         };
         sqlx::query(
@@ -601,7 +601,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
         Ok(claim)
     }
 
-    async fn release(&self, item_id: Uuid, steward: Uuid) -> Result<(), StewardshipError> {
+    async fn release(&self, item_id: Uuid, steward: &str) -> Result<(), StewardshipError> {
         sqlx::query(
             "DELETE FROM catalog.lineage_review_claim WHERE item_id = $1 AND claimed_by = $2",
         )
@@ -622,7 +622,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
         if !command.dry_run {
             if let Some(previous) = replay(
                 &mut tx,
-                command.decider,
+                &command.decider,
                 &command.idempotency_key,
                 &request_sha256,
             )
@@ -633,8 +633,13 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
         }
         let item = lock_item(&mut tx, command.item_id).await?;
         let claim = live_claim(&mut *tx, command.item_id, command.now).await?;
-        let requires_approval =
-            check_decision(&item, &command.draft, command.decider, claim, command.now)?;
+        let requires_approval = check_decision(
+            &item,
+            &command.draft,
+            &command.decider,
+            claim.as_ref(),
+            command.now,
+        )?;
 
         check_references(&mut tx, &command, &item).await?;
         if command.dry_run {
@@ -660,7 +665,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
         .bind(&draft.evidence_etag)
         .bind(&command.idempotency_key)
         .bind(&request_sha256)
-        .bind(command.decider)
+        .bind(&command.decider)
         .bind(command.now)
         .bind(draft.supersedes_decision_id)
         .bind(requires_approval)
@@ -677,7 +682,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
                 let mut retry = self.pool.begin().await.map_err(map_sqlx)?;
                 return replay(
                     &mut retry,
-                    command.decider,
+                    &command.decider,
                     &command.idempotency_key,
                     &request_sha256,
                 )
@@ -691,7 +696,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
             "DELETE FROM catalog.lineage_review_claim WHERE item_id = $1 AND claimed_by = $2",
         )
         .bind(command.item_id)
-        .bind(command.decider)
+        .bind(&command.decider)
         .execute(&mut *tx)
         .await
         .map_err(map_sqlx)?;
@@ -705,7 +710,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
     async fn approve(
         &self,
         decision_id: Uuid,
-        approver: Uuid,
+        approver: &str,
         accept: bool,
         note: String,
     ) -> Result<DecisionRecord, StewardshipError> {
@@ -721,7 +726,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
         let decision = decision_by_id(&mut tx, decision_id)
             .await?
             .ok_or_else(|| StewardshipError::InvalidState("decision not found".to_owned()))?;
-        check_approval(decision.decided_by, decision.requires_approval, approver)?;
+        check_approval(&decision.decided_by, decision.requires_approval, approver)?;
         if decision.approval.is_some() {
             return Err(StewardshipError::InvalidState(
                 "decision already has a verdict".to_owned(),

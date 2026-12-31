@@ -44,8 +44,8 @@ fn draft(item: &ReviewItem, outcome: Outcome, predecessor: Option<&str>) -> Deci
     }
 }
 
-fn steward(n: u128) -> Uuid {
-    Uuid::from_u128(n)
+const fn steward(n: usize) -> &'static str {
+    ["0", "1", "2"][n]
 }
 
 #[test]
@@ -149,16 +149,16 @@ fn another_stewards_live_claim_blocks_but_an_expired_one_does_not() {
     let item = item(ReviewStatus::NeedsReview, false);
     let decision = draft(&item, Outcome::Link, Some(OLD));
     let live = Claim {
-        claimed_by: steward(2),
+        claimed_by: steward(2).to_owned(),
         expires_at: claim_expiry(now()),
     };
     assert!(matches!(
-        check_decision(&item, &decision, steward(1), Some(live), now()),
+        check_decision(&item, &decision, steward(1), Some(&live), now()),
         Err(StewardshipError::ClaimedByAnother { .. })
     ));
-    assert!(check_decision(&item, &decision, steward(2), Some(live), now()).is_ok());
+    assert!(check_decision(&item, &decision, steward(2), Some(&live), now()).is_ok());
     let later = now() + Duration::minutes(31);
-    assert!(check_decision(&item, &decision, steward(1), Some(live), later).is_ok());
+    assert!(check_decision(&item, &decision, steward(1), Some(&live), later).is_ok());
 }
 
 #[test]
@@ -254,7 +254,7 @@ fn foldable(outcome: Outcome, predecessor: Option<&str>) -> super::fold::Foldabl
         outcome,
         predecessor_code: predecessor.map(ToOwned::to_owned),
         reason_code: Some(ReasonCode::BuildingRegister),
-        decided_by: steward(1),
+        decided_by: steward(1).to_owned(),
         decided_at: now(),
         evidence_etag: item.evidence_etag(),
         idempotency_key: "decide-key-0001".to_owned(),
@@ -534,7 +534,7 @@ fn a_place_reference_takes_no_link_but_a_note() {
         };
         assert!(
             matches!(
-                check_decision(&item, &attempt, Uuid::nil(), None, now()),
+                check_decision(&item, &attempt, steward(0), None, now()),
                 Err(StewardshipError::InvalidInput(_))
             ),
             "{outcome:?}"
@@ -549,7 +549,7 @@ fn a_place_reference_takes_no_link_but_a_note() {
         supersedes_decision_id: None,
     };
     assert_eq!(
-        check_decision(&item, &note, Uuid::nil(), None, now()),
+        check_decision(&item, &note, steward(0), None, now()),
         Ok(false)
     );
 }
