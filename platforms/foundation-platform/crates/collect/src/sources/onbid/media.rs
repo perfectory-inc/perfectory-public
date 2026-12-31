@@ -8,17 +8,19 @@
 //! The line also keeps the address of each file it names ([`FILES`]), so a detail asked again does not bring again a file
 //! whose address still announces the size of the one held.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
+    sync::{Mutex, PoisonError},
+};
 
 use anyhow::{ensure, Context as _};
 use foundation_shared_kernel::{MediaFormat, ObjectKeyPrefix};
 use futures_util::StreamExt as _;
-use reqwest::{header::CONTENT_TYPE, Url};
+use reqwest::Url;
 use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 
 use crate::{
-    bulk_streaming_bronze::is_html_payload,
     http::files_client,
     media_store::{
         spool_response, store_spooled_received, store_spooled_shown, MediaStore, Stored,
@@ -31,8 +33,13 @@ use crate::{
 /// The key beside a list (`<field>Original`) naming the originals of its thumbnails.
 const ORIGINAL: &str = "Original";
 
-/// The key of a line that holds what was stored of each address, beside the answer.
+/// The key of a line that holds what was stored of each address, beside the answer. The collector before the engine wrote
+/// none, and stored pictures and PDF alone.
 const FILES: &str = "files";
+
+/// How a page of the provider's in place of a file tells itself. `<` alone does not: a file its owner's document guard
+/// wrapped starts with it too, and is kept.
+const PAGE: [&str; 3] = ["<!doctype html", "<html", "<script"];
 
 /// The item that keeps what was stored of `url`.
 fn file_of(url: &str) -> String {
@@ -43,6 +50,11 @@ fn file_of(url: &str) -> String {
 pub fn told_files(line: &JsonValue) -> impl Iterator<Item = (String, String)> + '_ {
     let files = line[FILES].as_object().into_iter().flatten();
     files.map(|(url, facts)| (file_of(url), facts.to_string()))
+}
+
+/// Whether every kind of paper `line` names would have been stored: what such a line lacks did not come.
+pub fn kept_every_kind(line: &JsonValue) -> bool {
+    line[FILES].is_object()
 }
 
 /// The file `seen` holds of `url`, when its size tells its content. A raster no screen reads (kept beside its display
@@ -163,6 +175,8 @@ pub struct Media {
     fields: Fields,
     prefix: ObjectKeyPrefix,
     client: reqwest::Client,
+    /// What became of the files asked for, by its name, and the bytes stored.
+    became: Mutex<BTreeMap<&'static str, u64>>,
 }
 
 impl Media {
@@ -173,11 +187,24 @@ impl Media {
             prefix: contract.prefix()?,
             fields: contract.fields,
             rules,
+            became: Mutex::default(),
         })
     }
 
-    /// Stores the files the answer of `line` names, and returns the line that names them by hash; none when nothing was
-    /// stored. A file that does not come leaves its address, so the answer is not whole and is asked again.
+    /// What became of the files asked for so far, for the run's log.
+    pub fn became(&self) -> JsonValue {
+        json!(*self.became.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    fn count(&self, became: &'static str, bytes_stored: u64) {
+        let mut counts = self.became.lock().unwrap_or_else(PoisonError::into_inner);
+        *counts.entry(became).or_default() += 1;
+        *counts.entry("bytes_stored").or_default() += bytes_stored;
+    }
+
+    /// Stores the files the answer of `line` names, and returns the line that names them by hash and says what was stored of
+    /// each address; none when the answer holds no row. A file that does not come leaves its address, so the answer is not
+    /// whole and is asked again.
     pub async fn stored(&self, line: &str, seen: &Seen, store: MediaStore<'_>) -> Option<String> {
         let mut record: JsonValue = serde_json::from_str(line).ok()?;
         let mut answer: JsonValue = serde_json::from_str(record["body"].as_str()?).ok()?;
@@ -191,10 +218,9 @@ impl Media {
         for item in items {
             changed |= self.name_by_hash(item, &files);
         }
-        if !changed {
-            return None;
+        if changed {
+            record["body"] = serde_json::to_string(&answer).ok()?.into();
         }
-        record["body"] = serde_json::to_string(&answer).ok()?.into();
         record[FILES] = files
             .iter()
             .map(|(url, file)| (url.clone(), facts(file).into()))
@@ -235,14 +261,20 @@ impl Media {
             .map(|(url, thumbnail)| (papers.contains(&url), url, thumbnail))
             .map(|(is_paper, url, thumbnail)| async move {
                 let stored = self.store(&url, is_paper, held(seen, &url), store).await;
-                let file = match stored {
-                    Ok(Stored::New(file) | Stored::Deduplicated(file)) => file,
-                    Ok(Stored::Oversize | Stored::UnknownFormat | Stored::Gone) => return None,
+                let (became, file) = match stored {
+                    Ok(Stored::New(file)) => ("stored", Some(file)),
+                    Ok(Stored::Deduplicated(file)) => ("deduplicated", Some(file)),
+                    Ok(Stored::Oversize) => ("oversize", None),
+                    Ok(Stored::UnknownFormat) => ("no_file", None),
+                    Ok(Stored::Gone) => ("gone", None),
                     Err(error) => {
                         tracing::warn!(error = %format!("{error:#}"), "a file did not come");
-                        return None;
+                        ("failed", None)
                     }
                 };
+                let stored = file.as_ref().filter(|_| became == "stored");
+                self.count(became, stored.map_or(0, |file| file.size_bytes));
+                let file = file?;
                 // An image no larger than the thumbnail: the rule no longer reaches originals. One whose size cannot be
                 // told is let through.
                 let is_thumbnail = thumbnail
@@ -287,12 +319,9 @@ impl Media {
         if let Some(held) = held {
             return Ok(Stored::Deduplicated(held));
         }
-        let said = response.headers().get(CONTENT_TYPE);
-        let said = said.and_then(|said| said.to_str().ok());
-        let said = said.unwrap_or_default().to_owned();
         let spooled = spool_response(response, cap).await?;
-        // Nothing, or a page of the provider's, in place of the file.
-        let is_no_file = spooled.size_bytes == 0 || is_html_payload(&said, &spooled.start);
+        let start = String::from_utf8_lossy(&spooled.start).to_ascii_lowercase();
+        let is_no_file = start.is_empty() || PAGE.iter().any(|page| start.contains(page));
         if spooled.format == MediaFormat::Binary && is_no_file {
             return Ok(Stored::UnknownFormat);
         }

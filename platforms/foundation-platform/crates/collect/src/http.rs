@@ -244,7 +244,8 @@ fn lost(what: &str, error: &reqwest::Error) -> AttemptError {
     )
 }
 
-/// The client of a source's files. A redirect cannot send it off their host either.
+/// The client of a source's files. A file may take as long as its bytes keep coming: six large ones at once on a narrow way
+/// out each take minutes. A redirect cannot send it off their host either.
 ///
 /// # Errors
 /// The client cannot be built.
@@ -263,7 +264,7 @@ pub(crate) fn files_client(
     });
     reqwest::Client::builder()
         .user_agent(user_agent)
-        .timeout(Duration::from_secs(rules.timeout_seconds))
+        .read_timeout(Duration::from_secs(rules.timeout_seconds))
         .redirect(redirects)
         .build()
         .context("failed to build the client of the files")
@@ -293,6 +294,45 @@ mod tests {
                 assert!(is_stop(&error), "{error:#}");
             }
         }
+        Ok(())
+    }
+
+    /// The way out was narrow and six files came at once: a file is given up when nothing of it comes, not when it is long.
+    #[tokio::test]
+    async fn a_file_is_waited_for_while_its_bytes_keep_coming() -> anyhow::Result<()> {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+        let site = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let at = site.local_addr()?;
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = site.accept().await {
+                tokio::spawn(async move {
+                    let mut asked = [0; 1024];
+                    let read = socket.read(&mut asked).await.unwrap_or_default();
+                    let stalls = String::from_utf8_lossy(&asked[..read]).starts_with("GET /stalls");
+                    let head = b"HTTP/1.1 200 OK\r\ncontent-length: 4\r\n\r\n";
+                    let mut sent = socket.write_all(head).await;
+                    for _ in 0..4 {
+                        let wait = if stalls { 5_000 } else { 400 };
+                        tokio::time::sleep(Duration::from_millis(wait)).await;
+                        sent = sent.and(socket.write_all(b"x").await);
+                    }
+                    sent
+                });
+            }
+        });
+        let mut rules = sources::named("data-go-kr-onbid")?
+            .0
+            .media
+            .context("media")?;
+        rules.timeout_seconds = 1;
+        let client = files_client("test", &rules)?;
+        let file = async |name: &str| -> anyhow::Result<usize> {
+            let answer = client.get(format!("http://{at}/{name}")).send().await?;
+            Ok(answer.bytes().await?.len())
+        };
+        assert_eq!(file("comes").await?, 4);
+        assert!(file("stalls").await.is_err());
         Ok(())
     }
 }
