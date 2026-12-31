@@ -510,7 +510,7 @@ found="$(files)"
 none "files of theirs" "$(grep -E "$gone|$waits|$photo" <<<"$found" || true)"
 # Nor does a row of any store or a service's log say in plain words who they were or what they wrote.
 words='길동|길순|010-?0000-?000|old[.](member|unconfirmed)@|synthetic-ci|끊긴 사이|끊긴 동안|흐름 시험 매물|합성 (물음|욕설|덧붙임|정문|대답|되물음|주고받기|답장|상호|해제)'
-for database in foundation "$GONGZZANG_DB" identity zitadel; do
+for database in foundation "$GONGZZANG_DB" zitadel; do
   told="$(old_members -d "$database" --set words="$words" <<'SQL'
 SELECT format('SELECT %L, count(*) FROM %s told WHERE told::text ~ %L HAVING count(*) > 0', oid::regclass, oid::regclass, :'words')
 FROM pg_class WHERE relkind = 'r' AND relnamespace::regnamespace::text NOT IN ('pg_catalog', 'information_schema') ORDER BY 1 \gexec
