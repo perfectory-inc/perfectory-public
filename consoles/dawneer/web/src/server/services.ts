@@ -6,7 +6,7 @@ export const ANSWERS_WITHIN_MS = 15_000;
 
 /** What a call to a service carries of who asks: their token, and the address Cloudflare says their browser is at. A
  * browser's own word for its address is not passed on. */
-export function asStaff(request: Request, token: string): Headers {
+export function asStaff(request: Pick<Request, "headers">, token: string): Headers {
   const headers = new Headers({ authorization: `Bearer ${token}` });
   const address = request.headers.get("cf-connecting-ip") ?? "";
   if (isIP(address)) headers.set("x-staff-address", address);

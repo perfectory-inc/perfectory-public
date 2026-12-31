@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { createContext, type ReactNode, use, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { DawneerClient, loadSession, type SessionInfo, signOut } from "../api/client";
-import { menuFor, type Right, RIGHTS, under } from "../lib/routes";
+import { menuFor, type Right, under } from "../lib/routes";
 import { Failed } from "./Failed";
 import { Frame } from "./Frame";
 import { SignedOut, SignIn } from "./Gate";
@@ -14,8 +14,8 @@ import { SignedOut, SignIn } from "./Gate";
 interface Signed {
   client: DawneerClient;
   me: SessionInfo;
-  /** Where this person starts: their first menu, once their menus are known. */
-  home: string | undefined;
+  /** Where this person starts: their first menu. */
+  home: string;
 }
 const never = () => () => {};
 const ConsoleContext = createContext<Signed | null>(null);
@@ -27,8 +27,9 @@ export function useConsole(): Signed {
   return signed;
 }
 
-/** Every screen's frame, for whoever is signed in; `first` is who that was as the page was made. */
-export function Console({ first, children }: { first: SessionInfo | null | undefined; children: ReactNode }) {
+/** Every screen's frame, for whoever is signed in; `first` is who that was as the page was made, and `rights` what they may
+ * do with data. */
+export function Console({ first, rights, children }: { first: SessionInfo | null | undefined; rights?: readonly Right[]; children: ReactNode }) {
   const session = useQuery({
     queryKey: ["session"],
     queryFn: () => loadSession(),
@@ -58,45 +59,30 @@ export function Console({ first, children }: { first: SessionInfo | null | undef
     if (csrf) void queries.refetchQueries({ type: "active", predicate: (query) => query.state.status === "error" });
   }, [csrf, queries]);
 
-  const rights = useQuery({
-    queryKey: ["rights", held?.sub],
-    queryFn: async () => {
-      const answers = await Promise.all(
-        RIGHTS.map(async (right) => {
-          const [resource = "", action = ""] = right.split("/");
-          return client?.mayDo(resource, action);
-        }),
-      );
-      return RIGHTS.filter((_, at) => answers[at]);
-    },
-    enabled: client !== null,
-    staleTime: Number.POSITIVE_INFINITY,
-  });
   // The server makes the frame alone: the policy (proxy.ts) lets no `style` written in a page through, and the parts hide
   // what only a screen reader reads with one.
   const here = useSyncExternalStore(never, () => true, () => false);
-  // Unanswered, the menus stay: the screens behind them ask again and say why they do not open.
-  const may = (right: Right) => rights.data?.includes(right) ?? true;
+  // Unanswered, the menus stay: the screens behind them say why they do not open.
+  const may = (right: Right) => rights?.includes(right) ?? true;
 
   if (session.isPending || another) return <Result title="불러오는 중입니다" />;
   if (session.isError && !held)
     return <Failed title="서버에 연결하지 못했습니다" why="인터넷 연결을 확인하고 다시 시도하세요." query={session} />;
   if (!held || !client) return <SignIn />;
 
-  // The screen does not wait for the menus: only the console's own address does.
-  const menu = rights.isPending ? undefined : menuFor(held.roles, may);
+  const menu = menuFor(held.roles, may);
   return (
     <>
       {!now && <SignedOut />}
       <div hidden={!now}>
         <Frame
-          menu={menu?.map((item) => ({ ...item, current: under(item, pathname) })) ?? []}
+          menu={menu.map((item) => ({ ...item, current: under(item, pathname) }))}
           who={held.name || held.email}
           onSignOut={async () => {
             window.location.href = await signOut(held);
           }}
         >
-          <ConsoleContext value={{ client, me: held, home: menu && (menu[0]?.href ?? "/complexes") }}>{here && children}</ConsoleContext>
+          <ConsoleContext value={{ client, me: held, home: menu[0]?.href ?? "/complexes" }}>{here && children}</ConsoleContext>
         </Frame>
       </div>
     </>
