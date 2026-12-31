@@ -7,6 +7,8 @@
 //! - Every workplace of a business with someone in it is asked of the tax office in batches (상태조회), and what it says is
 //!   kept when it changed. A number it does not know, or leaves out, says nothing: the standing kept before stands. The
 //!   business is open while one of its workplaces is.
+//! - A batch the tax office does not answer changes nothing of its businesses; the rest of the run is done all the same, and
+//!   then fails, so that it is asked again.
 //! - A number closed into its head office's (단위과세 전환) is no closing: the business goes on, so its places and listings
 //!   stay. When no other workplace of it is open, its members are told once to join by the head office's number.
 //! - A business a member joined on the tax office's word is looked at again by its trade name: when an open roster office
@@ -181,10 +183,10 @@ async fn whole(
 ) -> anyhow::Result<(StandingReport, BTreeMap<Uuid, Why>)> {
     // First: a tax office that does not answer holds back no question.
     let deal_requests_asked = validity::ask(&mut *store, &Validity::from_contract()?).await?;
-    let (mut report, changed) = settle(store, registry, queries).await?;
+    let (mut report, changed, unanswered) = settle(store, registry, queries).await?;
     report.deal_requests_asked = deal_requests_asked;
     report.deals = tally(store).await?;
-    Ok((report, changed))
+    unanswered.map_or(Ok((report, changed)), Err)
 }
 
 /// The offices by the roster, then the businesses by the tax office and by their trade names.
@@ -196,17 +198,16 @@ pub async fn check(
     registry: &dyn BusinessStatus,
     queries: &Queries,
 ) -> anyhow::Result<StandingReport> {
-    Ok(settle(&mut *pool.acquire().await?, registry, queries)
-        .await?
-        .0)
+    let (report, _, unanswered) = settle(&mut *pool.acquire().await?, registry, queries).await?;
+    unanswered.map_or(Ok(report), Err)
 }
 
-/// [`check`], and which organizations it changed.
+/// [`check`] to its end, which organizations it changed, and why the tax office did not answer when it did not.
 async fn settle(
     store: &mut PgConnection,
     registry: &dyn BusinessStatus,
     queries: &Queries,
-) -> anyhow::Result<(StandingReport, BTreeMap<Uuid, Why>)> {
+) -> anyhow::Result<(StandingReport, BTreeMap<Uuid, Why>, Option<anyhow::Error>)> {
     // An empty roster is a load gone wrong, not every office closed.
     let roster: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM member.real_estate_broker_office WHERE retired_by_load_id IS NULL)",
@@ -221,7 +222,7 @@ async fn settle(
         corporations_in_two: corporations_in_two(store).await?,
         ..StandingReport::default()
     };
-    let mut changed = ask_all(store, registry, &mut report).await?;
+    let (mut changed, unanswered) = ask_all(store, registry, &mut report).await?;
     // Also what a run that broke off kept as closed and did not end.
     let businesses = closed(store, Kind::Business).await?;
     report.business_ended = end_all(store, &businesses, EndedReason::OrganizationClosed).await?;
@@ -230,7 +231,7 @@ async fn settle(
     changed.extend(brokers.iter().map(|(id, _)| (*id, Why::BrokerOffice)));
     changed.extend(offices.iter().map(|(id, _)| (*id, Why::Closed)));
     changed.extend(businesses.iter().map(|(id, _)| (*id, Why::Closed)));
-    Ok((report, changed))
+    Ok((report, changed, unanswered))
 }
 
 /// A place: its organization and its member.
@@ -325,12 +326,12 @@ async fn broker_offices(store: &mut PgConnection, queries: &Queries) -> sqlx::Re
 }
 
 /// Asks the tax office of every workplace of a business with someone in it, and keeps what it says: the businesses it
-/// stopped, and the ones that go on under another number.
+/// stopped, and the ones that go on under another number. With why it did not answer, the first time it did not.
 async fn ask_all(
     store: &mut PgConnection,
     registry: &dyn BusinessStatus,
     report: &mut StandingReport,
-) -> anyhow::Result<BTreeMap<Uuid, Why>> {
+) -> anyhow::Result<(BTreeMap<Uuid, Why>, Option<anyhow::Error>)> {
     let workplaces: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT w.organization_id, w.registration_number FROM member.workplace w \
          WHERE EXISTS (SELECT FROM member.membership m \
@@ -340,9 +341,16 @@ async fn ask_all(
     .fetch_all(&mut *store)
     .await?;
     let mut news = BTreeSet::new();
+    let mut unanswered = None;
     for batch in workplaces.chunks(STATUS_BATCH) {
         let numbers: Vec<String> = batch.iter().map(|(_, number)| number.clone()).collect();
-        let said = registry.statuses(&numbers).await?;
+        let said = match registry.statuses(&numbers).await {
+            Ok(said) => said,
+            Err(error) => {
+                unanswered.get_or_insert(error);
+                continue;
+            }
+        };
         let mut tx = store.begin().await?;
         for (organization_id, number) in batch {
             report.workplaces_asked += 1;
@@ -385,7 +393,7 @@ async fn ask_all(
         }
     }
     tx.commit().await?;
-    Ok(changed)
+    Ok((changed, unanswered))
 }
 
 /// Tells everyone in the business that its number was closed into its head office's, by which to join again: once, on
