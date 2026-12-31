@@ -1349,7 +1349,7 @@ def contract_checks(job_id, tables, parameters_client, latest, program=None, acc
     are chosen on the lane's disk as its current table will take them. `principal`: read as this catalog client, not the
     lane's, each table as readers read it (contract_check.py). `beside(read)`: what else its run asks of them
     (door_comparison.py, and deleted with it)."""
-    from foundation_dagster import contract_judge
+    from foundation_dagster import contract_judge, court_sale_days
 
     paths = [CONTRACTS / f"{table}.odcs.yaml" for table in tables]
     client = run_catalog_client(parameters_client, principal or job_id)
@@ -1380,6 +1380,8 @@ def contract_checks(job_id, tables, parameters_client, latest, program=None, acc
         if region_rule_here():
             contract_judge.check_region_codes(paths, read, latest, publish)
         contract_judge.check_table_health(paths, read, latest, publish, accounts, accepted)
+        if court_sale_days.SCHEDULE in tables:
+            court_sale_days.check(read, publish)
         if beside:
             beside(read)
     return found
