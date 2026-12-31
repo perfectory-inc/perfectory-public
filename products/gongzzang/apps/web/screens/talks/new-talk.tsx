@@ -115,7 +115,9 @@ function First({
       {...way}
       note={
         send.error ? (
-          <NotStarted of={send.error} />
+          <div role="alert">
+            <NotStarted of={send.error} />
+          </div>
         ) : (
           <Stack row wrap gap="8">
             {asksOf(listing).map((ask) => {
