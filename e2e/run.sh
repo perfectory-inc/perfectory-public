@@ -470,7 +470,7 @@ PY
 # erasure <ids, | between them> <what the run's counts must say>: the daily run, told not to wait for them.
 erasure() {
   local counts order
-  order="$(jq -cn --arg who "$1" '{ops: {privacy__erasure: {config: {erase_now: ($who | split("|")), ordered_by: "github:1", reason: "e2e"}}}}')"
+  order="$(jq -cn --arg who "$1" '{ops: {privacy__erasure: {config: {erase_now: ($who | split("|")), ordered_by: "github:1"}}}}')"
   counts="$(asset privacy/erasure "member erasure" --config-json "$order")"
   echo "the erasure run: $counts"
   jq -e "$2" >/dev/null <<<"$counts" || { cat "$RUN/asset.log"; return 1; }

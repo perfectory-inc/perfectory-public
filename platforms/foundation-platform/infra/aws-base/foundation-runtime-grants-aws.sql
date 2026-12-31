@@ -50,16 +50,19 @@ GRANT EXECUTE ON FUNCTION member.address_head() TO foundation_operator_requests;
 GRANT USAGE ON SCHEMA listing TO foundation_listing;
 GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_listing;
 GRANT SELECT, INSERT, UPDATE ON TABLE listing.listing TO foundation_listing;
--- Why review rejected a listing, for its owner: the reviewer's reason, read from its own audit events through this view.
-GRANT SELECT ON TABLE listing.rejection_reason TO foundation_listing;
--- That staff took it down, and why, read the same way.
+-- What staff wrote as they decided on it, appended with their version; and why review rejected it, for its owner.
+GRANT SELECT, INSERT ON TABLE listing.staff_act TO foundation_listing;
+GRANT SELECT ON TABLE listing.rejection TO foundation_listing;
+-- What the release before this one asks for both.
+GRANT SELECT ON TABLE listing.rejection_reason, listing.restriction_reason TO foundation_listing;
+-- That staff took it down, and why.
 GRANT SELECT ON TABLE listing.removed TO foundation_listing;
 -- For a reviewer: each time staff did, and gave it back.
 GRANT SELECT ON TABLE listing.removal_record TO foundation_listing;
 -- A member's report of a listing and a reviewer's one decision on it, appended and never rewritten (x-listing.report).
 -- One staff took back is one more row.
 GRANT SELECT, INSERT ON TABLE listing.listing_report, listing.listing_report_decision, listing.listing_report_undone TO foundation_listing;
-GRANT SELECT ON TABLE listing.posting_restriction, listing.restriction_reason TO foundation_listing;
+GRANT SELECT ON TABLE listing.posting_restriction TO foundation_listing;
 -- The contract under which the platform's brokerage sells an owner's listing, only added to, and what is read of it.
 GRANT SELECT, INSERT ON TABLE listing.entrustment TO foundation_listing;
 GRANT SELECT ON TABLE listing.entrusted, listing.entrusted_by TO foundation_listing;
@@ -136,9 +139,6 @@ GRANT INSERT ON TABLE member.identity_verification, member.identity_record TO fo
 GRANT INSERT ON TABLE member.access_record TO foundation_member;
 -- A pass that opens a member's news once, within a minute: used, it is gone.
 GRANT INSERT, DELETE ON TABLE member.stream_pass TO foundation_member;
--- What the release before this one counts wrong passwords in.
-GRANT INSERT, DELETE ON TABLE member.wrong_password TO foundation_member;
-GRANT UPDATE (tries) ON TABLE member.wrong_password TO foundation_member;
 -- How many wrong passwords came in the last minute and the last day.
 GRANT INSERT, UPDATE (minute_from, in_minute, day_from, in_day) ON TABLE member.password_try TO foundation_member;
 -- When a member last set a password.

@@ -135,7 +135,6 @@ async fn handed_over(pool: &PgPool, contract: &Contract, listing_id: Uuid) -> an
         actor: Some(Actor::Erasure),
         member: None,
         written_as: "system",
-        reason: None,
         beside: None,
     };
     commit_in(&mut tx, contract, Some(&listing), &next, None, &write).await?;

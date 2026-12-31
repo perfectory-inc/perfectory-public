@@ -320,9 +320,7 @@ pub struct Write<'a> {
     pub member: Option<Uuid>,
     /// What they write it as (`representative`, `broker`, `assistant`, `business`, `staff`, `system`).
     pub written_as: &'a str,
-    /// Why, in the words the audit event keeps: a rejection's reach the lister.
-    pub reason: Option<&'a str>,
-    /// What else the audit event says.
+    /// What else the audit event says: ids and codes, no words of a person.
     pub beside: Option<&'a Value>,
 }
 
@@ -471,7 +469,6 @@ async fn tell(
         &now.listing_id.to_string(),
         before.map(Listing::says).as_ref(),
         &after,
-        write.reason,
     )
     .await
     .context("the write's audit event could not be written")

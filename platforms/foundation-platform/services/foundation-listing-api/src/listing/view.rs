@@ -313,7 +313,7 @@ const HIDDEN: &str = "CASE WHEN l.publication = 'published' THEN coalesce( \
 
 /// The latest rejection of `l` while it has not gone back to a reviewer since.
 const REJECTION: &str = "LEFT JOIN LATERAL ( \
-     SELECT r.reason, r.to_mend FROM listing.rejection_reason r WHERE r.listing_id = l.listing_id::text \
+     SELECT r.reason, r.to_mend FROM listing.rejection r WHERE r.listing_id = l.listing_id \
        AND NOT EXISTS (SELECT FROM listing.listing_version later WHERE later.listing_id = l.listing_id \
                        AND later.version > r.version AND later.revision NOT IN ('draft', 'rejected')) \
        ORDER BY r.version DESC LIMIT 1) rejection ON l.revision IN ('draft', 'rejected') ";
