@@ -170,11 +170,19 @@ for path in root.rglob("*"):
     operator = c["identity"]["operator"]
 
     def fill(rows: dict) -> None:
+        """The rows in their tables, and readers brought to them as the lane that writes them brings them."""
+        client = {**catalog, "client_id": canary.client_id(operator), "client_secret": secrets["clients"][operator]}
         canary.docker(
             "run", "--rm", "--interactive", "--network", NETWORK, *trust, "--volume", f"{HERE / 'put.py'}:/put.py:ro",
             "--volumes-from", f"{extensions}:ro", images["matching"], "python", "/put.py", EXTENSIONS,
-            stdin=json.dumps({**catalog, "client_id": canary.client_id(operator), "client_secret": secrets["clients"][operator],
-                              "rows": rows}))
+            stdin=json.dumps({**client, "rows": rows}))
+        publish = {f"FOUNDATION_PLATFORM_LAKEHOUSE_{name}": value for name, value in {
+            "CATALOG_PROVIDER": "iceberg_rest", "CATALOG_URI": client["catalog_uri"], "WAREHOUSE": client["warehouse"],
+            **{f"CATALOG_CLIENT_{field.removeprefix('client_').upper()}": client[field]
+               for field in ("client_id", "client_secret", "token_uri", "scope")},
+            "CANDIDATE_BRANCHES": ",".join(f"{table}=candidate-e2e" for table in rows)}.items()}
+        canary.docker("run", "--rm", "--network", NETWORK, *trust, "--entrypoint", canary.PUBLISHER, *canary.env_args(publish),
+                      images["code-location"], "lakehouse-candidate-publish", env=canary.with_env(publish))
 
     # The contract the images carry, with this run's settings of the lanes over it.
     for lane in lanes:
