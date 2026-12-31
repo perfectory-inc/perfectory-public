@@ -109,6 +109,8 @@ pub enum Reason {
     NoSuchUpload,
     /// The upload is not what its PUT signed.
     UploadUnlike,
+    /// The erasure run is deleting the same photo, which no one had any more.
+    PhotoLeaving,
 }
 
 impl From<rules::Refusal> for Reason {
@@ -368,6 +370,11 @@ impl Reason {
                 S::UNPROCESSABLE_ENTITY,
                 "upload_unlike",
                 "올린 사진이 처음 고른 파일과 다릅니다. 다시 올려 주세요.",
+            ),
+            Self::PhotoLeaving => (
+                S::CONFLICT,
+                "photo_leaving",
+                "전에 쓰던 같은 사진을 지우는 중입니다. 몇 분 뒤에 다시 올려 주세요.",
             ),
         };
         (status, code, detail.into())

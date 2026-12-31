@@ -7,11 +7,12 @@ use axum::http::{Method, StatusCode};
 use chrono::Utc;
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use foundation_listing_api::{
-    erase::photos_of_no_listing,
+    erase::{photos_leaving, photos_left},
     photo::{counted, mark, Photos},
 };
 use futures_util::future::join_all;
 use serde_json::{json, Value};
+use sqlx::PgExecutor;
 use uuid::Uuid;
 use wiremock::{
     matchers::{method, path},
@@ -31,10 +32,7 @@ async fn a_member_asks_for_so_many_photo_uploads_a_day() -> TestResult<()> {
         let taken = tokio::try_join!(ask(member), ask(member), ask(member))?;
         assert_eq!(u8::from(taken.0) + u8::from(taken.1) + u8::from(taken.2), 2);
         assert!(ask(other).await?, "another member's count is their own");
-        let ended = |leaving: Vec<Uuid>| {
-            sqlx::query_scalar::<_, i64>("SELECT listing.photo_uploads_ended($1)").bind(leaving).fetch_one(&eraser)
-        };
-        assert_eq!(ended(vec![]).await?, 0, "the day's rows stay");
+        assert_eq!(let_go(&eraser, &[]).await?, 0, "the day's rows stay");
         for yesterday in [
             "UPDATE listing.photo_upload SET asked_at = now() - interval '25 hours' WHERE member_id = $1",
             "UPDATE listing.photo_upload SET photo = 'a photo' \
@@ -43,12 +41,20 @@ async fn a_member_asks_for_so_many_photo_uploads_a_day() -> TestResult<()> {
             sqlx::query(yesterday).bind(member).execute(&admin).await?;
         }
         assert!(ask(member).await?, "yesterday's are not counted");
-        assert_eq!(ended(vec![]).await?, 1, "yesterday's that came to no photo ends");
-        assert_eq!(ended(vec![other]).await?, 1, "a leaving member's end at once");
-        assert_eq!(ended(vec![member]).await?, 2, "with those that became a photo");
+        assert_eq!(let_go(&eraser, &[]).await?, 1, "yesterday's that came to no photo ends");
+        assert_eq!(let_go(&eraser, &[other]).await?, 1, "a leaving member's end at once");
+        assert_eq!(let_go(&eraser, &[member]).await?, 2, "with those that became a photo");
         Ok(())
     })
     .await
+}
+
+/// How many uploads the erasure run lets go: of those who are `leaving`, and anyone's of 30 days ago.
+async fn let_go(run: impl PgExecutor<'_>, leaving: &[Uuid]) -> sqlx::Result<i64> {
+    sqlx::query_scalar("SELECT listing.photo_uploads_let_go($1, 30)")
+        .bind(leaving)
+        .fetch_one(run)
+        .await
 }
 
 fn photo(at: u32) -> String {
@@ -395,10 +401,11 @@ async fn a_listing_is_read_while_ten_others_wait_for_the_photo_store() -> TestRe
     .await
 }
 
-/// A photo in no listing leaves with who uploaded it, unless another uploaded the same file.
+/// A photo that no listing took leaves with who uploaded it, or in time: not one a version names, whichever, nor one
+/// uploaded by another too. What a run that stopped halfway left is there for the next.
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn a_photo_in_no_listing_leaves_with_who_uploaded_it() -> TestResult {
+async fn a_photo_leaves_with_the_last_row_that_names_it() -> TestResult {
     run_in_production_database("listing_photos_left", |admin| async move {
         let stage = Stage::new(admin).await?;
         let (leaver, stays) = (stage.member().await?, stage.member().await?);
@@ -407,24 +414,155 @@ async fn a_photo_in_no_listing_leaves_with_who_uploaded_it() -> TestResult {
         stage.edit(leaver, listing, &with(&[1])).await?.ok()?;
         stage.puts_up(leaver, &with(&[3, 4])).await?;
         stage.puts_up(stays, &with(&[4, 5])).await?;
-        assert!(
-            counted(&stage.pool, leaver, Uuid::now_v7(), 9).await?,
-            "one that came to no photo"
-        );
         let eraser = login(&stage.admin, ERASER).await?;
-        assert_eq!(
-            photos_of_no_listing(&eraser, &[]).await?,
-            Vec::<String>::new()
+        assert_eq!(let_go(&eraser, &[]).await?, 0, "a listing may still take them");
+        assert_eq!(let_go(&eraser, &[leaver]).await?, 4);
+        for _ in 0..2 {
+            assert_eq!(photos_leaving(&eraser).await?, [photo(3)]);
+        }
+
+        sqlx::query("UPDATE listing.photo_upload SET asked_at = now() - interval '31 days' WHERE photo = $1")
+            .bind(photo(5))
+            .execute(&stage.admin)
+            .await?;
+        assert_eq!(let_go(&eraser, &[]).await?, 1, "one left out of every listing for a month");
+        assert_eq!(photos_leaving(&eraser).await?, [photo(3), photo(5)]);
+        assert_eq!(photos_left(&eraser, &[photo(3), photo(5)]).await?, 2);
+        assert_eq!(photos_leaving(&eraser).await?, Vec::<String>::new());
+        assert_eq!(let_go(&eraser, &[stays]).await?, 1);
+        assert_eq!(photos_leaving(&eraser).await?, [photo(4)]);
+        Ok(())
+    })
+    .await
+}
+
+/// A listing is written with an upload, or the erasure run lets the upload go and lists its photo: never both, however
+/// the two meet.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_listing_takes_an_upload_or_the_erasure_run_does() -> TestResult {
+    run_in_production_database("listing_photos_taken", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        let eraser = login(&stage.admin, ERASER).await?;
+        let owner = stage.member().await?;
+        let firm = stage.business(&[owner]).await?;
+        let new = format!("/v1/listings?organization_id={firm}");
+        for number in 1..=20 {
+            let fields = with(&[number]);
+            stage.puts_up(owner, &fields).await?;
+            let (made, listed) =
+                tokio::join!(stage.post(As::Member(owner), &new, &fields), async {
+                    tokio::time::sleep(Duration::from_millis(u64::from(number) * 3)).await;
+                    let_go(&eraser, &[owner]).await?;
+                    photos_leaving(&eraser).await
+                });
+            let (made, listed) = (made?, listed?.contains(&photo(number)));
+            assert_eq!(made.status.is_success(), !listed, "{number}: {made:?}");
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// `store` answers `verb` of `key` with `answer`, so many `times`.
+async fn answers(store: &MockServer, verb: &str, key: &str, answer: ResponseTemplate, times: u64) {
+    Mock::given(method(verb))
+        .and(path(at(key)))
+        .respond_with(answer)
+        .up_to_n_times(times)
+        .mount(store)
+        .await;
+}
+
+/// `member` asks to upload photo `number` and puts its file in `store`: where they confirm it.
+async fn uploads(
+    stage: &Stage,
+    store: &MockServer,
+    member: Uuid,
+    number: u32,
+) -> TestResult<String> {
+    let hash = format!("{number:064}");
+    let new = json!({ "sha256": hash, "media_type": "image/webp", "size_bytes": 4 });
+    let asked = stage
+        .post(As::Member(member), "/v1/listings/photos", &new)
+        .await?
+        .ok()?;
+    let upload = asked["upload_id"].as_str().ok_or("no upload_id")?;
+    let file = ResponseTemplate::new(200)
+        .insert_header("x-amz-meta-sha256", hash.as_str())
+        .set_body_raw("file", "image/webp");
+    answers(store, "HEAD", &format!("pending/{upload}"), file, u64::MAX).await;
+    Ok(format!("/v1/listings/photos/{upload}"))
+}
+
+/// An upload says which photo it is before the photo is there: one whose copy fails is asked for again, or leaves with it.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn an_upload_names_its_photo_before_the_photo_is_there() -> TestResult {
+    run_in_production_database("listing_photo_confirmed", |admin| async move {
+        let store = MockServer::start().await;
+        let stage = Stage::storing(admin, Some(photos_in(&store)?)).await?;
+        let member = stage.member().await?;
+        let (who, none) = (As::Member(member), json!({}));
+        let confirm = uploads(&stage, &store, member, 1).await?;
+        let file = format!("sha256/{:064}.webp", 1);
+        for (verb, status, times) in [("HEAD", 404, u64::MAX), ("PUT", 403, 1), ("PUT", 200, 1)] {
+            answers(&store, verb, &file, ResponseTemplate::new(status), times).await;
+        }
+        let refused = stage.post(who, &confirm, &none).await?;
+        assert_eq!(refused.status, StatusCode::SERVICE_UNAVAILABLE);
+        let named: Option<String> = sqlx::query_scalar("SELECT photo FROM listing.photo_upload")
+            .fetch_one(&stage.admin)
+            .await?;
+        assert_eq!(named, Some(photo(1)));
+        let made = stage.post(who, &confirm, &none).await?.ok()?;
+        assert_eq!(made["key"], json!(photo(1)));
+        Ok(())
+    })
+    .await
+}
+
+/// Once the erasure run has its list, no listing comes to name a photo on it: an upload of the same file waits until the
+/// run has deleted it, and is then put there anew. One that another still has is confirmed at once.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn an_upload_waits_while_the_same_photo_is_deleted() -> TestResult {
+    run_in_production_database("listing_photo_again", |admin| async move {
+        let store = keyed_store().await;
+        let stage = Stage::storing(admin, Some(photos_in(&store)?)).await?;
+        let eraser = login(&stage.admin, ERASER).await?;
+        let (leaver, stays) = (stage.member().await?, stage.member().await?);
+        let member = stage.member().await?;
+        let firm = stage.business(&[member]).await?;
+        stage.puts_up(leaver, &with(&[1, 2])).await?;
+        stage.puts_up(stays, &with(&[2])).await?;
+        let_go(&eraser, &[leaver]).await?;
+        let listed = photos_leaving(&eraser).await?;
+        assert_eq!(listed, [photo(1)]);
+
+        let (first, second) = (
+            uploads(&stage, &store, member, 1).await?,
+            uploads(&stage, &store, member, 2).await?,
         );
-        assert_eq!(
-            photos_of_no_listing(&eraser, &[leaver]).await?,
-            [photo(3)],
-            "an earlier version's stays too"
-        );
-        assert_eq!(
-            photos_of_no_listing(&eraser, &[leaver, stays]).await?,
-            [photo(3), photo(4), photo(5)]
-        );
+        let new = format!("/v1/listings?organization_id={firm}");
+        let (who, none) = (As::Member(member), json!({}));
+        let refused = stage.post(who, &first, &none).await?;
+        assert_eq!(refused.refused(), (409, "photo_leaving"));
+        let refused = stage.post(who, &new, &with(&[1])).await?;
+        assert_eq!(refused.refused(), (422, "photo_not_ready"));
+        let kept = format!("sha256/{:064}.webp", 2);
+        answers(&store, "HEAD", &kept, ResponseTemplate::new(200), 1).await;
+        stage.post(who, &second, &none).await?.ok()?;
+
+        // The run deletes the file, and says so.
+        assert_eq!(photos_left(&eraser, &listed).await?, 1);
+        let gone = format!("sha256/{:064}.webp", 1);
+        for (verb, status) in [("HEAD", 404), ("PUT", 200)] {
+            answers(&store, verb, &gone, ResponseTemplate::new(status), 1).await;
+        }
+        stage.post(who, &first, &none).await?.ok()?;
+        stage.post(who, &new, &with(&[1, 2])).await?.ok()?;
+        assert_eq!(photos_leaving(&eraser).await?, Vec::<String>::new());
         Ok(())
     })
     .await

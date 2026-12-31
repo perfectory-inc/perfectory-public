@@ -2,7 +2,7 @@
 
 import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from "react";
 
-/** 창을 닫은 뒤에 적던 것이 이 브라우저에 남는 동안. */
+/** 창을 닫은 뒤에 적던 것이 이 브라우저에 남는 동안. 매물에 적기 전 사진은 더 오래 남아요(매물 계약의 `unnamed_days`). */
 const LEFT_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** 남은 글을 적던 것으로 읽어요. 못 읽는 것이면 null. */

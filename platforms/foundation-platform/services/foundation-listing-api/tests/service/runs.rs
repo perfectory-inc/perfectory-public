@@ -2,7 +2,7 @@
 
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use foundation_listing_api::{
-    erase::{erase_owners, photos_past_retention, Erased, EXPIRES, REPORTS_EXPIRE},
+    erase::{erase_owners, photos_leaving, photos_left, Erased, EXPIRES, REPORTS_EXPIRE},
     fields::Contract,
     wind_up::{preview, wind_up, WoundUp},
 };
@@ -54,11 +54,14 @@ async fn a_listing_closed_past_its_period_leaves_whole() -> TestResult {
             }
             ids.push(listing);
         }
-        assert_eq!(photos_past_retention(&pool, &keep()).await?, [photo('a')], "the shared photo stays");
+        sqlx::query("UPDATE listing.photo_upload SET asked_at = now() - interval '31 days'").execute(&stage.admin).await?;
         let ended = Erased { listings_expired: 1, ..Erased::default() };
         assert_eq!(erase_owners(&pool, &contract, &[], &keep()).await?, ended);
         assert_eq!(erase_owners(&pool, &contract, &[], &keep()).await?, Erased::default());
-        assert_eq!(photos_past_retention(&pool, &keep()).await?, Vec::<String>::new());
+        let leaving = photos_leaving(&pool).await?;
+        assert_eq!(leaving, [photo('a')], "the shared photo stays");
+        assert_eq!(photos_left(&pool, &leaving).await?, 1);
+        assert_eq!(photos_leaving(&pool).await?, Vec::<String>::new());
         for table in ["listing", "listing_version"] {
             let left: Vec<Uuid> =
                 sqlx::query_scalar(&format!("SELECT DISTINCT listing_id FROM listing.{table} ORDER BY listing_id"))
@@ -329,6 +332,7 @@ async fn no_listing_role_rewrites_or_deletes_a_version_or_reads_a_person() -> Te
                 "DELETE FROM listing.listing_report",
                 "UPDATE listing.photo_upload SET asked_at = now()",
                 "DELETE FROM listing.photo_upload",
+                "INSERT INTO listing.photo_leaving VALUES ('a photo')",
                 "SELECT FROM member.contact_version",
                 "SELECT FROM member.identity_verification",
                 "SELECT registration_number FROM member.organization",

@@ -1,6 +1,6 @@
 -- What the flow makes none of, for the seller before they leave: run.sh looks that each store a leaving erases held
 -- something of who left. The request names seed.sql's notice. Nothing here is acted on: the claim is refused, the request
--- ended, the suspension lifted.
+-- ended, the suspension lifted. The photo is one whose file an earlier run did not come to delete.
 \set ON_ERROR_STOP on
 \set seller '''00000000-0000-7000-8000-000000000001'''
 \set business '''00000000-0000-7000-8000-000000000003'''
@@ -20,4 +20,5 @@ INSERT INTO member.deal_lead (lead_id, request_id, organization_id) VALUES (:sel
 INSERT INTO member.deal_offer (request_id, listing_id, sent, sent_at) SELECT :seller, listing_id, true, now() FROM listing.listing;
 INSERT INTO member.seller_look (staff_id, looked_on, request_id, listing_id) SELECT 'e2e', current_date, :seller, listing_id FROM listing.listing;
 INSERT INTO listing.proposal (lead_id, listing_id) SELECT :seller, listing_id FROM listing.listing;
+INSERT INTO listing.photo_leaving VALUES ('media/listing-photo/sha256/0000000000000000000000000000000000000000000000000000000000000000.jpg');
 COMMIT;
