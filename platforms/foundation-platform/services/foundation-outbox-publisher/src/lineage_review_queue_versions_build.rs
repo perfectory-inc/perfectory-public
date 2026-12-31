@@ -37,9 +37,7 @@ use anyhow::{ensure, Context};
 use foundation_publisher_core::{code_change, lakehouse_data_commit::LakehouseDataCommitter};
 use foundation_publisher_silver::{
     duckdb::params,
-    duckdb_parquet_stage::{
-        with_contract_columns, DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG,
-    },
+    duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
     input_source::{InputPins, Source},
     kind_versions_stage::ensure_no_commit_tables,
     lineage_review_queue_stage::{
@@ -277,7 +275,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         .await?
         .with_context(|| format!("{TABLE} does not exist after its creation"))?;
     let base = versions::base(&history)?;
-    let head = history.first().map(|snapshot| snapshot.snapshot_id);
+    let head = versions::Head::of(&catalog, versions_contract, &history).await?;
     let handoff_dir = settings::one(HANDOFF_DIR_ENV)?.map(PathBuf::from);
     let pins = match input_heads(&catalog).await? {
         Ok(pins) => pins,
@@ -318,10 +316,11 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             (Some(dir), Some(head)) => {
                 let duck =
                     DuckDbParquetStage::open_reading_lakehouse(work, &LakehouseRead::from_env()?)?;
+                let connection = duck.connection();
                 let current =
-                    current_rows(duck.connection(), versions_contract, head, &queue_columns)?;
+                    head.current_rows_sql(connection, versions_contract, &queue_columns, "TRUE")?;
                 write_handoffs(
-                    duck.connection(),
+                    connection,
                     &current,
                     dir,
                     &published_at_utc,
@@ -403,7 +402,9 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         ));
     }
     let head_rows = match head {
-        Some(head) => current_rows(connection, versions_contract, head, &queue_columns)?,
+        Some(head) => {
+            head.current_rows_sql(connection, versions_contract, &queue_columns, "TRUE")?
+        }
         // The first build: no item has a snapshot pair to keep.
         None => format!("SELECT {HANDOFF_COLUMNS} FROM fresh WHERE false"),
     };
@@ -495,7 +496,8 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         &summary_path,
         &json!({
             "job": JOB, "engine": "duckdb", "table": TABLE, "outcome": "committed",
-            "created_table": created, "snapshot_id": snapshot, "parent_snapshot_id": head,
+            "created_table": created, "snapshot_id": snapshot,
+            "parent_snapshot_id": head.map(|head| head.snapshot),
             "version_seq": version_seq, "run": run, "pins": pins, "rebuilt": rebuilt,
             "queue": queue_report, "code_version": code, "parcel": parcel_counts, "open_by_sido": open_by_sido,
             "place_reference": place_read, "diff": diff, "current_records": current_records,
@@ -515,30 +517,6 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         started.elapsed().as_secs_f64()
     );
     Ok(())
-}
-
-/// The current rows of the queue at `head`, as a query over the queue's columns.
-fn current_rows(
-    connection: &foundation_publisher_silver::duckdb::Connection,
-    versions_contract: &'static lakehouse_domain::LakehouseTableContract,
-    head: i64,
-    queue_columns: &[&str],
-) -> anyhow::Result<String> {
-    Ok(versions_contract
-        .current_row_latest()
-        .context("the versions table has no current-row rule")?
-        .current_rows_sql(
-            &with_contract_columns(
-                connection,
-                versions_contract,
-                &foundation_publisher_silver::duckdb_parquet_stage::table_at(
-                    TABLE.as_str(),
-                    lakehouse_infrastructure::SnapshotPin::head(head),
-                )?,
-            )?,
-            queue_columns,
-            "TRUE",
-        ))
 }
 
 #[cfg(test)]
