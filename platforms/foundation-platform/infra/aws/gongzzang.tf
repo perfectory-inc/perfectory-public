@@ -188,6 +188,7 @@ resource "aws_ecs_task_definition" "gongzzang" {
         # Its bearer on the member API's sign-in routes when its role's token is not taken (member-api.tf member_sign_in_caller).
         { name = "FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER", valueFrom = aws_secretsmanager_secret.member_sign_in_caller.arn },
         { name = "ZITADEL_CLIENT_ID", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:${local.gongzzang.client_result}::" },
+        { name = "ZITADEL_CLIENT_SECRET", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:${trimsuffix(local.gongzzang.client_result, "_id")}_secret::" },
         # The members' organization the sign-in asks for (contract identity.member_login).
         { name = "ZITADEL_ORGANIZATION_ID", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:member_org_id::" },
         { name = "NAVER_MAPS_CLIENT_ID", valueFrom = "${local.gongzzang_placed}:${local.gongzzang.placed.NAVER_MAPS_CLIENT_ID}::" },
