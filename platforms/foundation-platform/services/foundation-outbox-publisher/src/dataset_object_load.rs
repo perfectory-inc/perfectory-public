@@ -67,8 +67,6 @@ const ONBID: ObjectLane = ObjectLane {
     ],
 };
 
-/// The read records of the 사건 문서, the 물건상세 and the PDFs are loaded no more, nor the 감정평가서 index, whose source is asked
-/// no more: what they hold stays.
 const COURT: ObjectLane = ObjectLane {
     command: "run-court-auction-silver",
     contract: include_str!(
@@ -90,6 +88,7 @@ const COURT: ObjectLane = ObjectLane {
         "silver/court-auction-survey-property",
         "silver/court-auction-survey-tenant",
         "silver/court-auction-appraisal",
+        "silver/court-auction-appraisal-report",
         "silver/court-auction-case-filing",
         "silver/court-auction-case-delivery",
         "silver/court-auction-item-photo",

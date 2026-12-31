@@ -8,39 +8,18 @@
 use anyhow::Context;
 use serde_json::{json, Value};
 
-use super::{answer, item, items, landed, load_places, load_reference, of_run, parcels, read};
+use super::{
+    answer, item, items, landed, load_places, load_reference, of_run, parcels, read, texts,
+};
 use crate::{
     dataset_folders::object,
-    dataset_object::{LandedObject, ObjectRows, ROWS},
+    dataset_object::{LandedObject, ObjectRows},
     duckdb_parquet_stage::DuckDbParquetStage,
 };
 
 /// The object the expected rows are stamped with.
 const OBJECT_KEY: &str =
     "bronze/source=datagokr__synthetic/year=2099/month=01/day=02/onbid-20990102t030405z.gz";
-
-/// `columns` of [`ROWS`] as the expected rows are written: each as text, `NULL` for none, a time as UTC to the
-/// microsecond, joined by `|`, sorted.
-fn texts(stage: &DuckDbParquetStage, columns: &[&str]) -> anyhow::Result<Vec<String>> {
-    let columns = columns
-        .iter()
-        .map(|name| {
-            format!(
-                "coalesce(CASE WHEN typeof({name}) = 'TIMESTAMP WITH TIME ZONE' \
-                 THEN strftime(make_timestamp(epoch_us(TRY_CAST({name} AS TIMESTAMPTZ))), '%Y-%m-%d %H:%M:%S.%f') \
-                 ELSE CAST({name} AS VARCHAR) END, 'NULL')"
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
-    let mut found = stage
-        .connection()
-        .prepare(&format!("SELECT concat_ws('|', {columns}) FROM {ROWS}"))?
-        .query_map([], |row| row.get(0))?
-        .collect::<Result<Vec<String>, _>>()?;
-    found.sort();
-    Ok(found)
-}
 
 /// The rows of `folder` over the synthetic `source` are the job's, but for the parcel, which the resolver finds.
 fn the_jobs_rows(folder: &str, source: &str) -> anyhow::Result<()> {
