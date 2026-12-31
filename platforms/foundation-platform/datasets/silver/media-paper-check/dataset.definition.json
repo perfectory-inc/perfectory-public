@@ -77,17 +77,6 @@
       "description": "매각기일이 지나지 않은 진행 중 사건을 고른다."
     },
     {
-      "from": "silver-court-auction-item-photo",
-      "to": "silver-media-paper-check",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/media_paper_check_lane.rs",
-        "platforms/intelligence-platform/jobs/document_text/document_text/paper_check.py"
-      ],
-      "description": "그 사건의 사진 칸에 온 PDF 를 연다."
-    },
-    {
       "from": "silver-court-auction-appraisal-report",
       "to": "silver-media-paper-check",
       "relation": "feeds",
@@ -111,7 +100,6 @@
         "silver-onbid-real-estate-item-detail-to-silver-media-paper-check",
         "silver-onbid-announcement-detail-to-silver-media-paper-check",
         "silver-court-auction-item-to-silver-media-paper-check",
-        "silver-court-auction-item-photo-to-silver-media-paper-check",
         "silver-court-auction-appraisal-report-to-silver-media-paper-check"
       ],
       "expected_outcome": {

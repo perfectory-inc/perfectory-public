@@ -273,7 +273,6 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
                                 # The notices' reader and the check of the sales' papers open the stored files.
                                 or (prefix == MEDIA_FORMS["received"].split("{sha256}")[0]
                                     and name in ("complex_document_facts", "media_paper_check"))
-                                or (prefix == MEDIA_FORMS["display"].split("{sha256}")[0] and name == "media_paper_check")
                                 or (prefix == LISTING_PHOTOS
                                     and name == aws_stack.contract()["customer_photos"]["lane"]),
                                 f"{name} reads {prefix}")

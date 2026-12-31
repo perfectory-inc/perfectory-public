@@ -96,7 +96,6 @@ customProperties:
     value:
       - "silver.court_auction_appraisal_report"
       - "silver.court_auction_item"
-      - "silver.court_auction_item_photo"
       - "silver.onbid_announcement_detail"
       - "silver.onbid_real_estate_item"
       - "silver.onbid_real_estate_item_detail"

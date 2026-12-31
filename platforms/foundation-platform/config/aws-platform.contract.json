@@ -1781,7 +1781,7 @@
         },
         "work_dirs": ["WORK_ROOT"],
         "write_prefixes": ["media/document/"],
-        "read_prefixes": ["media/display/sha256/", "media/received/sha256/"],
+        "read_prefixes": ["media/received/sha256/"],
         "task": {
           "family": "perfectory-platform-media-paper-check",
           "container": "documents",

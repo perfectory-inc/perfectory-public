@@ -2,7 +2,7 @@
 //! `media_paper_check`.
 //!
 //! The papers are the appraisals and the notices' attachments of the Onbid rounds still open to bids, and the appraisal
-//! reports of the court auctions still to be held; a PDF among the photos of either is a paper too. One is owed a check when `silver.media_paper_check` has no row of it
+//! reports of the court auctions still to be held; a PDF among Onbid's photos is a paper too. One is owed a check when `silver.media_paper_check` has no row of it
 //! by these rules, the soonest sale first. The intelligence platform's reader (`document_text.paper_check`, a child
 //! process of this image) reads every page. What it lets through is put where the edge serves documents from before the row says so:
 //! the pages known to be ones that may be shown, cut out as a file of their own (`shown_sha256`).
@@ -20,13 +20,12 @@ use foundation_outbox::object_storage::R2ObjectStorageConfig;
 use foundation_outbox::{ObjectStorageService, R2ObjectStorage};
 use foundation_publisher_core::code_change;
 use foundation_shared_kernel::{
-    content_addressed_key, settings, source_key, MediaFormat, ObjectKeyPrefix, Sha256Hex,
+    settings, source_key, MediaFormat, ObjectKey, ObjectKeyPrefix, Sha256Hex,
 };
 use lakehouse_domain::{
     LakehouseTableContract, SILVER_COURT_AUCTION_APPRAISAL_REPORT, SILVER_COURT_AUCTION_ITEM,
-    SILVER_COURT_AUCTION_ITEM_PHOTO, SILVER_MEDIA_PAPER_CHECK, SILVER_ONBID_ANNOUNCEMENT_DETAIL,
-    SILVER_ONBID_REAL_ESTATE_ITEM, SILVER_ONBID_REAL_ESTATE_ITEM_DETAIL,
-    SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO,
+    SILVER_MEDIA_PAPER_CHECK, SILVER_ONBID_ANNOUNCEMENT_DETAIL, SILVER_ONBID_REAL_ESTATE_ITEM,
+    SILVER_ONBID_REAL_ESTATE_ITEM_DETAIL, SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO,
 };
 use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
@@ -43,13 +42,12 @@ const ADDRESS_SECONDS: u64 = 3000;
 /// How many papers one append holds: about a quarter hour of four cores.
 const PAPERS_PER_BATCH: usize = 100;
 /// The tables whose rows name a paper or its sale, and the one that says what was checked.
-const TABLES: [&LakehouseTableContract; 8] = [
+const TABLES: [&LakehouseTableContract; 7] = [
     &SILVER_ONBID_REAL_ESTATE_ITEM,
     &SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO,
     &SILVER_ONBID_REAL_ESTATE_ITEM_DETAIL,
     &SILVER_ONBID_ANNOUNCEMENT_DETAIL,
     &SILVER_COURT_AUCTION_ITEM,
-    &SILVER_COURT_AUCTION_ITEM_PHOTO,
     &SILVER_COURT_AUCTION_APPRAISAL_REPORT,
     &SILVER_MEDIA_PAPER_CHECK,
 ];
@@ -61,25 +59,13 @@ struct Paper {
     media_format: String,
 }
 
-/// Where a paper may stand.
-struct Keys {
-    /// As it was received, which no address serves.
-    received: String,
-    /// Among the photos, where a paper received before the two were kept apart may stand alone.
-    photos: String,
-}
-
 impl Paper {
-    fn keys(&self, prefix: &ObjectKeyPrefix) -> anyhow::Result<Keys> {
+    /// Where it stands as it was received, which no address serves.
+    fn key(&self, prefix: &ObjectKeyPrefix) -> anyhow::Result<ObjectKey> {
         let hash = Sha256Hex::parse(&self.sha256)?;
         let format = MediaFormat::from_extension(&self.media_format)
             .with_context(|| format!("not a media format: {:?}", self.media_format))?;
-        Ok(Keys {
-            received: source_key(prefix, &hash, format)?.as_str().to_owned(),
-            photos: content_addressed_key(prefix, &hash, format)?
-                .as_str()
-                .to_owned(),
-        })
+        Ok(source_key(prefix, &hash, format)?)
     }
 }
 
@@ -119,10 +105,8 @@ fn owed_sql(
            UNION ALL {appraisals}
            UNION ALL {attachments}
            UNION ALL
-           SELECT sha256, media_format, ends_at FROM (
-             SELECT * FROM ({reports})
-             UNION ALL SELECT * FROM ({court_photos}) WHERE media_format = 'pdf'
-           ) JOIN hearings USING (court_office_code, case_no)
+           SELECT sha256, media_format, ends_at FROM ({reports})
+           JOIN hearings USING (court_office_code, case_no)
          )
          SELECT sha256, min(media_format) AS media_format FROM named
          WHERE sha256 IS NOT NULL
@@ -160,10 +144,6 @@ fn owed_sql(
         )?,
         reports = current(
             &SILVER_COURT_AUCTION_APPRAISAL_REPORT,
-            &["court_office_code", "case_no", "sha256", "media_format"]
-        )?,
-        court_photos = current(
-            &SILVER_COURT_AUCTION_ITEM_PHOTO,
             &["court_office_code", "case_no", "sha256", "media_format"]
         )?,
         checks = current(&SILVER_MEDIA_PAPER_CHECK, &["sha256", "checker_version"])?,
@@ -275,14 +255,8 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             R2ObjectStorage::from_config(R2ObjectStorageConfig::lakehouse_reader_from_env()?);
         let mut plan = String::new();
         for paper in batch {
-            let keys = paper.keys(&prefix)?;
-            let key = if reader.object_exists(&keys.photos).await? {
-                keys.photos
-            } else {
-                keys.received
-            };
             let address = reader
-                .signed_get_address(&key, ADDRESS_SECONDS)
+                .signed_get_address(paper.key(&prefix)?.as_str(), ADDRESS_SECONDS)
                 .await
                 .context("a paper's address could not be signed")?;
             let line = json!({
@@ -438,14 +412,6 @@ mod tests {
                 "'B' AS court_office_code, 'held' AS case_no, 'h' AS sha256, 'pdf' AS media_format",
             ],
         );
-        hold(
-            &mut at,
-            &SILVER_COURT_AUCTION_ITEM_PHOTO,
-            &[
-                "'B' AS court_office_code, 'today' AS case_no, 's' AS sha256, 'pdf' AS media_format",
-                "'B' AS court_office_code, 'today' AS case_no, 't' AS sha256, 'jpg' AS media_format",
-            ],
-        );
         // 00:30 of the 8th in Korea, where a sale is held.
         let now = "2099-01-07T15:30:00Z".parse()?;
         let owed = |at: &HashMap<&str, String>| -> anyhow::Result<Vec<String>> {
@@ -455,7 +421,7 @@ mod tests {
                 .map(|row| Ok(serde_json::from_str::<Paper>(row)?.sha256))
                 .collect()
         };
-        assert_eq!(owed(&at)?, ["r", "s", "a", "n", "q"]);
+        assert_eq!(owed(&at)?, ["r", "a", "n", "q"]);
         let checked = [
             format!("'a' AS sha256, '{CODE_VERSION}' AS checker_version"),
             format!("'q' AS sha256, '{CODE_VERSION}' AS checker_version"),
@@ -466,7 +432,7 @@ mod tests {
             &SILVER_MEDIA_PAPER_CHECK,
             &checked.each_ref().map(String::as_str),
         );
-        assert_eq!(owed(&at)?, ["r", "s", "n"]);
+        assert_eq!(owed(&at)?, ["r", "n"]);
         Ok(())
     }
 
@@ -567,7 +533,7 @@ mod tests {
         assert!(storage.read_object_sha256(shown.as_str()).await?.is_none());
         store_document(&paper.sha256, bytes.to_vec(), &prefix, &storage).await?;
         assert!(storage.read_object_sha256(shown.as_str()).await?.is_some());
-        let keys = paper.keys(&prefix)?;
+        let received = paper.key(&prefix)?;
 
         let platform = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let contract: JsonValue = serde_json::from_slice(&std::fs::read(
@@ -575,8 +541,7 @@ mod tests {
         )?)?;
         let lane = &contract["collect"]["lanes"]["media_paper_check"];
         for (may, key) in [
-            ("read_prefixes", keys.received.as_str()),
-            ("read_prefixes", keys.photos.as_str()),
+            ("read_prefixes", received.as_str()),
             ("write_prefixes", shown.as_str()),
         ] {
             assert!(
