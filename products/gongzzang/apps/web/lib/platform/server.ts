@@ -25,6 +25,8 @@ type Call = Omit<RequestInit, "body"> & { body?: Uint8Array<ArrayBuffer> | BodyI
 
 async function send(address: string, { body, ...init }: Call, token?: string): Promise<Response> {
   const headers = new Headers(init.headers);
+  // The service is next door, and Next.js makes the answer small for the browser: it need not be done twice.
+  headers.set("accept-encoding", "identity");
   if (token) headers.set("authorization", `Bearer ${token}`);
   // The relay has set its own; a page and a step of signing in go by the request they answer.
   if (!headers.has(REQUEST_ID)) headers.set(REQUEST_ID, numberOf(await askedWith()));
