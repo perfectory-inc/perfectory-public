@@ -97,12 +97,7 @@ async fn run_on(table: &Table, contract: &LakehouseTableContract) -> anyhow::Res
     {
         ensure!(states.len() <= MOST_STEPS, "more steps than a run takes");
         let updates = match step {
-            // `IcebergRestCatalog::set_current_schema`'s.
-            Step::Columns(schema, ..) => json!([
-                {"action": "add-schema", "schema": schema},
-                {"action": "set-current-schema", "schema-id": -1}
-            ]),
-            Step::Layout(change) => Value::from(change.updates),
+            Step::Columns(change, ..) | Step::Layout(change) => Value::from(change.updates),
             Step::Rows(reshape) => reshape.body()["updates"].take(),
         };
         states.push(after(&states[states.len() - 1], updates)?);
