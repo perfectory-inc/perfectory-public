@@ -11,8 +11,6 @@ mod demolition_loss_tests;
 #[cfg(test)]
 mod energy_monthly_tests;
 #[cfg(test)]
-mod exclusive_unit_tests;
-#[cfg(test)]
 mod family_tests;
 #[cfg(test)]
 mod floor_overview_tests;

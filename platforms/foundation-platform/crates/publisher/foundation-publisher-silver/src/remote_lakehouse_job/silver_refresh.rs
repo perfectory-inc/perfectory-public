@@ -32,7 +32,7 @@ use serde::Deserialize;
 use crate::row_account_count::said_of_summary;
 use foundation_publisher_core::lakehouse_data_commit::{row_account::UNREAD_VALUES, Cells, Said};
 
-pub(in crate::remote_lakehouse_job) mod duckdb_release;
+mod duckdb_release;
 mod execute;
 mod land;
 #[cfg(test)]
@@ -1255,8 +1255,7 @@ async fn append_on_duckdb(
     evidence_name: &str,
     mut evidence: Vec<String>,
 ) -> anyhow::Result<u64> {
-    let target = duckdb_release::CompareTarget::of_lane(contract)?;
-    let appended = duckdb_release::append_release(&target, catalog, release).await?;
+    let appended = duckdb_release::append_release(contract, catalog, release).await?;
     let summary = serde_json::to_string(&appended)?;
     println!(
         "silver-refresh {}: silver-release-append {summary}",

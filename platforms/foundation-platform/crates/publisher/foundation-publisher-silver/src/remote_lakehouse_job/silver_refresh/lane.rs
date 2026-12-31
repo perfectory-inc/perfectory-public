@@ -39,10 +39,6 @@ const HAND_FILES: &[(&str, &str)] = &[
         crate::hub_register_lanes::APARTMENT_PRICE.contract,
     ),
     (
-        "hub-building-register-exclusive-unit-source-objects.json",
-        crate::hub_register_lanes::EXCLUSIVE_UNIT.contract,
-    ),
-    (
         "hub-building-permit-basis-outline-source-objects.json",
         crate::hub_register_lanes::PERMIT_BASIS.contract,
     ),
@@ -349,9 +345,6 @@ impl ExportKind {
             "export-building-register-floor-silver-handoff" => Self::Floor,
             "export-building-register-apartment-price-silver-handoff" => Self::HubParts {
                 env_prefix: foundation_shared_kernel::settings::prefixes::APARTMENT_PRICE,
-            },
-            "export-building-register-exclusive-unit-silver-handoff" => Self::HubParts {
-                env_prefix: foundation_shared_kernel::settings::prefixes::EXCLUSIVE_UNIT,
             },
             "export-building-permit-basis-outline-silver-handoff" => Self::HubParts {
                 env_prefix: foundation_shared_kernel::settings::prefixes::PERMIT_BASIS,

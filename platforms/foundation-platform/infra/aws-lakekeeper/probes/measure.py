@@ -363,7 +363,7 @@ BUILDING_NAMES = {
     "court_auction_unit": ("silver.court_auction_item", f"regexp_matches(print_address_raw, '{COURT_UNIT}')",
                            f"regexp_extract(print_address_raw, '{COURT_UNIT}', 1)",
                            f"regexp_extract(print_address_raw, '{COURT_UNIT}', 2)",
-                           "silver.building_register_exclusive_unit", "dong_name", "ho_name"),
+                           "silver.building_register_unit", "dong_name_raw", "unit_name_raw"),
 }
 
 
