@@ -481,18 +481,17 @@ fn key_buckets(contract: &LakehouseTableContract, rule: &CompareRule) -> Option<
         .flatten()
 }
 
-/// The table's contract and its compare rule over `content`, when this path can append to it.
+/// The table's contract and its compare rule, when this path can append to it.
 ///
 /// # Errors
 /// The compare is one this path does not do: a partition other than the edition or one hash
 /// bucket of the key.
 pub(in crate::remote_lakehouse_job) fn fits(
     table: &str,
-    content: &[String],
 ) -> anyhow::Result<(&'static LakehouseTableContract, CompareRule)> {
     let table_contract = industrial_complex_lakehouse_contract_by_table_name(table)
         .with_context(|| format!("no contract for {table}"))?;
-    let rule = CompareRule::of(table_contract, content)?;
+    let rule = CompareRule::of(table_contract)?;
     // A release is one edition, so a table partitioned by its edition column gets one partition
     // per release; the committer refuses a file that is not (`manifest_entry`).
     ensure!(
@@ -519,7 +518,7 @@ pub(super) async fn append_release(
     release: &Release<'_>,
 ) -> anyhow::Result<ReleaseAppend> {
     let table = contract.table;
-    let (table_contract, rule) = fits(table.as_str(), &contract.compare_content)?;
+    let (table_contract, rule) = fits(table.as_str())?;
     let root = duckdb_root(contract)?;
     let committer = LakehouseDataCommitter::from_env().await?;
     // A table is born on its first commit.
@@ -1168,7 +1167,7 @@ mod tests {
         let scope = lane.compare_release_scope.as_deref().context("a year")?;
         let contract = industrial_complex_lakehouse_contract_by_table_name(&lane.table)
             .context("the price table")?;
-        let rule = CompareRule::of(contract, &lane.compare_content)?;
+        let rule = CompareRule::of(contract)?;
         let table = |name: &str, rows: &str| -> anyhow::Result<()> {
             let given = [
                 "pnu",
@@ -1261,7 +1260,7 @@ mod tests {
         const CHANGED: &str = "synthetic:20990101n20990105n00005";
         let work = tempfile::tempdir()?;
         let stage = DuckDbParquetStage::open(work.path())?;
-        let (contract, rule) = fits("silver.juso_road_address", &["road_name".to_owned()])?;
+        let (contract, rule) = fits("silver.juso_road_address")?;
         let removal = crate::silver_changes::removal_column(contract).context("keeps markers")?;
         // The table's own order: what a compare writes is put in by position.
         let table = |name: &str, identity: &str, rows: &str| {
@@ -1360,7 +1359,7 @@ mod tests {
     {
         let work = tempfile::tempdir()?;
         let stage = DuckDbParquetStage::open(work.path())?;
-        let (contract, rule) = fits("silver.juso_road_address", &["pnu".to_owned()])?;
+        let (contract, rule) = fits("silver.juso_road_address")?;
         let removal = crate::silver_changes::removal_column(contract).context("keeps markers")?;
         let row = |name: &str, rows: &str| {
             format!(

@@ -9,9 +9,9 @@ use std::{collections::BTreeMap, path::Path};
 
 use anyhow::Context as _;
 use foundation_publisher_core::lakehouse_data_commit::{RowAccount, Unit};
-use lakehouse_domain::LakehouseTableContract;
+use lakehouse_domain::{LakehouseTableContract, LOAD_STAMPS};
 
-use super::{fingerprint, release_relation, Bucket, LOAD_COLUMNS};
+use super::{fingerprint, release_relation, Bucket};
 use crate::duckdb_parquet_stage::{column_names, sql_path, DuckDbParquetStage};
 
 /// A row's place in its source file: two rows of a table that has it are never the same row.
@@ -50,7 +50,7 @@ pub fn fold(
     let source: Vec<&str> = columns
         .iter()
         .copied()
-        .filter(|column| !LOAD_COLUMNS.contains(column))
+        .filter(|column| !LOAD_STAMPS.contains(column))
         .collect();
     let row = fingerprint(&source);
     connection.execute_batch("CREATE OR REPLACE TEMP TABLE rc_repeated (row_print UBIGINT)")?;
@@ -71,7 +71,7 @@ pub fn fold(
              FROM {release} WHERE {row} IN (SELECT row_print FROM rc_repeated) GROUP BY {}",
             columns
                 .iter()
-                .map(|column| if LOAD_COLUMNS.contains(column) {
+                .map(|column| if LOAD_STAMPS.contains(column) {
                     format!("min({column}) AS {column}")
                 } else {
                     (*column).to_owned()

@@ -36,8 +36,6 @@ mod fold;
 pub use fold::{fold, TIMES_COLUMN};
 pub mod past;
 const COMPARE_SQL: &str = include_str!("release_compare_stage/compare.sql");
-/// Written by the load, never by the source: comparing them would make every row look changed.
-const LOAD_COLUMNS: [&str; 3] = ["source_record_id", "source_snapshot_id", "ingested_at_utc"];
 const INSTANT_COLUMN: &str = "ingested_at_utc";
 
 /// How one table's releases are compared: its row key, its order of versions and its content.
@@ -52,18 +50,17 @@ pub struct CompareRule {
     pub removal_column: &'static str,
     /// The column a release's edition is in; `None` for a table ordered by its instant alone.
     pub edition_column: Option<&'static str>,
-    /// The columns a row's content is (the lane contract's `compare.content_columns`).
-    pub content: Vec<String>,
+    /// The columns a row's content is ([`LakehouseTableContract::content_columns`]).
+    pub content: Vec<&'static str>,
 }
 
 impl CompareRule {
-    /// The rule of `contract` for a lane that compares `content`.
+    /// The rule of `contract`.
     ///
     /// # Errors
     /// The table keeps no newest row per key with a removal column, selects its current rows by
-    /// a predicate, orders its versions another way than a compare can stamp, or `content` names
-    /// a column that is not its own source column.
-    pub fn of(contract: &LakehouseTableContract, content: &[String]) -> anyhow::Result<Self> {
+    /// a predicate, or orders its versions another way than a compare can stamp.
+    pub fn of(contract: &LakehouseTableContract) -> anyhow::Result<Self> {
         let table = contract.table_name;
         let latest = contract
             .current_row_latest()
@@ -84,32 +81,12 @@ impl CompareRule {
             "a compared table orders its versions by [edition, {INSTANT_COLUMN}] or [{INSTANT_COLUMN}], not {:?}",
             latest.newest_first
         );
-        let names = column_names(contract);
-        let unknown: Vec<&String> = content
-            .iter()
-            .filter(|column| !names.contains(&column.as_str()))
-            .collect();
-        let loaded: Vec<&String> = content
-            .iter()
-            .filter(|column| {
-                let column = column.as_str();
-                latest.key.contains(&column)
-                    || LOAD_COLUMNS.contains(&column)
-                    || latest.newest_first.contains(&column)
-                    || column == removal_column
-            })
-            .collect();
-        ensure!(
-            !content.is_empty() && unknown.is_empty() && loaded.is_empty(),
-            "{table} content columns must be its own source columns, not its key or load columns: \
-             unknown {unknown:?}, not content {loaded:?}"
-        );
         Ok(Self {
             key: latest.key.to_vec(),
             newest_first: latest.newest_first.to_vec(),
             removal_column,
             edition_column: editions.first().copied(),
-            content: content.to_vec(),
+            content: contract.content_columns(),
         })
     }
 
@@ -228,16 +205,15 @@ pub struct BucketChanges {
 
 /// One number for a row's `columns`. Null-ness is hashed apart from the value, so a null and an
 /// empty string differ.
-fn fingerprint<C: AsRef<str>>(columns: &[C]) -> String {
-    let names: Vec<&str> = columns.iter().map(AsRef::as_ref).collect();
+fn fingerprint(columns: &[&str]) -> String {
     format!(
         "hash({}, {})",
-        names
+        columns
             .iter()
             .map(|column| format!("{column} IS NULL"))
             .collect::<Vec<_>>()
             .join(", "),
-        names.join(", ")
+        columns.join(", ")
     )
 }
 
@@ -422,12 +398,10 @@ fn stamped(
 fn marker_order(columns: &[&str], rule: &CompareRule) -> String {
     rule.content
         .iter()
-        .map(String::as_str)
         .chain(
             columns
                 .iter()
-                .copied()
-                .filter(|column| !rule.content.iter().any(|content| content == column)),
+                .filter(|column| !rule.content.contains(column)),
         )
         .map(|column| format!("m.{column}"))
         .collect::<Vec<_>>()
@@ -601,8 +575,8 @@ impl GeometryTolerance {
             "a geometry tolerance of {metres} m is not above 0 and at most 1"
         );
         ensure!(
-            rule.content.iter().any(|column| column == checksum)
-                && !rule.content.iter().any(|column| column == geometry)
+            rule.content.contains(checksum)
+                && !rule.content.contains(geometry)
                 && column_names(contract).contains(geometry),
             "{}: the geometry tolerance compares {geometry}, a column outside the content, when {checksum}, a content column, is the only difference",
             contract.table_name
@@ -644,10 +618,11 @@ pub fn tolerate(
             .join(" AND ")
     };
     let keys = rule.key.join(", ");
-    let others: Vec<&String> = rule
+    let others: Vec<&str> = rule
         .content
         .iter()
-        .filter(|column| **column != tolerance.checksum)
+        .copied()
+        .filter(|column| *column != tolerance.checksum)
         .collect();
     let geometry = &tolerance.geometry;
     let side = others
@@ -660,7 +635,7 @@ pub fn tolerate(
         same("k", "g")
     );
     let mut current_columns: Vec<&str> = rule.key.clone();
-    current_columns.extend(others.iter().map(|column| column.as_str()));
+    current_columns.extend(&others);
     current_columns.push(geometry);
     let current = latest.current_rows_sql(&changed_in_main, &current_columns, "TRUE");
     let same_others = others

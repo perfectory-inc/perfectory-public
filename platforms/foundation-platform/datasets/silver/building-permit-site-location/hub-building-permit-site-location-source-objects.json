@@ -92,22 +92,6 @@
     },
     "export": "export-building-permit-site-location-silver-handoff",
     "compare": {
-      "content_columns": [
-        "permit_mgmt_key",
-        "building_mgmt_key",
-        "representative_flag",
-        "sigungu_cd",
-        "main_building_code",
-        "main_building_name",
-        "admin_dong_cd",
-        "bjdong_cd",
-        "san_gubun",
-        "bonbeon",
-        "bubeon",
-        "land_category_code",
-        "land_category_name",
-        "pnu"
-      ],
       "bucket_prefix_length": 2
     }
   }

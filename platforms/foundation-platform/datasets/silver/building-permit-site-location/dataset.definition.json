@@ -69,7 +69,7 @@
       "dagster_group": "silver",
       "started_by": "inputs",
       "commits": "as_it_goes",
-      "description": "Silver refresh of the 건축인허가 대지위치 lane `building-permit-site-location` : take each complete hub.go.kr release in the Bronze ledger newer than the newest silver.building_permit_site_location records, oldest first and one commit each (`unchanged` when there is none), export it, compare it, in the publisher's DuckDB, with the table's current rows key bucket by key bucket and append to main only the changed site rows and a removal marker per vanished one (lane contract compare.content_columns), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback. Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit.",
+      "description": "Silver refresh of the 건축인허가 대지위치 lane `building-permit-site-location` : take each complete hub.go.kr release in the Bronze ledger newer than the newest silver.building_permit_site_location records, oldest first and one commit each (`unchanged` when there is none), export it, compare it, in the publisher's DuckDB, with the table's current rows key bucket by key bucket and append to main only the changed site rows and a removal marker per vanished one, and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback. Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit.",
       "pipeline_graph_edges": [
         "source-building-hub-bulk-to-silver-building-permit-site-location",
         "silver-legal-dong-code-change-to-silver-building-permit-site-location",

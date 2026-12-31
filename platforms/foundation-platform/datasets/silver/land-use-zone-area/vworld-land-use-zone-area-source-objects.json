@@ -13,7 +13,7 @@
   "handoff_prefix": "work/vworldkr__land_use_zone",
   "handoff_suffix": ".parquet",
   "silver_refresh": {
-    "$comment": "AWS 레인 silver_refresh_land_use_zone_area 의 실행 값. 판의 층마다 한 번 export 하고, load branch 에 통째로 올린 뒤 main 에 발행하지 않고, compare 가 층(layer_code 네 글자)마다 따로 main 의 현재 행과 키(layer_code, zone_feature_id, sigungu_code)마다 비교해 바뀐 구역의 행과 사라진 구역의 삭제 표시만 changes branch 에 층 하나씩 커밋하고, 층이 다 끝나면 그 브랜치를 main 으로 한 번에 발행한다. 시간이 모자라면 남은 층은 다음 실행이 잇는다. content_columns 는 판마다 바뀌는 열(적재 열)을 넣지 않는다. regions 는 서빙하는 층: 산업단지 경계가 이미 정본인 산업단지(060)는 넣지 않는다.",
+    "$comment": "AWS 레인 silver_refresh_land_use_zone_area 의 실행 값. 판의 층마다 한 번 export 하고, load branch 에 통째로 올린 뒤 main 에 발행하지 않고, compare 가 층(layer_code 네 글자)마다 따로 main 의 현재 행과 키(layer_code, zone_feature_id, sigungu_code)마다 비교해 바뀐 구역의 행과 사라진 구역의 삭제 표시만 changes branch 에 층 하나씩 커밋하고, 층이 다 끝나면 그 브랜치를 main 으로 한 번에 발행한다. 시간이 모자라면 남은 층은 다음 실행이 잇는다. regions 는 서빙하는 층: 산업단지 경계가 이미 정본인 산업단지(060)는 넣지 않는다.",
     "lane": "land-use-zone-area",
     "table": "silver.regulation_zone",
     "source": "vworldkr__land_use_zone",
@@ -24,15 +24,6 @@
     },
     "export": "export-land-use-zone-area-silver-handoff",
     "compare": {
-      "content_columns": [
-        "layer_name",
-        "zone_code",
-        "zone_name",
-        "field_a7",
-        "field_a8",
-        "field_a9",
-        "geometry_checksum_sha256"
-      ],
       "bucket_prefix_length": 4,
       "geometry_tolerance": {
         "geometry_column": "geometry_wkb",

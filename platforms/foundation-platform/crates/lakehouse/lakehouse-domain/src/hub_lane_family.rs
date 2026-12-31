@@ -245,15 +245,7 @@ fn lane(
     let table = table_contract(table_name, &entry.key, &named);
     let source_slug = format!("hubgokr__{snake}");
     let export = format!("export-{id}-silver-handoff");
-    let document = source_document(
-        family_file,
-        file,
-        entry,
-        &table,
-        &source_slug,
-        &export,
-        &named,
-    );
+    let document = source_document(family_file, file, entry, &table, &source_slug, &export);
     Ok(HubFamilyLane {
         id: leak(id.to_owned()),
         family_file,
@@ -418,14 +410,7 @@ fn source_document(
     table: &LakehouseTableContract,
     source_slug: &str,
     export: &str,
-    named: &[&str],
 ) -> Value {
-    let content = named
-        .iter()
-        .copied()
-        .filter(|name| !entry.key.iter().any(|key| key == name))
-        .chain(["pnu"])
-        .collect::<Vec<_>>();
     let mut layout = Map::new();
     for (name, (index, meaning)) in &entry.columns {
         layout.insert(name.clone(), json!({"index": index, "meaning": meaning}));
@@ -455,10 +440,7 @@ fn source_document(
             "table": table.table_name,
             "roles": {"source": source_slug},
             "export": export,
-            "compare": {
-                "content_columns": content,
-                "bucket_prefix_length": entry.bucket_prefix_length,
-            },
+            "compare": {"bucket_prefix_length": entry.bucket_prefix_length},
         },
     });
     if entry.broken_lines.is_some() {
@@ -561,15 +543,15 @@ mod tests {
             json!([[1, "안 읽는 칸"], [7, "안 읽는 칸"]])
         );
         assert_eq!(
-            document["silver_refresh"]["compare"]["content_columns"],
-            json!([
+            lane.table.content_columns(),
+            [
                 "sigungu_cd",
                 "bjdong_cd",
                 "san_gubun",
                 "bubeon",
                 "area_m2",
                 "pnu"
-            ])
+            ]
         );
         assert_eq!(
             document["silver_refresh"]["roles"]["source"],

@@ -112,20 +112,6 @@
     },
     "export": "export-building-permit-demolition-loss-silver-handoff",
     "compare": {
-      "content_columns": [
-        "demolition_kind_code",
-        "demolition_kind_name",
-        "demolition_start_date",
-        "demolition_end_date",
-        "demolition_loss_date",
-        "total_floor_area_m2",
-        "building_count",
-        "main_purpose_code",
-        "main_purpose_name",
-        "structure_code",
-        "structure_name",
-        "pnu"
-      ],
       "bucket_prefix_length": 0
     }
   }

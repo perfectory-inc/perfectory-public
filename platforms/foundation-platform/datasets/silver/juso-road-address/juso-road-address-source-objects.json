@@ -21,15 +21,6 @@
     },
     "export": "export-juso-road-address-silver-handoff",
     "compare": {
-      "content_columns": [
-        "pnu",
-        "sigungu_code",
-        "road_code",
-        "road_name",
-        "underground",
-        "building_main_no",
-        "building_sub_no"
-      ],
       "bucket_prefix_length": 2
     }
   }

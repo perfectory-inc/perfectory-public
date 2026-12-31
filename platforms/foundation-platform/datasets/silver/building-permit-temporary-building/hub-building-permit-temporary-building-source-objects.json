@@ -104,20 +104,6 @@
     },
     "export": "export-building-permit-temporary-building-silver-handoff",
     "compare": {
-      "content_columns": [
-        "whole_building_area_m2",
-        "whole_floor_area_m2",
-        "plot_area_m2",
-        "existence_expiry_date",
-        "structure_code",
-        "structure_name",
-        "main_purpose_code",
-        "main_purpose_name",
-        "building_area_m2",
-        "total_floor_area_m2",
-        "ground_floor_count",
-        "pnu"
-      ],
       "bucket_prefix_length": 0
     }
   }

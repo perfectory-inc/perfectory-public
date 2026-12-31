@@ -345,8 +345,7 @@ fn the_run_identity_names_the_lane_month_and_exact_bytes() -> anyhow::Result<()>
 fn every_lane_is_one_the_duckdb_release_path_takes() -> anyhow::Result<()> {
     for lane in Lane::all() {
         let contract = lane.contract()?;
-        duckdb_release::fits(&contract.table, &contract.compare_content)
-            .with_context(|| lane.id().to_owned())?;
+        duckdb_release::fits(&contract.table).with_context(|| lane.id().to_owned())?;
     }
     Ok(())
 }
@@ -430,10 +429,6 @@ fn the_lane_contracts_say_how_each_lane_runs() -> anyhow::Result<()> {
     // The prices compare by unit and reference date into their table, which has
     // the versions shape under the entity's name.
     assert_eq!(price.table, "silver.building_register_apartment_price");
-    assert!(price
-        .compare_content
-        .iter()
-        .any(|column| column == "price_won"));
     assert_eq!(
         price.handoff_prefix.as_deref(),
         Some("work/hubgokr__building_register_apartment_price")
@@ -533,11 +528,6 @@ fn a_contract_that_would_misload_its_lane_is_refused() -> anyhow::Result<()> {
 #[test]
 fn every_lane_compares_and_no_lane_writes_its_release_whole() -> anyhow::Result<()> {
     for lane in Lane::all() {
-        assert!(
-            !lane.contract()?.compare_content.is_empty(),
-            "{} compares",
-            lane.id()
-        );
         let without = planted(lane, |v| {
             if let Some(block) = v["silver_refresh"].as_object_mut() {
                 block.remove("compare");
@@ -882,7 +872,6 @@ fn the_floor_export_reads_the_floor_and_title_the_ledger_picked() -> anyhow::Res
     assert_eq!(contract.kind, ExportKind::Floor);
     assert!(contract.kind.loads_as_one_run());
     assert_eq!(contract.table, "silver.building_register_floor");
-    assert!(!contract.compare_content.is_empty());
     let release = release::select(
         &roles(&[("floor", FLOOR), ("title", TITLE)]),
         &[

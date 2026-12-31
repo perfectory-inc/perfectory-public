@@ -69,10 +69,6 @@
     "export": "export-building-energy-monthly-gas-silver-handoff",
     "release_unit": "object",
     "compare": {
-      "content_columns": [
-        "usage_amount",
-        "pnu"
-      ],
       "bucket_prefix_length": 6,
       "bucket_scope": "release"
     }

@@ -77,13 +77,6 @@
     },
     "export": "export-building-maintenance-regular-inspection-history-silver-handoff",
     "compare": {
-      "content_columns": [
-        "dong_name",
-        "inspection_key",
-        "inspection_agency_name",
-        "inspection_start_date",
-        "processed_date"
-      ],
       "bucket_prefix_length": 0
     }
   }

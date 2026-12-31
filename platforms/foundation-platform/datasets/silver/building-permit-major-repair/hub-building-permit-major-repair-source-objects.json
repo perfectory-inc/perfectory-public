@@ -76,13 +76,6 @@
     },
     "export": "export-building-permit-major-repair-silver-handoff",
     "compare": {
-      "content_columns": [
-        "major_repair_kind_code",
-        "major_repair_kind_name",
-        "major_repair_change_code",
-        "major_repair_change_name",
-        "pnu"
-      ],
       "bucket_prefix_length": 0
     }
   }

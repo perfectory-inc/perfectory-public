@@ -443,6 +443,8 @@ def step_lake_migrate_history(target):
 # row was appended, and source_record_id is the Bronze key, which the Bronze epoch changed after the old catalog's
 # rows were written (the switch rebuilds them, they are not rewritten).
 LOAD_WRITTEN = ("source_record_id", "ingested_at_utc")
+# Which file a row was read from and where in it, and what the source writes on every row of a file alike.
+FILE_WRITTEN = ("bronze_object_key", "source_part_id", "source_line_number", "data_reference_date", "base_year_month")
 
 
 # A compare's one-시도 scope (rules: one 시도 plus result checks, never national, unless the table is national by
@@ -932,28 +934,6 @@ def current_hashed(contract, table, names, condition, carry=()):
         "{filter}", condition), listed
 
 
-def lane_content_columns():
-    """Each table's content columns where its lane's contract states them (`compare.content_columns` beside the lane's
-    `table`): a change of the row, not the release's own stamps."""
-    found, directory = {}, os.path.dirname(TABLE_CONTRACTS)
-    for name in sorted(name for name in os.listdir(directory) if name.endswith(".json")):
-        with open(os.path.join(directory, name), encoding="utf-8") as file:
-            stack = [document := json.load(file)]
-        while stack:
-            item = stack.pop()
-            if isinstance(item, dict):
-                compare = item.get("compare")
-                if isinstance(item.get("table"), str) and isinstance(compare, dict) and compare.get("content_columns"):
-                    found[item["table"]] = list(compare["content_columns"])
-                stack.extend(item.values())
-            elif isinstance(item, list):
-                stack.extend(item)
-        if name.startswith("hub-lane-family-"):  # a family entry's are derived: its named columns, pnu
-            for lane, entry in document["lanes"].items():  # (hub_lane_family.rs source_document)
-                found[f"silver.{lane.replace('-', '_')}"] = [*(c for c in entry["columns"] if c not in entry["key"]), "pnu"]
-    return found
-
-
 T17_BATCH_COLUMNS = ("table", "releases_old_only", "releases_new_only", "upto", "old_rows", "new_rows", "keys_old_only",
                      "keys_new_only", "rows_old_only", "rows_new_only", "shared_keys_hash_differs", "verdict")
 # What names a release of a table: its vintage, or for a release lane's table (a lane contract's silver_refresh: the
@@ -1112,12 +1092,12 @@ class T17Unreadable(Exception):
     """What kept the batch from comparing a table: that table's verdict."""
 
 
-def t17_one(run, contract, table, declared, limit):
+def t17_one(run, contract, table, limit):
     """One row of the batch result: both sides' current rows at the newest release both hold (if none, as when one lane
-    is a release behind, each side's current rows "across releases"), by key and row hash (the content columns: the lane's,
-    else every column both hold but the key, version, removal and the load's and the build's own), and up to `limit`
-    keys of each side's rows the other does not hold. The rows are compared by hash aggregates (t17_aggregates) and
-    held only in the cells whose aggregates differ (t17_drill)."""
+    is a release behind, each side's current rows "across releases"), by key and row hash (the content columns: every
+    column both hold but the key, version, removal, the load's and the build's own, and those its contract calls no
+    content), and up to `limit` keys of each side's rows the other does not hold. The rows are compared by hash
+    aggregates (t17_aggregates) and held only in the cells whose aggregates differ (t17_drill)."""
     row = {**dict.fromkeys(T17_BATCH_COLUMNS), "table": table}
 
     def ask(sql, what):
@@ -1140,8 +1120,9 @@ def t17_one(run, contract, table, declared, limit):
                                     + ", ".join(str(item) for item in missing[:int(limit)]))
         latest = contract.get("current_row_latest") or {}
         key, newest = latest.get("key") or [], latest.get("newest_first") or []
-        own = {*key, *newest, latest.get("removal_column"), *BUILD_WRITTEN, *LOAD_WRITTEN}
-        names = declared or [c for c in held["new"] if c in held["old"] and c not in own and not c.endswith("snapshot_id")]
+        own = {*key, *newest, latest.get("removal_column"), *latest.get("not_content", ()), *BUILD_WRITTEN, *LOAD_WRITTEN,
+               *FILE_WRITTEN}
+        names = [c for c in held["new"] if c in held["old"] and c not in own and not c.endswith("snapshot_id")]
         missing = [c for c in [*key, *names] if c not in held["old"] or c not in held["new"]]
         if missing:
             raise T17Unreadable(f"columns not on both sides: {', '.join(missing)}")
@@ -1263,7 +1244,6 @@ def step_lake_diff_batch(tables="moved", skip="", limit="5"):
         return
     with open(TABLE_CONTRACTS, encoding="utf-8") as file:
         contracts = json.load(file)["contracts"]
-    declared = lane_content_columns()
     con = duckdb_connect()
     os.environ["SHOW_ERROR_MESSAGES"] = "true"
     ok, run = attach_both(con)
@@ -1276,7 +1256,7 @@ def step_lake_diff_batch(tables="moved", skip="", limit="5"):
     result = []
     for name in names:
         started = time.monotonic()
-        row = t17_one(run, contracts.get(name), name, declared.get(name), limit)
+        row = t17_one(run, contracts.get(name), name, limit)
         emit(note="T17 batch row", seconds=round(time.monotonic() - started), **row)
         result.append(row)
     emit(note="T17 batch result", columns=list(T17_BATCH_COLUMNS), rows=[[row.get(c) for c in T17_BATCH_COLUMNS] for row in result])

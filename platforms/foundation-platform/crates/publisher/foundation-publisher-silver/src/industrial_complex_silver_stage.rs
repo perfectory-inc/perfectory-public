@@ -34,15 +34,6 @@ const LINES_SQL: &str = include_str!("industrial_complex_silver_stage/lines.sql"
 const ROWS_SQL: &str = include_str!("industrial_complex_silver_stage/rows.sql");
 const CHANGED_SQL: &str = include_str!("industrial_complex_silver_stage/changed.sql");
 
-/// Columns the load writes rather than the source states: never compared.
-const LOAD_COLUMNS: [&str; 5] = [
-    "source_record_id",
-    "source_snapshot_id",
-    "valid_from_utc",
-    "valid_to_utc",
-    "ingested_at_utc",
-];
-
 /// One export, staged: its rows are the stage relation `complex_rows`, the changed ones
 /// [`CHANGED_ROWS`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -337,12 +328,8 @@ pub fn stage_export(
     refuse_invalid(connection, contract)?;
     judge_parts(connection)?;
 
-    let compared = contract
-        .columns
-        .iter()
-        .map(|column| column.name)
-        .filter(|name| !LOAD_COLUMNS.contains(name))
-        .collect::<Vec<_>>();
+    let mut compared = vec!["official_complex_code"];
+    compared.extend(contract.content_columns());
     let same_row = compared
         .iter()
         .map(|column| format!("c.{column} IS NOT DISTINCT FROM r.{column}"))
