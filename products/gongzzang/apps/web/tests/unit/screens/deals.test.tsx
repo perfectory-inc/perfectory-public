@@ -299,7 +299,7 @@ describe("직거래 매물 하나를 맡기기", () => {
 
   it("찾는 의뢰가 없으면 그 매물의 지역과 종류로 새 의뢰를 만들어요", async () => {
     one();
-    expect(await screen.findByText(T.money.buyerOnly)).toBeTruthy();
+    expect(await screen.findByText(NOTICE.words.one.points[0]?.text ?? "")).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: T.flow.send }));
     await waitFor(() =>
       expect(sent("POST /me/deal-requests")).toEqual([

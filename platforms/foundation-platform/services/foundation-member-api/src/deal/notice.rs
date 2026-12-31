@@ -217,7 +217,7 @@ mod tests {
     /// The words the store's migration gives the next version.
     fn words() -> anyhow::Result<DealNoticeWords> {
         let sql = include_str!(
-            "../../../../migrations/20270101277000_a_fee_notice_keeps_the_words_its_member_read.sql"
+            "../../../../migrations/20270101279000_a_fee_notice_keeps_the_words_its_member_read.sql"
         );
         let (_, json) = sql.split_once("DEFAULT '").context("no default")?;
         Ok(serde_json::from_str(
