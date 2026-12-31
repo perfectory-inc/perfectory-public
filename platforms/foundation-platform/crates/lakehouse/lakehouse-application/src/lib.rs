@@ -36,9 +36,6 @@ pub mod ports;
 /// Polygonal geometry primitives shared by the Silver boundary normalizers.
 pub mod polygonal_geometry;
 
-/// Industrial-complex Gold pointer publication.
-pub mod publish_industrial_complex_gold_pointer;
-
 mod silver_quality;
 
 mod silver_row_json;
@@ -107,10 +104,6 @@ pub use polygonal_geometry::{
     geometry_area, geometry_bounding_box, geometry_centroid, geometry_to_wkb, ring_winding,
     BoundingBoxAccumulator, GeoPoint, GeometryBoundingBox, LinearRing, ParsedPolygonalGeometry,
     PolygonRings, PolygonalGeometryError, RingWinding,
-};
-pub use publish_industrial_complex_gold_pointer::{
-    PublishIndustrialComplexGoldPointer, PublishIndustrialComplexGoldPointerCommand,
-    PublishIndustrialComplexGoldPointerInput,
 };
 pub use vworld_cadastral_silver_plan::{
     normalize_vworld_cadastral_silver_parcel_boundary_rows, parse_geojson_polygonal_geometry,

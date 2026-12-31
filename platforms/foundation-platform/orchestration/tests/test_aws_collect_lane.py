@@ -1127,15 +1127,6 @@ class LoadsAfterLoads(unittest.TestCase):
                     self.assertTrue(reason.strip())
 
 
-class TheCanonicalLoadFollowsItsGoldBuild(unittest.TestCase):
-    """W130 (coordinator 2026-12-04, option A): the industrial-complex canonical load starts after the Gold build that
-    writes the table it reads (W135's loads after loads)."""
-
-    def test_the_canonical_load_starts_after_the_gold_build(self):
-        self.assertIn("gold_complex_catalog_versions_build",
-                      collect_lane.producers("industrial_complex_canonical_load"))
-
-
 class ADeclaredRebuild(unittest.TestCase):
     """the reconciler starts a table's rebuild on a branch
     in the apply that declares it; the id is in the code version of the table's asset, so Dagster runs its lane, which

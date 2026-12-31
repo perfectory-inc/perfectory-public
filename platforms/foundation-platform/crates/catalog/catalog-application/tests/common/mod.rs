@@ -18,7 +18,7 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 use catalog_application::ports::{
     CatalogUnitOfWork, PromoteTileLayerStaticCommand, RecordVectorTileBuildResultCommand,
-    StartStaticReleaseReaddressCommand, UpsertIndustrialComplexCommand,
+    StartStaticReleaseReaddressCommand,
 };
 use catalog_domain::{
     static_release_martin_source_id, static_release_pmtiles_object_key, ActiveTileSource,
@@ -147,17 +147,6 @@ macro_rules! catalog_unit_of_work_double {
     ($double:ty { $($overrides:tt)* }) => {
 #[async_trait]
 impl CatalogUnitOfWork for $double {
-        async fn upsert_complexes_by_official_code(
-            &self,
-            _commands: &[UpsertIndustrialComplexCommand],
-        ) -> Result<
-            Vec<catalog_application::ports::UpsertIndustrialComplexOutcome>,
-            CatalogError,
-        > {
-            Err(unused("upsert_complexes_by_official_code"))
-        }
-
-
         $($overrides)*
 }
     };

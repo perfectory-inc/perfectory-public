@@ -1,46 +1,8 @@
 //! Outbound ports owned by the Lakehouse application capability.
 
 use async_trait::async_trait;
-use foundation_shared_kernel::ids::ComplexId;
-use lakehouse_domain::{IndustrialComplexGoldPointer, LakehouseError, LakehouseTableContract};
+use lakehouse_domain::{LakehouseError, LakehouseTableContract};
 use uuid::Uuid;
-
-use crate::PublishIndustrialComplexGoldPointerCommand;
-
-/// Read-only access to published industrial-complex Gold pointers.
-#[async_trait]
-pub trait IndustrialComplexGoldPointerReader: Send + Sync {
-    /// Lists Gold pointers for the requested industrial complexes.
-    ///
-    /// # Errors
-    /// Returns `LakehouseError` when persistence access fails.
-    async fn list_industrial_complex_gold_pointers(
-        &self,
-        complex_ids: &[ComplexId],
-    ) -> Result<Vec<IndustrialComplexGoldPointer>, LakehouseError>;
-
-    /// Loads the current Gold pointer for one industrial complex.
-    ///
-    /// # Errors
-    /// Returns `LakehouseError` when persistence access fails.
-    async fn find_industrial_complex_gold_pointer(
-        &self,
-        complex_id: ComplexId,
-    ) -> Result<Option<IndustrialComplexGoldPointer>, LakehouseError>;
-}
-
-/// Atomic write boundary for industrial-complex Gold publication.
-#[async_trait]
-pub trait LakehousePublicationUnitOfWork: Send + Sync {
-    /// Commits source lineage, file assets and the active pointer together.
-    ///
-    /// # Errors
-    /// Returns `LakehouseError` and rolls back every mutation when any step fails.
-    async fn publish_industrial_complex_gold_pointer(
-        &self,
-        command: PublishIndustrialComplexGoldPointerCommand,
-    ) -> Result<IndustrialComplexGoldPointer, LakehouseError>;
-}
 
 /// Current Iceberg snapshot metadata for a Lakehouse table.
 #[derive(Clone, Debug, Eq, PartialEq)]

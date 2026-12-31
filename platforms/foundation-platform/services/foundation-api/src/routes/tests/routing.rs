@@ -9,7 +9,7 @@ async fn router_allows_local_web_preflight() -> Result<(), Box<dyn Error>> {
         .oneshot(
             Request::builder()
                 .method(Method::OPTIONS)
-                .uri("/catalog/v1/complexes")
+                .uri("/catalog/v1/pipeline-graph")
                 .header(header::ORIGIN, "http://localhost:3000")
                 .header(header::ACCESS_CONTROL_REQUEST_METHOD, "GET")
                 .body(Body::empty())?,
@@ -33,7 +33,7 @@ async fn router_allows_preview_preflight() -> Result<(), Box<dyn Error>> {
         .oneshot(
             Request::builder()
                 .method(Method::OPTIONS)
-                .uri("/catalog/v1/complexes")
+                .uri("/catalog/v1/pipeline-graph")
                 .header(header::ORIGIN, "http://localhost:3900")
                 .header(header::ACCESS_CONTROL_REQUEST_METHOD, "GET")
                 .body(Body::empty())?,

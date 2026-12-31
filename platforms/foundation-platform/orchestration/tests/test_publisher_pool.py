@@ -45,8 +45,6 @@ LANE_COMMANDS = {
     "run-industrial-complex-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
     "run-legal-dong-code-snapshot-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
     "run-rt-molit-real-transaction-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
-    # The industrial-complex canonical load reads its Gold through the catalog and writes the AWS ledger (W130).
-    "load-industrial-complex-canonical": {f"{SERVICE}/industrial_complex_canonical_load.rs": {"connect"}},
     # The broker roster load reads its Silver through the catalog and writes the AWS ledger.
     "load-real-estate-broker-lookup": {f"{SERVICE}/real_estate_broker_lookup_load.rs": {"connect"}},
     # The one-off listing import writes the listing store through the listing API's own append.

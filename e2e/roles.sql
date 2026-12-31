@@ -18,7 +18,6 @@ FROM unnest(ARRAY['service_principal_record', 'service_capability_grant_record']
      unnest(ARRAY['UPDATE', 'DELETE', 'TRUNCATE']) AS privilege;
 \else
 INSERT INTO rule VALUES
-  ('foundation_api', 'catalog.industrial_complex', 'SELECT', true),
   ('foundation_staff', 'catalog.operator_action', 'INSERT', true),
   ('foundation_api', 'catalog.operator_action', 'INSERT', false),
   ('foundation_api', 'catalog.operator_action', 'UPDATE', false),

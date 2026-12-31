@@ -172,22 +172,22 @@ def plant_faults() -> None:
         check("dropped serving copy is reconciled")
         migration.write_text('DROP SCHEMA catalog;\n', encoding="utf-8", newline="")
         check("schema drop remains unsupported", "unsupported serving table lifecycle")
-        migration.write_text('ALTER TABLE catalog.industrial_complex RENAME TO industrial_complex_archive;\n'
-                             'CREATE TABLE catalog.industrial_complex (id integer);\n', encoding="utf-8", newline="")
+        migration.write_text('ALTER TABLE audit.digest RENAME TO digest_archive;\n'
+                             'CREATE TABLE audit.digest (id integer);\n', encoding="utf-8", newline="")
         tables = migration_tables(root)
-        assert {"catalog.industrial_complex", "catalog.industrial_complex_archive"} <= tables
+        assert {"audit.digest", "audit.digest_archive"} <= tables
         check("renamed table must be represented", "serving tables")
         for statement in ['ALTER TABLE catalog.absent RENAME TO archived;',
-                          'ALTER TABLE catalog.industrial_complex RENAME TO bronze_object;']:
+                          'ALTER TABLE audit.digest RENAME TO event;']:
             migration.write_text(statement, encoding="utf-8", newline="")
             check("invalid rename", "invalid serving table rename")
-        migration.write_text('ALTER TABLE catalog.industrial_complex SET SCHEMA member;\n', encoding="utf-8", newline="")
+        migration.write_text('ALTER TABLE audit.digest SET SCHEMA listing;\n', encoding="utf-8", newline="")
         tables = migration_tables(root)
-        assert "member.industrial_complex" in tables and "catalog.industrial_complex" not in tables
+        assert "listing.digest" in tables and "audit.digest" not in tables
         check("moved table must be represented", "serving tables")
         migration.write_text('ALTER TABLE catalog.absent SET SCHEMA member;', encoding="utf-8", newline="")
         check("invalid move", "invalid serving table rename")
-        migration.write_text('ALTER TABLE IF EXISTS catalog.industrial_complex SET SCHEMA member;\n', encoding="utf-8", newline="")
+        migration.write_text('ALTER TABLE IF EXISTS audit.digest SET SCHEMA listing;\n', encoding="utf-8", newline="")
         check("other schema move forms remain unsupported", "unsupported serving table lifecycle")
         migration.write_text('', encoding="utf-8", newline="")
 

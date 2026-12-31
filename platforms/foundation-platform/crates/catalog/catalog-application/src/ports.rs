@@ -3,19 +3,13 @@
 //! Read-only queries are separated from mutation unit-of-work operations. Mutations that change
 //! canonical Catalog state must happen in a single transaction.
 
-use crate::complex_search::{ComplexSearchQuery, ComplexSearchResult, SidoFacetEntry};
 use async_trait::async_trait;
 use catalog_domain::{
     BuildEvidenceDigest, CanonicalIcebergSnapshotId, CatalogError, CatalogMutationKind,
-    IndustrialComplex, IndustrialComplexDevelopmentStage, IndustrialComplexKind,
-    IndustrialComplexLotSalesStatus, IndustrialComplexStatus, RequestFingerprint,
-    RequestFingerprintBuilder, RuntimeTileLayer, ServingGeneration, ValidatedPmtilesArtifact,
-    VectorTileBuildOutcome, VectorTileRuntimeManifest,
+    RequestFingerprint, RequestFingerprintBuilder, RuntimeTileLayer, ServingGeneration,
+    ValidatedPmtilesArtifact, VectorTileBuildOutcome, VectorTileRuntimeManifest,
 };
-use chrono::NaiveDate;
-use foundation_shared_kernel::ids::{
-    ComplexId, StaffId, VectorTileBuildJobId, VectorTileReleaseId,
-};
+use foundation_shared_kernel::ids::{StaffId, VectorTileBuildJobId, VectorTileReleaseId};
 use uuid::Uuid;
 
 /// Starts an address-only publication from the currently active validated static release.
@@ -218,139 +212,9 @@ impl RegisterLakehouseTileUnitCommand {
     }
 }
 
-/// Command for creating or updating a Catalog industrial complex by official source code.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct UpsertIndustrialComplexCommand {
-    /// Source-side official industrial-complex code.
-    pub official_complex_code: String,
-    /// Human-readable industrial complex name.
-    pub name: String,
-    /// Domain-level industrial complex kind.
-    pub kind: IndustrialComplexKind,
-    /// primary legal-dong code shared by parcels that belong to the complex.
-    ///
-    /// This is the value to write, so `None` clears an existing code rather than leaving it in
-    /// place. A caller whose source does not carry the column is saying the canonical row must not
-    /// claim one either.
-    pub primary_bjdong_code: Option<String>,
-    /// Official complex area in square meters.
-    pub area_m2: u64,
-    /// Lifecycle status to write, or `None` to record that the source stated none.
-    ///
-    /// The same rule as `primary_bjdong_code` governs every sourced field below: the command
-    /// carries the value to store, so `None` clears whatever the row held. A loader whose snapshot
-    /// dropped a value is saying the canonical row must stop claiming it.
-    pub status: Option<IndustrialComplexStatus>,
-    /// Province-level administrative code to write.
-    pub sido_code: Option<String>,
-    /// City/county/district administrative code to write.
-    pub sigungu_code: Option<String>,
-    /// Current name of `sido_code` in the 법정동 code table to write.
-    pub sido_name: Option<String>,
-    /// Address text to write.
-    pub address_text: Option<String>,
-    /// Managing organization to write.
-    pub management_agency_name: Option<String>,
-    /// Developing organization to write.
-    pub developer_name: Option<String>,
-    /// Official designation date to write.
-    pub designated_date: Option<NaiveDate>,
-    /// Site-works start date to write.
-    pub construction_start_date: Option<NaiveDate>,
-    /// Site-formation completion date to write.
-    pub completion_date: Option<NaiveDate>,
-    /// Site-formation progress percentage to write, as exact decimal text.
-    pub development_progress_percent: Option<String>,
-    /// Lot-sales status to write.
-    pub lot_sales_status: Option<IndustrialComplexLotSalesStatus>,
-    /// Business period to write, exactly as the source wrote it.
-    pub business_period_raw: Option<String>,
-    /// First month of the business period to write, as `yyyy-MM`.
-    pub business_period_start_month: Option<String>,
-    /// Last month of the business period to write, as `yyyy-MM`.
-    pub business_period_end_month: Option<String>,
-    /// Designation basis statute to write, verbatim.
-    pub designation_basis_law_raw: Option<String>,
-    /// Development method to write, verbatim.
-    pub development_method_raw: Option<String>,
-    /// Development purpose to write, verbatim.
-    pub development_purpose_raw: Option<String>,
-    /// Invited industry types to write, verbatim.
-    pub invited_industries_raw: Option<String>,
-    /// Development stage to write.
-    pub development_stage: Option<IndustrialComplexDevelopmentStage>,
-    /// The source's words for the kind to write.
-    pub kind_raw: Option<String>,
-    /// The source's words for the status to write.
-    pub status_raw: Option<String>,
-    /// The source's words for the lot-sales status to write.
-    pub lot_sales_status_raw: Option<String>,
-    /// ILIS's level of the complex in its tree to write: a count of complexes counts 0 or none.
-    pub hierarchy_level: Option<i16>,
-}
-
-/// What one upsert command did to the canonical table.
-///
-/// Reported by the write path rather than inferred afterwards from `version` or timestamps: a
-/// loader that counts inserts and updates by guessing would keep reporting whatever its guess was.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum UpsertIndustrialComplexEffect {
-    /// No row carried this official code, so one was created.
-    Inserted,
-    /// A row carried this official code and at least one canonical field changed.
-    Updated,
-    /// A row carried this official code and every canonical field already matched.
-    Unchanged,
-}
-
-/// One command's result: the stored complex and what the write actually did.
-#[derive(Clone, Debug)]
-pub struct UpsertIndustrialComplexOutcome {
-    /// Canonical complex as stored after the command.
-    pub complex: IndustrialComplex,
-    /// Effect the command had on the canonical table.
-    pub effect: UpsertIndustrialComplexEffect,
-}
-
 /// Read-only Catalog queries.
 #[async_trait]
 pub trait CatalogRepository: Send + Sync {
-    /// Lists canonical industrial complexes in stable Catalog order.
-    ///
-    /// Unbounded. The batch consumers that read the whole canonical table — the lakehouse
-    /// materialization job — need every row, so the bound belongs on the request-facing
-    /// [`Self::search_complexes`] rather than here.
-    ///
-    /// # Errors
-    /// Returns `CatalogError` when repository access fails.
-    async fn list_complexes(&self) -> Result<Vec<IndustrialComplex>, CatalogError>;
-
-    /// Serves one filtered, ordered page of canonical industrial complexes with its total.
-    ///
-    /// Separate from [`Self::list_complexes`] rather than a parameterized variant of it: the two
-    /// have different callers with different needs. A batch job that took a page would silently
-    /// process the first 20 rows, and a request handler that took the unbounded list would answer
-    /// with the whole table.
-    ///
-    /// # Errors
-    /// Returns `CatalogError` when repository access fails.
-    async fn search_complexes(
-        &self,
-        query: &ComplexSearchQuery,
-    ) -> Result<ComplexSearchResult<IndustrialComplex>, CatalogError>;
-
-    /// Every 시도 at least one live complex is in, ascending by code.
-    ///
-    /// # Errors
-    /// Returns `CatalogError` when repository access fails.
-    async fn complex_sido_facet(&self) -> Result<Vec<SidoFacetEntry>, CatalogError>;
-
-    /// Finds an industrial complex by id.
-    ///
-    /// # Errors
-    /// Returns `CatalogError` when repository access fails.
-    async fn find_complex(&self, id: ComplexId) -> Result<Option<IndustrialComplex>, CatalogError>;
-
     /// Loads the active strict v2 single-source runtime manifest, if enabled and published.
     ///
     /// # Errors
@@ -363,15 +227,6 @@ pub trait CatalogRepository: Send + Sync {
 /// Mutation boundary that writes Catalog state atomically.
 #[async_trait]
 pub trait CatalogUnitOfWork: Send + Sync {
-    /// Creates or updates industrial complexes by source-side official code in one transaction.
-    ///
-    /// # Errors
-    /// Returns `CatalogError` when uniqueness checks or persistence fail.
-    async fn upsert_complexes_by_official_code(
-        &self,
-        commands: &[UpsertIndustrialComplexCommand],
-    ) -> Result<Vec<UpsertIndustrialComplexOutcome>, CatalogError>;
-
     /// Compare-and-swap the normalized v2 runtime manifest pointer.
     ///
     /// The SQL function enforces completeness and monotonic generation in the same transaction

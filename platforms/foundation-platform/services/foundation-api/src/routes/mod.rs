@@ -95,7 +95,6 @@ fn request_span(request: &Request<Body>) -> tracing::Span {
 fn application_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
     Router::new()
         .merge(system_routes())
-        .merge(complex_catalog_routes())
         .merge(map_catalog_routes(state))
         .merge(lineage_review::routes(state))
         .merge(data_catalog::routes(state))
@@ -109,15 +108,6 @@ fn system_routes() -> Router<Arc<AppState>> {
             "/catalog/v1/pipeline-graph",
             get(pipeline_graph::get_pipeline_graph),
         )
-}
-
-fn complex_catalog_routes() -> Router<Arc<AppState>> {
-    Router::new()
-        .route(
-            "/catalog/v1/complexes",
-            get(catalog::complex_search::list_complexes),
-        )
-        .route("/catalog/v1/complexes/{id}", get(catalog::get_complex))
 }
 
 fn map_catalog_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
@@ -369,8 +359,6 @@ fn canonical_route_label(path: &str) -> String {
         ["healthz"] => "/healthz".to_owned(),
         ["readyz"] => "/readyz".to_owned(),
         ["catalog", "v1", "pipeline-graph"] => "/catalog/v1/pipeline-graph".to_owned(),
-        ["catalog", "v1", "complexes"] => "/catalog/v1/complexes".to_owned(),
-        ["catalog", "v1", "complexes", _] => "/catalog/v1/complexes/{id}".to_owned(),
         // Every by-PNU parcel read was retired, but requests still
         // arrive (old clients, scanners) and 404. Keep the PNU normalized so those 404s stay one
         // log label instead of one per PNU — this normalizer bounds cardinality, it does not route.

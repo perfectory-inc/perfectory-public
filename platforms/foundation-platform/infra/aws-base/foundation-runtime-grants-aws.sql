@@ -326,7 +326,7 @@ SELECT 'unfilled rows: ' || string_agg(format('%s=%s', c.oid::regclass, (xpath('
            ' ' ORDER BY c.oid::regclass::text) AS counted
 FROM pg_class c
 WHERE c.relkind = 'r' AND c.relnamespace::regnamespace::text = 'catalog'
-    AND c.relname IN ('industrial_complex_retired_id', 'schema_profile', 'vector_tile_patch');
+    AND c.relname IN ('schema_profile', 'vector_tile_patch');
 SELECT format('unfilled rows: releases=%s revisions=%s naming_a_boundary=%s units_naming_a_patch=%s',
     (SELECT count(*) FROM catalog.vector_tile_release),
     (SELECT count(*) FROM catalog.publication_revision),

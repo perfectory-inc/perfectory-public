@@ -200,8 +200,7 @@ fn versioned_columns(shape: &LakehouseTableContract) -> (Vec<LakehouseColumn>, b
 /// names it. The steward queue is read by the steward database through its handoff, which the
 /// queue's producer writes. The place-id release's registry and bridge are keyed by (unit, scope,
 /// id); its numbers are read by the parcel lane's index bake and, as the door of the place, by every
-/// table of the parcels. The industrial-complex profile is read whole by the canonical load and the
-/// profile and edge exports. The administrative and complex boundaries are read by their tile bakes
+/// table of the parcels. The industrial-complex profile is read whole by the edge export. The administrative and complex boundaries are read by their tile bakes
 /// and the map-edit fold lane. The search names are read by the search index's sync alone, the
 /// parcels' marker points by the listings' map, and the factories' industries by their file's sync.
 const VERSIONED_OUTSIDE_THE_LANES: &[&LakehouseTableContract] = &[

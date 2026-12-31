@@ -117,7 +117,7 @@ pub(crate) const COURT_AUCTION_BUILD: KindBuild = KindBuild {
 };
 
 /// The industrial-complex profiles: one partition, keyed by its complex (revision 2026-11-26). The
-/// canonical load and the profile export read its current rows.
+/// profile export reads its current rows.
 pub(crate) const COMPLEX_CATALOG_BUILD: KindBuild = KindBuild {
     table: "gold.industrial_complex_profile",
     job: "build-complex-catalog-versions",

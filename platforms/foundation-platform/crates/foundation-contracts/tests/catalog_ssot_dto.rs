@@ -1,9 +1,7 @@
 //! Contract tests for Catalog SSOT DTOs.
 
 use chrono::Utc;
-use foundation_contracts::catalog::{
-    BuildingResponse, IndustrialComplexGoldPointerResponse, IndustrialComplexResponse,
-};
+use foundation_contracts::catalog::BuildingResponse;
 use uuid::Uuid;
 
 #[test]
@@ -79,78 +77,5 @@ fn building_response_unstated_facts_serialise_as_nulls() -> Result<(), serde_jso
             "{field} must be present and null"
         );
     }
-    Ok(())
-}
-
-#[test]
-fn industrial_complex_response_embeds_thin_gold_pointer_contract() -> Result<(), serde_json::Error>
-{
-    let published_at = Utc::now();
-    let dto = IndustrialComplexResponse {
-        id: Uuid::nil(),
-        official_complex_code: "IC-0001".to_owned(),
-        name: "fixture complex".to_owned(),
-        kind: "general".to_owned(),
-        primary_bjdong_code: Some("1234567890".to_owned()),
-        area_m2: 1024,
-        sido_code: None,
-        sigungu_code: None,
-        address_text: None,
-        management_agency_name: None,
-        developer_name: None,
-        designated_date: None,
-        construction_start_date: None,
-        completion_date: None,
-        development_progress_percent: None,
-        lot_sales_status: None,
-        business_period_raw: None,
-        business_period_start_month: None,
-        business_period_end_month: None,
-        designation_basis_law_raw: None,
-        development_method_raw: None,
-        development_purpose_raw: None,
-        invited_industries_raw: None,
-        development_stage: None,
-        kind_raw: None,
-        status_raw: None,
-        lot_sales_status_raw: None,
-        version: 3,
-        updated_at: published_at,
-        archived_at: None,
-        gold_pointer: Some(IndustrialComplexGoldPointerResponse {
-            current_version: "gold-2026-05-18T00-00-00Z".to_owned(),
-            previous_version: Some("gold-2026-05-17T00-00-00Z".to_owned()),
-            profile_object_key: "gold/industrial-complex/profiles/0196e7e0-3c20-7000-8000-100000000002.json".to_owned(),
-            profile_url_template: "https://lakehouse.example.com/{object_key}".to_owned(),
-            spatial_locator_object_key: Some(
-                "gold/industrial-complex/spatial-locators/0196e7e0-3c20-7000-8000-100000000002.parquet".to_owned(),
-            ),
-            source_record_id: Uuid::nil(),
-            source_snapshot_id: "source-snapshot-1".to_owned(),
-            iceberg_snapshot_id: "iceberg-snapshot-1".to_owned(),
-            profile_row_count: 10,
-            profile_checksum_sha256:
-                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(),
-            published_at,
-        }),
-    };
-
-    let json = serde_json::to_value(dto)?;
-    let gold_pointer = &json["gold_pointer"];
-
-    assert_eq!(
-        gold_pointer["profile_object_key"].as_str(),
-        Some("gold/industrial-complex/profiles/0196e7e0-3c20-7000-8000-100000000002.json")
-    );
-    assert_eq!(
-        gold_pointer["spatial_locator_object_key"].as_str(),
-        Some(
-            "gold/industrial-complex/spatial-locators/0196e7e0-3c20-7000-8000-100000000002.parquet"
-        )
-    );
-    assert_eq!(gold_pointer["profile_row_count"].as_u64(), Some(10));
-    assert!(gold_pointer.get("raw_response").is_none());
-    assert!(gold_pointer.get("payload").is_none());
-    assert!(gold_pointer.get("url").is_none());
     Ok(())
 }
