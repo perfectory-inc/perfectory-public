@@ -83,11 +83,13 @@ locals {
     for app in jsondecode(file("${path.module}/../../../identity-platform/config/member-applications.v1.json")).applications :
     app.name => regex("^https://([^/]+)/", app.redirect_uris[0])[0]
   }
+  # The issuer's host, as every service reads it.
+  issuer_hostname = jsondecode(file("${path.module}/../../../identity-platform/config/identity-runtime-endpoints.contract.json")).public_issuer.host
   # Each front: one distribution on its public hostname, in its zone (the contract's, or for a
   # product's front its hostname's).
   fronts = {
     for name, front in local.contract.fronts : name => {
-      public_hostname = try(front.public_hostname, local.application_hostnames[front.application])
+      public_hostname = try(front.public_hostname, local.application_hostnames[front.application], { issuer = local.issuer_hostname }[front.identity])
       zone            = try(regex("[^.]+\\.[^.]+$", local.application_hostnames[front.application]), local.contract.zone)
       default_door    = front.default_door
       http            = try(front.http, "redirect-to-https")
@@ -485,7 +487,8 @@ import {
 
 # In gongzzang.app the exact name wins over the zone's wildcard, which serves another site.
 resource "cloudflare_dns_record" "front" {
-  for_each = local.fronts
+  # The issuer's name stays its tunnel's until the front is seen to answer as it does.
+  for_each = { for name, front in local.fronts : name => front if name != "accounts" }
   zone_id  = data.cloudflare_zone.served[each.value.zone].zone_id
   name     = each.value.public_hostname
   type     = "CNAME"

@@ -35,10 +35,11 @@ locals {
   }
   # The table goes into the module, not a binding: a JSON binding holds at most 5 KB (Workers limits, environment
   # variable size; Cloudflare 10054 at 6.7 kB, cloudflare-apply 50759153608, 2026-12-21), the script 64 MiB.
-  # The upload is one module: the shared rule of whose request it is goes in where the module imports it.
-  api_edge_source = replace(file("${path.module}/api-edge.mjs"),
-    "import { visitorAddress, visitorKey } from \"../../services/edge-worker/visitor-address.mjs\";",
-  file("${path.module}/../../services/edge-worker/visitor-address.mjs"))
+  # The upload is one module: the shared rule of whose request it is goes in where the module imports it (login-edge.mjs
+  # too, main.tf).
+  visitor_import      = "import { visitorAddress, visitorKey } from \"../../services/edge-worker/visitor-address.mjs\";"
+  visitor_source      = file("${path.module}/../../services/edge-worker/visitor-address.mjs")
+  api_edge_source     = replace(file("${path.module}/api-edge.mjs"), local.visitor_import, local.visitor_source)
   api_edge_routes_tag = "const ROUTES = [];"
   api_edge_keys_tag   = "const KEYS = {};"
   # The Seoul front (config/cdn-front-door.contract.json doors.api): CloudFront answers the public hostname and asks
