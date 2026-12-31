@@ -2,7 +2,8 @@
 //!
 //! A case is `tests/<case>/in/places.csv`, the standing places with the numbers each has had (the first is the one it
 //! shows, the last the one it was born under); `tests/<case>/in/<input>.csv`, the rows of an input by the name the
-//! folder's SQL reads it under, as its table holds them; `tests/<case>/expect.jsonl`, the rows the section gives; and
+//! folder's SQL reads it under, as its table holds them; `tests/<case>/expect.jsonl`, the rows the section gives, each
+//! with its `member` when a place has several; and
 //! `tests/<case>/empty.json`, how many places leave each field empty and why, when any does.
 
 use std::{
@@ -29,7 +30,7 @@ use crate::{
 const EDITION: &str = "synthetic__parcel-209906";
 const SIDO: &str = "99";
 
-/// The rows of a section by their place.
+/// The rows of a section by their key without the 동: the place, then its member.
 type Rows = BTreeMap<String, Value>;
 
 /// What a section's folder gives its tests.
@@ -193,14 +194,17 @@ impl Case {
         let lines = fs::read_to_string(self.path.join("expect.jsonl"))?;
         lines
             .lines()
-            .map(|line| by_place(serde_json::from_str(line)?))
+            .map(|line| by_key(serde_json::from_str(line)?))
             .collect()
     }
 }
 
-fn by_place(row: Value) -> anyhow::Result<(String, Value)> {
-    let place = row["place_id"].as_str().context("a row is a place's")?;
-    Ok((place.to_owned(), row))
+fn by_key(mut row: Value) -> anyhow::Result<(String, Value)> {
+    let fields = row.as_object_mut().context("a row has fields")?;
+    let place = fields.remove("place_id").context("a row is a place's")?;
+    let member = fields.remove("member").unwrap_or_else(|| json!(""));
+    let key = [place, member].map(|part| part.as_str().unwrap_or_default().to_owned());
+    Ok((key.concat(), row))
 }
 
 /// The rows `stage` writes of the loaded 시도, each value as its text, and how many places leave each field empty.
@@ -220,7 +224,7 @@ fn rows(
             sql_dir(&file)?
         ),
         |row| {
-            rows.extend([by_place(serde_json::from_str(&row)?)?]);
+            rows.extend([by_key(serde_json::from_str(&row)?)?]);
             Ok(())
         },
     )?;
@@ -311,11 +315,11 @@ fn a_section_changed_from_case_to_case_is_the_one_built_at_once() -> anyhow::Res
                 &|| before.put(&connection, &folder.inputs),
                 &|| now.put(&connection, &folder.inputs),
             )?;
-            for (place, row) in rows(stage, &connection, false)?.0 {
-                if row["value"].is_null() {
-                    held.remove(&place);
-                } else {
-                    held.insert(place, row);
+            // As the files' writer does: a row takes away all the key had, its members' too.
+            for (key, row) in rows(stage, &connection, false)?.0 {
+                held.retain(|other, _| !other.starts_with(&key));
+                if !row["value"].is_null() {
+                    held.insert(key, row);
                 }
             }
             let (built, _) = at_once(stage, &folder, now)?;
@@ -493,6 +497,10 @@ fn two_values_of_a_place_and_one_the_schema_does_not_say_are_refused() -> anyhow
             "unnest([['개인'], ['법인']])",
             Err("1 values more than places"),
         ),
+        (
+            "unnest(['1', '1']) AS member, unnest([['개인'], ['법인']])",
+            Err("1 values more than places"),
+        ),
     ] {
         let stage = read_by(DEFINITION, &connection, &format!("{value} AS value"))?;
         match (rows(&stage, &connection, true), told) {
@@ -505,6 +513,41 @@ fn two_values_of_a_place_and_one_the_schema_does_not_say_are_refused() -> anyhow
                 assert!(said.contains(why), "{value}: {said}");
             }
             (given, _) => anyhow::bail!("{value}: {given:?}"),
+        }
+    }
+    Ok(())
+}
+
+/// A document may be of less than a place. Of a changed place a row lies under its own key before its members', whoever
+/// they are now: what a member that is gone had goes with it.
+#[test]
+fn a_place_has_a_value_for_each_of_its_members() -> anyhow::Result<()> {
+    let connection = owned_by_two()?;
+    connection.execute_batch(
+        "CREATE TABLE targets AS SELECT 'owned' AS place_id, '9999910100' AS place_unit;",
+    )?;
+    let [one, other] = ["[\"개인\"]", "[\"법인\"]"];
+    for (members, whole, changed) in [
+        (
+            "'1', '2'",
+            json!({"owned1": one, "owned2": other}),
+            json!({"owned": null, "owned1": one, "owned2": other}),
+        ),
+        (
+            "NULL, '2'",
+            json!({"owned": one, "owned2": other}),
+            json!({"owned": one, "owned2": other}),
+        ),
+    ] {
+        let columns =
+            format!("unnest([{members}]) AS member, unnest([['개인'], ['법인']]) AS value");
+        let stage = read_by(DEFINITION, &connection, &columns)?;
+        for (is_whole, told) in [(true, whole), (false, changed)] {
+            let given = rows(&stage, &connection, is_whole)?.0.into_iter();
+            let given: BTreeMap<_, _> = given
+                .map(|(key, row)| (key, row["value"].clone()))
+                .collect();
+            assert_eq!(json!(given), told, "{members}");
         }
     }
     Ok(())
