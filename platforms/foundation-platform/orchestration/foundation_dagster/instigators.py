@@ -14,10 +14,9 @@ selection). Its definition says which of two it is by the function it calls:
 An alarm, an observer or a sweep starts no run and stays RUNNING."""
 
 from dagster import DefaultSensorStatus, FreshnessPolicy
-# The smallest interval of a cron, the bound Dagster's cron freshness policy holds its lower bound to.
-from dagster._utils.schedules import get_smallest_cron_interval
 
 from foundation_dagster import collect_lane
+from foundation_dagster.dagster_internals import get_smallest_cron_interval
 
 
 def default_status(platform, status=DefaultSensorStatus):
