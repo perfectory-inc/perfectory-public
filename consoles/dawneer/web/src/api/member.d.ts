@@ -1942,7 +1942,7 @@ export interface paths {
         };
         /**
          * 중개법인의 대화가 바뀔 때마다 오는 신호(`text/event-stream`). 신호와 뜻은 회원의 것(`GET /v1/stream`)과 같다.
-         *     다만 `conversation` 의 자료는 `{"conversation_id"}` 뿐이고, 신호가 오면 화면이 그 대화를 다시 읽는다. 직원이 읽은 것은 기록에 남기 때문이다. `typing` 도 회원의 것과 같다.
+         *     다만 `conversation` 의 자료에 `now` 가 없고, 신호가 오면 화면이 그 대화를 다시 읽는다. 직원이 읽은 것은 기록에 남기 때문이다. `read` 가 있으면 글은 그대로라 다시 읽지 않는다. `typing` 도 회원의 것과 같다.
          */
         get: operations["staffStream"];
         put?: never;
@@ -2017,8 +2017,8 @@ export interface paths {
          * @description `conversation`: 새 글, 읽음, 닫기, 차단처럼 한 대화가 바뀌었다. 자료는 `ConversationNews` 이고, 지금의 그 대화와 새 글이
          *     실려 있어 화면은 다시 읽지 않는다. 실려 있지 않으면 다시 읽는다. `typing`: 상대가 그 대화에
          *     글을 치고 있다. 자료는 `{"conversation_id"}` 이고 치는 동안 3초에 한 번까지 오며, 놓친 것은 다시 오지 않는다. 6초 동안 더 오지 않으면 화면이 지운다. `again`: 놓친 신호가 있을 수
-         *     있으니 목록과 연 대화를 다시 읽는다. `still`: 여기까지 놓친 것이 없다. 이을 때마다 `again` 이나 `still` 하나가 먼저 오고,
-         *     그 뒤로 `still` 이 15초마다 온다. 5분마다 `over` 가 오고 서버가 끊는다. 화면은 바로 다시 잇는다. `over` 없이 끊기면 여러
+         *     있으니 목록과 연 대화를 다시 읽는다. `still`: 여기까지 놓친 것이 없다. 이을 때마다 `still` 이나 `again` 하나, 또는
+         *     놓친 대화마다 `conversation` 하나가 먼저 오고, 그 뒤로 `still` 이 15초마다 온다. 5분마다 `over` 가 오고 서버가 끊는다. 화면은 바로 다시 잇는다. `over` 없이 끊기면 여러
          *     화면이 함께 끊긴 것일 수 있으니 저마다 다른 때에 잇는다.
          */
         get: operations["openStream"];
@@ -2535,6 +2535,8 @@ export interface components {
             conversation_id: string;
             /** @description 그 대화를 지금 읽은 것. 회원의 신호에만 있고, 읽지 못했으면 없다. 없으면 화면이 다시 읽는다. */
             now?: components["schemas"]["ConversationNow"];
+            /** @description 글은 그대로이고 한쪽이 읽은 곳만 바뀌었다. 직원의 신호에만 있다. 있으면 화면은 글을 다시 읽지 않는다. */
+            read?: components["schemas"]["ReadNews"];
         };
         /** @description 바뀐 대화를 지금 읽은 것. 열린 화면은 이것으로 가진 값을 고치고, 다시 읽지 않는다. */
         ConversationNow: {
@@ -4415,6 +4417,16 @@ export interface components {
          * @enum {string}
          */
         ProposalState: "with_agent" | "sent" | "ended";
+        /** @description 한쪽이 읽은 곳. */
+        ReadNews: {
+            /** @description 중개법인 쪽이 읽었다. 아니면 상대가 읽었다. */
+            mine: boolean;
+            /**
+             * Format: int32
+             * @description 여기까지 읽었다.
+             */
+            number: number;
+        };
         /** @description 여기까지 읽었다. */
         ReadUpTo: {
             /**
@@ -11346,8 +11358,10 @@ export interface operations {
     staffStream: {
         parameters: {
             query?: {
-                /** @description 마지막으로 받은 신호의 `id`. 그 뒤로 바뀐 대화가 없으면 `again` 대신 `still` 이 먼저 온다. */
+                /** @description 마지막으로 받은 신호의 `id`. 그 뒤로 바뀐 대화가 없으면 `still` 이, 있으면 그 대화들의 `conversation` 이 먼저 온다. 알 수 없거나 너무 많으면 `again` 이 온다. */
                 last_event_id?: string;
+                /** @description 아직 받은 신호가 없는 화면이 가진 것 가운데 가장 오래된 것을 읽은 지 몇 밀리초 지났나. 그때까지 들은 화면으로 친다. */
+                read_ms_ago?: number;
             };
             header?: never;
             path?: never;
@@ -11566,8 +11580,10 @@ export interface operations {
     openStream: {
         parameters: {
             query?: {
-                /** @description 마지막으로 받은 신호의 `id`. 그 뒤로 바뀐 대화가 없으면 `again` 대신 `still` 이 먼저 온다. */
+                /** @description 마지막으로 받은 신호의 `id`. 그 뒤로 바뀐 대화가 없으면 `still` 이, 있으면 그 대화들의 `conversation` 이 먼저 온다. 알 수 없거나 너무 많으면 `again` 이 온다. */
                 last_event_id?: string;
+                /** @description 아직 받은 신호가 없는 화면이 가진 것 가운데 가장 오래된 것을 읽은 지 몇 밀리초 지났나. 그때까지 들은 화면으로 친다. */
+                read_ms_ago?: number;
             };
             header?: never;
             path?: never;
