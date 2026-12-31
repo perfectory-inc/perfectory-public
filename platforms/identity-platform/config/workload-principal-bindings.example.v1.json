@@ -1,9 +1,0 @@
-{
-  "schema_version": "identity.workload-principal-bindings.v1",
-  "bindings": [
-    {
-      "service_slug": "dawneer-web",
-      "zitadel_subject": "REPLACE_WITH_ZITADEL_SUBJECT_DAWNEER_WEB"
-    }
-  ]
-}

@@ -1,4 +1,4 @@
-# Each area verifies the identity platform's JWTs in one place, on jsonwebtoken's `JwkSet` (Rust) or jose's
+# Each area verifies the login server's JWTs in one place, on jsonwebtoken's `JwkSet` (Rust) or jose's
 # `createRemoteJWKSet` (TypeScript): a key set is used for 300 s, a `kid` it lacks fetches it again at most once in 30 s,
 # and concurrent requests wait for one fetch. Areas share no crate, so each holds one copy.
 #
@@ -20,7 +20,6 @@ rules:
       exclude:
         # The verifiers.
         - /**/crates/technical/foundation-identity-token/src/lib.rs
-        - /**/crates/identity-oidc-keys/src/lib.rs
         - /**/crates/product-identity-infrastructure/src/jwks_cache.rs
         - /**/packages/web-session/issuer.ts
         - "**/tests/**"

@@ -1,23 +1,29 @@
 //! The staff console's own server: the industrial complexes, the data catalog, the audit record, the map edits, the
-//! lineage reviews and the lanes. Every route asks for a role; it listens on its task's loopback, where the console is.
+//! lineage reviews, the lanes and the staff's own accounts. Every route asks for a role; it listens on its task's loopback, where the console is.
 
 use std::{sync::Arc, time::Duration};
 
 use anyhow::{anyhow, Context as _};
 use foundation_identity_token::IdentityTokenVerifier;
-use foundation_shared_kernel::settings::{names, non_blank};
+use foundation_shared_kernel::{
+    panics::in_background,
+    settings::{names, non_blank},
+};
 use service_shell::Identities;
 use sqlx::postgres::PgPoolOptions;
 
 mod map_edit_http_store;
 mod release;
+mod roles;
 mod routes;
-mod staff_rights_audit;
+mod staff_accounts;
 mod state;
 
 pub use routes::{
     catalog_openapi_document, data_catalog_openapi_document, lineage_review_openapi_document,
+    staff_accounts_openapi_document,
 };
+pub use staff_accounts::StaffAccountsSettings;
 pub use state::DATA_STATUS_SQL;
 
 /// Every migration this binary was built with, embedded at compile time, for `foundation-migrate` to apply.
@@ -62,12 +68,9 @@ pub struct StaffApiSettings {
     /// The job list the release ships, when it is not the build tree's.
     #[arg(long = "scheduled-jobs", env = names::SCHEDULED_JOBS_PATH, value_parser = non_blank)]
     pub scheduled_jobs: Option<String>,
-    /// The identity service, whose record of staff rights goes into the audit chain.
-    #[arg(long = "identity-api", env = "IDENTITY_API_BASE_URL", value_parser = non_blank)]
-    pub identity_api: Option<String>,
-    /// The secret the identity service knows that record's reader by; without it the record is not read.
-    #[arg(long = "identity-audit-reader", env = "IDENTITY_AUDIT_READER", hide_env_values = true, value_parser = non_blank, requires = "identity_api")]
-    pub identity_audit_reader: Option<String>,
+    /// The staff's accounts and the one key to them.
+    #[command(flatten)]
+    pub staff_accounts: StaffAccountsSettings,
 }
 
 /// Serves until the process is asked to stop.
@@ -91,20 +94,18 @@ pub async fn serve(settings: StaffApiSettings) -> anyhow::Result<()> {
         .connect(&settings.database_url)
         .await
         .context("the database does not connect")?;
-    let mut state = state::AppState::new(pool, release);
+    let staff_accounts = Arc::new(staff_accounts::StaffAccounts::new(
+        &settings.staff_accounts,
+        &settings.oidc_issuer,
+        &settings.staff_audience,
+        pool.clone(),
+    )?);
+    in_background(Arc::clone(&staff_accounts).look_daily());
+    let mut state = state::AppState::new(pool, release, staff_accounts);
     if let (Some(gateway), Some(token)) = (settings.map_edit_gateway, settings.map_edit_write_token)
     {
         let store = map_edit_http_store::HttpMapEditStore::new(&gateway, token)?;
         state = state.with_map_edit_store(Arc::new(store));
-    }
-    if let (Some(identity), Some(secret)) = (settings.identity_api, settings.identity_audit_reader)
-    {
-        let rights = staff_rights_audit::StaffRightsAudit::new(
-            &identity,
-            secret,
-            state.audit_events.clone(),
-        )?;
-        foundation_shared_kernel::panics::in_background(rights.run());
     }
     let identities = Identities {
         staff_tokens: Some(Arc::new(staff)),
@@ -125,6 +126,8 @@ mod tests {
             "--database-url=postgres://localhost/synthetic",
             "--oidc-issuer=https://issuer.example.test",
             "--staff-audience=synthetic",
+            "--zitadel-internal-url=http://identity.example.test",
+            "--staff-directory={}",
         ];
         let matches = StaffApiSettings::augment_args(Command::new("foundation-api"))
             .try_get_matches_from(needed.iter().chain(given))?;
