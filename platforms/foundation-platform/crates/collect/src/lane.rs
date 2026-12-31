@@ -34,8 +34,8 @@ use crate::{
 
 /// The settings of the engine's commands: `FOUNDATION_PLATFORM_COLLECT_<name>`.
 const PREFIX: &str = "FOUNDATION_PLATFORM_COLLECT";
-/// What a release the provider no longer lists reports.
-const UNLISTED: &str = "the provider no longer lists the release";
+/// The status of a release the provider no longer lists: no run can receive it, so its partition is dropped (lanes.py).
+const UNLISTED: &str = "unlisted";
 
 /// One listed file and the dataset that lists it.
 #[derive(Clone, Copy)]
@@ -237,7 +237,7 @@ pub async fn files(agent: Option<&dyn Agent>) -> anyhow::Result<()> {
     };
     let mut report: BTreeMap<String, JsonValue> = wanted
         .into_iter()
-        .map(|release| (release, json!({"status": "failed", "error": UNLISTED})))
+        .map(|release| (release, json!({"status": UNLISTED})))
         .collect();
     let mut sources = BTreeSet::new();
     for shelf in &shelves {
