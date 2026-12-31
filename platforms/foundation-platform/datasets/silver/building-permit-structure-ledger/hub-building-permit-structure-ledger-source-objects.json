@@ -124,25 +124,6 @@
     },
     "export": "export-building-permit-structure-ledger-silver-handoff",
     "compare": {
-      "content_columns": [
-        "land_category_code",
-        "land_category_name",
-        "zone_code",
-        "district_code",
-        "precinct_code",
-        "zone_name",
-        "district_name",
-        "precinct_name",
-        "facility_kind_code",
-        "facility_kind_name",
-        "structure_code",
-        "structure_name",
-        "length",
-        "height",
-        "area_m2",
-        "building_coverage_ratio",
-        "pnu"
-      ],
       "bucket_prefix_length": 0
     }
   }

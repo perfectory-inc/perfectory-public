@@ -163,9 +163,7 @@ fn loaded(
         refresh["table"].as_str().context("the lane's table")?,
     )
     .context("a table with a contract")?;
-    let content: Vec<String> =
-        serde_json::from_value(refresh["compare"]["content_columns"].clone())?;
-    let rule = CompareRule::of(table, &content)?;
+    let rule = CompareRule::of(table)?;
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
     let mut left = Vec::new();

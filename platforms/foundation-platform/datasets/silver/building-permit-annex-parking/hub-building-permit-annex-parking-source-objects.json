@@ -69,12 +69,6 @@
     },
     "export": "export-building-permit-annex-parking-silver-handoff",
     "compare": {
-      "content_columns": [
-        "land_category_code",
-        "land_category_name",
-        "related_jibun_name",
-        "pnu"
-      ],
       "bucket_prefix_length": 0
     }
   }

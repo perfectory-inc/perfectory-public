@@ -108,26 +108,6 @@
     },
     "export": "export-building-permit-floor-overview-silver-handoff",
     "compare": {
-      "content_columns": [
-        "building_mgmt_key",
-        "permit_mgmt_key",
-        "sigungu_cd",
-        "bjdong_cd",
-        "san_gubun",
-        "bonbeon",
-        "bubeon",
-        "structure_code",
-        "structure_name",
-        "main_purpose_code",
-        "main_purpose_name",
-        "floor_no",
-        "floor_area_m2",
-        "floor_kind_code",
-        "floor_kind_name",
-        "arch_kind_code",
-        "arch_kind_name",
-        "pnu"
-      ],
       "bucket_prefix_length": 2
     }
   }

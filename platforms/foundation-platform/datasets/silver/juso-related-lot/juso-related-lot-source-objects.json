@@ -21,9 +21,6 @@
     },
     "export": "export-juso-related-lot-silver-handoff",
     "compare": {
-      "content_columns": [
-        "sigungu_code"
-      ],
       "bucket_prefix_length": 2
     }
   }

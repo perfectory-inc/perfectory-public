@@ -471,9 +471,9 @@ struct Block {
     export: String,
     #[serde(default)]
     export_chunk_rows: Option<u32>,
-    /// What a row's content is: every lane compares its release with the table's current rows and
-    /// appends only the changed keys and the vanished keys' removal markers (the last lane that
-    /// appended its release whole, the prices, compares since 2026-12).
+    /// How the release is compared: every lane compares its release with the table's current rows and
+    /// appends only the changed keys and the vanished keys' removal markers. What a row's content is,
+    /// the table's contract says (`LakehouseTableContract::content_columns`).
     compare: CompareBlock,
     /// `object`: every Bronze object is a release of its own (월별 에너지: one usage month each,
     /// a later ledger month may publish an earlier usage month again). Absent:
@@ -485,9 +485,6 @@ struct Block {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CompareBlock {
-    /// The columns a row's content is: never one the load writes (`data_reference_date` changes on
-    /// every row of every release and made each row look changed).
-    content_columns: Vec<String>,
     /// How many leading characters of the key's first column name a compare bucket: each
     /// bucket is compared and committed alone, so a run that runs out of time resumes at the
     /// next one. 0 compares the release in one piece.
@@ -549,8 +546,6 @@ pub(in crate::remote_lakehouse_job) struct LaneContract {
     pub handoff_prefix: Option<String>,
     /// How a land lane finds its release in the ledger and names its handoffs.
     pub land: Option<LandRule>,
-    /// The columns the compare reads as a row's content.
-    pub compare_content: Vec<String>,
     /// The compare's bucket width (`CompareBlock::bucket_prefix_length`); 0 compares in one piece.
     pub compare_bucket_prefix_length: u32,
     /// The compare reads only the buckets the release holds (`CompareBlock::bucket_scope`).
@@ -732,7 +727,6 @@ impl LaneContract {
                 "a land lane's release is its vintage's regions, not one object"
             );
             let (
-                compare_content,
                 compare_bucket_prefix_length,
                 compare_release_buckets_only,
                 compare_release_scope,
@@ -747,7 +741,6 @@ impl LaneContract {
                 export_chunk_rows: None,
                 handoff_prefix: Some(rule.handoff_prefix.clone()),
                 land: Some(rule),
-                compare_content,
                 compare_bucket_prefix_length,
                 compare_release_buckets_only,
                 compare_release_scope,
@@ -763,7 +756,6 @@ impl LaneContract {
             "a hub lane reads roles from the ledger month, not land member names"
         );
         let (
-            compare_content,
             compare_bucket_prefix_length,
             compare_release_buckets_only,
             compare_release_scope,
@@ -819,7 +811,6 @@ impl LaneContract {
             export_chunk_rows: block.export_chunk_rows,
             handoff_prefix,
             land: None,
-            compare_content,
             compare_bucket_prefix_length,
             compare_release_buckets_only,
             compare_release_scope,
@@ -829,7 +820,7 @@ impl LaneContract {
     }
 }
 
-type CheckedCompare = (Vec<String>, u32, bool, Option<String>, Option<String>);
+type CheckedCompare = (u32, bool, Option<String>, Option<String>);
 
 fn checked_compare_block(table: &str, compare: CompareBlock) -> anyhow::Result<CheckedCompare> {
     let release_buckets_only = match compare.bucket_scope.as_deref() {
@@ -843,9 +834,9 @@ fn checked_compare_block(table: &str, compare: CompareBlock) -> anyhow::Result<C
         "{table}: compare.bucket_prefix_length {} is wider than any key it buckets",
         compare.bucket_prefix_length
     );
+    let contract = lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(table)
+        .with_context(|| format!("{table} has no lakehouse contract"))?;
     if let Some(scope) = compare.release_scope.as_deref() {
-        let contract = lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(table)
-            .with_context(|| format!("{table} has no lakehouse contract"))?;
         ensure!(
             !release_buckets_only
                 && contract
@@ -854,13 +845,11 @@ fn checked_compare_block(table: &str, compare: CompareBlock) -> anyhow::Result<C
             "{table}: compare.release_scope {scope:?} is a key column of a table ordered by an edition, without bucket_scope"
         );
     }
-    let content = checked_compare(table, compare.content_columns)?;
     let tolerance = compare
         .geometry_tolerance
-        .map(|tolerance| checked_tolerance(table, &content, &tolerance))
+        .map(|tolerance| checked_tolerance(contract, &tolerance))
         .transpose()?;
     Ok((
-        content,
         compare.bucket_prefix_length,
         release_buckets_only,
         compare.release_scope,
@@ -871,12 +860,11 @@ fn checked_compare_block(table: &str, compare: CompareBlock) -> anyhow::Result<C
 /// A tolerance above 0 and at most 1 m, with a measured reason, over a geometry column of the
 /// table outside the content whose checksum is a content column; as `GEOMETRY,CHECKSUM,METRES`.
 fn checked_tolerance(
-    table: &str,
-    content: &[String],
+    contract: &lakehouse_domain::LakehouseTableContract,
     tolerance: &GeometryToleranceBlock,
 ) -> anyhow::Result<String> {
-    let contract = lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(table)
-        .with_context(|| format!("{table} has no lakehouse contract"))?;
+    let table = contract.table_name;
+    let content = contract.content_columns();
     let GeometryToleranceBlock {
         geometry_column: geometry,
         checksum_column: checksum,
@@ -892,34 +880,10 @@ fn checked_tolerance(
         "{table}: compare.geometry_tolerance states the measurement it rests on (reason)"
     );
     ensure!(
-        content.contains(checksum)
-            && !content.contains(geometry)
+        content.contains(&checksum.as_str())
+            && !content.contains(&geometry.as_str())
             && contract.columns.iter().any(|c| c.name == geometry.as_str()),
         "{table}: compare.geometry_tolerance compares {geometry}, a column outside the content,          when {checksum}, a content column, is the only difference"
     );
     Ok(format!("{geometry},{checksum},{metres}"))
-}
-
-/// Content columns a lane may compare: its table's own, the table marks vanished keys, and none is
-/// part of the key (the compare job refuses the load's own columns as well).
-fn checked_compare(table: &str, content: Vec<String>) -> anyhow::Result<Vec<String>> {
-    let contract = lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(table)
-        .with_context(|| format!("{table} has no lakehouse contract"))?;
-    let latest = contract
-        .current_row_latest()
-        .filter(|latest| latest.removal_column.is_some())
-        .with_context(|| {
-            format!(
-                "{table} must mark vanished keys (current_row_latest.removal_column) to compare"
-            )
-        })?;
-    ensure!(!content.is_empty(), "compare.content_columns lists nothing");
-    for column in &content {
-        ensure!(
-            contract.columns.iter().any(|c| c.name == column)
-                && !latest.key.contains(&column.as_str()),
-            "compare.content_columns names {column}, which is not a non-key column of {table}"
-        );
-    }
-    Ok(content)
 }

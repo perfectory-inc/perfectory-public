@@ -26,12 +26,6 @@ fn contract() -> anyhow::Result<&'static LakehouseTableContract> {
         .context("the land use plan table")
 }
 
-fn content() -> Vec<String> {
-    ["zone_code", "zone_name", "remark"]
-        .map(str::to_owned)
-        .to_vec()
-}
-
 /// `name` holding `rows` (the key, a zone code, a remark, the edition, epoch seconds, the row
 /// state), every other column of the table one fixed text.
 fn table(stage: &DuckDbParquetStage, name: &str, rows: &str) -> anyhow::Result<()> {
@@ -67,7 +61,7 @@ fn a_release_s_account_keeps_every_row_of_a_key_its_commit_keeps() -> anyhow::Re
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
     let contract = contract()?;
-    let rule = CompareRule::of(contract, &content())?;
+    let rule = CompareRule::of(contract)?;
     table(
         &stage,
         "release",
@@ -95,7 +89,7 @@ fn a_bucket_appends_the_changed_keys_rows_and_one_marker_per_vanished_key() -> a
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
     let contract = contract()?;
-    let rule = CompareRule::of(contract, &content())?;
+    let rule = CompareRule::of(contract)?;
     assert_eq!(rule.key, ["pnu"]);
     assert_eq!(rule.edition_column, Some("source_snapshot_id"));
     // main: edition e0 then e1.
@@ -219,7 +213,7 @@ fn an_edition_set_between_held_ones_leaves_each_edition_as_loaded_in_order() -> 
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
     let contract = contract()?;
-    let rule = CompareRule::of(contract, &content())?;
+    let rule = CompareRule::of(contract)?;
     let latest = contract.current_row_latest().context("versions per key")?;
     let run = |sql: &str| stage.connection().execute_batch(sql);
     let count = |sql: &str| -> anyhow::Result<i64> {
@@ -344,7 +338,7 @@ fn an_older_edition_that_would_move_a_current_row_is_refused() -> anyhow::Result
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
     let contract = contract()?;
-    let rule = CompareRule::of(contract, &content())?;
+    let rule = CompareRule::of(contract)?;
     let row = |edition: &str, zone: &str| {
         format!("('9999910100100010000', '{zone}', 'r', '{edition}', 1, NULL)")
     };
@@ -395,7 +389,7 @@ fn a_release_without_an_edition_is_refused_where_the_table_is_ordered_by_one() -
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
     let contract = contract()?;
-    let rule = CompareRule::of(contract, &content())?;
+    let rule = CompareRule::of(contract)?;
     table(
         &stage,
         "main_rows",
@@ -419,23 +413,13 @@ fn a_release_without_an_edition_is_refused_where_the_table_is_ordered_by_one() -
     Ok(())
 }
 
+/// A table of events keeps no newest row per key: there is nothing to compare with.
 #[test]
-fn the_rule_refuses_content_that_is_a_key_a_load_column_or_no_column() -> anyhow::Result<()> {
-    let contract = contract()?;
-    for broken in [
-        vec![],
-        vec!["pnu".to_owned()],
-        vec!["zone_code".to_owned(), "ingested_at_utc".to_owned()],
-        vec!["zone_code".to_owned(), "row_state".to_owned()],
-        vec!["no_such_column".to_owned()],
-    ] {
-        assert!(CompareRule::of(contract, &broken).is_err(), "{broken:?}");
-    }
-    // A table of events keeps no newest row per key: there is nothing to compare with.
+fn a_table_of_events_has_no_rule() -> anyhow::Result<()> {
     let events =
         industrial_complex_lakehouse_contract_by_table_name("silver.parcel_number_change_history")
             .context("the history table")?;
-    assert!(CompareRule::of(events, &["old_pnu".to_owned()]).is_err());
+    assert!(CompareRule::of(events).is_err());
     Ok(())
 }
 
@@ -443,7 +427,7 @@ fn the_rule_refuses_content_that_is_a_key_a_load_column_or_no_column() -> anyhow
 fn buckets_are_the_key_prefixes_either_side_holds_and_no_value_is_in_two() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
-    let rule = CompareRule::of(contract()?, &content())?;
+    let rule = CompareRule::of(contract()?)?;
     stage.connection().execute_batch(
         "CREATE TABLE left_side AS SELECT * FROM (VALUES ('9912'), ('9911'), (NULL), ('9')) t(pnu);
          CREATE TABLE right_side AS SELECT * FROM (VALUES ('9813'), ('9911')) t(pnu);",
@@ -606,7 +590,7 @@ fn a_table_ordered_by_an_instant_edition_gets_the_releases_instant_on_every_row(
     let stage = DuckDbParquetStage::open(directory.path())?;
     let contract =
         industrial_complex_lakehouse_contract_by_table_name(TITLES.as_str()).context("titles")?;
-    let rule = CompareRule::of(contract, &["dong_name_raw".to_owned()])?;
+    let rule = CompareRule::of(contract)?;
     assert_eq!(rule.edition_column, Some("valid_from_utc"));
     // 2099-01-01 holds A and B; the 2099-02-01 release changes A and has no B.
     let main = titles(
@@ -827,7 +811,7 @@ fn a_release_that_shortens_too_many_histories_is_refused_and_rewritten_records_a
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
     let contract = apartment_prices()?;
-    let rule = CompareRule::of(contract, &["pnu", "price_won"].map(str::to_owned))?;
+    let rule = CompareRule::of(contract)?;
     assert_eq!(rule.key, ["mgmt_key", "base_date"]);
     // Two compare buckets of 1,000 units with two records each.
     let held = "SELECT p || '-' || i, d, 100, '209901' FROM (VALUES ('98'), ('99')) a(p), \
@@ -973,13 +957,7 @@ fn a_geometry_moved_within_the_tolerance_is_not_a_change() -> anyhow::Result<()>
     let stage = DuckDbParquetStage::open(directory.path())?;
     let contract =
         industrial_complex_lakehouse_contract_by_table_name(ZONES.as_str()).context("zones")?;
-    let rule = CompareRule::of(
-        contract,
-        &[
-            "zone_name".to_owned(),
-            "geometry_checksum_sha256".to_owned(),
-        ],
-    )?;
+    let rule = CompareRule::of(contract)?;
     let tolerance =
         GeometryTolerance::parse("geometry_wkb,geometry_checksum_sha256,0.1", contract, &rule)?;
     // Planted: a tolerance nobody would measure, and one over a content column.
@@ -1101,7 +1079,7 @@ fn equal_rows_already_held_change_their_key_once() -> anyhow::Result<()> {
         .path()
         .join("folded.parquet");
     let contract = contract()?;
-    let rule = CompareRule::of(contract, &content())?;
+    let rule = CompareRule::of(contract)?;
     let twice = |edition: &str, secs: i64| {
         format!(
             "('9999910100100010000', 'a1', 'r', '{edition}', {secs}, NULL),

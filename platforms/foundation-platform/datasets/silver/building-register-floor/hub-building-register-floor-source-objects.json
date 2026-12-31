@@ -14,25 +14,6 @@
     "export": "export-building-register-floor-silver-handoff",
     "export_chunk_rows": 250000,
     "compare": {
-      "content_columns": [
-        "floor_type_code_raw",
-        "floor_type_name_raw",
-        "floor_number_raw",
-        "floor_label_raw",
-        "structure_code_raw",
-        "structure_name_raw",
-        "structure_detail_raw",
-        "usage_code_raw",
-        "usage_name_raw",
-        "usage_detail_raw",
-        "area_m2",
-        "area_m2_raw",
-        "area_excluded_raw",
-        "main_or_annex_name_raw",
-        "floor_kind",
-        "floor_number",
-        "floor_index"
-      ],
       "bucket_prefix_length": 2
     }
   }
