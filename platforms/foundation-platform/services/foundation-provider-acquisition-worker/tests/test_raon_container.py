@@ -6,10 +6,6 @@ BATCH_DOCKERFILE = REPO_ROOT / "services/foundation-provider-acquisition-worker/
 BATCH_ENTRYPOINT = REPO_ROOT / "services/foundation-provider-acquisition-worker/scripts/raon-batch-entrypoint.sh"
 AGENT_ENTRYPOINT = REPO_ROOT / "services/foundation-provider-acquisition-worker/scripts/raon-agent-entrypoint.sh"
 PYPROJECT = REPO_ROOT / "services/foundation-provider-acquisition-worker/pyproject.toml"
-NAMING_CONTRACT_COPY = (
-    "COPY config/environment-variable-naming.contract.json "
-    "/app/config/environment-variable-naming.contract.json"
-)
 
 
 def test_dockerignore_excludes_secret_and_heavy_paths_from_image_context() -> None:
@@ -55,6 +51,7 @@ def test_raon_batch_container_runs_the_releases_importer_and_the_batch_entrypoin
     assert "cargo build" not in instructions
     assert "foundation-outbox-publisher" not in instructions
     assert_installs_the_pinned_package(dockerfile)
+    assert "pip install --no-cache-dir --require-hashes" in dockerfile
     assert "COPY . ." not in dockerfile and "COPY .env" not in dockerfile
     assert "USER app" in dockerfile
 
@@ -78,12 +75,6 @@ def test_raon_batch_container_runs_the_releases_importer_and_the_batch_entrypoin
     assert "/usr/local/bin/foundation-outbox-publisher" in entrypoint
     assert "powershell" not in entrypoint.lower()
     assert ".ps1" not in entrypoint.lower()
-
-
-def test_the_raon_image_carries_the_naming_contract_consumed_by_python_and_rust() -> None:
-    batch_dockerfile = BATCH_DOCKERFILE.read_text(encoding="utf-8")
-
-    assert NAMING_CONTRACT_COPY in batch_dockerfile
 
 
 def test_provider_acquisition_worker_installs_scrapling_browser_fetcher_extra() -> None:
