@@ -75,6 +75,9 @@ use vault::Vault;
 
 pub use refusal::Reason;
 
+/// What this service says of itself: whom it calls.
+pub(crate) const SERVICE: &str = include_str!("../service.json");
+
 /// What a handler answers: JSON, or the refusal.
 type Answer<T = Json<Value>> = Result<T, Problem>;
 
