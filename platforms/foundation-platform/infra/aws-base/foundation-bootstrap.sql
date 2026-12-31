@@ -19,6 +19,7 @@
 \getenv audit_importer_password AUDIT_IMPORTER_PASSWORD
 \getenv dawneer_session_password DAWNEER_SESSION_PASSWORD
 \getenv operator_requests_password OPERATOR_REQUESTS_PASSWORD
+\getenv reader_password READER_PASSWORD
 \getenv staff_password STAFF_PASSWORD
 \getenv listing_password LISTING_PASSWORD
 \getenv member_password MEMBER_PASSWORD
@@ -42,6 +43,12 @@ SELECT 'CREATE ROLE foundation_api'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_api') \gexec
 ALTER ROLE foundation_api WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
 SELECT pg_temp.set_password('foundation_api', $1) \bind :runtime_password \g
+
+-- The loads' role, which reads what the collectors landed (contract database.foundation.reader_username).
+SELECT 'CREATE ROLE foundation_reader'
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_reader') \gexec
+ALTER ROLE foundation_reader WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
+SELECT pg_temp.set_password('foundation_reader', $1) \bind :reader_password \g
 
 -- The publisher role: AWS only. The runtime role's rights through its
 -- membership (inheriting: the grant's own option, the role itself stays NOINHERIT as finalize checks), and alone
@@ -157,7 +164,7 @@ GRANT dawneer_session TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
 -- migrations and the runtime make temporary tables (20261015090000 does), so TEMPORARY too.
 REVOKE CONNECT, TEMPORARY ON DATABASE :"db_name" FROM PUBLIC;
 GRANT CONNECT, TEMPORARY ON DATABASE :"db_name" TO foundation_migrator, foundation_api, foundation_audit_importer,
-    foundation_publisher, foundation_staff, foundation_broker_roster;
+    foundation_reader, foundation_publisher, foundation_staff, foundation_broker_roster;
 GRANT CONNECT ON DATABASE :"db_name" TO foundation_operator_requests;
 GRANT CONNECT ON DATABASE :"db_name" TO foundation_listing;
 GRANT CONNECT ON DATABASE :"db_name" TO foundation_member;

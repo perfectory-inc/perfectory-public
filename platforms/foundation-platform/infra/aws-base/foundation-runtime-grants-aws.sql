@@ -15,11 +15,11 @@ BEGIN;
 REVOKE ALL ON ALL TABLES IN SCHEMA member, listing FROM foundation_api, foundation_audit_importer,
     foundation_broker_roster, foundation_listing, foundation_listing_eraser, foundation_listing_holder,
     foundation_listing_import, foundation_member, foundation_member_erase, foundation_member_import,
-    foundation_operator_requests, foundation_publisher, foundation_staff;
+    foundation_operator_requests, foundation_publisher, foundation_reader, foundation_staff;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA member, listing FROM foundation_api, foundation_audit_importer,
     foundation_broker_roster, foundation_listing, foundation_listing_eraser, foundation_listing_holder,
     foundation_listing_import, foundation_member, foundation_member_erase, foundation_member_import,
-    foundation_operator_requests, foundation_publisher, foundation_staff;
+    foundation_operator_requests, foundation_publisher, foundation_reader, foundation_staff;
 REVOKE ALL ON SCHEMA member, listing FROM foundation_api;
 
 GRANT INSERT ON TABLE catalog.publication_revision TO foundation_publisher;

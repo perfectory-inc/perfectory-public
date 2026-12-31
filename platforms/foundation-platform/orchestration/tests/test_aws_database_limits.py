@@ -18,6 +18,7 @@ LOADS = "a load or a daily job: one task that ends by itself, with statements lo
 WITHOUT = {
     "app_user": LOADS,  # Dagster and its run tasks (database-bootstrap.sql's psql variable)
     "foundation_api": LOADS,  # the lanes' runtime login on AWS; the staff API logs in as foundation_staff
+    "foundation_reader": LOADS,
     "foundation_publisher": LOADS,
     "foundation_audit_importer": LOADS,
     "foundation_operator_requests": LOADS,
