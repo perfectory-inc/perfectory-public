@@ -1376,6 +1376,12 @@ class TheEdgeRoles(unittest.TestCase):
         self.assertNotIn("aws_kms_key", aws_stack.stack(CI_STACK)["resource"])
         self.assertEqual(body("data.aws_kms_alias.edge_state", CI_STACK)["name"], "${local.ci.cloudflare.state_key_alias}")
         self.assertEqual(body("aws_kms_alias.edge_state", ROOT_STACK)["name"], "${local.ci.cloudflare.state_key_alias}")
+        # A missing state is refused (403), never read as empty: that takes the bucket's ListBucket away from this role.
+        states = statements["KeepTheEdgeStacksStates"]
+        self.assertEqual(states["actions"], ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"])
+        self.assertEqual(states["resources"],
+                         '${[for stack in values(local.cloudflare.stacks) : "${local.state_bucket}/${dirname(stack.state_key)}/*"]}')
+        self.assertFalse([sid for sid, each in statements.items() if any("s3:" in a and a not in states["actions"] for a in each["actions"])])
         self.assertEqual((statements["AskTheVendorForTheSmokesReadGrant"]["actions"],
                           statements["AskTheVendorForTheSmokesReadGrant"]["resources"]),
                          (["lambda:InvokeFunction"], ["${local.vend_alias}"]))
@@ -1411,7 +1417,7 @@ class TheEdgeRoles(unittest.TestCase):
         self.assertTrue(all(action.startswith("ses:") and "*" not in action and "Send" not in action for action in mail["actions"]))
         self.assertEqual(set(statements), {"EncryptTheEdgeStacksState", "AskTheVendorForTheSmokesReadGrant", "TellTheAlarmTopic",
                                            "KeepTheTunnelSecrets", "ValidateThePlansPolicies", "MintTheSlotsItSets",
-                                           "ReadTheAccessClient", "KeepTheMailDomain", "ReadTheKeyHashes"})
+                                           "ReadTheAccessClient", "KeepTheMailDomain", "ReadTheKeyHashes", "KeepTheEdgeStacksStates"})
 
     def test_every_aws_cli_call_of_the_front_door_s_provisioners_is_in_its_apply_policy(self) -> None:
         """W119: the photo path's invalidation (infra/cdn/photos.tf) runs the AWS CLI inside the apply; a call the

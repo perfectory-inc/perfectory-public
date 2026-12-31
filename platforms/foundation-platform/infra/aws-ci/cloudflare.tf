@@ -40,6 +40,14 @@ data "aws_iam_policy_document" "cloudflare" {
     actions   = ["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey"]
     resources = [data.aws_kms_alias.edge_state.target_key_arn]
   }
+  # The edge stacks' states and locks (contract ci.cloudflare.stacks). No ListBucket, on purpose: S3 then answers a
+  # missing state with 403, which OpenTofu stops at, where a 404 would read as a new, empty state (opentofu v1.13.13
+  # internal/backend/remote-state/s3/client.go get).
+  statement {
+    sid       = "KeepTheEdgeStacksStates"
+    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    resources = [for stack in values(local.cloudflare.stacks) : "${local.state_bucket}/${dirname(stack.state_key)}/*"]
+  }
   statement {
     sid       = "AskTheVendorForTheSmokesReadGrant"
     actions   = ["lambda:InvokeFunction"]
