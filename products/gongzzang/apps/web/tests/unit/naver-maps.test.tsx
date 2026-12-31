@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
 
 import find from "@/lib/i18n/messages/find.ko.json";
-import listings from "@/lib/i18n/messages/listings.ko.json";
+import { listings } from "@/lib/listings/words";
 import { loadNaverMaps } from "@/lib/naver-maps";
 import ListingMap from "@/screens/find/listing-map";
 import { useMapStore } from "@/stores/map";
@@ -37,7 +37,7 @@ describe("the map program", () => {
   it("that cannot be fetched is said on the map, and asked for again when the visitor asks", async () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <NextIntlClientProvider locale="ko" messages={{ ...find, ...listings }}>
+        <NextIntlClientProvider locale="ko" messages={{ ...find, listings }}>
           <ListingMap first mapKey={CLIENT} />
         </NextIntlClientProvider>
       </QueryClientProvider>,
