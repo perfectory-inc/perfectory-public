@@ -183,6 +183,11 @@ class LoadTestRunsOneSegmentWithK6(unittest.TestCase):
             "site": "https://web.invalid", "members": names,
             "password": "synthetic-password"})
         self.assertNotIn("synthetic-password", json.dumps(lines))
+        # A deploy's last look signs in as the one member who has not verified who they are.
+        fake, ran = self.k6()
+        code, lines = run(["load-test", '{"scenario": "gongzzang_smoke"}'], k6=fake, clients={"ssm": ssm, "secretsmanager": Secrets(held)}, env=env)
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(json.loads(self.k6_env["GONGZZANG_LOAD"])["members"], [CONTRACT["identity"]["synthetic_members"]["check"]])
         fake, ran = self.k6()
         code, lines = run(["load-test", '{"scenario": "gongzzang_steps"}'], k6=fake,
                           clients={"ssm": ssm, "secretsmanager": Secrets({})}, env=env)

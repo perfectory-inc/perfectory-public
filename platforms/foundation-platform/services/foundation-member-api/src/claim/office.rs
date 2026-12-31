@@ -100,7 +100,7 @@ pub(super) async fn claim(
         NameIs::Another => {
             return refused(state, member_id, to, RefusalReason::NameDiffers, &[]).await
         }
-        NameIs::Unknown | NameIs::Unverified => return Err(Reason::NotVerified.into()),
+        NameIs::Unknown => return Err(Reason::NotVerified.into()),
     }
     let said = listed(&state.pool, &state.queries, &state.broker, &query, number)
         .await

@@ -23,7 +23,7 @@ use foundation_shared_kernel::settings::non_blank;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use service_shell::audit::{record, By, Event};
-use service_shell::{Caller, MemberEvenSuspended, Problem};
+use service_shell::{Caller, Joined, Problem};
 use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -283,7 +283,7 @@ pub(crate) async fn leave_in(
 )]
 pub(crate) async fn leave(
     State(state): State<AppState>,
-    caller: Caller<MemberEvenSuspended>,
+    caller: Caller<Joined>,
 ) -> Answer<StatusCode> {
     left(&state.pool, state.ledger.as_ref(), caller.member_id)
         .await

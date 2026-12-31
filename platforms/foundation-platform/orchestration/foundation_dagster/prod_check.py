@@ -1717,8 +1717,9 @@ def sign_in_app(flow, platform, context):
 
 
 def gongzzang_members(flow, platform, context):
-    """The signed-in Gongzzang flow's: the site (the member app's redirect's origin), the load members' login names
-    (identity.synthetic_members.load) and their password (identity.secrets.load_members), for k6's environment alone."""
+    """The signed-in Gongzzang flow's: the site (the member app's redirect's origin), the login names of the members
+    it signs in (identity.synthetic_members, the load members unless the flow says whose: members_of) and their password
+    (identity.secrets.load_members), for k6's environment alone."""
     secrets = context.client("secretsmanager")
 
     def held(name, what):
@@ -1729,8 +1730,9 @@ def gongzzang_members(flow, platform, context):
 
     password = held(platform["identity"]["secrets"]["load_members"], "the load members' password")["password"]
     site = urllib.parse.urlsplit(json.loads(sign_in_app(flow, platform, context))["redirect_uri"])
-    load = platform["identity"]["synthetic_members"]["load"]
-    names = [f"{load['username_prefix']}{number + 1}" for number in range(flow["members"])]
+    synthetic = platform["identity"]["synthetic_members"]
+    names = [synthetic["check"]] if flow.get("members_of") == "check" else [
+        f"{synthetic['load']['username_prefix']}{number + 1}" for number in range(flow["members"])]
     return json.dumps({"site": f"{site.scheme}://{site.netloc}", "members": names, "password": password})
 
 

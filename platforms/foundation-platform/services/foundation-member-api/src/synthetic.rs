@@ -1,9 +1,9 @@
-//! Synthetic members: the load members and the owner's temporary member.
+//! Synthetic members: the load members, the owner's temporary members and the one that checks a deployment.
 //!
 //! `infra/identity-zitadel` makes their sign-ins (`aws-platform.contract.json` `identity.synthetic_members`) and names
 //! each, with its kind, in the member link secret. The service makes a member of such a sign-in at its first look,
 //! marked in `member.synthetic_member` in the same transaction. The mark alone stands in for an identity verification
-//! (in a claim, the temporary member's alone: `identity::name_is`), and keeps the member out of the third-party recipients and the notifications.
+//! (in a claim, the temporary member's alone: `identity::name_is`; the `check` one's for none, `member.signed_in`), and keeps the member out of the third-party recipients and the notifications.
 //! What one temporary member keeps private opens to the other by its address (`member.shown_listing`).
 use std::collections::HashMap;
 
@@ -12,7 +12,10 @@ use anyhow::{ensure, Context};
 use crate::me::{self, Known};
 use crate::{AppState, MemberKind, NewMember, Proof};
 
-/// The synthetic sign-ins the settings name, subject to kind (`load` or `temporary`); none is no synthetic member.
+/// The kinds a synthetic member may be of.
+const KINDS: [&str; 3] = ["load", "temporary", "check"];
+
+/// The synthetic sign-ins the settings name, subject to kind ([`KINDS`]); none is no synthetic member.
 ///
 /// # Errors
 /// The value is not a JSON object of subjects and those kinds.
@@ -23,10 +26,8 @@ pub fn kinds(value: Option<&str>) -> anyhow::Result<HashMap<String, String>> {
     let kinds: HashMap<String, String> = serde_json::from_str(value)
         .context("the synthetic members are a JSON object of subjects and kinds")?;
     ensure!(
-        kinds
-            .values()
-            .all(|kind| kind == "load" || kind == "temporary"),
-        "a synthetic member's kind is load or temporary"
+        kinds.values().all(|kind| KINDS.contains(&kind.as_str())),
+        "a synthetic member's kind is one of {KINDS:?}"
     );
     Ok(kinds)
 }
@@ -65,9 +66,12 @@ mod tests {
     use super::kinds;
 
     #[test]
-    fn the_kinds_are_load_or_temporary() -> anyhow::Result<()> {
+    fn a_kind_is_a_known_one() -> anyhow::Result<()> {
         assert!(kinds(None)?.is_empty());
-        assert_eq!(kinds(Some(r#"{"1":"load","2":"temporary"}"#))?.len(), 2);
+        assert_eq!(
+            kinds(Some(r#"{"1":"load","2":"temporary","3":"check"}"#))?.len(),
+            3
+        );
         assert!(kinds(Some(r#"{"1":"staff"}"#)).is_err());
         assert!(kinds(Some("[]")).is_err());
         Ok(())

@@ -21,7 +21,7 @@ use foundation_member_api::{
 use serde_json::{json, Value};
 use shared::{
     rows::{self, out},
-    service::{ask, code, marked, member, send, verified, written, Rig, Screen},
+    service::{ask, code, marked, member, send, unverified, verified, written, Rig, Screen},
     MemoryLedger, TwoMails,
 };
 use sqlx::PgPool;
@@ -450,7 +450,8 @@ async fn a_request_is_taken_from_who_can_be_called_and_agreed_on_the_fee_they_re
     run_in_production_database("deal_asked", |admin| async move {
         // Nothing is set yet: neither the fee nor, with it, the terms.
         let bare = Rig::new(admin.clone(), |_| ()).await?;
-        let early = member(&admin, "sub-early", "합성 이른이").await?;
+        member(&admin, "sub-early", "합성 이른이").await?;
+        unverified(&admin, "sub-unproven", "합성 옛 회원").await?;
         let early_token = bare.member("sub-early")?;
         let unready = asks(&bare, &early_token, Uuid::now_v7()).await?;
         assert_eq!(code(&unready), (409, "deals_unready"));
@@ -474,11 +475,11 @@ async fn a_request_is_taken_from_who_can_be_called_and_agreed_on_the_fee_they_re
         assert!(!words.to_string().contains("{fee}"), "{words}");
         assert!(words["offices_told"].is_null(), "said of a request alone");
 
+        let unproven = rig.member("sub-unproven")?;
         assert_eq!(
-            code(&asks(rig, &early_token, Uuid::now_v7()).await?),
+            code(&asks(rig, &unproven, Uuid::now_v7()).await?),
             (403, "not_verified")
         );
-        verified(&rig.admin, early, None).await?;
         assert_eq!(
             code(&asks(rig, &early_token, Uuid::now_v7()).await?),
             (403, "consent_required")
