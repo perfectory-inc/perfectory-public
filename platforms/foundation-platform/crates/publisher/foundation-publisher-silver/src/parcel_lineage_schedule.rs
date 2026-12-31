@@ -309,8 +309,9 @@ fn relations_since(
 ///
 /// A method reaches the group when its source holds a record of its kind under a sido of the group,
 /// dated in the window or, for an official record, before it (the provider keeps a lot under its old
-/// number for months): a 동 pair, the new parcel's relation line, a 30527 parcel record whose old
-/// parcel lies in the earlier sido. Each reads more than `derive.sql` reads
+/// number for months): an official 동 pair, the new parcel's relation line, a 30527 parcel record whose old
+/// parcel lies in the earlier sido. The lots of a new 동 are the two editions' own, so the method that reads
+/// them reaches every group. Each reads more than `derive.sql` reads
 /// for the method, never less, so a method that does not reach the group changes none of its rows.
 /// The group is derived with these methods alone and its rows name them with their versions
 /// (`parcel_lineage_stage::rules_version`): a change to one method derives again only the groups it
@@ -332,9 +333,9 @@ fn methods_reaching(
     all_sido.extend(group.to_sido.iter().cloned());
     // The rows each method reads in `derive.sql`, less its other conditions.
     let sql = format!(
-        "SELECT CASE WHEN starts_with(source, 'official:') THEN 'code_change_official' \
-                     WHEN starts_with(source, 'derived:code-go-kr:date+name:') THEN 'code_change_by_name' END \
-         FROM {code_changes} WHERE {pairs} \
+        "SELECT 'code_change_by_lots' \
+         UNION \
+         SELECT 'code_change_official' FROM {code_changes} WHERE starts_with(source, 'official:') AND {pairs} \
          UNION \
          SELECT CASE relation_kind WHEN 'jibun_change_from' THEN 'jibun_change' ELSE 'registration_conversion' END \
          FROM {relations} \
@@ -356,12 +357,12 @@ fn methods_reaching(
     let reached = stage
         .connection()
         .prepare(&sql)?
-        .query_map([], |row| row.get::<_, Option<String>>(0))?
+        .query_map([], |row| row.get::<_, String>(0))?
         .collect::<Result<BTreeSet<_>, _>>()
         .context("DuckDB failed to read which link methods reach the group")?;
     Ok(methods
         .iter()
-        .filter(|method| reached.contains(&Some(method.name.clone())))
+        .filter(|method| reached.contains(&method.name))
         .cloned()
         .collect())
 }
@@ -544,7 +545,7 @@ mod tests {
             ("registration_conversion", MethodKind::Official),
             ("jibun_change", MethodKind::Official),
             ("parcel_number_change", MethodKind::Official),
-            ("code_change_by_name", MethodKind::Inferred),
+            ("code_change_by_lots", MethodKind::Inferred),
         ]
         .into_iter()
         .map(|(name, kind)| LinkMethod {
@@ -671,7 +672,7 @@ mod tests {
             waits(&stage, &sources, 0, &newer)?.as_deref(),
             Some(
                 "the parcel lineage 209906 -> 209909 of 시도 99 is not derived under \
-                 parcel-lineage.v3+jibun_change.1,code_change_by_name.2: run lineage_derive first"
+                 parcel-lineage.v3+jibun_change.1,code_change_by_lots.2: run lineage_derive first"
             )
         );
         // An edition registered already is not registered again, so its lineage is not asked about.
@@ -705,7 +706,7 @@ mod tests {
     #[test]
     fn dropping_a_method_derives_again_only_the_groups_it_reaches() -> anyhow::Result<()> {
         let root = tempfile::tempdir()?;
-        // The earliest pair holds a number change and a 동 pair by name, the next also a conversion.
+        // The earliest pair holds a number change, the next also a conversion; the lots of a 동 reach both.
         let (stage, sources) = derived(root.path())?;
         let groups = [
             window("209906", "209909", true),
@@ -722,8 +723,8 @@ mod tests {
                 rules(&groups[1], &every_method())?
             ],
             [
-                "parcel-lineage.v3+jibun_change.1,code_change_by_name.1",
-                "parcel-lineage.v3+registration_conversion.1,jibun_change.1"
+                "parcel-lineage.v3+jibun_change.1,code_change_by_lots.1",
+                "parcel-lineage.v3+registration_conversion.1,jibun_change.1,code_change_by_lots.1"
             ]
         );
         let derived_again = |methods: &[LinkMethod]| -> anyhow::Result<Vec<bool>> {
@@ -741,8 +742,8 @@ mod tests {
         assert_eq!(derived_again(&every_method())?, [false, false]);
         assert_eq!(derived_again(&without("jibun_change"))?, [true, true]);
         assert_eq!(
-            derived_again(&without("code_change_by_name"))?,
-            [true, false]
+            derived_again(&without("code_change_by_lots"))?,
+            [true, true]
         );
         assert_eq!(
             derived_again(&without("registration_conversion"))?,
@@ -757,7 +758,7 @@ mod tests {
         newer[1].version = 2;
         assert_eq!(derived_again(&newer)?, [false, true]);
         // Every method of the later group off: it is marked with no row, and then held.
-        let off = [&every_method()[..1], &every_method()[3..]].concat();
+        let off = [&every_method()[..1], &every_method()[3..4]].concat();
         assert_eq!(rules(&groups[1], &off)?, "parcel-lineage.v3");
         mark(&stage, &groups[1], &rules(&groups[1], &off)?, 0, 11)?;
         assert_eq!(derived_again(&off)?, [true, false]);

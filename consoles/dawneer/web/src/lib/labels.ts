@@ -153,7 +153,7 @@ export function relationLabel(relation: string): string {
 // The methods that link two parcels (`parcel-lineage.contract.json`), and those of older rows.
 const EVIDENCE_LABEL: Record<string, string> = {
   code_change_official: "행정구역 변경 공식 기록",
-  code_change_by_name: "동 이름과 바뀐 날이 맞음",
+  code_change_by_lots: "새 동이 옛 동의 지번을 그대로 가짐",
   registration_conversion: "등록전환 기록",
   jibun_change: "지번 변경 기록",
   parcel_number_change: "필지 번호 변동 기록",

@@ -1,23 +1,22 @@
 {
  "links_by_method": {
-  "code_change_by_name": 3,
+  "code_change_by_lots": 5,
   "code_change_official": 1,
   "jibun_change": 2,
   "parcel_number_change": 3,
   "registration_conversion": 2
  },
  "links_by_relation": {
-  "code_change": 4,
+  "code_change": 6,
   "jibun_change": 2,
   "parcel_number_change": 3,
   "registration_conversion": 2
  },
  "namespace": "synthetic: every parcel is under sido 99",
  "not_linked": {
-  "ambiguous_code_change": 2,
   "ambiguous_jibun_change": 1,
   "ambiguous_parcel_number_change": 1,
-  "dong_pair_without_method": 2,
+  "dong_pair_without_method": 4,
   "jibun_change_not_one_to_one": 2,
   "late_registration_conversion_at_one_end": 1,
   "parcel_number_change_not_one_to_one": 2,
@@ -26,18 +25,20 @@
  },
  "reconciliation": {
   "after": 28,
-  "appeared": 21,
+  "appeared": 19,
   "appeared_explained": 6,
   "balanced": true,
   "before": 23,
-  "kept": 7,
-  "vanished": 16,
+  "kept": 9,
+  "vanished": 14,
   "vanished_explained": 6
  },
  "unpaired": {
   "codes": [
-   "9999920200",
-   "9999920800"
+   "9999920500",
+   "9999920600",
+   "9999920800",
+   "9999920900"
   ],
   "lots": 3
  }
