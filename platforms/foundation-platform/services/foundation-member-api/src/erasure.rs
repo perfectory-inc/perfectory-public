@@ -22,7 +22,10 @@ use chrono::{DateTime, TimeDelta, Utc};
 use foundation_shared_kernel::settings::non_blank;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use service_shell::audit::{record, By, Event};
+use service_shell::{
+    audit::{record, By, Event},
+    commit, commit_so_far,
+};
 use service_shell::{Caller, Joined, Problem};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -311,7 +314,7 @@ pub async fn left(
         )
         .await?;
     }
-    Ok(tx.commit().await?)
+    Ok(commit_so_far(tx).await?)
 }
 
 /// Brings `member_id`, who left, back as they were, with its audit event `member.rejoin`. Whether they are here now:
@@ -357,7 +360,7 @@ pub async fn come_back(
         )
         .await?;
     }
-    tx.commit().await?;
+    commit_so_far(tx).await?;
     Ok(true)
 }
 
@@ -556,7 +559,7 @@ async fn end_papers(
                 .execute(&mut *tx)
                 .await?;
         }
-        tx.commit().await?;
+        commit(tx).await?;
         ended += 1;
     }
     Ok(ended)
@@ -789,7 +792,7 @@ async fn settle_one(
             return Ok(json!({ "skipped": "unknown" }));
         }
         let restored = restore(&mut tx, member_id, false).await?;
-        tx.commit().await?;
+        commit(tx).await?;
         return Ok(json!({ "returned": true, "restored": restored }));
     }
     let order = terms
@@ -823,7 +826,7 @@ async fn settle_one(
     } else {
         json!({ "skipped": "unknown" })
     };
-    tx.commit().await?;
+    commit(tx).await?;
     stores.keys.shred(member_id).await?;
     end_paper(stores.papers, member_id, None).await?;
     Ok(line)
@@ -845,7 +848,7 @@ async fn hold(
     .bind(at_once)
     .fetch_all(&mut *tx)
     .await?;
-    tx.commit().await?;
+    commit(tx).await?;
     let ended = end_papers(stores.pool, stores.papers, past).await?;
     Ok(json!({ "waiting": true, "restored": restored, "papers": ended }))
 }

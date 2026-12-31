@@ -8,7 +8,7 @@ use axum::{extract::State, http::HeaderName};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use service_shell::{Caller, Json, Member, Page, PageQuery, Path, Query, Staff};
+use service_shell::{commit, Caller, Json, Member, Page, PageQuery, Path, Query, Staff};
 use sqlx::PgConnection;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -229,7 +229,7 @@ pub(crate) async fn file(
     .bind(member_id)
     .fetch_optional(&mut *tx)
     .await?;
-    tx.commit().await?;
+    commit(tx).await?;
     let report_id = report_id.ok_or(Reason::TooManyReports)?;
     Ok(Json(FiledConversationReport { report_id }))
 }
@@ -387,6 +387,6 @@ pub(crate) async fn decide(
     )
     .await?;
     let report = one(&mut tx, report_id).await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(Json(report))
 }

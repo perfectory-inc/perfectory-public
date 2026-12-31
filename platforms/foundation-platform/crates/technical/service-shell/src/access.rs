@@ -19,7 +19,7 @@ use foundation_identity_token::{
 use subtle::ConstantTimeEq as _;
 use uuid::Uuid;
 
-use crate::{audit::Looks, Behind, Problem};
+use crate::{audit::Looks, once::Answers, Behind, Problem};
 
 /// Verifies one project's sign-in tokens.
 #[async_trait]
@@ -102,6 +102,8 @@ pub struct Identities {
     pub services: Option<Arc<Services>>,
     /// Keeps what staff were answered.
     pub looks: Option<Arc<dyn Looks>>,
+    /// The service's store, where a request sent again finds the answer it was given ([`once`](crate::once)).
+    pub answers: Option<Answers>,
 }
 
 /// Our services that call this one, and how each shows it is the one it says.

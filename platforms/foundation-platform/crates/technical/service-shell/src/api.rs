@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use anyhow::{bail, Context as _};
+use anyhow::{bail, ensure, Context as _};
 use axum::{
     body::{to_bytes, Body},
     extract::{FromRequestParts as _, MatchedPath, RawPathParams, Request},
@@ -35,6 +35,7 @@ use uuid::Uuid;
 use crate::{
     access::{Caller, Door, Identities},
     audit::Look,
+    once,
     problem::Problem,
     request::{those_met, Who},
     run::Limits,
@@ -150,7 +151,12 @@ impl<S: Clone + Send + Sync + 'static> Api<S> {
         door: D,
         (schemas, mut paths, methods): UtoipaMethodRouter<Behind<D, S>>,
     ) -> Self {
+        let mut writes = false;
         for item in paths.paths.values_mut() {
+            if let Some(post) = &mut item.post {
+                writes = true;
+                once::describe(post);
+            }
             for operation in [
                 &mut item.get,
                 &mut item.post,
@@ -175,6 +181,10 @@ impl<S: Clone + Send + Sync + 'static> Api<S> {
             served,
             Box::new(move |state, known, usual| {
                 door.ready(&known.identities)?;
+                ensure!(
+                    !writes || known.identities.answers.is_some(),
+                    "a service that is asked to do things keeps its answers"
+                );
                 let known = known.clone();
                 let gate = from_fn(move |request: Request, next: Next| {
                     let (door, known) = (door.clone(), known.clone());
@@ -323,7 +333,9 @@ async fn admitted<D: Door>(door: &D, known: &Known, request: Request, next: Next
         None => None,
     };
     parts.extensions.insert(Caller::<D>::new(who));
-    let mut response = next.run(Request::from_parts(parts, body)).await;
+    let request = Request::from_parts(parts, body);
+    let answers = known.identities.answers.as_ref();
+    let mut response = once::answered(name.as_deref(), answers, request, next).await;
     if let Some(look) = look {
         response = kept(look, known, response)
             .await

@@ -7,7 +7,7 @@
 use axum::{extract::State, http::HeaderMap};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use service_shell::{Caller, Member, Page, PageQuery, Path, Query};
+use service_shell::{commit, Caller, Member, Page, PageQuery, Path, Query};
 use sqlx::{types::Json, FromRow, PgConnection, PgPool};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -326,7 +326,7 @@ pub(crate) async fn set_areas(
     if written.rows_affected() == 0 {
         return Err(Reason::VersionChanged.into());
     }
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(service_shell::Json(ActivityAreas { version, areas }))
 }
 

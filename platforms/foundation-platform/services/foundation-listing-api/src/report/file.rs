@@ -3,7 +3,7 @@
 use axum::{extract::State as Shared, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use service_shell::{Caller, Json, Member, Path};
+use service_shell::{commit, Caller, Json, Member, Path};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -115,6 +115,6 @@ pub(crate) async fn file(
         &json!({ "report_id": report_id, "listing_id": listing_id, "listing_version": seen.version, "reason": new.reason }),
     )
     .await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok((StatusCode::CREATED, Json(FiledReport { report_id })))
 }

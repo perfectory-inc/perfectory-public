@@ -28,6 +28,7 @@ use service_shell::{
     MemberEvenSuspended, Members, Passes, Path, Problem, Public, Query, RequestId, Service,
     Services, SignedIn, Staff, Standing, Tokens, WithPass,
 };
+use sqlx::PgPool;
 use tower::ServiceExt as _;
 use uuid::Uuid;
 
@@ -257,6 +258,10 @@ fn identities_of(service: &str, secret: &str) -> Identities {
             secrets: [(service.to_owned(), secret.to_owned())].into(),
         })),
         looks: Some(Arc::new(TestLooks(Some(Arc::default())))),
+        // No request here brings a key, so nothing is asked of it.
+        answers: PgPool::connect_lazy("postgres://nowhere.invalid/none")
+            .ok()
+            .map(|store| service_shell::Answers { store, seal: None }),
     }
 }
 
@@ -388,6 +393,7 @@ async fn a_service_does_not_start_without_what_its_doors_ask() -> anyhow::Result
     assert!(without(|known| known.passes = None));
     assert!(without(|known| known.services = None));
     assert!(without(|known| known.looks = None));
+    assert!(without(|known| known.answers = None));
     assert!(without(|known| *known = identities_of("another", SECRET)));
     assert!(without(|known| *known = identities_of("web", "short")));
     // A door that keeps no look says why.

@@ -275,8 +275,9 @@ export class DawneerClient {
 			if (!headers.has("content-type"))
 				headers.set("content-type", "application/json");
 		}
-		if (init.idempotencyKey)
-			headers.set("idempotency-key", init.idempotencyKey);
+		// One whose answer was lost on the way is sent again and done once.
+		if (method === "POST")
+			headers.set("idempotency-key", init.idempotencyKey ?? crypto.randomUUID());
 		const response = await asked(headers, () =>
 			this.fetchImpl(`/api/${api}/${path}`, {
 				...init,

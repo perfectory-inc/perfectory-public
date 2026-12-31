@@ -8,7 +8,7 @@
 use axum::{extract::State as Shared, response::Response};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use service_shell::{Caller, Json, Member, Path};
+use service_shell::{commit, Caller, Json, Member, Path};
 use sqlx::PgConnection;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -95,7 +95,7 @@ async fn share(
         written_as,
         beside: Some(&beside),
     };
-    commit_in(tx, &state.contract, Some(listing), &next, None, &write).await?;
+    commit_in(tx, &state.contract, Some(listing), &next, &write).await?;
     Ok(())
 }
 
@@ -120,7 +120,7 @@ pub async fn agree(
         may_share(&mut tx, &listing).await?;
     }
     share(&mut tx, &state, &listing, agreed, (&caller, &written_as)).await?;
-    tx.commit().await?;
+    commit(tx).await?;
     written(&state, listing_id, Some(caller.member_id)).await
 }
 
@@ -163,6 +163,6 @@ pub async fn propose(
     .bind(listing_id)
     .execute(&mut *tx)
     .await?;
-    tx.commit().await?;
+    commit(tx).await?;
     written(&state, listing_id, Some(caller.member_id)).await
 }

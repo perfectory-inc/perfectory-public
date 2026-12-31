@@ -14,7 +14,7 @@ use chrono::{DateTime, Utc};
 use mail_parser::{Message, MessageParser};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use service_shell::{Caller, Json, Path, Problem, Query, Staff};
+use service_shell::{commit, Caller, Json, Path, Problem, Query, Staff};
 use sqlx::{FromRow, PgExecutor, PgPool};
 use utoipa::{IntoParams, ToSchema};
 
@@ -370,7 +370,7 @@ pub async fn mark(
         audit(&mut tx, "inquiry.done", &by, id, &after).await?;
     }
     let ended = ended(&mut *tx, Some(id)).await?.remove(id);
-    tx.commit().await?;
+    commit(tx).await?;
     let (done_at, done_by_staff_id) = ended
         .map(|ended| (ended.recorded_at, ended.staff_id))
         .unzip();

@@ -7,6 +7,7 @@
 use anyhow::Context as _;
 use chrono::NaiveDate;
 use serde::Deserialize;
+use service_shell::commit;
 use sqlx::{Acquire, PgConnection, Postgres};
 use uuid::Uuid;
 
@@ -69,7 +70,7 @@ pub async fn ask(
     .bind(validity.lapses_after_days)
     .execute(&mut *tx)
     .await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(asked)
 }
 

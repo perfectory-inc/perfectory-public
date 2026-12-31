@@ -792,7 +792,7 @@ async fn carry(
             written_as: "system",
             beside: None,
         };
-        commit_in(&mut tx, contract, before.as_ref(), &now, None, &write)
+        commit_in(&mut tx, contract, before.as_ref(), &now, &write)
             .await
             .with_context(|| format!("listing {id}"))?;
     }
@@ -1905,7 +1905,7 @@ mod tests {
                     written_as,
                     ..write
                 };
-                commit_in(&mut tx, &contract, Some(&before), &next, None, &write).await?;
+                commit_in(&mut tx, &contract, Some(&before), &next, &write).await?;
                 assert!(written_here(&mut *tx, old.listing_id).await?);
             }
             Ok(())

@@ -33,7 +33,7 @@ use foundation_member_api::{
     router, schema,
     sign_in::{SignIn, ZitadelDirectory},
     staff::StaffLooks,
-    vault::{found_by, Vault},
+    vault::{found_by, SealedAnswers, Vault},
     zitadel::Api,
     AppState, Queries, StoredMembers, GONGZZANG, LISTING,
 };
@@ -168,6 +168,10 @@ pub fn parts(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<(AppState,
             .into(),
         })),
         looks: Some(Arc::new(StaffLooks::of(pool.clone()))),
+        answers: Some(service_shell::Answers {
+            store: pool.clone(),
+            seal: Some(Arc::new(SealedAnswers(Arc::new(TestVault)))),
+        }),
     };
     let records = Arc::new(pool.clone());
     let state = AppState {

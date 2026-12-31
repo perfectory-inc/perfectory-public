@@ -481,12 +481,10 @@ async fn a_request_is_taken_from_who_can_be_called_and_agreed_on_the_fee_they_re
         );
 
         // The same key again is the same request.
-        let keyless = rig.post(&deals.theirs, MINE, wanted()).await?;
-        assert_eq!(code(&keyless), (400, "bad_idempotency_key"));
         let once = Uuid::now_v7();
         let (first, made) = asks(rig, &deals.theirs, once).await?;
         let (again, same) = asks(rig, &deals.theirs, once).await?;
-        assert_eq!((first, again), (201, 200));
+        assert_eq!((first, again), (201, 201));
         assert_eq!(made["request"], same["request"]);
         let path = format!(
             "{MINE}/{}",

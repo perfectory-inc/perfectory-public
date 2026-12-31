@@ -10,7 +10,7 @@ use std::time::Duration;
 use anyhow::{anyhow, Context as _};
 use catalog_domain::real_estate_broker::unit_key;
 use chrono::{Datelike as _, NaiveDate};
-use service_shell::Problem;
+use service_shell::{commit, commit_so_far, Problem};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -64,7 +64,7 @@ pub(crate) async fn withdraw(state: &AppState, member_id: Uuid, claim_id: Uuid) 
     }
     let (why, by) = (RefusalReason::Withdrawn, By::Member(member_id));
     store::refuse_and_forget(&mut tx, claim_id, why, &[], by).await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(())
 }
 
@@ -80,7 +80,7 @@ pub(super) async fn refused(
     let mut tx = state.pool.begin().await?;
     let refused = Move::Refuse(reason);
     store::decided_at_once(&mut tx, claim_id, member_id, to, refused, differs).await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(claim_id)
 }
 
@@ -471,7 +471,7 @@ async fn business(state: &AppState, member_id: Uuid, claim: &NewBusinessClaim) -
                 let mut tx = state.pool.begin().await?;
                 places::hold(&mut tx, member_id).await?;
                 store::refuse_silent(&mut tx, (claim_id, member_id), reason, &differs).await?;
-                tx.commit().await?;
+                commit(tx).await?;
                 Ok(claim_id)
             }
             None => refused(state, member_id, to, reason, &differs).await,
@@ -497,7 +497,7 @@ async fn put_right(state: &AppState, member_id: Uuid, before: Uuid) -> Answer<()
         let (why, by) = (RefusalReason::Withdrawn, By::Member(member_id));
         store::refuse_and_forget(&mut tx, before, why, &[], by).await?;
     }
-    tx.commit().await?;
+    commit_so_far(tx).await?;
     Ok(())
 }
 
@@ -526,7 +526,7 @@ async fn keep(
     if silent.is_some() {
         // Decided meanwhile, it stays as it was decided.
         store::write_anew(&mut tx, claim_id, member_id, &keeps, papers).await?;
-        tx.commit().await?;
+        commit(tx).await?;
         return Ok(claim_id);
     }
     let number = question.written.number;
@@ -546,7 +546,7 @@ async fn keep(
         Some(standing) => return Ok(standing.claim_id),
     }
     store::check(&mut tx, claim_id, member_id, &keeps, papers).await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(claim_id)
 }
 
@@ -610,7 +610,7 @@ impl Decider {
                 true
             }
         };
-        tx.commit().await?;
+        commit(tx).await?;
         Ok(refused)
     }
 }

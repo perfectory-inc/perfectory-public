@@ -24,7 +24,10 @@ use catalog_domain::real_estate_broker::{name_key, name_keys, BrokerVerifyQuery}
 use chrono::{DateTime, Utc};
 use foundation_shared_kernel::settings::non_blank;
 use serde_json::{json, Value};
-use service_shell::audit::{record, By, Event};
+use service_shell::{
+    audit::{record, By, Event},
+    commit,
+};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -729,7 +732,7 @@ pub async fn import(
             report.imported += 1;
             true
         };
-        tx.commit().await?;
+        commit(tx).await?;
         make_sign_in(pool, directory, member, &mut report).await?;
         tracing::debug!(changed, "an old member imported");
     }
@@ -759,7 +762,7 @@ pub async fn import(
             }
             report.left += 1;
         }
-        tx.commit().await?;
+        commit(tx).await?;
     }
     (report.compared, report.email_dropped, report.no_ci) = compare(pool, vault, members).await?;
     Ok(report)
@@ -1121,7 +1124,7 @@ async fn broker_office(
     if !put_in(&mut tx, member_id, organization_id, role, person).await? {
         return Ok(Err("broker:already_held"));
     }
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(Ok(()))
 }
 
