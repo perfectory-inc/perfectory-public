@@ -1,13 +1,13 @@
 //! One parcel: where it is, and what every official source says of it.
 //!
-//! Its document holds what is its own; where it lies and what is closed change without it, and [`Document::answer`] puts
-//! them together. A parcel nothing changed for is answered the same in every edition, so the dates of the sources, which
-//! change for all at once, are the edition's to tell (`/v1/edition`).
+//! Its document holds what is its own; where it lies and what is closed change without it, and [`Place::answer`] puts them
+//! together. A parcel nothing changed for is answered the same in every edition, so the dates of the sources, which change
+//! for all at once, are the edition's to tell (`/v1/edition`).
 
 use std::collections::BTreeMap;
 
 use anyhow::Context as _;
-use foundation_serving_files::shape::{Fact, Source};
+use foundation_serving_files::shape::{Document, Fact, PLACE};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use utoipa::ToSchema;
@@ -18,10 +18,11 @@ pub mod route;
 #[cfg(test)]
 mod tests;
 
-/// A parcel's document, as its file holds it.
+/// Where a parcel is, as the section [`PLACE`] of its document has it.
 #[derive(Debug, Deserialize)]
-pub struct Document<'a> {
-    place_id: &'a str,
+pub struct Place<'a> {
+    #[serde(rename = "place_id")]
+    id: &'a str,
     status: Standing,
     pnu: &'a str,
     #[serde(borrow)]
@@ -30,21 +31,7 @@ pub struct Document<'a> {
     lat: Option<f64>,
     /// The parcel that stands where this one ended.
     now_at: Option<&'a str>,
-    #[serde(borrow, default)]
-    sections: Sections<'a>,
-    /// The sections read from their other source (`Fact::other_sources`).
-    #[serde(borrow, default)]
-    other_source: Vec<&'a str>,
 }
-
-/// The sections of the sources asked every day, a file of their own.
-#[derive(Debug, Default, Deserialize)]
-pub struct Daily<'a> {
-    #[serde(borrow, default)]
-    sections: Sections<'a>,
-}
-
-type Sections<'a> = BTreeMap<&'a str, &'a RawValue>;
 
 /// What stands around a parcel and is no part of its document.
 #[derive(Debug, Default)]
@@ -54,7 +41,7 @@ pub struct Around<'a> {
     /// The id and the name of the industrial complex its point lies in.
     pub complex: Option<(&'a str, &'a str)>,
     /// The parcel asked for, when it ended and this one stands there.
-    pub instead_of: Option<&'a Document<'a>>,
+    pub instead_of: Option<&'a Place<'a>>,
 }
 
 /// A parcel, and what every official source says of it.
@@ -158,36 +145,50 @@ pub enum State {
     Withheld,
 }
 
-impl<'a> Document<'a> {
-    /// The answer of this parcel, first registered in the 시도 `as_of_region`, with what `daily` says of it. `facts` names
-    /// every section it can have.
+impl<'a> Place<'a> {
+    /// Where the parcel of this document is.
+    ///
+    /// # Errors
+    ///
+    /// The document does not say it.
+    pub fn of(document: &Document<'a>) -> anyhow::Result<Self> {
+        let place = document.sections.get(PLACE).copied();
+        let place = place.context("a parcel's document says no place")?;
+        Ok(serde_json::from_str(place.get())?)
+    }
+
+    /// The answer of this parcel, first registered in the 시도 `as_of_region`, of which its documents say `says`. `facts`
+    /// names every section it can have.
     ///
     /// # Errors
     ///
     /// Its number is none.
     pub fn answer(
         self,
-        daily: &Daily<'a>,
+        says: [&Document<'a>; 2],
         as_of_region: &'a str,
         facts: &BTreeMap<&'a str, &'a Fact>,
         closed: &Closed,
         around: &Around<'a>,
     ) -> anyhow::Result<Parcel<'a>> {
         let lot = lot::written(self.pnu)
-            .with_context(|| format!("the parcel {} has no number", self.place_id))?;
+            .with_context(|| format!("the parcel {} has no number", self.id))?;
         let sections = match self.status {
             Standing::Ended => BTreeMap::new(),
             Standing::Standing => facts
                 .iter()
+                .filter(|(name, _)| **name != PLACE)
                 .map(|(name, fact)| {
-                    let value = daily.sections.get(name).or_else(|| self.sections.get(name));
-                    let value = value.copied();
-                    (*name, self.section(name, fact, as_of_region, value, closed))
+                    let said = says.iter().find_map(|document| {
+                        let value = document.sections.get(name).copied()?;
+                        Some((value, document.other_source.contains(name)))
+                    });
+                    (*name, self.section(name, fact, as_of_region, said, closed))
                 })
                 .collect(),
         };
         Ok(Parcel {
-            place_id: self.place_id,
+            place_id: self.id,
             status: self.status,
             pnu: self.pnu,
             legal_dong_code: &self.pnu[..10],
@@ -203,7 +204,7 @@ impl<'a> Document<'a> {
                 .complex
                 .map(|(complex_id, name)| EnclosingComplex { complex_id, name }),
             instead_of: around.instead_of.map(|ended| InsteadOf {
-                place_id: ended.place_id,
+                place_id: ended.id,
                 pnu: ended.pnu,
                 until: ended.numbers.first().and_then(|last| last.until),
             }),
@@ -211,30 +212,35 @@ impl<'a> Document<'a> {
         })
     }
 
-    /// The section `name`, whose files say `value` of this parcel.
+    /// The section `name`, of which the parcel's files say `said`: its value, and whether that is the other source's.
     fn section(
         &self,
         name: &str,
         fact: &'a Fact,
         as_of_region: &str,
-        value: Option<&'a RawValue>,
+        said: Option<(&'a RawValue, bool)>,
         closed: &Closed,
     ) -> Section<'a> {
-        let closed = closed.holds(name, self.place_id, fact.closed_revision);
-        let value = value.filter(|_| !closed);
-        let read = |source: &Source| source.as_of.contains_key(as_of_region);
-        let state = match value {
+        let (section, built) = (&fact.section, fact.built.get(as_of_region));
+        let left_out = built.map_or(0, |built| built.closed_revision);
+        let closed = closed.holds(name, self.id, left_out);
+        let said = said.filter(|_| !closed);
+        let read = built.is_some_and(|built| {
+            let mut sources = section.sources.iter();
+            sources.all(|source| built.as_of.contains_key(source))
+        });
+        let state = match said {
             _ if closed => State::Withheld,
             Some(_) => State::Given,
-            None if fact.every_parcel || !fact.sources.iter().all(read) => State::NotYet,
+            None if section.every_parcel || !read => State::NotYet,
             None => State::None,
         };
-        let other = value.is_some() && self.other_source.contains(&name);
-        let source = fact.other_sources.first().filter(|_| other);
+        let other = said.is_some_and(|(_, other)| other);
+        let source = section.other_sources.first().filter(|_| other);
         Section {
             state,
-            source: source.map(|source| source.name.as_str()),
-            value,
+            source: source.map(String::as_str),
+            value: said.map(|(value, _)| value),
         }
     }
 }

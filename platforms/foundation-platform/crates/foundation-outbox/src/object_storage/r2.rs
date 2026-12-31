@@ -1131,6 +1131,9 @@ pub(super) fn is_create_only_already_exists_response(
 /// existing key.
 const HTTP_PRECONDITION_FAILED: u16 = 412;
 const R2_PRECONDITION_FAILED_CODE: &str = "PreconditionFailed";
+/// S3's answer (`409`) to one of two conditional writes of a key at one moment: nothing was written,
+/// and what stands there is to be asked for again.
+const CONDITIONAL_CONFLICT_CODE: &str = "ConditionalRequestConflict";
 /// R2's answer to a write on an existing key a bucket lock rule holds, conditional or not: the
 /// lock is checked before the precondition. Only an existing object can be locked, so under
 /// `CreateOnly` it is the same collision, and the caller's reconcile compares the checksum.

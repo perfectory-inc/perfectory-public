@@ -29,31 +29,38 @@ fn key(place_id: &str) -> String {
 }
 
 fn standing(category: &str) -> String {
-    json!({
+    let place = json!({
         "place_id": LAND, "status": "standing", "pnu": PNU,
         "numbers": [
             { "pnu": PNU, "from": "2024-01-02", "until": null },
             { "pnu": FORMER_PNU, "from": null, "until": "2024-01-02" },
         ],
         "lon": 1.5, "lat": 1.5,
-        "sections": { "land_register": { "land_category": category } },
-    })
-    .to_string()
+    });
+    let land_register = json!({ "land_category": category });
+    json!({ "sections": { "place": place, "land_register": land_register } }).to_string()
 }
 
 fn ended(place_id: &str, pnu: &str, now_at: Option<&str>) -> String {
-    json!({
+    let place = json!({
         "place_id": place_id, "status": "ended", "pnu": pnu,
         "numbers": [{ "pnu": pnu, "from": null, "until": "2025-03-04" }],
         "lon": null, "lat": null, "now_at": now_at,
-    })
-    .to_string()
+    });
+    json!({ "sections": { "place": place } }).to_string()
+}
+
+/// A document of one section.
+fn alone(section: &str, value: &Value) -> String {
+    json!({ "sections": { section: value } }).to_string()
 }
 
 /// An edition of three parcels, its sources read on `day`.
 fn edition(category: &str, day: &str) -> Result<Vec<Dataset>> {
-    let source =
-        |name: &str| json!({ "sources": [{ "name": name, "as_of": { "99": day, "98": day } }] });
+    let source = |name: &str| {
+        let read = json!({ "as_of": { name: day } });
+        json!({ "sources": [name], "built": { "98": read, "99": read } })
+    };
     let documents = [
         (key(LAND), standing(category)),
         (key(ENDED), ended(ENDED, "9999910100100120004", Some(LAND))),
@@ -64,10 +71,18 @@ fn edition(category: &str, day: &str) -> Result<Vec<Dataset>> {
         .map(|(key, text)| [key.as_str(), text.as_str()])
         .collect();
     let documents: Vec<&[&str]> = documents.iter().map(|row| &row[..]).collect();
-    let daily = json!({ "sections": { "deals": { "total": 1 } } }).to_string();
+    let daily = alone("deals", &json!({ "total": 1 }));
+    let priced = |register_pk: Option<&str>, unit: i64| {
+        let building = json!({ "register_pk": register_pk, "units": [unit] });
+        alone("unit_prices", &building)
+    };
+    let mut units = source("집합건축물대장");
+    units["other_sources"] = json!(["건축물대장 전유부"]);
+    let from_the_other = json!({ "sections": { "units": [] }, "other_source": ["units"] });
     Ok(vec![
-        dataset(PARCEL, &["key", "document"], &documents)?
-            .with_facts(json!({ "land_register": source("토지(임야)대장") })),
+        dataset(PARCEL, &["key", "document"], &documents)?.with_facts(
+            json!({ "place": source("필지 등록부"), "land_register": source("토지(임야)대장") }),
+        ),
         dataset(PARCEL_DAILY, &["key", "document"], &[&[&key(LAND), &daily]])?.with_facts(
             json!({ "deals": source("실거래가"), "court_auction": source("법원경매정보") }),
         ),
@@ -95,23 +110,17 @@ fn edition(category: &str, day: &str) -> Result<Vec<Dataset>> {
         dataset(
             UNIT,
             &["key", "document"],
-            &[&[&key(LAND), r#"{"units":[]}"#]],
+            &[&[&key(LAND), &from_the_other.to_string()]],
         )?
-        .with_facts(json!({ "units": source("집합건축물대장") })),
+        .with_facts(json!({ "units": units })),
         dataset(
             UNIT_PRICE,
             &["key", "document"],
             &[
-                &[&key(LAND), r#"{"register_pk":null,"units":[1]}"#],
-                &[&(key(LAND) + "7-1"), r#"{"register_pk":"7-1","units":[2]}"#],
-                &[
-                    &(key(LAND) + "7-12"),
-                    r#"{"register_pk":"7-12","units":[3]}"#,
-                ],
-                &[
-                    &(key(ENDED) + "7-1"),
-                    r#"{"register_pk":"7-1","units":[4]}"#,
-                ],
+                &[&key(LAND), &priced(None, 1)],
+                &[&(key(LAND) + "7-1"), &priced(Some("7-1"), 2)],
+                &[&(key(LAND) + "7-12"), &priced(Some("7-12"), 3)],
+                &[&(key(ENDED) + "7-1"), &priced(Some("7-1"), 4)],
             ],
         )?
         .with_facts(json!({ "unit_prices": source("공동주택가격") })),
@@ -220,9 +229,11 @@ async fn a_parcel_is_answered_by_its_id_and_by_every_number_it_has_or_had() -> R
         answer["sections"]["court_auction"],
         json!({ "state": "none" })
     );
-    assert!(
-        answer["sections"].get("units").is_none(),
-        "the units are asked for apart"
+    let sections = answer["sections"].as_object().context("sections")?;
+    assert_eq!(
+        sections.keys().collect::<Vec<_>>(),
+        ["court_auction", "deals", "land_register"],
+        "where it is is told above them, and the units are asked for apart"
     );
 
     // The last is under a code the registry does not know: its 동 is under two others, and one has the lot.
@@ -322,13 +333,15 @@ async fn an_answer_keeps_its_tag_in_every_edition_until_the_parcel_changes() -> 
 async fn a_closed_section_goes_and_does_not_come_back_with_an_older_edition() -> Result<()> {
     let (shelf, keeper, app) = service().await?;
     let auction = |cases: Value| {
-        let text = json!({ "sections": { "court_auction": cases } }).to_string();
+        let text = alone("court_auction", &cases);
         dataset(PARCEL_DAILY, &["key", "document"], &[&[&key(LAND), &text]])
     };
     let of = |left_out: i64, cases: Value| -> Result<Vec<Dataset>> {
+        let read =
+            json!({ "as_of": { "법원경매정보": "2026-12-31" }, "closed_revision": left_out });
         let fact = json!({ "court_auction": {
-            "sources": [{ "name": "법원경매정보", "as_of": { "99": "2026-12-31" } }],
-            "closed_revision": left_out,
+            "sources": ["법원경매정보"],
+            "built": { "99": read },
         } });
         let mut datasets = edition("대", "2026-12-31")?;
         datasets.push(auction(cases)?.with_facts(fact));
@@ -368,7 +381,7 @@ async fn the_units_of_a_parcel_are_an_answer_of_their_own() -> Result<()> {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         answer,
-        json!({ "state": "given", "value": { "units": [] } })
+        json!({ "state": "given", "source": "건축물대장 전유부", "value": [] })
     );
 
     for name in [GONE, ENDED, "9999910100100990003"] {
@@ -445,6 +458,11 @@ async fn the_edition_tells_every_sections_sources_and_their_dates_once() -> Resu
         json!({ "sources": [{ "name": "토지(임야)대장", "as_of": { "98": "2026-12-30", "99": "2026-12-30" } }] })
     );
     assert_eq!(
+        answer["sections"]["units"]["other_sources"],
+        json!([{ "name": "건축물대장 전유부", "as_of": {} }]),
+        "none of it is read yet"
+    );
+    assert_eq!(
         answer["sections"]
             .as_object()
             .context("sections")?
@@ -455,6 +473,7 @@ async fn the_edition_tells_every_sections_sources_and_their_dates_once() -> Resu
             "court_auction",
             "deals",
             "land_register",
+            "place",
             "unit_prices",
             "units"
         ]

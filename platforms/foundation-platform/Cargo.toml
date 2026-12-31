@@ -169,6 +169,7 @@ iceberg-catalog-rest = "=0.11.0"
 iceberg-storage-opendal = { version = "=0.11.0", default-features = false, features = ["opendal-s3"] }
 arrow-array = "60"
 arrow-schema = "60"
+arrow-select = "60"
 # Every codec Iceberg's `write.parquet.compression-codec` can name, because a reader is handed
 # whatever a writer chose and a missing one fails only at the first record batch: zstd is what the
 # Gold tables are written with, but `silver.legal_dong_code_change` carries gzip files, and the

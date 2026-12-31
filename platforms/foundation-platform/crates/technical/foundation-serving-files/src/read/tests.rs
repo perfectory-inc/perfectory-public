@@ -1,109 +1,22 @@
-use std::collections::{BTreeMap, VecDeque};
-use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context as _;
 use arrow_array::cast::AsArray as _;
 use arrow_array::RecordBatch;
-use bytes::Bytes;
 use futures_util::future::try_join_all;
 use parquet::arrow::ArrowWriter;
 use parquet::file::properties::{EnabledStatistics, WriterProperties};
-use serde_json::{json, Map};
-use tokio::sync::Mutex;
+use serde_json::json;
 use tokio::time::Instant;
 
-use super::{Files, Keys, Served, Store};
-use crate::shape::{file_key, file_of, list_key, FileLine, List, Name, EDITION_KEY};
+use super::{Files, Keys, Served};
+use crate::shape::{file_key, file_of, list_key, Name, EDITION_KEY};
+use crate::shelf::{Shelf, Trouble};
 use crate::synthetic::{document, lands, rows, RUN};
 
 const LAND: &str = "land";
 const UNIT: &str = "unit";
-
-/// The bucket, in memory: what lies there, and every read it was asked for.
-#[derive(Default)]
-struct Shelf {
-    objects: Mutex<BTreeMap<String, Bytes>>,
-    reads: Mutex<Vec<(String, Option<Range<u64>>)>>,
-    /// How the next reads go wrong, first to last.
-    trouble: Mutex<VecDeque<Trouble>>,
-}
-
-enum Trouble {
-    NoAnswer,
-    Refusal,
-}
-
-impl Store for Arc<Shelf> {
-    async fn read(&self, key: &str, range: Option<Range<u64>>) -> anyhow::Result<Bytes> {
-        self.reads
-            .lock()
-            .await
-            .push((key.to_owned(), range.clone()));
-        let trouble = self.trouble.lock().await.pop_front();
-        match trouble {
-            Some(Trouble::NoAnswer) => std::future::pending().await,
-            Some(Trouble::Refusal) => anyhow::bail!("refused"),
-            None => {}
-        }
-        let object = self
-            .objects
-            .lock()
-            .await
-            .get(key)
-            .cloned()
-            .context("no such object")?;
-        Ok(match range {
-            Some(range) => object.slice(usize::try_from(range.start)?..usize::try_from(range.end)?),
-            None => object,
-        })
-    }
-}
-
-impl Shelf {
-    async fn put(&self, key: String, bytes: impl Into<Bytes>) {
-        self.objects.lock().await.insert(key, bytes.into());
-    }
-
-    /// Writes a dataset's files, one for each batch, and their list. Its name in an edition.
-    async fn dataset(&self, dataset: &str, files: &[RecordBatch]) -> anyhow::Result<Name> {
-        let mut lines = Vec::new();
-        for rows in files {
-            let (bytes, line) = file_of(rows, 16, RUN)?;
-            self.put(file_key(dataset, &line.name), bytes).await;
-            lines.push(line);
-        }
-        self.list(dataset, lines).await
-    }
-
-    async fn list(&self, dataset: &str, lines: Vec<FileLine>) -> anyhow::Result<Name> {
-        let list = serde_json::to_vec(&List::new(lines, BTreeMap::new())?)?;
-        let name = Name::of(&list, RUN);
-        self.put(list_key(dataset, &name), list).await;
-        Ok(name)
-    }
-
-    /// Puts an edition in service.
-    async fn publish(&self, edition: &str, lists: &[(&str, &Name)]) {
-        let datasets: Map<_, _> = lists
-            .iter()
-            .map(|(dataset, list)| ((*dataset).to_owned(), json!({ "list": list })))
-            .collect();
-        let pointer = json!({ "schema_version": 1, "edition": edition, "datasets": datasets });
-        self.put(EDITION_KEY.to_owned(), pointer.to_string()).await;
-    }
-
-    /// The objects read since the last asking, in order.
-    async fn read_since(&self) -> Vec<String> {
-        self.reads
-            .lock()
-            .await
-            .drain(..)
-            .map(|(key, _)| key)
-            .collect()
-    }
-}
 
 /// A shelf that serves these files of lands, and its reader with the edition open.
 async fn served(files: &[RecordBatch]) -> anyhow::Result<(Arc<Shelf>, Files<Arc<Shelf>>, Served)> {

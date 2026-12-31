@@ -55,5 +55,6 @@ pub mod refusal;
 pub mod runtime_environment;
 pub mod schema_registry;
 pub mod serving_edition;
+pub mod serving_store;
 pub mod source_editions;
 pub mod wkb_polygons;

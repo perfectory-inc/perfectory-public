@@ -4,7 +4,8 @@
 //! A PUT that never got an answer (`dispatch failure`, a reset, a timeout), or got a `5xx` or `429`
 //! that outlived the SDK's adaptive retry, is sent again as a new request after the same
 //! equal-jitter backoff a read waits. A real answer that will not change (`403`, `400`, a `412` of
-//! a create-only write) is returned at once.
+//! a create-only write) is returned at once. A create-only write that met another of the same key at
+//! one moment (`409`) wrote nothing and is sent again too.
 //!
 //! A create-only write (`If-None-Match: *`) that got no answer may have landed, or met an object
 //! that was there already: R2 can answer `412` before it has read the body and close the
@@ -17,7 +18,10 @@ use aws_sdk_s3::error::DisplayErrorContext;
 use aws_sdk_s3::primitives::ByteStream;
 
 use super::read_retry::{jitter_unit, request_error_is_transient, R2ReadPolicy};
-use super::{is_create_only_already_exists_response, map_r2_put_error, R2HttpStatus};
+use super::{
+    is_create_only_already_exists_response, map_r2_put_error, R2HttpStatus,
+    CONDITIONAL_CONFLICT_CODE,
+};
 use crate::errors::PublishError;
 use crate::object_storage::{ObjectWriteMode, PutObjectRequest};
 
@@ -61,7 +65,7 @@ async fn attempt(
                 .as_service_error()
                 .and_then(aws_sdk_s3::error::ProvideErrorMetadata::code);
             if !is_create_only_already_exists_response(request.write_mode, status, code)
-                && request_error_is_transient(&error)
+                && (request_error_is_transient(&error) || code == Some(CONDITIONAL_CONFLICT_CODE))
             {
                 Attempt::Again(format!(
                     "failed to write R2 object {}: {} (http_status={status:?})",

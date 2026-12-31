@@ -11,8 +11,8 @@ use crate::{
 };
 
 use super::{
-    map_r2_put_error, R2HttpStatus, R2ObjectStorage, HTTP_NOT_FOUND, HTTP_PRECONDITION_FAILED,
-    R2_PRECONDITION_FAILED_CODE, SHA256_METADATA_KEY,
+    map_r2_put_error, R2HttpStatus, R2ObjectStorage, CONDITIONAL_CONFLICT_CODE, HTTP_NOT_FOUND,
+    HTTP_PRECONDITION_FAILED, R2_PRECONDITION_FAILED_CODE, SHA256_METADATA_KEY,
 };
 
 /// What a write conditioned on the stored version did.
@@ -105,10 +105,14 @@ impl R2ObjectStorage {
     }
 }
 
-/// `412` (another version is stored) or `404` (the object was removed) under `If-Match`.
+/// `412` (another version is stored), `404` (the object was removed) or `409` (another write is
+/// landing at this moment) under `If-Match`.
 fn version_moved(status: Option<u16>, code: Option<&str>) -> bool {
     matches!(status, Some(HTTP_PRECONDITION_FAILED | HTTP_NOT_FOUND))
-        || matches!(code, Some(R2_PRECONDITION_FAILED_CODE | "NoSuchKey"))
+        || matches!(
+            code,
+            Some(R2_PRECONDITION_FAILED_CODE | CONDITIONAL_CONFLICT_CODE | "NoSuchKey")
+        )
 }
 
 #[cfg(test)]

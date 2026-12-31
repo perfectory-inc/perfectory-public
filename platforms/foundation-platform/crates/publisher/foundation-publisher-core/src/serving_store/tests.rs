@@ -1,0 +1,110 @@
+//! What the writer asks of its store, of a bucket that answers as S3 does.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use foundation_outbox::object_storage::{R2KeyNamespace, R2ObjectStorageConfig};
+use sha2::{Digest as _, Sha256};
+use wiremock::{matchers::any, Mock, MockServer, Request, Respond, ResponseTemplate};
+
+use super::*;
+
+/// What lies in the bucket, by key, and how long each may be kept.
+#[derive(Clone, Default)]
+struct Bucket(Arc<Mutex<BTreeMap<String, (Vec<u8>, Option<String>)>>>);
+
+fn version(bytes: &[u8]) -> String {
+    format!("\"{:x}\"", Sha256::digest(bytes))
+}
+
+impl Respond for Bucket {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
+        let header = |name: &str| {
+            let value = request.headers.get(name)?;
+            value.to_str().ok().map(str::to_owned)
+        };
+        let key = request.url.path().trim_start_matches("/bucket/").to_owned();
+        let mut objects = self.0.lock().unwrap();
+        let there = objects.get(&key).cloned();
+        if request.method.as_str() != "PUT" {
+            let Some((bytes, _)) = there else {
+                let missing = "<Error><Code>NoSuchKey</Code></Error>";
+                return ResponseTemplate::new(404).set_body_string(missing);
+            };
+            return ResponseTemplate::new(200)
+                .insert_header("etag", version(&bytes))
+                .set_body_bytes(bytes);
+        }
+        let there = there.map(|(bytes, _)| version(&bytes));
+        let another = header("if-match").is_some_and(|held| there.as_ref() != Some(&held));
+        if another || (header("if-none-match").is_some() && there.is_some()) {
+            let refused = "<Error><Code>PreconditionFailed</Code></Error>";
+            return ResponseTemplate::new(412).set_body_string(refused);
+        }
+        let put = version(&request.body);
+        objects.insert(key, (request.body.clone(), header("cache-control")));
+        ResponseTemplate::new(200).insert_header("etag", put)
+    }
+}
+
+/// An empty bucket, and the store on it.
+async fn open() -> (MockServer, Bucket, ServingStore) {
+    let (server, bucket) = (MockServer::start().await, Bucket::default());
+    Mock::given(any())
+        .respond_with(bucket.clone())
+        .mount(&server)
+        .await;
+    let storage = R2ObjectStorage::from_config(R2ObjectStorageConfig {
+        bucket_name: "bucket".to_owned(),
+        endpoint: server.uri(),
+        region: "auto".to_owned(),
+        access_key_id: "local-access".to_owned(),
+        secret_access_key: "local-secret".to_owned(),
+        session_token: None,
+        credential_process: None,
+        credential_profile: None,
+        namespace: R2KeyNamespace::Production,
+    });
+    (server, bucket, ServingStore(storage))
+}
+
+#[tokio::test]
+async fn the_pointer_moves_only_from_the_version_it_was_read_at() {
+    let (_server, bucket, store) = open().await;
+    assert_eq!(store.pointer().await.unwrap(), None);
+    assert!(store.move_pointer("one".into(), None).await.unwrap());
+    assert!(
+        !store.move_pointer("two".into(), None).await.unwrap(),
+        "another run put the first one meanwhile"
+    );
+
+    let (bytes, held) = store.pointer().await.unwrap().unwrap();
+    assert_eq!(bytes, "one");
+    assert!(store
+        .move_pointer("three".into(), Some(&held))
+        .await
+        .unwrap());
+    assert!(
+        !store
+            .move_pointer("four".into(), Some(&held))
+            .await
+            .unwrap(),
+        "it is another version now"
+    );
+    let there = bucket.0.lock().unwrap()[EDITION_KEY].clone();
+    assert_eq!(there, (b"three".to_vec(), Some("no-store".to_owned())));
+}
+
+#[tokio::test]
+async fn a_file_put_twice_is_the_same_and_one_that_is_not_there_is_an_error() {
+    let (_server, bucket, store) = open().await;
+    let key = "serving/parcel/files/0a-1";
+    for _ in 0..2 {
+        store.put(key, "rows".into()).await.unwrap();
+    }
+    assert_eq!(store.get(key).await.unwrap(), "rows");
+    let (_, kept) = bucket.0.lock().unwrap()[key].clone();
+    assert!(kept.unwrap().contains("immutable"));
+
+    assert!(store.get("serving/parcel/files/0b-1").await.is_err());
+}

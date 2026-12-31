@@ -1,39 +1,52 @@
 use std::collections::BTreeMap;
 
 use anyhow::{Context as _, Result};
-use foundation_serving_files::shape::Fact;
+use foundation_serving_files::shape::{Document, Fact};
 use serde_json::{json, Value};
 
-use super::{Around, Daily, Document};
+use super::{Around, Place};
 use crate::closed::Closed;
 
 const LAND: &str = "p_0001";
 const PNU: &str = "9999910100200120003";
 
-/// The lists' word on six sections: two of a source that tells of every parcel, one not read yet for this 시도, and one
-/// whose files left out every case closed up to the fifth change.
+/// The lists' word on where a parcel is and on seven sections: two of a source that tells of every parcel, one not read
+/// yet for this 시도, one of whose two sources is not, and one whose files of this 시도 left out every case closed up to
+/// the fifth change.
 fn facts() -> Result<BTreeMap<String, Fact>> {
+    let here = |as_of: Value| json!({ "99": { "as_of": as_of } });
     Ok(serde_json::from_value(json!({
+        "place": { "sources": ["필지 등록부"], "built": here(json!({ "필지 등록부": "2026-12" })) },
         "land_register": {
             "every_parcel": true,
-            "sources": [{ "name": "토지(임야)대장", "as_of": { "99": "2026-11-20" } }],
-            "other_sources": [{ "name": "토지특성", "as_of": { "99": "2026-06" } }],
+            "sources": ["토지(임야)대장"],
+            "other_sources": ["토지특성"],
+            "built": here(json!({ "토지(임야)대장": "2026-11-20", "토지특성": "2026-06" })),
         },
         "land_use_plan": {
             "every_parcel": true,
-            "sources": [{ "name": "토지이용계획", "as_of": { "99": "2026-11-18" } }],
+            "sources": ["토지이용계획"],
+            "built": here(json!({ "토지이용계획": "2026-11-18" })),
         },
         "demolitions": {
-            "sources": [
-                { "name": "철거·멸실 신고", "as_of": { "99": "2026-10" } },
-                { "name": "말소대장", "as_of": { "99": "2026-09" } },
-            ],
+            "sources": ["철거·멸실 신고", "말소대장"],
+            "built": here(json!({ "철거·멸실 신고": "2026-10", "말소대장": "2026-09" })),
         },
-        "energy": { "sources": [{ "name": "건물에너지", "as_of": { "98": "2026-08" } }] },
-        "deals": { "sources": [{ "name": "실거래가", "as_of": { "99": "2026-12-31" } }] },
+        "energy": {
+            "sources": ["건물에너지"],
+            "built": { "98": { "as_of": { "건물에너지": "2026-08" } } },
+        },
+        "factories": {
+            "sources": ["공장등록현황", "산업단지 입주기업"],
+            "built": here(json!({ "공장등록현황": "2026-10" })),
+        },
+        "deals": { "sources": ["실거래가"], "built": here(json!({ "실거래가": "2026-12-31" })) },
         "court_auction": {
-            "sources": [{ "name": "법원경매정보", "as_of": { "99": "2026-12-31" } }],
-            "closed_revision": 5,
+            "sources": ["법원경매정보"],
+            "built": {
+                "98": { "as_of": { "법원경매정보": "2026-12-31" }, "closed_revision": 9 },
+                "99": { "as_of": { "법원경매정보": "2026-12-31" }, "closed_revision": 5 },
+            },
         },
     }))?)
 }
@@ -59,17 +72,19 @@ fn around() -> Around<'static> {
 
 /// A standing parcel's document with these sections.
 fn standing(sections: &Value) -> String {
-    json!({
+    let mut sections = sections.clone();
+    sections["place"] = json!({
         "place_id": LAND, "status": "standing", "pnu": PNU,
         "numbers": [
             { "pnu": PNU, "from": "2024-01-02", "until": null },
             { "pnu": "9999920100200120003", "from": null, "until": "2024-01-02" },
         ],
         "lon": 127.123, "lat": 36.123,
-        "sections": sections,
-    })
-    .to_string()
+    });
+    json!({ "sections": sections }).to_string()
 }
+
+const NOTHING: &str = r#"{"sections":{}}"#;
 
 fn answered(document: &str, daily: &str, closed: &Closed, around: &Around<'_>) -> Result<Value> {
     answered_with(&facts()?, document, daily, closed, around)
@@ -83,9 +98,10 @@ fn answered_with(
     around: &Around<'_>,
 ) -> Result<Value> {
     let document: Document<'_> = serde_json::from_str(document)?;
-    let daily: Daily<'_> = serde_json::from_str(daily)?;
+    let daily: Document<'_> = serde_json::from_str(daily)?;
     let facts = facts.iter().map(|(name, fact)| (name.as_str(), fact));
-    let answer = document.answer(&daily, "99", &facts.collect(), closed, around)?;
+    let place = Place::of(&document)?;
+    let answer = place.answer([&daily, &document], "99", &facts.collect(), closed, around)?;
     Ok(serde_json::to_value(&answer)?)
 }
 
@@ -112,6 +128,7 @@ fn a_parcel_says_where_it_is_and_what_each_source_says_of_it() -> Result<()> {
                 "land_use_plan": { "state": "not_yet" },
                 "demolitions": { "state": "none" },
                 "energy": { "state": "not_yet" },
+                "factories": { "state": "not_yet" },
                 "deals": { "state": "given", "value": { "total": 1 } },
                 "court_auction": { "state": "none" },
             },
@@ -131,8 +148,14 @@ fn an_answer_does_not_change_when_only_the_sources_dates_do() -> Result<()> {
     assert_ne!(read_again, facts()?);
 
     assert_eq!(
-        answered_with(&read_again, &document, "{}", &nothing_closed()?, &around())?,
-        answered(&document, "{}", &nothing_closed()?, &around())?
+        answered_with(
+            &read_again,
+            &document,
+            NOTHING,
+            &nothing_closed()?,
+            &around()
+        )?,
+        answered(&document, NOTHING, &nothing_closed()?, &around())?
     );
     Ok(())
 }
@@ -141,7 +164,12 @@ fn an_answer_does_not_change_when_only_the_sources_dates_do() -> Result<()> {
 fn a_section_read_from_its_other_source_names_that_one() -> Result<()> {
     let mut document: Value = serde_json::from_str(&standing(&json!({ "land_register": {} })))?;
     document["other_source"] = json!(["land_register"]);
-    let answer = answered(&document.to_string(), "{}", &nothing_closed()?, &around())?;
+    let answer = answered(
+        &document.to_string(),
+        NOTHING,
+        &nothing_closed()?,
+        &around(),
+    )?;
 
     assert_eq!(
         answer["sections"]["land_register"],
@@ -153,7 +181,7 @@ fn a_section_read_from_its_other_source_names_that_one() -> Result<()> {
 #[test]
 fn what_is_closed_is_withheld_whether_it_is_there_or_not() -> Result<()> {
     let daily = json!({ "sections": { "court_auction": { "cases": [] } } }).to_string();
-    for (why, daily) in [("there", daily.as_str()), ("not there", "{}")] {
+    for (why, daily) in [("there", daily.as_str()), ("not there", NOTHING)] {
         for (closed_at, state) in [
             (6, "withheld"),
             (5, if why == "there" { "given" } else { "none" }),
@@ -176,14 +204,14 @@ fn what_is_closed_is_withheld_whether_it_is_there_or_not() -> Result<()> {
 
 #[test]
 fn a_parcel_that_ended_says_where_it_was_and_no_section() -> Result<()> {
-    let ended = json!({
+    let ended = json!({ "sections": { "place": {
         "place_id": LAND, "status": "ended", "pnu": PNU,
         "numbers": [{ "pnu": PNU, "from": null, "until": "2025-03-04" }],
         "lon": null, "lat": null, "now_at": "p_0002",
-    });
+    } } });
     let answer = answered(
         &ended.to_string(),
-        "{}",
+        NOTHING,
         &nothing_closed()?,
         &Around::default(),
     )?;
@@ -211,17 +239,23 @@ fn a_parcel_answered_for_one_that_ended_says_so() -> Result<()> {
         "lon": null, "lat": null, "now_at": LAND,
     })
     .to_string();
-    let ended: Document<'_> = serde_json::from_str(&ended)?;
+    let ended: Place<'_> = serde_json::from_str(&ended)?;
     let around = Around {
         instead_of: Some(&ended),
         ..around()
     };
-    let answer = answered(&standing(&json!({})), "{}", &nothing_closed()?, &around)?;
+    let answer = answered(&standing(&json!({})), NOTHING, &nothing_closed()?, &around)?;
 
     assert_eq!(answer["place_id"], LAND);
     assert_eq!(
         answer["instead_of"],
         json!({ "place_id": "p_0009", "pnu": "9999910100200120001", "until": "2025-03-04" })
     );
+    Ok(())
+}
+
+#[test]
+fn a_document_that_says_no_place_is_none() -> Result<()> {
+    assert!(Place::of(&serde_json::from_str(NOTHING)?).is_err());
     Ok(())
 }
