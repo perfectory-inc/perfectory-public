@@ -122,12 +122,12 @@ class TheCanary(unittest.TestCase):
 class TheImportsOneSwitch(unittest.TestCase):
     def test_the_token_and_the_hold_on_the_keys_go_together(self):
         self.assertIsInstance(CONTRACT["member_import"]["active"], bool)
-        self.assertIn('{ name = "TF_VAR_member_import", value = tostring(local.contract.member_import.active) }',
+        self.assertIn('{ name = "TF_VAR_member_import", value = jsonencode({ active = local.contract.member_import.active,',
                       text(AWS / "identity-config.tf"))
         zitadel = text(PLATFORM / "infra" / "identity-zitadel" / "main.tf")
         for resource in ("zitadel_machine_user", "zitadel_org_member", "zitadel_personal_access_token"):
             body = re.search(rf'resource "{resource}" "member_import" \{{(.*?)\n\}}', zitadel, re.DOTALL).group(1)
-            self.assertIn("enabled = var.member_import", body, resource)
+            self.assertIn("enabled = var.member_import.active", body, resource)
         self.assertRegex(text(AWS / "member-keys.tf"),
                          r'resource "aws_iam_role_policy" "member_import_keys" \{\s+count\s+= local\.contract\.member_import\.active \? 1 : 0')
         self.assertIn("for_each = local.contract.member_import.active ? [\"import\"] : []", text(AWS / "member-api.tf"))

@@ -39,7 +39,7 @@ locals {
     { name = "TF_VAR_member_applications", value = file("${local.identity_platform}/config/member-applications.v1.json") },
     { name = "TF_VAR_login_policy", value = file("${local.identity_platform}/config/staff-login-policy.v1.json") },
     { name = "TF_VAR_staff_grants", value = file("${local.identity_platform}/config/staff-grants.v1.json") },
-    { name = "TF_VAR_member_import", value = tostring(local.contract.member_import.active) },
+    { name = "TF_VAR_member_import", value = jsonencode({ active = local.contract.member_import.active, ends = local.contract.secrets.declared[local.identity.secrets.member_import].ends }) },
     { name = "TF_VAR_member_link", value = jsonencode({ username = local.zitadel.member_link_username }) },
     # A new period is a new configuration, which makes the new tokens; the services that hold one redeploy on it.
     { name = "TF_VAR_tokens", value = jsonencode({ period = local.identity_token_period, months = local.zitadel.token_months }) },
