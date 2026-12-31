@@ -50,4 +50,3 @@ pub mod seen;
 pub mod source;
 pub mod sources;
 pub mod spec;
-pub mod vworld_credentials;

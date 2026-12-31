@@ -13,7 +13,7 @@ use collection_infrastructure::{
     VWorldDatasetLoginConfig,
 };
 use foundation_publisher_core::provider_outcome;
-use foundation_shared_kernel::settings;
+use foundation_shared_kernel::settings::{self, names, non_blank};
 use regex::{Regex, RegexSet};
 use serde_json::Value as JsonValue;
 use tokio::sync::OnceCell;
@@ -21,7 +21,6 @@ use tokio::sync::OnceCell;
 use crate::{
     mode::releases::{Body, Catalogue, Listed},
     spec::{Dataset, Past, Spec},
-    vworld_credentials::{vworld_password_name, vworld_username_name, VWorldLoginSettings},
 };
 
 /// This source's description.
@@ -63,6 +62,15 @@ fn known_names(contract: &str) -> anyhow::Result<Vec<Regex>> {
             Regex::new(pattern).with_context(|| format!("files.{name} is not a pattern"))
         })
         .collect()
+}
+
+/// The account the site is signed in to with.
+#[derive(clap::Args)]
+struct Login {
+    #[arg(long, env = names::VWORLD_USERNAME, hide_env_values = true, value_parser = non_blank)]
+    username: String,
+    #[arg(long, env = names::VWORLD_PASSWORD, hide_env_values = true, value_parser = non_blank)]
+    password: String,
 }
 
 /// The site, a page a dataset.
@@ -124,17 +132,12 @@ impl Catalogue for Site {
     async fn sign_in(&self) -> anyhow::Result<()> {
         self.session
             .get_or_try_init(|| async {
-                let login = settings::load::<VWorldLoginSettings>()?;
-                let (username, password) = (vworld_username_name()?, vworld_password_name()?);
+                let Login { username, password } = settings::load()?;
                 let cookie = VWorldDatasetLoginClient::new(&VWorldDatasetLoginConfig {
                     base_uri: self.base_url.clone(),
                     user_agent: self.user_agent.clone(),
-                    username: login
-                        .username()?
-                        .with_context(|| format!("{username} is not set"))?,
-                    password: login
-                        .password()?
-                        .with_context(|| format!("{password} is not set"))?,
+                    username,
+                    password,
                 })?
                 .fetch_cookie_header()
                 .await

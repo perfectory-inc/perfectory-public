@@ -1,53 +1,6 @@
 {
   "schema_version": 1,
-  "purpose": "The Foundation environment variable names more than one reader spells, and the names a credential was called by before.",
-  "compatibility_migrations": {
-    "foundation-vworld-credentials": {
-      "status": "temporary",
-      "precedence": "canonical-first",
-      "warning": {
-        "emit": "names-only",
-        "when": "deprecated-alias-supplies-value"
-      },
-      "removal_gate": {
-        "tracked_examples": "canonical-only",
-        "private_operator_profiles": "canonical-only",
-        "alias_warning_executions": 0
-      },
-      "credentials": {
-        "api_key": {
-          "canonical": "FOUNDATION_PLATFORM_VWORLD_API_KEY",
-          "deprecated_aliases": [
-            "VWORLD_API_KEY"
-          ],
-          "sensitive": true
-        },
-        "domain": {
-          "canonical": "FOUNDATION_PLATFORM_VWORLD_DOMAIN",
-          "deprecated_aliases": [
-            "VWORLD_DOMAIN"
-          ],
-          "sensitive": false
-        },
-        "username": {
-          "canonical": "FOUNDATION_PLATFORM_VWORLD_USERNAME",
-          "deprecated_aliases": [
-            "FOUNDATION_PLATFORM_VWORLD_DATASET_USERNAME",
-            "VWORLD_USERNAME"
-          ],
-          "sensitive": true
-        },
-        "password": {
-          "canonical": "FOUNDATION_PLATFORM_VWORLD_PASSWORD",
-          "deprecated_aliases": [
-            "FOUNDATION_PLATFORM_VWORLD_DATASET_PASSWORD",
-            "VWORLD_PASSWORD"
-          ],
-          "sensitive": true
-        }
-      }
-    }
-  },
+  "purpose": "The Foundation environment variable names more than one reader spells.",
   "declared_names": {
     "$comment": "SSOT item 16 (W149, 2026-12-16): the environment variable names more than one reader spells — read by two or more Rust files, or by Rust and Python both — declared once. foundation-shared-kernel's build script generates settings::names (one constant per name, the name less FOUNDATION_PLATFORM_) and settings::prefixes from `prefixes`, the shared beginnings a lane's names are made from (<PREFIX>_WORK_ROOT, hub_register_silver_export, silver_refresh env_prefix), which every Rust reader names instead of the string; the Python readers take a name through the declared list (platform_contracts.setting / the Dagster image's env_names) and refuse one it does not hold. A name one file alone reads is that file's clap declaration, its one place already. Measured when it began: 569 FOUNDATION_PLATFORM_ names in Rust, 95 of them in more than one file, 40 more shared with Python.",
     "names": [
@@ -159,6 +112,8 @@
       "FOUNDATION_PLATFORM_REBUILD_CODE_VERSION",
       "FOUNDATION_PLATFORM_VWORLD_DATASET_COOKIE_HEADER",
       "FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_USER_AGENT",
+      "FOUNDATION_PLATFORM_VWORLD_PASSWORD",
+      "FOUNDATION_PLATFORM_VWORLD_USERNAME",
       "FOUNDATION_PLATFORM_VWORLD_USER_AGENT",
       "FOUNDATION_PLATFORM_WORK_BUCKET",
       "FOUNDATION_PLATFORM_WORK_REGION",
