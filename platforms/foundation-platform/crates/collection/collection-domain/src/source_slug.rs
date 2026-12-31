@@ -326,7 +326,7 @@ mod tests {
     /// The owner kept today's values as fixed keys (option K, 2026-11-28): a
     /// key once written never changes, so the set is frozen here and a change must edit this test.
     #[test]
-    fn the_registry_holds_the_owners_eleven_fixed_provider_ids() {
+    fn the_registry_holds_the_fixed_provider_ids() {
         assert_eq!(provider_registry_error(), None);
         let ids: Vec<&str> = providers().iter().map(|entry| entry.id.as_str()).collect();
         assert_eq!(
@@ -341,6 +341,7 @@ mod tests {
                 "jusogokr",
                 "kicoxorkr",
                 "moisgokr",
+                "perfectory",
                 "rtmolitgokr",
                 "vworldkr",
             ]
