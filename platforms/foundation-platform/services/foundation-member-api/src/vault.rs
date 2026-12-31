@@ -17,6 +17,7 @@ use aws_sdk_kms::{
     Client,
 };
 use moka::future::Cache;
+use service_shell::request::met;
 use uuid::Uuid;
 
 /// Seals and opens a contact's column values, and makes what an e-mail or a phone is found by.
@@ -31,17 +32,39 @@ pub trait Vault: Send + Sync {
         contact_id: Uuid,
         value: &str,
     ) -> anyhow::Result<Vec<u8>>;
-    /// The value `seal` sealed to `column` of `contact_id` of `member_id`; an error once the member's key is gone.
+    /// The value `seal` sealed to `column` of `contact_id` of `member_id`; an error once the member's key is gone. The
+    /// request being answered shows something of theirs, and it is known by this whom staff saw.
     async fn open(
         &self,
         member_id: Uuid,
         column: &str,
         contact_id: Uuid,
         sealed: &[u8],
-    ) -> anyhow::Result<String>;
+    ) -> anyhow::Result<String> {
+        met(member_id);
+        self.unseal(member_id, column, contact_id, sealed).await
+    }
     /// The values sealed to `column` of `member_id`, each beside the id it was sealed to: all of them in their order, or an
-    /// error when one does not open.
+    /// error when one does not open. As [`open`](Self::open) otherwise.
     async fn open_all(
+        &self,
+        member_id: Uuid,
+        column: &str,
+        sealed: &[(Uuid, Vec<u8>)],
+    ) -> anyhow::Result<Vec<String>> {
+        met(member_id);
+        self.unseal_all(member_id, column, sealed).await
+    }
+    /// What [`open`](Self::open) asks of the vault that holds the keys.
+    async fn unseal(
+        &self,
+        member_id: Uuid,
+        column: &str,
+        contact_id: Uuid,
+        sealed: &[u8],
+    ) -> anyhow::Result<String>;
+    /// What [`open_all`](Self::open_all) asks of it.
+    async fn unseal_all(
         &self,
         member_id: Uuid,
         column: &str,
@@ -49,7 +72,7 @@ pub trait Vault: Send + Sync {
     ) -> anyhow::Result<Vec<String>> {
         let mut opened = Vec::with_capacity(sealed.len());
         for (id, sealed) in sealed {
-            opened.push(self.open(member_id, column, *id, sealed).await?);
+            opened.push(self.unseal(member_id, column, *id, sealed).await?);
         }
         Ok(opened)
     }
@@ -483,7 +506,7 @@ impl Vault for KmsVault {
         self::sealed(&key, member_id, column, contact_id, value)
     }
 
-    async fn open(
+    async fn unseal(
         &self,
         member_id: Uuid,
         column: &str,
@@ -495,7 +518,7 @@ impl Vault for KmsVault {
         opened(&key, member_id, column, contact_id, sealed)
     }
 
-    async fn open_all(
+    async fn unseal_all(
         &self,
         member_id: Uuid,
         column: &str,

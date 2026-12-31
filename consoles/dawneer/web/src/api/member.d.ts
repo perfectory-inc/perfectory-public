@@ -1261,7 +1261,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 신고된 글과 그 앞뒤의 글에 붙은 사진 한 장. 큰 것을 볼 때마다 감사 기록이 남는다(작은 것은 신고를 본 기록에 든다). */
+        /** 신고된 글과 그 앞뒤의 글에 붙은 사진 한 장. 볼 때마다 감사 기록이 남는다. */
         get: operations["staffConversationReportPhoto"];
         put?: never;
         post?: never;
@@ -1312,7 +1312,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 대화의 글들. 새 글은 `after` 로, 지난 글은 `before` 로 읽는다. 글이 실린 답마다 감사 기록이 남는다. */
+        /** 대화의 글들. 새 글은 `after` 로, 지난 글은 `before` 로 읽는다. 볼 때마다 감사 기록이 남는다. */
         get: operations["staffConversationMessages"];
         put?: never;
         /** 담당자가 답한다. 글에는 그때의 이름과 중개사 명부의 구분이 적힌다. */
@@ -1330,7 +1330,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 이 대화에서 이 말이 든 글을 찾는다. 찾은 답마다 감사 기록이 남는다. */
+        /** 이 대화에서 이 말이 든 글을 찾는다. 볼 때마다 감사 기록이 남는다. */
         get: operations["staffSearchConversation"];
         put?: never;
         post?: never;

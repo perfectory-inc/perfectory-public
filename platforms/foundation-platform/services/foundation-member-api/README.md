@@ -68,7 +68,7 @@ API 플랫폼 도메인 3(회원과 고객)의 서비스입니다. 첫 경로는
 
 ## 직원이 회원을 너무 많이 볼 때
 
-직원이 회원의 이름·연락처·서류·글을 볼 때마다 감사 기록이 남고, 그 자리에서 셉니다(`src/staff.rs` 의 `tell_of_many`). 한 사람이 한 시간에 연 회원이 60명을 넘거나, 하루에 본 회원이 목록의 이름까지 300명을 넘으면 ERROR 한 줄을 남깁니다. 막지는 않습니다. Slack 에는 "회원 서비스에 ERROR 줄이 있다"로만 옵니다.
+직원이 무엇을 읽든 감사 기록이 하나 남습니다. 어느 길로, 어느 대상의 번호를, 누구의 값이 열렸는지만 적고 내용은 적지 않습니다. 남기는 것은 직원의 문이고(`service-shell`), 남기지 않는 길은 등록할 때 까닭을 적습니다(문서의 `x-unrecorded-because`). 회원의 값이 열렸으면 그 자리에서 셉니다(`src/staff.rs` 의 `tell_of_many`). 한 사람이 한 시간에 연 회원이 60명을 넘거나, 하루에 본 회원이 목록의 이름까지 300명을 넘으면 ERROR 한 줄을 남깁니다. 막지는 않습니다. Slack 에는 "회원 서비스에 ERROR 줄이 있다"로만 옵니다.
 
 1. 로그에서 누구인지 봅니다: `a staff member saw more members than work shows anyone` 줄의 `staff`(직원 번호), `members`(몇 명), `within`(`hour`·`day`). 무엇을 보았는지는 그 직원의 감사 기록에 있습니다.
 2. 그 직원에게 본인이 한 일인지 묻습니다.
@@ -99,7 +99,7 @@ gh workflow run prod-check.yml -R perfectory-inc/perfectory-ops -f check=launch-
 
 - 원문은 비공개 버킷에 한 벌만 있습니다. Amazon SES 가 받아 스팸·바이러스를 검사하고 그대로 넣으며, 이 서비스는 직원이 볼 때 읽을 뿐 DB 에 옮기지 않습니다(`FOUNDATION_PLATFORM_MEMBER_API_INQUIRIES`, 없으면 503).
 - 보관: 받은 날부터 3년(`config/privacy-retention.contract.json` 의 `dispute_record`). 버킷의 수명 규칙이 지웁니다.
-- 권한: 계약 `x-member.inquiry_staff` 역할만. 목록과 읽기마다 감사 기록(`inquiry.list`·`inquiry.read`)에 메일 id 만 남습니다.
+- 권한: 계약 `x-member.inquiry_staff` 역할만. 목록과 읽기마다 감사 기록에 메일 id 만 남습니다.
 - 끝냄: 직원이 메일마다 끝냈다고 적거나 되돌립니다(`PUT /v1/staff/inquiries/{inquiry_id}/done`). 적는 것은 메일 id 와 받은 때, 직원, 때뿐이고, 메일이 지워지는 날 함께 지워집니다.
 - 본문은 글자로만, 첨부는 이름과 크기만 보입니다. 바이러스 검사를 통과하지 못했거나 계약의 `x-member.inquiry_mail.max_bytes` 를 넘는 메일은 내용을 열지 않습니다.
 - 받을 주소는 `config/aws-platform.contract.json` 의 `member_api.inquiry.address` 하나입니다. 그 도메인의 메일은 모두 SES 로 오므로 다른 메일함을 쓰는 도메인은 고르면 안 됩니다. 답장은 직원이 회사 메일로 합니다.

@@ -80,6 +80,8 @@ describe("objectText", () => {
   it("names the kind and shortens an id, not a name", () => {
     expect(objectText("listing", "00000000-0000-4000-8000-0000000000aa")).toBe("매물 0000…00aa");
     expect(objectText("lane", "real_transaction")).toBe("작업 real_transaction");
+    expect(objectText("claim", "00000000-0000-4000-8000-0000000000aa", "staff.read")).toBe("사업자 인증 0000…00aa");
+    expect(objectText("route", "/v1/staff/claims", "staff.list")).toBe("주소 /v1/staff/claims");
   });
 
   it("names what the member service calls a member by its action, and a look at many", () => {

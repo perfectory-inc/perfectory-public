@@ -21,7 +21,7 @@ use crate::{
     identity,
     organization::{self, Kind, Organization, Standing},
     refusal::Reason,
-    staff::{evidence, is_member, looked, names},
+    staff::{evidence, is_member, names},
     standing,
     suspension::{self, Suspension},
     Answer, AppState,
@@ -678,7 +678,7 @@ pub(crate) async fn for_listing(
 )]
 pub(crate) async fn staff_list(
     State(state): State<AppState>,
-    caller: Caller<Staff>,
+    _: Caller<Staff>,
     Path(member_id): Path<Uuid>,
 ) -> Answer<Json<StaffMemberships>> {
     let mut reads = state.pool.acquire().await?;
@@ -688,14 +688,6 @@ pub(crate) async fn staff_list(
     let places = store::of_member(&mut reads, member_id, None, true).await?;
     let suspension = suspension::now(&mut reads, member_id).await?;
     drop(reads);
-    looked(
-        &state.pool,
-        &caller.staff_id,
-        "staff.member_read",
-        &member_id.to_string(),
-        &json!({ "seen": "memberships", "member_id": member_id }),
-    )
-    .await?;
     let vault = state.vault.as_ref();
     let mut names = names(&state.pool, vault, [member_id].into()).await?;
     Ok(Json(StaffMemberships {

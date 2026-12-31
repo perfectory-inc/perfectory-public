@@ -9,7 +9,10 @@ use axum::{
     Router,
 };
 use foundation_identity_token::{IdentityTokenVerificationError, VerifiedMember};
-use service_shell::{Identities, Tokens};
+use service_shell::{
+    audit::{Look, Looks},
+    Identities, Tokens,
+};
 use tokio::sync::Mutex;
 use tower::ServiceExt as _;
 
@@ -39,10 +42,21 @@ impl Tokens for SyntheticStaff {
     }
 }
 
+/// Takes every look and keeps none: what is kept is the shell's to test.
+struct NoLog;
+
+#[async_trait]
+impl Looks for NoLog {
+    async fn keep(&self, _: &Look) -> anyhow::Result<()> {
+        Ok(())
+    }
+}
+
 /// The service over `state`, its callers [`SyntheticStaff`].
 fn app(state: &AppState) -> anyhow::Result<Router> {
     let identities = Identities {
         staff_tokens: Some(Arc::new(SyntheticStaff)),
+        looks: Some(Arc::new(NoLog)),
         ..Identities::default()
     };
     super::router(state, identities)

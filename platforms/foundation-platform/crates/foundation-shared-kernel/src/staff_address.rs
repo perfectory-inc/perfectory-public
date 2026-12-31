@@ -4,9 +4,13 @@
 //! the address it was itself asked from, the console's own, so a staff member who asks with a token of their own and
 //! names an address they are not at is seen by the second. A service keeps both for the request and adds them to that
 //! request's staff events alone: a member who sends the header writes nothing with it.
+//!
+//! Every staff event passes here, so here is known too whether a request wrote one.
 
 use std::future::Future;
 use std::net::IpAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use serde_json::{json, Value};
 
@@ -15,17 +19,37 @@ pub const HEADER: &str = "x-staff-address";
 
 tokio::task_local! {
     static SENT: Option<String>;
+    static WROTE: Arc<AtomicBool>;
 }
 
 /// Runs one request's `work` with the addresses its [`HEADER`] `sent`.
 pub async fn within<F: Future>(sent: Option<&str>, work: F) -> F::Output {
-    SENT.scope(sent.map(str::to_owned), work).await
+    WROTE
+        .scope(Arc::default(), SENT.scope(sent.map(str::to_owned), work))
+        .await
+}
+
+/// `work` as this request's own, for a task that outlives it.
+pub fn carried<F: Future>(work: F) -> impl Future<Output = F::Output> {
+    let sent = SENT.try_with(Clone::clone).ok().flatten();
+    let wrote = WROTE.try_with(Arc::clone).unwrap_or_default();
+    WROTE.scope(wrote, SENT.scope(sent, work))
+}
+
+/// Whether this request wrote a staff event.
+#[must_use]
+pub fn wrote() -> bool {
+    WROTE
+        .try_with(|wrote| wrote.load(Ordering::Relaxed))
+        .unwrap_or_default()
 }
 
 /// A staff event's `after` with the `address` it was done from (null when none came, so its absence shows) and, when the
 /// edge passed on one it was told, the address it was `through`.
 #[must_use]
 pub fn noted(after: &Value) -> Value {
+    // Outside a request there is nothing to tell.
+    let _ = WROTE.try_with(|wrote| wrote.store(true, Ordering::Relaxed));
     let sent = SENT.try_with(Clone::clone).ok().flatten();
     let hops: Vec<Option<IpAddr>> = sent
         .iter()
@@ -58,5 +82,18 @@ mod tests {
         let forged_event = json!({ "seen": 1, "address": null, "through": "203.0.113.5" });
         assert_eq!(forged, forged_event);
         assert_eq!(noted(&json!({})), json!({ "address": null }));
+
+        let told = within(None, async {
+            let before = wrote();
+            noted(&json!({}));
+            (before, wrote())
+        });
+        assert_eq!((told.await, wrote()), ((false, true), false));
+
+        let outlived = within(Some("192.0.2.7"), async {
+            let task = tokio::spawn(carried(async { noted(&json!({})) }));
+            (task.await.unwrap(), wrote())
+        });
+        assert_eq!(outlived.await, (json!({ "address": "192.0.2.7" }), true));
     }
 }
