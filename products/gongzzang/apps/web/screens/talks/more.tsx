@@ -3,6 +3,7 @@
 
 import type { Conversation, ConversationListing } from "@perfectory/platform/member";
 import { type MenuProps, type PanelQuestion, Skeleton } from "@perfectory/ui";
+import { TALK_LIMITS } from "@perfectory/ui/talk";
 import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
@@ -72,7 +73,7 @@ export function useMore(
       case "phone":
         return {
           title: t("phone.ask"),
-          description: t("phone.what"),
+          description: t("phone.what", { hours: TALK_LIMITS.unsendHours }),
           onClose,
           children: <MyPhone onSend={once(onSay)} />,
         };

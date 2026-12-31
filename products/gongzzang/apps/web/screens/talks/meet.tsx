@@ -4,6 +4,7 @@
 import { formatClock, koreaToday } from "@perfectory/korean";
 import type { Conversation } from "@perfectory/platform/member";
 import { Alert, Button, DatePicker, Form, Select, Stack, TextField } from "@perfectory/ui";
+import { TALK_LIMITS } from "@perfectory/ui/talk";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
@@ -11,10 +12,8 @@ import { useVisiting } from "@/lib/data/visits";
 import { isMine, listingQuery } from "./about";
 import { useVisitRefusal } from "./who";
 
-/** 회원 서비스가 받는 가장 긴 만날 곳과, 가장 먼 날. */
-const PLACE_MAX = 200;
 const DAY_MS = 24 * 60 * 60_000;
-const FARTHEST_MS = 365 * DAY_MS;
+const FARTHEST_MS = TALK_LIMITS.visitYears * 365 * DAY_MS;
 /** 하루의 30분마다, 「00:00」부터 「23:30」까지. */
 const TIMES = Array.from(
   { length: 48 },
@@ -74,7 +73,7 @@ export function Meet({
   const time = picked && times.includes(picked) ? picked : undefined;
   const place = written ?? address;
   const lack = dayLack(day, today, last);
-  const dayCheck = lack && t(`ask.${lack}`);
+  const dayCheck = lack && t(`ask.${lack}`, { years: TALK_LIMITS.visitYears });
   const send = () => {
     if (!day || !time || dayCheck) return;
     const visit = {
@@ -112,7 +111,7 @@ export function Meet({
           label={t("ask.place")}
           value={place}
           onChange={setWritten}
-          maxLength={PLACE_MAX}
+          maxLength={TALK_LIMITS.place}
           {...(!address && !from.place && { help: t("ask.placeHelp") })}
         />
         {visiting.error && (

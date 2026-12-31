@@ -16,6 +16,7 @@ import {
   Stack,
   toast,
 } from "@perfectory/ui";
+import { mayUnsend, TALK_LIMITS } from "@perfectory/ui/talk";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { refusalOf } from "@/lib/api/refusal";
@@ -29,16 +30,12 @@ const REASONS = [
   "personal_data",
   "other",
 ] as const satisfies readonly ConversationReportReason[];
-/** 회원 서비스가 받는 가장 긴 덧붙이는 말. */
-const MEMO_MAX = 1000;
-/** 이보다 오래된 글은 지울 수 없어요. */
-const UNSAY_MS = 24 * 60 * 60_000;
 
 /** 차단은 대화의 메뉴에 있는 그 일이에요. 차단할 수 없는 대화에는 없어요. */
 type Block = { readonly label: string; readonly onPress: () => void } | undefined;
 type Asked = { readonly to: "unsay" | "report" | "reported"; readonly number: number };
 
-/** 글 하나에 할 수 있는 일: 상대의 글은 신고하고, 내가 쓴 글은 하루 안에 지워요. */
+/** 글 하나에 할 수 있는 일: 상대의 글은 신고하고, 내가 쓴 글은 지울 수 있는 동안 지워요. */
 export function useActs(talk: Conversation, block: Block) {
   const t = useTranslations("talks.acts");
   const [asked, setAsked] = useState<Asked>();
@@ -46,7 +43,7 @@ export function useActs(talk: Conversation, block: Block) {
   const unsay = useUnsay(talk.conversation_id);
   const failed = (error: unknown, of: "unsay" | "report") => {
     const why = `${of}.refused.${refusalOf(error).code}`;
-    toast(wordOf(t, why) ?? t(`${of}.failed`), { done: false });
+    toast(wordOf(t, why, { hours: TALK_LIMITS.unsendHours }) ?? t(`${of}.failed`), { done: false });
   };
 
   const actsOf = (said: ConversationMessage): NonNullable<ChatBubble["acts"]> => {
@@ -54,10 +51,7 @@ export function useActs(talk: Conversation, block: Block) {
     if (!said.mine) {
       return [{ label: t("report.do"), icon: "flag", danger: true, onPress: ask("report") }];
     }
-    const fresh = Date.now() - Date.parse(said.sent_at) < UNSAY_MS;
-    // 약속에 답한 글은 지우는 대신 약속을 바꾸거나 취소해요.
-    const answered = said.visit !== null && said.visit.step !== "proposed";
-    return said.by_me && !said.unsent && fresh && !answered
+    return mayUnsend(said)
       ? [{ label: t("unsay.do"), icon: "trash", danger: true, onPress: ask("unsay") }]
       : [];
   };
@@ -108,7 +102,7 @@ export function useActs(talk: Conversation, block: Block) {
     }
     return {
       title: t("unsay.title"),
-      description: t("unsay.what"),
+      description: t("unsay.what", { days: TALK_LIMITS.unsentKeptDays }),
       onClose,
       children: (
         <Button
@@ -173,7 +167,7 @@ function Report({
             help={t("memoHelp")}
             value={memo}
             onChange={setMemo}
-            maxLength={MEMO_MAX}
+            maxLength={TALK_LIMITS.memo}
           />
         )}
         <Button block size="l" type="submit" loading={report.isPending}>

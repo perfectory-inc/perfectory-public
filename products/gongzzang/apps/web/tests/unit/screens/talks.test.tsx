@@ -97,6 +97,7 @@ const said = (number: number, text: string, mine = false, author: object | null 
     author,
     photos: [],
     unsent: false,
+    unsend_until: null,
     visit: null,
     listing: null,
     reply_to: null,
@@ -543,11 +544,11 @@ describe("글 하나에 할 일", () => {
   });
 
   it("내가 하루 안에 쓴 글만 지우고, 지우면 지웠다는 말만 남아요", async () => {
-    const now = new Date().toISOString();
+    const until = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
     page.messages = [
-      { ...(said(1, "합성: 어제 글", true) as object), sent_at: "2026-12-01T00:00:00Z" },
-      { ...(said(2, "합성: 동료의 글", true) as object), by_me: false, sent_at: now },
-      { ...(said(3, "합성: 잘못 쓴 글", true) as object), sent_at: now },
+      { ...(said(1, "합성: 어제 글", true) as object), unsend_until: until(-1) },
+      { ...(said(2, "합성: 동료의 글", true) as object), by_me: false },
+      { ...(said(3, "합성: 잘못 쓴 글", true) as object), unsend_until: until(1) },
     ] as never;
     open();
     await screen.findByText("합성: 잘못 쓴 글");
@@ -835,7 +836,7 @@ describe("글 말고 보내는 것", () => {
     await more(T.phone.menu);
     const ask = within(await screen.findByRole("dialog", { name: T.phone.ask }));
     expect(await ask.findByText("010-0000-0000")).toBeTruthy();
-    expect(ask.getByText(T.phone.what)).toBeTruthy();
+    expect(ask.getByText(/보낸 뒤 24시간 안에는/)).toBeTruthy();
     expect(messages()).toEqual([]);
     fireEvent.click(ask.getByRole("button", { name: T.phone.send }));
     await waitFor(() => expect(messages()).toEqual([{ text: "010-0000-0000" }]));

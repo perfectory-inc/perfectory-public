@@ -3,13 +3,10 @@
 
 import { type MenuProps, MultilineTextField, toast } from "@perfectory/ui";
 import { type ReadyPhoto, usePicked } from "@perfectory/ui/photo";
+import { TALK_LIMITS } from "@perfectory/ui/talk";
 import { useTranslations } from "next-intl";
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { PHOTOS_MAX } from "@/lib/data/talk-photos";
 import { useKeptText } from "@/lib/kept-text";
-
-/** 회원 서비스가 받는 가장 긴 글. */
-export const TEXT_MAX = 5000;
 
 /** 밖에서 적는 칸에 하는 일. 하고 나면 이어서 적어요. */
 export type Writing = {
@@ -54,15 +51,15 @@ export function Write({
     return {
       focus,
       insert: (more) => {
-        setText((now) => (now.trim() ? `${now}\n${more}` : more).slice(0, TEXT_MAX));
+        setText((now) => (now.trim() ? `${now}\n${more}` : more).slice(0, TALK_LIMITS.text));
         focus();
       },
     };
   }, [setText]);
   const { send, ...photos } = usePicked({
-    most: PHOTOS_MAX,
+    most: TALK_LIMITS.photos,
     onNotPhoto: (name) => toast(common("notPhoto", { name }), { done: false }),
-    onTooMany: () => toast(t("write.tooMany", { count: PHOTOS_MAX }), { done: false }),
+    onTooMany: () => toast(t("write.tooMany", { count: TALK_LIMITS.photos }), { done: false }),
     onSend: (ready) => {
       if (!text.trim() && ready.length === 0) return;
       onSay(text.trim(), ready);
@@ -77,7 +74,7 @@ export function Write({
         setText(text);
         onTyping?.(text);
       }}
-      maxLength={TEXT_MAX}
+      maxLength={TALK_LIMITS.text}
       onSend={send}
       more={more}
       quote={quote}
