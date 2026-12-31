@@ -449,9 +449,9 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             .await?;
     }
     let closed = after(closed, &moves, revision);
-    // Until something was closed there is no file, which the doors read as nothing closed.
+    // While nothing is closed too: where there is no file, the documents' door stays shut.
     let door = DoorFile::of(&closed, policy.schema_version, revision);
-    let written = revision > 0 && write(policy, &door, before).await?;
+    let written = write(policy, &door, before).await?;
 
     // Every closed file, not this run's: a run tried again finds its rows there and has none of its own.
     // shortcut: a purge is a few keys a closed file, keep the last purged revision once there are thousands.

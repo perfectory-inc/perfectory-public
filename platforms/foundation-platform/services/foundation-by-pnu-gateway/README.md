@@ -19,6 +19,20 @@ Worker다. 브라우저는 PNU만 알고, 현재 서빙 세대는 R2 의 serving
 (`vitest.config.ts` 의 두 project; `parcel-*.test.ts` 가 필지 레인). 레인의 차이는 코드가 아니라 계약
 블록(`parcel_by_pnu_gateway`, `building_by_pnu_gateway`)에만 있다.
 
+## S3 옆의 함수
+
+같은 소스가 AWS Lambda 함수 하나로도 묶인다(`src/function.ts`, `infra/aws/by-pnu-function.tf`). 굽기가 문서를 쓰는 S3(계약
+`collect.work_store`)와 같은 리전에 있고, 서울 CloudFront 가 서명해서 묻는다. 답은 세 레인의 Worker 와 같다
+(`test/parcel-function.test.ts` 가 머리글까지 견준다). 다른 것은 셋이다.
+
+- 읽는 곳이 R2 바인딩이 아니라 S3 이고, 엣지 캐시 대신 인스턴스마다 작은 사본을 둔다.
+- 닫힘 파일이 없으면 아무 문서도 내지 않는다(503, 계약 `public_closing.file_required_binding`). 닫기 레인이 닫은 것이 없을 때도
+  파일을 쓴다.
+- `/media/` 와 Worker 버전 머리글은 없다. 방문자 수는 앞문이 센다.
+
+`pnpm run build:function` 이 `dist/index.mjs` 하나로 묶는다. 커밋하지 않는다: 플랫폼 스택을 계획하거나 적용하는 작업이 먼저 묶고
+(`.github/actions/by-pnu-function`), OpenTofu 가 그것을 싼다.
+
 ## 계약과 응답
 
 [`r2-connections.contract.json`](../../config/r2-connections.contract.json)의

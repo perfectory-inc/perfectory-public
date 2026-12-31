@@ -11,6 +11,7 @@
   },
   "scripts": {
     "lint": "biome lint .",
+    "build:function": "node scripts/build-function.mjs",
     "build:check": "wrangler deploy --dry-run --config wrangler.building.jsonc && wrangler deploy --dry-run --config wrangler.parcel.jsonc && wrangler deploy --dry-run --config wrangler.unit-price.jsonc",
     "config:check": "node scripts/render-wrangler-config.mjs --check",
     "config:render": "node scripts/render-wrangler-config.mjs --write",
@@ -21,7 +22,6 @@
     "@biomejs/biome": "catalog:",
     "@cloudflare/workers-types": "catalog:",
     "@types/node": "catalog:",
-    "esbuild": "catalog:",
     "miniflare": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
@@ -29,6 +29,8 @@
     "wrangler": "catalog:"
   },
   "dependencies": {
-    "@perfectory/edge-worker": "workspace:*"
+    "@perfectory/edge-worker": "workspace:*",
+    "aws4fetch": "catalog:",
+    "esbuild": "catalog:"
   }
 }
