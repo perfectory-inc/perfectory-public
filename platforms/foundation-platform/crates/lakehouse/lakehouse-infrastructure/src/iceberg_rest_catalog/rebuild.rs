@@ -321,7 +321,7 @@ fn publication(
     branch: &str,
 ) -> Result<Option<Publication>, LakehouseError> {
     let refuse = |reason: String| {
-        LakehouseError::Upstream(format!(
+        LakehouseError::RebuildRefused(format!(
             "{table}: rebuild branch {branch} is not published, main is left as it is and the \
              branch stays for the lane's next run: {reason}"
         ))
@@ -526,8 +526,8 @@ impl IcebergRestCatalog {
     ///
     /// # Errors
     ///
-    /// Returns `LakehouseError` when the table is missing, the audit refuses (the branch stays), or
-    /// the catalog refuses the commit.
+    /// Returns `LakehouseError` when the table is missing, the audit refuses
+    /// ([`LakehouseError::RebuildRefused`]: the branch stays), or the catalog refuses the commit.
     pub async fn publish_rebuild(
         &self,
         table_name: lakehouse_domain::TableName,

@@ -578,14 +578,14 @@ class InATaskOfItsOwn(unittest.TestCase):
     def test_a_run_that_committed_nothing_publishes_nothing(self):
         result, calls, *_ = self.run_lane("unchanged")
         self.assertTrue(result.success)
-        self.assertEqual(calls, [("judged", None)], "what readers read")
+        self.assertEqual(calls, [("discarded", f"{self.TABLE}=candidate-{result.run_id}"), ("judged", None)], "what readers read")
 
     def test_a_command_not_ready_and_a_failed_one_say_so(self):
         result, calls, *_ = self.run_lane("not-ready")
         self.assertFalse({event.asset_check_evaluation_data.passed for event in result.all_events
                           if event.event_type_value == "ASSET_CHECK_EVALUATION"
                           and event.asset_check_evaluation_data.check_name == "ready"} - {False})
-        self.assertEqual(calls, [("judged", None)])
+        self.assertEqual([step for step, _ in calls], ["discarded", "judged"])
         result, calls, *_ = self.run_lane("changed", {self.KEY: "101"}, exit_code=3)
         self.assertFalse(result.success)
         self.assertEqual(calls, [])

@@ -21,6 +21,7 @@ use foundation_publisher_core::{
     partition_states::{PartitionStates, VERSION_SEQ_PROPERTY},
     refusal::Refused,
 };
+use lakehouse_domain::LakehouseError;
 use lakehouse_infrastructure::{
     iceberg_rest_catalog::CURRENT_RECORDS_KEY, IcebergRestCatalog, IcebergSnapshotSummary,
 };
@@ -51,7 +52,8 @@ pub(crate) async fn publish(catalog: &IcebergRestCatalog) -> anyhow::Result<()> 
                 .await?
                 .unwrap_or_default();
             keeps_the_rows(table, branch, &rows_of(&served)?, &rows_of(&built)?)?;
-            if let Some(published) = catalog.publish_rebuild(name, branch).await? {
+            let published = catalog.publish_rebuild(name, branch).await;
+            if let Some(published) = published.map_err(audited)? {
                 line = json!({ "published": published });
             }
         } else {
@@ -60,6 +62,14 @@ pub(crate) async fn publish(catalog: &IcebergRestCatalog) -> anyhow::Result<()> 
         println!("{line}");
     }
     Ok(())
+}
+
+/// An audit's refusal as the one no step asks again.
+fn audited(error: LakehouseError) -> anyhow::Error {
+    match error {
+        LakehouseError::RebuildRefused(reason) => Refused(reason).into(),
+        other => other.into(),
+    }
 }
 
 /// The current rows `history` (newest first) records: of [`WHOLE`] and, in a table that commits a 시도

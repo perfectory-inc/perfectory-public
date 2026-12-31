@@ -195,24 +195,49 @@ async fn a_run_that_moved_no_row_moves_no_mark() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn an_edition_answers_with_the_commits_since_the_one_before() -> anyhow::Result<()> {
+async fn an_edition_answers_with_the_commits_whose_rows_are_in_it() -> anyhow::Result<()> {
     let lake = born().await?;
-    ran(&lake, "1").await?;
-    let second = ran(&lake, "2").await?;
+    let stands = [ran(&lake, "1").await?, ran(&lake, "2").await?];
+    let answer = |run: &str, moved, editions: &[Stand]| Settled::Released {
+        table: FIRST,
+        run: run.to_owned(),
+        moved,
+        commits: (0..SET.len())
+            .map(|at| {
+                let logs = editions.iter().rev().filter_map(|stand| stand[at].0);
+                (SET[at].table_name.to_string(), logs.collect())
+            })
+            .collect(),
+    };
     let (_, catalog) = lake.run(Some("2")).await?;
-    let commits = SET
-        .into_iter()
-        .zip(second)
-        .map(|(table, (log, _))| (table.table_name.to_string(), log.into_iter().collect()));
-    assert_eq!(
-        settle(&catalog, FIRST, "2").await?,
-        Settled::Released {
-            table: FIRST,
-            run: "2".to_owned(),
-            moved: false,
-            commits: commits.collect(),
-        }
-    );
+    let settled = settle(&catalog, FIRST, "2").await?;
+    assert_eq!(settled, answer("2", false, &stands));
+    let (_, person) = lake.run(None).await?;
+    let settled = take_back(&person, FIRST).await?;
+    assert_eq!(settled, answer("1", true, &stands[..1]));
+    Ok(())
+}
+
+/// A run a check refused, or that no check judged, leaves readers with what a run before it published, and shows them
+/// what that one did not live to.
+#[tokio::test]
+async fn a_discarded_run_shows_readers_nothing_of_it() -> anyhow::Result<()> {
+    let lake = born().await?;
+    let whole = ran(&lake, "1").await?;
+    write(&lake, "dead", &SET).await?;
+    let (_, dead) = lake.run(Some("dead")).await?;
+    dead.publish_candidates().await?;
+    assert_eq!(read(&lake).await?, whole);
+
+    write(&lake, "refused", &SET).await?;
+    let (committer, catalog) = lake.run(Some("refused")).await?;
+    discard(&catalog, async |table| follow(&committer, table).await).await?;
+    for table in SET {
+        assert_eq!(lake.served.head(table, "candidate-refused"), None);
+    }
+    let now = read(&lake).await?;
+    assert_eq!(now, held(&lake)?);
+    assert!(now.iter().zip(&whole).all(|(now, was)| now.0 != was.0));
     Ok(())
 }
 

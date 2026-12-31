@@ -17,7 +17,7 @@
 
 import json
 
-from foundation_dagster import collect_lane
+from foundation_dagster import collect_lane, table_release
 
 MAINTENANCE_CONTRACT = collect_lane.LAKEHOUSE_CONTRACTS / "lakehouse-maintenance.contract.json"
 ENGINE_CONTRACT = collect_lane.LAKEHOUSE_CONTRACTS / "lakehouse-engine.contract.json"
@@ -89,7 +89,7 @@ def consumers(tables, declaration):
 
 def plan(tables, maintenance, engine=None, declaration=None):
     """What spark_maintenance.py does, every value the contracts': the steps in their order, each step's options, the
-    consumers whose pins each table keeps, and the catalog's R2 read settings."""
+    consumers whose pins each table keeps, the table whose mark each is read at, and the catalog's R2 read settings."""
     engine = engine or json.loads(ENGINE_CONTRACT.read_text(encoding="utf-8"))
     declaration = declaration or collect_lane.lakekeeper_declaration()
     compaction = maintenance["compaction"]
@@ -112,6 +112,7 @@ def plan(tables, maintenance, engine=None, declaration=None):
             "retain_days": int(expiry["month_end_tag"]["keep_months"]) * 31,
         },
         "pins": consumers(tables, declaration),
+        "marks": table_release.carriers(tables),
         "retention": retention(maintenance),
         "orphan_cleanup": {"safety_days": int(maintenance["orphan_cleanup"]["safety_days"])},
         "catalog": r2_reads(engine),
