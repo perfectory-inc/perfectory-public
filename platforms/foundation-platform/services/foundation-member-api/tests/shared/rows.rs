@@ -24,6 +24,46 @@ pub async fn acting(pool: &PgPool, subject: &str) -> sqlx::Result<Option<(Uuid, 
         .map(|known| (known.member_id, known.verified)))
 }
 
+/// How many contacts and members are now something else than the newest version of their history says.
+pub async fn not_the_newest(pool: &PgPool) -> sqlx::Result<i64> {
+    const CONTACT: &str = "contact_id, version, member_id, name, email, phone, phone_lookup, email_lookup, by_import, recorded_at";
+    const MEMBER: &str = "member_id, version, kind, contact_id, left_at";
+    let apart = |now: &str, newest: &str| {
+        format!("SELECT count(*) AS n FROM (({now} EXCEPT {newest}) UNION ALL ({newest} EXCEPT {now})) apart")
+    };
+    let contacts = apart(
+        &format!("SELECT {CONTACT} FROM member.contact"),
+        &format!("(SELECT DISTINCT ON (contact_id) {CONTACT} FROM member.contact_version ORDER BY contact_id, version DESC)"),
+    );
+    let members = apart(
+        &format!("SELECT {MEMBER} FROM member.member WHERE version IS NOT NULL"),
+        &format!("(SELECT DISTINCT ON (member_id) {MEMBER} FROM member.member_version ORDER BY member_id, version DESC)"),
+    );
+    let emails =
+        "SELECT count(*) AS n FROM member.member m LEFT JOIN member.contact c USING (contact_id) \
+                  WHERE m.sign_in_email IS DISTINCT FROM c.email_lookup";
+    sqlx::query_scalar(&format!(
+        "SELECT sum(n)::bigint FROM ({contacts} UNION ALL {members} UNION ALL {emails}) counted"
+    ))
+    .fetch_one(pool)
+    .await
+}
+
+/// Takes the newest version of `member_id` back, as a restore of the store to before it does.
+pub async fn forget(pool: &PgPool, member_id: Uuid) -> sqlx::Result<()> {
+    sqlx::query(
+        "WITH newest AS (DELETE FROM member.member_version v WHERE v.member_id = $1 AND v.version = \
+             (SELECT max(version) FROM member.member_version WHERE member_id = $1) RETURNING v.version) \
+         UPDATE member.member m SET version = v.version, kind = v.kind, contact_id = v.contact_id, left_at = v.left_at \
+         FROM member.member_version v, newest \
+         WHERE m.member_id = $1 AND v.member_id = $1 AND v.version = newest.version - 1",
+    )
+    .bind(member_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 /// The notifications whose kind or target kind is no word of the member contract: the table takes any.
 pub async fn told_in_other_words(pool: &PgPool) -> TestResult<Vec<(String, String)>> {
     let schema = schema()?;

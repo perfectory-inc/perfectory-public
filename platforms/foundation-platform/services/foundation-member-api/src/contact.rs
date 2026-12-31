@@ -103,7 +103,7 @@ impl SealedContact {
                  (contact_id, version, member_id, name, email, phone, email_lookup, phone_lookup) \
              SELECT contact_id, version + 1, member_id, coalesce($2, name), coalesce($3, email), coalesce($4, phone), \
                     coalesce($5, email_lookup), coalesce($6, phone_lookup) \
-             FROM member.contact_current WHERE contact_id = $1",
+             FROM member.contact WHERE contact_id = $1",
         )
         .bind(self.contact_id)
         .bind(self.name)

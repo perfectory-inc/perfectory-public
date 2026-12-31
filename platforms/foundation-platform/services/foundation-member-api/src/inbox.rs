@@ -78,7 +78,7 @@ const TELL_REVIEWED: &str = concat!(
              'still_shown', CASE WHEN NOT e.approved THEN e.still_shown END)) \
      FROM listing.review_news e ",
     who_holds_it!(),
-    "JOIN member.member_current m ON m.member_id = holder.member_id AND m.left_at IS NULL \
+    "JOIN member.member m ON m.member_id = holder.member_id AND m.left_at IS NULL \
      AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id) \
      WHERE ",
     since_the_last_look!(),
@@ -108,7 +108,7 @@ const TELL_DECIDED_REPORTS: &str = concat!(
              WHERE held.organization_id = e.organization_id AND e.decision = 'restrict' \
              AND held.member_id IS DISTINCT FROM holder.member_id \
      ) AS told (notification_id, member_id, kind, detail) \
-     JOIN member.member_current m ON m.member_id = told.member_id AND m.left_at IS NULL \
+     JOIN member.member m ON m.member_id = told.member_id AND m.left_at IS NULL \
      AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id) \
      WHERE told.kind IS NOT NULL AND ",
     since_the_last_look!(),
@@ -126,7 +126,7 @@ const TELL_ENTRUSTED: &str = concat!(
              'in_review', CASE WHEN e.given_back AND e.in_review THEN true END)) \
      FROM listing.entrust_news e ",
     who_holds_it!(),
-    "JOIN member.member_current m ON m.member_id = holder.member_id AND m.left_at IS NULL \
+    "JOIN member.member m ON m.member_id = holder.member_id AND m.left_at IS NULL \
      AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id) \
      WHERE ",
     since_the_last_look!(),
@@ -166,7 +166,7 @@ const TELL_ASKED: &str = concat!(
          WHERE e.organization_kind = 'brokerage' AND ",
     since_the_last_look!(),
     " GROUP BY held.member_id, e.said, e.organization_id) told \
-     JOIN member.member_current m ON m.member_id = told.member_id AND m.left_at IS NULL \
+     JOIN member.member m ON m.member_id = told.member_id AND m.left_at IS NULL \
      AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id) \
      ON CONFLICT DO NOTHING"
 );
@@ -181,7 +181,7 @@ const TELL_REMOVED: &str = concat!(
              'in_review', CASE WHEN e.restored AND NOT e.shown AND e.in_review THEN true END)) \
      FROM listing.removal_news e ",
     who_holds_it!(),
-    "JOIN member.member_current m ON m.member_id = holder.member_id AND m.left_at IS NULL \
+    "JOIN member.member m ON m.member_id = holder.member_id AND m.left_at IS NULL \
      AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id) \
      WHERE ",
     since_the_last_look!(),
@@ -197,7 +197,7 @@ const TELL_LIFTED: &str = concat!(
          jsonb_strip_nulls(jsonb_build_object('category', e.category, 'address', e.address)) \
      FROM listing.lifted_news e ",
     who_holds_it!(),
-    "JOIN member.member_current m ON m.left_at IS NULL AND (m.member_id = holder.member_id \
+    "JOIN member.member m ON m.left_at IS NULL AND (m.member_id = holder.member_id \
          OR m.member_id IN (SELECT held.member_id FROM member.membership_current held WHERE held.organization_id = e.organization_id)) \
      AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id) \
      WHERE ",

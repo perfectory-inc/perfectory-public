@@ -491,8 +491,8 @@ async fn current_contact(
     let row: Option<ContactRow> = sqlx::query_as(
         "SELECT c.contact_id, c.version, c.name, c.email, c.phone, c.email IS NOT NULL AND c.email_lookup IS NULL, \
                 c.by_import, EXISTS (SELECT FROM member.identity_record r WHERE r.member_id = v.member_id) \
-         FROM member.member_current v \
-         JOIN member.contact_current c ON c.contact_id = v.contact_id WHERE v.member_id = $1",
+         FROM member.member v \
+         JOIN member.contact c ON c.contact_id = v.contact_id WHERE v.member_id = $1",
     )
     .bind(member_id)
     .fetch_optional(&mut *tx)
@@ -780,7 +780,7 @@ async fn keep_merged(
         sqlx::query(
             "INSERT INTO member.gongzzang_import (gongzzang_user_id, member_id, merged) \
              SELECT $1, v.member_id, true FROM member.identity_verification v \
-             JOIN member.member_current c USING (member_id) WHERE v.ci_hmac = $2 AND c.left_at IS NULL \
+             JOIN member.member c USING (member_id) WHERE v.ci_hmac = $2 AND c.left_at IS NULL \
              ON CONFLICT DO NOTHING",
         )
         .bind(member.user_id)
@@ -823,7 +823,7 @@ pub(crate) async fn made_members(pool: &PgPool) -> sqlx::Result<BTreeMap<Uuid, U
 pub(crate) async fn left_members(pool: &PgPool) -> sqlx::Result<BTreeSet<Uuid>> {
     Ok(sqlx::query_scalar(
         "SELECT g.gongzzang_user_id FROM member.gongzzang_import g \
-         JOIN member.member_current c USING (member_id) WHERE NOT g.merged AND c.left_at IS NOT NULL",
+         JOIN member.member c USING (member_id) WHERE NOT g.merged AND c.left_at IS NOT NULL",
     )
     .fetch_all(pool)
     .await?
