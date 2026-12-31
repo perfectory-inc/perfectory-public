@@ -26,6 +26,8 @@
 // A member's own routes (the member API) carry their sign-in token: it and a write's body go to the service, and an
 // answer to a request that carries a token is never kept, so no one is served another person's page.
 
+import { visitorAddress, visitorKey } from "./visitor.mjs";
+
 const ROUTES = [];
 const KEYS = {};
 
@@ -143,21 +145,9 @@ async function served(request, env, send, store, later) {
 async function allowanceKey(request, env) {
   const address = visitorAddress(request, env);
   const token = request.headers.get("authorization");
-  if (token === null || address !== env.SERVER_ADDRESS) return address;
+  if (token === null || address !== env.SERVER_ADDRESS) return visitorKey(address);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
   return `member:${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
-}
-
-/** The visitor's address: the one CloudFront names (ip:port) when the request came from Amazon's network
- * (request.cf.asn, which Cloudflare sets and no client can), else the address that connected; behind the front door
- * every request connects from CloudFront (edge-worker visitorAddress). */
-function visitorAddress(request, env) {
-  const viewer = env.VIEWER_ADDRESS_HEADER ? request.headers.get(env.VIEWER_ADDRESS_HEADER) : null;
-  if (viewer !== null && String(request.cf?.asn) === env.VIEWER_ADDRESS_ASN) {
-    const address = viewer.slice(0, Math.max(0, viewer.lastIndexOf(":")));
-    if (/^[0-9a-fA-F:.]+$/.test(address)) return address;
-  }
-  return request.headers.get("cf-connecting-ip") ?? "unknown";
 }
 
 /** The ledger's key `request` carries: null with none, undefined when it is not an active key that came through API

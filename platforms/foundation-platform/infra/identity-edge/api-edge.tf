@@ -35,7 +35,7 @@ locals {
   }
   # The table goes into the module, not a binding: a JSON binding holds at most 5 KB (Workers limits, environment
   # variable size; Cloudflare 10054 at 6.7 kB, cloudflare-apply 50759153608, 2026-12-21), the script 64 MiB.
-  api_edge_source     = file("${path.module}/api-edge.mjs")
+  api_edge_source     = replace(file("${path.module}/api-edge.mjs"), local.visitor_import, local.visitor_source)
   api_edge_routes_tag = "const ROUTES = [];"
   api_edge_keys_tag   = "const KEYS = {};"
   # The Seoul front (config/cdn-front-door.contract.json doors.api): CloudFront answers the public hostname and asks
@@ -97,8 +97,8 @@ resource "cloudflare_zero_trust_access_policy" "api_edge" {
 
 # The state keeps its secret_text bindings: the Cloudflare provider has no write-only field for it; move it to one when it has (contract secrets.in_state).
 resource "cloudflare_workers_script" "api_edge" {
-  account_id         = var.account_id
-  script_name        = local.api_edge.worker
+  account_id  = var.account_id
+  script_name = local.api_edge.worker
   content = replace(replace(local.api_edge_source,
     local.api_edge_routes_tag, "const ROUTES = ${jsonencode(local.api_edge_routes)};"),
   local.api_edge_keys_tag, "const KEYS = ${jsonencode(local.api_edge_keys)};")

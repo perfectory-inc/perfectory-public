@@ -1,6 +1,6 @@
 # The identity service's edge as code (owner 2026-12-04; coordinator D1, option A; contract identity.reason): the
 # remotely managed tunnel the identity task's cloudflared connects with, its one route to Zitadel's port in that task,
-# the DNS record of the public issuer once the service is serving, one rate-limiting rule on the login and token paths,
+# the DNS record of the public issuer once the service is serving, the Worker that counts each visitor in front of it,
 # and the Secrets Manager secret that holds the tunnel's token. GitHub Actions applies it
 # (.github/workflows/cloudflare-apply.yml, scripts/deploy/aws-stack.py) with the edge apply token, which
 # holds account Cloudflare Tunnel Edit for this (the tunnel's token is readable with Tunnel Write only: provider docs,
@@ -97,9 +97,13 @@ locals {
   hostname  = local.issuer.host
   labels    = split(".", local.hostname)
   zone_name = join(".", slice(local.labels, length(local.labels) - 2, length(local.labels)))
-  # Cloudflare rate-limiting expressions on the Free plan take the path field only (contract identity.rate_limit).
-  path_in       = { for name, paths in { counted = concat(local.identity.public_paths, [local.identity.mail_links.path]), uncounted = local.identity.rate_limit.uncounted } : name => join(" or ", [for path in paths : "starts_with(http.request.uri.path, \"${path}\")"]) }
-  limited_paths = "(${local.path_in.counted}) and not (${local.path_in.uncounted})"
+  # Where the Seoul front asks for the issuer (config/cdn-front-door.contract.json doors.accounts; infra/cdn). Both names
+  # answer alike until the front has the public one.
+  issuer_origin = local.api_edge_front.doors.accounts.origin_hostname
+  issuer_hosts  = { public = local.hostname, origin = local.issuer_origin }
+  # A script's content is one file, so visitor.mjs goes into each Worker in the place of its import.
+  visitor_import = "import { visitorAddress, visitorKey } from \"./visitor.mjs\";\n"
+  visitor_source = replace(file("${path.module}/visitor.mjs"), "export function", "function")
   # cloudflared matches an ingress rule's path as a regular expression (Go RE2) on the request path (contract
   # identity.public_paths). After a prefix no `..`, `%` or backslash may follow (RE2 has no lookahead: a dot is
   # followed by a non-dot), so no dot segment or encoded slash reaches past the prefix (W130 security review).
@@ -138,9 +142,12 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "identity" {
   account_id = var.account_id
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.identity.id
   config = {
+    # On the origin name too they are asked as the public one, by which they know themselves.
     ingress = [
       { hostname = local.hostname, path = local.login_path, service = "http://localhost:${local.identity.service.login_port}" },
       { hostname = local.hostname, path = local.public_path, service = "http://localhost:${local.issuer.origin_port}" },
+      { hostname = local.issuer_origin, path = local.login_path, service = "http://localhost:${local.identity.service.login_port}", origin_request = { http_host_header = local.hostname } },
+      { hostname = local.issuer_origin, path = local.public_path, service = "http://localhost:${local.issuer.origin_port}", origin_request = { http_host_header = local.hostname } },
       { service = "http_status:404" },
     ]
   }
@@ -167,25 +174,52 @@ moved {
   to   = cloudflare_dns_record.issuer
 }
 
-resource "cloudflare_ruleset" "identity_rate_limit" {
-  zone_id     = data.cloudflare_zone.issuer.zone_id
-  name        = "identity login rate limit"
-  description = "Too many login or token requests from one address (contract identity.rate_limit, W130)."
-  kind        = "zone"
-  phase       = "http_ratelimit"
-  rules = [{
-    ref         = "identity_login"
-    description = "Every public path but scripts, styles and discovery, per address."
-    expression  = local.limited_paths
-    action      = "block"
-    enabled     = true
-    ratelimit = {
-      characteristics     = ["cf.colo.id", "ip.src"]
-      period              = local.identity.rate_limit.period_seconds
-      requests_per_period = local.identity.rate_limit.requests_per_period
-      mitigation_timeout  = local.identity.rate_limit.mitigation_timeout_seconds
-    }
-  }]
+resource "cloudflare_dns_record" "issuer_origin" {
+  zone_id = data.cloudflare_zone.issuer.zone_id
+  name    = local.issuer_origin
+  type    = "CNAME"
+  content = "${cloudflare_zero_trust_tunnel_cloudflared.identity.id}.cfargotunnel.com"
+  proxied = true
+  ttl     = 1
+  comment = "Identity (Zitadel) tunnel, asked by the Seoul front"
+  # Counted from its first request.
+  depends_on = [cloudflare_workers_route.login_edge]
+
+  lifecycle {
+    enabled = local.identity.serving
+  }
+}
+
+# Every request for the issuer goes through it, counted by visitor (contract identity.rate_limit).
+resource "cloudflare_workers_script" "login_edge" {
+  account_id         = var.account_id
+  script_name        = local.identity.rate_limit.worker
+  content            = replace(file("${path.module}/login-edge.mjs"), local.visitor_import, local.visitor_source)
+  main_module        = "login-edge.mjs"
+  compatibility_date = local.identity.rate_limit.compatibility_date
+  bindings = [
+    { type = "plain_text", name = "UNCOUNTED_PATHS", text = join(",", local.identity.rate_limit.uncounted) },
+    { type = "plain_text", name = "VIEWER_ADDRESS_HEADER", text = local.api_edge_viewer.viewer_address_header },
+    { type = "plain_text", name = "VIEWER_ADDRESS_ASN", text = tostring(local.api_edge_viewer.viewer_address_asn) },
+    { type = "plain_text", name = "LOAD_ADDRESS", text = local.platform.network.egress.address },
+    { type = "plain_text", name = "LOAD_UNTIL", text = tostring(coalesce(local.identity.rate_limit.load_test_exempt_until_unix, 0)) },
+    { type = "plain_text", name = "RETRY_AFTER_SECONDS", text = tostring(local.identity.rate_limit.period_seconds) },
+    {
+      type         = "ratelimit"
+      name         = "VISITOR_RATE_LIMIT"
+      namespace_id = local.identity.rate_limit.namespace_id
+      simple       = { limit = local.identity.rate_limit.requests_per_period, period = local.identity.rate_limit.period_seconds }
+    },
+  ]
+  # No request log: a sign-in's address holds one-time codes.
+  observability = { enabled = false }
+}
+
+resource "cloudflare_workers_route" "login_edge" {
+  for_each = local.issuer_hosts
+  zone_id  = data.cloudflare_zone.issuer.zone_id
+  pattern  = "${each.value}/*"
+  script   = cloudflare_workers_script.login_edge.script_name
 }
 
 # The links Zitadel mails to its closed old login page, sent on to the page people use (contract identity.mail_links).
@@ -199,10 +233,17 @@ resource "cloudflare_workers_script" "login_links" {
   observability = { enabled = false }
 }
 
+# The longer pattern wins over login_edge's.
 resource "cloudflare_workers_route" "login_links" {
-  zone_id = data.cloudflare_zone.issuer.zone_id
-  pattern = "${local.hostname}${local.identity.mail_links.path}*"
-  script  = cloudflare_workers_script.login_links.script_name
+  for_each = local.issuer_hosts
+  zone_id  = data.cloudflare_zone.issuer.zone_id
+  pattern  = "${each.value}${local.identity.mail_links.path}*"
+  script   = cloudflare_workers_script.login_links.script_name
+}
+
+moved {
+  from = cloudflare_workers_route.login_links
+  to   = cloudflare_workers_route.login_links["public"]
 }
 
 # The state keeps its token: the Cloudflare provider has no write-only field for it; move it to one when it has (contract secrets.in_state).

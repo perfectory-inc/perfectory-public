@@ -13,6 +13,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 import unittest
 
@@ -35,7 +36,12 @@ class TheTunnelOpensOnlyThePublicPaths(unittest.TestCase):
         ingress = config["ingress"]
         self.assertEqual(ingress[-1], {"service": "http_status:404"})
         # Login V2's paths first, to its own container; then every public path to Zitadel.
-        self.assertEqual([rule.get("path") for rule in ingress[:-1]], ["${local.login_path}", "${local.public_path}"])
+        # The same on the name the Seoul front asks, as the public one.
+        origin = {"origin_request": {"http_host_header": "${local.hostname}"}}
+        self.assertEqual([{key: value for key, value in rule.items() if key != "service"} for rule in ingress[:-1]],
+                         [{"hostname": host, "path": path, **more} for host, more in (("${local.hostname}", {}), ("${local.issuer_origin}", origin))
+                          for path in ("${local.login_path}", "${local.public_path}")])
+        self.assertEqual([rule["service"] for rule in ingress[:2]], [rule["service"] for rule in ingress[2:4]])
         self.assertIn("local.identity.service.login_port", ingress[0]["service"])
         self.assertIn(self.identity["service"]["login_path"], self.identity["public_paths"])
         rendered = (EDGE / "main.tf").read_text(encoding="utf-8")
@@ -51,13 +57,39 @@ class TheTunnelOpensOnlyThePublicPaths(unittest.TestCase):
             for administrative in ADMINISTRATIVE:
                 self.assertFalse(path.startswith(administrative) or administrative.startswith(path), (path, administrative))
 
-    def test_every_public_path_is_rate_limited_but_those_that_take_no_password(self) -> None:
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_every_request_is_counted_by_visitor_but_those_that_take_no_password(self) -> None:
         self.assertEqual(self.identity["rate_limit"]["uncounted"],
                          ["/.well-known/", "/assets/v1/", self.identity["service"]["login_path"] + "/_next/"])
-        self.assertEqual(body("local.limited_paths", EDGE), "(${local.path_in.counted}) and not (${local.path_in.uncounted})")
-        self.assertIn("counted = concat(local.identity.public_paths, [local.identity.mail_links.path]), uncounted = local.identity.rate_limit.uncounted",
-                      body("local.path_in", EDGE))
-        self.assertEqual(body("cloudflare_ruleset.identity_rate_limit", EDGE)["rules"][0]["expression"], "${local.limited_paths}")
+        self.assertEqual(body("local.issuer_hosts", EDGE), {"public": "${local.hostname}", "origin": "${local.issuer_origin}"})
+        route = body("cloudflare_workers_route.login_edge", EDGE)
+        self.assertEqual((route["for_each"], route["pattern"]), ("${local.issuer_hosts}", "${each.value}/*"))
+        script = body("cloudflare_workers_script.login_edge", EDGE)
+        self.assertEqual({binding["name"]: binding.get("text") for binding in script["bindings"]}["LOAD_ADDRESS"], "${local.platform.network.egress.address}")
+        self.assertIs(script["observability"]["enabled"], False)
+        # Two limits of one number would share their counts.
+        others = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))["visitor_rate_limit"]["namespace_ids"]
+        api = json.loads(CONTRACT.read_text(encoding="utf-8"))["api_edge"]["rate_limit"]["namespace_id"]
+        self.assertNotIn(self.identity["rate_limit"]["namespace_id"], [api, *others.values()])
+        run = subprocess.run(["node", "--test", str(EDGE / "login-edge.test.mjs")], capture_output=True, encoding="utf-8", check=False)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_each_worker_is_uploaded_with_the_visitor_s_address_written_into_it(self) -> None:
+        # A script's content is one file (main.tf visitor_import, visitor_source).
+        line = 'import { visitorAddress, visitorKey } from "./visitor.mjs";\n'
+        self.assertEqual(body("local.visitor_import", EDGE).replace("\\n", "\n").replace('\\"', '"'), line)
+        source = (EDGE / "visitor.mjs").read_text(encoding="utf-8")
+        limit = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))["visitor_rate_limit"]
+        self.assertIn(f"::/{limit['ipv6_prefix_bits']}`", source)
+        for name in ("api-edge.mjs", "login-edge.mjs"):
+            worker = (EDGE / name).read_text(encoding="utf-8")
+            self.assertEqual((worker.count(line), worker.count("import ")), (1, 1), name)
+            with tempfile.TemporaryDirectory() as directory:
+                rendered = pathlib.Path(directory) / name
+                rendered.write_text(worker.replace(line, source.replace("export function", "function")), encoding="utf-8")
+                run = subprocess.run(["node", "--check", str(rendered)], capture_output=True, encoding="utf-8", check=False)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
     def test_the_old_login_pages_are_closed(self) -> None:
         self.assertFalse([path for path in self.identity["public_paths"] if "/ui/login/".startswith(path)])
@@ -65,7 +97,7 @@ class TheTunnelOpensOnlyThePublicPaths(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_a_link_zitadel_mails_to_an_old_page_opens_the_new_one(self) -> None:
         route = body("cloudflare_workers_route.login_links", EDGE)
-        self.assertEqual(route["pattern"], "${local.hostname}${local.identity.mail_links.path}*")
+        self.assertEqual((route["for_each"], route["pattern"]), ("${local.issuer_hosts}", "${each.value}${local.identity.mail_links.path}*"))
         self.assertIn(f'const NEW = "{self.identity["service"]["login_path"]}";', (EDGE / "login-links.mjs").read_text(encoding="utf-8"))
         run = subprocess.run(["node", "--test", str(EDGE / "login-links.test.mjs")], capture_output=True, encoding="utf-8", check=False)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
@@ -172,9 +204,13 @@ class TheConsoleEdgeIsAdoptedByImport(unittest.TestCase):
     def test_gongzzang_s_origin_answers_the_front_as_the_public_hostname(self) -> None:
         origin = body("cloudflare_zero_trust_tunnel_cloudflared_config.gongzzang", EDGE)["config"]["ingress"][1]
         self.assertEqual((origin["hostname"], origin["origin_request"]), ("${local.gongzzang_origin}", {"http_host_header": "${local.gongzzang_hostname}"}))
-        # Nothing but the front reaches the web on it: the zone's custom rules refuse whoever is not Amazon's network.
-        rules = body("cloudflare_ruleset.photo_widths", PLATFORM / "infra" / "cdn")["rules"]
-        self.assertIn("ip.src.asnum ne ${local.r2.visitor_rate_limit.viewer_address_asn}", rules)
+        # Nothing but the front reaches the web on it, nor the issuer on its own: the zone's custom rules refuse whoever is
+        # not Amazon's network.
+        rule = body("cloudflare_ruleset.photo_widths", PLATFORM / "infra" / "cdn")["rules"][1]
+        self.assertEqual((rule["action"], rule["enabled"]), ("block", True))
+        self.assertIn("ip.src.asnum ne ${local.r2.visitor_rate_limit.viewer_address_asn}", rule["expression"])
+        for door in ("gongzzang", "accounts"):
+            self.assertIn("${local.doors.%s.origin_hostname}" % door, rule["expression"])
         web = (PLATFORM / "infra" / "aws" / "gongzzang.tf").read_text(encoding="utf-8")
         self.assertRegex(web, r'"VIEWER_ADDRESS_HEADER", value = .*visitor_rate_limit\.viewer_address_header')
 
@@ -198,8 +234,8 @@ class TheIdentityProvidersMailDomain(unittest.TestCase):
 
 class TheLoadTestSkipsTheLoginLimitForItsRunAlone(unittest.TestCase):
     """Coordinator 2026-12-19 (round 2, slice B): the login flow's requests leave from the NAT's fixed address, which
-    the zone's custom rules let skip the rate limiting phase on the issuer's host, only while the contract's switch
-    is set and only until its time (contract identity.rate_limit_reason)."""
+    the issuer's Worker does not count, only while the contract's switch is set and only until its time
+    (contract identity.rate_limit_reason; login-edge.test.mjs)."""
 
     def test_the_switch_is_off_or_ends_within_hours(self) -> None:
         # A switch left on fails every push once its time has passed, until the commit that sets it back to null.
@@ -208,23 +244,6 @@ class TheLoadTestSkipsTheLoginLimitForItsRunAlone(unittest.TestCase):
             left = until - time.time()
             self.assertGreater(left, 0, "the load test's run is over: set identity.rate_limit.load_test_exempt_until_unix back to null")
             self.assertLessEqual(left, 12 * 3600, "a run's exemption ends within 12 hours")
-
-    def test_the_rule_skips_the_rate_limit_phase_for_the_way_out_on_the_issuer_until_its_time(self) -> None:
-        cdn = PLATFORM / "infra" / "cdn"
-        rule = (cdn / "identity-load-test.tf").read_text(encoding="utf-8")
-        self.assertIn('expression        = "(http.host eq \\"${local.issuer_host}\\" and ip.src eq ${local.platform.network.egress.address} and http.request.timestamp.sec lt ${until})"', rule)
-        self.assertIn('action            = "skip"', rule)
-        self.assertIn('action_parameters = { phases = ["http_ratelimit"] }', rule)
-        self.assertIn("for until in(local.load_exempt_until == null ? [] : [local.load_exempt_until])", rule)
-        # The zone's one custom rules entry point carries it before the photo rule.
-        ruleset = body("cloudflare_ruleset.photo_widths", cdn)
-        self.assertEqual(ruleset["phase"], "http_request_firewall_custom")
-        self.assertTrue(ruleset["rules"].startswith("${concat(local.identity_load_test_rules, ["), ruleset["rules"])
-        # The issuer's zone is the zone the rule is in, and the address is the NAT's.
-        issuer = json.loads((PLATFORM.parent / "identity-platform" / "config" / "identity-runtime-endpoints.contract.json").read_text(encoding="utf-8"))
-        front = json.loads((PLATFORM / "config" / "cdn-front-door.contract.json").read_text(encoding="utf-8"))
-        self.assertTrue(issuer["public_issuer"]["host"].endswith("." + front["zone"]))
-        self.assertIn("output \"nat_public_ip\"", (PLATFORM / "infra" / "aws-base" / "nat.tf").read_text(encoding="utf-8"))
 
 
 class ATunnelBehindAccessChecksItsToken(unittest.TestCase):

@@ -273,7 +273,7 @@ test("behind the front door the allowance is the visitor's, named by CloudFront 
   await ask(16509, "2001:db8::5:443");
   await ask(16509, "not an address:1");
   await ask(64500, "192.0.2.7:51234");
-  assert.deepEqual(keys, ["192.0.2.7", "2001:db8::5", "198.51.100.9", "198.51.100.9"]);
+  assert.deepEqual(keys, ["192.0.2.7", "2001:db8:0:0::/64", "198.51.100.9", "198.51.100.9"]);
 });
 
 // The key ledger (config/api-keys.contract.json): synthetic keys only.
