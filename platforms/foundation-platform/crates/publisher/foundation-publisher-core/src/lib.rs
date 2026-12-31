@@ -23,21 +23,14 @@
 
 //! What every outbox-publisher lane shares.
 //!
-//! Control-plane support, the R2 key layout, the gateway contracts, handoff manifests, lakehouse
-//! snapshot scans, the Gold profile store and building link evidence. This crate depends on no lane;
-//! a module two lanes need comes down here.
+//! Control-plane support, the R2 key layout, the profile gateway's contract, the lakehouse's catalog and commits, and the
+//! Gold profile store. This crate depends on no lane; a module two lanes need comes down here.
 
 pub mod acceptance_gates;
-pub mod building_link_evidence;
-pub mod by_pnu_gateway_contract;
 pub mod code_change;
 pub mod compose_labels;
 pub mod free_space;
-// Generated from the schema registry, laid out by its generator (scripts/schema_registry.py).
-#[rustfmt::skip]
-pub mod host_document_schemas;
 pub mod industrial_complex_gold_profile_store;
-pub mod json_values;
 pub mod lakehouse_catalog;
 pub mod lakehouse_data_commit;
 pub mod lakehouse_rest_catalog;
@@ -54,5 +47,4 @@ pub mod refusal;
 pub mod runtime_environment;
 pub mod schema_registry;
 pub mod serving_edition;
-pub mod source_editions;
 pub mod wkb_polygons;

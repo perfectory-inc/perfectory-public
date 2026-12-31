@@ -58,7 +58,7 @@ KIND_REGISTRY_PARENT = ("kind_versions_build",)
 # folder lane's version counts it by its declaration, so a plumbing change there builds no lane again.
 DATASETS = "datasets"
 DATASET_ENGINES = {split: ("crates/publisher/foundation-publisher-silver", (module,))
-                   for split, module in (("sido", "dataset_stage"), ("whole", "dataset_whole"), ("object", "dataset_object"))}
+                   for split, module in (("whole", "dataset_whole"), ("object", "dataset_object"))}
 # The lanes that load dataset folders from Bronze: each its command and its folders.
 OBJECT_LANES = "services/foundation-outbox-publisher/src/dataset_object_load.rs"
 SPLIT = re.compile(r"^split: (\w+)$", re.M)
@@ -311,7 +311,8 @@ DEFINITION = re.compile(r'\b(?:const|static)\s+([A-Za-z_][A-Za-z0-9_]*)\s*:')
 def _kind_stages(platform: pathlib.Path) -> dict[str, str]:
     """{build command: the name of its stage} from the build registry's KindBuild literals."""
     text = _code(platform, KIND_REGISTRY)
-    return dict(re.findall(r'\bjob:\s*"([^"]+)"[^}]*?\bstage:\s*&\s*([A-Za-z_][A-Za-z0-9_:]*)', text, flags=re.S))
+    return dict(re.findall(r'\bjob:\s*"([^"]+)"[^}]*?\bPartitioning::(?:Sido|Whole)\(\s*&\s*([A-Za-z_][A-Za-z0-9_:]*)', text,
+                           flags=re.S))
 
 
 @functools.cache
@@ -344,7 +345,7 @@ def _defining_module(platform: pathlib.Path, name: str) -> tuple | None:
 @functools.cache
 def _kind_folders(platform: pathlib.Path) -> dict[str, str]:
     """{build command: the path under datasets/ of the folder it is built from} from the same registry."""
-    return dict(re.findall(r'\bjob:\s*"([^"]+)"[^}]*?\bPartitioning::Folder(?:AtOnce)?\(\s*"([^"]+)"\s*\)',
+    return dict(re.findall(r'\bjob:\s*"([^"]+)"[^}]*?\bPartitioning::Folder\(\s*"([^"]+)"\s*\)',
                            _code(platform, KIND_REGISTRY), flags=re.S))
 
 

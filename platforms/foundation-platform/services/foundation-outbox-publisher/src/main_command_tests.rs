@@ -463,7 +463,6 @@ fn the_silver_lane_commands_are_explicit() -> anyhow::Result<()> {
             Command::RunComputedCurrentTable,
         ),
         ("run-gold-versions", Command::RunGoldVersions),
-        ("run-by-pnu-bake", Command::RunByPnuBake),
         ("run-court-auction-silver", Command::RunCourtAuctionSilver),
         (
             "run-onbid-public-auction-silver",
@@ -520,26 +519,6 @@ fn export_industrial_complex_gold_profiles_command_is_explicit() -> anyhow::Resu
             "export-industrial-complex-gold-profiles",
         ])?,
         Command::ExportIndustrialComplexGoldProfiles
-    );
-    Ok(())
-}
-
-/// The scheduled by-PNU bakes ask these before scanning anything.
-#[test]
-fn show_by_pnu_serving_state_commands_are_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "show-parcel-by-pnu-serving-state",
-        ])?,
-        Command::ShowParcelByPnuServingState
-    );
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "show-building-by-pnu-serving-state",
-        ])?,
-        Command::ShowBuildingByPnuServingState
     );
     Ok(())
 }

@@ -42,7 +42,7 @@ impl CurrentRows for WritesNothing {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_held_run_still_fills_the_current_table_of_what_it_already_built() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
-    let factories = contract("gold.parcel_factory")?;
+    let factories = contract("gold.factory_industry")?;
     let current = factories.current_table().context("a versioned table")?;
     let tables = LocalTables::with(directory.path(), factories).await?;
     tables.committer().create_table_if_absent(current).await?;

@@ -10,8 +10,7 @@ so a sensor that stopped shows by its age: the screen then says it could not che
 Of a source, the first that holds: failed (its collector or a load of its files failed past its retries, or a check of
 them did), late (nothing new for longer than its release allows; its daily check did not run; its files wait unread for
 a day), paused, unjudged (a sensor that started over and has not read this yet), ok. A lateness that began under the
-pause is the pause's. A pause hides no failure. A lane a person rolled back is paused, with that person's reason: the
-screen's alone, never an alarm's. A source nothing collects is not_collected, with the catalog's reason.
+pause is the pause's. A pause hides no failure. A source nothing collects is not_collected, with the catalog's reason.
 """
 
 import datetime
@@ -50,7 +49,7 @@ PACK = " by-PNU 묶음 파일"
 # What the pipeline graph's titles add for its own readers (which table, file or program), no word of an owner's.
 GRAPH_WORDS = re.compile(r"\s*(by-PNU 묶음 파일|by-PNU 표|\((판을 쌓는 표|Meilisearch|데이터 API|패널용)\)|서빙본|스냅숏)")
 # One lane gathers a thing and another puts it on the screen: the name says which.
-DOES = {"run-by-pnu-bake": " 화면에 싣기", "run-gold-versions": " 모으기"}
+DOES = {"run-gold-versions": " 모으기"}
 # The lanes that write no node of the graph, or whose nodes it names in its own words alone.
 NAMES = {"gongzzang_member_import": "옛 공짱 회원 옮기기", "gongzzang_listing_import": "옛 공짱 매물 옮기기",
          "industrial_complex_edge_export": "산업단지 화면에 싣기", "map_edit_ledger": "지도에서 고친 기록 모으기",
@@ -158,7 +157,7 @@ def of_the_pause(lane, since, paused):
 
 def lane_states(facts, lanes, paused):
     """{lane: (state, why)}. `facts`: `failed` {lane: run id}, `check_failed` {check: lane}, `stale` {lane: since},
-    `behind` {lane: since, of those a day behind}, `held` {lane: why a rollback holds it, a person's words}, `unread` the loads not judged yet."""
+    `behind` {lane: since, of those a day behind}, `unread` the loads not judged yet."""
     states = {}
     for name, lane in lanes.items():
         load = bool(slugs(lane, "read_prefixes")) and collect_lane.started_by_inputs(lane)
@@ -167,8 +166,6 @@ def lane_states(facts, lanes, paused):
         late = [text for since, text in late if since is not None and not of_the_pause(lane, since, paused)]
         if name in facts["failed"] or name in facts["check_failed"].values():
             states[name] = FAILED, why
-        elif name in facts["held"]:
-            states[name] = PAUSED, facts["held"][name]
         elif late:
             states[name] = LATE, late[0]
         elif paused is not None and not lane.get("management"):
@@ -191,7 +188,7 @@ def refused(facts, name):
 
 def judge(facts, platform, catalog=None):
     """{"paused": the pause's sentence or None, "sources": {slug: name, cadence, screens, newest_at, as_of, state, why, lane}, "steps": the lanes past the sources'
-    own that failed, are late or that a rollback holds, and what a rule holds and no lane makes, "datasets": {pipeline graph node: state}} from one tick's `facts` (lane_states, `named`
+    own that failed or are late, and what a rule holds and no lane makes, "datasets": {pipeline graph node: state}} from one tick's `facts` (lane_states, `named`
     {check: (run id, names)}, `unowned` the assets of a rule and no lane, `silent`, the sources past their release, and `delivered` {slug: newest_at, as_of},
     as the last read of the Bronze ledger found them, source_delivery.py)."""
     lanes, paused = platform["collect"]["lanes"], pause(platform)
@@ -226,7 +223,7 @@ def judge(facts, platform, catalog=None):
         sources[slug] = {**about, "state": state, "why": why, "lane": name}
     shown = set(writers.values()) | {name for names in readers.values() for name in names}
     steps = [{"name": title(name), "state": state, "why": why, "lane": name}
-             for name, (state, why) in sorted(states.items()) if name not in shown and (state in (FAILED, LATE) or name in facts["held"])]
+             for name, (state, why) in sorted(states.items()) if name not in shown and state in (FAILED, LATE)]
     steps += [{"name": UNOWNED, "state": UNJUDGED, "why": NO_LANE, "lane": asset} for asset in sorted(facts["unowned"])]
     datasets = {}
     for name, nodes in made_by()[1].items():

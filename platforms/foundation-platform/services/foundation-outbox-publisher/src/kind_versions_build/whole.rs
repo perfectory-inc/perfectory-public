@@ -22,7 +22,9 @@ use super::{
     checks::{declared, run_result_checks},
     content_columns,
     explained::Explanations,
-    plan, whole_table_bounds, KindBuild, Opened, Plan,
+    plan,
+    plan::whole_table_bounds,
+    KindBuild, Opened, Plan,
 };
 use crate::{
     gold_versions_commit::{self as versions, Commit},
@@ -182,13 +184,8 @@ pub(super) async fn run(
         base.as_ref(),
         (current_records, &diff),
         max_loss,
-        None,
-        || {
-            Ok(base
-                .as_ref()
-                .and_then(|base| explanations.since(&base.code_version, &base.pins)))
-        },
-        || versions::advanced(connection, &commit),
+        base.as_ref()
+            .and_then(|base| explanations.since(&base.code_version, &base.pins)),
     )?;
 
     // Commit.
@@ -196,8 +193,6 @@ pub(super) async fn run(
         pins: pins.clone(),
         code_version: code.clone(),
         served_edition: edition,
-        // Only a table that commits a 시도 at a time keeps them.
-        editions: std::collections::BTreeMap::new(),
     };
     let properties = super::commit_properties(
         &commit,

@@ -537,49 +537,19 @@ fn session() -> Option<&'static Session> {
     SESSION.get_or_init(Session::from_environment).as_ref()
 }
 
-/// What a serving run (a by-PNU bake) read and served (coordinator 2026-12-10, W134): the Gold snapshot it read as its
-/// table's head against the snapshot the served packs reflect at its end. A command puts it in its outcome's summary as
-/// `findings`; the `served_current` check every lane carries judges it (`orchestration/foundation_dagster/findings.py`), so a
-/// service left behind its Gold is the lane's incident and not only a line on stdout.
-#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize)]
-pub struct Findings {
-    /// The Gold snapshot a serving run read as its table's head; none for a run that serves nothing.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub gold_snapshot: Option<String>,
-    /// The Gold snapshot the served packs reflect at the run's end; none while the lane's store serves none.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub served_snapshot: Option<String>,
-    /// The served units whose heads the live hostname read right after the run's publish (2026-12-15
-    /// addendum); 0 from a bake that published nothing, none from a command that bakes none. The `heads_warm` check
-    /// judges it with [`Self::heads_unwarmed`].
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub heads_warmed: Option<u64>,
-    /// The served units whose warming read failed: their first visitor reads the heads from R2.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub heads_unwarmed: Option<u64>,
-    /// What a takeover baked of the one 시도 it bakes alone first; none from every other run. The blocking
-    /// `first_sido_held` check judges it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub first_sido: Option<FirstSido>,
-    /// What a run that names a 시도 to verify found when it held a sample of that 시도's Gold rows to what is
-    /// served; none from every other run. The `served_matches_gold` check judges it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub served_vs_gold: Option<ServedVsGold>,
-}
-
-/// A sample of one 시도's current Gold rows, at the snapshot the served packs reflect, rendered as the bake renders
-/// them and held to the document the lane's packs serve and to the live hostname's answer
-/// (`verify-<lane>-served-against-gold`).
+/// One 시도's current Gold rows held to what is served of them and to the live hostname's answer
+/// (`industrial_complex_gold_profile_export/verify.rs`), in the outcome's summary as `findings.served_vs_gold`: the
+/// `served_matches_gold` check judges it (`orchestration/foundation_dagster/findings.py`).
 #[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ServedVsGold {
     /// The PNU prefix the sample was drawn from.
     pub prefix: String,
     /// The Gold snapshot the rows were read at.
     pub gold_snapshot: String,
-    /// Rendered documents held to the served packs, and how many of them the packs serve with the same content.
+    /// Rows held to what is served, and how many of them are served with the same content.
     pub compared: u64,
     pub equal: u64,
-    /// Keys the live hostname was asked for, how many answered, and the keys whose answer differs from the packs.
+    /// Keys the live hostname was asked for, how many answered, and the keys whose answer differs from what is stored.
     pub live_asked: u64,
     pub live_answered: u64,
     pub live_drifted: u64,
@@ -588,22 +558,6 @@ pub struct ServedVsGold {
     /// The first keys that differ, of either comparison.
     pub differing: Vec<String>,
     /// Whether every sampled document is served as Gold renders it, live included.
-    pub held: bool,
-}
-
-/// A takeover's first 시도, baked alone by the lane itself (owner 2026-12-16): the run bakes the rest and publishes
-/// only when it held.
-#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize)]
-pub struct FirstSido {
-    /// The PNU prefixes it baked.
-    pub prefixes: Vec<String>,
-    /// The shards it baked.
-    pub shards: u64,
-    /// The documents they hold.
-    pub documents: u64,
-    /// The documents that answer only that they are withheld.
-    pub withheld: u64,
-    /// Whether it held: documents baked and none withheld.
     pub held: bool,
 }
 

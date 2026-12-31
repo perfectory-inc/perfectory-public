@@ -29,7 +29,6 @@ members = [
     "crates/foundation-outbox",
     "crates/collect",
     "crates/publisher/foundation-publisher-core",
-    "crates/publisher/foundation-publisher-by-pnu",
     "crates/publisher/foundation-publisher-collection",
     "crates/publisher/foundation-publisher-tiles",
     "services/foundation-api",
@@ -247,7 +246,6 @@ foundation-disposable-database = { path = "crates/technical/foundation-disposabl
 collect = { path = "crates/collect" }
 foundation-outbox       = { path = "crates/foundation-outbox" }
 foundation-publisher-core   = { path = "crates/publisher/foundation-publisher-core" }
-foundation-publisher-by-pnu = { path = "crates/publisher/foundation-publisher-by-pnu" }
 foundation-publisher-collection = { path = "crates/publisher/foundation-publisher-collection" }
 foundation-publisher-tiles = { path = "crates/publisher/foundation-publisher-tiles" }
 

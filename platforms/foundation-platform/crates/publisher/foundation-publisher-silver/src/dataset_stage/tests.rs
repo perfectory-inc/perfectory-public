@@ -1,27 +1,30 @@
-//! The closed list of `dataset.yaml`, and each folder's rules over its own made-up inputs.
+//! The closed list of `dataset.yaml`, on made-up definitions, and what the engine does with a section's rows.
 
 use anyhow::{bail, Context};
-use foundation_publisher_core::schema_registry::lane_document_schema;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::{contract, DatasetStage};
-use crate::dataset_folders::Dataset;
+use crate::{
+    dataset_folders::Dataset,
+    duckdb_parquet_stage::{contract_table, open_engine},
+    input_source::Source,
+    kind_versions_stage::KindVersionsStage,
+};
 
-mod auctions;
-mod building_permits;
-mod building_profile;
-mod demolitions;
-mod energy;
-mod factories;
-mod ownership;
-mod parcel_land;
-mod registers;
+mod places;
 mod sections;
-mod sub_parcels;
-mod unit_price;
+mod texts;
 
-const DEFINITION: &str =
-    include_str!("../../../../../datasets/by-pnu/register-masters/dataset.yaml");
+/// A section of one input.
+const DEFINITION: &str = "\
+title: 소유구분
+file: daily
+reads:
+  owners:
+    table: silver.land_ownership
+    columns: [ownership_kind_name]
+value: {type: array, items: {type: string}}
+";
 
 /// The files a folder names to be given a column empty where it names a person.
 const NAME_RULE: [(&str, &str); 2] = [
@@ -39,15 +42,11 @@ const NAME_RULE: [(&str, &str); 2] = [
 fn a_definition_past_the_closed_list_is_refused() {
     let files = [("document.sql", "SELECT 1")];
     for (from, to) in [
-        ("split: sido", "split: sigungu"),
-        ("split: sido", "split: sido\nretries: 3"),
-        ("key: [place_id]", "key: [mgmt_key]"),
-        ("key: [place_id]", "key: [pnu]"),
-        ("key: [place_id]", "key: [place_id, mgmt_key]"),
-        ("- mgmt_key", "- no_such_column"),
-        ("silver.building_register_master", "silver.no_such_table"),
-        ("registers:", "Registers; DROP:"),
-        ("sql: document.sql", "sql: other.sql"),
+        ("reads:", "retries: 3\nreads:"),
+        ("ownership_kind_name", "no_such_column"),
+        ("silver.land_ownership", "silver.no_such_table"),
+        ("owners:", "Owners; DROP:"),
+        ("reads:", "sql: other.sql\nreads:"),
     ] {
         assert!(DEFINITION.contains(from), "{from}");
         let changed = DEFINITION.replacen(from, to, 1);
@@ -60,19 +59,19 @@ fn a_definition_past_the_closed_list_is_refused() {
 fn sql_that_reads_what_the_definition_does_not_give_is_refused() {
     for (sql, taken) in [
         (
-            "WITH newest AS (SELECT * FROM registers) SELECT * FROM newest, unnest([1]) one(n)",
+            "WITH newest AS (SELECT * FROM owners) SELECT * FROM newest, unnest([1]) one(n)",
             true,
         ),
         ("SELECT * FROM lakehouse.gold.place_id_registry", false),
         (
-            "SELECT * FROM registers WHERE pnu IN (SELECT pnu FROM gold.place_id_registry)",
+            "SELECT * FROM owners WHERE pnu IN (SELECT pnu FROM gold.place_id_registry)",
             false,
         ),
         ("SELECT * FROM served", false),
         ("SELECT * FROM 'other.parquet'", false),
         ("SELECT * FROM iceberg_scan('s3://other')", false),
         ("SELECT 1; SELECT 2 FROM served", false),
-        ("DROP TABLE registers", false),
+        ("DROP TABLE owners", false),
     ] {
         let read = DatasetStage::of(DEFINITION, &[("document.sql", sql)]);
         assert_eq!(read.is_ok(), taken, "{sql}: {read:?}");
@@ -81,7 +80,19 @@ fn sql_that_reads_what_the_definition_does_not_give_is_refused() {
 
 #[test]
 fn a_step_reads_the_columns_it_names_and_the_door_to_another_lot_alone() {
-    let definition = include_str!("../../../../../datasets/by-pnu/sub-parcels/dataset.yaml");
+    let definition = "\
+title: 이웃한 땅
+file: slow
+steps:
+  links:
+    reads:
+      sub_parcels:
+        table: silver.building_register_sub_parcel
+        columns: [pnu, sub_pnu]
+    sql: links.sql
+    columns: [sub_pnu]
+value: {type: array, items: {type: string}}
+";
     let of = |definition: &str, step: &'static str| {
         DatasetStage::of(
             definition,
@@ -97,13 +108,7 @@ fn a_step_reads_the_columns_it_names_and_the_door_to_another_lot_alone() {
     ] {
         assert!(of(definition, refused).is_err(), "{refused}");
     }
-    let held = |steps: &str| {
-        definition.replacen(
-            "sql: document.sql",
-            &format!("sql: document.sql\ndocuments_of: [{steps}]"),
-            1,
-        )
-    };
+    let held = |steps: &str| format!("{definition}documents_of: [{steps}]\n");
     assert!(of(&held("links"), taken).is_ok());
     assert!(
         of(&held("links, sub_parcels"), taken).is_err(),
@@ -121,16 +126,16 @@ fn a_step_reads_the_columns_it_names_and_the_door_to_another_lot_alone() {
     for (from, to) in [
         ("  links:", "  door:"),
         ("      sub_parcels:", "      source:"),
-        ("- sub_pnu", "- no_such_column"),
+        ("[pnu, sub_pnu]", "[pnu, no_such_column]"),
         ("sql: links.sql", "sql: other.sql"),
-        ("columns: [direction", "columns: [direction + 1"),
+        ("columns: [sub_pnu]", "columns: [sub_pnu + 1]"),
         (
-            "sql: document.sql",
-            "sql: document.sql\nreads:\n  links:\n    table: silver.land_ownership",
+            "steps:",
+            "reads:\n  links:\n    table: silver.land_ownership\nsteps:",
         ),
         (
-            "sql: document.sql",
-            "sql: document.sql\nreads:\n  owners:\n    table: silver.land_ownership\n    every_version: true",
+            "steps:",
+            "reads:\n  owners:\n    table: silver.land_ownership\n    every_version: true\nsteps:",
         ),
     ] {
         assert!(definition.contains(from), "{from}");
@@ -141,11 +146,23 @@ fn a_step_reads_the_columns_it_names_and_the_door_to_another_lot_alone() {
 
 #[test]
 fn a_lookup_is_refused_without_a_key_the_parcels_rows_hold_or_under_a_taken_name() {
-    let definition = include_str!("../../../../../datasets/by-pnu/parcel-land/dataset.yaml");
+    let definition = "\
+title: 용도지역
+file: slow
+reads:
+  zonings:
+    table: silver.land_use_plan
+    columns: [zone_code]
+  zone_anchors:
+    table: silver.land_use_zone_code
+    columns: [ucode, parent_ucode]
+    lookup: {key: zone_code, sql: zone_anchors.sql}
+  parcels:
+    table: gold.place_id_registry
+value: {type: array, items: {type: string}}
+";
     let files = [
         ("document.sql", "SELECT 1"),
-        ("legal_dongs.sql", "SELECT 1"),
-        ("road_addresses.sql", "SELECT 1"),
         ("zone_anchors.sql", "SELECT 1"),
     ];
     for (from, to) in [
@@ -166,6 +183,7 @@ fn a_lookup_is_refused_without_a_key_the_parcels_rows_hold_or_under_a_taken_name
     assert!(DatasetStage::of(definition, &files).is_ok());
 }
 
+/// It is given empty where it names one, and a run says how many rows of it were.
 #[test]
 fn a_column_that_may_name_a_person_is_read_only_where_it_is_emptied() -> anyhow::Result<()> {
     // A column no table has would empty nothing.
@@ -176,37 +194,48 @@ fn a_column_that_may_name_a_person_is_read_only_where_it_is_emptied() -> anyhow:
             assert!(held.any(|own| column == own.name), "{table}: {column}");
         }
     }
-    let read = |rule: &str, split: &str, lookup: &str| {
+    let title = "silver.building_register_title";
+    let read = |rule: &str, of: &str, lookup: &str| {
         let definition = format!(
-            "table: gold.parcel_register_master\nkey: [place_id]\nsplit: {split}\n{rule}reads:\n  registers:\n    \
-             table: silver.building_register_title\n    columns: [mgm_bldrgst_pk, dong_name_raw]\n{lookup}\
-             sql: document.sql"
+            "{of}{rule}reads:\n  registers:\n    table: {title}\n    columns: [mgm_bldrgst_pk, dong_name_raw]\n{lookup}"
         );
         let document = ("document.sql", "SELECT * FROM registers");
         Dataset::of(&definition, &[document, NAME_RULE[0], NAME_RULE[1]])
     };
     let rule = "contracts:\n  person_name_words: config/person-name-words.contract.json\n\
                 functions:\n  names_a_person: datasets/functions/names_a_person.sql\n";
-    let Dataset::Sido(stage) = read(rule, "sido", "")? else {
-        bail!("not split by 시도");
+    let section = "title: 동\nfile: slow\nvalue: {type: array}\n";
+    let Dataset::Section(stage) = read(rule, section, "")? else {
+        bail!("not a section");
     };
     let given = stage.reads[0].columns.iter().map(|(read, _)| read.as_str());
     let emptied = "CASE WHEN NOT names_a_person(m.dong_name_raw) THEN m.dong_name_raw END";
     assert_eq!(given.collect::<Vec<_>>(), ["m.mgm_bldrgst_pk", emptied]);
+    let connection = open_engine(None, None)?;
+    contract_table(
+        &connection,
+        contract(title)?,
+        &Source::Local.of(title)?,
+        "SELECT unnest(['1', '2', '3']) AS mgm_bldrgst_pk, unnest(['홍길순', '홍길순', '101동']) AS dong_name_raw",
+    )?;
+    stage.prepare(&connection, &Source::Local, "")?;
+    assert_eq!(
+        json!(stage.emptied(&connection, &Source::Local)?),
+        json!({"silver.building_register_title.dong_name_raw": 2})
+    );
+    let table = "table: gold.search_name\nkey: [name_id]\nsplit: whole\n";
     let lookup = "    lookup: {key: mgm_bldrgst_pk, sql: document.sql}\n";
-    for (rule, split, lookup) in [
-        ("", "sido", ""),
-        (rule, "whole", ""),
-        (rule, "sido", lookup),
+    for (rule, of, lookup) in [
+        ("", section, ""),
+        (rule, table, ""),
+        (rule, section, lookup),
     ] {
-        let refused = read(rule, split, lookup)
-            .err()
-            .map(|error| error.to_string());
+        let refused = read(rule, of, lookup).err().map(|error| error.to_string());
         assert!(
             refused
                 .as_ref()
                 .is_some_and(|said| said.contains("may name a person")),
-            "{rule}{split}{lookup}: {refused:?}"
+            "{rule}{of}{lookup}: {refused:?}"
         );
     }
     Ok(())
@@ -226,7 +255,7 @@ fn a_contract_file_is_read_under_its_name_and_refused_when_it_is_no_json_or_miss
             &[("document.sql", sql), ("config/codes.json", held)],
         )
     };
-    let sql = "SELECT * FROM registers, codes";
+    let sql = "SELECT * FROM owners, codes";
     let stage = of(&definition, sql, "{\"name\": \"o'clock\"}")?;
     let read: String = duckdb::Connection::open_in_memory()?.query_row(
         &stage
@@ -240,7 +269,7 @@ fn a_contract_file_is_read_under_its_name_and_refused_when_it_is_no_json_or_miss
     assert!(of(&definition, sql, "not json").is_err());
     for (from, to) in [
         ("config/codes.json", "config/other.json"),
-        ("codes:", "registers:"),
+        ("codes:", "owners:"),
         ("codes:", "door:"),
     ] {
         assert!(
@@ -271,12 +300,12 @@ fn a_function_file_makes_the_one_function_it_is_named_and_the_sql_calls_it() {
         )
     };
     let enough = "  enough: datasets/functions/enough.sql\n";
-    let sql = "SELECT * FROM registers WHERE enough(1)";
+    let sql = "SELECT * FROM owners WHERE enough(1)";
     let made = "CREATE TEMP MACRO enough(v) AS v >= CAST(@rule@ ->> 'least' AS INTEGER);";
     let stage = of(&given(enough), sql, made);
     assert!(stage.is_ok(), "{stage:?}");
     for (functions, sql, made) in [
-        (enough, "SELECT * FROM registers", made),
+        (enough, "SELECT * FROM owners", made),
         (enough, sql, "SELECT 1;"),
         (enough, sql, "CREATE TEMP MACRO other(v) AS v;"),
         (
@@ -292,12 +321,12 @@ fn a_function_file_makes_the_one_function_it_is_named_and_the_sql_calls_it() {
         ("  enough: datasets/functions/other.sql\n", sql, made),
         (
             "  rule: datasets/functions/enough.sql\n",
-            "SELECT * FROM registers WHERE rule(1)",
+            "SELECT * FROM owners WHERE rule(1)",
             "CREATE TEMP MACRO rule(v) AS v;",
         ),
         (
             "  trim: datasets/functions/enough.sql\n",
-            "SELECT * FROM registers WHERE trim('')",
+            "SELECT * FROM owners WHERE trim('')",
             "CREATE OR REPLACE TEMP MACRO trim(v) AS v;",
         ),
     ] {
@@ -325,19 +354,6 @@ pub fn json_paths(value: &Value, at: &str, paths: &mut std::collections::BTreeSe
         }
         _ => {}
     }
-}
-
-/// Every field path `section` has in the registered schema of `lane`'s documents, at its subject's current revision.
-pub fn registered_paths(
-    lane: &str,
-    section: &str,
-) -> anyhow::Result<std::collections::BTreeSet<String>> {
-    let schema = lane_document_schema(lane)
-        .with_context(|| format!("the registry lists no document of the {lane} lane"))?;
-    let schema: Value = serde_json::from_str(schema)?;
-    let mut paths = std::collections::BTreeSet::new();
-    schema_paths(&schema["properties"][section], section, &mut paths);
-    Ok(paths)
 }
 
 /// Every property path a JSON Schema declares under `at`, in the same grammar.

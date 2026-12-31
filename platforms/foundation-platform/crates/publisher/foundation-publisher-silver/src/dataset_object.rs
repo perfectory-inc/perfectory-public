@@ -149,25 +149,6 @@ pub struct ObjectDataset {
     parcel: Option<&'static str>,
 }
 
-/// The day in Korea the newest row of `relation`, a table read from Bronze objects, was collected.
-///
-/// # Errors
-/// `DuckDB` fails the read.
-pub fn collected_day(
-    connection: &Connection,
-    relation: &str,
-) -> anyhow::Result<Option<chrono::NaiveDate>> {
-    let day: Option<String> = connection.query_row(
-        &format!(
-            "SELECT CAST(CAST(max(try_strptime(source_snapshot_id, '%Y%m%dT%H%M%SZ')) + INTERVAL 9 HOUR AS DATE) AS VARCHAR) \
-             FROM {relation}"
-        ),
-        [],
-        |row| row.get(0),
-    )?;
-    Ok(day.map(|day| day.parse()).transpose()?)
-}
-
 /// Refuses a key that is not the table's own, or of a table that appends whole lists one that tells no row of a list from
 /// another.
 fn tells_rows_apart(
@@ -213,16 +194,12 @@ impl ObjectDataset {
             sql,
             removed_when,
             parcel,
-            renumbering_reissues,
             documents_of,
             ..
         } = Definition::read(definition)?;
         let contract = contract(&table)?;
         ensure!(
-            split == Split::Object
-                && steps.is_empty()
-                && renumbering_reissues.is_empty()
-                && documents_of.is_empty(),
+            split == Some(Split::Object) && steps.is_empty() && documents_of.is_empty(),
             "{table} is read from Bronze objects: it names one source and its sql"
         );
         tells_rows_apart(contract, &table, &key)?;
@@ -296,7 +273,7 @@ impl ObjectDataset {
     /// Whether an object of the source can be its whole list, so the table holds that list as of the day it was
     /// collected.
     #[must_use]
-    pub const fn follows_a_list(&self) -> bool {
+    const fn follows_a_list(&self) -> bool {
         self.removed_when.is_some()
     }
 

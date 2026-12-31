@@ -589,15 +589,12 @@ pub fn create_number_lines(connection: &Connection) -> anyhow::Result<()> {
 /// Adds the region the built tables hold ([`build_parcel_scope`]) to `number_lines`.
 ///
 /// # Errors
-/// Returns an error when the pack policy cannot be read or `DuckDB` refuses the statement.
+/// Returns an error when `DuckDB` refuses the statement.
 pub fn add_number_lines(connection: &Connection) -> anyhow::Result<()> {
-    let digits = foundation_publisher_core::by_pnu_gateway_contract::section_pack_policy()?
-        .unit_prefix_length
-        .to_string();
     Ok(connection.execute_batch(&fill(
         ADD_NUMBER_LINES_SQL,
         &[
-            ("digits", &digits),
+            ("digits", &lakehouse_domain::PLACE_UNIT_DIGITS.to_string()),
             ("current", CURRENT),
             ("unknown", PLACE_ID_BRIDGE_UNKNOWN_START),
         ],

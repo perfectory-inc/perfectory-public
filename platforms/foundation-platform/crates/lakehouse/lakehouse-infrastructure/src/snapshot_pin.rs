@@ -65,7 +65,7 @@ pub enum KeptBy {
 }
 
 /// A snapshot to read by id, with what keeps it. The reads that take one are the only way a
-/// snapshot is read by id (`duckdb_parquet_stage::table_at`, `IcebergRestCatalog::load_snapshot_manifest_list`).
+/// snapshot is read by id (`duckdb_parquet_stage::table_at`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SnapshotPin {
     id: i64,

@@ -1,9 +1,7 @@
-//! The publisher's one build of a parcel kind's Gold as a table of appended row versions: one `build-*-versions`
+//! The publisher's one build of a Gold as a table of appended row versions: one `build-*-versions`
 //! command per `kinds::KIND_BUILDS` entry. `DuckDB` inside the publisher computes the kind
 //! (`foundation_publisher_silver::kind_versions_stage`, one stage per kind) and the publisher appends the keys that
-//! changed (`gold_versions_commit`). A new lane is a stage, a [`KindBuild`], a kind line and a job. What a lane
-//! needs beyond its SQL is declared, never a driver of its own: inputs pinned to another Gold's build (the rebuild
-//! contract's `pins_from`).
+//! changed (`gold_versions_commit`). A new lane is a stage, a [`KindBuild`], a table contract and a job.
 //!
 //! One run: create
 //! the table if it is not there, plan, mend the tags, stop when the inputs, the code and (for a kind that
@@ -40,21 +38,18 @@ use foundation_publisher_silver::{
 };
 use foundation_shared_kernel::settings;
 use lakehouse_domain::{PLACE_ID_COLUMN, PLACE_UNIT_COLUMN};
-use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
 use self::explained::Explanations;
-use self::plan::{content_columns, plan, whole_table_bounds, Opened, Plan};
+use self::plan::{content_columns, plan, Opened, Plan};
 use crate::{
-    gold_documents_check::DocumentRules,
     gold_versions_commit::{
-        self as versions, Commit, Diff, Digests, CODE_VERSION_PROPERTY, CURRENT_RECORDS_PROPERTY,
+        self as versions, Commit, Diff, CODE_VERSION_PROPERTY, CURRENT_RECORDS_PROPERTY,
         FINGERPRINT_PROPERTY, KEYS_CHANGED_PROPERTY, SERVED_EDITION_PROPERTY,
         SOURCE_SNAPSHOTS_PROPERTY, VERSION_SEQ_PROPERTY,
     },
     gold_versions_support::{
         base_pins, contract, held, judge, max_row_loss_fraction_of, write_summary, Verdict,
-        REBUILD_CONTRACT,
     },
 };
 
@@ -68,15 +63,15 @@ mod whole;
 
 pub(crate) use kinds::*;
 
+use checks::run_result_checks;
 pub(crate) use checks::{declared, report};
-use checks::{run_result_checks, DOCUMENTS_CHECK};
 use same_rows::same_rows;
 
 pub(crate) const SUMMARY_ENV: &str =
     foundation_shared_kernel::settings::names::GOLD_VERSIONS_SUMMARY;
 /// The 시도 a run is asked for, comma-separated (the partition keys the
-/// orchestrator hands a run). A run of a table that commits a 시도 at a time names its one Dagster
-/// partition; only a rehearsal of one, which builds every row, and a table committed whole name none.
+/// orchestrator hands a run): its one Dagster partition; only a rehearsal, which builds every row,
+/// names none.
 pub(crate) const PARTITIONS_ENV: &str = "FOUNDATION_PLATFORM_GOLD_VERSIONS_PARTITIONS";
 
 /// One lane's build: the table, the command that builds it, and how the table is cut into
@@ -89,46 +84,23 @@ pub(crate) struct KindBuild {
 
 /// How a lane's table is cut into the parts that carry state.
 pub(crate) enum Partitioning {
-    /// As the dataset folder of this path under `datasets/` says: by 시도, each its own commit, or whole.
+    /// One partition, built whole as the dataset folder of this path under `datasets/` says.
     Folder(&'static str),
-    /// The dataset folder of this path, split by 시도, in one commit of the whole table: its steps read their inputs
-    /// nationally before a 시도 is built, and a run of one 시도 would read them all again.
-    FolderAtOnce(&'static str),
-    /// By 시도: a table keyed by PNU, built a 시군구 at a time.
-    Sido {
-        stage: &'static (dyn KindVersionsStage + Sync),
-        /// Whether each 시도 is its own commit: the head then records every
-        /// 시도's state, a run that died keeps the 시도 it had committed and the next run builds
-        /// the rest. A lane is switched on its own; `false` is the one commit of the whole table.
-        // one-off: until every kind lane commits a 시도 at a time: the whole-table
-        // branches of `run` go with it.
-        per_sido_commits: bool,
-    },
+    /// By 시도: a table keyed by PNU, built a 시군구 at a time. Each 시도 is its own commit: the head records every 시도's
+    /// state, a run that died keeps the 시도 it had committed and the next run builds the rest.
+    Sido(&'static (dyn KindVersionsStage + Sync)),
     /// One partition: a table no PNU keys, built whole in one pass and diffed by its versions
     /// table's current-row key.
-    Whole {
-        stage: &'static (dyn WholeTableStage + Sync),
-    },
+    Whole(&'static (dyn WholeTableStage + Sync)),
 }
 
 impl KindBuild {
     /// The stage of a lane partitioned by 시도; `None` for a whole-table lane.
-    ///
-    /// # Errors
-    /// The lane's dataset folder is refused.
-    pub(crate) fn sido_stage(
-        &self,
-    ) -> anyhow::Result<Option<&'static (dyn KindVersionsStage + Sync)>> {
-        Ok(match self.partitioning {
-            Partitioning::Folder(path) | Partitioning::FolderAtOnce(path) => {
-                match dataset_folders::dataset(path)? {
-                    Dataset::Sido(stage) => Some(stage),
-                    Dataset::Whole(_) | Dataset::Object(_) | Dataset::Section(_) => None,
-                }
-            }
-            Partitioning::Sido { stage, .. } => Some(stage),
-            Partitioning::Whole { .. } => None,
-        })
+    pub(crate) fn sido_stage(&self) -> Option<&'static (dyn KindVersionsStage + Sync)> {
+        match self.partitioning {
+            Partitioning::Sido(stage) => Some(stage),
+            Partitioning::Folder(_) | Partitioning::Whole(_) => None,
+        }
     }
 
     /// The tables its build reads.
@@ -137,11 +109,9 @@ impl KindBuild {
     /// The lane's dataset folder is refused.
     pub(crate) fn inputs(&self) -> anyhow::Result<Vec<&'static str>> {
         Ok(match self.partitioning {
-            Partitioning::Folder(path) | Partitioning::FolderAtOnce(path) => {
-                dataset_folders::dataset(path)?.inputs()
-            }
-            Partitioning::Sido { stage, .. } => stage.inputs(),
-            Partitioning::Whole { stage, .. } => stage.inputs(),
+            Partitioning::Folder(path) => dataset_folders::dataset(path)?.inputs(),
+            Partitioning::Sido(stage) => stage.inputs(),
+            Partitioning::Whole(stage) => stage.inputs(),
         })
     }
 
@@ -151,11 +121,9 @@ impl KindBuild {
     /// The lane's dataset folder is refused.
     pub(crate) fn result_checks(&self) -> anyhow::Result<Vec<ResultCheck>> {
         Ok(match self.partitioning {
-            Partitioning::Folder(path) | Partitioning::FolderAtOnce(path) => {
-                dataset_folders::dataset(path)?.result_checks()
-            }
-            Partitioning::Sido { stage, .. } => stage.result_checks(),
-            Partitioning::Whole { stage, .. } => stage.result_checks(),
+            Partitioning::Folder(path) => dataset_folders::dataset(path)?.result_checks(),
+            Partitioning::Sido(stage) => stage.result_checks(),
+            Partitioning::Whole(stage) => stage.result_checks(),
         })
     }
 }
@@ -178,19 +146,12 @@ pub(crate) async fn run_named(job: &str) -> anyhow::Result<()> {
 pub(crate) async fn run(kind: &KindBuild) -> anyhow::Result<()> {
     let built = match kind.partitioning {
         Partitioning::Folder(path) => match dataset_folders::dataset(path)? {
-            Dataset::Sido(stage) => run_by_sido(kind, stage, true).await,
             Dataset::Whole(stage) => whole::run(kind, stage).await,
             Dataset::Object(_) => anyhow::bail!("{path} is loaded from Bronze, not built"),
             Dataset::Section(_) => anyhow::bail!("{path} is a section of a document: no table"),
         },
-        Partitioning::FolderAtOnce(path) => {
-            run_by_sido(kind, dataset_folders::stage(path)?, false).await
-        }
-        Partitioning::Sido {
-            stage,
-            per_sido_commits,
-        } => run_by_sido(kind, stage, per_sido_commits).await,
-        Partitioning::Whole { stage, .. } => whole::run(kind, stage).await,
+        Partitioning::Sido(stage) => run_by_sido(kind, stage).await,
+        Partitioning::Whole(stage) => whole::run(kind, stage).await,
     };
     // An input with no snapshot yet: the run waits for it, says which in its summary, and its lane
     // reports it not ready (`gold_versions_lane`), as a Silver load waits for its inputs.
@@ -216,7 +177,6 @@ pub(crate) async fn run(kind: &KindBuild) -> anyhow::Result<()> {
 async fn run_by_sido(
     kind: &KindBuild,
     stage: &'static (dyn KindVersionsStage + Sync),
-    per_sido_commits: bool,
 ) -> anyhow::Result<()> {
     let table = foundation_publisher_core::lakehouse_catalog::contract_table(kind.table)?;
     let started = Instant::now();
@@ -237,7 +197,6 @@ async fn run_by_sido(
                 pins,
                 edition,
                 currents,
-                editions,
             },
     } = plan(kind).await?;
     let ranged = stage.ranged_reads();
@@ -272,25 +231,19 @@ async fn run_by_sido(
     let moved = base
         .as_ref()
         .map_or_else(BTreeSet::new, |base| versions::moved(base, &pins));
-    // A table that commits a 시도 at a time: the head says what each 시도 was built
-    // from, a 시도 already at the version this run would build is not built again, and a run is one
-    // Dagster partition (a run of every 시도 would give them one data version).
+    // The head says what each 시도 was built from, a 시도 already at the version this run would build is
+    // not built again, and a run is one Dagster partition (a run of every 시도 would give them one data
+    // version).
     let requested = requested_partitions(settings::one(PARTITIONS_ENV)?.as_deref())?;
     ensure!(
-        per_sido_commits == requested.is_some() || (rehearsal && requested.is_none()),
-        "{table}: a run is asked for its 시도 when the table commits a 시도 at a time, for none when \
-         it is committed whole ({PARTITIONS_ENV})"
+        rehearsal || requested.is_some(),
+        "{table}: a run is asked for its 시도 ({PARTITIONS_ENV})"
     );
-    let mut states = if per_sido_commits {
-        versions::PartitionStates::of(&history)?
-    } else {
-        versions::PartitionStates::default()
-    };
+    let mut states = versions::PartitionStates::of(&history)?;
     let built_from = versions::BuiltFrom {
         pins: pins.clone(),
         code_version: code.clone(),
         served_edition: edition.clone(),
-        editions,
     };
     let wanted = versions::data_version(&built_from);
     // What every commit records it was built from, with the current tables read beside the inputs.
@@ -307,10 +260,10 @@ async fn run_by_sido(
                 && !code_change::moved(Some(&base.code_version), &code)
                 && !edition_moved
         })
-    } else if let Some(keys) = &requested {
-        keys.iter().all(|sido| at_wanted(&states, sido))
     } else {
-        states.finished_at(&wanted)
+        requested
+            .as_ref()
+            .is_some_and(|keys| keys.iter().all(|sido| at_wanted(&states, sido)))
     };
     if let (true, Some(committer)) = (unchanged, &committer) {
         // A run whose commit stood but whose current table did not follow it: this one brings it.
@@ -369,17 +322,13 @@ async fn run_by_sido(
         .as_ref()
         .and_then(|base| explanations.since(&base.code_version, &base.pins));
 
-    // Compute, one 시도 at a time (rules.txt "DuckDB ports are regional, one pass"): every input is
-    // read once into a local spool split by 시도, then each 시도 is loaded, built, diffed and staged
-    // before the next replaces it; one append commits them all.
+    // Compute, one 시도 at a time: every input is read once into a local spool split by 시도, then each
+    // 시도 is loaded, built, diffed, staged and committed before the next replaces it.
     // Asked before the DuckDB session opens: the session is not `Send` across an await.
     let shape = match &committer {
         Some(committer) => Some(committer.table_shape(table).await?),
         None => None,
     };
-    // The renderer and schema every changed document is held to, loaded here for
-    // the same reason. The lane's renderer is found by the table its lane bakes.
-    let document_rules = DocumentRules::load(table.as_str()).await?;
     let read = LakehouseRead::from_env()?;
     // The spool a run of this identity kept in the work store (W129, `kind_versions_spool_store`):
     // a restart takes it back instead of reading every input again. A rehearsal keeps nothing.
@@ -461,9 +410,7 @@ async fn run_by_sido(
         sidos.extend(head_sidos(connection, &rows, PLACE_UNIT_COLUMN)?);
     }
     sidos.extend(states.sidos.keys().cloned());
-    if per_sido_commits {
-        states.owed.clone_from(&sidos);
-    }
+    states.owed.clone_from(&sidos);
     // Every row's `source_snapshot_id`: the place table's pin.
     let source_snapshot = pins
         .get(PLACES_SOURCE.as_str())
@@ -482,15 +429,10 @@ async fn run_by_sido(
         appended_columns: stage.appended_columns(),
     };
     let run = versions::run_id(table, &pins, &code, &edition);
-    let (mut diff, mut digests, mut files) = (Diff::default(), Digests::default(), Vec::new());
-    // Of a table committed whole: the changed keys whose document moved on to a later reference period.
-    let mut advanced = 0;
-    // The changed keys under a renumbered code, when the kind declares what a renumbering re-issues.
-    let mut renumbered: Option<versions::Renumbered> = None;
+    let mut diff = Diff::default();
     let (mut rows, mut targets) = (0, (!every_pnu).then_some(0));
-    // Of a table that commits a 시도 at a time: the 시도 this run committed, the ones it found at
-    // the wanted version, the newest commit, and whether a 시도 with nothing to append still waits
-    // for a commit to record its state.
+    // The 시도 this run committed, the ones it found at the wanted version, the newest commit, and
+    // whether a 시도 with nothing to append still waits for a commit to record its state.
     let (mut built_sidos, mut current_sidos) = (Vec::new(), Vec::new());
     // The 시도 a refusal held, each with why (`hold`).
     let mut held = Vec::new();
@@ -504,11 +446,6 @@ async fn run_by_sido(
     let mut phases = Phases::default();
     *phases.0.entry("targets").or_default() += targets_millis;
     let mut checks = Vec::new();
-    if let Err(why) = &document_rules {
-        checks.push(json!({
-            "table": table, "check": DOCUMENTS_CHECK, "skipped": why, "blocking": true,
-        }));
-    }
     for sido in &sidos {
         if requested.as_ref().is_some_and(|keys| !keys.contains(sido)) {
             continue;
@@ -520,10 +457,9 @@ async fn run_by_sido(
         }
         let from = states.built_from(sido).cloned();
         let whole_sido = every_pnu
-            || (per_sido_commits
-                && !base
-                    .as_ref()
-                    .is_some_and(|base| base.speaks_for(&states, sido)));
+            || !base
+                .as_ref()
+                .is_some_and(|base| base.speaks_for(&states, sido));
         // The session's connection is borrowed for the 시도's work only: a commit below awaits.
         let named = {
             let connection = duck.connection();
@@ -555,8 +491,8 @@ async fn run_by_sido(
             named
         };
         if named == Some(0) {
-            // No key of this 시도 changed: nothing is built, read from the head or staged. A table
-            // that commits a 시도 at a time still records that the 시도 stands at this version.
+            // No key of this 시도 changed: nothing is built, read from the head or staged. The table
+            // still records that the 시도 stands at this version.
             if let Some(state) = &recorded {
                 states.record(
                     sido,
@@ -570,7 +506,7 @@ async fn run_by_sido(
             }
             continue;
         }
-        let (sido_diff, sido_renumbered, sido_digests, sido_files) = {
+        let (sido_diff, sido_digests, sido_files) = {
             let connection = duck.connection();
             let at = Instant::now();
             // A part at a time (`kind_versions_parts`): no statement holds a 시도.
@@ -601,16 +537,10 @@ async fn run_by_sido(
             let range = built_range(connection, sido, named.is_some())?;
             let mut sido_diff = versions::diff(connection, &commit, &range)?;
             sido_diff.ended = versions::ended(connection, place_door::SERVED)?;
-            let sido_renumbered = versions::renumbered(
-                connection,
-                &commit,
-                stage.section_column(),
-                stage.renumbering_reissues(),
-            )?;
             let sido_digests = versions::digests(connection, &commit)?;
             phases.add("diff", at);
             let at = Instant::now();
-            let mut refused = run_result_checks(
+            let refused = run_result_checks(
                 &stage.result_checks(),
                 connection,
                 (table.as_str(), sido),
@@ -618,27 +548,13 @@ async fn run_by_sido(
                 &declared,
                 &mut checks,
             )?;
-            if let Ok(rules) = &document_rules {
-                let found =
-                    rules.changed_documents_hold_their_schema(connection, table.as_str())?;
-                let result = json!({
-                    "table": table, "sido": sido, "check": DOCUMENTS_CHECK,
-                    "breaches": found.refused, "rendered": found.rendered,
-                    "samples": found.samples, "blocking": true, "passed": found.refused == 0,
-                });
-                report(table.as_str(), &declared, &result)?;
-                checks.push(result);
-                if found.refused != 0 {
-                    refused.push(DOCUMENTS_CHECK);
-                }
-            }
             phases.add("checks", at);
             if !refused.is_empty() {
                 let why = format!(
                     "시도 {sido} of {table} breaks {}: nothing of it was appended",
                     refused.join(", ")
                 );
-                ensure!(per_sido_commits && !rehearsal, "{why}");
+                ensure!(!rehearsal, "{why}");
                 held.push(hold(table.as_str(), sido, why));
                 continue;
             }
@@ -657,26 +573,13 @@ async fn run_by_sido(
                 )?
             };
             phases.add("stage", at);
-            (sido_diff, sido_renumbered, sido_digests, sido_files)
+            (sido_diff, sido_digests, sido_files)
         };
         if let (Some(total), Some(count)) = (targets.as_mut(), named) {
             *total += count;
         }
-        if let Some(sido_renumbered) = &sido_renumbered {
-            *renumbered.get_or_insert_with(Default::default) += sido_renumbered.clone();
-        }
         if rehearsal {
             diff += sido_diff;
-            continue;
-        }
-        if !per_sido_commits {
-            // Counted while the 시도's rows are loaded; a run its code explains needs no count.
-            if moved_whole.is_none() {
-                advanced += versions::advanced(duck.connection(), &commit)?;
-            }
-            diff += sido_diff;
-            digests += sido_digests;
-            files.extend(sido_files);
             continue;
         }
         // The 시도's own commit. Its bounds are the table's, held to the 시도:
@@ -709,9 +612,7 @@ async fn run_by_sido(
                     sido_diff.keys(),
                 ),
                 max_loss,
-                sido_renumbered.as_ref(),
-                || Ok(explained.clone()),
-                || versions::advanced(duck.connection(), &commit),
+                explained,
             )? {
                 held.push(hold(table.as_str(), sido, why));
                 continue;
@@ -830,147 +731,77 @@ async fn run_by_sido(
         println!("rehearsed {table} edition {edition}: nothing committed");
         return Ok(());
     }
-    if per_sido_commits {
-        if state_owed {
-            // The 시도 that had nothing to append: one commit of no file records their state.
-            let totals = commit
-                .base
-                .as_ref()
-                .map_or(((0, 0), 0), |base| (base.fingerprint, base.current_records));
-            let mut properties = commit_properties(&commit, totals, built_with, 0)?;
-            properties.insert(
-                versions::BUILD_SCOPE_PROPERTY.to_owned(),
-                versions::build_scope(false).to_owned(),
-            );
-            properties.insert(
-                versions::PARTITION_STATE_PROPERTY.to_owned(),
-                states.property()?,
-            );
-            let batch = format!("{run}-state-{wanted}");
-            commit.head = append_head;
-            newest = Some(
-                versions::append(
-                    committer
-                        .as_ref()
-                        .context("a run that commits has a committer")?,
-                    &catalog,
-                    &commit,
-                    &[],
-                    &batch,
-                    properties,
-                    &owed_diff,
-                )
-                .await?,
-            );
-        }
-        drop(duck);
-        checks.extend(same_rows(&catalog, table.as_str(), stage, &states, &declared).await?);
-        let tags = match newest {
-            Some(snapshot) => Some(versions::pin(&catalog, table, snapshot, &pins).await?),
-            None => None,
-        };
-        write_summary(
-            &summary_path,
-            &json!({
-                "job": kind.job, "engine": "duckdb", "table": table,
-                "outcome": if newest.is_some() { "committed" } else { "unchanged" },
-                "created_table": created, "snapshot_id": newest,
-                "parent_snapshot_id": head.map(|head| head.snapshot),
-                "run": run, "pins": pins, "moved": moved, "served_edition": edition,
-                "code_version": code,
-                "data_version": wanted,
-                "version_seq": commit.base.as_ref().map(|base| base.version_seq),
-                // What the table was built under before this run: a probe of one 시도 that changed
-                // nothing keeps it as the lane's effective code version (definitions.py, owner 2026-12-17).
-                "base_code_version": commit.base.as_ref().map(|base| base.code_version.clone()),
-                "current_records": commit.base.as_ref().map(|base| base.current_records),
-                "content_fingerprint": commit.base.as_ref().map(|base| versions::fingerprint_text(base.fingerprint)),
-                "partitions": {"built": built_sidos, "found_current": current_sidos, "requested": requested},
-                "held": held, "lost_base_pins": lost,
-                "every_pnu": every_pnu, "targets": targets,
-                "served_parcels": read.served_parcels, "rows": rows, "read_millis": read.read_millis,
-            "phase_millis": phases.0, "checks": checks,
-                "sidos": sidos, "diff": diff, "renumbered": renumbered, "tags": tags,
-                "duckdb_memory_limit_bytes": memory_limit,
-                "memory_peak_bytes": process_memory::cgroup_peak_bytes(),
-                "seconds": started.elapsed().as_secs_f64(),
-            }),
-        )?;
-        println!(
-            "committed {table} a 시도 at a time: {} built, {} already at {wanted}, {} held, keys_changed={} in {:.0}s",
-            built_sidos.len(),
-            current_sidos.len(),
-            held.len(),
-            diff.keys(),
-            started.elapsed().as_secs_f64()
-        );
-        return Ok(());
-    }
-    let (fingerprint, current_records) = versions::after_digests(&commit, &diff, digests)?;
-    // What explains the change is recorded at any size: several commits in a row while the bake is
-    // behind must not sum past its bound unexplained.
-    let recorded_explanation = whole_table_bounds(
-        table.as_str(),
-        base.as_ref(),
-        (current_records, &diff),
-        max_loss,
-        renumbered.as_ref(),
-        || Ok(moved_whole.clone()),
-        || Ok(advanced),
-    )?;
-
-    // Commit.
-    let mut properties = commit_properties(
-        &commit,
-        (fingerprint, current_records),
-        built_with,
-        diff.keys(),
-    )?;
-    properties.insert(
-        versions::BUILD_SCOPE_PROPERTY.to_owned(),
-        versions::build_scope(every_pnu).to_owned(),
-    );
-    let snapshot = versions::append(
-        committer
+    if state_owed {
+        // The 시도 that had nothing to append: one commit of no file records their state.
+        let totals = commit
+            .base
             .as_ref()
-            .context("a run that commits has a committer")?,
-        &catalog,
-        &commit,
-        &files,
-        &run,
-        properties,
-        &diff,
-    )
-    .await?;
+            .map_or(((0, 0), 0), |base| (base.fingerprint, base.current_records));
+        let mut properties = commit_properties(&commit, totals, built_with, 0)?;
+        properties.insert(
+            versions::BUILD_SCOPE_PROPERTY.to_owned(),
+            versions::build_scope(false).to_owned(),
+        );
+        properties.insert(
+            versions::PARTITION_STATE_PROPERTY.to_owned(),
+            states.property()?,
+        );
+        let batch = format!("{run}-state-{wanted}");
+        commit.head = append_head;
+        newest = Some(
+            versions::append(
+                committer
+                    .as_ref()
+                    .context("a run that commits has a committer")?,
+                &catalog,
+                &commit,
+                &[],
+                &batch,
+                properties,
+                &owed_diff,
+            )
+            .await?,
+        );
+    }
     drop(duck);
-    let tags = versions::pin(&catalog, table, snapshot, &pins).await?;
+    checks.extend(same_rows(&catalog, table.as_str(), stage, &states, &declared).await?);
+    let tags = match newest {
+        Some(snapshot) => Some(versions::pin(&catalog, table, snapshot, &pins).await?),
+        None => None,
+    };
     write_summary(
         &summary_path,
         &json!({
-            "job": kind.job, "engine": "duckdb", "table": table, "outcome": "committed",
-            "created_table": created, "snapshot_id": snapshot,
+            "job": kind.job, "engine": "duckdb", "table": table,
+            "outcome": if newest.is_some() { "committed" } else { "unchanged" },
+            "created_table": created, "snapshot_id": newest,
             "parent_snapshot_id": head.map(|head| head.snapshot),
-            "version_seq": version_seq, "run": run, "pins": pins, "moved": moved,
-            "served_edition": edition, "code_version": code,
-            "lost_base_pins": lost,
-            "every_pnu": every_pnu, "targets": targets, "recorded_explanation": recorded_explanation,
+            "run": run, "pins": pins, "moved": moved, "served_edition": edition,
+            "code_version": code,
+            "data_version": wanted,
+            "version_seq": commit.base.as_ref().map(|base| base.version_seq),
+            // What the table was built under before this run: a probe of one 시도 that changed
+            // nothing keeps it as the lane's effective code version (definitions.py, owner 2026-12-17).
+            "base_code_version": commit.base.as_ref().map(|base| base.code_version.clone()),
+            "current_records": commit.base.as_ref().map(|base| base.current_records),
+            "content_fingerprint": commit.base.as_ref().map(|base| versions::fingerprint_text(base.fingerprint)),
+            "partitions": {"built": built_sidos, "found_current": current_sidos, "requested": requested},
+            "held": held, "lost_base_pins": lost,
+            "every_pnu": every_pnu, "targets": targets,
             "served_parcels": read.served_parcels, "rows": rows, "read_millis": read.read_millis,
-            "phase_millis": phases.0, "checks": checks,
-            "sidos": sidos,
-            "diff": diff, "renumbered": renumbered, "current_records": current_records,
-            "content_fingerprint": versions::fingerprint_text(fingerprint),
-            "files": files.len(), "tags": tags, "duckdb_memory_limit_bytes": memory_limit,
+        "phase_millis": phases.0, "checks": checks,
+            "sidos": sidos, "diff": diff, "tags": tags,
+            "duckdb_memory_limit_bytes": memory_limit,
             "memory_peak_bytes": process_memory::cgroup_peak_bytes(),
             "seconds": started.elapsed().as_secs_f64(),
         }),
     )?;
     println!(
-        "committed {table}: snapshot {snapshot} version_seq={version_seq} keys_changed={} \
-         (added {}, changed {}, removed {}) current_records={current_records} in {:.0}s",
+        "committed {table} a 시도 at a time: {} built, {} already at {wanted}, {} held, keys_changed={} in {:.0}s",
+        built_sidos.len(),
+        current_sidos.len(),
+        held.len(),
         diff.keys(),
-        diff.added,
-        diff.changed,
-        diff.removed,
         started.elapsed().as_secs_f64()
     );
     Ok(())
@@ -995,49 +826,6 @@ impl Phases {
 fn hold(table: &str, sido: &str, why: String) -> Value {
     println!("held 시도 {sido} of {table}: {why}");
     json!({"sido": sido, "why": why})
-}
-
-/// The pins the rebuild contract's `pins_from` of `table` names:
-/// the snapshots the followed Gold's build read of those inputs; none when it names none.
-async fn host_pins(
-    catalog: &IcebergRestCatalog,
-    table: &str,
-) -> anyhow::Result<BTreeMap<String, i64>> {
-    let contract: Value = serde_json::from_str(REBUILD_CONTRACT)?;
-    let from = &contract["tables"][table]["pins_from"];
-    if from.is_null() {
-        return Ok(BTreeMap::new());
-    }
-    let host = from["gold_table"].as_str().with_context(|| {
-        format!("the rebuild contract's pins_from of {table} names no gold_table")
-    })?;
-    // A followed table with no build yet is an input not ready: the run waits for its first
-    // build, as for an input with no snapshot.
-    let not_ready = || anyhow::Error::new(versions::InputNotReady(host.to_owned()));
-    let history = catalog
-        .load_main_snapshot_history(
-            foundation_publisher_core::lakehouse_catalog::contract_table(host)?,
-        )
-        .await?
-        .ok_or_else(not_ready)?;
-    let followed = versions::base(&history)?.ok_or_else(not_ready)?;
-    let mut pins = BTreeMap::new();
-    for input in from["inputs"]
-        .as_array()
-        .with_context(|| format!("the pins_from of {table} names no inputs"))?
-    {
-        let input = input
-            .as_str()
-            .context("a pins_from input is not a table name")?;
-        let snapshot = followed.pins.get(input).with_context(|| {
-            format!(
-                "{host} build {} records no pin of {input}",
-                followed.snapshot_id
-            )
-        })?;
-        pins.insert(input.to_owned(), *snapshot);
-    }
-    Ok(pins)
 }
 
 /// The rows of `sido` a build reads and replaces: the whole 시도's, or when `changed` those of its changed places in

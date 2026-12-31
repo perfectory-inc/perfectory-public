@@ -8,10 +8,9 @@ import { recordsReadableDocuments } from "./schemas";
 /// keyed by place: a key is the place's birth unit, its id, then the lane's suffix. A request names a PNU, any its
 /// parcel ever had; the parcel lane's `places` index, keyed by PNU, names the place and its birth unit. Packs of the
 /// format before (`PNU_KEYED_FORMAT`) are keyed by the PNU and the suffix. The Worker answers with the entry's gzip member as it is
-/// (`Content-Encoding: gzip`), without decompressing or parsing it. The byte layout and the
-/// resolution order are the publisher's (`foundation-publisher-by-pnu/src/by_pnu_pack.rs`,
-/// `.../section_packs/{read,sections}.rs`); the golden packs in `test/fixtures/section-packs/` hold
-/// both sides to the same bytes.
+/// (`Content-Encoding: gzip`), without decompressing or parsing it. No writer of these packs is left: what the lanes last
+/// published is served until the documents of `serving/edition.json` stand in their place. The golden packs in
+/// `test/fixtures/section-packs/` hold the byte layout and the resolution order.
 
 const PREFIX_BYTES = 20;
 const PNU_BYTES = 19;
@@ -647,8 +646,7 @@ async function fetchHead(bucket: Pick<R2Bucket, "get">, key: string): Promise<He
 }
 
 /// FNV-1a, 32 bit, over the ASCII bytes of `text` (the contract's `parts.hash_definition`): the
-/// hash that places a PNU in its dong's part. The publisher's twin is `r2_layout::by_pnu_packs`;
-/// both are held to the contract's `parts.hash_test_vectors`.
+/// hash that places a PNU in its dong's part, held to the contract's `parts.hash_test_vectors`.
 export function fnv1a32(text: string): number {
   let hash = 0x811c9dc5;
   for (const byte of new TextEncoder().encode(text)) {
@@ -762,7 +760,7 @@ async function partCounts(reads: PackReads, section: PackSection, unit: string):
   return counts;
 }
 
-/// The pack key of a place's document (the publisher's `by_pnu_packs::place_key`).
+/// The pack key of a place's document.
 export function placeKey(unit: string, place: string, suffix: string): string {
   return `${unit}${place}${suffix}`;
 }
