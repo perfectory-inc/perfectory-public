@@ -457,6 +457,8 @@ pub(crate) fn range_of(
 struct Side<'a> {
     suffix: &'a str,
     dir: &'a Path,
+    /// The suffix of the standing places it is read beside: the new side's when the places did not move.
+    places: &'a str,
     /// The predicate on `m.pnu` of the rows it takes: those written under a number the places read for may have had.
     numbers: String,
 }
@@ -534,6 +536,7 @@ fn spool_in_any_order(
     let side = Side {
         suffix,
         dir,
+        places: suffix,
         numbers: place_door::written_range(connection, dir, suffix, born)?,
     };
     read_millis.extend(spool_row_sets(
@@ -656,6 +659,7 @@ pub fn spool_base(
     let side = Side {
         suffix: BASE_SUFFIX,
         dir,
+        places: "",
         numbers: place_door::written_range(connection, dir, "", born)?,
     };
     crate::duckdb_parquet_stage::in_any_order(connection, || {
@@ -963,7 +967,8 @@ fn spool_row_set(
     // Of a table by place the number is the one the place shows now: the one beside the row is of when the row was built,
     // and may be another place's since.
     let (number, places) = if rule.as_ref().is_some_and(CurrentRule::by_place) {
-        let served = place_door::spooled(&dir_text, &format!("{}{suffix}", place_door::SERVED));
+        let served = format!("{}{}", place_door::SERVED, side.places);
+        let served = place_door::spooled(&dir_text, &served);
         ("s.pnu", format!(" JOIN {served} s USING (place_id)"))
     } else {
         ("m.pnu", String::new())
