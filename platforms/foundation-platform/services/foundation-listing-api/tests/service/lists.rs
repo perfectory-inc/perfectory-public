@@ -365,9 +365,11 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
 ) -> TestResult {
     run_in_production_database("listing_found", |admin| async move {
         let stage = Stage::new(admin).await?;
+        let in_complex = "9999910100100030000";
         for (pnu, place, lon, complex) in [
             (PNU, "p1", 127.1231, None),
             (OTHER_PNU, "p2", 127.1239, Some("99999-1")),
+            (in_complex, "p3", 127.1231, Some("99999-1")),
         ] {
             stage.placed(pnu, place).await;
             Mock::given(method("GET"))
@@ -495,14 +497,10 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
 
         // The count goes by the box and the filter; that of the locked ones by neither a filter nor where in its square of
         // 0.05 degrees the box is.
-        let quiet = stage
-            .shown(broker, office, &land_but(&json!({ "visibility": "verified_business", "sale_price_krw": 777 })))
-            .await?;
+        let quiet =
+            json!({ "visibility": "verified_business", "sale_price_krw": 777, "parcels": [{ "pnu": in_complex }] });
+        let quiet = stage.shown(broker, office, &land_but(&quiet)).await?;
         values::read(&places, &stage.pool, quiet).await?;
-        sqlx::query("UPDATE listing.listing SET enclosing_complex_id = '99999-1' WHERE listing_id = $1")
-            .bind(quiet)
-            .execute(&stage.admin)
-            .await?;
         for (who, count) in [(As::Guest, 1), (As::Member(broker), 2)] {
             let counts = stage.get(who, "/v1/listings/complex-counts").await?;
             assert_eq!(counts.body, json!([{ "enclosing_complex_id": "99999-1", "count": count }]), "{who:?}");

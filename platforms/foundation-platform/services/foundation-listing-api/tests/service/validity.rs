@@ -4,11 +4,16 @@ use axum::http::{Method, StatusCode};
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use foundation_listing_api::{
     fields::Contract,
+    place::{values, Places},
     validity::{ask, Asked},
 };
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
+use wiremock::{
+    matchers::{method, path},
+    Mock, ResponseTemplate,
+};
 
 use crate::stage::{approve, land, land_but, Answer, As, Stage, HOLDER, OTHER_PNU, PNU};
 
@@ -368,11 +373,28 @@ async fn an_owner_hears_that_a_buyer_looks_for_what_they_sell_only_when_all_of_i
         let office = stage.office(&[(broker, "representative")]).await?;
         stage.takes_requests(office).await?;
         let firm = stage.business(&[owner]).await?;
+        // Its land's area is its document's: the reading in the background writes over what a test puts in the row.
+        stage.placed(PNU, "p1").await;
+        for (at, document) in [
+            (
+                "/v1/places/p1".to_owned(),
+                json!({ "status": "current", "current_code": PNU }),
+            ),
+            (
+                format!("/v1/parcels/by-pnu/{PNU}"),
+                json!({ "characteristics": { "area_m2": 500.0 } }),
+            ),
+        ] {
+            Mock::given(method("GET"))
+                .and(path(at))
+                .respond_with(ResponseTemplate::new(200).set_body_json(document))
+                .mount(&stage.others)
+                .await;
+        }
         let listing = stage.shown(owner, firm, &land()).await?;
+        let places = Places::new(&stage.others.uri(), Some(&stage.others.uri()))?;
+        values::read(&places, &stage.pool, listing).await?;
         let (request, _) = stage.told_of(buyer, &[]).await?;
-        sqlx::query("UPDATE listing.listing SET area_m2 = 500")
-            .execute(&stage.admin)
-            .await?;
         let looks = |changed: Value| {
             let mut all = json!({ "regions": ["99999"], "categories": ["land"], "price_min_krw": null, "price_max_krw": 1_000_000_000,
                 "land_area_min_m2": 500.0, "land_area_max_m2": null, "building_area_min_m2": null, "building_area_max_m2": null });
