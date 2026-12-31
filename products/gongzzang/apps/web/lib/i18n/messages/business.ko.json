@@ -45,7 +45,7 @@
       "name": "사업자등록증",
       "title": "사업자등록증을 올려 주세요",
       "what": "사진 한 장이면 돼요. 칸은 저희가 채울게요.",
-      "help": "사진이나 PDF, 10MB까지",
+      "help": "사진이나 PDF{size, select, none {} other {, {size}MB까지}}",
       "uploaded": "올렸어요",
       "like": "이런 서류예요",
       "back": "이전",
@@ -126,7 +126,7 @@
       },
       "seal_certificate": {
         "name": "대표의 인감증명서",
-        "help": "3개월 안에 뗀 것",
+        "help": "{months, select, none {최근에} other {{months}개월 안에}} 뗀 것",
         "check": "인감증명서를 올려 주세요"
       }
     },
@@ -279,7 +279,7 @@
       },
       "replace_seal_certificate": {
         "title": "인감증명서를 다시 올려 주세요",
-        "what": "3개월 안에 뗀 대표의 인감증명서가 필요해요."
+        "what": "{months, select, none {최근에} other {{months}개월 안에}} 뗀 대표의 인감증명서가 필요해요."
       }
     },
     "organization": {

@@ -9,7 +9,7 @@ import { useState } from "react";
 import { PaperRefused } from "@/lib/api/refusal";
 import { businessChanged } from "@/lib/data/business";
 import { useWayOut } from "../me/way-out";
-import { type AgentPaper, AgentPaperField } from "./agent-paper";
+import { type AgentPaper, AgentPaperField, useMonthsOf } from "./agent-paper";
 import { NotSent, paperIdOf, Statement } from "./person-step";
 
 /** 맞지 않았던 서류 하나만 다시: 보내면 바로 직원에게 돌아가요. */
@@ -24,6 +24,7 @@ export function ReplacePaper({
   const said = useTranslations("organization.paper");
   const queryClient = useQueryClient();
   const wayOut = useWayOut();
+  const months = useMonthsOf(kind);
   const [file, setFile] = useState<File>();
   const [stated, setStated] = useState(false);
   const replace = useMutation({
@@ -54,7 +55,7 @@ export function ReplacePaper({
         <PanelSection
           look="question"
           title={t(`answer.replace_${kind}.title`)}
-          description={t(`answer.replace_${kind}.what`)}
+          description={t(`answer.replace_${kind}.what`, { months })}
           asset={{ icon: "document", color: "red" }}
         >
           <AgentPaperField kind={kind} file={file} error={replace.error} onPick={setFile} />
