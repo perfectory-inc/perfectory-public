@@ -26,6 +26,8 @@ struct Fake {
     created: Mutex<Vec<Value>>,
     finished: Mutex<Vec<String>>,
     recorded: Mutex<Vec<String>>,
+    /// The tries at each name, of which none is a minute old.
+    tried: Mutex<HashMap<Vec<u8>, i32>>,
 }
 
 impl Fake {
@@ -46,6 +48,20 @@ impl Records for Fake {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(user.to_owned());
+        Ok(())
+    }
+    async fn may_try(&self, name: &[u8], most: i32) -> anyhow::Result<bool> {
+        let mut tried = self.tried.lock().unwrap_or_else(PoisonError::into_inner);
+        let so_far = tried.entry(name.to_vec()).or_default();
+        let may = *so_far < most;
+        *so_far += i32::from(may);
+        drop(tried);
+        Ok(may)
+    }
+    async fn not_wrong(&self, name: &[u8]) -> anyhow::Result<()> {
+        let mut tried = self.tried.lock().unwrap_or_else(PoisonError::into_inner);
+        *tried.entry(name.to_vec()).or_default() -= 1;
+        drop(tried);
         Ok(())
     }
 }
@@ -292,7 +308,7 @@ async fn an_email_signs_in_the_member_who_confirmed_it() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// A name no one has rests as a member's does, and a right password waits with it. A sign-in the store does not record
+/// A name no one has rests as a member's does, however it is cased, and a right password waits with it but never counts. A sign-in the store does not record
 /// is one still.
 #[tokio::test]
 async fn a_name_tried_too_often_rests() -> anyhow::Result<()> {
@@ -304,15 +320,17 @@ async fn a_name_tried_too_often_rests() -> anyhow::Result<()> {
                 Err(Turned::Wrong)
             );
         }
+        let cased = format!(" {}", name.to_uppercase());
         assert_eq!(
-            sign_in.password("ours", name, "right-password").await?,
+            sign_in.password("ours", &cased, "right-password").await?,
             Err(Turned::Resting)
         );
     }
-    assert!(sign_in
-        .password("ours", "another", "right-password")
-        .await?
-        .is_ok());
+    for _ in 0..11 {
+        // Finished once, the request is over: not a wrong password either.
+        let right = sign_in.password("ours", "another", "right-password");
+        assert!(matches!(right.await?, Ok(_) | Err(Turned::Gone)));
+    }
     Ok(())
 }
 

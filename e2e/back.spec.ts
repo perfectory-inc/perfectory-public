@@ -6,6 +6,11 @@ import { call, setting, signIn, test } from "./people.ts";
 // A screen comes back within 30 seconds, at a moment of its own (packages/ui/news.ts): here in the middle of them.
 const HALF_WAY = 0.5;
 
+const docker = (...asked: string[]) => execFileSync("docker", asked, { encoding: "utf8" }).split("\n").filter(Boolean);
+/** Every copy of `service`, as `also` narrows them. */
+const copies = (service: string, ...also: string[]) =>
+  docker("ps", "--quiet", "--filter", "label=com.docker.compose.project=e2e", "--filter", `label=com.docker.compose.service=${service}`, ...also);
+
 // The member service that starts knows nothing of what changed before; behind a web that starts, it still does.
 for (const service of ["member-api", "gongzzang-web"]) {
   test(`${service} 가 새로 떠서 신호가 끊긴 사이의 글은 돌아온 화면에 한 번씩, 온 차례대로 나온다`, async ({ browser }) => {
@@ -28,7 +33,9 @@ for (const service of ["member-api", "gongzzang-web"]) {
       Math.random = () => moment;
     }, HALF_WAY);
 
-    execFileSync("docker", ["restart", "--time", "1", `e2e-${service}-1`]);
+    const both = copies(service);
+    docker("restart", "--time", "1", ...both);
+    await expect.poll(() => copies(service, "--filter", "health=healthy").length).toBe(both.length);
     const messages = `/me/conversations/${talk.conversation_id}/messages`;
     await expect.poll(async () => (await call(seller, "GET", messages).catch(() => null))?.status).toBe(200);
     for (const nth of [1, 2, 3])
