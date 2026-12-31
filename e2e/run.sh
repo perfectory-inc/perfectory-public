@@ -35,7 +35,7 @@ for name in zitadel zitadel-login; do
   name_image "$name" "$reference"
 done
 # What only the sign-in's configuration makes, until it has.
-export LOGIN_TOKEN=none MEMBER_IMPORT_TOKEN=none MEMBER_LINK_TOKEN=none SIGN_IN_TOKEN=none CONSOLE_CLIENT_SECRET=none STAFF_RIGHTS=none
+export MEMBER_CALLERS='{}' LOGIN_TOKEN=none MEMBER_IMPORT_TOKEN=none MEMBER_LINK_TOKEN=none SIGN_IN_TOKEN=none CONSOLE_CLIENT_SECRET=none STAFF_RIGHTS=none
 REGION="$(contract .region)"
 MEMBER_KEYS_BUCKET="$(contract .member_api.contact_keys.bucket)"
 MEMBER_PAPERS_BUCKET="$(contract .member_api.papers.bucket)"
@@ -80,6 +80,10 @@ chmod 644 "$RUN"/*.pem "$RUN/edge.key"; chmod 755 "$RUN"
 tax_office_says() { printf %s "$1" >"$RUN/tax/code"; }
 tax_office_says 01
 printf '\240' >"$RUN/tax/no-words" # an empty CBOR map: what Textract reads (Caddyfile)
+# What AWS signs for each service's role, by which the member service knows who calls it.
+mkdir -m 755 "$RUN/roles"
+MEMBER_CALLERS="$(node "$here/role-tokens.mjs" "$RUN/roles" "https://roles.$REGION.amazonaws.com")"; export MEMBER_CALLERS
+chmod -R a+rX "$RUN/roles"
 
 # Which stored passwords the login server opens, and what it makes of one, as it runs on AWS.
 sed -n 's/^ *{ name = "\(ZITADEL_SYSTEMDEFAULTS_PASSWORDHASHER_[A-Z0-9_]*\)", value = "\([^"]*\)" },$/\1=\2/p' "$aws/identity.tf" >"$RUN/hasher.env"

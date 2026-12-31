@@ -35,15 +35,17 @@ pub mod audit;
 pub mod page;
 pub mod problem;
 pub mod request;
+pub mod role_token;
 pub mod run;
 
 pub use access::{
     Caller, Door, GuestOrMember, Identities, Member, MemberEvenSuspended, Members, Public, Service,
-    SignedIn, Staff, Standing, Tokens,
+    Services, SignedIn, Staff, Standing, Tokens,
 };
 pub use api::{Api, At, Behind};
 pub use page::{Page, PageQuery};
 pub use problem::{Bytes, Json, Path, Problem, Query, Refused, Violation};
 pub use request::RequestId;
+pub use role_token::RoleToken;
 pub use run::{healthy, log, serve, Limits};
 pub use utoipa_axum::{router::UtoipaMethodRouterExt, routes};

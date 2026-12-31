@@ -94,8 +94,10 @@ const ServerEnvSchema = z.object({
   // The platform's services as the server asks them: in AWS their names inside the VPC, over http.
   FOUNDATION_PLATFORM_LISTING_API_URL: serviceUrl,
   FOUNDATION_PLATFORM_MEMBER_API_URL: serviceUrl,
-  // This web's bearer on the member API's sign-in routes (infra/aws member-api.tf member_sign_in_caller). Outside
-  // production it may be absent, and nobody signs in on our own page then.
+  // Where AWS signs what this web shows the member API of its role (lib/platform/role-token.ts). Only a task there has it.
+  AWS_REGION: z.string().optional(),
+  // This web's bearer on the member API's sign-in routes when its role's token is not taken (infra/aws member-api.tf
+  // member_sign_in_caller). Outside production it may be absent, and nobody signs in on our own page then.
   FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER: isProduction
     ? z.string().trim().min(1)
     : z.string().optional(),
@@ -136,6 +138,7 @@ const parsed = ServerEnvSchema.safeParse({
   ...publicEnv,
   FOUNDATION_PLATFORM_LISTING_API_URL: process.env.FOUNDATION_PLATFORM_LISTING_API_URL,
   FOUNDATION_PLATFORM_MEMBER_API_URL: process.env.FOUNDATION_PLATFORM_MEMBER_API_URL,
+  AWS_REGION: process.env.AWS_REGION,
   FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER: process.env.FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER,
   NAVER_MAPS_CLIENT_ID: process.env.NAVER_MAPS_CLIENT_ID,
   INQUIRY_ADDRESS: process.env.INQUIRY_ADDRESS,

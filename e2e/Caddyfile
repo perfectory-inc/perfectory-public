@@ -116,6 +116,23 @@ https://kms.{$REGION}.amazonaws.com, https://secretsmanager.{$REGION}.amazonaws.
 	reverse_proxy aws:5000
 }
 
+# The token AWS signs for the role that asks, and the keys who is shown it checks it by (role-tokens.mjs).
+https://sts.{$REGION}.amazonaws.com {
+	import tls
+	@role header_regexp role Authorization Credential=([a-z-]+)/
+	handle @role {
+		root * /e2e/roles
+		method GET
+		rewrite * /{re.role.1}.xml
+		file_server
+	}
+}
+https://roles.{$REGION}.amazonaws.com {
+	import tls
+	root * /e2e/roles
+	file_server
+}
+
 # Textract, which finds no words on any page: an empty map in CBOR, the format its client speaks and moto does not.
 https://textract.{$REGION}.amazonaws.com {
 	import tls

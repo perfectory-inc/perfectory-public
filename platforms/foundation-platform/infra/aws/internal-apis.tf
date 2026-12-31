@@ -1,22 +1,21 @@
-# The platform's APIs inside the VPC (contract <api>.internal): the tasks the list names reach the API's port by a Cloud
-# Map name, and nothing else does, as Zitadel's (identity-internal.tf). The public way in stays each API's tunnel, whose
+# The platform's APIs inside the VPC (contract <api>.internal): the services that say they call one (service-callers.tf)
+# reach its port by a Cloud Map name, and nothing else does, as Zitadel's (identity-internal.tf). The public way in stays each API's tunnel, whose
 # routes are the public document's; every route keeps its own door, whichever way it is asked.
 
 locals {
   internal_apis = { for api in ["data_api", "listing_api", "member_api"] : api => merge(local.contract[api].internal, { port = local.contract[api].service.api_port }) }
   internal_urls = { for api, internal in local.internal_apis : api => "http://${internal.name}.${local.dagster.namespace}:${internal.port}" }
-  # Each task the contract may name, by its own group; a name the contract lists without one here fails the plan, so no
-  # group is opened by hand.
+  # Each task by its own group; a caller without one here fails the plan, so no group is opened by hand.
   internal_groups = {
     data_api      = aws_security_group.data_api.id
     gongzzang_app = aws_security_group.gongzzang.id
     listing_api   = aws_security_group.listing_api.id
     member_api    = aws_security_group.member_api.id
-    # A Dagster run's.
+    # A Dagster run's, which is no service: collect.serving_edition_lane asks every data API task for its next edition.
     runs = data.aws_security_group.tasks.id
   }
-  internal_calls = merge([for api, internal in local.internal_apis : {
-    for caller in internal.callers : "${api}-${caller}" => { api = api, caller = caller }
+  internal_calls = merge([for service in concat(values(local.our_services), [{ key = "runs", calls = ["data-api"] }]) : {
+    for api in [for called in service.calls : replace(called, "-", "_")] : "${api}-${service.key}" => { api = api, caller = service.key }
   }]...)
 }
 

@@ -7,7 +7,7 @@ last_reviewed: 2026-12-22
 
 # foundation-member-api
 
-API 플랫폼 도메인 3(회원과 고객)의 서비스입니다. 첫 경로는 로그인한 회원 자신 `GET /v1/me`, 그 사람의 소속 `GET /v1/me/memberships` 입니다. 경로마다 문(누가 부르나)이 `src/routes.rs` 한 표에 있고, 문·오류·기록은 공통 껍데기(`crates/technical/service-shell`)가 합니다. 거절은 모두 `application/problem+json` 이고 `code` 로 가릅니다(`src/refusal.rs`). 매물 서비스만 묻는 소속·사업자 상태 경로는 그 서비스의 비밀(`..._LISTING_CALLER`)로만 열리고 공개 문서에는 없습니다.
+API 플랫폼 도메인 3(회원과 고객)의 서비스입니다. 첫 경로는 로그인한 회원 자신 `GET /v1/me`, 그 사람의 소속 `GET /v1/me/memberships` 입니다. 경로마다 문(누가 부르나)이 `src/routes.rs` 한 표에 있고, 문·오류·기록은 공통 껍데기(`crates/technical/service-shell`)가 합니다. 거절은 모두 `application/problem+json` 이고 `code` 로 가릅니다(`src/refusal.rs`). 매물 서비스만 묻는 소속·사업자 상태 경로는 그 서비스가 도는 AWS 역할의 토큰으로만 열리고 공개 문서에는 없습니다. 누가 부르나는 부르는 서비스의 `service.json` `calls` 가 말합니다.
 
 - 자원 정본: [`config/member.contract.json`](../../config/member.contract.json) — 속성마다 개인정보 등급(`x-member.pii`)이 있고, 개인정보는 `Contact` 에만 있습니다.
 - 계약 문서: [`generated/openapi/member.v1.json`](../../generated/openapi/member.v1.json) — `cargo run -p foundation-member-api --bin export-member-openapi -- generated/openapi/member.v1.json`
