@@ -178,7 +178,7 @@ impl PaperStore for MemoryPapers {
         _: Area,
         member: Uuid,
         name: &str,
-        _: Duration,
+        _: Option<Duration>,
     ) -> anyhow::Result<String> {
         Ok(format!("https://example.invalid/{member}/{name}"))
     }

@@ -37,8 +37,6 @@ use crate::{
 const ON_WRITE: Duration = Duration::from_millis(300);
 /// How long one who asks for the listings of a parcel waits for where it is.
 const ON_READ: Duration = Duration::from_secs(2);
-/// How long the background waits for one answer.
-const IN_BACKGROUND: Duration = Duration::from_secs(5);
 /// How often a parcel no place had is asked for again: the registry grows.
 const NO_PLACE_AGAIN: Duration = Duration::from_hours(24);
 /// The most parcels one listing asks for at once; the others wait for a later round.
@@ -55,8 +53,9 @@ const CONNECTIONS: &str = include_str!("../../../config/r2-connections.contract.
 
 /// What the data API and the served documents say of a place.
 pub struct Places {
-    client: reqwest::Client,
+    registry: reqwest::Client,
     data_api: String,
+    documents: reqwest::Client,
     parcels: String,
     buildings: String,
     /// The file that says which edition of the parcels every door answers from, and the header each answer names its in.
@@ -136,13 +135,15 @@ impl Places {
             );
             format!("{host}{path}")
         };
+        let ask = |call| {
+            let client = service_shell::outward(crate::SERVICE, call)?;
+            let client = client.user_agent("perfectory-listing-api").build();
+            client.context("the places' client")
+        };
         Ok(Self {
             // The lookup answers 303 with the place in Location: read, not followed.
-            client: service_shell::outward(crate::SERVICE)?
-                .timeout(IN_BACKGROUND)
-                .user_agent("perfectory-listing-api")
-                .build()
-                .context("the places' client")?,
+            registry: ask("data-api")?,
+            documents: ask("api.perfectory.io")?,
             data_api: data_api.trim_end_matches('/').to_owned(),
             edition_file: at(&parcels, &serving_edition.request_path),
             edition_header: serving_edition.header,
@@ -151,15 +152,16 @@ impl Places {
         })
     }
 
-    async fn look_up(&self, pnu: &str, within: Duration) -> Found {
-        let asked = self
-            .client
+    /// `within` is how long who asks can wait, when that is less than the call's own time.
+    async fn look_up(&self, pnu: &str, within: Option<Duration>) -> Found {
+        let mut asked = self
+            .registry
             .get(format!("{}/v1/places:lookup", self.data_api))
-            .query(&[("pnu", pnu)])
-            .timeout(within)
-            .send()
-            .await;
-        let response = match asked {
+            .query(&[("pnu", pnu)]);
+        if let Some(within) = within {
+            asked = asked.timeout(within);
+        }
+        let response = match asked.send().await {
             Ok(response) => response,
             Err(error) => {
                 tracing::info!(%error, "the data API did not answer a place lookup in time");
@@ -185,7 +187,7 @@ impl Places {
     /// What the land `pnu` names is now, as the registry says it (`current`, `historic`: divided, merged or closed,
     /// `redirected`); [`NO_PLACE`] when no place ever had the number, [`PENDING`] when the data API did not answer.
     pub async fn standing(&self, pnu: &str) -> String {
-        match self.look_up(pnu, IN_BACKGROUND).await {
+        match self.look_up(pnu, None).await {
             Found::Place(id) => match self.today(&id, &Edition::new()).await {
                 Ok(Some(place)) => place.status,
                 Ok(None) | Err(_) => PENDING.to_owned(),
@@ -200,7 +202,7 @@ impl Places {
     /// number no place ever had, and no answer when the data API gives none in time.
     pub(crate) async fn at(&self, pnu: &str) -> Option<Vec<String>> {
         let asked = async {
-            match self.look_up(pnu, ON_READ).await {
+            match self.look_up(pnu, Some(ON_READ)).await {
                 Found::Place(id) => {
                     let place = self.today(&id, &Edition::new()).await.ok()?;
                     let now_at = place.and_then(|place| place.now_at);
@@ -262,12 +264,12 @@ impl Places {
 /// Writes the place of each parcel of `fields`, the one `before` gave it kept: an edit that moves nothing changes none.
 /// Without `places` every other waits for the background.
 pub async fn on_write(places: Option<&Places>, fields: &mut Fields, before: Option<&Fields>) {
-    place(places, ON_WRITE, fields, before).await;
+    place(places, Some(ON_WRITE), fields, before).await;
 }
 
 async fn place(
     places: Option<&Places>,
-    within: Duration,
+    within: Option<Duration>,
     fields: &mut Fields,
     before: Option<&Fields>,
 ) {
@@ -368,7 +370,7 @@ pub async fn ask_again(
         round += 1;
         asked.insert(listing_id, Instant::now());
         let mut body = listing.body.clone();
-        place(Some(places), IN_BACKGROUND, &mut body, Some(&listing.body)).await;
+        place(Some(places), None, &mut body, Some(&listing.body)).await;
         if body == listing.body {
             continue;
         }

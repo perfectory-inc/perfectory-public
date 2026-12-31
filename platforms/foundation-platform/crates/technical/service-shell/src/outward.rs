@@ -1,43 +1,83 @@
 //! What a service asks over HTTP: the hosts its own `service.json` names, and no other.
 
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use anyhow::Context as _;
 use reqwest::{
     dns::{Addrs, Name, Resolve, Resolving},
     redirect::Policy,
-    ClientBuilder,
+    retry, ClientBuilder, Method,
 };
 use serde::Deserialize;
 
-/// What a service says of itself (`service.json`): a call with a dot is a host outside the VPC.
+/// How long a connection may take to open. A copy that has gone answers nothing at all, and its address is still told
+/// for a few seconds after it.
+const CONNECTS_WITHIN: Duration = Duration::from_secs(2);
+
+/// What a service says of itself (`service.json`): each host it calls, one with a dot outside the VPC, and the most
+/// seconds one answer of it may take. None is said (`null`) of what does not ask it through [`outward`].
 #[derive(Deserialize)]
 struct Service {
-    calls: Vec<String>,
+    calls: BTreeMap<String, Option<u64>>,
 }
 
-/// The way to every host the service of `service_json` says it calls, and to those inside the VPC.
+/// The way to `call`, one of the hosts the service of `service_json` says it calls.
 ///
-/// A name it does not say is not looked up, and an answer that sends it elsewhere is not followed: an address is only
-/// ever the settings'. What it asks through an AWS SDK does not come this way.
+/// Its answer is waited for as long as its line says; a question may say less of itself, as someone waits on it. No
+/// other public host is reached, and an answer that sends it elsewhere is not followed: an address is only ever the
+/// settings'. A question that reached no one is asked once more of the address its name has then, and one that only
+/// reads also when its answer was cut off. What a service asks through an AWS SDK does not come this way.
 ///
 /// # Errors
-/// `service_json` names no calls.
-pub fn outward(service_json: &str) -> anyhow::Result<ClientBuilder> {
+/// `service_json` does not say how long `call` may take.
+pub fn outward(service_json: &str, call: &str) -> anyhow::Result<ClientBuilder> {
     let Service { calls } =
         serde_json::from_str(service_json).context("service.json names no calls")?;
-    Ok(reqwest::Client::builder()
-        .redirect(Policy::none())
-        .dns_resolver(Arc::new(Named(calls))))
+    let seconds = calls.get(call).copied().flatten();
+    let seconds =
+        seconds.with_context(|| format!("service.json does not say how long {call} may take"))?;
+    Ok(asked_again(Named(call.to_owned())).timeout(Duration::from_secs(seconds)))
 }
 
-/// Looks up the names of these calls alone.
-struct Named(Vec<String>);
+/// A client that finds hosts by `names`, and asks once more what did not get through.
+fn asked_again(names: impl Resolve + 'static) -> ClientBuilder {
+    let once_more = retry::for_host(AnyHost).max_retries_per_request(1);
+    let once_more = once_more.classify_fn(|asked| {
+        let error = asked
+            .error()
+            .and_then(<dyn std::error::Error>::downcast_ref);
+        let again = error.is_some_and(|error: &reqwest::Error| {
+            error.is_connect() || (asked.method() == Method::GET && !error.is_timeout())
+        });
+        if again {
+            asked.retryable()
+        } else {
+            asked.success()
+        }
+    });
+    reqwest::Client::builder()
+        .redirect(Policy::none())
+        .connect_timeout(CONNECTS_WITHIN)
+        .retry(once_more)
+        .dns_resolver(Arc::new(names))
+}
+
+/// Every host a client asks: [`Named`] says which that is.
+struct AnyHost;
+
+impl PartialEq<&str> for AnyHost {
+    fn eq(&self, _: &&str) -> bool {
+        true
+    }
+}
+
+/// Looks up the name of this call alone.
+struct Named(String);
 
 impl Named {
-    /// Whether `host` is one of the calls, or a name no public DNS has: one word, or the VPC's own (`.internal`).
+    /// Whether `host` is the call, or a name no public DNS has: one word, or the VPC's own (`.internal`).
     fn asks(&self, host: &str) -> bool {
-        !host.contains('.') || host.ends_with(".internal") || self.0.iter().any(|call| call == host)
+        !host.contains('.') || host.ends_with(".internal") || self.0 == host
     }
 }
 
@@ -45,9 +85,10 @@ impl Resolve for Named {
     fn resolve(&self, name: Name) -> Resolving {
         let host = name.as_str().to_owned();
         let asks = self.asks(&host);
+        let call = self.0.clone();
         Box::pin(async move {
             if !asks {
-                return Err(format!("{host} is not in this service's service.json").into());
+                return Err(format!("{host} is not {call}, the call this was made for").into());
             }
             let found = tokio::net::lookup_host((host, 0)).await?;
             Ok::<Addrs, Box<dyn std::error::Error + Send + Sync>>(Box::new(found))
@@ -57,13 +98,26 @@ impl Resolve for Named {
 
 #[cfg(test)]
 mod tests {
-    use wiremock::{matchers::path, Mock, MockServer, ResponseTemplate};
+    use std::{
+        net::SocketAddr,
+        sync::{
+            atomic::{AtomicU32, Ordering},
+            Arc,
+        },
+    };
 
-    use super::{outward, Named};
+    use reqwest::dns::{Addrs, Name, Resolve, Resolving};
+    use tokio::{io::AsyncReadExt as _, net::TcpListener};
+    use wiremock::{
+        matchers::{method, path},
+        Mock, MockServer, ResponseTemplate,
+    };
+
+    use super::{asked_again, outward, Named};
 
     #[test]
     fn a_host_is_asked_by_its_whole_name() {
-        let named = Named(vec!["member-api".to_owned(), "api.example.com".to_owned()]);
+        let named = Named("api.example.com".to_owned());
         for asked in [
             "localhost",
             "member-api.platform.internal",
@@ -81,6 +135,14 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_call_says_how_long_it_may_take() {
+        let says = r#"{ "calls": { "data-api": 3, "login.example.com": null } }"#;
+        assert!(outward(says, "data-api").is_ok());
+        assert!(outward(says, "login.example.com").is_err());
+        assert!(outward(says, "member-api").is_err());
+    }
+
     #[tokio::test]
     async fn no_other_host_is_reached_and_no_answer_sends_it_elsewhere() -> anyhow::Result<()> {
         let there = MockServer::start().await;
@@ -88,7 +150,7 @@ mod tests {
             .respond_with(ResponseTemplate::new(302).insert_header("location", "/elsewhere"))
             .mount(&there)
             .await;
-        let client = outward(r#"{ "calls": ["data-api"] }"#)?.build()?;
+        let client = outward(r#"{ "calls": { "data-api": 3 } }"#, "data-api")?.build()?;
         let port = there.address().port();
         let moved = client
             .get(format!("http://localhost:{port}/moved"))
@@ -101,7 +163,59 @@ mod tests {
             anyhow::bail!("a host nobody named answered");
         };
         assert!(refused.is_connect());
-        assert!(format!("{:#}", anyhow::Error::from(refused)).contains("service.json"));
+        assert!(
+            format!("{:#}", anyhow::Error::from(refused)).contains("the call this was made for")
+        );
+        Ok(())
+    }
+
+    /// A name that has the address of a copy that has gone the first time it is asked, and a standing one's after.
+    #[derive(Default)]
+    struct Moves(AtomicU32);
+
+    impl Resolve for Moves {
+        fn resolve(&self, _: Name) -> Resolving {
+            let last = if self.0.fetch_add(1, Ordering::Relaxed) == 0 {
+                2
+            } else {
+                1
+            };
+            let found = std::iter::once(SocketAddr::from(([127, 0, 0, last], 0)));
+            Box::pin(async move { Ok(Box::new(found) as Addrs) })
+        }
+    }
+
+    #[tokio::test]
+    async fn what_reached_no_one_is_asked_again_where_its_name_points_then() -> anyhow::Result<()> {
+        let there = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(1)
+            .mount(&there)
+            .await;
+        let client = asked_again(Moves::default()).build()?;
+        let asked = client.post(format!("http://data-api:{}/", there.address().port()));
+        assert_eq!(asked.body("said").send().await?.status(), 200);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_write_whose_answer_was_cut_off_is_not_asked_again() -> anyhow::Result<()> {
+        let cuts = TcpListener::bind("127.0.0.1:0").await?;
+        let to = format!("http://{}/", cuts.local_addr()?);
+        let heard = Arc::new(AtomicU32::new(0));
+        let hears = Arc::clone(&heard);
+        tokio::spawn(async move {
+            while let Ok((mut asked, _)) = cuts.accept().await {
+                hears.fetch_add(1, Ordering::Relaxed);
+                let _ = asked.read(&mut [0; 1024]).await;
+            }
+        });
+        let client = asked_again(Named(String::new())).build()?;
+        assert!(client.post(&to).body("said").send().await.is_err());
+        assert_eq!(heard.swap(0, Ordering::Relaxed), 1);
+        assert!(client.get(&to).send().await.is_err());
+        assert_eq!(heard.load(Ordering::Relaxed), 2);
         Ok(())
     }
 }

@@ -1,1 +1,9 @@
-{ "calls": ["member-api", "data-api", "accounts.perfectory.io", "api.perfectory.io", "api.cloudflare.com"] }
+{
+  "calls": {
+    "member-api": 5,
+    "data-api": 5,
+    "accounts.perfectory.io": null,
+    "api.perfectory.io": 5,
+    "api.cloudflare.com": 30
+  }
+}

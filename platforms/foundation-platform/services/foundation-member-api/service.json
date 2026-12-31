@@ -1,1 +1,8 @@
-{ "calls": ["data-api", "accounts.perfectory.io", "api.odcloud.kr", "auth.niceid.co.kr"] }
+{
+  "calls": {
+    "data-api": 3,
+    "accounts.perfectory.io": 30,
+    "api.odcloud.kr": 20,
+    "auth.niceid.co.kr": 5
+  }
+}
