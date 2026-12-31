@@ -4,14 +4,17 @@
 //! its columns comes with no `schemas`, and a nested field without its id (duckdb-iceberg #1359).
 //! iceberg-catalog-rest takes that answer for the table's metadata. Every commit writes the file, so only its address is
 //! taken from an answer, to a load and to a commit alike.
+//!
+//! Glue also gives a new table no place of its own, and refuses one that names none.
 
 use std::sync::Arc;
 
 use iceberg::{
-    io::FileIO, spec::TableMetadata, table::Table, Catalog, Error, ErrorKind, TableCommit,
-    TableIdent,
+    io::FileIO, spec::TableMetadata, table::Table, Catalog, Error, ErrorKind, NamespaceIdent,
+    TableCommit, TableCreation, TableIdent,
 };
 use lakehouse_infrastructure::iceberg_rest_catalog::{IcebergRestCatalog, TableChange};
+use uuid::Uuid;
 
 use super::{
     over_inner::catalog_over_inner,
@@ -45,9 +48,34 @@ impl GlueTables {
             .runtime(iceberg::Runtime::try_current()?)
             .build()
     }
+
+    /// Where a new table `name` goes: beside the others of its database, in a folder no earlier table of the name had.
+    async fn new_home(&self, database: &NamespaceIdent, name: &str) -> iceberg::Result<String> {
+        let held = self.inner.get_namespace(database).await?;
+        let home = held.properties().get("location").ok_or_else(|| {
+            Error::new(
+                ErrorKind::DataInvalid,
+                format!("the catalog names no location of the database {database}"),
+            )
+        })?;
+        let home = home.trim_end_matches('/');
+        Ok(format!("{home}/{name}-{}", Uuid::now_v7()))
+    }
 }
 
-catalog_over_inner!(GlueTables {
+catalog_over_inner!(creating GlueTables {
+    async fn create_table(
+        &self,
+        namespace: &NamespaceIdent,
+        mut creation: TableCreation,
+    ) -> iceberg::Result<Table> {
+        if creation.location.is_none() {
+            creation.location = Some(self.new_home(namespace, &creation.name).await?);
+        }
+        let made = self.inner.create_table(namespace, creation).await?;
+        self.load_table(made.identifier()).await
+    }
+
     async fn load_table(&self, table: &TableIdent) -> iceberg::Result<Table> {
         let metadata_file = self
             .rest

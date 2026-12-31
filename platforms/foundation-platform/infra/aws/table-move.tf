@@ -58,7 +58,7 @@ data "aws_iam_policy_document" "table_move" {
   statement {
     sid       = "DeleteAChecksFiles"
     actions   = ["s3:DeleteObject"]
-    resources = ["${local.tables_files}/silver/*_smoke/*"]
+    resources = ["${local.tables_files}/silver/*_smoke-*"]
   }
 }
 

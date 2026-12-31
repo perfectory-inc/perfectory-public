@@ -229,11 +229,13 @@ def copy(words, platform, log):
     glue = session.client("glue", config=Config(retries={"mode": "adaptive", "max_attempts": 10}))
     s3, names = session.client("s3"), placed(words, platform)
     at_glue = collect_lane.glue_client(platform)
-    # That Glue takes what our writer does, asked of the check's own table before any other is there.
-    publisher("check-lakehouse-catalog-writes", env={
+    # That Glue takes what our writer does, asked of the check's own tables. The tables come all the same, and the run fails
+    # at its end.
+    writes = publisher("check-lakehouse-catalog-writes", env={
         "LAKEHOUSE_CHECK_CATALOG_URI": at_glue[collect_lane.env_name("LAKEHOUSE_CATALOG_URI")],
         "LAKEHOUSE_CHECK_WAREHOUSE": at_glue[collect_lane.env_name("LAKEHOUSE_WAREHOUSE")],
-        "LAKEHOUSE_CHECK_TABLE": WRITES_CHECK}).check_returncode()
+        "LAKEHOUSE_CHECK_TABLE": WRITES_CHECK})
+    refused = [f"the check of our writes ended with code {writes.returncode}"] if writes.returncode else []
     with tempfile.TemporaryDirectory(prefix=f"{NAME}-") as work:
         answers = pathlib.Path(work) / "answers.jsonl"
         done = publisher("copy-lakehouse-tables", "--answers", str(answers), "--region", platform["region"],
@@ -242,7 +244,7 @@ def copy(words, platform, log):
                              **collect_lane.run_catalog_client(session.client("ssm"), platform["checks"]["catalog_principal"])})
         copies = answers.read_text(encoding="utf-8").splitlines() if answers.exists() else []
     copied = {each["table"]: each for each in map(json.loads, copies)}
-    refused = [f"the copy ended with code {done.returncode}"] if done.returncode else []
+    refused += [f"the copy ended with code {done.returncode}"] if done.returncode else []
     lines = {}
     for name, table in names.items():
         if table not in copied:

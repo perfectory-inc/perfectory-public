@@ -6,7 +6,6 @@ use anyhow::Context;
 use iceberg::{
     spec::TableMetadataBuilder,
     transaction::{ApplyTransactionAction, Transaction},
-    TableCreation,
 };
 use lakehouse_infrastructure::{LakehouseCatalogConfig, LakehouseCatalogProvider};
 use serde_json::json;
@@ -18,13 +17,14 @@ use wiremock::{
 use super::*;
 use crate::{
     lakehouse_catalog::IcebergRustTables,
-    lakehouse_data_commit::contract_layout,
+    lakehouse_data_commit::{contract_layout, LakehouseDataCommitter},
     lakehouse_rest_catalog::opened,
     lakehouse_role::{tests::arrived_as_signed, tests::signing, RoleSession},
 };
 
 const CONTRACT: &lakehouse_domain::LakehouseTableContract =
     &lakehouse_domain::GOLD_PLACE_ID_REGISTRY;
+const DATABASE: &str = "/iceberg/v1/catalogs/000000000000/namespaces/gold";
 const TABLE: &str = "/iceberg/v1/catalogs/000000000000/namespaces/gold/tables/place_id_registry";
 const FIRST: &str = "memory://lake/place_id_registry/metadata/00000-fixture.gz.metadata.json";
 const SECOND: &str = "memory://lake/place_id_registry/metadata/00001-fixture.metadata.json";
@@ -36,6 +36,21 @@ fn named(metadata_file: &str) -> ResponseTemplate {
         "metadata-location": metadata_file,
         "metadata": {"format-version": 2, "properties": {MARK: "of the answer"}}
     }))
+}
+
+/// The metadata of the table, as a file of it holds them.
+fn metadata(mark: &str) -> anyhow::Result<serde_json::Value> {
+    let (schema, partition, sort_order) = contract_layout(CONTRACT)?;
+    let creation = TableCreation::builder()
+        .name("place_id_registry".to_owned())
+        .location("memory://lake/place_id_registry".to_owned())
+        .schema(schema)
+        .partition_spec(partition)
+        .sort_order(sort_order)
+        .properties(HashMap::from([(MARK.to_owned(), mark.to_owned())]))
+        .build();
+    let built = TableMetadataBuilder::from_table_creation(creation)?.build()?;
+    Ok(serde_json::to_value(&built.metadata)?)
 }
 
 struct Glue {
@@ -56,28 +71,15 @@ impl Glue {
             .mount(&server)
             .await;
         let files = FileIO::new_with_memory();
-        let metadata = |mark: &str| {
-            let (schema, partition, sort_order) = contract_layout(CONTRACT)?;
-            let creation = TableCreation::builder()
-                .name("place_id_registry".to_owned())
-                .location("memory://lake/place_id_registry".to_owned())
-                .schema(schema)
-                .partition_spec(partition)
-                .sort_order(sort_order)
-                .properties(HashMap::from([(MARK.to_owned(), mark.to_owned())]))
-                .build();
-            let built = TableMetadataBuilder::from_table_creation(creation)?.build()?;
-            anyhow::Ok(serde_json::to_vec(&built.metadata)?)
-        };
         let mut zipped = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
-        zipped.write_all(&metadata("first")?)?;
+        zipped.write_all(&serde_json::to_vec(&metadata("first")?)?)?;
         files
             .new_output(FIRST)?
             .write(zipped.finish()?.into())
             .await?;
         files
             .new_output(SECOND)?
-            .write(metadata("second")?.into())
+            .write(serde_json::to_vec(&metadata("second")?)?.into())
             .await?;
 
         let signing = signing();
@@ -189,6 +191,44 @@ async fn a_commit_gives_the_table_it_left_and_every_request_arrives_as_it_was_si
         commit["updates"][0],
         json!({"action": "set-properties", "updates": {MARK: "second"}})
     );
+    Ok(())
+}
+
+/// Glue refuses a table without a place, and reads no partitioning without its number.
+#[tokio::test]
+async fn a_table_is_made_beside_the_others_of_its_database_in_a_folder_of_its_own(
+) -> anyhow::Result<()> {
+    let glue = Glue::open().await?;
+    glue.answers("GET", ResponseTemplate::new(404), 1).await;
+    glue.answers("GET", named(FIRST), 1).await;
+    Mock::given(method("GET"))
+        .and(path(DATABASE))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "namespace": ["gold"], "properties": {"location": "s3://lake/tables/gold/"}
+        })))
+        .mount(&glue.server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!("{DATABASE}/tables")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "metadata-location": FIRST, "metadata": metadata("of the answer")?
+        })))
+        .mount(&glue.server)
+        .await;
+    let committer = LakehouseDataCommitter::new(Arc::new(glue.tables));
+    assert!(committer.create_table_if_absent(CONTRACT).await?);
+    let received = glue.server.received_requests().await.context("recorded")?;
+    let asked = received
+        .iter()
+        .find(|request| request.method.as_str() == "POST")
+        .context("the request for the table")?
+        .body_json::<serde_json::Value>()?;
+    let folder = asked["location"]
+        .as_str()
+        .and_then(|home| home.strip_prefix("s3://lake/tables/gold/place_id_registry-"))
+        .context("a folder of its own")?;
+    assert!(Uuid::parse_str(folder).is_ok(), "{folder}");
+    assert_eq!(asked["partition-spec"]["spec-id"], 0);
     Ok(())
 }
 

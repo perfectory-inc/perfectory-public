@@ -1,9 +1,22 @@
 //! What a catalog that changes one thing about another passes on to it unchanged.
 
 /// Implements `iceberg::Catalog` for a catalog over its field `inner`: every call goes to `inner` but the
-/// `load_table` and `update_table` written in the braces.
+/// `load_table` and `update_table` written in the braces, and the `create_table` where the catalog is `creating`.
 macro_rules! catalog_over_inner {
     ($catalog:ty { $($own:tt)* }) => {
+        catalog_over_inner!(creating $catalog {
+            async fn create_table(
+                &self,
+                namespace: &iceberg::NamespaceIdent,
+                creation: iceberg::TableCreation,
+            ) -> iceberg::Result<iceberg::table::Table> {
+                self.inner.create_table(namespace, creation).await
+            }
+
+            $($own)*
+        });
+    };
+    (creating $catalog:ty { $($own:tt)* }) => {
         #[async_trait::async_trait]
         impl iceberg::Catalog for $catalog {
             async fn list_namespaces(
@@ -43,14 +56,6 @@ macro_rules! catalog_over_inner {
 
             async fn list_tables(&self, namespace: &iceberg::NamespaceIdent) -> iceberg::Result<Vec<iceberg::TableIdent>> {
                 self.inner.list_tables(namespace).await
-            }
-
-            async fn create_table(
-                &self,
-                namespace: &iceberg::NamespaceIdent,
-                creation: iceberg::TableCreation,
-            ) -> iceberg::Result<iceberg::table::Table> {
-                self.inner.create_table(namespace, creation).await
             }
 
             async fn drop_table(&self, table: &iceberg::TableIdent) -> iceberg::Result<()> {

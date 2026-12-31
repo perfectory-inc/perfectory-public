@@ -221,10 +221,10 @@ impl Checks {
     }
 }
 
-/// An error's chain as text, cut short: it may name a path or a status, never a secret this check
-/// holds (the wrong key pair is a literal of this file).
+/// An error's chain as text, cut where a catalog's refusal has said its reason, which comes after the answer's headers:
+/// it may name a path or a status, never a secret this check holds (the wrong key pair is a literal of this file).
 fn told(error: &anyhow::Error) -> String {
-    format!("{error:#}").chars().take(300).collect()
+    format!("{error:#}").chars().take(2_000).collect()
 }
 
 pub(crate) async fn run() -> anyhow::Result<()> {

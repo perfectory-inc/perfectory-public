@@ -792,7 +792,9 @@ pub fn contract_layout(
             )
         })
     };
-    let mut partition = UnboundPartitionSpec::builder();
+    // iceberg-rust leaves an id no one gave out of its request, and AWS Glue's reader of one (Iceberg 1.6.1's
+    // PartitionSpecParser) takes no spec without it.
+    let mut partition = UnboundPartitionSpec::builder().with_spec_id(0);
     for entry in contract.partition_spec {
         // `truncate(width, column)` and `bucket(count, column)`, the transforms the contracts name, as Iceberg
         // names their fields (`<column>_trunc`, `<column>_bucket`); anything else is the column itself. Incident:

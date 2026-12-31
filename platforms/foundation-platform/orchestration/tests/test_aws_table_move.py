@@ -209,8 +209,9 @@ class Compared(unittest.TestCase):
 class ARunMovesEveryTableItCan(unittest.TestCase):
     ONE, TWO = "silver.legal_dong_code", TABLE
 
-    def ran(self, copied, rows=lambda names: {name: 3 for name in names}, words=None, held=(), code=0):
-        """(what was wrong, the log's lines, what the publisher was asked, Glue) of a run whose copy answers `copied`."""
+    def ran(self, copied, rows=lambda names: {name: 3 for name in names}, words=None, held=(), codes=()):
+        """(what was wrong, the log's lines, what the publisher was asked, Glue) of a run whose copy answers `copied`, and
+        whose commands end with `codes`."""
         glue, lines, asked = Glue(held), [], []
 
         def publisher(command, *arguments, env, **how):
@@ -218,7 +219,7 @@ class ARunMovesEveryTableItCan(unittest.TestCase):
             if "--answers" in arguments:
                 with open(arguments[arguments.index("--answers") + 1], "w", encoding="utf-8") as answers:
                     answers.writelines(f"{json.dumps(each)}\n" for each in copied)
-            return types.SimpleNamespace(returncode=code, check_returncode=lambda: None)
+            return types.SimpleNamespace(returncode=dict(codes).get(command, 0))
 
         clients = {"glue": glue, "s3": Files({AT: metadata()}), "ssm": object()}
         boto3 = types.SimpleNamespace(Session=lambda region_name: types.SimpleNamespace(
@@ -244,7 +245,7 @@ class ARunMovesEveryTableItCan(unittest.TestCase):
         self.assertEqual(at_the_old["PRINCIPAL"], CONTRACT["checks"]["catalog_principal"])
 
     def test_a_table_that_did_not_come_is_named_and_the_others_are_there(self):
-        refused, lines, _, glue = self.ran(self.copied(self.TWO), code=1)
+        refused, lines, _, glue = self.ran(self.copied(self.TWO), codes={"copy-lakehouse-tables": 1})
         self.assertEqual(refused, ["the copy ended with code 1", f"{self.ONE}: not copied"])
         self.assertEqual((len(lines), glue.tables), (1, {self.TWO: AT}))
         # One whose file is not the catalog's word, and one whose file is not there.
@@ -253,6 +254,11 @@ class ARunMovesEveryTableItCan(unittest.TestCase):
         refused, _, _, glue = self.ran([*self.copied(self.ONE, metadata_location="s3://synthetic-bucket/none"), *self.copied(self.TWO)])
         self.assertEqual((len(refused), list(glue.tables)), (1, [self.TWO]))
         self.assertIn(self.ONE, refused[0])
+
+    def test_writes_glue_refuses_fail_the_run_once_every_table_is_there(self):
+        refused, lines, _, glue = self.ran(self.copied(self.ONE, self.TWO), codes={"check-lakehouse-catalog-writes": 1})
+        self.assertEqual(refused, ["the check of our writes ended with code 1"])
+        self.assertEqual((len(lines), set(glue.tables)), (2, {self.ONE, self.TWO}))
 
     def test_rows_duckdb_reads_otherwise_refuse_the_run(self):
         refused, _, _, _ = self.ran(self.copied(self.ONE, self.TWO), rows=lambda names: {name: "absent" for name in names})
@@ -279,7 +285,7 @@ class ItsRunMayMakeAndMoveTablesAlone(unittest.TestCase):
         deletes = {sid: each for sid, each in policy.items() if any("Delete" in action for action in each["actions"])}
         self.assertEqual({sid: each["actions"] for sid, each in deletes.items()},
                          {"LetAChecksOrATrialsTableGo": ["glue:DeleteTable"], "DeleteAChecksFiles": ["s3:DeleteObject"]})
-        self.assertEqual(deletes["DeleteAChecksFiles"]["resources"], ["${local.tables_files}/silver/*_smoke/*"])
+        self.assertEqual(deletes["DeleteAChecksFiles"]["resources"], ["${local.tables_files}/silver/*_smoke-*"])
         self.assertIn("_smoke", deletes["LetAChecksOrATrialsTableGo"]["resources"])
         self.assertEqual(policy["ReadTheReadersCatalogClient"]["resources"], "${local.check_catalog_client}")
 
