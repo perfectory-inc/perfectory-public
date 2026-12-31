@@ -5,7 +5,7 @@
 
 use anyhow::{ensure, Context as _};
 use foundation_shared_kernel::settings::{self, non_blank};
-use service_shell::store_with;
+use service_shell::{commit, store_with};
 use sqlx::{PgPool, Postgres, Transaction};
 
 // The library's embedded migrator: defined once in `foundation_api` (`src/lib.rs`), which its tests run too.
@@ -119,6 +119,6 @@ async fn put_back(pool: &PgPool, copy: &str) -> anyhow::Result<()> {
             .await
             .context("holding the record against its digests")?;
     }
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(())
 }

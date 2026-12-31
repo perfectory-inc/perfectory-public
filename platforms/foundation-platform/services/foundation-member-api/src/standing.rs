@@ -23,6 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use foundation_shared_kernel::settings::non_blank;
 use serde::Serialize;
+use service_shell::commit;
 use sqlx::{Acquire as _, PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -256,7 +257,7 @@ async fn end_all(
             )
             .await?,
         );
-        tx.commit().await?;
+        commit(tx).await?;
     }
     Ok(ended)
 }
@@ -363,7 +364,7 @@ async fn ask_all(
                 news.insert(*organization_id);
             }
         }
-        tx.commit().await?;
+        commit(tx).await?;
     }
     let asked: BTreeSet<Uuid> = workplaces.into_iter().map(|(id, _)| id).collect();
     report.businesses_asked = asked.len().try_into()?;
@@ -392,7 +393,7 @@ async fn ask_all(
             changed.insert(organization_id, Why::Merged);
         }
     }
-    tx.commit().await?;
+    commit(tx).await?;
     Ok((changed, unanswered))
 }
 
@@ -482,6 +483,6 @@ pub(crate) async fn ask_now(
     .bind(organization_id)
     .fetch_optional(&mut *tx)
     .await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(standing)
 }

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use service_shell::{
     audit::{InTheLog, Look, Looks},
+    commit,
     request::met,
     Caller, Json, Staff,
 };
@@ -238,7 +239,7 @@ pub(crate) async fn session(
         &json!({}),
     )
     .await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

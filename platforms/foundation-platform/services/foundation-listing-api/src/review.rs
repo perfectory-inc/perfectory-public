@@ -14,7 +14,9 @@ use chrono::{DateTime, TimeDelta, Utc};
 use foundation_shared_kernel::Sha256Hex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use service_shell::{Caller, Json, Page, PageQuery, Path, Problem, Query, Refused as _, Staff};
+use service_shell::{
+    commit, Caller, Json, Page, PageQuery, Path, Problem, Query, Refused as _, Staff,
+};
 use sqlx::{types::Json as Stored, PgConnection, QueryBuilder};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -778,7 +780,7 @@ pub async fn decide(
             deciding.lift(*report_id, reason).await?;
         }
     }
-    tx.commit().await?;
+    commit(tx).await?;
     photo::mark_one(&state, listing_id).await;
     values::read_soon(&state, listing_id);
     answer(&state, listing_id).await
@@ -849,7 +851,7 @@ impl Deciding<'_> {
             beside: Some(&beside),
         };
         let contract = &self.state.contract;
-        commit_in(self.tx, contract, Some(listing), next, None, &write).await?;
+        commit_in(self.tx, contract, Some(listing), next, &write).await?;
         sqlx::query(
             "INSERT INTO listing.staff_act (listing_id, version, staff_id, reason, note, to_mend, report_reason, undoes) \
              VALUES ($1, $2, $3, $4, $5, $6->'to_mend', $6->>'report_reason', ($6->>'undoes')::integer)",

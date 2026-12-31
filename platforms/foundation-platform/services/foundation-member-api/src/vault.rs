@@ -6,7 +6,7 @@
 //! or in any backup, opens again (envelope encryption: KMS `GenerateDataKey`, AES-256-GCM here). A service that opened
 //! the key a moment before holds it in memory a little longer ([`KEPT_OPEN`]).
 
-use std::{future::Future, sync::Arc, time::Duration};
+use std::{collections::BTreeSet, future::Future, sync::Arc, time::Duration};
 
 use anyhow::{bail, Context};
 use async_trait::async_trait;
@@ -16,8 +16,9 @@ use aws_sdk_kms::{
     types::{DataKeySpec, MacAlgorithmSpec},
     Client,
 };
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use moka::future::Cache;
-use service_shell::request::met;
+use service_shell::{once::Seal, request::met};
 use uuid::Uuid;
 
 /// Seals and opens a contact's column values, and makes what an e-mail or a phone is found by.
@@ -188,6 +189,42 @@ fn sealed(
     sealed.extend_from_slice(nonce.as_ref());
     sealed.extend_from_slice(&body);
     Ok(sealed)
+}
+
+/// The column an answer is sealed to.
+const ANSWER: &str = "answer";
+
+/// Seals the answers that show members' values, one key over the other: it opens while every one of them is here.
+pub struct SealedAnswers(pub Arc<dyn Vault>);
+
+#[async_trait]
+impl Seal for SealedAnswers {
+    async fn seal(
+        &self,
+        members: &BTreeSet<Uuid>,
+        id: Uuid,
+        mut answer: String,
+    ) -> anyhow::Result<Vec<u8>> {
+        for member in members {
+            let sealed = self.0.seal(*member, ANSWER, id, &answer).await?;
+            answer = STANDARD.encode(sealed);
+        }
+        Ok(answer.into_bytes())
+    }
+
+    async fn open(
+        &self,
+        members: &BTreeSet<Uuid>,
+        id: Uuid,
+        sealed: Vec<u8>,
+    ) -> anyhow::Result<String> {
+        let mut answer = String::from_utf8(sealed)?;
+        for member in members.iter().rev() {
+            let sealed = STANDARD.decode(answer)?;
+            answer = self.0.open(*member, ANSWER, id, &sealed).await?;
+        }
+        Ok(answer)
+    }
 }
 
 /// `member_id`'s key to open with; never makes one, and an error when it is gone (erased).

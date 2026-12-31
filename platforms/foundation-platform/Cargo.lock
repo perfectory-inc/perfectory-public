@@ -7091,6 +7091,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "aws-config",
+ "aws-lc-rs",
  "aws-sdk-sts",
  "axum",
  "flate2",

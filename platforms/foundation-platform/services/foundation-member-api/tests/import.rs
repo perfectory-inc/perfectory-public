@@ -1325,8 +1325,8 @@ async fn the_import_ends_the_requests_of_its_own_leaving_member_and_no_others() 
             // The request has its member's id.
             sqlx::query(
                 "INSERT INTO member.deal_request \
-                     (request_id, member_id, version, purpose, conditions, status, notice_version, terms_id, idempotency_key) \
-                 VALUES ($1, $1, 1, 'own_use', '{}', 'received', 1, 'third-party-1', $1)",
+                     (request_id, member_id, version, purpose, conditions, status, notice_version, terms_id) \
+                 VALUES ($1, $1, 1, 'own_use', '{}', 'received', 1, 'third-party-1')",
             )
             .bind(member_id)
             .execute(&admin)

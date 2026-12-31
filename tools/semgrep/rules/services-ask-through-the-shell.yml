@@ -13,3 +13,18 @@ rules:
         - /platforms/foundation-platform/services/foundation-listing-api/src/**/*.rs
         - /platforms/foundation-platform/services/foundation-member-api/src/**/*.rs
     pattern-regex: \bClient::(new\(\)|builder\(\))|\bClientBuilder::new\(
+
+  # What a request did and that it was done are one commit, so a request sent again is told from a new one.
+  - id: services-commit-through-the-shell
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      This commits beside the row that says the request was done. Commit with `service_shell::commit(tx)`, or with
+      `service_shell::commit_so_far(tx)` when what the request asks is yet to come.
+    paths:
+      include:
+        - /platforms/foundation-platform/services/foundation-api/src/**/*.rs
+        - /platforms/foundation-platform/services/foundation-listing-api/src/**/*.rs
+        - /platforms/foundation-platform/services/foundation-member-api/src/**/*.rs
+        - /tools/semgrep/rules/services-ask-through-the-shell.rs
+    pattern-regex: \.commit\(\)

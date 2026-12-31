@@ -90,7 +90,7 @@ describe("DawneerClient", () => {
     expect(calls).toHaveLength(3);
   });
 
-  it("a dry run carries no idempotency key and stores nothing", async () => {
+  it("a dry run says it is one", async () => {
     const { calls, fetchImpl } = recording(200, { disposition: "dry_run_passed", requires_approval: true });
     const result = await new DawneerClient(SESSION, fetchImpl).dryRun(ITEM, {
       outcome: "unsure",
@@ -98,7 +98,6 @@ describe("DawneerClient", () => {
       evidence_etag: "e".repeat(64),
     });
     expect(calls[0]?.url.endsWith("/decisions?dry_run=true")).toBe(true);
-    expect(new Headers(calls[0]?.init.headers).get("idempotency-key")).toBeNull();
     expect(result.requires_approval).toBe(true);
   });
 

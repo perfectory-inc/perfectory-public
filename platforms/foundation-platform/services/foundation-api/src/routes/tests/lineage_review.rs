@@ -178,7 +178,6 @@ fn request(
     method: Method,
     uri: &str,
     token: Option<&str>,
-    key: Option<&str>,
     body: String,
 ) -> Result<Request<Body>, axum::http::Error> {
     let mut builder = Request::builder()
@@ -187,9 +186,6 @@ fn request(
         .header(header::CONTENT_TYPE, "application/json");
     if let Some(token) = token {
         builder = builder.header(header::AUTHORIZATION, format!("Bearer {token}"));
-    }
-    if let Some(key) = key {
-        builder = builder.header("idempotency-key", key);
     }
     builder.body(Body::from(body))
 }
@@ -206,7 +202,6 @@ async fn a_decision_without_a_token_is_refused_before_the_store() -> Result<(), 
             Method::POST,
             &decide_uri(""),
             None,
-            Some("decide-key-0001"),
             decision_body(),
         )?)
         .await?;
@@ -223,7 +218,6 @@ async fn a_decision_reaches_the_store_as_the_authorized_steward() -> Result<(), 
             Method::POST,
             &decide_uri(""),
             Some(REVIEWER_TOKEN),
-            Some("decide-key-0001"),
             decision_body(),
         )?)
         .await?;
@@ -237,36 +231,19 @@ async fn a_decision_reaches_the_store_as_the_authorized_steward() -> Result<(), 
         decisions[0].decider, REVIEWER,
         "the decider is who signed in, not who the body names"
     );
-    assert_eq!(decisions[0].idempotency_key, "decide-key-0001");
     assert!(!decisions[0].dry_run);
     drop(decisions);
     Ok(())
 }
 
 #[tokio::test]
-async fn a_decision_needs_an_idempotency_key_unless_it_is_a_dry_run() -> Result<(), Box<dyn Error>>
-{
+async fn a_dry_run_reaches_the_store_as_one() -> Result<(), Box<dyn Error>> {
     let store = Arc::new(RecordingStewardStore::default());
-    let router = app(store.clone())?;
-    let missing = router
-        .clone()
-        .oneshot(request(
-            Method::POST,
-            &decide_uri(""),
-            Some(REVIEWER_TOKEN),
-            None,
-            decision_body(),
-        )?)
-        .await?;
-    assert_eq!(missing.status(), StatusCode::BAD_REQUEST);
-    assert!(store.decisions.lock().await.is_empty());
-
-    let dry = router
+    let dry = app(store.clone())?
         .oneshot(request(
             Method::POST,
             &decide_uri("?dry_run=true"),
             Some(REVIEWER_TOKEN),
-            None,
             decision_body(),
         )?)
         .await?;
@@ -285,7 +262,6 @@ async fn a_body_cannot_smuggle_fields_the_contract_does_not_name() -> Result<(),
             Method::POST,
             &decide_uri(""),
             Some(REVIEWER_TOKEN),
-            Some("decide-key-0001"),
             body.to_string(),
         )?)
         .await?;
@@ -331,7 +307,6 @@ async fn store_refusals_answer_with_their_own_status() -> Result<(), Box<dyn Err
                 Method::POST,
                 &decide_uri(""),
                 Some(REVIEWER_TOKEN),
-                Some("decide-key-0001"),
                 decision_body(),
             )?)
             .await?;
@@ -351,7 +326,6 @@ async fn only_an_adjudicator_rules_and_never_on_their_own_decision() -> Result<(
             Method::POST,
             &uri,
             Some(REVIEWER_TOKEN),
-            None,
             body.clone(),
         )?)
         .await?;
@@ -363,7 +337,6 @@ async fn only_an_adjudicator_rules_and_never_on_their_own_decision() -> Result<(
             Method::POST,
             &uri,
             Some(ADJUDICATOR_TOKEN),
-            None,
             body.clone(),
         )?)
         .await?;
@@ -377,13 +350,7 @@ async fn only_an_adjudicator_rules_and_never_on_their_own_decision() -> Result<(
         StewardshipError::SelfApproval,
     ));
     let refused = app(own)?
-        .oneshot(request(
-            Method::POST,
-            &uri,
-            Some(ADJUDICATOR_TOKEN),
-            None,
-            body,
-        )?)
+        .oneshot(request(Method::POST, &uri, Some(ADJUDICATOR_TOKEN), body)?)
         .await?;
     assert_eq!(refused.status(), StatusCode::FORBIDDEN);
     Ok(())
@@ -405,7 +372,6 @@ async fn a_list_with_a_malformed_filter_is_refused() -> Result<(), Box<dyn Error
                 Method::GET,
                 &format!("/catalog/v1/lineage-review/items{query}"),
                 Some(REVIEWER_TOKEN),
-                None,
                 String::new(),
             )?)
             .await?;
@@ -416,7 +382,6 @@ async fn a_list_with_a_malformed_filter_is_refused() -> Result<(), Box<dyn Error
             Method::GET,
             "/catalog/v1/lineage-review/items?kind=parcel&prefix=99999&limit=1",
             Some(REVIEWER_TOKEN),
-            None,
             String::new(),
         )?)
         .await?;
@@ -445,7 +410,6 @@ async fn legal_dong_items_list_on_the_same_route_with_their_recorded_evidence(
             Method::GET,
             "/catalog/v1/lineage-review/items?kind=legal_dong",
             Some(REVIEWER_TOKEN),
-            None,
             String::new(),
         )?)
         .await?;
@@ -491,7 +455,6 @@ async fn a_legal_dong_approval_reaches_the_store_with_only_its_code_and_a_malfor
             Method::POST,
             &decide_uri(""),
             Some(REVIEWER_TOKEN),
-            Some("dong-key-0001"),
             approve("99999"),
         )?)
         .await?;
@@ -503,7 +466,6 @@ async fn a_legal_dong_approval_reaches_the_store_with_only_its_code_and_a_malfor
             Method::POST,
             &decide_uri(""),
             Some(REVIEWER_TOKEN),
-            Some("dong-key-0002"),
             approve(NEW_DONG),
         )?)
         .await?;

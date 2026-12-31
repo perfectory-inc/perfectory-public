@@ -344,6 +344,10 @@ GRANT EXECUTE ON FUNCTION
 -- The importer takes in what the release before this one wrote to its own tables (listing.audit_event,
 -- member.audit_event), and holds no right on them.
 GRANT EXECUTE ON FUNCTION audit.chain_service_events(integer) TO foundation_audit_importer;
+
+-- What a request sent again is told from: the shell of each service writes, reads and lets go of its rows.
+GRANT USAGE ON SCHEMA service TO foundation_listing, foundation_member, foundation_staff;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE service.answered TO foundation_listing, foundation_member, foundation_staff;
 COMMIT;
 
 -- Counts only, for the deploy's log (prod-check logs-query, contains "unfilled rows"): what the tables no code fills

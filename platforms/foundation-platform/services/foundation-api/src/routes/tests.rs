@@ -57,6 +57,10 @@ fn app(state: &AppState) -> anyhow::Result<Router> {
     let identities = Identities {
         staff_tokens: Some(Arc::new(SyntheticStaff)),
         looks: Some(Arc::new(NoLog)),
+        // No request here brings a key, so nothing is asked of it.
+        answers: sqlx::PgPool::connect_lazy("postgres://nowhere.invalid/none")
+            .ok()
+            .map(|store| service_shell::Answers { store, seal: None }),
         ..Identities::default()
     };
     super::router(state, identities)

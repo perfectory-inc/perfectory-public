@@ -4,7 +4,7 @@
 use axum::extract::State;
 use serde::Deserialize;
 use serde_json::json;
-use service_shell::{Caller, Json, Path, Staff};
+use service_shell::{commit_so_far, Caller, Json, Path, Staff};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -96,7 +96,8 @@ pub(crate) async fn contact(
         )
         .await?;
     }
-    tx.commit().await?;
+    // It says that they were looked at; sent again it looks again, if it still may.
+    commit_so_far(tx).await?;
     if !given {
         return Err(Reason::TooManySellers.into());
     }

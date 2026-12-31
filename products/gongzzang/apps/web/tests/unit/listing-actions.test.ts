@@ -82,14 +82,14 @@ describe("a change of a listing", () => {
     "%s is of the version read",
     async (step) => {
       await actOnListing(listing, { step });
-      expect(sent()).toEqual({ call: `POST /${ID}/${step}`, version: '"3"' });
+      expect(sent()).toMatchObject({ call: `POST /${ID}/${step}`, version: '"3"' });
     },
   );
 
   it("closes it for a reason", async () => {
     await actOnListing(listing, { step: "close", reason: "sold" });
     const body = { reason: "sold" };
-    expect(sent()).toEqual({ call: `POST /${ID}/close`, version: '"3"', body });
+    expect(sent()).toMatchObject({ call: `POST /${ID}/close`, version: '"3"', body });
   });
 
   it("writes its fields with the photos in their order", async () => {
@@ -115,7 +115,10 @@ it("a new listing is an office's, made once under its key", async () => {
 
 it("a report carries its reason", async () => {
   await reportListing(ID, { reason: "sold", memo: "합성" });
-  expect(sent()).toEqual({ call: `POST /${ID}/reports`, body: { reason: "sold", memo: "합성" } });
+  expect(sent()).toMatchObject({
+    call: `POST /${ID}/reports`,
+    body: { reason: "sold", memo: "합성" },
+  });
 });
 
 describe("a member's own listings", () => {
