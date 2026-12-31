@@ -326,12 +326,12 @@ fn the_places_of_one_sido_have_the_rows_a_read_of_the_nation_gives_them() -> any
         read.sort();
         assert_eq!(read, parts);
         load_region(stage, &connection, dir.path(), "", "98")?;
-        let placed: String = connection.query_row(
+        let owned: String = connection.query_row(
             "SELECT string_agg(place_id, ' ' ORDER BY place_id) FROM owners",
             [],
             |row| row.get(0),
         )?;
-        assert_eq!(placed, "recoded shown_elsewhere", "{of:?}");
+        assert_eq!(owned, "recoded shown_elsewhere", "{of:?}");
     }
     Ok(())
 }

@@ -23,7 +23,7 @@ use crate::{
     input_source::Source,
     kind_versions_stage::{
         contract, elapsed, fill, holds_parquet, insert_changed_keys, is_plain, range_of, sidos_of,
-        spool_by, sql_dir, KindVersionsStage, RowSet, BASE_SUFFIX,
+        spool_by, sql_dir, KindVersionsStage, RowSet, BASE_SUFFIX, TYPES,
     },
     legal_dong_code_change_stage::former_codes_sql,
     place_id_join::{current_lines_sql, PLACES_SOURCE},
@@ -413,67 +413,7 @@ pub fn load_region(
     ))?;
     let mut rows = 0;
     for set in stage.row_sets() {
-        let name = format!("{}{suffix}", set.name);
-        let one_number = one_number_a_place(&set)?;
-        let written_number = set.reads.contains(&"pnu").then_some("pnu");
-        let columns = written_number
-            .into_iter()
-            .chain(set.columns.iter().map(|(_, column)| *column))
-            .collect::<Vec<_>>();
-        let spooled = read(&name, &written);
-        if let (true, Some(spooled)) = (one_number, &spooled) {
-            connection.execute_batch(&format!(
-                "CREATE OR REPLACE TABLE {OLDER} AS \
-                 SELECT pnu FROM {SEVERAL} WHERE pnu IN (SELECT pnu FROM {spooled}) \
-                 QUALIFY row_number() OVER (PARTITION BY place_id ORDER BY own DESC, pnu DESC) > 1;"
-            ))?;
-        }
-        let body = spooled.as_ref().map_or_else(
-            || {
-                format!(
-                    "SELECT CAST(NULL AS VARCHAR) AS place_id, CAST(NULL AS VARCHAR) AS place_unit, * FROM ({})",
-                    none_of(dir, &dir_text, &name, &columns)
-                )
-            },
-            |spooled| {
-                let columns = ["n.place_id", "n.place_unit"]
-                    .map(str::to_owned)
-                    .into_iter()
-                    .chain(columns.iter().map(|column| format!("r.{column}")))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                format!(
-                    "SELECT {}{columns} FROM {spooled} r JOIN {NUMBERS}{suffix} n ON n.pnu = r.pnu{}",
-                    if set.distinct { "DISTINCT " } else { "" },
-                    if one_number {
-                        format!(" ANTI JOIN {OLDER} o ON o.pnu = r.pnu")
-                    } else {
-                        String::new()
-                    }
-                )
-            },
-        );
-        connection.execute_batch(&format!("CREATE OR REPLACE TABLE {name} AS {body};"))?;
-        let held = count(connection, &name)?;
-        // What the door let through, before a table kept a row once or a place's rows under one of its numbers.
-        let passed = match &spooled {
-            Some(spooled) if set.distinct => count(
-                connection,
-                &format!("{spooled} SEMI JOIN {NUMBERS}{suffix} USING (pnu)"),
-            )?,
-            Some(spooled) if one_number => {
-                held + count(
-                    connection,
-                    &format!("{spooled} SEMI JOIN {OLDER} USING (pnu)"),
-                )?
-            }
-            _ => held,
-        };
-        connection.execute(
-            &format!("INSERT OR REPLACE INTO {PASSED} VALUES (?, ?, ?)"),
-            duckdb::params![name, sido, passed],
-        )?;
-        rows += held;
+        rows += load_row_set(connection, dir, suffix, sido, &written, &set)?;
     }
     connection.execute_batch(&format!(
         "DROP TABLE {SEVERAL}; DROP TABLE IF EXISTS {OLDER};"
@@ -483,6 +423,80 @@ pub fn load_region(
         stage.create_built(connection)?;
     }
     Ok(rows)
+}
+
+/// Loads `<name><suffix>` of `set` on the numbers [`load_region`] loaded, from the parts of the 시도 `written`. Returns its
+/// rows.
+fn load_row_set(
+    connection: &Connection,
+    dir: &Path,
+    suffix: &str,
+    sido: &str,
+    written: &BTreeSet<String>,
+    set: &RowSet,
+) -> anyhow::Result<u64> {
+    let dir_text = sql_dir(dir)?;
+    let name = format!("{}{suffix}", set.name);
+    let one_number = one_number_a_place(set)?;
+    let written_number = set.reads.contains(&"pnu").then_some("pnu");
+    let columns = written_number
+        .into_iter()
+        .chain(set.columns.iter().map(|(_, column)| *column))
+        .collect::<Vec<_>>();
+    let spooled = parts_of(dir, &dir_text, &name, written);
+    if let (true, Some(spooled)) = (one_number, &spooled) {
+        connection.execute_batch(&format!(
+            "CREATE OR REPLACE TABLE {OLDER} AS \
+             SELECT pnu FROM {SEVERAL} WHERE pnu IN (SELECT pnu FROM {spooled}) \
+             QUALIFY row_number() OVER (PARTITION BY place_id ORDER BY own DESC, pnu DESC) > 1;"
+        ))?;
+    }
+    let body = spooled.as_ref().map_or_else(
+        || {
+            format!(
+                "SELECT CAST(NULL AS VARCHAR) AS place_id, CAST(NULL AS VARCHAR) AS place_unit, * FROM ({})",
+                none_of(dir, &dir_text, &name, &columns)
+            )
+        },
+        |spooled| {
+            let columns = ["n.place_id", "n.place_unit"]
+                .map(str::to_owned)
+                .into_iter()
+                .chain(columns.iter().map(|column| format!("r.{column}")))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!(
+                "SELECT {}{columns} FROM {spooled} r JOIN {NUMBERS}{suffix} n ON n.pnu = r.pnu{}",
+                if set.distinct { "DISTINCT " } else { "" },
+                if one_number {
+                    format!(" ANTI JOIN {OLDER} o ON o.pnu = r.pnu")
+                } else {
+                    String::new()
+                }
+            )
+        },
+    );
+    connection.execute_batch(&format!("CREATE OR REPLACE TABLE {name} AS {body};"))?;
+    let held = count(connection, &name)?;
+    // What the door let through, before a table kept a row once or a place's rows under one of its numbers.
+    let passed = match &spooled {
+        Some(spooled) if set.distinct => count(
+            connection,
+            &format!("{spooled} SEMI JOIN {NUMBERS}{suffix} USING (pnu)"),
+        )?,
+        Some(spooled) if one_number => {
+            held + count(
+                connection,
+                &format!("{spooled} SEMI JOIN {OLDER} USING (pnu)"),
+            )?
+        }
+        _ => held,
+    };
+    connection.execute(
+        &format!("INSERT OR REPLACE INTO {PASSED} VALUES (?, ?, ?)"),
+        duckdb::params![name, sido, passed],
+    )?;
+    Ok(held)
 }
 
 /// What the door did in a build that loaded every 시도 whole from the spools in `dir`.
@@ -549,18 +563,14 @@ fn one_number_a_place(set: &RowSet) -> anyhow::Result<bool> {
     ))
 }
 
-/// A `SELECT` of no row with `columns` of the spool `name`, of the types its rows have: over text, a rule that reads one
-/// as a number is refused, and the build of every 시도 with it. Text where no 시도 has a row.
+/// A `SELECT` of no row with `columns` of the spool `name`, of the types its rows have or would have ([`spool_by`]).
 fn none_of(dir: &Path, dir_text: &str, name: &str, columns: &[&str]) -> String {
-    if holds_parquet(&dir.join(name)) {
-        let columns = columns.join(", ");
-        return format!("SELECT {columns} FROM {} LIMIT 0", spooled(dir_text, name));
-    }
-    let columns = columns
-        .iter()
-        .map(|column| format!("CAST(NULL AS VARCHAR) AS {column}"))
-        .collect::<Vec<_>>();
-    format!("SELECT {} WHERE FALSE", columns.join(", "))
+    let rows = if holds_parquet(&dir.join(name)) {
+        spooled(dir_text, name)
+    } else {
+        format!("read_parquet('{dir_text}/{name}{TYPES}')")
+    };
+    format!("SELECT {} FROM {rows} LIMIT 0", columns.join(", "))
 }
 
 /// Leaves `targets(place_id, place_unit)`: the places a partial run rebuilds, found once from the two sides' spools.
