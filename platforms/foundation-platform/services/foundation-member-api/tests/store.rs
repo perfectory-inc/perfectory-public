@@ -835,6 +835,21 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             assert_eq!((papers.names(Area::Said).len(), rows), (files, i64::from(files > 0)), "{age}");
         }
 
+        // Their notifications go after a year, unread ones too.
+        sqlx::query(
+            "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, recorded_at) \
+             SELECT gen_random_uuid(), $1, 'business_number_merged', 'business', days::text, now() - make_interval(days => days) \
+             FROM unnest(ARRAY[364, 366]) days",
+        )
+        .bind(staying)
+        .execute(&admin)
+        .await?;
+        erasure::end_past(&eraser, &papers, &keep).await?;
+        let told: Vec<String> = sqlx::query_scalar("SELECT target_id FROM member.notification WHERE member_id = $1")
+            .bind(staying)
+            .fetch_all(&admin)
+            .await?;
+        assert_eq!(told, ["364"]);
         // Until the other side leaves too, and their words were the last in it.
         let talks = || async {
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM member.conversation").fetch_one(&admin).await
