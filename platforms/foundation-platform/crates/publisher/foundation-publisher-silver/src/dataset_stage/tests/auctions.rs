@@ -440,13 +440,15 @@ fn a_court_auction_document_says_what_the_site_lists() -> anyhow::Result<()> {
     assert_eq!(each(photos, "sha256"), ["b", photo]);
     assert_eq!(each(photos, "media_kind"), ["photo", "photo"]);
     // A code with the site's name for it, or none.
-    let usage = "silver.court_auction_item_spec.item_usage_code";
+    let usage = "silver.court_auction_item.item_usage_code";
     assert_eq!(item["spec"]["item_usage_code"], usage);
     assert_eq!(
         item["spec"]["item_usage_name"],
         format!("the name of {usage}")
     );
-    assert_eq!(item["schedule"][1]["result_name"], Value::Null);
+    let results = each(&item["schedule"], "result_name");
+    let result = "the name of silver.court_auction_item_schedule.result_code";
+    assert_eq!(results.iter().filter(|name| **name == result).count(), 1);
     // The newest survey and appraisal; the notice's corrections and cancellations, not its own listing.
     let of = |table: &str| json!(format!("silver.court_auction_{table}"));
     assert_eq!(case["survey"]["lease_text"], of("survey.lease_text"));
@@ -468,6 +470,112 @@ fn a_court_auction_document_says_what_the_site_lists() -> anyhow::Result<()> {
         (&other["items"][1]["spec"], &other["cases"][1]["case"]),
         (&Value::Null, &Value::Null)
     );
+    Ok(())
+}
+
+/// The 물건상세 is asked again only when its 명세서 changes: the days held since are the 사건상세's, each at the price it was to be
+/// held at, and the coming one is the list's.
+#[test]
+fn a_court_auction_document_follows_the_sale_days() -> anyhow::Result<()> {
+    // The 물건상세 was read before the sale of 02-10, whose decision was to be on 02-17.
+    let read = "UPDATE silver_court_auction_item_spec SET sale_decision_date = DATE '2099-02-17'; \
+        UPDATE silver_court_auction_item_schedule SET schedule_kind_code = '01', \
+          schedule_date = CASE schedule_seq WHEN 901 THEN DATE '2099-02-10' ELSE DATE '2099-01-10' END, \
+          result_code = CASE schedule_seq WHEN 901 THEN NULL ELSE '002' END, \
+          minimum_bid_price_krw = CASE schedule_seq WHEN 901 THEN 80 ELSE 100 END;";
+    let listed = |sale: &str, decision: &str, price: u8| {
+        format!(
+            "UPDATE silver_court_auction_item SET sale_date = DATE '{sale}', sale_decision_date = DATE '{decision}', \
+               minimum_bid_price_krw = {price} WHERE sale_date IS NOT NULL;"
+        )
+    };
+    let told = |days: &str| {
+        format!(
+            "INSERT INTO silver_court_auction_case_schedule SELECT base.* REPLACE (which AS list, day AS schedule_date, \
+               '01' AS schedule_kind_code, result AS result_code, price AS minimum_bid_price_krw, rate AS deposit_rate_percent) \
+             FROM silver_court_auction_case_schedule base, (VALUES {days}) more(which, day, result, price, rate);"
+        )
+    };
+    let coming = "('coming', DATE '2099-02-10', NULL, 80, 10)";
+    let held = "('held', DATE '2099-02-10', '002', NULL, NULL)";
+    let next = "('coming', DATE '2099-03-10', NULL, 64, 20)";
+    let (first, second) = (("2099-01-10", "01", json!("002"), json!(100)), "2099-02-10");
+    let none = || Value::Null;
+    for (list, days, schedule, rate, decision_place) in [
+        // Read for this very sale.
+        (
+            listed(second, "2099-02-17", 80),
+            coming.to_owned(),
+            vec![
+                (second, "01", none(), json!(80)),
+                ("2099-02-17", "02", none(), none()),
+            ],
+            10,
+            json!("silver.court_auction_item_spec.sale_decision_place"),
+        ),
+        // Held, and no new day yet.
+        (
+            listed(second, "2099-02-17", 80),
+            format!("{coming}, {held}"),
+            vec![(second, "01", json!("002"), json!(80))],
+            10,
+            json!("silver.court_auction_item_spec.sale_decision_place"),
+        ),
+        // The next day is known.
+        (
+            listed("2099-03-10", "2099-03-17", 64),
+            format!("{coming}, {held}, {next}"),
+            vec![
+                (second, "01", json!("002"), json!(80)),
+                ("2099-03-10", "01", none(), json!(64)),
+                ("2099-03-17", "02", none(), none()),
+            ],
+            20,
+            none(),
+        ),
+        // The court moved the day: nothing was held on the old one.
+        (
+            listed("2099-03-10", "2099-03-17", 80),
+            format!("{coming}, {next}"),
+            vec![
+                ("2099-03-10", "01", none(), json!(80)),
+                ("2099-03-17", "02", none(), none()),
+            ],
+            20,
+            none(),
+        ),
+    ] {
+        let [own, _] = said(&COURT, &format!("{read}{list}{}", told(&days)))?;
+        let item = &own["items"][0];
+        let found: Vec<_> = item["schedule"]
+            .as_array()
+            .context("the schedule")?
+            .iter()
+            .map(|day| {
+                [
+                    "schedule_date",
+                    "schedule_kind_code",
+                    "result_code",
+                    "minimum_bid_price_krw",
+                ]
+                .map(|field| day[field].clone())
+            })
+            .collect();
+        let expected: Vec<_> = std::iter::once(first.clone())
+            .chain(schedule)
+            .map(|(day, kind, result, price)| [json!(day), json!(kind), result, price])
+            .collect();
+        assert_eq!(found, expected, "{days}");
+        assert_eq!(item["spec"]["deposit_rate_percent"], rate, "{days}");
+        assert_eq!(
+            item["spec"]["sale_decision_place"], decision_place,
+            "{days}"
+        );
+        assert_eq!(
+            item["spec"]["sale_decision_date"],
+            own["rounds"][0]["sale_decision_date"]
+        );
+    }
     Ok(())
 }
 

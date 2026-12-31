@@ -188,6 +188,19 @@
       "catalog": "lakekeeper"
     },
     {
+      "id": "silver-court-auction-case-schedule",
+      "type": "silver_table",
+      "title": "법원경매 사건상세의 기일",
+      "description": "사건상세가 말하는 물건마다의 기일: 다음 매각기일과 그 최저가·보증금 비율, 마지막으로 치른 기일의 결과. 답마다 마지막과 다음만 말하므로 들은 날을 모두 남긴다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
+      ],
+      "catalog": "lakekeeper"
+    },
+    {
       "id": "silver-court-auction-case-party",
       "type": "silver_table",
       "title": "법원경매 당사자 구분",
@@ -584,6 +597,21 @@
     },
     {
       "from": "source-courtauction-go-kr",
+      "to": "silver-court-auction-case-schedule",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
+        "run-court-auction-silver",
+        "platforms/foundation-platform/datasets/silver/court-auction-case-schedule/dataset.yaml"
+      ],
+      "source_slugs": [
+        "courtauctiongokr__case_detail"
+      ],
+      "description": "사건상세가 말하는 물건마다의 기일: 다음 매각기일과 그 최저가·보증금 비율, 마지막으로 치른 기일의 결과. 답마다 마지막과 다음만 말하므로 들은 날을 모두 남긴다."
+    },
+    {
+      "from": "source-courtauction-go-kr",
       "to": "silver-court-auction-case-party",
       "relation": "feeds",
       "status": "implemented",
@@ -822,6 +850,7 @@
         "source-courtauction-go-kr-to-silver-court-auction-case-document-fetch-attempt",
         "source-courtauction-go-kr-to-silver-court-auction-related-case",
         "source-courtauction-go-kr-to-silver-court-auction-case-property",
+        "source-courtauction-go-kr-to-silver-court-auction-case-schedule",
         "source-courtauction-go-kr-to-silver-court-auction-case-party",
         "source-courtauction-go-kr-to-silver-court-auction-survey",
         "source-courtauction-go-kr-to-silver-court-auction-survey-property",
