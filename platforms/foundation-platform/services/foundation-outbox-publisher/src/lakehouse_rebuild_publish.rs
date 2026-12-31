@@ -164,7 +164,7 @@ mod tests {
         };
         let mut states = PartitionStates::default();
         for (sido, rows) in sidos {
-            states.record(sido, "v", &from, *rows, None);
+            states.record(sido, "v", &from, *rows, true);
         }
         let whole: u64 = sidos.iter().map(|(_, rows)| rows).sum();
         let commit = [

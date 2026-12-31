@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "장소마다 지도에 표시를 세울 점(경도·위도) 한 줄. 열쇠는 장소 번호이고 pnu 는 그 장소의 지금 번호를 적은 이름표다. 점은 필지 안에 들어가는 가장 큰 원의 중심이라 굽거나 뚫린 필지에서도 늘 필지 안이다. 어느 경계로 계산했는지 경계의 지문(row_digest, gold.parcel_boundary 와 같은 값)을 함께 적고, 경계가 바뀐 필지만 다시 계산해 덧붙인다. 읽는 쪽은 도형을 읽지 않고 점만 읽는다."
+  purpose: "장소마다 지도에 표시를 세울 점(경도·위도) 한 줄. 열쇠는 장소 번호이고 pnu 는 그 장소의 지금 번호를 적은 이름표다. 점은 필지 안에 들어가는 가장 큰 원의 중심이라 굽거나 뚫린 필지에서도 늘 필지 안이다. 경계 표의 줄이 바뀐 장소와 번호가 바뀐 장소만 다시 계산해, 달라진 것만 덧붙인다. 읽는 쪽은 도형을 읽지 않고 점만 읽는다."
 team:
   name: "foundation-platform"
 servers:
@@ -43,14 +43,6 @@ schema:
         physicalType: "double"
         logicalType: "number"
         required: false
-      - name: "marker_rule"
-        physicalType: "string"
-        logicalType: "string"
-        required: true
-      - name: "row_digest"
-        physicalType: "string"
-        logicalType: "string"
-        required: true
       - name: "source_snapshot_id"
         physicalType: "string"
         logicalType: "string"
@@ -115,6 +107,5 @@ customProperties:
       - "gold.place_id_registry"
       - "gold.place_number"
       - "silver.legal_dong_code_current"
-      - "silver.parcel_boundary"
   - property: "currentRowsSql"
     value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY place_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')"

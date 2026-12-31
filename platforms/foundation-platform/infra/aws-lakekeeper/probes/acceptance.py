@@ -467,11 +467,11 @@ def scope_filter(columns, sido):
     return f"no 시도 column among {[column for column, _ in SCOPE_COLUMNS]}"
 
 
-# A versions build writes these, not its inputs: the row's version and state, the digest of the bytes it wrote
-# (which two engines need not write alike) and the commit's stamps. Every `*_snapshot_id` names a snapshot of
-# the catalog the build read, never the same id in two catalogs; the compare reports them as evidence of the inputs.
+# A versions build writes these, not its inputs: the row's version and state, and the commit's stamps. Every
+# `*_snapshot_id` names a snapshot of the catalog the build read, never the same id in two catalogs; the compare
+# reports them as evidence of the inputs.
 # The place-id release's release_id is the run's stamp too (`<unit>-versions-<seq>`, place_id_versions_build.rs).
-BUILD_WRITTEN = ("version_seq", "row_state", "row_digest", "published_at_utc", "release_id")
+BUILD_WRITTEN = ("version_seq", "row_state", "published_at_utc", "release_id")
 # The most rows of one side a compare holds at once in the task's 8 GB: a part above it is read in key-hash buckets
 # (the place-id tables' scope is the 시도 itself, one part of 5 million rows).
 PART_ROWS = 1_000_000

@@ -2,9 +2,9 @@
 //!
 //! A shape is a contract that says what one current row of the table is: its key, its columns and its
 //! gates ([`LakehouseRowVersions::Replaced`]), under the table's own name. The table carries every
-//! column of the shape as it is, then `row_digest` when the shape has none, then `version_seq` and
-//! `row_state`. A commit appends the rows of the keys it changed, all with one `version_seq` (the
-//! table's commit number, which the publisher assigns), and a key that left appends a row marked
+//! column of the shape as it is, then `version_seq` and `row_state`. A commit appends the rows of the keys
+//! it changed ([`LakehouseTableContract::content_columns`]), all with one `version_seq` (the table's commit
+//! number, which the publisher assigns), and a key that left appends a row marked
 //! `removed`. The current rows are the newest per key that are not removal markers
 //! ([`LakehouseTableContract::current_row_latest`]). Nothing of it is written by hand: it follows
 //! from the shape.
@@ -49,10 +49,6 @@ const UNPARTITIONED: &[&str] = &[
     "gold.search_name",
     "gold.factory_industry",
 ];
-/// The digest of a row's content a commit diffs by: a key is appended when it moved.
-pub const GOLD_VERSIONS_DIGEST_COLUMN: &str = "row_digest";
-/// The gate a digest the table adds to its shape holds of its current rows.
-const ADDED_DIGEST_GATE: &str = "of the current rows: row_digest contains content only";
 
 fn leak_str(text: String) -> &'static str {
     Box::leak(text.into_boxed_str())
@@ -108,7 +104,6 @@ pub fn gold_versions_table(
             taken.name
         ));
     }
-    let (columns, digest_added) = versioned_columns(shape);
     let partition_spec = if by_pnu {
         vec![GOLD_VERSIONS_PNU_PARTITION]
     } else {
@@ -139,9 +134,22 @@ pub fn gold_versions_table(
             .iter()
             .map(|gate| leak_str(format!("of the current rows: {gate}"))),
     );
-    if digest_added {
-        quality_gates.push(ADDED_DIGEST_GATE);
-    }
+    let columns = [
+        shape.columns,
+        &[
+            LakehouseColumn {
+                name: GOLD_VERSION_SEQ_COLUMN,
+                logical_type: "long",
+                required: true,
+            },
+            LakehouseColumn {
+                name: GOLD_VERSIONS_REMOVAL_COLUMN,
+                logical_type: "string",
+                required: false,
+            },
+        ],
+    ]
+    .concat();
     Ok(LakehouseTableContract {
         table_name: name,
         layer: LakehouseLayer::Gold,
@@ -162,36 +170,6 @@ pub fn gold_versions_table(
         quality_gates: leak_slice(quality_gates),
         load: LakehouseLoadUnit::Derived,
     })
-}
-
-/// The columns of `shape` and those its table adds, and whether the digest is one of them.
-fn versioned_columns(shape: &LakehouseTableContract) -> (Vec<LakehouseColumn>, bool) {
-    let mut columns = shape.columns.to_vec();
-    // A commit appends the keys whose digest moved. A shape that states no digest (the
-    // boundaries) gets one here, after its own columns, and the table's producer computes it.
-    let digest_added = !columns
-        .iter()
-        .any(|column| column.name == GOLD_VERSIONS_DIGEST_COLUMN);
-    if digest_added {
-        columns.push(LakehouseColumn {
-            name: GOLD_VERSIONS_DIGEST_COLUMN,
-            logical_type: "string",
-            required: true,
-        });
-    }
-    columns.extend([
-        LakehouseColumn {
-            name: GOLD_VERSION_SEQ_COLUMN,
-            logical_type: "long",
-            required: true,
-        },
-        LakehouseColumn {
-            name: GOLD_VERSIONS_REMOVAL_COLUMN,
-            logical_type: "string",
-            required: false,
-        },
-    ]);
-    (columns, digest_added)
 }
 
 /// The shapes of the Golds. The parcel boundaries are
@@ -276,7 +254,6 @@ mod tests {
         column("things_json", "string", true),
         column("place_id", "string", false),
         column("place_unit", "string", false),
-        column("row_digest", "string", true),
         column("source_snapshot_id", "string", true),
     ];
 
@@ -364,26 +341,6 @@ mod tests {
     }
 
     #[test]
-    fn a_shape_that_states_no_digest_gets_one_after_its_columns() -> Result<(), String> {
-        let tables = gold_versions_tables();
-        let table = tables
-            .iter()
-            .find(|table| table.table_name == "gold.parcel_boundary")
-            .ok_or("the parcel boundaries have no table")?;
-        let stated = crate::lakehouse::GOLD_PARCEL_BOUNDARY.columns;
-        assert!(!stated
-            .iter()
-            .any(|column| column.name == GOLD_VERSIONS_DIGEST_COLUMN));
-        let names: Vec<_> = table.columns.iter().map(|column| column.name).collect();
-        let mut expected: Vec<_> = stated.iter().map(|column| column.name).collect();
-        expected.extend(["row_digest", "version_seq", "row_state"]);
-        assert_eq!(names, expected);
-        assert_eq!(table.partition_spec, [GOLD_VERSIONS_PNU_PARTITION]);
-        assert!(table.quality_gates.contains(&ADDED_DIGEST_GATE));
-        Ok(())
-    }
-
-    #[test]
     fn the_complex_profile_has_no_partition() -> Result<(), String> {
         let table = gold_versions_tables()
             .iter()
@@ -394,20 +351,6 @@ mod tests {
             table.current_row_latest().map(|latest| latest.key),
             Some(["complex_id"].as_slice())
         );
-        assert!(table.quality_gates.contains(&ADDED_DIGEST_GATE));
-        Ok(())
-    }
-
-    #[test]
-    fn a_shape_with_a_digest_keeps_it_and_its_table_adds_none() -> Result<(), String> {
-        let table = gold_versions_table(&shape(&["pnu"], BY_PNU, &["source_snapshot_id"]))?;
-        let digests = table
-            .columns
-            .iter()
-            .filter(|column| column.name == GOLD_VERSIONS_DIGEST_COLUMN)
-            .count();
-        assert_eq!(digests, 1);
-        assert!(!table.quality_gates.contains(&ADDED_DIGEST_GATE));
         Ok(())
     }
 

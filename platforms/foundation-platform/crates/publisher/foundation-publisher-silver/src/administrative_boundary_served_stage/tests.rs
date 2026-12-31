@@ -1,10 +1,11 @@
 //! The served administrative boundaries' rules on synthetic inputs (codes under `99`, made-up names):
-//! the fold of applied edits over the newest round, the stamps outside the digest, and the matching
+//! the fold of applied edits over the newest round, the stamps no commit compares, and the matching
 //! gate's checks.
 
 use duckdb::Connection;
 
 use super::*;
+use crate::whole_table_stage::content_for_test;
 
 /// (id, code, name, checksum) of the newest round.
 type Unit<'a> = (&'a str, &'a str, &'a str, &'a str);
@@ -124,19 +125,15 @@ fn the_newest_round_serves_every_applied_edit_and_no_stale_one() -> anyhow::Resu
 }
 
 #[test]
-fn the_digest_follows_the_content_not_the_stamps() -> anyhow::Result<()> {
-    let digests = |published: &str, silver: i64| -> anyhow::Result<Vec<String>> {
+fn a_later_build_of_the_same_rows_changes_no_content() -> anyhow::Result<()> {
+    let content = |published: &str, silver: i64| -> anyhow::Result<Vec<String>> {
         let connection = loaded(&UNITS, &[])?;
         build(&connection, silver, published)?;
-        let mut statement = connection.prepare("SELECT row_digest FROM built ORDER BY 1")?;
-        let rows = statement
-            .query_map([], |row| row.get(0))?
-            .collect::<Result<_, _>>()?;
-        Ok(rows)
+        content_for_test(&connection, contract("gold.administrative_boundary")?)
     };
     assert_eq!(
-        digests("2099-01-02T03:04:05Z", 11)?,
-        digests("2099-02-03T04:05:06Z", 12)?
+        content("2099-01-02T03:04:05Z", 11)?,
+        content("2099-02-03T04:05:06Z", 12)?
     );
     Ok(())
 }

@@ -138,10 +138,6 @@ fn version(
 ) -> JsonMap<String, JsonValue> {
     let mut row = row();
     row.insert("complex_id".to_owned(), json!(complex_id));
-    row.insert(
-        "row_digest".to_owned(),
-        json!(format!("digest-{version_seq}")),
-    );
     row.insert("version_seq".to_owned(), json!(version_seq));
     row.insert(
         "row_state".to_owned(),

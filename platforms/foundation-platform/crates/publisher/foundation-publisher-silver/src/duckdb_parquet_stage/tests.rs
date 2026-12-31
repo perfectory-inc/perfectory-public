@@ -191,10 +191,7 @@ fn lineage_rows(run: &str, start: u32, count: u32) -> String {
 
 fn summary() -> BTreeMap<String, String> {
     BTreeMap::from([
-        (
-            "foundation.content-fingerprint".to_owned(),
-            "rows:500;digest_sum:1".to_owned(),
-        ),
+        ("foundation.current-records".to_owned(), "500".to_owned()),
         (
             "foundation.source-iceberg-snapshots".to_owned(),
             r#"{"silver.land_transfer":"123456789012345678"}"#.to_owned(),

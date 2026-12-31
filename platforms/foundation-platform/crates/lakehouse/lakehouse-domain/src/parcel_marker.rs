@@ -1,9 +1,8 @@
 //! Where each served parcel's marker stands on the map, one row a parcel.
 //!
-//! `gold.parcel_marker` holds the point and the digest of the boundary it was worked out from (the
-//! `row_digest` of `gold.parcel_boundary`), so a reader that puts parcels on a map takes a point and
-//! not a shape. The shared Gold versions driver appends the parcels whose boundary moved and a
-//! removal marker for one that left.
+//! `gold.parcel_marker` holds a point worked out of each row of `gold.parcel_boundary`, so a reader that puts parcels on
+//! a map takes a point and not a shape. The shared Gold versions driver works out the parcels whose boundary moved, and
+//! appends those whose point did and a removal marker for one that left.
 use crate::lakehouse::{
     LakehouseColumn, LakehouseLayer, LakehouseLoadUnit, LakehousePhysicalFormat, LakehouseRowKey,
     LakehouseRowVersions, LakehouseServingRole, LakehouseTableContract, LakehouseWriteDistribution,
@@ -27,10 +26,6 @@ const PARCEL_MARKER_COLUMNS: &[LakehouseColumn] = &[
     // Null for a parcel whose shape is empty.
     column("marker_lon", "double", false),
     column("marker_lat", "double", false),
-    // The rule the point was worked out by: a row under another one is worked out again.
-    column("marker_rule", "string", true),
-    // The digest of the parcel's row in gold.parcel_boundary: the boundary the point is of.
-    column("row_digest", "string", true),
     column("source_snapshot_id", "string", true),
     column("published_at_utc", "string", true),
 ];

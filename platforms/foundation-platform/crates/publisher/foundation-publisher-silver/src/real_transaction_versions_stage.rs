@@ -48,7 +48,7 @@ const RT_CONTRACT: &str =
 /// The table a part's rows are appended to: the versions table's columns less the two the driver adds.
 pub const BUILT_TABLE: &str =
     "CREATE OR REPLACE TABLE built (pnu VARCHAR, real_transaction_json VARCHAR, \
-    transaction_total BIGINT, place_id VARCHAR, place_unit VARCHAR, row_digest VARCHAR, \
+    transaction_total BIGINT, place_id VARCHAR, place_unit VARCHAR, \
     source_snapshot_id VARCHAR, published_at_utc VARCHAR);";
 
 /// The spools the stage writes, each row with the part that reads it, and the table

@@ -43,8 +43,8 @@ use crate::{
     place_identity_stage,
     row_account_count::read_cells,
     silver_changes::{
-        changed_editions_of, changed_of, content_columns, is_load_column, removal_changes_of,
-        removal_column, removed, same, table_key,
+        changed_editions_of, changed_of, is_load_column, removal_changes_of, removal_column,
+        removed, same, table_key,
     },
 };
 
@@ -533,7 +533,7 @@ impl ObjectDataset {
             return Ok(ObjectChanges { rows, removed: 0 });
         }
         let mut compared = table_key(self.contract)?;
-        compared.extend(content_columns(self.contract)?);
+        compared.extend(self.contract.content_columns());
         let rows = changed_of(
             stage,
             self.contract,

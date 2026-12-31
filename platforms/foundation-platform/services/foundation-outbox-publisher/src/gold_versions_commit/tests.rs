@@ -1,4 +1,4 @@
-//! The plan, the diff and the fingerprint of a versions table's commit, on `DuckDB` tables.
+//! The plan and the diff of a versions table's commit, on `DuckDB` tables.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -25,7 +25,6 @@ fn the_base_is_the_newest_commit_that_records_the_sequence_past_compactions() ->
         (VERSION_SEQ_PROPERTY, "7"),
         (CODE_VERSION_PROPERTY, "c"),
         (CURRENT_RECORDS_PROPERTY, "3"),
-        (FINGERPRINT_PROPERTY, "rows:3;digest_sum:42"),
         (SOURCE_SNAPSHOTS_PROPERTY, r#"{"silver.a":"11"}"#),
         ("total-records", "5"),
     ];
@@ -37,7 +36,7 @@ fn the_base_is_the_newest_commit_that_records_the_sequence_past_compactions() ->
     let found = base(&history)?.context("a base")?;
     assert_eq!((found.snapshot_id, found.version_seq), (2, 7));
     assert_eq!(found.pins, BTreeMap::from([("silver.a".to_owned(), 11)]));
-    assert_eq!(found.fingerprint, (3, 42));
+    assert_eq!(found.current_records, 3);
     // A new table, or one with no row, starts at nothing.
     assert_eq!(base(&[])?, None);
     assert_eq!(base(&[snapshot(1, &[("total-records", "0")])])?, None);
@@ -81,8 +80,25 @@ fn a_run_is_named_by_its_inputs_code_and_edition() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn digest(n: u32) -> String {
-    format!("{n:015x}{}", "0".repeat(49))
+/// The rows a commit of a table keyed by the parcel's place holds: `(pnu, transaction_total)` each, built at `at`.
+fn deals(commit: &Commit<'_>, at: &str, rows: &[(&str, u32)]) -> String {
+    rows.iter()
+        .map(|(pnu, total)| {
+            let values = commit
+                .built_columns()
+                .iter()
+                .map(|name| match *name {
+                    "pnu" | "place_id" => format!("'{pnu}'"),
+                    "transaction_total" => total.to_string(),
+                    "source_snapshot_id" | "published_at_utc" => format!("'{at}'"),
+                    _ => "'x'".to_owned(),
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("({values})")
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// The current table and the history give one answer: the newest version of each key, none of a key that left, and the
@@ -91,13 +107,13 @@ fn digest(n: u32) -> String {
 fn the_current_table_and_the_history_give_the_same_current_rows() -> anyhow::Result<()> {
     let versions = crate::gold_versions_support::contract("gold.place_id_registry")?;
     let connection = foundation_publisher_silver::duckdb::Connection::open_in_memory()?;
-    let row = |place: &str, seq: u32, state: &str, digest: &str| {
-        format!("('parcel', '99999', '{place}', {seq}, {state}, '{digest}')")
+    let row = |place: &str, seq: u32, state: &str, code: &str| {
+        format!("('parcel', '99999', '{place}', {seq}, {state}, '{code}')")
     };
     let table = |name: &str, rows: &[String]| {
         connection.execute_batch(&format!(
             "CREATE TABLE {name} AS FROM (VALUES {}) \
-             t(unit, scope, place_id, version_seq, row_state, row_digest);",
+             t(unit, scope, place_id, version_seq, row_state, current_code);",
             rows.join(", ")
         ))
     };
@@ -128,10 +144,10 @@ fn the_current_table_and_the_history_give_the_same_current_rows() -> anyhow::Res
         ("place_id = 'left'", [].as_slice()),
     ] {
         for (rows, kept) in [("history", false), ("current", true)] {
-            let asked = (["row_digest", "last_lon"].as_slice(), range);
+            let asked = (["current_code", "last_lon"].as_slice(), range);
             let current = head::current_rows_of(&connection, versions, rows, kept, asked)?;
             let found: Vec<String> = connection
-                .prepare(&format!("SELECT row_digest FROM ({current}) ORDER BY 1"))?
+                .prepare(&format!("SELECT current_code FROM ({current}) ORDER BY 1"))?
                 .query_map([], |row| row.get(0))?
                 .collect::<Result<_, _>>()?;
             assert_eq!(found, expected, "{rows} {range}");
@@ -142,64 +158,34 @@ fn the_current_table_and_the_history_give_the_same_current_rows() -> anyhow::Res
 
 #[test]
 fn only_changed_keys_are_appended_and_a_key_that_left_gets_a_marker() -> anyhow::Result<()> {
-    // Its content is every column but the two a commit adds.
     let versions = industrial_complex_lakehouse_contracts()
         .iter()
         .find(|contract| contract.table_name == "gold.parcel_real_transaction")
         .context("a by-PNU versions table")?;
-    let content: Vec<&'static str> = versions
-        .columns
-        .iter()
-        .map(|column| column.name)
-        .filter(|name| !["version_seq", "row_state"].contains(name))
-        .collect();
-    let connection = foundation_publisher_silver::duckdb::Connection::open_in_memory()?;
-    let columns = content
-        .iter()
-        .map(|name| {
-            let kind = if *name == "transaction_total" {
-                "BIGINT"
-            } else {
-                "VARCHAR"
-            };
-            format!("{name} {kind}")
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
-    connection.execute_batch(&format!("CREATE TABLE built ({columns});"))?;
-    let row = |pnu: &str, n: u32| {
-        let values = content
-            .iter()
-            .map(|name| match *name {
-                "pnu" | "place_id" => format!("'{pnu}'"),
-                "row_digest" => format!("'{}'", digest(n)),
-                "transaction_total" => "1".to_owned(),
-                "source_snapshot_id" => "'s2'".to_owned(),
-                "published_at_utc" => "'t2'".to_owned(),
-                _ => "'x'".to_owned(),
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        format!("({values})")
-    };
-    // The head's current rows: a (1), b (2), c (3). The build: a unchanged, b changed, d new.
-    connection.execute_batch(&format!(
-        "INSERT INTO built VALUES {}, {}, {};",
-        row("9999910100100010000", 1),
-        row("9999910100100020000", 9),
-        row("9999910100100040000", 4),
-    ))?;
     let mut commit = Commit {
         table: lakehouse_domain::TableName::fixture("gold.parcel_real_transaction"),
         versions,
-        content_columns: content.clone(),
         head: None,
         base: None,
         version_seq: 1,
         source_snapshot_id: "s2".to_owned(),
         published_at_utc: "t2".to_owned(),
-        appended_columns: None,
     };
+    let connection = foundation_publisher_silver::duckdb::Connection::open_in_memory()?;
+    // The head's current rows: a (1), b (2), c (3). The build: a unchanged, b changed, d new.
+    connection.execute_batch(&format!(
+        "CREATE TABLE built ({}); INSERT INTO built VALUES {};",
+        table_columns(versions, &commit.built_columns()),
+        deals(
+            &commit,
+            "2",
+            &[
+                ("9999910100100010000", 1),
+                ("9999910100100020000", 9),
+                ("9999910100100040000", 4),
+            ]
+        ),
+    ))?;
     // Each parcel here is the place of its number.
     assert_eq!(commit.key()?, ["place_id"]);
     // A first commit: every key is new.
@@ -211,17 +197,23 @@ fn only_changed_keys_are_appended_and_a_key_that_left_gets_a_marker() -> anyhow:
         first.account(commit.versions).to_json()["groups"],
         serde_json::json!({"99": {"read": 3, "dropped": {}, "replaced": 0}})
     );
-    let ((rows, _), current) = after_digests(&commit, &first, digests(&connection, &commit)?)?;
-    assert_eq!((rows, current), (3, 3));
+    assert_eq!(rows_after(None, &first)?, 3);
 
     // A later commit over a head whose current rows are a (1), b (2), c (3): `diff` reads the head
     // through the catalog, so the head's rows are put in place here and the same statement runs.
+    // Another build stamped them, which changes no row.
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TABLE current_rows AS SELECT * FROM built WHERE FALSE; \
-         INSERT INTO current_rows VALUES {}, {}, {};",
-        row("9999910100100010000", 1),
-        row("9999910100100020000", 2),
-        row("9999910100100030000", 3),
+         INSERT INTO current_rows VALUES {};",
+        deals(
+            &commit,
+            "1",
+            &[
+                ("9999910100100010000", 1),
+                ("9999910100100020000", 2),
+                ("9999910100100030000", 3),
+            ]
+        ),
     ))?;
     commit.version_seq = 2;
     commit.base = Some(Base {
@@ -232,7 +224,6 @@ fn only_changed_keys_are_appended_and_a_key_that_left_gets_a_marker() -> anyhow:
         code_version: "c".to_owned(),
         served_edition: None,
         current_records: 3,
-        fingerprint: (3, 1 + 2 + 3),
     });
     connection.execute_batch(&appended_sql(&commit)?)?;
     let changes = connection
@@ -266,10 +257,13 @@ fn only_changed_keys_are_appended_and_a_key_that_left_gets_a_marker() -> anyhow:
         current_in_range: 3,
         by_group: BTreeMap::from([("99".to_owned(), [3, 3])]),
     };
-    let ((rows, sum), current) = after_digests(&commit, &counted, digests(&connection, &commit)?)?;
-    // a (1) stays, b 2 -> 9, c (3) leaves, d (4) arrives: 1 + 9 + 4.
-    assert_eq!((rows, sum, current), (3, 14, 3));
-    assert_eq!(fingerprint_text((rows, sum)), "rows:3;digest_sum:14");
+    // a and b stay, c leaves, d arrives.
+    assert_eq!(rows_after(commit.base.as_ref(), &counted)?, 3);
+    let every = Diff {
+        removed: 4,
+        ..Diff::default()
+    };
+    assert!(rows_after(commit.base.as_ref(), &every).is_err());
     Ok(())
 }
 
@@ -295,24 +289,16 @@ fn a_place_whose_number_moved_is_one_changed_row_and_leaves_no_marker() -> anyho
         .iter()
         .find(|contract| contract.table_name == "gold.parcel_real_transaction")
         .context("the deals versions table")?;
-    let content_columns: Vec<&'static str> = versions
-        .columns
-        .iter()
-        .map(|column| column.name)
-        .filter(|name| !["version_seq", "row_state"].contains(name))
-        .collect();
-    let columns = table_columns(versions, &content_columns);
     let commit = Commit {
         table: lakehouse_domain::GOLD_PARCEL_REAL_TRANSACTION.table_name,
         versions,
-        content_columns,
         head: None,
         base: None,
         version_seq: 2,
         source_snapshot_id: "s2".to_owned(),
         published_at_utc: "t2".to_owned(),
-        appended_columns: None,
     };
+    let columns = table_columns(versions, &commit.built_columns());
     assert_eq!(commit.key()?, ["place_id"]);
     let root = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(root.path())?;
@@ -321,19 +307,19 @@ fn a_place_whose_number_moved_is_one_changed_row_and_leaves_no_marker() -> anyho
         "CREATE TABLE current_rows ({columns}); CREATE TABLE built ({columns});"
     ))?;
     // `b` moved to another 시도 with its whole 동, `c` is as it was, `a` is new.
-    for (table, place, pnu, n) in [
-        ("current_rows", "b", "9801", 1),
-        ("current_rows", "c", "9902", 2),
-        ("built", "b", "9903", 3),
-        ("built", "c", "9902", 2),
-        ("built", "a", "9904", 4),
+    for (table, place, pnu) in [
+        ("current_rows", "b", "9801"),
+        ("current_rows", "c", "9902"),
+        ("built", "b", "9903"),
+        ("built", "c", "9902"),
+        ("built", "a", "9904"),
     ] {
         connection.execute(
             &format!(
-                "INSERT INTO {table} (place_id, place_unit, pnu, real_transaction_json, row_digest) \
-                 VALUES (?, '9801', ?, '[]', ?)"
+                "INSERT INTO {table} (place_id, place_unit, pnu, real_transaction_json) \
+                 VALUES (?, '9801', ?, '[]')"
             ),
-            foundation_publisher_silver::duckdb::params![place, pnu, digest(n)],
+            foundation_publisher_silver::duckdb::params![place, pnu],
         )?;
     }
     connection.execute_batch(&appended_sql(&commit)?)?;
@@ -380,55 +366,45 @@ fn a_place_whose_number_moved_is_one_changed_row_and_leaves_no_marker() -> anyho
     Ok(())
 }
 
-/// A Gold outside the by-PNU lanes (the place registry): a key of three columns and the `row_digest`
-/// its versions table adds, which the producer computes over the content but the stamps, so a row
-/// that differs only in its stamp is not appended again.
+/// A Gold outside the by-PNU lanes (the place registry): a key of three columns, and a row that
+/// differs only in its stamps is not appended again.
 #[test]
-fn a_table_outside_the_lanes_appends_by_its_digest_and_its_whole_key() -> anyhow::Result<()> {
+fn a_table_outside_the_lanes_appends_by_its_content_and_its_whole_key() -> anyhow::Result<()> {
     let table = lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name;
     let versions = industrial_complex_lakehouse_contracts()
         .iter()
         .find(|contract| contract.table_name == table)
         .context("the place registry's versions table")?;
-    let content: Vec<&'static str> = versions
-        .columns
-        .iter()
-        .map(|column| column.name)
-        .filter(|name| !["version_seq", "row_state"].contains(name))
-        .collect();
-    assert!(content.contains(&"row_digest"));
-    let row = |unit: &str, place: &str, status: &str, digest: &str, day: u32| {
+    let row = |unit: &str, place: &str, status: &str, day: u32| {
         format!(
             "('{unit}', '99', '{place}', '{status}', NULL, NULL, NULL, NULL, NULL, 'r{day}', \
-             TIMESTAMPTZ '2099-01-0{day} 00:00:00+00', '{digest}')"
+             TIMESTAMPTZ '2099-01-0{day} 00:00:00+00')"
         )
     };
     let connection = foundation_publisher_silver::duckdb::Connection::open_in_memory()?;
     connection.execute_batch(&format!(
         "CREATE TABLE built (unit VARCHAR, scope VARCHAR, place_id VARCHAR, status VARCHAR, \
            current_code VARCHAR, redirect_to VARCHAR, last_lon DOUBLE, last_lat DOUBLE, \
-           now_at VARCHAR, release_id VARCHAR, published_at_utc TIMESTAMPTZ, row_digest VARCHAR); \
+           now_at VARCHAR, release_id VARCHAR, published_at_utc TIMESTAMPTZ); \
          CREATE TABLE current_rows AS SELECT * FROM built WHERE FALSE; \
          INSERT INTO current_rows VALUES {}, {}, {}; \
          INSERT INTO built VALUES {}, {}, {};",
-        row("parcel", "a", "current", "d1", 1),
-        row("parcel", "b", "current", "d2", 1),
-        row("admin", "a", "current", "d3", 1),
-        // The first differs only in its stamps: the same digest.
-        row("parcel", "a", "current", "d1", 2),
-        row("parcel", "b", "historic", "d9", 2),
-        row("admin", "b", "current", "d4", 2),
+        row("parcel", "a", "current", 1),
+        row("parcel", "b", "current", 1),
+        row("admin", "a", "current", 1),
+        // The first differs only in its stamps.
+        row("parcel", "a", "current", 2),
+        row("parcel", "b", "historic", 2),
+        row("admin", "b", "current", 2),
     ))?;
     let commit = Commit {
         table,
         versions,
-        content_columns: content,
         head: None,
         base: None,
         version_seq: 2,
         source_snapshot_id: "s2".to_owned(),
         published_at_utc: "2099-01-02T00:00:00Z".to_owned(),
-        appended_columns: None,
     };
     assert_eq!(commit.key()?, ["unit", "scope", "place_id"]);
     connection.execute_batch(&appended_sql(&commit)?)?;
@@ -504,52 +480,17 @@ fn a_small_sido_is_held_to_its_own_noise_not_skipped() {
 }
 
 /// The same commit as `only_changed_keys_are_appended_and_a_key_that_left_gets_a_marker`, diffed in
-/// two ranges and added up: the rows to append and the fingerprint after are the whole diff's.
+/// two ranges and added up: the rows to append and the rows after are the whole diff's.
 #[test]
 fn a_build_diffed_range_by_range_appends_and_counts_what_one_diff_does() -> anyhow::Result<()> {
-    // Its content is every column but the two a commit adds.
     let versions = industrial_complex_lakehouse_contracts()
         .iter()
         .find(|contract| contract.table_name == "gold.parcel_real_transaction")
         .context("a by-PNU versions table")?;
-    let content: Vec<&'static str> = versions
-        .columns
-        .iter()
-        .map(|column| column.name)
-        .filter(|name| !["version_seq", "row_state"].contains(name))
-        .collect();
     let connection = foundation_publisher_silver::duckdb::Connection::open_in_memory()?;
-    let columns = content
-        .iter()
-        .map(|name| {
-            let kind = if *name == "transaction_total" {
-                "BIGINT"
-            } else {
-                "VARCHAR"
-            };
-            format!("{name} {kind}")
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
-    let row = |pnu: &str, n: u32| {
-        let values = content
-            .iter()
-            .map(|name| match *name {
-                "pnu" | "place_id" => format!("'{pnu}'"),
-                "row_digest" => format!("'{}'", digest(n)),
-                "transaction_total" => "1".to_owned(),
-                "source_snapshot_id" => "'s2'".to_owned(),
-                "published_at_utc" => "'t2'".to_owned(),
-                _ => "'x'".to_owned(),
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        format!("({values})")
-    };
     let commit = Commit {
         table: lakehouse_domain::TableName::fixture("gold.parcel_real_transaction"),
         versions,
-        content_columns: content.clone(),
         head: None,
         base: Some(Base {
             snapshot_id: 1,
@@ -559,36 +500,40 @@ fn a_build_diffed_range_by_range_appends_and_counts_what_one_diff_does() -> anyh
             code_version: "c".to_owned(),
             served_edition: None,
             current_records: 3,
-            fingerprint: (3, 1 + 2 + 3),
         }),
         version_seq: 2,
         source_snapshot_id: "s2".to_owned(),
         published_at_utc: "t2".to_owned(),
-        appended_columns: None,
     };
+    let columns = table_columns(versions, &commit.built_columns());
     // Range one: a unchanged (1), b changed (2 -> 9). Range two: c left (3), d new (4).
     let ranges = [
         (
-            vec![row("9999910100100010000", 1), row("9999910100100020000", 9)],
-            vec![row("9999910100100010000", 1), row("9999910100100020000", 2)],
+            deals(
+                &commit,
+                "2",
+                &[("9999910100100010000", 1), ("9999910100100020000", 9)],
+            ),
+            deals(
+                &commit,
+                "1",
+                &[("9999910100100010000", 1), ("9999910100100020000", 2)],
+            ),
         ),
         (
-            vec![row("9999910100100040000", 4)],
-            vec![row("9999910100100030000", 3)],
+            deals(&commit, "2", &[("9999910100100040000", 4)]),
+            deals(&commit, "1", &[("9999910100100030000", 3)]),
         ),
     ];
     let mut changes = Vec::new();
-    let mut summed_digests = Digests::default();
     for (built, current) in &ranges {
         connection.execute_batch(&format!(
-            "CREATE OR REPLACE TABLE built ({columns}); INSERT INTO built VALUES {};              CREATE OR REPLACE TABLE current_rows AS SELECT * FROM built WHERE FALSE;              INSERT INTO current_rows VALUES {};",
-            built.join(", "),
-            current.join(", "),
+            "CREATE OR REPLACE TABLE built ({columns}); INSERT INTO built VALUES {built}; \
+             CREATE OR REPLACE TABLE current_rows ({columns}); INSERT INTO current_rows VALUES {current};"
         ))?;
         // `diff` reads the head through the catalog; here its rows are in place and the same
-        // statement runs, then the range's digests are summed and its appended rows kept.
+        // statement runs, and the range's appended rows are kept.
         connection.execute_batch(&appended_sql(&commit)?)?;
-        summed_digests += digests(&connection, &commit)?;
         changes.extend(
             connection
                 .prepare("SELECT pnu, change FROM appended ORDER BY pnu")?
@@ -629,12 +574,7 @@ fn a_build_diffed_range_by_range_appends_and_counts_what_one_diff_does() -> anyh
         BTreeMap::from([("99".to_owned(), [3, 3])]),
         "the ranges' accounts add up"
     );
-    let ((rows, sum), current) = after_digests(&commit, &summed, summed_digests)?;
-    assert_eq!(
-        (rows, sum, current),
-        (3, 14, 3),
-        "the whole diff's fingerprint"
-    );
+    assert_eq!(rows_after(commit.base.as_ref(), &summed)?, 3);
     Ok(())
 }
 
@@ -660,19 +600,16 @@ fn the_head_says_what_every_sido_was_built_from() -> anyhow::Result<()> {
     let (old, new) = (built_from(11, "c"), built_from(12, "c"));
     let (old_version, new_version) = (data_version(&old), data_version(&new));
     let mut states = PartitionStates::default();
-    states.record("11", &old_version, &old, 5, Some(50));
-    states.record("41", &old_version, &old, 7, None);
+    states.record("11", &old_version, &old, 5, true);
+    states.record("41", &old_version, &old, 7, true);
     assert_eq!(states.versions.len(), 1);
-    states.record("11", &new_version, &new, 6, Some(61));
+    states.record("11", &new_version, &new, 6, true);
     assert_eq!(states.built_from("11"), Some(&new));
     assert_eq!(states.built_from("41"), Some(&old));
     assert_eq!(states.sidos["11"].current_records, 6);
-    // A 시도's own fingerprint is kept as text and read back as the number; one never told stays unknown.
-    assert_eq!(states.sidos["11"].digest_sum()?, Some(61));
-    assert_eq!(states.sidos["41"].digest_sum()?, None);
     assert_eq!(states.built_from("48"), None);
     // The version no 시도 names any more is dropped.
-    states.record("41", &new_version, &new, 7, None);
+    states.record("41", &new_version, &new, 7, true);
     assert_eq!(
         states.versions.keys().collect::<Vec<_>>(),
         [&new_version],
@@ -708,8 +645,8 @@ fn the_head_says_what_every_sido_was_built_from() -> anyhow::Result<()> {
 fn a_sido_is_built_from_what_moved_only_when_it_stands_where_the_base_commit_does() {
     let (behind, at) = (built_from(11, "c"), built_from(12, "c"));
     let mut states = PartitionStates::default();
-    states.record("11", &data_version(&at), &at, 5, None);
-    states.record("41", &data_version(&behind), &behind, 7, None);
+    states.record("11", &data_version(&at), &at, 5, true);
+    states.record("41", &data_version(&behind), &behind, 7, true);
     let base = Base {
         snapshot_id: 2,
         version_seq: 2,
@@ -718,7 +655,6 @@ fn a_sido_is_built_from_what_moved_only_when_it_stands_where_the_base_commit_doe
         code_version: at.code_version.clone(),
         served_edition: Some(at.served_edition),
         current_records: 12,
-        fingerprint: (12, 0),
     };
     assert!(base.speaks_for(&states, "11"));
     // One a run that died left behind, and one no run built yet: each is built whole.
@@ -734,7 +670,7 @@ fn the_sido_owed_are_kept_with_the_states() -> anyhow::Result<()> {
         owed: ["11", "41"].map(str::to_owned).into(),
         ..PartitionStates::default()
     };
-    states.record("11", &data_version(&from), &from, 5, None);
+    states.record("11", &data_version(&from), &from, 5, true);
     let text = states.property()?;
     let history = [snapshot(
         2,
@@ -836,9 +772,9 @@ fn a_moved_input_with_a_current_table_is_lost_without_the_one_its_base_read() {
 #[test]
 fn a_partition_past_the_file_size_is_staged_as_consecutive_key_ranges_each_sorted(
 ) -> anyhow::Result<()> {
-    // W129 2026-12-11: one file a 시도 sorted by its key ran DuckDB out of memory on 서울's 실거래
-    // documents. A 시도 whose rows pass the size is staged a key range a file; each file is sorted
-    // by the key and the files follow one another. Synthetic PNUs.
+    // One file a 시도 sorted by its key runs DuckDB out of memory on 서울's 실거래 documents. A 시도
+    // whose rows pass the size is staged a key range a file; each file is sorted by the key and the
+    // files follow one another. Synthetic PNUs.
     let versions = industrial_complex_lakehouse_contracts()
         .iter()
         .find(|contract| contract.table_name == "gold.parcel_real_transaction")
@@ -874,8 +810,8 @@ fn a_partition_past_the_file_size_is_staged_as_consecutive_key_ranges_each_sorte
         .collect();
     for pnu in &keys {
         connection.execute(
-            "INSERT INTO appended (pnu, real_transaction_json, transaction_total, row_digest, source_snapshot_id, \
-             published_at_utc, version_seq, change) VALUES (?, repeat('x', 100), 1, 'd', 's', 't', 2, 'added')",
+            "INSERT INTO appended (pnu, real_transaction_json, transaction_total, source_snapshot_id, \
+             published_at_utc, version_seq, change) VALUES (?, repeat('x', 100), 1, 's', 't', 2, 'added')",
             foundation_publisher_silver::duckdb::params![pnu],
         )?;
     }
@@ -886,7 +822,7 @@ fn a_partition_past_the_file_size_is_staged_as_consecutive_key_ranges_each_sorte
             .query_map([], |row| row.get::<_, String>(0))?
             .collect::<Result<Vec<_>, _>>()?)
     };
-    // A row is 124 bytes of column text: at most eight keys a range of 1,000.
+    // A row is 123 bytes of column text: at most eight keys a range of 1,000.
     let files = stage_in_ranges(&stage, &shape, "run", versions, 1_000)?;
     let names: Vec<&str> = files.iter().map(|file| file.name.as_str()).collect();
     assert_eq!(
@@ -967,69 +903,5 @@ fn keys_out_of_order_or_twice_are_not_cut_into_ranges() -> anyhow::Result<()> {
         };
         assert!(refused.to_string().contains("out of order"), "{refused}");
     }
-    Ok(())
-}
-
-/// A column worked out for the appended rows alone: a parcel that stands keeps its value, one the
-/// head does not hold gets one though nothing of it moved, and one under another rule is worked out
-/// again without its digest moving.
-#[test]
-fn a_column_of_the_appended_rows_is_worked_out_for_them_alone() -> anyhow::Result<()> {
-    let versions = industrial_complex_lakehouse_contracts()
-        .iter()
-        .find(|contract| contract.table_name == "gold.parcel_marker")
-        .context("the marker points' versions table")?;
-    let connection = foundation_publisher_silver::duckdb::Connection::open_in_memory()?;
-    let columns = "place_id VARCHAR, marker_lon DOUBLE, marker_rule VARCHAR, row_digest VARCHAR";
-    connection.execute_batch(&format!(
-        "CREATE TABLE built ({columns}, size DOUBLE); \
-         INSERT INTO built VALUES ('a', NULL, 'r2', '01', 1), ('b', NULL, 'r2', '02', 2), \
-           ('c', NULL, 'r2', '03', 3), ('d', NULL, 'r2', '04', 4); \
-         CREATE TABLE current_rows ({columns}); \
-         INSERT INTO current_rows VALUES ('a', 7, 'r2', '01'), ('b', 7, 'r1', '02'), \
-           ('c', 7, 'r2', '99');"
-    ))?;
-    let commit = Commit {
-        table: versions.table_name,
-        versions,
-        content_columns: vec!["place_id", "marker_lon", "marker_rule", "row_digest"],
-        head: None,
-        base: None,
-        version_seq: 2,
-        source_snapshot_id: "s2".to_owned(),
-        published_at_utc: "t2".to_owned(),
-        appended_columns: Some(AppendedColumns {
-            rule: "marker_rule",
-            values: &[("marker_lon", "b.size * 10")],
-        }),
-    };
-    connection.execute_batch(&appended_sql(&commit)?)?;
-    let appended = connection
-        .prepare("SELECT place_id, change, marker_lon, row_digest FROM appended ORDER BY place_id")?
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, f64>(2)?,
-                row.get::<_, String>(3)?,
-            ))
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    let row = |place: &str, change: &str, value: f64, digest: &str| {
-        (
-            place.to_owned(),
-            change.to_owned(),
-            value,
-            digest.to_owned(),
-        )
-    };
-    assert_eq!(
-        appended,
-        [
-            row("b", "changed", 20.0, "02"),
-            row("c", "changed", 30.0, "03"),
-            row("d", "added", 40.0, "04"),
-        ]
-    );
     Ok(())
 }

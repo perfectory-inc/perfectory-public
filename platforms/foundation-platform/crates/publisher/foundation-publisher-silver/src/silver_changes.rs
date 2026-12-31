@@ -5,18 +5,11 @@
 //! `DuckDB` stages share it here.
 
 use anyhow::{ensure, Context};
-use lakehouse_domain::{lakehouse::REMOVED_MARKER, LakehouseRowVersions, LakehouseTableContract};
+use lakehouse_domain::{
+    lakehouse::REMOVED_MARKER, LakehouseRowVersions, LakehouseTableContract, LOAD_STAMPS,
+};
 
 use crate::duckdb_parquet_stage::{with_contract_columns, DuckDbParquetStage};
-
-/// Columns a load writes, not the source: never compared. The table's removal column is one too
-/// ([`is_load_column`]).
-pub const LOAD_COLUMNS: [&str; 4] = [
-    "source_record_id",
-    "source_line_number",
-    "source_snapshot_id",
-    "ingested_at_utc",
-];
 
 /// The table's removal column, as its contract's `current_row_latest.removal_column` names it:
 /// `None` for a table that keeps no removal markers.
@@ -32,10 +25,10 @@ pub fn removal_column(contract: &LakehouseTableContract) -> Option<&'static str>
         .and_then(|latest| latest.removal_column)
 }
 
-/// Whether the load writes `column` of the table: one of [`LOAD_COLUMNS`] or its removal column.
+/// Whether the load writes `column` of the table, not the source: one of [`LOAD_STAMPS`] or its removal column.
 #[must_use]
 pub fn is_load_column(contract: &LakehouseTableContract, column: &str) -> bool {
-    LOAD_COLUMNS.contains(&column) || removal_column(contract) == Some(column)
+    LOAD_STAMPS.contains(&column) || removal_column(contract) == Some(column)
 }
 
 /// A predicate over the table's columns that holds on a removal marker; `FALSE` for a table that
@@ -46,20 +39,6 @@ pub fn removed(contract: &LakehouseTableContract) -> String {
         || "FALSE".to_owned(),
         |column| format!("{column} = '{REMOVED}'"),
     )
-}
-
-/// Columns of a row that follow from its others and cost too much to work out for every row a run
-/// reads.
-///
-/// `built` holds them as null and the diff fills them in on the rows it appends: a new or changed
-/// row, and one whose `rule` is not the build's. An unchanged row keeps what the head holds. They
-/// are no part of the row's digest.
-#[derive(Clone, Copy, Debug)]
-pub struct AppendedColumns {
-    /// The column of the rule they were worked out by, which `built` holds on every row.
-    pub rule: &'static str,
-    /// Each column, and its SQL over the row `b` of `built`.
-    pub values: &'static [(&'static str, &'static str)],
 }
 
 const CHANGED_SQL: &str = include_str!("silver_changes/changed.sql");
@@ -90,25 +69,6 @@ pub fn table_key(contract: &LakehouseTableContract) -> anyhow::Result<Vec<&'stat
         .with_context(|| format!("{} keeps no versions per key", contract.table_name))?
         .key
         .to_vec())
-}
-
-/// Every column but the key, the load's own and those the contract names as `not_content`: what a change is.
-///
-/// # Errors
-/// Refuses a table that keeps no versions per key.
-pub fn content_columns(contract: &LakehouseTableContract) -> anyhow::Result<Vec<&'static str>> {
-    let key = table_key(contract)?;
-    let not_content = contract
-        .current_row_latest()
-        .map_or(&[][..], |latest| latest.not_content);
-    Ok(contract
-        .columns
-        .iter()
-        .map(|column| column.name)
-        .filter(|name| {
-            !key.contains(name) && !is_load_column(contract, name) && !not_content.contains(name)
-        })
-        .collect())
 }
 
 /// `c.x IS NOT DISTINCT FROM s.x AND …`.
@@ -269,11 +229,7 @@ pub(crate) fn changed_editions_of(
         .iter()
         .map(|column| column.name)
         .collect::<Vec<_>>();
-    let content = columns
-        .iter()
-        .copied()
-        .filter(|name| !per.contains(name) && !is_load_column(contract, name))
-        .collect::<Vec<_>>();
+    let content = contract.content_columns();
     let group = same(per);
     let current = match table {
         // `table` is read inside a subquery: named at its pinned head with a clause after it, it takes no alias.
@@ -503,7 +459,7 @@ fn removal_changes_in(
                 )
                 .replace("{key}", &key.join(", "))
                 .replace("{key_matches}", &same(&key))
-                .replace("{content_matches}", &same(&content_columns(contract)?))
+                .replace("{content_matches}", &same(&contract.content_columns()))
                 .replace("{complete}", if complete { "true" } else { "false" })
                 .replace("{columns}", &columns.join(", "))
                 .replace("{marker_columns}", &markers),

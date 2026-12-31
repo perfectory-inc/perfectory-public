@@ -252,7 +252,7 @@
       "id": "gold_administrative_boundary_versions_build",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "The served administrative boundaries as a table of appended row versions (W135; publisher build-administrative-boundary-versions through run-gold-versions): gold.administrative_boundary, the newest 읍면동 boundary round with every applied admin edit of silver.map_edit_ledger (map_edit_fold_stage), computed whole by DuckDB inside the publisher on the shared Gold versions driver and appended as the units whose row_digest changed, its commit recording its pins. Its readers are the admin tile lane and the fold lane's judgment. Nothing to do when the base commit was built from the same pins and code.",
+      "description": "The served administrative boundaries as a table of appended row versions (W135; publisher build-administrative-boundary-versions through run-gold-versions): gold.administrative_boundary, the newest 읍면동 boundary round with every applied admin edit of silver.map_edit_ledger (map_edit_fold_stage), computed whole by DuckDB inside the publisher on the shared Gold versions driver and appended as the units whose content changed, its commit recording its pins. Its readers are the admin tile lane and the fold lane's judgment. Nothing to do when the base commit was built from the same pins and code.",
       "pipeline_graph_edges": [
         "silver-administrative-boundary-to-gold-administrative-boundary",
         "silver-map-edit-ledger-to-gold-administrative-boundary",

@@ -8010,11 +8010,6 @@
           "required": false
         },
         {
-          "name": "row_digest",
-          "logical_type": "string",
-          "required": true
-        },
-        {
           "name": "version_seq",
           "logical_type": "long",
           "required": true
@@ -8036,8 +8031,7 @@
         "of the current rows: geometry_srid = 5186",
         "of the current rows: one row per complex_id",
         "of the current rows: origin is source or edit",
-        "of the current rows: geometry_checksum_sha256 is 64 lowercase hex",
-        "of the current rows: row_digest contains content only"
+        "of the current rows: geometry_checksum_sha256 is 64 lowercase hex"
       ],
       "load": {
         "unit": "derived"
@@ -8145,11 +8139,6 @@
           "required": true
         },
         {
-          "name": "row_digest",
-          "logical_type": "string",
-          "required": true
-        },
-        {
           "name": "version_seq",
           "logical_type": "long",
           "required": true
@@ -8253,11 +8242,6 @@
           "required": true
         },
         {
-          "name": "row_digest",
-          "logical_type": "string",
-          "required": true
-        },
-        {
           "name": "version_seq",
           "logical_type": "long",
           "required": true
@@ -8328,16 +8312,6 @@
           "name": "marker_lat",
           "logical_type": "double",
           "required": false
-        },
-        {
-          "name": "marker_rule",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "row_digest",
-          "logical_type": "string",
-          "required": true
         },
         {
           "name": "source_snapshot_id",
@@ -8460,11 +8434,6 @@
           "required": true
         },
         {
-          "name": "row_digest",
-          "logical_type": "string",
-          "required": true
-        },
-        {
           "name": "version_seq",
           "logical_type": "long",
           "required": true
@@ -8487,8 +8456,7 @@
         "of the current rows: one row per administrative_unit_id",
         "of the current rows: (scope_kind, canonical_code) unique",
         "of the current rows: origin is source or edit",
-        "of the current rows: geometry_checksum_sha256 is 64 lowercase hex",
-        "of the current rows: row_digest contains content only"
+        "of the current rows: geometry_checksum_sha256 is 64 lowercase hex"
       ],
       "load": {
         "unit": "derived"
@@ -8571,11 +8539,6 @@
           "required": true
         },
         {
-          "name": "row_digest",
-          "logical_type": "string",
-          "required": true
-        },
-        {
           "name": "version_seq",
           "logical_type": "long",
           "required": true
@@ -8599,8 +8562,7 @@
         "of the current rows: geometry_srid = 4326",
         "of the current rows: one row per pnu",
         "of the current rows: origin is source or edit",
-        "of the current rows: geometry_checksum_sha256 is 64 lowercase hex",
-        "of the current rows: row_digest contains content only"
+        "of the current rows: geometry_checksum_sha256 is 64 lowercase hex"
       ],
       "load": {
         "unit": "derived"
@@ -8823,11 +8785,6 @@
           "required": true
         },
         {
-          "name": "row_digest",
-          "logical_type": "string",
-          "required": true
-        },
-        {
           "name": "version_seq",
           "logical_type": "long",
           "required": true
@@ -8850,8 +8807,7 @@
         "of the current rows: one active row per complex_id",
         "of the current rows: parcel_count is non-negative",
         "of the current rows: iceberg_snapshot_id is present",
-        "of the current rows: published_at_utc is present",
-        "of the current rows: row_digest contains content only"
+        "of the current rows: published_at_utc is present"
       ],
       "load": {
         "unit": "derived"
@@ -14589,11 +14545,6 @@
           "required": true
         },
         {
-          "name": "row_digest",
-          "logical_type": "string",
-          "required": true
-        },
-        {
           "name": "version_seq",
           "logical_type": "long",
           "required": true
@@ -14618,8 +14569,7 @@
         "of the current rows: one row per (unit, scope, place_id)",
         "of the current rows: status is current, historic or redirected",
         "of the current rows: redirect_to is set only for redirected",
-        "of the current rows: last_lon, last_lat and now_at are set only for a parcel that is historic",
-        "of the current rows: row_digest contains content only"
+        "of the current rows: last_lon, last_lat and now_at are set only for a parcel that is historic"
       ],
       "load": {
         "unit": "derived"
@@ -14696,11 +14646,6 @@
           "required": true
         },
         {
-          "name": "row_digest",
-          "logical_type": "string",
-          "required": true
-        },
-        {
           "name": "version_seq",
           "logical_type": "long",
           "required": true
@@ -14724,8 +14669,7 @@
         "(unit, scope, place_id, code, valid_from, version_seq) unique",
         "of the current rows: a code maps to one place_id at any time",
         "of the current rows: valid_to is empty only for the open period",
-        "of the current rows: valid_from is empty only for a number no parcel edition we hold drew",
-        "of the current rows: row_digest contains content only"
+        "of the current rows: valid_from is empty only for a number no parcel edition we hold drew"
       ],
       "load": {
         "unit": "derived"
@@ -14778,11 +14722,6 @@
           "required": true
         },
         {
-          "name": "row_digest",
-          "logical_type": "string",
-          "required": true
-        },
-        {
           "name": "version_seq",
           "logical_type": "long",
           "required": true
@@ -14804,8 +14743,7 @@
         "append_only",
         "(pnu, version_seq) unique",
         "of the current rows: one row per pnu",
-        "of the current rows: place_id is a place whose registry status is current",
-        "of the current rows: row_digest contains content only"
+        "of the current rows: place_id is a place whose registry status is current"
       ],
       "load": {
         "unit": "derived"
@@ -14858,11 +14796,6 @@
           "required": false
         },
         {
-          "name": "row_digest",
-          "logical_type": "string",
-          "required": true
-        },
-        {
           "name": "source_snapshot_id",
           "logical_type": "string",
           "required": true
@@ -14896,7 +14829,6 @@
         "of the current rows: one row per pnu",
         "of the current rows: pnu matches the cadastral grammar",
         "of the current rows: every row has its section",
-        "of the current rows: row_digest contains content only",
         "of the current rows: published_at_utc is present"
       ],
       "load": {

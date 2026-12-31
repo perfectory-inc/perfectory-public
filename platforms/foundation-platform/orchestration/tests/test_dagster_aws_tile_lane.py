@@ -241,14 +241,14 @@ class TheStepsAreTheCommand(unittest.TestCase):
 
     def test_the_inputs_step_s_versions_are_read_from_its_line(self):
         printed = "\n".join(["starting", 'tile-inputs-json {"table":"gold.parcel_boundary","snapshot":"9",'
-                              '"prefixes":{"11":"rows:3;digest_sum:7","26":"rows:1;digest_sum:2"}}',
+                              '"prefixes":{"11":"version:a","26":"version:b"}}',
                               "foundation-job-outcome unchanged"])
         done = mock.Mock(returncode=0, stdout=printed)
         logged = []
         with mock.patch.object(self.tile_lane.subprocess, "run", return_value=done):
             report = self.tile_lane.plain_launch(logged.append, {})(["publisher", "run-tile-step"], {})
         self.assertEqual((report.outcome, report.failed), ("unchanged", None))
-        self.assertEqual(self.tile_lane.versions(mock.Mock(), report.summary), {"11": "rows:3;digest_sum:7", "26": "rows:1;digest_sum:2"})
+        self.assertEqual(self.tile_lane.versions(mock.Mock(), report.summary), {"11": "version:a", "26": "version:b"})
         self.assertEqual(len(logged), 3)
 
     def test_an_inputs_step_that_reported_no_prefix_fails(self):

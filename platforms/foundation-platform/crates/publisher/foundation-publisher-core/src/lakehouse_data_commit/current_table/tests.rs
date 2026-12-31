@@ -76,7 +76,7 @@ async fn commit(
             code_version: code.to_owned(),
             served_edition: "edition".to_owned(),
         };
-        states.record(sido, code, &from, 1, None);
+        states.record(sido, code, &from, 1, true);
     }
     let table = committer.load(parent.table_name).await?;
     let transaction = Transaction::new(&table);

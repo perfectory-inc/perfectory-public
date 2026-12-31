@@ -17,9 +17,7 @@ use foundation_publisher_core::lakehouse_data_commit::Cells;
 use lakehouse_domain::LakehouseTableContract;
 
 use super::{count, text, texts, FileEntry, PlannedFile};
-use crate::{
-    duckdb_parquet_stage::DuckDbParquetStage, row_account_count::read_cells, silver_changes,
-};
+use crate::{duckdb_parquet_stage::DuckDbParquetStage, row_account_count::read_cells};
 
 /// The relation an object's lines are read into: `(line_number BIGINT, line VARCHAR)`, its non-blank
 /// lines numbered from 1.
@@ -162,13 +160,12 @@ pub struct RelationRows {
 
 /// [`changed_relation`]: the rows of `relation` whose key is new or whose content differs.
 ///
-/// Content is every column but the load's; it differs from the key's current row in `compared_with`, the pass's rows of the table
-/// (the head and what the objects before added, `silver_load_pass::PassRows::current`). An object
+/// The content (`LakehouseTableContract::content_columns`) differs from the key's current row in `compared_with`, the pass's
+/// rows of the table (the head and what the objects before added, `silver_load_pass::PassRows::current`). An object
 /// holds only what it read, so a key it lacks is not removed.
 ///
 /// # Errors
-/// The table keeps no versions per key, its key is not among its compared columns, `relation` is
-/// no plain name, or `DuckDB` fails.
+/// The table keeps no versions per key, `relation` is no plain name, or `DuckDB` fails.
 pub fn changed(
     stage: &DuckDbParquetStage,
     relation: &str,
@@ -182,17 +179,7 @@ pub fn changed(
             contract.table_name
         );
     };
-    let compared = contract
-        .columns
-        .iter()
-        .map(|column| column.name)
-        .filter(|name| !silver_changes::is_load_column(contract, name))
-        .collect::<Vec<_>>();
-    ensure!(
-        latest.key.iter().all(|column| compared.contains(column)),
-        "{}'s key must be among its compared columns",
-        contract.table_name
-    );
+    let compared = [latest.key, &contract.content_columns()].concat();
     let cells = read_cells(stage.connection(), relation)?;
     let key = latest.key.join(", ");
     let same_row = compared

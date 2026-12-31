@@ -1398,7 +1398,7 @@
         "read_prefixes": []
       },
       "gold_parcel_marker_versions_build": {
-        "$comment": "the parcels' marker points (gold.parcel_marker), a row a place with the digest of the boundary its point is of, a lane of its own so that building it commits nothing to gold.parcel_boundary. A point is worked out only for a place the table does not hold or whose boundary moved. xlarge: every served parcel's shape read a 시도 at a time, as the parcel boundary's build, not measured.",
+        "$comment": "the parcels' marker points (gold.parcel_marker), a row a place, worked out of gold.parcel_boundary's rows, a lane of its own so that building it commits nothing to that table. xlarge: every served parcel's shape read a 시도 at a time, as the parcel boundary's build, not measured.",
         "role": "gold-parcel-marker-versions",
         "command": "run-gold-versions",
         "size": "xlarge",

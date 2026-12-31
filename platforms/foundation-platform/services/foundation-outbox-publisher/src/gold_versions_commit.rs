@@ -17,10 +17,9 @@ use foundation_publisher_core::{acceptance_gates, pipes};
 use foundation_publisher_silver::duckdb::Connection;
 use foundation_publisher_silver::duckdb_parquet_stage::{DuckDbParquetStage, STAGED_FILE_BYTES};
 use foundation_publisher_silver::row_account_count::rows_by_group;
-use foundation_publisher_silver::silver_changes::AppendedColumns;
 use lakehouse_domain::{
-    LakehouseError, LakehouseTableContract, GOLD_VERSIONS_PNU_PARTITION, PLACE_ID_COLUMN,
-    PLACE_UNIT_COLUMN,
+    LakehouseError, LakehouseTableContract, GOLD_VERSIONS_PNU_PARTITION,
+    GOLD_VERSIONS_REMOVAL_COLUMN, GOLD_VERSION_SEQ_COLUMN, PLACE_ID_COLUMN, PLACE_UNIT_COLUMN,
 };
 use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary};
 use serde_json::{json, Value};
@@ -36,12 +35,12 @@ pub(crate) use foundation_publisher_core::partition_states::{
 pub(crate) use head::{version_at, Head};
 /// The current rows after the commit.
 pub(crate) const CURRENT_RECORDS_PROPERTY: &str = "foundation.current-records";
-/// The input pins, as `gold_rebuild.pins_property_value` writes them.
+/// The input pins, as [`pins_property`] writes them.
 pub(crate) const SOURCE_SNAPSHOTS_PROPERTY: &str = "foundation.source-iceberg-snapshots";
 /// The current tables the build read beside its inputs ([`current_pins`]), as [`pins_property`]
 /// writes them: a partial run reads its base side there.
 pub(crate) const CURRENT_SNAPSHOTS_PROPERTY: &str = "foundation.current-snapshots";
-/// The producer's code version (`gold_code_version.PROPERTY`).
+/// The producer's code version.
 pub(crate) const CODE_VERSION_PROPERTY: &str = "foundation.build-source-sha256";
 /// Where a lane's run gives its code version (`collect_lane.CODE_VERSION_ENV`).
 pub(crate) const CODE_VERSION_ENV: &str = foundation_shared_kernel::settings::names::CODE_VERSION;
@@ -58,11 +57,9 @@ pub(crate) fn code_version() -> anyhow::Result<String> {
         CODE_VERSION_ENV,
     )?)
 }
-/// The served parcel edition the rows were built from (`gold_rebuild.SERVED_EDITION_PROPERTY`).
+/// The served parcel edition the rows were built from.
 pub(crate) const SERVED_EDITION_PROPERTY: &str = "foundation.served-parcel-edition";
-/// The current rows' fingerprint (`gold_fingerprint.PROPERTY`).
-pub(crate) const FINGERPRINT_PROPERTY: &str = "foundation.content-fingerprint";
-/// The keys this commit appended (`gold_incremental.KEYS_CHANGED_PROPERTY`).
+/// The keys this commit appended.
 pub(crate) const KEYS_CHANGED_PROPERTY: &str =
     foundation_publisher_core::lakehouse_data_commit::KEYS_CHANGED_PROPERTY;
 /// Whether a commit's keys were found by building every PNU (`full`: a first build, a moved code
@@ -79,13 +76,10 @@ pub(crate) const fn build_scope(whole: bool) -> &'static str {
         "partial"
     }
 }
-/// The tag on the commit the next run plans from (`gold_incremental.BUILD_TAG`).
+/// The tag on the commit the next run plans from.
 pub(crate) const BUILD_TAG: &str = "foundation-gold-build";
-/// The tag that keeps, on each input, the snapshot the table was last built from
-/// (`gold_incremental.INPUT_TAG_PREFIX`).
+/// The tag that keeps, on each input, the snapshot the table was last built from.
 pub(crate) const INPUT_TAG_PREFIX: &str = "foundation-gold-input-";
-/// `gold_fingerprint.HEX_DIGITS`.
-const FINGERPRINT_HEX_DIGITS: usize = 15;
 
 /// The commit the next run plans from: the newest in `main`'s ancestry that records the version
 /// sequence; only compactions follow it.
@@ -106,8 +100,6 @@ pub(crate) struct Base {
     pub served_edition: Option<String>,
     /// The current rows after it.
     pub current_records: u64,
-    /// The fingerprint of the current rows after it: (rows, digest sum).
-    pub fingerprint: (u64, u128),
 }
 
 impl Base {
@@ -121,19 +113,6 @@ impl Base {
                 && Some(&from.served_edition) == self.served_edition.as_ref()
         })
     }
-}
-
-/// `rows:<count>;digest_sum:<sum>`.
-fn parse_fingerprint(text: &str) -> anyhow::Result<(u64, u128)> {
-    let (rows, sum) = text
-        .strip_prefix("rows:")
-        .and_then(|rest| rest.split_once(";digest_sum:"))
-        .with_context(|| format!("{text:?} is not a content fingerprint"))?;
-    Ok((rows.parse()?, sum.parse()?))
-}
-
-pub(crate) fn fingerprint_text((rows, sum): (u64, u128)) -> String {
-    format!("rows:{rows};digest_sum:{sum}")
 }
 
 /// The base of `history` (`main`'s lineage, newest first), or `None` for a table with no row yet.
@@ -167,7 +146,6 @@ pub(crate) fn base(history: &[IcebergSnapshotSummary]) -> anyhow::Result<Option<
             code_version: required(CODE_VERSION_PROPERTY)?.clone(),
             served_edition: summary.get(SERVED_EDITION_PROPERTY).cloned(),
             current_records: required(CURRENT_RECORDS_PROPERTY)?.parse()?,
-            fingerprint: parse_fingerprint(required(FINGERPRINT_PROPERTY)?)?,
         }));
     }
     let rows = history
@@ -222,7 +200,7 @@ pub(crate) fn data_version(from: &BuiltFrom) -> String {
 }
 
 /// The pins as the summary property holds them: a JSON object of table to snapshot id text,
-/// sorted, without spaces (`gold_rebuild.pins_property_value`).
+/// sorted, without spaces.
 pub(crate) fn pins_property(pins: &BTreeMap<String, i64>) -> anyhow::Result<String> {
     Ok(serde_json::to_string(
         &pins
@@ -298,8 +276,6 @@ impl Diff {
 pub(crate) struct Commit<'a> {
     pub table: lakehouse_domain::TableName,
     pub versions: &'a LakehouseTableContract,
-    /// The table's columns but the two a commit adds: what `built` holds, in the table's order.
-    pub content_columns: Vec<&'static str>,
     /// `main`'s head the diff reads (`None`: the table has no snapshot).
     pub head: Option<Head>,
     pub base: Option<Base>,
@@ -307,8 +283,6 @@ pub(crate) struct Commit<'a> {
     /// The stamps a removal marker carries (this commit's).
     pub source_snapshot_id: String,
     pub published_at_utc: String,
-    /// The columns worked out only for the rows it appends.
-    pub appended_columns: Option<AppendedColumns>,
 }
 
 impl Commit<'_> {
@@ -322,6 +296,16 @@ impl Commit<'_> {
             .current_row_latest()
             .context("the versions table has no current-row rule")?
             .key)
+    }
+
+    /// What `built` holds, in the table's order: its columns but the two a commit adds.
+    pub(crate) fn built_columns(&self) -> Vec<&'static str> {
+        self.versions
+            .columns
+            .iter()
+            .map(|column| column.name)
+            .filter(|name| ![GOLD_VERSION_SEQ_COLUMN, GOLD_VERSIONS_REMOVAL_COLUMN].contains(name))
+            .collect()
     }
 }
 
@@ -337,12 +321,10 @@ pub(crate) fn diff(
     range: &str,
 ) -> anyhow::Result<Diff> {
     let key = commit.key()?.join(", ");
-    let content = commit.content_columns.join(", ");
+    let columns = commit.built_columns();
     let current = match commit.head {
-        Some(head) => {
-            head.current_rows_sql(connection, commit.versions, &commit.content_columns, range)?
-        }
-        None => format!("SELECT {content} FROM built WHERE FALSE"),
+        Some(head) => head.current_rows_sql(connection, commit.versions, &columns, range)?,
+        None => format!("SELECT {} FROM built WHERE FALSE", columns.join(", ")),
     };
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TABLE current_rows AS {current};"
@@ -411,7 +393,7 @@ pub(crate) fn ended(connection: &Connection, standing: &str) -> anyhow::Result<u
 /// The acceptance gate (`acceptance-gates.contract.json`), the one
 /// bound for every table that carries served sections.
 pub(crate) const COVERAGE_GATE: &str = "served_section_coverage";
-/// A section column holding one of these is empty (`section_coverage.EMPTY_VALUES`).
+/// A section column holding one of these is empty.
 const EMPTY_SECTION_VALUES: &str = "'[]', '{}', 'null', ''";
 /// The whole range, beside its 시도.
 const WHOLE: &str = "all";
@@ -467,8 +449,7 @@ fn with_whole(coverage: &Coverage) -> Coverage {
     out
 }
 
-/// Every (section, region) whose PNU count fell by more than the bound, as readable lines
-/// (`section_coverage.breaches` of a kind table, whose rows are its PNUs).
+/// Every (section, region) whose PNU count fell by more than the bound, as readable lines.
 pub(crate) fn coverage_breaches(
     served: &Coverage,
     built: &Coverage,
@@ -517,15 +498,14 @@ fn coverage_of(
 }
 
 /// Refuses, before anything is appended, a build whose served sections lost a 시도's coverage
-/// against the head's current rows over the same recomputed range: on 2026-10-16 a
-/// panel lost one 시도's section with every row still present. The sections are the content
-/// columns that hold documents (`*_json`); a 시도 outside the range is unchanged by this commit.
+/// against the head's current rows over the same recomputed range: a table can lose one 시도's
+/// section with every row still present. The sections are the columns that hold documents
+/// (`*_json`); a 시도 outside the range is unchanged by this commit.
 /// The verdict is reported as the table's check of the gate (`pipes::gate_verdict`).
 fn assert_coverage(connection: &Connection, commit: &Commit<'_>) -> anyhow::Result<()> {
     let sections: Vec<&str> = commit
-        .content_columns
-        .iter()
-        .copied()
+        .built_columns()
+        .into_iter()
         .filter(|column| column.ends_with("_json"))
         .collect();
     // The sections are a parcel's: a table whose key does not start with its place serves no parcel a section.
@@ -567,62 +547,14 @@ fn assert_coverage(connection: &Connection, commit: &Commit<'_>) -> anyhow::Resu
     Ok(())
 }
 
-/// The digest sums one range's diff moves: what its appended rows add and the head rows they hide.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) struct Digests {
-    pub added: u128,
-    pub hidden: u128,
-}
-
-impl std::ops::AddAssign for Digests {
-    fn add_assign(&mut self, other: Self) {
-        self.added += other.added;
-        self.hidden += other.hidden;
-    }
-}
-
-/// The digest sums of the range [`diff`] last left in `appended` and `current_rows`.
-pub(crate) fn digests(connection: &Connection, commit: &Commit<'_>) -> anyhow::Result<Digests> {
-    let key = commit.key()?.join(", ");
-    let number =
-        format!("CAST(('0x' || substr(row_digest, 1, {FINGERPRINT_HEX_DIGITS})) AS HUGEINT)");
-    let sum = |sql: &str| -> anyhow::Result<u128> {
-        let value: String = connection.query_row(sql, [], |row| row.get(0))?;
-        Ok(value.parse()?)
-    };
-    Ok(Digests {
-        added: sum(&format!(
-            "SELECT CAST(coalesce(sum({number}), 0) AS VARCHAR) FROM appended WHERE change <> 'removed'"
-        ))?,
-        hidden: sum(&format!(
-            "SELECT CAST(coalesce(sum({number}), 0) AS VARCHAR) FROM current_rows \
-             SEMI JOIN (SELECT {key} FROM appended) USING ({key})"
-        ))?,
-    })
-}
-
-/// The fingerprint and the current rows after the commit, from the base's, the diff of every range
-/// and their summed [`Digests`] (the fingerprint sums, so it is updated by adding
-/// and subtracting).
-pub(crate) fn after_digests(
-    commit: &Commit<'_>,
-    diff: &Diff,
-    digests: Digests,
-) -> anyhow::Result<((u64, u128), u64)> {
-    let (rows, total, current) = commit.base.as_ref().map_or((0, 0, 0), |base| {
-        (base.fingerprint.0, base.fingerprint.1, base.current_records)
-    });
-    ensure!(
-        rows == current,
-        "the base records {current} current rows and a fingerprint of {rows}"
-    );
-    let rows = (rows + diff.added)
+/// The current rows after a commit on `base` whose diffs add up to `diff`.
+///
+/// # Errors
+/// The diff removes more keys than the table holds.
+pub(crate) fn rows_after(base: Option<&Base>, diff: &Diff) -> anyhow::Result<u64> {
+    (base.map_or(0, |base| base.current_records) + diff.added)
         .checked_sub(diff.removed)
-        .context("the commit removes more keys than the table holds")?;
-    let total = (total + digests.added)
-        .checked_sub(digests.hidden)
-        .context("the commit hides digests the base fingerprint does not hold")?;
-    Ok(((rows, total), rows))
+        .context("the commit removes more keys than the table holds")
 }
 
 /// The SQL a partition entry of a versions table splits rows by: the 시도 of a table keyed by PNU

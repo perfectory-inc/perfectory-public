@@ -58,7 +58,7 @@ fn built(connection: &Connection) -> anyhow::Result<Vec<[String; 5]>> {
 }
 
 #[test]
-fn the_built_rows_are_the_places_shapes_and_the_digest_is_the_sql_s() -> anyhow::Result<()> {
+fn the_built_rows_are_the_places_shapes() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
     inputs(&connection)?;
     let load = |range: &str| {
@@ -117,12 +117,11 @@ fn the_built_rows_are_the_places_shapes_and_the_digest_is_the_sql_s() -> anyhow:
             ],
         ]
     );
-    let (digest, through): (String, i64) = connection.query_row(
-        "SELECT row_digest, edits_through_change_seq FROM built WHERE place_id = 'pl-3'",
+    let through: i64 = connection.query_row(
+        "SELECT edits_through_change_seq FROM built WHERE place_id = 'pl-3'",
         [],
-        |row| Ok((row.get(0)?, row.get(1)?)),
+        |row| row.get(0),
     )?;
-    assert_eq!(digest, row_digest("9999920300100010000", "cc", "source"));
     assert_eq!(through, 0);
     // A partial run builds the places it names and no other.
     connection.execute_batch(

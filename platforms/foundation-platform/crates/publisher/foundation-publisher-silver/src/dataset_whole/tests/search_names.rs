@@ -1,12 +1,12 @@
 //! Each source's names: a complex and the words said for it, every 법정동 level with its centre (a 리 takes its
 //! 읍면동's, a 시도 and a 시군구 that of the 읍면동 nearest its middle) and its former names, where the map goes for a
 //! complex without a boundary, one row a company at a place, or as its register writes it where no place holds its
-//! number, a road once in its 시군구, the 초성, and a digest that ignores the build's stamps.
+//! number, a road once in its 시군구, the 초성, and content that is the same whatever the build stamps.
 
 use duckdb::Connection;
 
-use super::{digests, empty_inputs, fill, folder, STAMP};
-use crate::{input_source::Source, place_door::test_places};
+use super::{empty_inputs, fill, folder, STAMP};
+use crate::{input_source::Source, place_door::test_places, whole_table_stage::content_for_test};
 
 const FOLDER: &str = "national/search-names";
 
@@ -157,12 +157,13 @@ fn every_source_gives_its_names() -> anyhow::Result<()> {
 }
 
 #[test]
-fn the_digest_ignores_the_stamps() -> anyhow::Result<()> {
+fn a_later_build_of_the_same_rows_changes_no_content() -> anyhow::Result<()> {
+    let dataset = folder(FOLDER)?;
     let connection = loaded("", "")?;
     build(&connection, "1/2/3/4/5/6/7/8/9", STAMP)?;
-    let first = digests(&connection, "name_id")?;
+    let first = content_for_test(&connection, dataset.contract)?;
     build(&connection, "9/8/7/6/5/4/3/2/1", "2099-02-03T04:05:06Z")?;
-    assert_eq!(digests(&connection, "name_id")?, first);
+    assert_eq!(content_for_test(&connection, dataset.contract)?, first);
     Ok(())
 }
 

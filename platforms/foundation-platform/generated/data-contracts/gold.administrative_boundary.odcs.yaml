@@ -70,10 +70,6 @@ schema:
         physicalType: "timestamp"
         logicalType: "timestamp"
         required: true
-      - name: "row_digest"
-        physicalType: "string"
-        logicalType: "string"
-        required: true
       - name: "version_seq"
         physicalType: "long"
         logicalType: "integer"
@@ -97,8 +93,6 @@ schema:
         description: "of the current rows: origin is source or edit"
       - type: "text"
         description: "of the current rows: geometry_checksum_sha256 is 64 lowercase hex"
-      - type: "text"
-        description: "of the current rows: row_digest contains content only"
       - type: "library"
         metric: "duplicateValues"
         arguments:

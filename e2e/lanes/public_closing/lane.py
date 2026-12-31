@@ -53,6 +53,6 @@ def rows():
             "pnu": "9999900000100030000"}],
         "gold.place_number": [{
             "pnu": lot, "place_id": place, "place_unit": "parcel", "release_id": "e2e", "published_at_utc": AT,
-            "row_digest": "0" * 64, "version_seq": 1}
+            "version_seq": 1}
             for lot, place in [*((lot, place) for _, lot, place in CASES.values()), ("9999900000100030000", "e2e-3")]],
     }
