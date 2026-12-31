@@ -1400,7 +1400,7 @@ async fn a_pass_opens_a_members_news_once_and_signing_out_ends_what_they_have_op
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn a_change_rings_the_screens_of_both_sides_and_one_cut_off_reads_again_what_it_missed(
+async fn a_change_rings_the_screens_of_both_sides_and_one_that_missed_some_is_told_which(
 ) -> TestResult {
     run_in_production_database("talk_rings", |admin| async move {
         let talk = Talk::new(admin).await?;
@@ -1477,7 +1477,17 @@ async fn a_change_rings_the_screens_of_both_sides_and_one_cut_off_reads_again_wh
         let mut opened = Screen::of(rig, &stranger, &back("none")).await?;
         opened.hears("again", &json!({})).await?;
 
-        // Written while a screen was cut off, it is read once the screen is open again: it is told to, first.
+        // One that hears for the first time says how long ago it read: nothing changed for the stranger, and one that was
+        // refused for a while is told what changed meanwhile, however late it is. Of too long ago nobody knows.
+        let read = |ms_ago: u32| format!("?read_ms_ago={ms_ago}");
+        let mut opened = Screen::of(rig, &stranger, &read(60_000)).await?;
+        opened.hears("still", &json!({})).await?;
+        let mut opened = Screen::of(rig, &talk.buyer, &read(60_000)).await?;
+        opened.reads(rig, &talk.buyer, &conversation).await?;
+        let mut opened = Screen::of(rig, &talk.buyer, &read(600_000)).await?;
+        opened.hears("again", &json!({})).await?;
+
+        // Written while a screen was cut off, it is told of once the screen is open again.
         let cut = screens.remove(0);
         let missed = talk
             .say(&talk.broker, &conversation, "합성 놓친 글")
