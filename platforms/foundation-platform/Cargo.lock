@@ -2905,6 +2905,7 @@ dependencies = [
  "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "service-shell",
  "tempfile",
  "tokio",
  "tower",
