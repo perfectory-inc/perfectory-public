@@ -9,10 +9,12 @@ mod catalog;
 mod data_catalog;
 mod door;
 mod lineage_review;
+mod staff_accounts;
 
 pub use catalog::catalog_openapi_document;
 pub use data_catalog::data_catalog_openapi_document;
 pub use lineage_review::lineage_review_openapi_document;
+pub use staff_accounts::staff_accounts_openapi_document;
 
 /// What a handler answers, or the refusal.
 type Answer<T> = Result<T, Problem>;
@@ -35,6 +37,7 @@ fn api() -> Api<AppState> {
     catalog::api()
         .beside(lineage_review::api())
         .beside(data_catalog::api())
+        .beside(staff_accounts::api())
 }
 
 /// The service, its callers known by `identities`.

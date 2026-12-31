@@ -135,15 +135,10 @@ DAGSTER_INPUTS = (DAGSTER_DOCKERFILE, "orchestration/deploy/requirements-aws.txt
                   "orchestration/deploy/dagster.yaml", "orchestration/deploy/workspace.yaml", "config/rds-ca.crt")
 # The release's compose image that carries the migrator (foundation-release-build.py compose_builds).
 RUNTIME_IMAGE = "foundation-platform-runtime"
-# The identity runtime (identity-api, its migrator and provisioner; platforms/identity-platform/docker-compose.yml, not a
-# release image). Every service image starts with no network and refuses, by the name of the setting it lacks, before
-# anything is pushed.
-IDENTITY_COMPOSE = "../identity-platform/docker-compose.yml"
-IDENTITY_SERVICE = "identity-api"
+# Every service image starts with no network and refuses, by the name of the setting it lacks, before anything is pushed.
 SERVICE_IMAGES = {
     # Each web's instrumentation hook reads its settings at start (web/src/server/settings.ts, apps/web/lib/env.ts).
     "console": ("/usr/local/bin/dawneer-console", "DAWNEER_ZITADEL_ISSUER_URL"),
-    "identity": ("/usr/local/bin/identity-database-migrator", "<IDENTITY_MIGRATOR_DATABASE_URL>"),
     "gongzzang-web": ("/usr/local/bin/gongzzang-web", "Invalid environment variables"),
 }
 # The webs' images, the staff console and Gongzzang (the platform account runs both), relative to the platform tree.
@@ -239,22 +234,9 @@ def changed_since(base: str | None) -> set[str] | None:
     return change_scope.git_changed_paths(ROOT, base, "HEAD")
 
 
-def identity_build() -> tuple[str, str, str, dict]:
-    """(name, dockerfile, context, build arguments) of the identity runtime, relative to the platform tree, as
-    foundation-release-build.py compose_builds reads a compose file."""
-    import yaml
-
-    compose = PLATFORM_TREE / IDENTITY_COMPOSE
-    service = yaml.safe_load(compose.read_text(encoding="utf-8"))["services"][IDENTITY_SERVICE]
-    build = service["build"] if isinstance(service["build"], dict) else {"context": service["build"]}
-    context = posixpath.normpath(posixpath.join(posixpath.dirname(IDENTITY_COMPOSE), build.get("context", ".")))
-    dockerfile = posixpath.join(context, build.get("dockerfile", "Dockerfile"))
-    return service["image"].split(":")[0], dockerfile, context, {}
-
-
 def service_builds() -> dict[str, tuple]:
     """The record name of each service image -> its (name, dockerfile, context, build arguments)."""
-    return {"identity": identity_build(), **WEB_BUILDS, CONFIG_IMAGE: CONFIG_BUILD}
+    return {**WEB_BUILDS, CONFIG_IMAGE: CONFIG_BUILD}
 
 
 def image_inputs(publisher: tuple, runtime: tuple, services: dict | None = None) -> dict[str, list[str]]:

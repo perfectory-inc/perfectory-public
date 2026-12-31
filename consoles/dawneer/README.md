@@ -41,7 +41,7 @@ last_reviewed: 2026-12-26
 | 무엇 | 어디 |
 |---|---|
 | 이미지 | `Dockerfile`(짓는 자리는 저장소 맨 위: 화면이 `packages/` 와 맨 위 잠금 파일을 읽는다). CI 가 서명한 릴리스에 든다 |
-| 컨테이너 | AWS 직원 작업(`platforms/foundation-platform/infra/aws/staff.tf`)의 `console`. 같은 작업의 foundation-api·identity-api 를 루프백으로 부르고, 같은 작업의 cloudflared 가 콘솔 터널에 붙는다 |
+| 컨테이너 | AWS 직원 작업(`platforms/foundation-platform/infra/aws/staff.tf`)의 `console`. 같은 작업의 foundation-api 를 루프백으로 부르고, 같은 작업의 cloudflared 가 콘솔 터널에 붙는다 |
 | 설정 | `web/src/server/settings.ts` 에 이름과 뜻이 있다. 빠진 것이 있거나 세션 표를 못 열면 그 이름을 적고 멈춘다 |
 | 세션 표 | `packages/web-session/session.sql`. 배포 앞의 `database_bootstrap` 작업이 `dawneer_session` 로그인의 스키마에 만든다 |
 

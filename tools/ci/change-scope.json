@@ -7,13 +7,6 @@
       "release": "the release the host installs, and so whether there is one to install. Its inputs are the Foundation Platform tree and every repository-root file the host's control checkout runs or reads to admit, install and run a release (scripts/deploy, the transport and identity, the pinned verifier, the contracts under tools/), and every repository file a Foundation source names (checked). The AWS apply workflow too: it runs a release's own scripts, so a release older than it applies nothing, and the commit that changes it needs a release of its own. foundation-autodeploy.sh asks the same question of the commits after the release it runs, so a commit outside this scope is neither built nor deployed. Every input of infra-plan but ci.yml itself is an input here (checked): aws-apply applies only a commit whose release is whole, so a stack input outside this scope waited for the next release (the identity configs the platform stack reads).",
       "foundation-base": "A lock, the toolchain or how Foundation CI is wired: any of its jobs may read these."
     },
-    "identity": [
-      "platforms/identity-platform/**",
-      "tools/xtask/**",
-      "scripts/ci/docker-pull.sh",
-      ".cargo/config.toml",
-      "rust-toolchain.toml"
-    ],
     "dawneer": [
       "consoles/dawneer/**",
       "packages/**",
@@ -26,7 +19,7 @@
       "platforms/foundation-platform/generated/openapi/listing.v1.json",
       "platforms/foundation-platform/generated/openapi/member.v1.json",
       "platforms/foundation-platform/generated/openapi/data.v1.json",
-      "platforms/identity-platform/generated/openapi/identity.v1.json",
+      "platforms/foundation-platform/generated/openapi/staff-accounts.v1.json",
       "platforms/foundation-platform/config/audit-events.contract.json",
       "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
       "tools/biome/**"
@@ -91,9 +84,7 @@
       "platforms/foundation-platform/services/package.json",
       "platforms/foundation-platform/services/pnpm-lock.yaml",
       "platforms/foundation-platform/services/pnpm-workspace.yaml",
-      "platforms/identity-platform/config/**",
-      "platforms/identity-platform/infra/compose/*.sql",
-      "platforms/identity-platform/infra/zitadel/actions/principal-kind.js",
+      "platforms/identity-platform/**",
       "scripts/ci/lakekeeper-canary.py",
       "scripts/deploy/aws-release-images.py",
       "scripts/deploy/aws-stack.py",
@@ -102,22 +93,17 @@
       "tools/technology-versions.contract.json"
     ],
     "release": [
-      "platforms/identity-platform/infra/compose/*.sql",
-      "platforms/identity-platform/config/**",
+      "platforms/identity-platform/**",
       "scripts/ci/lakekeeper-canary.py",
-      "platforms/identity-platform/migrations/**",
       "consoles/dawneer/Dockerfile",
       "consoles/dawneer/Dockerfile.dockerignore",
       "products/gongzzang/apps/web/Dockerfile",
       "products/gongzzang/apps/web/Dockerfile.dockerignore",
-      "platforms/identity-platform/services/identity-api/Dockerfile",
-      "platforms/identity-platform/docker-compose.yml",
       "platforms/foundation-platform/**",
       "products/gongzzang/apps/web/lib/map/zoning-families.ts",
       "products/gongzzang/apps/web/lib/session/db.ts",
       "packages/web-session/session.sql",
       "products/gongzzang/apps/web/db/limits.sql",
-      "platforms/identity-platform/infra/zitadel/actions/principal-kind.js",
       "scripts/ci/install-tofu.sh",
       "platforms/intelligence-platform/config/document-extraction.contract.json",
       "platforms/intelligence-platform/config/ai-node.contract.json",
@@ -137,7 +123,6 @@
       "scripts/catalog/declared_definitions.py",
       "scripts/catalog/definition.v1.schema.json",
       "scripts/ci/aws-role.py",
-      "platforms/identity-platform/generated/openapi/identity.v1.json",
       "consoles/dawneer/web/src/lib/sido-lanes.json"
     ],
     "foundation": [
@@ -156,7 +141,6 @@
       "e2e/**",
       ".github/workflows/audit-events.yml",
       "consoles/dawneer/web/src/server/staff.ts",
-      "platforms/identity-platform/services/identity-api/src/state.rs",
       "scripts/ci/release-push.sh"
     ],
     "foundation-base": [
@@ -238,13 +222,6 @@
         "@gongzzang-web"
       ]
     },
-    "identity": {
-      "workflow": "ci.yml",
-      "paths": [
-        "@identity",
-        "@cargo-tools"
-      ]
-    },
     "dawneer": {
       "workflow": "ci.yml",
       "paths": [
@@ -279,7 +256,6 @@
       "workflow": "foundation-release-build.yml",
       "paths": [
         "@release",
-        "@identity",
         "@dawneer",
         "@gongzzang-web"
       ],
@@ -289,7 +265,6 @@
       "workflow": "foundation-release-build.yml",
       "paths": [
         "@release",
-        "@identity",
         "@dawneer",
         "@gongzzang-web"
       ],
@@ -299,7 +274,6 @@
       "workflow": "foundation-release-build.yml",
       "paths": [
         "@release",
-        "@identity",
         "@dawneer",
         "@gongzzang-web"
       ],
@@ -309,7 +283,6 @@
       "workflow": "foundation-release-build.yml",
       "paths": [
         "@release",
-        "@identity",
         "@dawneer",
         "@gongzzang-web"
       ],

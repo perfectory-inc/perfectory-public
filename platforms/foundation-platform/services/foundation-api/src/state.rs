@@ -15,7 +15,9 @@ use sqlx::PgPool;
 use stewardship_application::LineageStewardshipStore;
 use stewardship_infrastructure::PgLineageStewardshipStore;
 
-use crate::{map_edit_http_store::UnconfiguredMapEditStore, release::Release};
+use crate::{
+    map_edit_http_store::UnconfiguredMapEditStore, release::Release, staff_accounts::StaffAccounts,
+};
 
 /// What every handler has.
 #[derive(Clone)]
@@ -37,6 +39,8 @@ pub struct AppState {
     pub record_operator_action: RecordOperatorAction,
     /// The audit chain of every change to the platform.
     pub audit_events: Arc<dyn AuditEventStore>,
+    /// Who works here and what each may do.
+    pub staff_accounts: Arc<StaffAccounts>,
 }
 
 impl<D> FromRef<Behind<D, Self>> for AppState {
@@ -48,7 +52,7 @@ impl<D> FromRef<Behind<D, Self>> for AppState {
 impl AppState {
     /// The state over `pool`. It refuses every map edit until [`Self::with_map_edit_store`] names where they go; an edit
     /// is pinned to the release the runtime manifest names for its unit.
-    pub fn new(pool: PgPool, release: Release) -> Self {
+    pub fn new(pool: PgPool, release: Release, staff_accounts: Arc<StaffAccounts>) -> Self {
         let catalog_repo = Arc::new(PgCatalogRepository::new(pool.clone()));
         Self {
             release: Arc::new(release),
@@ -65,6 +69,7 @@ impl AppState {
                 PgOperatorActionLedger::new(pool.clone()),
             )),
             audit_events: Arc::new(PgAuditEventStore::new(pool.clone())),
+            staff_accounts,
             pool,
         }
     }
@@ -107,7 +112,7 @@ mod testing {
 
     use super::{
         AppState, Arc, AuditEventStore, LineageStewardshipStore, PgPool, RecordOperatorAction,
-        Release,
+        Release, StaffAccounts,
     };
 
     /// The audit record route tests write to: appends are kept, reads answer nothing.
@@ -157,7 +162,8 @@ mod testing {
         /// The state over a database nobody connects to, its audit events kept in memory.
         pub fn for_test() -> anyhow::Result<Self> {
             let pool = PgPool::connect_lazy("postgres://localhost/synthetic")?;
-            let mut state = Self::new(pool, Release::read(None, None)?);
+            let staff_accounts = StaffAccounts::for_test("http://127.0.0.1:1")?;
+            let mut state = Self::new(pool, Release::read(None, None)?, Arc::new(staff_accounts));
             state.audit_events = Arc::new(MemoryAuditStore::default());
             Ok(state)
         }

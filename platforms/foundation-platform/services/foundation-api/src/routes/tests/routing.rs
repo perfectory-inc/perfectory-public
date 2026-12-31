@@ -2,20 +2,14 @@
 
 use super::*;
 
-/// The code published by the identity platform is the only place a role is made: a door naming one it does not have
-/// would open to nobody.
+/// The login server's configuration is the only place a role is made: a door naming one it does not have would open to
+/// nobody.
 #[test]
 fn the_roles_of_the_doors_are_the_ones_the_project_has() -> anyhow::Result<()> {
     let project: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
         "../../../identity-platform/config/member-applications.v1.json",
     )?)?;
-    let made: BTreeSet<&str> = project["roles"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|role| role["key"].as_str())
-        .collect();
-    assert_eq!(made, BTreeSet::from(super::super::door::ROLES));
+    assert_eq!(project["roles"], serde_json::to_value(crate::roles::ALL)?);
     Ok(())
 }
 

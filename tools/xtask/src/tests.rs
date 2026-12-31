@@ -604,35 +604,6 @@ fn every_live_lane_runs_as_one_serial_cargo_test_process() {
     assert!(checked > 0, "no lane command was checked");
 }
 
-/// A lane's `required_env` has to name what its targets actually read, or
-/// the refusal it promises never fires.
-///
-/// identity's lane required `IDENTITY_TEST_DATABASE_URL`, which no test in
-/// the repository reads, while `live_provisioning` reads
-/// `IDENTITY_PROVISIONER_TEST_DATABASE_URL` and used to `return Ok(())` when
-/// it was absent. So the lane started, ran a test that connected to nothing,
-/// and reported a pass. `--ignored` did select that test, so the
-/// zero-execution check cannot see this variant — only naming the variable
-/// the target really needs closes it.
-#[test]
-fn identity_lane_requires_the_urls_its_targets_actually_read() {
-    let area = AREAS.iter().find(|area| area.slug == "identity").unwrap();
-    let lane = area
-        .live_lanes
-        .iter()
-        .find(|lane| lane.name == "postgres")
-        .expect("identity must declare a postgres live lane");
-
-    assert_eq!(
-        lane.required_env,
-        &[
-            "IDENTITY_ROLE_GRANT_TEST_DATABASE_URL",
-            "IDENTITY_PROVISIONER_TEST_DATABASE_URL",
-        ],
-        "one entry per target, each the variable that target reads"
-    );
-}
-
 /// libtest's own summary is the only evidence that anything ran.
 ///
 /// cargo exits 0 when a filter matches nothing, so the exit code cannot
