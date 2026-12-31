@@ -58,10 +58,10 @@ WITH said AS (
 ), register AS (
   SELECT concat_ws(':', coalesce(place_id, ''), trim(company_name), CASE WHEN place_id IS NULL THEN address END)
            AS factory_id,
-         any_value(place_id) AS place_id, any_value(lot) AS lot,
-         any_value(coalesce(dong, sigungu || '00000')) AS legal_dong_code,
-         any_value(trim(company_name)) AS company_name, any_value(company) AS company, any_value(sigungu) AS sigungu,
-         min(address) AS address, any_value(door) AS door, any_value(dong_names) AS dong_names,
+         any_value(place_id) AS place_id, any_value(trim(company_name)) AS company_name, any_value(company) AS company,
+         -- 등록부는 한 공장을 주소가 다른 여러 줄로 적는다. 돌릴 때마다 같고, 길 이름이 있는 주소가 이기는 max 로 고른다.
+         max(lot) AS lot, max(coalesce(dong, sigungu || '00000')) AS legal_dong_code, max(sigungu) AS sigungu,
+         min(address) AS address, max(door) AS door, max(dong_names) AS dong_names,
          bool_or(coalesce(trim(complex_name), '') <> '') AS in_complex, count(*)::INTEGER AS factory_count
   FROM placed
   WHERE registered AND coalesce(trim(company_name), '') <> ''
