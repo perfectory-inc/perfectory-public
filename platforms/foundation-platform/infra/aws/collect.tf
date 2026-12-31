@@ -22,8 +22,7 @@ locals {
   # The Worker deploys' smoke in CI is one more alias, read-only on the serving monitors' gate samples and nothing else;
   # the edge probe (edge-probe.tf) reads them through it too.
   # The production checks' r2-list is another, read-only on its areas alone (contract checks.r2_list).
-  # A tile lane's tile prefixes (its unit's releases and merges, and the runtime manifest its release writes) are on
-  # the tile derivatives bucket; every other lane has none.
+  # The lane that switches the edition reads the map's lists on the tile derivatives bucket; no other lane reaches it.
   # A by-PNU bake lane may also be minted read-only on the one Basin table its packs still answer from, as the resolver
   # wrote it (basin_reads; infra/aws-lakekeeper/basin.tf); none once Basin is off.
   # Each lane's prefixes, a Silver refresh lane's from its source contract (generated, SSOT item 35).
@@ -38,7 +37,6 @@ locals {
   vendor_lanes = merge({ for id, lane in local.collect.lanes : id => {
     write_prefixes     = [for prefix in local.lane_writes[id] : prefix if !local.in_work_store[prefix] || contains(local.collect.work_store.copied_to_r2, prefix)]
     read_prefixes      = [for prefix in local.lane_prefixes[id].read_prefixes : prefix if !local.in_work_store[prefix]]
-    tile_prefixes      = try(concat(lane.tiles.r2_prefixes, local.tile_lists), [])
     tile_read_prefixes = id == local.collect.serving_edition_lane ? local.tile_lists : []
     basin_reads        = local.basin_on && lane.command == "run-by-pnu-bake"
     } }, {
@@ -68,11 +66,10 @@ locals {
       read_prefixes  = []
     }
   })
-  # A lane's prefixes in the work store's bucket (work.tf): the ones it writes, a tile lane's pieces with them, and the
-  # ones it only reads.
+  # A lane's prefixes in the work store's bucket (work.tf): the ones it writes and the ones it only reads.
   work_bucket = "arn:aws:s3:::${local.contract.collect.work_store.bucket}"
   lane_work = { for id, lane in local.collect.lanes : id => {
-    write = concat([for prefix in local.lane_writes[id] : prefix if local.in_work_store[prefix]], try([lane.tiles.work_prefix], []))
+    write = [for prefix in local.lane_writes[id] : prefix if local.in_work_store[prefix]]
     read  = [for prefix in local.lane_prefixes[id].read_prefixes : prefix if local.in_work_store[prefix] && !contains(local.lane_writes[id], prefix)]
   } }
   # Its callers are infra/aws-ci's role perfectory-ci-cloudflare (the Worker deploy's smoke) and the edge probe's Lambda
@@ -95,7 +92,7 @@ locals {
   basin_on        = contains(["live", "retiring"], try(jsondecode(file("${path.module}/../../config/naming.contract.json")).areas.r2_data_catalog.status, "retired"))
   basin_parameter = "/${local.lakekeeper_name}/basin/served_tables"
   # The database role each lane's runs connect as (the contract's lane `database`, collect_lane.database_url): the
-  # runtime role, the publisher for a lane that publishes tile releases, or the lane's own.
+  # runtime role, the publisher for a lane that reads what tiles were released, or the lane's own.
   lane_database_secrets = {
     runtime        = data.aws_secretsmanager_secret.foundation_runtime.arn
     publisher      = data.aws_secretsmanager_secret.foundation_publisher.arn

@@ -1262,7 +1262,7 @@ class ALaneWithAPlaceInTheWorkStoreGetsIt(unittest.TestCase):
         lanes = platform["collect"]["lanes"]
         store = {"FOUNDATION_PLATFORM_WORK_BUCKET": platform["collect"]["work_store"]["bucket"],
                  "FOUNDATION_PLATFORM_WORK_REGION": platform["region"]}
-        # A handoff between two steps, a by-PNU bake's documents, the closed list, a tile lane's pieces.
+        # A handoff between two steps, a by-PNU bake's documents, the closed list, a tile lane's map.
         for name in ("silver_refresh_land_ownership", "by_pnu_parcel_energy_bake", "public_closing", "parcel_tile_bake"):
             self.assertEqual(collect_lane.work_environment(platform, lanes[name]), store, name)
         self.assertEqual(collect_lane.work_environment(platform, lanes["court_auction_collect"]), {})

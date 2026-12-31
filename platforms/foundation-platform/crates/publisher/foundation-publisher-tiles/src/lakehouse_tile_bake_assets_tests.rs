@@ -1,218 +1,191 @@
-//! The cache's names and the side files the merge reads.
+//! The map of two lanes in one file, and of one edition, against a bucket in memory.
 
+use std::collections::BTreeMap;
+use std::ops::Range;
+use std::sync::Mutex;
+
+use bytes::Bytes;
+use foundation_serving_files::shape::{List, Pointer, EDITION_KEY};
+use foundation_serving_files::write::Held;
+use serde_json::json;
+
+use super::super::pmtiles_feature_ids::tests::{archive, tile, written};
 use super::*;
 
-fn csv(dir: &Path, body: &str) -> anyhow::Result<PathBuf> {
-    let path = dir.join(format!("{}.csv", Uuid::now_v7()));
-    std::fs::write(&path, body)?;
-    Ok(path)
+/// A bucket, whose pointer's version is its bytes.
+#[derive(Default)]
+struct Bucket(Mutex<BTreeMap<String, Bytes>>);
+
+impl Store for &Bucket {
+    async fn get(&self, key: &str) -> anyhow::Result<Bytes> {
+        let there = self.0.lock().unwrap().get(key).cloned();
+        there.with_context(|| format!("no object {key}"))
+    }
+
+    async fn range(&self, key: &str, range: Range<u64>) -> anyhow::Result<Bytes> {
+        let range = usize::try_from(range.start)?..usize::try_from(range.end)?;
+        Ok(self.get(key).await?.slice(range))
+    }
+
+    async fn put(&self, key: &str, bytes: Bytes) -> anyhow::Result<()> {
+        self.0.lock().unwrap().insert(key.to_owned(), bytes);
+        Ok(())
+    }
+
+    async fn put_file(&self, key: &str, path: &Path) -> anyhow::Result<()> {
+        self.put(key, std::fs::read(path)?.into()).await
+    }
+
+    async fn pointer(&self) -> anyhow::Result<Option<(Bytes, String)>> {
+        let there = self.0.lock().unwrap().get(EDITION_KEY).cloned();
+        there
+            .map(|bytes| Ok((bytes.clone(), String::from_utf8(bytes.into())?)))
+            .transpose()
+    }
+
+    async fn move_pointer(&self, bytes: Bytes, _held: Option<&str>) -> anyhow::Result<bool> {
+        self.put(EDITION_KEY, bytes).await?;
+        Ok(true)
+    }
 }
 
-#[test]
-fn a_prefix_names_the_same_archive_while_its_rows_and_recipe_stand_still() -> anyhow::Result<()> {
-    let dir = std::env::temp_dir().join(format!("tile-assets-{}", Uuid::now_v7()));
-    std::fs::create_dir_all(&dir)?;
-    let rows = "id,geometry\n9911,AA\n";
-    let first = partition_key("parcels", "99", &csv(&dir, rows)?, "recipe-1")?;
-    assert_eq!(
-        first,
-        partition_key("parcels", "99", &csv(&dir, rows)?, "recipe-1")?
-    );
-    assert!(first.starts_with("tiles/parcels/partitions/99/") && first.ends_with(".pmtiles"));
-    assert_ne!(
-        first,
-        partition_key("parcels", "99", &csv(&dir, rows)?, "recipe-2")?
-    );
-    assert_ne!(
-        first,
-        partition_key(
-            "parcels",
-            "99",
-            &csv(&dir, "id,geometry\n9912,AA\n")?,
-            "recipe-1"
-        )?
-    );
-    assert!(partition_key("parcels", "9/", &csv(&dir, rows)?, "recipe-1").is_err());
-    assert!(cache_key("../x", "y").is_err());
-    std::fs::remove_dir_all(&dir)?;
-    Ok(())
+/// A layer of the map `map` of these tests, one file and of the numbers' editions.
+fn unit(map: &str, layer: &str) -> anyhow::Result<Unit> {
+    Ok(Unit {
+        map: serde_json::from_value(json!({"zoom": 0, "edition_by": "gold.numbers"}))?,
+        layer: serde_json::from_value(json!({
+            "dataset": map, "source_layer": layer, "feature_id_property": "pnu",
+            "tile_min_zoom": 1, "tile_max_zoom": 1, "render_min_zoom": 1, "render_max_zoom": 1,
+            "feature_filter_properties": {},
+        }))?,
+        maxzoom_detail: None,
+        feature_min_zoom: None,
+        low_zoom_generalization: None,
+    })
 }
 
-#[test]
-fn a_merge_is_named_after_the_partitions_it_holds() -> anyhow::Result<()> {
-    let part = |prefix: &str, key: &str| Partition {
-        prefix: prefix.to_owned(),
-        key: key.to_owned(),
-        rows: 1,
-        baked: false,
-        snapshot: "7".to_owned(),
-        input_version: "rows:1;digest_sum:1".to_owned(),
+fn read_at(numbers: i64) -> Tables {
+    BTreeMap::from([("gold.numbers".to_owned(), numbers)])
+}
+
+/// Lists the archive of the prefix `prefix` of `unit`, whose one tile has the thing `id`.
+async fn bake(
+    writer: &Writer<&Bucket>,
+    unit: &Unit,
+    (prefix, id): (&str, &str),
+    numbers: i64,
+) -> anyhow::Result<()> {
+    let edition = edition(writer, &unit.map, [&read_at(numbers)]).await?;
+    let held = writer
+        .held(&edition, &baked_of(&unit.layer.dataset))
+        .await?;
+    let file = written(&archive(
+        1,
+        1,
+        &[(1, tile(&unit.layer.source_layer, &[id]))],
+    ))?;
+    let baked = Baked {
+        made_of: id.to_owned(),
+        archive: Some(file.path().to_owned()),
+        layer: unit.layer.source_layer.clone(),
+        drawn: unit.layer.drawn.clone(),
+        region: prefix.to_owned(),
+        built: Built {
+            tables: read_at(numbers),
+            ..Built::default()
+        },
     };
-    let one = merged_key("parcels", &[part("11", "a"), part("26", "b")])?;
-    assert_eq!(
-        one,
-        merged_key("parcels", &[part("11", "a"), part("26", "b")])?
-    );
-    assert_ne!(
-        one,
-        merged_key("parcels", &[part("11", "a"), part("26", "c")])?
-    );
-    assert_eq!(
-        sibling(&one, ".evidence.json").strip_suffix(".evidence.json"),
-        one.strip_suffix(".pmtiles")
-    );
+    writer.baked(&held, &baked).await?;
     Ok(())
 }
 
-#[test]
-fn the_id_side_file_reads_back_the_ids_it_wrote() -> anyhow::Result<()> {
-    let ids = ServedIds::from_hashes(vec![id_hash("9911"), id_hash("9912"), u128::MAX])
-        .map_err(|hash| anyhow::anyhow!("{hash}"))?;
-    let back = ServedIds::from_hashes(ids_of(&ids_bytes(&ids))?)
-        .map_err(|hash| anyhow::anyhow!("{hash}"))?;
-    assert_eq!(back.digest(), ids.digest());
-    assert!(ids_of(&[0_u8; 15]).is_err());
-    Ok(())
-}
-
-fn prefix(prefix: &str, rows: usize, snapshot: &str, through: u64) -> (Partition, ServedSummary) {
-    let summary = serde_json::from_value(serde_json::json!({
-        "schema_version": SERVED_SUMMARY,
-        "unit": "parcels",
-        "feature_id_property": "pnu",
-        "geometry_srid": 4326,
-        "canonical_iceberg_snapshot_id": snapshot,
-        "edits_through_change_seq": through,
-        "served_row_count": rows,
-        "status": "ready",
-        "source_snapshot_id": "edition-1",
-        "handoff_parts": [{"path": "part-00000.jsonl", "rows": rows, "sha256": "a".repeat(64)}],
-    }))
-    .expect("a served summary");
-    let partition = Partition {
-        prefix: prefix.to_owned(),
-        key: format!("tiles/parcels/partitions/{prefix}/x.pmtiles"),
-        rows,
-        baked: true,
-        snapshot: snapshot.to_owned(),
-        input_version: format!("rows:{rows};digest_sum:{through}"),
-    };
-    (partition, summary)
-}
-
-fn whole(unit: &str, prefixes: Vec<(Partition, ServedSummary)>) -> anyhow::Result<ServedSummary> {
-    let (partitions, summaries): (Vec<_>, Vec<_>) = prefixes.into_iter().unzip();
-    unit_summary(unit, &partitions, summaries, "9")
-}
-
-#[test]
-fn the_unit_summary_holds_every_prefix_of_one_snapshot() -> anyhow::Result<()> {
-    let one = whole(
-        "parcels",
-        vec![prefix("99", 3, "7", 4), prefix("98", 2, "7", 9)],
-    )?;
-    assert_eq!(one.served_row_count, 5);
-    assert_eq!(one.canonical_iceberg_snapshot_id, "9");
-    assert_eq!(one.edits_through_change_seq, 9);
-    let paths: Vec<_> = one
-        .handoff_parts
+fn head(prefixes: &[(&str, i64)]) -> BTreeMap<String, Tables> {
+    prefixes
         .iter()
-        .map(|part| part.path.clone())
-        .collect();
-    assert_eq!(paths, ["99/part-00000.jsonl", "98/part-00000.jsonl"]);
-    // Each prefix is read at the snapshot its archive was baked from (a prefix the head did not
-    // change keeps its archive); the release names the head.
-    let mixed = whole(
-        "parcels",
-        vec![prefix("99", 3, "7", 4), prefix("98", 2, "8", 4)],
-    )?;
-    assert_eq!(mixed.canonical_iceberg_snapshot_id, "9");
-    assert_eq!(mixed.served_row_count, 5);
-    assert!(whole("admin", vec![prefix("99", 3, "7", 4)]).is_err());
-    let (mut lying, summary) = prefix("99", 3, "7", 4);
-    lying.rows = 4;
-    assert!(whole("parcels", vec![(lying, summary)]).is_err());
-    let (mut other, summary) = prefix("99", 3, "7", 4);
-    other.snapshot = "8".to_owned();
-    assert!(whole("parcels", vec![(other, summary)]).is_err());
-    assert!(whole("parcels", vec![]).is_err());
-    let (bad, _) = prefix("99", 3, "../7", 4);
-    assert!(summary_key(&bad).is_err());
-    Ok(())
+        .map(|(prefix, numbers)| ((*prefix).to_owned(), read_at(*numbers)))
+        .collect()
 }
 
-#[test]
-fn layer_prefixes_make_a_unit_summary_of_every_part_and_no_silver_snapshot() -> anyhow::Result<()> {
-    let layer = |code: &str, rows: usize| -> anyhow::Result<(Partition, ServedSummary)> {
-        let summary = serde_json::from_value(serde_json::json!({
-            "schema_version": SERVED_SUMMARY,
-            "handoff_parts": [{"path": "part-00000.jsonl", "rows": rows, "sha256": "b".repeat(64)}],
-            "unit": "zoning",
-            "feature_id_property": "zone_id",
-            "geometry_srid": 4326,
-            "canonical_iceberg_snapshot_id": "7",
-            "edits_through_change_seq": 0,
-            "served_row_count": rows,
-            "status": "ready",
-        }))?;
-        let partition = Partition {
-            prefix: code.to_owned(),
-            key: format!("tiles/zoning/partitions/{code}/x.pmtiles"),
-            rows,
-            baked: true,
-            snapshot: "7".to_owned(),
-            input_version: format!("rows:{rows};digest_sum:1"),
-        };
-        Ok((partition, summary))
-    };
-    let one = whole("zoning", vec![layer("D124", 3)?, layer("D126", 2)?])?;
-    assert_eq!(one.served_row_count, 5);
-    assert_eq!(one.canonical_iceberg_snapshot_id, "9");
-    let paths: Vec<_> = one
-        .handoff_parts
-        .iter()
-        .map(|part| part.path.as_str())
-        .collect();
-    assert_eq!(paths, ["D124/part-00000.jsonl", "D126/part-00000.jsonl"]);
-    assert!(one.bound_silver_snapshot().is_none());
-    // A layer that names a Silver snapshot is refused: only the parcels bake binds one.
-    let (parcel, mut named) = prefix("D127", 1, "7", 0);
-    named.unit = "zoning".to_owned();
-    named.feature_id_property = "zone_id".to_owned();
-    assert!(whole("zoning", vec![layer("D124", 3)?, (parcel, named)]).is_err());
-    Ok(())
+/// The facts of a dataset's list in the edition of `numbers`: each layer's regions.
+async fn regions(
+    bucket: &Bucket,
+    dataset: &str,
+    numbers: i64,
+) -> anyhow::Result<BTreeMap<String, Vec<String>>> {
+    let (pointer, _) = Store::pointer(&bucket).await?.context("a pointer")?;
+    let pointer: Pointer = serde_json::from_slice(&pointer)?;
+    let name = pointer.list_of(&edition_of(numbers), dataset);
+    let key = foundation_serving_files::shape::list_key(dataset, name.context("a list")?);
+    let list: List = serde_json::from_slice(&Store::get(&bucket, &key).await?)?;
+    let facts = list.facts().iter();
+    Ok(facts
+        .map(|(layer, fact)| (layer.clone(), fact.built.keys().cloned().collect()))
+        .collect())
 }
 
-#[test]
-fn a_merge_takes_only_every_prefix_of_the_head_at_the_head_s_version() {
-    let (eleven, _) = prefix("11", 3, "7", 4);
-    let (twelve, _) = prefix("12", 2, "7", 9);
-    let head = |versions: &[(&str, String)]| Head {
-        snapshot: "9".to_owned(),
-        versions: versions
-            .iter()
-            .map(|(prefix, version)| ((*prefix).to_owned(), version.clone()))
-            .collect(),
-    };
-    let current = head(&[
-        ("11", eleven.input_version.clone()),
-        ("12", twelve.input_version.clone()),
-    ]);
-    assert_eq!(behind(&current, &[eleven.clone(), twelve.clone()]), None);
-    let moved = head(&[
-        ("11", "rows:4;digest_sum:1".to_owned()),
-        ("12", twelve.input_version.clone()),
-    ]);
-    assert!(behind(&moved, &[eleven.clone(), twelve.clone()])
-        .is_some_and(|why| why.starts_with("11: baked at")));
-    let missing = head(&[
-        ("11", eleven.input_version.clone()),
-        ("12", twelve.input_version.clone()),
-    ]);
-    assert!(
-        behind(&missing, std::slice::from_ref(&eleven)).is_some_and(|why| why == "12: not baked")
+fn keys(held: &Held) -> Vec<&str> {
+    held.keys().collect()
+}
+
+#[tokio::test]
+async fn two_lanes_draw_their_layers_into_one_map() -> anyhow::Result<()> {
+    let bucket = Bucket::default();
+    let writer = Writer::new(&bucket, "run1");
+    let (one, other) = (unit("map_two", "one")?, unit("map_two", "other")?);
+    // The first lane makes the map before the second has anything, and the second adds its layer.
+    bake(&writer, &one, ("98", "99999-a"), 7).await?;
+    bake(&writer, &one, ("99", "99999-b"), 7).await?;
+    map_of(&writer, &one, &head(&[("98", 7), ("99", 7)])).await?;
+    bake(&writer, &other, ("all", "99999-c"), 7).await?;
+    map_of(&writer, &other, &head(&[("all", 7)])).await?;
+    let both = regions(&bucket, "map_two", 7).await?;
+    assert_eq!(both["one"], ["98", "99"]);
+    assert_eq!(both["other"], ["all"]);
+
+    // A prefix the head holds no more leaves the map; the other lane's layer stays.
+    map_of(&writer, &one, &head(&[("98", 7)])).await?;
+    let held = writer.held(&edition_of(7), "map_two_baked").await?;
+    assert_eq!(keys(&held), ["one/98", "other/all"]);
+    let left = regions(&bucket, "map_two", 7).await?;
+    assert_eq!(
+        (&left["one"], &left["other"]),
+        (&vec!["98".to_owned()], &vec!["all".to_owned()])
     );
-    let gone = head(&[("11", eleven.input_version.clone())]);
-    assert!(behind(&gone, &[eleven, twelve])
-        .is_some_and(|why| why.contains("12: the head holds no row")));
+
+    // Its edits are laid over the map before until its edition is in service.
+    let drawn = head(&[("98", 7)]);
+    assert!(!is_seen(&writer, &one, &drawn).await?);
+    writer.switch(&edition_of(7), "gold.numbers", 7).await?;
+    assert!(is_seen(&writer, &one, &drawn).await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_map_is_of_one_edition() -> anyhow::Result<()> {
+    let bucket = Bucket::default();
+    let writer = Writer::new(&bucket, "run1");
+    let lands = unit("map_lands", "lands")?;
+    bake(&writer, &lands, ("98", "99999-a"), 7).await?;
+    bake(&writer, &lands, ("99", "99999-b"), 7).await?;
+    for (mixed, why) in [
+        (head(&[("98", 7), ("99", 8)]), "not of one snapshot"),
+        (
+            BTreeMap::from([("98".to_owned(), Tables::new())]),
+            "not of one snapshot",
+        ),
+        (BTreeMap::new(), "holds nothing"),
+        (head(&[("97", 7), ("98", 7)]), "not baked yet"),
+    ] {
+        let refused = map_of(&writer, &lands, &mixed).await;
+        let refused = format!("{:#}", refused.err().context("refused")?);
+        assert!(refused.contains(why), "{refused}");
+    }
+    // A map no register names is of the edition in service.
+    let free = Squares {
+        edition_by: None,
+        ..lands.map
+    };
+    let named = edition(&writer, &free, [&read_at(7)]).await?;
+    assert_eq!(named, writer.in_service().await?);
+    Ok(())
 }

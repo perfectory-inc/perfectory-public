@@ -34,7 +34,7 @@ use crate::shape::{
 mod tests;
 mod tiles;
 
-pub use tiles::{Baked, Squares};
+pub use tiles::{archive_key, Baked, Squares};
 
 /// How many 동 are read, merged and put at a time.
 const TOWNS_AT_ONCE: usize = 8;

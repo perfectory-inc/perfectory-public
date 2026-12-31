@@ -11,7 +11,7 @@
 //! The files of a map are no Parquet but `PMTiles` archives ([`tiles`]), each with the tiles of one square; their lists
 //! and the pointer are the same.
 
-pub mod mvt;
+mod mvt;
 pub mod read;
 pub mod shape;
 #[cfg(test)]

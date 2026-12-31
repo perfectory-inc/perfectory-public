@@ -101,8 +101,7 @@ class ALaneRoleReachesOnlyItsOwn(unittest.TestCase):
                          "the unqualified function would serve any lane")
 
     def test_a_lane_reads_one_database_role_the_runtime_s_unless_the_contract_names_its_own(self) -> None:
-        # W135: the tile lanes connect as the publisher, which alone may write the
-        # publication revisions, and so do the map-edit folds, which read the publication ledger for the
+        # The map edits' ledger lane connects as the publisher: it reads the publication ledger for the
         # release each edit was saved over; those that write listings or members' tables each as its own; every other
         # lane as the runtime role. The choice is the contract's lane `database`.
         local = aws_stack.stack()["locals"]
@@ -116,8 +115,8 @@ class ALaneRoleReachesOnlyItsOwn(unittest.TestCase):
                          {"gongzzang_listing_import": "listing_import", "gongzzang_member_import": "listing_import",
                           "real_estate_broker_lookup_load": "broker_roster"})
         self.assertEqual({job_id for job_id, lane in lanes.items() if lane.get("database") == "publisher"},
-                         {job_id for job_id, lane in lanes.items() if "tiles" in lane or (
-                             lane["command"] == "run-map-edit-fold" and lane["environment"]["STEP"] == "ledger")})
+                         {job_id for job_id, lane in lanes.items()
+                          if lane["command"] == "run-map-edit-fold" and lane["environment"]["STEP"] == "ledger"})
 
     def test_a_source_key_s_slot_refuses_every_reader_but_the_lanes_that_name_it(self) -> None:
         deny = body("data.aws_iam_policy_document.source_secret")["statement"][0]
@@ -170,6 +169,10 @@ def complex_index_prefix() -> str:
     return contract["industrial_complex_documents"]["index_history_dir"] + "/"
 
 
+# The one file that says which list each dataset of the serving files is read by (foundation-serving-files EDITION_KEY).
+SERVING_EDITION = "serving/edition.json"
+
+
 def bake_prefixes(lane: str) -> set[str]:
     """What a by-PNU bake lane writes. A kind lane: its host's object root's folder, then its kind,
     which holds its by-pnu and packs folders. A lane with a gateway block of its own (the parcel and building lanes,
@@ -192,6 +195,13 @@ def followed_reads(lane: str) -> set[str]:
         return set()
     line = contract.get("by_pnu_lanes", {}).get(followed) or contract[f"{followed}_by_pnu_gateway"]
     return {line["object_key"]["root"] + "/"}
+
+
+def map_prefixes(lane: dict) -> set[str]:
+    """The map a tile lane's unit is a layer of (tile-bake-containers.contract.json `layers`), and the archives of it."""
+    layers = json.loads((PLATFORM / "config" / "tile-bake-containers.contract.json").read_text(encoding="utf-8"))["layers"]
+    dataset = layers[lane["tiles"]["unit"]]["dataset"]
+    return {f"serving/{dataset}/", f"serving/{dataset}_baked/"}
 
 
 def serving_edition_scope() -> tuple[str, set[str]]:
@@ -255,6 +265,9 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
             # upload lands, the listing photo form's content-keyed head.
             if lane["command"] in ("import-gongzzang-listings", "import-gongzzang-members"):
                 owned |= {LISTING_PHOTOS}
+            # A tile lane writes its map and the edition its files are of.
+            if "tiles" in lane:
+                owned |= {SERVING_EDITION, *map_prefixes(lane)}
             # The closing lane writes the one file every door reads what is closed from.
             if lane["command"] == "close-public":
                 connections = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
@@ -283,8 +296,10 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
         seen = {}
         for name, lane in lanes().items():
             for prefix in lane["write_prefixes"]:
-                # A photo is keyed by its content: two that store one store the same bytes.
-                if prefix in (*MEDIA, LISTING_PHOTOS):
+                # A photo is keyed by its content: two that store one store the same bytes. The serving files have one
+                # edition file, which a write moves only from what it read; the two boundaries are one map, whose
+                # merges take turns (tile_lane.py).
+                if prefix in (*MEDIA, LISTING_PHOTOS, SERVING_EDITION, "serving/map_places/", "serving/map_places_baked/"):
                     continue
                 self.assertNotIn(prefix, seen, f"{name} and {seen.get(prefix)}")
                 seen[prefix] = name

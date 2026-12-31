@@ -45,13 +45,13 @@ impl FeatureMinZoom {
             self.min_zoom
                 .values()
                 .chain([&self.default])
-                .all(|zoom| (layer.tile_min_zoom..=layer.tile_max_zoom).contains(zoom)),
+                .all(|zoom| (layer.drawn.tile_min_zoom..=layer.drawn.tile_max_zoom).contains(zoom)),
             "the {unit} feature_min_zoom zooms lie outside the layer's {}..{}",
-            layer.tile_min_zoom,
-            layer.tile_max_zoom
+            layer.drawn.tile_min_zoom,
+            layer.drawn.tile_max_zoom
         );
         ensure!(
-            layer.properties.contains(&self.property),
+            layer.has(&self.property),
             "the {unit} feature_min_zoom property {} is not a tile property",
             self.property
         );
@@ -67,14 +67,14 @@ impl FeatureMinZoom {
         }
         let mut clauses: Vec<serde_json::Value> = by_zoom
             .iter()
-            .filter(|(zoom, _)| **zoom > layer.tile_min_zoom)
+            .filter(|(zoom, _)| **zoom > layer.drawn.tile_min_zoom)
             .map(|(zoom, values)| {
                 let mut not_in = vec![serde_json::json!("!in"), serde_json::json!(self.property)];
                 not_in.extend(values.iter().map(|value| serde_json::json!(value)));
                 serde_json::json!(["any", not_in, [">=", "$zoom", zoom]])
             })
             .collect();
-        if self.default > layer.tile_min_zoom {
+        if self.default > layer.drawn.tile_min_zoom {
             let mut listed = vec![serde_json::json!("in"), serde_json::json!(self.property)];
             listed.extend(self.min_zoom.keys().map(|value| serde_json::json!(value)));
             clauses.push(serde_json::json!([
@@ -87,7 +87,7 @@ impl FeatureMinZoom {
     }
 }
 
-/// `config/tile-bake-containers.contract.json` `low_zoom_generalization.<unit>` (W42): below the
+/// `config/tile-bake-containers.contract.json` `low_zoom_generalization.<unit>`: below the
 /// layer's maxzoom a tile carries only `properties`, features left with equal properties are merged
 /// into one (tippecanoe's polygon cleaning unions them), and lines and polygons are simplified at
 /// `simplification` tile units. The maxzoom tiles, which the id gate reads, keep every property and
@@ -115,13 +115,11 @@ impl LowZoomGeneralization {
 
     pub(super) fn validate_for(&self, unit: &str, layer: &ServedLayer) -> anyhow::Result<()> {
         ensure!(
-            self.properties
-                .iter()
-                .all(|property| layer.properties.contains(property)),
+            self.properties.iter().all(|property| layer.has(property)),
             "the {unit} low_zoom_generalization keeps a property that is not a tile property"
         );
         ensure!(
-            !self.properties.contains(&layer.feature_id_property),
+            !self.properties.contains(&layer.drawn.feature_id_property),
             "the {unit} low_zoom_generalization keeps the feature id, so no two features could merge"
         );
         Ok(())
@@ -146,7 +144,7 @@ impl LowZoomGeneralization {
                 serde_json::json!([
                     "attribute-filter",
                     column,
-                    [">=", "$zoom", layer.tile_max_zoom]
+                    [">=", "$zoom", layer.drawn.tile_max_zoom]
                 ])
             })
             .collect()
@@ -172,18 +170,4 @@ pub fn feature_filter(
             .unwrap_or_default(),
     );
     (all.len() > 1).then(|| serde_json::json!({ layer.source_layer.as_str(): all }).to_string())
-}
-
-/// The deepest zoom a unit may be cut to: the render zooms Catalog accepts end at 22.
-const MAX_TILE_ZOOM: u8 = 22;
-
-/// A contract maxzoom is a zoom Catalog serves.
-pub(super) fn validate_tile_max_zoom(contract: &super::BakeContract) -> anyhow::Result<()> {
-    for (unit, zoom) in &contract.tile_max_zoom {
-        anyhow::ensure!(
-            (1..=MAX_TILE_ZOOM).contains(zoom),
-            "{unit}'s tile_max_zoom {zoom} is not between 1 and {MAX_TILE_ZOOM}"
-        );
-    }
-    Ok(())
 }

@@ -3296,14 +3296,9 @@ name = "foundation-publisher-tiles"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "async-trait",
  "bytes",
- "catalog-application",
- "catalog-domain",
- "catalog-infrastructure",
  "csv",
  "flate2",
- "foundation-disposable-database",
  "foundation-outbox",
  "foundation-publisher-core",
  "foundation-serving-files",
@@ -3315,12 +3310,10 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "sqlx",
  "tempfile",
  "tokio",
  "tracing",
  "uuid",
- "wiremock",
 ]
 
 [[package]]
@@ -3462,7 +3455,6 @@ dependencies = [
  "tower-http",
  "tracing",
  "tracing-core",
- "twox-hash",
  "typenum",
  "uuid",
  "windows-sys 0.101.0",

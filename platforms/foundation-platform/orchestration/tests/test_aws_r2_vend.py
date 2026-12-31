@@ -283,9 +283,8 @@ class TheStackFeedsTheVendorTheContractsLanes(unittest.TestCase):
         lanes = aws_stack.body("local.vendor_lanes")
         self.assertIn("local.collect.state_prefix", aws_stack.references(aws_stack.body("local.lane_writes")))
         self.assertNotIn("read_tables", json.dumps(lanes))
-        # The map's lists of tiles: every tile lane writes them, the one lane that switches the edition reads them.
+        # The map's lists of tiles: the one lane that switches the edition reads them.
         lanes = " ".join(lanes.split())
-        self.assertIn("tile_prefixes = try(concat(lane.tiles.r2_prefixes, local.tile_lists), [])", lanes)
         self.assertIn("tile_read_prefixes = id == local.collect.serving_edition_lane ? local.tile_lists : []", lanes)
 
     def test_the_worker_smoke_alias_reads_the_gate_samples_only(self):

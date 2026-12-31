@@ -69,9 +69,8 @@ pub(super) async fn run_tool(
 pub(super) fn ensure_banner(
     name: &str,
     output: &std::process::Output,
-    expected: Option<&str>,
+    expected: &str,
 ) -> anyhow::Result<()> {
-    let expected = expected.with_context(|| format!("{name} version_banner"))?;
     let reported = String::from_utf8_lossy(&output.stderr).trim().to_owned()
         + String::from_utf8_lossy(&output.stdout).trim();
     ensure!(
