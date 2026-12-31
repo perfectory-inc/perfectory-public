@@ -49,7 +49,9 @@ class EveryProcessIsItsOwnService(unittest.TestCase):
         self.assertIn("local.dagster_processes", references(task["container_definitions"]))
         self.assertIn("local.dagster_container", references(task["container_definitions"]))
         self.assertEqual(self.processes["webserver"]["command"][0], "dagster-webserver")
-        self.assertEqual(self.processes["daemon"]["command"][:2], ["dagster-daemon", "run"])
+        # The daemon makes Dagster's tables, then is the daemon (test_dagster_aws_tables.py runs the first half).
+        self.assertEqual(self.processes["daemon"]["command"][:4],
+                         ["bash", "-c", 'python -c "$0" && exec dagster-daemon run -w "$1"', '${file("${path.module}/daemon-tables.py")}'])
 
     def test_one_daemon_at_a_time_and_the_webserver_starts_its_new_task_first(self):
         daemon, webserver = self.processes["daemon"], self.processes["webserver"]

@@ -46,8 +46,14 @@ echo "foundation-dagster-aws: image ready in ${SECONDS}s"
 (cd platforms/foundation-platform && python3 "$ROOT/scripts/ci/dagster_only_tests.py" orchestration/tests) >"$work/tests"
 mapfile -t tests <"$work/tests"
 status=0
-docker run --pull=never --rm --network none -v "$ROOT:/repo:ro" -w /repo/platforms/foundation-platform \
-  -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=orchestration -e HOME=/tmp foundation-dagster-aws-tests:local \
+# A PostgreSQL with no way out, and the tests in its network: their own loopback and nothing else.
+postgres="$(python3 -c 'import json; print(json.load(open("platforms/foundation-platform/config/lakekeeper-canary.contract.json", encoding="utf-8"))["images"]["postgres"])')"
+bash scripts/ci/docker-pull.sh "$postgres"
+database="$(docker run --pull=never --detach --rm --network none -e POSTGRES_HOST_AUTH_METHOD=trust "$postgres")"
+trap 'docker rm --force --volumes "$database" >/dev/null 2>&1 || true; rm -rf "$work" 2>/dev/null || true' EXIT
+docker exec "$database" sh -c 'until pg_isready -q -h 127.0.0.1; do sleep 0.2; done'
+docker run --pull=never --rm --network "container:$database" -v "$ROOT:/repo:ro" -w /repo/platforms/foundation-platform \
+  -e DAGSTER_TEST_PG=127.0.0.1:5432 -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=orchestration -e HOME=/tmp foundation-dagster-aws-tests:local \
   python -m pytest -n auto --dist worksteal -p no:cacheprovider -q -rs --durations=10 "${tests[@]}" \
   >"$log" 2>&1 || status=$?
 grep -v -E ' - dagster - (INFO|DEBUG) - ' "$log" | grep -v -E '^\s*$' || true

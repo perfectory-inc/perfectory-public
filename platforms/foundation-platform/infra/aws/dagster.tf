@@ -307,7 +307,7 @@ locals {
       subnets = local.egress_subnets
     }
     daemon = {
-      command = ["dagster-daemon", "run", "-w", local.dagster.workspace]
+      command = ["bash", "-c", "python -c \"$0\" && exec dagster-daemon run -w \"$1\"", file("${path.module}/daemon-tables.py"), local.dagster.workspace]
       healthCheck = {
         command     = ["CMD", "python", "-c", file("${path.module}/daemon-check.py")]
         interval    = 60

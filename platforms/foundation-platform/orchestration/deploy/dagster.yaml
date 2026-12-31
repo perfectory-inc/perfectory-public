@@ -17,6 +17,9 @@ storage:
       params:
         # The roots the server's certificate is checked against: PGSSLROOTCERT, which both images set.
         sslmode: verify-full
+    # Dagster builds its three storages for every sensor's tick, each on a new connection, and each asked first whether its
+    # tables are there. The daemon makes them once, as it starts (infra/aws/daemon-tables.py).
+    should_autocreate_tables: false
 
 run_coordinator:
   module: dagster._core.run_coordinator
