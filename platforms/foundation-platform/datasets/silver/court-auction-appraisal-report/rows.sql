@@ -1,9 +1,9 @@
 SELECT
   py_text(json_extract(request, '$.court_office_code')) AS court_office_code,
   py_text(json_extract(request, '$.case_no')) AS case_no,
-  court_whole(json_extract(request, '$.round_seq')) AS round_seq,
+  court_whole(json_extract(request, '$.round_seq')).value AS round_seq,
   py_text(json_extract(request, '$.appraisal_no')) AS appraisal_no,
-  onbid_ymd(json_extract(request, '$.written_date')) AS written_date,
+  onbid_ymd(json_extract(request, '$.written_date')).value AS written_date,
   py_text(answers.sha256) AS sha256,
   py_text(answers.media_format) AS media_format,
   court_whole(answers.size_bytes) AS size_bytes,
