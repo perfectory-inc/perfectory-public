@@ -1,4 +1,4 @@
-//! A change of a table's contract is up to four commits, and a deploy may stop between any two. The next run then ends
+//! A change of a table's contract is up to five commits, and a deploy may stop between any two. The next run then ends
 //! in the table an unstopped one makes. The commits are applied here by iceberg-rust's own metadata builder, as the
 //! catalog applies them.
 
@@ -14,8 +14,13 @@ use super::*;
 const BRANCH: &str = "rebuild-synthetic";
 const ROWS: u64 = 5;
 
-/// `contract` as it was: two more columns, a required one between the others and an optional one after them, its rows
-/// not divided, and in another order.
+/// Whether `column` is one `contract` orders its rows by and a row may leave empty: a table may be without it.
+fn may_be_new(contract: &LakehouseTableContract, column: &LakehouseColumn) -> bool {
+    !column.required && contract.sort_order.contains(&column.name)
+}
+
+/// `contract` as it was: two more columns, a required one between the others and one after them its rows are in the
+/// order of, those not divided, and none of the columns that may be new.
 fn as_it_was(contract: &LakehouseTableContract) -> LakehouseTableContract {
     let more = |name, required| LakehouseColumn {
         name,
@@ -23,18 +28,13 @@ fn as_it_was(contract: &LakehouseTableContract) -> LakehouseTableContract {
         required,
     };
     let mut columns = contract.columns.to_vec();
+    columns.retain(|column| !may_be_new(contract, column));
     columns.insert(columns.len() / 2, more("w_dropped_between", true));
     columns.push(more("w_dropped_last", false));
-    let last = contract.columns[contract.columns.len() - 1].name;
-    let order: &[&str] = if contract.sort_order == [last] {
-        &[]
-    } else {
-        vec![last].leak()
-    };
     LakehouseTableContract {
         columns: columns.leak(),
         partition_spec: &[],
-        sort_order: order,
+        sort_order: &["w_dropped_last"],
         ..*contract
     }
 }
@@ -128,6 +128,7 @@ async fn a_change_stopped_after_any_commit_is_ended_by_the_next_run() -> anyhow:
             .await?;
     }
     let committer = LakehouseDataCommitter::new(Arc::clone(&catalog));
+    let mut waited = 0;
     // Every table of row versions, with its current table: those a rebuild may be in progress on.
     for contract in industrial_complex_lakehouse_contracts()
         .iter()
@@ -138,7 +139,13 @@ async fn a_change_stopped_after_any_commit_is_ended_by_the_next_run() -> anyhow:
         let (declared, _, _) = contract_layout(contract)?;
         let before = written_before(&committer, catalog.as_ref(), contract).await?;
         let states = run_on(&before, contract).await?;
-        assert_eq!(states.len(), 1 + MOST_STEPS, "{name}");
+        let waits = contract
+            .columns
+            .iter()
+            .any(|column| may_be_new(contract, column));
+        waited += usize::from(waits);
+        // An order that waits for a column has the columns made in two commits.
+        assert_eq!(states.len(), MOST_STEPS + usize::from(waits), "{name}");
         for (made, stopped) in states.iter().enumerate() {
             // The run that stopped may have written the next snapshot's list and not committed it.
             next_step(stopped, contract, None, Some(BRANCH)).await?;
@@ -157,13 +164,12 @@ async fn a_change_stopped_after_any_commit_is_ended_by_the_next_run() -> anyhow:
                 contract.sort_order.len(),
                 "{name}"
             );
-            let held = before.metadata().current_schema().as_struct().fields();
+            let held = before.metadata().current_schema();
             assert!(
-                schema
+                schema.as_struct().fields().iter().all(|field| held
                     .as_struct()
-                    .fields()
-                    .iter()
-                    .all(|field| held.contains(field)),
+                    .field_by_name(&field.name)
+                    .is_none_or(|was| was == field)),
                 "{name}: a column that stays is the one it was"
             );
             for branch in [MAIN_BRANCH, BRANCH] {
@@ -181,5 +187,6 @@ async fn a_change_stopped_after_any_commit_is_ended_by_the_next_run() -> anyhow:
             }
         }
     }
+    ensure!(waited > 0, "no table's order waits for a column");
     Ok(())
 }
