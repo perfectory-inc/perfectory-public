@@ -6,7 +6,7 @@ use axum::{extract::State as Extracted, http::StatusCode};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use service_shell::{Bytes, Caller, Json, Member, Page, PageQuery, Path, Query, Staff};
+use service_shell::{commit, Bytes, Caller, Json, Member, Page, PageQuery, Path, Query, Staff};
 use sqlx::PgConnection;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -698,7 +698,7 @@ pub(crate) async fn staff_ownership(
         .collect();
     let mut tx = state.pool.begin().await?;
     store::looked(&mut tx, &shown, listing_id, &caller.staff_id).await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(Json(papers))
 }
 

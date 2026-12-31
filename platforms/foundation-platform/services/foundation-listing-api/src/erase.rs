@@ -25,6 +25,7 @@ use chrono::Utc;
 use foundation_shared_kernel::settings::non_blank;
 use serde::Serialize;
 use serde_json::json;
+use service_shell::commit;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -137,8 +138,8 @@ async fn handed_over(pool: &PgPool, contract: &Contract, listing_id: Uuid) -> an
         written_as: "system",
         beside: None,
     };
-    commit_in(&mut tx, contract, Some(&listing), &next, None, &write).await?;
-    tx.commit().await?;
+    commit_in(&mut tx, contract, Some(&listing), &next, &write).await?;
+    commit(tx).await?;
     Ok(true)
 }
 

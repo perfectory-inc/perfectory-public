@@ -736,6 +736,10 @@ fn identities(issuer: &str, pool: &PgPool) -> TestResult<Identities> {
         staff_tokens: Some(Arc::new(verifier(STAFF)?)),
         members: Some(Arc::new(StoredMembers(pool.clone()))),
         looks: Some(Arc::new(foundation_listing_api::audit::looks(pool.clone()))),
+        answers: Some(service_shell::Answers {
+            store: pool.clone(),
+            seal: None,
+        }),
         ..Identities::default()
     })
 }

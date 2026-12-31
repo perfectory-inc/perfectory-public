@@ -11,6 +11,7 @@ use anyhow::Context as _;
 use async_trait::async_trait;
 use serde::Serialize;
 use serde_json::{json, Value};
+use service_shell::commit;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -361,7 +362,7 @@ async fn keep(
         &json!({ "document_id": document_id, "kind": kind }),
     )
     .await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(())
 }
 

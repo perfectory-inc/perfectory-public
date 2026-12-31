@@ -304,6 +304,10 @@ GRANT EXECUTE ON FUNCTION
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid, text)
     TO foundation_listing, foundation_listing_eraser, foundation_listing_holder, foundation_member,
        foundation_member_erase, foundation_member_import;
+
+-- What a request sent again is told from: the shell of each service writes, reads and lets go of its rows.
+GRANT USAGE ON SCHEMA service TO foundation_listing, foundation_member, foundation_staff;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE service.answered TO foundation_listing, foundation_member, foundation_staff;
 COMMIT;
 
 -- Counts only, for the deploy's log (prod-check logs-query, contains "unfilled rows"): what the tables no code fills

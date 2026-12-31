@@ -3,7 +3,7 @@
 
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
-use service_shell::{Caller, Json, Member, MemberEvenSuspended};
+use service_shell::{commit, Caller, Json, Member, MemberEvenSuspended};
 use sqlx::PgConnection;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -201,7 +201,7 @@ pub(crate) async fn change(
         .bind(name)
         .execute(&mut *tx)
         .await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(Json(Alias {
         name: Some(name.to_owned()),
         of_business: business.is_some(),

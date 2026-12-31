@@ -300,7 +300,8 @@ async fn a_new_listing_names_its_organization_says_what_it_must_and_is_made_once
         assert_eq!(made(unsaid).await?.refused(), (422, "bad_fields"));
 
         // The same ask twice, one after the other or at once, makes one.
-        let key = [(header::HeaderName::from_static("idempotency-key"), "one")];
+        let key = "99999999-0000-7000-8000-000000000001";
+        let key = [(header::HeaderName::from_static("idempotency-key"), key)];
         let fields = land();
         let ask = || stage.send(As::Member(broker), Method::POST, &uri, &key, Some(&fields));
         let (first, second) = tokio::try_join!(ask(), ask())?;

@@ -32,7 +32,7 @@ use foundation_outbox::R2ObjectStorage;
 use foundation_shared_kernel::{MediaFormat, Sha256Hex};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use service_shell::{Caller, Json, Member, Path, Problem};
+use service_shell::{commit, commit_so_far, Caller, Json, Member, Path, Problem};
 use sqlx::{PgConnection, PgPool};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -353,7 +353,7 @@ pub async fn counted(
         .bind(member)
         .execute(&mut *tx)
         .await?;
-    tx.commit().await?;
+    commit_so_far(tx).await?;
     Ok(true)
 }
 
@@ -514,7 +514,7 @@ pub async fn mark(photos: &Photos, pool: &PgPool, listing_id: Uuid) -> anyhow::R
         .bind(served)
         .execute(&mut *tx)
         .await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(())
 }
 

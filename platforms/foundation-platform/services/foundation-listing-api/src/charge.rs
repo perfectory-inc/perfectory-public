@@ -6,7 +6,7 @@
 
 use axum::extract::State as Shared;
 use serde::{Deserialize, Serialize};
-use service_shell::{Caller, Json, Member, Path};
+use service_shell::{commit, Caller, Json, Member, Path};
 use sqlx::PgConnection;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -159,18 +159,10 @@ pub async fn hand_over(
                 listing.body.clone(),
             )
         };
-        commit_in(
-            &mut tx,
-            &state.contract,
-            Some(&listing),
-            &next,
-            None,
-            &write,
-        )
-        .await?;
+        commit_in(&mut tx, &state.contract, Some(&listing), &next, &write).await?;
         count += 1;
     }
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(Json(HandedOver { count }))
 }
 

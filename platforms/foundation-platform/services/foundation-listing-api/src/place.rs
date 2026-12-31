@@ -23,6 +23,7 @@ use futures_util::future::join_all;
 use reqwest::{header::LOCATION, StatusCode};
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
+use service_shell::commit;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -385,8 +386,8 @@ pub async fn ask_again(
             written_as: "system",
             beside: None,
         };
-        commit_in(&mut tx, contract, Some(&listing), &next, None, &write).await?;
-        tx.commit().await?;
+        commit_in(&mut tx, contract, Some(&listing), &next, &write).await?;
+        commit(tx).await?;
         written += 1;
     }
     Ok(written)

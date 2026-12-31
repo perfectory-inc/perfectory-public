@@ -194,8 +194,6 @@ pub enum Reason {
     NotAPhoto,
     /// No such photo was sent in the conversation.
     NoSuchPhoto,
-    /// Another message was written with the same key.
-    MessageDiffers,
     /// No such message in the conversation, or not one the caller wrote.
     NoSuchMessage,
     /// The message is more than a day old.
@@ -580,11 +578,6 @@ impl Reason {
                 "사진으로 열리지 않는 파일입니다. JPG·PNG·WebP 사진을 골라 주세요.",
             ),
             Self::NoSuchPhoto => (MISSING, "no_such_photo", "그런 사진이 없습니다."),
-            Self::MessageDiffers => (
-                CONFLICT,
-                "message_differs",
-                "이미 다른 글을 보냈습니다. 새로 고쳐 확인해 주세요.",
-            ),
             Self::NoSuchMessage => (MISSING, "no_such_message", "그런 글이 없습니다."),
             Self::UnsendTooLate => (
                 CONFLICT,

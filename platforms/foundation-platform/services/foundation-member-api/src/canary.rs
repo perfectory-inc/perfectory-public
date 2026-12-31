@@ -5,6 +5,7 @@
 
 use anyhow::{ensure, Context};
 use foundation_shared_kernel::settings::non_blank;
+use service_shell::commit;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -69,7 +70,7 @@ pub async fn make(pool: &PgPool, vault: &dyn Vault) -> anyhow::Result<()> {
     .bind(contact_id)
     .execute(&mut *tx)
     .await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(())
 }
 

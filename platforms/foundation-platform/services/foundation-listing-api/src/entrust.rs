@@ -11,7 +11,7 @@ use axum::{extract::State as Shared, http::HeaderMap, response::Response};
 use chrono::{NaiveDate, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use service_shell::{Caller, Json, Path, Staff};
+use service_shell::{commit, Caller, Json, Path, Staff};
 use sqlx::{types::Json as Stored, Acquire, PgConnection, Postgres};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -221,15 +221,7 @@ pub(crate) async fn entrust(
         written_as: "staff",
         beside: Some(&beside),
     };
-    commit_in(
-        &mut tx,
-        &state.contract,
-        Some(&listing),
-        &next,
-        None,
-        &write,
-    )
-    .await?;
+    commit_in(&mut tx, &state.contract, Some(&listing), &next, &write).await?;
     sqlx::query(
         "WITH signed AS (INSERT INTO listing.entrustment (listing_id, version, from_version, request_id, starts_on, ends_on) \
              VALUES ($1, $2, $3, $4, $5, $6) RETURNING listing_id, ends_on) \
@@ -243,7 +235,7 @@ pub(crate) async fn entrust(
     .bind(new.contract_ends_on)
     .execute(&mut *tx)
     .await?;
-    tx.commit().await?;
+    commit(tx).await?;
     written(&state, listing_id, None).await
 }
 
@@ -302,7 +294,7 @@ async fn give_back(
         written_as,
         beside: None::<&Value>,
     };
-    commit_in(tx, contract, Some(listing), &next, None, &write).await?;
+    commit_in(tx, contract, Some(listing), &next, &write).await?;
     Ok(true)
 }
 
@@ -336,7 +328,7 @@ pub(crate) async fn release(
         let (publication, revision) = (listing.state.publication, listing.state.revision);
         return Err(rules::Refusal::NoSuchStep(publication, revision).into());
     }
-    tx.commit().await?;
+    commit(tx).await?;
     written(&state, listing_id, None).await
 }
 
@@ -355,6 +347,6 @@ pub async fn released_by_program(
     };
     let by = (Actor::Standing, "system");
     let given = give_back(&mut tx, contract, &listing, by).await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(given)
 }

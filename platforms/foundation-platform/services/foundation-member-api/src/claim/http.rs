@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use axum::{extract::State as Extracted, http::StatusCode};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use service_shell::{Caller, Json, Member, Page, PageQuery, Path, Query, Staff};
+use service_shell::{commit, Caller, Json, Member, Page, PageQuery, Path, Query, Staff};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -475,7 +475,7 @@ pub(crate) async fn replace_papers(
         By::Member(member_id),
     )
     .await?;
-    tx.commit().await?;
+    commit(tx).await?;
     told(&state, member_id, claim_id).await
 }
 

@@ -2,6 +2,7 @@
 
 use anyhow::Context as _;
 use chrono::{DateTime, Utc};
+use service_shell::commit;
 use sqlx::{types::Json, PgConnection};
 use uuid::Uuid;
 
@@ -309,7 +310,7 @@ pub(super) async fn ask_again(state: &AppState, staff_id: &str, claim_id: Uuid) 
     if !store::asked_again(&mut tx, claim_id, &asked, staff_id).await? {
         return Err(Reason::ClaimNotWaiting.into());
     }
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(())
 }
 
@@ -437,6 +438,6 @@ pub(super) async fn decide(
     )
     .await
     .context("the member could not be told")?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(())
 }

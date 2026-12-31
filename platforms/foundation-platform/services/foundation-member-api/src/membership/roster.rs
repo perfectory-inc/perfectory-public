@@ -11,6 +11,7 @@ use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
 use catalog_domain::real_estate_broker::{BrokerMatch, BrokerVerifyQuery};
 use serde::Serialize;
 use serde_json::json;
+use service_shell::commit;
 use sqlx::PgPool;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -127,7 +128,7 @@ impl RosterWatch {
             listed += usize::from(
                 store::change(&mut tx, *organization_id, *member_id, change, By::Service).await?,
             );
-            tx.commit().await?;
+            commit(tx).await?;
         }
         Ok((unproven.len(), listed))
     }

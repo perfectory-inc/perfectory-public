@@ -332,7 +332,10 @@ export interface operations {
     rule_on_decision: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description Decision id */
                 id: string;
@@ -444,7 +447,10 @@ export interface operations {
     claim_item: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description Review item id */
                 id: string;
@@ -480,8 +486,8 @@ export interface operations {
                 dry_run?: boolean;
             };
             header?: {
-                /** @description Required unless dry_run: 8-200 printable ASCII characters */
-                "Idempotency-Key"?: string | null;
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
             };
             path: {
                 /** @description Review item id */
@@ -518,7 +524,10 @@ export interface operations {
     release_item: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description Review item id */
                 id: string;

@@ -16,7 +16,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use service_shell::{Json, Problem};
+use service_shell::{commit_so_far, Json, Problem};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -309,7 +309,7 @@ async fn email_of(state: &AppState, member_id: Uuid) -> anyhow::Result<Option<St
         &json!({ "attributes": ["email"] }),
     )
     .await?;
-    tx.commit().await?;
+    commit_so_far(tx).await?;
     Ok(Some(email))
 }
 
@@ -432,7 +432,7 @@ async fn kept(
         &json!({ "attributes": [attribute] }),
     )
     .await?;
-    tx.commit().await?;
+    commit_so_far(tx).await?;
     Ok(())
 }
 

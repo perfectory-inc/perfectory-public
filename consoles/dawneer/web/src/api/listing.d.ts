@@ -1715,8 +1715,8 @@ export interface operations {
                 organization_id: string;
             };
             header?: {
-                /** @description 만드는 쪽이 정한 값. 같은 값으로 다시 보내면 새로 만들지 않고 이미 만든 매물을 답한다. */
-                "Idempotency-Key"?: string | null;
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
             };
             path?: never;
             cookie?: never;
@@ -1819,7 +1819,10 @@ export interface operations {
     uploadListingPhoto: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1852,7 +1855,10 @@ export interface operations {
     confirmListingPhoto: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 올리기. */
                 upload_id: string;
@@ -2000,6 +2006,8 @@ export interface operations {
             header: {
                 /** @description 내리는 판의 `ETag`. */
                 "If-Match": string;
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
             };
             path: {
                 /** @description 매물. */
@@ -2075,6 +2083,8 @@ export interface operations {
             header: {
                 /** @description 버리는 판의 `ETag`. */
                 "If-Match": string;
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
             };
             path: {
                 /** @description 매물. */
@@ -2107,7 +2117,10 @@ export interface operations {
     proposeListing: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 사무소의 매물. 공개된 매매 매물만 된다. */
                 listing_id: string;
@@ -2146,6 +2159,8 @@ export interface operations {
             header: {
                 /** @description 공개하는 판의 `ETag`. */
                 "If-Match": string;
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
             };
             path: {
                 /** @description 매물. */
@@ -2178,7 +2193,10 @@ export interface operations {
     reportListing: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 매물. */
                 listing_id: string;
@@ -2214,7 +2232,10 @@ export interface operations {
     listingStillOffered: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 매물. */
                 listing_id: string;
@@ -2253,6 +2274,8 @@ export interface operations {
             header: {
                 /** @description 맡기는 판의 `ETag`. */
                 "If-Match": string;
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
             };
             path: {
                 /** @description 매물. */
@@ -2288,6 +2311,8 @@ export interface operations {
             header: {
                 /** @description 가져오는 판의 `ETag`. */
                 "If-Match": string;
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
             };
             path: {
                 /** @description 매물. */
@@ -2352,7 +2377,10 @@ export interface operations {
     handOverListings: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 사무소나 사업자. */
                 organization_id: string;
@@ -2420,7 +2448,10 @@ export interface operations {
     listingsStillOffered: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 부른 회원의 중개사무소. */
                 organization_id: string;
@@ -2488,7 +2519,10 @@ export interface operations {
     decideListingCase: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 매물. */
                 listing_id: string;
@@ -2561,6 +2595,8 @@ export interface operations {
             header: {
                 /** @description 옮기는 판의 `ETag`(`"<판>"`). */
                 "If-Match": string;
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
             };
             path: {
                 /** @description 매물. */
@@ -2600,6 +2636,8 @@ export interface operations {
             header: {
                 /** @description 돌려주는 판의 `ETag`(`"<판>"`). */
                 "If-Match": string;
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
             };
             path: {
                 /** @description 매물. */

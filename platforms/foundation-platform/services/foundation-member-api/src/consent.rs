@@ -12,7 +12,7 @@ use anyhow::{anyhow, Context as _};
 use axum::{extract::State, http::StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use service_shell::{Caller, Joined, Json, Path, Problem, Staff, Violation};
+use service_shell::{commit, Caller, Joined, Json, Path, Problem, Staff, Violation};
 use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
@@ -378,7 +378,7 @@ impl Queries {
         .bind(&new.terms_id)
         .fetch_one(&mut *tx)
         .await?;
-        tx.commit().await?;
+        commit(tx).await?;
         Ok(Consented::Recorded(consent))
     }
 
@@ -450,7 +450,7 @@ impl Queries {
         let written = draft(&mut tx, draft_id).await?.unwrap_or_default();
         let writer = format!("staff:{writer}");
         audit(&mut tx, action, &writer, &draft_id.to_string(), &written).await?;
-        tx.commit().await?;
+        commit(tx).await?;
         Ok(Drafted::Written(written))
     }
 
@@ -535,7 +535,7 @@ impl Queries {
         };
         let decider = format!("staff:{decider}");
         audit(&mut tx, action, &decider, &draft_id.to_string(), &after).await?;
-        tx.commit().await?;
+        commit(tx).await?;
         Ok(Decided::Recorded(after))
     }
 }
