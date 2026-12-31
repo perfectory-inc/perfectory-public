@@ -31,6 +31,9 @@
 
 SELECT format('CREATE DATABASE %I', :'db_name')
 WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'db_name') \gexec
+-- The views of who is open cost so much on paper that PostgreSQL would compile each statement that reads them: a second
+-- or two of its CPU for an answer that takes a fifth of one.
+ALTER DATABASE :"db_name" SET jit = off;
 
 SELECT 'CREATE ROLE foundation_migrator'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_migrator') \gexec
