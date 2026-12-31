@@ -9,7 +9,11 @@ use axum::http::Method;
 use chrono::{DateTime, SubsecRound as _, TimeDelta, Utc};
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use foundation_member_api::{
-    conversation::visit, erasure, live::follow_the_store, membership::Role, organization::Kind,
+    conversation::visit,
+    erasure,
+    live::follow_the_store,
+    membership::{rules::duties, Duty, Role},
+    organization::Kind,
     papers::Area,
 };
 use serde_json::{json, Value};
@@ -442,8 +446,14 @@ async fn an_offices_assistant_reads_and_leaves_it_to_a_broker_to_answer() -> Tes
         let messages = format!("{one}/messages");
 
         for (who, read_only) in [
-            (&assistant, true),
-            (&talk.colleague, false),
+            (
+                &assistant,
+                !duties(Kind::Brokerage, Role::Assistant).contains(&Duty::Answer),
+            ),
+            (
+                &talk.colleague,
+                !duties(Kind::Brokerage, Role::Broker).contains(&Duty::Answer),
+            ),
             (&talk.buyer, false),
         ] {
             assert_eq!(talk.rig.get(who, &one).await?.1["read_only"], read_only);

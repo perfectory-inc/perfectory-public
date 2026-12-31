@@ -10,13 +10,13 @@ use super::{
     store, Field, Kind,
 };
 use crate::{
-    claim::{self, store::Row as Claim},
+    claim::{self, rules::SEAL_ISSUED_WITHIN_MONTHS, store::Row as Claim},
     identity::{compact, name_is, NameIs},
     vault::Vault,
 };
 
 /// How long before its upload a seal certificate may be issued.
-const ISSUED_WITHIN: Months = Months::new(3);
+const ISSUED_WITHIN: Months = Months::new(SEAL_ISSUED_WITHIN_MONTHS);
 
 /// A comparison's result, and why it is not known.
 type Outcome = (ComparisonResult, Option<UnknownWhy>);
