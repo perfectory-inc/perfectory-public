@@ -155,7 +155,7 @@ where
         ))
     }
 
-    fn closing_after(
+    pub(crate) fn closing_after(
         lane: LineObjects<'a>,
         target: Target<'a, Uow, Storage>,
         close_after: Duration,
@@ -176,6 +176,40 @@ where
     /// Refuses a line that holds a newline (it would land as two lines), and fails when the object
     /// that closes cannot be committed.
     pub async fn push_group<L: AsRef<str>>(&mut self, lines: &[L]) -> anyhow::Result<()> {
+        self.fill(lines)?;
+        if self.is_due() {
+            self.close().await?;
+        }
+        Ok(())
+    }
+
+    /// [`Self::push_group`] for objects that belong together: `lines[n]` go to `writers[n]`, and when one is to close all of
+    /// them do, in their order, so an object of a later writer never stands without the earlier ones'.
+    ///
+    /// # Errors
+    /// As [`Self::push_group`].
+    pub async fn push_together<L: AsRef<str>>(
+        writers: &mut [Self],
+        lines: &[Vec<L>],
+    ) -> anyhow::Result<()> {
+        for (writer, lines) in writers.iter_mut().zip(lines) {
+            writer.fill(lines)?;
+        }
+        if writers.iter().any(Self::is_due) {
+            for writer in writers {
+                writer.close().await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the object being filled has been open for `close_after_seconds`.
+    fn is_due(&self) -> bool {
+        let open = self.open.as_ref();
+        open.is_some_and(|open| open.since.elapsed() >= self.close_after)
+    }
+
+    fn fill<L: AsRef<str>>(&mut self, lines: &[L]) -> anyhow::Result<()> {
         if lines.is_empty() {
             return Ok(());
         }
@@ -195,9 +229,6 @@ where
             open.gzip.write_all(line.as_bytes())?;
             open.gzip.write_all(b"\n")?;
             open.lines += 1;
-        }
-        if open.since.elapsed() >= self.close_after {
-            self.close().await?;
         }
         Ok(())
     }
