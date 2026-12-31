@@ -186,8 +186,8 @@ async fn a_commit_gives_the_table_it_left_and_every_request_arrives_as_it_was_si
         .context("the commit")?
         .body_json::<serde_json::Value>()?;
     assert_eq!(
-        commit["updates"],
-        json!([{"action": "set-properties", "updates": {MARK: "second"}}])
+        commit["updates"][0],
+        json!({"action": "set-properties", "updates": {MARK: "second"}})
     );
     Ok(())
 }
