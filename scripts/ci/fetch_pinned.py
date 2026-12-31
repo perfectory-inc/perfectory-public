@@ -2,8 +2,8 @@
 """The one way CI downloads a checksum-pinned release file aqua does not install.
 
 Every CLI tool CI and the guards run is pinned in aqua.yaml and installed by aqua (scripts/ci/aqua.py).
-This brings what is left: aqua itself, the binaries baked into images
-(sccache, cosign) and the files the DuckDB extension contract pins.
+This brings what is left: aqua itself, the compiler cache of the image builds
+(sccache) and the files the DuckDB extension contract pins.
 
 Before this, six scripts each ran their own `curl` against GitHub release assets, most of them
 with no retry at all, and one 504 or 500 from the release CDN failed a whole pull request in the
@@ -300,14 +300,13 @@ def unpack_pinned_file(archive: pathlib.Path, file: Mapping[str, Any], output: p
 def used_by_ci(spec: Mapping[str, Any], system: str) -> bool:
     """Whether a CI runner of `system` prefetches the tool into its cache.
 
-    `ci` is false for a tool only the image build fetches (cosign), or the list of
-    runner systems whose jobs run it. Absent, every system the tool is pinned for.
+    `ci` is the list of runner systems whose jobs run it. Absent, every system the tool is pinned for.
     """
-    ci = spec.get("ci", True)
-    if ci is True or ci is False:
-        return ci
+    ci = spec.get("ci")
+    if ci is None:
+        return True
     if not isinstance(ci, list) or not all(isinstance(item, str) and item in spec["os"] for item in ci):
-        raise FetchError(f"ci must be true, false or a list of the systems the tool is pinned for, found {ci!r}")
+        raise FetchError(f"ci must be a list of the systems the tool is pinned for, found {ci!r}")
     return system in ci
 
 

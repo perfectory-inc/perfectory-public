@@ -107,7 +107,6 @@ use foundation_publisher_collection::provider_acquisition_import;
 use foundation_publisher_core::public_data_control_support;
 mod source_delivery;
 use foundation_publisher_core::r2_layout;
-mod audit_digest;
 mod audit_import;
 mod complex_document_facts_lane;
 mod gongzzang_listing_import;
@@ -272,10 +271,6 @@ enum Command {
     ImportGongzzangMembers,
     #[command(name = "import-audit-events")]
     ImportAuditEvents,
-    #[command(name = "prepare-audit-digest")]
-    PrepareAuditDigest,
-    #[command(name = "record-audit-digest")]
-    RecordAuditDigest,
     #[command(name = "load-lineage-review-items")]
     LoadLineageReviewItems,
     #[command(name = "measure-bronze-object-members")]
@@ -675,8 +670,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ImportGongzzangListings => Box::pin(gongzzang_listing_import::run()),
         Command::ImportGongzzangMembers => Box::pin(gongzzang_member_import::run()),
         Command::ImportAuditEvents => Box::pin(audit_import::run()),
-        Command::PrepareAuditDigest => Box::pin(audit_digest::prepare()),
-        Command::RecordAuditDigest => Box::pin(audit_digest::record()),
         Command::LoadLineageReviewItems => Box::pin(lineage_review_items_load::run()),
         Command::MeasureBronzeObjectMembers => Box::pin(bronze_object_members::run()),
         Command::ExportLineageStewardFold => Box::pin(lineage_steward_fold::export()),

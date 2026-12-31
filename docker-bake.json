@@ -47,8 +47,7 @@
       "dockerfile": "orchestration/deploy/Dockerfile.aws",
       "contexts": {
         "foundation-outbox-publisher:local": "target:publisher",
-        "foundation-engine-extensions:local": ".build/extensions",
-        "foundation-cosign:local": ".build/cosign"
+        "foundation-engine-extensions:local": ".build/extensions"
       }
     },
     "tiles": {

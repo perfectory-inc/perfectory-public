@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "description": "Where each checksum-pinned release file CI uses is downloaded from, for what aqua does not install (its 2026-12-18 aqua addendum): aqua itself, the binaries baked into images (sccache, cosign) and the contracts' files. Every CLI tool CI and the guards run is in aqua.yaml instead. The versions and SHA-256 values stay in the env file each entry names; this file only says how to spell the asset URL for a platform, and (ci) which CI runner systems prefetch it: false for a tool only the image build fetches, a list for the systems whose jobs run it, absent for every system it is pinned for. scripts/ci/fetch_pinned.py is the only reader and the only downloader.",
+  "description": "Where each checksum-pinned release file CI uses is downloaded from, for what aqua does not install (its 2026-12-18 aqua addendum): aqua itself, the compiler cache of the image builds (sccache) and the contracts' files. Every CLI tool CI and the guards run is in aqua.yaml instead. The versions and SHA-256 values stay in the env file each entry names; this file only says how to spell the asset URL for a platform, and (ci) which CI runner systems prefetch it: a list for the systems whose jobs run it, absent for every system it is pinned for. scripts/ci/fetch_pinned.py is the only reader and the only downloader.",
   "tools": {
     "aqua": {
       "ci": ["linux"],
@@ -20,16 +20,6 @@
       "arch": {"x86_64": "x86_64", "aarch64": "aarch64"},
       "extension": {"linux": "tar.gz"},
       "url": "https://github.com/mozilla/sccache/releases/download/v{version}/sccache-v{version}-{arch}-unknown-linux-musl.{extension}"
-    },
-    "cosign": {
-      "ci": false,
-      "pins": "tools/cosign.env",
-      "version_variable": "COSIGN_VERSION",
-      "sha256_variable": "COSIGN_{OS}_{ARCH}_SHA256",
-      "os": {"linux": "linux"},
-      "arch": {"x86_64": "amd64", "aarch64": "arm64"},
-      "extension": {"linux": ""},
-      "url": "https://github.com/sigstore/cosign/releases/download/v{version}/cosign-{os}-{arch}"
     }
   },
   "contracts": [

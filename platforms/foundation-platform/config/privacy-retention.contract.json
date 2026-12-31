@@ -90,7 +90,7 @@
       "kind": "staff_access_record",
       "on_leave": "id_only",
       "days": null,
-      "basis": "개인정보의 안전성 확보조치 기준 제8조. The witnessed log holds a staff subject, member ids and codes, never a member's values or what anyone wrote, so the erasure 30 days after a member leaves changes no row of it: whom an id named is gone with their own rows. A row cannot be removed without breaking the chain.",
+      "basis": "개인정보의 안전성 확보조치 기준 제8조. The log holds a staff subject, member ids and codes, never a member's values or what anyone wrote, so the erasure 30 days after a member leaves changes no row of it: whom an id named is gone with their own rows. A row cannot be removed without breaking the chain.",
       "stores": ["audit.event"]
     },
     {
