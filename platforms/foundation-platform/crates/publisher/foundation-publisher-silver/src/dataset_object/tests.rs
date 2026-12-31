@@ -201,6 +201,33 @@ fn parcels(stage: &DuckDbParquetStage) -> anyhow::Result<Vec<String>> {
         .collect::<Result<_, _>>()?)
 }
 
+/// `columns` of [`ROWS`] as the expected rows are written: each as text on one line, `NULL` for none, a time as UTC to the
+/// microsecond, joined by `|`, sorted.
+fn texts(
+    stage: &DuckDbParquetStage,
+    columns: impl IntoIterator<Item = impl AsRef<str>>,
+) -> anyhow::Result<Vec<String>> {
+    let columns = columns
+        .into_iter()
+        .map(|name| {
+            let name = name.as_ref();
+            format!(
+                "coalesce(CASE WHEN typeof({name}) = 'TIMESTAMP WITH TIME ZONE' \
+                 THEN strftime(make_timestamp(epoch_us(TRY_CAST({name} AS TIMESTAMPTZ))), '%Y-%m-%d %H:%M:%S.%f') \
+                 ELSE replace(CAST({name} AS VARCHAR), chr(10), '\\n') END, 'NULL')"
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut found = stage
+        .connection()
+        .prepare(&format!("SELECT concat_ws('|', {columns}) FROM {ROWS}"))?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<Vec<String>, _>>()?;
+    found.sort();
+    Ok(found)
+}
+
 /// [`placed_folder`] of a list that is always whole.
 fn placed_list() -> anyhow::Result<ObjectDataset> {
     placed(

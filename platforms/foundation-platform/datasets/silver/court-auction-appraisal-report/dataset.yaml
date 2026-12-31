@@ -1,0 +1,11 @@
+# 법원경매 감정평가서: 감정평가마다 저장한 파일 한 줄. 파일은 수집할 때 이미 받아 두었다.
+table: silver.court_auction_appraisal_report
+key: [court_office_code, case_no, round_seq, appraisal_no, written_date]
+split: object
+reads:
+  answers:
+    bronze: courtauctiongokr__appraisal_report
+    columns: [request, requested_at_utc, outcome, sha256, media_format, size_bytes]
+functions:
+  court_whole: datasets/functions/court_whole.sql
+sql: rows.sql
