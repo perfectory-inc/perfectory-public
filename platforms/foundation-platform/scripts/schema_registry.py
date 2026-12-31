@@ -364,10 +364,10 @@ def evolved_since(platform: pathlib.Path, base: str) -> list[str]:
     shown = subprocess.run([sys.executable, str(generator), "show",
                             "--root", str(root), "--rev", at, "--path", f"{prefix}/{REGISTRY.as_posix()}/registry.json"],
                            capture_output=True, text=True, check=False, encoding="utf-8")
-    before_text = shown.stdout if shown.returncode == 0 else None
-    if before_text is None:
-        return []
-    was, registry = json.loads(before_text), load(platform)
+    if shown.returncode != 0:
+        return [f"cannot read the registry at {at}, so no schema is compared with its older one: "
+                f"{redact(shown.stderr).strip()[-300:]}"]
+    was, registry = json.loads(shown.stdout), load(platform)
     before = {entry["subject"]: entry for entry in was["subjects"]}
     now = {entry["subject"]: entry for entry in registry["subjects"]}
     retired = set(registry.get("retired", []))

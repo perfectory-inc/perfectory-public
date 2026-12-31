@@ -183,6 +183,12 @@ class Compatibility(unittest.TestCase):
         self.fixture.register(schema)
         self.assertRefused(self.fixture.check(self.base), "item_name", "not FULL compatible")
 
+    def test_a_base_whose_registry_cannot_be_read_fails(self):
+        # 2026-12-31: a section deleted from the definitions left main's unreadable, and the comparison passed unmade.
+        git(self.fixture.tmp, "rm", "-q", "--cached", "platforms/foundation-platform/contracts/schema-registry/registry.json")
+        git(self.fixture.tmp, "commit", "-qm", "a commit without the registry")
+        self.assertRefused(self.fixture.check(self.fixture.head()), "cannot read the registry")
+
     def test_a_changed_type_fails(self):
         schema = revision_three(self.v2)
         round_of(schema)["properties"]["pbct_cdtn_no"] = {"type": "string"}

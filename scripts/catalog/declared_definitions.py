@@ -1172,7 +1172,10 @@ def show(root, rev, path):
         if held.returncode == 0:
             (tree / CONTRACTS_PATH).parent.mkdir(parents=True, exist_ok=True)
             (tree / CONTRACTS_PATH).write_bytes(held.stdout)
-        documents = generate(*read_definitions(tree))
+        platform, definitions = read_definitions(tree)
+        # That commit may still write a section deleted since, which `generate` refuses: it is read without it.
+        documents = generate(platform, {group: {key: definition[key] for key in ("definition", "group", *SECTIONS) if key in definition}
+                                        for group, definition in definitions.items()})
         if path in documents:
             return dump(documents[path])
         (tree / ENDPOINTS).parent.mkdir(parents=True, exist_ok=True)
