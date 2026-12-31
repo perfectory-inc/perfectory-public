@@ -36,8 +36,8 @@
     "paper_upload_reason": "What a member may upload as a paper (POST /v1/me/documents), and what an old member's paper is imported as. A file is what its first bytes say, never what its request says: another kind is 415, one that then does not open is 422. max_bytes is the largest page Textract takes, and past it the service answers 413 without reading on; how many pages a paper holds is certificates.pages and business_documents.pages. The two webs relay no file larger, and their tests hold them to these.",
     "photo_upload": { "media_types": ["image/jpeg", "image/png", "image/webp"], "max_bytes": 10485760 },
     "photo_upload_reason": "What a member or an agent may upload as a photo of a conversation (POST …/conversations/{conversation_id}/photos), known by its first bytes as a paper is. Each is drawn again and not kept as it came.",
-    "inquiry_mail": { "max_bytes": 10485760 },
-    "inquiry_mail_reason": "The largest mail to the inquiry address that staff open in the console: a larger one is listed as too_large and stays in its bucket. Whatever its kind, a mail is shown as text alone, never its HTML, and an attachment by its name and size, never opened; one Amazon SES did not pass as free of a virus is not opened at all.",
+    "inquiry_mail": { "max_bytes": 10485760, "of_place": "장소 번호" },
+    "inquiry_mail_reason": "The largest mail to the inquiry address that staff open in the console: a larger one is listed as too_large and stays in its bucket. Whatever its kind, a mail is shown as text alone, never its HTML, and an attachment by its name and size, never opened; one Amazon SES did not pass as free of a virus is not opened at all. A customer who says that what we show of a land or its buildings is wrong writes a mail like any other: the screen begins it with a subject that holds of_place and the place id after it (\"가상동 603 정보가 달라요 (장소 번호 <place_id>)\"), and the list says which place.",
     "broker_office": {
       "sector_words": ["부동산중개"],
       "trade_name_words": ["공인중개사사무소", "부동산중개"],
@@ -239,7 +239,7 @@
       "description": "문의함 목록의 메일 하나.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["inquiry_id", "received_at", "size_bytes", "spam", "blocked", "from_name", "from_address", "subject", "done_at", "done_by_staff_id"],
+      "required": ["inquiry_id", "received_at", "size_bytes", "spam", "blocked", "from_name", "from_address", "subject", "place_id", "done_at", "done_by_staff_id"],
       "properties": {
         "inquiry_id": { "description": "메일 id (SES 가 붙인 것).", "type": "string", "x-member": { "pii": "none" } },
         "received_at": { "description": "받은 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } },
@@ -249,6 +249,7 @@
         "from_name": { "description": "보낸 사람이 적은 이름. 없으면 null.", "type": ["string", "null"], "x-member": { "pii": "contact" } },
         "from_address": { "description": "보낸 주소. 없으면 null.", "type": ["string", "null"], "x-member": { "pii": "contact" } },
         "subject": { "description": "제목. 없으면 null.", "type": ["string", "null"], "x-member": { "pii": "sensitive" } },
+        "place_id": { "description": "값이 틀렸다고 알린 땅의 장소 번호: 제목에 적힌 「장소 번호 <번호>」. 그런 문의가 아니면 null.", "type": ["string", "null"], "format": "uuid", "x-member": { "pii": "none" } },
         "done_at": { "description": "직원이 끝냈다고 적은 때. 끝내지 않았으면 null.", "type": ["string", "null"], "format": "date-time", "x-member": { "pii": "none" } },
         "done_by_staff_id": { "description": "끝냈다고 적은 직원의 id. 끝내지 않았으면 null.", "type": ["string", "null"], "x-member": { "pii": "none" } }
       }
@@ -267,7 +268,7 @@
       "description": "직원이 연 메일 하나. 원문은 버킷에만 있고 보관 기간이 지나면 지워진다.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["inquiry_id", "received_at", "size_bytes", "spam", "blocked", "from_name", "from_address", "subject", "done_at", "done_by_staff_id", "text", "attachments"],
+      "required": ["inquiry_id", "received_at", "size_bytes", "spam", "blocked", "from_name", "from_address", "subject", "place_id", "done_at", "done_by_staff_id", "text", "attachments"],
       "properties": {
         "inquiry_id": { "description": "메일 id (SES 가 붙인 것).", "type": "string", "x-member": { "pii": "none" } },
         "received_at": { "description": "받은 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } },
@@ -277,6 +278,7 @@
         "from_name": { "description": "보낸 사람이 적은 이름. 없으면 null.", "type": ["string", "null"], "x-member": { "pii": "contact" } },
         "from_address": { "description": "보낸 주소. 없으면 null.", "type": ["string", "null"], "x-member": { "pii": "contact" } },
         "subject": { "description": "제목. 없으면 null.", "type": ["string", "null"], "x-member": { "pii": "sensitive" } },
+        "place_id": { "description": "값이 틀렸다고 알린 땅의 장소 번호: 제목에 적힌 「장소 번호 <번호>」. 그런 문의가 아니면 null.", "type": ["string", "null"], "format": "uuid", "x-member": { "pii": "none" } },
         "done_at": { "description": "직원이 끝냈다고 적은 때. 끝내지 않았으면 null.", "type": ["string", "null"], "format": "date-time", "x-member": { "pii": "none" } },
         "done_by_staff_id": { "description": "끝냈다고 적은 직원의 id. 끝내지 않았으면 null.", "type": ["string", "null"], "x-member": { "pii": "none" } },
         "text": { "description": "본문의 글자(HTML 뿐이면 글자로 바꾼 것). blocked 이거나 글자가 없으면 null.", "type": ["string", "null"], "x-member": { "pii": "sensitive" } },
