@@ -310,11 +310,12 @@ class TheFixedLayer(unittest.TestCase):
         cap = ceiling()
         account = contract()["account"]["id"]
         # Each kind the fixed layer makes, and what NeverTheRoot names of it (a CI role's own policies are the IAM
-        # pipeline's to write: OnlyTheIamPipelineChangesTheCi). Its policies and GitHub's provider are held by
+        # pipeline's to write: OnlyTheIamPipelineChangesTheCi). Its policies, GitHub's provider and the account's switch are held by
         # IamWritesOnlyOnTheManagedNames, the aliases through their keys: test_aws_ci_ceiling.py holds each refused.
         root = cap["NeverTheRoot"]
         held = root["resources"]
         holders = {"aws_iam_openid_connect_provider": [], "aws_iam_policy": ["${local.workload_boundary}"],
+                   "aws_iam_outbound_web_identity_federation": [],
                    "aws_iam_role": ["${local.root_roles}"], "aws_iam_role_policy_attachment": ["${local.root_roles}"],
                    "aws_kms_key": ["${aws_kms_key.edge_state.arn}", "${aws_kms_key.mail_state.arn}"],
                    "aws_kms_alias": [],

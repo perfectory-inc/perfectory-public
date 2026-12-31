@@ -194,6 +194,8 @@ def matrix() -> list[tuple[str, list[str], dict[str, str], bool]]:
              ("kms:Decrypt", [edge_key], as_ci, False), ("kms:GenerateDataKey", [edge_key], as_ci, False), ("kms:DescribeKey", [mail_key], as_ci, False),
              ("secretsmanager:GetSecretValue", [canary], as_ci, False), ("secretsmanager:DescribeSecret", [mail_secret], as_ci, False),
              ("s3:GetObject", [root_state], as_ci, False), ("s3:GetObject", [mail_state], as_ci, False)]
+    # The account's switch for the roles' own tokens (role-tokens.tf): neither turned off nor on.
+    rows += [(f"iam:{verb}OutboundWebIdentityFederation", ["*"], as_ci, True) for verb in ("Disable", "Enable")]
     # Anywhere: users, keys, trusts, the organization, sharing; boundaries lifted.
     rows += [(action, ["*"], as_ci, True) for action in ("iam:CreateUser", "iam:CreateAccessKey", "iam:UpdateAssumeRolePolicy", "account:PutAlternateContact",
                                                           "organizations:LeaveOrganization", "iam:DeleteRolePermissionsBoundary", *ci()["sharing"])]

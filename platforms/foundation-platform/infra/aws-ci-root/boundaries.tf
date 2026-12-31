@@ -25,6 +25,7 @@ locals {
     "iam:Deactivate*",
     "iam:Delete*",
     "iam:Detach*",
+    "iam:Disable*",
     "iam:Enable*",
     "iam:Put*",
     "iam:Remove*",
