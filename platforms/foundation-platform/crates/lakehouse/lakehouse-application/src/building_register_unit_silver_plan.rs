@@ -10,7 +10,7 @@ use foundation_normalization_domain::{
 };
 
 use crate::building_register_basis::{BuildingRegisterBasisIndex, BuildingRegisterUnitParent};
-use crate::building_register_line::{RegisterLine, MGM_BLDRGST_PK_INDEX};
+use crate::building_register_line::{RegisterLine, LOT_COLUMNS, MGM_BLDRGST_PK_INDEX};
 use crate::building_register_title::BuildingTitleKeyIndex;
 use crate::silver_row_json::row_to_jsonl;
 use chrono::{DateTime, Utc};
@@ -167,6 +167,7 @@ pub fn parse_building_register_unit_source_row_from_hub_bulk_text_line_via(
     let fields = RegisterLine::read(
         "전유부",
         MIN_FIELD_COUNT,
+        LOT_COLUMNS,
         line,
         bronze_object_key,
         one_based_line_number,

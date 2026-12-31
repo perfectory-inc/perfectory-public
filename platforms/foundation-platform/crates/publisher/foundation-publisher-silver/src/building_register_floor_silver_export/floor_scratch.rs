@@ -13,6 +13,7 @@ use crate::{
 use anyhow::{ensure, Context};
 use duckdb::{params, Connection};
 use foundation_normalization_domain::BuildingFloorCounts;
+use foundation_shared_kernel::pnu::SigunguCrosswalk;
 use lakehouse_application::{
     normalize_building_register_floor_silver_rows_with_title_counts,
     parse_building_register_floor_source_row_from_hub_bulk_text_line,
@@ -41,6 +42,7 @@ pub(super) struct FloorScratch {
     resources: Option<Resources>,
     cursor_bytes: usize,
     blobs: ScratchBlobCodec,
+    placeholders: SigunguCrosswalk,
     cancellation: Cancellation,
 }
 
@@ -84,6 +86,7 @@ impl FloorScratch {
             }),
             cursor_bytes,
             blobs: ScratchBlobCodec::new(),
+            placeholders: crate::sigungu_crosswalk::hub_placeholders()?,
             cancellation,
         };
         let resources = scratch.resources.as_ref().context("floor scratch closed")?;
@@ -96,7 +99,7 @@ impl FloorScratch {
         let initialized = scratch.connection()?.execute_batch(
             "CREATE TABLE title_observations (ordinal BIGINT PRIMARY KEY CHECK(ordinal>0), pk VARCHAR NOT NULL, above_ground BIGINT, below_ground BIGINT);
              CREATE TABLE title_counts (pk VARCHAR NOT NULL, above_ground BIGINT, below_ground BIGINT);
-             CREATE TABLE source_rows (ordinal BIGINT PRIMARY KEY CHECK(ordinal>0), pk VARCHAR NOT NULL, code VARCHAR NOT NULL, kind VARCHAR NOT NULL, number VARCHAR NOT NULL, label VARCHAR, facts VARCHAR NOT NULL, source_line_number BIGINT NOT NULL CHECK(source_line_number>0), input_bytes BIGINT NOT NULL CHECK(input_bytes>0));
+             CREATE TABLE source_rows (ordinal BIGINT PRIMARY KEY CHECK(ordinal>0), pk VARCHAR NOT NULL, code VARCHAR NOT NULL, kind VARCHAR NOT NULL, number VARCHAR NOT NULL, label VARCHAR, pnu VARCHAR, facts VARCHAR NOT NULL, source_line_number BIGINT NOT NULL CHECK(source_line_number>0), input_bytes BIGINT NOT NULL CHECK(input_bytes>0));
              CREATE TABLE resolved_rows (ordinal BIGINT PRIMARY KEY CHECK(ordinal>0), row_json BLOB NOT NULL, row_bytes BIGINT NOT NULL CHECK(row_bytes>0));"
         );
         if let Err(error) = initialized {
@@ -236,6 +239,7 @@ impl FloorScratch {
         decode_zip_lines(object_path, remaining_rows, |line, number| {
             self.cancellation.check()?;
             let row = parse_building_register_floor_source_row_from_hub_bulk_text_line(
+                &self.placeholders,
                 line,
                 bronze_object_key,
                 number,
@@ -254,6 +258,7 @@ impl FloorScratch {
                     row.floor_type_name_raw,
                     row.floor_number_raw,
                     row.floor_label_raw,
+                    row.pnu,
                     serde_json::to_string(&row.facts)?,
                     i64::try_from(number)?,
                     i64::try_from(bytes)?
@@ -282,7 +287,7 @@ impl FloorScratch {
         );
         let mut query = resources.reader.prepare(
             "SELECT s.ordinal, s.pk, s.code, s.kind, s.number, s.label, s.source_line_number, s.input_bytes,
-                    t.pk, t.above_ground, t.below_ground, s.facts
+                    t.pk, t.above_ground, t.below_ground, s.facts, s.pnu
              FROM source_rows s LEFT JOIN title_counts t ON s.pk = t.pk ORDER BY s.pk, s.ordinal")?;
         let _ = query.stream_arrow([])?;
         let mut output = Batch::new(&resources.writer, "resolved_rows")?;
@@ -340,6 +345,7 @@ impl FloorScratch {
                 group.records.push(BuildingRegisterFloorSourceRow {
                     source_record_id: bronze_object_key.to_owned(),
                     mgm_bldrgst_pk: pk.to_owned(),
+                    pnu: arrow_row::optional_text(&batch, 12, index)?.map(str::to_owned),
                     floor_type_code_raw: arrow_row::text(&batch, 2, index)?.to_owned(),
                     floor_type_name_raw: arrow_row::text(&batch, 3, index)?.to_owned(),
                     floor_number_raw: arrow_row::text(&batch, 4, index)?.to_owned(),
@@ -433,8 +439,9 @@ fn accounted_source_bytes(row: &BuildingRegisterFloorSourceRow) -> anyhow::Resul
             .checked_add(part.len())
             .context("floor group byte overflow")?;
     }
+    let written = |text: &Option<String>| text.as_ref().map_or(0, String::len);
     bytes
-        .checked_add(row.floor_label_raw.as_ref().map_or(0, String::len))
+        .checked_add(written(&row.floor_label_raw) + written(&row.pnu))
         .context("floor group byte overflow")
 }
 

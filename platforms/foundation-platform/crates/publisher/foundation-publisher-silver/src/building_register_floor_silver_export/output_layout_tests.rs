@@ -23,7 +23,7 @@ fn config(root: &Path) -> ExportConfig {
 async fn colliding_paths_fail_before_touching_inputs_or_outputs() -> anyhow::Result<()> {
     for case in 0..6 {
         let root = tempfile::tempdir()?;
-        let input = root.path().join("bronze/source=floor-test/input.json");
+        let input = root.path().join("bronze/source=floor-test/input.zip");
         fs::create_dir_all(input.parent().context("input parent")?)?;
         fs::write(&input, b"source sentinel")?;
         let sentinel = root.path().join("silver/keep.jsonl");
@@ -70,7 +70,7 @@ async fn filesystem_aliases_cannot_hide_output_collisions() -> anyhow::Result<()
     use std::os::unix::fs::symlink;
     for hard_link in [false, true] {
         let root = tempfile::tempdir()?;
-        let input = root.path().join("bronze/source=floor-test/input.json");
+        let input = root.path().join("bronze/source=floor-test/input.zip");
         fs::create_dir_all(input.parent().context("input parent")?)?;
         fs::write(&input, b"source sentinel")?;
         let mut config = config(root.path());
