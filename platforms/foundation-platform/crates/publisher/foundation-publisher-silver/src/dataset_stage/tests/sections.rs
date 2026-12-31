@@ -541,8 +541,8 @@ fn a_place_has_a_value_for_each_of_its_members() -> anyhow::Result<()> {
     ] {
         let columns =
             format!("unnest([{members}]) AS member, unnest([['개인'], ['법인']]) AS value");
-        let stage = read_by(DEFINITION, &connection, &columns)?;
         for (is_whole, told) in [(true, whole), (false, changed)] {
+            let stage = read_by(DEFINITION, &connection, &columns)?;
             let given = rows(&stage, &connection, is_whole)?.0.into_iter();
             let given: BTreeMap<_, _> = given
                 .map(|(key, row)| (key, row["value"].clone()))
