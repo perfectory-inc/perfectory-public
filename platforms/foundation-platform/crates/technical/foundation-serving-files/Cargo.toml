@@ -14,9 +14,9 @@ workspace = true
 # The bucket in memory, for the tests of who writes to it or reads from it.
 test-fixtures = []
 
-# What customers read lies on S3 as Parquet files in key order. Their shape, the one way to read them and the one way to
-# write them are here, with no database, no engine and no S3 client: the lanes and every service that answers from them
-# share this crate.
+# What customers read lies on S3 as files in key order, of rows (Parquet) or of map tiles (PMTiles). Their shape, the one
+# way to read them and the one way to write them are here, with no database, no engine and no S3 client: the lanes and
+# every service that answers from them share this crate.
 [dependencies]
 anyhow = { workspace = true }
 arrow-array = { workspace = true }
@@ -24,9 +24,12 @@ arrow-schema = { workspace = true }
 arrow-select = { workspace = true }
 bytes = { workspace = true }
 chrono = { workspace = true }
+flate2 = { workspace = true }
 futures-util = { workspace = true }
 moka = { workspace = true }
 parquet = { workspace = true }
+pmtiles = { workspace = true }
+prost = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["raw_value"] }
 sha2 = { workspace = true }

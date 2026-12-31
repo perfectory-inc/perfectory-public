@@ -40,6 +40,9 @@ use crate::shape::{
 
 #[cfg(test)]
 mod tests;
+mod tiles;
+
+pub use tiles::{Baked, Squares};
 
 /// How many 동 are read, merged and put at a time.
 const TOWNS_AT_ONCE: usize = 8;
@@ -404,19 +407,22 @@ impl<S: Store> Writer<S> {
                 on = now;
                 continue;
             }
-            let text = Bytes::from(serde_json::to_vec(&list)?);
-            let name = Name::of(&text, &self.run);
-            self.store
-                .put(&list_key(&held.dataset, &name), text)
-                .await?;
-            let pointer = now.pointer.clone();
-            let pointer = pointer.with(&held.edition, &held.dataset, name, Utc::now());
-            if self.move_to(&pointer, now.version.as_deref()).await? {
+            if self.put_list(&now, &list).await? {
                 return Ok(made.written);
             }
             on = now;
         }
         bail!("others moved the pointer {TRIES} times")
+    }
+
+    /// Puts `list` in the place of the one `now` holds. Whether it did: another run may have moved the pointer since.
+    async fn put_list(&self, now: &Held, list: &List) -> anyhow::Result<bool> {
+        let text = Bytes::from(serde_json::to_vec(list)?);
+        let name = Name::of(&text, &self.run);
+        self.store.put(&list_key(&now.dataset, &name), text).await?;
+        let pointer = now.pointer.clone();
+        let pointer = pointer.with(&now.edition, &now.dataset, name, Utc::now());
+        self.move_to(&pointer, now.version.as_deref()).await
     }
 
     /// Makes the files of what `work` says on top of what the dataset holds, and puts those that are new.
@@ -625,6 +631,7 @@ impl<S: Store> Writer<S> {
             name,
             bytes,
             tail_bytes: 0,
+            made_of: String::new(),
         };
         Ok((key, Some(line)))
     }

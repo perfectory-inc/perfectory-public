@@ -46,8 +46,8 @@ use pmtiles::SyncBackend;
 use super::pmtiles_feature_ids::{
     self, for_each_entry, open_seekable, tile_id, tile_zxy, zoom_range, Archive,
 };
-use super::pmtiles_merge::DEFAULT_EXTENT;
 use super::ServedIds;
+use foundation_serving_files::mvt::DEFAULT_EXTENT;
 
 pub const SAMPLE_CONTRACT_JSON: &str =
     include_str!("../../../../config/tile-equivalence.contract.json");

@@ -7,14 +7,19 @@
 //! [`read::Files`] answers a question by key: edition, list, the file's index (kept once read), one block.
 //! [`write::Writer`] puts a run's rows where their keys lie: files, list, pointer. Files that are handed on whole lie in
 //! lists of the same kind, each under a key of its own.
+//!
+//! The files of a map are no Parquet but `PMTiles` archives ([`tiles`]), each with the tiles of one square; their lists
+//! and the pointer are the same.
 
 pub mod check;
 pub mod customer;
 pub mod datasets;
+pub mod mvt;
 pub mod read;
 pub mod shape;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod shelf;
 #[cfg(test)]
 mod synthetic;
+pub mod tiles;
 pub mod write;

@@ -560,6 +560,7 @@ async fn the_whole_file_of_a_key_is_named_without_a_read() -> anyhow::Result<()>
         name: Name::of(key.as_bytes(), RUN),
         bytes: 5,
         tail_bytes: 0,
+        made_of: String::new(),
     };
     let lines = ["870-396", "870-397"].map(line);
     let list = shelf.list("map", lines.to_vec()).await?;
