@@ -21,6 +21,10 @@ change('"-c", "pg_stat_statements.max=10000"]})}\' \\',
        '"-c", "pg_stat_statements.max=10000", "-c", "shared_buffers=512MB", "-c", "effective_cache_size=1GB", "-c", "work_mem=4MB",\n'
        '                     "-c", "max_connections=150"]}\n'
        '  | .["listing-api"].environment = {FOUNDATION_PLATFORM_LISTING_API_DB_MAX_CONNECTIONS: "2"})}\' \\')
+# What the released build may do to the tables, as they are before the fix's migrations.
+grants = "platforms/foundation-platform/infra/aws-base/foundation-runtime-grants-aws.sql"
+(root / "measure/crowd/released-grants.sql").write_bytes(subprocess.run(["git", "show", f"2cd19bb27c:{grants}"], cwd=root, check=True, capture_output=True).stdout)
+change('"$base/foundation-runtime-grants-aws.sql" | sql foundation_migrator foundation', '"$root/measure/crowd/released-grants.sql" | sql foundation_migrator foundation')
 start, end = 'python3 "$measure/ask.py" idle\n', '(cd "$here" && pnpm exec playwright test cost.spec.ts --project chrome)\n'
 assert flow.count(start) == flow.count(end) == 1
 before, rest = flow.split(start)
