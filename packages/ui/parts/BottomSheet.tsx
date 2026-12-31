@@ -7,6 +7,7 @@ import {
   type ReactNode,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -98,6 +99,12 @@ function Back({ close }: { close: () => void }) {
   return null;
 }
 
+/** 서버가 그린 판은 코드가 오기 전에도 제 높이에 서 있다(`web/phone.css`). */
+const DRAWN = typeof window === "undefined" ? { "data-drawn": "" } : {};
+
+const heightOf = (stop: StopsShape["stops"][number]) =>
+  typeof stop === "number" ? `${stop}px` : stop;
+
 const TYPED = "textarea, input:not([type=radio], [type=checkbox], [type=file], [type=range])";
 
 function Stops({
@@ -147,6 +154,14 @@ function Stops({
     if (next < 0) onClose?.();
     else if (next !== at) onStop(next);
   });
+  // 서버가 그린 웹 컴포넌트를 이어받을 때 React 는 `on…` 으로 준 알림을 듣지 않는다.
+  useLayoutEffect(() => {
+    const drawn = sheet.current;
+    const tell = (event: Event) =>
+      settled((event as CustomEvent<{ snapIndex: number }>).detail.snapIndex - 1);
+    drawn?.addEventListener("snap-position-change", tell);
+    return () => drawn?.removeEventListener("snap-position-change", tell);
+  }, []);
 
   return (
     <Base
@@ -154,19 +169,25 @@ function Stops({
       nested-scroll
       {...(onClose ? { "swipe-to-dismiss": true } : {})}
       className={cls("bottom-sheet", { closed: !open, low: at < top, "tab-bar": onTabBar })}
-      style={{ "--room": `${room}px` } as CSSProperties}
+      {...DRAWN}
+      style={
+        {
+          "--room": `${room}px`,
+          // 굴린 만큼 커지는 CSS 가 없는 브라우저가 코드를 기다리는 동안의 높이. 그 뒤로는 코드가 적는다.
+          "--sheet-position": heightOf(stops[first] ?? "100%"),
+        } as CSSProperties
+      }
       inert={!open}
-      onsnap-position-change={({ detail }) => settled(detail.snapIndex - 1)}
       onFocusCapture={({ target }) => {
         if (target.matches(TYPED) && at < top) onStop(top);
       }}
     >
-      {["100%", ...stops.toReversed()].map((stop, index) => (
+      {["100%" as const, ...stops.toReversed()].map((stop, index) => (
         <div
           key={stop}
           slot="snap"
           className={`${index === 0 ? "top" : ""} ${top - index === first ? "initial" : ""}`}
-          style={{ "--snap": typeof stop === "number" ? `${stop}px` : stop } as CSSProperties}
+          style={{ "--snap": heightOf(stop) } as CSSProperties}
         />
       ))}
       <div slot="header" className="bottom-sheet__head">
