@@ -680,7 +680,9 @@ struct DataApiDocument;
 /// The `OpenAPI` document the routes declare.
 #[must_use]
 pub fn openapi_document() -> utoipa::openapi::OpenApi {
-    DataApiDocument::openapi()
+    let mut document = DataApiDocument::openapi();
+    document.servers = Some(vec![service_shell::At::Edge.server()]);
+    document
 }
 
 /// Serves until a stop signal.

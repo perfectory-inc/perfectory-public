@@ -41,7 +41,7 @@ pub use access::{
     Caller, Door, GuestOrMember, Identities, Member, MemberEvenSuspended, Members, Public, Service,
     SignedIn, Staff, Standing, Tokens,
 };
-pub use api::{Api, Behind};
+pub use api::{Api, At, Behind};
 pub use page::{Page, PageQuery};
 pub use problem::{Bytes, Json, Path, Problem, Query, Refused, Violation};
 pub use request::RequestId;
