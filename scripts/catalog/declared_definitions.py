@@ -6,8 +6,7 @@ or `platforms/foundation-platform/jobs/<group>.definition.json` for a group that
 `scripts/catalog/definition.v1.schema.json`) holds every fact of one group of datasets: its
 pipeline-graph nodes (the Dagster asset keys), the graph edges into them (their `deps`), the jobs that
 materialize them (`aws_jobs`), and its by-PNU lane and published schemas. `platform.definition.json` holds what no group owns: each artifact's prose and
-settings, and the order the artifacts list their items in (`order`): those keep
-their places and every later item follows sorted by id, so adding one never edits that file.
+settings. The artifacts list their items sorted by id.
 
 The generated artifacts (GENERATED) are not committed: `generate` writes them into the
 tree where every reader has always found them. CI runs it after every checkout and the local hooks after
@@ -237,11 +236,7 @@ def generate(platform, definitions):
                 items[name][item_id] = item
     documents = copy.deepcopy(platform["artifacts"])
     for name, (path, where, shape, _key, _section) in SLOTS.items():
-        order = platform.get("order", {}).get(name, [])
-        stale = sorted(set(order) - set(items[name]))
-        if stale:
-            raise DefinitionError(f"{PLATFORM_FILE}: order.{name} lists {stale}, which no definition holds; remove them")
-        ids = [*order, *sorted(set(items[name]) - set(order))]
+        ids = sorted(items[name])
         if shape == "list":
             put(documents[path], where, [items[name][i] for i in ids])
         else:

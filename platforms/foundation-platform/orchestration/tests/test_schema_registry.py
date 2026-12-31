@@ -41,6 +41,10 @@ def git(root: pathlib.Path, *args: str) -> None:
                     "-c", "commit.gpgsign=false", *args], check=True, capture_output=True)
 
 
+def the_subject(registry: dict) -> dict:
+    return next(entry for entry in registry["subjects"] if entry["subject"] == SUBJECT)
+
+
 class Fixture:
     """A repository holding a copy of the platform's registry, records and lane lines."""
 
@@ -82,14 +86,14 @@ class Fixture:
 
     def current(self) -> int:
         """The subject's revision number (the one the next replaces)."""
-        return registry_tool.current(self.registry()["subjects"][0])["revision"]
+        return registry_tool.current(the_subject(self.registry()))["revision"]
 
     def register(self, schema: dict, major: int = 1, step: int = 1, **revision) -> None:
         """Replaces the subject's revision with the next (`step` on): `schema` under the canonical
         string of `major` unless told otherwise, keeping the aliases, and regenerates the compiled-in
         schemas as the change's author does (`generate`)."""
         registry = self.registry()
-        entry = registry["subjects"][0]
+        entry = the_subject(registry)
         old = registry_tool.current(entry)
         (self.platform / registry_tool.schema_file(SUBJECT, old)).unlink()
         number = old["revision"] + step
@@ -131,7 +135,7 @@ class TheRegistryOnMain(unittest.TestCase):
         self.assertEqual(registry_tool.check(PLATFORM), [])
 
     def test_one_revision_with_the_legacy_v2_as_its_alias(self):
-        entry = next(e for e in registry_tool.load(PLATFORM)["subjects"] if e["subject"] == SUBJECT)
+        entry = the_subject(registry_tool.load(PLATFORM))
         self.assertEqual(entry["major"], 1)
         self.assertNotIn("revisions", entry)
         self.assertEqual(registry_tool.identities(entry), [f"{SUBJECT}.v1", f"{SUBJECT}.v2"])
@@ -225,7 +229,7 @@ class Compatibility(unittest.TestCase):
         for owner in ({"surface": "no_such_block"}, {"surface": "by_pnu_lanes"},
                       {"surface": "profile_gateway", "lane": "parcel-public-auction"}):
             registry = self.fixture.registry()
-            registry["subjects"][0]["owner"] = owner
+            the_subject(registry)["owner"] = owner
             self.fixture.write("contracts/schema-registry/registry.json", registry)
             self.assertRefused(self.fixture.check(self.base), "owner.surface")
 
@@ -279,7 +283,7 @@ class Compatibility(unittest.TestCase):
 
     def test_only_a_host_lane_has_parts_and_one_subject_each(self):
         registry = self.fixture.registry()
-        registry["subjects"][0]["owner"]["part"] = "page"
+        the_subject(registry)["owner"]["part"] = "page"
         self.fixture.write("contracts/schema-registry/registry.json", registry)
         self.assertRefused(self.fixture.check(self.base), "only a host lane's documents have parts")
         registry = self.fixture.registry()
