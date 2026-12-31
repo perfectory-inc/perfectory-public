@@ -1,7 +1,6 @@
 # The build context is platforms/; only what the Dockerfile copies goes in.
 *
 !intelligence-platform/config/document-extraction.contract.json
-!intelligence-platform/config/ksic-divisions.json
 !intelligence-platform/jobs/document_text/requirements.txt
 !intelligence-platform/jobs/document_text/requirements-model.txt
 !intelligence-platform/jobs/document_text/export_model.py
