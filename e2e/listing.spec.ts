@@ -1,17 +1,10 @@
 import { truncateSync, writeFileSync } from "node:fs";
-import { type Browser, type BrowserContextOptions, devices, expect, type Page } from "@playwright/test";
+import { devices, expect, type Page } from "@playwright/test";
 import { consoleUrl, enterConsole } from "./console.ts";
-import { call, send, setting, signIn, test, watchPolicy } from "./people.ts";
+import { call, person, setting, signIn, test } from "./people.ts";
 
 /** Told apart from every other listing by its words alone. */
 const words = `흐름 시험 매물 ${Date.now()}`;
-
-/** A person's own browser. */
-async function person(browser: Browser, refused: string[], options: BrowserContextOptions = {}): Promise<Page> {
-  const page = await (await browser.newContext(options)).newPage();
-  watchPolicy(page, refused);
-  return page;
-}
 
 /** The address search, the parcel's record and its register are served outside this stack: a made-up parcel answers for them. */
 async function standInParcel(page: Page): Promise<void> {
