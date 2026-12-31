@@ -1,3 +1,4 @@
+import { returnDaysOf } from "@/lib/data/membership";
 import { ROUTES } from "@/lib/routes";
 import { answerFirst } from "@/lib/session/answer-first";
 import { Leave } from "@/screens/gate/leave";
@@ -13,12 +14,13 @@ export default async function IdentityPage({
 }): Promise<React.ReactElement> {
   const { returnTo } = await searchParams;
   const { membership, next } = await answerFirst(ROUTES.identity, returnTo);
-  if (membership.terms.identity_ready) return <VerifyOnce next={next} />;
+  const days = returnDaysOf(membership);
+  if (membership.terms.identity_ready) return <VerifyOnce days={days} next={next} />;
   return (
     <>
       <NotReady />
       <LogOut />
-      <Leave />
+      <Leave days={days} />
     </>
   );
 }

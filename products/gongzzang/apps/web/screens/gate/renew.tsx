@@ -8,7 +8,7 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { answerTerms, chosenOf } from "@/lib/data/membership";
+import { answerTerms, chosenOf, type ReturnDays } from "@/lib/data/membership";
 import { Agree } from "./agree";
 import { Leave } from "./leave";
 import { Head, LogOut } from "./pieces";
@@ -16,9 +16,11 @@ import { Head, LogOut } from "./pieces";
 /** 가입의 필수 약관이 중대하게 바뀌면 다음 로그인 때 다시 물어요. */
 export function Renew({
   terms,
+  days,
   next,
 }: {
   readonly terms: ConsentAction;
+  readonly days: ReturnDays;
   readonly next: string;
 }): React.ReactElement {
   const t = useTranslations("gate.renew");
@@ -47,7 +49,7 @@ export function Renew({
         {t("submit")}
       </Button>
       <LogOut>{t("logOut")}</LogOut>
-      <Leave />
+      <Leave days={days} />
     </Form>
   );
 }

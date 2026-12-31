@@ -56,6 +56,11 @@ export function firstToAnswer(membership: Membership): string | null {
   return membership.terms.required.length > 0 ? ROUTES.consents : null;
 }
 
+/** 탈퇴하고 돌아올 수 있는 날수. 본인인증을 한 적이 없는 회원은 돌아오지 못해서 `none` 이에요. */
+export type ReturnDays = number | "none";
+export const returnDaysOf = ({ identity_verified, return_within_days }: Membership): ReturnDays =>
+  identity_verified ? return_within_days : "none";
+
 /** `linked`: 본인인증한 사람이 이미 회원이라 이 로그인이 그 회원에 붙었어요. 다시 로그인해야 해요. */
 export type Joined = "joined" | "linked";
 
