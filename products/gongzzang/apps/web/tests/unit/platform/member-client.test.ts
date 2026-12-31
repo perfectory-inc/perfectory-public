@@ -6,7 +6,8 @@ import { env } from "@/lib/env";
 import { heldBy, signedInAs } from "../../web-session";
 
 const jar = vi.hoisted(() => ({ get: vi.fn() }));
-vi.mock("next/headers", () => ({ cookies: async () => jar }));
+const page = vi.hoisted(() => new Headers({ "x-request-id": "mine", "cf-ray": "9f1c0d-ICN" }));
+vi.mock("next/headers", () => ({ cookies: async () => jar, headers: async () => page }));
 vi.mock("@perfectory/web-session", async (original) =>
   (await import("../../web-session")).mocked(original),
 );
@@ -26,7 +27,10 @@ it("reads the member service as the person who asked for the page", async () => 
   expect((await myStanding({ client: client ?? undefined })).data).toEqual({ is_member: true });
   const [address, init] = upstream.mock.calls[0] ?? [];
   expect(String(address)).toBe(`${env.FOUNDATION_PLATFORM_MEMBER_API_URL}/v1/me/standing`);
-  expect(new Headers(init?.headers).get("authorization")).toBe("Bearer theirs");
+  const sent = new Headers(init?.headers);
+  expect(sent.get("authorization")).toBe("Bearer theirs");
+  // By the number the edge gave the page, which a visitor cannot choose.
+  expect(sent.get("x-request-id")).toBe("9f1c0d-ICN");
 });
 
 it("is no client at all when nobody is signed in", async () => {

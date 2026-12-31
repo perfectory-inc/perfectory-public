@@ -1,11 +1,17 @@
 import { asked } from "@perfectory/web-session/again";
-/** What a platform service refused: its status, the code it gives (`code`), and its whole answer. */
+import { REQUEST_ID } from "@perfectory/web-session/request-id";
+
+/**
+ * What a platform service refused: its status, the code it gives (`code`), its whole answer, and the number both logs
+ * have the request under.
+ */
 export class PlatformError extends Error {
   override name = "PlatformError";
   constructor(
     readonly status: number,
     readonly code: string | undefined,
     readonly body: unknown,
+    readonly requestId?: string | undefined,
   ) {
     super(`the platform answered ${status}${code ? ` ${code}` : ""}`);
   }
@@ -29,6 +35,12 @@ export function through(prefix: () => string, send: typeof fetch = (...a) => fet
     if (answer.ok) return answer;
     const body: unknown = await answer.json().catch(() => undefined);
     const code = (body as { code?: unknown } | undefined)?.code;
-    throw new PlatformError(answer.status, typeof code === "string" ? code : undefined, body);
+    const number = answer.headers.get(REQUEST_ID) ?? undefined;
+    throw new PlatformError(
+      answer.status,
+      typeof code === "string" ? code : undefined,
+      body,
+      number,
+    );
   };
 }

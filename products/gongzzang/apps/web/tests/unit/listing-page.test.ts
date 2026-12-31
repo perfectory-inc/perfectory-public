@@ -8,7 +8,7 @@ import { listingPanelKey } from "@/lib/listings/platform";
 import { heldBy, signedInAs } from "../web-session";
 
 const jar = vi.hoisted(() => ({ get: vi.fn() }));
-vi.mock("next/headers", () => ({ cookies: async () => jar }));
+vi.mock("next/headers", () => ({ cookies: async () => jar, headers: async () => new Headers() }));
 vi.mock("@perfectory/web-session", async (original) =>
   (await import("../web-session")).mocked(original),
 );

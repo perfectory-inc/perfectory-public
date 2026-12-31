@@ -4,6 +4,7 @@ import { NextRequest } from "next/server";
 import { beforeEach, expect, it, vi } from "vitest";
 
 const upstream = vi.fn<typeof fetch>();
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.stubEnv("FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER", "the-web-itself");
 const { env } = await import("@/lib/env");
 const { failureOf, KNOWN_BROWSER_COOKIE_NAME, signInStep } = await import("@/lib/auth/sign-in");
