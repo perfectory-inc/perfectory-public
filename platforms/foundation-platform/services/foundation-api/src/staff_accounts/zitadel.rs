@@ -96,9 +96,7 @@ impl Directory {
             .port()
             .map_or_else(|| host.to_owned(), |port| format!("{host}:{port}"));
         Ok(Self {
-            client: service_shell::outward(crate::SERVICE)?
-                .timeout(Duration::from_secs(5))
-                .build()?,
+            client: service_shell::outward(crate::SERVICE, "accounts.perfectory.io")?.build()?,
             url: url.trim_end_matches('/').to_owned(),
             issuer,
             issuer_host,

@@ -43,9 +43,7 @@ impl Api {
     /// # Errors
     /// The HTTP client cannot be built.
     pub fn new(url: String, issuer_host: String, token: String) -> anyhow::Result<Self> {
-        let client = service_shell::outward(crate::SERVICE)?
-            .timeout(std::time::Duration::from_secs(30))
-            .build()?;
+        let client = service_shell::outward(crate::SERVICE, "accounts.perfectory.io")?.build()?;
         Ok(Self {
             client,
             url,

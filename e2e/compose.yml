@@ -74,6 +74,7 @@ services:
           - ${API_HOST}
           - ${WEB_HOST}
           - ${CONSOLE_HOST}
+          - data-api
           - e2e.r2.cloudflarestorage.com
           - ${R2_BUCKET}.e2e.r2.cloudflarestorage.com
           - api.odcloud.kr
@@ -280,7 +281,7 @@ services:
       # The member service knows it by its role's token (Caddyfile's STS), found by this key, and not by this secret.
       AWS_ACCESS_KEY_ID: ${LISTING_ACCESS_KEY:?run.sh sets it}
       FOUNDATION_PLATFORM_LISTING_API_MEMBER_CALLER: not-the-one-the-member-service-has
-      FOUNDATION_PLATFORM_LISTING_API_DATA_API_URL: https://${API_HOST}
+      FOUNDATION_PLATFORM_LISTING_API_DATA_API_URL: http://data-api:8080
       FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR: r2-vend
       FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR_ALIAS: listing_photos
   # A daily asset as Dagster runs it, from the code location's own definitions: `once asset --select 'key:"…"'`.

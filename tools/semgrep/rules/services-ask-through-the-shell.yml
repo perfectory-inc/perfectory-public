@@ -5,8 +5,8 @@ rules:
     languages: [regex]
     severity: ERROR
     message: >-
-      This builds an HTTP client of its own. Build it from `service_shell::outward(crate::SERVICE)?` and name the host
-      in the service's service.json `calls`.
+      This builds an HTTP client of its own. Build it from `service_shell::outward(crate::SERVICE, "<host>")?` and
+      name the host in the service's service.json `calls`.
     paths:
       include:
         - /platforms/foundation-platform/services/foundation-api/src/**/*.rs
