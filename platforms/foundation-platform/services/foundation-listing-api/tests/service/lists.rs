@@ -1058,6 +1058,66 @@ async fn a_listings_floor_counts_an_annex_once_and_is_the_sites_when_it_offers_i
     .await
 }
 
+/// Land the registry keeps under another place now is read as that one: its values go on, and a lot left out stays out.
+/// A text among those left out that is no place's id is asked of nobody.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_listing_follows_its_land_to_the_place_it_became() -> TestResult {
+    run_in_production_database("listing_land_became", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        stage.placed(PNU, "p1").await;
+        let left_out = "00000000-0000-5000-8000-000000000002";
+        let became = |place: &str| {
+            json!({ "status": "redirected", "redirect_to": place, "now_at": place })
+        };
+        let stands = |pnu: &str, place: &str| {
+            json!({ "status": "current", "current_code": pnu, "now_at": place,
+                "lon": 127.1231, "lat": 36.123 })
+        };
+        let of = |area: f64| json!({ "characteristics": { "area_m2": area } });
+        for (at, document) in [
+            ("/v1/places/p1", became("p3")),
+            (&format!("/v1/places/{left_out}"), became("p4")),
+            ("/v1/places/p3", stands(PNU, "p3")),
+            ("/v1/places/p4", stands(OTHER_PNU, "p4")),
+            (
+                "/v1/places/p3/building-sites",
+                json!({ "sites": [{ "lots": [
+                    { "pnu": PNU, "place_id": "p3", "state": "live" },
+                    { "pnu": OTHER_PNU, "place_id": "p4", "state": "live" }] }] }),
+            ),
+            (&format!("/v1/parcels/by-pnu/{PNU}"), of(500.0)),
+            (&format!("/v1/parcels/by-pnu/{OTHER_PNU}"), of(300.0)),
+        ] {
+            Mock::given(method("GET"))
+                .and(path(at))
+                .respond_with(ResponseTemplate::new(200).set_body_json(document))
+                .mount(&stage.others)
+                .await;
+        }
+        let places = Places::new(&stage.others.uri(), Some(&stage.others.uri()))?;
+        let broker = stage.member().await?;
+        let office = stage.office(&[(broker, "broker")]).await?;
+        let whole = land_but(&json!({ "category": "factory", "scope": "all",
+            "spaces": [{ "pnu": PNU, "building_register_key": "9" }] }));
+        let mut without = whole.clone();
+        without["excluded_place_ids"] = json!([left_out, "p3/building-sites"]);
+        for (fields, area) in [(whole, 800.0), (without, 500.0)] {
+            let listing = stage.draft(broker, office, &fields).await?;
+            values::read(&places, &stage.pool, listing).await?;
+            let read: (Option<f64>, Option<f64>, Vec<String>) = sqlx::query_as(
+                "SELECT area_m2, public.ST_X(point), now_at FROM listing.listing WHERE listing_id = $1",
+            )
+            .bind(listing)
+            .fetch_one(&stage.admin)
+            .await?;
+            assert_eq!(read, (Some(area), Some(127.1231), vec!["p3".to_owned()]));
+        }
+        Ok(())
+    })
+    .await
+}
+
 /// What the brokerage's agent sends a member for their request opens to them alone, one by one and in no list, while it
 /// is out and the request open; and the listings that may be sent are out by this service's own rule.
 #[tokio::test]

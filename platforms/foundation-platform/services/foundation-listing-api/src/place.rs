@@ -77,7 +77,11 @@ enum Found {
 /// What the registry says of a place today.
 #[derive(Debug, Deserialize)]
 struct Place {
+    #[serde(skip)]
+    id: String,
     status: String,
+    /// The place it became.
+    redirect_to: Option<String>,
     /// The parcel standing on its spot, itself while it stands: where to look, and not the same land. None when the map
     /// draws none there.
     now_at: Option<String>,
@@ -182,8 +186,8 @@ impl Places {
         }
     }
 
-    /// What the land `pnu` names is now, as the registry says it (`current`, `historic`: divided, merged or closed,
-    /// `redirected`); [`NO_PLACE`] when no place ever had the number, [`PENDING`] when the data API did not answer.
+    /// What the land `pnu` names is now, as the registry says it (`current`, or `historic`: divided, merged or closed);
+    /// [`NO_PLACE`] when no place ever had the number, [`PENDING`] when the data API did not answer.
     pub async fn standing(&self, pnu: &str) -> String {
         match self.look_up(pnu, IN_BACKGROUND).await {
             Found::Place(id) => match self.today(&id, &Edition::new()).await {
@@ -213,10 +217,18 @@ impl Places {
         tokio::time::timeout(ON_READ, asked).await.ok()?
     }
 
-    /// The place `id` as it is today; none when the registry has none.
+    /// The place `id` as it is today, or the one it became: the same land under another id. None when the registry has
+    /// none.
     async fn today(&self, id: &str, edition: &Edition) -> anyhow::Result<Option<Place>> {
-        self.read(&format!("{}/v1/places/{id}", self.data_api), edition)
-            .await
+        let at = |id: &str| format!("{}/v1/places/{id}", self.data_api);
+        let mut id = id.to_owned();
+        let mut place: Option<Place> = self.read(&at(&id), edition).await?;
+        // One that became another leads to a place that stands or ended itself, as the data API follows it.
+        if let Some(same) = place.as_ref().and_then(|place| place.redirect_to.clone()) {
+            place = self.read(&at(&same), edition).await?;
+            id = same;
+        }
+        Ok(place.map(|place| Place { id, ..place }))
     }
 
     /// The edition of the parcels every door answers from now; none while there is none, or it is not told.
