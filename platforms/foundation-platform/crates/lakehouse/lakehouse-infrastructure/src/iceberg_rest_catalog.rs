@@ -1259,28 +1259,6 @@ fn ingested_batch_objects<'a>(
 pub const EDITION_KEY: &str = "foundation.edition";
 const EDITION_PROPERTY_PREFIX: &str = "foundation.edition.";
 
-/// The editions `head`'s lineage records that the table's properties do not hold yet, each as its
-/// property and the snapshot that recorded it (the newest, when several did).
-fn unrecorded_editions(metadata: &IcebergTableMetadata, head: i64) -> BTreeMap<String, String> {
-    let mut editions = BTreeMap::new();
-    for snapshot in lineage(metadata, Some(head)) {
-        let Some(edition) = snapshot
-            .summary
-            .get(EDITION_KEY)
-            .and_then(serde_json::Value::as_str)
-        else {
-            continue;
-        };
-        let property = format!("{EDITION_PROPERTY_PREFIX}{edition}");
-        if !edition.is_empty() && !metadata.properties.contains_key(&property) {
-            editions
-                .entry(property)
-                .or_insert_with(|| snapshot.snapshot_id.to_string());
-        }
-    }
-    editions
-}
-
 /// The manifest list of `snapshot_id` in a loaded table. `pinned`: the caller named the snapshot,
 /// so its absence means it expired (the words `by-pnu-serving-bake.sh` reads).
 fn manifest_list_of(

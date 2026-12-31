@@ -249,24 +249,6 @@ pub(in crate::remote_lakehouse_job) fn export(
     Ok(())
 }
 
-/// The branch the batches of load `identity` stage on: one per load, the same on every retry, so a
-/// resumed load continues on it. The only place a load branch is named.
-pub(in crate::remote_lakehouse_job) fn load_branch(identity: &str) -> String {
-    format!("load_{}", branch_digest(identity))
-}
-
-/// The branch a compare stages load `identity`'s changes on, bucket by bucket, until the lane
-/// publishes it as `main` in one fast-forward. The only place it is named.
-pub(in crate::remote_lakehouse_job) fn changes_branch(identity: &str) -> String {
-    format!("changes_{}", branch_digest(identity))
-}
-
-fn branch_digest(identity: &str) -> String {
-    use sha2::{Digest, Sha256};
-    let digest = format!("{:x}", Sha256::digest(identity.as_bytes()));
-    digest[..16].to_owned()
-}
-
 /// Keeps more files of the work directory under the same `evidence/<identity>/` (a land
 /// release's export summaries, one per object).
 pub(in crate::remote_lakehouse_job) fn keep_files(

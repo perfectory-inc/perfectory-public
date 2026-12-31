@@ -13,10 +13,7 @@ use serde_json::{json, Map, Value};
 use lakehouse_domain::{LakehouseError, CURRENT_SNAPSHOT_PROPERTY};
 use outbound_http_infrastructure::redact_transport_error;
 
-use super::{
-    branch_head, lineage, main_head, onto_branch, parse_table_name, unrecorded_editions,
-    IcebergRestCatalog, IcebergSnapshotRefs, RebuildStart,
-};
+use super::{onto_branch, parse_table_name, IcebergRestCatalog, IcebergSnapshotRefs, RebuildStart};
 
 /// One table's part of a commit of several ([`IcebergRestCatalog::commit_tables`]), in the REST
 /// spec's JSON forms.
@@ -112,124 +109,6 @@ impl Reshape {
 }
 
 impl IcebergRestCatalog {
-    /// Publishes branch `branch` of `table_name` as `main` in one catalog commit and removes the
-    /// branch: readers see every batch the branch staged at once, or none.
-    ///
-    /// The same commit copies every edition the published lineage records
-    /// (`foundation.edition` in a snapshot summary) into a table property
-    /// `foundation.edition.<edition>` the table does not hold yet: summaries expire
-    /// after 30 days, and an edition with no changed key has no row that says so.
-    ///
-    /// Only a fast-forward is published: `main` must still be a snapshot in the branch's lineage,
-    /// so nothing committed to `main` since the branch was made is lost. The commit asserts both
-    /// references, so a commit racing it is refused rather than overwritten. A commit whose answer
-    /// was lost is judged by the table afterwards.
-    ///
-    /// # Errors
-    ///
-    /// Returns `LakehouseError` when the table or the branch is missing, `main` moved off the
-    /// branch's lineage, or the catalog refuses the commit.
-    pub async fn publish_branch(
-        &self,
-        table_name: lakehouse_domain::TableName,
-        branch: &str,
-    ) -> Result<i64, LakehouseError> {
-        let payload = self.load_table_response(table_name).await?.ok_or_else(|| {
-            LakehouseError::Upstream(format!(
-                "{table_name} does not exist; branch {branch} cannot be published"
-            ))
-        })?;
-        let metadata = &payload.metadata;
-        let head = branch_head(metadata, branch).ok_or_else(|| {
-            LakehouseError::Upstream(format!("{table_name} has no branch {branch} to publish"))
-        })?;
-        let main = main_head(metadata);
-        if let Some(main) = main {
-            if !lineage(metadata, Some(head)).any(|snapshot| snapshot.snapshot_id == main) {
-                return Err(LakehouseError::Upstream(format!(
-                    "{table_name}'s main ({main}) is not in branch {branch}'s lineage: main moved \
-                     after the load began, and publishing would drop that commit"
-                )));
-            }
-        }
-        let mut updates = vec![
-            serde_json::json!({"action": "set-snapshot-ref", "ref-name": "main", "type": "branch", "snapshot-id": head}),
-            serde_json::json!({"action": "remove-snapshot-ref", "ref-name": branch}),
-        ];
-        let editions = unrecorded_editions(metadata, head);
-        if !editions.is_empty() {
-            updates.push(serde_json::json!({"action": "set-properties", "updates": editions}));
-        }
-        let outcome = self
-            .commit_table(
-                table_name,
-                serde_json::json!({
-                    "requirements": [
-                        {"type": "assert-ref-snapshot-id", "ref": "main", "snapshot-id": main},
-                        {"type": "assert-ref-snapshot-id", "ref": branch, "snapshot-id": head}
-                    ],
-                    "updates": updates
-                }),
-            )
-            .await;
-        if outcome.is_err() {
-            let after = self.require_refs(table_name).await?;
-            if after
-                .refs
-                .get("main")
-                .is_some_and(|main| main.snapshot_id == head)
-                && !after.refs.contains_key(branch)
-            {
-                return Ok(head);
-            }
-        }
-        outcome.map(|()| head)
-    }
-
-    /// Removes branch `branch` of `table_name` when it cannot be published any more because
-    /// `main` moved off its lineage, so the next load stages from the current
-    /// `main`. Returns whether it removed one. A branch `main` is still in the lineage of is kept:
-    /// a resumed load continues on it.
-    ///
-    /// # Errors
-    ///
-    /// Returns `LakehouseError` when the name is a tag or the catalog refuses the commit.
-    pub async fn remove_stale_branch(
-        &self,
-        table_name: lakehouse_domain::TableName,
-        branch: &str,
-    ) -> Result<bool, LakehouseError> {
-        let Some(payload) = self.load_table_response(table_name).await? else {
-            return Ok(false);
-        };
-        let metadata = &payload.metadata;
-        let Some(reference) = metadata.refs.get(branch) else {
-            return Ok(false);
-        };
-        if reference.kind != "branch" {
-            return Err(LakehouseError::Upstream(format!(
-                "{table_name}'s {branch} is a {}, not a load branch",
-                reference.kind
-            )));
-        }
-        let head = reference.snapshot_id;
-        let current = main_head(metadata).is_none_or(|main| {
-            lineage(metadata, Some(head)).any(|snapshot| snapshot.snapshot_id == main)
-        });
-        if current {
-            return Ok(false);
-        }
-        self.commit_table(
-            table_name,
-            serde_json::json!({
-                "requirements": [{"type": "assert-ref-snapshot-id", "ref": branch, "snapshot-id": head}],
-                "updates": [{"action": "remove-snapshot-ref", "ref-name": branch}]
-            }),
-        )
-        .await
-        .map(|()| true)
-    }
-
     /// Commits one tag `tag_name` on `snapshot_id` of `table_name`, only where no reference of
     /// that name exists yet (requirement `assert-ref-snapshot-id` with a null snapshot).
     ///
@@ -247,43 +126,13 @@ impl IcebergRestCatalog {
         tag_name: &str,
         snapshot_id: i64,
     ) -> Result<(), LakehouseError> {
-        self.create_ref(table_name, tag_name, "tag", snapshot_id)
-            .await
-    }
-
-    /// Commits one branch `branch` on `snapshot_id` of `table_name`, as [`Self::create_tag`]
-    /// commits a tag: only where no reference of that name exists yet. The lanes' load branches come
-    /// from the engine that loads them; this is the writes check's.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::create_tag`].
-    pub async fn create_branch(
-        &self,
-        table_name: lakehouse_domain::TableName,
-        branch: &str,
-        snapshot_id: i64,
-    ) -> Result<(), LakehouseError> {
-        self.create_ref(table_name, branch, "branch", snapshot_id)
-            .await
-    }
-
-    /// One reference `name` of `kind` (`tag` or `branch`) on `snapshot_id`, made where none of
-    /// that name exists; the same one already there is a re-run, another is refused, never moved.
-    async fn create_ref(
-        &self,
-        table_name: lakehouse_domain::TableName,
-        name: &str,
-        kind: &str,
-        snapshot_id: i64,
-    ) -> Result<(), LakehouseError> {
         let refs = self.require_refs(table_name).await?;
-        if let Some(existing) = refs.refs.get(name) {
-            return if existing.kind == kind && existing.snapshot_id == snapshot_id {
+        if let Some(existing) = refs.refs.get(tag_name) {
+            return if existing.kind == "tag" && existing.snapshot_id == snapshot_id {
                 Ok(())
             } else {
                 Err(LakehouseError::Upstream(format!(
-                    "{table_name} already has a {} named {name} on snapshot {}; a reference is \
+                    "{table_name} already has a {} named {tag_name} on snapshot {}; a reference is \
                      never moved",
                     existing.kind, existing.snapshot_id
                 )))
@@ -291,7 +140,7 @@ impl IcebergRestCatalog {
         }
         if !refs.snapshot_ids.contains(&snapshot_id) {
             return Err(LakehouseError::Upstream(format!(
-                "{table_name} no longer holds snapshot {snapshot_id}; no {kind} can name it"
+                "{table_name} no longer holds snapshot {snapshot_id}; no tag can name it"
             )));
         }
         let outcome = self
@@ -299,13 +148,13 @@ impl IcebergRestCatalog {
                 table_name,
                 serde_json::json!({
                     "requirements": [
-                        {"type": "assert-ref-snapshot-id", "ref": name, "snapshot-id": null}
+                        {"type": "assert-ref-snapshot-id", "ref": tag_name, "snapshot-id": null}
                     ],
                     "updates": [
                         {
                             "action": "set-snapshot-ref",
-                            "ref-name": name,
-                            "type": kind,
+                            "ref-name": tag_name,
+                            "type": "tag",
                             "snapshot-id": snapshot_id
                         }
                     ]
@@ -317,8 +166,8 @@ impl IcebergRestCatalog {
             let after = self.require_refs(table_name).await?;
             if after
                 .refs
-                .get(name)
-                .is_some_and(|found| found.kind == kind && found.snapshot_id == snapshot_id)
+                .get(tag_name)
+                .is_some_and(|found| found.kind == "tag" && found.snapshot_id == snapshot_id)
             {
                 return Ok(());
             }
