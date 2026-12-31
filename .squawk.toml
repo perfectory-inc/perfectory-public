@@ -5,7 +5,8 @@
 # later migration once no running code reads it, with `-- squawk-ignore <rule>` and that reason above it.
 #
 # Excluded: the rules about locks and style, which say nothing about the previous release (each migration
-# runs under sqlx in one transaction, before the service moves). One stays on: rows production already holds can
+# runs under sqlx in one transaction, before the service moves, and its runner gives up a lock after 10 seconds:
+# foundation-migrate.rs). One stays on: rows production already holds can
 # break a new constraint and stop the deploy, so it is added NOT VALID, and VALIDATE CONSTRAINT comes in a migration
 # of the next deploy; in the same deploy, even as a second file, it stops just the same.
 pg_version = "17.0"
