@@ -169,6 +169,7 @@ def main():
     ask.run("docker", "rm", "--force", "engine")
     for name in ("code-location", "meilisearch"):
         image = next(digest for held_name, digest in held_images.items() if name in held_name)
+        ask.run("docker", "pull", "--quiet", image)
         print(f"{name}: {int(ask.run('docker', 'image', 'inspect', '--format', '{{.Size}}', image)):,} bytes on disk", flush=True)
     print("the names' own files: " + ask.run("sudo", "du", "-sh", str(ask.NATION / "names")), flush=True)
     towns = random.Random(2).sample([leaf["code"] for leaf in leaves], 100)
