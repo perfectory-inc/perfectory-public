@@ -338,17 +338,3 @@ GRANT EXECUTE ON FUNCTION
 -- member.audit_event), and holds no right on them.
 GRANT EXECUTE ON FUNCTION audit.chain_service_events(integer) TO foundation_audit_importer;
 COMMIT;
-
--- Counts only, for the deploy's log (prod-check logs-query, contains "unfilled rows"): what the tables no code fills
--- hold, up to 1,000 each, and how many decisions the steward tables hold before they move. Goes with those tables.
-SELECT 'unfilled rows: ' || string_agg(format('%s=%s', c.oid::regclass, (xpath('/row/n/text()',
-           query_to_xml(format('SELECT count(*) AS n FROM (SELECT 1 FROM %s LIMIT 1000) AS s', c.oid::regclass), false, true, '')))[1]),
-           ' ' ORDER BY c.oid::regclass::text) AS counted
-FROM pg_class c
-WHERE c.relkind = 'r' AND c.relnamespace::regnamespace::text = 'catalog'
-    AND c.relname IN ('industrial_complex_retired_id', 'vector_tile_patch');
-SELECT format('unfilled rows: releases=%s revisions=%s naming_a_boundary=%s units_naming_a_patch=%s',
-    (SELECT count(*) FROM catalog.vector_tile_release),
-    (SELECT count(*) FROM catalog.publication_revision),
-    (SELECT count(*) FROM catalog.publication_revision WHERE derived_from_administrative_revision IS NOT NULL),
-    (SELECT count(*) FROM catalog.vector_tile_runtime_manifest_unit WHERE patch_publication_generation IS NOT NULL)) AS counted;
