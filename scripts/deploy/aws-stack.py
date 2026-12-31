@@ -1228,7 +1228,7 @@ def task_roots() -> list[str]:
 
 def validate_every_stack(edge_only: bool = False) -> bool:
     """`tofu validate` of every stack directory (or only the edge stacks') and every task root, with no backend and no
-    credentials; then `tofu test` where a root has tests (tests/*.tftest.hcl, mocked providers): validate cannot
+    credentials; then `tofu test` where a root has tests (tests/*.tftest.hcl, which ask no provider anything): validate cannot
     evaluate what depends on a provider's answer (aws-apply 48532733225, W130c: "string" + "string" in a local of
     infra/identity-zitadel passed validate and failed in the task)."""
     ok = True
