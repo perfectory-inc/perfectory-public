@@ -35,6 +35,7 @@ async fn a_members_rows_are_read_by_their_own_service_and_rewritten_by_few() -> 
             [
                 "foundation_broker_roster claim(address claim_id placed_at recorded_at)",
                 "foundation_broker_roster document_reading(address placed_at reading_id recorded_at)",
+                "foundation_broker_roster place_redirect(place_id redirect_to)",
                 "foundation_broker_roster roster_gap(held load_id lost sigungu_code)",
                 "foundation_listing acting_member(member_id)",
                 "foundation_listing buyer_wants(conditions)",
@@ -74,6 +75,7 @@ async fn a_members_rows_are_read_by_their_own_service_and_rewritten_by_few() -> 
         assert_eq!(
             rewritten,
             [
+                "foundation_broker_roster DELETE place_redirect",
                 "foundation_broker_roster UPDATE claim",
                 "foundation_broker_roster UPDATE document_reading",
                 "foundation_broker_roster UPDATE real_estate_broker_lookup_load",
@@ -92,8 +94,10 @@ async fn a_members_rows_are_read_by_their_own_service_and_rewritten_by_few() -> 
                 "foundation_member UPDATE document",
                 "foundation_member UPDATE document_reading",
                 "foundation_member UPDATE listing_news",
+                "foundation_member UPDATE member",
                 "foundation_member UPDATE notification",
                 "foundation_member UPDATE organization",
+                "foundation_member UPDATE password_try",
                 "foundation_member UPDATE saved_reply",
                 "foundation_member UPDATE staff_saved_reply",
                 "foundation_member UPDATE wrong_password",
@@ -118,6 +122,7 @@ async fn a_members_rows_are_read_by_their_own_service_and_rewritten_by_few() -> 
                 "foundation_member_erase DELETE membership_version",
                 "foundation_member_erase DELETE notification",
                 "foundation_member_erase DELETE paper_statement",
+                "foundation_member_erase DELETE password_try",
                 "foundation_member_erase DELETE refused_attempt",
                 "foundation_member_erase DELETE saved_reply",
                 "foundation_member_erase UPDATE deal_request",
@@ -174,6 +179,7 @@ async fn a_members_rows_are_read_by_their_own_service_and_rewritten_by_few() -> 
         assert_eq!(
             common,
             [
+                "foundation_broker_roster INSERT member.place_redirect",
                 "foundation_broker_roster INSERT member.real_estate_broker_lookup_load",
                 "foundation_broker_roster INSERT member.real_estate_broker_member",
                 "foundation_broker_roster INSERT member.real_estate_broker_office",

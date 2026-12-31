@@ -918,6 +918,10 @@ pub async fn end_past(
     end_unsent(pool, papers)
         .await
         .context("deleting the photos never sent and the messages taken back")?;
+    sqlx::query(crate::access::PAST)
+        .execute(pool)
+        .await
+        .context("deleting the counts of wrong passwords")?;
     Ok(())
 }
 
