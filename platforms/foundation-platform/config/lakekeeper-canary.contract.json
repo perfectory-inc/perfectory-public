@@ -23,6 +23,7 @@
       "outsider": { "declared": false, "role": true }
     },
     "token_minutes": 60,
+    "role_token_seconds": 540,
     "reason": "The dev rig's principals (Cognito app clients there), as clients of the mock issuer: a client-credentials token whose claims are Cognito's shape, sub and client_id the client, token_use access and scope the scope asked for, which is what Lakekeeper admits (catalog.tf: the catalog scope, token_use=access, the client_id of a declared principal). A principal with `role` is an AWS role instead: its token is the shape AWS gives one (sts GetWebIdentityToken: sub the role's ARN, aud the audience asked for), from the mock's second issuer, and lane-b's token for another audience (other_scope) must be refused. outsider is a valid token of the same issuer that is not declared. The mock issues any scope to any client; Cognito's refusal of a scope a client lacks is Cognito's, not Lakekeeper's, and no canary step reads it (T5 and T6 read Lakekeeper's answers). Client secrets are made per run and only the log scan (T22) reads them."
   },
   "catalog": {

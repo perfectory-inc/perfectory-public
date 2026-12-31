@@ -43,9 +43,9 @@ locals {
     warehouse = local.env.warehouse
     tables    = local.declared.tables
     lanes     = merge([for name, grants in local.grants : { for id in concat([local.user_id[name]], local.role_ids[name]) : id => grants }]...)
-    operator  = local.user_id[local.operator]
-    # Its task's role, by which it does not enter yet: an operator beside its client.
-    other_operator = one(local.role_ids[local.operator])
+    operator  = one(local.role_ids[local.operator])
+    # Its client, by which it entered before: an operator still, until the clients go.
+    other_operator = local.user_id[local.operator]
     drift          = local.reconciler.drift
     # {table: id}: a declared table not made under its id is made again, empty, for its lane to load;
     # dev declares none.
@@ -155,21 +155,22 @@ resource "aws_ecs_task_definition" "reconciler" {
     operating_system_family = "LINUX"
   }
   container_definitions = jsonencode([{
-    name       = "reconciler"
-    image      = local.release_image
-    essential  = true
-    entryPoint = ["/opt/foundation-platform/release/foundation-outbox-publisher"]
-    command    = ["reconcile-lakehouse-catalog"]
+    name      = "reconciler"
+    image     = local.release_image
+    essential = true
+    entryPoint = ["python", "orchestration/foundation_dagster/catalog_tokens.py", local.name, "LAKEHOUSE_RECONCILE_TOKEN_URI",
+    "/opt/foundation-platform/release/foundation-outbox-publisher"]
+    command = ["reconcile-lakehouse-catalog"]
     environment = [for key, value in {
-      LAKEHOUSE_RECONCILE_CATALOG_URL = local.catalog_url
-      LAKEHOUSE_RECONCILE_TOKEN_URI   = local.token_url
-      LAKEHOUSE_RECONCILE_SCOPE       = local.catalog_scope
+      LAKEHOUSE_RECONCILE_CATALOG_URL   = local.catalog_url
+      LAKEHOUSE_RECONCILE_CLIENT_ID     = "reconciler"
+      LAKEHOUSE_RECONCILE_CLIENT_SECRET = "role"
+      LAKEHOUSE_RECONCILE_SCOPE         = local.name
+      AWS_DEFAULT_REGION                = local.region
       # Gzipped: the JSON alone outgrew ECS's 64 KiB container definition (2026-12-17, 79 004 bytes).
       LAKEHOUSE_RECONCILE_DECLARATION = base64gzip(jsonencode(local.reconciler_declaration))
     } : { name = key, value = value }]
     secrets = [
-      { name = "LAKEHOUSE_RECONCILE_CLIENT_ID", valueFrom = aws_ssm_parameter.client_id[local.operator].arn },
-      { name = "LAKEHOUSE_RECONCILE_CLIENT_SECRET", valueFrom = aws_ssm_parameter.client_secret[local.operator].arn },
       { name = "LAKEHOUSE_RECONCILE_R2_CREDENTIAL", valueFrom = aws_secretsmanager_secret.r2_warehouse_credential.arn },
     ]
     readonlyRootFilesystem = false

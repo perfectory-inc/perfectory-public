@@ -28,7 +28,7 @@ class TheRunReadsAsTheReaderAndWritesNothing(unittest.TestCase):
             pass
 
         def lists(principal):
-            with mock.patch.object(collect_lane, "run_catalog_client", return_value={}), \
+            with mock.patch.object(collect_lane, "catalog_client", return_value={}), \
                     mock.patch.object(collect_lane.subprocess, "run", side_effect=Asked) as asked:
                 with self.assertRaises(Asked):
                     collect_lane.contract_checks("search_name_index_sync", ["gold.search_name"], None, lambda wanted: {},

@@ -15,8 +15,10 @@ import importlib.util
 import json
 import pathlib
 import re
+import sys
 import types
 import unittest
+from unittest import mock
 
 try:
     import dagster
@@ -33,8 +35,7 @@ from foundation_dagster import maintenance  # noqa: E402
 CONTRACT = maintenance.contract()
 PLATFORM_CONTRACT = collect_lane.contract()
 TABLES = ["silver.synthetic_notice_attachment", "silver.synthetic_notice_detail"]
-ENVIRONMENT = {"CLIENT_ID": "client", "CLIENT_SECRET": "not-a-real-secret", "TOKEN_URI": "https://idp.invalid/token",
-               "SCOPE": "catalog/read", "CATALOG_URI": "https://catalog.invalid/catalog", "WAREHOUSE": "synthetic"}
+ENVIRONMENT = {"CATALOG_NAME": "a-catalog", "CATALOG_URI": "https://catalog.invalid/catalog", "WAREHOUSE": "synthetic"}
 
 
 def spark_program():
@@ -84,12 +85,13 @@ class TheContractIsTheOneSource(unittest.TestCase):
         self.assertEqual(re.findall(r"https://repo1\.maven\.org/maven2/org/apache/iceberg/[^/]+/([^/]+)/", dockerfile),
                          [version, version])
         self.assertEqual(len(re.findall(r"ADD --checksum=sha256:[0-9a-f]{64}", dockerfile)), 2)
-        self.assertIn(f"COPY orchestration/deploy/maintenance/spark_maintenance.py {maintenance.SPARK_PROGRAM}\n",
-                      dockerfile)
+        self.assertIn("COPY orchestration/deploy/maintenance/spark_maintenance.py orchestration/foundation_dagster/catalog_tokens.py "
+                      f"{maintenance.SPARK_PROGRAM.rpartition('/')[0]}/\n", dockerfile)
         lock = (PLATFORM / "orchestration" / "deploy" / "requirements-maintenance.in").read_text(encoding="utf-8")
         aws = (PLATFORM / "orchestration" / "deploy" / "requirements-aws.in").read_text(encoding="utf-8")
         dagster_version = re.search(r"^dagster==(\S+)$", aws, re.MULTILINE).group(1)
-        self.assertEqual(re.findall(r"^[a-z][\w-]*==\S+$", lock, re.MULTILINE), [f"dagster-pipes=={dagster_version}"])
+        boto = re.search(r"^boto3==\S+$", aws, re.MULTILINE).group()
+        self.assertEqual(re.findall(r"^[a-z][\w-]*==\S+$", lock, re.MULTILINE), [boto, f"dagster-pipes=={dagster_version}"])
 
 
 class ARunStartsTheSparkTaskThroughPipes(unittest.TestCase):
@@ -151,12 +153,20 @@ class TheProgramRunsOnlyIcebergsOwnProcedures(unittest.TestCase):
         return [{"key": key, "value": value} for key, value in CONTRACT["aws"]["table_properties"].items()]
 
     def test_spark_reaches_storage_only_through_the_catalogs_vended_credentials(self):
-        settings = spark_program().catalog_settings(ENVIRONMENT)
+        tokens = mock.Mock()
+        tokens.window.return_value = "http://127.0.0.1:1/token"
+        with mock.patch.dict(sys.modules, catalog_tokens=tokens):
+            settings = spark_program().catalog_settings(ENVIRONMENT)
+        # As the task's role, by the window in the program itself.
+        tokens.window.assert_called_once_with(ENVIRONMENT["CATALOG_NAME"])
+        self.assertEqual(settings["spark.sql.catalog.lk.oauth2-server-uri"], "http://127.0.0.1:1/token")
+        # Without this Spark never gets a second token, and a table that takes longer than the first one lives is refused.
+        self.assertEqual(settings["spark.sql.catalog.lk.token-exchange-enabled"], "false")
         self.assertEqual(settings["spark.sql.catalog.lk.header.X-Iceberg-Access-Delegation"], "vended-credentials")
         self.assertEqual(settings["spark.sql.catalog.lk.s3.delete-enabled"], "true")
         self.assertFalse([key for key in settings if re.search(r"(?i)access-key|secret-access|s3\.endpoint", key)])
-        with self.assertRaises(RuntimeError):
-            spark_program().catalog_settings({"CLIENT_ID": "client"})
+        with mock.patch.dict(sys.modules, catalog_tokens=tokens), self.assertRaises(RuntimeError):
+            spark_program().catalog_settings({"CATALOG_NAME": "a-catalog"})
 
     def test_each_table_gets_the_upstream_procedures_in_order_and_is_reported(self):
         session = Session({"SELECT snapshot_id FROM": [{"snapshot_id": 99}], "SHOW TBLPROPERTIES": self.held()})
