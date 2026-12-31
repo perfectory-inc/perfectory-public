@@ -31,7 +31,8 @@ export function Talk({
   who: string;
   acts: boolean;
 }) {
-  const { talk, messages, typing, onTyping, outgoing, wrote, earlier, send, resend, takeBack } = useTalk(client, id, acts);
+  const { read: talk, lines, typing, onTyping, earlier, say, again, takeBack } = useTalk(client, id, acts);
+  const messages = lines.flatMap(({ said }) => said ?? []);
   const [text, setText] = useState("");
   const [asked, setAsked] = useState<number>();
   const [answered, setAnswers] = useState<Quoted>();
@@ -48,7 +49,7 @@ export function Talk({
     onTooMany: () => toast(`한 번에 ${PHOTOS_MAX}장까지 보낼 수 있습니다`, { done: false }),
     onSend: (ready) => {
       if (!text.trim() && ready.length === 0) return;
-      send(text.trim(), ready, answers);
+      say(text.trim(), ready, { quote: answers });
       setText("");
       setAnswers(undefined);
       setWords("");
@@ -71,10 +72,8 @@ export function Talk({
               <ChatBubbles
                 who={who}
                 items={bubbles(
-                  messages,
-                  talk.data.otherRead,
-                  outgoing,
-                  wrote,
+                  lines,
+                  talk.data.other_read,
                   (photo, size) => client.conversationPhoto(id, photo, size),
                   {
                     actsOf: (message) => [
@@ -89,8 +88,8 @@ export function Talk({
                     who,
                   },
                 )}
-                onResend={resend}
-                earlier={earlier}
+                onResend={again}
+                earlier={talk.data.more ? { onLoad: earlier.load, failed: earlier.failed } : undefined}
                 about={visits.ahead}
                 typing={typing}
                 none="아직 주고받은 글이 없습니다."
