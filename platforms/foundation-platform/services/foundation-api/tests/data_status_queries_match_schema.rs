@@ -1,6 +1,6 @@
 //! Every query the console's data status reads is accepted by the migrated schema.
 //!
-//! What real incident does failing this prevent? A query named a column of `catalog.bronze_object` that the table does
+//! What real incident does failing this prevent? A query named a column of `collect.bronze_object` that the table does
 //! not have, and from its first day the console showed no collection (2026-11-07 readiness sweep).
 //! PostgreSQL resolves every column when it parses a query, so running each one on the empty production
 //! database, as the role the API logs in as, is enough to refuse a wrong name or a missing grant in CI.

@@ -95,17 +95,17 @@ def ledger(bronze: dict[str, tuple[str, bytes]], database: str) -> None:
 BEGIN;
 CREATE TEMP TABLE given ON COMMIT DROP AS SELECT gen_random_uuid() AS id, gen_random_uuid() AS measurement, * FROM
   json_to_recordset($given${json.dumps(given)}$given$) AS (key text, slug text, day date, size bigint, sha256 text, members json);
-INSERT INTO catalog.source_catalog (id, slug, name, provider, dataset_name, auth_kind, payload_format)
+INSERT INTO collect.source_catalog (id, slug, name, provider, dataset_name, auth_kind, payload_format)
   SELECT DISTINCT ON (slug) id, slug, slug, 'e2e', slug, 'none', 'zip' FROM given ON CONFLICT (slug) DO NOTHING;
-INSERT INTO catalog.ingestion_run (id, source_catalog_id, trigger, status)
-  SELECT given.id, source.id, 'test', 'succeeded' FROM given JOIN catalog.source_catalog source USING (slug);
-INSERT INTO catalog.bronze_object (id, source_catalog_id, ingestion_run_id, dedupe_key, object_key, checksum_sha256, content_type,
+INSERT INTO collect.ingestion_run (id, source_catalog_id, trigger, status)
+  SELECT given.id, source.id, 'test', 'succeeded' FROM given JOIN collect.source_catalog source USING (slug);
+INSERT INTO collect.bronze_object (id, source_catalog_id, ingestion_run_id, dedupe_key, object_key, checksum_sha256, content_type,
                                    size_bytes, source_identity_key, snapshot_date, snapshot_granularity, snapshot_basis)
   SELECT given.id, source.id, given.id, key, key, sha256, 'application/zip', size, key, day, 'day', 'provider_snapshot_date'
-  FROM given JOIN catalog.source_catalog source USING (slug);
-INSERT INTO catalog.bronze_object_measurement (id, bronze_object_id, outcome, member_count, measured_by)
+  FROM given JOIN collect.source_catalog source USING (slug);
+INSERT INTO collect.bronze_object_measurement (id, bronze_object_id, outcome, member_count, measured_by)
   SELECT measurement, id, 'zip', json_array_length(members), 'e2e' FROM given;
-INSERT INTO catalog.bronze_object_member (measurement_id, bronze_object_id, member_index, member_name, member_name_encoding,
+INSERT INTO collect.bronze_object_member (measurement_id, bronze_object_id, member_index, member_name, member_name_encoding,
                                           member_uncompressed_size, member_compressed_size)
   SELECT measurement, id, member.at - 1, member.value ->> 'name', 'utf8_unflagged', (member.value ->> 'bytes')::bigint,
          (member.value ->> 'packed')::bigint

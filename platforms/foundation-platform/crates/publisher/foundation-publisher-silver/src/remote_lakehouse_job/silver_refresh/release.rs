@@ -327,8 +327,8 @@ pub(in crate::remote_lakehouse_job) async fn read_ledger(
     let rows = sqlx::query(
         "SELECT s.slug, b.object_key, b.snapshot_date, b.provider_updated_at, b.size_bytes,
                 b.checksum_sha256
-         FROM catalog.bronze_object b
-         JOIN catalog.source_catalog s ON s.id = b.source_catalog_id
+         FROM collect.bronze_object b
+         JOIN collect.source_catalog s ON s.id = b.source_catalog_id
          WHERE s.slug = ANY($1)
          ORDER BY b.snapshot_date DESC, b.object_key
          LIMIT $2",

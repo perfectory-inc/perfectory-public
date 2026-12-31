@@ -14,7 +14,7 @@ const CONFIRM_ENV: &str = foundation_shared_kernel::settings::names::LINEAGE_REV
 
 pub(crate) async fn run() -> anyhow::Result<()> {
     if !settings::one_switch(CONFIRM_ENV)?.unwrap_or(false) {
-        bail!("{CONFIRM_ENV}=true is required: this command replaces catalog.lineage_review_item");
+        bail!("{CONFIRM_ENV}=true is required: this command replaces staff.lineage_review_item");
     }
     let path = settings::required(INPUT_ENV)?;
     let text = std::fs::read_to_string(&path).with_context(|| format!("cannot read {path}"))?;

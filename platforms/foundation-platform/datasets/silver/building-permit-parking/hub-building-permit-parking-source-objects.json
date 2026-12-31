@@ -7,7 +7,7 @@
   "field_layout_authority": "공공데이터포털 국토교통부_건축인허가 주차장(data.go.kr 15044688)의 속성 목록(대지위치·시군구코드·법정동코드·대지구분코드·번·지·관리허가대장PK·특수지명·블록·로트·옥내자주식대수·면적·옥외자주식대수·면적·옥내기계식대수·면적·옥외기계식대수·면적·인근자주식대수·면적·인근기계식대수·면적·면제대수·생성일자, 24개)과 2026-10 판 실측의 교차 확인. 대량 파일은 관리허가대장PK·대지위치가 앞(칸 0–1)으로 오고 칸 2 부터 시군구코드 순서다.",
   "unmapped_columns": "이름을 붙이지 않은 칸(대지위치·특수지명·블록·로트, 칸 16–22, 생성일자)은 raw_columns 의 원래 index 로만 보존한다. 칸 16–22 는 명세 순서로는 옥외기계식·인근자주식·인근기계식 대수·면적과 면제대수이지만 실측에서 대수·면적 짝이 맞지 않는다(칸 17 이 모두 정수, 칸 16·17 이 함께 0 아닌 행 122 개뿐): 화면 PR 이 확인하고 이름을 붙인다.",
   "load_granularity": "national",
-  "release_rule": "적재할 판은 Bronze 장부(catalog.bronze_object)의 가장 새 완전한 제공자 월이다. 이 원천의 객체가 그 월에 하나 있어야 하고, 둘이면 provider_updated_at 이 늦은 것, 같으면 거부한다. vintage 는 그 ZIP 이름 OPN<YYYYMMDD> 의 YYYYMM 이다.",
+  "release_rule": "적재할 판은 Bronze 장부(collect.bronze_object)의 가장 새 완전한 제공자 월이다. 이 원천의 객체가 그 월에 하나 있어야 하고, 둘이면 provider_updated_at 이 늦은 것, 같으면 거부한다. vintage 는 그 ZIP 이름 OPN<YYYYMMDD> 의 YYYYMM 이다.",
   "inner_file": "mart_kcy_10.txt",
   "csv_delimiter": "|",
   "encoding": "utf-8",

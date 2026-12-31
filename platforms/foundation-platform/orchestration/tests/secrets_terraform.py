@@ -204,15 +204,15 @@ def _granted(pattern: re.Pattern) -> dict[str, set[str]]:
                     continue
                 resources = statement.get("resources", [])
                 texts = aws_stack.expressions(resources)
-                if document in ("lane", "task_lane") and any("source[name]" in text or "lane_database_secret[each.key]" in text for text in texts):
+                if document in ("lane", "task_lane") and any("source[name]" in text or "lane_database_secret[" in text for text in texts):
                     for id, lane in lanes.items():
                         if document == "task_lane" and id not in tasks:
                             continue
                         if any("source[name]" in text for text in texts):
                             grant({_addresses(name)[f"aws_secretsmanager_secret.source[{s}]"] for s in lane.get("secrets", [])},
                                   f"{name}:{document}[{id}]")
-                        else:
-                            grant({contract["database"]["foundation"][f"{lane.get('database', 'runtime')}_secret"]}, f"{name}:{document}[{id}]")
+                        elif "database" in lane:
+                            grant({contract["database"]["foundation"][f"{lane['database']}_secret"]}, f"{name}:{document}[{id}]")
                     continue
                 if texts == ["${each.value}"] and keyed:
                     for key, value in stack(name)["locals"][keyed.group(1)].items():

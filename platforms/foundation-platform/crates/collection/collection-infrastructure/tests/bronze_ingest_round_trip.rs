@@ -30,7 +30,7 @@ async fn pool() -> PgPool {
 async fn bronze_ingest_round_trip_preserves_source_run_object_batch() {
     let pool = pool().await;
     let repo = PgBronzeIngestRepository::new(pool.clone());
-    let uow = PgBronzeIngestUnitOfWork::new(pool.clone());
+    let uow = PgBronzeIngestUnitOfWork::new(pool);
     let fixture = BronzeFixture::new();
 
     let source = uow
@@ -139,8 +139,6 @@ async fn bronze_ingest_round_trip_preserves_source_run_object_batch() {
         fixture.bronze_object_key.as_str()
     );
     assert_eq!(bronze_objects[0].logical_record_count, Some(4));
-
-    cleanup(&pool, source.id).await;
 }
 
 // Audit finding 6 / Codex F6: a re-ingest that hits the dedupe conflict must adopt the latest
@@ -216,8 +214,6 @@ async fn bronze_dedupe_conflict_adopts_latest_object_key_and_run() {
         [first_run.id, second_run.id],
     )
     .await;
-
-    cleanup(&pool, source.id).await;
 }
 
 // A live smoke exposed this gap: if the object-key contract stays stable but the identity/dedupe
@@ -272,7 +268,7 @@ async fn bronze_object_key_conflict_adopts_latest_identity_without_duplicate_row
 
     let row_count: i64 = sqlx::query_scalar(
         "SELECT count(*)
-         FROM catalog.bronze_object
+         FROM collect.bronze_object
          WHERE source_catalog_id = $1 AND object_key = $2",
     )
     .bind(source.id.as_uuid())
@@ -281,8 +277,6 @@ async fn bronze_object_key_conflict_adopts_latest_identity_without_duplicate_row
     .await
     .expect("count bronze objects by physical key");
     assert_eq!(row_count, 1);
-
-    cleanup(&pool, source.id).await;
 }
 
 struct BronzeFixture {
@@ -326,7 +320,7 @@ async fn insert_month_candidate(
 async fn latest_complete_month_is_atomic_bounded_and_never_ordered_by_collection_time() {
     let pool = pool().await;
     let repo = PgBronzeIngestRepository::new(pool.clone());
-    let uow = PgBronzeIngestUnitOfWork::new(pool.clone());
+    let uow = PgBronzeIngestUnitOfWork::new(pool);
     let left = BronzeFixture::new();
     let right = BronzeFixture::new();
     let left_source = uow
@@ -385,8 +379,6 @@ async fn latest_complete_month_is_atomic_bounded_and_never_ordered_by_collection
         .latest_complete_bronze_month_candidates(&left_source.slug, &left_source.slug)
         .await
         .is_err());
-    cleanup(&pool, left_source.id).await;
-    cleanup(&pool, right_source.id).await;
 }
 
 impl BronzeFixture {
@@ -481,7 +473,7 @@ async fn assert_replaced_row_is_kept(
     first_run_id: IngestionRunId,
 ) {
     let kept: Vec<(String, serde_json::Value)> = sqlx::query_as(
-        "SELECT change, prior_row FROM catalog.bronze_object_version
+        "SELECT change, prior_row FROM collect.bronze_object_version
          WHERE bronze_object_id = $1 ORDER BY id",
     )
     .bind(original.id.as_uuid())
@@ -500,8 +492,8 @@ async fn assert_replaced_row_is_kept(
         first_run_id.as_uuid().to_string()
     );
     for rewrite in [
-        "UPDATE catalog.bronze_object_version SET change = 'delete' WHERE bronze_object_id = $1",
-        "DELETE FROM catalog.bronze_object_version WHERE bronze_object_id = $1",
+        "UPDATE collect.bronze_object_version SET change = 'delete' WHERE bronze_object_id = $1",
+        "DELETE FROM collect.bronze_object_version WHERE bronze_object_id = $1",
     ] {
         let refused = sqlx::query(rewrite)
             .bind(original.id.as_uuid())
@@ -535,9 +527,9 @@ async fn assert_one_current_row_per_key(
         .await
         .expect("record third bronze object");
     let (current, versions): (i64, i64) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM catalog.bronze_object
+        "SELECT (SELECT count(*) FROM collect.bronze_object
                  WHERE source_catalog_id = $1 AND dedupe_key = $2),
-                (SELECT count(*) FROM catalog.bronze_object_version
+                (SELECT count(*) FROM collect.bronze_object_version
                  WHERE source_catalog_id = $1 AND dedupe_key = $2)",
     )
     .bind(source_id.as_uuid())
@@ -562,22 +554,4 @@ async fn assert_one_current_row_per_key(
             .expect("list bronze objects for a replaced run")
             .is_empty());
     }
-}
-
-async fn cleanup(pool: &PgPool, source_catalog_id: SourceCatalogId) {
-    sqlx::query("DELETE FROM catalog.bronze_object WHERE source_catalog_id = $1")
-        .bind(source_catalog_id.as_uuid())
-        .execute(pool)
-        .await
-        .expect("cleanup bronze object");
-    sqlx::query("DELETE FROM catalog.ingestion_run WHERE source_catalog_id = $1")
-        .bind(source_catalog_id.as_uuid())
-        .execute(pool)
-        .await
-        .expect("cleanup ingestion run");
-    sqlx::query("DELETE FROM catalog.source_catalog WHERE id = $1")
-        .bind(source_catalog_id.as_uuid())
-        .execute(pool)
-        .await
-        .expect("cleanup source catalog");
 }

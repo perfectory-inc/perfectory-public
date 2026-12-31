@@ -105,7 +105,7 @@ def definitions(collectors, condition, platform=None):
         import boto3
 
         program = os.environ.get("FOUNDATION_PLATFORM_PUBLISHER_BIN", collect_lane.PUBLISHER)
-        url = collect_lane.database_url(boto3.client("secretsmanager", region_name=platform["region"]), platform)
+        url = collect_lane.database_url(boto3.client("secretsmanager", region_name=platform["region"]), platform, "reader")
         alias = platform["source_delivery"]["vend_alias"]
         credentials = collect_lane.vended(boto3.client("lambda", region_name=platform["region"]),
                                           collect_lane.vendor_function(platform), alias, context.run_id)

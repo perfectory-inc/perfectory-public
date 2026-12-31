@@ -3,7 +3,7 @@
 //!
 //! One run of the lane's AWS lane (`run-silver-refresh`, the lane in `LANE`):
 //!
-//! 1. reads the ledger (`catalog.bronze_object`) and takes every provider month in which every
+//! 1. reads the ledger (`collect.bronze_object`) and takes every provider month in which every
 //!    source of the lane has an object, oldest first (`release::select_all`);
 //! 2. asks the Silver table's own snapshot summaries, for each, whether that release is already in
 //!    it — the `foundation.ingest-batch-objects` record `append_batch_once` commits with the rows. If
