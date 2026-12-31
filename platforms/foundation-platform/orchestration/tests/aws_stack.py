@@ -112,7 +112,12 @@ def with_module(own: dict, name: str, call: dict, module: dict) -> dict:
         value = re.sub(r"(?<![\w.])local\.(\w+)", lambda match: made(match[1]) if match[1] in module["locals"] else match[0], value)
         return re.sub(r'\$\{"([^"$\\]*)"\}', r"\1", value)  # a word the call passes
 
-    outputs = {it: said(output["value"])[2:-1] for it, output in module["output"].items()}
+    outputs = {}
+    for it, output in module["output"].items():
+        value = said(output["value"])
+        if isinstance(value, dict):  # some attributes of one resource: the resource itself
+            [value] = {f"{whole.rsplit('.', 1)[0]}}}" for whole in value.values()}
+        outputs[it] = value[2:-1]
     text = re.sub(rf"(?<![\w.])module\.{name}\.(\w+)", lambda match: outputs[match[1]], json.dumps(own))
     own = json.loads(text)
     for kind in ("resource", "data"):

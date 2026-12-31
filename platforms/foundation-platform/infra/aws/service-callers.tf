@@ -6,8 +6,8 @@
 locals {
   # Each service's name, its key in the contract, and the role its task runs as.
   our_services = {
-    gongzzang-web = { key = "gongzzang_app", calls = jsondecode(file("${path.module}/../../../../products/gongzzang/apps/web/service.json")).calls, role = aws_iam_role.gongzzang }
-    listing-api   = { key = "listing_api", calls = jsondecode(file("${path.module}/../../services/foundation-listing-api/service.json")).calls, role = module.listing_api.role }
+    gongzzang-web = { key = "gongzzang_app", calls = local.gongzzang_service.calls, role = module.gongzzang.role }
+    listing-api   = { key = "listing_api", calls = local.listing_api_service.calls, role = module.listing_api.role }
     member-api    = { key = "member_api", calls = jsondecode(file("${path.module}/../../services/foundation-member-api/service.json")).calls, role = aws_iam_role.member_api }
   }
   # The member API's routes for one service alone (services/foundation-member-api src/routes.rs).

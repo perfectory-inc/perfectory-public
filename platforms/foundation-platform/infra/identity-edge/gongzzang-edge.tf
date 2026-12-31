@@ -5,8 +5,8 @@
 # The Seoul front answers the public hostname (infra/cdn) and asks the web on the tunnel's origin name.
 
 locals {
-  gongzzang         = local.platform.gongzzang_app
-  gongzzang_running = local.gongzzang.service.scaling.min_tasks > 0
+  gongzzang     = local.platform.gongzzang_app
+  gongzzang_web = "http://127.0.0.1:${jsondecode(file("${path.module}/../../../../products/gongzzang/apps/web/service.json")).port}"
   # The product's public hostname, written nowhere in the platform's contract: the host of the member application's
   # first redirect URI (identity-platform config/member-applications.v1.json; infra/aws gongzzang.tf reads the same).
   gongzzang_hostname = regex("^https://([^/]+)/", one([for app in jsondecode(file("${path.module}/../../../identity-platform/config/member-applications.v1.json")).applications :
@@ -28,11 +28,11 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "gongzzang" {
     ingress = [
       {
         hostname = local.gongzzang_hostname
-        service  = "http://127.0.0.1:${local.gongzzang.service.web_port}"
+        service  = local.gongzzang_web
       },
       {
         hostname = local.gongzzang_origin
-        service  = "http://127.0.0.1:${local.gongzzang.service.web_port}"
+        service  = local.gongzzang_web
         # The web answers as its public hostname, whichever name it was asked on.
         origin_request = { http_host_header = local.gongzzang_hostname }
       },
@@ -84,7 +84,6 @@ removed {
 }
 
 resource "cloudflare_dns_record" "gongzzang_origin" {
-  count   = local.gongzzang_running ? 1 : 0
   zone_id = data.cloudflare_zone.issuer.zone_id
   name    = local.gongzzang_origin
   type    = "CNAME"

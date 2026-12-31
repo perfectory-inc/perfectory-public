@@ -112,7 +112,7 @@ data "aws_iam_policy_document" "member_sign_in_caller" {
     condition {
       test     = "ArnNotEquals"
       variable = "aws:PrincipalArn"
-      values = [for role in [local.member_api.task.execution_role, local.contract.gongzzang_app.task.execution_role] :
+      values = [for role in [local.member_api.task.execution_role, module.gongzzang.execution_role.name] :
       "arn:aws:iam::${local.contract.account.id}:role/${role}"]
     }
   }

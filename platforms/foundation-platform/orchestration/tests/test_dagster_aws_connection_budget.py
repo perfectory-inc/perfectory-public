@@ -85,20 +85,16 @@ class EveryLoginInOneBudget(unittest.TestCase):
             self.assertEqual(re.findall(pattern, text(area, path)), [str(clients[name]["per_task"])], name)
         # The services whose pool their task sets read the budget itself.
         for name, variable, stack in (("zitadel", "ZITADEL_DATABASE_POSTGRES_MAXOPENCONNS", "identity.tf"),
-                                      ("staff_foundation_api", "FOUNDATION_PLATFORM_DB_MAX_CONNECTIONS", "staff.tf"),
-                                      ("gongzzang_web", "DB_POOL_MAX", "gongzzang.tf")):
+                                      ("staff_foundation_api", "FOUNDATION_PLATFORM_DB_MAX_CONNECTIONS", "staff.tf")):
             self.assertIn(f'{{ name = "{variable}", value = tostring(local.contract.database.connection_budget.clients.'
                           f'{name}.per_task) }}', (PLATFORM / "infra" / "aws" / stack).read_text(encoding="utf-8"), name)
         # A service made of the module has the pool its folder says, which its budget reads.
-        self.assertIn('_CONNECTIONS" = tostring(var.service.database.connections)',
-                      (PLATFORM / "infra" / "service" / "main.tf").read_text(encoding="utf-8"))
+        self.assertEqual((PLATFORM / "infra" / "service" / "main.tf").read_text(encoding="utf-8")
+                         .count("= tostring(var.service.database.connections)"), 2, "a program of the shell's and a Next server")
         # A client counted at one task runs as one: no autoscaling entry gives it more.
         platform = load()[1].contract()
         for name in ("member_api", "staff"):
             self.assertNotIn("scaling", platform[name].get("service", {}), name)
-        # A client that scales is counted at its scaling's most.
-        clients = platform["database"]["connection_budget"]["clients"]
-        self.assertEqual(clients["gongzzang_web"]["tasks"], "gongzzang_app.service.scaling.max_tasks")
 
 
 if __name__ == "__main__":

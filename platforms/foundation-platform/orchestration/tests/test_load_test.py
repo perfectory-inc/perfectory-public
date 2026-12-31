@@ -167,7 +167,8 @@ class TheFlowsNameWhatIsServed(unittest.TestCase):
         self.assertIn(member["service"], PLATFORM_CONTRACT["api_edge"]["apis"])
         for name in LOAD["watch"]["services"]:
             # One whose folder says what it is has the folder's name (prod_check.py watch).
-            folder = PLATFORM / "services" / f"foundation-{name.replace('_', '-')}" / "service.json"
+            folder = (PLATFORM.parents[1] / "products/gongzzang/apps/web" if name == "gongzzang_app"
+                      else PLATFORM / "services" / f"foundation-{name.replace('_', '-')}") / "service.json"
             if "service" in PLATFORM_CONTRACT[name] or not folder.is_file():
                 self.assertTrue(PLATFORM_CONTRACT[name]["service"]["name"].startswith(PLATFORM_CONTRACT["tags"]["project"]), name)
         self.assertTrue(PLATFORM_CONTRACT["database"]["identifier"])

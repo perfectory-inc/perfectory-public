@@ -547,7 +547,7 @@ locals {
     identity    = { group = aws_cloudwatch_log_group.identity.name, pattern = "\"ERROR\"" }
     # Its web server names no level: Next 16.4.6 writes a fault as "⨯ Error: ..." and one of proxy.ts, which every
     # request passes, as "Error: ..." (run and read 2026-12-23). An expression, so it finds a TypeError's too.
-    gongzzang = { group = aws_cloudwatch_log_group.gongzzang.name, pattern = "%ERROR|Error:%" }
+    gongzzang = { group = module.gongzzang.log_group, pattern = "%ERROR|Error:%" }
   }
 }
 

@@ -1,6 +1,7 @@
 # One always-on service of ours: its log group, its two roles, its security group, its task (the program and the tunnel
-# to it) and its ECS service. What differs from one service to the next is its folder's service.json; what only the stack
-# knows (a secret's ARN, a queue's URL) its caller passes. Every name is the folder's.
+# to it) and its ECS service. The program is one of the service shell's, or a Next server (var.next). What differs from
+# one service to the next is its folder's service.json; what only the stack knows (a secret's ARN, a queue's URL) its
+# caller passes. Every name is the folder's.
 #
 # A change here is a change of every service made of it: read in the plan how many tasks would start again.
 
@@ -11,7 +12,7 @@ variable "name" {
 variable "service" {
   description = "Its service.json."
   type = object({
-    command  = list(string)
+    command  = optional(list(string)) # none: the image's own
     port     = number
     size     = object({ cpu = number, memory = number })
     scaling  = object({ min_tasks = number })
@@ -28,6 +29,12 @@ variable "image" {
   type = string
 }
 
+variable "next" {
+  description = "Whether it is a Next server: it reads its port, its database and whom it calls by other names, and its tunnel alone asks it, on the loopback."
+  type        = bool
+  default     = false
+}
+
 variable "health" {
   description = "The program's health check command."
   type        = list(string)
@@ -36,6 +43,12 @@ variable "health" {
 variable "database" {
   description = "Its login's URL, without a password, and where the password is."
   type        = object({ url = string, password = string })
+}
+
+variable "roots" {
+  description = "The database's certificate roots (../database-trust), of a program whose image has none."
+  type        = object({ volume = string, container = any, mount = any, after = any })
+  default     = null
 }
 
 variable "calls" {
@@ -60,8 +73,9 @@ variable "execution_statements" {
 }
 
 variable "policy" {
-  description = "What the program itself may do, as a policy document."
+  description = "What the program itself may do, as a policy document; none: nothing."
   type        = string
+  default     = null
 }
 
 variable "tunnel" {
@@ -70,8 +84,15 @@ variable "tunnel" {
 }
 
 variable "registry" {
-  description = "Its private name's Cloud Map service."
+  description = "Its private name's Cloud Map service; none: no service of ours calls it."
   type        = string
+  default     = null
+}
+
+variable "restart_on" {
+  description = "Values it starts again for, beside its task's own change."
+  type        = map(string)
+  default     = null
 }
 
 variable "after" {
@@ -102,17 +123,23 @@ variable "platform" {
 
 locals {
   full_name = "${var.platform.project}-${var.name}"
-  prefix    = "FOUNDATION_PLATFORM_${upper(replace(var.name, "-", "_"))}_"
+  container = var.next ? "web" : "api"
+  prefix    = var.next ? "FOUNDATION_PLATFORM_" : "FOUNDATION_PLATFORM_${upper(replace(var.name, "-", "_"))}_"
   environment = merge(
     var.environment,
     { for called, url in var.calls : "${local.prefix}${upper(replace(called, "-", "_"))}_URL" => url },
-    {
+    var.next ? tomap({
+      HOSTNAME     = "127.0.0.1"
+      PORT         = tostring(var.service.port)
+      DATABASE_URL = var.database.url
+      DB_POOL_MAX  = tostring(var.service.database.connections)
+      }) : tomap({
       "${local.prefix}LISTEN"             = "0.0.0.0:${var.service.port}"
       "${local.prefix}DATABASE_URL"       = var.database.url
       "${local.prefix}DB_MAX_CONNECTIONS" = tostring(var.service.database.connections)
-    },
+    }),
   )
-  # The password reaches sqlx as PGPASSWORD: the URL names none.
+  # The password reaches sqlx and pg as PGPASSWORD: the URL names none.
   secrets = merge(var.secrets, { PGPASSWORD = var.database.password })
   # A secret's ARN is seven parts, and what follows them names a key inside it.
   injected = distinct([for from in concat(values(local.secrets), [var.tunnel.token]) : join(":", slice(split(":", from), 0, 7)) if startswith(from, "arn:aws:secretsmanager:")])
@@ -173,6 +200,7 @@ resource "aws_iam_role" "task" {
 }
 
 resource "aws_iam_role_policy" "task" {
+  count  = var.policy == null ? 0 : 1
   name   = var.name
   role   = aws_iam_role.task.id
   policy = var.policy
@@ -207,17 +235,23 @@ resource "aws_ecs_task_definition" "this" {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
   }
-  container_definitions = jsonencode([
-    {
-      name             = "api"
+  dynamic "volume" {
+    for_each = var.roots[*]
+    content {
+      name = volume.value.volume
+    }
+  }
+  container_definitions = jsonencode(concat([for roots in var.roots[*] : merge(roots.container, { logConfiguration = local.logs })], [
+    merge({
+      name             = local.container
       image            = var.image
       essential        = true
       command          = var.service.command
       environment      = [for name, value in local.environment : { name = name, value = value }]
       secrets          = [for name, from in local.secrets : { name = name, valueFrom = from }]
-      healthCheck      = merge(var.platform.health_check, { command = var.health, startPeriod = 15 })
+      healthCheck      = merge(var.platform.health_check, { command = var.health, startPeriod = var.next ? 30 : 15 })
       logConfiguration = local.logs
-    },
+    }, [for roots in var.roots[*] : { dependsOn = [roots.after], mountPoints = [roots.mount] }]...),
     {
       name        = "cloudflared"
       image       = var.tunnel.image
@@ -225,12 +259,12 @@ resource "aws_ecs_task_definition" "this" {
       command     = ["tunnel", "--no-autoupdate", "run"]
       environment = var.platform.tunnel_variables
       secrets     = [{ name = "TUNNEL_TOKEN", valueFrom = var.tunnel.token }]
-      dependsOn   = [{ containerName = "api", condition = "HEALTHY" }]
+      dependsOn   = [{ containerName = local.container, condition = "HEALTHY" }]
       # Healthy only while the tunnel holds a connection to the edge.
       healthCheck      = merge(var.platform.health_check, { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", var.platform.tunnel_metrics, "ready"], startPeriod = 30 })
       logConfiguration = local.logs
     },
-  ])
+  ]))
 }
 
 resource "aws_ecs_service" "this" {
@@ -253,10 +287,15 @@ resource "aws_ecs_service" "this" {
     security_groups  = [var.platform.tasks_group, aws_security_group.this.id]
     assign_public_ip = false
   }
-  service_registries {
-    registry_arn = var.registry
+  dynamic "service_registries" {
+    for_each = var.registry[*]
+    content {
+      registry_arn = service_registries.value
+    }
   }
   wait_for_steady_state = true
+  force_new_deployment  = var.restart_on != null ? true : null
+  triggers              = var.restart_on
   depends_on            = [aws_iam_role_policy.execution, aws_iam_role_policy.task, var.after]
   # Application Auto Scaling owns the count (autoscaling.tf).
   lifecycle {
@@ -270,7 +309,12 @@ output "service" {
 
 output "role" {
   description = "The program's own."
-  value       = aws_iam_role.task
+  value       = { id = aws_iam_role.task.id, arn = aws_iam_role.task.arn }
+}
+
+output "execution_role" {
+  description = "What injects its secrets."
+  value       = { name = aws_iam_role.execution.name, arn = aws_iam_role.execution.arn }
 }
 
 output "security_group" {

@@ -1,6 +1,6 @@
 # Gongzzang on the platform account (owner 2026-12-19, decision 8; contract gongzzang_app and database.gongzzang_app): its own
 # database in the platform RDS, and one task of two containers:
-#   web          the Next server on the loopback (web_port): sessions and rate windows as the login
+#   web          the Next server on the loopback: sessions and rate windows as the login
 #                gongzzang_web; it asks the platform's services by their names inside the VPC (internal-apis.tf).
 #   cloudflared  the tunnel infra/identity-edge makes for the public hostname, healthy only while connected.
 # Nothing comes in to the task: the tunnel is its one way in. The database's logins are one
@@ -9,9 +9,8 @@
 
 locals {
   gongzzang          = local.contract.gongzzang_app
-  gongzzang_service  = local.gongzzang.service
+  gongzzang_service  = jsondecode(file("${path.module}/../../../../products/gongzzang/apps/web/service.json"))
   gongzzang_database = local.database.gongzzang_app
-  gongzzang_running  = local.gongzzang_service.scaling.min_tasks > 0
   # The member application the web signs in through: its results key is <name>_client_id (infra/identity-zitadel
   # results), and its first redirect URI the web's callback, on the product's public hostname.
   gongzzang_callback = one([for app in jsondecode(file("${local.identity_platform}/config/member-applications.v1.json")).applications :
@@ -21,14 +20,6 @@ locals {
   gongzzang_secret    = aws_secretsmanager_secret.gongzzang.arn
   gongzzang_placed    = aws_secretsmanager_secret.gongzzang_placed.arn
   gongzzang_db_url    = "postgres://${local.gongzzang_database.logins.web}@${data.aws_db_instance.platform.address}:${data.aws_db_instance.platform.port}/${local.gongzzang_database.name}"
-  gongzzang_logs = {
-    logDriver = "awslogs"
-    options = {
-      awslogs-group         = aws_cloudwatch_log_group.gongzzang.name
-      awslogs-region        = local.contract.region
-      awslogs-stream-prefix = local.gongzzang_service.log_prefix
-    }
-  }
 }
 
 resource "aws_secretsmanager_secret" "gongzzang" {
@@ -65,63 +56,6 @@ data "aws_secretsmanager_secret" "gongzzang_tunnel" {
   name = local.gongzzang.tunnel_secret
 }
 
-resource "aws_cloudwatch_log_group" "gongzzang" {
-  name              = local.gongzzang.task.log_group
-  retention_in_days = local.contract.logs.retention_days
-}
-
-# The task's own role, by which the member API knows the web (service-callers.tf); it opens nothing else.
-resource "aws_iam_role" "gongzzang" {
-  name                 = local.contract.gongzzang_app.task.role
-  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
-  permissions_boundary = local.workload_boundary
-}
-
-# Execution: pull, write its log, inject its passwords and keys, the tunnel token and the member project's ids.
-resource "aws_iam_role" "gongzzang_execution" {
-  name                 = local.contract.gongzzang_app.task.execution_role
-  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
-  permissions_boundary = local.workload_boundary
-}
-
-resource "aws_iam_role_policy_attachment" "gongzzang_execution" {
-  role       = aws_iam_role.gongzzang_execution.name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
-}
-
-data "aws_iam_policy_document" "gongzzang_execution" {
-  statement {
-    sid     = "InjectItsSecrets"
-    actions = ["secretsmanager:GetSecretValue"]
-    resources = [local.gongzzang_secret, local.gongzzang_placed, data.aws_secretsmanager_secret.gongzzang_tunnel.arn,
-    aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.source[local.gongzzang.load_token_source].arn,
-    aws_secretsmanager_secret.member_sign_in_caller.arn]
-  }
-}
-
-resource "aws_iam_role_policy" "gongzzang_execution" {
-  name   = "gongzzang-execution"
-  role   = aws_iam_role.gongzzang_execution.id
-  policy = data.aws_iam_policy_document.gongzzang_execution.json
-}
-
-# No way in; out, cloudflared's edge port. The tasks' group gives it HTTPS out (the issuer, the platform's edges, R2)
-# and the database's port.
-resource "aws_security_group" "gongzzang" {
-  name        = local.gongzzang.task.security_group
-  description = "Gongzzang task: the tunnel out, nothing in"
-  vpc_id      = data.aws_vpc.platform.id
-}
-
-resource "aws_vpc_security_group_egress_rule" "gongzzang_tunnel" {
-  for_each          = toset(["tcp", "udp"])
-  security_group_id = aws_security_group.gongzzang.id
-  ip_protocol       = each.key
-  from_port         = local.tunnel_edge_port
-  to_port           = local.tunnel_edge_port
-  cidr_ipv4         = "0.0.0.0/0"
-}
-
 locals {
   gongzzang_issuer = "${local.identity_issuer.scheme}://${local.identity_issuer.host}"
 }
@@ -139,111 +73,99 @@ resource "aws_secretsmanager_secret_version" "gongzzang_load_token" {
   secret_string_wo_version = 1
 }
 
-resource "aws_ecs_task_definition" "gongzzang" {
-  count                    = var.gongzzang_web_image == null ? 0 : 1
-  family                   = local.gongzzang.task.family
-  requires_compatibilities = ["FARGATE"]
-  network_mode             = "awsvpc"
-  cpu                      = local.gongzzang_service.size.cpu
-  memory                   = local.gongzzang_service.size.memory
-  execution_role_arn       = aws_iam_role.gongzzang_execution.arn
-  task_role_arn            = aws_iam_role.gongzzang.arn
-  runtime_platform {
-    cpu_architecture        = "ARM64"
-    operating_system_family = "LINUX"
+# The service: everything one of ours has is its module's (../service), and the web's own service.json says the rest.
+module "gongzzang" {
+  source            = "../service"
+  name              = "gongzzang"
+  next              = true
+  service           = local.gongzzang_service
+  platform          = local.service_platform
+  group_description = "Gongzzang task: the tunnel out, nothing in"
+  image             = var.gongzzang_web_image
+  # The image has bash and no curl. robots.txt answers 200 with no session; / is a redirect.
+  health = local.health_commands["gongzzang-web"]
+  database = {
+    url      = "${local.gongzzang_db_url}?sslmode=verify-full&sslrootcert=${module.database_trust.file}&application_name=gongzzang-web"
+    password = "${local.gongzzang_secret}:web::"
   }
-  volume {
-    name = module.database_trust.volume
+  roots = module.database_trust
+  # Each by its private name (internal-apis.tf), for the sign-in steps and what the pages read and write
+  # (lib/platform/server.ts); one with a dot is a host outside.
+  calls = { for called in local.gongzzang_service.calls : called => local.internal_urls[replace(called, "-", "_")] if !strcontains(called, ".") }
+  environment = {
+    AWS_REGION           = local.contract.region
+    ZITADEL_ISSUER       = local.gongzzang_issuer
+    ZITADEL_REDIRECT_URI = local.gongzzang_callback
+    # Who asks: the Seoul front names each visitor's address in it (infra/cdn).
+    VIEWER_ADDRESS_HEADER = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).visitor_rate_limit.viewer_address_header
+    # Which image it is, so a screen's fault in the log names its release (apps/web lib/fault-line.ts).
+    WEB_RELEASE = substr(split(":", var.gongzzang_web_image)[1], 0, 12)
+    # Shown to customers only while their mail is received (inquiries.tf).
+    INQUIRY_ADDRESS = local.inquiry_receiving ? local.inquiry.address : ""
   }
-  container_definitions = jsonencode([
-    merge(module.database_trust.container, { logConfiguration = local.gongzzang_logs }),
-    {
-      name      = "web"
-      image     = var.gongzzang_web_image
-      essential = true
-      environment = [
-        { name = "HOSTNAME", value = "127.0.0.1" },
-        { name = "PORT", value = tostring(local.gongzzang_service.web_port) },
-        # The platform's services, for the sign-in steps and what the pages read and write (lib/platform/server.ts).
-        { name = "FOUNDATION_PLATFORM_LISTING_API_URL", value = local.internal_urls["listing_api"] },
-        { name = "FOUNDATION_PLATFORM_MEMBER_API_URL", value = local.internal_urls["member_api"] },
-        { name = "DATABASE_URL", value = "${local.gongzzang_db_url}?sslmode=verify-full&sslrootcert=${module.database_trust.file}&application_name=gongzzang-web" },
-        { name = "DB_POOL_MAX", value = tostring(local.contract.database.connection_budget.clients.gongzzang_web.per_task) },
-        { name = "AWS_REGION", value = local.contract.region },
-        { name = "ZITADEL_ISSUER", value = local.gongzzang_issuer },
-        { name = "ZITADEL_REDIRECT_URI", value = local.gongzzang_callback },
-        # Who asks: the Seoul front names each visitor's address in it (infra/cdn).
-        { name = "VIEWER_ADDRESS_HEADER", value = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).visitor_rate_limit.viewer_address_header },
-        # Which image it is, so a screen's fault in the log names its release (apps/web lib/fault-line.ts).
-        { name = "WEB_RELEASE", value = substr(split(":", var.gongzzang_web_image)[1], 0, 12) },
-        # Shown to customers only while their mail is received (inquiries.tf).
-        { name = "INQUIRY_ADDRESS", value = local.inquiry_receiving ? local.inquiry.address : "" },
-      ]
-      secrets = [
-        { name = "PGPASSWORD", valueFrom = "${local.gongzzang_secret}:web::" },
-        { name = "ZITADEL_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:gongzzang_app_audience::" },
-        # Our load test's token (contract gongzzang_app.load_token_source): a request carrying it skips the rate limits.
-        { name = "GONGZZANG_LOAD_TOKEN", valueFrom = aws_secretsmanager_secret.source[local.gongzzang.load_token_source].arn },
-        # Its bearer on the member API's sign-in routes when its role's token is not taken (member-api.tf member_sign_in_caller).
-        { name = "FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER", valueFrom = aws_secretsmanager_secret.member_sign_in_caller.arn },
-        { name = "ZITADEL_CLIENT_ID", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:${local.gongzzang.client_result}::" },
-        { name = "ZITADEL_CLIENT_SECRET", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:${trimsuffix(local.gongzzang.client_result, "_id")}_secret::" },
-        # The members' organization the sign-in asks for (contract identity.member_login).
-        { name = "ZITADEL_ORGANIZATION_ID", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:member_org_id::" },
-        { name = "NAVER_MAPS_CLIENT_ID", valueFrom = "${local.gongzzang_placed}:${local.gongzzang.placed.NAVER_MAPS_CLIENT_ID}::" },
-      ]
-      # The image has bash and no curl. robots.txt answers 200 with no session; / is a redirect.
-      dependsOn        = [module.database_trust.after]
-      mountPoints      = [module.database_trust.mount]
-      healthCheck      = merge(local.health_check, { command = local.health_commands["gongzzang-web"], startPeriod = 30 })
-      logConfiguration = local.gongzzang_logs
-    },
-    {
-      name        = "cloudflared"
-      image       = local.identity_images.cloudflared
-      essential   = true
-      command     = ["tunnel", "--no-autoupdate", "run"]
-      environment = local.tunnel_environment
-      secrets     = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.gongzzang_tunnel.arn }]
-      dependsOn   = [{ containerName = "web", condition = "HEALTHY" }]
-      # Healthy only while the tunnel holds a connection to the edge, as the member task's (member-api.tf).
-      healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.tunnel_metrics, "ready"], startPeriod = 30 })
-      logConfiguration = local.gongzzang_logs
-    },
-  ])
+  secrets = {
+    ZITADEL_AUDIENCE = "${aws_secretsmanager_secret.identity_results.arn}:gongzzang_app_audience::"
+    # Our load test's token (contract gongzzang_app.load_token_source): a request carrying it skips the rate limits.
+    GONGZZANG_LOAD_TOKEN = aws_secretsmanager_secret.source[local.gongzzang.load_token_source].arn
+    # Its bearer on the member API's sign-in routes when its role's token is not taken (member-api.tf member_sign_in_caller).
+    FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER = aws_secretsmanager_secret.member_sign_in_caller.arn
+    ZITADEL_CLIENT_ID                         = "${aws_secretsmanager_secret.identity_results.arn}:${local.gongzzang.client_result}::"
+    ZITADEL_CLIENT_SECRET                     = "${aws_secretsmanager_secret.identity_results.arn}:${trimsuffix(local.gongzzang.client_result, "_id")}_secret::"
+    # The members' organization the sign-in asks for (contract identity.member_login).
+    ZITADEL_ORGANIZATION_ID = "${aws_secretsmanager_secret.identity_results.arn}:member_org_id::"
+    NAVER_MAPS_CLIENT_ID    = "${local.gongzzang_placed}:${local.gongzzang.placed.NAVER_MAPS_CLIENT_ID}::"
+  }
+  tunnel     = { image = local.identity_images.cloudflared, token = data.aws_secretsmanager_secret.gongzzang_tunnel.arn }
+  restart_on = { database_password = local.database.password_versions.gongzzang }
+  # The identity configuration writes the results' <service>_audience its task reads; it runs first, and so does the
+  # database's rollout.
+  after = [terraform_data.identity_config.id, terraform_data.gongzzang_migrate.id, aws_iam_role_policy.member_caller]
 }
 
-# Only while it is to run (scaling.min_tasks above 0), as identity's; it starts at its minimum and then Application Auto
-# Scaling sets the count within the contract's bounds (autoscaling.tf), so no apply resets it.
-resource "aws_ecs_service" "gongzzang" {
-  count            = local.gongzzang_running ? length(aws_ecs_task_definition.gongzzang) : 0
-  name             = local.gongzzang_service.name
-  cluster          = aws_ecs_cluster.platform.id
-  task_definition  = aws_ecs_task_definition.gongzzang[0].arn
-  desired_count    = local.gongzzang_service.scaling.min_tasks
-  launch_type      = "FARGATE"
-  platform_version = "LATEST"
-  propagate_tags   = "SERVICE"
-  # One task; a new one may start beside the old, since the database is its only state.
-  deployment_minimum_healthy_percent = 100
-  deployment_maximum_percent         = 200
-  deployment_circuit_breaker {
-    enable   = local.deployment_circuit_breaker.enable
-    rollback = local.deployment_circuit_breaker.rollback
-  }
-  network_configuration {
-    subnets          = local.egress_subnets
-    security_groups  = [data.aws_security_group.tasks.id, aws_security_group.gongzzang.id]
-    assign_public_ip = false
-  }
-  wait_for_steady_state = true
-  force_new_deployment  = true
-  triggers              = { database_password = local.database.password_versions.gongzzang }
-  # The identity configuration writes the results' <service>_audience its task reads; it runs first.
-  depends_on = [aws_iam_role_policy.gongzzang_execution, aws_iam_role_policy.member_caller, terraform_data.gongzzang_migrate, terraform_data.identity_config]
-  lifecycle {
-    ignore_changes = [desired_count]
-  }
+# Where each stood before the module; they go in a later deployment.
+moved {
+  from = aws_cloudwatch_log_group.gongzzang
+  to   = module.gongzzang.aws_cloudwatch_log_group.this
+}
+
+moved {
+  from = aws_iam_role.gongzzang
+  to   = module.gongzzang.aws_iam_role.task
+}
+
+moved {
+  from = aws_iam_role.gongzzang_execution
+  to   = module.gongzzang.aws_iam_role.execution
+}
+
+moved {
+  from = aws_iam_role_policy_attachment.gongzzang_execution
+  to   = module.gongzzang.aws_iam_role_policy_attachment.execution
+}
+
+moved {
+  from = aws_iam_role_policy.gongzzang_execution
+  to   = module.gongzzang.aws_iam_role_policy.execution
+}
+
+moved {
+  from = aws_security_group.gongzzang
+  to   = module.gongzzang.aws_security_group.this
+}
+
+moved {
+  from = aws_vpc_security_group_egress_rule.gongzzang_tunnel
+  to   = module.gongzzang.aws_vpc_security_group_egress_rule.tunnel
+}
+
+moved {
+  from = aws_ecs_task_definition.gongzzang[0]
+  to   = module.gongzzang.aws_ecs_task_definition.this
+}
+
+moved {
+  from = aws_ecs_service.gongzzang[0]
+  to   = module.gongzzang.aws_ecs_service.this
 }
 
 # The database's rollout, one one-off task of three steps in order, each after the one before exited 0 (as the
@@ -288,7 +210,6 @@ resource "aws_iam_role_policy" "gongzzang_migrate_execution" {
 }
 
 resource "aws_ecs_task_definition" "gongzzang_migrate" {
-  count                    = length(aws_ecs_task_definition.gongzzang)
   family                   = local.gongzzang.task.migrate_family
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
@@ -330,19 +251,17 @@ resource "aws_ecs_task_definition" "gongzzang_migrate" {
   depends_on = [aws_secretsmanager_secret_version.gongzzang]
 }
 
-# Runs only once the service is to run (scaling.min_tasks above 0): until launch nothing here starts a task. Replacing it
-# runs it, as the platform's migrate step (pre-deploy.sh); a failed one stays tainted and the next apply runs it again.
+# Replacing it runs it, as the platform's migrate step (pre-deploy.sh); a failed one stays tainted and the next apply runs it again.
 resource "terraform_data" "gongzzang_migrate" {
-  count = local.gongzzang_running ? length(aws_ecs_task_definition.gongzzang_migrate) : 0
   triggers_replace = {
-    definition = aws_ecs_task_definition.gongzzang_migrate[0].revision
+    definition = aws_ecs_task_definition.gongzzang_migrate.revision
     passwords  = aws_secretsmanager_secret_version.gongzzang.secret_string_wo_version
   }
   provisioner "local-exec" {
     interpreter = ["bash"]
     command     = "${path.module}/../aws-base/pre-deploy.sh"
     environment = merge(local.one_off_run_environment, {
-      TASK_DEFINITION = "${aws_ecs_task_definition.gongzzang_migrate[0].family}:${aws_ecs_task_definition.gongzzang_migrate[0].revision}"
+      TASK_DEFINITION = "${aws_ecs_task_definition.gongzzang_migrate.family}:${aws_ecs_task_definition.gongzzang_migrate.revision}"
     })
   }
 }
@@ -354,9 +273,8 @@ resource "terraform_data" "gongzzang_migrate" {
 # was refused while each service was healthy and a visitor's reads answered; nothing before this asked as a member does. A
 # failed read fails the apply and moves nothing back: which of the services is at fault is not known here.
 resource "terraform_data" "gongzzang_sign_in_proof" {
-  count = length(aws_ecs_service.gongzzang)
   triggers_replace = [
-    aws_ecs_service.gongzzang[0].task_definition, module.listing_api.service.task_definition,
+    module.gongzzang.service.task_definition, module.listing_api.service.task_definition,
     aws_ecs_service.member_api.task_definition, aws_ecs_service.identity.task_definition, terraform_data.identity_config.id,
   ]
   provisioner "local-exec" {
@@ -384,7 +302,7 @@ locals {
 resource "aws_cloudwatch_log_metric_filter" "screen_faults" {
   for_each       = local.screen_faults.alarms
   name           = "${local.project}-gongzzang-${replace(each.key, "_", "-")}"
-  log_group_name = aws_cloudwatch_log_group.gongzzang.name
+  log_group_name = module.gongzzang.log_group
   pattern        = "{ $.event = \"${local.screen_faults.event}\" && (${join(" || ", [for kind in each.value : "$.kind = \"${kind}\""])}) }"
   metric_transformation {
     namespace = "${local.project}/screen-faults"
@@ -396,7 +314,7 @@ resource "aws_cloudwatch_log_metric_filter" "screen_faults" {
 resource "aws_cloudwatch_metric_alarm" "screen_faults" {
   for_each            = local.screen_faults.alarms
   alarm_name          = "${local.project}-gongzzang-${replace(each.key, "_", "-")}"
-  alarm_description   = "${local.screen_faults.threshold} or more visitors' screens said ${join(" or ", each.value)} within ${local.screen_faults.period_seconds} s: read the lines in ${aws_cloudwatch_log_group.gongzzang.name} (prod-check logs-query, ${local.screen_faults.event}). OK means no more of them, not that it was mended."
+  alarm_description   = "${local.screen_faults.threshold} or more visitors' screens said ${join(" or ", each.value)} within ${local.screen_faults.period_seconds} s: read the lines in ${module.gongzzang.log_group} (prod-check logs-query, ${local.screen_faults.event}). OK means no more of them, not that it was mended."
   namespace           = "${local.project}/screen-faults"
   metric_name         = aws_cloudwatch_log_metric_filter.screen_faults[each.key].metric_transformation[0].name
   statistic           = "Sum"
