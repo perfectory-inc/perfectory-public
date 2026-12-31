@@ -7,12 +7,10 @@ use anyhow::{ensure, Context as _};
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use collection_infrastructure::{
-    vworld_dataset_file::ACCOUNT_PROVIDER, VWorldDatasetFileClient, VWorldDatasetFileConfig,
-    VWorldDatasetFileDownloadRequest, VWorldDatasetFileInventoryItem,
-    VWorldDatasetFileInventorySelector, VWorldDatasetFileKind, VWorldDatasetLoginClient,
-    VWorldDatasetLoginConfig,
+    VWorldDatasetFileClient, VWorldDatasetFileConfig, VWorldDatasetFileDownloadRequest,
+    VWorldDatasetFileInventoryItem, VWorldDatasetFileInventorySelector, VWorldDatasetFileKind,
+    VWorldDatasetLoginClient, VWorldDatasetLoginConfig,
 };
-use foundation_publisher_core::provider_outcome;
 use foundation_shared_kernel::settings::{self, names, non_blank};
 use regex::{Regex, RegexSet};
 use serde_json::Value as JsonValue;
@@ -142,8 +140,6 @@ impl Catalogue for Site {
                 .fetch_cookie_header()
                 .await
                 .context("failed to sign in to V-World")?;
-                // What closes an open account alert for the provider.
-                eprintln!("{}", provider_outcome::login_ok_line(ACCOUNT_PROVIDER));
                 self.client(Some(cookie))
             })
             .await

@@ -115,7 +115,6 @@ pub async fn run() -> anyhow::Result<()> {
                 let walked = walk(board.as_ref(), posts, &http, &mut out, kept.as_mut()).await;
                 kept.iter().for_each(|kept| held.add(kept));
                 match walked {
-                    Err(error) if waits_for_the_owner(&error) => return Ok(()),
                     Err(error) => vec![("posts".to_owned(), error)],
                     Ok(()) => Vec::new(),
                 }
@@ -147,7 +146,6 @@ pub async fn run() -> anyhow::Result<()> {
             }
             (Make::Catalogue(make), _) => {
                 match every_release(make(&spec)?.as_ref(), dataset, &mut out).await {
-                    Err(error) if waits_for_the_owner(&error) => return Ok(()),
                     Err(error) => vec![("plan".to_owned(), error)],
                     Ok(failures) => failures,
                 }
@@ -330,7 +328,7 @@ pub fn as_one(mut failed: Failed) -> Option<anyhow::Error> {
     let ours = failed
         .iter()
         .position(|(_, error)| {
-            provider_outcome::provider_side(error).is_none() && !provider_outcome::is_stop(error)
+            !provider_outcome::is_unavailable(error) && !provider_outcome::is_stop(error)
         })
         .unwrap_or(0);
     Some(failed.swap_remove(ours).1.context(names))
@@ -358,22 +356,6 @@ async fn every_release(
         storage: storage.as_ref(),
     };
     receive(&files, from, &spool, out).await
-}
-
-/// Whether the provider refuses the account until its owner acts on the site. The run then ends as one that waits: no
-/// later run of this release clears it.
-pub fn waits_for_the_owner(error: &anyhow::Error) -> bool {
-    let Some((line, code)) = provider_outcome::provider_side(error) else {
-        return false;
-    };
-    let waits = code == provider_outcome::PROVIDER_ACCOUNT_ACTION_EXIT_CODE;
-    if waits {
-        // What opens the provider's account alert.
-        eprintln!("{line}");
-        pipes::not_ready("the owner's action on the provider's site: it refused the account");
-        pipes::outcome("waiting", None);
-    }
-    waits
 }
 
 /// Runs `sources` one after another into `out` and returns what failed. A failure stops neither the tasks nor the

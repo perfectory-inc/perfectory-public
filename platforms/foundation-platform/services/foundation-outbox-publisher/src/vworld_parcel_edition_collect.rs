@@ -25,7 +25,7 @@ use collect::{
     bronze_object_members::{self, ObjectRanges},
     lane::release_files,
     mode::releases::{Catalogue, Listed},
-    run::{as_one, waits_for_the_owner},
+    run::as_one,
     seen::Seen,
     sources,
     spec::{Dataset, Spec},
@@ -106,10 +106,7 @@ pub async fn run() -> anyhow::Result<()> {
     let provider = Engine::new(work).await?;
     let contract: Value = serde_json::from_str(CONTRACT_JSON)?;
     let lake = R2Lake { storage };
-    let outcome = match cycle(&contract, &provider, &lake, Utc::now()).await {
-        Err(error) if waits_for_the_owner(&error) => return Ok(()),
-        outcome => outcome?,
-    };
+    let outcome = cycle(&contract, &provider, &lake, Utc::now()).await?;
     println!("{}", outcome.summary_line());
     foundation_publisher_core::pipes::outcome(outcome.word(), Some(&outcome.summary));
     Ok(())

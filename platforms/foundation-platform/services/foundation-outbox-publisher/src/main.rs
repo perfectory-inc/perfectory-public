@@ -416,7 +416,6 @@ fn main() -> anyhow::Result<()> {
         .map_err(exit_if_held)
         .map_err(exit_if_stopped)
         .map_err(exit_if_refused)
-        .map_err(exit_if_provider_side)
 }
 
 /// Under Dagster a run that would read a versioned table whose current table is not built
@@ -440,15 +439,11 @@ fn exit_if_held(error: anyhow::Error) -> anyhow::Error {
 
 /// Under Dagster a run a rule ended (`provider_outcome::is_stop`) reports the outcome `stopped` and exits 0, so its
 /// step reads the word and fails without a retry (`config/aws-platform.contract.json`
-/// `collect.step_retry_reason`). The provider's outcome line is printed as before. On the host (no
-/// session) the error goes on to the exits below.
+/// `collect.step_retry_reason`). Outside a session the error goes on to the exits below.
 fn exit_if_stopped(error: anyhow::Error) -> anyhow::Error {
     use foundation_publisher_core::{pipes, provider_outcome};
     if pipes::under_session() && provider_outcome::is_stop(&error) {
         eprintln!("Error: {error:?}");
-        if let Some((line, _)) = provider_outcome::provider_side(&error) {
-            eprintln!("{line}");
-        }
         let warning = format!("{error:#}");
         // The run's alarm says a block (`foundation_dagster/alerts.py`).
         let blocked =
@@ -485,18 +480,6 @@ fn run_usage_line(elapsed: std::time::Duration, proc_status: &str, r2_bytes: u64
         "foundation-run-usage seconds={:.1} peak_rss_kib={peak} r2_bytes_written={r2_bytes}",
         elapsed.as_secs_f64()
     )
-}
-
-/// A provider that did not serve or refuses the account exits with its own code and one outcome
-/// line (`foundation_publisher_core::provider_outcome`), so the staging smoke and
-/// the jobs tell the provider's side from the release's.
-fn exit_if_provider_side(error: anyhow::Error) -> anyhow::Error {
-    if let Some((line, code)) = foundation_publisher_core::provider_outcome::provider_side(&error) {
-        eprintln!("Error: {error:?}");
-        eprintln!("{line}");
-        std::process::exit(code);
-    }
-    error
 }
 
 /// A refusal of the inputs exits `REFUSED_EXIT_CODE`, so neither the bakes nor a lane retries it; any other

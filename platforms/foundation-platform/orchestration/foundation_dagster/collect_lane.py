@@ -76,8 +76,8 @@ from foundation_dagster import code_versions  # noqa: E402
 from foundation_dagster import credential_profiles  # noqa: E402
 from foundation_dagster import run_usage  # noqa: E402
 from foundation_dagster.step_failures import (  # noqa: E402, F401 (the lanes' name for each)
-    NO_RUN_RETRY, OOM_KILLED, PLAN_TAG, REFUSED_EXIT, deterministic_failure, met_again, no_run_retry, retried_in_run,
-    step_retry)
+    BLOCKED_TAG, NO_RUN_RETRY, OOM_KILLED, PLAN_TAG, REFUSED_EXIT, STOPPED, deterministic_failure, met_again, no_run_retry,
+    retried_in_run, step_retry, tell_blocked)
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
 ENV_NAMING = PLATFORM_ROOT / "config" / "environment-variable-naming.contract.json"
@@ -112,9 +112,6 @@ LAKEKEEPER_CONTRACT = PLATFORM_ROOT / "config" / "lakekeeper-prod.contract.json"
 CONTRACTS = PLATFORM_ROOT / "generated" / "data-contracts"
 PUBLISHER = "foundation-outbox-publisher"
 MATERIALIZES = "changed"
-# A rule ended the run (a provider's block or refusal, or every planned API parked until its quota's reset;
-# foundation_publisher_core::provider_outcome::STOPPED): the step marks its run not to be retried (lanes.py).
-STOPPED = "stopped"
 # WAITING: an input is not there yet (pipes::not_ready); HELD: a current table a build reads is not built
 WAITING, HELD, CURRENT_TABLE_UNBUILT = "waiting", "held", "current_table_unbuilt"  # the last: a held summary's why
 # By table, what Bronze holds newer than the newest edition a load could read (silver_refresh.rs `left_out`: an edition
@@ -126,7 +123,6 @@ KIND_TAG = "perfectory-platform/kind"
 LANE_TAG = "perfectory-platform/lane"
 # A run a person launched (prod_check launch-run): the day's limit on a whole lane counts it, and its failure is always told.
 LAUNCHED_BY = {"key": "perfectory-platform/launched-by", "value": "launch-run"}
-BLOCKED_TAG = "perfectory-platform/blocked"  # a failed run whose provider refused the collector: its alarm says so
 OVERLAP = "overlap"
 # A source with no host copy (owner 2026-11-28, the data.go.kr RTMS lane): AWS only, from empty state at first.
 NONE = "none"
@@ -808,6 +804,7 @@ def step_failure(context, job_id, step, error, load, metadata=None):
     from dagster import Failure
 
     report = getattr(error, "report", None)
+    tell_blocked(context, report)
     if isinstance(error, RunFailed) and retried_in_run(load, report):
         return Failure(f"{job_id} {step}: {error}", allow_retries=True, metadata=metadata)
     return deterministic_failure(context, f"{job_id} {step}: {error}", metadata, report)
