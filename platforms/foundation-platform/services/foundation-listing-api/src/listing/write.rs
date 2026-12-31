@@ -306,13 +306,24 @@ pub(crate) async fn edit(
     headers: HeaderMap,
     Json(sent): Json<Fields>,
 ) -> Answer<Response> {
-    let mut tx = state.pool.begin().await?;
-    let (listing, written_as) = held(&mut tx, listing_id, caller.member_id, &headers).await?;
+    let mut found = None;
+    let (mut tx, listing, written_as, mut body) = loop {
+        let mut tx = state.pool.begin().await?;
+        let (listing, written_as) = held(&mut tx, listing_id, caller.member_id, &headers).await?;
+        let before = Some(&listing.body);
+        let mut body = state.contract.written(sent.clone(), before, listing.way());
+        accepted(&state, before, &body)?;
+        photo::put_up(&mut tx, caller.member_id, Some(listing_id), &body).await?;
+        let new = place::unplaced(&body, before);
+        if new.is_empty() || found.is_some() {
+            place::placed(&mut body, before, &found.unwrap_or_default());
+            break (tx, listing, written_as, body);
+        }
+        // Where new land is is asked with neither the listing nor a connection held: it is read again after.
+        tx.rollback().await?;
+        found = Some(place::find(state.places.as_deref(), place::ON_WRITE, new).await);
+    };
     let before = &listing.body;
-    let mut body = state.contract.written(sent, Some(before), listing.way());
-    accepted(&state, Some(before), &body)?;
-    photo::put_up(&mut tx, caller.member_id, Some(listing_id), &body).await?;
-    place::on_write(state.places.as_deref(), &mut body, Some(before)).await;
     let step = Step::Edit {
         reviewed_fields: state.contract.reviews_again(before, &body),
     };
