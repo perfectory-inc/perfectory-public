@@ -1,0 +1,30 @@
+# What the data API's answers would cost if the rows each needs were read once and written out, on synthetic files of the
+# nation's size. This branch is not landed.
+name: floor
+on:
+  push:
+    branches: [w/t1-floor]
+permissions:
+  contents: read
+concurrency:
+  group: floor
+  cancel-in-progress: true
+jobs:
+  floor:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - run: lscpu | grep "Model name"; cargo build --release --manifest-path measure/floor/Cargo.toml 2>&1 | tail -40
+      - run: python3 -m pip install --quiet --break-system-packages duckdb==2.0.0 pyarrow==27.0.0
+      - run: python3 measure/data-api/nation.py "$RUNNER_TEMP/nation" 1.0
+      - run: python3 measure/floor/asks.py "$RUNNER_TEMP/nation" "$RUNNER_TEMP/asks.json"
+      - run: |
+          for shape in "1024 lz4" "1024 none" "4096 lz4" "256 lz4" "1024 zstd"; do
+            echo "== rows a block and codec: $shape"
+            python3 measure/floor/blocks.py "$RUNNER_TEMP/nation" "$RUNNER_TEMP/blocks" $shape
+            measure/floor/target/release/floor "$RUNNER_TEMP/blocks" "$RUNNER_TEMP/asks.json" 4000
+            rm -r "$RUNNER_TEMP/blocks"
+          done

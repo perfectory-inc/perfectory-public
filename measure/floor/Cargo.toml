@@ -1,0 +1,17 @@
+[package]
+name = "floor"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Its own: this measure is no part of the platform.
+[workspace]
+
+[dependencies]
+arrow = { version = "60", default-features = false, features = ["ipc", "ipc_compression"] }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+debug = 1
