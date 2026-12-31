@@ -426,7 +426,7 @@ class EveryLaneHasItsVersion(unittest.TestCase):
         found = code_versions._refreshes(PLATFORM)
         family, own = found["silver.building_permit_district_zone"], found["building-permit-parking"]
         self.assertEqual(family[1], own[1])
-        self.assertEqual(set(family[0]) - {"row_key"}, set(own[0]))
+        self.assertEqual(set(family[0]), set(own[0]))
         # How the daily files are laid on a land file's full ones is said beside its header.
         land = [said for said, _ in found.values() if "header" in said]
         self.assertEqual(["changes" in said for said in land], ["changes_source" in said["silver_refresh"] for said in land])

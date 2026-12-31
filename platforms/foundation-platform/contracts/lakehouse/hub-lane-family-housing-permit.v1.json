@@ -29,12 +29,12 @@
   "lanes": {
     "housing-permit-act-outline": {
       "title": "주택인허가 행위개요",
-      "description": "주택인허가 행위개요: 원문 42칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 37개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
+      "description": "주택인허가 행위개요: 원문 42칸을 제공자 번호와 지번마다 바뀐 묶음만 쌓는다. 이름 붙인 칸 37개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_12.txt",
       "column_count": 42,
-      "key": "sha256_of_row",
+      "key": ["mgm_hsrgst_pk", "sigungu_cd", "bjdong_cd", "san_gubun", "bonbeon", "bubeon"],
       "bucket_prefix_length": 0,
-      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 17,260,175 바이트, 멤버 mart_jty_12.txt 98,211,020 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 364,778 줄, 42칸 364,778 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 364,691. 칸 0 채움 364,778·서로 다른 값 355,859 → 키는 행 글자의 SHA-256(row_key). PNU 입력(칸 2–6) 다섯 칸이 모두 채워진 행 하한 358,947. 칸 배치는 OpenAPI getHpActOulnInfo 의 항목 42개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
+      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 17,260,175 바이트, 멤버 mart_jty_12.txt 98,211,020 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 364,778 줄, 42칸 364,778 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 364,691. 칸 0 채움 364,778·서로 다른 값 355,859 → 번호 하나에 행이 여럿이라 키는 번호와 지번이다. PNU 입력(칸 2–6) 다섯 칸이 모두 채워진 행 하한 358,947. 칸 배치는 OpenAPI getHpActOulnInfo 의 항목 42개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
       "first_run": {
         "estimate_seconds": 600,
         "release": "this lane's newest release is 17.3 MB in the Bronze ledger (2026-11-12)"
@@ -91,7 +91,7 @@
       "description": "주택인허가 행위호전유공용면적: 원문 26칸을 제공자 키(mgmt_key)마다 바뀐 행만 쌓는다. 이름 붙인 칸 21개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_08.txt",
       "column_count": 26,
-      "key": "column",
+      "key": ["mgmt_key"],
       "bucket_prefix_length": 0,
       "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 4,674,842 바이트, 멤버 mart_jty_08.txt 77,497,160 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 357,518 줄, 26칸 357,518 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 357,518. 칸 0 채움 357,518·서로 다른 값 357,518 → 키는 칸 0(mgmt_key). PNU 입력(칸 3–7) 다섯 칸이 모두 채워진 행 하한 325,441. 칸 배치는 OpenAPI getHpHoExposPubuseAreaInfo 의 항목 26개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
       "first_run": {
@@ -131,12 +131,12 @@
     },
     "housing-permit-ancillary-facility": {
       "title": "주택인허가 부대시설",
-      "description": "주택인허가 부대시설: 원문 24칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 18개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
+      "description": "주택인허가 부대시설: 원문 24칸을 제공자 번호와 지번마다 바뀐 묶음만 쌓는다. 이름 붙인 칸 18개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_05.txt",
       "column_count": 24,
-      "key": "sha256_of_row",
+      "key": ["mgm_hsrgst_pk", "sigungu_cd", "bjdong_cd", "san_gubun", "bonbeon", "bubeon"],
       "bucket_prefix_length": 0,
-      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 8,118,736 바이트, 멤버 mart_jty_05.txt 55,103,281 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 269,622 줄, 24칸 269,622 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 266,957. 칸 0 채움 269,622·서로 다른 값 76,491 → 키는 행 글자의 SHA-256(row_key). PNU 입력(칸 3–7) 다섯 칸이 모두 채워진 행 하한 254,794. 칸 배치는 OpenAPI getHpSbsdFcInfo 의 항목 24개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
+      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 8,118,736 바이트, 멤버 mart_jty_05.txt 55,103,281 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 269,622 줄, 24칸 269,622 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 266,957. 칸 0 채움 269,622·서로 다른 값 76,491 → 번호 하나에 행이 여럿이라 키는 번호와 지번이다. PNU 입력(칸 3–7) 다섯 칸이 모두 채워진 행 하한 254,794. 칸 배치는 OpenAPI getHpSbsdFcInfo 의 항목 24개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
       "first_run": {
         "estimate_seconds": 600,
         "release": "this lane's newest release is 8.1 MB in the Bronze ledger (2026-11-12)"
@@ -172,12 +172,12 @@
     },
     "housing-permit-annex-parking": {
       "title": "주택인허가 부설주차장",
-      "description": "주택인허가 부설주차장: 원문 15칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 10개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
+      "description": "주택인허가 부설주차장: 원문 15칸을 제공자 번호와 지번마다 바뀐 묶음만 쌓는다. 이름 붙인 칸 10개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_09.txt",
       "column_count": 15,
-      "key": "sha256_of_row",
+      "key": ["mgm_hsrgst_pk", "sigungu_cd", "bjdong_cd", "san_gubun", "bonbeon", "bubeon"],
       "bucket_prefix_length": 0,
-      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 73,357 바이트, 멤버 mart_jty_09.txt 704,647 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 6,745 줄, 15칸 6,745 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 3,774. 칸 0 채움 6,745·서로 다른 값 3,632 → 키는 행 글자의 SHA-256(row_key). PNU 입력(칸 3–7) 다섯 칸이 모두 채워진 행 하한 6,688. 칸 배치는 OpenAPI getHpAtchPklotInfo 의 항목 15개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
+      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 73,357 바이트, 멤버 mart_jty_09.txt 704,647 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 6,745 줄, 15칸 6,745 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 3,774. 칸 0 채움 6,745·서로 다른 값 3,632 → 번호 하나에 행이 여럿이라 키는 번호와 지번이다. PNU 입력(칸 3–7) 다섯 칸이 모두 채워진 행 하한 6,688. 칸 배치는 OpenAPI getHpAtchPklotInfo 의 항목 15개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
       "first_run": {
         "estimate_seconds": 600,
         "release": "this lane's newest release is 0.1 MB in the Bronze ledger (2026-11-12)"
@@ -207,7 +207,7 @@
       "description": "주택인허가 동별개요: 원문 47칸을 제공자 키(mgmt_key)마다 바뀐 행만 쌓는다. 이름 붙인 칸 41개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_02.txt",
       "column_count": 47,
-      "key": "column",
+      "key": ["mgmt_key"],
       "bucket_prefix_length": 0,
       "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 13,290,130 바이트, 멤버 mart_jty_02.txt 123,410,370 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 390,049 줄, 47칸 390,025 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 390,049. 칸 0 채움 390,025·서로 다른 값 390,025 → 키는 칸 0(mgmt_key). PNU 입력(칸 4–8) 다섯 칸이 모두 채워진 행 하한 383,121. 칸 배치는 OpenAPI getHpDongOulnInfo 의 항목 47개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다. 24 줄은 칸 수가 달랐다: 값 안의 줄바꿈이 행을 잘랐고 앞뒤 줄을 이으면 정확히 47칸이다 → broken_lines",
       "first_run": {
@@ -271,12 +271,12 @@
     },
     "housing-permit-district-zone": {
       "title": "주택인허가 지역지구구역",
-      "description": "주택인허가 지역지구구역: 원문 19칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 14개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
+      "description": "주택인허가 지역지구구역: 원문 19칸을 제공자 번호와 지번마다 바뀐 묶음만 쌓는다. 이름 붙인 칸 14개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_14.txt",
       "column_count": 19,
-      "key": "sha256_of_row",
+      "key": ["mgm_hsrgst_pk", "sigungu_cd", "bjdong_cd", "san_gubun", "bonbeon", "bubeon"],
       "bucket_prefix_length": 0,
-      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 764,365 바이트, 멤버 mart_jty_14.txt 16,622,921 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 97,535 줄, 19칸 97,535 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 49,320. 칸 0 채움 97,288·서로 다른 값 22,003 → 키는 행 글자의 SHA-256(row_key). PNU 입력(칸 2–6) 다섯 칸이 모두 채워진 행 하한 96,722. 칸 배치는 OpenAPI getHpJijiguInfo 의 항목 19개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
+      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 764,365 바이트, 멤버 mart_jty_14.txt 16,622,921 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 97,535 줄, 19칸 97,535 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 49,320. 칸 0 채움 97,288·서로 다른 값 22,003 → 번호 하나에 행이 여럿이라 키는 번호와 지번이다. PNU 입력(칸 2–6) 다섯 칸이 모두 채워진 행 하한 96,722. 칸 배치는 OpenAPI getHpJijiguInfo 의 항목 19개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
       "first_run": {
         "estimate_seconds": 600,
         "release": "this lane's newest release is 0.8 MB in the Bronze ledger (2026-11-12)"
@@ -310,7 +310,7 @@
       "description": "주택인허가 전유공용면적: 원문 25칸을 제공자 키(mgmt_key)마다 바뀐 행만 쌓는다. 이름 붙인 칸 7개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_13.txt",
       "column_count": 25,
-      "key": "column",
+      "key": ["mgmt_key"],
       "bucket_prefix_length": 0,
       "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 16,491,187 바이트, 멤버 mart_jty_13.txt 256,813,160 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 1,099,965 줄, 25칸 1,099,965 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 1,099,965. 칸 0 채움 1,099,965·서로 다른 값 1,099,965 → 키는 칸 0(mgmt_key). PNU 입력(칸 4–8) 다섯 칸이 모두 채워진 행 하한 860,858. 칸 배치는 OpenAPI getHpExposPubuseAreaInfo 의 항목 25개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다; 칸 수(25)가 명세 항목 수와 달라 모양이 확인한 칸 7개만 이름을 붙였다",
       "first_run": {
@@ -352,7 +352,7 @@
       "description": "주택인허가 층별개요: 원문 20칸을 제공자 키(mgmt_key)마다 바뀐 행만 쌓는다. 이름 붙인 칸 14개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_03.txt",
       "column_count": 20,
-      "key": "column",
+      "key": ["mgmt_key"],
       "bucket_prefix_length": 2,
       "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 41,690,123 바이트, 멤버 mart_jty_03.txt 651,815,745 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 3,335,950 줄, 20칸 3,335,898 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 3,335,950. 칸 0 채움 3,335,898·서로 다른 값 3,335,898 → 키는 칸 0(mgmt_key). PNU 입력(칸 4–8) 다섯 칸이 모두 채워진 행 하한 3,253,486. 칸 배치는 OpenAPI getHpFlrOulnInfo 의 항목 20개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다. 52 줄은 칸 수가 달랐다: 값 안의 줄바꿈이 행을 잘랐고 앞뒤 줄을 이으면 정확히 20칸이다 → broken_lines",
       "first_run": {
@@ -389,12 +389,12 @@
     },
     "housing-permit-managed-communal-ancillary-welfare-facility": {
       "title": "주택인허가 관리공동부대복리시설",
-      "description": "주택인허가 관리공동부대복리시설: 원문 30칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 25개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
+      "description": "주택인허가 관리공동부대복리시설: 원문 30칸을 제공자 번호와 지번마다 바뀐 묶음만 쌓는다. 이름 붙인 칸 25개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_11.txt",
       "column_count": 30,
-      "key": "sha256_of_row",
+      "key": ["mgm_coophsrgst_pk", "sigungu_cd", "bjdong_cd", "san_gubun", "bonbeon", "bubeon"],
       "bucket_prefix_length": 0,
-      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 225,055 바이트, 멤버 mart_jty_11.txt 1,454,036 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 10,910 줄, 30칸 10,910 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 10,582. 칸 0 채움 10,910·서로 다른 값 10,394 → 키는 행 글자의 SHA-256(row_key). PNU 입력(칸 2–6) 다섯 칸이 모두 채워진 행 하한 10,411. 칸 배치는 OpenAPI getHpMgmCoopSbsdWlfarFcInfo 의 항목 30개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
+      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 225,055 바이트, 멤버 mart_jty_11.txt 1,454,036 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 10,910 줄, 30칸 10,910 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 10,582. 칸 0 채움 10,910·서로 다른 값 10,394 → 번호 하나에 행이 여럿이라 키는 번호와 지번이다. PNU 입력(칸 2–6) 다섯 칸이 모두 채워진 행 하한 10,411. 칸 배치는 OpenAPI getHpMgmCoopSbsdWlfarFcInfo 의 항목 30개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
       "first_run": {
         "estimate_seconds": 600,
         "release": "this lane's newest release is 0.2 MB in the Bronze ledger (2026-11-12)"
@@ -436,12 +436,12 @@
     },
     "housing-permit-managed-communal-type-outline": {
       "title": "주택인허가 관리공동형별개요",
-      "description": "주택인허가 관리공동형별개요: 원문 44칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 11개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
+      "description": "주택인허가 관리공동형별개요: 원문 44칸을 제공자 번호와 지번마다 바뀐 묶음만 쌓는다. 이름 붙인 칸 11개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_10.txt",
       "column_count": 44,
-      "key": "sha256_of_row",
+      "key": ["mgm_coophsrgst_pk", "sigungu_cd", "bjdong_cd", "san_gubun", "bonbeon", "bubeon"],
       "bucket_prefix_length": 0,
-      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 4,226,540 바이트, 멤버 mart_jty_10.txt 85,161,172 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 290,488 줄, 44칸 290,488 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 290,060. 칸 0 채움 290,488·서로 다른 값 18,980 → 키는 행 글자의 SHA-256(row_key). PNU 입력(칸 2–6) 다섯 칸이 모두 채워진 행 하한 286,912. 칸 배치는 OpenAPI getHpMgmCoopTpOulnInfo 의 항목 44개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다; 칸 수(44)가 명세 항목 수와 달라 모양이 확인한 칸 11개만 이름을 붙였다",
+      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 4,226,540 바이트, 멤버 mart_jty_10.txt 85,161,172 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 290,488 줄, 44칸 290,488 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 290,060. 칸 0 채움 290,488·서로 다른 값 18,980 → 번호 하나에 행이 여럿이라 키는 번호와 지번이다. PNU 입력(칸 2–6) 다섯 칸이 모두 채워진 행 하한 286,912. 칸 배치는 OpenAPI getHpMgmCoopTpOulnInfo 의 항목 44개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다; 칸 수(44)가 명세 항목 수와 달라 모양이 확인한 칸 11개만 이름을 붙였다",
       "first_run": {
         "estimate_seconds": 600,
         "release": "this lane's newest release is 4.2 MB in the Bronze ledger (2026-11-12)"
@@ -497,12 +497,12 @@
     },
     "housing-permit-parking": {
       "title": "주택인허가 주차장",
-      "description": "주택인허가 주차장: 원문 24칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 19개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
+      "description": "주택인허가 주차장: 원문 24칸을 제공자 번호와 지번마다 바뀐 묶음만 쌓는다. 이름 붙인 칸 19개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_07.txt",
       "column_count": 24,
-      "key": "sha256_of_row",
+      "key": ["mgm_hsrgst_pk", "sigungu_cd", "bjdong_cd", "san_gubun", "bonbeon", "bubeon"],
       "bucket_prefix_length": 0,
-      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 1,171,933 바이트, 멤버 mart_jty_07.txt 7,809,003 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 59,356 줄, 24칸 59,356 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 59,354. 칸 0 채움 59,356·서로 다른 값 59,348 → 키는 행 글자의 SHA-256(row_key). PNU 입력(칸 2–6) 다섯 칸이 모두 채워진 행 하한 53,866. 칸 배치는 OpenAPI getHpPklotInfo 의 항목 24개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
+      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 1,171,933 바이트, 멤버 mart_jty_07.txt 7,809,003 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 59,356 줄, 24칸 59,356 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 59,354. 칸 0 채움 59,356·서로 다른 값 59,348 → 번호 하나에 행이 여럿이라 키는 번호와 지번이다. PNU 입력(칸 2–6) 다섯 칸이 모두 채워진 행 하한 53,866. 칸 배치는 OpenAPI getHpPklotInfo 의 항목 24개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
       "first_run": {
         "estimate_seconds": 600,
         "release": "this lane's newest release is 1.2 MB in the Bronze ledger (2026-11-12)"
@@ -538,12 +538,12 @@
     },
     "housing-permit-sewage-facility": {
       "title": "주택인허가 오수정화시설",
-      "description": "주택인허가 오수정화시설: 원문 20칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 15개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
+      "description": "주택인허가 오수정화시설: 원문 20칸을 제공자 번호와 지번마다 바뀐 묶음만 쌓는다. 이름 붙인 칸 15개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_06.txt",
       "column_count": 20,
-      "key": "sha256_of_row",
+      "key": ["mgm_hsrgst_pk", "sigungu_cd", "bjdong_cd", "san_gubun", "bonbeon", "bubeon"],
       "bucket_prefix_length": 0,
-      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 664,730 바이트, 멤버 mart_jty_06.txt 7,855,583 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 55,385 줄, 20칸 55,385 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 34,532. 칸 0 채움 55,138·서로 다른 값 27,614 → 키는 행 글자의 SHA-256(row_key). PNU 입력(칸 3–7) 다섯 칸이 모두 채워진 행 하한 54,847. 칸 배치는 OpenAPI getHpWclfInfo 의 항목 20개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
+      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 664,730 바이트, 멤버 mart_jty_06.txt 7,855,583 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 55,385 줄, 20칸 55,385 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 34,532. 칸 0 채움 55,138·서로 다른 값 27,614 → 번호 하나에 행이 여럿이라 키는 번호와 지번이다. PNU 입력(칸 3–7) 다섯 칸이 모두 채워진 행 하한 54,847. 칸 배치는 OpenAPI getHpWclfInfo 의 항목 20개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
       "first_run": {
         "estimate_seconds": 600,
         "release": "this lane's newest release is 0.7 MB in the Bronze ledger (2026-11-12)"
@@ -575,12 +575,12 @@
     },
     "housing-permit-site-location": {
       "title": "주택인허가 대지위치",
-      "description": "주택인허가 대지위치: 원문 21칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 16개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
+      "description": "주택인허가 대지위치: 원문 21칸을 제공자 번호와 지번마다 바뀐 묶음만 쌓는다. 이름 붙인 칸 16개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_15.txt",
       "column_count": 21,
-      "key": "sha256_of_row",
+      "key": ["mgm_hsrgst_pk", "sigungu_cd", "bjdong_cd", "san_gubun", "bonbeon", "bubeon"],
       "bucket_prefix_length": 0,
-      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 10,275,133 바이트, 멤버 mart_jty_15.txt 106,343,649 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 859,775 줄, 21칸 859,775 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 780,775. 칸 0 채움 859,775·서로 다른 값 381,655 → 키는 행 글자의 SHA-256(row_key). PNU 입력(칸 4–8) 다섯 칸이 모두 채워진 행 하한 797,657. 칸 배치는 OpenAPI getHpPlatPlcInfo 의 항목 21개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다; 칸 1, 2 은 모양이 명세 순서와 서로 바뀌어 있어 모양대로 붙였다",
+      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 10,275,133 바이트, 멤버 mart_jty_15.txt 106,343,649 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 859,775 줄, 21칸 859,775 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 780,775. 칸 0 채움 859,775·서로 다른 값 381,655 → 번호 하나에 행이 여럿이라 키는 번호와 지번이다. PNU 입력(칸 4–8) 다섯 칸이 모두 채워진 행 하한 797,657. 칸 배치는 OpenAPI getHpPlatPlcInfo 의 항목 21개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다; 칸 1, 2 은 모양이 명세 순서와 서로 바뀌어 있어 모양대로 붙였다",
       "first_run": {
         "estimate_seconds": 600,
         "release": "this lane's newest release is 10.3 MB in the Bronze ledger (2026-11-12)"
@@ -616,7 +616,7 @@
       "description": "주택인허가 호별개요: 원문 22칸을 제공자 키(mgmt_key)마다 바뀐 행만 쌓는다. 이름 붙인 칸 16개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_04.txt",
       "column_count": 22,
-      "key": "column",
+      "key": ["mgmt_key"],
       "bucket_prefix_length": 2,
       "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 73,977,091 바이트, 멤버 mart_jty_04.txt 1,211,990,843 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 6,774,826 줄, 22칸 6,774,822 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 6,774,826. 칸 0 채움 6,774,822·서로 다른 값 6,774,822 → 키는 칸 0(mgmt_key). PNU 입력(칸 4–8) 다섯 칸이 모두 채워진 행 하한 6,715,613. 칸 배치는 OpenAPI getHpHoOulnInfo 의 항목 22개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다. 4 줄은 칸 수가 달랐다: 값 안의 줄바꿈이 행을 잘랐고 앞뒤 줄을 이으면 정확히 22칸이다 → broken_lines",
       "first_run": {
@@ -655,12 +655,12 @@
     },
     "housing-permit-welfare-sale-facility": {
       "title": "주택인허가 복리분양시설",
-      "description": "주택인허가 복리분양시설: 원문 29칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 23개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
+      "description": "주택인허가 복리분양시설: 원문 29칸을 제공자 번호와 지번마다 바뀐 묶음만 쌓는다. 이름 붙인 칸 23개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_16.txt",
       "column_count": 29,
-      "key": "sha256_of_row",
+      "key": ["mgm_hsrgst_pk", "sigungu_cd", "bjdong_cd", "san_gubun", "bonbeon", "bubeon"],
       "bucket_prefix_length": 0,
-      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 3,227,724 바이트, 멤버 mart_jty_16.txt 27,187,821 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 135,551 줄, 29칸 135,551 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 134,100. 칸 0 채움 135,551·서로 다른 값 38,577 → 키는 행 글자의 SHA-256(row_key). PNU 입력(칸 3–7) 다섯 칸이 모두 채워진 행 하한 128,673. 칸 배치는 OpenAPI getHpWlfarLotouFcInfo 의 항목 29개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
+      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 3,227,724 바이트, 멤버 mart_jty_16.txt 27,187,821 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 135,551 줄, 29칸 135,551 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 134,100. 칸 0 채움 135,551·서로 다른 값 38,577 → 번호 하나에 행이 여럿이라 키는 번호와 지번이다. PNU 입력(칸 3–7) 다섯 칸이 모두 채워진 행 하한 128,673. 칸 배치는 OpenAPI getHpWlfarLotouFcInfo 의 항목 29개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다",
       "first_run": {
         "estimate_seconds": 600,
         "release": "this lane's newest release is 3.2 MB in the Bronze ledger (2026-11-12)"

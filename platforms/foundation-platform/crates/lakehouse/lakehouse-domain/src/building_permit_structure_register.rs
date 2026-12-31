@@ -1,13 +1,11 @@
 //! HUB 공작물관리대장: one row per reported structure (retaining wall, chimney, tank...) on a site.
 
 use crate::{
-    hub_lane_family::{hub_release_columns, hub_release_table},
+    hub_lane_family::{hub_release_columns, hub_release_table, PERMIT_ON_A_LOT},
     lakehouse::{LakehouseColumn, LakehouseTableContract},
 };
 
-const COLUMNS: [LakehouseColumn; 31] = hub_release_columns([
-    // The SHA-256 of the row: the provider's 관리허가대장PK repeats across a permit's rows.
-    "mgmt_key",
+const COLUMNS: [LakehouseColumn; 30] = hub_release_columns([
     "permit_mgmt_key",
     "sigungu_cd",
     "bjdong_cd",
@@ -32,13 +30,13 @@ const COLUMNS: [LakehouseColumn; 31] = hub_release_columns([
     "building_coverage_ratio",
 ]);
 
-/// Append-only structure-ledger observations, keyed by their own content. Values stay the provider's text.
+/// Append-only structure-ledger observations. Values stay the provider's text.
 ///
-/// A row is its own key: a monthly release appends only rows it has not held and a removal
-/// marker per row it no longer holds. Repeated rows stay one key's set.
+/// A permit's rows on one parcel are one version (`keep_ties`, equal rows and all): a monthly release
+/// appends every row of the ones that changed and a removal marker per one that is gone.
 pub const SILVER_BUILDING_PERMIT_STRUCTURE_REGISTER: LakehouseTableContract = hub_release_table(
     crate::TableName::new("silver.building_permit_structure_register"),
-    &["mgmt_key"],
-    &["pnu", "mgmt_key"],
+    PERMIT_ON_A_LOT,
+    &["pnu", "permit_mgmt_key"],
     &COLUMNS,
 );

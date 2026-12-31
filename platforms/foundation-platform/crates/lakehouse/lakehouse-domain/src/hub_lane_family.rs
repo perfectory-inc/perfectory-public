@@ -2,20 +2,23 @@
 //!
 //! A family file (`contracts/lakehouse/hub-lane-family-*.v1.json`) holds one entry per lane:
 //! its ZIP member, its column count, the columns it names (index and the provider's word), the ones
-//! it leaves unread, how its key is made and its compare bucket width. Everything else a lane is
+//! it leaves unread, the ones that are its key and its compare bucket width. Everything else a lane is
 //! made of is the same for every entry and derived here, as the by-PNU kind tables are from their
 //! lane lines:
 //!
 //! - the lane id is the entry's name, the Bronze source `hubgokr__<id with _>`, the Silver table
 //!   `silver.<id with _>` unless the entry names it (`table`), the export `export-<id>-silver-handoff`;
-//! - the Silver table contract: `mgmt_key`, the named columns in file order, then the PNU, the
-//!   lineage every HUB part lane writes and the removal marker;
+//! - the Silver table contract: the named columns in file order, then the PNU, the lineage every HUB
+//!   part lane writes and the removal marker;
 //! - the source contract the shared engine and the Silver refresh read, in the schema of a hand
 //!   lane's `hub-*-source-objects.json`.
 //!
 //! Adding a lane is adding an entry: no code, list or count names it.
 
-use std::{collections::BTreeMap, sync::OnceLock};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::OnceLock,
+};
 
 use serde::{de::IgnoredAny, Deserialize};
 use serde_json::{json, Map, Value};
@@ -44,6 +47,15 @@ const FAMILY_FILES: [(&str, &str); 3] = [
 
 /// The 지번 parts every family file names: a family lane composes its `pnu` from them.
 const PNU_INPUTS: [&str; 5] = ["sigungu_cd", "bjdong_cd", "san_gubun", "bonbeon", "bubeon"];
+/// The key of a 건축인허가 file a hand-written contract names: a permit's rows on one 지번.
+pub const PERMIT_ON_A_LOT: &[&str] = &[
+    "permit_mgmt_key",
+    "sigungu_cd",
+    "bjdong_cd",
+    "san_gubun",
+    "bonbeon",
+    "bubeon",
+];
 /// The columns the export writes itself after the named ones, in table order.
 const LINEAGE: [(&str, &str, bool); 7] = [
     ("pnu", "string", false),
@@ -93,7 +105,9 @@ struct Entry {
     _first_run: IgnoredAny,
     inner_file: String,
     column_count: usize,
-    key: Key,
+    /// The named columns whose rows are one version: the provider's number, and the 지번 beside it where the
+    /// number is empty on some rows or one number spans parcels.
+    key: Vec<String>,
     /// A file some of whose values hold a line break: the engine joins a row cut short with the
     /// lines that complete it.
     #[serde(default)]
@@ -120,15 +134,6 @@ pub fn every_column_is_said(
         .collect::<Vec<_>>();
     said.sort_unstable();
     said.into_iter().eq(0..column_count) && unused.iter().all(|(_, what)| !what.trim().is_empty())
-}
-
-#[derive(Clone, Copy, Deserialize, Eq, PartialEq)]
-#[serde(rename_all = "snake_case")]
-enum Key {
-    /// The named `mgmt_key` column: a provider key that is filled on every row and parts them.
-    Column,
-    /// The row's own text: no column parts the rows.
-    Sha256OfRow,
 }
 
 #[derive(Deserialize)]
@@ -203,8 +208,8 @@ fn leak(text: String) -> &'static str {
 /// # Errors
 /// Names the file and lane of an entry that cannot be a lane: an id that is not lowercase words, a
 /// column the export writes itself, two columns at one index or one outside the row, an index the
-/// entry says nothing of, a missing 지번 part, a key rule that does not match the named columns, or
-/// a lane two files both declare.
+/// entry says nothing of, a missing 지번 part, a key that is not named columns, or a lane two files
+/// both declare.
 pub fn derive(files: &[(&'static str, &'static str)]) -> Result<Vec<HubFamilyLane>, String> {
     let mut lanes: Vec<HubFamilyLane> = Vec::new();
     for &(name, text) in files {
@@ -237,7 +242,7 @@ fn lane(
         .table
         .clone()
         .unwrap_or_else(|| format!("silver.{snake}"));
-    let table = table_contract(table_name, &named);
+    let table = table_contract(table_name, &entry.key, &named);
     let source_slug = format!("hubgokr__{snake}");
     let export = format!("export-{id}-silver-handoff");
     let document = source_document(
@@ -264,8 +269,8 @@ fn lane(
     })
 }
 
-/// The entry's named columns other than `mgmt_key`, in the order the file holds them, once the
-/// entry is one a lane can be made of.
+/// The entry's named columns in the order the file holds them, once the entry is one a lane can be
+/// made of.
 fn checked_columns<'e>(id: &str, entry: &'e Entry) -> Result<Vec<&'e str>, String> {
     let words = id.split('-').collect::<Vec<_>>();
     if words.len() < 2
@@ -302,15 +307,12 @@ fn checked_columns<'e>(id: &str, entry: &'e Entry) -> Result<Vec<&'e str>, Strin
     {
         return Err(format!("the 지번 part {missing} is not named"));
     }
-    if entry.columns.contains_key("mgmt_key") != (entry.key == Key::Column) {
-        return Err("key column names a mgmt_key column; key sha256_of_row names none".to_owned());
-    }
-    // A row's hash is no order the table's files keep, so every bucket reads all of them: two characters are 256 reads.
-    if entry.key == Key::Sha256OfRow && entry.bucket_prefix_length > 1 {
-        return Err(
-            "key sha256_of_row is compared in at most 16 buckets (bucket_prefix_length 1)"
-                .to_owned(),
-        );
+    let key = entry.key.iter().collect::<BTreeSet<_>>();
+    if key.is_empty()
+        || key.len() != entry.key.len()
+        || !key.iter().all(|name| entry.columns.contains_key(*name))
+    {
+        return Err("the key is named columns, each once".to_owned());
     }
     if [&entry.how_measured, &entry.title, &entry.description]
         .iter()
@@ -325,31 +327,27 @@ fn checked_columns<'e>(id: &str, entry: &'e Entry) -> Result<Vec<&'e str>, Strin
     {
         return Err("broken_lines states how many measured rows needed it".to_owned());
     }
-    Ok(by_index
-        .into_values()
-        .filter(|column| *column != "mgmt_key")
-        .collect())
+    Ok(by_index.into_values().collect())
 }
 
-/// The Silver table: `mgmt_key`, the named columns, the lineage and the removal marker.
-fn table_contract(table_name: String, named: &[&str]) -> LakehouseTableContract {
-    let mut columns = vec![column("mgmt_key", "string", false)];
-    columns.extend(
-        named
-            .iter()
-            .map(|name| column(leak((*name).to_owned()), "string", false)),
-    );
+/// The Silver table: the named columns, the lineage and the removal marker, a parcel's rows together.
+fn table_contract(table_name: String, key: &[String], named: &[&str]) -> LakehouseTableContract {
+    let mut columns = named
+        .iter()
+        .map(|name| column(leak((*name).to_owned()), "string", false))
+        .collect::<Vec<_>>();
     columns.extend(
         LINEAGE
             .iter()
             .map(|(name, kind, required)| column(name, kind, *required)),
     );
     columns.push(column(REMOVAL, "string", false));
+    let key: &'static [&'static str] = Vec::leak(key.iter().cloned().map(leak).collect());
     hub_release_table(
         crate::TableName::new(leak(table_name)),
-        &["mgmt_key"],
-        &["pnu", "mgmt_key"],
-        Box::leak(columns.into_boxed_slice()),
+        key,
+        Vec::leak(vec!["pnu", key[0]]),
+        Vec::leak(columns),
     )
 }
 
@@ -422,8 +420,12 @@ fn source_document(
     export: &str,
     named: &[&str],
 ) -> Value {
-    let mut content = named.iter().map(|name| json!(name)).collect::<Vec<_>>();
-    content.push(json!("pnu"));
+    let content = named
+        .iter()
+        .copied()
+        .filter(|name| !entry.key.iter().any(|key| key == name))
+        .chain(["pnu"])
+        .collect::<Vec<_>>();
     let mut layout = Map::new();
     for (name, (index, meaning)) in &entry.columns {
         layout.insert(name.clone(), json!({"index": index, "meaning": meaning}));
@@ -459,9 +461,6 @@ fn source_document(
             },
         },
     });
-    if entry.key == Key::Sha256OfRow {
-        document["row_key"] = json!("sha256_of_row");
-    }
     if entry.broken_lines.is_some() {
         document["joins_broken_lines"] = json!(true);
     }
@@ -501,7 +500,7 @@ mod tests {
         format!(
             r#"{{"synthetic-lane": {{"title": "t", "description": "d", "first_run": {{}},
                 "inner_file": "x.txt", "column_count": 9,
-                "key": "{key}", "bucket_prefix_length": 0, "how_measured": "m",
+                "key": [{key}], "bucket_prefix_length": 0, "how_measured": "m",
                 "columns": {{{PNU}{columns}}}, "unused": [{unused}]}}}}"#
         )
     }
@@ -514,15 +513,14 @@ mod tests {
                 hub_family_lane_by_export(lane.export).map(|l| l.id),
                 Some(lane.id)
             );
-            assert_eq!(lane.table.columns[0].name, "mgmt_key");
         }
     }
 
     #[test]
     fn an_entry_is_a_whole_lane() -> Result<(), String> {
         let text = family(&entry(
-            "column",
-            r#", "mgmt_key": [0, "PK"], "area_m2": [8, "면적"]"#,
+            r#""permit_pk", "bonbeon""#,
+            r#", "permit_pk": [0, "PK"], "area_m2": [8, "면적"]"#,
             &[1, 7],
         ));
         let lanes = derive(&[("f.json", text)])?;
@@ -540,7 +538,7 @@ mod tests {
         assert_eq!(
             &names[..7],
             [
-                "mgmt_key",
+                "permit_pk",
                 "sigungu_cd",
                 "bjdong_cd",
                 "san_gubun",
@@ -550,6 +548,11 @@ mod tests {
             ]
         );
         assert_eq!(names.last(), Some(&"row_state"));
+        assert_eq!(
+            lane.table.current_row_latest().map(|latest| latest.key),
+            Some(&["permit_pk", "bonbeon"][..])
+        );
+        assert_eq!(lane.table.sort_order, ["pnu", "permit_pk"]);
         let document: Value =
             serde_json::from_str(lane.source_document).map_err(|e| e.to_string())?;
         assert_eq!(document["columns"]["area_m2"]["index"], 8);
@@ -563,7 +566,6 @@ mod tests {
                 "sigungu_cd",
                 "bjdong_cd",
                 "san_gubun",
-                "bonbeon",
                 "bubeon",
                 "area_m2",
                 "pnu"
@@ -573,13 +575,12 @@ mod tests {
             document["silver_refresh"]["roles"]["source"],
             "hubgokr__synthetic_lane"
         );
-        assert!(document.get("row_key").is_none());
         Ok(())
     }
 
     #[test]
     fn an_entry_may_name_its_table() -> Result<(), String> {
-        let text = entry("sha256_of_row", "", &[0, 1, 7, 8]).replace(
+        let text = entry(r#""bonbeon", "bubeon""#, "", &[0, 1, 7, 8]).replace(
             r#""title": "t""#,
             r#""title": "t", "table": "silver.synthetic_register""#,
         );
@@ -591,48 +592,40 @@ mod tests {
 
     #[test]
     fn an_entry_that_cannot_be_a_lane_is_refused() {
-        let whole = entry("sha256_of_row", "", &[0, 1, 7, 8]);
+        let lot = r#""bonbeon", "bubeon""#;
+        let whole = entry(lot, "", &[0, 1, 7, 8]);
         assert!(derive(&[("f.json", family(&whole))]).is_ok());
         for (why, lanes) in [
+            ("no key", entry("", "", &[0, 1, 7, 8])),
             (
-                "sha key with a key column",
-                entry("sha256_of_row", r#", "mgmt_key": [0, "PK"]"#, &[1, 7, 8]),
+                "a key the file does not name",
+                entry(r#""bonbeon", "mgmt_key""#, "", &[0, 1, 7, 8]),
             ),
-            ("column key without one", entry("column", "", &[0, 1, 7, 8])),
             (
-                "a hash cut into 256 buckets",
-                whole.replace(
-                    r#""bucket_prefix_length": 0"#,
-                    r#""bucket_prefix_length": 2"#,
-                ),
+                "a key column twice",
+                entry(r#""bonbeon", "bonbeon""#, "", &[0, 1, 7, 8]),
             ),
             (
                 "two columns on one index",
-                entry("sha256_of_row", r#", "a": [2, "x"]"#, &[0, 1, 7, 8]),
+                entry(lot, r#", "a": [2, "x"]"#, &[0, 1, 7, 8]),
             ),
             (
                 "outside the row",
-                entry("sha256_of_row", r#", "a": [9, "x"]"#, &[0, 1, 7, 8]),
+                entry(lot, r#", "a": [9, "x"]"#, &[0, 1, 7, 8]),
             ),
             (
                 "a generated column",
-                entry("sha256_of_row", r#", "pnu": [7, "x"]"#, &[0, 1, 8]),
+                entry(lot, r#", "pnu": [7, "x"]"#, &[0, 1, 8]),
             ),
-            (
-                "no meaning",
-                entry("sha256_of_row", r#", "a": [7, " "]"#, &[0, 1, 8]),
-            ),
-            (
-                "a column nothing is said of",
-                entry("sha256_of_row", "", &[0, 1, 8]),
-            ),
+            ("no meaning", entry(lot, r#", "a": [7, " "]"#, &[0, 1, 8])),
+            ("a column nothing is said of", entry(lot, "", &[0, 1, 8])),
             (
                 "a column named and left unused",
-                entry("sha256_of_row", r#", "a": [7, "x"]"#, &[0, 1, 7, 8]),
+                entry(lot, r#", "a": [7, "x"]"#, &[0, 1, 7, 8]),
             ),
             (
                 "an unused column outside the row",
-                entry("sha256_of_row", "", &[0, 1, 7, 8, 9]),
+                entry(lot, "", &[0, 1, 7, 8, 9]),
             ),
             (
                 "an unused column that is not told",

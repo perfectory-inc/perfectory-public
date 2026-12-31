@@ -11,19 +11,8 @@ pub(super) struct Column {
 /// The slot of `inner_file` a monthly member name fills with its `YYYYMM`.
 const MONTH_SLOT: &str = "{YYYYMM}";
 
-/// Where a row's `mgmt_key` comes from when the provider's key column is empty on every row.
-#[derive(Clone, Deserialize, Eq, PartialEq)]
-pub(super) enum RowKey {
-    /// The lowercase hex SHA-256 of the row's text: the row is its own identity, so a changed row
-    /// is a new key and the old one a removal.
-    #[serde(rename = "sha256_of_row")]
-    Sha256OfRow,
-    /// These consumed columns' trimmed values joined by `|`, in order: a key the provider spells
-    /// across columns (월별 에너지: 사용 월 and 지번). The first column is what
-    /// the compare buckets by.
-    #[serde(rename = "joined_columns")]
-    JoinedColumns(Vec<String>),
-}
+/// The row's own 지번, which a HUB layout consumes under these names.
+pub(super) const LOT: [&str; 5] = ["sigungu_cd", "bjdong_cd", "san_gubun", "bonbeon", "bubeon"];
 
 /// The consumed columns one PNU is composed from: the five 지번 parts of a row.
 #[derive(Clone, Deserialize)]
@@ -65,6 +54,9 @@ pub(super) struct ParcelLink {
 pub struct Layout {
     #[serde(skip)]
     expected_columns: BTreeSet<String>,
+    /// Where a row says what it is of: the columns of its table's key, then its 지번.
+    #[serde(skip)]
+    pub(super) identity: Vec<usize>,
     schema_version: u32,
     pub(super) source: String,
     pub(super) inner_file: String,
@@ -76,8 +68,6 @@ pub struct Layout {
     /// What the file holds at every index `columns` does not read.
     #[serde(default)]
     pub(super) unused: Vec<(usize, String)>,
-    #[serde(default)]
-    pub(super) row_key: Option<RowKey>,
     /// A second parcel a row names (부속지번's other 지번): each Silver column here is
     /// composed like `pnu`, from its own consumed columns.
     #[serde(default)]
@@ -102,19 +92,17 @@ impl Layout {
         table: &lakehouse_domain::LakehouseTableContract,
     ) -> anyhow::Result<Self> {
         let mut layout: Self = serde_json::from_str(source)?;
-        // A removal marker's column is written by the release compare, never by the source; the
-        // export leaves it out and the load reads it as null.
-        let removal = table
+        let latest = table
             .current_row_latest()
-            .and_then(|latest| latest.removal_column);
+            .context("a HUB table holds the versions of a key")?;
         layout.expected_columns = table
             .columns
             .iter()
             .filter(|column| {
-                // Columns the export makes itself rather than reads from a consumed source column.
+                // Columns the export makes itself rather than reads from a consumed source column. A removal
+                // marker's is written by the release compare, and the load reads it as null.
                 let made_here = super::GENERATED_COLUMNS.contains(&column.name)
-                    || Some(column.name) == removal
-                    || (layout.row_key.is_some() && column.name == "mgmt_key")
+                    || Some(column.name) == latest.removal_column
                     || layout.extra_pnus.contains_key(column.name);
                 !made_here
             })
@@ -122,6 +110,20 @@ impl Layout {
             .collect();
         layout.table_has_pnu = table.columns.iter().any(|column| column.name == "pnu");
         layout.validate()?;
+        ensure!(
+            latest
+                .key
+                .iter()
+                .all(|name| layout.columns.contains_key(*name)),
+            "a HUB table is keyed by columns its file gives"
+        );
+        layout.identity = latest
+            .key
+            .iter()
+            .chain(&LOT)
+            .filter_map(|name| layout.columns.get(*name))
+            .map(|column| column.index)
+            .collect();
         Ok(layout)
     }
 
@@ -157,19 +159,11 @@ impl Layout {
                 .all(|name| !super::GENERATED_COLUMNS.contains(&name.as_str())),
             "HUB columns must not shadow generated columns"
         );
-        let pnu_inputs = ["sigungu_cd", "bjdong_cd", "san_gubun", "bonbeon", "bubeon"]
-            .iter()
-            .all(|name| self.columns.contains_key(*name));
+        let pnu_inputs = LOT.iter().all(|name| self.columns.contains_key(*name));
         ensure!(
             pnu_inputs != self.parcel_link.is_some() && self.table_has_pnu == pnu_inputs,
             "a HUB layout reaches its parcel by the PNU inputs into a `pnu` column or by a              parcel_link into a table without one, exactly one of them"
         );
-        if let Some(RowKey::JoinedColumns(names)) = &self.row_key {
-            ensure!(
-                !names.is_empty() && names.iter().all(|name| self.columns.contains_key(name)),
-                "a joined row key names consumed columns"
-            );
-        }
         ensure!(
             self.inner_file.matches(MONTH_SLOT).count() <= 1,
             "inner_file holds at most one {MONTH_SLOT}"
@@ -187,10 +181,6 @@ impl Layout {
                 "parcel_link must name a consumed key column and a register carrying that key and a pnu"
             );
         }
-        ensure!(
-            self.columns.contains_key("mgmt_key") != self.row_key.is_some(),
-            "a HUB layout reads its mgmt_key from a column or makes it from the row, not both"
-        );
         ensure!(
             self.extra_pnus.iter().all(|(name, inputs)| {
                 !self.columns.contains_key(name)

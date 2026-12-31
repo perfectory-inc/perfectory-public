@@ -13,7 +13,7 @@ use crate::hub_register_silver_export::{self, Layout};
 #[derive(Clone, Copy, Debug)]
 pub struct HubRegisterLane {
     env_prefix: &'static str,
-    table: &'static LakehouseTableContract,
+    pub(crate) table: &'static LakehouseTableContract,
     /// The lane's source contract, embedded once: the export reads its layout and the Silver refresh reads its
     /// release rules from these same bytes.
     pub contract: &'static str,
@@ -59,7 +59,7 @@ lanes! {
     /// 건축물 정기점검이력.
     MAINTENANCE_REGULAR_INSPECTION = SILVER_BUILDING_REGULAR_INSPECTION,
         include_str!("../../../../datasets/silver/building-maintenance-regular-inspection-history/hub-building-maintenance-regular-inspection-history-source-objects.json");
-    /// 건축인허가 부설주차장, keyed by row.
+    /// 건축인허가 부설주차장.
     PERMIT_ANNEX_PARKING = SILVER_BUILDING_PERMIT_ANNEX_PARKING,
         include_str!("../../../../datasets/silver/building-permit-annex-parking/hub-building-permit-annex-parking-source-objects.json");
     /// 건축인허가 기본개요.
@@ -68,13 +68,13 @@ lanes! {
     /// 건축인허가 동별개요.
     PERMIT_BUILDING_OUTLINE = SILVER_BUILDING_PERMIT_BUILDING_OUTLINE,
         include_str!("../../../../datasets/silver/building-permit-building-outline/hub-building-permit-building-outline-source-objects.json");
-    /// 철거멸실관리대장, keyed by row.
+    /// 철거멸실관리대장.
     PERMIT_DEMOLITION_LOSS = SILVER_BUILDING_PERMIT_DEMOLITION_LOSS,
         include_str!("../../../../datasets/silver/building-permit-demolition-loss/hub-building-permit-demolition-loss-source-objects.json");
     /// 건축인허가 층별개요.
     PERMIT_FLOOR_OVERVIEW = SILVER_BUILDING_PERMIT_FLOOR_OVERVIEW,
         include_str!("../../../../datasets/silver/building-permit-floor-overview/hub-building-permit-floor-overview-source-objects.json");
-    /// 건축인허가 대수선, keyed by row.
+    /// 건축인허가 대수선.
     PERMIT_MAJOR_REPAIR = SILVER_BUILDING_PERMIT_MAJOR_REPAIR,
         include_str!("../../../../datasets/silver/building-permit-major-repair/hub-building-permit-major-repair-source-objects.json");
     /// 건축인허가 주차장.
@@ -83,10 +83,10 @@ lanes! {
     /// 건축인허가 대지위치.
     PERMIT_SITE_LOCATION = SILVER_BUILDING_PERMIT_SITE_LOCATION,
         include_str!("../../../../datasets/silver/building-permit-site-location/hub-building-permit-site-location-source-objects.json");
-    /// 공작물관리대장, keyed by row.
+    /// 공작물관리대장.
     PERMIT_STRUCTURE_LEDGER = SILVER_BUILDING_PERMIT_STRUCTURE_REGISTER,
         include_str!("../../../../datasets/silver/building-permit-structure-ledger/hub-building-permit-structure-ledger-source-objects.json");
-    /// 건축인허가 가설건축물, keyed by row.
+    /// 건축인허가 가설건축물.
     PERMIT_TEMPORARY_BUILDING = SILVER_BUILDING_PERMIT_TEMPORARY_BUILDING,
         include_str!("../../../../datasets/silver/building-permit-temporary-building/hub-building-permit-temporary-building-source-objects.json");
     /// apartment-price.

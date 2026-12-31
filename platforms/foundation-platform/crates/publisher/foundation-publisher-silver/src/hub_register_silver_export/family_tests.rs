@@ -1,11 +1,10 @@
-//! Every HUB family lane, converted from rows its own entry describes: a lane is
-//! tested by being an entry, not by a file of its own.
+//! Every HUB lane that composes a PNU, converted from rows its own contract describes: a lane is
+//! tested by being listed, not by a file of its own.
 
 use super::*;
 
-/// A synthetic row of `layout`: each named column holds its own name, the 지번 a synthetic lot,
-/// `key` the key column when the lane has one.
-fn row(layout: &Layout, key: &str, san: &str) -> String {
+/// A synthetic row of `layout`: each named column holds its own name and the 지번 a synthetic lot.
+fn row(layout: &Layout, san: &str) -> String {
     let mut fields = vec![String::new(); layout.column_count];
     for (name, column) in &layout.columns {
         fields[column.index] = format!("v-{name}");
@@ -16,7 +15,6 @@ fn row(layout: &Layout, key: &str, san: &str) -> String {
         ("san_gubun", san),
         ("bonbeon", "0012"),
         ("bubeon", "0003"),
-        ("mgmt_key", key),
     ] {
         if let Some(column) = layout.columns.get(name) {
             fields[column.index] = value.to_owned();
@@ -26,51 +24,87 @@ fn row(layout: &Layout, key: &str, san: &str) -> String {
 }
 
 fn convert_text(layout: &Layout, text: &str) -> anyhow::Result<Value> {
-    let zip = test_support::fixture_named(text, &layout.inner_file)?;
+    let member = layout.inner_file.replace("{YYYYMM}", "209908");
+    let zip = test_support::fixture_named(text, &member)?;
     test_support::convert_fixture(zip, layout.clone(), 2)
 }
 
 #[test]
-fn every_family_lane_converts_its_own_rows() -> anyhow::Result<()> {
+fn every_lane_converts_its_own_rows() -> anyhow::Result<()> {
     assert_eq!(lakehouse_domain::hub_family_lane_error(), None);
+    let mut lanes = Vec::new();
     for lane in lakehouse_domain::hub_family_lanes() {
-        let layout = crate::hub_family_silver_export::layout(lane)?;
-        let text = [
-            row(&layout, "SYNTHETIC-1", "0"),
-            row(&layout, "SYNTHETIC-2", "1"),
-            row(&layout, "SYNTHETIC-3", "2"),
-        ]
-        .join("\n");
-        let report = convert_text(&layout, &text).with_context(|| lane.id)?;
-        assert_eq!(report["rows_emitted"], 3, "{}", lane.id);
-        // HUB 대지구분 2 (블록) names no cadastral lot.
-        assert_eq!(report["pnu_ok"], 2, "{}", lane.id);
-        let rows = report["decoded_rows"].as_array().context("expected rows")?;
-        assert_eq!(rows[0]["pnu"], "9999900101100120003", "{}", lane.id);
-        assert_eq!(rows[1]["pnu"], "9999900101200120003", "{}", lane.id);
-        assert!(rows[2]["pnu"].is_null(), "{}", lane.id);
-        let line = row(&layout, "SYNTHETIC-1", "0");
-        let fields = line.split('|').collect::<Vec<_>>();
-        for (name, column) in &layout.columns {
-            assert_eq!(rows[0][name], fields[column.index], "{}: {name}", lane.id);
+        lanes.push((crate::hub_family_silver_export::layout(lane)?, &lane.table));
+    }
+    for lane in crate::hub_register_lanes::ALL {
+        lanes.push((lane.layout()?, lane.table));
+    }
+    for (layout, table) in lanes {
+        if layout.parcel_link.is_some() {
+            continue;
         }
-        let key = |index: usize| rows[index]["mgmt_key"].as_str().map(str::to_owned);
-        let expected = if layout.row_key.is_none() {
-            "SYNTHETIC-1".to_owned()
-        } else {
-            format!("{:x}", sha2::Sha256::digest(row(&layout, "", "0")))
-        };
-        assert_eq!(key(0), Some(expected), "{}", lane.id);
-        assert_ne!(key(0), key(1), "{}", lane.id);
+        let name = table.table_name;
+        let text = ["0", "1", "2"].map(|san| row(&layout, san)).join("\n");
+        let report = convert_text(&layout, &text).with_context(|| name.to_string())?;
+        assert_eq!(report["rows_emitted"], 3, "{name}");
+        // HUB 대지구분 2 (블록) names no cadastral lot.
+        assert_eq!(report["pnu_ok"], 2, "{name}");
+        let rows = report["decoded_rows"].as_array().context("expected rows")?;
+        assert_eq!(rows[0]["pnu"], "9999900101100120003", "{name}");
+        assert_eq!(rows[1]["pnu"], "9999900101200120003", "{name}");
+        assert!(rows[2]["pnu"].is_null(), "{name}");
+        let line = row(&layout, "0");
+        let fields = line.split('|').collect::<Vec<_>>();
+        for (column, held) in &layout.columns {
+            assert_eq!(rows[0][column], fields[held.index], "{name}: {column}");
+        }
         // Every column the export writes is one the lane's Silver table declares.
-        for name in rows[0].as_object().context("row")?.keys() {
+        for column in rows[0].as_object().context("row")?.keys() {
             assert!(
-                lane.table.columns.iter().any(|column| column.name == name),
-                "{}: {name} is not a column of {}",
-                lane.id,
-                lane.table.table_name
+                table.columns.iter().any(|held| held.name == column),
+                "{column} is not a column of {name}"
             );
         }
+    }
+    Ok(())
+}
+
+/// 건축인허가 지역지구 2026-11: 1,217,808 of 12,925,971 rows hold a zone and neither a number nor a 지번.
+#[test]
+fn a_row_with_neither_its_key_nor_a_lot_is_counted_and_left_out() -> anyhow::Result<()> {
+    let mut layouts = vec![crate::hub_register_lanes::PERMIT_DEMOLITION_LOSS.layout()?];
+    for lane in lakehouse_domain::hub_family_lanes() {
+        layouts.push(crate::hub_family_silver_export::layout(lane)?);
+    }
+    for layout in layouts {
+        let line = row(&layout, "0");
+        // The row with only these of its key and lot filled.
+        let keeping = |kept: Option<usize>| {
+            line.split('|')
+                .enumerate()
+                .map(|(at, field)| {
+                    if layout.identity.contains(&at) && kept != Some(at) {
+                        " "
+                    } else {
+                        field
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("|")
+        };
+        let said = layout.identity.iter().map(|&at| keeping(Some(at)));
+        let text = std::iter::once(keeping(None))
+            .chain(said)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let report = convert_text(&layout, &text).with_context(|| layout.source.clone())?;
+        assert_eq!(report["rows_emitted"], layout.identity.len());
+        assert_eq!(
+            report["rejected_row_reasons"],
+            json!({ NO_NUMBER_AND_NO_LOT: 1 }),
+            "{}",
+            layout.source
+        );
     }
     Ok(())
 }
@@ -84,11 +118,11 @@ fn a_row_a_line_break_cut_is_joined_and_an_overfull_join_is_refused() -> anyhow:
         .context("a family lane joins broken lines")?;
     let layout = crate::hub_family_silver_export::layout(lane)?;
     assert!(layout.joins_broken_lines);
-    let whole = row(&layout, "SYNTHETIC-1", "0");
+    let whole = row(&layout, "0");
     // Cut inside the second-to-last column: the first line is one column short.
     let cut = whole.rfind('|').context("a row has columns")?;
     let broken = format!("{}가\n나{}", &whole[..cut], &whole[cut..]);
-    let after = row(&layout, "SYNTHETIC-2", "0");
+    let after = row(&layout, "1");
     // A short line whose join overfills the row takes the next line with it, and both are refused.
     let short = whole[..cut].to_owned();
     let text = [

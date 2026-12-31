@@ -170,11 +170,21 @@ impl Lands {
         let at = self.pins.of(table)? + 1;
         let rows = lots.iter().map(|(sido, lot, amount)| {
             let pnu = pnu(sido, *lot);
-            format!("('meter-{pnu}', '{pnu}', '209901', '{amount}', '20990{at}', to_timestamp({at}), 'active')")
+            let lot = format!(
+                "'{}', '{}', '0', '{}', '{}'",
+                &pnu[..5],
+                &pnu[5..10],
+                &pnu[11..15],
+                &pnu[15..]
+            );
+            format!(
+                "({lot}, '{pnu}', '209901', '{amount}', '20990{at}', to_timestamp({at}), 'active')"
+            )
         });
         self.write(
             table,
-            "mgmt_key, pnu, use_ym, usage_amount, vintage, ingested_at_utc, row_state",
+            "sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon, pnu, use_ym, usage_amount, vintage, ingested_at_utc, \
+             row_state",
             rows,
         )
     }

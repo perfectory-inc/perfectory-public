@@ -469,7 +469,6 @@ def _families(platform: pathlib.Path) -> dict[str, dict]:
                 "silver_refresh": {"table": table, "roles": {"source": f"hubgokr__{snake}"},
                                    "export": f"export-{name}-silver-handoff",
                                    "compare": {"bucket_prefix_length": said["bucket_prefix_length"]}},
-                **({"row_key": said["key"]} if said["key"] != "column" else {}),
                 **({"joins_broken_lines": True} if "broken_lines" in said else {})}
     return found
 

@@ -7,7 +7,7 @@
       "id": "silver-building-permit-demolition-loss",
       "type": "silver_table",
       "title": "건축인허가 철거멸실관리대장",
-      "description": "철거·부분철거·멸실 신고마다 한 행: 지번, 철거멸실구분, 철거된 건물의 주용도·구조. 건물 수명 사건열의 끝이다. 제공자 키가 비어 행 글자의 SHA-256 이 키다. 원문 34칸 보존. 읽는 소비자(필지 by-PNU 패널)는 다음 PR 이라 그때까지 섬으로 둔다.",
+      "description": "철거·부분철거·멸실 신고마다 한 행: 지번, 철거멸실구분, 철거된 건물의 주용도·구조. 건물 수명 사건열의 끝이다. 제공자 번호가 비어 지번이 키고 한 지번의 행들이 한 묶음이다. 원문 34칸 보존. 읽는 소비자(필지 by-PNU 패널)는 다음 PR 이라 그때까지 섬으로 둔다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -68,7 +68,7 @@
       "id": "silver_refresh_building_permit_demolition_loss",
       "dagster_group": "silver",
       "started_by": "inputs",
-      "description": "Silver refresh of the 철거멸실관리대장 lane `building-permit-demolition-loss` : take each complete hub.go.kr release in the Bronze ledger newer than the newest silver.building_permit_demolition_loss records, oldest first and one commit each (`unchanged` when there is none), export it, compare it, in the publisher's DuckDB, with the table's current rows in one bucket and append to main only the rows it has not held and a removal marker per row it no longer holds (each row keyed by its SHA-256) (lane contract compare.content_columns), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback. Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit.",
+      "description": "Silver refresh of the 철거멸실관리대장 lane `building-permit-demolition-loss` : take each complete hub.go.kr release in the Bronze ledger newer than the newest silver.building_permit_demolition_loss records, oldest first and one commit each (`unchanged` when there is none), export it, compare it, in the publisher's DuckDB, with the table's current rows in one bucket and append to main only the rows of the lots whose rows changed and a removal marker per lot that is gone (the provider's number is empty) (lane contract compare.content_columns), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback. Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit.",
       "pipeline_graph_edges": [
         "source-building-hub-bulk-to-silver-building-permit-demolition-loss",
         "silver-legal-dong-code-change-to-silver-building-permit-demolition-loss",

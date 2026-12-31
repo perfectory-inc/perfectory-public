@@ -12,7 +12,6 @@
   "encoding": "utf-8",
   "has_header": false,
   "column_count": 11,
-  "row_key": "sha256_of_row",
   "parcel_link": {
     "$comment": "파일에 대지구분 칸이 없어 PNU 를 짓지 않는다(대지구분을 짐작하지 않는다). 행은 이 키로 표제부 현재 행에 읽을 때 잇고 그 행의 pnu 를 쓴다. 키 꼴이 달라 같음 비교가 아니다: 표제부 키 = <네 자리 기관 코드> || '1' || <일련번호>, 그 표제부 pnu 의 앞 다섯 자리가 이 키의 시군구이거나 pnu 의 법정동·번·지가 이 행의 법정동·번·지와 같은 것 하나.",
     "column": "building_register_key",
@@ -70,7 +69,7 @@
   "rows_per_part": 1000000,
   "max_row_bytes": 1048576,
   "silver_refresh": {
-    "$comment": "AWS 레인 silver_refresh_building_maintenance_regular_inspection_history 의 실행 값. 판은 장부가 정한다. 키는 행 글자의 SHA-256 이다(점검실시PK 가 행을 가르지 못한다; row_key). 부분은 판의 load branch 에 쌓고, compare 가 main 의 현재 행과 비교해 새 행과 사라진 행의 삭제 표시만 changes branch 에 한 묶음으로 커밋하고 main 으로 한 번에 발행한다. 첫 판 실행 시간(추정): 6만 4천 행으로 기본개요 첫 판(653만 행, 실측 6분)의 1% 라 Spark 기동이 대부분인 몇 분이고 단위 시간 150분 안에 든다.",
+    "$comment": "AWS 레인 silver_refresh_building_maintenance_regular_inspection_history 의 실행 값. 판은 장부가 정한다. 키는 관리건축물대장PK 와 지번이다(점검실시PK 하나가 여러 건물에 걸친다). 부분은 판의 load branch 에 쌓고, compare 가 main 의 현재 행과 비교해 바뀐 묶음의 행과 사라진 묶음의 삭제 표시만 changes branch 에 한 묶음으로 커밋하고 main 으로 한 번에 발행한다. 첫 판 실행 시간(추정): 6만 4천 행으로 기본개요 첫 판(653만 행, 실측 6분)의 1% 라 Spark 기동이 대부분인 몇 분이고 단위 시간 150분 안에 든다.",
     "lane": "building-maintenance-regular-inspection-history",
     "table": "silver.building_regular_inspection",
     "roles": {
@@ -79,13 +78,8 @@
     "export": "export-building-maintenance-regular-inspection-history-silver-handoff",
     "compare": {
       "content_columns": [
-        "sigungu_cd",
-        "bjdong_cd",
-        "bonbeon",
-        "bubeon",
         "dong_name",
         "inspection_key",
-        "building_register_key",
         "inspection_agency_name",
         "inspection_start_date",
         "processed_date"

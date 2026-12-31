@@ -532,7 +532,12 @@
       "current_row_predicate": null,
       "current_row_latest": {
         "key": [
-          "mgmt_key"
+          "use_ym",
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
         ],
         "newest_first": [
           "vintage",
@@ -541,16 +546,11 @@
         "removal_column": "row_state",
         "keep_ties": true
       },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY use_ym, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
         "kind": "latest_per_key"
       },
       "columns": [
-        {
-          "name": "mgmt_key",
-          "logical_type": "string",
-          "required": false
-        },
         {
           "name": "use_ym",
           "logical_type": "string",
@@ -808,7 +808,12 @@
       "current_row_predicate": null,
       "current_row_latest": {
         "key": [
-          "mgmt_key"
+          "use_ym",
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
         ],
         "newest_first": [
           "vintage",
@@ -817,16 +822,11 @@
         "removal_column": "row_state",
         "keep_ties": true
       },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY use_ym, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
         "kind": "latest_per_key"
       },
       "columns": [
-        {
-          "name": "mgmt_key",
-          "logical_type": "string",
-          "required": false
-        },
         {
           "name": "use_ym",
           "logical_type": "string",
@@ -931,7 +931,11 @@
       "current_row_predicate": null,
       "current_row_latest": {
         "key": [
-          "mgmt_key"
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
         ],
         "newest_first": [
           "vintage",
@@ -940,16 +944,11 @@
         "removal_column": "row_state",
         "keep_ties": true
       },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
         "kind": "latest_per_key"
       },
       "columns": [
-        {
-          "name": "mgmt_key",
-          "logical_type": "string",
-          "required": false
-        },
         {
           "name": "sigungu_cd",
           "logical_type": "string",
@@ -1075,8 +1074,7 @@
         "vintage"
       ],
       "sort_order": [
-        "pnu",
-        "mgmt_key"
+        "pnu"
       ],
       "write_distribution": "hash",
       "quality_gates": [
@@ -2588,7 +2586,12 @@
       "current_row_predicate": null,
       "current_row_latest": {
         "key": [
-          "mgmt_key"
+          "permit_mgmt_key",
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
         ],
         "newest_first": [
           "vintage",
@@ -2597,16 +2600,11 @@
         "removal_column": "row_state",
         "keep_ties": true
       },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY permit_mgmt_key, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
         "kind": "latest_per_key"
       },
       "columns": [
-        {
-          "name": "mgmt_key",
-          "logical_type": "string",
-          "required": false
-        },
         {
           "name": "sigungu_cd",
           "logical_type": "string",
@@ -2698,7 +2696,7 @@
       ],
       "sort_order": [
         "pnu",
-        "mgmt_key"
+        "permit_mgmt_key"
       ],
       "write_distribution": "hash",
       "quality_gates": [
@@ -2919,7 +2917,12 @@
       "current_row_predicate": null,
       "current_row_latest": {
         "key": [
-          "mgmt_key"
+          "permit_mgmt_key",
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
         ],
         "newest_first": [
           "vintage",
@@ -2928,16 +2931,11 @@
         "removal_column": "row_state",
         "keep_ties": true
       },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY permit_mgmt_key, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
         "kind": "latest_per_key"
       },
       "columns": [
-        {
-          "name": "mgmt_key",
-          "logical_type": "string",
-          "required": false
-        },
         {
           "name": "permit_mgmt_key",
           "logical_type": "string",
@@ -3034,7 +3032,7 @@
       ],
       "sort_order": [
         "pnu",
-        "mgmt_key"
+        "permit_mgmt_key"
       ],
       "write_distribution": "hash",
       "quality_gates": [
@@ -3057,7 +3055,12 @@
       "current_row_predicate": null,
       "current_row_latest": {
         "key": [
-          "mgmt_key"
+          "permit_mgmt_key",
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
         ],
         "newest_first": [
           "vintage",
@@ -3066,16 +3069,11 @@
         "removal_column": "row_state",
         "keep_ties": true
       },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY permit_mgmt_key, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
         "kind": "latest_per_key"
       },
       "columns": [
-        {
-          "name": "mgmt_key",
-          "logical_type": "string",
-          "required": false
-        },
         {
           "name": "permit_mgmt_key",
           "logical_type": "string",
@@ -3232,7 +3230,7 @@
       ],
       "sort_order": [
         "pnu",
-        "mgmt_key"
+        "permit_mgmt_key"
       ],
       "write_distribution": "hash",
       "quality_gates": [
@@ -3428,7 +3426,12 @@
       "current_row_predicate": null,
       "current_row_latest": {
         "key": [
-          "mgmt_key"
+          "permit_mgmt_key",
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
         ],
         "newest_first": [
           "vintage",
@@ -3437,16 +3440,11 @@
         "removal_column": "row_state",
         "keep_ties": true
       },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY permit_mgmt_key, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
         "kind": "latest_per_key"
       },
       "columns": [
-        {
-          "name": "mgmt_key",
-          "logical_type": "string",
-          "required": false
-        },
         {
           "name": "permit_mgmt_key",
           "logical_type": "string",
@@ -3578,7 +3576,7 @@
       ],
       "sort_order": [
         "pnu",
-        "mgmt_key"
+        "permit_mgmt_key"
       ],
       "write_distribution": "hash",
       "quality_gates": [
@@ -3754,7 +3752,11 @@
       "current_row_predicate": null,
       "current_row_latest": {
         "key": [
-          "mgmt_key"
+          "building_register_key",
+          "sigungu_cd",
+          "bjdong_cd",
+          "bonbeon",
+          "bubeon"
         ],
         "newest_first": [
           "vintage",
@@ -3763,16 +3765,11 @@
         "removal_column": "row_state",
         "keep_ties": true
       },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY building_register_key, sigungu_cd, bjdong_cd, bonbeon, bubeon ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
         "kind": "latest_per_key"
       },
       "columns": [
-        {
-          "name": "mgmt_key",
-          "logical_type": "string",
-          "required": false
-        },
         {
           "name": "sigungu_cd",
           "logical_type": "string",
@@ -3863,8 +3860,7 @@
         "vintage"
       ],
       "sort_order": [
-        "building_register_key",
-        "mgmt_key"
+        "building_register_key"
       ],
       "write_distribution": "hash",
       "quality_gates": [
@@ -7782,7 +7778,12 @@
       "current_row_predicate": null,
       "current_row_latest": {
         "key": [
-          "mgmt_key"
+          "mgm_bldrgst_pk",
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
         ],
         "newest_first": [
           "vintage",
@@ -7791,16 +7792,11 @@
         "removal_column": "row_state",
         "keep_ties": true
       },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgm_bldrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
         "kind": "latest_per_key"
       },
       "columns": [
-        {
-          "name": "mgmt_key",
-          "logical_type": "string",
-          "required": false
-        },
         {
           "name": "mgm_bldrgst_pk",
           "logical_type": "string",
@@ -7922,7 +7918,7 @@
       ],
       "sort_order": [
         "pnu",
-        "mgmt_key"
+        "mgm_bldrgst_pk"
       ],
       "write_distribution": "hash",
       "quality_gates": [
@@ -16555,7 +16551,12 @@
       "current_row_predicate": null,
       "current_row_latest": {
         "key": [
-          "mgmt_key"
+          "mgm_pmsrgst_pk",
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
         ],
         "newest_first": [
           "vintage",
@@ -16564,16 +16565,11 @@
         "removal_column": "row_state",
         "keep_ties": true
       },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgm_pmsrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
         "kind": "latest_per_key"
       },
       "columns": [
-        {
-          "name": "mgmt_key",
-          "logical_type": "string",
-          "required": false
-        },
         {
           "name": "mgm_pmsrgst_pk",
           "logical_type": "string",
@@ -16690,7 +16686,7 @@
       ],
       "sort_order": [
         "pnu",
-        "mgmt_key"
+        "mgm_pmsrgst_pk"
       ],
       "write_distribution": "hash",
       "quality_gates": [
@@ -16901,7 +16897,12 @@
       "current_row_predicate": null,
       "current_row_latest": {
         "key": [
-          "mgmt_key"
+          "mgm_pmsrgst_pk",
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
         ],
         "newest_first": [
           "vintage",
@@ -16910,16 +16911,11 @@
         "removal_column": "row_state",
         "keep_ties": true
       },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgm_pmsrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
         "kind": "latest_per_key"
       },
       "columns": [
-        {
-          "name": "mgmt_key",
-          "logical_type": "string",
-          "required": false
-        },
         {
           "name": "mgm_pmsrgst_pk",
           "logical_type": "string",
@@ -17016,7 +17012,7 @@
       ],
       "sort_order": [
         "pnu",
-        "mgmt_key"
+        "mgm_pmsrgst_pk"
       ],
       "write_distribution": "hash",
       "quality_gates": [
@@ -17039,7 +17035,12 @@
       "current_row_predicate": null,
       "current_row_latest": {
         "key": [
-          "mgmt_key"
+          "mgm_pmsrgst_pk",
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
         ],
         "newest_first": [
           "vintage",
@@ -17048,16 +17049,11 @@
         "removal_column": "row_state",
         "keep_ties": true
       },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgm_pmsrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
         "kind": "latest_per_key"
       },
       "columns": [
-        {
-          "name": "mgmt_key",
-          "logical_type": "string",
-          "required": false
-        },
         {
           "name": "mgm_pmsrgst_pk",
           "logical_type": "string",
@@ -17199,7 +17195,7 @@
       ],
       "sort_order": [
         "pnu",
-        "mgmt_key"
+        "mgm_pmsrgst_pk"
       ],
       "write_distribution": "hash",
       "quality_gates": [
@@ -17222,7 +17218,12 @@
       "current_row_predicate": null,
       "current_row_latest": {
         "key": [
-          "mgmt_key"
+          "mgm_pmsrgst_pk",
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
         ],
         "newest_first": [
           "vintage",
@@ -17231,16 +17232,11 @@
         "removal_column": "row_state",
         "keep_ties": true
       },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgm_pmsrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
         "kind": "latest_per_key"
       },
       "columns": [
-        {
-          "name": "mgmt_key",
-          "logical_type": "string",
-          "required": false
-        },
         {
           "name": "mgm_pmsrgst_pk",
           "logical_type": "string",
@@ -17352,7 +17348,7 @@
       ],
       "sort_order": [
         "pnu",
-        "mgmt_key"
+        "mgm_pmsrgst_pk"
       ],
       "write_distribution": "hash",
       "quality_gates": [
@@ -17726,7 +17722,12 @@
       "current_row_predicate": null,
       "current_row_latest": {
         "key": [
-          "mgmt_key"
+          "mgm_hsrgst_pk",
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
         ],
         "newest_first": [
           "vintage",
@@ -17735,16 +17736,11 @@
         "removal_column": "row_state",
         "keep_ties": true
       },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgm_hsrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
         "kind": "latest_per_key"
       },
       "columns": [
-        {
-          "name": "mgmt_key",
-          "logical_type": "string",
-          "required": false
-        },
         {
           "name": "mgm_hsrgst_pk",
           "logical_type": "string",
@@ -17976,7 +17972,7 @@
       ],
       "sort_order": [
         "pnu",
-        "mgmt_key"
+        "mgm_hsrgst_pk"
       ],
       "write_distribution": "hash",
       "quality_gates": [
@@ -18187,7 +18183,12 @@
       "current_row_predicate": null,
       "current_row_latest": {
         "key": [
-          "mgmt_key"
+          "mgm_hsrgst_pk",
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
         ],
         "newest_first": [
           "vintage",
@@ -18196,16 +18197,11 @@
         "removal_column": "row_state",
         "keep_ties": true
       },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgm_hsrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
         "kind": "latest_per_key"
       },
       "columns": [
-        {
-          "name": "mgmt_key",
-          "logical_type": "string",
-          "required": false
-        },
         {
           "name": "mgm_hsrgst_pk",
           "logical_type": "string",
@@ -18342,7 +18338,7 @@
       ],
       "sort_order": [
         "pnu",
-        "mgmt_key"
+        "mgm_hsrgst_pk"
       ],
       "write_distribution": "hash",
       "quality_gates": [
@@ -18365,7 +18361,12 @@
       "current_row_predicate": null,
       "current_row_latest": {
         "key": [
-          "mgmt_key"
+          "mgm_hsrgst_pk",
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
         ],
         "newest_first": [
           "vintage",
@@ -18374,16 +18375,11 @@
         "removal_column": "row_state",
         "keep_ties": true
       },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgm_hsrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
         "kind": "latest_per_key"
       },
       "columns": [
-        {
-          "name": "mgmt_key",
-          "logical_type": "string",
-          "required": false
-        },
         {
           "name": "mgm_hsrgst_pk",
           "logical_type": "string",
@@ -18480,7 +18476,7 @@
       ],
       "sort_order": [
         "pnu",
-        "mgmt_key"
+        "mgm_hsrgst_pk"
       ],
       "write_distribution": "hash",
       "quality_gates": [
@@ -18791,7 +18787,12 @@
       "current_row_predicate": null,
       "current_row_latest": {
         "key": [
-          "mgmt_key"
+          "mgm_hsrgst_pk",
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
         ],
         "newest_first": [
           "vintage",
@@ -18800,16 +18801,11 @@
         "removal_column": "row_state",
         "keep_ties": true
       },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgm_hsrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
         "kind": "latest_per_key"
       },
       "columns": [
-        {
-          "name": "mgmt_key",
-          "logical_type": "string",
-          "required": false
-        },
         {
           "name": "mgm_hsrgst_pk",
           "logical_type": "string",
@@ -18926,7 +18922,7 @@
       ],
       "sort_order": [
         "pnu",
-        "mgmt_key"
+        "mgm_hsrgst_pk"
       ],
       "write_distribution": "hash",
       "quality_gates": [
@@ -19220,7 +19216,12 @@
       "current_row_predicate": null,
       "current_row_latest": {
         "key": [
-          "mgmt_key"
+          "mgm_coophsrgst_pk",
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
         ],
         "newest_first": [
           "vintage",
@@ -19229,16 +19230,11 @@
         "removal_column": "row_state",
         "keep_ties": true
       },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgm_coophsrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
         "kind": "latest_per_key"
       },
       "columns": [
-        {
-          "name": "mgmt_key",
-          "logical_type": "string",
-          "required": false
-        },
         {
           "name": "mgm_coophsrgst_pk",
           "logical_type": "string",
@@ -19410,7 +19406,7 @@
       ],
       "sort_order": [
         "pnu",
-        "mgmt_key"
+        "mgm_coophsrgst_pk"
       ],
       "write_distribution": "hash",
       "quality_gates": [
@@ -19433,7 +19429,12 @@
       "current_row_predicate": null,
       "current_row_latest": {
         "key": [
-          "mgmt_key"
+          "mgm_coophsrgst_pk",
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
         ],
         "newest_first": [
           "vintage",
@@ -19442,16 +19443,11 @@
         "removal_column": "row_state",
         "keep_ties": true
       },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgm_coophsrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
         "kind": "latest_per_key"
       },
       "columns": [
-        {
-          "name": "mgmt_key",
-          "logical_type": "string",
-          "required": false
-        },
         {
           "name": "mgm_coophsrgst_pk",
           "logical_type": "string",
@@ -19553,7 +19549,7 @@
       ],
       "sort_order": [
         "pnu",
-        "mgmt_key"
+        "mgm_coophsrgst_pk"
       ],
       "write_distribution": "hash",
       "quality_gates": [
@@ -19576,7 +19572,12 @@
       "current_row_predicate": null,
       "current_row_latest": {
         "key": [
-          "mgmt_key"
+          "mgm_hsrgst_pk",
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
         ],
         "newest_first": [
           "vintage",
@@ -19585,16 +19586,11 @@
         "removal_column": "row_state",
         "keep_ties": true
       },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgm_hsrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
         "kind": "latest_per_key"
       },
       "columns": [
-        {
-          "name": "mgmt_key",
-          "logical_type": "string",
-          "required": false
-        },
         {
           "name": "mgm_hsrgst_pk",
           "logical_type": "string",
@@ -19736,7 +19732,7 @@
       ],
       "sort_order": [
         "pnu",
-        "mgmt_key"
+        "mgm_hsrgst_pk"
       ],
       "write_distribution": "hash",
       "quality_gates": [
@@ -19759,7 +19755,12 @@
       "current_row_predicate": null,
       "current_row_latest": {
         "key": [
-          "mgmt_key"
+          "mgm_hsrgst_pk",
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
         ],
         "newest_first": [
           "vintage",
@@ -19768,16 +19769,11 @@
         "removal_column": "row_state",
         "keep_ties": true
       },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgm_hsrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
         "kind": "latest_per_key"
       },
       "columns": [
-        {
-          "name": "mgmt_key",
-          "logical_type": "string",
-          "required": false
-        },
         {
           "name": "mgm_hsrgst_pk",
           "logical_type": "string",
@@ -19899,7 +19895,7 @@
       ],
       "sort_order": [
         "pnu",
-        "mgmt_key"
+        "mgm_hsrgst_pk"
       ],
       "write_distribution": "hash",
       "quality_gates": [
@@ -19922,7 +19918,12 @@
       "current_row_predicate": null,
       "current_row_latest": {
         "key": [
-          "mgmt_key"
+          "mgm_hsrgst_pk",
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
         ],
         "newest_first": [
           "vintage",
@@ -19931,16 +19932,11 @@
         "removal_column": "row_state",
         "keep_ties": true
       },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgm_hsrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
         "kind": "latest_per_key"
       },
       "columns": [
-        {
-          "name": "mgmt_key",
-          "logical_type": "string",
-          "required": false
-        },
         {
           "name": "mgm_hsrgst_pk",
           "logical_type": "string",
@@ -20067,7 +20063,7 @@
       ],
       "sort_order": [
         "pnu",
-        "mgmt_key"
+        "mgm_hsrgst_pk"
       ],
       "write_distribution": "hash",
       "quality_gates": [
@@ -20253,7 +20249,12 @@
       "current_row_predicate": null,
       "current_row_latest": {
         "key": [
-          "mgmt_key"
+          "mgm_hsrgst_pk",
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
         ],
         "newest_first": [
           "vintage",
@@ -20262,16 +20263,11 @@
         "removal_column": "row_state",
         "keep_ties": true
       },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgm_hsrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
         "kind": "latest_per_key"
       },
       "columns": [
-        {
-          "name": "mgmt_key",
-          "logical_type": "string",
-          "required": false
-        },
         {
           "name": "mgm_hsrgst_pk",
           "logical_type": "string",
@@ -20433,7 +20429,7 @@
       ],
       "sort_order": [
         "pnu",
-        "mgmt_key"
+        "mgm_hsrgst_pk"
       ],
       "write_distribution": "hash",
       "quality_gates": [
