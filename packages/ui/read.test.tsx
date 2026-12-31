@@ -84,6 +84,30 @@ test("판의 곁에서 못 읽은 것은 판이 그 이름으로 말하고, 다�
   expect(() => show(<Beside name="실거래" />)).toThrow("실거래");
 });
 
+test("안에 또 있는 자리는 바깥의 판이 함께 말하고, 따로 모으는 자리는 제 판이 말한다", async () => {
+  const Beside = ({ name }: { name: string }) => {
+    useExtra(useRead(asked(name, () => Promise.reject(new Error("끊김")))), name);
+    return null;
+  };
+  show(
+    <LostReads>
+      <Panel title="바깥">
+        <Beside name="땅" />
+        <LostReads>
+          <Beside name="실거래" />
+        </LostReads>
+      </Panel>
+      <LostReads apart>
+        <Panel title="따로">
+          <Beside name="사진" />
+        </Panel>
+      </LostReads>
+    </LostReads>,
+  );
+  expect(await screen.findByText("불러오지 못한 것: 땅 · 실거래")).toBeDefined();
+  expect(await screen.findByText("불러오지 못한 것: 사진")).toBeDefined();
+});
+
 const pagesOf = (last: number, fails: number[] = []) => ({
   queryKey: ["쪽"],
   queryFn: vi.fn(async ({ pageParam }: { pageParam: number }) => {

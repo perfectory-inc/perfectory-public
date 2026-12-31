@@ -10,7 +10,7 @@ import { HeldListing } from "@/screens/sell/held-listing";
 import { MyListings } from "@/screens/sell/my-listings";
 import { dealOf, NOTICE } from "../../deals";
 import { canOf, held, landAnswer, membership, PNU, register, unit } from "../../selling";
-import { answerPlatform, press, refusal, show, words } from "../../show";
+import { answerPlatform, InView, press, refusal, show, words } from "../../show";
 
 const router = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -25,19 +25,6 @@ vi.mock("@/screens/frame/map-board", () => ({
 }));
 
 const T = words.sell;
-
-/** 목록의 끝이 늘 보이는 화면이에요. */
-class InView {
-  constructor(private readonly seen: IntersectionObserverCallback) {}
-  observe() {
-    this.seen(
-      [{ isIntersecting: true } as IntersectionObserverEntry],
-      this as unknown as IntersectionObserver,
-    );
-  }
-  unobserve() {}
-  disconnect() {}
-}
 
 let pages: Record<string, () => Response>;
 let newest: MyListing;

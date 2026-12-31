@@ -36,6 +36,7 @@ import {
   unitsIn,
   withFloors,
 } from "@/lib/listings/where";
+import { Failed } from "../frame/read-panel";
 import { Named } from "./named";
 import { NumberField, unitOf } from "./number-field";
 import type { Asked } from "./steps";
@@ -76,10 +77,16 @@ function Where({ place, onChange }: { readonly place: Place; readonly onChange: 
   const buildings = (register: BuildingsResponse) => (
     <Buildings place={place} register={register} onChange={onChange} />
   );
+  const { spaces } = place;
+  // 대장의 건물이나 호를 골라 두었으면 대장 없이는 무엇을 골랐는지 보일 수 없어요.
+  const named = spaces?.some((space) => space.building_register_key ?? space.unit_id);
   return useRead(parcelBuildingsQuery(place.pnu)).match<ReactNode>({
     waiting: () => <Skeleton size="block" />,
-    // 못 읽은 대장은 판의 아래에서 말해요. 그래도 적겠다면 건물 이름 없이 적어요.
-    lost: () => (place.spaces === null ? null : buildings(NO_REGISTER)),
+    lost: (lost) => {
+      if (named) return <Failed lost={lost} />;
+      // 아직 안 적었으면 판의 아래에서 말해요. 그래도 적겠다면 건물 이름 없이 적어요.
+      return spaces && buildings(NO_REGISTER);
+    },
     read: buildings,
   });
 }

@@ -168,10 +168,11 @@ function Facts({
   const t = useTranslations("find.complex");
   const pyeong = useMapStore((state) => state.pyeong);
   const cell = (value: string, title = t("landPrice")): [string, string] => [title, value];
-  // 못 읽었으면 아래의 「실거래」도 그렇다고 말해요.
-  const landPrice = useRead(townDealsQuery({ complexes: ids }, { kind: "factory" })).match({
+  const deals = useRead(townDealsQuery({ complexes: ids }, { kind: "factory" }));
+  const landPrice = deals.match<[string, string] | undefined>({
     waiting: () => cell(t("waiting")),
-    lost: () => cell(t("lost")),
+    // 못 읽었다는 말은 아래의 「실거래」가 해요.
+    lost: () => undefined,
     read: (deals) => {
       const land = landPriceOf(deals);
       if (!land) return cell(t("unsaid"));

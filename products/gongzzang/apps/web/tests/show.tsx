@@ -80,6 +80,19 @@ export function choose(field: string, option: string): void {
   fireEvent.click(screen.getByRole("option", { name: option }));
 }
 
+/** 목록의 끝이 늘 보이는 화면이에요: 다음 쪽이 있으면 끝까지 이어 읽어요. */
+export class InView {
+  constructor(private readonly seen: IntersectionObserverCallback) {}
+  observe() {
+    this.seen(
+      [{ isIntersecting: true } as IntersectionObserverEntry],
+      this as unknown as IntersectionObserver,
+    );
+  }
+  unobserve() {}
+  disconnect() {}
+}
+
 /** 시험의 브라우저는 그림을 열지 못해요. 「photo」로 시작하는 파일만 사진으로 열어요, 이름과 형식이 무엇이든. */
 export function openPhotos(): void {
   vi.stubGlobal("createImageBitmap", async (file: Blob) => {

@@ -359,8 +359,7 @@
         "all": "매물 {count}개 모두 보기",
         "more": "매물 더 보기"
       },
-      "waiting": "읽고 있어요",
-      "lost": "불러오지 못함"
+      "waiting": "읽고 있어요"
     },
     "listing": {
       "title": "매물",

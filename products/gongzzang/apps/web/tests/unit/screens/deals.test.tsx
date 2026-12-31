@@ -3,6 +3,7 @@
 import type { DealNotice, DealRequestDetail } from "@perfectory/platform/member";
 import { Toasts } from "@perfectory/ui";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MyListing } from "@/lib/listings/mutations";
 import { SignedInProvider } from "@/lib/session/signed-in";
@@ -112,6 +113,27 @@ describe("공장 찾기 도움받기", () => {
     press(G.skip);
     await asked(T.flow.check);
   };
+
+  it("찾고 있는 의뢰가 있으면 그리로 가지만, 하나 더 하러 왔으면 그것을 읽어 두었어도 물어요", async () => {
+    deals = [detailOf()];
+    const Visits = () => {
+      const [at, go] = useState("");
+      search = at;
+      return (
+        <>
+          <Help key={at} />
+          <button type="button" onClick={() => go("more")}>
+            하나 더
+          </button>
+        </>
+      );
+    };
+    see(<Visits />);
+    await waitFor(() => expect(router.replace).toHaveBeenCalledTimes(1));
+    press("하나 더");
+    await asked(T.help.why.title);
+    expect(router.replace).toHaveBeenCalledTimes(1);
+  });
 
   it("답하지 않으면 넘어가지 않고, 다 답하면 본 요율의 판과 함께 보내고 지도로 가요", async () => {
     see(<Help />);

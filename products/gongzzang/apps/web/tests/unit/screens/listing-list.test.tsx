@@ -9,7 +9,7 @@ import { dotsOf } from "@/lib/map/dots-of";
 import { Filters } from "@/screens/find/filters";
 import { useListingCards } from "@/screens/find/listing-list";
 import { useMapStore } from "@/stores/map";
-import { show as stand } from "@/tests/show";
+import { InView, show as stand } from "@/tests/show";
 
 const params = vi.hoisted(() => new URLSearchParams());
 vi.mock("next/navigation", () => ({
@@ -29,18 +29,6 @@ vi.mock("@/lib/api/complexes", () => ({
   },
 }));
 vi.mock("@/screens/find/heart", () => ({ Heart: () => null }));
-
-/** Every sentinel a list watches is in view at once, as it is at the foot of a list that did not grow. */
-class InView {
-  constructor(private readonly seen: IntersectionObserverCallback) {}
-  observe() {
-    this.seen(
-      [{ isIntersecting: true } as IntersectionObserverEntry],
-      this as unknown as IntersectionObserver,
-    );
-  }
-  disconnect() {}
-}
 
 const page = (ids: string[], next_page_token: string | null) =>
   ({
