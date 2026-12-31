@@ -3,8 +3,10 @@
 //! What goes into a file, what it is called and when the pointer moves is the writer's to say
 //! (`foundation_serving_files::write`).
 
+use std::ops::Range;
 use std::path::Path;
 
+use anyhow::ensure;
 use bytes::Bytes;
 use foundation_outbox::object_storage::{
     ConditionalWrite, ObjectWriteMode, PutObjectRequest, WorkStoreSettings,
@@ -42,6 +44,12 @@ impl ServingStore {
 impl Store for ServingStore {
     async fn get(&self, key: &str) -> anyhow::Result<Bytes> {
         Ok(self.0.get_object_bytes(key).await?.into())
+    }
+
+    async fn range(&self, key: &str, range: Range<u64>) -> anyhow::Result<Bytes> {
+        ensure!(!range.is_empty(), "no byte of {key} is asked for");
+        let bytes = self.0.get_object_range(key, range.start, range.end - 1);
+        Ok(bytes.await?.into())
     }
 
     async fn put(&self, key: &str, bytes: Bytes) -> anyhow::Result<()> {

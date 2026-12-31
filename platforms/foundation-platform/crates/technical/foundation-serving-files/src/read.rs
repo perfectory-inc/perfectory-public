@@ -47,7 +47,7 @@ const WHOLE_OBJECT: u32 = 10;
 const FILES_AT_ONCE: usize = 32;
 
 /// Two blocks this near each other are one read. A request costs the CPU of 62 KB more in the one before it.
-const NEAR_BYTES: u64 = 64 * 1024;
+pub(crate) const NEAR_BYTES: u64 = 64 * 1024;
 
 /// Where the files lie: S3 for a service, memory for a test.
 pub trait Store: Send + Sync {
@@ -124,9 +124,7 @@ impl Served {
     ///
     /// The dataset is not one its reader was made for.
     pub fn file(&self, dataset: &str, key: &str) -> anyhow::Result<Option<&FileLine>> {
-        let files = self.list(dataset)?.files();
-        let at = files.binary_search_by(|line| line.first_key.as_str().cmp(key));
-        Ok(at.ok().map(|at| &files[at]))
+        Ok(self.list(dataset)?.file_at(key))
     }
 }
 
@@ -354,7 +352,7 @@ impl<S: Store> Files<S> {
 }
 
 /// The bytes of `range` out of blocks that begin at these places, which are in order.
-fn slice(blocks: &[(u64, Bytes)], range: &Range<u64>) -> Option<Bytes> {
+pub(crate) fn slice(blocks: &[(u64, Bytes)], range: &Range<u64>) -> Option<Bytes> {
     let (start, block) = &blocks[blocks
         .partition_point(|(start, _)| *start <= range.start)
         .checked_sub(1)?];

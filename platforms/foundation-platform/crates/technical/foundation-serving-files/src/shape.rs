@@ -426,6 +426,25 @@ impl List {
     pub const fn facts(&self) -> &BTreeMap<String, Fact> {
         &self.facts
     }
+
+    /// The file that begins at `key`: of a map, the one of that very square.
+    #[must_use]
+    pub fn file_at(&self, key: &str) -> Option<&FileLine> {
+        let at = self
+            .files
+            .binary_search_by(|file| file.first_key.as_str().cmp(key));
+        at.ok().map(|at| &self.files[at])
+    }
+
+    /// The file whose key `key` begins with: of a map, the one of the square a tile lies in.
+    #[must_use]
+    pub fn file_over(&self, key: &str) -> Option<&FileLine> {
+        let after = self
+            .files
+            .partition_point(|file| file.first_key.as_str() <= key);
+        let file = self.files[..after].last();
+        file.filter(|file| key.starts_with(&file.first_key))
+    }
 }
 
 /// A place's document as its file has it: what each section says of it.
@@ -449,6 +468,26 @@ pub struct Fact {
     /// What its rows were built from, by the first two digits of their keys: the 시도 a parcel was first registered in.
     #[serde(default)]
     pub built: BTreeMap<String, Built>,
+    /// Of a layer of a map, how it is drawn; the fact has the layer's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<Layer>,
+}
+
+/// One layer of a map's tiles: what who draws it has to know.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Layer {
+    /// The property that says which thing a shape is.
+    pub feature_id_property: String,
+    /// The first zoom it has tiles of.
+    pub tile_min_zoom: u8,
+    /// The last one. Deeper, these are drawn larger.
+    pub tile_max_zoom: u8,
+    /// The first zoom it is drawn at.
+    pub render_min_zoom: u8,
+    /// The last one.
+    pub render_max_zoom: u8,
+    /// The properties it may be filtered by, with the type of each.
+    pub feature_filter_properties: BTreeMap<String, String>,
 }
 
 /// Where a section comes from.
@@ -496,6 +535,9 @@ pub struct FileLine {
     pub bytes: u64,
     /// How many of them, from its end, a reader reads first and keeps: its index, its keys and, of a small file, all.
     pub tail_bytes: u64,
+    /// The fingerprint of what it was made of, where it is not made of rows: who finds it here need not make it again.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub made_of: String,
 }
 
 /// Which rows lie in one file, for rows with these keys, which are in order.
@@ -594,6 +636,7 @@ pub fn file_of(
         name: Name::of(&bytes, run),
         bytes: size,
         tail_bytes,
+        made_of: String::new(),
     };
     Ok((bytes.into(), line))
 }

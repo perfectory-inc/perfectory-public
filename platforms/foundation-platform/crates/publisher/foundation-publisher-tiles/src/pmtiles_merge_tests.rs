@@ -468,8 +468,8 @@ fn a_merge_past_its_deadline_stops() -> anyhow::Result<()> {
 #[test]
 fn the_merge_of_two_baked_partitions_is_what_tile_join_writes() -> anyhow::Result<()> {
     // Read when the test runs, not when it is compiled: cargo and nextest both set the variable.
-    let fixtures =
-        PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?).join("tests/fixtures/tile-join");
+    let fixtures = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?)
+        .join("../../technical/foundation-serving-files/tests/fixtures/tile-join");
     let (a, b) = (fixtures.join("a.pmtiles"), fixtures.join("b.pmtiles"));
     let work = tempfile::tempdir()?;
     let out = work.path().join("out.pmtiles");
@@ -546,7 +546,7 @@ fn the_bakes_reads_find_in_the_tile_join_fixture_what_the_spec_lays_out() -> any
     use sha2::{Digest as _, Sha256};
 
     let path = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?)
-        .join("tests/fixtures/tile-join/joined.pmtiles");
+        .join("../../technical/foundation-serving-files/tests/fixtures/tile-join/joined.pmtiles");
     let archive = pmtiles_feature_ids::open(&path)?;
     let (mut stored, mut plain, mut tiles) = (Sha256::new(), Sha256::new(), 0);
     pmtiles_feature_ids::for_each_entry(&archive, (0, u64::MAX), |entry| {

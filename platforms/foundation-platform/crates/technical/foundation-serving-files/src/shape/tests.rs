@@ -214,6 +214,7 @@ fn line(first_key: &str, last_key: &str) -> FileLine {
         name: name("ff"),
         bytes: 10,
         tail_bytes: 4,
+        made_of: String::new(),
     }
 }
 
