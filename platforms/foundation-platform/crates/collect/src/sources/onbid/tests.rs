@@ -19,6 +19,8 @@ struct Provider {
     results: Vec<&'static str>,
     /// The files that answer 503.
     broken: Vec<&'static str>,
+    /// The last bytes of every file.
+    tail: &'static str,
 }
 
 fn round(item: &str, condition: i64, changed: &str, ends: &str) -> Value {
@@ -54,7 +56,8 @@ impl Provider {
                     "PAPER" => 200,
                     _ => 300,
                 };
-                return ResponseTemplate::new(200).set_body_bytes(png(side));
+                let file = [&png(side), self.tail.as_bytes()].concat();
+                return ResponseTemplate::new(200).set_body_bytes(file);
             }
             _ if get("serviceKey") != "the-key" || get("resultType") != "json" => {
                 return ResponseTemplate::new(200).set_body_string("no key")
@@ -93,11 +96,12 @@ impl Provider {
 struct Rig {
     spec: Spec,
     root: tempfile::TempDir,
+    site: MockServer,
     seen: BTreeMap<String, Seen>,
 }
 
 impl Rig {
-    fn new() -> anyhow::Result<Self> {
+    async fn new() -> anyhow::Result<Self> {
         let (mut spec, _) = sources::named("data-go-kr-onbid")?;
         spec.media.as_mut().context("media")?.host = "127.0.0.1".to_owned();
         let seen = spec.datasets.keys();
@@ -107,6 +111,7 @@ impl Rig {
         Ok(Self {
             spec,
             root: tempfile::tempdir()?,
+            site: MockServer::start().await,
             seen,
         })
     }
@@ -114,13 +119,13 @@ impl Rig {
     /// One run as the engine makes it, and what it asked beside the lists: `<operation> <number>`.
     async fn run(&mut self, provider: &Provider, at: &str) -> anyhow::Result<Vec<String>> {
         let at = DateTime::parse_from_rfc3339(at)?.to_utc();
-        let site = MockServer::start().await;
+        self.site.reset().await;
         let provider = Arc::new(provider.clone());
         Mock::given(method("GET"))
             .respond_with(move |request: &Request| provider.answer(request))
-            .mount(&site)
+            .mount(&self.site)
             .await;
-        let http = Http::new(&self.spec, &site.uri())?;
+        let http = Http::new(&self.spec, &self.site.uri())?;
         let storage = FileObjectStorage::new(self.root.path())?;
         let mut asked = Vec::new();
         for slug in [
@@ -136,12 +141,14 @@ impl Rig {
             let listed = dataset.answers()?.asked_of.as_ref();
             let listed = listed.map(|list| &self.seen[list]);
             let api = Api::of(&self.spec, dataset, &self.seen[slug], listed, at, "the-key")?;
-            let nothing = Seen::nothing(slug);
-            let mut out = Bronze::new(&self.spec, dataset, nothing, &ledger, &storage, at);
+            let seen = self.seen.insert(slug.to_owned(), Seen::nothing(slug));
+            let seen = seen.context(slug)?;
+            let mut out = Bronze::new(&self.spec, dataset, seen, &ledger, &storage, at);
             out.media = Some(MediaStore::of(&storage));
             if let Some((_, error)) = collect(&[Box::new(api)], &http, &mut out).await.pop() {
                 return Err(error);
             }
+            self.seen.insert(slug.to_owned(), out.seen);
             for object in ledger.objects()? {
                 let object = storage
                     .read_object_bytes(object.object_key.as_str())
@@ -150,7 +157,8 @@ impl Rig {
                 let told = seen.count(&object, told(dataset.answers()?)?, at)?;
                 if dataset.answers()?.page_rows.is_none() {
                     let operation = dataset.operation();
-                    asked.extend(told.keys().map(|name| format!("{operation} {name}")));
+                    let names = told.keys().filter(|name| !name.starts_with("file "));
+                    asked.extend(names.map(|name| format!("{operation} {name}")));
                 }
             }
         }
@@ -161,7 +169,7 @@ impl Rig {
 #[tokio::test]
 async fn an_answer_is_asked_once_and_again_when_it_was_not_whole_or_the_provider_changed_it(
 ) -> anyhow::Result<()> {
-    let mut rig = Rig::new()?;
+    let mut rig = Rig::new().await?;
     let (whole, broken) = ("A-1", "B-1");
     let mut provider = Provider {
         items: vec![
@@ -212,7 +220,7 @@ async fn an_answer_is_asked_once_and_again_when_it_was_not_whole_or_the_provider
 #[tokio::test]
 async fn an_item_that_left_the_list_is_asked_until_its_files_came_or_three_times(
 ) -> anyhow::Result<()> {
-    let mut rig = Rig::new()?;
+    let mut rig = Rig::new().await?;
     let mut provider = Provider {
         items: vec![round("B-1", 3, "20990101000000", "209901021000")],
         broken: vec!["B-1"],
@@ -232,7 +240,7 @@ async fn an_item_that_left_the_list_is_asked_until_its_files_came_or_three_times
 
 #[tokio::test]
 async fn the_answers_name_their_files_by_hash_and_never_the_key() -> anyhow::Result<()> {
-    let mut rig = Rig::new()?;
+    let mut rig = Rig::new().await?;
     let provider = Provider {
         items: vec![round("E-1", 1, "20990101000000", "209901101000")],
         ..Provider::default()
@@ -287,6 +295,41 @@ async fn the_answers_name_their_files_by_hash_and_never_the_key() -> anyhow::Res
     Ok(())
 }
 
+/// Bytes that changed under the same length tell the held file from one received again.
+#[tokio::test]
+async fn a_file_whose_address_announces_the_held_size_is_not_received_again() -> anyhow::Result<()>
+{
+    let mut rig = Rig::new().await?;
+    let mut files = Vec::new();
+    for (day, tail) in [(1, "a"), (2, "b"), (3, "bb")] {
+        let provider = Provider {
+            items: vec![round(
+                "A-1",
+                1,
+                &format!("2099010{day}000000"),
+                "209901101000",
+            )],
+            tail,
+            ..Provider::default()
+        };
+        let asked = rig
+            .run(&provider, &format!("2099-01-0{day}T10:00:00Z"))
+            .await?;
+        assert!(asked.contains(&"getRlstDtlInf2 A-1".to_owned()), "{day}");
+        let seen = &rig.seen["onbid_real_estate_item_detail"];
+        let held = seen.items().filter(|(name, ..)| name.starts_with("file "));
+        files.push(
+            held.map(|(_, facts, _)| facts.to_owned())
+                .collect::<Vec<_>>(),
+        );
+    }
+    // The photo, its original, the appraisal and the map.
+    assert_eq!(files[0].len(), 4);
+    assert_eq!(files[1], files[0]);
+    assert!(files[2].iter().zip(&files[0]).all(|(new, old)| new != old));
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_file_that_moved_off_the_provider_s_host_is_not_followed() -> anyhow::Result<()> {
     let site = MockServer::start().await;
@@ -303,7 +346,7 @@ async fn a_file_that_moved_off_the_provider_s_host_is_not_followed() -> anyhow::
         .expect(1)
         .mount(&site)
         .await;
-    let mut rules = Rig::new()?.spec.media.context("media")?;
+    let mut rules = Rig::new().await?.spec.media.context("media")?;
     "127.0.0.1".clone_into(&mut rules.host);
     let client = crate::http::files_client("test", &rules)?;
     for (from, status) in [("stays", 200), ("leaves", 302)] {

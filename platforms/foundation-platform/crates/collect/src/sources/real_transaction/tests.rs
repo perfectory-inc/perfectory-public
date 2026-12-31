@@ -237,6 +237,40 @@ async fn only_the_regions_a_month_lacks_are_asked_and_it_lands_whole() -> anyhow
     Ok(())
 }
 
+/// A young month asked again: it lands when an answer changed, and otherwise only the day it was asked is kept.
+#[tokio::test]
+async fn a_month_that_answers_the_same_does_not_land_again() -> anyhow::Result<()> {
+    let rig = Rig::new()?;
+    let kind = rig.kind(&of(&["98001", "99001"]))?;
+    let mut seen = Seen::nothing("datagokr__real_transaction_land_trade");
+    let mut landed = Vec::new();
+    // What the provider answers each day, and whether it is asked at all: twice on the third.
+    for (days, says, is_asked) in [
+        (0, "a", true),
+        (1, "a", true),
+        (1, "b", false),
+        (2, "b", true),
+    ] {
+        let server = a_row_each(says).await;
+        let http = Http::new(&rig.spec, &server.uri())?;
+        let mut out = rig.bronze(seen);
+        out.at += chrono::Duration::days(days);
+        assert_eq!(kind.owed(Month::named("202612")?, &out), is_asked, "{days}");
+        if is_asked {
+            kind.fetch(&Task("202612".to_owned()), &http, &mut out)
+                .await?;
+            assert_eq!(
+                server.received_requests().await.unwrap_or_default().len(),
+                2
+            );
+        }
+        landed.push(out.landed());
+        seen = out.seen;
+    }
+    assert_eq!(landed, [1, 0, 0, 1]);
+    Ok(())
+}
+
 /// One answer a 시군구 and page; the quota is spent when 2026-10 is asked.
 async fn provider() -> MockServer {
     let server = MockServer::start().await;
