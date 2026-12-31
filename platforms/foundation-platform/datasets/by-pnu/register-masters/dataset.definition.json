@@ -40,18 +40,6 @@
   ],
   "assets": [
     {
-      "id": "gold-parcel-register-masters",
-      "type": "gold_table",
-      "title": "필지 총괄표제부 by-PNU 표",
-      "description": "PNU마다 그 필지의 건축물대장 총괄표제부(대지·건축·연면적, 주용도, 주·부속 건축물 수, 총주차수, 허가·착공·사용승인일)를 담는 데이터 종류 표. 계약의 종류 한 줄(parcel-register-masters)이 자기 생산자를 이름 짓고, silver.building_register_master 의 현재 행에서 만든다. 지금 서 있는 필지의 PNU만, 바뀐 필지만 다시 계산한다. 넘겨받기 뒤로는 쓰지 않고 남긴다(쌓기만 한다): 레인은 gold.parcel_register_master 를 굽는다.",
-      "status": "implemented",
-      "unscheduled": "replaced",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/config/r2-connections.contract.json"
-      ]
-    },
-    {
       "id": "gold-parcel-register-master",
       "type": "gold_table",
       "title": "필지 총괄표제부 표(판을 쌓는 표)",
@@ -154,8 +142,6 @@
         "place_id"
       ],
       "producer": "building_register_master_silver_to_gold",
-      "versions_table": true,
-      "versions_twin": "gold.parcel_register_master",
       "gold_table": "gold.parcel_register_master",
       "spark_held_test": "crates/publisher/foundation-publisher-silver/src/dataset_stage/tests/registers.rs"
     }

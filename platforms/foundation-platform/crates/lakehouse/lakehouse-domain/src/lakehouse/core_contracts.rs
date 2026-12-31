@@ -432,15 +432,13 @@ pub const SILVER_BUILDING_REGISTER_UNIT_AREAS: LakehouseTableContract = Lakehous
 
 /// Gold projection for API list/detail and consumer read models.
 pub const GOLD_COMPLEX_CATALOG: LakehouseTableContract = LakehouseTableContract {
-    table_name: crate::TableName::new("gold.complex_catalog"),
+    table_name: crate::TableName::new("gold.industrial_complex_profile"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["complex_id"]),
-        // Its versions table since B5 of the Basin move (W129).
-        twin: Some("gold.industrial_complex_profile"),
     },
     columns: GOLD_COMPLEX_CATALOG_COLUMNS,
     // Follows the canonical table it projects: the snapshot the rows were published
@@ -454,6 +452,6 @@ pub const GOLD_COMPLEX_CATALOG: LakehouseTableContract = LakehouseTableContract 
         "iceberg_snapshot_id is present",
         "published_at_utc is present",
     ],
-    // silver.industrial_complex 에서 파생. 생산자가 overwrite 로 돌아 덮어쓴다.
+    // silver.industrial_complex 에서 파생.
     load: LakehouseLoadUnit::Derived,
 };

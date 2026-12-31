@@ -154,7 +154,7 @@ export type StaffInvited = StaffSchemas["InviteStaffResponse"];
 export interface PipelineGraph {
 	nodes: {
 		id: string;
-		/** `source_group`, `silver_table`, `reference_table`, `intelligence_table`, `gold_table`, `serving_surface`, `serving_group`. */
+		/** `source_group`, `silver_table`, `reference_table`, `gold_table`, `serving_surface`, `serving_group`. */
 		type?: string;
 		title?: string;
 		description?: string;
@@ -163,8 +163,6 @@ export interface PipelineGraph {
 		surface_kind?: string;
 		/** The registry's own status (`implemented`, `planned`, `waiting`, …). */
 		status?: string;
-		/** Why no scheduled job writes this lakehouse dataset: `on_event`, `not_started`, `needs_job`, `replaced`. */
-		unscheduled?: string;
 	}[];
 	edges?: { id: string; from: string; to: string }[];
 }

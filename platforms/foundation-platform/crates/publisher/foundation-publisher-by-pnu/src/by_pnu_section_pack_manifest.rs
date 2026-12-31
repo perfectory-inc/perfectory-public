@@ -387,7 +387,7 @@ pub mod tests {
             unit_prefix_length: section_pack_policy()?.unit_prefix_length,
             document_schema_version: "doc.v2".to_owned(),
             document_schema_revision: None,
-            gold_table: "gold.building_panel".to_owned(),
+            gold_table: "gold.building_profile".to_owned(),
             reflected_gold_iceberg_snapshot_id: "999990000000000001".to_owned(),
             reflected_gold_snapshot_tag: None,
             reflected_editions: BTreeMap::new(),

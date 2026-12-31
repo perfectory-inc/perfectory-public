@@ -340,7 +340,7 @@ async fn an_append_of_no_file_records_the_summary_and_changes_no_row() -> anyhow
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_is_one_truncated_partition_or_refused() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
-    let contract = contract("gold.parcel_panel")?;
+    let contract = contract("gold.parcel_profile")?;
     // A 시도: the first two digits of the PNU.
     let catalog = catalog_partitioned(
         &root.path().join("warehouse"),
@@ -415,7 +415,7 @@ async fn a_file_is_one_truncated_partition_or_refused() -> anyhow::Result<()> {
     assert_eq!((scanned.rows.len(), scanned.data_file_count), (500, 2));
     // The manifest carries the 시도 as the file's partition.
     let table = catalog
-        .load_table(&TableIdent::from_strs(["gold", "parcel_panel"])?)
+        .load_table(&TableIdent::from_strs(["gold", "parcel_profile"])?)
         .await?;
     let head = table
         .metadata()

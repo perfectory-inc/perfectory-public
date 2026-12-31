@@ -15,8 +15,8 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use lakehouse_domain::{
-    industrial_complex_lakehouse_contract_by_table_name, versions_of, LakehouseTableContract,
-    GOLD_BUILDING_PANEL, GOLD_PARCEL_PANEL,
+    industrial_complex_lakehouse_contract_by_table_name, LakehouseTableContract,
+    GOLD_BUILDING_PROFILE, GOLD_PARCEL_PROFILE,
 };
 use serde::Deserialize;
 
@@ -106,13 +106,12 @@ impl ByPnuLane {
         }
     }
 
-    /// The Gold table the lane bakes: a contract lane's `gold_table`; for the parcel and building
-    /// lanes, their panel's table of appended row versions, the profiles built on AWS. A panel without one is named itself, and the bake refuses a table
-    /// that is not a versions table before anything is read.
+    /// The Gold table the lane bakes, whose rows are appended as versions: a contract lane's
+    /// `gold_table`; for the parcel and building lanes, their profiles.
     pub fn gold(self) -> &'static LakehouseTableContract {
         match self {
-            Self::Parcel => versions_or_itself(&GOLD_PARCEL_PANEL),
-            Self::Building => versions_or_itself(&GOLD_BUILDING_PANEL),
+            Self::Parcel => table_of(&GOLD_PARCEL_PROFILE),
+            Self::Building => table_of(&GOLD_BUILDING_PROFILE),
             Self::Pack(lane) => lane.gold,
         }
     }
@@ -184,7 +183,7 @@ pub const LANE_HOSTS: [&str; 2] = ["parcel_by_pnu_gateway", "building_by_pnu_gat
 
 /// The only fields a lane with a `host` writes by hand: the kind line. A kind
 /// built from its own Silver names its Spark `producer`; the bake serves it alike.
-const DERIVED_LANE_HAND_FIELDS: [&str; 14] = [
+const DERIVED_LANE_HAND_FIELDS: [&str; 12] = [
     "decision",
     "host",
     "kind",
@@ -197,57 +196,14 @@ const DERIVED_LANE_HAND_FIELDS: [&str; 14] = [
     "spark_held_test",
     // The Gold join columns: the lakehouse contract's, not the gateway's.
     "place_identity",
-    // The kind has a table of appended row versions beside the replaced one
-    // (`versions_table`), and the lane bakes it once `gold_table` names it.
-    "versions_table",
     "gold_table",
-    // The versions table's name once the kind's component switched to the
-    // Lakekeeper catalog (`lakehouse_domain::versions_table_name`).
-    "versions_twin",
 ];
-
-/// The Gold a kind lane bakes and serves: `gold.<lane with - as _>`, the
-/// table a `MERGE` replaces rows of, or the table of appended row versions beside it once the line
-/// declares it (`versions_table: true`) and names it (`gold_table`). No other place builds a
-/// lane's table from its name; `by_pnu_kinds.py` `line_tables` resolves the same.
-///
-/// # Errors
-/// Refuses a `versions_table` that is not `true`, and a `gold_table` that is not the declared
-/// versions table.
-pub fn kind_lane_gold_table(
-    name: &str,
-    fields: &serde_json::Map<String, serde_json::Value>,
-) -> Result<String, String> {
-    let replaced = format!("gold.{}", name.replace('-', "_"));
-    let declared = match fields.get("versions_table") {
-        None => false,
-        Some(serde_json::Value::Bool(true)) => true,
-        Some(_) => {
-            return Err(format!(
-                "by_pnu_lanes.{name}.versions_table says only true, or is left out"
-            ))
-        }
-    };
-    let versions = lakehouse_domain::versions_table_name(
-        &replaced,
-        fields
-            .get("versions_twin")
-            .and_then(serde_json::Value::as_str),
-    );
-    match fields.get("gold_table") {
-        None => Ok(replaced),
-        Some(stated) if declared && stated.as_str() == Some(versions.as_str()) => Ok(versions),
-        Some(_) => Err(format!(
-            "by_pnu_lanes.{name}.gold_table names only {versions}, beside versions_table: a kind              that bakes {replaced} leaves the field out"
-        )),
-    }
-}
 
 /// A lane entry as the pack-only machinery reads it. An entry without a `host` is written whole.
 /// An entry with one (a kind line) is its host's gateway block with `{kind}/` inserted before the
 /// `by-pnu` segment of its request path and object keys and before the `packs` segment of its
 /// pack root, one `documents` section, the kind lanes' bake capability, its document schema by
-/// name, its Gold table ([`kind_lane_gold_table`]), the host lane as its latency baseline and the
+/// name, the Gold table the line names, the host lane as its latency baseline and the
 /// documents it follows (unless the line names another), and the rule's latency bound. The Worker
 /// (`lane.ts`) applies the same paths; the contract's `by_pnu_lane_rule.test_vectors` hold both
 /// to them.
@@ -339,10 +295,6 @@ pub fn resolve_lane_entry(
         .ok_or_else(|| format!("{host} is not an object"))?;
     derived.insert("pack_only".to_owned(), json!(true));
     insert_registry_schema(name, derived)?;
-    derived.insert(
-        "gold_table".to_owned(),
-        json!(kind_lane_gold_table(name, fields)?),
-    );
     derived.insert("documents_follow_lane".to_owned(), json!(host_lane));
     if let Some(Value::Object(request_path)) = derived.get_mut("request_path") {
         request_path.insert("accepted_queries".to_owned(), json!([]));
@@ -517,9 +469,8 @@ pub const PACK_LANE_JOIN_COLUMNS: [&str; 3] = [
     lakehouse_domain::PLACE_RESOLVER_COLUMNS[1],
 ];
 
-/// The columns a table of appended row versions adds to its replaced table's: its
-/// commit number and its removal marker. They order a key's versions and are no part of a document; a
-/// lane that bakes such a table (`gold_table`) serves the same documents the replaced table's would.
+/// The columns a table of appended row versions adds to its shape's: its commit number and its
+/// removal marker. They order a key's versions and are no part of a document.
 pub const PACK_LANE_VERSION_COLUMNS: [&str; 2] = [
     lakehouse_domain::GOLD_VERSION_SEQ_COLUMN,
     lakehouse_domain::GOLD_VERSIONS_REMOVAL_COLUMN,
@@ -533,13 +484,9 @@ pub fn pack_lane_content_column(column: &str) -> bool {
         && !PACK_LANE_VERSION_COLUMNS.contains(&column)
 }
 
-/// `replaced`'s table of appended row versions, or `replaced` itself when it has none.
-fn versions_or_itself(
-    replaced: &'static LakehouseTableContract,
-) -> &'static LakehouseTableContract {
-    versions_of(replaced.table_name.as_str())
-        .and_then(industrial_complex_lakehouse_contract_by_table_name)
-        .unwrap_or(replaced)
+/// The contract of the table made from `shape`, which says only what one current row of it is.
+fn table_of(shape: &'static LakehouseTableContract) -> &'static LakehouseTableContract {
+    industrial_complex_lakehouse_contract_by_table_name(shape.table_name.as_str()).unwrap_or(shape)
 }
 
 /// Resolves one entry, refusing a name, a baseline, a Gold table or a document the pack-only

@@ -302,7 +302,6 @@ pub const SILVER_LEGAL_DONG_CODE_CURRENT: LakehouseTableContract = LakehouseTabl
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["code"]),
-        twin: None,
     },
     columns: SILVER_LEGAL_DONG_CODE_CURRENT_COLUMNS,
     partition_spec: &[],
@@ -685,7 +684,6 @@ pub const GOLD_PLACE_ID_REGISTRY: LakehouseTableContract = LakehouseTableContrac
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["unit", "scope", "place_id"]),
-        twin: Some("gold.place_id_registry"),
     },
     columns: GOLD_PLACE_ID_REGISTRY_COLUMNS,
     partition_spec: &["unit", "scope"],
@@ -697,7 +695,7 @@ pub const GOLD_PLACE_ID_REGISTRY: LakehouseTableContract = LakehouseTableContrac
         "redirect_to is set only for redirected",
         "last_lon, last_lat and now_at are set only for a parcel that is historic",
     ],
-    // silver.parcel_registry · silver.administrative_boundary 에서 발행마다 (unit, scope) 단위로 다시 쓴다.
+    // silver.parcel_registry · silver.administrative_boundary 에서 파생.
     load: LakehouseLoadUnit::Derived,
 };
 
@@ -764,7 +762,6 @@ pub const GOLD_PLACE_ID_BRIDGE: LakehouseTableContract = LakehouseTableContract 
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["unit", "scope", "place_id", "code", "valid_from"]),
-        twin: Some("gold.place_id_bridge"),
     },
     columns: GOLD_PLACE_ID_BRIDGE_COLUMNS,
     partition_spec: &["unit", "scope"],
@@ -775,7 +772,7 @@ pub const GOLD_PLACE_ID_BRIDGE: LakehouseTableContract = LakehouseTableContract 
         "valid_to is empty only for the open period",
         "valid_from is empty only for a number no parcel edition we hold drew",
     ],
-    // silver.parcel_registry · silver.administrative_boundary 에서 발행마다 (unit, scope) 단위로 다시 쓴다.
+    // silver.parcel_registry · silver.administrative_boundary 에서 파생.
     load: LakehouseLoadUnit::Derived,
 };
 
@@ -820,7 +817,6 @@ pub const GOLD_PLACE_NUMBER: LakehouseTableContract = LakehouseTableContract {
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["pnu"]),
-        twin: Some("gold.place_number"),
     },
     columns: GOLD_PLACE_NUMBER_COLUMNS,
     partition_spec: &["truncate(2, pnu)"],
@@ -865,7 +861,6 @@ pub const GOLD_NUMBER_WITHOUT_PLACE: LakehouseTableContract = LakehouseTableCont
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["pnu"]),
-        twin: None,
     },
     columns: GOLD_NUMBER_WITHOUT_PLACE_COLUMNS,
     partition_spec: &[],
@@ -873,83 +868,6 @@ pub const GOLD_NUMBER_WITHOUT_PLACE: LakehouseTableContract = LakehouseTableCont
     write_distribution: LakehouseWriteDistribution::Hash,
     quality_gates: &["pnu unique", "reason is not_on_map or not_in_ledger"],
     load: LakehouseLoadUnit::Derived,
-};
-
-pub(super) const GOLD_PLACE_ID_CHANGELOG_COLUMNS: &[LakehouseColumn] = &[
-    LakehouseColumn {
-        name: "unit",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "scope",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "place_id",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "change",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "from_code",
-        logical_type: "string",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "to_code",
-        logical_type: "string",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "redirect_to",
-        logical_type: "string",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "previous_release_id",
-        logical_type: "string",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "release_id",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "published_at_utc",
-        logical_type: "timestamp",
-        required: true,
-    },
-];
-
-/// What each release changed: added, retired, renumbered, redirected ids.
-pub const GOLD_PLACE_ID_CHANGELOG: LakehouseTableContract = LakehouseTableContract {
-    table_name: crate::TableName::new("gold.place_id_changelog"),
-    layer: LakehouseLayer::Gold,
-    physical_format: LakehousePhysicalFormat::Parquet,
-    serving_role: LakehouseServingRole::Projection,
-    current_row_predicate: None,
-    row_versions: LakehouseRowVersions::Events {
-        canonical_reader: None,
-    },
-    columns: GOLD_PLACE_ID_CHANGELOG_COLUMNS,
-    partition_spec: &["unit", "scope"],
-    sort_order: &["place_id"],
-    write_distribution: LakehouseWriteDistribution::Hash,
-    quality_gates: &[
-        "append_only",
-        "change is added, retired, renumbered or redirected",
-    ],
-    // 발행 한 번이 한 번의 적재다. 같은 발행을 두 번 쌓지 않는다.
-    load: LakehouseLoadUnit::Run {
-        column: "release_id",
-    },
 };
 
 pub(super) const GOLD_LINEAGE_REVIEW_QUEUE_COLUMNS: &[LakehouseColumn] = &[
@@ -1010,9 +928,6 @@ pub const GOLD_LINEAGE_REVIEW_QUEUE: LakehouseTableContract = LakehouseTableCont
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["unit", "subject_code"]),
-        // Its versions table since the queue moved to Lakekeeper with the
-        // lineage lane.
-        twin: Some("gold.lineage_review_queue"),
     },
     columns: GOLD_LINEAGE_REVIEW_QUEUE_COLUMNS,
     partition_spec: &["unit"],
@@ -1024,6 +939,6 @@ pub const GOLD_LINEAGE_REVIEW_QUEUE: LakehouseTableContract = LakehouseTableCont
         "item_id is the UUIDv5 of lineage-review:<unit>:<subject_code>",
         "evidence_etag is the sha256 of status, a newline, and candidates_json",
     ],
-    // silver.parcel_lineage 에서 매번 다시 쓴다. 결정은 이 표가 아니라 계보 행으로 쌓인다.
+    // silver.parcel_lineage 에서 파생. 결정은 이 표가 아니라 계보 행으로 쌓인다.
     load: LakehouseLoadUnit::Derived,
 };

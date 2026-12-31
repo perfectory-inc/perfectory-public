@@ -2,7 +2,9 @@
 
 use anyhow::Context;
 use foundation_publisher_core::lakehouse_data_commit::{TableField, TableShape};
-use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
+use lakehouse_domain::{
+    industrial_complex_lakehouse_contracts, LakehouseColumn, LakehouseTableContract,
+};
 
 use super::PassRows;
 use crate::duckdb_parquet_stage::{contract_table, sql_path, DuckDbParquetStage};
@@ -391,21 +393,21 @@ async fn a_writer_reads_its_current_table_and_never_its_history() -> anyhow::Res
 
 #[test]
 fn a_column_named_with_a_word_sql_keeps_passes_through() -> anyhow::Result<()> {
-    // `intelligence.document_fact` holds `check`.
+    static KEEPS_A_WORD: LakehouseTableContract = LakehouseTableContract {
+        columns: &[LakehouseColumn {
+            name: "check",
+            logical_type: "string",
+            required: false,
+        }],
+        ..lakehouse_domain::SILVER_INDUSTRIAL_COMPLEX_NOTICE_ATTACHMENT
+    };
     let dir = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(dir.path())?;
-    let facts = contract("intelligence.document_fact")?;
-    let columns = facts
-        .columns
-        .iter()
-        .map(|column| format!("NULL AS \"{}\"", column.name))
-        .collect::<Vec<_>>()
-        .join(", ");
-    stage.connection().execute_batch(&format!(
-        "CREATE TABLE unit AS SELECT {columns}, 'x' AS other;\n\
-         CREATE TABLE head AS SELECT * EXCLUDE (other) FROM unit"
-    ))?;
-    let pass = PassRows::open(&stage, facts, Some("head"))?;
+    stage.connection().execute_batch(
+        "CREATE TABLE unit AS SELECT 'a' AS \"check\", 'x' AS other;\n\
+         CREATE TABLE head AS SELECT * EXCLUDE (other) FROM unit",
+    )?;
+    let pass = PassRows::open(&stage, &KEEPS_A_WORD, Some("head"))?;
     assert_eq!(pass.add(&stage, "unit")?, 1);
     assert_eq!(count(&stage, pass.current())?, 2);
     Ok(())

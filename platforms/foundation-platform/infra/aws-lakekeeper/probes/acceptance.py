@@ -778,12 +778,12 @@ def step_lake_compare(old, new, sido=None):
     - columns: count and hash of every column but the load's own, equal when the new side holds no newer object;
     - ingested_at_utc by presence: every row of the new side has one, when the table has the column.
 
-    A versions table that replaces a served Gold (its contract's row_versions names it) is compared as a takeover
+    A Gold of appended row versions (it has a version_seq) is compared as a takeover
     instead (step_lake_takeover): it is rebuilt from its inputs, not loaded from Bronze objects."""
     with open(TABLE_CONTRACTS, encoding="utf-8") as file:
         contracts = json.load(file)["contracts"]
     contract = contracts[new]
-    if (contract.get("row_versions") or {}).get("replaces"):
+    if any(column["name"] == "version_seq" for column in contract["columns"]):
         con = duckdb_connect()
         os.environ["SHOW_ERROR_MESSAGES"] = "true"
         ok, run = attach_both(con)

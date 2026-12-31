@@ -3,22 +3,22 @@
   "cases": [
     {
       "case": "the newest version wins, a removed key has no row, a key removed and written again has its newest",
-      "table": "gold.land_use_zone_area_by_tile",
+      "table": "gold.unit_official_price",
       "rows": [
-        {"tile_key": "99999-0", "zone_id": "a", "ingested_at_utc": "2099-01-01T00:00:00Z", "row_state": null},
-        {"tile_key": "99999-0", "zone_id": "a", "ingested_at_utc": "2099-02-01T00:00:00Z", "row_state": null},
-        {"tile_key": "99999-0", "zone_id": "b", "ingested_at_utc": "2099-01-01T00:00:00Z", "row_state": null},
-        {"tile_key": "99999-0", "zone_id": "b", "ingested_at_utc": "2099-02-01T00:00:00Z", "row_state": "removed"},
-        {"tile_key": "99999-0", "zone_id": "b", "ingested_at_utc": "2099-03-01T00:00:00Z", "row_state": null},
-        {"tile_key": "99999-1", "zone_id": "a", "ingested_at_utc": "2099-01-01T00:00:00Z", "row_state": null},
-        {"tile_key": "99999-1", "zone_id": "a", "ingested_at_utc": "2099-02-01T00:00:00Z", "row_state": "removed"},
-        {"tile_key": "99999-2", "zone_id": "a", "ingested_at_utc": "2099-01-01T00:00:00Z", "row_state": null},
-        {"tile_key": "99999-2", "zone_id": "a", "ingested_at_utc": null, "row_state": null}
+        {"place_id": "99999-0", "building_id": "a", "version_seq": 1, "row_state": null},
+        {"place_id": "99999-0", "building_id": "a", "version_seq": 2, "row_state": null},
+        {"place_id": "99999-0", "building_id": "b", "version_seq": 1, "row_state": null},
+        {"place_id": "99999-0", "building_id": "b", "version_seq": 2, "row_state": "removed"},
+        {"place_id": "99999-0", "building_id": "b", "version_seq": 10, "row_state": null},
+        {"place_id": "99999-1", "building_id": "a", "version_seq": 1, "row_state": null},
+        {"place_id": "99999-1", "building_id": "a", "version_seq": 2, "row_state": "removed"},
+        {"place_id": "99999-2", "building_id": "a", "version_seq": 1, "row_state": null},
+        {"place_id": "99999-2", "building_id": "a", "version_seq": null, "row_state": null}
       ],
       "current": [
-        {"tile_key": "99999-0", "zone_id": "a", "ingested_at_utc": "2099-02-01T00:00:00Z", "row_state": null},
-        {"tile_key": "99999-0", "zone_id": "b", "ingested_at_utc": "2099-03-01T00:00:00Z", "row_state": null},
-        {"tile_key": "99999-2", "zone_id": "a", "ingested_at_utc": "2099-01-01T00:00:00Z", "row_state": null}
+        {"place_id": "99999-0", "building_id": "a", "version_seq": 2, "row_state": null},
+        {"place_id": "99999-0", "building_id": "b", "version_seq": 10, "row_state": null},
+        {"place_id": "99999-2", "building_id": "a", "version_seq": 1, "row_state": null}
       ]
     },
     {

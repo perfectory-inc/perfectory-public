@@ -1,23 +1,19 @@
-//! The table of appended row versions a Gold is born as, beside the table a `MERGE` replaces rows
-//! of.
+//! The table of appended row versions a Gold is, made from its shape.
 //!
-//! `gold.<t>_versions` carries every column of `gold.<t>` as it is, then `row_digest` when `gold.<t>`
-//! has none, then `version_seq` and `row_state`. A commit appends the rows of the keys it changed, all with one `version_seq` (the
+//! A shape is a contract that says what one current row of the table is: its key, its columns and its
+//! gates ([`LakehouseRowVersions::Replaced`]), under the table's own name. The table carries every
+//! column of the shape as it is, then `row_digest` when the shape has none, then `version_seq` and
+//! `row_state`. A commit appends the rows of the keys it changed, all with one `version_seq` (the
 //! table's commit number, which the publisher assigns), and a key that left appends a row marked
 //! `removed`. The current rows are the newest per key that are not removal markers
-//! ([`LakehouseTableContract::current_row_latest`]). Nothing of the shape is written by hand: it
-//! follows from the replaced table's contract.
+//! ([`LakehouseTableContract::current_row_latest`]). Nothing of it is written by hand: it follows
+//! from the shape.
 
 use crate::lakehouse::{
     LakehouseColumn, LakehouseCurrentRowLatest, LakehouseLayer, LakehouseLoadUnit, LakehouseRowKey,
     LakehouseRowVersions, LakehouseTableContract,
 };
 
-/// What the versions table is named after the table it replaces before its component switches to
-/// the Lakekeeper catalog; after it, the replaced contract's `twin` names it. Only
-/// [`versions_table_name`] writes it: every other pairing asks [`versions_of`] or [`replaced_of`].
-// names-are-declared-once: the one pre-switch form of a versions table's name.
-const PRE_SWITCH_SUFFIX: &str = "_versions";
 /// The table's commit number, the same on every row of one commit.
 ///
 /// The newest build commit's `foundation.version-seq` + 1. It orders a key's versions; neither `published_at_utc` (a string the
@@ -37,24 +33,24 @@ pub const PLACE_ID_COLUMN: &str = "place_id";
 /// The 법정동 a parcel table's place was born in, which nothing moves: its leading digits say in which 시도 and part a row is
 /// built and packed.
 pub const PLACE_UNIT_COLUMN: &str = "place_unit";
-/// The partition column a replaced Gold has per commit, which its versions table drops.
+/// The partition column a shape may name per commit, which its table drops.
 const PER_COMMIT_PARTITION: &str = "source_snapshot_id";
-/// The replaced Golds whose versions table has no partition: not keyed by PNU, partitioned per
+/// The Golds with no partition: not keyed by PNU, partitioned per
 /// commit only, and small enough that every reader reads them whole and a build commits them in one
-/// pass. The industrial-complex catalog: 1,442 rows, about 0.6 MB (2026-11-22). The served
-/// administrative boundaries: one row per 읍면동, about 3,600. The served
-/// complex boundaries: one row per complex, about 1,300 (addendum 6). The names text search serves:
+/// pass. The industrial-complex profiles: 1,442 rows, about 0.6 MB (2026-11-22). The
+/// administrative boundaries: one row per 읍면동, about 3,600. The
+/// complex boundaries: one row per complex, about 1,300. The names text search serves:
 /// a few hundred thousand, built whole. The factories' industries: one row a factory, about 220,000.
 const UNPARTITIONED: &[&str] = &[
-    "gold.complex_catalog",
-    "gold.administrative_boundary_served",
-    "gold.industrial_complex_boundary_served",
+    "gold.industrial_complex_profile",
+    "gold.administrative_boundary",
+    "gold.industrial_complex_boundary",
     "gold.search_name",
     "gold.factory_industry",
 ];
 /// The digest of a row's content a commit diffs by: a key is appended when it moved.
 pub const GOLD_VERSIONS_DIGEST_COLUMN: &str = "row_digest";
-/// The gate a digest the versions table adds holds of its current rows.
+/// The gate a digest the table adds to its shape holds of its current rows.
 const ADDED_DIGEST_GATE: &str = "of the current rows: row_digest contains content only";
 
 fn leak_str(text: String) -> &'static str {
@@ -65,26 +61,25 @@ fn leak_slice<T>(values: Vec<T>) -> &'static [T] {
     Box::leak(values.into_boxed_slice())
 }
 
-/// The versions table of `replaced`.
+/// The table of `shape`, under the same name.
 ///
 /// # Errors
-/// Refuses a table that is not a Gold a load replaces rows of by a column key, one that already
+/// Refuses a shape that is not a Gold of one row a column key, one that already
 /// has a `version_seq` or `row_state` column, and one left with no partition that is not declared
 /// small enough to have none.
 pub fn gold_versions_table(
-    replaced: &LakehouseTableContract,
+    shape: &LakehouseTableContract,
 ) -> Result<LakehouseTableContract, String> {
-    let name = replaced.table_name;
+    let name = shape.table_name;
     let LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(key),
-        twin,
-    } = replaced.row_versions
+    } = shape.row_versions
     else {
         return Err(format!(
-            "{name} is not a table a load replaces rows of by a column key: it has no versions table"
+            "{name} is not one row a column key: no table of appended row versions is made from it"
         ));
     };
-    if replaced.layer != LakehouseLayer::Gold || key.is_empty() {
+    if shape.layer != LakehouseLayer::Gold || key.is_empty() {
         return Err(format!("{name} is not a keyed Gold table"));
     }
     // A parcel number is its place's label and changes while the place stands, so a table keyed by it would move every
@@ -94,7 +89,7 @@ pub fn gold_versions_table(
     let key = if by_pnu && name != crate::lakehouse::GOLD_PLACE_NUMBER.table_name {
         if let Some(missing) = [PLACE_ID_COLUMN, PLACE_UNIT_COLUMN]
             .iter()
-            .find(|name| !replaced.columns.iter().any(|column| column.name == **name))
+            .find(|name| !shape.columns.iter().any(|column| column.name == **name))
         {
             return Err(format!(
                 "{name} is keyed by the parcel number and has no {missing}: its versions are its place's"
@@ -104,19 +99,19 @@ pub fn gold_versions_table(
     } else {
         key
     };
-    if let Some(taken) = replaced.columns.iter().find(|column| {
+    if let Some(taken) = shape.columns.iter().find(|column| {
         [GOLD_VERSION_SEQ_COLUMN, GOLD_VERSIONS_REMOVAL_COLUMN].contains(&column.name)
     }) {
         return Err(format!(
-            "{name} already has a {} column: its versions table cannot add one",
+            "the shape of {name} already has a {} column: its table cannot add one",
             taken.name
         ));
     }
-    let (columns, digest_added) = versioned_columns(replaced);
+    let (columns, digest_added) = versioned_columns(shape);
     let partition_spec = if by_pnu {
         vec![GOLD_VERSIONS_PNU_PARTITION]
     } else {
-        replaced
+        shape
             .partition_spec
             .iter()
             .copied()
@@ -125,11 +120,11 @@ pub fn gold_versions_table(
     };
     if partition_spec.is_empty() && !UNPARTITIONED.contains(&name.as_str()) {
         return Err(format!(
-            "{name} is partitioned by commit only and its key does not start with pnu: its versions \
-             table has no partition"
+            "{name} is partitioned by commit only and its key does not start with pnu: its table has \
+             no partition"
         ));
     }
-    // The replaced table's gates hold of the current rows; of the rows as stored, two more do.
+    // The shape's gates hold of the current rows; of the rows as stored, two more do.
     let mut quality_gates = vec![
         "append_only",
         leak_str(format!(
@@ -138,7 +133,7 @@ pub fn gold_versions_table(
         )),
     ];
     quality_gates.extend(
-        replaced
+        shape
             .quality_gates
             .iter()
             .map(|gate| leak_str(format!("of the current rows: {gate}"))),
@@ -147,12 +142,10 @@ pub fn gold_versions_table(
         quality_gates.push(ADDED_DIGEST_GATE);
     }
     Ok(LakehouseTableContract {
-        table_name: crate::TableName::new(
-            twin.unwrap_or_else(|| leak_str(versions_table_name(&name, None))),
-        ),
+        table_name: name,
         layer: LakehouseLayer::Gold,
-        physical_format: replaced.physical_format,
-        serving_role: replaced.serving_role,
+        physical_format: shape.physical_format,
+        serving_role: shape.serving_role,
         current_row_predicate: None,
         row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
             key,
@@ -163,20 +156,18 @@ pub fn gold_versions_table(
         }),
         columns: leak_slice(columns),
         partition_spec: leak_slice(partition_spec),
-        sort_order: replaced.sort_order,
-        write_distribution: replaced.write_distribution,
+        sort_order: shape.sort_order,
+        write_distribution: shape.write_distribution,
         quality_gates: leak_slice(quality_gates),
         load: LakehouseLoadUnit::Derived,
     })
 }
 
-/// The columns of `replaced` and those its versions table adds, and whether the digest is one of them.
-fn versioned_columns(replaced: &LakehouseTableContract) -> (Vec<LakehouseColumn>, bool) {
-    let mut columns = replaced.columns.to_vec();
-    // A commit appends the keys whose digest moved. A replaced table whose producer writes no
-    // digest (the served parcel boundaries, which a Spark job overwrites whole every edition) gets
-    // one here, after its own columns: the versions table's producer computes it, and the replaced
-    // table's producer and readers are untouched while it is still served.
+/// The columns of `shape` and those its table adds, and whether the digest is one of them.
+fn versioned_columns(shape: &LakehouseTableContract) -> (Vec<LakehouseColumn>, bool) {
+    let mut columns = shape.columns.to_vec();
+    // A commit appends the keys whose digest moved. A shape that states no digest (the
+    // boundaries) gets one here, after its own columns, and the table's producer computes it.
     let digest_added = !columns
         .iter()
         .any(|column| column.name == GOLD_VERSIONS_DIGEST_COLUMN);
@@ -202,82 +193,41 @@ fn versioned_columns(replaced: &LakehouseTableContract) -> (Vec<LakehouseColumn>
     (columns, digest_added)
 }
 
-/// The name of `replaced`'s table of appended row versions: `twin`, the name its contract states
-/// once its component switched, else the pre-switch `<replaced>_versions`.
+/// `table`'s own name, when it is a Gold made from a shape.
+// one-off: until the by-PNU bakes, whose code asks by this name and the next, are built anew.
 #[must_use]
-pub fn versions_table_name(replaced: &str, twin: Option<&str>) -> String {
-    twin.map_or_else(|| format!("{replaced}{PRE_SWITCH_SUFFIX}"), str::to_owned)
-}
-
-/// Every (replaced Gold, its versions table) pair the contracts declare: the Golds outside the
-/// lanes and every kind line that says `versions_table` (`by_pnu_kind`).
-#[must_use]
-pub fn gold_versions_pairs() -> &'static [(&'static str, &'static str)] {
-    static PAIRS: std::sync::OnceLock<Vec<(&'static str, &'static str)>> =
-        std::sync::OnceLock::new();
-    PAIRS.get_or_init(|| {
-        let replaced = VERSIONED_OUTSIDE_THE_LANES
-            .iter()
-            .copied()
-            .chain(crate::by_pnu_kind::by_pnu_kind_tables().iter());
-        replaced
-            .filter_map(|table| match table.row_versions {
-                LakehouseRowVersions::Replaced { twin, .. } => {
-                    Some((table.table_name.as_str(), twin))
-                }
-                _ => None,
-            })
-            .map(|(name, twin)| {
-                (
-                    name,
-                    twin.unwrap_or_else(|| leak_str(versions_table_name(name, None))),
-                )
-            })
-            .filter(|(_, versions)| {
-                gold_versions_tables_outside_the_lanes()
-                    .iter()
-                    .chain(crate::by_pnu_kind::by_pnu_kind_tables())
-                    .any(|table| table.table_name == *versions)
-            })
-            .collect()
-    })
-}
-
-/// The versions table of the replaced Gold `replaced`, if it has one.
-#[must_use]
-pub fn versions_of(replaced: &str) -> Option<&'static str> {
-    gold_versions_pairs()
+pub fn versions_of(table: &str) -> Option<&'static str> {
+    gold_versions_tables_outside_the_lanes()
         .iter()
-        .find(|(name, _)| *name == replaced)
-        .map(|(_, versions)| *versions)
+        .chain(crate::by_pnu_kind::by_pnu_kind_tables())
+        .find(|gold| gold.table_name == *table)
+        .map(|gold| gold.table_name.as_str())
 }
 
-/// The replaced Gold of the versions table `versions`, if it is one.
+/// The same answer as [`versions_of`].
+// one-off: until the by-PNU bakes, whose code asks by this name, are built anew.
 #[must_use]
-pub fn replaced_of(versions: &str) -> Option<&'static str> {
-    gold_versions_pairs()
-        .iter()
-        .find(|(_, name)| *name == versions)
-        .map(|(replaced, _)| *replaced)
+pub fn replaced_of(table: &str) -> Option<&'static str> {
+    versions_of(table)
 }
 
-/// The Golds outside the by-PNU lanes that have a versions table. The served parcel boundaries are
+/// The shapes of the Golds outside the by-PNU lanes. The parcel boundaries are
 /// read by the parcel tile bake through its handoff (with the geometry handoff). The
-/// unit price Gold and the parcel panel are their lanes' Golds, which the lanes name as
-/// constants, not by a kind line (`by_pnu_lanes`), as is the building panel, whose building lane
+/// unit prices and the parcel profile are their lanes' Golds, which the lanes name as
+/// constants, not by a kind line (`by_pnu_lanes`), as is the building profile, whose building lane
 /// names it. The steward queue is read by the steward database through its handoff, which the
 /// queue's producer writes. The place-id release's registry and bridge are keyed by (unit, scope,
-/// id); its numbers are read by the parcel lane's index bake and, as the door of the place, by every table of the parcels. The industrial-complex catalog is read whole by the canonical load and the
-/// profile and edge exports. The served administrative and
-/// complex boundaries are read by their tile bakes and the map-edit fold lane. The search names are read by the search index's sync alone. The places' filter
-/// attributes are read by the place list and count, the parcels' marker points by the listings' map, and the
-/// factories' industries by their file's sync.
+/// id); its numbers are read by the parcel lane's index bake and, as the door of the place, by every
+/// table of the parcels. The industrial-complex profile is read whole by the canonical load and the
+/// profile and edge exports. The administrative and complex boundaries are read by their tile bakes
+/// and the map-edit fold lane. The search names are read by the search index's sync alone, the
+/// parcels' marker points by the listings' map, and the factories' industries by their file's sync.
 const VERSIONED_OUTSIDE_THE_LANES: &[&LakehouseTableContract] = &[
     &crate::lakehouse::GOLD_PARCEL_BOUNDARY_SERVED,
-    &crate::parcel_panel::GOLD_PARCEL_PANEL,
-    &crate::building_panel::GOLD_BUILDING_PANEL,
+    &crate::parcel_panel::GOLD_PARCEL_PROFILE,
+    &crate::building_panel::GOLD_BUILDING_PROFILE,
     &crate::lakehouse::GOLD_LINEAGE_REVIEW_QUEUE,
-    &crate::unit_price_panel::GOLD_UNIT_PRICE_PANEL,
+    &crate::unit_price_panel::GOLD_UNIT_OFFICIAL_PRICE,
     &crate::lakehouse::GOLD_PLACE_ID_REGISTRY,
     &crate::lakehouse::GOLD_PLACE_ID_BRIDGE,
     &crate::lakehouse::GOLD_PLACE_NUMBER,
@@ -289,7 +239,7 @@ const VERSIONED_OUTSIDE_THE_LANES: &[&LakehouseTableContract] = &[
     &crate::parcel_marker::GOLD_PARCEL_MARKER,
 ];
 
-/// The versions tables of the Golds outside the by-PNU lanes; empty when one cannot be derived
+/// The Golds outside the by-PNU lanes, each made from its shape; empty when one cannot be
 /// (the test below refuses that).
 #[must_use]
 pub fn gold_versions_tables_outside_the_lanes() -> &'static [LakehouseTableContract] {
@@ -297,7 +247,7 @@ pub fn gold_versions_tables_outside_the_lanes() -> &'static [LakehouseTableContr
     TABLES.get_or_init(|| {
         VERSIONED_OUTSIDE_THE_LANES
             .iter()
-            .map(|replaced| gold_versions_table(replaced))
+            .map(|shape| gold_versions_table(shape))
             .collect::<Result<_, _>>()
             .unwrap_or_default()
     })
@@ -321,7 +271,7 @@ mod tests {
         }
     }
 
-    fn replaced(
+    fn shape(
         key: &'static [&'static str],
         columns: &'static [LakehouseColumn],
         partition_spec: &'static [&'static str],
@@ -334,7 +284,6 @@ mod tests {
             current_row_predicate: None,
             row_versions: LakehouseRowVersions::Replaced {
                 key: LakehouseRowKey::Columns(key),
-                twin: None,
             },
             columns,
             partition_spec,
@@ -357,8 +306,8 @@ mod tests {
     #[test]
     fn a_pnu_keyed_gold_is_versioned_by_commit_number_and_partitioned_by_sido() -> Result<(), String>
     {
-        let table = gold_versions_table(&replaced(&["pnu"], BY_PNU, &["source_snapshot_id"]))?;
-        assert_eq!(table.table_name, "gold.example_versions");
+        let table = gold_versions_table(&shape(&["pnu"], BY_PNU, &["source_snapshot_id"]))?;
+        assert_eq!(table.table_name, "gold.example");
         assert_eq!(
             table.current_row_latest(),
             Some(LakehouseCurrentRowLatest {
@@ -369,7 +318,7 @@ mod tests {
                 keep_ties: false,
             })
         );
-        // Every column of the replaced table as it is (name, type, required), then the two.
+        // Every column of the shape as it is (name, type, required), then the two.
         assert_eq!(&table.columns[..BY_PNU.len()], BY_PNU);
         assert_eq!(
             &table.columns[BY_PNU.len()..],
@@ -395,7 +344,7 @@ mod tests {
     #[test]
     fn a_parcels_gold_is_keyed_by_the_place_and_laid_out_by_its_number() -> Result<(), String> {
         const NO_PLACE: &[LakehouseColumn] = &[column("pnu", "string", true)];
-        let placed = replaced(&["pnu", "building_id"], BY_PNU, &["source_snapshot_id"]);
+        let placed = shape(&["pnu", "building_id"], BY_PNU, &["source_snapshot_id"]);
         let table = gold_versions_table(&placed)?;
         assert_eq!(
             table.current_row_latest().map(|latest| latest.key),
@@ -407,7 +356,7 @@ mod tests {
             .quality_gates
             .contains(&"(place_id, building_id, version_seq) unique"));
         // One that does not carry its place is refused.
-        assert!(gold_versions_table(&replaced(&["pnu"], NO_PLACE, &[])).is_err());
+        assert!(gold_versions_table(&shape(&["pnu"], NO_PLACE, &[])).is_err());
         // The table that says whose place a number is stays the number's.
         let numbers = gold_versions_table(&crate::lakehouse::GOLD_PLACE_NUMBER)?;
         assert_eq!(
@@ -423,7 +372,7 @@ mod tests {
             column("dataset_slug", "string", true),
             column("region_code", "string", true),
         ];
-        let table = gold_versions_table(&replaced(
+        let table = gold_versions_table(&shape(
             &["dataset_slug", "region_code"],
             BY_REGION,
             &["dataset_slug", "source_snapshot_id"],
@@ -433,7 +382,7 @@ mod tests {
     }
 
     #[test]
-    fn every_gold_outside_the_lanes_has_its_versions_table() {
+    fn every_shape_outside_the_lanes_has_its_table() {
         assert_eq!(
             gold_versions_tables_outside_the_lanes().len(),
             VERSIONED_OUTSIDE_THE_LANES.len()
@@ -442,60 +391,54 @@ mod tests {
 
     /// The key of each, the 시도 partition, its columns and the two of a version.
     #[test]
-    fn the_lane_golds_have_their_versions_tables() -> Result<(), String> {
-        for (name, key, replaced) in [
+    fn the_lane_golds_are_made_from_their_shapes() -> Result<(), String> {
+        for (key, shape) in [
             (
-                "gold.parcel_profile",
                 ["place_id"].as_slice(),
-                &crate::parcel_panel::GOLD_PARCEL_PANEL,
+                &crate::parcel_panel::GOLD_PARCEL_PROFILE,
             ),
             (
-                "gold.building_profile",
                 ["place_id"].as_slice(),
-                &crate::building_panel::GOLD_BUILDING_PANEL,
+                &crate::building_panel::GOLD_BUILDING_PROFILE,
             ),
             (
-                "gold.unit_official_price",
                 ["place_id", "building_id"].as_slice(),
-                &crate::unit_price_panel::GOLD_UNIT_PRICE_PANEL,
+                &crate::unit_price_panel::GOLD_UNIT_OFFICIAL_PRICE,
             ),
         ] {
-            let panel = gold_versions_tables_outside_the_lanes()
+            let name = shape.table_name;
+            let table = gold_versions_tables_outside_the_lanes()
                 .iter()
                 .find(|table| table.table_name == name)
                 .ok_or_else(|| format!("{name} is not derived"))?;
             assert_eq!(
-                panel.partition_spec,
+                table.partition_spec,
                 [GOLD_VERSIONS_PNU_PARTITION],
                 "{name}"
             );
             assert_eq!(
-                panel.current_row_latest().map(|latest| latest.key),
+                table.current_row_latest().map(|latest| latest.key),
                 Some(key),
                 "{name}"
             );
-            assert_eq!(panel.columns.len(), replaced.columns.len() + 2, "{name}");
+            assert_eq!(table.columns.len(), shape.columns.len() + 2, "{name}");
         }
         Ok(())
     }
 
     #[test]
-    fn the_served_parcel_boundaries_have_their_versions_table_with_a_digest_added(
-    ) -> Result<(), String> {
+    fn a_shape_that_states_no_digest_gets_one_after_its_columns() -> Result<(), String> {
         let tables = gold_versions_tables_outside_the_lanes();
         let table = tables
             .iter()
             .find(|table| table.table_name == "gold.parcel_boundary")
-            .ok_or("the served parcel boundaries have no versions table")?;
-        let replaced = crate::lakehouse::GOLD_PARCEL_BOUNDARY_SERVED.columns;
-        assert!(
-            !replaced
-                .iter()
-                .any(|column| column.name == GOLD_VERSIONS_DIGEST_COLUMN),
-            "the Spark job writes the replaced table's columns, and it computes no digest"
-        );
+            .ok_or("the parcel boundaries have no table")?;
+        let stated = crate::lakehouse::GOLD_PARCEL_BOUNDARY_SERVED.columns;
+        assert!(!stated
+            .iter()
+            .any(|column| column.name == GOLD_VERSIONS_DIGEST_COLUMN));
         let names: Vec<_> = table.columns.iter().map(|column| column.name).collect();
-        let mut expected: Vec<_> = replaced.iter().map(|column| column.name).collect();
+        let mut expected: Vec<_> = stated.iter().map(|column| column.name).collect();
         expected.extend(["row_digest", "version_seq", "row_state"]);
         assert_eq!(names, expected);
         assert_eq!(table.partition_spec, [GOLD_VERSIONS_PNU_PARTITION]);
@@ -504,11 +447,11 @@ mod tests {
     }
 
     #[test]
-    fn the_complex_catalog_has_an_unpartitioned_versions_table() -> Result<(), String> {
+    fn the_complex_profile_has_no_partition() -> Result<(), String> {
         let table = gold_versions_tables_outside_the_lanes()
             .iter()
             .find(|table| table.table_name == "gold.industrial_complex_profile")
-            .ok_or("the industrial-complex catalog has no versions table")?;
+            .ok_or("the industrial-complex profile has no table")?;
         assert!(table.partition_spec.is_empty());
         assert_eq!(
             table.current_row_latest().map(|latest| latest.key),
@@ -519,8 +462,8 @@ mod tests {
     }
 
     #[test]
-    fn a_table_with_a_digest_keeps_it_and_adds_none() -> Result<(), String> {
-        let table = gold_versions_table(&replaced(&["pnu"], BY_PNU, &["source_snapshot_id"]))?;
+    fn a_shape_with_a_digest_keeps_it_and_its_table_adds_none() -> Result<(), String> {
+        let table = gold_versions_table(&shape(&["pnu"], BY_PNU, &["source_snapshot_id"]))?;
         let digests = table
             .columns
             .iter()
@@ -532,30 +475,29 @@ mod tests {
     }
 
     #[test]
-    fn a_table_that_cannot_be_versioned_is_refused() {
+    fn a_shape_no_table_can_be_made_from_is_refused() {
         const TAKEN: &[LakehouseColumn] = &[
             column("pnu", "string", true),
             column("row_state", "string", false),
         ];
         const BY_REGION: &[LakehouseColumn] = &[column("region_code", "string", true)];
-        let mut silver = replaced(&["pnu"], BY_PNU, &["source_snapshot_id"]);
+        let mut silver = shape(&["pnu"], BY_PNU, &["source_snapshot_id"]);
         silver.layer = LakehouseLayer::Silver;
-        let mut keyless = replaced(&["pnu"], BY_PNU, &["source_snapshot_id"]);
+        let mut keyless = shape(&["pnu"], BY_PNU, &["source_snapshot_id"]);
         keyless.row_versions = LakehouseRowVersions::Replaced {
             key: LakehouseRowKey::Keyless { reason: "fixture" },
-            twin: None,
         };
         for table in [
-            replaced(&["pnu"], TAKEN, &["source_snapshot_id"]),
+            shape(&["pnu"], TAKEN, &["source_snapshot_id"]),
             // Only the commit partition, and no PNU to partition by.
-            replaced(&["region_code"], BY_REGION, &["source_snapshot_id"]),
+            shape(&["region_code"], BY_REGION, &["source_snapshot_id"]),
             silver,
             keyless,
         ] {
             assert!(gold_versions_table(&table).is_err(), "{table:?}");
         }
-        // Its own versions table has none: the rule is newest-per-key already.
-        let versions = gold_versions_table(&replaced(&["pnu"], BY_PNU, &["source_snapshot_id"]));
-        assert!(versions.is_ok_and(|table| gold_versions_table(&table).is_err()));
+        // A table made from a shape is none itself: its rule is newest-per-key already.
+        let table = gold_versions_table(&shape(&["pnu"], BY_PNU, &["source_snapshot_id"]));
+        assert!(table.is_ok_and(|table| gold_versions_table(&table).is_err()));
     }
 }

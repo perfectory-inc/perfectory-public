@@ -48,11 +48,15 @@ def plant_faults() -> None:
             key = {"producer": "to", "consumer": "from"}[connected]
             return next(n for n in graph["nodes"]
                         if n["type"] in {"silver_table", "gold_table"} and n["status"] != "contract_only"
-                        and n.get("unscheduled") != "replaced"
                         and any(e[key] == n["id"] for e in graph["edges"]))
 
         def sever(graph: dict, node: dict, key: str) -> None:
             graph["edges"] = [e for e in graph["edges"] if e[key] != node["id"]]
+
+        def unmade(graph: dict) -> None:
+            node = next(n for n in graph["nodes"] if n["status"] == "contract_only")
+            sever(graph, node, "to")
+            node["status"] = "implemented"
 
         cases = [
             ("producer-less dataset", "dataset has no producer edge",
@@ -62,9 +66,7 @@ def plant_faults() -> None:
             ("consumer-less active source", "source group has no consumer edge",
              lambda g: next(n for n in g["nodes"] if n["type"] == "source_group"
                             and not any(e["from"] == n["id"] for e in g["edges"])).update(status="partial")),
-            ("contract_only exemption is status-bound", "dataset has no producer edge",
-             lambda g: next(n for n in g["nodes"] if n["status"] == "contract_only"
-                            and not any(e["to"] == n["id"] for e in g["edges"])).update(status="implemented")),
+            ("contract_only exemption is status-bound", "dataset has no producer edge", unmade),
         ]
         for label, diagnostic, mutate in cases:
             graph = deepcopy(baseline)

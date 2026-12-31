@@ -144,11 +144,10 @@ pub(crate) fn fewest_rows(rows_before: u64, max_loss: f64) -> f64 {
     (1.0 - max_loss) * rows_before as f64
 }
 
-/// The share of its rows `replaced`'s versions table may lose: the acceptance gate [`ROW_LOSS_GATE`]'s
-/// threshold for the table, else the kinds' default (`acceptance-gates.contract.json`),
-/// the bound the Spark planner gives the same table.
-pub(crate) fn max_row_loss_fraction_of(replaced: &str) -> anyhow::Result<f64> {
-    Ok(acceptance_gates::threshold_for(ROW_LOSS_GATE, replaced)?.value)
+/// The share of its rows `table` may lose: the acceptance gate [`ROW_LOSS_GATE`]'s
+/// threshold for the table, else the kinds' default (`acceptance-gates.contract.json`).
+pub(crate) fn max_row_loss_fraction_of(table: &str) -> anyhow::Result<f64> {
+    Ok(acceptance_gates::threshold_for(ROW_LOSS_GATE, table)?.value)
 }
 
 /// The served parcel edition's `silver.parcel_boundary.source_snapshot_id`: the one the last place
@@ -165,21 +164,6 @@ pub(crate) async fn served_edition(catalog: &IcebergRestCatalog) -> anyhow::Resu
     crate::gold_versions_commit::base(&history)?
         .and_then(|release| release.served_edition)
         .with_context(|| format!("no commit of {releases} names the served parcel edition"))
-}
-
-/// The parcel edition a build reads: its shadow's replaced build's, else the served one. Asked only
-/// by a build that reads the parcels, whose job alone names the place registry.
-///
-/// # Errors
-/// As [`served_edition`].
-pub(crate) async fn edition_of(
-    catalog: &IcebergRestCatalog,
-    shadow: Option<&crate::gold_versions_commit::Shadow>,
-) -> anyhow::Result<String> {
-    match shadow.and_then(|shadow| shadow.served_edition.clone()) {
-        Some(edition) => Ok(edition),
-        None => served_edition(catalog).await,
-    }
 }
 
 /// Writes the run's summary file, what the unit's script and the cut-over's gold step read.

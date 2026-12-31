@@ -10,7 +10,7 @@ use crate::lakehouse::{
     LakehouseRowVersions, LakehouseServingRole, LakehouseTableContract, LakehouseWriteDistribution,
 };
 
-const GOLD_PARCEL_PANEL_COLUMNS: &[LakehouseColumn] = &[
+const GOLD_PARCEL_PROFILE_COLUMNS: &[LakehouseColumn] = &[
     LakehouseColumn {
         name: "pnu",
         logical_type: "string",
@@ -141,19 +141,16 @@ const GOLD_PARCEL_PANEL_COLUMNS: &[LakehouseColumn] = &[
 ];
 
 /// Gold projection for the parcel by-PNU serving bake.
-pub const GOLD_PARCEL_PANEL: LakehouseTableContract = LakehouseTableContract {
-    table_name: crate::TableName::new("gold.parcel_panel"),
+pub const GOLD_PARCEL_PROFILE: LakehouseTableContract = LakehouseTableContract {
+    table_name: crate::TableName::new("gold.parcel_profile"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["pnu"]),
-        // Its versions table since its build moved to AWS (B5 W136), the parcel profile, the
-        // word of the industrial complex profile (owner 12-10).
-        twin: Some("gold.parcel_profile"),
     },
-    columns: GOLD_PARCEL_PANEL_COLUMNS,
+    columns: GOLD_PARCEL_PROFILE_COLUMNS,
     // Follows the canonical parcel table it projects: the snapshot the rows were built from.
     partition_spec: &["source_snapshot_id"],
     sort_order: &["pnu"],
@@ -166,6 +163,6 @@ pub const GOLD_PARCEL_PANEL: LakehouseTableContract = LakehouseTableContract {
         "row_digest is the sha256 of the content columns only",
         "a section attached through the lineage names its path in attached_via_json",
     ],
-    // 여러 silver 표를 조인해 파생. 생산자가 overwrite 로 돌아 덮어쓴다.
+    // 여러 silver 표를 조인해 파생.
     load: LakehouseLoadUnit::Derived,
 };

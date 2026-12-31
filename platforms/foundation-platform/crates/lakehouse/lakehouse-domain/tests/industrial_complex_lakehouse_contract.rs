@@ -6,10 +6,10 @@ use lakehouse_domain::{
     industrial_complex_lakehouse_contracts, LakehouseColumn, LakehouseCurrentRowLatest,
     LakehouseLayer, LakehousePhysicalFormat, LakehouseServingRole, LakehouseTableContract,
     LakehouseWriteDistribution, TableName, GOLD_COMPLEX_CATALOG, GOLD_COMPLEX_DOCUMENT_FACTS,
-    SILVER_BUILDING_PERMIT_BASIS_OUTLINE, SILVER_BUILDING_REGISTER_APARTMENT_PRICE_VERSIONS,
-    SILVER_BUILDING_REGISTER_EXCLUSIVE_UNIT, SILVER_BUILDING_REGISTER_FLOORS,
-    SILVER_BUILDING_REGISTER_MASTER, SILVER_BUILDING_REGISTER_TITLES,
-    SILVER_BUILDING_REGISTER_UNITS, SILVER_BUILDING_REGISTER_UNIT_AREAS, SILVER_COURT_AUCTION_ITEM,
+    SILVER_BUILDING_PERMIT_BASIS_OUTLINE, SILVER_BUILDING_REGISTER_EXCLUSIVE_UNIT,
+    SILVER_BUILDING_REGISTER_FLOORS, SILVER_BUILDING_REGISTER_MASTER,
+    SILVER_BUILDING_REGISTER_TITLES, SILVER_BUILDING_REGISTER_UNITS,
+    SILVER_BUILDING_REGISTER_UNIT_AREAS, SILVER_COURT_AUCTION_ITEM,
     SILVER_COURT_AUCTION_ITEM_DETAIL, SILVER_COURT_AUCTION_ITEM_PHOTO,
     SILVER_COURT_AUCTION_SALE_RESULT, SILVER_INDUSTRIAL_COMPLEXES,
     SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES, SILVER_INDUSTRIAL_COMPLEX_NOTICE_ATTACHMENT,
@@ -20,7 +20,6 @@ use lakehouse_domain::{
     SILVER_ONBID_ANNOUNCEMENT_DETAIL, SILVER_ONBID_ITEM_BID_INFO, SILVER_ONBID_ITEM_BID_RESULT,
     SILVER_ONBID_REAL_ESTATE_ITEM, SILVER_ONBID_REAL_ESTATE_ITEM_DETAIL,
     SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO, SILVER_PARCEL_BOUNDARIES,
-    SILVER_UNIT_OFFICIAL_PRICE_VERSIONS,
 };
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
@@ -377,7 +376,6 @@ fn only_versioned_tables_define_a_current_row_rule() {
             || contract.table_name == lakehouse_domain::SILVER_REAL_ESTATE_BROKER_MEMBER.table_name
             || contract.table_name == SILVER_LAND_USE_PLAN.table_name
             || contract.table_name == SILVER_LAND_USE_ZONE_AREA.table_name
-            || contract.table_name == lakehouse_domain::GOLD_LAND_USE_ZONE_AREA_BY_TILE.table_name
             || contract.table_name == SILVER_BUILDING_REGISTER_TITLES.table_name
             || contract.table_name == SILVER_BUILDING_REGISTER_UNITS.table_name
             || contract.table_name == SILVER_BUILDING_REGISTER_UNIT_AREAS.table_name
@@ -389,8 +387,6 @@ fn only_versioned_tables_define_a_current_row_rule() {
             || contract.table_name == SILVER_LAND_USE_ZONE_CODES.table_name
             || contract.table_name
                 == lakehouse_domain::SILVER_BUILDING_REGISTER_APARTMENT_PRICE.table_name
-            || contract.table_name == SILVER_BUILDING_REGISTER_APARTMENT_PRICE_VERSIONS.table_name
-            || contract.table_name == SILVER_UNIT_OFFICIAL_PRICE_VERSIONS.table_name
             || contract.table_name == lakehouse_domain::SILVER_UNIT_OFFICIAL_PRICE.table_name
             || contract.table_name == SILVER_ONBID_REAL_ESTATE_ITEM.table_name
             || contract.table_name == SILVER_COURT_AUCTION_ITEM.table_name
@@ -400,8 +396,8 @@ fn only_versioned_tables_define_a_current_row_rule() {
             // What was opened again is no longer closed.
             || contract.table_name == lakehouse_domain::SILVER_PUBLIC_CLOSING.table_name
             || appends_as_a_declared_family(contract.table_name.as_str())
-            // A Gold born as appended row versions: `gold_versions_table`.
-            || lakehouse_domain::replaced_of(contract.table_name.as_str()).is_some()
+            // A Gold made from its shape: `gold_versions_table`.
+            || has_column(contract, lakehouse_domain::GOLD_VERSION_SEQ_COLUMN)
         {
             // A lane that appends its changes marks vanished keys.
             assert_eq!(contract.current_row_predicate, None);
@@ -417,7 +413,6 @@ fn only_versioned_tables_define_a_current_row_rule() {
             || contract.table_name == SILVER_ONBID_REAL_ESTATE_ITEM_DETAIL.table_name
             || contract.table_name == SILVER_ONBID_ITEM_BID_INFO.table_name
             || APPENDED_PER_RUN.contains(&contract.table_name)
-            || contract.layer == LakehouseLayer::Intelligence
         {
             // An Onbid announcement, detail or bid-info row is appended when its
             // content changed; the newest is current, and none vanishes (the provider's windowed
@@ -430,8 +425,7 @@ fn only_versioned_tables_define_a_current_row_rule() {
             // reports, the 매각물건명세서 versions asked, the 매각공고 and the 배당요구종기공고.
             // An item's media index: the newest run that recorded a (item, hash) wins, and a
             // photo reference never vanishes. A notice read and its attachments
-            // likewise. Document text and facts: once per extractor version, panel
-            // facts once per fold run; the newest run is current.
+            // likewise, and a complex's document facts once per run; the newest run is current.
             assert_eq!(contract.current_row_predicate, None);
             assert!(contract
                 .current_row_latest()

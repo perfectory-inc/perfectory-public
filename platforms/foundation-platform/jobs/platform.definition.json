@@ -23,7 +23,7 @@
         "silver.building_footprints와 JUSO 변환은 계약·생산자가 없어 제거했다.",
         "canonical-silver-gold-live-write 및 postgis-mirror-and-dlq-schema의 과거 정적 차단 상태는 최신 계약·마이그레이션·runtime 증거로 대체한다.",
         "vworldkr__industrial_complex_profile·industrial_complex_boundary 및 ILIS 주소 근거는 실제 생산 코드에서 확인한 연결이다. 다른 sandan 원천까지 연결되었다고 추정하지 않는다.",
-        "gold.building_panel·gold.parcel_panel의 by-PNU 서빙 내보내기를 서빙 접점 노드로 추가했다. 이제 가드가 연결성(비-contract_only 표는 생산자·소비자 각 1개 이상)을 강제한다.",
+        "gold.building_profile·gold.parcel_profile의 by-PNU 서빙 내보내기를 서빙 접점 노드로 추가했다. 이제 가드가 연결성(비-contract_only 표는 생산자·소비자 각 1개 이상)을 강제한다.",
         "지역 코드 변경의 정본은 silver.legal_dong_code_change 하나다. Wave 1 의 법정동코드 등록부와 저장된 시군구 대응표는 폐기했다: 읽는 곳이 없었고 운영 카탈로그에 표가 없었다. 시군구 대응표는 변경표의 view 이며 투영 파일이 그 파일 형태다."
       ],
       "nodes": null,
@@ -652,7 +652,7 @@
         }
       },
       "by_pnu_lane_rule": {
-        "kind_line": "A data kind is one by_pnu_lanes line: host, kind, the host panel's section it is, and that section's content columns (a *_json field first, <name>:long for a count). Everything else follows from it: its Gold table gold.<lane with - as _> (lakehouse-domain by_pnu_kind.rs; a parcel kind adds attached_via), its build (its own producer: a dataset folder or a stage named in kind_versions_build/kinds.rs; what the host panel's document already holds is no kind of its own), and its lane below. documents_follow_lane may name another lane; it defaults to the host's.",
+        "kind_line": "A data kind is one by_pnu_lanes line: host, kind, the host panel's section it is, and that section's content columns (a *_json field first, <name>:long for a count). gold_table names the table it bakes, whose contract is made from the line (lakehouse-domain by_pnu_kind.rs; a parcel kind adds attached_via). Everything else follows from it: its build (its own producer: a dataset folder or a stage named in kind_versions_build/kinds.rs; what the host panel's document already holds is no kind of its own), and its lane below. documents_follow_lane may name another lane; it defaults to the host's.",
         "purpose": "A by_pnu_lanes entry that names a host and a kind writes only what differs per lane; everything else is its host's gateway block with the kind inserted as a path segment before the last by-pnu segment of request_path.prefix, request_path.capabilities, object_key.root, object_key.manifest_object and object_key.manifest_history_dir, and before the last packs segment of section_packs.root; one documents section; request_path.accepted_queries empty; its document schema is its subject in the schema registry (contracts/schema-registry), declared in the lane's definition (published_schemas): the line states no version, and a document that gains, loses or renames a field is a new revision there. The publisher (by_pnu_gateway_contract.rs resolve_lane_entry) and the Worker (lane.ts resolveLane) both apply it; these vectors hold both to it.",
         "test_vectors": [
           {
@@ -789,7 +789,7 @@
         "silver",
         "gold"
       ],
-      "namespaces_reason": "a namespace is the layer; reference and intelligence tables fold into silver at their component's switch.",
+      "namespaces_reason": "a namespace is the layer.",
       "role_suffixes": [
         "changes",
         "current"
@@ -952,38 +952,15 @@
       "areas_reason": "The top level of the lakehouse bucket holds zones only; every area is one prefix with its class (canonical: kept; derived: rebuilt from the canonical) and status (live, or retiring: what a move leaves until it is empty). A consumer's prefix lies in a live area (G1, scripts/catalog/declared_definitions.py).",
       "renames": {
         "tables": {
-          "gold.land_use_zone_area_by_tile": "gold.regulation_zone_tile_index",
           "gold.map_edit_stale": "gold.stale_map_edit",
-          "intelligence.document_fact": "silver.document_fact",
-          "intelligence.document_fact_outcome": "silver.document_fact_outcome",
-          "intelligence.document_text_outcome": "silver.document_text_outcome",
-          "intelligence.document_text_page": "silver.document_text_page",
           "silver.building_maintenance_regular_inspection_history": "silver.building_regular_inspection",
           "silver.building_permit_road_ledger": "silver.building_permit_road_register",
           "silver.building_permit_structure_ledger": "silver.building_permit_structure_register",
-          "silver.building_register_apartment_price_versions": "silver.building_register_apartment_price",
           "silver.building_register_master": "silver.building_register_recap_title",
           "silver.land_forest_ledger": "silver.land_forest_register",
           "silver.land_transfer_history": "silver.land_transfer",
-          "silver.land_use_zone_area": "silver.regulation_zone",
-          "silver.unit_official_price_versions": "silver.unit_official_price"
+          "silver.land_use_zone_area": "silver.regulation_zone"
         },
-        "not_recreated": [
-          "gold.administrative_boundary_served",
-          "gold.complex_catalog",
-          "gold.industrial_complex_boundary_served",
-          "gold.parcel_boundary_served",
-          "gold.parcel_building_permits",
-          "gold.parcel_demolitions",
-          "gold.parcel_energy",
-          "gold.parcel_factories",
-          "gold.parcel_panel",
-          "gold.parcel_register_masters",
-          "gold.parcel_sub_parcels",
-          "gold.unit_price",
-          "silver.building_register_apartment_price",
-          "silver.unit_official_price"
-        ],
         "sources": {
           "codegokr__legal_dong_code_table": "codegokr__legal_dong_code",
           "courtauctiongokr__auction_appraisal_report": "courtauctiongokr__appraisal_report",
@@ -1008,15 +985,13 @@
           "vworldkr__sandan_permitted_industry": "vworldkr__industrial_complex_permitted_industry",
           "vworldkr__sandan_profile": "vworldkr__industrial_complex_profile"
         },
-        "reason": "a temporary work list. A table keeps an old name only while it is listed here; its component's Lakekeeper switch PR creates the new name, moves every reader, and deletes its entries. `not_recreated` tables are replaced by their versioned twin under the entity name. The block is deleted at A9.",
+        "reason": "a temporary work list. A table keeps an old name only while it is listed here; its component's Lakekeeper switch PR creates the new name, moves every reader, and deletes its entries. The block is deleted at A9.",
         "sources_reason": "the dataset ids the Bronze epoch renamed. Their Bronze objects, ledger rows and source_catalog rows carry the new id since the epoch (rekey-bronze-epoch moves them together and records the moves in its evidence manifest), but Silver and Gold rows written before it keep the old id and old key strings as data until their component's Lakekeeper switch rebuilds them from Bronze. A reader that must match such rows asks for a source's former ids here (collection-domain source_slug::former_source_slugs); each switch PR deletes the entries of its component, and the block is deleted at A9. An old id is never declared in the endpoint catalog again (G1)."
       }
     }
   },
   "order": {
     "nodes": [
-      "gold-building-panel",
-      "gold-unit-price",
       "source-building-hub-bulk",
       "silver-building-register-apartment-price",
       "silver-building-register-exclusive-unit",
@@ -1028,8 +1003,6 @@
       "silver-building-register-sub-parcel",
       "silver-building-permit-parking",
       "silver-unit-official-price",
-      "silver-building-register-apartment-price-versions",
-      "silver-unit-official-price-versions",
       "building-register-bronze-ingest",
       "source-ilis",
       "source-ilis-address",
@@ -1072,11 +1045,6 @@
       "silver-building-register-title",
       "silver-building-register-unit",
       "silver-building-register-unit-area",
-      "gold-complex-catalog",
-      "gold-parcel-panel",
-      "gold-parcel-sub-parcels",
-      "gold-parcel-energy",
-      "gold-parcel-demolitions",
       "serving-parcel",
       "serving-industrial-complex",
       "serving-industrial-complex-gold-pointer",
@@ -1129,17 +1097,13 @@
       "source-mois-standard-code",
       "map-edit-store",
       "silver-map-edit-ledger",
-      "gold-industrial-complex-boundary-served",
       "silver-administrative-boundary",
-      "gold-administrative-boundary-served",
-      "gold-parcel-boundary-served",
       "silver-legal-dong-code",
       "silver-parcel-number-change-history",
       "silver-legal-dong-code-change",
       "silver-parcel-lineage",
       "gold-place-id-registry",
       "gold-place-id-bridge",
-      "gold-place-id-changelog",
       "gold-lineage-review-queue",
       "zoning-overlay-tiles",
       "silver-parcel-registry"
@@ -1228,16 +1192,12 @@
       "silver-administrative-boundary-to-gold-place-id-registry",
       "silver-parcel-registry-to-gold-place-id-bridge",
       "silver-administrative-boundary-to-gold-place-id-bridge",
-      "silver-parcel-registry-to-gold-place-id-changelog",
-      "silver-administrative-boundary-to-gold-place-id-changelog",
       "gold-place-id-registry-to-gongzzang-panel",
       "gold-place-id-bridge-to-gongzzang-panel",
-      "gold-place-id-changelog-to-gongzzang-panel",
       "silver-legal-dong-code-to-serving-lineage-stewardship",
       "serving-lineage-stewardship-to-silver-legal-dong-code-change",
       "serving-lineage-stewardship-to-silver-parcel-lineage",
-      "silver-land-use-zone-area-to-zoning-overlay-tiles",
-      "silver-parcel-registry-to-gold-parcel-panel"
+      "silver-land-use-zone-area-to-zoning-overlay-tiles"
     ],
     "by_pnu_lanes": [
       "parcel-public-auction",

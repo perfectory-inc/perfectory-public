@@ -12,9 +12,6 @@ pub enum LakehouseLayer {
     Gold,
     /// Externally issued registry or crosswalk table that other layers join against.
     Reference,
-    /// Written only by the intelligence platform from the documents foundation hands it, and only
-    /// read by foundation: one writer per table across the two platforms.
-    Intelligence,
 }
 
 /// Physical file format used by the lakehouse table.
@@ -77,11 +74,6 @@ pub enum LakehouseRowVersions {
     Replaced {
         /// The key, or why the table has none.
         key: LakehouseRowKey,
-        /// The name of its table of appended row versions once the component switched to the
-        /// Lakekeeper catalog, where the name follows the naming registry;
-        /// `None` while it keeps its pre-switch name or has none. Stated here once:
-        /// [`crate::gold_versions_table::versions_table_name`] answers every pairing.
-        twin: Option<&'static str>,
     },
     /// Versions accumulate per key and the newest is current. SCD Type 2.
     LatestPerKey(LakehouseCurrentRowLatest),
@@ -366,8 +358,8 @@ impl LakehouseLoadUnit {
 ///
 /// A reader can skip a data file only when the file's column bounds exclude what it looks for. Rows
 /// spread by hash land in files whose bounds each span nearly the whole key range, so nothing can
-/// be skipped: on 2026-10-08 every one of 126 by-PNU bake shards read all 33 data files of
-/// `gold.parcel_panel` to keep one PNU prefix of them, and the bake took about seven hours. Range
+/// be skipped: on 2026-10-08 every one of 126 by-PNU bake shards read all 33 data files of the
+/// parcels' Gold to keep one PNU prefix of them, and the bake took about seven hours. Range
 /// distribution gives each file one contiguous slice of the sort order instead.
 ///
 /// Declared rather than implied by `sort_order`: most tables list a sort order their loads apply
@@ -438,8 +430,6 @@ const INDUSTRIAL_COMPLEX_LAKEHOUSE_CONTRACTS: &[LakehouseTableContract] = &[
     crate::SILVER_BUILDING_PERMIT_SITE_LOCATION,
     crate::SILVER_BUILDING_MAINTENANCE_REGULAR_INSPECTION_HISTORY,
     crate::SILVER_UNIT_OFFICIAL_PRICE,
-    crate::SILVER_BUILDING_REGISTER_APARTMENT_PRICE_VERSIONS,
-    crate::SILVER_UNIT_OFFICIAL_PRICE_VERSIONS,
     crate::SILVER_HIGHWAY_ACCESS_POINT,
     crate::SILVER_HOUSEHOLD_COUNT,
     crate::SILVER_DONG_POPULATION,
@@ -478,13 +468,6 @@ const INDUSTRIAL_COMPLEX_LAKEHOUSE_CONTRACTS: &[LakehouseTableContract] = &[
     SILVER_BUILDING_REGISTER_UNIT_AREAS,
     SILVER_MAP_EDIT_LEDGER,
     GOLD_MAP_EDIT_STALE,
-    GOLD_COMPLEX_CATALOG,
-    GOLD_PARCEL_PANEL,
-    GOLD_BUILDING_PANEL,
-    crate::GOLD_UNIT_PRICE_PANEL,
-    GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED,
-    GOLD_ADMINISTRATIVE_BOUNDARY_SERVED,
-    GOLD_PARCEL_BOUNDARY_SERVED,
     REFERENCE_LEGAL_DONG_CODE_SNAPSHOT,
     REFERENCE_LEGAL_DONG_CODE_CHANGE,
     SILVER_SIGUNGU_CROSSWALK,
@@ -537,17 +520,7 @@ const INDUSTRIAL_COMPLEX_LAKEHOUSE_CONTRACTS: &[LakehouseTableContract] = &[
     SILVER_PARCEL_LINEAGE,
     SILVER_PARCEL_LINEAGE_RUN,
     SILVER_PARCEL_REGISTRY,
-    GOLD_PLACE_ID_REGISTRY,
-    GOLD_PLACE_ID_BRIDGE,
-    GOLD_PLACE_NUMBER,
     GOLD_NUMBER_WITHOUT_PLACE,
-    GOLD_PLACE_ID_CHANGELOG,
-    GOLD_LINEAGE_REVIEW_QUEUE,
-    GOLD_LAND_USE_ZONE_AREA_BY_TILE,
-    crate::INTELLIGENCE_DOCUMENT_TEXT_OUTCOME,
-    crate::INTELLIGENCE_DOCUMENT_TEXT_PAGE,
-    crate::INTELLIGENCE_DOCUMENT_FACT,
-    crate::INTELLIGENCE_DOCUMENT_FACT_OUTCOME,
     crate::GOLD_COMPLEX_DOCUMENT_FACTS,
     crate::SILVER_MEDIA_PAPER_CHECK,
     crate::SILVER_PUBLIC_CLOSING,
@@ -555,10 +528,9 @@ const INDUSTRIAL_COMPLEX_LAKEHOUSE_CONTRACTS: &[LakehouseTableContract] = &[
 
 /// Returns every lakehouse table contract.
 ///
-/// The industrial complex `PoC` contracts come in publish order, then the Silver table of every HUB
-/// family lane and the Gold table of every by-PNU data kind the R2 connection
-/// contract names, a kind's versions table beside it, and the versions tables of
-/// the Golds outside the lanes.
+/// Those written whole above, then the Silver table of every HUB
+/// family lane, the Gold table of every by-PNU data kind the R2 connection
+/// contract names and the Golds outside the lanes, each of the Golds made from its shape.
 #[must_use]
 pub fn industrial_complex_lakehouse_contracts() -> &'static [LakehouseTableContract] {
     static ALL: std::sync::OnceLock<Vec<LakehouseTableContract>> = std::sync::OnceLock::new();
@@ -570,14 +542,6 @@ pub fn industrial_complex_lakehouse_contracts() -> &'static [LakehouseTableContr
             crate::gold_versions_table::gold_versions_tables_outside_the_lanes(),
         ]
         .concat()
-        .into_iter()
-        // A Gold whose versions table took its own name (`not_recreated`) is
-        // the shape that table is made from, not a table of its own.
-        .filter(|contract| {
-            !matches!(contract.row_versions,
-                LakehouseRowVersions::Replaced { twin: Some(twin), .. } if twin == contract.table_name)
-        })
-        .collect()
     })
 }
 

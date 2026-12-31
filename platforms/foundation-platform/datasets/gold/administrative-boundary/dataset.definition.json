@@ -82,18 +82,6 @@
       "catalog": "lakekeeper"
     },
     {
-      "id": "gold-place-id-changelog",
-      "type": "gold_table",
-      "title": "ID 변경 내역",
-      "description": "발행마다 생김·사라짐·번호 바뀜·넘겨줌을 쌓았다. 호스트 은퇴 B2(W136, 2026-12-15)로 Spark 발행(place_id_release_to_gold.py)을 지웠고 *_versions 쌍(gold_place_id_versions_build)이 넘겨받았다. 읽던 것은 지운 Spark Gold 뿐이었다(W146 #2428). 옛 표는 쌓인 채 남는다.",
-      "status": "implemented",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "unscheduled": "replaced"
-    },
-    {
       "id": "gold-place-id-registry",
       "type": "gold_table",
       "title": "발행 ID 목록(판을 쌓는 표)",
@@ -377,16 +365,6 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_versions_support.rs"
       ],
       "description": "어느 필지 판으로 자리를 찾을지 장소 표의 머리에서 읽는다. 줄은 읽지 않으므로 이 표가 바뀌어도 다시 돌지 않는다."
-    },
-    {
-      "from": "silver-administrative-boundary",
-      "to": "gold-place-id-changelog",
-      "relation": "feeds",
-      "status": "disabled",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_release_stage.rs"
-      ],
-      "description": "호스트 은퇴 B2(W136, 2026-12-15)로 Spark 발행을 지웠다. *_versions 쌍(gold_place_id_versions_build)이 넘겨받았다."
     },
     {
       "from": "silver-parcel-registry",

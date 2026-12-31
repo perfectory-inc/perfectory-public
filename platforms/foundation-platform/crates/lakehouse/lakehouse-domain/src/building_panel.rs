@@ -59,18 +59,15 @@ const COLUMNS: &[LakehouseColumn] = &[
         required: true,
     },
 ];
-/// Gold building-panel projection, including explicitly unlinked units.
-pub const GOLD_BUILDING_PANEL: LakehouseTableContract = LakehouseTableContract {
-    table_name: crate::TableName::new("gold.building_panel"),
+/// Gold projection for the building by-PNU serving bake, including explicitly unlinked units.
+pub const GOLD_BUILDING_PROFILE: LakehouseTableContract = LakehouseTableContract {
+    table_name: crate::TableName::new("gold.building_profile"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["pnu"]),
-        // Its versions table, built on AWS by the publisher's DuckDB, the building profile, the word
-        // of the parcel profile (owner 12-10).
-        twin: Some("gold.building_profile"),
     },
     columns: COLUMNS,
     partition_spec: &["source_snapshot_id"],

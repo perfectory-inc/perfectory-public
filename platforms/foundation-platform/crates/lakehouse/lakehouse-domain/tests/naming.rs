@@ -1,9 +1,9 @@
 //! G2: every table name the contracts declare follows the naming registry, or is
 //! still on its rename work list, and the work list holds only what is left to do.
 //!
-//! What failing this prevents: production held four smoke tables in its catalog namespaces, and the
-//! plainly named Gold tables (`gold.parcel_energy` and five more) were frozen while their `_versions`
-//! twins were the live producers, so a reader picked the dead table by its name (F10).
+//! What failing this prevents: production held four smoke tables in its catalog namespaces, and six
+//! plainly named Gold tables were frozen while the tables written beside them were the live ones, so
+//! a reader picked the dead table by its name.
 //! A new table outside the rules fails here the day its contract is written; an old name stays only
 //! while the work list holds it, and the switch PR that renames it must delete its entry.
 
@@ -83,7 +83,6 @@ fn the_rename_work_list_names_only_tables_the_contracts_still_declare() -> TestR
         .tables
         .keys()
         .map(String::as_str)
-        .chain(registry.renames.not_recreated.iter().map(String::as_str))
         .filter(|name| !declared.contains(name))
         .collect();
     assert!(

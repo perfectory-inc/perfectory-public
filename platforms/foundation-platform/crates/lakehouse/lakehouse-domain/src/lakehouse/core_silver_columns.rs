@@ -528,7 +528,7 @@ pub(super) const SILVER_LAND_USE_PLAN_COLUMNS: &[LakehouseColumn] = &[
     },
 ];
 
-pub use crate::building_panel::GOLD_BUILDING_PANEL;
+pub use crate::building_panel::GOLD_BUILDING_PROFILE;
 pub use crate::court_auction::{
     SILVER_COURT_AUCTION_APPRAISAL, SILVER_COURT_AUCTION_APPRAISAL_POINT,
     SILVER_COURT_AUCTION_APPRAISAL_REPORT, SILVER_COURT_AUCTION_APPRAISAL_REPORT_READ,
@@ -559,7 +559,7 @@ pub use crate::land_right_registration::SILVER_LAND_RIGHT_REGISTRATION;
 pub use crate::land_transfer_history::{
     SILVER_LAND_TRANSFER_HISTORY, SILVER_LAND_TRANSFER_RELATION,
 };
-pub use crate::land_use_zone_area::{GOLD_LAND_USE_ZONE_AREA_BY_TILE, SILVER_LAND_USE_ZONE_AREA};
+pub use crate::land_use_zone_area::SILVER_LAND_USE_ZONE_AREA;
 pub use crate::onbid_public_auction::{
     SILVER_ONBID_ANNOUNCEMENT, SILVER_ONBID_ANNOUNCEMENT_BID_RESULT,
     SILVER_ONBID_ANNOUNCEMENT_DETAIL, SILVER_ONBID_ITEM_BID_INFO, SILVER_ONBID_ITEM_BID_RESULT,
@@ -567,7 +567,7 @@ pub use crate::onbid_public_auction::{
     SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO,
 };
 pub use crate::parcel_number_change_history::SILVER_PARCEL_NUMBER_CHANGE_HISTORY;
-pub use crate::parcel_panel::GOLD_PARCEL_PANEL;
+pub use crate::parcel_panel::GOLD_PARCEL_PROFILE;
 pub use crate::real_transaction::SILVER_REAL_TRANSACTION;
 pub use crate::real_transaction_rejected::SILVER_REAL_TRANSACTION_REJECTED;
 pub use crate::registered_factory::SILVER_REGISTERED_FACTORY;

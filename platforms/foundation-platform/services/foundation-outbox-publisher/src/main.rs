@@ -80,7 +80,6 @@ mod main_tests;
 mod media_reconcile;
 use foundation_publisher_by_pnu::building_by_pnu_serving_export;
 use foundation_publisher_by_pnu::by_pnu_serving_state;
-use foundation_publisher_core::by_pnu_gateway_contract;
 mod by_pnu_bake_lane;
 mod factory_points_sync;
 mod gold_documents_check;
@@ -157,8 +156,6 @@ enum Command {
     ExportLegalDongPairingInputs,
     #[command(name = "append-legal-dong-code-changes")]
     AppendLegalDongCodeChanges,
-    #[command(name = "intelligence-documents")]
-    IntelligenceDocuments,
     #[command(name = "collect")]
     Collect,
     #[command(name = "collect-plan")]
@@ -550,7 +547,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::LoadDataGoKrFileDataSilver => Box::pin(data_go_kr_file_data_silver_load::run()),
         Command::ExportLegalDongPairingInputs => Box::pin(legal_dong_pairing_load::export()),
         Command::AppendLegalDongCodeChanges => Box::pin(legal_dong_pairing_load::append_changes()),
-        Command::IntelligenceDocuments => Box::pin(intelligence_documents_load::run()),
         Command::Collect => Box::pin(collect::run::run()),
         Command::CollectPlan => Box::pin(collect::lane::plan()),
         Command::CollectFiles => Box::pin(collect::lane::files(None)),

@@ -30,7 +30,6 @@ export interface Dataset {
 const TABLES: Record<string, { stage: Stage; kind: string }> = {
   silver_table: { stage: "정리하기", kind: "정리된 표" },
   reference_table: { stage: "정리하기", kind: "기준 코드표" },
-  intelligence_table: { stage: "정리하기", kind: "문서에서 읽은 표" },
   gold_table: { stage: "합치기", kind: "합친 표" },
 };
 const SURFACES: Record<string, { stage: Stage; kind: string }> = {
@@ -49,11 +48,6 @@ export function placeOf(node: Pick<RegistryNode, "type" | "surface_kind">): { st
   return TABLES[node.type ?? ""] ?? SURFACES[node.surface_kind ?? ""] ?? { stage: "서비스", kind: "서비스" };
 }
 
-const UNSCHEDULED: Record<string, string> = {
-  on_event: "일이 생기면 사람이 함",
-  not_started: "아직 안 만듦",
-  replaced: "새 표로 바뀜",
-};
 /** The pipeline graph's own status words that say something is not simply there. */
 const STATUS: Record<string, string> = {
   contract_only: "아직 안 만듦",
@@ -69,7 +63,7 @@ const STATUS: Record<string, string> = {
 /** What makes a dataset. "자동 작업 없음" only for one that should have a lane; a store or an entrance is not a lane's to make. */
 export function madeBy(node: RegistryNode, lanes: readonly string[]): string {
   if (lanes.length > 0) return "자동 작업";
-  const said = UNSCHEDULED[node.unscheduled ?? ""] ?? STATUS[node.status ?? ""];
+  const said = STATUS[node.status ?? ""];
   if (said) return said;
   return node.type !== undefined && (node.type in TABLES || placeOf(node).stage === "굽기") ? "자동 작업 없음" : "해당 없음";
 }

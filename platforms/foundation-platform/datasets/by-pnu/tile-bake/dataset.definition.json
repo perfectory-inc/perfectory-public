@@ -31,7 +31,7 @@
       "surface_kind": "tiles",
       "publication_unit": {
         "key": "parcels",
-        "snapshot_table": "gold.parcel_boundary_served"
+        "snapshot_table": "gold.parcel_boundary"
       }
     }
   ],

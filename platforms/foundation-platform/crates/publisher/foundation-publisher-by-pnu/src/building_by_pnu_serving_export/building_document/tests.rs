@@ -20,7 +20,7 @@ fn unit(building_id: Option<uuid::Uuid>) -> JsonValue {
 
 fn provenance() -> GoldSnapshotProvenance {
     GoldSnapshotProvenance {
-        table: "gold.building_panel".to_owned(),
+        table: "gold.building_profile".to_owned(),
         iceberg_snapshot_id: "999990000000000001".to_owned(),
         metadata_location: "s3://fixture/metadata.json".to_owned(),
         manifest_list_location: "s3://fixture/manifest.avro".to_owned(),

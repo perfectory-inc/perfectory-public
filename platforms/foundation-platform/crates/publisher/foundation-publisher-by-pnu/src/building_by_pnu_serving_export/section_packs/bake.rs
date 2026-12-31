@@ -255,7 +255,7 @@ impl PackExportSummary {
 }
 
 /// What one shard's scan of the Gold read: all its data files is a shard that pruned nothing
-/// (on 2026-10-28 every shard read all 4 GB of gold.parcel_panel).
+/// (on 2026-10-28 every shard read all 4 GB of the parcel table).
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ShardRead {
     /// Data files of the Gold snapshot, read or skipped.

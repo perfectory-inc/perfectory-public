@@ -54,22 +54,10 @@
       "surface_kind": "alert"
     },
     {
-      "id": "gold-administrative-boundary-served",
-      "type": "gold_table",
-      "title": "행정경계 서빙본",
-      "description": "최신 읍면동 경계 스냅숏에 원장의 편집을 모두 적용한 모습이었다(호스트 Spark). 다각형 편집 접기 전환(W135) 뒤로는 쓰지 않고 남긴다(쌓기만 한다): 타일과 접기는 gold.administrative_boundary 의 현재 행을 읽는다.",
-      "status": "implemented",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "unscheduled": "replaced"
-    },
-    {
       "id": "gold-administrative-boundary",
       "type": "gold_table",
       "title": "행정경계 서빙본 (판을 쌓는 표)",
-      "description": "최신 읍면동 경계 판(silver.administrative_boundary)에 지도 편집 원장(silver.map_edit_ledger)의 적용되는 편집을 모두 얹은 서빙본을 판을 쌓는 표로: 옛 gold.administrative_boundary_served 의 칸에 row_digest·version_seq·row_state 를 더해 내용이 바뀐 행정구역만 덧붙인다. 발행기 안의 DuckDB 가 표 전체를 한 번에 짓는다. 행정경계 타일 레인과 접기 레인이 이 표의 머리를 읽는다.",
+      "description": "최신 읍면동 경계 판(silver.administrative_boundary)에 지도 편집 원장(silver.map_edit_ledger)의 적용되는 편집을 모두 얹은 서빙본을 판을 쌓는 표로: 내용이 바뀐 행정구역만 덧붙인다. 발행기 안의 DuckDB 가 표 전체를 한 번에 짓는다. 행정경계 타일 레인과 접기 레인이 이 표의 머리를 읽는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [

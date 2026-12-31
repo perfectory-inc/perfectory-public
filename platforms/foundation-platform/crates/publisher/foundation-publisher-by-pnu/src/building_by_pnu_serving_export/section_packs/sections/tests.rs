@@ -9,7 +9,7 @@ pub fn fixture_document() -> anyhow::Result<BuildingByPnuDocument> {
         .join("../../../scripts/lakehouse/tests/fixtures/building_panel_gold_row.json");
     let row = serde_json::from_slice(&std::fs::read(path)?)?;
     let provenance = super::super::super::building_document::GoldSnapshotProvenance {
-        table: "gold.building_panel".to_owned(),
+        table: "gold.building_profile".to_owned(),
         iceberg_snapshot_id: "999990000000000001".to_owned(),
         metadata_location: "s3://fixture/metadata.json".to_owned(),
         manifest_list_location: "s3://fixture/manifest.avro".to_owned(),
@@ -31,7 +31,7 @@ fn the_contract_names_exactly_the_sections_the_bake_cuts() -> anyhow::Result<()>
     check_contract_sections(ByPnuLane::Parcel)
 }
 
-/// A synthetic `gold.parcel_panel` row (repository-reserved 99999 namespace).
+/// A synthetic `gold.parcel_profile` row (repository-reserved 99999 namespace).
 pub fn parcel_row() -> JsonMap<String, JsonValue> {
     let serde_json::Value::Object(row) = serde_json::json!({
         "pnu": "9999900000100000000",
@@ -53,7 +53,7 @@ pub fn parcel_row() -> JsonMap<String, JsonValue> {
 
 fn parcel_provenance() -> PackProvenance {
     PackProvenance {
-        table: "gold.parcel_panel".to_owned(),
+        table: "gold.parcel_profile".to_owned(),
         iceberg_snapshot_id: "999990000000000001".to_owned(),
         metadata_location: "s3://fixture/metadata.json".to_owned(),
         manifest_list_location: "s3://fixture/manifest.avro".to_owned(),
@@ -159,7 +159,7 @@ fn a_parcel_pack_holds_the_object_bytes() -> anyhow::Result<()> {
     let document = Renderer::Parcel.render(&parcel_provenance(), &row)?;
     let object = parcel_document::build(
         &parcel_document::GoldSnapshotProvenance {
-            table: "gold.parcel_panel".to_owned(),
+            table: "gold.parcel_profile".to_owned(),
             iceberg_snapshot_id: "999990000000000001".to_owned(),
             metadata_location: "s3://fixture/metadata.json".to_owned(),
             manifest_list_location: "s3://fixture/manifest.avro".to_owned(),

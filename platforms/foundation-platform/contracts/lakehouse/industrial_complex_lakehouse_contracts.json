@@ -6354,375 +6354,6 @@
         "column": "export_batch_id"
       }
     },
-    "gold.complex_catalog": {
-      "table_name": "gold.complex_catalog",
-      "physical_format": "Parquet",
-      "serving_role": "Projection",
-      "current_row_predicate": null,
-      "current_row_latest": null,
-      "current_rows_sql": null,
-      "row_versions": {
-        "kind": "replaced",
-        "key": [
-          "complex_id"
-        ],
-        "twin": "gold.industrial_complex_profile"
-      },
-      "columns": [
-        {
-          "name": "complex_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "official_complex_code",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "name",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "kind",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "status",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "development_stage",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "kind_raw",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "status_raw",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "sido_code",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "sigungu_code",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "sido_name",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "address_text",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "management_agency_name",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "developer_name",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "designated_date",
-          "logical_type": "date",
-          "required": false
-        },
-        {
-          "name": "construction_start_date",
-          "logical_type": "date",
-          "required": false
-        },
-        {
-          "name": "completion_date",
-          "logical_type": "date",
-          "required": false
-        },
-        {
-          "name": "official_area_sqm",
-          "logical_type": "decimal(18,2)",
-          "required": false
-        },
-        {
-          "name": "development_progress_percent",
-          "logical_type": "decimal(5,2)",
-          "required": false
-        },
-        {
-          "name": "lot_sales_status",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "lot_sales_status_raw",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "business_period_raw",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "business_period_start_month",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "business_period_end_month",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "designation_basis_law_raw",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "development_method_raw",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "development_purpose_raw",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "invited_industries_raw",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "hierarchy_level",
-          "logical_type": "int",
-          "required": false
-        },
-        {
-          "name": "parent_official_complex_code",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "parent_method",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "calculated_area_sqm",
-          "logical_type": "decimal(18,2)",
-          "required": false
-        },
-        {
-          "name": "parcel_count",
-          "logical_type": "long",
-          "required": true
-        },
-        {
-          "name": "boundary_object_key",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "lon",
-          "logical_type": "double",
-          "required": false
-        },
-        {
-          "name": "lat",
-          "logical_type": "double",
-          "required": false
-        },
-        {
-          "name": "source_snapshot_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "iceberg_snapshot_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "published_at_utc",
-          "logical_type": "timestamp",
-          "required": true
-        }
-      ],
-      "partition_spec": [
-        "source_snapshot_id"
-      ],
-      "sort_order": [
-        "name",
-        "complex_id"
-      ],
-      "write_distribution": "hash",
-      "quality_gates": [
-        "one active row per complex_id",
-        "parcel_count is non-negative",
-        "iceberg_snapshot_id is present",
-        "published_at_utc is present"
-      ],
-      "load": {
-        "unit": "derived"
-      }
-    },
-    "gold.parcel_panel": {
-      "table_name": "gold.parcel_panel",
-      "physical_format": "Parquet",
-      "serving_role": "Projection",
-      "current_row_predicate": null,
-      "current_row_latest": null,
-      "current_rows_sql": null,
-      "row_versions": {
-        "kind": "replaced",
-        "key": [
-          "pnu"
-        ],
-        "twin": "gold.parcel_profile"
-      },
-      "columns": [
-        {
-          "name": "pnu",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "kind",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "area_m2",
-          "logical_type": "long",
-          "required": false
-        },
-        {
-          "name": "zonings_json",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "regulations_json",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "price_json",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "characteristics_json",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "forest_ledger_json",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "transfer_history_json",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "land_rights_json",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "land_right_total",
-          "logical_type": "long",
-          "required": true
-        },
-        {
-          "name": "lineage_json",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "attached_via_json",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "legal_dong_json",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "road_addresses_json",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_id",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_unit",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_code_until",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "row_digest",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "source_snapshot_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "published_at_utc",
-          "logical_type": "string",
-          "required": true
-        }
-      ],
-      "partition_spec": [
-        "source_snapshot_id"
-      ],
-      "sort_order": [
-        "pnu"
-      ],
-      "write_distribution": "range",
-      "quality_gates": [
-        "one row per pnu",
-        "pnu matches the cadastral grammar",
-        "land_right_total is non-negative",
-        "published_at_utc is present",
-        "row_digest is the sha256 of the content columns only",
-        "a section attached through the lineage names its path in attached_via_json"
-      ],
-      "load": {
-        "unit": "derived"
-      }
-    },
     "silver.land_characteristic": {
       "table_name": "silver.land_characteristic",
       "physical_format": "Parquet",
@@ -8336,142 +7967,6 @@
       },
       "current_table": "silver.unit_official_price__current"
     },
-    "silver.building_register_apartment_price_versions": {
-      "table_name": "silver.building_register_apartment_price_versions",
-      "physical_format": "Parquet",
-      "serving_role": "Canonical",
-      "current_row_predicate": null,
-      "current_row_latest": {
-        "key": [
-          "mgmt_key",
-          "base_date"
-        ],
-        "newest_first": [
-          "vintage",
-          "ingested_at_utc"
-        ],
-        "removal_column": "row_state",
-        "keep_ties": true
-      },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key, base_date ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
-      "row_versions": {
-        "kind": "latest_per_key"
-      },
-      "columns": [
-        {
-          "name": "mgmt_key",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "sigungu_cd",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "bjdong_cd",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "san_gubun",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "bonbeon",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "bubeon",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "base_date",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "price_won",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "notice_date",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "pnu",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
-          "name": "vintage",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "source_record_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "source_part_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "source_line_number",
-          "logical_type": "long",
-          "required": true
-        },
-        {
-          "name": "source_snapshot_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "ingested_at_utc",
-          "logical_type": "timestamp",
-          "required": true
-        },
-        {
-          "name": "row_state",
-          "logical_type": "string",
-          "required": false
-        }
-      ],
-      "partition_spec": [
-        "vintage"
-      ],
-      "sort_order": [
-        "pnu",
-        "mgmt_key",
-        "base_date"
-      ],
-      "write_distribution": "hash",
-      "quality_gates": [
-        "append_only",
-        "raw_columns_not_null",
-        "vintage_not_null",
-        "source_part_id_not_null"
-      ],
-      "load": {
-        "unit": "object",
-        "column": "source_part_id",
-        "object_prefix": null,
-        "object_suffix_separator": null
-      },
-      "current_table": "silver.building_register_apartment_price_versions__current"
-    },
     "silver.building_register_closed_main": {
       "table_name": "silver.building_register_closed_main",
       "physical_format": "Parquet",
@@ -8840,366 +8335,6 @@
       },
       "current_table": "silver.building_register_sewage_facility__current"
     },
-    "silver.unit_official_price_versions": {
-      "table_name": "silver.unit_official_price_versions",
-      "physical_format": "Parquet",
-      "serving_role": "Canonical",
-      "current_row_predicate": null,
-      "current_row_latest": {
-        "key": [
-          "mgm_bldrgst_pk",
-          "base_date"
-        ],
-        "newest_first": [
-          "vintage",
-          "ingested_at_utc"
-        ],
-        "removal_column": "row_state",
-        "keep_ties": false
-      },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY mgm_bldrgst_pk, base_date ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
-      "row_versions": {
-        "kind": "latest_per_key"
-      },
-      "columns": [
-        {
-          "name": "mgm_bldrgst_pk",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "pnu",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "dong_name",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "ho_name",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "base_date",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "price_won",
-          "logical_type": "long",
-          "required": true
-        },
-        {
-          "name": "sido",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "vintage",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "source_snapshot_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "source_record_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "ingested_at_utc",
-          "logical_type": "timestamp",
-          "required": true
-        },
-        {
-          "name": "row_state",
-          "logical_type": "string",
-          "required": false
-        }
-      ],
-      "partition_spec": [
-        "vintage"
-      ],
-      "sort_order": [
-        "pnu",
-        "dong_name",
-        "ho_name",
-        "base_date"
-      ],
-      "write_distribution": "hash",
-      "quality_gates": [
-        "append_only",
-        "pnu_not_null",
-        "vintage_not_null",
-        "source_snapshot_id_not_null",
-        "source_record_id_not_null"
-      ],
-      "load": {
-        "column": "source_record_id",
-        "object_prefix": null,
-        "object_suffix_separator": null,
-        "unit": "object"
-      },
-      "current_table": "silver.unit_official_price_versions__current"
-    },
-    "gold.building_panel": {
-      "table_name": "gold.building_panel",
-      "physical_format": "Parquet",
-      "serving_role": "Projection",
-      "current_row_predicate": null,
-      "current_row_latest": null,
-      "current_rows_sql": null,
-      "row_versions": {
-        "kind": "replaced",
-        "key": [
-          "pnu"
-        ],
-        "twin": "gold.building_profile"
-      },
-      "columns": [
-        {
-          "name": "pnu",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "site_json",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "buildings_json",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "unlinked_units_json",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "place_id",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_unit",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_code_until",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "row_digest",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "source_snapshot_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "published_at_utc",
-          "logical_type": "string",
-          "required": true
-        }
-      ],
-      "partition_spec": [
-        "source_snapshot_id"
-      ],
-      "sort_order": [
-        "pnu"
-      ],
-      "write_distribution": "range",
-      "quality_gates": [
-        "one row per pnu",
-        "pnu matches the cadastral grammar",
-        "nested identities are unique",
-        "unlinked units remain visible",
-        "row_digest contains content only",
-        "published_at_utc is present"
-      ],
-      "load": {
-        "unit": "derived"
-      }
-    },
-    "gold.unit_price": {
-      "table_name": "gold.unit_price",
-      "physical_format": "Parquet",
-      "serving_role": "Projection",
-      "current_row_predicate": null,
-      "current_row_latest": null,
-      "current_rows_sql": null,
-      "row_versions": {
-        "kind": "replaced",
-        "key": [
-          "pnu",
-          "building_id"
-        ],
-        "twin": "gold.unit_official_price"
-      },
-      "columns": [
-        {
-          "name": "pnu",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "building_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "units_json",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "place_id",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_unit",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_code_until",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "row_digest",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "source_snapshot_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "published_at_utc",
-          "logical_type": "string",
-          "required": true
-        }
-      ],
-      "partition_spec": [
-        "source_snapshot_id"
-      ],
-      "sort_order": [
-        "pnu",
-        "building_id"
-      ],
-      "write_distribution": "range",
-      "quality_gates": [
-        "one row per (pnu, building_id)",
-        "pnu matches the cadastral grammar",
-        "every row has a priced unit",
-        "row_digest contains content only",
-        "published_at_utc is present"
-      ],
-      "load": {
-        "unit": "derived"
-      }
-    },
-    "gold.industrial_complex_boundary_served": {
-      "table_name": "gold.industrial_complex_boundary_served",
-      "physical_format": "Parquet",
-      "serving_role": "Projection",
-      "current_row_predicate": null,
-      "current_row_latest": null,
-      "current_rows_sql": null,
-      "row_versions": {
-        "kind": "replaced",
-        "key": [
-          "complex_id"
-        ],
-        "twin": "gold.industrial_complex_boundary"
-      },
-      "columns": [
-        {
-          "name": "complex_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "official_complex_code",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "geometry_wkb",
-          "logical_type": "binary",
-          "required": true
-        },
-        {
-          "name": "geometry_srid",
-          "logical_type": "int",
-          "required": true
-        },
-        {
-          "name": "geometry_checksum_sha256",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "origin",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "source_snapshot_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "silver_iceberg_snapshot_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "edits_through_change_seq",
-          "logical_type": "long",
-          "required": true
-        },
-        {
-          "name": "published_at_utc",
-          "logical_type": "timestamp",
-          "required": true
-        },
-        {
-          "name": "hierarchy_level",
-          "logical_type": "int",
-          "required": false
-        }
-      ],
-      "partition_spec": [],
-      "sort_order": [
-        "complex_id"
-      ],
-      "write_distribution": "hash",
-      "quality_gates": [
-        "geometry_srid = 5186",
-        "one row per complex_id",
-        "origin is source or edit",
-        "geometry_checksum_sha256 is 64 lowercase hex"
-      ],
-      "load": {
-        "unit": "derived"
-      }
-    },
     "gold.industrial_complex_boundary": {
       "table_name": "gold.industrial_complex_boundary",
       "physical_format": "Parquet",
@@ -9217,8 +8352,7 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY complex_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key",
-        "replaces": "gold.industrial_complex_boundary_served"
+        "kind": "latest_per_key"
       },
       "columns": [
         {
@@ -9328,8 +8462,7 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY name_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key",
-        "replaces": "gold.search_name"
+        "kind": "latest_per_key"
       },
       "columns": [
         {
@@ -9462,8 +8595,7 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY factory_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key",
-        "replaces": "gold.factory_industry"
+        "kind": "latest_per_key"
       },
       "columns": [
         {
@@ -9570,8 +8702,7 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY place_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key",
-        "replaces": "gold.parcel_marker"
+        "kind": "latest_per_key"
       },
       "columns": [
         {
@@ -9649,98 +8780,6 @@
       },
       "current_table": "gold.parcel_marker__current"
     },
-    "gold.administrative_boundary_served": {
-      "table_name": "gold.administrative_boundary_served",
-      "physical_format": "Parquet",
-      "serving_role": "Projection",
-      "current_row_predicate": null,
-      "current_row_latest": null,
-      "current_rows_sql": null,
-      "row_versions": {
-        "kind": "replaced",
-        "key": [
-          "administrative_unit_id"
-        ],
-        "twin": "gold.administrative_boundary"
-      },
-      "columns": [
-        {
-          "name": "administrative_unit_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "scope_kind",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "canonical_code",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "display_name",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "geometry_wkb",
-          "logical_type": "binary",
-          "required": true
-        },
-        {
-          "name": "geometry_srid",
-          "logical_type": "int",
-          "required": true
-        },
-        {
-          "name": "geometry_checksum_sha256",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "origin",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "source_snapshot_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "silver_iceberg_snapshot_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "edits_through_change_seq",
-          "logical_type": "long",
-          "required": true
-        },
-        {
-          "name": "published_at_utc",
-          "logical_type": "timestamp",
-          "required": true
-        }
-      ],
-      "partition_spec": [],
-      "sort_order": [
-        "administrative_unit_id"
-      ],
-      "write_distribution": "hash",
-      "quality_gates": [
-        "geometry_srid = 4326",
-        "one row per administrative_unit_id",
-        "(scope_kind, canonical_code) unique",
-        "origin is source or edit",
-        "geometry_checksum_sha256 is 64 lowercase hex"
-      ],
-      "load": {
-        "unit": "derived"
-      }
-    },
     "gold.administrative_boundary": {
       "table_name": "gold.administrative_boundary",
       "physical_format": "Parquet",
@@ -9758,8 +8797,7 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY administrative_unit_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key",
-        "replaces": "gold.administrative_boundary_served"
+        "kind": "latest_per_key"
       },
       "columns": [
         {
@@ -9858,92 +8896,6 @@
       },
       "current_table": "gold.administrative_boundary__current"
     },
-    "gold.parcel_boundary_served": {
-      "table_name": "gold.parcel_boundary_served",
-      "physical_format": "Parquet",
-      "serving_role": "Projection",
-      "current_row_predicate": null,
-      "current_row_latest": null,
-      "current_rows_sql": null,
-      "row_versions": {
-        "kind": "replaced",
-        "key": [
-          "pnu"
-        ],
-        "twin": "gold.parcel_boundary"
-      },
-      "columns": [
-        {
-          "name": "place_id",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_unit",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "pnu",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "geometry_wkb",
-          "logical_type": "binary",
-          "required": true
-        },
-        {
-          "name": "geometry_srid",
-          "logical_type": "int",
-          "required": true
-        },
-        {
-          "name": "geometry_checksum_sha256",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "origin",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "source_snapshot_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "silver_iceberg_snapshot_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "edits_through_change_seq",
-          "logical_type": "long",
-          "required": true
-        },
-        {
-          "name": "published_at_utc",
-          "logical_type": "timestamp",
-          "required": true
-        }
-      ],
-      "partition_spec": [],
-      "sort_order": [
-        "pnu"
-      ],
-      "write_distribution": "hash",
-      "quality_gates": [
-        "geometry_srid = 4326",
-        "one row per pnu",
-        "origin is source or edit",
-        "geometry_checksum_sha256 is 64 lowercase hex"
-      ],
-      "load": {
-        "unit": "derived"
-      }
-    },
     "gold.parcel_boundary": {
       "table_name": "gold.parcel_boundary",
       "physical_format": "Parquet",
@@ -9961,8 +8913,7 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY place_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key",
-        "replaces": "gold.parcel_boundary_served"
+        "kind": "latest_per_key"
       },
       "columns": [
         {
@@ -10074,8 +9025,7 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY complex_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key",
-        "replaces": "gold.complex_catalog"
+        "kind": "latest_per_key"
       },
       "columns": [
         {
@@ -16422,8 +15372,7 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY unit, subject_code ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key",
-        "replaces": "gold.lineage_review_queue"
+        "kind": "latest_per_key"
       },
       "columns": [
         {
@@ -16508,137 +15457,6 @@
       },
       "current_table": "gold.lineage_review_queue__current"
     },
-    "gold.land_use_zone_area_by_tile": {
-      "table_name": "gold.land_use_zone_area_by_tile",
-      "physical_format": "GeoParquet",
-      "serving_role": "SpatialLocator",
-      "current_row_predicate": null,
-      "current_row_latest": {
-        "key": [
-          "tile_key",
-          "zone_id"
-        ],
-        "newest_first": [
-          "ingested_at_utc"
-        ],
-        "removal_column": "row_state",
-        "keep_ties": false
-      },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY tile_key, zone_id ORDER BY ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
-      "row_versions": {
-        "kind": "latest_per_key"
-      },
-      "columns": [
-        {
-          "name": "tile_key",
-          "logical_type": "long",
-          "required": true
-        },
-        {
-          "name": "zone_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "layer_code",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "layer_name",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "zone_code",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "zone_name",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "geometry_wkb",
-          "logical_type": "binary",
-          "required": false
-        },
-        {
-          "name": "geometry_srid",
-          "logical_type": "int",
-          "required": false
-        },
-        {
-          "name": "bbox_min_x",
-          "logical_type": "double",
-          "required": false
-        },
-        {
-          "name": "bbox_min_y",
-          "logical_type": "double",
-          "required": false
-        },
-        {
-          "name": "bbox_max_x",
-          "logical_type": "double",
-          "required": false
-        },
-        {
-          "name": "bbox_max_y",
-          "logical_type": "double",
-          "required": false
-        },
-        {
-          "name": "geometry_checksum_sha256",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "content_sha256",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "source_snapshot_id",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "silver_iceberg_snapshot_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "ingested_at_utc",
-          "logical_type": "timestamp",
-          "required": true
-        },
-        {
-          "name": "row_state",
-          "logical_type": "string",
-          "required": false
-        }
-      ],
-      "partition_spec": [
-        "tile_key"
-      ],
-      "sort_order": [
-        "tile_key",
-        "zone_id"
-      ],
-      "write_distribution": "hash",
-      "quality_gates": [
-        "append_only",
-        "(tile_key, zone_id, ingested_at_utc) unique",
-        "a live row carries geometry_wkb and content_sha256; a removal marker carries neither"
-      ],
-      "load": {
-        "unit": "run",
-        "column": "silver_iceberg_snapshot_id"
-      },
-      "current_table": "gold.land_use_zone_area_by_tile__current"
-    },
     "gold.place_id_registry": {
       "table_name": "gold.place_id_registry",
       "physical_format": "Parquet",
@@ -16658,8 +15476,7 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY unit, scope, place_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key",
-        "replaces": "gold.place_id_registry"
+        "kind": "latest_per_key"
       },
       "columns": [
         {
@@ -16776,8 +15593,7 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY unit, scope, place_id, code, valid_from ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key",
-        "replaces": "gold.place_id_bridge"
+        "kind": "latest_per_key"
       },
       "columns": [
         {
@@ -16879,8 +15695,7 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key",
-        "replaces": "gold.place_number"
+        "kind": "latest_per_key"
       },
       "columns": [
         {
@@ -16994,86 +15809,6 @@
         ]
       }
     },
-    "gold.place_id_changelog": {
-      "table_name": "gold.place_id_changelog",
-      "physical_format": "Parquet",
-      "serving_role": "Projection",
-      "current_row_predicate": null,
-      "current_row_latest": null,
-      "current_rows_sql": null,
-      "row_versions": {
-        "kind": "events",
-        "canonical_reader": null
-      },
-      "columns": [
-        {
-          "name": "unit",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "scope",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "place_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "change",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "from_code",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "to_code",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "redirect_to",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "previous_release_id",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "release_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "published_at_utc",
-          "logical_type": "timestamp",
-          "required": true
-        }
-      ],
-      "partition_spec": [
-        "unit",
-        "scope"
-      ],
-      "sort_order": [
-        "place_id"
-      ],
-      "write_distribution": "hash",
-      "quality_gates": [
-        "append_only",
-        "change is added, retired, renumbered or redirected"
-      ],
-      "load": {
-        "unit": "run",
-        "column": "release_id"
-      }
-    },
     "gold.parcel_public_auction": {
       "table_name": "gold.parcel_public_auction",
       "physical_format": "Parquet",
@@ -17091,8 +15826,7 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY place_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key",
-        "replaces": "gold.parcel_public_auction"
+        "kind": "latest_per_key"
       },
       "columns": [
         {
@@ -17189,8 +15923,7 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY place_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key",
-        "replaces": "gold.parcel_court_auction"
+        "kind": "latest_per_key"
       },
       "columns": [
         {
@@ -17287,8 +16020,7 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY place_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key",
-        "replaces": "gold.parcel_ownership"
+        "kind": "latest_per_key"
       },
       "columns": [
         {
@@ -17373,85 +16105,6 @@
       },
       "current_table": "gold.parcel_ownership__current"
     },
-    "gold.parcel_sub_parcels": {
-      "table_name": "gold.parcel_sub_parcels",
-      "physical_format": "Parquet",
-      "serving_role": "Projection",
-      "current_row_predicate": null,
-      "current_row_latest": null,
-      "current_rows_sql": null,
-      "row_versions": {
-        "kind": "replaced",
-        "key": [
-          "pnu"
-        ],
-        "twin": "gold.parcel_sub_parcel"
-      },
-      "columns": [
-        {
-          "name": "pnu",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "sub_parcels_json",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "attached_via",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_id",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_unit",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_code_until",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "row_digest",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "source_snapshot_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "published_at_utc",
-          "logical_type": "string",
-          "required": true
-        }
-      ],
-      "partition_spec": [
-        "source_snapshot_id"
-      ],
-      "sort_order": [
-        "pnu"
-      ],
-      "write_distribution": "range",
-      "quality_gates": [
-        "one row per pnu",
-        "pnu matches the cadastral grammar",
-        "every row has its section",
-        "row_digest contains content only",
-        "published_at_utc is present"
-      ],
-      "load": {
-        "unit": "derived"
-      }
-    },
     "gold.parcel_sub_parcel": {
       "table_name": "gold.parcel_sub_parcel",
       "physical_format": "Parquet",
@@ -17469,8 +16122,7 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY place_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key",
-        "replaces": "gold.parcel_sub_parcels"
+        "kind": "latest_per_key"
       },
       "columns": [
         {
@@ -17550,85 +16202,6 @@
       },
       "current_table": "gold.parcel_sub_parcel__current"
     },
-    "gold.parcel_energy": {
-      "table_name": "gold.parcel_energy",
-      "physical_format": "Parquet",
-      "serving_role": "Projection",
-      "current_row_predicate": null,
-      "current_row_latest": null,
-      "current_rows_sql": null,
-      "row_versions": {
-        "kind": "replaced",
-        "key": [
-          "pnu"
-        ],
-        "twin": "gold.parcel_energy_use"
-      },
-      "columns": [
-        {
-          "name": "pnu",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "energy_json",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "attached_via",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_id",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_unit",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_code_until",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "row_digest",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "source_snapshot_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "published_at_utc",
-          "logical_type": "string",
-          "required": true
-        }
-      ],
-      "partition_spec": [
-        "source_snapshot_id"
-      ],
-      "sort_order": [
-        "pnu"
-      ],
-      "write_distribution": "range",
-      "quality_gates": [
-        "one row per pnu",
-        "pnu matches the cadastral grammar",
-        "every row has its section",
-        "row_digest contains content only",
-        "published_at_utc is present"
-      ],
-      "load": {
-        "unit": "derived"
-      }
-    },
     "gold.parcel_energy_use": {
       "table_name": "gold.parcel_energy_use",
       "physical_format": "Parquet",
@@ -17646,8 +16219,7 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY place_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key",
-        "replaces": "gold.parcel_energy"
+        "kind": "latest_per_key"
       },
       "columns": [
         {
@@ -17727,90 +16299,6 @@
       },
       "current_table": "gold.parcel_energy_use__current"
     },
-    "gold.parcel_building_permits": {
-      "table_name": "gold.parcel_building_permits",
-      "physical_format": "Parquet",
-      "serving_role": "Projection",
-      "current_row_predicate": null,
-      "current_row_latest": null,
-      "current_rows_sql": null,
-      "row_versions": {
-        "kind": "replaced",
-        "key": [
-          "pnu"
-        ],
-        "twin": "gold.parcel_building_permit"
-      },
-      "columns": [
-        {
-          "name": "pnu",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "building_permits_json",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "building_permit_total",
-          "logical_type": "long",
-          "required": false
-        },
-        {
-          "name": "attached_via",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_id",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_unit",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_code_until",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "row_digest",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "source_snapshot_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "published_at_utc",
-          "logical_type": "string",
-          "required": true
-        }
-      ],
-      "partition_spec": [
-        "source_snapshot_id"
-      ],
-      "sort_order": [
-        "pnu"
-      ],
-      "write_distribution": "range",
-      "quality_gates": [
-        "one row per pnu",
-        "pnu matches the cadastral grammar",
-        "every row has its section",
-        "row_digest contains content only",
-        "published_at_utc is present"
-      ],
-      "load": {
-        "unit": "derived"
-      }
-    },
     "gold.parcel_building_permit": {
       "table_name": "gold.parcel_building_permit",
       "physical_format": "Parquet",
@@ -17828,8 +16316,7 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY place_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key",
-        "replaces": "gold.parcel_building_permits"
+        "kind": "latest_per_key"
       },
       "columns": [
         {
@@ -17914,90 +16401,6 @@
       },
       "current_table": "gold.parcel_building_permit__current"
     },
-    "gold.parcel_demolitions": {
-      "table_name": "gold.parcel_demolitions",
-      "physical_format": "Parquet",
-      "serving_role": "Projection",
-      "current_row_predicate": null,
-      "current_row_latest": null,
-      "current_rows_sql": null,
-      "row_versions": {
-        "kind": "replaced",
-        "key": [
-          "pnu"
-        ],
-        "twin": "gold.parcel_demolition"
-      },
-      "columns": [
-        {
-          "name": "pnu",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "demolitions_json",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "demolition_total",
-          "logical_type": "long",
-          "required": false
-        },
-        {
-          "name": "attached_via",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_id",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_unit",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_code_until",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "row_digest",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "source_snapshot_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "published_at_utc",
-          "logical_type": "string",
-          "required": true
-        }
-      ],
-      "partition_spec": [
-        "source_snapshot_id"
-      ],
-      "sort_order": [
-        "pnu"
-      ],
-      "write_distribution": "range",
-      "quality_gates": [
-        "one row per pnu",
-        "pnu matches the cadastral grammar",
-        "every row has its section",
-        "row_digest contains content only",
-        "published_at_utc is present"
-      ],
-      "load": {
-        "unit": "derived"
-      }
-    },
     "gold.parcel_demolition": {
       "table_name": "gold.parcel_demolition",
       "physical_format": "Parquet",
@@ -18015,8 +16418,7 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY place_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key",
-        "replaces": "gold.parcel_demolitions"
+        "kind": "latest_per_key"
       },
       "columns": [
         {
@@ -18101,90 +16503,6 @@
       },
       "current_table": "gold.parcel_demolition__current"
     },
-    "gold.parcel_factories": {
-      "table_name": "gold.parcel_factories",
-      "physical_format": "Parquet",
-      "serving_role": "Projection",
-      "current_row_predicate": null,
-      "current_row_latest": null,
-      "current_rows_sql": null,
-      "row_versions": {
-        "kind": "replaced",
-        "key": [
-          "pnu"
-        ],
-        "twin": "gold.parcel_factory"
-      },
-      "columns": [
-        {
-          "name": "pnu",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "factories_json",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "factory_total",
-          "logical_type": "long",
-          "required": false
-        },
-        {
-          "name": "attached_via",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_id",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_unit",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_code_until",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "row_digest",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "source_snapshot_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "published_at_utc",
-          "logical_type": "string",
-          "required": true
-        }
-      ],
-      "partition_spec": [
-        "source_snapshot_id"
-      ],
-      "sort_order": [
-        "pnu"
-      ],
-      "write_distribution": "range",
-      "quality_gates": [
-        "one row per pnu",
-        "pnu matches the cadastral grammar",
-        "every row has its section",
-        "row_digest contains content only",
-        "published_at_utc is present"
-      ],
-      "load": {
-        "unit": "derived"
-      }
-    },
     "gold.parcel_factory": {
       "table_name": "gold.parcel_factory",
       "physical_format": "Parquet",
@@ -18202,8 +16520,7 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY place_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key",
-        "replaces": "gold.parcel_factories"
+        "kind": "latest_per_key"
       },
       "columns": [
         {
@@ -18288,90 +16605,6 @@
       },
       "current_table": "gold.parcel_factory__current"
     },
-    "gold.parcel_register_masters": {
-      "table_name": "gold.parcel_register_masters",
-      "physical_format": "Parquet",
-      "serving_role": "Projection",
-      "current_row_predicate": null,
-      "current_row_latest": null,
-      "current_rows_sql": null,
-      "row_versions": {
-        "kind": "replaced",
-        "key": [
-          "pnu"
-        ],
-        "twin": "gold.parcel_register_master"
-      },
-      "columns": [
-        {
-          "name": "pnu",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "register_masters_json",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "register_master_total",
-          "logical_type": "long",
-          "required": false
-        },
-        {
-          "name": "attached_via",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_id",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_unit",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_code_until",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "row_digest",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "source_snapshot_id",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "published_at_utc",
-          "logical_type": "string",
-          "required": true
-        }
-      ],
-      "partition_spec": [
-        "source_snapshot_id"
-      ],
-      "sort_order": [
-        "pnu"
-      ],
-      "write_distribution": "range",
-      "quality_gates": [
-        "one row per pnu",
-        "pnu matches the cadastral grammar",
-        "every row has its section",
-        "row_digest contains content only",
-        "published_at_utc is present"
-      ],
-      "load": {
-        "unit": "derived"
-      }
-    },
     "gold.parcel_register_master": {
       "table_name": "gold.parcel_register_master",
       "physical_format": "Parquet",
@@ -18389,8 +16622,7 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY place_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key",
-        "replaces": "gold.parcel_register_masters"
+        "kind": "latest_per_key"
       },
       "columns": [
         {
@@ -18492,8 +16724,7 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY place_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key",
-        "replaces": "gold.parcel_real_transaction"
+        "kind": "latest_per_key"
       },
       "columns": [
         {
@@ -18595,8 +16826,7 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY place_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key",
-        "replaces": "gold.parcel_panel"
+        "kind": "latest_per_key"
       },
       "columns": [
         {
@@ -18754,8 +16984,7 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY place_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key",
-        "replaces": "gold.building_panel"
+        "kind": "latest_per_key"
       },
       "columns": [
         {
@@ -18859,8 +17088,7 @@
       },
       "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY place_id, building_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
       "row_versions": {
-        "kind": "latest_per_key",
-        "replaces": "gold.unit_price"
+        "kind": "latest_per_key"
       },
       "columns": [
         {
@@ -20324,390 +18552,6 @@
         "object_prefix": null,
         "object_suffix_separator": null
       }
-    },
-    "intelligence.document_text_outcome": {
-      "table_name": "intelligence.document_text_outcome",
-      "physical_format": "Parquet",
-      "serving_role": "Canonical",
-      "current_row_predicate": null,
-      "current_row_latest": {
-        "key": [
-          "sha256",
-          "extractor_version"
-        ],
-        "newest_first": [
-          "run_id"
-        ],
-        "removal_column": null,
-        "keep_ties": false
-      },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY sha256, extractor_version ORDER BY run_id DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1",
-      "row_versions": {
-        "kind": "latest_per_key"
-      },
-      "columns": [
-        {
-          "name": "sha256",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "extractor_version",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "media_format",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "outcome",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "page_count",
-          "logical_type": "int",
-          "required": true
-        },
-        {
-          "name": "ocr_page_count",
-          "logical_type": "int",
-          "required": true
-        },
-        {
-          "name": "char_count",
-          "logical_type": "long",
-          "required": true
-        },
-        {
-          "name": "error",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "elapsed_ms",
-          "logical_type": "long",
-          "required": true
-        },
-        {
-          "name": "extracted_at_utc",
-          "logical_type": "timestamp",
-          "required": true
-        },
-        {
-          "name": "run_id",
-          "logical_type": "string",
-          "required": true
-        }
-      ],
-      "partition_spec": [],
-      "sort_order": [
-        "sha256",
-        "extractor_version"
-      ],
-      "write_distribution": "hash",
-      "quality_gates": [
-        "append_only",
-        "one current row per (sha256, extractor_version); a document read again appends its newer run",
-        "outcome is text, partial_ocr, ocr, empty, unsupported_format or failed",
-        "appended after the run's pages, so an outcome never names pages that are missing"
-      ],
-      "load": {
-        "unit": "run",
-        "column": "run_id"
-      },
-      "current_table": "intelligence.document_text_outcome__current"
-    },
-    "intelligence.document_text_page": {
-      "table_name": "intelligence.document_text_page",
-      "physical_format": "Parquet",
-      "serving_role": "Canonical",
-      "current_row_predicate": null,
-      "current_row_latest": {
-        "key": [
-          "sha256",
-          "extractor_version",
-          "page_number"
-        ],
-        "newest_first": [
-          "run_id"
-        ],
-        "removal_column": null,
-        "keep_ties": false
-      },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY sha256, extractor_version, page_number ORDER BY run_id DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1",
-      "row_versions": {
-        "kind": "latest_per_key"
-      },
-      "columns": [
-        {
-          "name": "sha256",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "extractor_version",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "page_number",
-          "logical_type": "int",
-          "required": true
-        },
-        {
-          "name": "char_start",
-          "logical_type": "long",
-          "required": true
-        },
-        {
-          "name": "char_end",
-          "logical_type": "long",
-          "required": true
-        },
-        {
-          "name": "method",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "text",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "run_id",
-          "logical_type": "string",
-          "required": true
-        }
-      ],
-      "partition_spec": [],
-      "sort_order": [
-        "sha256",
-        "extractor_version",
-        "page_number"
-      ],
-      "write_distribution": "hash",
-      "quality_gates": [
-        "append_only",
-        "(sha256, extractor_version, page_number) unique",
-        "method is text_layer or ocr"
-      ],
-      "load": {
-        "unit": "run",
-        "column": "run_id"
-      },
-      "current_table": "intelligence.document_text_page__current"
-    },
-    "intelligence.document_fact": {
-      "table_name": "intelligence.document_fact",
-      "physical_format": "Parquet",
-      "serving_role": "Canonical",
-      "current_row_predicate": null,
-      "current_row_latest": {
-        "key": [
-          "sha256",
-          "extractor_version",
-          "fact_kind",
-          "fact_index"
-        ],
-        "newest_first": [
-          "run_id"
-        ],
-        "removal_column": null,
-        "keep_ties": false
-      },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY sha256, extractor_version, fact_kind, fact_index ORDER BY run_id DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1",
-      "row_versions": {
-        "kind": "latest_per_key"
-      },
-      "columns": [
-        {
-          "name": "sha256",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "extractor_version",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "text_extractor_version",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "fact_kind",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "fact_index",
-          "logical_type": "int",
-          "required": true
-        },
-        {
-          "name": "value_json",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "page_number",
-          "logical_type": "int",
-          "required": true
-        },
-        {
-          "name": "char_start",
-          "logical_type": "long",
-          "required": true
-        },
-        {
-          "name": "char_end",
-          "logical_type": "long",
-          "required": true
-        },
-        {
-          "name": "quote",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "method",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "model",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "check",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "extracted_at_utc",
-          "logical_type": "timestamp",
-          "required": true
-        },
-        {
-          "name": "run_id",
-          "logical_type": "string",
-          "required": true
-        }
-      ],
-      "partition_spec": [],
-      "sort_order": [
-        "sha256",
-        "extractor_version",
-        "fact_kind",
-        "fact_index"
-      ],
-      "write_distribution": "hash",
-      "quality_gates": [
-        "append_only",
-        "(sha256, extractor_version, fact_kind, fact_index) unique",
-        "method is rule or local_llm; model is set exactly when method is local_llm",
-        "every row's (page_number, char_start, char_end) span equals its quote"
-      ],
-      "load": {
-        "unit": "run",
-        "column": "run_id"
-      },
-      "current_table": "intelligence.document_fact__current"
-    },
-    "intelligence.document_fact_outcome": {
-      "table_name": "intelligence.document_fact_outcome",
-      "physical_format": "Parquet",
-      "serving_role": "Canonical",
-      "current_row_predicate": null,
-      "current_row_latest": {
-        "key": [
-          "sha256",
-          "extractor_version"
-        ],
-        "newest_first": [
-          "run_id"
-        ],
-        "removal_column": null,
-        "keep_ties": false
-      },
-      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY sha256, extractor_version ORDER BY run_id DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1",
-      "row_versions": {
-        "kind": "latest_per_key"
-      },
-      "columns": [
-        {
-          "name": "sha256",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "extractor_version",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "text_extractor_version",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "fact_counts_json",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "unsolved_pages_json",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "dropped_json",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "model_calls",
-          "logical_type": "int",
-          "required": true
-        },
-        {
-          "name": "elapsed_ms",
-          "logical_type": "long",
-          "required": true
-        },
-        {
-          "name": "extracted_at_utc",
-          "logical_type": "timestamp",
-          "required": true
-        },
-        {
-          "name": "run_id",
-          "logical_type": "string",
-          "required": true
-        }
-      ],
-      "partition_spec": [],
-      "sort_order": [
-        "sha256",
-        "extractor_version"
-      ],
-      "write_distribution": "hash",
-      "quality_gates": [
-        "append_only",
-        "one current row per (sha256, extractor_version); a document read again appends its newer run",
-        "appended after the run's facts, so an outcome never names facts that are missing"
-      ],
-      "load": {
-        "unit": "run",
-        "column": "run_id"
-      },
-      "current_table": "intelligence.document_fact_outcome__current"
     },
     "gold.industrial_complex_document_fact": {
       "table_name": "gold.industrial_complex_document_fact",

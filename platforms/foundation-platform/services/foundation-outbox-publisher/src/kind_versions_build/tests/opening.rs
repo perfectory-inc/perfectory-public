@@ -27,7 +27,7 @@ impl TableMetadataSource for AnyTable {
     ) -> Result<Option<Value>, LakehouseError> {
         let pins: BTreeMap<&str, &str> = KIND_BUILDS
             .iter()
-            .filter(|kind| [kind.table, kind.replaced].contains(&table.as_str()))
+            .filter(|kind| kind.table == table.as_str())
             .filter_map(|kind| kind.inputs().ok())
             .flatten()
             .map(|input| (input, "7"))

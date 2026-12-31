@@ -526,8 +526,8 @@ async fn a_file_that_is_not_the_tables_is_refused_before_anything_is_written() -
 #[tokio::test(flavor = "multi_thread")]
 async fn a_partitioned_file_is_one_partition_or_refused() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
-    let contract = contract("gold.parcel_panel")?;
-    assert_eq!(contract.partition_spec, ["source_snapshot_id"]);
+    let contract = contract("silver.unit_official_price")?;
+    assert_eq!(contract.partition_spec, ["vintage"]);
     let catalog = catalog_with(&root.path().join("warehouse"), contract).await?;
     let committer = LakehouseDataCommitter::new(Arc::clone(&catalog));
     let stage = DuckDbParquetStage::open(&root.path().join("stage"))?;
@@ -538,8 +538,9 @@ async fn a_partitioned_file_is_one_partition_or_refused() -> anyhow::Result<()> 
             .iter()
             .map(|column| match (column.name, column.logical_type) {
                 ("pnu", _) => "'99999' || lpad(CAST(i AS VARCHAR), 14, '0') AS pnu".to_owned(),
-                ("source_snapshot_id", _) => format!("'{partition}' AS source_snapshot_id"),
+                ("vintage", _) => format!("'{partition}' AS vintage"),
                 (name, "long") => format!("CAST(i % 97 AS BIGINT) AS {name}"),
+                (name, "timestamp") => format!("to_timestamp(4070908800) AS {name}"),
                 (name, _) => format!("'{name}-' || CAST(i % 7 AS VARCHAR) AS {name}"),
             })
             .collect::<Vec<_>>()
@@ -570,8 +571,8 @@ async fn a_partitioned_file_is_one_partition_or_refused() -> anyhow::Result<()> 
         &shape,
         &format!(
             "({}) UNION ALL ({})",
-            rows("snap-a", 0, 5),
-            rows("snap-b", 5, 5)
+            rows("209901", 0, 5),
+            rows("209902", 5, 5)
         ),
         "mixed",
     )?;
@@ -585,8 +586,8 @@ async fn a_partitioned_file_is_one_partition_or_refused() -> anyhow::Result<()> 
     assert!(message.contains("is not one partition"), "{message}");
 
     let files = vec![
-        stage.write(&shape, &rows("snap-a", 0, 1000), "batch-a")?,
-        stage.write(&shape, &rows("snap-b", 1000, 500), "batch-b")?,
+        stage.write(&shape, &rows("209901", 0, 1000), "batch-a")?,
+        stage.write(&shape, &rows("209902", 1000, 500), "batch-b")?,
     ];
     let (snapshot, _, added) = appended(append(files, "two-partitions").await?)?;
     assert_eq!(added, 1500);
