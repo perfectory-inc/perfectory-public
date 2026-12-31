@@ -1,6 +1,5 @@
 """The quarter-hourly edge probe from outside Cloudflare (coordinator 2026-12-19, edge-probe.tf), and every few minutes
-what a person opens, every web app's sign-in and the member site's screens (walk.py), and the members' API reads of the
-sign-up (event {"sign_in": true}, contract edge_probe.sign_in).
+the ways a person comes in (walk.py), and the members' API reads of the sign-up (event {"sign_in": true}, contract edge_probe.sign_in).
 
 What it watches is config/public-services.v1.json, generated from the contracts (scripts/catalog/declared_definitions.py
 `public_services`): every public service of the platform with its one health declaration. No service is named here.
@@ -23,7 +22,6 @@ import importlib.util
 import datetime
 import functools
 import json
-import math
 import os
 import pathlib
 import tempfile
@@ -34,7 +32,7 @@ import urllib.request
 
 import boto3
 
-from walk import walk
+from walk import JOURNEYS, TILE_ZOOM, tile_at, walk
 
 ROOT = pathlib.Path(__file__).resolve().parent
 GATE_SAMPLE_PREFIX = "control/by-pnu-gate-sample/"
@@ -47,14 +45,14 @@ TOWNS_A_RUN = 3
 # Codes one /v1/regions:lookup takes, and the lot numbers looked for in a town: not every town has a lot 1.
 LOOKUP_CODES = 200
 LOT_NUMBERS = (1, 10, 100, 200, 300)
-TILE_ZOOM = 16
 # The one edition that serves, the header each answer made from it says it in, the addresses that say it, and how long
 # after a switch the copies kept at the edge may still say the one before.
 EDITION = "/v1/parcels/edition"
 EDITION_HEADER = "foundation-parcel-edition"
 SAY_THEIR_EDITION = ("/v1/search", "/v1/places/", "/v1/deals", "/v1/parcels/by-pnu/", "/v1/tiles/")
 SWITCH_SECONDS = 600
-# The metric of what a person opens (contract edge_probe.sign_in, walk.py).
+# The metric of the two sign-ins together (contract edge_probe.sign_in): it goes, with its alarm, once those of each way
+# in, `journey.<name>`, have watched production.
 SIGN_IN = "identity.sign_in"
 LISTINGS = "api_edge.listing_api"
 
@@ -206,12 +204,6 @@ def base_url() -> str:
     return f"https://{enabled_services()[PARCEL_DOCUMENTS]['hostname']}"
 
 
-def tile_at(lat: float, lon: float, zoom: int) -> str:
-    across = 2**zoom
-    y = (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2
-    return f"{zoom}/{int((lon + 180) / 360 * across)}/{int(y * across)}"
-
-
 def open_as_a_visitor(one, town: dict, turn: int, tiles: str) -> bool:
     """One parcel of `town` opened as a visitor does: the number a search says and the number the map's tile holds must
     both end in a document. False when the town has none of the lots looked for. No parcel's number is in a failure."""
@@ -324,19 +316,27 @@ def handler(event, context):
     if (event or {}).get("sign_in"):
         apps = json.loads(boto3.client("ssm").get_parameter(Name=os.environ["SIGN_IN_PARAMETER"])["Parameter"]["Value"])
         services = enabled_services()
-        failures = walk(os.environ["SIGN_IN_ISSUER"], apps, services[LISTINGS]["hostname"],
-                        float(os.environ["SIGN_IN_WITHIN_SECONDS"]))
+        probe = load_probe()
+        walked = walk(os.environ["SIGN_IN_ISSUER"], apps, services[LISTINGS]["hostname"],
+                      float(os.environ["SIGN_IN_WITHIN_SECONDS"]),
+                      probe.load(probe.CONTRACT)[TILE_GATEWAY]["runtime_manifest"]["path"])
+        journeys = {f"journey.{name}": walked.get(name, ["no app to walk: the identity configuration has not written the parameter"])
+                    for name in JOURNEYS}
+        put_services(journeys)
+        for name, found in journeys.items():
+            print(json.dumps({"service": name, "failed": bool(found), "failures": found}, ensure_ascii=False), flush=True)
+        failures = journeys["journey.sign_in"] + journeys["journey.staff"]
         put_sign_in(failures)
         print(json.dumps({"service": SIGN_IN, "failed": bool(failures), "failures": failures}, ensure_ascii=False), flush=True)
         # The members' API reads of the sign-up (contract edge_probe.sign_in.services) by their declared health, on the
         # services' own metrics and alarms.
         wanted = set(filter(None, os.environ.get("SIGN_IN_SERVICES", "").split(",")))
-        results = probe_services(load_probe(), {name: service for name, service in services.items() if name in wanted}, {})
+        results = probe_services(probe, {name: service for name, service in services.items() if name in wanted}, {})
         put_services(results)
         for name, service_failures in sorted(results.items()):
             print(json.dumps({"service": name, "failed": bool(service_failures), "failures": service_failures},
                              ensure_ascii=False), flush=True)
-        return {"failed": ([SIGN_IN] if failures else []) + sorted(name for name, found in results.items() if found)}
+        return {"failed": [name for name, found in {**journeys, SIGN_IN: failures, **results}.items() if found]}
     probe = load_probe()
     with tempfile.TemporaryDirectory(prefix="edge-probe-") as directory:
         samples = fetch_samples(context.aws_request_id, pathlib.Path(directory))

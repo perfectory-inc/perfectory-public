@@ -1,15 +1,18 @@
-"""What a person opens, walked with reads alone: every web app's sign-in up to its login page, then a member site's
-screens as someone who never signed in. The edge probe walks it every few minutes (handler.py), and e2e/run.sh walks it
-over the images a release ships, so what to open, and what says that it opened, is written here alone:
+"""The ways a person comes in, walked with reads alone and by the addresses they use: looking around (the map, its tile, a
+search, a parcel, a listing and its photo), a member's sign-in up to the page that asks for the password, and the staff
+door up to its login page. The edge probe walks them every few minutes (handler.py), and e2e/run.sh walks them over the
+images a release ships, so what to open, and what says that it opened, is written here alone:
 
-    python walk.py <issuer host> <{app: {client_id, redirect_uri, login}}> <API host>
+    python walk.py <issuer host> <{app: {client_id, redirect_uri, login}}> <API host> [<path of the tiles' manifest>]
 
 Not e2e's own steps: they need a browser, which would be an image for this one Lambda. So a screen that is served whole
 and then breaks in the browser is not seen here."""
 
 from __future__ import annotations
 
+import html
 import json
+import math
 import re
 import sys
 import time
@@ -24,6 +27,13 @@ MAX_REDIRECTS = 5
 # The words of every screen travel in its scripts: only what is outside them is on the screen.
 SCRIPT = re.compile(r"<script\b.*?</script>", re.DOTALL)
 CODE = re.compile(r'"(/_next/static/[^"]+\.js)"')
+REDIRECTS = (301, 302, 303, 307, 308)
+TILE_ZOOM = 16
+# The smallest display size of a listing's photo (config/r2-connections.contract.json parcel_media): its original is not served.
+PHOTO = "/media/sized/width=400,fit=scale-down,format=webp,metadata=none/"
+# Cloudflare Access, the door before every staff app: its own callback is no app to open.
+ACCESS = ".cloudflareaccess.com"
+JOURNEYS = ("browse", "sign_in", "staff")
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -56,7 +66,7 @@ def opened(get, url: str, shows: str) -> tuple[str | None, str]:
     status, location, body = get(url)
     for _ in range(MAX_REDIRECTS):
         there = urllib.parse.urljoin(url, location or "")
-        if status not in (301, 302, 303, 307, 308) or urllib.parse.urlsplit(there).hostname != host:
+        if status not in REDIRECTS or urllib.parse.urlsplit(there).hostname != host:
             break
         url = there
         status, location, body = get(url)
@@ -91,6 +101,13 @@ def sign_in(issuer: str, app: dict, within: float, opener=None, clock=time.monot
         if status not in (302, 303) or not (location or "").startswith(f"https://{issuer}/oauth/v2/authorize?"):
             return [f"POST {button} answered {status}, not a redirect to the issuer's authorize"]
         authorize = location
+    failures = login_page(issuer, authorize, get, site)
+    elapsed = clock() - started
+    return failures or ([f"the login page took {elapsed:.1f} s, over {within:g} s"] if elapsed > within else [])
+
+
+def login_page(issuer: str, authorize: str, get, site: str | None = None) -> list[str]:
+    """`authorize` into the login page it sends a browser to: the member site's own, or the issuer's."""
     status, location, _ = get(authorize)
     if status not in (302, 303) or "authRequest=" not in (location or ""):
         return [f"authorize answered {status}, not a redirect into the login page"]
@@ -102,29 +119,82 @@ def sign_in(issuer: str, app: dict, within: float, opener=None, clock=time.monot
     # The product's page asks for the password only when the members' API takes the request; when not, it says so in a
     # page of 200.
     failure, _ = opened(get, login, 'name="password"' if site else "")
-    if failure:
-        return [failure]
-    elapsed = clock() - started
-    return [f"the login page took {elapsed:.1f} s, over {within:g} s"] if elapsed > within else []
+    return [failure] if failure else []
 
 
-def screens(site: str, api: str, get) -> list[str]:
-    """The first screen and the code it runs, a public listing and its parcel. Their failures."""
+def staff_door(issuer: str, app: dict, get) -> list[str]:
+    """A staff app opened at its own address: the page before it must hold the button of the issuer's sign-in, and the
+    button must reach the login page."""
+    url = urllib.parse.urljoin(app["redirect_uri"], "/")
+    status, location, page = get(url)
+    if status in REDIRECTS and location:
+        url = urllib.parse.urljoin(url, location)
+        status, _, page = get(url)
+    button = re.search(rf'href="(https://{re.escape(issuer)}/oauth/v2/authorize\?[^"]+)"', page)
+    if status != 200 or not button:
+        return [f"GET {url.partition('?')[0]} answered {status or page} without the button of the issuer's sign-in"]
+    return login_page(issuer, html.unescape(button[1]), get)
+
+
+def tile_at(lat: float, lon: float, zoom: int) -> str:
+    across = 2**zoom
+    y = (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2
+    return f"{zoom}/{int((lon + 180) / 360 * across)}/{int(y * across)}"
+
+
+def land(api: str, manifest: str, address: str, get) -> list[str]:
+    """The parcel a search for `address` finds: its place, its document, and the map's tile that must hold it."""
+    said = ""
+
+    def read(path: str) -> str:
+        nonlocal said
+        said = f"GET https://{api}{path} answered"
+        status, _, body = get(f"https://{api}{path}")
+        if status != 200:
+            raise LookupError(f"{status or body}, not 200")
+        return body
+
+    try:
+        tiles = json.loads(read(manifest))["publication_units"]["parcels"]["source"]["tiles_url_template"]
+        lots = json.loads(read(f"/v1/search?q={urllib.parse.quote(address)}"))["lots"]
+        if not lots:
+            raise LookupError("200 without a lot")
+        place = json.loads(read(f"/v1/places/{lots[0]['place_id']}"))
+        read(f"/v1/parcels/by-pnu/{place['current_code']}")
+        tile = read(urllib.parse.urlsplit(tiles).path.replace("{z}/{x}/{y}", tile_at(place["lat"], place["lon"], TILE_ZOOM)))
+        # A map drawn before a town's code changed holds the number the parcel had.
+        if not any(number and number in tile for number in (place["current_code"], *(was["code"] for was in place["history"]))):
+            raise LookupError("200 without the parcel on it")
+    except KeyError as error:
+        return [f"{said} 200 without {error}"]
+    except (LookupError, ValueError) as error:
+        return [f"{said} {error}"]
+    return []
+
+
+def browse(site: str, api: str, manifest: str | None, get) -> list[str]:
+    """The first screen and the code it runs, then the listing the list says first, its parcel and a photo. Their
+    failures. Without `manifest` nothing is asked of the map's data and the photos, which a stack of e2e does not have."""
     first, page = opened(get, f"{site}/", "매물")
     failures = [first]
     if code := CODE.search(page):
         failures.append(opened(get, f"{site}{code[1]}", "")[0])
     elif not first:
         failures.append(f"GET {site}/ answered 200 without the code it runs")
-    listings = f"https://{api}/v1/listings?limit=1"
+    listings = f"https://{api}/v1/listings"
     status, _, body = get(listings)
     try:
-        listing = json.loads(body)["items"][0]["listing"] if status == 200 else None
+        items = json.loads(body)["items"] if status == 200 else []
     except (ValueError, LookupError):
-        listing = None
-    if listing is None:
+        items = []
+    if not items:
         failures.append(f"GET {listings} answered {status or body} with no listing to open")
     else:
+        listing = items[0]["listing"]
+        if manifest:
+            failures.extend(land(api, manifest, items[0].get("address") or "", get))
+            photo = next((key for item in items for key in item["listing"].get("photos") or () if "/listing-photo/" in key), None)
+            failures.append(opened(get, f"https://{api}{PHOTO}{photo}", "")[0] if photo else None)
         # The server reads the listing for the page's name: the page of one it could not read has the site's.
         failures.append(opened(get, f"{site}/listings/{listing['listing_id']}", " — 공짱</title>")[0])
         # The browser reads the parcel: here only that its address opens the map.
@@ -132,22 +202,26 @@ def screens(site: str, api: str, get) -> list[str]:
     return [failure for failure in failures if failure]
 
 
-def walk(issuer: str, apps: dict[str, dict], api: str, within: float, sign_in=sign_in, screens=screens) -> list[str]:
-    """Every web app's sign-in (`apps`, identity-zitadel output sign_in_probe: name -> client id, redirect and login
-    page) and every member site's screens, each failure named by its app; none to walk is a failure, as the parameter
-    before the identity configuration wrote it."""
-    if not apps:
-        return ["no web app to walk: the identity configuration has not written the parameter"]
-    failures = []
+def walk(issuer: str, apps: dict[str, dict], api: str, within: float, manifest: str | None = None) -> dict[str, list[str]]:
+    """{the way in: its failures, each named by its app} of every web app (`apps`, identity-zitadel output sign_in_probe:
+    name -> client id, redirect and login page). A way in no app of `apps` has is left out."""
+    get, found = getter(within), {}
     for name, app in sorted(apps.items()):
-        found = sign_in(issuer, app, within)
+        ways = {}
         if site := member_site(issuer, app):
-            found = found + screens(site, api, getter(within))
-        failures.extend(f"{name}: {failure}" for failure in found)
-    return failures
+            ways["sign_in"] = sign_in(issuer, app, within)
+            ways["browse"] = browse(site, api, manifest, get)
+        else:
+            ways["staff"] = sign_in(issuer, app, within)
+            if not urllib.parse.urlsplit(app["redirect_uri"]).hostname.endswith(ACCESS):
+                ways["staff"] += staff_door(issuer, app, get)
+        for way, failures in ways.items():
+            found.setdefault(way, []).extend(f"{name}: {failure}" for failure in failures)
+    return found
 
 
 if __name__ == "__main__":
-    broken = walk(sys.argv[1], json.loads(sys.argv[2]), sys.argv[3], within=30)
-    print("\n".join(broken) or "every screen opened")
-    sys.exit(1 if broken else 0)
+    walked = walk(sys.argv[1], json.loads(sys.argv[2]), sys.argv[3], 30, *sys.argv[4:])
+    for way, broken in walked.items():
+        print(way, "\n  ".join(["failed:", *broken] if broken else ["opened"]))
+    sys.exit(1 if any(walked.values()) or not walked else 0)

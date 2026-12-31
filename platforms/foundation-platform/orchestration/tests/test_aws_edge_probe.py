@@ -9,6 +9,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import sys
 import tempfile
 import types
@@ -449,49 +450,83 @@ class TheSignIn(unittest.TestCase):
         opener = SignInOpener({self.AUTHORIZE: (302, "/ui/v2/login/login?authRequest=V2_1"), self.LOGIN: (200, None)})
         self.assertEqual(walk.sign_in(self.ISSUER, staff, 10, opener=opener), [])
 
-    def screens(self, **broken):
-        """What `screens` finds on a member site that serves all it opens but for `broken`."""
-        listing = {"listing_id": "01", "parcels": [{"place_id": "p", "pnu": "9999910101100010000"}]}
-        answers = {"api": (200, None, json.dumps({"items": [{"listing": listing}]})), "code": (200, None),
-                   "listing": (200, None, "<title>공장 매매 1억 원 — 공짱</title>"), "parcel": (200, None, "<nav>매물</nav>"),
-                   "first": (200, None, '<nav>매물</nav><script src="/_next/static/chunks/a.js"></script>'), **broken}
-        at = {"api": "https://api.example.invalid/v1/listings?limit=1", "code": f"{self.SITE}/_next/static/chunks/a.js",
-              "listing": f"{self.SITE}/listings/01", "parcel": f"{self.SITE}/listings?p=parcel:9999910101100010000.summary",
-              "first": f"{self.SITE}/listings"}
-        opener = SignInOpener({**{at[name]: answers[name] for name in at}, f"{self.SITE}/": (307, "/listings")})
-        return walk.screens(self.SITE, "api.example.invalid", walk.getter(10, opener))
+    PNU = "9999910101100010000"
+    API = "https://api.example.invalid"
+    TILES = "/v1/tiles/parcels-1"
 
-    def test_a_visitor_s_screens_fail_by_their_address_and_what_they_answered(self):
-        self.assertEqual(self.screens(), [])
+    def browse(self, data="/manifest", **broken):
+        """What `browse` finds on a member site and an API that serve all it opens but for `broken`."""
+        photo = "media/listing-photo/sha256/aa.png"
+        items = [{"address": "T 1", "listing": {"listing_id": "01", "parcels": [{"place_id": "p", "pnu": self.PNU}]}},
+                 {"address": "T 2", "listing": {"listing_id": "02", "parcels": [], "photos": ["media/display/sha256/bb.png", photo]}}]
+        place = {"lat": 36.123, "lon": 127.123, "current_code": self.PNU, "history": [{"code": "9999920100100010000"}]}
+        served = {"code": (f"{self.SITE}/_next/static/chunks/a.js", (200, None)),
+                  "listing": (f"{self.SITE}/listings/01", (200, None, "<title>공장 매매 1억 원 — 공짱</title>")),
+                  "parcel": (f"{self.SITE}/listings?p=parcel:{self.PNU}.summary", (200, None, "<nav>매물</nav>")),
+                  "first": (f"{self.SITE}/listings", (200, None, '<nav>매물</nav><script src="/_next/static/chunks/a.js"></script>')),
+                  "root": (f"{self.SITE}/", (307, "/listings")),
+                  "list": (f"{self.API}/v1/listings", (200, None, json.dumps({"items": items}))),
+                  "manifest": (f"{self.API}/manifest", (200, None, json.dumps({"publication_units": {"parcels": {
+                      "source": {"tiles_url_template": f"{self.API}{self.TILES}/{{z}}/{{x}}/{{y}}"}}}}))),
+                  "search": (f"{self.API}/v1/search?q=T%201", (200, None, '{"lots": [{"place_id": "p"}]}')),
+                  "place": (f"{self.API}/v1/places/p", (200, None, json.dumps(place))),
+                  "document": (f"{self.API}/v1/parcels/by-pnu/{self.PNU}", (200, None)),
+                  "tile": (f"{self.API}{self.TILES}/{walk.tile_at(36.123, 127.123, walk.TILE_ZOOM)}", (200, None, f"mvt {self.PNU}")),
+                  "photo": (f"{self.API}{walk.PHOTO}{photo}", (200, None))}
+        self.opener = SignInOpener({at: broken.get(name, answer) for name, (at, answer) in served.items()})
+        return walk.browse(self.SITE, "api.example.invalid", data, walk.getter(10, self.opener))
+
+    def test_a_visitor_s_way_fails_by_its_address_and_what_it_answered(self):
+        self.assertEqual(self.browse(), [])
+        self.assertEqual(self.browse(tile=(200, None, "mvt 9999920100100010000")), [], "the number the parcel had")
         for name, page, why in (
-                ("first", (500, None), "/listings answered 500, not 200"),
-                ("first", (200, None, '<script src="/_next/static/chunks/a.js">매물</script>'), "/listings answered 200 without '매물'"),
-                ("first", (200, None, "<nav>매물</nav>"), "/ answered 200 without the code it runs"),
-                ("code", (404, None), "/_next/static/chunks/a.js answered 404, not 200"),
-                ("listing", (200, None, "<title>공짱 — 산업용 부동산 정보</title>"), "/listings/01 answered 200 without ' — 공짱</title>'"),
-                ("parcel", (502, None), "/listings?p=parcel:9999910101100010000.summary answered 502, not 200")):
+                ("first", (500, None), f"{self.SITE}/listings answered 500, not 200"),
+                ("first", (200, None, '<script src="/_next/static/chunks/a.js">매물</script>'), f"{self.SITE}/listings answered 200 without '매물'"),
+                ("first", (200, None, "<nav>매물</nav>"), f"{self.SITE}/ answered 200 without the code it runs"),
+                ("code", (404, None), f"{self.SITE}/_next/static/chunks/a.js answered 404, not 200"),
+                ("listing", (200, None, "<title>공짱 — 산업용 부동산 정보</title>"), f"{self.SITE}/listings/01 answered 200 without ' — 공짱</title>'"),
+                ("parcel", (502, None), f"{self.SITE}/listings?p=parcel:{self.PNU}.summary answered 502, not 200"),
+                ("manifest", (200, None, "{}"), f"{self.API}/manifest answered 200 without 'publication_units'"),
+                ("search", (503, None), f"{self.API}/v1/search?q=T%201 answered 503, not 200"),
+                ("search", (200, None, '{"lots": []}'), f"{self.API}/v1/search?q=T%201 answered 200 without a lot"),
+                ("place", (404, None), f"{self.API}/v1/places/p answered 404, not 200"),
+                ("document", (404, None), f"{self.API}/v1/parcels/by-pnu/{self.PNU} answered 404, not 200"),
+                ("tile", (200, None, "mvt"), f"{self.API}{self.TILES}/{walk.tile_at(36.123, 127.123, 16)} answered 200 without the parcel on it"),
+                ("photo", (404, None), f"{self.API}{walk.PHOTO}media/listing-photo/sha256/aa.png answered 404, not 200")):
             with self.subTest(name, why=why):
-                self.assertEqual(self.screens(**{name: page}), [f"GET {self.SITE}{why}"])
+                self.assertEqual(self.browse(**{name: page}), [f"GET {why}"])
         for answer in ((503, None), (200, None, '{"items": []}'), (200, None, "<html>")):
-            self.assertEqual(len(self.screens(api=answer)), 1, "no listing to open is a failure, not a pass")
+            self.assertEqual(len(self.browse(list=answer)), 1, "no listing to open is a failure, not a pass")
 
-    def test_every_web_app_is_walked_and_a_failure_names_its_app(self):
-        walked, looked = [], []
+    def test_a_stack_without_the_map_s_data_is_walked_by_its_screens_alone(self):
+        self.assertEqual(self.browse(data=None), [])
+        self.assertEqual([url for url in self.opener.opened if url.startswith(self.API)], [f"{self.API}/v1/listings"])
 
-        def sign_in(issuer, app, within):
-            walked.append(app["client_id"])
-            return ["GET /login answered 502, not 200"] if app["client_id"] == "2" else []
+    def test_the_staff_door_is_walked_through_the_button_before_it(self):
+        console, access = "https://console.example.invalid", f"https://team{walk.ACCESS}/cdn-cgi/access/login"
+        app = {"client_id": "1", "redirect_uri": f"{console}/auth/callback"}
+        button = f'<a href="{self.AUTHORIZE}?client_id=2&amp;state=s">'
+        served = {f"{console}/": (302, f"{access}?meta=long"), access: (200, None, button),
+                  self.AUTHORIZE: (302, "/ui/v2/login/login?authRequest=V2_1"), self.LOGIN: (200, None)}
+        opener = SignInOpener(served)
+        self.assertEqual(walk.staff_door(self.ISSUER, app, walk.getter(10, opener)), [])
+        self.assertEqual(opener.opened[2:], [f"{self.AUTHORIZE}?client_id=2&state=s", self.LOGIN])
+        for broken, why in (({access: (200, None, "<p>no way in</p>")}, f"GET {access} answered 200 without the button of the issuer's sign-in"),
+                            ({f"{console}/": (502, None)}, f"GET {console}/ answered 502 without the button of the issuer's sign-in"),
+                            ({self.LOGIN: (500, None)}, f"GET {self.LOGIN.split('?')[0]} answered 500, not 200")):
+            self.assertEqual(walk.staff_door(self.ISSUER, app, walk.getter(10, SignInOpener({**served, **broken}))), [why])
 
-        def screens(site, api, get):
-            looked.append((site, api))
-            return ["GET / answered 500, not 200"]
-
-        apps = {"gongzzang": {"client_id": "2", "login": self.SITE}, "dawneer": {"client_id": "1"}, "access": {"client_id": "3"}}
-        self.assertEqual(walk.walk(self.ISSUER, apps, "api", 10, sign_in=sign_in, screens=screens),
-                         ["gongzzang: GET /login answered 502, not 200", "gongzzang: GET / answered 500, not 200"])
-        self.assertEqual((sorted(walked), looked), (["1", "2", "3"], [(self.SITE, "api")]))
-        self.assertEqual(len(walk.walk(self.ISSUER, {}, "api", 10)), 1,
-                         "the parameter before the identity configuration wrote it walks nothing: a failure")
+    def test_every_web_app_is_walked_on_its_way_in_and_a_failure_names_its_app(self):
+        apps = {"gongzzang": {"client_id": "2", "login": self.SITE},
+                "dawneer": {"client_id": "1", "redirect_uri": "https://console.example.invalid/auth/callback"},
+                "access": {"client_id": "3", "redirect_uri": f"https://team{walk.ACCESS}/callback"}}
+        with mock.patch.object(walk, "sign_in", side_effect=lambda _issuer, app, _within: ["slow"] if app["client_id"] != "1" else []), \
+                mock.patch.object(walk, "browse", return_value=["no map"]) as browse, \
+                mock.patch.object(walk, "staff_door", return_value=["no button"]) as door:
+            self.assertEqual(walk.walk(self.ISSUER, apps, "api", 10, "/manifest"),
+                             {"staff": ["access: slow", "dawneer: no button"], "sign_in": ["gongzzang: slow"], "browse": ["gongzzang: no map"]})
+        self.assertEqual(browse.call_args.args[:3], (self.SITE, "api", "/manifest"))
+        door.assert_called_once()
 
     def test_the_sign_in_run_reads_the_members_api_onto_its_own_metric(self):
         services = {"api_edge.listing_api": {"hostname": "api.example.invalid"},
@@ -508,19 +543,22 @@ class TheSignIn(unittest.TestCase):
                                           "SIGN_IN_WITHIN_SECONDS": "10", "SIGN_IN_SERVICES": "api_edge.member_api"}), \
                 mock.patch.object(handler.boto3, "client", create=True, side_effect=lambda name: ssm if name == "ssm" else cloudwatch), \
                 mock.patch.object(handler, "enabled_services", return_value=services), \
-                mock.patch.object(handler, "load_probe"), \
+                mock.patch.object(handler, "load_probe", return_value=TileProbe({})), \
                 mock.patch.object(handler, "probe_services",
                                   side_effect=lambda _probe, wanted, _samples: probed.update(wanted) or {"api_edge.member_api": []}):
             answer = handler.handler({"sign_in": True}, None)
-        said = json.loads(log.getvalue().splitlines()[0])
-        self.assertTrue(said["failed"])
-        for address in ("/login", "/"):
-            self.assertIn(f"gongzzang: GET {self.SITE}{address} answered 500, not 200", said["failures"])
+        said = {line["service"]: line["failures"] for line in map(json.loads, log.getvalue().splitlines())}
+        self.assertEqual(said["journey.sign_in"], [f"gongzzang: GET {self.SITE}/login answered 500, not 200"])
+        self.assertIn(f"gongzzang: GET {self.SITE}/ answered 500, not 200", said["journey.browse"])
+        self.assertEqual(len(said["journey.staff"]), 1, "no staff app in the parameter: a way in nobody walked is a failure")
+        self.assertEqual(said["identity.sign_in"], said["journey.sign_in"] + said["journey.staff"])
         self.assertEqual(sorted(probed), ["api_edge.member_api"], "only the services the contract names")
-        self.assertEqual(answer, {"failed": ["identity.sign_in"]})
-        data = [call.kwargs["MetricData"] for call in cloudwatch.put_metric_data.call_args_list]
-        self.assertEqual(data[1], [{"MetricName": "ServiceFailed", "Dimensions": [{"Name": "Service", "Value": "api_edge.member_api"}],
-                                    "Value": 0.0}], "no ServicesProbed: the quarter-hourly heartbeat stays its own")
+        self.assertEqual(answer, {"failed": ["journey.browse", "journey.sign_in", "journey.staff", "identity.sign_in"]})
+        data = [(one["MetricName"], one["Dimensions"][0]["Value"], one["Value"]) for call in cloudwatch.put_metric_data.call_args_list
+                for one in call.kwargs["MetricData"]]
+        self.assertEqual(data, [("ServiceFailed", name, value) for name, value in (
+            ("journey.browse", 1.0), ("journey.sign_in", 1.0), ("journey.staff", 1.0), ("identity.sign_in", 1.0),
+            ("api_edge.member_api", 0.0))], "no ServicesProbed: the quarter-hourly heartbeat stays its own")
 
     def test_the_sign_in_run_puts_its_own_metric_alone(self):
         cloudwatch = mock.Mock()
@@ -537,6 +575,9 @@ class TheSignIn(unittest.TestCase):
         alarm = text.split('resource "aws_cloudwatch_metric_alarm" "edge_probe_sign_in"', 1)[1].split("\n}\n", 1)[0]
         self.assertIn('dimensions          = { Service = "identity.sign_in" }', alarm)
         self.assertIn('treat_missing_data  = "breaching"', alarm)
+        journeys = text.split('resource "aws_cloudwatch_metric_alarm" "edge_probe_journey"', 1)[1].split("\n}\n", 1)[0]
+        self.assertEqual(set(re.findall(r'^    (\w+) += "', journeys, re.MULTILINE)), set(walk.JOURNEYS))
+        self.assertIn('treat_missing_data  = "breaching"', journeys)
         self.assertIn('actions   = ["ssm:GetParameter"]', text)
         config = (STACK / "identity-config.tf").read_text(encoding="utf-8")
         self.assertIn("tofu output -json sign_in_probe > /results/sign_in_probe.json", config)
