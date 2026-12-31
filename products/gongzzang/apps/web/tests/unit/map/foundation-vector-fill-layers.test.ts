@@ -39,10 +39,14 @@ function complexUnit() {
     active_release_id: "0196e7e0-3c20-7000-8000-000000000072",
     canonical_iceberg_snapshot_id: "841361364657368625",
     source: {
-      kind: "dynamic_postgis",
-      martin_source_id: "complex",
-      tiles_url_template: `${MARTIN_BASE}/complex/{z}/{x}/{y}`,
-      cache_policy: "no_store",
+      kind: "static_pmtiles",
+      martin_source_id: "complex-0196e7e0-3c20-7000-8000-000000000072",
+      tiles_url_template: `${MARTIN_BASE}/complex-0196e7e0-3c20-7000-8000-000000000072/{z}/{x}/{y}`,
+      pmtiles_object_key:
+        "gold/vector-tiles/releases/0196e7e0-3c20-7000-8000-000000000072/complex-0196e7e0-3c20-7000-8000-000000000072.pmtiles",
+      pmtiles_file_asset_id: "0196e7e0-3c20-7000-8000-000000000063",
+      pmtiles_sha256: "a".repeat(64),
+      pmtiles_bytes: 123,
     },
     layers: {
       complex: {
@@ -69,10 +73,14 @@ function parcelsUnit() {
     active_release_id: "0196e7e0-3c20-7000-8000-000000000062",
     canonical_iceberg_snapshot_id: "70000000000000001",
     source: {
-      kind: "dynamic_postgis",
-      martin_source_id: "parcels",
-      tiles_url_template: `${MARTIN_BASE}/parcels/{z}/{x}/{y}`,
-      cache_policy: "no_store",
+      kind: "static_pmtiles",
+      martin_source_id: "parcels-0196e7e0-3c20-7000-8000-000000000062",
+      tiles_url_template: `${MARTIN_BASE}/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}`,
+      pmtiles_object_key:
+        "gold/vector-tiles/releases/0196e7e0-3c20-7000-8000-000000000062/parcels-0196e7e0-3c20-7000-8000-000000000062.pmtiles",
+      pmtiles_file_asset_id: "0196e7e0-3c20-7000-8000-000000000063",
+      pmtiles_sha256: "a".repeat(64),
+      pmtiles_bytes: 123,
     },
     layers: {
       parcels: {
@@ -188,7 +196,7 @@ describe("Foundation vector fill layers", () => {
     // outside 6..16; its layers are drawn past it from the overzoomed z16 tile.
     expect(mb.sources.get("complex")).toEqual({
       type: "vector",
-      tiles: [`${MARTIN_BASE}/complex/{z}/{x}/{y}`],
+      tiles: [`${MARTIN_BASE}/complex-0196e7e0-3c20-7000-8000-000000000072/{z}/{x}/{y}`],
       minzoom: 14,
       maxzoom: 16,
       promoteId: "complex_id",
@@ -358,22 +366,6 @@ describe("Foundation polygon layer setup", () => {
     });
   });
 
-  it("refuses a zoning unit served from a dynamic source, which it has no Martin id for", () => {
-    const unit = zoningUnit();
-    const dynamic = runtimeManifest({
-      zoning: {
-        ...unit,
-        source: {
-          kind: "dynamic_postgis",
-          martin_source_id: "zoning",
-          tiles_url_template: `${MARTIN_BASE}/zoning/{z}/{x}/{y}`,
-          cache_policy: "no_store",
-        },
-      },
-    });
-    expect(() => validateFoundationVectorManifest(dynamic)).toThrow(/Martin source id drift/);
-  });
-
   it("leaves the rest of the map intact when nothing has promoted the complex unit", () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
     const mb = fakeMapbox();
@@ -409,8 +401,10 @@ describe("Foundation polygon layer setup", () => {
         active_release_id: "0196e7e0-3c20-7000-8000-000000000066",
         source: {
           ...parcelsUnit().source,
-          martin_source_id: "anchors",
-          tiles_url_template: `${MARTIN_BASE}/anchors/{z}/{x}/{y}`,
+          martin_source_id: "anchors-0196e7e0-3c20-7000-8000-000000000066",
+          tiles_url_template: `${MARTIN_BASE}/anchors-0196e7e0-3c20-7000-8000-000000000066/{z}/{x}/{y}`,
+          pmtiles_object_key:
+            "gold/vector-tiles/releases/0196e7e0-3c20-7000-8000-000000000066/anchors-0196e7e0-3c20-7000-8000-000000000066.pmtiles",
         },
         layers: { anchors: { ...parcelsUnit().layers.parcels, source_layer: "anchors" } },
       },

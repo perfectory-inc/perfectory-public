@@ -103,28 +103,6 @@ const RuntimeTileLayerSchema = contract<Contract["VectorTileRuntimeLayerResponse
     }),
 );
 
-const DynamicPostgisSourceSchema = contract<
-  Extract<Contract["VectorTileRuntimeSourceResponse"], { kind: "dynamic_postgis" }>
->()(
-  z
-    .object({
-      kind: z.literal("dynamic_postgis"),
-      martin_source_id: martinIdentifierSchema,
-      tiles_url_template: runtimeTilesUrlTemplateSchema,
-      cache_policy: z.literal("no_store"),
-    })
-    .strict()
-    .superRefine((source, ctx) => {
-      if (/[?#]/.test(source.tiles_url_template)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: "dynamic PostGIS tile URLs must not use query/hash cache selectors",
-          path: ["tiles_url_template"],
-        });
-      }
-    }),
-);
-
 const StaticPmtilesSourceSchema = contract<
   Extract<Contract["VectorTileRuntimeSourceResponse"], { kind: "static_pmtiles" }>
 >()(
@@ -158,7 +136,7 @@ const RuntimePublicationUnitSchema = contract<Contract["VectorTilePublicationUni
       serving_generation: safeGenerationSchema,
       active_release_id: uuidSchema,
       canonical_iceberg_snapshot_id: z.string().regex(/^[1-9][0-9]*$/),
-      source: z.discriminatedUnion("kind", [DynamicPostgisSourceSchema, StaticPmtilesSourceSchema]),
+      source: StaticPmtilesSourceSchema,
       layers: z
         .record(z.string().min(1), RuntimeTileLayerSchema)
         .refine((value) => Object.keys(value).length > 0),
@@ -209,9 +187,8 @@ function validateRuntimePublicationUnit(
   unit: z.infer<typeof RuntimePublicationUnitSchema>,
   ctx: z.RefinementCtx,
 ): void {
-  // A static unit's URL names the patch archive the manifest selects, `p<N>`.
-  const patchGeneration =
-    unit.source.kind === "static_pmtiles" ? unit.source.patch_generation : null;
+  // The URL names the patch archive the manifest selects, `p<N>`.
+  const patchGeneration = unit.source.patch_generation;
   const routeSuffix =
     patchGeneration == null
       ? `/${unit.source.martin_source_id}/{z}/{x}/{y}`
@@ -242,7 +219,6 @@ function validateRuntimePublicationUnit(
       sourceLayers.add(layer.source_layer);
     }
   }
-  if (unit.source.kind !== "static_pmtiles") return;
 
   const expectedFilename = `${unitName}-${unit.active_release_id}.pmtiles`;
   const objectFilename = unit.source.pmtiles_object_key.split("/").at(-1);
