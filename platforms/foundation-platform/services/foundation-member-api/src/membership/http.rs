@@ -171,7 +171,7 @@ impl From<Place> for Membership {
     fn from(place: Place) -> Self {
         Self {
             member_id: place.member_id,
-            can: rules::duties(place.organization.kind, place.role).to_vec(),
+            can: place.can,
             organization: place.organization,
             role: place.role,
             joined_at: place.joined_at,
@@ -265,14 +265,15 @@ pub(crate) async fn mine(
     Ok(Json(places.into_iter().map(Membership::from).collect()))
 }
 
-/// `member_id` must represent `organization_id` now.
-async fn represents(
+/// `member_id` must have `duty` in `organization_id` now.
+async fn must(
     reads: &mut PgConnection,
     organization_id: Uuid,
     member_id: Uuid,
+    duty: Duty,
 ) -> Answer<()> {
-    match store::role(reads, organization_id, member_id).await? {
-        Some(Role::Representative) => Ok(()),
+    match store::duties(reads, organization_id, member_id).await? {
+        Some(can) if can.contains(&duty) => Ok(()),
         _ => Err(Reason::NotRepresentative.into()),
     }
 }
@@ -285,16 +286,14 @@ fn email_hint(email: &str) -> Option<String> {
     Some(format!("{}***@{}***.{tld}", first(local)?, first(domain)?))
 }
 
-/// What the representative of an organization of `kind` may make of a member of role `from`.
-fn roles_to_give(kind: Kind, from: Role) -> Vec<RoleToGive> {
-    [Role::Representative, Role::Broker, Role::Assistant]
-        .into_iter()
-        .filter(|to| {
-            rules::has_role(kind, *to) && rules::may_set_role(Role::Representative, from, *to)
-        })
-        .map(|role| RoleToGive {
-            role,
-            can: rules::duties(kind, role).to_vec(),
+/// Those of the organization's `roles` that a member of role `from` may be given.
+fn roles_to_give(roles: &[(Role, Vec<Duty>)], from: Role) -> Vec<RoleToGive> {
+    roles
+        .iter()
+        .filter(|(to, _)| rules::may_set_role(from, *to))
+        .map(|(role, can)| RoleToGive {
+            role: *role,
+            can: can.clone(),
         })
         .collect()
 }
@@ -308,8 +307,9 @@ async fn shown(
     whose: Option<Uuid>,
 ) -> Answer<Vec<OrganizationMember>> {
     let mut reads = state.pool.acquire().await?;
-    represents(&mut reads, organization_id, member_id).await?;
+    must(&mut reads, organization_id, member_id, Duty::Oversee).await?;
     let people = store::people(&mut reads, organization_id, whose).await?;
+    let roles = store::roles(&mut reads, organization_id).await?;
     // Each value is opened with its member's key, a call each: no connection waits with them.
     drop(reads);
     let mut shown = Vec::with_capacity(people.len());
@@ -329,7 +329,7 @@ async fn shown(
         shown.push(OrganizationMember {
             member_id: person.member_id,
             role: person.role,
-            may_be: roles_to_give(person.kind, person.role),
+            may_be: roles_to_give(&roles, person.role),
             joined_at: person.joined_at,
             name,
             contact_hint: contact_hint.as_deref().and_then(email_hint),
@@ -388,7 +388,7 @@ pub(crate) async fn colleagues(
     Path(organization_id): Path<Uuid>,
 ) -> Answer<Json<Vec<Colleague>>> {
     let mut reads = state.pool.acquire().await?;
-    if store::role(&mut reads, organization_id, caller.member_id)
+    if store::duties(&mut reads, organization_id, caller.member_id)
         .await?
         .is_none()
     {
@@ -404,7 +404,7 @@ pub(crate) async fn colleagues(
         member_id: person.member_id,
         name: names.remove(&person.member_id),
         role: person.role,
-        can: rules::duties(person.kind, person.role).to_vec(),
+        can: person.can,
     };
     Ok(Json(people.into_iter().map(colleague).collect()))
 }
@@ -437,12 +437,12 @@ pub(crate) async fn set_role(
     let me = caller.member_id;
     let mut tx = state.pool.begin().await?;
     hold_both(&mut tx, me, member_id).await?;
-    represents(&mut tx, organization_id, me).await?;
+    must(&mut tx, organization_id, me, Duty::ManagePeople).await?;
     let from = store::role(&mut tx, organization_id, member_id)
         .await?
         .filter(|role| *role != Role::Representative)
         .ok_or(Reason::NoSuchMembership)?;
-    if !rules::may_set_role(Role::Representative, from, change.role) {
+    if !rules::may_set_role(from, change.role) {
         return Err(Reason::RoleNotGiven.into());
     }
     let to = Change::Role(change.role);
@@ -475,7 +475,7 @@ pub(crate) async fn end(
     let mut tx = state.pool.begin().await?;
     hold_both(&mut tx, me, member_id).await?;
     if !themself {
-        represents(&mut tx, organization_id, me).await?;
+        must(&mut tx, organization_id, me, Duty::ManagePeople).await?;
     }
     let reason = if themself {
         EndedReason::Resigned
@@ -484,7 +484,7 @@ pub(crate) async fn end(
     };
     store::role(&mut tx, organization_id, member_id)
         .await?
-        .filter(|whose| rules::may_end(Role::Representative, *whose, themself))
+        .filter(|whose| rules::may_end(*whose, themself))
         .ok_or(Reason::NoSuchMembership)?;
     let end = Change::End(reason);
     store::change(&mut tx, organization_id, member_id, end, By::Member(me)).await?;
@@ -500,12 +500,7 @@ async fn code(
     remake: bool,
 ) -> Answer<Json<Invite>> {
     let mut tx = state.pool.begin().await?;
-    represents(&mut tx, organization_id, member_id).await?;
-    // A business has its 대표 alone.
-    organization::store::one(&mut tx, organization_id)
-        .await?
-        .filter(|organization| organization.kind == Kind::Brokerage)
-        .ok_or(Reason::NotRepresentative)?;
+    must(&mut tx, organization_id, member_id, Duty::ManagePeople).await?;
     let invite = state
         .queries
         .invite(&mut tx, organization_id, member_id, remake)

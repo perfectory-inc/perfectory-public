@@ -279,7 +279,7 @@ GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_listing_hold
 GRANT SELECT, UPDATE ON TABLE listing.listing TO foundation_listing_holder;
 GRANT USAGE ON SCHEMA member TO foundation_listing_holder;
 GRANT SELECT ON TABLE member.organization_ending TO foundation_listing_holder;
-GRANT SELECT (organization_id, member_id, role, joined_at) ON TABLE member.membership_current TO foundation_listing_holder;
+GRANT SELECT (organization_id, member_id, kind, role, joined_at) ON TABLE member.membership_current TO foundation_listing_holder;
 GRANT SELECT ON TABLE listing.entrusted TO foundation_listing_holder;
 GRANT SELECT, INSERT ON TABLE listing.validity_notice TO foundation_listing_holder;
 GRANT EXECUTE ON FUNCTION
