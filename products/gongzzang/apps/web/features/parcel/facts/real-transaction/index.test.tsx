@@ -1,6 +1,22 @@
 import { fireEvent, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PNU, renderFound } from "@/tests/parcel-panel";
+
+// Made-up counts of a 시·도 there is none of.
+vi.mock("./measured-accuracy.json", () => ({
+  default: {
+    regions: {
+      "99": {
+        real_transaction_industrial_trade: {
+          linked: { known: 1000, right: 946 },
+          sole: { known: 499, right: 499 },
+          candidate: { known: 1000, right: 900 },
+        },
+        real_transaction_commercial_trade: { linked: { known: 500, right: 500 } },
+      },
+    },
+  },
+}));
 
 describe("a parcel's deals", () => {
   it("counts the parcel's own", () => {
@@ -89,10 +105,28 @@ describe("a parcel's deals", () => {
       },
     ]);
     expect(screen.getByText("이 땅의 거래 1건 (위치 추정 1건)")).toBeVisible();
-    expect(screen.getByText("위치 추정")).toBeVisible();
+    expect(screen.getByText("위치 추정 · 정확도 94%")).toBeVisible();
     expect(screen.getByText(/^위치 추정은 지번 일부가 가려진/)).toBeVisible();
+    expect(screen.getByText(/^정확도는 같은 시·도의 같은 종류 거래로 쟀어요/)).toBeVisible();
     expect(screen.getByText("함께 거래된 필지 300-1, 300-2")).toBeVisible();
     expect(screen.queryByText(/이 땅일 수도 있는/)).toBeNull();
+  });
+
+  it.each([
+    ["never says it is always right", "commercial", "linked", "위치 추정 · 정확도 99%"],
+    ["says no rate of a few", "industrial", "sole", "위치 추정"],
+    ["says no rate of a kind not measured there", "detached_house", "linked", "위치 추정"],
+  ])("%s", (_what, kind, place_tier, says) => {
+    trades([
+      {
+        ...masked,
+        dataset_slug: `real_transaction_${kind}_trade`,
+        place_identity_grade: "inferred_score",
+        place_tier,
+      },
+    ]);
+    expect(screen.getByText(says)).toBeVisible();
+    expect(screen.queryAllByText(/^정확도는/)).toHaveLength(says.includes("%") ? 1 : 0);
   });
 
   it("counts a masked lot that could be no other parcel, and says nothing measured how often a 토지 deal is right", () => {
@@ -132,7 +166,7 @@ describe("a parcel's deals", () => {
     fireEvent.click(screen.getByRole("button", { name: /이 땅일 수도 있는 거래 3건/ }));
     expect(screen.getByText("후보 7곳 중 하나")).toBeVisible();
     expect(screen.getAllByText("후보")).toHaveLength(2);
-    expect(screen.queryByText("위치 추정")).toBeNull();
+    expect(screen.queryByText(/위치 추정|정확도/)).toBeNull();
     expect(screen.getByText("토지 거래는 얼마나 맞는지 아직 재지 못했어요.")).toBeVisible();
   });
 
