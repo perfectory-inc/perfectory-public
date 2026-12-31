@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod/mini";
 import {
   type OfficialPriceHistory,
   OfficialPriceHistorySchema,
@@ -13,11 +13,9 @@ import { UnitPriceByPnuSchema as Generated } from "./unit-price.generated";
 // whole-read bound), keyed by the building's id, or the nil UUID for the units no building
 // holds. The document's shape is the schema registry's, narrowed to what the panel reads; this
 // file only tightens the PNU and the price history to the building document's.
-export const DocumentSchema = Generated.extend({
+export const DocumentSchema = z.extend(Generated, {
   pnu: PnuSchema,
-  units: z.array(
-    z.object({ id: z.string().uuid(), official_price_history: OfficialPriceHistorySchema }),
-  ),
+  units: z.array(z.object({ id: z.uuid(), official_price_history: OfficialPriceHistorySchema })),
 });
 
 /** Each priced unit's history by unit id; a unit absent from it has no published price. */
@@ -29,7 +27,7 @@ export async function fetchUnitPrices(
   buildingId: string,
   signal?: AbortSignal,
 ): Promise<UnitPrices> {
-  z.string().uuid().parse(buildingId);
+  z.uuid().parse(buildingId);
   const url = `${documentUrl("unit-prices", pnu)}/${buildingId}`;
   const body = await edgeDocument("unit price", url, signal);
   if (body === undefined) return new Map();

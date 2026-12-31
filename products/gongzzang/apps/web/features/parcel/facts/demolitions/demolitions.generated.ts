@@ -2,28 +2,28 @@
 // foundation-platform.parcel_demolitions_by_pnu major 1, its current revision narrowed to the paths the web's
 // pact reads (any revision of the major reads the same). Do not edit; change the registry and
 // run `pnpm gen:schemas`.
-import { z } from "zod";
+import * as z from "zod/mini";
 
 export const ParcelDemolitionsByPnuSubject = "foundation-platform.parcel_demolitions_by_pnu";
 export const ParcelDemolitionsByPnuMajor = 1;
 
 export const ParcelDemolitionsByPnuSchema = z.object({
   schema_version: z.enum(["foundation-platform.parcel_demolitions_by_pnu.v1"]),
-  pnu: z.string().regex(/^[0-9]{19}$/),
+  pnu: z.string().check(z.regex(/^[0-9]{19}$/)),
   demolitions: z.object({
     records: z.array(z.object({
-      demolition_kind_name: z.string().nullish(),
-      demolition_start_date: z.string().nullish(),
-      demolition_end_date: z.string().nullish(),
-      demolition_loss_date: z.string().nullish(),
-      total_floor_area_m2: z.string().nullish(),
-      building_count: z.string().nullish(),
-      main_purpose_name: z.string().nullish(),
-      structure_name: z.string().nullish(),
-      register_closure_kind_name: z.string().nullish(),
-      register_closure_date: z.string().nullish(),
-      use_approval_date: z.string().nullish(),
+      demolition_kind_name: z.nullish(z.string()),
+      demolition_start_date: z.nullish(z.string()),
+      demolition_end_date: z.nullish(z.string()),
+      demolition_loss_date: z.nullish(z.string()),
+      total_floor_area_m2: z.nullish(z.string()),
+      building_count: z.nullish(z.string()),
+      main_purpose_name: z.nullish(z.string()),
+      structure_name: z.nullish(z.string()),
+      register_closure_kind_name: z.nullish(z.string()),
+      register_closure_date: z.nullish(z.string()),
+      use_approval_date: z.nullish(z.string()),
     })),
   }),
-  demolition_total: z.number().int().nullish(),
+  demolition_total: z.nullish(z.int()),
 });

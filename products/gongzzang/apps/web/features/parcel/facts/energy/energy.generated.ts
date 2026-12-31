@@ -2,23 +2,23 @@
 // foundation-platform.parcel_energy_by_pnu major 1, its current revision narrowed to the paths the web's
 // pact reads (any revision of the major reads the same). Do not edit; change the registry and
 // run `pnpm gen:schemas`.
-import { z } from "zod";
+import * as z from "zod/mini";
 
 export const ParcelEnergyByPnuSubject = "foundation-platform.parcel_energy_by_pnu";
 export const ParcelEnergyByPnuMajor = 1;
 
 export const ParcelEnergyByPnuSchema = z.object({
   schema_version: z.enum(["foundation-platform.parcel_energy_by_pnu.v1"]),
-  pnu: z.string().regex(/^[0-9]{19}$/),
+  pnu: z.string().check(z.regex(/^[0-9]{19}$/)),
   energy: z.object({
     months: z.array(z.object({
       use_ym: z.string(),
-      electricity_usage: z.number().nullish(),
-      electricity_rows: z.number().int(),
-      gas_usage: z.number().nullish(),
-      gas_rows: z.number().int(),
+      electricity_usage: z.nullish(z.number()),
+      electricity_rows: z.int(),
+      gas_usage: z.nullish(z.number()),
+      gas_rows: z.int(),
     })),
     electricity_unit: z.string(),
-    latest_use_ym: z.string().nullish(),
+    latest_use_ym: z.nullish(z.string()),
   }),
 });

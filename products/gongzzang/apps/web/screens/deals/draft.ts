@@ -1,7 +1,7 @@
 "use client";
 
 import { meOptions } from "@perfectory/platform/member/query";
-import { z } from "zod";
+import * as z from "zod/mini";
 import { jsonOf, useKept } from "@/lib/kept";
 import type { At } from "./flow";
 
@@ -28,7 +28,7 @@ const withoutContact = <Draft extends { readonly said: { readonly note: string }
 /** 남은 글에서 `said` 와, 적던 물음이 어디인지를 읽어요. 물음은 `lacking` 을 넘지 않아요. */
 export function readDeal<Said, Id extends string>(
   text: string | null,
-  said: z.ZodType<Said>,
+  said: z.ZodMiniType<Said>,
   steps: readonly Id[],
   /** 아직 답하지 않은 첫 물음. */
   lacking: (said: Said) => Id | undefined,
@@ -36,9 +36,9 @@ export function readDeal<Said, Id extends string>(
   const read = z
     .object({
       said,
-      on: z.object({ id: z.string(), fixing: z.boolean() }).catch({ id: "", fixing: false }),
-      dropped: z.boolean().catch(false),
-      at: z.number().catch(0),
+      on: z.catch(z.object({ id: z.string(), fixing: z.boolean() }), { id: "", fixing: false }),
+      dropped: z.catch(z.boolean(), false),
+      at: z.catch(z.number(), 0),
     })
     .safeParse(jsonOf(text));
   if (!read.success) return null;

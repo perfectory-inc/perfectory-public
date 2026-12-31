@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod/mini";
 import { PnuSchema } from "@/lib/api/building-edge";
 import { parcelLaneDocument } from "@/lib/api/edge-document";
 import { ParcelCourtAuctionByPnuSchema as Generated } from "./court-auction.generated";
@@ -8,18 +8,18 @@ import { ParcelCourtAuctionByPnuSchema as Generated } from "./court-auction.gene
 // source's own words. The document's shape is the foundation's schema registry's: the generated schema is its current
 // revision narrowed to what this panel reads, accepting every revision of the major, so this file only extends it.
 // `source_attribution` stays in the document but is not shown.
-export const DocumentSchema = Generated.extend({ pnu: PnuSchema });
+export const DocumentSchema = z.extend(Generated, { pnu: PnuSchema });
 
 // A document baked before its items and cases stood once in it says both in every 목록. Goes once each is baked again.
 const { court_auction } = DocumentSchema.shape;
-const Item = court_auction.shape.items.unwrap().unwrap().element;
-const Case = court_auction.shape.cases.unwrap().unwrap().element;
-const ReadSchema = DocumentSchema.extend({
-  court_auction: court_auction.extend({
+const Item = court_auction.shape.items.def.innerType.def.innerType.def.element;
+const Case = court_auction.shape.cases.def.innerType.def.innerType.def.element;
+const ReadSchema = z.extend(DocumentSchema, {
+  court_auction: z.extend(court_auction, {
     rounds: z.array(
-      court_auction.shape.rounds.element.extend({
-        photos: Case.shape.photos.nullish(),
-        detail: Item.extend(Case.shape).partial().nullish(),
+      z.extend(court_auction.shape.rounds.def.element, {
+        photos: z.nullish(Case.shape.photos),
+        detail: z.nullish(z.partial(z.extend(Item, Case.shape))),
       }),
     ),
   }),
