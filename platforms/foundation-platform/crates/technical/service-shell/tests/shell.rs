@@ -346,6 +346,37 @@ async fn each_door_lets_in_its_own_callers_alone() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The front counts by address (`front.rs`); one of our own servers asks for many, so there the person is counted.
+#[tokio::test]
+async fn a_person_our_server_asks_for_is_counted_and_our_service_is_not() -> anyhow::Result<()> {
+    let service = service(Limits::default())?;
+    for _ in 0..1200 {
+        let member = get(&service, "/v1/me", Some("member")).await?;
+        assert_eq!(member.status(), StatusCode::OK);
+        let inside = get(&service, "/v1/inside", Some(ROLE)).await?;
+        assert_eq!(inside.status(), StatusCode::OK);
+    }
+    let refused = get(&service, "/v1/me", Some("member")).await?;
+    assert!(refused.headers().contains_key("retry-after"));
+    assert_eq!(problem(refused, 429).await?["code"], "too_often");
+    let inside = get(&service, "/v1/inside", Some(ROLE)).await?;
+    assert_eq!(inside.status(), StatusCode::OK);
+    let another = get(&service, "/v1/login", Some("stranger")).await?;
+    assert_eq!(another.status(), StatusCode::OK);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_route_of_our_services_is_not_there_for_whom_the_front_brought() -> anyhow::Result<()> {
+    let service = service(Limits::default())?;
+    let request = Request::get("/v1/inside")
+        .header("authorization", format!("Bearer {ROLE}"))
+        .header("cloudfront-viewer-address", "192.0.2.7:4711");
+    let refused = ask(&service, request.body(Body::empty())?).await?;
+    assert_eq!(problem(refused, 404).await?["code"], "no_such_path");
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_service_does_not_start_without_what_its_doors_ask() -> anyhow::Result<()> {
     let app = App { word: "hello" };

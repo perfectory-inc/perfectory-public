@@ -21,7 +21,11 @@ use foundation_shared_kernel::staff_address;
 use tokio::sync::Semaphore;
 use tower_http::catch_panic::CatchPanicLayer;
 
-use crate::{problem::Problem, request::logged};
+use crate::{
+    front::{viewer, Front},
+    problem::Problem,
+    request::logged,
+};
 
 /// What a service takes on at once.
 #[derive(Clone, Copy, Debug)]
@@ -45,16 +49,11 @@ impl Default for Limits {
 }
 
 /// `routes` with the shell's layers, the last the outermost. This is the one place their order is chosen.
-pub(crate) fn wrapped(routes: Router, limits: Limits) -> Router {
+pub(crate) fn wrapped(routes: Router, limits: Limits, front: Arc<Front>) -> Router {
     let room = Arc::new(Semaphore::new(limits.at_once));
-    let served = routes
-        .fallback(|| async {
-            Problem::new(
-                StatusCode::NOT_FOUND,
-                "no_such_path",
-                "그런 주소가 없습니다.",
-            )
-        })
+    let browsers = front.browsers();
+    let mut served = routes
+        .fallback(|| async { no_such_path() })
         .method_not_allowed_fallback(|| async {
             Problem::new(
                 StatusCode::METHOD_NOT_ALLOWED,
@@ -79,6 +78,14 @@ pub(crate) fn wrapped(routes: Router, limits: Limits) -> Router {
                 next.run(request).await
             }
         }))
+        .layer(from_fn(move |request: Request, next: Next| {
+            let front = front.clone();
+            async move { front.answer(request, next).await }
+        }));
+    if let Some(browsers) = browsers {
+        served = served.layer(browsers);
+    }
+    let served = served
         .layer(from_fn(from_staff_address))
         .layer(from_fn(logged));
     // The load balancer's look counts against no limit and has no line.
@@ -87,11 +94,24 @@ pub(crate) fn wrapped(routes: Router, limits: Limits) -> Router {
         .merge(served)
 }
 
-/// Keeps the address the staff console sent, for the request's staff events.
+/// The answer where no route is.
+pub(crate) fn no_such_path() -> Problem {
+    Problem::new(
+        StatusCode::NOT_FOUND,
+        "no_such_path",
+        "그런 주소가 없습니다.",
+    )
+}
+
+/// Keeps the address the staff console sent, for the request's staff events, and after it the one the front saw: a caller
+/// who is not the console and says something else shows.
 async fn from_staff_address(request: Request, next: Next) -> Response {
-    let sent = request.headers().get(staff_address::HEADER).cloned();
-    let sent = sent.as_ref().and_then(|value| value.to_str().ok());
-    staff_address::within(sent, next.run(request)).await
+    let said = request.headers().get(staff_address::HEADER);
+    let said = said.map(|value| value.to_str().unwrap_or("unreadable").to_owned());
+    let seen = viewer(request.headers()).map(|address| address.to_string());
+    let hops: Vec<String> = said.into_iter().chain(seen).collect();
+    let sent = (!hops.is_empty()).then(|| hops.join(", "));
+    staff_address::within(sent.as_deref(), next.run(request)).await
 }
 
 /// The answer to a handler that panicked.

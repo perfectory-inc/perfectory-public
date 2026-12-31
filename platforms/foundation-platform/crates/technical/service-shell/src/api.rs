@@ -35,6 +35,7 @@ use uuid::Uuid;
 use crate::{
     access::{Caller, Door, Identities},
     audit::Look,
+    front::Front,
     problem::Problem,
     request::{those_met, Who},
     run::Limits,
@@ -100,6 +101,7 @@ type Bind<S> = Box<dyn FnOnce(&S, &Arc<Known>, Duration) -> anyhow::Result<Metho
 /// What every gate of a service knows.
 struct Known {
     identities: Identities,
+    front: Arc<Front>,
     /// What the service's addresses name ids of: `member_id`, `claim_id`.
     things: BTreeSet<String>,
 }
@@ -241,7 +243,8 @@ impl<S: Clone + Send + Sync + 'static> Api<S> {
     /// The service: every route behind its door, the callers known by `identities`, and the shell's layers around them.
     ///
     /// # Errors
-    /// A door asks what `identities` do not hold, or one [`routes!`](crate::routes) names two paths.
+    /// A door asks what `identities` do not hold, one [`routes!`](crate::routes) names two paths, or what the stack set of
+    /// the front does not read.
     pub fn router(
         self,
         state: &S,
@@ -250,7 +253,12 @@ impl<S: Clone + Send + Sync + 'static> Api<S> {
     ) -> anyhow::Result<Router> {
         let paths = self.routes.iter().flat_map(|(served, _)| served);
         let things = paths.flat_map(|path| named(path)).collect();
-        let known = Arc::new(Known { identities, things });
+        let front = Arc::new(Front::set()?);
+        let known = Arc::new(Known {
+            identities,
+            front: front.clone(),
+            things,
+        });
         let mut router = Router::new();
         for (served, bind) in self.routes {
             let [path] = served.as_slice() else {
@@ -259,7 +267,7 @@ impl<S: Clone + Send + Sync + 'static> Api<S> {
             };
             router = router.route(path, bind(state, &known, limits.answer_within)?);
         }
-        Ok(crate::run::wrapped(router, limits))
+        Ok(crate::run::wrapped(router, limits, front))
     }
 }
 
@@ -314,6 +322,11 @@ async fn admitted<D: Door>(door: &D, known: &Known, request: Request, next: Next
         Err(refusal) => return refusal.into_response(),
     };
     let name = D::name(&who);
+    if let (true, Some(name)) = (D::COUNTED, &name) {
+        if let Err(refusal) = known.front.count_named(&parts.headers, name) {
+            return refusal.into_response();
+        }
+    }
     let look = match door.looker(&who) {
         Some(staff) => match asked(staff, &mut parts).await {
             Ok(look) => Some(look),

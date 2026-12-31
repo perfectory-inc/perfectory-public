@@ -3,7 +3,7 @@
 //! A service writes its routes, each with the [`Door`] its callers come through, and its handlers; the rest is here
 //! once: who the caller is ([`access`]), the one error every refusal is ([`problem`]), one log line a request
 //! ([`request`]), the one door to the audit log ([`audit`]), the one way out ([`outward`]), the one way to its database
-//! ([`store`]), the limits and the start ([`run`]). A route without a door,
+//! ([`store`]), what the front brings (`front`), the limits and the start ([`run`]). A route without a door,
 //! and a handler that takes a caller its door does not let in, do not compile.
 //!
 //! ```compile_fail
@@ -33,6 +33,7 @@
 pub mod access;
 pub mod api;
 pub mod audit;
+mod front;
 pub mod outward;
 pub mod page;
 pub mod problem;

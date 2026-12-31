@@ -15,11 +15,12 @@ use crate::problem::{Problem, Told};
 /// The header our own services pass the number on in, and every answer carries it in.
 pub const HEADER: HeaderName = HeaderName::from_static("x-request-id");
 
-/// Where the number is read, first to last: the edges in front of us write the first two over whatever a client sent,
-/// so only a call from inside, which passed no edge, is believed the third.
+/// Where the number is read, first to last. Each edge writes its own over whatever a client sent, but passes on the
+/// other's: `CloudFront`'s is first, since a request that came by Cloudflare's Worker carries none. Only a call from inside,
+/// which passed no edge, is believed the third.
 const READ_FROM: [HeaderName; 3] = [
-    HeaderName::from_static("cf-ray"),
     HeaderName::from_static("x-amz-cf-id"),
+    HeaderName::from_static("cf-ray"),
     HEADER,
 ];
 
