@@ -1,6 +1,6 @@
 import { corsHeaders, parseAllowedOrigins, preflight, withCors } from "@perfectory/edge-worker/cors";
 import { edition as editionFile, editionPolicy } from "@perfectory/edge-worker/edition";
-import type { FileSource } from "@perfectory/edge-worker/held-file";
+import { type FileSource, heldFile } from "@perfectory/edge-worker/held-file";
 import connectionContract from "../../../config/r2-connections.contract.json";
 import { tooManyRequests, type VisitorRateLimit, visitorRateLimitBinding, visitorSpent } from "@perfectory/edge-worker/visitor";
 import documents from "./documents.json";
@@ -72,7 +72,17 @@ const photoSizes = new Map<string, RequestInitCfPropertiesImage>(
       }),
   ),
 );
-const sizedPath = new RegExp(`^/${mediaPolicy.marked.sized_prefix}([^/]+)(/${mediaPolicy.marked.path_pattern})$`);
+/// A size of a listing photo: its options, the end and the signature of a pass where one is shown, and the photo.
+const sizedPath = new RegExp(
+  `^/${mediaPolicy.marked.sized_prefix}([^/]+)(?:/([0-9]{10})\\.([0-9a-f]{64}))?(/${mediaPolicy.marked.path_pattern})$`,
+);
+/// What the listing service signs its passes with, as text: `null` while it has made none. Another text is refused: an
+/// empty key would let anyone sign.
+const passKey = heldFile("pass-key", 60, (text) => {
+  if (text === "null") return null;
+  if (!/^[0-9a-f]{64}$/.test(text)) throw new Error("the pass key is not one this Worker reads");
+  return text;
+});
 /// The manifest schemas this Worker resolves: the v2 envelope, 3, the
 /// `section_packs` block it can carry, and the block whose sections name a parts
 /// index. The publisher asks for this list at `request_path.capabilities`
@@ -237,6 +247,7 @@ function forgetPlans(): void {
   planMemory.clear();
   editionFile.forget();
   closedFile.forget();
+  passKey.forget();
 }
 
 function parsedJson(text: string | undefined): unknown {
@@ -556,15 +567,23 @@ async function serveMedia(request: Request, env: Env, ctx: ExecutionContext, url
     return new Response(null, { status: 500 });
   }
   // Asked for every address of a file, and before the edge cache, which may still hold a copy.
+  const reads = packReads(bucket, ctx);
   try {
     const hash = url.pathname.slice(url.pathname.lastIndexOf("/") + 1, url.pathname.lastIndexOf("."));
-    if ((await closedNow(packReads(bucket, ctx))).files.has(hash)) {
+    if ((await closedNow(reads)).files.has(hash)) {
       return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
     }
   } catch {
     return outageResponse("closed-unavailable");
   }
-  if (sized !== null) return sizedPhoto(request, bucket, ctx, url, sized[1] ?? "", sized[2] ?? "");
+  if (sized !== null) {
+    const [, options = "", ends, signature, photo = ""] = sized;
+    const image = photoSizes.get(options);
+    if (image === undefined || url.search !== "") return noPhoto();
+    const size = { url, image, photo };
+    if (ends === undefined || signature === undefined) return publicPhoto(request, reads, size);
+    return passedPhoto(request, reads, size, { ends, signature });
+  }
   if (marked) return photoFile(bucket, url);
   const key = url.pathname.slice(1);
   if (await isShut(key)) return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
@@ -595,27 +614,23 @@ async function isShut(key: string): Promise<boolean> {
   return originalFiles.has(name) || (documentPath.test(key) && !namedDocuments.has(name));
 }
 
-/// The version of a listing photo's marker, `null` while no published listing names the photo. R2 gives every write of an
-/// object its own random version, and only a reader of the bucket sees it.
-async function markerVersion(bucket: Pick<R2Bucket, "get">, pathname: string): Promise<string | null> {
-  const name = pathname.slice(pathname.lastIndexOf("/") + 1);
-  return (await bucket.get(`${mediaPolicy.marked.marker_prefix}${name}`))?.version ?? null;
+const noPhoto = (): Response => new Response(null, { status: 404 });
+
+/// A display size of a listing photo, and the address it was asked at.
+interface PhotoSize {
+  url: URL;
+  image: RequestInitCfPropertiesImage;
+  /// The photo's key after a slash.
+  photo: string;
 }
 
-/// A display size of a customer's listing photo (`/<sized_prefix><options>/<the photo's key>`), made at the edge from the
-/// stored file while a published listing names it. The store is asked on a miss of the edge cache alone, so views add
-/// no R2 read.
-async function sizedPhoto(
-  request: Request,
-  bucket: Pick<R2Bucket, "get">,
-  ctx: ExecutionContext,
-  url: URL,
-  options: string,
-  photo: string,
-): Promise<Response> {
-  const image = photoSizes.get(options);
-  if (image === undefined || url.search !== "") return new Response(null, { status: 404 });
-  const cacheRequest = new Request(url.toString());
+/// The name of a listing photo's file, which its marker has too.
+const photoName = (photo: string): string => photo.slice(photo.lastIndexOf("/") + 1);
+
+/// A size of a listing photo a published listing names (`/<sized_prefix><options>/<the photo's key>`): its marker says
+/// so. The store is asked on a miss of the edge cache alone, so views add no R2 read.
+async function publicPhoto(request: Request, { bucket, ctx }: PackReads, size: PhotoSize): Promise<Response> {
+  const cacheRequest = new Request(size.url.toString());
   // The browser asks again at every view (max-age=0). An address names one file at one size, so its tag is the file's
   // name, and the cache answers 304 to a request that holds it.
   const held = request.headers.get("If-None-Match");
@@ -623,33 +638,78 @@ async function sizedPhoto(
     held === null ? cacheRequest : new Request(cacheRequest, { headers: { "If-None-Match": held } }),
   );
   if (cached !== undefined) return request.method === "HEAD" ? new Response(null, cached) : cached;
-  const version = await markerVersion(bucket, photo);
-  if (version === null) return new Response(null, { status: 404 });
-  const made = await fetch(new URL(`${photo}?version=${version}`, url), { cf: { image } });
+  if ((await bucket.get(`${mediaPolicy.marked.marker_prefix}${photoName(size.photo)}`)) === null) return noPhoto();
+  const response = await sizedPhoto(bucket, size, mediaPolicy.marked.cache_control);
+  if (response.ok) ctx.waitUntil(caches.default.put(cacheRequest, response.clone()));
+  return request.method === "HEAD" ? new Response(null, response) : response;
+}
+
+/// What the listing service gives one who may see a listing the public does not: until when it opens the photo, in Unix
+/// seconds, and the signature of that and the photo.
+interface Pass {
+  ends: string;
+  signature: string;
+}
+
+/// A size of a listing photo for who holds its pass (`<options>/<ends>.<signature>/<the photo's key>`). The edge keeps
+/// none of these: a copy would outlive the pass.
+async function passedPhoto(request: Request, reads: PackReads, size: PhotoSize, pass: Pass): Promise<Response> {
+  const left = Number(pass.ends) - Math.ceil(Date.now() / 1000);
+  let opens: boolean;
+  try {
+    opens = left > 0 && (await isSigned(reads, pass, size.photo));
+  } catch {
+    return outageResponse("pass-key-unavailable");
+  }
+  if (!opens) return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+  const response = await sizedPhoto(reads.bucket, size, `private, max-age=${left}`);
+  return request.method === "HEAD" ? new Response(null, response) : response;
+}
+
+/// Whether the listing service signed `pass` for `photo` (contract `parcel_media.marked`). It throws where the key was never
+/// read and cannot be read now.
+async function isSigned(reads: PackReads, pass: Pass, photo: string): Promise<boolean> {
+  const text = await passKey.served(fileSource(reads, "pass-key", mediaPolicy.marked.pass_key));
+  if (text === null) return false;
+  const bytes = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", bytes.encode(text), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+  const signature = Uint8Array.from(pass.signature.match(/../g) ?? [], (pair) => Number.parseInt(pair, 16));
+  return crypto.subtle.verify("HMAC", key, signature, bytes.encode(`${pass.ends}${photo}`));
+}
+
+/// A size made at the edge from the stored file. R2 gives every write of an object its own random version, and only a
+/// reader of the bucket sees it, so an address with the file's version is one nobody else has. It is the same however the
+/// photo was opened, so a size of it is one transformation of the month.
+async function sizedPhoto(
+  bucket: Pick<R2Bucket, "get">,
+  { url, image, photo }: PhotoSize,
+  cacheControl: string,
+): Promise<Response> {
+  // One byte: the version is wanted, not the file.
+  const stored = await bucket.get(photo.slice(1), { range: { offset: 0, length: 1 } });
+  if (stored === null) return noPhoto();
+  const made = await fetch(new URL(`${photo}?version=${stored.version}`, url), { cf: { image } });
   const type = made.headers.get("Content-Type") ?? "";
   if (!made.ok || !type.startsWith("image/")) {
-    console.error(JSON.stringify({ message: "a listing photo's size was not made", status: made.status, options }));
+    console.error(JSON.stringify({ message: "a listing photo's size was not made", status: made.status, image }));
     return new Response(null, { status: 502, headers: { "Cache-Control": "no-store" } });
   }
   // Its own headers alone: nothing the transformation or the stored file says travels with it.
   const headers = new Headers({
     "Content-Type": type,
-    "Cache-Control": mediaPolicy.marked.cache_control,
-    ETag: `"${photo.slice(photo.lastIndexOf("/") + 1)}"`,
+    "Cache-Control": cacheControl,
+    ETag: `"${photoName(photo)}"`,
     "X-Content-Type-Options": "nosniff",
   });
-  const response = new Response(made.body, { status: 200, headers });
-  ctx.waitUntil(caches.default.put(cacheRequest, response.clone()));
-  return request.method === "HEAD" ? new Response(null, response) : response;
+  return new Response(made.body, { status: 200, headers });
 }
 
-/// A listing photo's stored file, for the edge's own transformation alone: the address must name the marker's version.
+/// A listing photo's stored file, for the edge's own transformation alone: the address must name the file's version.
 /// Everyone else has no such file.
 async function photoFile(bucket: Pick<R2Bucket, "get">, url: URL): Promise<Response> {
-  const version = await markerVersion(bucket, url.pathname);
-  const object =
-    version !== null && url.search === `?version=${version}` ? await bucket.get(url.pathname.slice(1)) : null;
-  if (object === null) return new Response(null, { status: 404 });
+  if (!url.search.startsWith("?version=")) return noPhoto();
+  const object = await bucket.get(url.pathname.slice(1));
+  if (object === null || url.search !== `?version=${object.version}`) return noPhoto();
   const headers = new Headers({ "Cache-Control": "public, max-age=3600", "X-Content-Type-Options": "nosniff" });
   headers.set("Content-Type", object.httpMetadata?.contentType ?? "application/octet-stream");
   headers.set("Content-Length", object.size.toString());
