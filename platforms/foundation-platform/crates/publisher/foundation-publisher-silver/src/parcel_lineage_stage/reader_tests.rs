@@ -26,7 +26,7 @@ fn switching_off_the_only_method_in_a_bundle_leaves_it_no_current_row() -> anyho
            -- a → c: the newest marker names a run whose rows the pinned lineage does not hold
            ('9999910100100030000', '9999930100100030000', 'jibun_change', 'a', 'c', 'parcel-lineage.v3+jibun_change.1', to_timestamp(4070000000), 'c1'),
            -- a → d: a method off, then on again: its first run is read again
-           ('9999910100100040000', '9999940100100040000', 'jibun_change', 'a', 'd', 'parcel-lineage.v3+jibun_change.1,code_change_by_name.1', to_timestamp(4070000000), 'both'),
+           ('9999910100100040000', '9999940100100040000', 'jibun_change', 'a', 'd', 'parcel-lineage.v3+jibun_change.1,parcel_number_change.1', to_timestamp(4070000000), 'both'),
            ('9999910100100050000', '9999940100100050000', 'jibun_change', 'a', 'd', 'parcel-lineage.v3+jibun_change.1', to_timestamp(4070000600), 'one'),
            -- a → e: no marker: no derived row is read
            ('9999910100100060000', '9999950100100060000', 'code_pair', 'a', 'e', 'parcel-lineage.v2', to_timestamp(4070000000), 'e2'),
@@ -36,9 +36,9 @@ fn switching_off_the_only_method_in_a_bundle_leaves_it_no_current_row() -> anyho
            ('a', 'b', '99', 'parcel-lineage.v3', 'off', 0, to_timestamp(4070000600), 'off-4070000600'),
            ('a', 'c', '99', 'parcel-lineage.v3+jibun_change.1', 'c1', 1, to_timestamp(4070000000), 'c1-4070000000'),
            ('a', 'c', '99', 'parcel-lineage.v3+jibun_change.2', 'c2', 2, to_timestamp(4070000600), 'c2-4070000600'),
-           ('a', 'd', '99', 'parcel-lineage.v3+jibun_change.1,code_change_by_name.1', 'both', 1, to_timestamp(4070000000), 'both-4070000000'),
+           ('a', 'd', '99', 'parcel-lineage.v3+jibun_change.1,parcel_number_change.1', 'both', 1, to_timestamp(4070000000), 'both-4070000000'),
            ('a', 'd', '99', 'parcel-lineage.v3+jibun_change.1', 'one', 1, to_timestamp(4070000600), 'one-4070000600'),
-           ('a', 'd', '99', 'parcel-lineage.v3+jibun_change.1,code_change_by_name.1', 'both', 1, to_timestamp(4070001200), 'both-4070001200');"
+           ('a', 'd', '99', 'parcel-lineage.v3+jibun_change.1,parcel_number_change.1', 'both', 1, to_timestamp(4070001200), 'both-4070001200');"
     ))?;
     assert_eq!(
         read(&connection, Some("runs"))?,

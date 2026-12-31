@@ -9,7 +9,8 @@
 //! edition is served is the place release's choice (`place_id_versions_build`), never this lane's.
 //!
 //! Before the first step it asks whether the lineage the steps read is the one the lineage lane would
-//! derive now ([`lineage_owed`]); while it is not, the run writes nothing and waits.
+//! derive now ([`lineage_owed`]); while it is not, the run writes nothing and waits. An edition that draws a 동
+//! nothing says the origin of is not registered either ([`unknown_origin`]): the edition before it stays served.
 
 use std::{
     path::{Path, PathBuf},
@@ -18,17 +19,19 @@ use std::{
 };
 
 use anyhow::Context;
-use chrono::{DateTime, Utc};
-use foundation_publisher_core::{code_change, lakehouse_data_commit::LakehouseDataCommitter};
+use chrono::{DateTime, Duration, Utc};
+use foundation_publisher_core::{
+    acceptance_gates::threshold, code_change, lakehouse_data_commit::LakehouseDataCommitter, pipes,
+};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     land_transfer_relation_stage::{reads_history, HISTORY_TABLE, RELATION_TABLE},
     parcel_lineage_schedule::{owed, Edition, LineageSources},
     parcel_lineage_stage::link_methods,
     parcel_registry_stage::{
-        advance_regions, build_step, editions, ledger_unready, missing_regions, relations,
-        unregistered_sidos, Pins, StepRequest, BOUNDARY_TABLE, LINEAGE_RUN_TABLE, LINEAGE_TABLE,
-        TABLE,
+        advance_regions, build_step, editions, ledger_unready, loaded_at, missing_regions,
+        relations, unknown_dongs, unregistered_sidos, Pins, StepRequest, UnknownDong,
+        BOUNDARY_TABLE, LINEAGE_RUN_TABLE, LINEAGE_TABLE, TABLE,
     },
     process_memory,
 };
@@ -40,6 +43,8 @@ use crate::silver_load_lane::{contract, head, input_pin, locked, pinned, seconds
 
 /// The AWS lane's work directory (`<env_prefix>_OUTPUT_DIR`, collect_lane.py).
 const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_PARCEL_REGISTRY_OUTPUT_DIR";
+/// No edition is registered with a 동 of unknown origin.
+const UNKNOWN_DONG_GATE: &str = "parcel_edition_unknown_dong";
 
 /// A region's 시도, comma-joined by [`advance_regions`].
 fn sido(text: &str) -> Vec<String> {
@@ -105,7 +110,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
         let opened = open(&stage_dir).await?;
         if opened.pins.registry.is_none() {
             println!("parcel-registry-waiting the registry holds no snapshot: it is migrated from Basin, not built here");
-            foundation_publisher_core::pipes::outcome("waiting", None);
+            pipes::outcome("waiting", None);
             return Ok(());
         }
         let stage = &*locked(&opened.stage)?;
@@ -126,8 +131,8 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
     );
     if let Some(why) = lineage_owed(&stage_dir, &editions, whole.unwrap_or(0)).await? {
         println!("parcel-registry-waiting {why}");
-        foundation_publisher_core::pipes::not_ready(&why);
-        foundation_publisher_core::pipes::outcome("waiting", None);
+        pipes::not_ready(&why);
+        pipes::outcome("waiting", None);
         return Ok(());
     }
     let mut changed = false;
@@ -143,15 +148,14 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
         steps.extend(registered.steps);
         if let Some(why) = registered.waits {
             println!("parcel-registry-waiting {why}");
-            foundation_publisher_core::pipes::not_ready(&why);
             if !changed {
-                foundation_publisher_core::pipes::outcome("waiting", None);
+                pipes::outcome("waiting", None);
                 return Ok(());
             }
             break;
         }
     }
-    foundation_publisher_core::pipes::outcome(
+    pipes::outcome(
         if changed { "changed" } else { "unchanged" },
         // Forward only: an edition registered under the rules in force (`id_rules_version`) keeps its ids, and one of
         // older rules was unregistered above, so a run that reaches here leaves nothing new code owes.
@@ -246,9 +250,16 @@ async fn register(
         };
         registered.add(step(stage_dir, &request, through).await?);
     }
-    if unready.is_some() {
-        registered.waits = unready;
+    if let Some(why) = unready {
+        registered.ask_again(why);
         return Ok(registered);
+    }
+    if !waiting.is_empty() {
+        // Not asked again by the clock: what ends the wait is a record, and its arrival starts the lane.
+        registered.waits = unknown_origin(stage_dir, edition).await?;
+        if registered.waits.is_some() {
+            return Ok(registered);
+        }
     }
     for region in waiting {
         let request = StepRequest {
@@ -263,7 +274,7 @@ async fn register(
     let (registry, boundaries) = relations(stage, table_contract, opened.pins)?;
     let left = unregistered_sidos(stage.connection(), &registry, &boundaries, edition)?;
     if !left.is_empty() {
-        registered.waits = Some(format!(
+        registered.ask_again(format!(
             "{edition} has no lineage pair to register 시도 {} over",
             left.join(", ")
         ));
@@ -271,7 +282,69 @@ async fn register(
     Ok(registered)
 }
 
+/// Why `edition` is not registered while nothing says where one of its 동 came from ([`unknown_dongs`]); `None`
+/// when all are told.
+///
+/// Either way the registry's check says so ([`UNKNOWN_DONG_GATE`]). A refusal names the edition's wait and its day, so
+/// the alarm of a failed check, sent again for a name it has not told, is sent once a day the lane runs.
+async fn unknown_origin(stage_dir: &Path, edition: &str) -> anyhow::Result<Option<String>> {
+    let table_contract = contract(TABLE.as_str())?;
+    let opened = open(stage_dir).await?;
+    let history = pinned(&opened.catalog, HISTORY_TABLE).await?;
+    let stage = &*locked(&opened.stage)?;
+    let dongs = unknown_dongs(stage, table_contract, opened.pins, history, edition)?;
+    let (_, boundaries) = relations(stage, table_contract, opened.pins)?;
+    // A day of the wait is one of the Korean calendar, the first the day the edition came in.
+    let day = |at: DateTime<Utc>| (at + Duration::hours(9)).date_naive();
+    let days = day(Utc::now()) - day(loaded_at(stage.connection(), &boundaries, edition)?);
+    let waits = waits_for(
+        &Edition::of_snapshot(edition)?.name,
+        &dongs,
+        days.num_days() + 1,
+    );
+    pipes::gate_verdict(
+        UNKNOWN_DONG_GATE,
+        TABLE.as_str(),
+        threshold(UNKNOWN_DONG_GATE, "unknown_dongs")?
+            .admits(f64::from(u32::try_from(dongs.len())?)),
+        [
+            ("edition".to_owned(), json!(edition)),
+            ("unknown_dongs".to_owned(), json!(dongs)),
+        ]
+        .into_iter()
+        .chain(waits.iter().map(|why| ("names".to_owned(), json!(why)))),
+    )?;
+    Ok(waits)
+}
+
+/// What the alarm says of an edition that waits: its 동 of most parcels, how many more, and since when.
+///
+/// One name of the check, so it holds no `, `.
+fn waits_for(edition: &str, dongs: &[UnknownDong], days: i64) -> Option<String> {
+    let (most, others) = dongs.split_first()?;
+    let place = most.name.as_ref().map_or_else(
+        || most.code.clone(),
+        |name| format!("{name}({})", most.code),
+    );
+    let others = if others.is_empty() {
+        String::new()
+    } else {
+        let lots: i64 = others.iter().map(|dong| dong.lots).sum();
+        format!(" 외 {}곳 {lots}필지", others.len())
+    };
+    Some(format!(
+        "{edition} 지적도 등록 {days}일째 기다림: 어디서 왔는지 기록이 없는 동 {place} {}필지{others}",
+        most.lots
+    ))
+}
+
 impl Registered {
+    /// The edition's regions wait for `why`, and the not-ready check brings the lane back until they do not.
+    fn ask_again(&mut self, why: String) {
+        pipes::not_ready(&why);
+        self.waits = Some(why);
+    }
+
     fn add(&mut self, (appended, summary): (bool, serde_json::Value)) {
         self.changed |= appended;
         self.steps.push(summary);
@@ -350,4 +423,36 @@ async fn step(
     }
     println!("parcel-registry-summary-json {summary}");
     Ok((appended, summary))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{waits_for, UnknownDong};
+
+    /// The alarm takes a check's names apart at `, ` and tells one it has not told: what a wait says is one of them,
+    /// and another each day.
+    #[test]
+    fn what_a_wait_says_is_one_name_and_another_each_day() {
+        let dong = |code: &str, name: Option<&str>, lots| UnknownDong {
+            code: code.to_owned(),
+            name: name.map(str::to_owned),
+            lots,
+        };
+        assert_eq!(waits_for("202612", &[], 1), None);
+        let one = [dong("9999940100", Some("가상리"), 120)];
+        assert_eq!(
+            waits_for("202612", &one, 1).as_deref(),
+            Some("202612 지적도 등록 1일째 기다림: 어디서 왔는지 기록이 없는 동 가상리(9999940100) 120필지")
+        );
+        assert_ne!(waits_for("202612", &one, 1), waits_for("202612", &one, 2));
+        let three = [
+            dong("9999940100", None, 120),
+            dong("9999940200", Some("가상동"), 30),
+            dong("9999940300", None, 5),
+        ];
+        assert_eq!(
+            waits_for("202612", &three, 3).as_deref(),
+            Some("202612 지적도 등록 3일째 기다림: 어디서 왔는지 기록이 없는 동 9999940100 120필지 외 2곳 35필지")
+        );
+    }
 }

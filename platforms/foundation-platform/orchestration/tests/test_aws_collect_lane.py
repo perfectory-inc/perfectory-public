@@ -728,13 +728,16 @@ class TheLaneAsDeclared(unittest.TestCase):
 
     def test_a_load_starts_on_the_collector_that_writes_the_bronze_it_reads(self):
         # W147 2026-12-16: the graph draws a source's Bronze and Silver as one node, so the load and its collector carry
-        # the same edge; the contract's prefixes say which collector writes what the load reads.
+        # the same edge; the contract's prefixes say which collector writes what the load reads, whichever is paused now.
+        platform = json.loads(json.dumps(CONTRACT))
+        for lane in platform["collect"]["lanes"].values():
+            lane.pop("paused", None)
         for load, collector in (("legal_dong_code_snapshot_silver", "legal_dong_code_changes"),
                                 ("onbid_public_auction_silver", "onbid_public_auction_collect"),
                                 ("parcel_number_change_history_silver", "parcel_number_change_history"),
                                 ("rt_molit_real_transaction_silver", "data_go_kr_rtms_collect")):
             with self.subTest(load=load):
-                self.assertIn(collector, collect_lane.producers(load))
+                self.assertIn(collector, collect_lane.producers(load, platform))
         self.assertIsNone(collect_lane.load_cycle())
 
     def test_every_lane_refreshes_its_keys_through_the_sdk_whatever_its_run_time(self):
