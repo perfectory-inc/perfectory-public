@@ -18,10 +18,10 @@ def container(name: str) -> str:
 
 
 class StaffPlaneOnAws(unittest.TestCase):
-    def test_it_runs_once_both_images_exist_and_the_issuer_serves(self) -> None:
+    def test_it_runs_once_the_console_s_image_exists_and_the_issuer_serves(self) -> None:
         # Dawneer reads the issuer's discovery document when it starts and stops without it.
         self.assertEqual(body("local.staff_runs"),
-                         "${var.runtime_image != null && var.console_image != null && local.identity_runs && local.identity.serving && local.staff.serving}")
+                         "${local.identity_runs && local.identity.serving && local.staff.serving}")
         for address in ("aws_ecs_task_definition.staff", "aws_ecs_service.staff", "aws_iam_role.staff", "aws_iam_role.staff_execution"):
             self.assertIn("local.staff_runs", references(body(address)), address)
 
@@ -49,26 +49,24 @@ class StaffPlaneOnAws(unittest.TestCase):
         self.assertIn('{ name = "HOSTNAME", value = "127.0.0.1" }', console)
         self.assertIn('{ name = "PORT", value = tostring(local.staff_service.console_port) }', console)
         self.assertIn('{ name = "DAWNEER_FOUNDATION_API_BASE_URL", value = "http://127.0.0.1:${local.staff_service.api_port}" }', console)
-        self.assertIn('{ name = "DAWNEER_IDENTITY_API_BASE_URL", value = local.staff_identity_api }', console)
         self.assertIn('{ name = "DAWNEER_GONGZZANG_BASE_URL", value = regex("^https://[^/]+", local.gongzzang_callback) }', console)
         self.assertIn('{ containerName = "api", condition = "HEALTHY" }', console)
         self.assertIn('healthCheck', container("api"))
 
-    def test_the_database_urls_carry_no_password_and_identity_api_is_on_the_loopback(self) -> None:
-        for name, secret, key in (("api", "foundation_staff", "password"), ("console", "foundation_staff", "session_password"), ("identity", "identity_database", "api")):
+    def test_the_database_urls_carry_no_password(self) -> None:
+        for name, secret, key in (("api", "foundation_staff", "password"), ("console", "foundation_staff", "session_password")):
             text = container(name)
             self.assertIn(f'{{ name = "PGPASSWORD", valueFrom = "${{aws_secretsmanager_secret.{secret}.arn}}:{key}::" }}', text)
             for url in [line for line in text.splitlines() if "postgres://" in line]:
                 self.assertNotIn(":${", url.split("postgres://", 1)[1].split("@", 1)[0], name)
-        # 2026-12-10: foundation-api takes an identity address only over HTTPS or on the loopback (fail-closed); a private
-        # name over plain HTTP stopped every start. identity-api listens on the task's loopback, foundation-api waits for it.
-        self.assertEqual(body("local.staff_identity_api"), "http://127.0.0.1:${local.identity_service.api_port}")
-        self.assertIn('{ name = "IDENTITY_API_BIND_ADDR", value = "127.0.0.1:${local.identity_service.api_port}" }', container("identity"))
-        self.assertIn('{ containerName = "identity", condition = "HEALTHY" }', container("api"))
-        # The record of staff rights goes into the audit chain with one secret both hold.
-        for name in ("identity", "api"):
-            self.assertIn('{ name = "IDENTITY_AUDIT_READER", valueFrom = aws_ssm_parameter.identity_audit_reader.arn }', container(name))
-        self.assertIn("aws_secretsmanager_secret.identity_database.arn", json.dumps(body("data.aws_iam_policy_document.staff_execution")))
+
+    def test_the_api_alone_holds_the_staff_accounts_key(self) -> None:
+        key = '{ name = "FOUNDATION_PLATFORM_STAFF_DIRECTORY", valueFrom = aws_ssm_parameter.identity_staff_rights.arn }'
+        self.assertEqual([key in container(name) for name in ("api", "console")], [True, False])
+        self.assertIn('{ name = "FOUNDATION_PLATFORM_ZITADEL_INTERNAL_URL", value = local.identity_internal_url }', container("api"))
+        # The former identity service's database and secret are nobody's here; the release before still reads them.
+        for name in ("api", "console"):
+            self.assertNotRegex(container(name), "identity_(database|audit_reader)")
 
     def test_the_console_s_client_is_a_top_level_key_of_the_identity_results(self) -> None:
         # ECS takes a secret's JSON key by its top-level name only.

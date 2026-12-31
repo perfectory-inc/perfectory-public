@@ -14,7 +14,7 @@ describe("what a signed-in browser may ask for", () => {
     expect(addressOf("GET", "foundation", "pipeline-graph")).toBe("http://foundation.example.test/catalog/v1/pipeline-graph");
     expect(addressOf("GET", "documents", "industrial-complexes/index/current.json")).toBe("https://api.example.test/v1/industrial-complexes/index/current.json");
     expect(addressOf("GET", "data-catalog", "lanes")).toBe("http://foundation.example.test/data-catalog/v1/lanes");
-    expect(addressOf("GET", "identity", "staff-names")).toBe("http://identity.example.test/identity/v1/staff-names");
+    expect(addressOf("GET", "identity", "staff-names")).toBe("http://foundation.example.test/identity/v1/staff-names");
     expect(addressOf("GET", "listing", "staff/reports")).toBe("https://api.example.test/v1/staff/reports");
     expect(addressOf("GET", "member", `staff/claims/${ID}`)).toBe(`https://api.example.test/v1/staff/claims/${ID}`);
   });
@@ -23,7 +23,7 @@ describe("what a signed-in browser may ask for", () => {
     for (const route of [
       "POST data-catalog lanes/admin_boundary_release/run-now",
       "PUT identity staff-accounts/123/roles",
-      // The number the identity API gives a new account is longer than the login server's own.
+      // The number we give a new account is longer than the login server's own.
       "PUT identity staff-accounts/8123456789012345678901234567/name",
       "GET member staff/inquiries/abc123",
       `POST member staff/members/${ID}/memberships/${ID}/end`,

@@ -6,13 +6,6 @@
       "infra": "the AWS plan: every stack, and every file a stack or its script reads (checked for what a .tf names). A code change that only changes the images is not one: a pull request plans with main's newest release.",
       "foundation-base": "A lock, the toolchain or how Foundation CI is wired: any of its jobs may read these."
     },
-    "identity": [
-      "platforms/identity-platform/**",
-      "tools/xtask/**",
-      "scripts/ci/docker-pull.sh",
-      ".cargo/config.toml",
-      "rust-toolchain.toml"
-    ],
     "dawneer": [
       "consoles/dawneer/**",
       "packages/**",
@@ -24,7 +17,7 @@
       "platforms/foundation-platform/generated/openapi/listing.v1.json",
       "platforms/foundation-platform/generated/openapi/member.v1.json",
       "platforms/foundation-platform/generated/openapi/data.v1.json",
-      "platforms/identity-platform/generated/openapi/identity.v1.json",
+      "platforms/foundation-platform/generated/openapi/staff-accounts.v1.json",
       "platforms/foundation-platform/config/audit-events.contract.json",
       "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
       "platforms/foundation-platform/contracts/schema-registry/**",
@@ -87,9 +80,7 @@
       "platforms/foundation-platform/services/edge-worker/visitor-address.mjs",
       "platforms/foundation-platform/services/foundation-by-pnu-gateway/src/documents.json",
       "platforms/foundation-platform/services/foundation-by-pnu-gateway/src/originals.json",
-      "platforms/identity-platform/config/**",
-      "platforms/identity-platform/infra/compose/*.sql",
-      "platforms/identity-platform/infra/zitadel/actions/principal-kind.js",
+      "platforms/identity-platform/**",
       "scripts/ci/lakekeeper-canary.py",
       "scripts/ci/release_before.py",
       "docker-bake.json",
@@ -102,22 +93,18 @@
     ],
     "foundation": [
       "products/gongzzang/apps/web/service.json",
-      "platforms/identity-platform/infra/compose/*.sql",
-      "platforms/identity-platform/config/**",
+      "platforms/identity-platform/**",
       "scripts/ci/docker-pull.sh",
       "scripts/ci/lakekeeper-canary.py",
-      "platforms/identity-platform/migrations/**",
       "consoles/dawneer/Dockerfile",
       "consoles/dawneer/Dockerfile.dockerignore",
       "products/gongzzang/apps/web/Dockerfile",
       "products/gongzzang/apps/web/Dockerfile.dockerignore",
-      "platforms/identity-platform/services/identity-api/Dockerfile",
       "platforms/foundation-platform/**",
       "products/gongzzang/apps/web/lib/map/zoning-families.ts",
       "products/gongzzang/apps/web/lib/session/db.ts",
       "packages/web-session/session.sql",
       "products/gongzzang/apps/web/db/limits.sql",
-      "platforms/identity-platform/infra/zitadel/actions/principal-kind.js",
       "scripts/ci/install-tofu.sh",
       "platforms/intelligence-platform/config/document-extraction.contract.json",
       "platforms/intelligence-platform/config/ai-node.contract.json",
@@ -135,7 +122,6 @@
       "scripts/catalog/declared_definitions.py",
       "scripts/catalog/definition.v1.schema.json",
       "scripts/ci/aws-role.py",
-      "platforms/identity-platform/generated/openapi/identity.v1.json",
       "consoles/dawneer/web/src/lib/sido-lanes.json",
       "@cargo-tools",
       ".github/workflows/release.yml",
@@ -151,7 +137,6 @@
       "e2e/**",
       ".github/workflows/audit-events.yml",
       "consoles/dawneer/web/src/server/staff.ts",
-      "platforms/identity-platform/services/identity-api/src/state.rs",
       "docker-bake.json"
     ],
     "foundation-base": [
@@ -243,13 +228,6 @@
       "workflow": "ci.yml",
       "paths": [
         "@gongzzang-web"
-      ]
-    },
-    "identity": {
-      "workflow": "ci.yml",
-      "paths": [
-        "@identity",
-        "@cargo-tools"
       ]
     },
     "dawneer": {

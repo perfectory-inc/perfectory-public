@@ -27,7 +27,6 @@ variables {
   member_applications   = file("../../../identity-platform/config/member-applications.v1.json")
   login_policy          = file("../../../identity-platform/config/staff-login-policy.v1.json")
   staff_grants          = file("../../../identity-platform/config/staff-grants.v1.json")
-  principal_policy      = file("../../../identity-platform/config/workload-principal-policy.v1.json")
   principal_kind_action = file("../../../identity-platform/infra/zitadel/actions/principal-kind.js")
   access                = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).staff.access)
   smtp                  = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).identity.smtp)

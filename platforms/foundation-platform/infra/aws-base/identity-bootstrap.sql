@@ -1,9 +1,8 @@
 -- Identity's two databases on the platform RDS instance (owner 2026-12-04, W127 plan §10: identity on the platform
 -- instance for now, Multi-AZ at launch; coordinator 2026-12-08 D2: a fresh Zitadel v4). `zitadel` is Zitadel's own,
 -- owned by its login (Zitadel's docs, Database: the user owns its database for `zitadel init`); `identity` is the
--- identity ledger's, with the roles its migrations and runtime grants name. SUPERUSER, REPLICATION and BYPASSRLS are left out: the RDS master may not name them (PostgreSQL 16+ refuses
--- even NOSUPERUSER), a role it creates never has them, and finalize-identity.sql checks that. The identity database's
--- access list is set before each migration by the identity migrate task's first step (identity-migrate-open.sql).
+-- former identity service's: nothing reads it now. SUPERUSER, REPLICATION and BYPASSRLS are left out: the RDS master may
+-- not name them (PostgreSQL 16+ refuses even NOSUPERUSER), and a role it creates never has them.
 -- Run by the rollout's bootstrap task as the master user, connected to `postgres` (foundation-database.tf).
 -- Idempotent. The passwords are the environment's (their secret's keys, injected by ECS), read with \getenv.
 \set ON_ERROR_STOP on
@@ -68,5 +67,4 @@ WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'zitadel_config') \gex
 -- Only its owner reaches Zitadel's database.
 REVOKE CONNECT, TEMPORARY ON DATABASE zitadel FROM PUBLIC;
 REVOKE CONNECT, TEMPORARY ON DATABASE zitadel_config FROM PUBLIC;
--- The identity ledger's first lock: identity-migrate-open.sql sets its access list before each migration.
 REVOKE CONNECT, TEMPORARY ON DATABASE identity FROM PUBLIC;

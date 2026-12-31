@@ -1,10 +1,8 @@
 # The staff plane on AWS (scale-ledger S05; owner 2026-12-04 Q1: its own service, apart from identity; W127 plan §2.2-2.3; contract
 # `staff`): one task of foundation-api and the Dawneer console on the task's loopback, as the data host ran them until W130e
-# on the data host. foundation-api reads and writes the platform instance's foundation database as its runtime role and
-# asks identity-api for the staff's sessions and decisions: identity-api runs in this task too, on the loopback, because
-# foundation-api takes an identity address only over HTTPS or on the loopback (identity_token_verifier.rs
-# parse_secure_endpoint_url; 2026-12-10 a private name over plain HTTP stopped every start). Dawneer keeps its
-# sessions in the same database under its own login and signs the staff in at the public issuer.
+# on the data host. foundation-api reads and writes the platform instance's foundation database as its own role,
+# takes the staff's tokens by the issuer's published keys and changes staff accounts over Zitadel's private name. Dawneer
+# keeps its sessions in the same database under its own login and signs the staff in at the public issuer.
 #
 # It runs once the release carries both images and the issuer serves (contract identity.serving), a release after that
 # (contract staff.serving): Dawneer reads the issuer's discovery document when it starts and stops without it, and the
@@ -15,7 +13,7 @@
 locals {
   staff         = local.contract.staff
   staff_service = local.staff.service
-  staff_runs    = var.runtime_image != null && var.console_image != null && local.identity_runs && local.identity.serving && local.staff.serving
+  staff_runs    = local.identity_runs && local.identity.serving && local.staff.serving
   staff_logs = {
     logDriver = "awslogs"
     options = {
@@ -25,8 +23,6 @@ locals {
     }
   }
   staff_database = "${data.aws_db_instance.platform.address}:${data.aws_db_instance.platform.port}/${local.foundation.name}"
-  # identity-api on the task's loopback (the container "identity" below).
-  staff_identity_api = "http://127.0.0.1:${local.identity_service.api_port}"
   # The console's cutover (contract staff.console_cutover, W130c): the task joins the console tunnel and writes map edits
   # with its own token; the host's deploy stops its console in the same release.
   staff_cutover          = local.staff_runs && local.staff.console_cutover
@@ -60,15 +56,15 @@ resource "aws_cloudwatch_log_group" "staff" {
   retention_in_days = local.contract.logs.retention_days
 }
 
-# The staff task: nothing comes in; out through the tasks' group (TLS, the database) and to identity-api's port.
+# The staff task: nothing comes in; out through the tasks' group (TLS, the database).
 resource "aws_security_group" "staff" {
   name        = "${local.project}-staff"
   description = "The staff plane task: no inbound; out to the console tunnel edge at the cutover"
   vpc_id      = data.aws_vpc.platform.id
 }
 
-# Execution: pull, write the logs, inject the secrets (the runtime role's, the session login's and identity-api's
-# passwords; the configuration's project id and the console's client). The task's own role opens ECS Exec, the way in until the window.
+# Execution: pull, write the logs, inject the secrets (the staff role's and the session login's
+# passwords; the configuration's project id and the console's client; the staff accounts' key). The task's own role opens ECS Exec, the way in until the window.
 resource "aws_iam_role" "staff_execution" {
   name                 = "${local.project}-staff-execution"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
@@ -88,8 +84,7 @@ resource "aws_iam_role_policy_attachment" "staff_execution" {
   }
 }
 
-# What foundation-api reads identity-api's record of staff rights with, over the task's loopback, for the audit chain. The
-# staff task's execution role alone reads it, for both.
+# The release before reads it, as it does the identity database's password below. Nothing of this one does.
 ephemeral "aws_secretsmanager_random_password" "identity_audit_reader" {
   password_length     = 48
   exclude_punctuation = true
@@ -178,34 +173,6 @@ resource "aws_ecs_task_definition" "staff" {
   container_definitions = jsonencode(concat([
     merge(module.database_trust.container, { logConfiguration = local.staff_logs }),
     {
-      # identity-api, as the identity service ran it but on the loopback beside its one caller:
-      # it verifies Zitadel's access tokens for the configuration's project with the issuer's published keys and
-      # answers foundation-api's session and policy questions over the identity ledger. Its database password reaches
-      # sqlx as PGPASSWORD (sqlx-postgres 0.8.6 takes it when the URL names none). Ready = its database and its
-      # verifier configuration, never the issuer.
-      name      = "identity"
-      image     = var.identity_image
-      essential = true
-      environment = [
-        { name = "IDENTITY_API_BIND_ADDR", value = "127.0.0.1:${local.identity_service.api_port}" },
-        { name = "IDENTITY_DATABASE_URL", value = "postgres://${local.identity.database.api}@${data.aws_db_instance.platform.address}:${data.aws_db_instance.platform.port}/${local.identity.database.name}?sslmode=verify-full&sslrootcert=${module.database_trust.file}" },
-        { name = "IDENTITY_ZITADEL_ISSUER_URL", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
-        # Staff accounts are changed over Zitadel's private name.
-        { name = "IDENTITY_ZITADEL_INTERNAL_URL", value = local.identity_internal_url },
-      ]
-      secrets = [
-        { name = "PGPASSWORD", valueFrom = "${data.aws_secretsmanager_secret.identity_database.arn}:api::" },
-        { name = "IDENTITY_API_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" },
-        { name = "IDENTITY_STAFF_DIRECTORY", valueFrom = aws_ssm_parameter.identity_staff_rights.arn },
-        { name = "IDENTITY_AUDIT_READER", valueFrom = aws_ssm_parameter.identity_audit_reader.arn },
-      ]
-      dependsOn        = [module.database_trust.after]
-      mountPoints      = [module.database_trust.mount]
-      linuxParameters  = { initProcessEnabled = true }
-      healthCheck      = merge(local.health_check, { command = local.health_commands["identity-api"], startPeriod = 30 })
-      logConfiguration = local.staff_logs
-    },
-    {
       # foundation-api's settings, on the task's loopback: only the console calls it. Its
       # password reaches sqlx as PGPASSWORD (the URL names none). A run-now is its ledger row,
       # which the code location's sensor operator_run_now starts.
@@ -219,8 +186,9 @@ resource "aws_ecs_task_definition" "staff" {
         { name = "FOUNDATION_PLATFORM_API_BIND_ADDR", value = "127.0.0.1:${local.staff_service.api_port}" },
         # Its pool, from the instance's one connection budget (contract database.connection_budget).
         { name = "FOUNDATION_PLATFORM_DB_MAX_CONNECTIONS", value = tostring(local.contract.database.connection_budget.clients.staff_foundation_api.per_task) },
-        { name = "IDENTITY_API_BASE_URL", value = local.staff_identity_api },
         { name = "ZITADEL_ISSUER_URL", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
+        # Staff accounts are changed over Zitadel's private name.
+        { name = "FOUNDATION_PLATFORM_ZITADEL_INTERNAL_URL", value = local.identity_internal_url },
         { name = "RUST_LOG", value = local.contract.logs.level },
         ], local.staff_cutover ? [
         # The map-edit gateway, with this caller's own token (contract staff.map_edit_write_slot).
@@ -229,11 +197,11 @@ resource "aws_ecs_task_definition" "staff" {
       secrets = concat([
         { name = "PGPASSWORD", valueFrom = "${data.aws_secretsmanager_secret.foundation_staff.arn}:password::" },
         { name = "FOUNDATION_PLATFORM_ZITADEL_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" },
-        { name = "IDENTITY_AUDIT_READER", valueFrom = aws_ssm_parameter.identity_audit_reader.arn },
+        { name = "FOUNDATION_PLATFORM_STAFF_DIRECTORY", valueFrom = aws_ssm_parameter.identity_staff_rights.arn },
         ], local.staff_cutover ? [
         { name = "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN", valueFrom = aws_secretsmanager_secret.source[local.staff_map_edit_slot].arn },
       ] : [])
-      dependsOn        = [{ containerName = "identity", condition = "HEALTHY" }]
+      dependsOn        = [module.database_trust.after]
       mountPoints      = [module.database_trust.mount]
       linuxParameters  = { initProcessEnabled = true }
       healthCheck      = merge(local.health_check, { command = local.health_commands["foundation-api"], startPeriod = 30 })
@@ -255,7 +223,6 @@ resource "aws_ecs_task_definition" "staff" {
         { name = "DAWNEER_ZITADEL_ISSUER_URL", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
         { name = "DAWNEER_ZITADEL_INTERNAL_URL", value = local.identity_internal_url },
         { name = "DAWNEER_FOUNDATION_API_BASE_URL", value = "http://127.0.0.1:${local.staff_service.api_port}" },
-        { name = "DAWNEER_IDENTITY_API_BASE_URL", value = local.staff_identity_api },
         # Listing review goes to the listing API through the API edge, which passes the staff token on.
         { name = "DAWNEER_LISTING_API_BASE_URL", value = "https://${local.contract.api_edge.hostname}" },
         # The papers a reviewer sees: signed addresses of the members' papers' bucket (member-papers.tf).
@@ -324,9 +291,8 @@ resource "aws_ecs_service" "staff" {
   force_new_deployment  = true
   # A new session password or identity configuration reaches the task at its next start.
   triggers = {
-    database_password = local.database.password_versions.identity_database
-    staff_password    = local.database.password_versions.foundation_staff
-    configuration     = local.identity_configuration
+    staff_password = local.database.password_versions.foundation_staff
+    configuration  = local.identity_configuration
   }
   # After the identity configuration: the task reads its results' keys (a new one is there only once it has run).
   depends_on = [aws_ecs_service.identity, terraform_data.identity_config, aws_iam_role_policy.staff_execution]

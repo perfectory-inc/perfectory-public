@@ -1,6 +1,6 @@
-// Fails when a committed type file in src/api is not exactly what its platform's own document of the API generates: an
+// Fails when a committed type file in src/api is not exactly what the platform's own document of the API generates: an
 // OpenAPI document, or the schemas of published documents in the registry. The documents themselves are pinned to the
-// Rust code by the platforms' tests, so together the two checks keep the screens' types equal to the API.
+// Rust code by the platform's tests, so together the two checks keep the screens' types equal to the API.
 // `write` (`pnpm api:generate`) writes the files instead.
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -9,7 +9,6 @@ import openapiTS, { astToString, COMMENT_HEADER } from "openapi-typescript";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const foundation = resolve(here, "../../../../platforms/foundation-platform/generated/openapi");
-const identity = resolve(here, "../../../../platforms/identity-platform/generated/openapi");
 const registry = resolve(here, "../../../../platforms/foundation-platform/contracts/schema-registry");
 
 const spec = (documents, name) => pathToFileURL(resolve(documents, name));
@@ -37,7 +36,7 @@ const sources = {
   "listing.d.ts": spec(foundation, "listing.v1.json"),
   "member.d.ts": spec(foundation, "member.v1.json"),
   "data.d.ts": spec(foundation, "data.v1.json"),
-  "identity.d.ts": spec(identity, "identity.v1.json"),
+  "staff-accounts.d.ts": spec(foundation, "staff-accounts.v1.json"),
   "complexes.d.ts": published({
     ComplexIndex: "industrial_complex_index",
     ComplexProfile: "industrial_complex_gold_profile",
