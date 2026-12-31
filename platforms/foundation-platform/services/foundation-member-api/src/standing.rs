@@ -29,7 +29,10 @@ use sqlx::{
 use uuid::Uuid;
 
 use crate::{
-    deal::validity::{self, Validity},
+    deal::{
+        tally::{tally, Tally},
+        validity::{self, Validity},
+    },
     membership::{
         store::{self as places, By, Change},
         EndedReason,
@@ -80,6 +83,9 @@ pub struct StandingReport {
     pub business_ended_broker_office: u64,
     /// Buying requests whose members were asked whether they still look.
     pub deal_requests_asked: u64,
+    /// How the members' requests stand after it.
+    #[serde(flatten)]
+    pub deals: Tally,
 }
 
 /// Why a run changes an organization.
@@ -185,6 +191,7 @@ async fn whole(
     let deal_requests_asked = validity::ask(&mut *store, &Validity::from_contract()?).await?;
     let (mut report, changed) = settle(store, registry, queries).await?;
     report.deal_requests_asked = deal_requests_asked;
+    report.deals = tally(store).await?;
     Ok((report, changed))
 }
 
