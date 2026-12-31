@@ -72,7 +72,8 @@ async fn a_table_takes_its_contracts_partitioning_and_order_in_one_commit() -> a
         let change = relaid(&live, &wanted)?.context("another layout is a commit")?;
         live = after(&live, &change)?;
         assert!(relaid(&live, &wanted)?.is_none(), "it has the layout now");
-        let (partition, order) = layout_over(&wanted, live.metadata().current_schema())?;
+        let (partition, order) = layout_over(&wanted, live.metadata().current_schema())?
+            .context("the table has the columns")?;
         let read = |id: i32, name: &str, by: Transform| (id, name.to_owned(), by);
         assert_eq!(
             live.metadata()
@@ -111,5 +112,9 @@ async fn a_table_takes_its_contracts_partitioning_and_order_in_one_commit() -> a
         );
     }
     assert_eq!(ids.len(), 3);
+    assert!(
+        relaid(&live, &laid(&["vintage"], &["pnu", "not_yet_a_column"]))?.is_none(),
+        "it waits for the column"
+    );
     Ok(())
 }

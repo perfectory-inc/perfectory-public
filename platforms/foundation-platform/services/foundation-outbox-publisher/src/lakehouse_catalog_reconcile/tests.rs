@@ -384,8 +384,8 @@ fn the_reconciler_adds_optional_columns_at_their_declared_place() -> anyhow::Res
 /// A live column the contract dropped is left out of the
 /// schema, the others keeping their field ids and the table's last column id staying, so no id is
 /// given again; Iceberg's `deleteColumn`, which takes a required column as it takes an optional one. An
-/// identifier field and a partition or sort source stay a rebuild's, and a dropped column the contract names
-/// again elsewhere is a reorder, not a removal (the real transaction Gold's 본번 group column).
+/// identifier field stays a rebuild's, one the table's layout reads stays until that no longer does, and a dropped
+/// column the contract names again elsewhere is a reorder, not a removal (the real transaction Gold's 본번 group column).
 #[test]
 fn the_reconciler_removes_a_column_the_contract_dropped() -> anyhow::Result<()> {
     let live = columns(&[("key", true), ("group", false), ("value", false)])?;
@@ -405,6 +405,13 @@ fn the_reconciler_removes_a_column_the_contract_dropped() -> anyhow::Result<()> 
     );
     assert_eq!(ids(&schema), [(1, "key"), (3, "value"), (4, "row_state")]);
     assert!(evolved_schema(&live, &dropped, 3, &[2])?.is_none());
+    let (schema, evolution) =
+        evolved_schema(&live, &replaced, 3, &[2])?.context("added while the order reads one")?;
+    assert_eq!((evolution.added.len(), evolution.removed.len()), (1, 0));
+    assert_eq!(
+        ids(&schema),
+        [(1, "key"), (3, "value"), (4, "row_state"), (2, "group")]
+    );
     let without_key = columns(&[("value", false)])?;
     let (schema, evolution) =
         evolved_schema(&live, &without_key, 3, &[])?.context("a required column dropped")?;

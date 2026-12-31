@@ -11,7 +11,7 @@
 //! the vended one (iceberg-catalog-rest 0.11 `load_table`), the trap a lane's static key would set. Then
 //! what a lane that checks before it publishes does to two tables, one of them new: append to a branch the
 //! append itself makes, and publish both. Then several appends to one table at once: none is lost. Last, what a
-//! changed contract does to a table, twice over: the reconciler starts its rebuild and gives it its columns,
+//! changed contract does to a table, three times over: the reconciler starts its rebuild and gives it its columns,
 //! partitioning and order, and the lane's rebuild of it is appended and published.
 //!
 //! With no client set the catalog is AWS Glue's and the writer is the task's role. It is no rig that goes with
@@ -140,8 +140,15 @@ const DIVIDED: LakehouseTableContract = LakehouseTableContract {
 /// Changed again: the same column divides the rows by another transform.
 const DIVIDED_OTHERWISE: LakehouseTableContract = LakehouseTableContract {
     partition_spec: &["truncate(2, batch)"],
-    sort_order: &["name", "id"],
+    sort_order: &["name", "kind"],
     ..DIVIDED
+};
+
+/// And again: a column its rows were in the order of is gone.
+const WITHOUT_KIND: LakehouseTableContract = LakehouseTableContract {
+    columns: COLUMNS,
+    sort_order: &["name", "id"],
+    ..DIVIDED_OTHERWISE
 };
 
 struct Settings {
@@ -391,7 +398,10 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         run_id,
     )
     .await?;
-    for (change, contract) in [DIVIDED, DIVIDED_OTHERWISE].iter().enumerate() {
+    for (change, contract) in [DIVIDED, DIVIDED_OTHERWISE, WITHOUT_KIND]
+        .iter()
+        .enumerate()
+    {
         rebuilt(
             &settings,
             &mut checks,

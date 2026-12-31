@@ -37,24 +37,21 @@ pub fn contract_layout(
         }));
     }
     let schema = Schema::builder().with_fields(fields).build()?;
-    let (partition, order) = layout_over(contract, &schema)?;
+    let (partition, order) = layout_over(contract, &schema)?.with_context(|| {
+        format!(
+            "{} is divided or ordered by a column it does not have",
+            contract.table_name
+        )
+    })?;
     Ok((schema, partition, order))
 }
 
-/// The contract's partition spec and sort order over the columns `schema` has under its names: a table that lived
-/// through changes gives its columns other ids than a new one.
+/// The contract's partition spec and sort order over the columns `schema` has under its names, or `None` when it lacks
+/// one they name: a table that lived through changes gives its columns other ids than a new one.
 fn layout_over(
     contract: &LakehouseTableContract,
     schema: &Schema,
-) -> anyhow::Result<(UnboundPartitionSpec, SortOrder)> {
-    let id_of = |name: &str| -> anyhow::Result<i32> {
-        schema.field_id_by_name(name).with_context(|| {
-            format!(
-                "{} names {name}, which is not its column",
-                contract.table_name
-            )
-        })
-    };
+) -> anyhow::Result<Option<(UnboundPartitionSpec, SortOrder)>> {
     let mut partition = UnboundPartitionSpec::builder();
     for entry in contract.partition_spec {
         // `truncate(width, column)` and `bucket(count, column)`, the transforms the contracts name, as Iceberg
@@ -84,13 +81,19 @@ fn layout_over(
             }
             None => (*entry, Transform::Identity, (*entry).to_owned()),
         };
-        partition = partition.add_partition_field(id_of(column)?, name, transform)?;
+        let Some(id) = schema.field_id_by_name(column) else {
+            return Ok(None);
+        };
+        partition = partition.add_partition_field(id, name, transform)?;
     }
     let mut order = SortOrder::builder();
     for column in contract.sort_order {
+        let Some(id) = schema.field_id_by_name(column) else {
+            return Ok(None);
+        };
         order.with_sort_field(
             SortField::builder()
-                .source_id(id_of(column)?)
+                .source_id(id)
                 .transform(Transform::Identity)
                 .direction(SortDirection::Ascending)
                 .null_order(NullOrder::First)
@@ -102,23 +105,26 @@ fn layout_over(
     } else {
         order.with_order_id(1).build_unbound()?
     };
-    Ok((partition.build(), order))
+    Ok(Some((partition.build(), order)))
 }
 
-/// The commit that gives `live` its contract's partitioning and order, or `None` when it has them.
+/// The commit that gives `live` its contract's partitioning and order, or `None` when it has them, or still lacks a
+/// column they name.
 ///
 /// What is written from then on takes them, and a file that is there keeps the ones it was written under (Iceberg's
 /// spec, "Partition Evolution"). The partition fields are sent with their ids: a catalog left to number a new one could
 /// give it an id an older field has.
 ///
 /// # Errors
-/// The contract names a column the table lacks, or a layout this has no Iceberg form for.
+/// The contract names a layout this has no Iceberg form for.
 pub fn relaid(
     live: &Table,
     contract: &LakehouseTableContract,
 ) -> anyhow::Result<Option<TableChange>> {
     let held = live.metadata();
-    let (partition, order) = layout_over(contract, held.current_schema())?;
+    let Some((partition, order)) = layout_over(contract, held.current_schema())? else {
+        return Ok(None);
+    };
     let made = held
         .clone()
         .into_builder(None)

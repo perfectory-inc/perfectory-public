@@ -11,8 +11,9 @@ group's, or the pushed range's) to this tree; steps it allows one by one, the re
 The reconciler takes a step in two ways (services/foundation-outbox-publisher/src/lakehouse_catalog_reconcile.rs):
 it adds the optional primitive columns the contract declares, each at its declared place (the live columns keep their
 order), it makes optional a required column the contract has optional (2026-12-11 addendum 4, Iceberg's
-makeColumnOptional), it removes a column the contract dropped, required or not, that no partition spec or sort order
-reads (Iceberg's deleteColumn: the column's field id is never given again), it renames the columns reconciler.renamed names
+makeColumnOptional), it gives the table the partitioning and order the contract declares, it removes a column the
+contract dropped, required or not, that no partition spec reads (Iceberg's deleteColumn: the column's field id is never
+given again), it renames the columns reconciler.renamed names
 (renameColumn: the field id stays), and it starts the rebuild of a table whose rebuild id (config/lakekeeper-prod.contract.json
 reconciler.rebuild) changed. A change of the rule a declared table's rows pile up under (the rows written
 under one rule are not rows of another; #2204 turned an editions table into a latest-per-key one) must change the
@@ -20,7 +21,7 @@ table's rebuild id in the same change.
 
 A rebuild is built on a branch of the same table and published by its writer's contract step (2026-12-15 addendum 5),
 so it keeps the table's schema and needs that writer: any other change of a declared table's columns (a required one
-added, a list or other nested one, a changed type, an optional one made required, a partition or sort column
+added, a list or other nested one, a changed type, an optional one made required, a partition column
 removed, a reordered one) is refused, rebuild or not, and a new rebuild id is refused for a table whose one writer is not an AWS load lane that runs
 whole (no files, slices or task) with a data contract for the table. A rebuild names a declared table and never migrated
 state, whose ids are served (config/lakekeeper-prod.contract.json migrated_state). With no base (a dispatched or
@@ -99,17 +100,18 @@ def dropped(before: list, after: list) -> list:
 
 
 def pinned(contract: dict) -> set[str]:
-    """The columns a table contract's partition spec and sort order read, by name (`truncate(2, pnu)`: pnu)."""
-    return {word for transform in [*(contract.get("partition_spec") or []), *(contract.get("sort_order") or [])]
+    """The columns a table contract's partition spec reads, by name (`truncate(2, pnu)`: pnu): a file is read by the
+    spec it was written under, whatever the table's is now."""
+    return {word for transform in contract.get("partition_spec") or []
             for word in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", transform)}
 
 
-def appended(before: list, after: list, held_by_layout: set[str] = frozenset()) -> bool:
+def appended(before: list, after: list, divided_by: set[str] = frozenset()) -> bool:
     """Whether `after` is `before` in its order with optional primitive columns added at any place, required
-    columns made optional and columns no partition or sort field reads (`held_by_layout`) removed: the change
+    columns made optional and columns no partition field reads (`divided_by`) removed: the change
     the reconciler makes itself."""
     removed = dropped(before, after)
-    if any(column[0] in held_by_layout for column in removed):
+    if any(column[0] in divided_by for column in removed):
         return False
     held = iter([column for column in before if column not in removed])
     pending = next(held, None)
@@ -211,10 +213,10 @@ def refusals(base: dict, head: dict, base_rebuild: dict, head_rebuild: dict, dec
         renames = {old: new for old, new in (renamed or {}).get(table.removesuffix("__current"), {}).items()
                    if new not in held}
         before = [(renames.get(column[0], column[0]), *column[1:]) for column in before]
-        layout = {renames.get(name, name) for name in pinned(base[table])}
-        if before != after and not appended(before, after, layout):
+        divided_by = {renames.get(name, name) for name in pinned(base[table])}
+        if before != after and not appended(before, after, divided_by):
             found.append(f"{table}: columns {before} become {after}: the reconciler only adds optional primitive "
-                         "columns, makes required ones optional and removes ones no partition or sort field "
+                         "columns, makes required ones optional and removes ones no partition field "
                          "reads, the live ones kept in their order, and a rebuild keeps the table's schema, since it "
                          "is built on a branch of the same table: make the change such an evolution, or give the "
                          "reconciler the evolution Iceberg allows (a rename, a type promotion)")

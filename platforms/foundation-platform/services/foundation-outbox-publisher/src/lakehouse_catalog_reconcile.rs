@@ -629,12 +629,12 @@ fn renamed_schema(
 /// contract no longer names left out. It is one when the live columns the contract names are the
 /// contract's in the contract's order, each the same or required where the contract has it
 /// optional, every column they lack is optional and primitive, wherever the contract places it, and
-/// every column the contract dropped is no identifier field and no source of a partition spec or sort
-/// order the table holds (`pinned`). Iceberg's schema evolution adds a column at any
+/// no column the contract dropped is an identifier field. A dropped one the table's layout reads (`pinned`)
+/// stays, after the others, until that no longer does. Iceberg's schema evolution adds a column at any
 /// place and drops one, required or not, without rewriting a row: a file written before holds no column
 /// of a new id and reads it as null, and a dropped column's id is never given again, since the table's
 /// last column id stays (spec, "Schema Evolution", "Column Projection"). A new required column, a
-/// reordered one, a changed type, an optional one made required and an identifier or pinned one dropped
+/// reordered one, a changed type, an optional one made required and an identifier one dropped
 /// are none: those take a declared rebuild. None when there is nothing to change or the change is not
 /// one. That nothing reads a dropped column is CI's to prove (lakekeeper-migration-check).
 fn evolved_schema(
@@ -645,12 +645,14 @@ fn evolved_schema(
 ) -> anyhow::Result<Option<(Schema, Evolution)>> {
     let identifiers: Vec<i32> = live.identifier_field_ids().collect();
     let mut evolution = Evolution::default();
-    let mut kept = Vec::new();
+    let (mut kept, mut stay) = (Vec::new(), Vec::new());
     for field in live.as_struct().fields() {
         if declared.as_struct().field_by_name(&field.name).is_some() {
             kept.push(field);
-        } else if identifiers.contains(&field.id) || pinned.contains(&field.id) {
+        } else if identifiers.contains(&field.id) {
             return Ok(None);
+        } else if pinned.contains(&field.id) {
+            stay.push(field.clone());
         } else {
             evolution.removed.push(field.name.clone());
         }
@@ -686,6 +688,7 @@ fn evolved_schema(
     if evolution == Evolution::default() || held.next().is_some() {
         return Ok(None);
     }
+    fields.extend(stay);
     let schema = Schema::builder()
         .with_fields(fields)
         .with_identifier_field_ids(identifiers)
@@ -703,12 +706,13 @@ enum Step {
     Rows(Reshape),
 }
 
-/// The most steps a table takes: its columns, its layout, `main`'s rows and those of a rebuild in progress.
-const MOST_STEPS: usize = 4;
+/// The most steps a table takes: its columns, before its layout and after it, `main`'s rows and those of a rebuild in
+/// progress.
+const MOST_STEPS: usize = 5;
 
-/// The next commit that brings `live` to its contract, or `None` when none is left: its schema, then the partitioning
-/// and order over those columns, then the rows of `main` and of the branch `rebuilding`, since a pinned read sees a
-/// schema only from a snapshot.
+/// The next commit that brings `live` to its contract, or `None` when none is left: the partitioning and order as soon
+/// as it has the columns they name, since a column the order reads goes only after it; its schema; then the rows of
+/// `main` and of the branch `rebuilding`, since a pinned read sees a schema only from a snapshot.
 ///
 /// It is told from the table alone, as the catalog holds it now, so a run stopped after any of them is taken up by the
 /// next one.
@@ -720,14 +724,20 @@ async fn next_step(
 ) -> anyhow::Result<Option<Step>> {
     let metadata = live.metadata();
     let (declared, _, _) = contract_layout(contract)?;
-    // Every column a partition spec or sort order the table holds reads, current or not.
+    if let Some(change) = relaid(live, contract)? {
+        return Ok(Some(Step::Layout(change)));
+    }
+    // A file is read by the partition spec it was written under, whatever the table's is now; the order it was written
+    // in is only its label.
     let pinned: Vec<i32> = metadata
         .partition_specs_iter()
         .flat_map(|spec| spec.fields().iter().map(|field| field.source_id))
         .chain(
             metadata
-                .sort_orders_iter()
-                .flat_map(|order| order.fields.iter().map(|field| field.source_id)),
+                .default_sort_order()
+                .fields
+                .iter()
+                .map(|field| field.source_id),
         )
         .collect();
     let (named, renamed) = renamed_schema(metadata.current_schema(), renames)?;
@@ -735,12 +745,6 @@ async fn next_step(
         .or_else(|| (!renamed.is_empty()).then(|| (named, Evolution::default())));
     if let Some((schema, evolution)) = evolved {
         return Ok(Some(Step::Columns(Box::new(schema), evolution, renamed)));
-    }
-    // Columns that are not the contract's are drift, and its layout may name one they lack.
-    if schema_drift(metadata.current_schema(), &declared).is_none() {
-        if let Some(change) = relaid(live, contract)? {
-            return Ok(Some(Step::Layout(change)));
-        }
     }
     for branch in std::iter::once(MAIN_BRANCH).chain(rebuilding) {
         if let Some(reshape) = reshape_start(live, branch).await? {
