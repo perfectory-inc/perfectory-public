@@ -16,6 +16,7 @@ use uuid::Uuid;
 /// A number at the login server, as the service writes staff.
 const OWNER: &str = "990000000000000001";
 
+#[expect(clippy::disallowed_methods, reason = "the harness's own database")]
 async fn pool() -> Result<PgPool, sqlx::Error> {
     let url = std::env::var("DATABASE_URL")
         .expect("DATABASE_URL must be set; run `cargo xtask integration foundation postgres`");

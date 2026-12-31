@@ -558,6 +558,10 @@ pub async fn run_with(
 }
 
 /// The command.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "as many connections as the measure is told to take side by side"
+)]
 pub async fn run() -> anyhow::Result<()> {
     let given: MeasureSettings = settings::load()?;
     let database = given.database.clone();

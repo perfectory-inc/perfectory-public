@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 /// Connection for this `#[ignore]`d live suite. A missing `DATABASE_URL` aborts the test instead of
 /// reporting success: an absent database is a provisioning failure.
+#[expect(clippy::disallowed_methods, reason = "the harness's own database")]
 async fn pool() -> Result<PgPool, sqlx::Error> {
     let url = std::env::var("DATABASE_URL")
         .expect("DATABASE_URL must be set; run `cargo xtask integration foundation postgres`");
