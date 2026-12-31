@@ -209,13 +209,19 @@ describe("the web reads what the foundation publishes", () => {
     expect(`${SIZED_ROOT["listing-photo"]}/`).toBe(marked.sized_prefix);
     const store = { base: "https://catalog.example", prefix: "media" };
     const sha = "a".repeat(64);
-    const photo = storedPhoto(`media/${marked.folder}/sha256/${sha}.jpg`);
-    if (photo === null) throw new Error("a listing photo's key is a stored photo");
     const allowed = allowedPhotoPrefixes(connections.parcel_media.display);
-    const sizes = (photoSrcSet(store, photo, "webp") ?? "").split(", ");
-    for (const item of [...sizes, mediaFileSrc(store, photo)]) {
-      const path = new URL(item.split(" ")[0] ?? "").pathname;
-      expect(allowed.some((prefix) => path === `${prefix}${sha}.jpg`)).toBe(true);
+    // Its pass, where it has one, stands between the size and the photo.
+    for (const pass of [undefined, `4102444800.${"b".repeat(64)}`]) {
+      const photo = storedPhoto(`media/${marked.folder}/sha256/${sha}.jpg`, pass);
+      if (photo === null) throw new Error("a listing photo's key is a stored photo");
+      const sizes = (photoSrcSet(store, photo, "webp") ?? "").split(", ");
+      for (const item of [...sizes, mediaFileSrc(store, photo)]) {
+        const path = new URL(item.split(" ")[0] ?? "").pathname.replace(
+          `/${pass}/media/`,
+          "/media/",
+        );
+        expect(allowed.some((prefix) => path === `${prefix}${sha}.jpg`)).toBe(true);
+      }
     }
   });
 
