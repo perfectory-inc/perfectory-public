@@ -109,7 +109,7 @@ class ThePapers(unittest.TestCase):
         opener = text(PLATFORM / "services" / "foundation-member-api" / "src" / "papers" / "open.rs")
         font = re.search(r'KOREAN_FONT: &str = "([^"]+)";', opener).group(1)
         self.assertIn(f"COPY --from=korean-font {font} {font}\n",
-                      text(PLATFORM / "orchestration" / "deploy" / "Dockerfile.aws"))
+                      text(PLATFORM / "orchestration" / "deploy" / "Dockerfile.aws-services"))
 
 
 class TheCanary(unittest.TestCase):

@@ -110,7 +110,7 @@ jobs:
         if: ${{ matrix.job == 'gongzzang-web' }}
         run: python3 scripts/deploy/images.py static
       - name: Save pinned release binaries
-        if: ${{ matrix.job == 'lanes' }}
+        if: ${{ matrix.job == 'foundation' }}
         uses: ./.github/actions/pinned-cache
         with:
           mode: save
