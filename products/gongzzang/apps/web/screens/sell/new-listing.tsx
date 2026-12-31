@@ -11,7 +11,7 @@ import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { refusalDetail } from "@/lib/api/refusal";
+import { notDone, refusalDetail } from "@/lib/api/not-done";
 import { useAside } from "@/lib/aside";
 import { answerTerms, chosenOf } from "@/lib/data/membership";
 import {
@@ -132,8 +132,8 @@ function useSend(
     try {
       await actOnListing(listing, { step: "publish" });
       if (share) {
-        await agreeToShare(listing.listing_id, true).catch(() =>
-          toast(t("open.coFailed"), { done: false }),
+        await agreeToShare(listing.listing_id, true).catch((error) =>
+          toast(notDone(error, t("open.coFailed")), { done: false }),
         );
       }
       toast(t("done.publish"));
@@ -154,8 +154,8 @@ function useSend(
     },
     onSuccess: async (listing) => {
       writing.forget();
-      await answerTerms(agreed.map((terms_id) => ({ terms_id, given: true }))).catch(() =>
-        toast(t("check.agreeFailed"), { done: false }),
+      await answerTerms(agreed.map((terms_id) => ({ terms_id, given: true }))).catch((error) =>
+        toast(notDone(error, t("check.agreeFailed")), { done: false }),
       );
       const to =
         lister.kind === "business"

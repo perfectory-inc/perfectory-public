@@ -28,6 +28,7 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { notDone } from "@/lib/api/not-done";
 import { useAside } from "@/lib/aside";
 import { businessChanged, formatBusinessNo, organizationName } from "@/lib/data/business";
 import { TALKS_KEY } from "@/lib/data/talks-key";
@@ -217,7 +218,7 @@ function Brokerage(): React.ReactElement | null {
       for (const queryKey of [TALKS_KEY, ["talk"]]) void client.invalidateQueries({ queryKey });
       toast(t("again"));
     },
-    onError: () => toast(t("failed"), { done: false }),
+    onError: (error) => toast(notDone(error, t("failed")), { done: false }),
   });
   if (!contact?.refused) return null;
   return (

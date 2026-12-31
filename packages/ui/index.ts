@@ -21,6 +21,7 @@ export { Count } from "./parts/Count";
 export { DatePicker, type DatePickerProps } from "./parts/DatePicker";
 export { Dialog, type DialogProps } from "./parts/Dialog";
 export { Divider, type DividerProps } from "./parts/Divider";
+export { ErrorNumber } from "./parts/ErrorNumber";
 export { FileUpload, type FileUploadProps } from "./parts/FileUpload";
 export { Form, type FormProps } from "./parts/Form";
 export { useReturnFocus } from "./parts/focus";

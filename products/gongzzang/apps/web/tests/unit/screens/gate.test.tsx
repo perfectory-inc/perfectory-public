@@ -46,9 +46,10 @@ const TERMS = {
   offered: [version("mk-1", "marketing", "혜택과 소식 받기")],
 } as unknown as ConsentAction;
 
+const NUMBER = "오류 번호 8f1c2ab-ICN";
 function failed(status: number, code: string): HTTPError {
   const error = new HTTPError(
-    new Response(null, { status }),
+    new Response(null, { status, headers: { "x-request-id": "8f1c2ab-ICN" } }),
     new Request("http://localhost/"),
     {} as never,
   );
@@ -115,6 +116,15 @@ describe("로그인할 이메일과 비밀번호", () => {
     expect(field.getAttribute("aria-describedby")).toContain(
       why.closest("[id]")?.id ?? "없는 이름",
     );
+    expect(screen.queryByText(NUMBER)).toBeNull();
+
+    // 우리가 모르는 이유면 그 칸이 아니라 단추 위에서, 물을 때 말할 번호와 함께 말해요.
+    account.setSignIn.mockRejectedValue(failed(422, "password_of_no_word_of_ours"));
+    fill(T.account.newPassword, "synthetic2");
+    press(T.account.submit);
+    expect(await screen.findByText(NUMBER)).toBeTruthy();
+    expect(screen.getByText(T.account.failed)).toBeTruthy();
+    expect(field.getAttribute("aria-invalid")).not.toBe("true");
   });
 
   it("증거가 끝났으면 다시 본인인증하고, 회원이 아니면 가입으로 보내요", async () => {
@@ -198,6 +208,7 @@ it.each([
   const leave = () => fireEvent.click(ask.getByRole("button", { name: title }));
   leave();
   expect(await ask.findByText(notTaken)).toBeTruthy();
+  expect(ask.getByText(NUMBER)).toBeTruthy();
   expect(assign).not.toHaveBeenCalled();
   leave();
   await waitFor(() => expect(assign).toHaveBeenCalledWith("/signed-out"));

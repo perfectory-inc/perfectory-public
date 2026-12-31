@@ -5,7 +5,7 @@ import { photoSrc, storedPhoto } from "@perfectory/ui/photo-src";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useCallback } from "react";
-import { refusalDetail } from "@/lib/api/refusal";
+import { refusalDetail } from "@/lib/api/not-done";
 import {
   actOnListing,
   editListing,

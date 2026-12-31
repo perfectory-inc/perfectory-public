@@ -31,6 +31,7 @@ import {
   DatePicker,
   Dialog,
   Divider,
+  ErrorNumber,
   FileUpload,
   Form,
   Grid,
@@ -1218,6 +1219,29 @@ test("toast 는 한 일에만 체크가 붙고, 창이 열리면 사라진다", 
   rerender(windowed(true));
   await screen.findByText("새 링크를 만들어요");
   expect(screen.queryByText("메모를 적어 주세요")).toBeNull();
+});
+
+test("toast 는 하지 못한 일을 번호를 옮겨 적을 만큼 더 둔다", () => {
+  vi.useFakeTimers();
+  try {
+    show(<Toasts />);
+    const said = () => screen.queryByText("오류 번호 8f1c2ab-ICN");
+    act(() =>
+      toast(
+        <>
+          보내지 못했어요
+          <ErrorNumber number="8f1c2ab-ICN" />
+        </>,
+        { done: false },
+      ),
+    );
+    act(() => vi.advanceTimersByTime(9_000));
+    expect(said()).toBeTruthy();
+    act(() => vi.advanceTimersByTime(2_000));
+    expect(said()).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 const stand = (snapIndex: number) =>

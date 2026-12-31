@@ -23,7 +23,7 @@ const SITE = "http://localhost:3000";
 function signedInRequest(origin = SITE) {
   return new NextRequest("http://localhost:3000/api/auth/withdraw", {
     method: "POST",
-    headers: { cookie: COOKIE, origin },
+    headers: { cookie: COOKIE, origin, "cf-ray": "8f1c2ab-ICN" },
   });
 }
 
@@ -86,6 +86,8 @@ describe("withdraw route", () => {
 
     expect(response.status).toBe(502);
     expect(web.endAll).not.toHaveBeenCalled();
+    // The number the member is given for it finds this line.
+    expect(console.error).toHaveBeenCalledWith(expect.any(String), "8f1c2ab-ICN", "no answer");
   });
 
   it("asks for sign-in without a session", async () => {

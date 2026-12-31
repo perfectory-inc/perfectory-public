@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { problem } from "@/lib/http/problem";
+import { numberOf } from "@/lib/platform/request-number";
 import { SERVICE_ORIGIN, sendAs } from "@/lib/platform/server";
 import { signOutEverywhere } from "@/lib/session/everywhere";
 import { type Member, memberOf, members } from "@/lib/session/members";
@@ -31,7 +32,11 @@ export async function POST(req: NextRequest) {
 
   const answer = member ? await askToLeave(member) : null;
   if (!member || answer !== 202) {
-    console.error("[auth/withdraw] the withdrawal was not taken: %s", answer ?? "no answer");
+    console.error(
+      "[auth/withdraw] %s the withdrawal was not taken: %s",
+      numberOf(req.headers),
+      answer ?? "no answer",
+    );
     // 401 은 새 토큰으로도 거절된 것이다(sendAs 가 한 번 다시 보냈다): 다시 로그인해야 한다.
     const status = answer === 401 ? 401 : 502;
     return refused("auth/withdraw-failed", "탈퇴를 접수하지 못했습니다.", status);

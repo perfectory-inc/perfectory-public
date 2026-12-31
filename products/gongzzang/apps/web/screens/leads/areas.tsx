@@ -16,6 +16,7 @@ import {
 import { useRead } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { notDone } from "@/lib/api/not-done";
 import { useAside } from "@/lib/aside";
 import { activityAreasQuery, useSetAreas } from "@/lib/data/leads";
 import { areasQuery, isNamed } from "@/lib/data/regions";
@@ -84,7 +85,7 @@ function Change({
       { areas: to, version },
       {
         onSuccess: () => toast(said),
-        onError: () => toast(t("failed"), { done: false }),
+        onError: (error) => toast(notDone(error, t("failed")), { done: false }),
       },
     );
   };

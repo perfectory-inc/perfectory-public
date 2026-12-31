@@ -7,7 +7,7 @@ import { useMutation } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { refusalDetail } from "@/lib/api/refusal";
+import { refusalDetail } from "@/lib/api/not-done";
 import { useAside } from "@/lib/aside";
 import { useMyDeal } from "@/lib/data/deals";
 import { agreeToShare, type MyListing, sayStillOffered } from "@/lib/listings/mutations";

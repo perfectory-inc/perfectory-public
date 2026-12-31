@@ -5,6 +5,7 @@ import { ConfirmDialog, TextButton } from "@perfectory/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { notDone } from "@/lib/api/not-done";
 import { leave } from "@/lib/auth/account";
 import type { ReturnDays } from "@/lib/data/membership";
 
@@ -30,7 +31,7 @@ export function Leave({ days }: { readonly days: ReturnDays }): React.ReactEleme
         onConfirm={() => leaving.mutate()}
         danger
         loading={leaving.isPending || leaving.isSuccess}
-        error={leaving.isError ? t("failed") : undefined}
+        error={leaving.isError && notDone(leaving.error, t("failed"))}
       />
     </>
   );
