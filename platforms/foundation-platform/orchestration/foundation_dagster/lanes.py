@@ -78,15 +78,6 @@ from dagster import (AssetCheckEvaluation, AssetCheckKey, AssetCheckResult, Asse
                      MaterializeResult, PipesTempFileContextInjector, PipesTempFileMessageReader, RetryPolicy,
                      RunsFilter, TableColumn, TableColumnConstraints, TableSchema,
                      define_asset_job, multi_asset, multi_asset_check, open_pipes_session)
-from dagster._core.definitions.asset_checks.asset_check_evaluation import AssetCheckEvaluationTargetMaterializationData
-from dagster._core.definitions.source_asset import SYSTEM_METADATA_KEY_SOURCE_ASSET_OBSERVATION
-from dagster._core.event_api import PartitionKeyFilter
-from dagster._core.execution.plan.execute_step import _get_output_asset_events
-# The tag a materialization carries its data version in; every materialization has one (dagster 1.13.27 exports the
-# name from no public module).
-from dagster._core.definitions.data_version import (DATA_VERSION_TAG, extract_data_provenance_from_entry,
-                                                    extract_data_version_from_entry)
-from dagster._core.storage.asset_check_execution_record import COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES
 
 HERE = pathlib.Path(__file__).resolve().parent
 from foundation_dagster import alerts  # noqa: E402
@@ -116,6 +107,10 @@ from foundation_dagster import source_read_checks  # noqa: E402
 from foundation_dagster import task_lane  # noqa: E402
 from foundation_dagster import tile_lane, tile_manifest  # noqa: E402
 from foundation_dagster import acceptance_gates  # noqa: E402
+from foundation_dagster.dagster_internals import (  # noqa: E402
+    COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES, DATA_VERSION_TAG, SYSTEM_METADATA_KEY_SOURCE_ASSET_OBSERVATION,
+    AssetCheckEvaluationTargetMaterializationData, PartitionKeyFilter, _get_output_asset_events,
+    extract_data_provenance_from_entry, extract_data_version_from_entry)
 
 GROUP = "collect"
 READY = "ready"

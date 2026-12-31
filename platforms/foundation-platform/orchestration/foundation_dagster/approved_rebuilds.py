@@ -36,7 +36,6 @@ import json
 import time
 
 from dagster import AssetCheckKey, AssetKey, DagsterRunStatus, RunRequest, RunsFilter, SkipReason, sensor
-from dagster._core.storage.asset_check_execution_record import AssetCheckExecutionRecordStatus
 
 from foundation_dagster import alerts
 from foundation_dagster import collect_lane
@@ -44,6 +43,7 @@ from foundation_dagster import instigators
 from foundation_dagster import january_preview
 from foundation_dagster import sido_partitions
 from foundation_dagster import tile_lane
+from foundation_dagster.dagster_internals import AssetCheckExecutionRecordStatus
 
 SENSOR = "approved_rebuilds"
 PLAN_TAG = collect_lane.PLAN_TAG
