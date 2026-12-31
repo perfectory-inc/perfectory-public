@@ -56,20 +56,9 @@ def reported_summary(metadata):
     return value if isinstance(value, dict) else None
 
 
-def role_arn(platform):
-    """These runs' role, under the run path Dagster may pass (infra/aws source-delivery.tf), as a lane's is."""
-    return (f"arn:aws:iam::{platform['account']['id']}:role{platform['ecs']['run_role_path']}"
-            f"{platform['tags']['project']}-{platform['source_delivery']['role']}")
-
-
 def run_tags(platform):
-    size = platform["collect"]["size_classes"][platform["source_delivery"]["size"]]
-    return {
-        "ecs/task_overrides": json.dumps({"taskRoleArn": role_arn(platform)}),
-        "ecs/cpu": str(size["cpu"]),
-        "ecs/memory": str(size["memory"]),
-        collect_lane.KIND_TAG: KIND,
-    }
+    source_delivery = platform["source_delivery"]
+    return collect_lane.task_tags(platform, source_delivery["size"], KIND, source_delivery["role"])
 
 
 def environment(url, credentials, refresh):

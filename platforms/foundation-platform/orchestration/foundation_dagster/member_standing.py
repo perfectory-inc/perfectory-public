@@ -31,11 +31,7 @@ KIND = "member_standing"
 
 def run_tags(platform):
     standing = platform["member_api"]["standing"]
-    size = platform["collect"]["size_classes"][standing["size"]]
-    role = (f"arn:aws:iam::{platform['account']['id']}:role{platform['ecs']['run_role_path']}"
-            f"{platform['tags']['project']}-{standing['role']}")
-    return {"ecs/task_overrides": json.dumps({"taskRoleArn": role}), "ecs/cpu": str(size["cpu"]),
-            "ecs/memory": str(size["memory"]), collect_lane.KIND_TAG: KIND}
+    return collect_lane.task_tags(platform, standing["size"], KIND, standing["role"])
 
 
 def service_key(client, platform):

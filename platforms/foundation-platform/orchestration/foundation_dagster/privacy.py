@@ -373,11 +373,7 @@ def delete_subjects(zitadel_url, issuer_host, token, subjects, urlopen=urllib.re
 
 def run_tags(platform):
     erase = platform["privacy"]["erase"]
-    size = platform["collect"]["size_classes"][erase["size"]]
-    role = (f"arn:aws:iam::{platform['account']['id']}:role{platform['ecs']['run_role_path']}"
-            f"{platform['tags']['project']}-{erase['role']}")
-    return {"ecs/task_overrides": json.dumps({"taskRoleArn": role}), "ecs/cpu": str(size["cpu"]),
-            "ecs/memory": str(size["memory"]), collect_lane.KIND_TAG: KIND}
+    return collect_lane.task_tags(platform, erase["size"], KIND, erase["role"])
 
 
 def definitions(platform=None, terms=None):

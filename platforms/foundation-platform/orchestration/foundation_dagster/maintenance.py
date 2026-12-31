@@ -49,21 +49,9 @@ def maintenance_key(table):
     return AssetKey(["maintenance", namespace, name])
 
 
-def role_arn(platform):
-    """The maintenance runs' role, under the run path Dagster may pass (infra/aws dagster.tf), as a lane's is."""
-    project = platform["tags"]["project"]
-    return (f"arn:aws:iam::{platform['account']['id']}:role{platform['ecs']['run_role_path']}"
-            f"{project}-{platform['maintenance']['role']}")
-
-
 def run_tags(platform):
-    size = platform["maintenance"]["size"]
-    return {
-        "ecs/task_overrides": json.dumps({"taskRoleArn": role_arn(platform)}),
-        "ecs/cpu": str(size["cpu"]),
-        "ecs/memory": str(size["memory"]),
-        collect_lane.KIND_TAG: KIND,
-    }
+    maintenance = platform["maintenance"]
+    return collect_lane.task_tags(platform, maintenance["size"], KIND, maintenance["role"])
 
 
 def retention(maintenance):

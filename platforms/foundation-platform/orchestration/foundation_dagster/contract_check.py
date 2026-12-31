@@ -46,18 +46,7 @@ def run_config(lane, args):
 
 
 def run_tags(platform):
-    """Its run's task: its role, under the run path Dagster may pass (infra/aws contract-check.tf), and its size."""
-    block = platform[NAME]
-    size = platform["collect"]["size_classes"][block["size"]]
-    return {
-        "ecs/task_overrides": json.dumps({"taskRoleArn": (
-            f"arn:aws:iam::{platform['account']['id']}:role{platform['ecs']['run_role_path']}"
-            f"{platform['tags']['project']}-{block['role']}")}),
-        "ecs/cpu": str(size["cpu"]),
-        "ecs/memory": str(size["memory"]),
-        "ecs/ephemeral_storage": str(size["ephemeral_storage_gib"]),
-        collect_lane.KIND_TAG: NAME,
-    }
+    return collect_lane.task_tags(platform, platform[NAME]["size"], NAME, platform[NAME]["role"])
 
 
 def contract_check_job(platform, latest_of):
