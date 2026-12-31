@@ -26,7 +26,7 @@ UNTAGGED = {
     "ses": "receipt rules and their sets carry no tags; the mail domains are infra/aws-ci cloudflare.tf's",
     "sts": "sessions",
 }
-TAG_ACTION = re.compile(r"^[a-z0-9-]+:(\*|Tag\*?|TagResource|AddTagsToResource|ChangeTagsForResource|CreateOrUpdateTags|CreateTags|PutBucketTagging|TagLogGroup|TagQueue|TagRole)$")
+TAG_ACTION = re.compile(r"^[a-z0-9-]+:(\*|Tag\*?|TagResource|AddTagsToCertificate|AddTagsToResource|ChangeTagsForResource|CreateOrUpdateTags|CreateTags|PutBucketTagging|TagLogGroup|TagQueue|TagRole)$")
 READ = re.compile(r"^[a-z0-9-]+:(BatchGet|Describe|Get|List|Validate|View)")
 
 

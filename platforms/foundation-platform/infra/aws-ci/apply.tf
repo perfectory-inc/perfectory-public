@@ -72,6 +72,10 @@ data "aws_iam_policy_document" "apply_services" {
   statement {
     sid = "ManageTheServices"
     actions = [
+      "acm:AddTagsToCertificate",
+      "acm:DeleteCertificate",
+      "acm:RemoveTagsFromCertificate",
+      "acm:RequestCertificate",
       "application-autoscaling:DeleteScalingPolicy",
       "application-autoscaling:DeregisterScalableTarget",
       "application-autoscaling:PutScalingPolicy",
@@ -86,6 +90,7 @@ data "aws_iam_policy_document" "apply_services" {
       "compute-optimizer:GetEnrollmentStatus",
       "compute-optimizer:UpdateEnrollmentStatus",
       "ecs:*",
+      "elasticloadbalancing:*",
       "events:*",
       "lambda:*",
       "logs:CreateLogGroup",
@@ -638,7 +643,7 @@ data "aws_iam_policy_document" "apply_identity" {
     condition {
       test     = "StringEquals"
       variable = "iam:AWSServiceName"
-      values   = ["access-analyzer.amazonaws.com", "autoscaling.amazonaws.com", "backup.amazonaws.com", "compute-optimizer.amazonaws.com", "ecs.amazonaws.com", "ecs.application-autoscaling.amazonaws.com", "rds.amazonaws.com", "management.chatbot.amazonaws.com", "restore-testing.backup.amazonaws.com"]
+      values   = ["access-analyzer.amazonaws.com", "autoscaling.amazonaws.com", "backup.amazonaws.com", "compute-optimizer.amazonaws.com", "ecs.amazonaws.com", "ecs.application-autoscaling.amazonaws.com", "elasticloadbalancing.amazonaws.com", "rds.amazonaws.com", "management.chatbot.amazonaws.com", "restore-testing.backup.amazonaws.com"]
     }
   }
 }

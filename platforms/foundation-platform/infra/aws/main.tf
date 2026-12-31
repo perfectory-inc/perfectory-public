@@ -45,6 +45,7 @@ locals {
     tunnel_port      = local.tunnel_edge_port
     tunnel_metrics   = local.tunnel_metrics
     tunnel_variables = local.tunnel_environment
+    door             = local.service_door
   }
 }
 

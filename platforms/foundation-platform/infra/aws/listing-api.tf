@@ -156,6 +156,7 @@ module "listing_api" {
   }]
   policy   = data.aws_iam_policy_document.listing_api.json
   tunnel   = { image = local.identity_images.cloudflared, token = "${data.aws_secretsmanager_secret.listing_api_edge.arn}:tunnel_token::" }
+  door     = module.doors.services["listing-api"]
   registry = aws_service_discovery_service.internal["listing_api"].arn
   # The identity configuration writes the results' <service>_audience its task reads; it runs first.
   after = [terraform_data.identity_config.id, aws_iam_role_policy.member_caller]

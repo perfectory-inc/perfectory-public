@@ -35,6 +35,14 @@ run "a_misspelt_key_fails_the_plan" {
       tunnel_port      = 1
       tunnel_metrics   = "synthetic"
       tunnel_variables = []
+      door = {
+        listener       = "synthetic"
+        security_group = "synthetic"
+        hostnames      = {}
+        drain_seconds  = 1
+        variables      = {}
+        health_check   = { path = "/", interval = 1, timeout = 1, healthy_threshold = 1, unhealthy_threshold = 1 }
+      }
     }
     service = {
       port    = 1
