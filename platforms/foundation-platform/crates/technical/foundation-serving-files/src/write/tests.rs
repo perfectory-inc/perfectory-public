@@ -6,13 +6,14 @@ use std::sync::Arc;
 
 use anyhow::Context as _;
 use arrow_array::{ArrayRef, BooleanArray, Int64Array, RecordBatch, StringArray};
+use chrono::Utc;
 use parquet::arrow::ArrowWriter;
 use tempfile::{NamedTempFile, TempDir};
 
 use super::{Cut, Held, Part, Writer, Written};
 use crate::read::{Files, Keys};
 use crate::shape::{
-    file_key, list_key, texts, Built, FileLine, Section, DOCUMENT, EDITION_KEY, KEY, PLACE,
+    file_key, list_key, texts, Built, FileLine, Pointer, Section, DOCUMENT, EDITION_KEY, KEY, PLACE,
 };
 use crate::shelf::Shelf;
 use crate::synthetic::lands;
@@ -826,6 +827,17 @@ async fn another_edition_is_read_only_once_it_is_there_whole() -> anyhow::Result
     assert_eq!(changed, [&there[0], &here[0]]);
     assert!(!writer.switch(next, REGISTRY, 8).await?, "it is in service");
 
+    // A person goes back from it, and later lets it come again.
+    assert_eq!(writer.in_service().await?, next);
+    let back = |pointer: Pointer| pointer.back_to_edition(EDITION, Utc::now());
+    assert!(writer.turn(back).await?);
+    assert_eq!(lane.documents().await?, before);
+    assert!(!writer.turn(back).await?, "it is there");
+    assert!(writer.switch(next, REGISTRY, 8).await.is_err());
+    assert!(writer.turn(|pointer| Ok(pointer.let_go())).await?);
+    assert!(writer.switch(next, REGISTRY, 8).await?);
+    assert_eq!(lane.documents().await?, after);
+
     // A run of the edition before that is still at work, on what the next one took over as it was.
     let pointer = lane.shelf.pointer().await?;
     let energy = lane.part(ENERGY, true, &say(&here, "overdue"), 3)?;
@@ -833,6 +845,57 @@ async fn another_edition_is_read_only_once_it_is_there_whole() -> anyhow::Result
     let written = overdue.documents(&running, HERE, &daily, vec![energy]);
     assert!(written.await.is_err());
     assert_eq!(lane.shelf.pointer().await?, pointer);
+    Ok(())
+}
+
+#[tokio::test]
+async fn what_a_person_took_back_stays_until_it_is_let_go() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    let here = lands(1, 20);
+    assert_eq!(lane.writer("look").in_service().await?, "");
+    lane.first(&here).await?;
+    assert_eq!(lane.writer("look").in_service().await?, EDITION);
+    let before = lane.documents().await?;
+    let list = lane.shelf.pointer().await?.edition.datasets[LAND]
+        .list
+        .clone();
+    let energy = |text: &str| lane.part(ENERGY, false, &say(&here[..1], text), 2);
+    lane.run("bad", HERE, vec![energy("bad")?]).await?;
+
+    // Another run gets in between.
+    let shelf = Arc::clone(&lane.shelf);
+    let rows = lane.part(ENERGY, true, &say(&here, "daily"), 2)?;
+    *lane.shelf.rival.lock().await = Some(Box::pin(async move {
+        let writer = Writer::new(shelf, "rival");
+        let held = writer.held(EDITION, "daily").await?;
+        let daily = sections(&[ENERGY]);
+        writer.documents(&held, HERE, &daily, vec![rows]).await?;
+        Ok(())
+    }));
+    let person = lane.writer("person");
+    let back = |pointer: Pointer| pointer.back_to_list(LAND, &list, Utc::now());
+    assert!(person.turn(back).await?);
+    assert_eq!(lane.documents().await?, before);
+    let pointer = lane.shelf.pointer().await?;
+    assert!(pointer.edition.datasets.contains_key("daily"));
+
+    let refused = lane.run("again", HERE, vec![energy("again")?]).await;
+    let why = refused.err().context("a run moves it")?.to_string();
+    assert!(why.contains(LAND), "{why}");
+    assert_eq!(lane.shelf.pointer().await?, pointer);
+
+    // What is built for the next edition nobody reads, but it does not come into service either.
+    let next = "202701-8";
+    let held = person.held(next, LAND).await?;
+    let named = sections(&[PLACE, ENERGY, OWNERSHIP]);
+    let parts = vec![energy("next")?];
+    person.documents(&held, HERE, &named, parts).await?;
+    assert!(person.switch(next, REGISTRY, 7).await.is_err());
+    assert_eq!(lane.documents().await?, before);
+
+    assert!(person.turn(|pointer| Ok(pointer.let_go())).await?);
+    assert!(person.switch(next, REGISTRY, 7).await?);
+    assert_ne!(lane.documents().await?, before);
     Ok(())
 }
 

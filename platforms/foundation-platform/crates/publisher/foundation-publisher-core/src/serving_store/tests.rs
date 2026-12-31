@@ -125,3 +125,9 @@ async fn a_whole_file_is_put_as_it_lies_on_the_disk() {
     let missing = folder.path().join("870-397");
     assert!(store.put_file(key, &missing).await.is_err());
 }
+
+#[test]
+fn an_edition_is_called_by_the_release_of_the_registry_it_is_of() {
+    assert_eq!(edition_of(7), "7");
+    assert_ne!(edition_of(7), edition_of(8));
+}
