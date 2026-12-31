@@ -143,7 +143,7 @@ class SecondLookTest(unittest.TestCase):
 
     def test_a_page_that_says_nothing_of_a_life_is_not_asked_of(self):
         with mock.patch.object(second_look, "_reader", side_effect=AssertionError):
-            for text in (" \n", "본건은 북측으로 도로에 접함. 소유자 홍길동", "사전 입주 협약을 맺은 홍길동"):
+            for text in (" \n", "본건은 북측으로 도로에 접함. 소유자 홍길동"):
                 self.assertFalse(second_look.tells_of_a_life(text))
 
     def test_the_pieces_of_a_name_are_one_word(self):

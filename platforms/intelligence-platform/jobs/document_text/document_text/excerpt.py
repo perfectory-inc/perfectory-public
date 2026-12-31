@@ -30,45 +30,11 @@ COARSE = 72
 STILL_COARSE = 1.5
 # A gazette's next notice may be a table of people by the year they were born in, the day masked.
 BORN = re.compile(r"생\s*년\s*월\s*일|(?:19|20)\d\d\s?[.\-]\s?\*")
-# Every notice has an item for who develops the complex: an office or a company, with its head and where it is.
-_DEVELOPER = re.compile("시행자.{0,14}(?:성명|주소)")
-_NEXT_ITEM = re.compile(r"\(?(?:\d{1,2}|[가-하])[.)](?!\W*(?:성명|주소|기정|변경|금회|당초|대표|(?:사업|개발)*시행자))")
-_OFFICE = re.compile("시장|군수|도지사|장관|사장|대학교|대표|회사")
-# What no such item says: whose land is taken, and a home.
-_NOT_OF_AN_OFFICE = re.compile(r"소유자|공유자|권리자|점유자|지번|지목|필지|세목|\d동\d+호|아파트|빌라")
-_OF_AN_ADDRESS = re.compile("주소|소재지|기정|변경|금회|당초")
-_A_NAME_ALONE = re.compile(r"성명\W*(?:(?:기정|변경|금회|당초)\W*)*(?!기정|변경|금회|당초|없음|게재|생략|및|주소)[가-힣]{2,4}\W*$")
-_LINES_OF_AN_ITEM = 12
 
 
 def tells(text: str, is_drawn: bool = False) -> bool:
     """What is read off a drawn page is not read surely enough to find a name in: a list with a column of homes is enough."""
-    others = without_its_developer(text)
-    return BORN.search(text) is not None or person.named(text) or tells_of_a_life(others, True) or is_drawn and person.lists_homes(others)
-
-
-def without_its_developer(text: str) -> str:
-    """A page without its item for who develops the complex, which reads as a list of people and their homes. The item stays
-    where it names no office or company, where a name or an address in it is of neither, and where its end is not seen."""
-    lines = text.split("\n")
-    said = [re.sub(r"\s", "", line) for line in lines]
-    left, at = [], 0
-    while at < len(lines):
-        end = _end_of_an_office(lines, said, at) if _DEVELOPER.search(said[at]) else None
-        if end is None:
-            left.append(lines[at])
-        at = end or at + 1
-    return "\n".join(left)
-
-
-def _end_of_an_office(lines: list[str], said: list[str], at: int) -> int | None:
-    last = at + _LINES_OF_AN_ITEM
-    end = next((line for line in range(at + 1, min(len(said), last + 1)) if _NEXT_ITEM.match(said[line])), len(said) if last >= len(said) else None)
-    if end is None or _NOT_OF_AN_OFFICE.search("\n".join(said[at:end])):
-        return None
-    of_an_office = [line for line in range(at, end) if person.is_a_company(said[line]) or _OFFICE.search(said[line])]
-    alone = [line for line in range(at, end) if _A_NAME_ALONE.search(said[line]) or person.AN_ADDRESS.search(lines[line]) and not _OF_AN_ADDRESS.search(said[line])]
-    return end if of_an_office and set(alone) <= set(of_an_office) else None
+    return BORN.search(text) is not None or person.named(text) or tells_of_a_life(text, True) or is_drawn and person.lists_homes(text)
 
 
 def kept(pdf: Path, texts: list[str], pages: list[int]) -> Iterator[tuple[int, bool]]:
