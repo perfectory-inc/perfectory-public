@@ -11,6 +11,7 @@ export const members = webSession({
   callbackPath: new URL(env.ZITADEL_REDIRECT_URI).pathname,
   issuer: env.ZITADEL_ISSUER,
   clientId: env.ZITADEL_CLIENT_ID,
+  clientSecret: env.ZITADEL_CLIENT_SECRET,
   scope: [
     "profile",
     "email",
