@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 use crate::{Area, LOCAL_ONLY_SCRIPTS};
 
-/// What one `cargo test -p <package> <select>` runs: a target of `tests/` (`--test <name>`), or the
+/// What `-p <package> <select>` names to cargo: a target of `tests/` (`--test <name>`), or the
 /// tests a package keeps under `src`, in its library and its binaries.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct LaneTarget {
@@ -243,8 +243,8 @@ pub(crate) fn discover(root: &Path, area: &Area) -> (Vec<(&'static str, LaneTarg
                 }
             }
             _ => problems.push(format!(
-                "{at}: its tests name lanes {lanes:?}; a target runs in one lane (`-- \
-                 --ignored` selects all of it), so split it into one target per backend"
+                "{at}: its tests name lanes {lanes:?}; a target runs in one lane (which \
+                 runs all its ignored tests), so split it into one target per backend"
             )),
         }
     }

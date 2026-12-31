@@ -252,6 +252,7 @@ jobs:
     steps:
       - *checkout
       - *generate
+      - *pinned
       - name: Set up Rust
         uses: ./.github/actions/rust-setup
         with:

@@ -9,6 +9,7 @@
 //!   cargo xtask docs   # monorepo-wide lychee internal-link check (offline)
 //!   cargo xtask ci <command>    # CI steps: install-cargo-deny, cargo-deny (src/ci.rs)
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{exit, Command};
 
@@ -96,19 +97,34 @@ const LOCAL_ONLY_SCRIPTS: &[LocalOnlyScript] = &[LocalOnlyScript {
     requires: "hardware GL and the live Naver Maps SDK",
 }];
 
-/// The cargo invocation for each target in a lane — one per target.
-fn lane_commands(targets: &[LaneTarget]) -> Vec<Vec<String>> {
-    targets
+/// What nextest is told of a lane: one selection for the targets of `tests/` and one for the tests under `src`, so that
+/// neither builds what only the other runs. Each selection is one build, however many targets it holds.
+fn lane_selections(targets: &[&LaneTarget]) -> Vec<Vec<String>> {
+    let (of_tests, of_src): (Vec<&LaneTarget>, Vec<&LaneTarget>) = targets
         .iter()
-        .map(|target| {
-            // Serial: these suites share one database and truncate it between
-            // cases, so parallel targets would tear each other's fixtures down.
-            ["test", "--locked", "-p", &target.package]
-                .into_iter()
-                .chain(target.select.iter().map(String::as_str))
-                .chain(["--", "--ignored", "--test-threads=1"])
+        .partition(|target| target.select[0] == "--test");
+    [of_tests, of_src]
+        .into_iter()
+        .filter(|targets| !targets.is_empty())
+        .map(|targets| {
+            let packages: BTreeSet<&str> = targets.iter().map(|t| t.package.as_str()).collect();
+            let kinds: BTreeSet<&[String]> = targets.iter().map(|t| &t.select[..]).collect();
+            let mut args = ["--locked", "--run-ignored", "only"]
                 .map(str::to_owned)
-                .collect()
+                .to_vec();
+            for package in packages {
+                args.extend(["-p".to_owned(), package.to_owned()]);
+            }
+            // A library that two crates have is asked for once.
+            let mut asked = BTreeSet::new();
+            for kind in kinds {
+                if kind[0] == "--test" {
+                    args.extend_from_slice(kind);
+                } else {
+                    args.extend(kind.iter().filter(|flag| asked.insert(*flag)).cloned());
+                }
+            }
+            args
         })
         .collect()
 }
@@ -116,43 +132,34 @@ fn lane_commands(targets: &[LaneTarget]) -> Vec<Vec<String>> {
 /// The `cargo test` invocation `verify` runs for an area (every live test is `#[ignore]`d in it).
 const VERIFY_TESTS: [&str; 4] = ["test", "--locked", "--workspace", "--all-features"];
 
-/// How many tests libtest reports as executed, summed over every
-/// `test result: ok. N passed; …` summary in a captured run.
-///
-/// `cargo test` exits 0 when a filter selects nothing, so its exit code cannot
-/// tell a verified target from one that was never selected — the confusion this
-/// harness exists to remove, and precisely how twenty gongzzang tests were
-/// reported green while being compiled out of existence. cargo has no
-/// `--no-tests=fail` (nextest's flag for this), so the count is read back out
-/// of the output rather than inferred from success.
-fn executed_test_count(output: &str) -> usize {
-    output
+/// How many tests of `target` nextest is about to run, read from `cargo nextest list --message-format oneline`: a line is
+/// the binary's id and the test's name, and the id is `<package>::<target>` for a target of `tests/`, `<package>` for a
+/// library and `<package>::bin/<name>` for a binary.
+fn listed_tests(listing: &str, target: &LaneTarget) -> usize {
+    let own = |id: &str| match (id.strip_prefix(target.package.as_str()), &target.select[..]) {
+        (Some(rest), [flag, test]) if flag == "--test" => rest.strip_prefix("::") == Some(test),
+        (Some(rest), _) => rest.is_empty() || rest.starts_with("::bin/"),
+        (None, _) => false,
+    };
+    listing
         .lines()
-        .filter(|line| line.trim_start().starts_with("test result:"))
-        .filter_map(|line| {
-            let tokens: Vec<&str> = line.split_whitespace().collect();
-            let passed = tokens
-                .iter()
-                .position(|token| token.trim_end_matches(';') == "passed")?;
-            tokens.get(passed.checked_sub(1)?)?.parse::<usize>().ok()
-        })
-        .sum()
+        .filter_map(|line| line.split_once(' '))
+        .filter(|(id, _)| own(id))
+        .count()
 }
 
-/// A lane target that executed nothing verified nothing, whatever cargo's exit
-/// code says. This is the backstop that keeps the *next* filter mistake from
-/// hiding the way this one did.
+/// A lane target that runs nothing verified nothing. nextest fails a run that has no test at all; this fails a target
+/// that has none while the others beside it do.
 fn lane_target_verdict(
     area: &str,
     lane: &str,
     target: &LaneTarget,
-    output: &str,
+    listing: &str,
 ) -> Result<usize, String> {
-    match executed_test_count(output) {
+    match listed_tests(listing, target) {
         0 => Err(format!(
-            "{area} lane '{lane}': `-p {} {}` executed 0 tests. cargo \
-             exits 0 when a filter matches nothing, so this would have been \
-             recorded as a pass. A lane runs the target's `#[ignore]` tests alone.",
+            "{area} lane '{lane}': `-p {} {}` runs 0 tests, and would have been recorded as a pass. \
+             A lane runs the target's `#[ignore]` tests alone.",
             target.package,
             target.select.join(" ")
         )),
@@ -296,7 +303,7 @@ const AREAS: &[Area] = &[
     // The harness itself. Of this repository's Cargo workspaces this
     // was the one no area declared, so `verify` never entered it and its ten unit
     // tests ran nowhere — among them the tests proving that a lane which selects
-    // zero tests is a failure, and that the libtest summary parser reads what
+    // zero tests is a failure, and that the count of a lane's tests is of what
     // actually ran. The mechanism guaranteeing every other suite runs was the one
     // suite nothing guaranteed.
     //
@@ -563,30 +570,58 @@ fn integration_lane(area: &Area, lane_name: &str, affected: bool, log: &mut Fail
         problems.into_iter().for_each(|problem| log.record(problem));
         return;
     }
+    let chosen: Vec<&LaneTarget> = targets
+        .iter()
+        .filter(|target| selection.verifies(&target.package))
+        .collect();
+    let Some(nextest) = pinned_tool_dir("cargo-nextest", log) else {
+        return;
+    };
     let dir = root.join(area.dir);
-    let mut lane_total = 0;
-    let mut lane_targets = 0;
-    for (target, command) in targets.iter().zip(lane_commands(&targets)) {
-        if !selection.verifies(&target.package) {
-            continue;
-        }
-        lane_targets += 1;
-        let args: Vec<&str> = command.iter().map(String::as_str).collect();
-        // Every remaining target still runs. A lane is an authoritative gate, and stopping here
-        // meant one broken suite hid the state of every suite after it — on a lane that takes
-        // twenty minutes to reach the end.
-        let Some(output) = log.absorb(cargo_capturing_stdout(&dir, &args)) else {
-            continue;
-        };
-        match lane_target_verdict(area.slug, lane.name, target, &output) {
-            Ok(count) => lane_total += count,
-            Err(message) => log.record(message),
+    let command = |head: &[&str], selection: &[String]| {
+        let args: Vec<&str> = head
+            .iter()
+            .copied()
+            .chain(selection.iter().map(String::as_str))
+            .collect();
+        let mut cargo = cargo_command(&dir, &args);
+        cargo.env("PATH", path_with(&nextest));
+        cargo
+    };
+    // What will run is listed before any of it does. A listing that failed is a build that failed.
+    let mut listing = String::new();
+    let mut runs = Vec::new();
+    for selection in lane_selections(&chosen) {
+        let list = [
+            "nextest",
+            "list",
+            "--color",
+            "never",
+            "--message-format",
+            "oneline",
+        ];
+        if let Some(listed) = log.absorb(stdout_of(&mut command(&list, &selection))) {
+            listing.push_str(&listed);
+            runs.push(command(&["nextest", "run", "--no-fail-fast"], &selection));
         }
     }
+    let mut lane_total = 0;
+    if log.failures.is_empty() {
+        for target in &chosen {
+            lane_total += log
+                .absorb(lane_target_verdict(area.slug, lane.name, target, &listing))
+                .unwrap_or(0);
+        }
+    }
+    // Every run is made, whatever came of the one before: a lane is an authoritative gate.
+    for mut run in runs {
+        log.absorb(run_reporting(&mut run));
+    }
     eprintln!(
-        "xtask: {} lane '{}' executed {lane_total} test(s) across {lane_targets} of {} target(s).",
+        "xtask: {} lane '{}' ran {lane_total} test(s) across {} of {} target(s).",
         area.slug,
         lane.name,
+        chosen.len(),
         targets.len()
     );
 }
