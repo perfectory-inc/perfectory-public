@@ -1,6 +1,6 @@
 //! The VWorld land lanes: a release is a vintage whose objects cover every
 //! region the lane's contract requires, read from the ZIP member names measured beside the ledger
-//! (`catalog.bronze_object_member`, step 1); a lane loads every one, oldest first ([`select_all`]).
+//! (`collect.bronze_object_member`, step 1); a lane loads every one, oldest first ([`select_all`]).
 //!
 //! The ledger's own fields cannot say this: a VWorld object's `provider_file_name` is the dataset
 //! title, and which 시도 and which harvest it holds is written only in the CSV inside
@@ -138,7 +138,7 @@ impl LandRule {
     }
 }
 
-/// What the settled reading of one ledger object found (`catalog.bronze_object_measurement`).
+/// What the settled reading of one ledger object found (`collect.bronze_object_measurement`).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(in crate::remote_lakehouse_job) enum Reading {
     /// No settled reading yet (none, or only `failed` ones).
@@ -1077,11 +1077,11 @@ pub(in crate::remote_lakehouse_job) async fn read_measured(
         "SELECT b.id::text AS id, s.slug, b.object_key, b.snapshot_date, b.provider_updated_at,
                 b.request_params ->> 'edition_title' AS edition_title,
                 b.size_bytes, b.checksum_sha256, m.outcome, member.member_name
-         FROM catalog.bronze_object b
-         JOIN catalog.source_catalog s ON s.id = b.source_catalog_id
-         LEFT JOIN catalog.bronze_object_measurement m
+         FROM collect.bronze_object b
+         JOIN collect.source_catalog s ON s.id = b.source_catalog_id
+         LEFT JOIN collect.bronze_object_measurement m
                 ON m.bronze_object_id = b.id AND m.outcome <> 'failed'
-         LEFT JOIN catalog.bronze_object_member member ON member.measurement_id = m.id
+         LEFT JOIN collect.bronze_object_member member ON member.measurement_id = m.id
          WHERE s.slug = $1
          ORDER BY b.object_key, b.id, member.member_index
          LIMIT $2",

@@ -1,26 +1,11 @@
--- What the AWS ledger's publisher role writes beyond the runtime role.
---
--- The shared grants file (infra/compose/grant-foundation-runtime.sql) takes the revision ledgers' writes from the
--- runtime role foundation_api, which every run on AWS and, once the staff plane moves, foundation-api connect as.
--- The tile bakes insert a publication revision with each new release: they connect as foundation_publisher
--- (foundation-bootstrap.sql: a member of the runtime role, inheriting its rights), which alone gets the INSERT. The revisions' trigger
--- (publication_revision_publisher_only) still refuses every UPDATE and DELETE and an INSERT outside a publisher
--- transaction.
---
--- AWS only: the migrate task's grants step runs it after the shared file; the host never does.
-GRANT INSERT ON TABLE catalog.publication_revision TO foundation_publisher;
+-- What the listing and member services' roles, the daily jobs' and the code server's hold; the other roles' is in
+-- infra/compose/grant-foundation-runtime.sql, which runs before this.
 
--- The console's run-now requests on AWS: the code location's sensor
--- operator_run_now reads the ledger's rows as foundation_operator_requests, which may read that one table of the ledger's.
--- A run-now row starts a lane job, so only the staff task's role may insert one: every lane run connects as the runtime
--- role. The shared file grants the runtime role the INSERT (the data host's foundation-api is that role); here it is
--- the staff role's alone, which reads and writes the rest through its membership of the runtime role.
-REVOKE INSERT ON TABLE catalog.operator_action FROM foundation_api;
-GRANT INSERT ON TABLE catalog.operator_action TO foundation_staff;
-GRANT USAGE ON SCHEMA catalog TO foundation_operator_requests;
-GRANT SELECT ON TABLE catalog.operator_action TO foundation_operator_requests;
--- And writes the one row it judges once a minute, the console's data status (alerts.py, data_status.py).
-GRANT SELECT, INSERT, UPDATE ON TABLE catalog.data_status TO foundation_operator_requests;
+-- The code server's sensor operator_run_now reads the console's run-now requests, and writes the one row it judges once a
+-- minute, the console's data status (alerts.py, data_status.py).
+GRANT USAGE ON SCHEMA staff TO foundation_operator_requests;
+GRANT SELECT ON TABLE staff.operator_action TO foundation_operator_requests;
+GRANT SELECT, INSERT, UPDATE ON TABLE staff.data_status TO foundation_operator_requests;
 -- The same role is the code server's observer of the listing store (contract collect.observed_sources listing_store): it
 -- executes the function that gives the store's head, and reads no listing.
 GRANT USAGE ON SCHEMA listing TO foundation_operator_requests;
@@ -312,10 +297,10 @@ GRANT EXECUTE ON FUNCTION audit.chain_service_events(integer) TO foundation_audi
 SELECT 'member' AS kind, member::regrole, roleid::regrole AS of, inherit_option, set_option FROM pg_auth_members ORDER BY 2, 3;
 SELECT 'right' AS kind, on_what, name, grantee::regrole, string_agg(DISTINCT privilege_type, ',' ORDER BY privilege_type) AS held
 FROM (SELECT 'table' AS on_what, c.oid::regclass::text AS name, a.* FROM pg_class c, aclexplode(c.relacl) a
-          WHERE c.relnamespace::regnamespace::text IN ('audit', 'catalog', 'listing', 'member')
+          WHERE c.relnamespace::regnamespace::text IN ('audit', 'catalog', 'collect', 'listing', 'member', 'staff')
       UNION ALL SELECT 'column', c.oid::regclass || '.' || t.attname, a.* FROM pg_class c JOIN pg_attribute t ON t.attrelid = c.oid, aclexplode(t.attacl) a
-          WHERE c.relnamespace::regnamespace::text IN ('audit', 'catalog', 'listing', 'member')
+          WHERE c.relnamespace::regnamespace::text IN ('audit', 'catalog', 'collect', 'listing', 'member', 'staff')
       UNION ALL SELECT 'schema', n.nspname, a.* FROM pg_namespace n, aclexplode(n.nspacl) a
-          WHERE n.nspname IN ('audit', 'catalog', 'listing', 'member')) held
+          WHERE n.nspname IN ('audit', 'catalog', 'collect', 'listing', 'member', 'staff')) held
 WHERE grantee <> 0 AND grantee <> 'foundation_migrator'::regrole
 GROUP BY on_what, name, grantee ORDER BY grantee::regrole::text, on_what, name;

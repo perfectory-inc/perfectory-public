@@ -1,91 +1,113 @@
 \set ON_ERROR_STOP on
 
-REVOKE ALL ON SCHEMA public FROM foundation_api;
+-- Who writes which schema. A role holds what its programs do and nothing else; the listing and member services' are in
+-- infra/aws-base/foundation-runtime-grants-aws.sql, which runs after this.
+--   foundation_api        the collectors, and the lineage load
+--   foundation_reader     the loads: they read what the collectors landed and write nothing here
+--   foundation_publisher  the tile bakes
+--   foundation_staff      the console's service
+-- In one transaction, so that a run under way never finds a right taken before it is given back.
+BEGIN;
 
-GRANT USAGE ON SCHEMA catalog, serving_postgis TO foundation_api;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA catalog, serving_postgis
-    TO foundation_api;
-GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA catalog, serving_postgis
-    TO foundation_api;
-
--- Temporal legal-identity facts are immutable evidence. The API may read them and
--- may call the publisher function, but it cannot rewrite history directly.
---
--- The two revision ledgers are on this list for a reason the fact tables are not: their append-only
--- triggers guard UPDATE and DELETE, and `catalog.administrative_boundary_revision`'s guards only
--- those — so before this line the grant above let `foundation_api` INSERT a revision claiming any
--- canonical snapshot, with no evidence behind it and nothing to refuse it.
--- `catalog.publication_revision` additionally carries a BEFORE INSERT capability trigger, because a
--- grant is a role boundary and stops protecting the moment someone adds a role.
-REVOKE INSERT, UPDATE, DELETE ON TABLE
-    catalog.administrative_unit_identifier,
-    catalog.administrative_unit_transition,
-    catalog.administrative_unit_parent,
-    catalog.parcel_identifier,
-    catalog.parcel_administrative_unit,
-    catalog.administrative_boundary_revision,
-    catalog.publication_revision,
-    catalog.parcel_publication_source_evidence,
-    serving_postgis.parcel_boundary_mirror_rebuild_run,
-    serving_postgis.parcel_boundary_mirror,
-    serving_postgis.spatial_projection_load,
-    serving_postgis.parcel_boundary_publication
+-- What foundation_api held of the others' while every run and the console's service were that one role.
+REVOKE ALL ON SCHEMA public, listing, member, audit FROM foundation_api;
+REVOKE ALL ON TABLE public._sqlx_migrations FROM foundation_api;
+REVOKE ALL ON ALL TABLES IN SCHEMA collect, staff, listing, member, audit FROM foundation_api;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA collect FROM foundation_api;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA member FROM foundation_api;
+REVOKE EXECUTE ON FUNCTION
+    audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
+                 text, text, text, jsonb, jsonb, text, text, text, text, text, uuid, text),
+    audit.advance_cursor(text, text, text)
     FROM foundation_api;
+ALTER DEFAULT PRIVILEGES FOR ROLE foundation_migrator IN SCHEMA catalog REVOKE ALL ON TABLES FROM foundation_api;
+ALTER DEFAULT PRIVILEGES FOR ROLE foundation_migrator IN SCHEMA catalog REVOKE ALL ON SEQUENCES FROM foundation_api;
 
-ALTER DEFAULT PRIVILEGES FOR ROLE foundation_migrator IN SCHEMA catalog, serving_postgis
-    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO foundation_api;
-ALTER DEFAULT PRIVILEGES FOR ROLE foundation_migrator IN SCHEMA catalog, serving_postgis
-    GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO foundation_api;
+-- The console's service is ready when the migrations it was built with are the database's (`/readyz`).
+GRANT USAGE ON SCHEMA public TO foundation_staff;
+GRANT SELECT ON TABLE public._sqlx_migrations TO foundation_staff;
 
--- The operator ledger is append-only by grant as well as by trigger. The blanket grant above gave `foundation_api` UPDATE and DELETE on it, and only the
--- trigger stood in the way; the table owner can disable a trigger. The API only ever inserts a
--- request (`PgOperatorActionLedger::record`); nothing in the tree fills `consumed_at` yet
--- (2026-11-19), and the door that does will get a column grant on `consumed_at, outcome` alone.
-REVOKE UPDATE, DELETE, TRUNCATE ON TABLE catalog.operator_action FROM foundation_api;
--- The console's data status is the judge's to write (infra/aws/foundation-runtime-grants-aws.sql); the API reads it.
-REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE catalog.data_status FROM foundation_api;
+-- collect: what the sources gave. A collector adds to it, and says again of a source, a run and an object what it is now.
+GRANT USAGE ON SCHEMA collect TO foundation_api, foundation_reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA collect TO foundation_api, foundation_reader;
+GRANT INSERT ON TABLE collect.source_catalog, collect.ingestion_run, collect.bronze_object, collect.bronze_object_version,
+    collect.bronze_object_measurement, collect.bronze_object_member, collect.seen TO foundation_api;
+GRANT UPDATE ON TABLE collect.source_catalog, collect.ingestion_run, collect.bronze_object TO foundation_api;
+-- The console's data status counts it.
+GRANT USAGE ON SCHEMA collect TO foundation_staff;
+GRANT SELECT ON TABLE collect.source_catalog, collect.bronze_object TO foundation_staff;
+
+-- staff: what staff ask for, decide and are told. A run-now starts a lane's job, so no lane may ask for one; a request is
+-- answered and never removed. The row of data status is its judge's (foundation-runtime-grants-aws.sql).
+GRANT USAGE ON SCHEMA staff TO foundation_staff, foundation_api;
+GRANT SELECT ON ALL TABLES IN SCHEMA staff TO foundation_staff;
+GRANT INSERT ON TABLE staff.operator_action, staff.lineage_steward_decision, staff.lineage_steward_approval TO foundation_staff;
+GRANT INSERT, UPDATE, DELETE ON TABLE staff.lineage_review_claim TO foundation_staff;
+-- To lock the one row a claim or an approval is of, which takes the right to write a column of it.
+GRANT UPDATE (item_id) ON TABLE staff.lineage_review_item TO foundation_staff;
+GRANT UPDATE (decision_id) ON TABLE staff.lineage_steward_decision TO foundation_staff;
+-- The lineage load fills the stewards' queue anew, reads what they decided, and says which decisions it has folded in.
+GRANT SELECT ON TABLE staff.lineage_review_item, staff.lineage_steward_decision, staff.lineage_steward_approval,
+    staff.lineage_steward_fold TO foundation_api;
+GRANT INSERT, DELETE ON TABLE staff.lineage_review_item TO foundation_api;
+-- A claim goes with the item it is on.
+GRANT SELECT, DELETE ON TABLE staff.lineage_review_claim TO foundation_api;
+GRANT INSERT ON TABLE staff.lineage_steward_fold TO foundation_api;
+
+-- catalog: the map's releases. The views in it are the old names of the tables that moved.
+GRANT USAGE ON SCHEMA catalog TO foundation_publisher, foundation_staff, foundation_reader;
+SELECT format(line, c.oid::regclass)
+FROM pg_class c, unnest(ARRAY[
+    'REVOKE ALL ON %s FROM foundation_api, foundation_publisher',
+    'GRANT SELECT ON %s TO foundation_publisher, foundation_staff']) AS line
+WHERE c.relnamespace = 'catalog'::regnamespace AND c.relkind = 'r' \gexec
+-- What a bake adds. What a release was made from is evidence, and a release is one for good: neither is rewritten.
+GRANT INSERT ON TABLE catalog.source_record, catalog.file_asset, catalog.publication_revision,
+    catalog.vector_tile_publication_unit, catalog.vector_tile_build_job, catalog.vector_tile_release,
+    catalog.vector_tile_release_layer, catalog.vector_tile_release_source_file_asset, catalog.vector_tile_runtime_manifest,
+    catalog.vector_tile_runtime_manifest_unit, catalog.vector_tile_runtime_manifest_pointer,
+    catalog.catalog_mutation_idempotency TO foundation_publisher;
+-- How a bake stands, and which release and manifest are out now.
+GRANT UPDATE ON TABLE catalog.vector_tile_publication_unit, catalog.vector_tile_build_job,
+    catalog.vector_tile_runtime_manifest_pointer TO foundation_publisher;
+-- To hold the release a bake is over, which takes the right to write a column of it.
+GRANT UPDATE (id) ON TABLE catalog.vector_tile_release TO foundation_publisher;
+GRANT DELETE ON TABLE catalog.vector_tile_release_source_file_asset, catalog.catalog_mutation_idempotency TO foundation_publisher;
+-- The complexes' copy, which their load writes.
+GRANT INSERT, UPDATE ON TABLE catalog.industrial_complex TO foundation_publisher;
+-- An edit of the map is folded over the release it was drawn on.
+GRANT SELECT ON TABLE catalog.vector_tile_release TO foundation_reader;
 
 -- The audit record: both roles read it and write it through its two
 -- doors only. No application role holds INSERT, UPDATE, DELETE or TRUNCATE on any audit table, and
 -- `audit.record` (the doors' shared step, which checks no source) is executable by neither.
-GRANT USAGE ON SCHEMA audit TO foundation_api, foundation_audit_importer;
-REVOKE ALL ON ALL TABLES IN SCHEMA audit FROM foundation_api, foundation_audit_importer;
+GRANT USAGE ON SCHEMA audit TO foundation_staff, foundation_audit_importer;
+REVOKE ALL ON ALL TABLES IN SCHEMA audit FROM foundation_staff, foundation_audit_importer;
 GRANT SELECT ON TABLE audit.event, audit.digest, audit.digest_witness, audit.import_cursor, audit.source,
     audit.chain_move
-    TO foundation_api, foundation_audit_importer;
+    TO foundation_staff, foundation_audit_importer;
 GRANT EXECUTE ON FUNCTION
     audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid, text),
     audit.advance_cursor(text, text, text)
-    TO foundation_api, foundation_audit_importer;
+    TO foundation_staff, foundation_audit_importer;
 -- The hourly digest is made and witnessed by the importer role only.
 GRANT EXECUTE ON FUNCTION audit.make_digest(), audit.witness_digest(bigint, jsonb) TO foundation_audit_importer;
 
--- The collectors append what a source gave and read it back; the table's own trigger refuses the rest.
-GRANT USAGE ON SCHEMA collect TO foundation_api;
-GRANT SELECT, INSERT ON TABLE collect.seen TO foundation_api;
-GRANT SELECT ON TABLE collect.seen_in_bronze TO foundation_api;
+-- The old names give a role what the tables give it and nothing more, so the release before this one works until it stops.
+CREATE TEMP VIEW old_name AS
+SELECT v.oid::regclass AS name, t.oid AS moved, t.relacl
+FROM pg_class v JOIN pg_class t ON t.relname = v.relname AND t.relkind = 'r'
+ AND t.relnamespace IN ('collect'::regnamespace, 'staff'::regnamespace)
+WHERE v.relnamespace = 'catalog'::regnamespace AND v.relkind = 'v';
+SELECT format('REVOKE ALL ON %s FROM foundation_api, foundation_reader, foundation_publisher, foundation_staff', name)
+FROM old_name \gexec
+SELECT format('GRANT %s ON %s TO %s', a.privilege_type, name, a.grantee::regrole)
+FROM old_name, aclexplode(relacl) AS a
+WHERE a.grantee::regrole::text IN ('foundation_api', 'foundation_reader', 'foundation_publisher', 'foundation_staff') \gexec
+SELECT format('GRANT %s (%I) ON %s TO %s', a.privilege_type, c.attname, name, a.grantee::regrole)
+FROM old_name JOIN pg_attribute c ON c.attrelid = moved, aclexplode(c.attacl) AS a
+WHERE a.grantee::regrole::text IN ('foundation_api', 'foundation_reader', 'foundation_publisher', 'foundation_staff') \gexec
+DROP VIEW old_name;
 
--- The listings: a version is never rewritten or removed, so the runtime role may read and
--- append only. The listing service gets a role of its own on this schema alone when it is deployed.
-GRANT USAGE ON SCHEMA listing TO foundation_api;
-GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_api;
--- What each listing is now is one row, written beside its version: the old listings' import writes both.
-GRANT SELECT, INSERT, UPDATE ON TABLE listing.listing TO foundation_api;
--- The broker roster is the member service's copy, loaded by the roster
--- lane, which runs as the runtime role: it reads the current rows, retires a changed office's and appends the new.
-GRANT USAGE ON SCHEMA member TO foundation_api;
-GRANT SELECT, INSERT, UPDATE ON TABLE member.real_estate_broker_office, member.real_estate_broker_member,
-    member.real_estate_broker_lookup_load TO foundation_api;
-GRANT USAGE ON SEQUENCE member.real_estate_broker_lookup_load_id_seq TO foundation_api;
--- A file that leaves out much of a district at once is noted, and closes none of its offices.
-GRANT SELECT, INSERT ON TABLE member.roster_gap TO foundation_api;
--- Each roster run first places the addresses that wait for a place with the same resolver, a business claim's and a
--- title deed's: it reads the address alone and writes where it is once. The member service decides by it.
-GRANT SELECT (claim_id, address, recorded_at, placed_at), UPDATE (pnu, place_id, unresolved_reason, placed_at)
-    ON TABLE member.claim TO foundation_api;
-GRANT SELECT (reading_id, address, recorded_at, placed_at), UPDATE (pnu, place_id, unresolved_reason, placed_at)
-    ON TABLE member.document_reading TO foundation_api;
--- What it held on them as catalog tables, beyond that, goes.
-REVOKE DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLE member.real_estate_broker_office,
-    member.real_estate_broker_member, member.real_estate_broker_lookup_load FROM foundation_api;
+COMMIT;

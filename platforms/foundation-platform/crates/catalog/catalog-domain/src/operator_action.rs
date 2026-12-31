@@ -1,6 +1,6 @@
 //! An operator's `run_now` of an AWS lane and the rule its reason meets.
 //!
-//! The ledger (`catalog.operator_action`) refuses the same things; this is checked first so the
+//! The ledger (`staff.operator_action`) refuses the same things; this is checked first so the
 //! caller is told which rule failed instead of receiving a database error.
 
 /// The ledger's name of the one action the console asks.

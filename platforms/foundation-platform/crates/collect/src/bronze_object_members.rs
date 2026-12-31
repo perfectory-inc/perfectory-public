@@ -1,11 +1,11 @@
 //! `measure-bronze-object-members`: records what is inside each Bronze ZIP beside the
 //! ledger.
 //!
-//! The ledger (`catalog.bronze_object`) knows an object's key, size and provider title; which
+//! The ledger (`collect.bronze_object`) knows an object's key, size and provider title; which
 //! province and which edition a VWorld file holds is written only in the names of the files
 //! inside it. This command reads each unmeasured ZIP's central directory with ranged GETs (the
 //! ledger's `size_bytes` places the end, so no `HeadObject` is spent) and appends one
-//! `catalog.bronze_object_measurement` row and its `catalog.bronze_object_member` rows per object,
+//! `collect.bronze_object_measurement` row and its `collect.bronze_object_member` rows per object,
 //! in one transaction.
 //!
 //! - An object is measured once: a settled outcome (`zip`, `not_zip`, `unreadable`) is unique per
@@ -338,15 +338,15 @@ pub async fn candidates(
 ) -> anyhow::Result<Vec<Candidate>> {
     sqlx::query_as::<_, Candidate>(
         "SELECT object.id, object.object_key, object.size_bytes
-           FROM catalog.bronze_object AS object
-           JOIN catalog.source_catalog AS source ON source.id = object.source_catalog_id
+           FROM collect.bronze_object AS object
+           JOIN collect.source_catalog AS source ON source.id = object.source_catalog_id
           WHERE (source.slug = ANY($1::text[])
                  OR EXISTS (SELECT 1 FROM unnest($2::text[]) AS prefix(value)
                              WHERE starts_with(source.slug, prefix.value)))
-            AND NOT EXISTS (SELECT 1 FROM catalog.bronze_object_measurement AS settled
+            AND NOT EXISTS (SELECT 1 FROM collect.bronze_object_measurement AS settled
                              WHERE settled.bronze_object_id = object.id
                                AND settled.outcome <> 'failed')
-          ORDER BY (SELECT count(*) FROM catalog.bronze_object_measurement AS attempt
+          ORDER BY (SELECT count(*) FROM collect.bronze_object_measurement AS attempt
                      WHERE attempt.bronze_object_id = object.id),
                    object.collected_at, object.id
           LIMIT $3",
@@ -385,7 +385,7 @@ pub async fn record(
     };
     let mut transaction = pool.begin().await?;
     let measurement_id: Option<Uuid> = sqlx::query_scalar(
-        "INSERT INTO catalog.bronze_object_measurement
+        "INSERT INTO collect.bronze_object_measurement
                 (id, bronze_object_id, outcome, member_count, detail, measured_by)
          VALUES ($1, $2, $3, $4, $5, $6)
          ON CONFLICT (bronze_object_id) WHERE outcome <> 'failed' DO NOTHING
@@ -420,7 +420,7 @@ pub async fn record(
             modified.push(member.modified);
         }
         sqlx::query(
-            "INSERT INTO catalog.bronze_object_member
+            "INSERT INTO collect.bronze_object_member
                     (measurement_id, bronze_object_id, member_index, member_name,
                      member_name_encoding, member_uncompressed_size, member_compressed_size,
                      member_modified)

@@ -88,8 +88,8 @@ impl Seen {
         let uncounted: Vec<(String, String, String, Uuid, DateTime<Utc>)> = sqlx::query_as(
             "SELECT object.object_key, held.item, held.fingerprint, held.run_id, held.seen_at
                FROM collect.seen_in_bronze AS held
-               JOIN catalog.source_catalog AS source ON source.slug = held.source
-               JOIN catalog.bronze_object AS object
+               JOIN collect.source_catalog AS source ON source.slug = held.source
+               JOIN collect.bronze_object AS object
                  ON object.source_catalog_id = source.id AND object.ingestion_run_id = held.run_id
                     AND object.checksum_sha256 = held.fingerprint
               WHERE held.source = $1

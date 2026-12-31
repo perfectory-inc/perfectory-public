@@ -170,10 +170,13 @@ data "aws_iam_policy_document" "task_lane" {
     resources = [aws_lambda_alias.lane[each.key].arn]
   }
   # The lane's database role (collect.tf), which its command connects as in the task.
-  statement {
-    sid       = "ReadTheDatabaseRole"
-    actions   = ["secretsmanager:GetSecretValue"]
-    resources = [local.lane_database_secret[each.key]]
+  dynamic "statement" {
+    for_each = contains(keys(local.lane_database_secret), each.key) ? [each.key] : []
+    content {
+      sid       = "ReadTheDatabaseRole"
+      actions   = ["secretsmanager:GetSecretValue"]
+      resources = [local.lane_database_secret[statement.value]]
+    }
   }
   dynamic "statement" {
     for_each = length(local.collect.lanes[each.key].secrets) > 0 ? [local.collect.lanes[each.key].secrets] : []

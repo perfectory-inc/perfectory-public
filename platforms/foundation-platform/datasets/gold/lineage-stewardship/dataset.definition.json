@@ -12,11 +12,11 @@
       "owner": "foundation-platform",
       "evidence_refs": [],
       "tables": [
-        "catalog.lineage_review_claim",
-        "catalog.lineage_review_item",
-        "catalog.lineage_steward_approval",
-        "catalog.lineage_steward_decision",
-        "catalog.lineage_steward_fold"
+        "staff.lineage_review_claim",
+        "staff.lineage_review_item",
+        "staff.lineage_steward_approval",
+        "staff.lineage_steward_decision",
+        "staff.lineage_steward_fold"
       ]
     },
     {

@@ -12,10 +12,10 @@
       "owner": "foundation-platform",
       "evidence_refs": [],
       "tables": [
-        "catalog.bronze_object",
-        "catalog.bronze_object_measurement",
-        "catalog.bronze_object_member",
-        "catalog.bronze_object_version"
+        "collect.bronze_object",
+        "collect.bronze_object_measurement",
+        "collect.bronze_object_member",
+        "collect.bronze_object_version"
       ]
     }
   ]

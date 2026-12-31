@@ -7,7 +7,7 @@
   "field_layout_authority": "공공데이터포털 국토교통부_건축인허가 동별개요(data.go.kr 15044693)의 속성 목록(대지위치·시군구코드·법정동코드·대지구분코드·번·지·관리동별개요PK·관리허가대장PK·건물명·특수지명·블록·로트·주부속구분코드·명·주용도코드·명·호수·가구수·세대수·구조코드·명·지붕코드·명·건축면적·연면적·용적률산정연면적·생성일자·승용승강기수·비상용승강기수, 29개)과 2026-10 판 실측의 교차 확인. 대량 파일은 관리동별개요PK·관리허가대장PK·대지위치·건물명이 앞으로 와 칸 0–3 이고, 칸 4 부터 시군구코드 순서다. 값이 순서를 확인한다: 주부속구분 0 주건축물·1 부속건축물, 주용도 01000 단독주택·17000 공장·18000 창고시설, 구조 21 철근콘크리트구조, 지붕 10 (철근)콘크리트, 용적률산정연면적 ≤ 연면적.",
   "unmapped_columns": "이름을 붙이지 않은 칸(대지위치 2·건물명 3·특수지명 9·블록 10·로트 11·생성일자 26)은 raw_columns 의 원래 index 로만 보존한다. 칸 3(건물명)에는 개인 이름이 들어 있는 행이 있다: 화면에 내보내지 않는다.",
   "load_granularity": "national",
-  "release_rule": "적재할 판은 Bronze 장부(catalog.bronze_object)의 가장 새 완전한 제공자 월이다. 이 원천의 객체가 그 월에 하나 있어야 하고, 둘이면 provider_updated_at 이 늦은 것, 같으면 거부한다. vintage 는 그 ZIP 이름 OPN<YYYYMMDD> 의 YYYYMM 이다.",
+  "release_rule": "적재할 판은 Bronze 장부(collect.bronze_object)의 가장 새 완전한 제공자 월이다. 이 원천의 객체가 그 월에 하나 있어야 하고, 둘이면 provider_updated_at 이 늦은 것, 같으면 거부한다. vintage 는 그 ZIP 이름 OPN<YYYYMMDD> 의 YYYYMM 이다.",
   "inner_file": "mart_kcy_02.txt",
   "csv_delimiter": "|",
   "encoding": "utf-8",

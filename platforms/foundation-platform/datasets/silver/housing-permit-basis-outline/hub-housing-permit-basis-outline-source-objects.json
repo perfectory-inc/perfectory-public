@@ -7,7 +7,7 @@
   "field_layout_authority": "공공데이터포털 국토교통부_주택인허가 기본개요 파일(data.go.kr 15044697)의 항목 설명(대지위치·시군구코드·법정동코드·대지구분코드·번·지·관리주택대장PK·건물명·특수지명·블록·로트, 승인일·착공일·사용검사일·생성일자)과 주택인허가 기본개요 API 응답 항목 순서(bldNm·splotNm·block·lot·purpsCd·purpsCdNm·strctCd·strctCdNm·mainBldCnt·totArea·totHhldCnt, PublicDataReader HousingLicense 문서), 2026-10 판 실측의 교차 확인. 날짜 칸 23–28: 칸 28 은 모든 행에 있고 다른 날보다 늦어 생성일자다. 생성일자보다 늦은 날이 칸 24·26 은 38,418·67,457 행이라 예정일, 칸 23·25·27 은 12·152·14 행이라 실제 날이다. 23 ≤ 27 이 99.95%, 25 ≤ 27 이 99.6%, 24 ≤ 26 이 99.8% 라 23 승인일·24 착공예정일·25 착공일·26 사용검사예정일·27 사용검사일이다. 건축인허가 기본개요처럼 관리 키·대지위치·건물명이 앞으로 와 칸 0–2 이고 칸 3 부터 시군구코드 순서다.",
   "unmapped_columns": "이름을 붙이지 않은 칸(대지위치 1·건물명 2·특수지명 8·블록 9·로트 10, 빈 칸 18–22, 생성일자 28)은 raw_columns 의 원래 index 로만 보존한다. 칸 18–22 는 2026-10 판에서 모든 행이 비어 뜻을 확인하지 못했다. 칸 2(건물명)는 화면에 내보내지 않는다.",
   "load_granularity": "national",
-  "release_rule": "적재할 판은 Bronze 장부(catalog.bronze_object)의 가장 새 완전한 제공자 월이다. 이 원천의 객체가 그 월에 하나 있어야 하고, 둘이면 provider_updated_at 이 늦은 것, 같으면 거부한다. vintage 는 그 ZIP 이름 OPN<YYYYMMDD> 의 YYYYMM 이다.",
+  "release_rule": "적재할 판은 Bronze 장부(collect.bronze_object)의 가장 새 완전한 제공자 월이다. 이 원천의 객체가 그 월에 하나 있어야 하고, 둘이면 provider_updated_at 이 늦은 것, 같으면 거부한다. vintage 는 그 ZIP 이름 OPN<YYYYMMDD> 의 YYYYMM 이다.",
   "inner_file": "mart_jty_01.txt",
   "csv_delimiter": "|",
   "encoding": "utf-8",

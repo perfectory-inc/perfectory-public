@@ -87,8 +87,8 @@ pub async fn codes(
 async fn newest_profile(pool: &PgPool) -> anyhow::Result<Vec<String>> {
     let key: String = sqlx::query_scalar(
         "SELECT object.object_key
-           FROM catalog.bronze_object AS object
-           JOIN catalog.source_catalog AS source ON source.id = object.source_catalog_id
+           FROM collect.bronze_object AS object
+           JOIN collect.source_catalog AS source ON source.id = object.source_catalog_id
           WHERE source.slug = $1 AND object.object_key LIKE '%.zip'
           ORDER BY object.provider_updated_at DESC NULLS LAST, object.collected_at DESC, object.id DESC
           LIMIT 1",

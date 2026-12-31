@@ -1,13 +1,13 @@
 //! The Bronze objects of a source as the ledger records them, the one place a Silver plan learns what
 //! there is to load.
 //!
-//! A Bronze write commits its ledger row (`catalog.bronze_object`), so the ledger
+//! A Bronze write commits its ledger row (`collect.bronze_object`), so the ledger
 //! holds every object, when its collector's run collected it (`collected_at`) and when it landed
 //! (the row's `created_at`). Neither is read from the key: a key names a provider file and its
 //! bytes and carries no run stamp, and a copy would reset R2's own
 //! modification time. A key may change in place while the object's row and bytes stay (the Bronze
 //! epoch); the version trigger keeps each replaced row
-//! (`catalog.bronze_object_version`), so a plan learns the keys an object had before.
+//! (`collect.bronze_object_version`), so a plan learns the keys an object had before.
 //! A table that recorded one of them has loaded the object.
 
 use std::collections::BTreeSet;
@@ -90,9 +90,9 @@ pub(crate) async fn objects_of(
                          FILTER (WHERE v.prior_row ->> 'object_key' <> bo.object_key \
                                    AND v.prior_row ->> 'checksum_sha256' = bo.checksum_sha256), \
                          '{}'::text[]) AS former_keys \
-         FROM catalog.bronze_object bo \
-         JOIN catalog.source_catalog sc ON sc.id = bo.source_catalog_id \
-         LEFT JOIN catalog.bronze_object_version v ON v.bronze_object_id = bo.id \
+         FROM collect.bronze_object bo \
+         JOIN collect.source_catalog sc ON sc.id = bo.source_catalog_id \
+         LEFT JOIN collect.bronze_object_version v ON v.bronze_object_id = bo.id \
          WHERE sc.slug = ANY($1) \
          GROUP BY bo.id, sc.slug \
          ORDER BY bo.created_at, bo.object_key",

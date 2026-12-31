@@ -41,7 +41,7 @@ async fn item(
     let etag = evidence_etag(status, &json);
     let wire = status.to_string();
     sqlx::query(
-        "INSERT INTO catalog.lineage_review_item
+        "INSERT INTO staff.lineage_review_item
          (item_id, unit, subject_code, status, candidates_json, evidence_etag, queue_published_at)
          VALUES ($1, 'parcel', $2, $3, $4, $5, $6)",
     )
@@ -221,7 +221,7 @@ async fn overturning_a_link_in_effect_waits_for_a_second_person() -> TestResult 
 
         // The table refuses it too, whoever writes to it.
         let direct = sqlx::query(
-            "INSERT INTO catalog.lineage_steward_approval (approval_id, decision_id, verdict, approved_by)
+            "INSERT INTO staff.lineage_steward_approval (approval_id, decision_id, verdict, approved_by)
              VALUES ($1, $2, 'approved', $3)",
         )
         .bind(Uuid::new_v4())
@@ -259,8 +259,8 @@ async fn decisions_cannot_be_rewritten_and_claims_expire() -> TestResult {
         command.now = later;
         store.decide(command).await?;
         for statement in [
-            "UPDATE catalog.lineage_steward_decision SET note = 'rewritten'",
-            "DELETE FROM catalog.lineage_steward_decision",
+            "UPDATE staff.lineage_steward_decision SET note = 'rewritten'",
+            "DELETE FROM staff.lineage_steward_decision",
         ] {
             assert!(
                 sqlx::query(statement).execute(&pool).await.is_err(),
@@ -347,7 +347,7 @@ async fn a_handoff_replaces_the_queue_whole_and_never_goes_back() -> TestResult 
             .map(|v| v.item.subject_code.as_str())
             .collect();
         assert_eq!(codes, [NEW_A]);
-        let claims: i64 = sqlx::query_scalar("SELECT count(*) FROM catalog.lineage_review_claim")
+        let claims: i64 = sqlx::query_scalar("SELECT count(*) FROM staff.lineage_review_claim")
             .fetch_one(&pool)
             .await?;
         assert_eq!(
@@ -363,13 +363,12 @@ async fn a_handoff_replaces_the_queue_whole_and_never_goes_back() -> TestResult 
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn only_standing_decisions_in_effect_fold_and_each_folds_once() -> TestResult {
     run_in_production_database("steward_fold", |admin| async move {
-        let pool = login(&admin, "foundation_staff").await?;
-        let store = PgLineageStewardshipStore::new(pool.clone());
+        let store = PgLineageStewardshipStore::new(login(&admin, "foundation_staff").await?);
         for (subject, status) in [(NEW_A, ReviewStatus::NeedsReview), (NEW_B, ReviewStatus::Sample)] {
-            let (id, _) = item(&pool, subject, status, status == ReviewStatus::Sample).await?;
-            sqlx::query("UPDATE catalog.lineage_review_item SET from_snapshot_id = 's1', to_snapshot_id = 's2' WHERE item_id = $1")
+            let (id, _) = item(&admin, subject, status, status == ReviewStatus::Sample).await?;
+            sqlx::query("UPDATE staff.lineage_review_item SET from_snapshot_id = 's1', to_snapshot_id = 's2' WHERE item_id = $1")
                 .bind(id)
-                .execute(&pool)
+                .execute(&admin)
                 .await?;
         }
         let items = store.list_items(ReviewItemFilter { limit: 10, ..ReviewItemFilter::default() }, now()).await?;
@@ -380,6 +379,8 @@ async fn only_standing_decisions_in_effect_fold_and_each_folds_once() -> TestRes
         store.decide(decide(b.item_id, &b.evidence_etag(), alice, "fold-overturn-b-01", Outcome::NotALink)).await?;
         store.decide(decide(a.item_id, &a.evidence_etag(), alice, "fold-unsure-a-0001", Outcome::Unsure)).await?;
 
+        // The lineage load folds, as the role it logs in by.
+        let store = PgLineageStewardshipStore::new(login(&admin, "foundation_api").await?);
         let foldable = store.foldable_decisions().await?;
         assert_eq!(foldable.iter().map(|d| d.subject_code.as_str()).collect::<Vec<_>>(), [NEW_A]);
         let row = stewardship_domain::fold::lineage_row(&foldable[0])?;
@@ -527,7 +528,7 @@ async fn legal_dong_pairs_are_decided_on_the_same_tables_and_exported_for_the_pa
         assert_eq!(store.legal_dong_decisions().await?.decision_count, 1, "a recorded pair is still exported");
 
         let wrong_unit = sqlx::query(
-            "INSERT INTO catalog.lineage_review_item (item_id, unit, subject_code, status, candidates_json, evidence_etag, queue_published_at)
+            "INSERT INTO staff.lineage_review_item (item_id, unit, subject_code, status, candidates_json, evidence_etag, queue_published_at)
              VALUES ($1, 'legal_dong', $2, 'pending', '[]', $3, now())",
         )
         .bind(Uuid::from_u128(299))
@@ -605,7 +606,7 @@ async fn place_references_load_beside_the_other_kinds_and_take_only_notes() -> T
         assert!(store.foldable_decisions().await?.is_empty(), "a place-reference note never folds into parcel lineage");
 
         let wrong = sqlx::query(
-            "INSERT INTO catalog.lineage_review_item (item_id, unit, subject_code, status, candidates_json, evidence_etag, queue_published_at)
+            "INSERT INTO staff.lineage_review_item (item_id, unit, subject_code, status, candidates_json, evidence_etag, queue_published_at)
              VALUES ($1, 'place_reference', 'real_transaction|x|-', 'steward', '{}', $2, now())",
         )
         .bind(Uuid::from_u128(499))

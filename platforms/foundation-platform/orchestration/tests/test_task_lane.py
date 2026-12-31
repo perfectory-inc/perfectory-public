@@ -126,12 +126,13 @@ class TheTaskRunsAsItsOwnLeastRole(unittest.TestCase):
     def test_its_keys_are_its_lanes_alone(self) -> None:
         resources = {statement["sid"]: statement["resources"] for statement in self.statements()}
         self.assertEqual(resources["AskTheVendorForThisLane"], ["${aws_lambda_alias.lane[each.key].arn}"])
-        self.assertEqual(resources["ReadTheDatabaseRole"], ["${local.lane_database_secret[each.key]}"])
+        self.assertEqual(resources["ReadTheDatabaseRole"], ["${local.lane_database_secret[statement.value]}"])
         self.assertEqual(resources["ReadItsSourceKeys"],
                          "${[for name in statement.value : aws_secretsmanager_secret.source[name].arn]}")
         dynamic = aws_stack.body(self.POLICY)["dynamic"]["statement"]
         self.assertEqual([block["for_each"] for block in dynamic],
-                         ["${length(local.collect.lanes[each.key].secrets) > 0 ? "
+                         ["${contains(keys(local.lane_database_secret), each.key) ? [each.key] : []}",
+                          "${length(local.collect.lanes[each.key].secrets) > 0 ? "
                           "[local.collect.lanes[each.key].secrets] : []}",
                           "${contains(keys(local.lakekeeper_lanes), each.key) ? [each.key] : []}",
                           "${contains(keys(local.lakekeeper_lanes), each.key) ? [each.key] : []}"])

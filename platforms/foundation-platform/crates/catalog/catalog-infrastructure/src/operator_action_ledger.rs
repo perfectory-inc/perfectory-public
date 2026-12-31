@@ -1,4 +1,4 @@
-//! The Postgres operator action ledger, `catalog.operator_action`.
+//! The Postgres operator action ledger, `staff.operator_action`.
 
 use async_trait::async_trait;
 use catalog_application::ports::{
@@ -7,7 +7,7 @@ use catalog_application::ports::{
 use catalog_domain::operator_action::RUN_NOW;
 use sqlx::PgPool;
 
-/// Appends operator requests to `catalog.operator_action`; the table's triggers keep it append-only
+/// Appends operator requests to `staff.operator_action`; the table's triggers keep it append-only
 /// and write each request's audit row in the same transaction.
 pub struct PgOperatorActionLedger {
     pool: PgPool,
@@ -26,7 +26,7 @@ impl OperatorActionLedger for PgOperatorActionLedger {
     async fn record(&self, record: &OperatorActionRecord) -> Result<(), OperatorActionLedgerError> {
         // The table's audit trigger writes the audit row in this same statement: both or neither.
         sqlx::query(
-            "INSERT INTO catalog.operator_action
+            "INSERT INTO staff.operator_action
                  (id, job_id, action, actor, reason, requested_at, expires_at)
              VALUES ($1, $2, $3, $4, $5, $6, $7)",
         )

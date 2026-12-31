@@ -521,7 +521,7 @@ mod postgres {
     async fn source(pool: &PgPool, slug: &str) -> TestResult<(Uuid, Uuid)> {
         let (source, run) = (Uuid::now_v7(), Uuid::now_v7());
         sqlx::query(
-            "INSERT INTO catalog.source_catalog
+            "INSERT INTO collect.source_catalog
                 (id, slug, name, provider, dataset_name, auth_kind, payload_format)
              VALUES ($1, $2, $2, 'example.test', 'archive', 'none', 'zip')",
         )
@@ -530,7 +530,7 @@ mod postgres {
         .execute(pool)
         .await?;
         sqlx::query(
-            "INSERT INTO catalog.ingestion_run (id, source_catalog_id, trigger, status)
+            "INSERT INTO collect.ingestion_run (id, source_catalog_id, trigger, status)
              VALUES ($1, $2, 'test', 'succeeded')",
         )
         .bind(run)
@@ -548,7 +548,7 @@ mod postgres {
     ) -> TestResult<Uuid> {
         let id = Uuid::now_v7();
         sqlx::query(
-            "INSERT INTO catalog.bronze_object
+            "INSERT INTO collect.bronze_object
                 (id, source_catalog_id, ingestion_run_id, dedupe_key, object_key, checksum_sha256,
                  content_type, size_bytes, source_identity_key, snapshot_date, snapshot_granularity,
                  snapshot_basis)
@@ -567,7 +567,7 @@ mod postgres {
 
     async fn count(pool: &PgPool, table: &str) -> TestResult<i64> {
         Ok(
-            sqlx::query_scalar(&format!("SELECT count(*) FROM catalog.{table}"))
+            sqlx::query_scalar(&format!("SELECT count(*) FROM collect.{table}"))
                 .fetch_one(pool)
                 .await?,
         )
@@ -628,7 +628,7 @@ mod postgres {
             assert_eq!((second.selected, second.measured, second.failed), (1, 0, 1));
             assert_eq!(count(&pool, "bronze_object_member").await?, 2);
             let attempts: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM catalog.bronze_object_measurement
+                "SELECT count(*) FROM collect.bronze_object_measurement
                   WHERE bronze_object_id = $1 AND outcome = 'failed'",
             )
             .bind(gone)
@@ -640,9 +640,9 @@ mod postgres {
             assert_eq!(late, Recorded::AlreadySettled);
 
             for statement in [
-                "UPDATE catalog.bronze_object_measurement SET detail = 'x'",
-                "DELETE FROM catalog.bronze_object_member",
-                "TRUNCATE catalog.bronze_object_member",
+                "UPDATE collect.bronze_object_measurement SET detail = 'x'",
+                "DELETE FROM collect.bronze_object_member",
+                "TRUNCATE collect.bronze_object_member",
             ] {
                 assert!(
                     sqlx::query(statement).execute(&pool).await.is_err(),
@@ -650,7 +650,7 @@ mod postgres {
                 );
             }
             let short = sqlx::query(
-                "INSERT INTO catalog.bronze_object_measurement
+                "INSERT INTO collect.bronze_object_measurement
                     (id, bronze_object_id, outcome, member_count, measured_by)
                  VALUES ($1, $2, 'zip', 3, 't')",
             )

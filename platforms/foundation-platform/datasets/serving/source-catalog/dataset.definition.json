@@ -12,7 +12,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [],
       "tables": [
-        "catalog.source_catalog"
+        "collect.source_catalog"
       ]
     }
   ]

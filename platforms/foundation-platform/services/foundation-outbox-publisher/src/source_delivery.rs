@@ -61,7 +61,7 @@ async fn days_since_delivery(pool: &PgPool) -> anyhow::Result<BTreeMap<String, i
 
 const DAYS_SINCE_DELIVERY_SQL: &str = "WITH landed AS (
          SELECT DISTINCT source_catalog_id, (collected_at AT TIME ZONE 'Asia/Seoul')::date AS day
-         FROM catalog.bronze_object
+         FROM collect.bronze_object
      ), days AS (
          SELECT DISTINCT day FROM landed
      ), newest AS (
@@ -69,7 +69,7 @@ const DAYS_SINCE_DELIVERY_SQL: &str = "WITH landed AS (
      )
      SELECT source.slug, (SELECT count(*) FROM days WHERE days.day > newest.day)
      FROM newest
-     JOIN catalog.source_catalog source ON source.id = newest.source_catalog_id";
+     JOIN collect.source_catalog source ON source.id = newest.source_catalog_id";
 
 /// Every object the ledger names, now or before (a replaced row's object stays), with its size.
 async fn ledgered(pool: &PgPool) -> anyhow::Result<Vec<(String, i64)>> {
@@ -79,9 +79,9 @@ async fn ledgered(pool: &PgPool) -> anyhow::Result<Vec<(String, i64)>> {
         .context("failed to read the ledger's objects")
 }
 
-const LEDGERED_SQL: &str = "SELECT object_key, size_bytes FROM catalog.bronze_object
+const LEDGERED_SQL: &str = "SELECT object_key, size_bytes FROM collect.bronze_object
      UNION
-     SELECT prior_row ->> 'object_key', (prior_row ->> 'size_bytes')::bigint FROM catalog.bronze_object_version";
+     SELECT prior_row ->> 'object_key', (prior_row ->> 'size_bytes')::bigint FROM collect.bronze_object_version";
 
 /// A source's objects the ledger does not name.
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
@@ -214,13 +214,13 @@ mod tests {
                 let pool =
                     foundation_disposable_database::login(&admin, "foundation_publisher").await?;
                 sqlx::raw_sql(
-                    "INSERT INTO catalog.source_catalog
+                    "INSERT INTO collect.source_catalog
                          (id, slug, name, provider, dataset_name, auth_kind, payload_format)
                      SELECT gen_random_uuid(), slug, slug, 'synthetic', slug, 'none', 'json'
                      FROM unnest(ARRAY['synthetic_moving', 'synthetic_silent', 'synthetic_never']) AS slug;
-                     INSERT INTO catalog.ingestion_run (id, source_catalog_id, trigger, status)
-                     SELECT gen_random_uuid(), id, 'test', 'succeeded' FROM catalog.source_catalog;
-                     INSERT INTO catalog.bronze_object
+                     INSERT INTO collect.ingestion_run (id, source_catalog_id, trigger, status)
+                     SELECT gen_random_uuid(), id, 'test', 'succeeded' FROM collect.source_catalog;
+                     INSERT INTO collect.bronze_object
                          (id, source_catalog_id, ingestion_run_id, dedupe_key, object_key, checksum_sha256,
                           content_type, size_bytes, collected_at, source_identity_key, snapshot_date,
                           snapshot_granularity, snapshot_basis)
@@ -231,8 +231,8 @@ mod tests {
                              ('synthetic_silent', '2099-01-01'), ('synthetic_moving', '2099-01-01'),
                              ('synthetic_moving', '2099-01-02'), ('synthetic_moving', '2099-01-20')
                            ) AS given (slug, day)) AS landed
-                     JOIN catalog.source_catalog source USING (slug)
-                     JOIN catalog.ingestion_run run ON run.source_catalog_id = source.id;",
+                     JOIN collect.source_catalog source USING (slug)
+                     JOIN collect.ingestion_run run ON run.source_catalog_id = source.id;",
                 )
                 .execute(&admin)
                 .await?;
@@ -241,7 +241,7 @@ mod tests {
                 assert_eq!(days_since_delivery(&pool).await?, BTreeMap::from(expected));
                 // The object a replaced row named is still in Bronze.
                 sqlx::raw_sql(
-                    "UPDATE catalog.bronze_object SET object_key = object_key || '-again'
+                    "UPDATE collect.bronze_object SET object_key = object_key || '-again'
                      WHERE object_key LIKE '%synthetic_silent%'",
                 )
                 .execute(&admin)

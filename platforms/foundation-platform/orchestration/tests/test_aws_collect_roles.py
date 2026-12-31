@@ -89,9 +89,11 @@ class ALaneRoleReachesOnlyItsOwn(unittest.TestCase):
         lane = statements("data.aws_iam_policy_document.lane")
         self.assertEqual({sid: (statement["actions"], statement["resources"]) for sid, statement in lane.items()}, {
             "AskTheVendorForThisLane": (["lambda:InvokeFunction"], ["${aws_lambda_alias.lane[each.key].arn}"]),
-            "ReadTheDatabaseRole": (["secretsmanager:GetSecretValue"], ["${local.lane_database_secret[each.key]}"]),
         })
-        dynamic = body("data.aws_iam_policy_document.lane")["dynamic"]["statement"][0]
+        database, dynamic = body("data.aws_iam_policy_document.lane")["dynamic"]["statement"][:2]
+        self.assertEqual(database["for_each"], "${contains(keys(local.lane_database_secret), each.key) ? [each.key] : []}")
+        self.assertEqual(database["content"][0], {"sid": "ReadTheDatabaseRole", "actions": ["secretsmanager:GetSecretValue"],
+                                                  "resources": ["${local.lane_database_secret[statement.value]}"]})
         self.assertIn("each.value.secrets", references(dynamic["for_each"]))
         content = dynamic["content"][0]
         self.assertEqual((content["sid"], content["actions"]), ("ReadItsSourceKeys", ["secretsmanager:GetSecretValue"]))
@@ -100,24 +102,19 @@ class ALaneRoleReachesOnlyItsOwn(unittest.TestCase):
         self.assertNotIn("aws_lambda_function.r2_vend.arn", references(body("data.aws_iam_policy_document.lane")),
                          "the unqualified function would serve any lane")
 
-    def test_a_lane_reads_one_database_role_the_runtime_s_unless_the_contract_names_its_own(self) -> None:
-        # W135: the tile lanes connect as the publisher, which alone may write the
-        # publication revisions, and so do the map-edit folds, which read the publication ledger for the
-        # release each edit was saved over; those that write listings or members' tables each as its own; every other
-        # lane as the runtime role. The choice is the contract's lane `database`.
+    def test_a_lane_reads_the_one_database_role_its_work_needs_and_none_when_it_opens_no_database(self) -> None:
         local = aws_stack.stack()["locals"]
-        self.assertIn('local.lane_database_secrets[try(lane.database, "runtime")]', local["lane_database_secret"])
+        self.assertIn("local.lane_database_secrets[lane.database] if can(lane.database)", local["lane_database_secret"])
+        roles = ("runtime", "reader", "publisher", "listing_import", "broker_roster")
         self.assertEqual({role: re.search(r"aws_secretsmanager_secret\.foundation_(\w+)\.arn", secret).group(1)
-                          for role, secret in local["lane_database_secrets"].items()},
-                         {role: role for role in ("runtime", "publisher", "listing_import", "broker_roster")})
+                          for role, secret in local["lane_database_secrets"].items()}, {role: role for role in roles})
         lanes = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))["collect"]["lanes"]
-        self.assertEqual({job_id: lane["database"] for job_id, lane in lanes.items()
-                          if lane.get("database", "publisher") != "publisher"},
-                         {"gongzzang_listing_import": "listing_import", "gongzzang_member_import": "listing_import",
-                          "real_estate_broker_lookup_load": "broker_roster"})
-        self.assertEqual({job_id for job_id, lane in lanes.items() if lane.get("database") == "publisher"},
-                         {job_id for job_id, lane in lanes.items() if "tiles" in lane or (
-                             lane["command"] == "run-map-edit-fold" and lane["environment"]["STEP"] == "ledger")})
+        held = {role: {job_id for job_id, lane in lanes.items() if lane.get("database") == role} for role in roles}
+        self.assertEqual(held["listing_import"], {"gongzzang_listing_import", "gongzzang_member_import"})
+        self.assertEqual(held["broker_roster"], {"real_estate_broker_lookup_load"})
+        self.assertLessEqual({job_id for job_id, lane in lanes.items() if "tiles" in lane}, held["publisher"])
+        # A load reads what the collectors landed: only a collector and the stewards' queue write there.
+        self.assertFalse({job_id for job_id in held["runtime"] if job_id.endswith("_load")})
 
     def test_a_source_key_s_slot_refuses_every_reader_but_the_lanes_that_name_it(self) -> None:
         deny = body("data.aws_iam_policy_document.source_secret")["statement"][0]
