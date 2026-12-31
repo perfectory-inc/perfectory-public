@@ -26,7 +26,21 @@ import {
   type VectorTileRuntimeManifest,
 } from "@/lib/map/vector-tile-manifest";
 
-const MARTIN_BASE = "http://127.0.0.1:3110";
+const TILES_BASE = "https://tiles.example.com";
+
+/** The source of `unit`'s release `release`: its archive and the URL that names it. */
+function releaseSource(unit: string, release: string) {
+  const id = `${unit}-${release}`;
+  return {
+    kind: "static_pmtiles",
+    martin_source_id: id,
+    tiles_url_template: `${TILES_BASE}/${id}/{z}/{x}/{y}`,
+    pmtiles_object_key: `gold/vector-tiles/releases/${id}.pmtiles`,
+    pmtiles_file_asset_id: "0196e7e0-3c20-7000-8000-000000000083",
+    pmtiles_sha256: "b".repeat(64),
+    pmtiles_bytes: 123,
+  };
+}
 
 /**
  * The `complex` unit as the runtime manifest publishes it:
@@ -38,12 +52,7 @@ function complexUnit() {
     serving_generation: 1,
     active_release_id: "0196e7e0-3c20-7000-8000-000000000072",
     canonical_iceberg_snapshot_id: "841361364657368625",
-    source: {
-      kind: "dynamic_postgis",
-      martin_source_id: "complex",
-      tiles_url_template: `${MARTIN_BASE}/complex/{z}/{x}/{y}`,
-      cache_policy: "no_store",
-    },
+    source: releaseSource("complex", "0196e7e0-3c20-7000-8000-000000000072"),
     layers: {
       complex: {
         source_layer: "complex",
@@ -68,12 +77,7 @@ function parcelsUnit() {
     serving_generation: 1,
     active_release_id: "0196e7e0-3c20-7000-8000-000000000062",
     canonical_iceberg_snapshot_id: "70000000000000001",
-    source: {
-      kind: "dynamic_postgis",
-      martin_source_id: "parcels",
-      tiles_url_template: `${MARTIN_BASE}/parcels/{z}/{x}/{y}`,
-      cache_policy: "no_store",
-    },
+    source: releaseSource("parcels", "0196e7e0-3c20-7000-8000-000000000062"),
     layers: {
       parcels: {
         source_layer: "parcels",
@@ -92,7 +96,7 @@ function parcelsUnit() {
   };
 }
 
-/** The `zoning` unit as a static PMTiles bake: cut z10..14, drawn to z22. */
+/** The `zoning` unit: cut z10..14, drawn to z22. */
 function zoningUnit() {
   const release = "0196e7e0-3c20-7000-8000-000000000082";
   return {
@@ -100,15 +104,7 @@ function zoningUnit() {
     serving_generation: 1,
     active_release_id: release,
     canonical_iceberg_snapshot_id: "841361364657368626",
-    source: {
-      kind: "static_pmtiles",
-      martin_source_id: `zoning-${release}`,
-      tiles_url_template: `https://tiles.example.com/zoning-${release}/{z}/{x}/{y}`,
-      pmtiles_object_key: `gold/vector-tiles/releases/${release}/zoning-${release}.pmtiles`,
-      pmtiles_file_asset_id: "0196e7e0-3c20-7000-8000-000000000083",
-      pmtiles_sha256: "b".repeat(64),
-      pmtiles_bytes: 123,
-    },
+    source: releaseSource("zoning", release),
     layers: {
       zoning: {
         source_layer: "zoning",
@@ -188,7 +184,7 @@ describe("Foundation vector fill layers", () => {
     // outside 6..16; its layers are drawn past it from the overzoomed z16 tile.
     expect(mb.sources.get("complex")).toEqual({
       type: "vector",
-      tiles: [`${MARTIN_BASE}/complex/{z}/{x}/{y}`],
+      tiles: [`${TILES_BASE}/complex-0196e7e0-3c20-7000-8000-000000000072/{z}/{x}/{y}`],
       minzoom: 14,
       maxzoom: 16,
       promoteId: "complex_id",
@@ -358,22 +354,6 @@ describe("Foundation polygon layer setup", () => {
     });
   });
 
-  it("refuses a zoning unit served from a dynamic source, which it has no Martin id for", () => {
-    const unit = zoningUnit();
-    const dynamic = runtimeManifest({
-      zoning: {
-        ...unit,
-        source: {
-          kind: "dynamic_postgis",
-          martin_source_id: "zoning",
-          tiles_url_template: `${MARTIN_BASE}/zoning/{z}/{x}/{y}`,
-          cache_policy: "no_store",
-        },
-      },
-    });
-    expect(() => validateFoundationVectorManifest(dynamic)).toThrow(/Martin source id drift/);
-  });
-
   it("leaves the rest of the map intact when nothing has promoted the complex unit", () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
     const mb = fakeMapbox();
@@ -407,11 +387,7 @@ describe("Foundation polygon layer setup", () => {
       anchors: {
         ...parcelsUnit(),
         active_release_id: "0196e7e0-3c20-7000-8000-000000000066",
-        source: {
-          ...parcelsUnit().source,
-          martin_source_id: "anchors",
-          tiles_url_template: `${MARTIN_BASE}/anchors/{z}/{x}/{y}`,
-        },
+        source: releaseSource("anchors", "0196e7e0-3c20-7000-8000-000000000066"),
         layers: { anchors: { ...parcelsUnit().layers.parcels, source_layer: "anchors" } },
       },
     });

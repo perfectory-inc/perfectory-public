@@ -42,31 +42,22 @@ const FINGERPRINT_DOMAIN: &str = "foundation-platform.catalog_mutation_fingerpri
 /// spelling of that fact.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum CatalogMutationKind {
-    /// Activation of a complete dynamic `PostGIS` source for one publication unit.
-    MarkTileLayerDynamic,
-    /// Recording of a static build attempt against one publication unit.
-    StartVectorTileBuild,
     /// Address-only publication from an active validated static release.
     StartStaticReleaseReaddress,
     /// A bake from a lakehouse snapshot that replaces an active validated static release.
     StartLakehouseBake,
     /// Promotion of a validated static build to the active serving source.
     PromoteTileLayerStatic,
-    /// Return of one publication unit to its preserved same-revision dynamic release.
-    RollbackTileLayerSource,
     /// Birth of a publication unit whose first release is a lakehouse bake.
     RegisterLakehouseTileUnit,
 }
 
 impl CatalogMutationKind {
     /// Every command kind, so a caller can enumerate the vocabulary without restating it.
-    pub const ALL: [Self; 7] = [
-        Self::MarkTileLayerDynamic,
-        Self::StartVectorTileBuild,
+    pub const ALL: [Self; 4] = [
         Self::StartStaticReleaseReaddress,
         Self::StartLakehouseBake,
         Self::PromoteTileLayerStatic,
-        Self::RollbackTileLayerSource,
         Self::RegisterLakehouseTileUnit,
     ];
 
@@ -74,12 +65,9 @@ impl CatalogMutationKind {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::MarkTileLayerDynamic => "mark_tile_layer_dynamic",
-            Self::StartVectorTileBuild => "start_vector_tile_build",
             Self::StartStaticReleaseReaddress => "start_static_release_readdress",
             Self::StartLakehouseBake => "start_lakehouse_bake",
             Self::PromoteTileLayerStatic => "promote_tile_layer_static",
-            Self::RollbackTileLayerSource => "rollback_tile_layer_source",
             Self::RegisterLakehouseTileUnit => "register_lakehouse_tile_unit",
         }
     }
@@ -94,13 +82,8 @@ impl CatalogMutationKind {
     #[must_use]
     pub const fn answers_with_manifest(self) -> bool {
         match self {
-            Self::MarkTileLayerDynamic
-            | Self::PromoteTileLayerStatic
-            | Self::RollbackTileLayerSource
-            | Self::RegisterLakehouseTileUnit => true,
-            Self::StartVectorTileBuild
-            | Self::StartStaticReleaseReaddress
-            | Self::StartLakehouseBake => false,
+            Self::PromoteTileLayerStatic | Self::RegisterLakehouseTileUnit => true,
+            Self::StartStaticReleaseReaddress | Self::StartLakehouseBake => false,
         }
     }
 
@@ -111,12 +94,9 @@ impl CatalogMutationKind {
     /// Returns an error when `value` is not a covered command.
     pub fn parse(value: &str) -> Result<Self, String> {
         match value {
-            "mark_tile_layer_dynamic" => Ok(Self::MarkTileLayerDynamic),
-            "start_vector_tile_build" => Ok(Self::StartVectorTileBuild),
             "start_static_release_readdress" => Ok(Self::StartStaticReleaseReaddress),
             "start_lakehouse_bake" => Ok(Self::StartLakehouseBake),
             "promote_tile_layer_static" => Ok(Self::PromoteTileLayerStatic),
-            "rollback_tile_layer_source" => Ok(Self::RollbackTileLayerSource),
             "register_lakehouse_tile_unit" => Ok(Self::RegisterLakehouseTileUnit),
             other => Err(format!("unknown Catalog mutation kind: {other}")),
         }
@@ -200,41 +180,11 @@ impl RequestFingerprintBuilder {
         self.text(&rendered)
     }
 
-    /// Adds an optional component rendered through [`std::fmt::Display`].
-    #[must_use]
-    pub fn optional_displayed(mut self, value: Option<&impl std::fmt::Display>) -> Self {
-        match value {
-            None => {
-                self.hasher.update([0_u8]);
-                self
-            }
-            Some(present) => {
-                self.hasher.update([1_u8]);
-                self.displayed(present)
-            }
-        }
-    }
-
     /// Adds an unsigned integer component.
     #[must_use]
     pub fn integer(mut self, value: u64) -> Self {
         self.write(&value.to_be_bytes());
         self
-    }
-
-    /// Adds an optional unsigned integer component.
-    #[must_use]
-    pub fn optional_integer(mut self, value: Option<u64>) -> Self {
-        match value {
-            None => {
-                self.hasher.update([0_u8]);
-                self
-            }
-            Some(present) => {
-                self.hasher.update([1_u8]);
-                self.integer(present)
-            }
-        }
     }
 
     /// Declares how many items of a collection follow.

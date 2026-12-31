@@ -2,7 +2,7 @@
 //!
 //! A static `PMTiles` release is only meaningful for the data revision it was built from, so the
 //! build's inputs are recorded in the ledger before any artifact exists. Starting and reporting live
-//! in one module because they are two halves of one record: the row that `start` writes is what
+//! in one module because they are two halves of one record: the row that a start writes is what
 //! `record` is allowed to update, and the rules that make the pair safe — the frozen-snapshot
 //! binding and the terminal-status refusal — read from the same place.
 //!
@@ -16,7 +16,7 @@ use foundation_shared_kernel::ids::VectorTileBuildJobId;
 
 use crate::ports::{
     CatalogUnitOfWork, RecordVectorTileBuildResultCommand, StartLakehouseBakeCommand,
-    StartStaticReleaseReaddressCommand, StartVectorTileBuildCommand,
+    StartStaticReleaseReaddressCommand,
 };
 
 /// Records static build attempts and their results through the Catalog unit of work.
@@ -29,25 +29,6 @@ impl VectorTileBuildLifecycle {
     #[must_use]
     pub const fn new(uow: Arc<dyn CatalogUnitOfWork>) -> Self {
         Self { uow }
-    }
-
-    /// Records a static build attempt against its input release and frozen snapshot.
-    ///
-    /// # Errors
-    ///
-    /// Returns `CatalogError` when required text is empty, or when the transaction refuses the
-    /// inputs or its write fails.
-    pub async fn start(
-        &self,
-        command: StartVectorTileBuildCommand,
-    ) -> Result<VectorTileBuildJobId, CatalogError> {
-        self.uow
-            .start_vector_tile_build(StartVectorTileBuildCommand {
-                unit_key: normalize_required(&command.unit_key, "unit_key")?,
-                idempotency_key: normalize_required(&command.idempotency_key, "idempotency_key")?,
-                ..command
-            })
-            .await
     }
 
     /// Starts an address-only publication, preserving the source archive and its data identity.

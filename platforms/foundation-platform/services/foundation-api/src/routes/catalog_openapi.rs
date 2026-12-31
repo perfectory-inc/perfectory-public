@@ -7,10 +7,10 @@ use foundation_contracts::catalog::{
     IndustrialComplexSidoFacetEntry, MapEditRequest, MapEditResponse, ParcelCharacteristicResponse,
     ParcelForestLedgerResponse, ParcelLandRightResponse, ParcelPriceResponse, ParcelResponse,
     ParcelTransferEventResponse, ParcelYearPriceResponse, ParcelZoningResponse,
-    UnitOfficialPriceResponse, UnitResponse, VectorTileDynamicPostgisResponse,
-    VectorTilePublicationUnitResponse, VectorTileRuntimeLayerResponse,
-    VectorTileRuntimeLineageResponse, VectorTileRuntimeManifestResponse,
-    VectorTileRuntimeSourceResponse, VectorTileStaticPmtilesResponse,
+    UnitOfficialPriceResponse, UnitResponse, VectorTilePublicationUnitResponse,
+    VectorTileRuntimeLayerResponse, VectorTileRuntimeLineageResponse,
+    VectorTileRuntimeManifestResponse, VectorTileRuntimeSourceResponse,
+    VectorTileStaticPmtilesResponse,
 };
 use utoipa::openapi::info::LicenseBuilder;
 use utoipa::openapi::security::{Http, HttpAuthScheme, SecurityScheme};
@@ -58,7 +58,6 @@ use super::{HealthResponse, ReadinessResponse};
         ReadinessResponse,
         UnitOfficialPriceResponse,
         UnitResponse,
-        VectorTileDynamicPostgisResponse,
         VectorTilePublicationUnitResponse,
         VectorTileRuntimeLayerResponse,
         VectorTileRuntimeLineageResponse,

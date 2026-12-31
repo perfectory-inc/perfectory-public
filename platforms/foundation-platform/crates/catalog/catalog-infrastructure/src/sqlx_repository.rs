@@ -9,10 +9,9 @@ use catalog_application::complex_search::{
 };
 use catalog_application::ports::CatalogRepository;
 use catalog_domain::{
-    ActiveTileSource, CanonicalIcebergSnapshotId, CatalogError, DynamicPostgisSource,
-    FeatureIdProperty, IndustrialComplex, ManifestGeneration, PublicationUnit, RuntimeTileLayer,
-    RuntimeTileLineage, RuntimeTilesUrlTemplate, ServingGeneration, ServingSourceKind,
-    StaticPmtilesSource, VectorTileRuntimeManifest,
+    ActiveTileSource, CanonicalIcebergSnapshotId, CatalogError, FeatureIdProperty,
+    IndustrialComplex, ManifestGeneration, PublicationUnit, RuntimeTileLayer, RuntimeTileLineage,
+    RuntimeTilesUrlTemplate, ServingGeneration, StaticPmtilesSource, VectorTileRuntimeManifest,
 };
 use foundation_shared_kernel::ids::{
     ComplexId, FileAssetId, SourceRecordId, VectorTileDataRevisionId, VectorTileReleaseId,
@@ -286,7 +285,7 @@ pub(crate) async fn load_vector_tile_runtime_manifest_by_id(
     .map_err(CatalogError::InvalidVectorTileRuntimeManifest)?;
     let rows = sqlx::query(
         "SELECT pu.unit_key, mu.data_revision, mu.serving_generation, mu.release_id,
-                    mu.canonical_iceberg_snapshot_id, r.source_kind, r.martin_source_id,
+                    mu.canonical_iceberg_snapshot_id, r.martin_source_id,
                     r.tiles_url_template, r.pmtiles_object_key,
                     r.pmtiles_file_asset_id, r.pmtiles_sha256, r.pmtiles_bytes,
                     r.source_record_id, r.source_file_asset_ids
@@ -312,37 +311,17 @@ pub(crate) async fn load_vector_tile_runtime_manifest_by_id(
         let tiles_url_template =
             RuntimeTilesUrlTemplate::new(row.try_get("tiles_url_template").map_err(map_sqlx)?)
                 .map_err(CatalogError::InvalidVectorTileRuntimeManifest)?;
-        let source_kind: String = row.try_get("source_kind").map_err(map_sqlx)?;
-        // Parsed by the domain rather than matched here. The spelling belongs to
-        // `ServingSourceKind`, and restating it in this decoder is how the two would drift: a kind
-        // added to the enum and the constraint would still land in the catch-all below and read as
-        // "unknown" at serving time.
-        let source_kind = ServingSourceKind::parse(&source_kind)
-            .map_err(CatalogError::InvalidVectorTileRuntimeManifest)?;
-        let source = match source_kind {
-            ServingSourceKind::DynamicPostgis => {
-                ActiveTileSource::DynamicPostgis(DynamicPostgisSource {
-                    martin_source_id: row.try_get("martin_source_id").map_err(map_sqlx)?,
-                    tiles_url_template,
-                    cache_policy: "no_store".to_owned(),
-                })
-            }
-            ServingSourceKind::StaticPmtiles => {
-                ActiveTileSource::StaticPmtiles(StaticPmtilesSource {
-                    martin_source_id: row.try_get("martin_source_id").map_err(map_sqlx)?,
-                    tiles_url_template,
-                    pmtiles_object_key: row.try_get("pmtiles_object_key").map_err(map_sqlx)?,
-                    pmtiles_file_asset_id: FileAssetId::new(
-                        row.try_get("pmtiles_file_asset_id").map_err(map_sqlx)?,
-                    ),
-                    pmtiles_sha256: row.try_get("pmtiles_sha256").map_err(map_sqlx)?,
-                    pmtiles_bytes: u64::try_from(
-                        row.try_get::<i64, _>("pmtiles_bytes").map_err(map_sqlx)?,
-                    )
-                    .map_err(|error| CatalogError::Infrastructure(error.to_string()))?,
-                })
-            }
-        };
+        let source = ActiveTileSource::StaticPmtiles(StaticPmtilesSource {
+            martin_source_id: row.try_get("martin_source_id").map_err(map_sqlx)?,
+            tiles_url_template,
+            pmtiles_object_key: row.try_get("pmtiles_object_key").map_err(map_sqlx)?,
+            pmtiles_file_asset_id: FileAssetId::new(
+                row.try_get("pmtiles_file_asset_id").map_err(map_sqlx)?,
+            ),
+            pmtiles_sha256: row.try_get("pmtiles_sha256").map_err(map_sqlx)?,
+            pmtiles_bytes: u64::try_from(row.try_get::<i64, _>("pmtiles_bytes").map_err(map_sqlx)?)
+                .map_err(|error| CatalogError::Infrastructure(error.to_string()))?,
+        });
         let layer_rows = sqlx::query(
             "SELECT layer_id, source_layer, feature_id_property, tile_min_zoom,
                         tile_max_zoom, render_min_zoom, render_max_zoom,

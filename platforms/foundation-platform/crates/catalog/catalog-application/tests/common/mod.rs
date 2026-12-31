@@ -17,15 +17,13 @@ use std::sync::Mutex;
 
 use async_trait::async_trait;
 use catalog_application::ports::{
-    CatalogUnitOfWork, MarkTileLayerDynamicCommand, PromoteTileLayerStaticCommand,
-    PublishedRuntimeManifest, RecordVectorTileBuildResultCommand, RollbackTileLayerSourceCommand,
-    StartVectorTileBuildCommand, UpsertIndustrialComplexCommand,
+    CatalogUnitOfWork, PromoteTileLayerStaticCommand, RecordVectorTileBuildResultCommand,
+    StartStaticReleaseReaddressCommand, UpsertIndustrialComplexCommand,
 };
 use catalog_domain::{
     static_release_martin_source_id, static_release_pmtiles_object_key, ActiveTileSource,
-    CatalogError, DynamicPostgisSource, FeatureIdProperty, ManifestGeneration, PublicationUnit,
-    RuntimeTileLayer, RuntimeTileLineage, ServingGeneration, StaticPmtilesSource,
-    VectorTileRuntimeManifest,
+    CatalogError, FeatureIdProperty, ManifestGeneration, PublicationUnit, RuntimeTileLayer,
+    RuntimeTileLineage, ServingGeneration, StaticPmtilesSource, VectorTileRuntimeManifest,
 };
 use foundation_shared_kernel::ids::{
     FileAssetId, SourceRecordId, VectorTileBuildJobId, VectorTileDataRevisionId,
@@ -45,22 +43,17 @@ fn poisoned<T>(_error: T) -> CatalogError {
 /// Unit of work that records the v2 publication commands it is handed.
 #[derive(Default)]
 pub struct RecordingUnitOfWork {
-    activations: Mutex<Vec<MarkTileLayerDynamicCommand>>,
-    started_builds: Mutex<Vec<StartVectorTileBuildCommand>>,
+    started_readdresses: Mutex<Vec<StartStaticReleaseReaddressCommand>>,
     recorded_results: Mutex<Vec<RecordVectorTileBuildResultCommand>>,
     static_promotions: Mutex<Vec<PromoteTileLayerStaticCommand>>,
-    rollbacks: Mutex<Vec<RollbackTileLayerSourceCommand>>,
 }
 
 impl RecordingUnitOfWork {
-    /// Dynamic activations received, in order.
-    pub fn activations(&self) -> Result<Vec<MarkTileLayerDynamicCommand>, CatalogError> {
-        Ok(self.activations.lock().map_err(poisoned)?.clone())
-    }
-
-    /// Build starts received, in order.
-    pub fn started_builds(&self) -> Result<Vec<StartVectorTileBuildCommand>, CatalogError> {
-        Ok(self.started_builds.lock().map_err(poisoned)?.clone())
+    /// Address corrections started, in order.
+    pub fn started_readdresses(
+        &self,
+    ) -> Result<Vec<StartStaticReleaseReaddressCommand>, CatalogError> {
+        Ok(self.started_readdresses.lock().map_err(poisoned)?.clone())
     }
 
     /// Build results received, in order.
@@ -74,11 +67,6 @@ impl RecordingUnitOfWork {
     pub fn static_promotions(&self) -> Result<Vec<PromoteTileLayerStaticCommand>, CatalogError> {
         Ok(self.static_promotions.lock().map_err(poisoned)?.clone())
     }
-
-    /// Rollbacks received, in order.
-    pub fn rollbacks(&self) -> Result<Vec<RollbackTileLayerSourceCommand>, CatalogError> {
-        Ok(self.rollbacks.lock().map_err(poisoned)?.clone())
-    }
 }
 
 /// Unit of work that implements only the required methods, inheriting every v2 default.
@@ -86,38 +74,6 @@ impl RecordingUnitOfWork {
 /// Its purpose is to prove those defaults are errors: a double that inherited a silent success
 /// would report a publication that never happened.
 pub struct SilentUnitOfWork;
-
-/// Builds the manifest a real transaction would publish for a first activation.
-///
-/// It goes through the domain validator, so a command the use case let through that could not
-/// produce a valid manifest fails here rather than being asserted away.
-fn published_manifest(
-    command: &MarkTileLayerDynamicCommand,
-) -> Result<VectorTileRuntimeManifest, CatalogError> {
-    let invalid = CatalogError::InvalidVectorTileRuntimeManifest;
-    let unit = PublicationUnit {
-        data_revision: command.data_revision,
-        serving_generation: ServingGeneration::new(1).map_err(invalid)?,
-        active_release_id: VectorTileReleaseId::new(Uuid::now_v7()),
-        canonical_iceberg_snapshot_id: command.canonical_iceberg_snapshot_id.clone(),
-        source: ActiveTileSource::DynamicPostgis(DynamicPostgisSource {
-            martin_source_id: command.martin_source_id.clone(),
-            tiles_url_template: command.tiles_url_template.clone(),
-            cache_policy: "no_store".to_owned(),
-        }),
-        layers: command.layers.clone(),
-        lineage: command.lineage.clone(),
-    };
-    let manifest = VectorTileRuntimeManifest {
-        schema_version: 2,
-        current_version: VectorTileRuntimeManifestId::new(Uuid::now_v7()),
-        manifest_generation: ManifestGeneration::new(1).map_err(invalid)?,
-        published_at: chrono::Utc::now(),
-        publication_units: BTreeMap::from([(command.unit_key.clone(), unit)]),
-    };
-    manifest.validate().map_err(invalid)?;
-    Ok(manifest)
-}
 
 /// Builds the manifest a real transaction would publish for a static promotion.
 ///
@@ -208,24 +164,14 @@ impl CatalogUnitOfWork for $double {
 }
 
 catalog_unit_of_work_double!(RecordingUnitOfWork {
-    async fn mark_tile_layer_dynamic(
+    async fn start_static_release_readdress(
         &self,
-        command: MarkTileLayerDynamicCommand,
-    ) -> Result<PublishedRuntimeManifest, CatalogError> {
-        self.activations
+        command: StartStaticReleaseReaddressCommand,
+    ) -> Result<VectorTileBuildJobId, CatalogError> {
+        self.started_readdresses
             .lock()
             .map_err(poisoned)?
-            .push(command.clone());
-        // Always `Published`: this double records commands, it does not model the ledger. A double
-        // that replayed would let a use-case test pass while the real replay path was untested.
-        published_manifest(&command).map(PublishedRuntimeManifest::Published)
-    }
-
-    async fn start_vector_tile_build(
-        &self,
-        command: StartVectorTileBuildCommand,
-    ) -> Result<VectorTileBuildJobId, CatalogError> {
-        self.started_builds.lock().map_err(poisoned)?.push(command);
+            .push(command);
         Ok(VectorTileBuildJobId::new(Uuid::now_v7()))
     }
 
@@ -249,14 +195,6 @@ catalog_unit_of_work_double!(RecordingUnitOfWork {
             .map_err(poisoned)?
             .push(command.clone());
         promoted_manifest(&command)
-    }
-
-    async fn rollback_tile_layer_source(
-        &self,
-        command: RollbackTileLayerSourceCommand,
-    ) -> Result<VectorTileRuntimeManifest, CatalogError> {
-        self.rollbacks.lock().map_err(poisoned)?.push(command);
-        Err(unused("rollback manifest projection"))
     }
 });
 

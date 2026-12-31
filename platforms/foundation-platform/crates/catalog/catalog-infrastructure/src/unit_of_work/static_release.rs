@@ -1,5 +1,4 @@
 //! Static release promotion: the validated build lock, the release rows and the runtime manifest.
-//! Moved out of `unit_of_work.rs` unchanged.
 
 use super::{
     advance_serving_generation, carried_release_ids, insert_manifest_units_tx,
@@ -127,35 +126,6 @@ pub(super) async fn publish_static_release_tx(
         .await
         .map_err(map_runtime_manifest_gate_error)?;
 
-    // The gate has already changed active_release_id, so the old dynamic release can now be stored
-    // as a distinct same-revision fallback without violating the column CHECK. Readdress keeps
-    // that fallback unchanged: its input is static, and the CAS preserves same-revision fallback.
-    if plan.build.kind == VectorTileBuildKind::Bake {
-        sqlx::query(
-            "UPDATE catalog.vector_tile_publication_unit
-         SET fallback_release_id = $2, fallback_data_revision = $3, updated_at = now()
-         WHERE id = $1",
-        )
-        .bind(plan.target.id)
-        .bind(plan.build.input_release_id)
-        .bind(plan.build.input_data_revision)
-        .execute(&mut **tx)
-        .await
-        .map_err(map_sqlx)?;
-    }
-    if plan.build.kind == VectorTileBuildKind::LakehouseBake {
-        // No fallback. The gate already cleared it because the revision changed; saying so
-        // here keeps that true even if the gate's CASE is ever rewritten.
-        sqlx::query(
-            "UPDATE catalog.vector_tile_publication_unit
-             SET fallback_release_id = NULL, fallback_data_revision = NULL, updated_at = now()
-             WHERE id = $1",
-        )
-        .bind(plan.target.id)
-        .execute(&mut **tx)
-        .await
-        .map_err(map_sqlx)?;
-    }
     sqlx::query(
         "UPDATE catalog.vector_tile_build_job
          SET status = 'promoted', updated_at = now() WHERE id = $1",
@@ -184,7 +154,7 @@ pub(super) async fn lock_validated_build_tx(
                 build.result_pmtiles_file_asset_id, build.result_pmtiles_object_key,
                 build.result_tiles_url_template, build.result_pmtiles_sha256,
                 build.result_pmtiles_bytes, build.result_evidence_sha256,
-                input.source_record_id, input.source_file_asset_ids, input.source_kind,
+                input.source_record_id, input.source_file_asset_ids,
                 CASE WHEN build.kind = 'readdress' THEN input.bake_inputs_sha256
                      ELSE build.bake_inputs_sha256 END AS bake_inputs_sha256,
                 build.tile_max_zoom
@@ -207,16 +177,8 @@ pub(super) async fn lock_validated_build_tx(
     })?;
     let status_raw: String = row.try_get("status").map_err(map_sqlx)?;
     let status = VectorTileBuildStatus::try_from(status_raw.as_str()).map_err(invalid_runtime)?;
-    let input_source_kind: String = row.try_get("source_kind").map_err(map_sqlx)?;
     let kind = VectorTileBuildKind::parse(&row.try_get::<String, _>("kind").map_err(map_sqlx)?)
         .map_err(invalid_runtime)?;
-    if input_source_kind != kind.input_source_kind().as_str() {
-        return Err(invalid_runtime(format!(
-            "{} promotion build input must be {}, got {input_source_kind}",
-            kind.as_str(),
-            kind.input_source_kind().as_str()
-        )));
-    }
     let required_uuid = |column: &str| -> Result<Uuid, CatalogError> {
         row.try_get::<Option<Uuid>, _>(column)
             .map_err(map_sqlx)?
@@ -238,7 +200,7 @@ pub(super) async fn lock_validated_build_tx(
         input_data_revision: row.try_get("input_data_revision").map_err(map_sqlx)?,
         release_data_revision: match kind {
             VectorTileBuildKind::LakehouseBake => required_uuid("output_data_revision")?,
-            VectorTileBuildKind::Bake | VectorTileBuildKind::Readdress => {
+            VectorTileBuildKind::Readdress => {
                 row.try_get("input_data_revision").map_err(map_sqlx)?
             }
         },
@@ -340,11 +302,11 @@ pub(super) async fn insert_static_release_tx(
     sqlx::query(
         "INSERT INTO catalog.vector_tile_release
          (id, publication_unit_id, data_revision, canonical_iceberg_snapshot_id,
-          source_record_id, source_file_asset_ids, source_kind, martin_source_id,
+          source_record_id, source_file_asset_ids, martin_source_id,
           tiles_url_template, pmtiles_object_key, pmtiles_file_asset_id,
           pmtiles_sha256, pmtiles_bytes, validated_at, validation_evidence_sha256,
           readdressed_from_release_id, bake_inputs_sha256)
-         VALUES ($1, $2, $3, $4, $5, $6, 'static_pmtiles', $7, $8, $9, $10, $11, $12,
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
                  now(), $13, $14, $15)",
     )
     .bind(build.release_id)

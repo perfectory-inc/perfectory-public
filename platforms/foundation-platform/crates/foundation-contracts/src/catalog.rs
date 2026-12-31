@@ -492,26 +492,12 @@ pub struct VectorTilePublicationUnitResponse {
     pub lineage: VectorTileRuntimeLineageResponse,
 }
 
-/// Closed v2 source union.
+/// The complete source a unit serves, spelled with its `kind`.
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum VectorTileRuntimeSourceResponse {
-    /// Complete dynamic `PostGIS` source.
-    DynamicPostgis(VectorTileDynamicPostgisResponse),
     /// Immutable `PMTiles` source served by Martin.
     StaticPmtiles(VectorTileStaticPmtilesResponse),
-}
-
-/// Dynamic `PostGIS` source response.
-#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct VectorTileDynamicPostgisResponse {
-    /// Stable configured Martin source name.
-    pub martin_source_id: String,
-    /// Complete Martin tile URL template.
-    pub tiles_url_template: String,
-    /// Must be `no_store` for the dynamic source.
-    pub cache_policy: String,
 }
 
 /// Immutable `PMTiles` source response.
@@ -620,30 +606,18 @@ impl From<catalog_domain::VectorTileRuntimeManifest> for VectorTileRuntimeManife
             .publication_units
             .into_iter()
             .map(|(unit_key, unit)| {
-                let source = match unit.source {
-                    catalog_domain::ActiveTileSource::DynamicPostgis(source) => {
-                        VectorTileRuntimeSourceResponse::DynamicPostgis(
-                            VectorTileDynamicPostgisResponse {
-                                martin_source_id: source.martin_source_id,
-                                tiles_url_template: source.tiles_url_template.as_str().to_owned(),
-                                cache_policy: source.cache_policy,
-                            },
-                        )
-                    }
-                    catalog_domain::ActiveTileSource::StaticPmtiles(source) => {
-                        VectorTileRuntimeSourceResponse::StaticPmtiles(
-                            VectorTileStaticPmtilesResponse {
-                                martin_source_id: source.martin_source_id,
-                                tiles_url_template: source.tiles_url_template.as_str().to_owned(),
-                                pmtiles_object_key: source.pmtiles_object_key,
-                                pmtiles_file_asset_id: source.pmtiles_file_asset_id.as_uuid(),
-                                pmtiles_sha256: source.pmtiles_sha256,
-                                pmtiles_bytes: source.pmtiles_bytes,
-                                patch_generation: None,
-                            },
-                        )
-                    }
-                };
+                let catalog_domain::ActiveTileSource::StaticPmtiles(source) = unit.source;
+                let source = VectorTileRuntimeSourceResponse::StaticPmtiles(
+                    VectorTileStaticPmtilesResponse {
+                        martin_source_id: source.martin_source_id,
+                        tiles_url_template: source.tiles_url_template.as_str().to_owned(),
+                        pmtiles_object_key: source.pmtiles_object_key,
+                        pmtiles_file_asset_id: source.pmtiles_file_asset_id.as_uuid(),
+                        pmtiles_sha256: source.pmtiles_sha256,
+                        pmtiles_bytes: source.pmtiles_bytes,
+                        patch_generation: None,
+                    },
+                );
                 let layers = unit
                     .layers
                     .into_iter()

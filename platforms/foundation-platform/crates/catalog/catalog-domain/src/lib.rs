@@ -50,11 +50,10 @@ pub use parcel::{Parcel, ParcelKind, ParseParcelKindError};
 pub use serving_publication::{
     is_publication_unit_key, static_file_asset_id_for_build, static_release_id_for_build,
     static_release_martin_source_id, static_release_pmtiles_object_key, validate_build_promotion,
-    validate_build_result_report, validate_build_snapshot_binding, ActiveTileSource,
-    BuildEvidenceDigest, CanonicalIcebergSnapshotId, DynamicPostgisSource, FeatureIdProperty,
-    ManifestGeneration, PmtilesChecksum, PublicationUnit, RuntimeTileLayer, RuntimeTileLineage,
-    RuntimeTilesUrlTemplate, ServingGeneration, ServingSourceKind, StaticPmtilesSource,
-    ValidatedPmtilesArtifact, VectorTileBuildKind, VectorTileBuildOutcome,
-    VectorTileBuildPromotionInput, VectorTileBuildPromotionVerdict, VectorTileBuildStatus,
-    VectorTileRuntimeManifest, STATIC_RELEASE_OBJECT_ROOT,
+    validate_build_result_report, ActiveTileSource, BuildEvidenceDigest,
+    CanonicalIcebergSnapshotId, FeatureIdProperty, ManifestGeneration, PmtilesChecksum,
+    PublicationUnit, RuntimeTileLayer, RuntimeTileLineage, RuntimeTilesUrlTemplate,
+    ServingGeneration, StaticPmtilesSource, ValidatedPmtilesArtifact, VectorTileBuildKind,
+    VectorTileBuildOutcome, VectorTileBuildPromotionInput, VectorTileBuildPromotionVerdict,
+    VectorTileBuildStatus, VectorTileRuntimeManifest, STATIC_RELEASE_OBJECT_ROOT,
 };

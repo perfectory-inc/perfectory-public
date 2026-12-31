@@ -1060,8 +1060,6 @@
       "serving-tile-build",
       "serving-tile-release",
       "serving-tile-manifest",
-      "serving-parcel-boundary",
-      "serving-spatial-load",
       "industrial-complex-gold-pointer-publish",
       "lakehouse-quality-gate",
       "parcel-edition-readiness",
