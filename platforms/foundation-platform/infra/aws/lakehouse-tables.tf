@@ -28,10 +28,19 @@ locals {
     alltrue([for table in local.declared : contains(tables, table) if startswith(table, base)]) ? ["${base}*"] :
     [for table in tables : table if trimsuffix(table, "__current") == base]
   ]) }
+  # The folder each table's own begins with, which keeps the name the table was made by (contract lakehouse.folders), and
+  # what a lane adds files to, named the same way: `<name>-<uuid>/`, or `<name>/` of the ones made before 2026-12-04.
+  table_folders = { for table in local.declared : table =>
+    replace(table, trimsuffix(table, "__current"), lookup(local.contract.lakehouse.folders, trimsuffix(table, "__current"), trimsuffix(table, "__current")))
+  }
+  lane_folders = { for id, tables in local.lane_changes : id => flatten([
+    for base in distinct([for table in tables : trimsuffix(local.table_folders[table], "__current")]) :
+    alltrue([for table, folder in local.table_folders : contains(tables, table) if startswith(folder, base)]) ? ["${base}*"] :
+    flatten([for table in tables : ["${local.table_folders[table]}-*", "${local.table_folders[table]}/*"] if trimsuffix(local.table_folders[table], "__current") == base])
+  ]) }
 }
 
-# Of each lane the declaration grants a table (config/lakekeeper-declaration.v1.json): its run's role takes it, and the
-# role of the task its command runs in, where it has one (collect.tf, task-lanes.tf). It reads what it selects, and the
+# Of each lane the declaration grants a table (config/lakekeeper-declaration.v1.json). It reads what it selects, and the
 # tables whose release mark says where to (their grant is `mark`), and moves what it writes; no lane makes, drops or
 # deletes one.
 data "aws_iam_policy_document" "lane_tables" {
@@ -43,9 +52,8 @@ data "aws_iam_policy_document" "lane_tables" {
       for table in setsubtract(concat(try(each.value.select, []), try(each.value.mark, [])), local.lane_changes[each.key]) : "${local.glue_arn}:table/${replace(table, ".", "/")}"
     ])
   }
-  # Which file a table is made of is what its metadata says, and a role's policy has no room to name every folder: a lane
-  # reads any table's file, and adds files where folders begin with the names its own tables' were made by (contract
-  # lakehouse.folders). A folder of a longer name is within that reach; the table it is of is not.
+  # Which file a table is made of is what its metadata says, and a policy has no room to name every folder: a lane reads
+  # any table's file.
   statement {
     sid       = "ReadTheTablesFiles"
     actions   = ["s3:GetObject"]
@@ -59,13 +67,35 @@ data "aws_iam_policy_document" "lane_tables" {
       resources = concat(local.glue_over_tables, [for table in statement.value : "${local.glue_arn}:table/${replace(table, ".", "/")}"])
     }
   }
-  dynamic "statement" {
-    for_each = length(local.lane_changes[each.key]) > 0 ? [distinct([for table in local.lane_changes[each.key] : trimsuffix(table, "__current")])] : []
-    content {
-      sid       = "AddFilesToItsOwn"
-      actions   = ["s3:AbortMultipartUpload", "s3:PutObject"]
-      resources = [for table in statement.value : "${local.tables_files}/${replace(lookup(local.contract.lakehouse.folders, table, table), ".", "/")}*"]
-    }
+}
+
+# A policy of its own, for a role's own policies have no room for it beside the rest (contract ci.size_limits). Both roles
+# a lane has take it: its run's, and its task's where its command runs in one (task-lanes.tf).
+resource "aws_iam_policy" "lane_tables" {
+  for_each = data.aws_iam_policy_document.lane_tables
+  name     = "${local.project}-${local.lane_role_suffix[each.key]}-tables"
+  policy   = each.value.json
+}
+
+resource "aws_iam_role_policy_attachment" "lane_tables" {
+  for_each   = aws_iam_policy.lane_tables
+  role       = aws_iam_role.lane[each.key].name
+  policy_arn = each.value.arn
+}
+
+resource "aws_iam_role_policy_attachment" "task_lane_tables" {
+  for_each   = { for id, role in aws_iam_role.task_lane : id => role.name if contains(keys(local.lakekeeper_lanes), id) }
+  role       = each.value
+  policy_arn = aws_iam_policy.lane_tables[each.key].arn
+}
+
+# The files it adds to the tables it moves, in the same two roles' own policies (collect.tf, task-lanes.tf).
+data "aws_iam_policy_document" "lane_files" {
+  for_each = { for id, folders in local.lane_folders : id => folders if length(folders) > 0 }
+  statement {
+    sid       = "AddFilesToItsOwn"
+    actions   = ["s3:AbortMultipartUpload", "s3:PutObject"]
+    resources = [for folder in each.value : "${local.tables_files}/${replace(folder, ".", "/")}"]
   }
 }
 
