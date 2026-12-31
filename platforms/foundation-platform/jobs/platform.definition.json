@@ -203,12 +203,12 @@
         "tiles_unit_reason": "The publication unit whose tiles wait for the edition's list. Every other unit is shown as last released, so its new tiles never wait for a parcel edition; and so are the parcels while they are of the snapshot that list names (another address, other tiles of the same parcels)."
       },
       "public_closing": {
-        "purpose": "The one private file that says which public files and documents are not served now. The doors of the by-PNU documents and the public files read it before any copy of an answer, so something is closed without a deploy. The closing lane alone writes it (collect lane public_closing), also while nothing is closed, from silver.public_closing, which holds every closing and opening and which the builds of the documents read. Why something is closed is in that lane's run, never in either.",
+        "purpose": "The one private file that says which public files and documents are not served now. The doors of the by-PNU documents and the public files read it before any copy of an answer, so something is closed without a deploy. The closing lane alone writes it (collect lane public_closing), also while nothing is closed, from what was decided (Bronze perfectory__public_closing: every closing and opening, first written there) and what the sales closed name; silver.public_closing says the same to the builds of the documents. Why something is closed is in that lane's run, never in either.",
         "connection": "lakehouse",
         "object_key": "serving/closed.json",
         "schema_version": 1,
         "hold_seconds": 60,
-        "fields_reason": "revision: raised by every write. files: the hashes that name public files (404). lanes: by-PNU lanes (403). documents: {lane: [place_id]}, closed until opened by name (403). case_documents: {lane: {place_id: revision}}, the places whose document names a closed case and the revision that closed it (403), until the lane's list says closed_revision of that revision or later: the bake writes it after it counted none of the cases of that revision in what it baked. sections: {section: {whole, places, cases}}, the same closings by the sections of the data API's answers, which withhold a closed section and nothing beside it.",
+        "fields_reason": "revision: the time of the run that changed what is closed, in milliseconds, so it is never one already used. files: the hashes that name public files (404). lanes: by-PNU lanes (403). documents: {lane: [place_id]}, closed until opened by name (403). case_documents: {lane: {place_id: revision}}, the places whose document names a closed case and the revision that closed it (403), until the lane's list says closed_revision of that revision or later: the bake writes it after it counted none of the cases of that revision in what it baked. sections: {section: {whole, places, cases}}, the same closings by the sections of the data API's answers, which withhold a closed section and nothing beside it.",
         "lanes_that_wait": [
           "parcel-court-auction",
           "parcel-public-auction"
@@ -781,6 +781,14 @@
           "display_name": "KICOX",
           "title_ko": "한국산업단지공단",
           "reason": "its sale board carries the notices of the complexes it develops itself (owner 2026-11-22)"
+        },
+        "perfectory": {
+          "domains": [
+            "perfectory.io"
+          ],
+          "display_name": "Perfectory",
+          "title_ko": "우리가 정한 것",
+          "reason": "what we decide ourselves is a source like any other: a file of Bronze first, and the tables and files that say it are built of it"
         }
       },
       "providers_reason": "A provider id is a fixed key, never derived from a host name at run time; the domains, display name and Korean title are its attributes. A provider is the access endpoint we call (its key, quota and politeness); the source system's name goes in the dataset. A key once written never changes.",

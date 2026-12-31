@@ -61,6 +61,8 @@ NAMES = {"gongzzang_member_import": "옛 공짱 회원 옮기기", "gongzzang_li
 LIVE = ("implemented", "partial")
 SEOUL = datetime.timezone(datetime.timedelta(hours=9))
 BRONZE = "bronze/source="
+# The provider of what we decide ourselves (config/naming.contract.json).
+OURS = "perfectory__"
 ENDPOINTS = collect_lane.PLATFORM_ROOT / "contracts" / "public-source-endpoint-catalog.v1.json"
 HOST = "FOUNDATION_PLATFORM_OPERATOR_REQUESTS_HOST"
 
@@ -70,8 +72,10 @@ def worst(states):
 
 
 def slugs(lane, prefixes):
-    """The sources whose Bronze a lane's `write_prefixes` or `read_prefixes` name."""
-    return {prefix.removeprefix(BRONZE).strip("/") for prefix in lane.get(prefixes, []) if prefix.startswith(BRONZE)}
+    """The sources whose Bronze a lane's `write_prefixes` or `read_prefixes` name. What we decide ourselves is none: no list
+    of sources holds it, so the failure of a lane that writes it would be said nowhere."""
+    named = {prefix.removeprefix(BRONZE).strip("/") for prefix in lane.get(prefixes, []) if prefix.startswith(BRONZE)}
+    return {slug for slug in named if not slug.startswith(OURS)}
 
 
 @functools.cache
