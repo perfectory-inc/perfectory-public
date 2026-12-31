@@ -676,7 +676,7 @@ impl Refused for Turned {
             // Not 401: that is the caller's own secret.
             Self::Wrong => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Locked => StatusCode::LOCKED,
-            Self::Resting => StatusCode::TOO_MANY_REQUESTS,
+            Self::Resting | Self::RestingToday => StatusCode::TOO_MANY_REQUESTS,
             Self::NotOpen => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
@@ -688,6 +688,7 @@ impl Refused for Turned {
             Self::Wrong => "wrong",
             Self::Locked => "locked",
             Self::Resting => "resting",
+            Self::RestingToday => "resting_today",
             Self::NotOpen => "not_open",
         }
     }
@@ -698,7 +699,10 @@ impl Refused for Turned {
             Self::Refused => "여기서 로그인할 수 없습니다.",
             Self::Wrong => "로그인을 확인하지 못했습니다.",
             Self::Locked => "관리자가 잠근 계정입니다.",
-            Self::Resting => "비밀번호를 여러 번 틀려 잠깐 쉽니다. 1분 뒤 다시 해 주세요.",
+            Self::Resting => "이 이메일로 비밀번호가 여러 번 틀려 잠깐 쉽니다. 1분 뒤 다시 해 주세요.",
+            Self::RestingToday => {
+                "이 이메일로 비밀번호가 너무 여러 번 틀렸습니다. 비밀번호를 다시 정하면 바로 들어올 수 있습니다."
+            }
             Self::NotOpen => "아직 가입을 받지 않습니다.",
         }
         .into()

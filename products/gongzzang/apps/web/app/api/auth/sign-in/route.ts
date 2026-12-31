@@ -1,5 +1,10 @@
 import type { NextRequest } from "next/server";
-import { afterSignIn, backToLogin, signInStep } from "@/lib/auth/sign-in";
+import {
+  afterSignIn,
+  backToLogin,
+  KNOWN_BROWSER_COOKIE_NAME,
+  signInStep,
+} from "@/lib/auth/sign-in";
 
 /** 이메일(아이디)·비밀번호 로그인. 회원 서비스가 회원 조직의 사람인지, 회원 앱의 요청인지 봐요. */
 export async function POST(req: NextRequest) {
@@ -17,6 +22,7 @@ export async function POST(req: NextRequest) {
     auth_request: authRequest,
     login_name: loginName,
     password,
+    known_browser: req.cookies.get(KNOWN_BROWSER_COOKIE_NAME)?.value,
   });
   return afterSignIn(authRequest, answer);
 }
