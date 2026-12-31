@@ -1396,6 +1396,60 @@ async fn a_pass_opens_a_members_news_once_and_signing_out_ends_what_they_have_op
     .await
 }
 
+/// A screen that a server going away, or a new one, moves to another.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_screen_that_moves_to_another_server_reads_what_the_first_never_heard() -> TestResult {
+    run_in_production_database("talk_moves", |admin| async move {
+        let talk = Talk::new(admin).await?;
+        let rig = &talk.rig;
+        member(&rig.admin, "sub-stranger", "합성 남").await?;
+        let stranger = rig.member("sub-stranger")?;
+        let other = Rig::on(rig.admin.clone(), rig.state.pool.clone(), |_| ()).await?;
+        let follows = |on: &Rig| {
+            tokio::spawn(follow_the_store(
+                on.state.pool.clone(),
+                on.state.live.clone(),
+            ))
+        };
+        let (here, there) = (follows(rig), follows(&other));
+        let moved = |who: String, heard_to: String| {
+            let app = other.app.clone();
+            async move {
+                let (_, given) = rig.post(&who, "/v1/me/stream-passes", json!({})).await?;
+                let pass = given["pass"].as_str().ok_or("no pass")?;
+                Screen::open(&app, pass, &format!("/v1/stream?last_event_id={heard_to}")).await
+            }
+        };
+        let conversation = talk.begun("합성 물음").await?;
+        let mut buyer = Screen::of(rig, &talk.buyer, "").await?;
+        while (buyer.rung(Duration::from_secs(1)).await?).is_some() {}
+
+        // The first hears the store no more and does not know it yet, as when their connection dies without a word.
+        here.abort();
+        let said = talk
+            .say(&talk.broker, &conversation, "합성 놓친 글")
+            .await?;
+        assert_eq!(said.0, 200);
+        // Long enough that a number by the clock would be past it.
+        tokio::time::sleep(Duration::from_secs(11)).await;
+        let mut late = Screen::of(rig, &talk.buyer, "").await?;
+        late.hears("again", &json!({})).await?;
+        let mut cut = Screen::of(rig, &stranger, "").await?;
+        cut.hears("again", &json!({})).await?;
+        let mut buyer = moved(talk.buyer.clone(), late.heard_to).await?;
+        buyer.hears("again", &json!({})).await?;
+        // Who missed nothing reads nothing again, there as here.
+        moved(stranger, cut.heard_to)
+            .await?
+            .hears("still", &json!({}))
+            .await?;
+        there.abort();
+        Ok(())
+    })
+    .await
+}
+
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_change_rings_the_screens_of_both_sides_and_one_cut_off_reads_again_what_it_missed(
