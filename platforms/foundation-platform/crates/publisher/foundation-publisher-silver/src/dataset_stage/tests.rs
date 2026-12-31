@@ -128,6 +128,10 @@ fn a_step_reads_the_columns_it_names_and_the_door_to_another_lot_alone() {
             "sql: document.sql",
             "sql: document.sql\nreads:\n  links:\n    table: silver.land_ownership",
         ),
+        (
+            "sql: document.sql",
+            "sql: document.sql\nreads:\n  owners:\n    table: silver.land_ownership\n    every_version: true",
+        ),
     ] {
         assert!(definition.contains(from), "{from}");
         let changed = definition.replacen(from, to, 1);
