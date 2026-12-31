@@ -673,7 +673,12 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
     def test_a_load_held_for_a_current_table_for_a_day_is_behind_until_a_run_settles_it(self):
         self.reads_nothing_for_a_day(self.alerts.collect_lane.HELD)
 
-    def reads_nothing_for_a_day(self, outcome):
+    def test_a_load_that_leaves_an_edition_out_for_a_day_is_behind_and_its_alarm_names_it(self):
+        # Its runs go on and settle what they load, so the day counts from the first that left the edition out.
+        self.reads_nothing_for_a_day("changed", left_out="20990301 regions=97")
+        self.assertIn("left out: 20990301 regions=97", self.texts()[0])
+
+    def reads_nothing_for_a_day(self, outcome, **said):
         from dagster import DataVersion, Definitions, MaterializeResult, asset
         from dagster._core.test_utils import freeze_time
 
@@ -687,7 +692,7 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         def table():
             # A run that waits materializes at its unchanged data version (definitions.collector, W129 #2279).
             return MaterializeResult(data_version=DataVersion("loaded"),
-                                     metadata={"outcome": outcome if waits["value"] else "changed"})
+                                     metadata={"outcome": outcome, **said} if waits["value"] else {"outcome": "changed"})
 
         repository = Definitions(assets=[source, table]).get_repository_def()
         start, hour = 1_800_000_000.0, 3600.0
@@ -724,7 +729,7 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
 
         held = self.alerts.collect_lane.HELD
         self.assertTrue(self.alerts.waited(entry(outcome=held, rolled_back="held since a day (typed reason)")))
-        with mock.patch.object(self.alerts, "behind_loads", return_value={"x": ("x_load", 0.0, True)}):
+        with mock.patch.object(self.alerts, "behind_loads", return_value={"x": ("x_load", 0.0, self.alerts.ROLLBACK_HOLDS)}):
             self.alerts.judge_behind(self.instance, None, {"open": {}, "behind": {"x": 0.0}}, 1_800_000_000.0)
         [text] = self.texts()
         self.assertIn("a rollback holds it", text)

@@ -571,6 +571,13 @@ def candidate_facts(wrote_before, root, candidates, key, heads, first_build=None
     return {alerts.CANDIDATE: root, **(first_build or {})} if here and (key in heads or wrote_before) else {}
 
 
+def left_out_of(summary, table):
+    """The metadata of `table`'s materialization by a run whose command left something of it out (collect_lane.LEFT_OUT):
+    what, in words. Nothing for a table that took all Bronze holds."""
+    names = ((summary or {}).get(collect_lane.LEFT_OUT) or {}).get(table)
+    return {collect_lane.LEFT_OUT: ", ".join(names)} if names else {}
+
+
 def settled_code_version(instance, key, partition=None):
     """The code version of what asset `key` (partition `partition`) last settled (alerts.settled), None without it: a run
     that waited read nothing under its code version, so its next run rebuilds (code_change.environment)."""
@@ -1158,6 +1165,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         waits = {each: {**candidate_facts(context.retry_number > 0 or context.run.parent_run_id is not None, root, candidates,
                                           each, heads, first_build),
                         **({"outcome": collect_lane.WAITING} if each in unfinished else {})} for each in keys}
+        said_of = {each: {**metadata, **waits[each], **left_out_of(result["report"].summary, ".".join(each.path[1:]))}
+                   for each in keys}
 
         def version(each):
             if each.path[0] != "iceberg":
@@ -1199,14 +1208,13 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         yield from told(past_what_it_left_out(step_results(result["report"], [
             AssetCheckResult(check_name=READY, asset_key=key, passed=True),
             done_result,
-            *(MaterializeResult(asset_key=each, metadata={**metadata, **waits[each]}, data_version=version(each))
-              for each in finished),
+            *(MaterializeResult(asset_key=each, metadata=said_of[each], data_version=version(each)) for each in finished),
             *reached(set(finished), {"outcome": word}), *unstopped(True, {"outcome": word}),
             *unfetched, *summary_results(result["report"].summary),
             *found,
             *sido_partitions.results(key, result["report"].summary, parts)],
             # A table the command reported says what the run was, as one it did not: `settled` reads the word and the 시도.
-            facts, version, facts_of=lambda each: {**metadata, **waits.get(each, {})}), result["report"].summary), refused,
+            facts, version, facts_of=lambda each: said_of.get(each, metadata)), result["report"].summary), refused,
             unjudged=f"the run reported no verdict of it ({word}); a table's first version is judged against nothing")
         left = [part for part in asked if part not in partitions]
         context.log.info(f"{job_id}: {word}" + (f"; held, waiting for an approval or the probe: {', '.join(left)}" if left else ""))

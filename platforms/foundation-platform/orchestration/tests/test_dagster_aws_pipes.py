@@ -234,15 +234,19 @@ class UnderPipes(unittest.TestCase):
         keys = module.lane_keys(self.JOB, {"started_by": "inputs"}, collect_lane.lakekeeper_declaration())
         table, its_current = finished = keys[:2]
         self.assertEqual(its_current.path[-1], f"{table.path[-1]}__current")
+        name = ".".join(table.path[1:])
         for planned in (False, True):
             with self.subTest(planned=planned):
                 instance = dagster.DagsterInstance.ephemeral()
                 result, _ = self.run_lane(
                     "changed", instance=instance, catalog=catalog_client(self.JOB),
-                    snapshots={table.to_user_string(): "101"}, summary={"tables": [".".join(table.path[1:])]},
+                    snapshots={table.to_user_string(): "101"}, summary={"tables": [name], "left_out": {name: ["209903"]}},
                     tags={collect_lane.PLAN_TAG: f"{self.JOB}@0"} if planned else None)
                 self.assertEqual(result.success, not planned)
-                outcomes = {key: metadata["outcome"].value for key, metadata in self.materializations(result).items()}
+                made = self.materializations(result)
+                self.assertEqual({key: metadata["left_out"].value for key, metadata in made.items() if "left_out" in metadata},
+                                 {table.to_user_string(): "209903"}, "the month its lane could not load yet")
+                outcomes = {key: metadata["outcome"].value for key, metadata in made.items()}
                 self.assertEqual(outcomes, {key.to_user_string(): "changed" if key in finished else collect_lane.WAITING
                                             for key in keys})
                 self.assertEqual([key for key in keys if module.alerts.settled(instance, key)], [its_current],

@@ -116,6 +116,9 @@ MATERIALIZES = "changed"
 STOPPED = "stopped"
 # WAITING: an input is not there yet (pipes::not_ready); HELD: a current table a build reads is not built
 WAITING, HELD, CURRENT_TABLE_UNBUILT = "waiting", "held", "current_table_unbuilt"  # the last: a held summary's why
+# By table, what Bronze holds newer than the newest edition a load could read (silver_refresh.rs `left_out`: an edition
+# short of a file, a file its export refused), and a materialization's word for it.
+LEFT_OUT = "left_out"
 QUIET = ("unchanged", WAITING, "skipped", HELD)
 # Labels of a run (the UI filters by them); the run queue limits by neither.
 KIND_TAG = "perfectory-platform/kind"

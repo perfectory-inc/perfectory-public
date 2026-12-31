@@ -169,8 +169,8 @@ pub(in crate::remote_lakehouse_job) struct Candidate {
 pub(in crate::remote_lakehouse_job) struct Candidates {
     pub found: Vec<Candidate>,
     /// Objects whose members the export would refuse (two members it reads, a vintage that is
-    /// no date), for the log; they are never loaded.
-    pub refused: Vec<String>,
+    /// no date): the day the ledger files each under, and why; they are never loaded.
+    pub refused: Vec<(NaiveDate, String)>,
 }
 
 /// Reads the members of every object of the source. An object without a settled reading refuses
@@ -221,10 +221,13 @@ pub(in crate::remote_lakehouse_job) fn candidates(
             [name] if converted == 1 && converts(name.as_str()) => *name,
             [name, ..] if rule.reads_every_member && converted == matching.len() => *name,
             many => {
-                result.refused.push(format!(
-                    "{} holds {} members the lane's rule reads and {converted} its export converts",
-                    object.object_key,
-                    many.len()
+                result.refused.push((
+                    object.snapshot_date,
+                    format!(
+                        "{} holds {} members the lane's rule reads and {converted} its export converts",
+                        object.object_key,
+                        many.len()
+                    ),
                 ));
                 continue;
             }
@@ -265,9 +268,12 @@ pub(in crate::remote_lakehouse_job) fn candidates(
             continue;
         }
         if vintage.len() != 8 || NaiveDate::parse_from_str(&vintage, "%Y%m%d").is_err() {
-            result.refused.push(format!(
-                "{} names the vintage {vintage:?}, which is no date",
-                object.object_key
+            result.refused.push((
+                object.snapshot_date,
+                format!(
+                    "{} names the vintage {vintage:?}, which is no date",
+                    object.object_key
+                ),
             ));
             continue;
         }
@@ -419,6 +425,30 @@ pub(in crate::remote_lakehouse_job) fn select_all(
     };
     last.skipped_incomplete = incomplete;
     Ok(releases)
+}
+
+/// What the ledger holds newer than `newest`, the newest complete release, and no run can load: the vintages short of a
+/// region, and the refused objects (`Candidates::refused`) filed after each of the release's own.
+pub(in crate::remote_lakehouse_job) fn left_out(
+    newest: &LandRelease,
+    refused: &[(NaiveDate, String)],
+) -> Vec<String> {
+    let filed = newest
+        .objects
+        .iter()
+        .map(|(_, object)| object.snapshot_date)
+        .max();
+    newest
+        .skipped_incomplete
+        .iter()
+        .chain(
+            refused
+                .iter()
+                .filter(|(day, _)| Some(*day) > filed)
+                .map(|(_, why)| why),
+        )
+        .cloned()
+        .collect()
 }
 
 /// The release of `vintage`, or why it is incomplete (its regions, or why its restated 시도 cannot be read).
