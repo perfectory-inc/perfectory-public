@@ -133,6 +133,7 @@ pub mod parcel_registry_stage;
 pub mod parcel_shape;
 /// The door of the place: where a number a source wrote becomes the place that holds it.
 pub mod place_door;
+pub mod place_files_stage;
 /// When the rows a table put on places are asked about again.
 pub mod place_follow;
 /// The parcel place ids every kind row carries, by one rule.

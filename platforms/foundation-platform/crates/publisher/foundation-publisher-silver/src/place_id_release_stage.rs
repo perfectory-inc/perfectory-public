@@ -52,6 +52,7 @@ use crate::{
     parcel_marker_stage::MARKER_POINT_MACRO,
     parcel_registry_stage::sql_step,
     parcel_shape::{held as held_shapes, PARCEL_SOURCE},
+    place_id_join::{born_in_sql, newest_line_sql, regions_held},
 };
 
 /// The parcel id registry.
@@ -219,14 +220,12 @@ CREATE OR REPLACE TABLE number_lines (pnu VARCHAR, place_id VARCHAR, place_unit 
 CREATE OR REPLACE TABLE place_redirects (place_id VARCHAR, redirect_to VARCHAR);";
 
 /// Adds the built region's lines to `number_lines`. The birth unit is the bridge's one rule
-/// (`place_id_join::place_ids_sql`): the first `@digits@` digits of the place's earliest dated code.
+/// (`place_id_join::born_in_sql`).
 const ADD_NUMBER_LINES_SQL: &str = "\
 INSERT INTO number_lines \
-SELECT b.code, b.place_id, substr(born.code, 1, @digits@), b.valid_to, r.status = '@current@' \
+SELECT b.code, b.place_id, born.born_in, b.valid_to, r.status = '@current@' \
 FROM built_bridge b JOIN built_registry r USING (place_id) JOIN ( \
-    SELECT place_id, arg_min(code, {'from': coalesce(valid_from, ''), 'code': code}) \
-      FILTER (WHERE valid_from <> '@unknown@') AS code \
-    FROM built_bridge GROUP BY place_id) born USING (place_id); \
+    SELECT place_id, @born_in@ AS born_in FROM built_bridge GROUP BY place_id) born USING (place_id); \
 INSERT INTO place_redirects \
 SELECT place_id, redirect_to FROM built_registry WHERE redirect_to IS NOT NULL;";
 
@@ -238,10 +237,6 @@ SELECT pnu, place_id, place_unit FROM ( \
   SELECT pnu, place_id, place_unit, stands, @newest@ AS newest \
   FROM number_lines WHERE @range@) \
 WHERE newest = 1 AND stands;";
-
-/// The one rule of which place answers a number: its open period's, else its latest closed one's.
-const NEWEST_LINE_SQL: &str = "row_number() OVER (PARTITION BY pnu \
-    ORDER BY valid_to IS NOT NULL, valid_to DESC, place_id)";
 
 /// The numbers of one 시도 the former release (`former_lines`) answers and the built one answers
 /// otherwise, with no reason on record: `lost`, one the build has no line of, and `moved`, one a
@@ -593,11 +588,7 @@ pub fn create_number_lines(connection: &Connection) -> anyhow::Result<()> {
 pub fn add_number_lines(connection: &Connection) -> anyhow::Result<()> {
     Ok(connection.execute_batch(&fill(
         ADD_NUMBER_LINES_SQL,
-        &[
-            ("digits", &lakehouse_domain::PLACE_UNIT_DIGITS.to_string()),
-            ("current", CURRENT),
-            ("unknown", PLACE_ID_BRIDGE_UNKNOWN_START),
-        ],
+        &[("born_in", &born_in_sql()), ("current", CURRENT)],
     ))?)
 }
 
@@ -627,27 +618,9 @@ pub fn build_numbers(connection: &Connection, sido: &str) -> anyhow::Result<Stri
         .with_context(|| format!("{sido:?} is no 시도"))?;
     connection.execute_batch(&fill(
         BUILT_NUMBER_SQL,
-        &[("range", &range), ("newest", NEWEST_LINE_SQL)],
+        &[("range", &range), ("newest", &newest_line_sql("pnu"))],
     ))?;
     Ok(range)
-}
-
-/// The regions the parcels' rows of `table` (the registry or the bridge) are of, those no build makes
-/// any more among them.
-///
-/// # Errors
-/// Returns an error when `DuckDB` cannot read them or one is no plain name.
-pub fn regions_held(connection: &Connection, table: &str) -> anyhow::Result<Vec<String>> {
-    let regions = connection
-        .prepare(&format!(
-            "SELECT DISTINCT scope FROM {table} WHERE unit = '{PARCEL_UNIT}' ORDER BY scope"
-        ))?
-        .query_map([], |row| row.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
-    for region in &regions {
-        ensure!(is_plain(region), "{region:?} is no region of {table}");
-    }
-    Ok(regions)
 }
 
 /// Leaves the parcels' lines of an earlier release of the bridge in `former_lines`, a region at a
@@ -705,7 +678,7 @@ pub fn ensure_numbers_keep_their_places(connection: &Connection) -> anyhow::Resu
         let rows = connection
             .prepare(&fill(
                 MISPLACED_SQL,
-                &[("range", &range), ("newest", NEWEST_LINE_SQL)],
+                &[("range", &range), ("newest", &newest_line_sql("pnu"))],
             ))?
             .query_map([], |row| {
                 Ok(format!(
