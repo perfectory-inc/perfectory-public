@@ -124,15 +124,20 @@ fn the_rows_a_load_read_say_their_newest_day_and_the_cells_that_gave_no_value() 
         "(SELECT * FROM (VALUES ('99999', 'synthetic-full:20191201')) AS t(pnu, source_snapshot_id))",
     )?;
     assert_eq!(addresses["as_of"], serde_json::json!({"99": "2019-12-01"}));
+    // A table that has no code to read a 시도 from.
+    let zones = held(
+        "silver.land_use_zone_code",
+        "(SELECT 'synthetic-full:20191201' AS source_snapshot_id)",
+    )?;
+    assert_eq!(zones["as_of"], serde_json::json!({"all": "2019-12-01"}));
     // An area of 0 and a floor of 0 the rules place nowhere were read; words and an area under 0 were not.
     let floors = held(
         "silver.building_register_floor",
-        "(SELECT * FROM (VALUES (TIMESTAMPTZ '2019-11-01 00:00:00+00', 0.0, '0', NULL, '0'), \
+        "(SELECT *, '99999' AS pnu FROM (VALUES (TIMESTAMPTZ '2019-11-01 00:00:00+00', 0.0, '0', NULL, '0'), \
            (NULL, NULL, '-3', 2, '2'), (NULL, NULL, '넓이', NULL, '층'), (NULL, NULL, ' ', NULL, NULL)) \
            AS t(valid_from_utc, area_m2, area_m2_raw, floor_number, floor_number_raw))",
     )?;
-    // The table has no code to read a 시도 from.
-    assert_eq!(floors["as_of"], serde_json::json!({"all": "2019-11"}));
+    assert_eq!(floors["as_of"], serde_json::json!({"99": "2019-11"}));
     assert_eq!(
         floors["unread_values"],
         serde_json::json!({"area_m2": {"written": 3, "unread": 2}, "floor_number": {"written": 3, "unread": 1}})

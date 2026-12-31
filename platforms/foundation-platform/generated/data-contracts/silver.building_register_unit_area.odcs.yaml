@@ -228,6 +228,7 @@ customProperties:
     value: "Parquet"
   - property: "sortOrder"
     value:
+      - "pnu"
       - "mgm_bldrgst_pk"
       - "area_kind"
       - "floor_index"

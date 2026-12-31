@@ -296,8 +296,8 @@ async fn contiguous_zip_keeps_full_input_jsonl_bytes_and_sha() -> anyhow::Result
     assert_eq!(
         (actual.len(), format!("{:x}", Sha256::digest(&actual))),
         (
-            3029,
-            "096b40403ef35bd4af48a89dea00401f8c41888127bea78c00ad044ce8990627".to_owned(),
+            3062,
+            "9f56fdddc733fefa9857f341a2aac07da33809ad6a4bb610c6d3ad46cf0c2cc6".to_owned(),
         )
     );
     Ok(())

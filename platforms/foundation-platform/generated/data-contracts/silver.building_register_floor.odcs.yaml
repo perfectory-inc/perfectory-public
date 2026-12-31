@@ -29,6 +29,10 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: true
+      - name: "pnu"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
       - name: "floor_type_code_raw"
         physicalType: "string"
         logicalType: "string"
@@ -154,6 +158,7 @@ schema:
           properties:
             - "floor_row_id"
             - "mgm_bldrgst_pk"
+            - "pnu"
             - "floor_type_code_raw"
             - "floor_type_name_raw"
             - "floor_number_raw"
@@ -188,7 +193,14 @@ schema:
         engine: "foundation"
         implementation:
           check: "rows_by_sido"
-        description: "the table does not lose its current rows to a load"
+          property: "pnu"
+        description: "no 시도 loses its current rows to a load"
+      - type: "custom"
+        engine: "foundation"
+        implementation:
+          check: "resolution"
+          identity: "pnu"
+        description: "the rows with a pnu and those placed by an inferred method do not worsen"
 customProperties:
   - property: "pipelineGraphNode"
     value: "silver-building-register-floor"
@@ -200,6 +212,7 @@ customProperties:
     value: "Parquet"
   - property: "sortOrder"
     value:
+      - "pnu"
       - "mgm_bldrgst_pk"
       - "floor_index"
       - "floor_row_id"
