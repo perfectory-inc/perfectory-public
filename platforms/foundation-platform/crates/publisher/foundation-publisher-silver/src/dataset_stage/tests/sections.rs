@@ -118,7 +118,8 @@ impl Case {
         }
     }
 
-    /// Makes the connection's tables, one of each of `inputs`, with the case's rows.
+    /// Makes the connection's tables, one of each of `inputs`, with the case's rows. The two of the places are theirs: a
+    /// case's rows of them are of places that ended.
     fn put(
         &self,
         connection: &Connection,
@@ -139,7 +140,11 @@ impl Case {
             })
             .collect::<Vec<_>>();
         connection.execute_batch(&test_places(&places))?;
-        for table in inputs.values() {
+        let of_places = [PLACES_SOURCE.as_str(), NUMBERS_SOURCE.as_str()];
+        for table in inputs
+            .values()
+            .filter(|table| !of_places.contains(&table.as_str()))
+        {
             let columns = contract(table)?
                 .columns
                 .iter()

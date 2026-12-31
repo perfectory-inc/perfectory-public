@@ -322,22 +322,14 @@ openings_named AS (
     coalesce(announcements.rspb_sbr_nm, openings.rspb_sbr_nm) AS rspb_sbr_nm
   FROM announcements FULL JOIN openings USING (onbid_pbanc_no, pbct_no)
 ),
--- 공고의 칸은 공고에 한 번만 싣는다: 마지막 공매번호의 줄.
-announced AS (
-  FROM openings_named QUALIFY row_number() OVER (PARTITION BY onbid_pbanc_no ORDER BY pbct_no DESC) = 1
-),
 -- 공고를 고칠 때마다 상세가 한 줄씩 는다. 목록이 가리키는 판을, 없으면 가장 늦게 받은 판을 쓴다.
 notices AS (
   SELECT announcement_details.* REPLACE (html_plain(anncm_al_cont) AS anncm_al_cont)
-  FROM announcement_details LEFT JOIN announced USING (onbid_pbanc_no)
-  QUALIFY row_number() OVER (
+  FROM announcement_details
+  LEFT JOIN (SELECT DISTINCT onbid_pbanc_no, pbanc_mng_no, true AS pointed FROM openings_named) USING (onbid_pbanc_no, pbanc_mng_no)
+  QUALIFY rank() OVER (
     PARTITION BY onbid_pbanc_no
-    ORDER BY
-      (announcement_details.pbanc_mng_no IS NOT DISTINCT FROM announced.pbanc_mng_no) DESC,
-      (announcement_details.pbct_no IS NOT DISTINCT FROM announced.pbct_no) DESC,
-      source_snapshot_id DESC NULLS LAST,
-      announcement_details.pbanc_mng_no DESC,
-      announcement_details.pbct_no DESC
+    ORDER BY pointed NULLS LAST, CASE WHEN pointed IS NULL THEN source_snapshot_id END DESC NULLS LAST
   ) = 1
 ),
 attachments AS (
@@ -347,41 +339,87 @@ attachments AS (
     'media_format': entry.media_format
   } ORDER BY nth) AS attached
   FROM (
-    SELECT onbid_pbanc_no, unnest(entries) AS entry, generate_subscripts(entries, 1) AS nth
+    -- 공매번호마다 같은 파일이 다시 온다.
+    SELECT onbid_pbanc_no, entry, min(nth) AS nth
     FROM (
-      SELECT onbid_pbanc_no, onbid_list(atch_file_list_json,
-        '[{"btbdAtchFileNm": "VARCHAR", "sha256": "VARCHAR", "media_format": "VARCHAR"}]') AS entries
-      FROM notices
+      SELECT onbid_pbanc_no, unnest(entries) AS entry, generate_subscripts(entries, 1) AS nth
+      FROM (
+        SELECT onbid_pbanc_no, onbid_list(atch_file_list_json,
+          '[{"btbdAtchFileNm": "VARCHAR", "sha256": "VARCHAR", "media_format": "VARCHAR"}]') AS entries
+        FROM notices
+      )
     )
+    GROUP BY ALL
   )
   LEFT JOIN shown_papers ON shown_papers.sha256 = entry.sha256
   GROUP BY onbid_pbanc_no
 ),
+-- 공매번호마다 공고를 말한 줄: 목록의 말을, 없으면 상세의 말을 쓴다.
+announced AS (
+  SELECT
+    onbid_pbanc_no,
+    coalesce(openings_named.pbanc_mng_no, notices.pbanc_mng_no) AS pbanc_mng_no,
+    coalesce(openings_named.onbid_pbanc_nm, notices.onbid_pbanc_nm) AS onbid_pbanc_nm,
+    coalesce(openings_named.pbanc_kind_nm, notices.pbanc_kind_nm) AS pbanc_kind_nm,
+    coalesce(openings_named.pbanc_ymd, notices.pbanc_ymd) AS pbanc_ymd,
+    org_nm,
+    rspb_sbr_nm,
+    pbanc_nsq_nm,
+    pbanc_org_nm,
+    bid_amt_rls_yn,
+    pbanc_ptct_qlfc_cont,
+    ptct_cmsn,
+    pbanc_rtrcn_rsn_cont,
+    rltn_pbanc_mng_no,
+    rltn_pbanc_nm,
+    anncm_al_cont
+  FROM openings_named FULL JOIN notices USING (onbid_pbanc_no, pbct_no)
+),
+-- 공고의 칸은 공고에 한 번만 싣는다. 공매번호마다 다르게 적힌 칸은 비운다.
 announcement_blocks AS (
-  SELECT onbid_pbanc_no, {
-    'onbid_pbanc_no': onbid_pbanc_no,
-    'pbanc_mng_no': coalesce(announced.pbanc_mng_no, notices.pbanc_mng_no),
-    'onbid_pbanc_nm': coalesce(announced.onbid_pbanc_nm, notices.onbid_pbanc_nm),
-    'pbanc_kind_nm': coalesce(announced.pbanc_kind_nm, notices.pbanc_kind_nm),
-    'pbanc_ymd': coalesce(announced.pbanc_ymd, notices.pbanc_ymd),
-    'pbanc_nsq_nm': notices.pbanc_nsq_nm,
-    'org_nm': announced.org_nm,
-    'pbanc_org_nm': notices.pbanc_org_nm,
-    'rspb_sbr_nm': announced.rspb_sbr_nm,
-    'bid_amt_rls_yn': notices.bid_amt_rls_yn,
-    'pbanc_ptct_qlfc_cont': notices.pbanc_ptct_qlfc_cont,
-    'ptct_cmsn': notices.ptct_cmsn,
-    'pbanc_rtrcn_rsn_cont': notices.pbanc_rtrcn_rsn_cont,
-    'rltn_pbanc_mng_no': notices.rltn_pbanc_mng_no,
-    'rltn_pbanc_nm': notices.rltn_pbanc_nm,
-    'anncm_al_cont': CASE WHEN length(anncm_al_cont) <= 20000 THEN anncm_al_cont END,
-    'anncm_al_cont_omitted': coalesce(length(anncm_al_cont) > 20000, false),
-    'atch_file_list': coalesce(attached, [])
-  } AS announcement
+  SELECT
+    onbid_pbanc_no,
+    {
+      'onbid_pbanc_no': onbid_pbanc_no,
+      'pbanc_mng_no': one_value(pbanc_mng_no),
+      'onbid_pbanc_nm': one_value(onbid_pbanc_nm),
+      'pbanc_kind_nm': one_value(pbanc_kind_nm),
+      'pbanc_ymd': one_value(pbanc_ymd),
+      'pbanc_nsq_nm': one_value(pbanc_nsq_nm),
+      'org_nm': one_value(org_nm),
+      'pbanc_org_nm': one_value(pbanc_org_nm),
+      'rspb_sbr_nm': one_value(rspb_sbr_nm),
+      'bid_amt_rls_yn': one_value(bid_amt_rls_yn),
+      'pbanc_ptct_qlfc_cont': one_value(pbanc_ptct_qlfc_cont),
+      'ptct_cmsn': one_value(ptct_cmsn),
+      'pbanc_rtrcn_rsn_cont': one_value(pbanc_rtrcn_rsn_cont),
+      'rltn_pbanc_mng_no': one_value(rltn_pbanc_mng_no),
+      'rltn_pbanc_nm': one_value(rltn_pbanc_nm),
+      'anncm_al_cont': CASE WHEN length(one_value(anncm_al_cont)) <= 20000 THEN one_value(anncm_al_cont) END,
+      'anncm_al_cont_omitted': coalesce(length(one_value(anncm_al_cont)) > 20000, false),
+      'atch_file_list': coalesce(any_value(attached), [])
+    } AS announcement,
+    [
+      if_disagrees('announcements.pbanc_mng_no', pbanc_mng_no),
+      if_disagrees('announcements.onbid_pbanc_nm', onbid_pbanc_nm),
+      if_disagrees('announcements.pbanc_kind_nm', pbanc_kind_nm),
+      if_disagrees('announcements.pbanc_ymd', pbanc_ymd),
+      if_disagrees('announcements.pbanc_nsq_nm', pbanc_nsq_nm),
+      if_disagrees('announcements.org_nm', org_nm),
+      if_disagrees('announcements.pbanc_org_nm', pbanc_org_nm),
+      if_disagrees('announcements.rspb_sbr_nm', rspb_sbr_nm),
+      if_disagrees('announcements.bid_amt_rls_yn', bid_amt_rls_yn),
+      if_disagrees('announcements.pbanc_ptct_qlfc_cont', pbanc_ptct_qlfc_cont),
+      if_disagrees('announcements.ptct_cmsn', ptct_cmsn),
+      if_disagrees('announcements.pbanc_rtrcn_rsn_cont', pbanc_rtrcn_rsn_cont),
+      if_disagrees('announcements.rltn_pbanc_mng_no', rltn_pbanc_mng_no),
+      if_disagrees('announcements.rltn_pbanc_nm', rltn_pbanc_nm),
+      if_disagrees('announcements.anncm_al_cont', anncm_al_cont)
+    ] AS disagrees
   FROM (SELECT DISTINCT onbid_pbanc_no FROM listed)
   LEFT JOIN announced USING (onbid_pbanc_no)
-  LEFT JOIN notices USING (onbid_pbanc_no)
   LEFT JOIN attachments USING (onbid_pbanc_no)
+  GROUP BY onbid_pbanc_no
 )
 SELECT
   listed.pnu,
@@ -435,7 +473,8 @@ SELECT
   } AS round,
   -- 물건과 공고는 한 땅에서 한 줄에만 싣는다. 공고문은 길고, 회차마다 같은 글이 되풀이된다.
   CASE WHEN has_item THEN item END AS item,
-  CASE WHEN has_announcement THEN announcement END AS announcement
+  CASE WHEN has_announcement THEN announcement END AS announcement,
+  CASE WHEN has_announcement THEN disagrees END AS disagrees
 FROM (
   SELECT
     *,
