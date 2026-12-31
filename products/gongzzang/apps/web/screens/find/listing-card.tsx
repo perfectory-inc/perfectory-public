@@ -3,6 +3,7 @@
 
 import { descriptionText } from "@perfectory/korean";
 import { Badge, type PanelCard, Stack, Text } from "@perfectory/ui";
+import { storedPhoto } from "@perfectory/ui/photo-src";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect } from "react";
@@ -13,7 +14,6 @@ import { useDealPrice } from "@/lib/listings/price";
 import { isUnit } from "@/lib/listings/schema";
 import { dotsOf } from "@/lib/map/dots-of";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
-import { storedPhoto } from "@/lib/media/photo-src";
 import { HeartRoom, Split } from "@/parts/card";
 import { Thumb } from "@/parts/photos";
 import { useMapStore } from "@/stores/map";

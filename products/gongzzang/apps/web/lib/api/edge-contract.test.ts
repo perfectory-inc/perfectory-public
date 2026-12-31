@@ -1,13 +1,6 @@
 // @vitest-environment node
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
-import { z } from "zod";
-import { DocumentSchema as UnitPriceDocumentSchema } from "@/features/parcel/facts/buildings/unit-price";
-import { DocumentSchema as CourtAuctionDocumentSchema } from "@/features/parcel/facts/court-auction/court-auction";
-import { DocumentSchema as PublicAuctionDocumentSchema } from "@/features/parcel/facts/public-auction/public-auction";
-import { PNU_PATTERN } from "@/lib/identity/patterns";
-import { MAP_EDIT_OVERLAY_UNITS, mapEditOverlayUrl } from "@/lib/map/map-edit-overlay";
 import {
   displayWidths,
   mediaFileSrc,
@@ -15,7 +8,14 @@ import {
   photoSrcSet,
   SIZED_ROOT,
   storedPhoto,
-} from "@/lib/media/photo-src";
+} from "@perfectory/ui/photo-src";
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { DocumentSchema as UnitPriceDocumentSchema } from "@/features/parcel/facts/buildings/unit-price";
+import { DocumentSchema as CourtAuctionDocumentSchema } from "@/features/parcel/facts/court-auction/court-auction";
+import { DocumentSchema as PublicAuctionDocumentSchema } from "@/features/parcel/facts/public-auction/public-auction";
+import { PNU_PATTERN } from "@/lib/identity/patterns";
+import { MAP_EDIT_OVERLAY_UNITS, mapEditOverlayUrl } from "@/lib/map/map-edit-overlay";
 import { env } from "@/lib/public-env";
 import { EdgeBuildingPageSchema, EdgeBuildingProfileSchema } from "./building-edge";
 import { COMPLEX_INDEX_PATH, COMPLEX_KEY_ROOT, COMPLEX_REQUEST_PREFIX } from "./complexes";
