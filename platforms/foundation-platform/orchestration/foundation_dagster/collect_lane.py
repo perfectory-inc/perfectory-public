@@ -335,7 +335,7 @@ def judged_tables(job_id, lane, declaration=None):
     table, <table>__current, has none: its parent's is judged)."""
     if not started_by_inputs(lane):
         return []
-    from foundation_dagster import contract_rules  # reads YAML, which the image's code-versions stage has not
+    from foundation_dagster import contract_rules
 
     rules = contract_rules.contract_rules(CONTRACTS)
     return [table for table in (declaration or lakekeeper_declaration())["lanes"].get(job_id, {}).get("write", [])
@@ -1305,7 +1305,7 @@ def contract_checks(job_id, tables, parameters_client, latest, program=None, acc
     are chosen on the lane's disk as its current table will take them. `principal`: read as this catalog client, not the
     lane's, each table as readers read it (contract_check.py). `beside(read)`: what else its run asks of them
     (door_comparison.py, and deleted with it)."""
-    from foundation_dagster import contract_judge  # reads YAML, which the image's code-versions stage has not
+    from foundation_dagster import contract_judge
 
     paths = [CONTRACTS / f"{table}.odcs.yaml" for table in tables]
     client = run_catalog_client(parameters_client, principal or job_id)

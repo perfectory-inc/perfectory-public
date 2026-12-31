@@ -3,7 +3,8 @@ collect_lane.code_version, and the crates of the workspace (`_crates`, read by c
 
 Dagster gives every asset a `code_version` and AutomationCondition.code_version_changed() starts it
 again when a deployment changes it. The version is computed from the tree, so nothing is kept by hand:
-the digest is SHA-256 over the SHA-256 of each file's bytes (a JSON contract's without its row-neutral fields),
+the digest is SHA-256 over the SHA-256 of each file's bytes (a contract's or a dataset folder's definition's by what it
+says, without its row-neutral fields),
 in their own order, not over the files' paths: a file moved to another folder moves no lane's version (the
 repository layout overhaul, coordinator 2026-12-18). Two files of the same bytes trading places is
 the one change it cannot see, and no row can. A file that cannot be read is a part of its own ("unreadable"), so a
@@ -116,17 +117,20 @@ def without_row_neutral(document, rule: dict, name: str):
     """`document` (the contract `name`) without its row-neutral fields, and without a mapping they
     alone filled, so moving a block out whole is no change either."""
     fields = set(rule.get("fields", {}).get(name, {}))
-    keys = list(rule.get("keys", {}))
+    keys, words = list(rule.get("keys", {})), set(rule.get("columns", {}))
 
     def strip(node, path: str):
         if isinstance(node, list):
             return [strip(item, f"{path}[]") for item in node]
         if not isinstance(node, dict):
             return node
+        # What a column means is said on its line: an entry of a `columns` mapping.
+        neutral = words if path.split(".")[-2:-1] == ["columns"] else ()
         kept = {}
         for key, value in node.items():
             at = f"{path}.{key}" if path else key
-            if at in fields or (isinstance(value, str) and any(fnmatch.fnmatchcase(key, k) for k in keys)):
+            if at in fields or key in neutral or (
+                    isinstance(value, str) and any(fnmatch.fnmatchcase(key, k) for k in keys)):
                 continue
             inner = strip(value, at)
             if inner == {} and value != {}:
@@ -153,18 +157,31 @@ def resolve(document, pointer: str):
     return value
 
 
+def _said(file: str, text: str):
+    """What `text`, a JSON contract's or a dataset folder's definition's (YAML), says; ValueError when it is neither."""
+    if file.endswith(".json"):
+        return json.loads(text)
+    import yaml  # which a task's image has not: it is given its lane's version and makes none
+
+    try:
+        return yaml.safe_load(text)
+    except yaml.YAMLError as error:
+        raise ValueError(f"{file} is no YAML") from error
+
+
 @functools.cache
 def _lane_digest(platform: pathlib.Path, relative: str) -> str:
-    """A lane file's digest: its bytes', or for a JSON contract its content's without the row-neutral fields the
-    rebuild contract declares (a description, a reason, a gate's number), so editing one re-runs no lane.
+    """A lane file's digest: its bytes', or for a JSON contract or a dataset folder's definition (YAML) its content's
+    without the row-neutral fields the rebuild contract declares (a description, a reason, a gate's number, what a
+    column means), so editing one re-runs no lane.
 
     A pointer (`file#/a/b`, `split`) counts that part alone, read as a contract named by the pointer's last field: a
     merged file that holds each old contract under its old file name gives the old file's digest."""
     file, pointer = split(relative)
-    if not file.endswith(".json"):
+    if not file.endswith((".json", ".yaml")):
         return _digest(platform, file) if pointer is None else "unreadable"
     try:
-        document = json.loads((platform / file).read_text(encoding="utf-8"))
+        document = _said(file, (platform / file).read_text(encoding="utf-8"))
         rebuild = json.loads((platform / REBUILD_CONTRACT).read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, ValueError):
         return _digest(platform, file) if pointer is None else "unreadable"

@@ -12,11 +12,21 @@
 #   foundation-cosign:local            the cosign tools/cosign.env pins for that platform, which the audit digest
 #                                      signs with, fetched by scripts/ci/fetch_pinned.py
 
+# Wheels only, every one checked against the lock's hashes for both platforms: nothing is compiled
+# or resolved here. The stage below reads with them too: a dataset folder's definition is YAML.
+FROM python:3.14.11-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS packages
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+COPY orchestration/deploy/requirements-aws.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requirements.txt \
+    && rm /tmp/requirements.txt
+
 # Every lane's Rust version, baked from the platform tree this image does not carry: the entry modules a
 # lane's command resolves to, the files they include and the CODE_VERSION its shared modules declare
 # (foundation_dagster/code_versions.py). It copies whole folders (test_code_versions holds every lane's parts under
 # them): a file at a time, each new one a version read failed main's image (12-20, 12-21).
-FROM python:3.14.11-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS code-versions
+FROM packages AS code-versions
 COPY Cargo.toml /platform/Cargo.toml
 COPY crates /platform/crates
 COPY services /platform/services
@@ -31,22 +41,14 @@ FROM python:3.14.11-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74db
 RUN apt-get update \
     && apt-get install -y --no-install-recommends fonts-nanum=20200506-1
 
-FROM python:3.14.11-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
+FROM packages
 
 # The code location's package (orchestration/foundation_dagster), for the code server, its runs and the processes
 # they start (a lane's credential process, a check).
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    PYTHONPATH=/opt/foundation-platform/current/orchestration \
+ENV PYTHONPATH=/opt/foundation-platform/current/orchestration \
     DAGSTER_HOME=/opt/dagster/home
 
-# Wheels only, every one checked against the lock's hashes for both platforms: nothing is compiled
-# or resolved here.
-COPY orchestration/deploy/requirements-aws.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requirements.txt \
-    && rm /tmp/requirements.txt \
-    && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin dagster \
+RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin dagster \
     && mkdir -p /opt/dagster/home /srv/data-api \
     && chown dagster:dagster /opt/dagster/home /srv/data-api
 # The data API task's shared volume (infra/aws data-api.tf): declared here so ECS gives the task's volume this owner.

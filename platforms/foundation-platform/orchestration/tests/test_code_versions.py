@@ -132,6 +132,30 @@ class TheVersionIsTheLogicNotEveryByte(unittest.TestCase):
             version(f"{at}#/rules.json", {at: json.dumps({**merged, "rules.json": {**old, "column": "c"}})}), alone)
         self.assertNotEqual(version(f"{at}#/missing.json", {at: json.dumps(merged)}), alone, "no such part")
 
+    def test_what_a_column_means_moves_no_version_and_what_it_reads_does(self):
+        # The rebuild contract's own rule, on a dataset folder's definition and on a JSON contract alike.
+        from foundation_dagster import job_code_version
+
+        rebuild = (PLATFORM / job_code_version.REBUILD_CONTRACT).read_text(encoding="utf-8")
+
+        def version(name, text):
+            with tempfile.TemporaryDirectory() as directory:
+                root = tree(pathlib.Path(directory), {f"datasets/x/{name}": text, job_code_version.REBUILD_CONTRACT: rebuild})
+                return job_code_version.lane_version([f"datasets/x/{name}"], root)
+
+        def folder(line, rest="split: object"):
+            return f"{rest}\ncolumns:\n  purpose_code: {line}\n"
+
+        base = version("dataset.yaml", folder("{from: 29, type: string}"))
+        self.assertEqual(version("dataset.yaml", "# why\n" + folder(
+            "{from: 29, type: string, meaning: 주용도코드, unit: 층, codes: {1: 단독주택, 2: 공장}}")), base)
+        for other in (folder("{from: 30, type: string}"), folder("{from: 29, type: string, zero: not_given}"),
+                      folder("{from: 29, type: string}", "split: object\nload: {unit: row}")):
+            self.assertNotEqual(version("dataset.yaml", other), base, other)
+        self.assertEqual(*(version("a.json", json.dumps({"columns": {"area": {"index": 3, "meaning": meaning}}}))
+                           for meaning in ("면적", "연면적(㎡)")))
+        self.assertNotEqual(*(version("a.json", json.dumps({"columns": {"unit": {"index": index}}})) for index in (3, 4)))
+
     def test_a_contract_it_includes_counts_without_its_row_neutral_fields(self):
         base = self.version()
         self.assertEqual(self.version(table={"column": "pnu", "reason": "reworded", "$comment": "new"}), base,
