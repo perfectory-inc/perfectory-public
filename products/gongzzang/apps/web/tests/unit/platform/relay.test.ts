@@ -131,6 +131,7 @@ describe("a call that is let by", () => {
     expect(sent.get("if-match")).toBe('"3"');
     expect(sent.get("idempotency-key")).toBe("key_1");
     expect(sent.get("cookie")).toBeNull();
+    expect(sent.get("accept-encoding")).toBe("identity");
   });
 
   it("goes by the number the edge gave it, in the log too, whatever number the browser sends", async () => {
