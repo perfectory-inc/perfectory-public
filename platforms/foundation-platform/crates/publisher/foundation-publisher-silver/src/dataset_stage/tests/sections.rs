@@ -23,7 +23,9 @@ use crate::{
     dataset_stage::{section::wholly_ordered, Definition},
     duckdb_parquet_stage::{duckdb_type, each_json_row, open_engine},
     input_source::Source,
-    kind_versions_stage::{load_region, partial_for_test, read_for_test, spool, sql_dir},
+    kind_versions_stage::{
+        load_region, partial_for_test, read_for_test, spool, sql_dir, KindVersionsStage,
+    },
     place_door::{test_codes, test_places, NUMBERS_SOURCE},
     place_id_join::PLACES_SOURCE,
 };
@@ -584,6 +586,24 @@ fn owned_by_two() -> anyhow::Result<Connection> {
 }
 
 /// A row no reader could take stops the section before any is written; one that says nothing is none.
+/// The rows of one 시도 are read without the rest of the nation's.
+#[test]
+fn a_table_the_sections_read_is_ordered_by_the_land_its_rows_name() -> anyhow::Result<()> {
+    let mut unordered = BTreeSet::new();
+    for (_, section) in crate::dataset_folders::sections("parcel")? {
+        for table in section.inputs() {
+            let contract = contract(table)?;
+            let first = contract.sort_order.first().copied().unwrap_or_default();
+            let names_its_land = contract.columns.iter().any(|column| column.name == "pnu");
+            if names_its_land && !first.ends_with("pnu") && first != "place_id" {
+                unordered.insert(table);
+            }
+        }
+    }
+    assert_eq!(unordered, BTreeSet::new());
+    Ok(())
+}
+
 #[test]
 fn two_values_of_a_place_and_one_the_schema_does_not_say_are_refused() -> anyhow::Result<()> {
     let connection = owned_by_two()?;

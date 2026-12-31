@@ -7,7 +7,6 @@ use std::collections::{BTreeMap, HashMap};
 
 mod columns;
 mod hub_bulk;
-mod public_data;
 
 use chrono::{DateTime, Utc};
 use foundation_normalization_domain::{
@@ -17,7 +16,6 @@ use foundation_normalization_domain::{
 };
 use lakehouse_domain::SILVER_BUILDING_REGISTER_FLOORS;
 use serde::{Deserialize, Serialize};
-use serde_json::Value as JsonValue;
 use thiserror::Error;
 
 use crate::building_register_unit_area_silver_plan::parse_area_m2;
@@ -28,21 +26,6 @@ use crate::silver_quality::{
 use crate::silver_row_json::row_to_jsonl;
 use columns::building_register_floor_transport_columns;
 pub use hub_bulk::parse_building_register_floor_source_row_from_hub_bulk_text_line;
-pub use public_data::parse_building_register_floor_source_rows_from_public_data_json;
-
-/// Bronze JSON object input for data.go.kr building-register floor normalization.
-pub struct PublicDataBuildingRegisterFloorBronzeJsonInput<'a> {
-    /// Raw Bronze JSON bytes exactly as fetched from data.go.kr.
-    pub raw_payload: &'a [u8],
-    /// Source-snapshot lineage id for this normalization batch.
-    pub source_snapshot_id: &'a str,
-    /// Bronze object key that carried these source rows.
-    pub bronze_object_key: &'a str,
-    /// UTC timestamp from which these source facts are valid.
-    pub valid_from_utc: DateTime<Utc>,
-    /// UTC timestamp when the rows entered the lakehouse flow.
-    pub ingested_at_utc: DateTime<Utc>,
-}
 
 /// Input required to normalize building-register floor source rows into Silver rows.
 pub struct BuildingRegisterFloorSilverRowsInput<'a> {
@@ -83,21 +66,19 @@ pub struct BuildingRegisterFloorFacts {
 }
 
 impl BuildingRegisterFloorFacts {
-    /// Every fact read by `field`, which is given its hub column and its `OpenAPI` name.
-    pub(crate) fn read<E>(
-        mut field: impl FnMut(usize, &'static str) -> Result<Option<String>, E>,
-    ) -> Result<Self, E> {
-        Ok(Self {
-            structure_code_raw: field(22, "strctCd")?,
-            structure_name_raw: field(23, "strctCdNm")?,
-            structure_detail_raw: field(24, "etcStrct")?,
-            usage_code_raw: field(25, "mainPurpsCd")?,
-            usage_name_raw: field(26, "mainPurpsCdNm")?,
-            usage_detail_raw: field(27, "etcPurps")?,
-            area_m2_raw: field(28, "area")?,
-            main_or_annex_name_raw: field(30, "mainAtchGbCdNm")?,
-            area_excluded_raw: field(31, "areaExctYn")?,
-        })
+    /// Every fact read by `field`, which is given its hub column.
+    fn read(field: impl Fn(usize) -> Option<String>) -> Self {
+        Self {
+            structure_code_raw: field(22),
+            structure_name_raw: field(23),
+            structure_detail_raw: field(24),
+            usage_code_raw: field(25),
+            usage_name_raw: field(26),
+            usage_detail_raw: field(27),
+            area_m2_raw: field(28),
+            main_or_annex_name_raw: field(30),
+            area_excluded_raw: field(31),
+        }
     }
 }
 
@@ -108,6 +89,8 @@ pub struct BuildingRegisterFloorSourceRow {
     pub source_record_id: String,
     /// Provider building-register management primary key.
     pub mgm_bldrgst_pk: String,
+    /// The land the register's codes name; none for a block parcel and a hub placeholder.
+    pub pnu: Option<String>,
     /// Raw provider floor-kind code.
     pub floor_type_code_raw: String,
     /// Raw provider floor-kind name.
@@ -129,6 +112,8 @@ pub struct BuildingRegisterFloorSilverRow {
     pub floor_row_id: String,
     /// Provider building-register management primary key.
     pub mgm_bldrgst_pk: String,
+    /// The land the register's codes name; none for a block parcel and a hub placeholder.
+    pub pnu: Option<String>,
     /// Raw provider floor-kind code.
     pub floor_type_code_raw: String,
     /// Raw provider floor-kind name.
@@ -390,6 +375,7 @@ fn build_silver_row(
             occurrence,
         ),
         mgm_bldrgst_pk: record.mgm_bldrgst_pk.clone(),
+        pnu: record.pnu.clone(),
         floor_type_code_raw: record.floor_type_code_raw.clone(),
         floor_type_name_raw: record.floor_type_name_raw.clone(),
         floor_number_raw: record.floor_number_raw.clone(),
@@ -410,35 +396,6 @@ fn build_silver_row(
         valid_to_utc: None,
         ingested_at_utc: input.ingested_at_utc,
     }
-}
-
-/// Normalizes one data.go.kr building-register floor Bronze JSON payload into Silver rows.
-///
-/// This keeps the deterministic floor normalization SSOT in Rust while allowing multiple
-/// storage writers, including JSONL diagnostics and Parquet lakehouse handoff, to share the same
-/// row construction path.
-///
-/// # Errors
-/// Returns `BuildingRegisterFloorSilverPlanError` when JSON parsing or source-row parsing fails.
-pub fn normalize_building_register_floor_silver_rows_from_public_data_bronze_json(
-    input: &PublicDataBuildingRegisterFloorBronzeJsonInput<'_>,
-) -> Result<Vec<BuildingRegisterFloorSilverRow>, BuildingRegisterFloorSilverPlanError> {
-    let payload = serde_json::from_slice::<JsonValue>(input.raw_payload).map_err(|error| {
-        BuildingRegisterFloorSilverPlanError::InvalidInput(format!(
-            "building-register floor Bronze JSON parse failed: {error}"
-        ))
-    })?;
-    let records = parse_building_register_floor_source_rows_from_public_data_json(
-        &payload,
-        input.bronze_object_key,
-    )?;
-    normalize_building_register_floor_silver_rows(&BuildingRegisterFloorSilverRowsInput {
-        records: &records,
-        source_snapshot_id: input.source_snapshot_id,
-        bronze_object_key: input.bronze_object_key,
-        valid_from_utc: input.valid_from_utc,
-        ingested_at_utc: input.ingested_at_utc,
-    })
 }
 
 fn validate_handoff_row(

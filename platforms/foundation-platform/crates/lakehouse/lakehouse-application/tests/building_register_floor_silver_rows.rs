@@ -1,14 +1,13 @@
 //! Contract tests for building-register floor Silver row normalization.
 
 use chrono::{DateTime, Utc};
+use foundation_shared_kernel::pnu::SigunguCrosswalk;
 use lakehouse_application::{
     build_building_register_floor_silver_handoff, normalize_building_register_floor_silver_rows,
-    parse_building_register_floor_source_row_from_hub_bulk_text_line,
-    parse_building_register_floor_source_rows_from_public_data_json, BuildingRegisterFloorFacts,
+    parse_building_register_floor_source_row_from_hub_bulk_text_line, BuildingRegisterFloorFacts,
     BuildingRegisterFloorSilverRowsInput, BuildingRegisterFloorSourceRow,
 };
 use lakehouse_domain::SILVER_BUILDING_REGISTER_FLOORS;
-use serde_json::json;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -150,72 +149,13 @@ fn rejects_floor_rows_without_stable_lineage() -> TestResult {
 }
 
 #[test]
-fn parses_public_data_floor_overview_json_into_silver_source_rows() -> TestResult {
-    let payload = json!({
-        "response": {
-            "body": {
-                "items": {
-                    "item": [
-                        {
-                            "mgmBldrgstPk": "11680-10300-1",
-                            "flrGbCd": "10",
-                            "flrGbCdNm": "지하",
-                            "flrNo": "2",
-                            "flrNoNm": "지층"
-                        },
-                        {
-                            "mgmBldrgstPk": "11680-10300-2",
-                            "flrGbCd": 20,
-                            "flrGbCdNm": "지상",
-                            "flrNo": 15,
-                            "flrNoNm": "지상15층"
-                        }
-                    ]
-                }
-            }
-        }
-    });
-
-    let rows = parse_building_register_floor_source_rows_from_public_data_json(
-        &payload,
-        "bronze/source=datagokr__building_register_floor_overview/sigungu=11680/bjdong=10300/page-000001.json",
-    )?;
-
-    assert_eq!(rows.len(), 2);
-    assert_eq!(
-        rows[0],
-        floor_source_row(
-            "bronze/source=datagokr__building_register_floor_overview/sigungu=11680/bjdong=10300/page-000001.json#item-000001",
-            "11680-10300-1",
-            "10",
-            "지하",
-            "2",
-            Some("지층"),
-            Some(1),
-        )
-    );
-    assert_eq!(
-        rows[1],
-        floor_source_row(
-            "bronze/source=datagokr__building_register_floor_overview/sigungu=11680/bjdong=10300/page-000001.json#item-000002",
-            "11680-10300-2",
-            "20",
-            "지상",
-            "15",
-            Some("지상15층"),
-            Some(2),
-        )
-    );
-    Ok(())
-}
-
-#[test]
 fn parses_hub_bulk_floor_overview_text_line_into_silver_source_row() -> TestResult {
-    let line = "SYNTHETIC-FLOOR-0001|SYNTHETIC LOT ADDRESS 0001|SYNTHETIC ROAD ADDRESS 0001||00000|00000|0|0001|0000||||SYNTHETIC-ROAD-CODE-0001|00001|0|1|0||10|지하|1|지하층|11|벽돌구조|합성구조|01001|단독주택|주택|1.00|0|주건축물||20991231";
+    let line = "SYNTHETIC-FLOOR-0001|SYNTHETIC LOT ADDRESS 0001|SYNTHETIC ROAD ADDRESS 0001||99999|00000|0|0001|0000||||SYNTHETIC-ROAD-CODE-0001|00001|0|1|0||10|지하|1|지하층|11|벽돌구조|합성구조|01001|단독주택|주택|1.00|0|주건축물||20991231";
     let bronze_object_key =
         "bronze/source=hubgokr__building_register_floor_overview/OPN209912310000000013.zip";
 
     let row = parse_building_register_floor_source_row_from_hub_bulk_text_line(
+        &SigunguCrosswalk::identity(),
         line,
         bronze_object_key,
         2,
@@ -223,6 +163,7 @@ fn parses_hub_bulk_floor_overview_text_line_into_silver_source_row() -> TestResu
 
     let said = |value: &str| Some(value.to_owned());
     let expected = BuildingRegisterFloorSourceRow {
+        pnu: said("9999900000100010000"),
         facts: BuildingRegisterFloorFacts {
             structure_code_raw: said("11"),
             structure_name_raw: said("벽돌구조"),
@@ -256,6 +197,7 @@ fn parses_hub_bulk_floor_overview_text_line_into_silver_source_row() -> TestResu
             ingested_at_utc: parse_utc(FIXTURE_INGESTED_AT_UTC)?,
         })?;
     let line = serde_json::to_value(&rows[0])?;
+    assert_eq!(line["pnu"], "9999900000100010000");
     assert_eq!(line["usage_detail_raw"], "주택");
     assert_eq!(line["area_m2"], 1.0);
     assert!(line["area_excluded_raw"].is_null());
@@ -273,6 +215,7 @@ fn preserves_hub_bulk_floor_rows_with_missing_floor_type_code_for_review() -> Te
         "bronze/source=hubgokr__building_register_floor_overview/OPN209912310000000013.zip";
 
     let row = parse_building_register_floor_source_row_from_hub_bulk_text_line(
+        &SigunguCrosswalk::identity(),
         &line,
         bronze_object_key,
         35,
@@ -287,39 +230,11 @@ fn preserves_hub_bulk_floor_rows_with_missing_floor_type_code_for_review() -> Te
         })?;
 
     assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].pnu, None);
     assert_eq!(rows[0].floor_type_code_raw, "");
     assert_eq!(rows[0].normalization_status, "proposal_required");
     assert_eq!(rows[0].normalization_reason, "unknown_floor_type");
     assert_eq!(rows[0].source_line_number, Some(35));
-    Ok(())
-}
-
-#[test]
-fn parses_single_public_data_floor_item_object() -> TestResult {
-    let payload = json!({
-        "response": {
-            "body": {
-                "items": {
-                    "item": {
-                        "mgmBldrgstPk": "11680-10300-1",
-                        "flrGbCd": "10",
-                        "flrGbCdNm": "지하",
-                        "flrNo": "1",
-                        "flrNoNm": "지1층"
-                    }
-                }
-            }
-        }
-    });
-
-    let rows = parse_building_register_floor_source_rows_from_public_data_json(
-        &payload,
-        "bronze/source=datagokr__building_register_floor_overview/sigungu=11680/bjdong=10300/page-000001.json",
-    )?;
-
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].floor_label_raw.as_deref(), Some("지1층"));
-    assert_eq!(rows[0].source_line_number, Some(1));
     Ok(())
 }
 
@@ -333,6 +248,7 @@ fn floor_row(
     BuildingRegisterFloorSourceRow {
         source_record_id: source_record_id.to_owned(),
         mgm_bldrgst_pk: "SYNTHETIC-BUILDING-0001".to_owned(),
+        pnu: None,
         floor_type_code_raw: floor_type_code_raw.to_owned(),
         floor_type_name_raw: floor_type_name_raw.to_owned(),
         floor_number_raw: floor_number_raw.to_owned(),
@@ -354,6 +270,7 @@ fn floor_source_row(
     BuildingRegisterFloorSourceRow {
         source_record_id: source_record_id.to_owned(),
         mgm_bldrgst_pk: mgm_bldrgst_pk.to_owned(),
+        pnu: None,
         floor_type_code_raw: floor_type_code_raw.to_owned(),
         floor_type_name_raw: floor_type_name_raw.to_owned(),
         floor_number_raw: floor_number_raw.to_owned(),
