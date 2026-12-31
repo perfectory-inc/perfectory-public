@@ -50,7 +50,6 @@ RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requ
 
 COPY --from=second-look /model /opt/intelligence/models/korean-pii-e5
 COPY intelligence-platform/config/document-extraction.contract.json /opt/intelligence/config/document-extraction.contract.json
-COPY intelligence-platform/config/ksic-divisions.json /opt/intelligence/config/ksic-divisions.json
 COPY intelligence-platform/jobs/document_text/document_text /opt/intelligence/jobs/document_text/document_text
 
 USER intelligence
