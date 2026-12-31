@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 
 use anyhow::Context as _;
 use axum::http::StatusCode;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
 use serde::{Deserialize, Serialize};
 use service_shell::access::StaffMember;
@@ -32,6 +32,10 @@ use crate::{contract, deal, inbox, refusal::Reason, vault::Vault, Answer, AppSta
 pub const BEGUN_A_DAY: i64 = 200;
 /// The most characters of a message.
 const MOST_WORDS: usize = 5000;
+/// How long after it was sent its writer may take a message back.
+const UNSEND_HOURS: i32 = 24;
+/// How long one taken back is kept, for the other side may still report it.
+pub const UNSENT_KEPT_DAYS: i32 = 30;
 /// The most messages of an answer.
 const MOST_MESSAGES: i64 = 50;
 /// How many of the newest messages go with the news that a conversation changed: more than are said before one is heard.
@@ -236,6 +240,9 @@ pub struct ConversationMessage {
     pub photos: Vec<photo::ConversationPhoto>,
     /// 보낸 사람이 지웠다. 화면은 "지운 글이에요"라고 적는다. `text` 와 `photos` 는 비어 있다. 지운 지 30일이 지나면 그 순번이 빈다.
     pub unsent: bool,
+    /// 내가 지울 수 있는 글이면 언제까지 지울 수 있나. 그때가 지났으면 지울 수 없다. 남이 쓴 글, 이미 지운 글, 약속에 답한 글이면 null.
+    #[schema(required = true)]
+    pub unsend_until: Option<DateTime<Utc>>,
     /// 약속에 관한 글이면 한 일. 아니면 null. 약속의 지금 상태는 `ConversationMessages` 의 `visits` 에 있다.
     #[schema(required = true)]
     pub visit: Option<visit::MessageVisit>,
@@ -536,6 +543,8 @@ async fn all_told(
                 },
                 photos: row.photos.0,
                 unsent: row.unsent,
+                unsend_until: (row.writer == me && row.unsendable)
+                    .then(|| row.recorded_at + TimeDelta::hours(UNSEND_HOURS.into())),
                 visit: row.visit.map(|did| did.0),
                 listing: row.listing.map(|listing| {
                     let mut listing = listing.0;
@@ -913,9 +922,48 @@ async fn unsend(
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{json, Value};
+    use utoipa::PartialSchema;
     use uuid::Uuid;
 
-    use super::{photo::MOST_PHOTOS, words, words_with, Attached, MOST_WORDS};
+    use super::{
+        http::NewConversation, photo::MOST_PHOTOS, report, visit, words, words_with, Attached,
+        NewMessage, MOST_WORDS,
+    };
+
+    /// The screens hold what is written to the numbers the document tells, and the macro takes only literals there.
+    #[test]
+    fn the_document_tells_the_limits_that_are_kept() -> Result<(), serde_json::Error> {
+        fn told<T: PartialSchema>(at: &str) -> Result<Value, serde_json::Error> {
+            let schema = serde_json::to_value(T::schema())?;
+            Ok(schema.pointer(at).cloned().unwrap_or_default())
+        }
+        for (told, kept) in [
+            (
+                told::<NewMessage>("/properties/text/maxLength")?,
+                MOST_WORDS,
+            ),
+            (
+                told::<NewConversation>("/properties/text/maxLength")?,
+                MOST_WORDS,
+            ),
+            (
+                told::<NewMessage>("/properties/photo_ids/maxItems")?,
+                MOST_PHOTOS,
+            ),
+            (
+                told::<visit::NewVisit>("/properties/place/maxLength")?,
+                visit::MOST_PLACE,
+            ),
+            (
+                told::<report::NewConversationReport>("/properties/memo/maxLength")?,
+                report::MOST_OF_MEMO,
+            ),
+        ] {
+            assert_eq!(told, json!(kept));
+        }
+        Ok(())
+    }
 
     #[test]
     fn a_message_says_something_and_not_too_much() {
