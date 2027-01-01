@@ -2186,21 +2186,6 @@
           "DUCKDB_ROOT"
         ]
       },
-      "silver_refresh_land_ownership": {
-        "role": "silver-land-ownership",
-        "command": "run-silver-refresh",
-        "editions": true,
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "LANE": "land-ownership"
-        },
-        "work_dirs": [
-          "DUCKDB_ROOT"
-        ]
-      },
       "silver_refresh_land_right_registration": {
         "role": "silver-land-right-registration",
         "command": "run-silver-refresh",

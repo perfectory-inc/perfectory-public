@@ -27,8 +27,8 @@ use foundation_outbox::{object_storage::WorkStoreSettings, R2ObjectStorage};
 use foundation_publisher_core::lakehouse_data_commit::{row_account::UNREAD_VALUES, Cells};
 use lakehouse_domain::{
     FolderLane, LakehouseColumn, LakehouseTableContract, FOLDER_LANES, SILVER_LAND_FOREST_REGISTER,
-    SILVER_LAND_INDIVIDUAL_PRICE, SILVER_LAND_OWNERSHIP, SILVER_LAND_RIGHT_REGISTRATION,
-    SILVER_LAND_TRANSFER, SILVER_LAND_USE_PLAN, SILVER_LAND_USE_ZONE_CODES,
+    SILVER_LAND_INDIVIDUAL_PRICE, SILVER_LAND_RIGHT_REGISTRATION, SILVER_LAND_TRANSFER,
+    SILVER_LAND_USE_PLAN, SILVER_LAND_USE_ZONE_CODES,
 };
 use serde_json::json;
 
@@ -395,84 +395,6 @@ const LAND_RIGHT_LANE: Lane = Lane {
     }),
 };
 
-// The monthly AL_D401 CSV; the AL_D400 SHP/DBF siblings and the yearly AL_D161 stay in Bronze.
-// One row per co-owner of the parcel, and per unit of a collective building standing on it. The
-// file names no person; 지목·토지면적·공시지가 are dropped because 토지특성 and 개별공시지가 own them.
-const LAND_OWNERSHIP_LANE: Lane = Lane {
-    env_prefix: "FOUNDATION_PLATFORM_LAND_OWNERSHIP",
-    contract: &SILVER_LAND_OWNERSHIP,
-    expected_header: &[
-        "고유번호",
-        "법정동코드",
-        "법정동명",
-        "대장구분코드",
-        "대장구분명",
-        "지번",
-        "집합건물일련번호",
-        "건물동명",
-        "건물층명",
-        "건물호명",
-        "건물실명",
-        "공유인일련번호",
-        "기준연월",
-        "지목코드",
-        "지목",
-        "토지면적",
-        "공시지가",
-        "소유구분코드",
-        "소유구분",
-        "국가기관구분코드",
-        "국가기관구분",
-        "소유권변동원인코드",
-        "소유권변동원인",
-        "소유권변동일자",
-        "공유인수",
-        "데이터기준일자",
-        "원천시도시군구코드",
-    ],
-    csv_columns: &[
-        Some("pnu"),
-        Some("legal_dong_code"),
-        Some("legal_dong_name"),
-        Some("ledger_kind_code"),
-        Some("ledger_kind_name"),
-        Some("jibun"),
-        Some("collective_building_serial_no"),
-        Some("dong_name"),
-        Some("floor_name"),
-        Some("ho_name"),
-        Some("room_name"),
-        Some("co_owner_serial_no"),
-        Some("base_year_month"),
-        None, // 지목코드: 토지특성 owns the land category.
-        None, // 지목
-        None, // 토지면적: 토지특성 owns the area.
-        None, // 공시지가: 개별공시지가 owns the price.
-        Some("ownership_kind_code"),
-        Some("ownership_kind_name"),
-        Some("state_agency_kind_code"),
-        Some("state_agency_kind_name"),
-        Some("ownership_change_reason_code"),
-        Some("ownership_change_reason"),
-        Some("ownership_changed_on"),
-        Some("co_owner_count"),
-        Some("data_reference_date"),
-        Some("source_sigungu_code"),
-    ],
-    member: Member::Named("AL_D401_{region}_{vintage}.csv"),
-    pnu_position: Some(0),
-    delimiter: None,
-    changes: None,
-};
-
-/// Exports every parcel's owner rows through the shared handoff transport.
-///
-/// # Errors
-/// Refuses header drift, ambiguous members, and failed IO.
-pub async fn run_land_ownership() -> anyhow::Result<()> {
-    run_lane(&LAND_OWNERSHIP_LANE).await
-}
-
 /// Exports every registered land right through the shared handoff transport.
 ///
 /// # Errors
@@ -591,7 +513,6 @@ pub fn export_command(command: &str) -> Option<ExportCommand> {
         "export-land-forest-silver-handoff" => &LAND_FOREST_LANE,
         "export-land-transfer-history-silver-handoff" => &LAND_TRANSFER_LANE,
         "export-land-right-registration-silver-handoff" => &LAND_RIGHT_LANE,
-        "export-land-ownership-silver-handoff" => &LAND_OWNERSHIP_LANE,
         "export-real-estate-broker-office-silver-handoff" => &REAL_ESTATE_BROKER_OFFICE_LANE,
         "export-real-estate-broker-member-silver-handoff" => &REAL_ESTATE_BROKER_MEMBER_LANE,
         // The 용도지역지구 layers are shapefiles, not CSV: their own export, same environment
@@ -619,10 +540,7 @@ pub fn export_command(command: &str) -> Option<ExportCommand> {
                 juso::RELATED_LOT.converts_member(name)
             }))
         }
-        other => of_folders()
-            .iter()
-            .find(|(export, _)| *export == other)
-            .map(|(_, lane)| lane)?,
+        other => folder_lane(other)?,
     };
     Some(ExportCommand {
         env_prefix: lane.env_prefix,
@@ -642,6 +560,12 @@ fn of_folders() -> &'static [(&'static str, Lane)] {
         let lanes = FOLDER_LANES.iter().filter(|lane| !lane.header.is_empty());
         lanes.map(|lane| (lane.export, of_folder(lane))).collect()
     })
+}
+
+/// The folders' lane one command exports.
+fn folder_lane(export: &str) -> Option<&'static Lane> {
+    let mut lanes = of_folders().iter();
+    lanes.find(|(of, _)| *of == export).map(|(_, lane)| lane)
 }
 
 fn of_folder(lane: &FolderLane) -> Lane {
@@ -670,10 +594,8 @@ fn of_folder(lane: &FolderLane) -> Lane {
 /// # Errors
 /// No folder has it; or as the other exports here: header drift, ambiguous members and failed IO.
 pub async fn run_folder(export: &str) -> anyhow::Result<()> {
-    let mut lanes = of_folders().iter();
-    let (_, lane) = lanes
-        .find(|(of, _)| *of == export)
-        .with_context(|| format!("no folder's lane is exported by {export}"))?;
+    let lane =
+        folder_lane(export).with_context(|| format!("no folder's lane is exported by {export}"))?;
     run_lane(lane).await
 }
 
@@ -1439,7 +1361,6 @@ mod tests {
         for lane in [
             &REAL_ESTATE_BROKER_OFFICE_LANE,
             &REAL_ESTATE_BROKER_MEMBER_LANE,
-            &LAND_OWNERSHIP_LANE,
             &LAND_RIGHT_LANE,
             &PLAN_LANE,
             &ZONE_CODE_LANE,

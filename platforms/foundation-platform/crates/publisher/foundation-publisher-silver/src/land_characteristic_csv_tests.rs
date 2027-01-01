@@ -41,8 +41,7 @@ async fn export_of(
         source_snapshot_id: "characteristic:test-20260519".into(),
     };
     let result = async {
-        let mut lanes = of_folders().iter();
-        let (_, lane) = lanes.find(|(of, _)| *of == export).unwrap();
+        let lane = folder_lane(export).unwrap();
         let report = export_handoff(&config, lane, None).await?;
         let body = handoff_body(&output)?;
         Ok((report, body))

@@ -29,7 +29,8 @@ async fn export_csv(
             summary_path: None,
             source_snapshot_id: "SYNTHETIC-test".into(),
         };
-        let report = export_handoff(&config, &LAND_OWNERSHIP_LANE, None).await?;
+        let lane = folder_lane("export-land-ownership-silver-handoff").unwrap();
+        let report = export_handoff(&config, lane, None).await?;
         let body = handoff_body(&output)?;
         Ok((report, body))
     }
@@ -86,7 +87,7 @@ async fn ownership_rows_keep_owner_facts_and_drop_the_facts_other_lanes_own() ->
         .collect();
     assert_eq!(
         keys,
-        SILVER_LAND_OWNERSHIP
+        lakehouse_domain::SILVER_LAND_OWNERSHIP
             .columns
             .iter()
             .map(|c| c.name)

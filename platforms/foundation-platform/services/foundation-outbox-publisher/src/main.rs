@@ -237,8 +237,6 @@ enum Command {
     ExportLandTransferHistorySilverHandoff,
     #[command(name = "export-land-right-registration-silver-handoff")]
     ExportLandRightRegistrationSilverHandoff,
-    #[command(name = "export-land-ownership-silver-handoff")]
-    ExportLandOwnershipSilverHandoff,
     #[command(name = "export-real-estate-broker-office-silver-handoff")]
     ExportRealEstateBrokerOfficeSilverHandoff,
     #[command(name = "export-real-estate-broker-member-silver-handoff")]
@@ -600,9 +598,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ExportLandRightRegistrationSilverHandoff => Box::pin(
             foundation_publisher_silver::land_use_silver_export::run_land_right_registration(),
         ),
-        Command::ExportLandOwnershipSilverHandoff => {
-            Box::pin(foundation_publisher_silver::land_use_silver_export::run_land_ownership())
-        }
         Command::ExportRealEstateBrokerOfficeSilverHandoff => Box::pin(
             foundation_publisher_silver::land_use_silver_export::run_real_estate_broker_office(),
         ),

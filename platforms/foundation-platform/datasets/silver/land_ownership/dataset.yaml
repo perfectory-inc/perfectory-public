@@ -1,0 +1,53 @@
+title: 필지별 토지소유
+row: "필지를 가진 이 하나(집합건물이면 호를 가진 이 하나). 소유구분과 마지막으로 소유가 바뀐 날과 까닭이고, 이름은 원천에 없다"
+absent:
+  - {what: 소유자의 이름과 마지막 변동보다 앞의 변동. 등기부에 있고 받지 않는다}
+  - {what: 사고판 값, table: silver.real_transaction}
+  - {what: 지목과 면적. 파일에 있으나 토지특성의 것을 쓴다, table: silver.land_characteristic}
+  - {what: 공시지가. 파일에 있으나 개별공시지가의 것을 쓴다, table: silver.land_individual_price}
+covers: {since: 2025년 8월 판. 달마다의 판은 2026년 12월부터, file: day, every: 달마다}
+# 한 필지의 소유자 모두가 한 판이다. 한 사람이 바뀌어도 그 필지의 줄을 모두 다시 쓴다.
+key: [pnu]
+sort: [pnu, collective_building_serial_no, co_owner_serial_no]
+rules: [pnu_not_null, co_owner_serial_no_not_null]
+as_of: data_reference_date
+stamps: vworld_release
+reads:
+  file:
+    bronze: vworldkr__land_ownership
+    delimited: ","
+    # 같은 자리에 한 해에 두어 번 나오던 표(AL_D161)와 도형(AL_D160·AL_D400)도 있다. 읽지 않는다.
+    member: AL_D401_{region}_{vintage}.csv
+columns:
+  pnu: {from: 고유번호, meaning: 필지고유번호}
+  legal_dong_code: {from: 법정동코드, meaning: 법정동코드}
+  legal_dong_name: {from: 법정동명, meaning: 법정동 이름}
+  ledger_kind_code: {from: 대장구분코드, meaning: 대장구분코드, codes: ledger_kind_name}
+  ledger_kind_name: {from: 대장구분명, meaning: 대장구분}
+  jibun: {from: 지번, meaning: 지번}
+  collective_building_serial_no: {from: 집합건물일련번호, meaning: 집합건물일련번호}
+  dong_name: {from: 건물동명, meaning: 건물의 동}
+  floor_name: {from: 건물층명, meaning: 건물의 층}
+  ho_name: {from: 건물호명, meaning: 건물의 호}
+  room_name: {from: 건물실명, meaning: 건물의 실}
+  co_owner_serial_no: {from: 공유인일련번호, meaning: 공유인일련번호, required: true}
+  base_year_month: {from: 기준연월, meaning: 기준연월}
+  ownership_kind_code: {from: 소유구분코드, meaning: 소유구분코드, codes: ownership_kind_name}
+  ownership_kind_name: {from: 소유구분, meaning: 소유구분}
+  state_agency_kind_code: {from: 국가기관구분코드, meaning: 국가기관구분코드, codes: state_agency_kind_name}
+  state_agency_kind_name: {from: 국가기관구분, meaning: 국가기관구분}
+  ownership_change_reason_code: {from: 소유권변동원인코드, meaning: 소유권변동원인코드, codes: ownership_change_reason}
+  ownership_change_reason: {from: 소유권변동원인, meaning: 마지막 소유권변동의 원인}
+  ownership_changed_on: {from: 소유권변동일자, meaning: 마지막으로 소유권이 바뀐 날}
+  co_owner_count: {from: 공유인수, type: int, meaning: 공유인 수, unit: 명}
+  data_reference_date: {from: 데이터기준일자, meaning: 데이터기준일자}
+  source_sigungu_code: {from: 원천시도시군구코드, meaning: 원천 시군구코드}
+  # 호의 소유자를 가르는 칸이 원천에 없다. 똑같은 두 줄이 두 사람일 수 있어, 한 줄로 두고 몇 줄이었는지 센다.
+  source_row_count: {type: int}
+unused:
+  13: 지목코드
+  14: 지목
+  15: 토지면적
+  16: 공시지가
+# 원천의 목록에서 가장 길게 비운 것이 40일(2026-01~2026-12), 받아 싣는 데 사흘.
+run: {changes_within_hours: 1032}

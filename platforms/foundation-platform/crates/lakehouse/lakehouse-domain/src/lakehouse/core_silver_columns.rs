@@ -442,7 +442,6 @@ pub use crate::industrial_land_sale_notice::{
     SILVER_INDUSTRIAL_LAND_SALE_NOTICE_ATTACHMENT, SILVER_INDUSTRIAL_LAND_SALE_NOTICE_FETCH_ATTEMPT,
 };
 pub use crate::land_forest_register::SILVER_LAND_FOREST_REGISTER;
-pub use crate::land_ownership::SILVER_LAND_OWNERSHIP;
 pub use crate::land_right_registration::SILVER_LAND_RIGHT_REGISTRATION;
 pub use crate::land_transfer::{SILVER_LAND_TRANSFER, SILVER_LAND_TRANSFER_RELATION};
 pub use crate::onbid_public_auction::{

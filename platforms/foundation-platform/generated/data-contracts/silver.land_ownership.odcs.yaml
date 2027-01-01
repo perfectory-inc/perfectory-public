@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "토지소유(월) AL_D401 CSV 의 필지·공유인(집합건물이면 호)마다 소유구분·국가기관구분·소유권변동원인·변동일자·공유인수를 쌓는다. 사람 이름은 원천에 없다. 판이 오면 바뀐 필지의 행만 덧붙인다."
+  purpose: "필지를 가진 이 하나(집합건물이면 호를 가진 이 하나). 소유구분과 마지막으로 소유가 바뀐 날과 까닭이고, 이름은 원천에 없다"
 team:
   name: "foundation-platform"
 servers:

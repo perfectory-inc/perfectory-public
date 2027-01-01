@@ -9576,6 +9576,233 @@
       },
       "table": "silver.land_characteristic"
     },
+    "silver/land_ownership": {
+      "definition": {
+        "absent": [
+          {
+            "what": "소유자의 이름과 마지막 변동보다 앞의 변동. 등기부에 있고 받지 않는다"
+          },
+          {
+            "table": "silver.real_transaction",
+            "what": "사고판 값"
+          },
+          {
+            "table": "silver.land_characteristic",
+            "what": "지목과 면적. 파일에 있으나 토지특성의 것을 쓴다"
+          },
+          {
+            "table": "silver.land_individual_price",
+            "what": "공시지가. 파일에 있으나 개별공시지가의 것을 쓴다"
+          }
+        ],
+        "as_of": "data_reference_date",
+        "columns": {
+          "base_year_month": {
+            "from": "기준연월",
+            "meaning": "기준연월"
+          },
+          "co_owner_count": {
+            "from": "공유인수",
+            "meaning": "공유인 수",
+            "type": "int",
+            "unit": "명"
+          },
+          "co_owner_serial_no": {
+            "from": "공유인일련번호",
+            "meaning": "공유인일련번호",
+            "required": true
+          },
+          "collective_building_serial_no": {
+            "from": "집합건물일련번호",
+            "meaning": "집합건물일련번호"
+          },
+          "data_reference_date": {
+            "from": "데이터기준일자",
+            "meaning": "데이터기준일자"
+          },
+          "dong_name": {
+            "from": "건물동명",
+            "meaning": "건물의 동"
+          },
+          "floor_name": {
+            "from": "건물층명",
+            "meaning": "건물의 층"
+          },
+          "ho_name": {
+            "from": "건물호명",
+            "meaning": "건물의 호"
+          },
+          "jibun": {
+            "from": "지번",
+            "meaning": "지번"
+          },
+          "ledger_kind_code": {
+            "codes": "ledger_kind_name",
+            "from": "대장구분코드",
+            "meaning": "대장구분코드"
+          },
+          "ledger_kind_name": {
+            "from": "대장구분명",
+            "meaning": "대장구분"
+          },
+          "legal_dong_code": {
+            "from": "법정동코드",
+            "meaning": "법정동코드"
+          },
+          "legal_dong_name": {
+            "from": "법정동명",
+            "meaning": "법정동 이름"
+          },
+          "ownership_change_reason": {
+            "from": "소유권변동원인",
+            "meaning": "마지막 소유권변동의 원인"
+          },
+          "ownership_change_reason_code": {
+            "codes": "ownership_change_reason",
+            "from": "소유권변동원인코드",
+            "meaning": "소유권변동원인코드"
+          },
+          "ownership_changed_on": {
+            "from": "소유권변동일자",
+            "meaning": "마지막으로 소유권이 바뀐 날"
+          },
+          "ownership_kind_code": {
+            "codes": "ownership_kind_name",
+            "from": "소유구분코드",
+            "meaning": "소유구분코드"
+          },
+          "ownership_kind_name": {
+            "from": "소유구분",
+            "meaning": "소유구분"
+          },
+          "pnu": {
+            "from": "고유번호",
+            "meaning": "필지고유번호"
+          },
+          "room_name": {
+            "from": "건물실명",
+            "meaning": "건물의 실"
+          },
+          "source_row_count": {
+            "type": "int"
+          },
+          "source_sigungu_code": {
+            "from": "원천시도시군구코드",
+            "meaning": "원천 시군구코드"
+          },
+          "state_agency_kind_code": {
+            "codes": "state_agency_kind_name",
+            "from": "국가기관구분코드",
+            "meaning": "국가기관구분코드"
+          },
+          "state_agency_kind_name": {
+            "from": "국가기관구분",
+            "meaning": "국가기관구분"
+          }
+        },
+        "covers": {
+          "every": "달마다",
+          "file": "day",
+          "since": "2025년 8월 판. 달마다의 판은 2026년 12월부터"
+        },
+        "key": [
+          "pnu"
+        ],
+        "reads": {
+          "file": {
+            "bronze": "vworldkr__land_ownership",
+            "delimited": ",",
+            "member": "AL_D401_{region}_{vintage}.csv"
+          }
+        },
+        "row": "필지를 가진 이 하나(집합건물이면 호를 가진 이 하나). 소유구분과 마지막으로 소유가 바뀐 날과 까닭이고, 이름은 원천에 없다",
+        "rules": [
+          "pnu_not_null",
+          "co_owner_serial_no_not_null"
+        ],
+        "run": {
+          "changes_within_hours": 1032
+        },
+        "sort": [
+          "pnu",
+          "collective_building_serial_no",
+          "co_owner_serial_no"
+        ],
+        "stamps": "vworld_release",
+        "title": "필지별 토지소유",
+        "unused": {
+          "13": "지목코드",
+          "14": "지목",
+          "15": "토지면적",
+          "16": "공시지가"
+        }
+      },
+      "files": [],
+      "lane": {
+        "export": "export-land-ownership-silver-handoff",
+        "handoff": "work/vworldkr__land_ownership",
+        "job": "silver_refresh_land_ownership",
+        "reads": [
+          "silver.legal_dong_code",
+          "silver.legal_dong_code_change"
+        ],
+        "sources": [
+          "vworldkr__land_ownership"
+        ]
+      },
+      "source": {
+        "document": {
+          "handoff_prefix": "work/vworldkr__land_ownership",
+          "handoff_suffix": ".parquet",
+          "schema_version": 1,
+          "silver_refresh": {
+            "compare": {
+              "bucket_prefix_length": 2
+            },
+            "completeness": {
+              "load_granularity": "sido",
+              "regions_from": "silver.legal_dong_code"
+            },
+            "export": "export-land-ownership-silver-handoff",
+            "lane": "land-ownership",
+            "member_name": "^AL_D401_(?P<region>[0-9]{2})_(?P<vintage>[0-9]{8})\\.csv$",
+            "source": "vworldkr__land_ownership",
+            "table": "silver.land_ownership"
+          },
+          "source": "bronze/source=vworldkr__land_ownership"
+        },
+        "header": {
+          "건물동명": "dong_name",
+          "건물실명": "room_name",
+          "건물층명": "floor_name",
+          "건물호명": "ho_name",
+          "고유번호": "pnu",
+          "공시지가": null,
+          "공유인수": "co_owner_count",
+          "공유인일련번호": "co_owner_serial_no",
+          "국가기관구분": "state_agency_kind_name",
+          "국가기관구분코드": "state_agency_kind_code",
+          "기준연월": "base_year_month",
+          "대장구분명": "ledger_kind_name",
+          "대장구분코드": "ledger_kind_code",
+          "데이터기준일자": "data_reference_date",
+          "법정동명": "legal_dong_name",
+          "법정동코드": "legal_dong_code",
+          "소유구분": "ownership_kind_name",
+          "소유구분코드": "ownership_kind_code",
+          "소유권변동원인": "ownership_change_reason",
+          "소유권변동원인코드": "ownership_change_reason_code",
+          "소유권변동일자": "ownership_changed_on",
+          "원천시도시군구코드": "source_sigungu_code",
+          "지목": null,
+          "지목코드": null,
+          "지번": "jibun",
+          "집합건물일련번호": "collective_building_serial_no",
+          "토지면적": null
+        }
+      },
+      "table": "silver.land_ownership"
+    },
     "silver/legal_dong_code": {
       "definition": {
         "absent": [
@@ -10817,6 +11044,21 @@
       },
       "handover": "none",
       "role": "silver-land-characteristic",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
+    "silver_refresh_land_ownership": {
+      "command": "run-silver-refresh",
+      "editions": true,
+      "environment": {
+        "LANE": "land-ownership"
+      },
+      "handover": "none",
+      "role": "silver-land-ownership",
       "secrets": [],
       "size": "xlarge",
       "state": "table",
