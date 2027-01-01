@@ -9,6 +9,7 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 use super::body_retry_tests::{fast_policy, serve, storage};
 use super::read_retry::{self, R2ReadPolicy, ReadRequest};
+use crate::errors::PublishError;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -81,6 +82,27 @@ async fn an_answer_that_will_not_change_is_not_asked_again() -> TestResult {
         requests.load(Ordering::SeqCst),
         1,
         "a 404 does not become a 200 by asking again"
+    );
+    Ok(())
+}
+
+/// Whoever is asked for an object by its name must say whether there is none or it cannot say.
+#[tokio::test]
+async fn an_object_that_is_not_there_is_told_apart() -> TestResult {
+    let read = |status| async move {
+        let (endpoint, _) = serve_status(status, usize::MAX).await?;
+        let read = storage(endpoint).get_object_bytes("serving/file").await;
+        TestResult::Ok(read)
+    };
+    let missing = read("404 Not Found").await?;
+    assert!(
+        matches!(&missing, Err(PublishError::ObjectNotFound { key }) if key == "serving/file"),
+        "{missing:?}"
+    );
+    let refused = read("403 Forbidden").await?;
+    assert!(
+        matches!(refused, Err(PublishError::Broadcaster(_))),
+        "{refused:?}"
     );
     Ok(())
 }

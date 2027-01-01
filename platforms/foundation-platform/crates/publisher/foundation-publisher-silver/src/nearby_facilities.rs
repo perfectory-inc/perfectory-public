@@ -1,9 +1,6 @@
-//! The rules of what is near a parcel, one place for the lane that writes the facilities' file
-//! (`nearby_facilities_sync`) and the data API that answers from it (`GET /v1/places/{place_id}/nearby`).
-//!
-//! The nearest 공항, 철도역, 도시철도역, 초중등학교 and 대학 by the distance on the WGS84 spheroid, an equal distance to
-//! the smaller `row_key` (owner 2026-11-12); the 상가(상권) stores within each of [`STORE_REACHES_METRES`] of the point; the
-//! 고속도로 출입시설 of its 시군구.
+//! What may be near a parcel and where its source says it is, for the lane that writes the facilities' file
+//! (`nearby_facilities_sync`): the 공항, 철도역, 도시철도역, 초중등학교 and 대학, the 상가(상권) stores and the 고속도로
+//! 출입시설. What is near one parcel the data API measures when asked (`GET /v1/parcels/{asked}/nearby`).
 
 use anyhow::ensure;
 
@@ -72,11 +69,6 @@ pub const HIGHWAY_FIELDS: [(&str, &str); 2] =
     [("route_name", "노선명"), ("facility_name", "출입시설")];
 /// The stores' coordinate headers.
 pub const STORE_COORDINATES: (&str, &str) = ("위도", "경도");
-/// The stores around a point are counted within each of these many metres of it, by distance, the nearest reach first:
-/// the visitor picks one (owner 2026-12-26).
-pub const STORE_REACHES_METRES: [u32; 3] = [500, 1000, 3000];
-/// At most this many highway access points are listed (the total is always given).
-pub const RECORD_BOUND: u32 = 20;
 /// The mainland, Jeju, Ulleung and Dokdo, with margin (degrees): a coordinate outside it, or not a
 /// number, is the source's error and not a candidate.
 pub const KOREA_LATITUDE: (f64, f64) = (32.5, 39.0); // public-repository-safety: reviewed-runtime-coordinate

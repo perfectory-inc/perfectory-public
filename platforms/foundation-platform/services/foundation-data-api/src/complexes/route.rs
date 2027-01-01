@@ -34,7 +34,7 @@ pub struct ComplexList<'a> {
     )
 )]
 pub async fn complexes(reading: Reading, Extension(named): Extension<Named>) -> Response {
-    let complexes = &reading.open().listed_complexes;
+    let complexes = &reading.open().complex_lines.0;
     told(&reading, named, ComplexList { complexes })
 }
 

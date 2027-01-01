@@ -16,6 +16,7 @@ mod deals;
 mod edition;
 mod editions;
 mod factory_points;
+mod industries;
 mod init;
 mod limits;
 pub mod lot;
@@ -24,7 +25,7 @@ mod parcel;
 pub mod places;
 mod queryables;
 mod refusal;
-pub mod regions;
+mod regions;
 mod routes;
 mod search;
 mod serving;
@@ -41,15 +42,10 @@ use axum::{
     Router,
 };
 use foundation_outbox::object_storage::{
-    names_index, SaidNames, ServingFileKind, WorkStoreSettings, DEAL_YEARS, FACTORY_POINTS,
-    NEARBY_COPY, PARCEL_COPY,
+    names_index, SaidNames, ServingFileKind, WorkStoreSettings, DEAL_YEARS, PARCEL_COPY,
 };
 use foundation_publisher_core::serving_edition::{self, Edition};
-use foundation_shared_kernel::{
-    industry_codes::{industry_codes, IndustryCodes},
-    panics::in_background,
-    settings::non_blank,
-};
+use foundation_shared_kernel::{panics::in_background, settings::non_blank};
 use meilisearch_sdk::client::Client;
 use serde::Deserialize;
 use utoipa::OpenApi;
@@ -64,14 +60,9 @@ pub use deals::{
     AreaPrice, Deal, DealKind, DealsResponse, PriceBasis, SoldPart, YearDeals, ZoneDeals,
     ZoneGroup, ZoneGroupDeals,
 };
-pub use factory_points::{
-    IndustriesResponse, IndustryDivision, IndustryRegion, IndustryRegionsResponse, PopularIndustry,
-};
-pub use foundation_contracts::factories::{FactoryPoints, Industry};
+pub use foundation_contracts::factories::FactoryPoints;
 pub use init::{init, InitSettings};
-pub use nearby::{HighwayAccessPoint, HighwayAccessPoints, Nearby, NearestFacility, StoresWithin};
 pub use places::{Place, PlaceVersion, NO_PLACE_ID, SIDO_NOT_COVERED};
-pub use regions::{FoundRegion, Level, Region, RegionLookupResponse, RegionsResponse};
 pub use search::{LotHit, NameHit, SearchGroup, SearchParams, SearchResponse};
 
 /// The index's one declaration, shared with the sync that fills it.
@@ -92,8 +83,6 @@ struct IndexContract {
     roads: RoadCopy,
     complexes: ComplexCopy,
     deals_by_year: DealYears,
-    nearby: nearby::NearbyCopy,
-    factory_points: factory_points::FactoryPointTables,
 }
 
 impl IndexContract {
@@ -155,8 +144,6 @@ struct ServingFiles {
     edition: String,
     parcels: String,
     deals_by_year: String,
-    nearby: String,
-    factory_points: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -245,7 +232,6 @@ pub struct DataApiSettings {
 struct Places {
     parcels: ServingFileKind,
     deal_years: ServingFileKind,
-    factory_points: ServingFileKind,
 }
 
 impl Places {
@@ -258,13 +244,12 @@ impl Places {
         Ok(Self {
             parcels: place(PARCEL_COPY)?,
             deal_years: place(DEAL_YEARS)?,
-            factory_points: place(FACTORY_POINTS)?,
         })
     }
 
-    /// Where each of their copies comes from and lies in `dir`, no table of it named: the registry's of `scope`, the
-    /// deals' by year, the facilities' and the factory points' of every 시도.
-    fn sources(&self, files: &ServingFiles, dir: &Path, scope: &[String]) -> [copy::Source; 4] {
+    /// Where each of their copies comes from and lies in `dir`, no table of it named: the registry's of `scope` and the
+    /// deals' by year.
+    fn sources(&self, files: &ServingFiles, dir: &Path, scope: &[String]) -> [copy::Source; 2] {
         let source = |kind: &ServingFileKind, first: String| copy::Source {
             scope: Vec::new(),
             kind: kind.clone(),
@@ -274,9 +259,6 @@ impl Places {
         };
         let registry = self.parcels.file_as(&PARCEL_COPY, &files.parcels);
         let deals = self.deal_years.file_as(&DEAL_YEARS, &files.deals_by_year);
-        let points = self
-            .factory_points
-            .file_as(&FACTORY_POINTS, &files.factory_points);
         [
             copy::Source {
                 scope: scope.to_vec(),
@@ -286,8 +268,6 @@ impl Places {
                 in_parts: true,
                 ..source(&self.deal_years, deals)
             },
-            source(&NEARBY_COPY, files.nearby.clone()),
-            source(&self.factory_points, points),
         ]
     }
 }
@@ -349,10 +329,6 @@ pub struct AppState {
     copy: copy::Copy,
     /// The deals of each kind; none until their lane's first run.
     deal_years: copy::Copy,
-    /// The facilities' copy; none until their lane's first run.
-    nearby: copy::Copy,
-    /// The registered factories as points; none until their lane's first run.
-    factory_points: copy::Copy,
     copy_tables: Arc<[String]>,
     /// The volume the copies lie on, what each is called there, and the 시도 the registry's holds.
     dir: Arc<Path>,
@@ -368,9 +344,6 @@ pub struct AppState {
     placed_table: Arc<str>,
     mapped_table: Arc<str>,
     deal_zones: Arc<deals::DealZones>,
-    nearby_tables: Arc<nearby::NearbyCopy>,
-    factory_point_tables: Arc<factory_points::FactoryPointTables>,
-    industries: Arc<IndustryCodes>,
     parcel_unit: Arc<str>,
     parcel_status: Arc<str>,
     places: Arc<PlaceCopy>,
@@ -433,8 +406,6 @@ impl AppState {
             index,
             kinds: contract.kinds.into(),
             deal_years: copy.beside(),
-            nearby: copy.beside(),
-            factory_points: copy.beside(),
             copy,
             copy_tables: copy_tables.into(),
             dir: dir.into(),
@@ -450,9 +421,6 @@ impl AppState {
             placed_table: contract.deals_by_year.placed.table.into(),
             mapped_table: contract.deals_by_year.mapped.into(),
             deal_zones: Arc::new(deals::DealZones::open()?),
-            nearby_tables: Arc::new(contract.nearby),
-            factory_point_tables: Arc::new(contract.factory_points),
-            industries: Arc::new(industry_codes()?),
             parcel_unit: contract.parcels.unit.into(),
             parcel_status: contract.parcels.status.into(),
             places: Arc::new(contract.places),
@@ -492,12 +460,6 @@ impl AppState {
             index,
             synonyms,
             deal_years: beside(&self.deal_years, &now.deal_years, &then.deal_years),
-            nearby: copy.sharing(&self.nearby),
-            factory_points: beside(
-                &self.factory_points,
-                &now.factory_points,
-                &then.factory_points,
-            ),
             copy,
             copies_from: Arc::new(copies_from),
             ..self.clone()
@@ -532,24 +494,16 @@ impl AppState {
     }
 
     /// Each copy it answers from with where that comes from and lies, and the tables it reads of it.
-    fn copies(&self) -> [(copy::Copy, copy::Source); 4] {
-        let [registry, deals, nearby, points] =
-            self.copies_from
-                .sources(&self.files, &self.dir, &self.scope);
+    fn copies(&self) -> [(copy::Copy, copy::Source); 2] {
+        let [registry, deals] = self
+            .copies_from
+            .sources(&self.files, &self.dir, &self.scope);
         let read = |copy: &copy::Copy, source: copy::Source, tables: Vec<String>| {
             (copy.clone(), copy::Source { tables, ..source })
         };
-        let near = self.nearby_tables.tables().map(str::to_owned).to_vec();
-        let made = self.factory_point_tables.tables();
         [
             read(&self.copy, registry, self.copy_tables.to_vec()),
             read(&self.deal_years, deals, self.deal_kinds.to_vec()),
-            read(&self.nearby, nearby, near),
-            read(
-                &self.factory_points,
-                points,
-                made.map(str::to_owned).to_vec(),
-            ),
         ]
     }
 }
@@ -572,20 +526,11 @@ pub fn router(state: AppState) -> Router {
     let routes = Router::new()
         // Above the layer, the routes the copies alone answer; below it, those that ask something else too.
         .route("/v1/places/{place_id}", get(places::place))
-        .route("/v1/places/{place_id}/nearby", get(nearby::nearby))
         .route("/v1/places:lookup", get(places::lookup))
         .route("/v1/deals", get(deals::deals))
         .route("/v1/deals/regions", get(deal_map::deal_regions))
         .route("/v1/deals/cells/14/{x}/{y}", get(deal_map::deal_cell))
-        .route("/v1/factories/points", get(factory_points::factory_points))
-        .route("/v1/industries", get(factory_points::industries))
-        .route(
-            "/v1/industries/regions",
-            get(factory_points::industry_regions),
-        )
         .route("/v1/queryables", get(queryables::queryables))
-        .route("/v1/regions", get(regions::regions))
-        .route("/v1/regions:lookup", get(regions::region_lookup))
         .route_layer(from_fn_with_state(state.clone(), unless_changed))
         .route("/healthz", get(|| async { "ok" }))
         .route("/v1/search", get(search::search))
@@ -629,8 +574,9 @@ pub fn router(state: AppState) -> Router {
         deal_map::deal_regions,
         deal_map::deal_cell,
         factory_points::factory_points,
-        factory_points::industries,
-        factory_points::industry_regions,
+        answers::answer,
+        industries::industries,
+        industries::industry_regions,
         queryables::queryables,
         regions::regions,
         regions::region_lookup
@@ -645,10 +591,6 @@ pub fn router(state: AppState) -> Router {
         BuildingSites,
         BuildingSite,
         SiteLot,
-        Nearby,
-        NearestFacility,
-        HighwayAccessPoints,
-        HighwayAccessPoint,
         DealsResponse,
         InsideDeals,
         DealKind,
@@ -668,17 +610,7 @@ pub fn router(state: AppState) -> Router {
         SoldPart,
         DealRegion,
         RegionChoice,
-        FactoryPoints,
-        Industry,
-        IndustriesResponse,
-        PopularIndustry,
-        IndustryDivision,
-        IndustryRegionsResponse,
-        IndustryRegion,
-        RegionsResponse,
-        RegionLookupResponse,
-        FoundRegion,
-        Region
+        FactoryPoints
     ))
 )]
 struct DataApiDocument;

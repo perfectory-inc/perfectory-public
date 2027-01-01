@@ -6,8 +6,8 @@ use foundation_serving_files::read::{Keys, Store as _};
 use foundation_serving_files::shape::{list_key, EDITION_KEY};
 use serde_json::json;
 
-use super::shelf::{dataset, edges, Shelf, CLOSED_KEY};
-use super::{Keeper, Serving, DATASETS, PARCEL, PARCEL_DAILY};
+use super::shelf::{dataset, edge, Shelf, CLOSED_KEY};
+use super::{Keeper, Serving, COMPLEX_EDGE, DATASETS, OTHER_CODE, PARCEL, PARCEL_DAILY, REGION};
 
 /// The keeper of a service on this edition, and the service, which has looked once.
 async fn served(shelf: &Shelf, bucket: super::Bucket, document: &str) -> Result<(Keeper, Serving)> {
@@ -19,7 +19,10 @@ async fn served(shelf: &Shelf, bucket: super::Bucket, document: &str) -> Result<
 }
 
 fn parcel(document: &str) -> Result<super::shelf::Dataset> {
-    dataset(PARCEL, &["key", "document"], &[&["9999910100a", document]])
+    dataset(
+        PARCEL,
+        &[json!({ "key": "9999910100a", "document": document })],
+    )
 }
 
 async fn document(reading: &super::Reading) -> Result<Option<String>> {
@@ -125,29 +128,34 @@ async fn what_cannot_be_read_leaves_what_was_read_last() -> Result<()> {
 async fn an_edition_opens_with_its_small_tables_and_every_lists_facts() -> Result<()> {
     let (shelf, bucket) = Shelf::open().await?;
     shelf.close(&json!({})).await;
-    let square = [
-        ("c1", "가상단지", [1.0, 1.0, 1.0, 2.0]),
-        ("c1", "가상단지", [2.0, 1.0, 2.0, 2.0]),
-    ];
     let source = |name: &str| {
         let read = json!({ "as_of": { name: "2026-12" } });
         json!({ "sources": [name], "built": { "99": read } })
     };
     let datasets = vec![
         parcel("one")?.with_facts(json!({ "energy": source("건물에너지") })),
-        dataset(PARCEL_DAILY, &["key", "document"], &[&["-", "{}"]])?
+        dataset(PARCEL_DAILY, &[json!({ "key": "-", "document": {} })])?
             .with_facts(json!({ "deals": source("실거래가") })),
         dataset(
-            super::REGION,
-            &["key", "name"],
-            &[&["9999910100", "가상도 나상시 다상동"]],
+            REGION,
+            &[
+                json!({ "key": "9999910100", "name": "다상동", "full_name": "가상도 나상시 다상동", "lat": 0.5, "lon": 0.5 }),
+            ],
         )?,
         dataset(
-            super::OTHER_CODE,
-            &["key", "code"],
-            &[&["9999920100", "9999910100"], &["9999920100", "9999930100"]],
+            OTHER_CODE,
+            &[
+                json!({ "key": "9999920100", "code": "9999930100" }),
+                json!({ "key": "9999920100", "code": "9999910100" }),
+            ],
         )?,
-        edges(&square)?,
+        dataset(
+            COMPLEX_EDGE,
+            &[
+                edge("c1", "가상단지", [1.0, 1.0, 1.0, 2.0]),
+                edge("c1", "가상단지", [2.0, 1.0, 2.0, 2.0]),
+            ],
+        )?,
     ];
     shelf.publish("first", datasets).await?;
     let (keeper, serving) = Keeper::new(bucket, CLOSED_KEY.to_owned());
@@ -155,10 +163,12 @@ async fn an_edition_opens_with_its_small_tables_and_every_lists_facts() -> Resul
     let reading = serving.reading().context("open")?;
 
     let open = reading.open();
-    assert_eq!(open.region("9999910100"), Some("가상도 나상시 다상동"));
-    assert_eq!(open.region("9999920100"), None);
-    assert_eq!(open.other_codes("9999920100"), ["9999910100", "9999930100"]);
-    assert!(open.other_codes("9999910100").is_empty());
+    let named = |code| Some(open.regions.named(code)?.full_name.as_str());
+    assert_eq!(named("9999910100"), Some("가상도 나상시 다상동"));
+    assert_eq!(named("9999920100"), None);
+    let others = |code| open.regions.registered(code).collect::<Vec<_>>();
+    assert_eq!(others("9999920100"), ["9999910100", "9999930100"]);
+    assert!(others("9999910100").is_empty());
     assert_eq!(open.complexes.around(1.5, 1.5), Some(("c1", "가상단지")));
     let named = |datasets: &[&str]| reading.facts(datasets).into_keys().collect::<Vec<_>>();
     assert_eq!(named(DATASETS), ["deals", "energy"]);
@@ -176,6 +186,39 @@ async fn a_look_reads_the_two_pointers_alone_while_nothing_changed() -> Result<(
     let mut asked = shelf.asked().await;
     asked.sort();
     assert_eq!(asked, [CLOSED_KEY, EDITION_KEY]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_edition_in_which_one_dataset_changed_reads_that_one_alone() -> Result<()> {
+    let (shelf, bucket) = Shelf::open().await?;
+    let (keeper, serving) = served(&shelf, bucket, "one").await?;
+    let first = serving.reading().context("open")?;
+    shelf.asked().await;
+
+    shelf.publish("second", vec![parcel("two")?]).await?;
+    keeper.look().await;
+    let mut asked = shelf.asked().await;
+    asked.retain(|key| key != CLOSED_KEY && key != EDITION_KEY);
+    assert!(
+        matches!(asked.as_slice(), [list] if list.starts_with("serving/parcel/")),
+        "{asked:?}"
+    );
+    let second = serving.reading().context("open")?;
+    assert!(
+        Arc::ptr_eq(&first.open().regions, &second.open().regions),
+        "a table is made once of the same files"
+    );
+
+    let region = json!({ "key": "9999910100", "name": "다상동", "full_name": "가상도 나상시 다상동", "lat": 0.5, "lon": 0.5 });
+    let datasets = vec![parcel("two")?, dataset(REGION, &[region])?];
+    shelf.publish("third", datasets).await?;
+    keeper.look().await;
+    let reading = serving.reading().context("open")?;
+    assert!(
+        reading.open().regions.named("9999910100").is_some(),
+        "what is kept is not kept past its change"
+    );
     Ok(())
 }
 

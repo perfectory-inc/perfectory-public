@@ -15,6 +15,7 @@ use axum::{
 use foundation_serving_files::read::Keys;
 use foundation_serving_files::shape::{texts, Document, DOCUMENT, KEY};
 use foundation_shared_kernel::{pnu::is_pnu, PlaceId};
+use geo::Point;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use utoipa::IntoParams;
@@ -131,19 +132,28 @@ pub async fn unit_prices(
         .ok_or_else(no_such_parcel)
 }
 
-fn no_such_parcel() -> Refusal {
+/// The answer when no parcel has the name.
+#[must_use]
+pub fn no_such_parcel() -> Refusal {
     Refusal(StatusCode::NOT_FOUND, "no such parcel".to_owned())
 }
 
 /// What a parcel is asked for by.
 #[derive(Debug)]
-enum Asked {
+pub enum Asked {
+    /// Its number (PNU), today's or an earlier one.
     Number(String),
+    /// Its id, or one merged into it.
     Id(String),
 }
 
 impl Asked {
-    fn read(text: &str) -> Result<Self, Refusal> {
+    /// What `text` asks for a parcel by.
+    ///
+    /// # Errors
+    ///
+    /// It is neither a number nor an id.
+    pub fn read(text: &str) -> Result<Self, Refusal> {
         let text = text.trim().to_owned();
         if is_pnu(&text) {
             Ok(Self::Number(text))
@@ -198,7 +208,8 @@ async fn answer_of(
         region: place
             .pnu
             .get(..DONG_DIGITS)
-            .and_then(|code| open.region(code)),
+            .and_then(|code| open.regions.named(code))
+            .map(|region| region.full_name.as_str()),
         complex: place
             .lon
             .zip(place.lat)
@@ -214,6 +225,28 @@ async fn answer_of(
         &around,
     )?;
     Ok(Some(told(reading, named, parcel)))
+}
+
+/// The number the parcel asked for has today, and its point when that is known; none when no such parcel stands.
+///
+/// # Errors
+///
+/// The files cannot be read.
+pub async fn standing(
+    reading: &Reading,
+    asked: &Asked,
+) -> anyhow::Result<Option<(String, Option<Point>)>> {
+    let Some(key) = key_of(reading, asked).await? else {
+        return Ok(None);
+    };
+    let document = reading.text(PARCEL, &key, DOCUMENT).await?;
+    let document = document.context("no row for a parcel that has a name")?;
+    let place = Place::of(&serde_json::from_str(&document)?)?;
+    if matches!(place.status, Standing::Ended) {
+        return Ok(None);
+    }
+    let point = place.lon.zip(place.lat).map(Point::from);
+    Ok(Some((place.pnu.to_owned(), point)))
 }
 
 async fn units_of(
@@ -298,7 +331,7 @@ async fn key_of(reading: &Reading, asked: &Asked) -> anyhow::Result<Option<Strin
                 return Ok(key);
             }
             let (dong, lot) = pnu.split_at(DONG_DIGITS);
-            let others = reading.open().other_codes(dong).iter();
+            let others = reading.open().regions.registered(dong);
             let others = others.map(|code| format!("{code}{lot}")).collect();
             key_by(reading, PARCEL_NUMBER, others).await
         }

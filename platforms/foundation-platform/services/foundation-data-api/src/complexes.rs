@@ -1,6 +1,13 @@
-//! The industrial complexes' boundaries, in memory, and the one a point lies in.
+//! The industrial complexes, in memory: their boundaries, for the one a point lies in, and the lines of their list.
 
 use std::collections::BTreeMap;
+
+use anyhow::Context as _;
+use arrow_array::{Float64Array, RecordBatch};
+use foundation_serving_files::shape::{texts, KEY};
+use serde_json::value::RawValue;
+
+use crate::serving::{column, listed, numbers, Of, Table, COMPLEX, COMPLEX_EDGE};
 
 pub mod route;
 #[cfg(test)]
@@ -19,6 +26,41 @@ struct Complex {
     south: f64,
     north: f64,
     edges: Vec<[f64; 4]>,
+}
+
+impl Table<1> for Complexes {
+    const OF: [Of; 1] = [(COMPLEX_EDGE, &[KEY, "name", "x1", "y1", "x2", "y2"])];
+
+    fn of([edges]: [Vec<RecordBatch>; 1]) -> anyhow::Result<Self> {
+        let mut complexes = Self::default();
+        for rows in &edges {
+            let (ids, names) = (texts(rows, KEY)?, texts(rows, "name")?);
+            let ends: [&Float64Array; 4] = [
+                numbers(rows, "x1")?,
+                numbers(rows, "y1")?,
+                numbers(rows, "x2")?,
+                numbers(rows, "y2")?,
+            ];
+            for row in 0..rows.num_rows() {
+                let edge = ends.map(|end| end.value(row));
+                complexes.add(ids.value(row), names.value(row), edge);
+            }
+        }
+        Ok(complexes)
+    }
+}
+
+/// The line of each complex, one JSON array.
+#[derive(Debug)]
+pub struct Lines(pub Box<RawValue>);
+
+impl Table<1> for Lines {
+    const OF: [Of; 1] = [(COMPLEX, &["summary"])];
+
+    fn of([complexes]: [Vec<RecordBatch>; 1]) -> anyhow::Result<Self> {
+        let lines = listed(&column(&complexes, "summary")?)?;
+        Ok(Self(lines.context("no industrial complex")?))
+    }
 }
 
 impl Complexes {

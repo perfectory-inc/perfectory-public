@@ -7,35 +7,42 @@
 //! The edition being built is opened beside the one in service for the run that asks for it, and comes into service as it
 //! is open.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context as _;
 use arrow_array::cast::AsArray as _;
-use arrow_array::types::Float64Type;
-use arrow_array::{Float64Array, RecordBatch};
+use arrow_array::{ArrowPrimitiveType, PrimitiveArray, RecordBatch};
 use axum::http::HeaderValue;
 use bytes::Bytes;
 use foundation_outbox::object_storage::{R2ObjectStorage, WorkStoreSettings};
+use foundation_outbox::PublishError;
 pub use foundation_serving_files::datasets::{
-    COMPLEX, COMPLEX_EDGE, OTHER_CODE, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, REGION,
-    UNIT, UNIT_PRICE,
+    COMPLEX, COMPLEX_EDGE, FACILITY, FACTORY_POINTS, FACTORY_REGION, HIGHWAY_ACCESS, OTHER_CODE,
+    PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, REGION, REGION_MOVE, STORE, UNIT, UNIT_PRICE,
 };
 use foundation_serving_files::read::{Files, Keys, Served, Store};
-use foundation_serving_files::shape::{texts, Edition, Fact, List, KEY};
+use foundation_serving_files::shape::{file_key, texts, Edition, Fact, List, Name};
 use serde_json::value::RawValue;
 use tokio::sync::watch;
 
-use crate::{closed::Closed, complexes::Complexes};
+use crate::{
+    closed::Closed,
+    complexes::{Complexes, Lines},
+    industries::FactoryRegions,
+    nearby::Surroundings,
+    regions::Regions,
+};
 
 #[cfg(test)]
 pub mod shelf;
 #[cfg(test)]
 mod tests;
 
-/// Every dataset the service reads.
+/// Every dataset the service answers from. An edition must have those that lie in memory; what is asked of another it
+/// has none of is refused.
 pub const DATASETS: &[&str] = &[
     PARCEL,
     PARCEL_DAILY,
@@ -45,8 +52,14 @@ pub const DATASETS: &[&str] = &[
     UNIT_PRICE,
     COMPLEX,
     REGION,
+    REGION_MOVE,
     OTHER_CODE,
     COMPLEX_EDGE,
+    FACILITY,
+    HIGHWAY_ACCESS,
+    STORE,
+    FACTORY_REGION,
+    FACTORY_POINTS,
 ];
 
 /// How often the edition and the closed list are looked at.
@@ -81,88 +94,87 @@ impl Store for Bucket {
     }
 }
 
+/// A dataset, and the columns taken of it.
+pub type Of = (&'static str, &'static [&'static str]);
+
+/// A table small enough to lie in memory whole, made of `N` datasets when an edition is opened.
+pub trait Table<const N: usize>: Sized {
+    /// Those datasets.
+    const OF: [Of; N];
+
+    /// The table of all their rows.
+    ///
+    /// # Errors
+    ///
+    /// The rows lack a column.
+    fn of(rows: [Vec<RecordBatch>; N]) -> anyhow::Result<Self>;
+}
+
 /// One edition, open.
 #[derive(Debug)]
 pub struct Open {
     served: Served,
     /// Its name, as a header says it.
     pub named: HeaderValue,
+    /// The 법정동.
+    pub regions: Arc<Regions>,
     /// The industrial complexes' boundaries.
-    pub complexes: Complexes,
-    /// The lines of the list of industrial complexes, as its answer has them.
-    pub listed_complexes: Box<RawValue>,
-    regions: HashMap<String, String>,
-    other_codes: HashMap<String, Vec<String>>,
+    pub complexes: Arc<Complexes>,
+    /// The list of industrial complexes.
+    pub complex_lines: Arc<Lines>,
+    /// What may be near a parcel.
+    pub surroundings: Arc<Surroundings>,
+    /// The factories the map cannot tell the industry or the place of.
+    pub factory_regions: Arc<FactoryRegions>,
 }
 
 impl Open {
-    async fn of(files: &Files<Bucket>, served: Served) -> anyhow::Result<Self> {
-        let whole = |dataset, columns| files.rows(&served, dataset, vec![Keys::All], columns);
-        let (region_rows, code_rows, edge_rows, complex_rows) = tokio::try_join!(
-            whole(REGION, &[KEY, "name"]),
-            whole(OTHER_CODE, &[KEY, "code"]),
-            whole(COMPLEX_EDGE, &[KEY, "name", "x1", "y1", "x2", "y2"]),
-            whole(COMPLEX, &["summary"]),
+    async fn of(
+        files: &Files<Bucket>,
+        served: Served,
+        held: &[&Arc<Self>],
+    ) -> anyhow::Result<Self> {
+        let (regions, complexes, complex_lines, surroundings, factory_regions) = tokio::try_join!(
+            table(files, &served, held, |open| &open.regions),
+            table(files, &served, held, |open| &open.complexes),
+            table(files, &served, held, |open| &open.complex_lines),
+            table(files, &served, held, |open| &open.surroundings),
+            table(files, &served, held, |open| &open.factory_regions),
         )?;
-        let mut regions = HashMap::new();
-        for rows in &region_rows {
-            for (code, name) in texts(rows, KEY)?.iter().zip(texts(rows, "name")?) {
-                regions.extend(
-                    code.zip(name)
-                        .map(|(code, name)| (code.to_owned(), name.to_owned())),
-                );
-            }
-        }
-        let mut other_codes: HashMap<String, Vec<String>> = HashMap::new();
-        for rows in &code_rows {
-            for (code, other) in texts(rows, KEY)?.iter().zip(texts(rows, "code")?) {
-                let (Some(code), Some(other)) = (code, other) else {
-                    continue;
-                };
-                other_codes
-                    .entry(code.to_owned())
-                    .or_default()
-                    .push(other.to_owned());
-            }
-        }
-        let mut complexes = Complexes::default();
-        for rows in &edge_rows {
-            let (ids, names) = (texts(rows, KEY)?, texts(rows, "name")?);
-            let ends = [
-                numbers(rows, "x1")?,
-                numbers(rows, "y1")?,
-                numbers(rows, "x2")?,
-                numbers(rows, "y2")?,
-            ];
-            for row in 0..rows.num_rows() {
-                complexes.add(
-                    ids.value(row),
-                    names.value(row),
-                    ends.map(|end| end.value(row)),
-                );
-            }
-        }
         Ok(Self {
             named: HeaderValue::from_str(&served.edition.edition)?,
             served,
-            complexes,
-            listed_complexes: listed(&column(&complex_rows, "summary")?)?.context("no complex")?,
             regions,
-            other_codes,
+            complexes,
+            complex_lines,
+            surroundings,
+            factory_regions,
         })
     }
+}
 
-    /// The whole name of the region in force `code`.
-    #[must_use]
-    pub fn region(&self, code: &str) -> Option<&str> {
-        self.regions.get(code).map(String::as_str)
+/// A table of the edition `served`: that of one of those `held`, when both have the same files of it.
+async fn table<T: Table<N>, const N: usize>(
+    files: &Files<Bucket>,
+    served: &Served,
+    held: &[&Arc<Open>],
+    of: impl Fn(&Open) -> &Arc<T>,
+) -> anyhow::Result<Arc<T>> {
+    let now = &served.edition.datasets;
+    let same = held.iter().find(|held| {
+        let then = &held.served.edition.datasets;
+        T::OF.iter().all(|(of, _)| then.get(*of) == now.get(*of))
+    });
+    if let Some(held) = same {
+        return Ok(Arc::clone(of(held)));
     }
-
-    /// The other codes the 동 `code` is under.
-    #[must_use]
-    pub fn other_codes(&self, code: &str) -> &[String] {
-        self.other_codes.get(code).map_or(&[], Vec::as_slice)
+    let mut rows = [const { Vec::new() }; N];
+    for (rows, (dataset, columns)) in rows.iter_mut().zip(T::OF) {
+        *rows = files
+            .rows(served, dataset, vec![Keys::All], columns)
+            .await?;
     }
+    Ok(Arc::new(T::of(rows)?))
 }
 
 /// The texts a column has in all of these rows.
@@ -196,9 +208,17 @@ pub fn listed(texts: &[&str]) -> anyhow::Result<Option<Box<RawValue>>> {
     Ok(Some(RawValue::from_string(array)?))
 }
 
-fn numbers<'a>(rows: &'a RecordBatch, column: &str) -> anyhow::Result<&'a Float64Array> {
+/// The numbers of a column.
+///
+/// # Errors
+///
+/// The rows have no such column of such numbers.
+pub fn numbers<'a, T: ArrowPrimitiveType>(
+    rows: &'a RecordBatch,
+    column: &str,
+) -> anyhow::Result<&'a PrimitiveArray<T>> {
     rows.column_by_name(column)
-        .and_then(|column| column.as_primitive_opt::<Float64Type>())
+        .and_then(|column| column.as_primitive_opt())
         .with_context(|| format!("no numbers {column}"))
 }
 
@@ -250,6 +270,21 @@ impl Serving {
             closed,
         })
     }
+
+    /// The whole file `name` of a dataset, in whichever edition it is or was; none when there is none.
+    ///
+    /// # Errors
+    ///
+    /// It cannot be read.
+    pub async fn file(&self, dataset: &str, name: &Name) -> anyhow::Result<Option<Bytes>> {
+        match self.files.whole(&file_key(dataset, name)).await {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) => match error.downcast_ref() {
+                Some(PublishError::ObjectNotFound { .. }) => Ok(None),
+                _ => Err(error),
+            },
+        }
+    }
 }
 
 /// One edition and one closed list. No answer is made of two.
@@ -292,6 +327,17 @@ impl Reading {
         let lists = lists.filter_map(|dataset| self.open.served.list(dataset).ok());
         let facts = lists.flat_map(List::facts);
         facts.map(|(name, fact)| (name.as_str(), fact)).collect()
+    }
+
+    /// The name of the whole file under `key` in a dataset of such files.
+    ///
+    /// # Errors
+    ///
+    /// The edition has none.
+    pub fn file(&self, dataset: &str, key: &str) -> anyhow::Result<&Name> {
+        let line = self.open.served.file(dataset, key)?;
+        let line = line.with_context(|| format!("{dataset} has no file {key}"))?;
+        Ok(&line.name)
     }
 
     /// The rows `wanted` of a dataset, in key order.
@@ -422,9 +468,9 @@ impl Keeper {
         if let Some(open) = held.iter().find(|open| open.served.edition == edition) {
             return Ok(Some(Arc::clone(open)));
         }
-        let held: Vec<&Served> = held.iter().map(|open| &open.served).collect();
-        let served = self.files.open_edition(edition, &held).await?;
-        let open = Open::of(&self.files, served).await?;
+        let lists: Vec<&Served> = held.iter().map(|open| &open.served).collect();
+        let served = self.files.open_edition(edition, &lists).await?;
+        let open = Open::of(&self.files, served, &held).await?;
         tracing::info!(edition = %open.served.edition.edition, "an edition is open");
         Ok(Some(Arc::new(open)))
     }
