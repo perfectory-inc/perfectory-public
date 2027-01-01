@@ -27,8 +27,7 @@ use foundation_outbox::{object_storage::WorkStoreSettings, R2ObjectStorage};
 use foundation_publisher_core::lakehouse_data_commit::{row_account::UNREAD_VALUES, Cells};
 use lakehouse_domain::{
     FolderLane, LakehouseColumn, LakehouseTableContract, FOLDER_LANES, SILVER_LAND_FOREST_REGISTER,
-    SILVER_LAND_INDIVIDUAL_PRICE, SILVER_LAND_RIGHT_REGISTRATION, SILVER_LAND_TRANSFER,
-    SILVER_LAND_USE_ZONE_CODES,
+    SILVER_LAND_RIGHT_REGISTRATION, SILVER_LAND_TRANSFER, SILVER_LAND_USE_ZONE_CODES,
 };
 use serde_json::json;
 
@@ -148,46 +147,6 @@ const ZONE_CODE_LANE: Lane = Lane {
     ],
     member: Member::Named("LART_LMISZONE.csv"),
     pnu_position: None,
-    delimiter: None,
-    changes: None,
-};
-
-/// The D151 prefix also carries D150 shapefiles. Their prices are the same years' D151 files'.
-const PRICE_LANE: Lane = Lane {
-    env_prefix: "FOUNDATION_PLATFORM_LAND_INDIVIDUAL_PRICE",
-    contract: &SILVER_LAND_INDIVIDUAL_PRICE,
-    expected_header: &[
-        "고유번호",
-        "법정동코드",
-        "법정동명",
-        "특수지구분코드",
-        "특수지구분명",
-        "지번",
-        "기준연도",
-        "기준월",
-        "공시지가",
-        "공시일자",
-        "표준지여부",
-        "데이터기준일자",
-        "원천시도시군구코드",
-    ],
-    csv_columns: &[
-        Some("pnu"),
-        Some("legal_dong_code"),
-        Some("legal_dong_name"),
-        Some("special_land_kind_code"),
-        Some("special_land_kind_name"),
-        Some("jibun"),
-        Some("base_year"),
-        Some("base_month"),
-        Some("price_per_m2"),
-        Some("announced_date"),
-        Some("standard_parcel_flag"),
-        Some("data_reference_date"),
-        Some("source_sigungu_code"),
-    ],
-    member: Member::Named("AL_D151_{region}_{vintage}.csv"),
-    pnu_position: Some(0),
     delimiter: None,
     changes: None,
 };
@@ -384,14 +343,6 @@ pub async fn run_zone_code() -> anyhow::Result<()> {
     run_lane(&ZONE_CODE_LANE).await
 }
 
-/// Runs the D151 per-parcel official land price export.
-///
-/// # Errors
-/// Returns an error when configuration, the source layout, decoding, or publishing fails.
-pub async fn run_price() -> anyhow::Result<()> {
-    run_lane(&PRICE_LANE).await
-}
-
 #[path = "land_changes.rs"]
 mod land_changes;
 pub use land_changes::KEY_NOT_GIVEN;
@@ -457,7 +408,6 @@ impl ExportCommand {
 pub fn export_command(command: &str) -> Option<ExportCommand> {
     let lane: &'static Lane = match command {
         "export-land-use-zone-code-silver-handoff" => &ZONE_CODE_LANE,
-        "export-land-individual-price-silver-handoff" => &PRICE_LANE,
         "export-land-forest-silver-handoff" => &LAND_FOREST_LANE,
         "export-land-transfer-history-silver-handoff" => &LAND_TRANSFER_LANE,
         "export-land-right-registration-silver-handoff" => &LAND_RIGHT_LANE,
@@ -1311,7 +1261,6 @@ mod tests {
             &REAL_ESTATE_BROKER_MEMBER_LANE,
             &LAND_RIGHT_LANE,
             &ZONE_CODE_LANE,
-            &PRICE_LANE,
             &LAND_FOREST_LANE,
             &LAND_TRANSFER_LANE,
         ]
@@ -1351,6 +1300,10 @@ mod tests {
 
     fn plan_lane() -> &'static Lane {
         folder_lane("export-land-use-plan-silver-handoff").unwrap()
+    }
+
+    fn price_lane() -> &'static Lane {
+        folder_lane("export-land-individual-price-silver-handoff").unwrap()
     }
 
     fn euc_kr(text: &str) -> Vec<u8> {
@@ -1488,7 +1441,7 @@ mod tests {
         };
         let cells = (0..READ_WIDTH)
             .map(|position| {
-                let value = match PRICE_LANE.csv_columns.get(position) {
+                let value = match price_lane().csv_columns.get(position) {
                     Some(Some("pnu")) => "'9999900000100010000'",
                     Some(Some("base_month")) => "month",
                     Some(_) => "'1'",
@@ -1501,7 +1454,7 @@ mod tests {
         let records =
             format!("(SELECT {cells} FROM (VALUES ('01'), ('1'), ('07'), ('13'), ('')) v(month))");
         let mapped = mapping_select(
-            &PRICE_LANE,
+            price_lane(),
             &records,
             &config.source_record_id(),
             &config.source_snapshot_id,

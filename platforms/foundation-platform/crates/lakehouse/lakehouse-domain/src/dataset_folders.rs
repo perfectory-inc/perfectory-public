@@ -295,6 +295,35 @@ pub const SILVER_LAND_CHARACTERISTIC: LakehouseTableContract = vworld_release_ta
     ]),
 );
 
+/// 필지별 공시지가.
+pub const SILVER_LAND_INDIVIDUAL_PRICE: LakehouseTableContract = vworld_release_table(
+    TableName::new("silver.land_individual_price"),
+    &["pnu", "base_year", "base_month"],
+    &["pnu", "base_year", "base_month"],
+    &["source_snapshot_id", "ingested_at_utc"],
+    &[
+        "pnu_not_null",
+        "base_year_not_null",
+        "price_per_m2_not_null",
+    ],
+    None,
+    &vworld_release_columns::<13, 17>([
+        ("pnu", "string", true),
+        ("legal_dong_code", "string", false),
+        ("legal_dong_name", "string", false),
+        ("special_land_kind_code", "string", false),
+        ("special_land_kind_name", "string", false),
+        ("jibun", "string", false),
+        ("base_year", "string", true),
+        ("base_month", "string", true),
+        ("price_per_m2", "string", true),
+        ("announced_date", "string", false),
+        ("standard_parcel_flag", "string", false),
+        ("data_reference_date", "string", false),
+        ("source_sigungu_code", "string", false),
+    ]),
+);
+
 /// 필지별 토지소유.
 pub const SILVER_LAND_OWNERSHIP: LakehouseTableContract = vworld_release_table(
     TableName::new("silver.land_ownership"),
@@ -568,6 +597,7 @@ pub const FOLDER_TABLES: &[LakehouseTableContract] = &[
     SILVER_BUILDING_PERMIT_PARKING,
     SILVER_BUILDING_REGISTER_TITLE,
     SILVER_LAND_CHARACTERISTIC,
+    SILVER_LAND_INDIVIDUAL_PRICE,
     SILVER_LAND_OWNERSHIP,
     SILVER_LAND_USE_PLAN,
     SILVER_LEGAL_DONG_CODE,
@@ -662,6 +692,44 @@ pub const FOLDER_LANES: &[FolderLane] = &[
         delimiter: ",",
         changes: None,
         source_document: "{\"handoff_prefix\":\"work/vworldkr__land_characteristic\",\"handoff_suffix\":\".parquet\",\"schema_version\":1,\"silver_refresh\":{\"compare\":{\"bucket_prefix_length\":2},\"completeness\":{\"load_granularity\":\"sido\",\"regions_from\":\"silver.legal_dong_code\"},\"export\":\"export-land-characteristic-silver-handoff\",\"lane\":\"land-characteristic\",\"member_name\":\"^AL_D195_(?P<region>[0-9]{2})_(?P<vintage>[0-9]{8})\\\\.csv$\",\"source\":\"vworldkr__land_characteristic\",\"table\":\"silver.land_characteristic\"},\"source\":\"bronze/source=vworldkr__land_characteristic\"}",
+    },
+    FolderLane {
+        id: "land-individual-price",
+        table: &SILVER_LAND_INDIVIDUAL_PRICE,
+        export: "export-land-individual-price-silver-handoff",
+        env_prefix: "FOUNDATION_PLATFORM_LAND_INDIVIDUAL_PRICE",
+        member: "AL_D151_{region}_{vintage}.csv",
+        header: &[
+            "고유번호",
+            "법정동코드",
+            "법정동명",
+            "특수지구분코드",
+            "특수지구분명",
+            "지번",
+            "기준연도",
+            "기준월",
+            "공시지가",
+            "공시일자",
+            "표준지여부",
+            "데이터기준일자",
+            "원천시도시군구코드",],
+        columns: &[
+            Some("pnu"),
+            Some("legal_dong_code"),
+            Some("legal_dong_name"),
+            Some("special_land_kind_code"),
+            Some("special_land_kind_name"),
+            Some("jibun"),
+            Some("base_year"),
+            Some("base_month"),
+            Some("price_per_m2"),
+            Some("announced_date"),
+            Some("standard_parcel_flag"),
+            Some("data_reference_date"),
+            Some("source_sigungu_code"),],
+        delimiter: ",",
+        changes: None,
+        source_document: "{\"handoff_prefix\":\"work/vworldkr__land_individual_price\",\"handoff_suffix\":\".parquet\",\"schema_version\":1,\"silver_refresh\":{\"compare\":{\"bucket_prefix_length\":2,\"release_scope\":\"base_year\"},\"completeness\":{\"load_granularity\":\"sido\",\"regions_from\":\"silver.legal_dong_code\"},\"export\":\"export-land-individual-price-silver-handoff\",\"lane\":\"land-individual-price\",\"member_name\":\"^AL_D151_(?P<region>[0-9]{2})_(?P<vintage>[0-9]{8})\\\\.csv$\",\"source\":\"vworldkr__land_individual_price\",\"table\":\"silver.land_individual_price\"},\"source\":\"bronze/source=vworldkr__land_individual_price\"}",
     },
     FolderLane {
         id: "land-ownership",

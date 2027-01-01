@@ -1,0 +1,34 @@
+title: 필지별 공시지가
+row: "필지 하나의 한 해 기준월 하나의 공시지가. 해마다 1월 1일 값이고, 그해에 나뉜 땅은 7월 1일 값이 또 있다"
+absent:
+  - {what: 사고판 값, table: silver.real_transaction}
+  - {what: 그해의 이용상황과 도로접면, table: silver.land_characteristic}
+covers: {since: 2025년 값. 원천에는 1990년부터 있다, file: day, every: 한 해에 두 번}
+key: [pnu, base_year, base_month]
+sort: [pnu, base_year, base_month]
+rules: [pnu_not_null, base_year_not_null, price_per_m2_not_null]
+as_of: data_reference_date
+stamps: vworld_release
+reads:
+  file:
+    bronze: vworldkr__land_individual_price
+    delimited: ","
+    # 같은 자리에 도형(AL_D150)도 온다. 값은 같은 해의 이 파일과 같다.
+    member: AL_D151_{region}_{vintage}.csv
+columns:
+  pnu: {from: 고유번호, meaning: 필지고유번호}
+  legal_dong_code: {from: 법정동코드, meaning: 법정동코드}
+  legal_dong_name: {from: 법정동명, meaning: 법정동 이름}
+  special_land_kind_code: {from: 특수지구분코드, meaning: 특수지구분코드, codes: special_land_kind_name}
+  special_land_kind_name: {from: 특수지구분명, meaning: 특수지구분}
+  jibun: {from: 지번, meaning: 지번}
+  base_year: {from: 기준연도, meaning: 기준연도, required: true}
+  base_month: {from: 기준월, meaning: 기준월, required: true}
+  price_per_m2: {from: 공시지가, meaning: 공시지가, unit: 원/㎡, required: true}
+  announced_date: {from: 공시일자, meaning: 공시일자}
+  standard_parcel_flag: {from: 표준지여부, meaning: 표준지인지}
+  data_reference_date: {from: 데이터기준일자, meaning: 데이터기준일자}
+  source_sigungu_code: {from: 원천시도시군구코드, meaning: 원천 시군구코드}
+# 판 하나는 한 해의 값이다. 그해의 줄만 견주므로 다른 해의 줄은 읽지도 지우지도 않는다.
+# 원천의 목록에서 가장 길게 비운 것이 263일(2025-01~2026-12), 받아 싣는 데 사흘.
+run: {changes_within_hours: 6384, compared_within: base_year}

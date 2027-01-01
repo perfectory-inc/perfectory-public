@@ -9,8 +9,7 @@ use super::{
     LakehouseCurrentRowLatest, LakehouseEditionRead, LakehouseLayer, LakehouseLoadUnit,
     LakehousePhysicalFormat, LakehouseRowVersions, LakehouseServingRole, LakehouseTableContract,
     LakehouseWriteDistribution, SILVER_INDUSTRIAL_COMPLEXES_COLUMNS,
-    SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES_COLUMNS, SILVER_LAND_INDIVIDUAL_PRICE_COLUMNS,
-    SILVER_LAND_USE_ZONE_CODES_COLUMNS,
+    SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES_COLUMNS, SILVER_LAND_USE_ZONE_CODES_COLUMNS,
 };
 
 /// Canonical Silver table for industrial complex facts.
@@ -89,41 +88,6 @@ pub const SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES: LakehouseTableContract = Lakehou
         "geometry_checksum_sha256 is 64 lowercase hex",
     ],
     // 2026-09-01 실측: 값 1개, 이미 객체키 그대로다.
-    load: LakehouseLoadUnit::Object {
-        column: "source_record_id",
-        object_prefix: None,
-        object_suffix_separator: None,
-    },
-};
-
-/// Canonical Silver table for per-parcel official land price assessments.
-pub const SILVER_LAND_INDIVIDUAL_PRICE: LakehouseTableContract = LakehouseTableContract {
-    table_name: crate::TableName::new("silver.land_individual_price"),
-    layer: LakehouseLayer::Silver,
-    physical_format: LakehousePhysicalFormat::Parquet,
-    serving_role: LakehouseServingRole::Canonical,
-    current_row_predicate: None,
-    // Every year's prices, each year as its own newest edition tells it: a release states one
-    // year and appends the rows of its changed keys and a removal marker per key of that year it
-    // no longer holds. A lot is priced again within the year when it is split (July 1st), so the
-    // month is in the key.
-    row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
-        key: &["pnu", "base_year", "base_month"],
-        // Then the commit instant: a vintage loaded again outranks its earlier load.
-        newest_first: &["source_snapshot_id", "ingested_at_utc"],
-        removal_column: Some("row_state"),
-        not_content: &[],
-        keep_ties: true,
-    }),
-    columns: SILVER_LAND_INDIVIDUAL_PRICE_COLUMNS,
-    partition_spec: &[],
-    sort_order: &["pnu", "base_year", "base_month"],
-    write_distribution: LakehouseWriteDistribution::Hash,
-    quality_gates: &[
-        "pnu_not_null",
-        "base_year_not_null",
-        "price_per_m2_not_null",
-    ],
     load: LakehouseLoadUnit::Object {
         column: "source_record_id",
         object_prefix: None,

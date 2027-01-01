@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "저장소에 변환 실행 경로가 있다. 운영 적재량·최신 성공 여부는 실행 원장에서 확인한다."
+  purpose: "필지 하나의 한 해 기준월 하나의 공시지가. 해마다 1월 1일 값이고, 그해에 나뉜 땅은 7월 1일 값이 또 있다"
 team:
   name: "foundation-platform"
 servers:

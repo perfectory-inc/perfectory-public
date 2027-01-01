@@ -227,8 +227,6 @@ enum Command {
     /// Exports the further lots of the road addresses, from the same files.
     #[command(name = "export-juso-related-lot-silver-handoff")]
     ExportJusoRelatedLotSilverHandoff,
-    #[command(name = "export-land-individual-price-silver-handoff")]
-    ExportLandIndividualPriceSilverHandoff,
     #[command(name = "export-land-forest-silver-handoff")]
     ExportLandForestSilverHandoff,
     #[command(name = "export-land-transfer-history-silver-handoff")]
@@ -604,9 +602,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         ),
         Command::ExportLandForestSilverHandoff => {
             Box::pin(foundation_publisher_silver::land_use_silver_export::run_land_forest())
-        }
-        Command::ExportLandIndividualPriceSilverHandoff => {
-            Box::pin(foundation_publisher_silver::land_use_silver_export::run_price())
         }
         Command::RunSilverRefresh => {
             Box::pin(foundation_publisher_silver::remote_lakehouse_job::run_silver_refresh())

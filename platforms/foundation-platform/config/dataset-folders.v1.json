@@ -9576,6 +9576,166 @@
       },
       "table": "silver.land_characteristic"
     },
+    "silver/land_individual_price": {
+      "definition": {
+        "absent": [
+          {
+            "table": "silver.real_transaction",
+            "what": "사고판 값"
+          },
+          {
+            "table": "silver.land_characteristic",
+            "what": "그해의 이용상황과 도로접면"
+          }
+        ],
+        "as_of": "data_reference_date",
+        "columns": {
+          "announced_date": {
+            "from": "공시일자",
+            "meaning": "공시일자"
+          },
+          "base_month": {
+            "from": "기준월",
+            "meaning": "기준월",
+            "required": true
+          },
+          "base_year": {
+            "from": "기준연도",
+            "meaning": "기준연도",
+            "required": true
+          },
+          "data_reference_date": {
+            "from": "데이터기준일자",
+            "meaning": "데이터기준일자"
+          },
+          "jibun": {
+            "from": "지번",
+            "meaning": "지번"
+          },
+          "legal_dong_code": {
+            "from": "법정동코드",
+            "meaning": "법정동코드"
+          },
+          "legal_dong_name": {
+            "from": "법정동명",
+            "meaning": "법정동 이름"
+          },
+          "pnu": {
+            "from": "고유번호",
+            "meaning": "필지고유번호"
+          },
+          "price_per_m2": {
+            "from": "공시지가",
+            "meaning": "공시지가",
+            "required": true,
+            "unit": "원/㎡"
+          },
+          "source_sigungu_code": {
+            "from": "원천시도시군구코드",
+            "meaning": "원천 시군구코드"
+          },
+          "special_land_kind_code": {
+            "codes": "special_land_kind_name",
+            "from": "특수지구분코드",
+            "meaning": "특수지구분코드"
+          },
+          "special_land_kind_name": {
+            "from": "특수지구분명",
+            "meaning": "특수지구분"
+          },
+          "standard_parcel_flag": {
+            "from": "표준지여부",
+            "meaning": "표준지인지"
+          }
+        },
+        "covers": {
+          "every": "한 해에 두 번",
+          "file": "day",
+          "since": "2025년 값. 원천에는 1990년부터 있다"
+        },
+        "key": [
+          "pnu",
+          "base_year",
+          "base_month"
+        ],
+        "reads": {
+          "file": {
+            "bronze": "vworldkr__land_individual_price",
+            "delimited": ",",
+            "member": "AL_D151_{region}_{vintage}.csv"
+          }
+        },
+        "row": "필지 하나의 한 해 기준월 하나의 공시지가. 해마다 1월 1일 값이고, 그해에 나뉜 땅은 7월 1일 값이 또 있다",
+        "rules": [
+          "pnu_not_null",
+          "base_year_not_null",
+          "price_per_m2_not_null"
+        ],
+        "run": {
+          "changes_within_hours": 6384,
+          "compared_within": "base_year"
+        },
+        "sort": [
+          "pnu",
+          "base_year",
+          "base_month"
+        ],
+        "stamps": "vworld_release",
+        "title": "필지별 공시지가"
+      },
+      "files": [],
+      "lane": {
+        "export": "export-land-individual-price-silver-handoff",
+        "handoff": "work/vworldkr__land_individual_price",
+        "job": "silver_refresh_land_individual_price",
+        "reads": [
+          "silver.legal_dong_code",
+          "silver.legal_dong_code_change"
+        ],
+        "sources": [
+          "vworldkr__land_individual_price"
+        ]
+      },
+      "source": {
+        "document": {
+          "handoff_prefix": "work/vworldkr__land_individual_price",
+          "handoff_suffix": ".parquet",
+          "schema_version": 1,
+          "silver_refresh": {
+            "compare": {
+              "bucket_prefix_length": 2,
+              "release_scope": "base_year"
+            },
+            "completeness": {
+              "load_granularity": "sido",
+              "regions_from": "silver.legal_dong_code"
+            },
+            "export": "export-land-individual-price-silver-handoff",
+            "lane": "land-individual-price",
+            "member_name": "^AL_D151_(?P<region>[0-9]{2})_(?P<vintage>[0-9]{8})\\.csv$",
+            "source": "vworldkr__land_individual_price",
+            "table": "silver.land_individual_price"
+          },
+          "source": "bronze/source=vworldkr__land_individual_price"
+        },
+        "header": {
+          "고유번호": "pnu",
+          "공시일자": "announced_date",
+          "공시지가": "price_per_m2",
+          "기준연도": "base_year",
+          "기준월": "base_month",
+          "데이터기준일자": "data_reference_date",
+          "법정동명": "legal_dong_name",
+          "법정동코드": "legal_dong_code",
+          "원천시도시군구코드": "source_sigungu_code",
+          "지번": "jibun",
+          "특수지구분명": "special_land_kind_name",
+          "특수지구분코드": "special_land_kind_code",
+          "표준지여부": "standard_parcel_flag"
+        }
+      },
+      "table": "silver.land_individual_price"
+    },
     "silver/land_ownership": {
       "definition": {
         "absent": [
@@ -11212,6 +11372,21 @@
       },
       "handover": "none",
       "role": "silver-land-characteristic",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
+    "silver_refresh_land_individual_price": {
+      "command": "run-silver-refresh",
+      "editions": true,
+      "environment": {
+        "LANE": "land-individual-price"
+      },
+      "handover": "none",
+      "role": "silver-land-individual-price",
       "secrets": [],
       "size": "xlarge",
       "state": "table",
