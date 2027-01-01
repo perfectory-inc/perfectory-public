@@ -1,4 +1,4 @@
-//! A folder whose SQL builds the table its place names from other tables, in one pass.
+//! A folder that builds the table its place names from other tables: by its SQL in one pass, or by a stage of the publisher.
 
 use std::{collections::BTreeSet, fmt::Write as _};
 
@@ -12,6 +12,8 @@ const STAMPS: [(&str, Kind); 2] = [
     ("source_snapshot_id", Kind::String),
     ("published_at_utc", Kind::Timestamp),
 ];
+/// What every table of the parcels says of its row: the number that is its place's label, and the place.
+const OF_THE_PLACE: [&str; 3] = ["pnu", "place_id", "place_unit"];
 /// The columns that keep a table's versions, which are made from its shape (`gold_versions_table`).
 const OF_VERSIONS: [&str; 2] = ["version_seq", "row_state"];
 /// The name the SQL reads a number's place by, and the tables behind it (`place_door::door_sql`).
@@ -31,17 +33,18 @@ pub struct Built<'a> {
     place: &'a str,
     definition: &'a Definition,
     run: &'a Run,
-    /// Whether its SQL reads [`DOOR`].
+    split: Split,
+    /// Whether it reads [`DOOR`]: its SQL names it, and every table of the parcels is built through it.
     through_door: bool,
 }
 
 impl<'a> Built<'a> {
-    /// The table of the folder at `place` under `datasets/`, whose SQL is `sql`.
+    /// The table of the folder at `place` under `datasets/`, whose SQL is `sql`, empty where it has none.
     ///
     /// # Errors
-    /// The place names no table, or the folder says less, or other, than a table built whole needs: the tables it reads
-    /// with their columns, each column of its own with its meaning or the name a table it reads has for it, and a key of
-    /// columns every row has.
+    /// The place names no table, or the folder says less, or other, than a table built from others needs: what makes it,
+    /// its SQL or its stage, the tables it reads, with their columns where the SQL reads them, each column of its own with
+    /// its meaning or the name a table it reads has for it, and a key of columns every row has.
     pub fn of(place: &'a str, definition: &'a Definition, sql: &str) -> anyhow::Result<Self> {
         let name = place
             .strip_prefix("gold/")
@@ -49,9 +52,25 @@ impl<'a> Built<'a> {
             .context(
                 "a table built from others is datasets/gold/<its name>, in words joined by _",
             )?;
+        let split = definition
+            .split
+            .filter(|split| *split != Split::Object)
+            .with_context(|| format!("{name} is built whole or by 시도"))?;
+        let stage = definition.stage.as_deref();
         ensure!(
-            definition.split == Some(Split::Whole),
-            "{name} is built whole: no other way is there yet"
+            stage.is_none() != sql.is_empty() && stage.is_none_or(is_plain),
+            "{name} is made by its SQL or by a stage, and by one of them"
+        );
+        ensure!(
+            split == Split::Whole || stage.is_some(),
+            "{name}: no SQL builds a table by 시도 yet, a stage does"
+        );
+        ensure!(
+            stage.is_none()
+                || (definition.steps.is_empty()
+                    && definition.functions.is_empty()
+                    && definition.contracts.is_empty()),
+            "{name}: steps, functions and contracts are its SQL's"
         );
         ensure!(
             definition.stamps.is_none()
@@ -64,8 +83,8 @@ impl<'a> Built<'a> {
             !reads.is_empty()
                 && reads
                     .values()
-                    .all(|read| read.table.is_some() && !read.columns.is_empty()),
-            "{name} reads tables, by the columns it names"
+                    .all(|read| read.table.is_some() && read.columns.is_empty() == stage.is_some()),
+            "{name} reads tables, by the columns it names; a stage says in Rust which it reads"
         );
         let run = definition
             .run
@@ -75,12 +94,21 @@ impl<'a> Built<'a> {
             run.changes_within_hours.is_none(),
             "{name} changes when the tables it reads do"
         );
+        ensure!(
+            run.called.as_deref().is_none_or(is_plain),
+            "{name} is called words joined by _"
+        );
+        ensure!(
+            !run.keeps || split == Split::Sido,
+            "{name}: only a build by 시도 keeps what it read"
+        );
         let built = Self {
             name,
             place,
             definition,
             run,
-            through_door: words(sql).any(|word| word == DOOR),
+            split,
+            through_door: split == Split::Sido || words(sql).any(|word| word == DOOR),
         };
         built.says_every_column()?;
         Ok(built)
@@ -91,8 +119,10 @@ impl<'a> Built<'a> {
             reads,
             columns,
             key,
+            sort,
             ..
         } = self.definition;
+        let by_sido = self.split == Split::Sido;
         let handed = reads
             .values()
             .flat_map(|read| &read.columns)
@@ -106,14 +136,19 @@ impl<'a> Built<'a> {
                 column.from.is_none(),
                 "{name}: the SQL says where it is from"
             );
+            let stamp = STAMPS.iter().find(|(stamp, _)| stamp == name);
+            let known = handed.contains(name)
+                || stamp.is_some()
+                || (by_sido && OF_THE_PLACE.contains(&name.as_str()));
             let said = column.meaning.as_ref();
             ensure!(
-                said.map_or_else(|| handed.contains(name), |text| !text.trim().is_empty()),
+                said.map_or(known, |text| !text.trim().is_empty()),
                 "{name} says no meaning, and no table it reads has a column of the name"
             );
-            let stamp = STAMPS.iter().find(|(stamp, _)| stamp == name);
+            // A stage may write the hour as text.
+            let text = self.definition.stage.is_some() && kind_of(column) == Kind::String;
             ensure!(
-                stamp.is_none_or(|(_, kind)| column.required && kind_of(column) == *kind),
+                stamp.is_none_or(|(_, kind)| column.required && (text || kind_of(column) == *kind)),
                 "{name} is the build's to write: a required {stamp:?}"
             );
         }
@@ -124,6 +159,17 @@ impl<'a> Built<'a> {
                     .iter()
                     .all(|name| columns.get(name).is_some_and(|column| column.required)),
             "the key is its columns every row has, each once"
+        );
+        ensure!(
+            sort.iter().collect::<BTreeSet<_>>().len() == sort.len()
+                && sort.iter().all(|name| columns.contains_key(name)),
+            "the sort is its columns, each once"
+        );
+        ensure!(
+            !by_sido
+                || (key.first().is_some_and(|first| first == "pnu")
+                    && OF_THE_PLACE.iter().all(|name| columns.contains_key(*name))),
+            "a table built by 시도 is keyed by pnu first and has {OF_THE_PLACE:?}"
         );
         Ok(())
     }
@@ -145,10 +191,17 @@ impl<'a> Built<'a> {
         let Definition {
             title,
             key,
+            sort,
             rules,
             columns,
             ..
         } = self.definition;
+        let sort = if sort.is_empty() { key } else { sort };
+        // A table cut by 시도 is read by ranges of its key.
+        let distribution = match self.split {
+            Split::Sido => "Range",
+            Split::Whole | Split::Object => "Hash",
+        };
         let own = columns
             .iter()
             .map(|(name, column)| (name.as_str(), kind_of(column), column.required));
@@ -163,20 +216,26 @@ impl<'a> Built<'a> {
         }
         format!(
             "/// {title}.\npub const {constant}: LakehouseTableContract = built_table(\n    \
-             TableName::new({name:?}),\n    &{key:?},\n    &{rules:?},\n    &[\n{said}    ],\n);\n\n",
+             TableName::new({name:?}),\n    &{key:?},\n    &{sort:?},\n    \
+             LakehouseWriteDistribution::{distribution},\n    &{rules:?},\n    &[\n{said}    ],\n);\n\n",
             title = title.as_deref().unwrap_or_default(),
             constant = self.constant_name(),
             name = self.name(),
         )
     }
 
-    /// The name its lane's role goes by.
+    /// What its job, its command and its role go by.
+    fn called(&self) -> &str {
+        self.run.called.as_deref().unwrap_or(self.name)
+    }
+
+    /// [`Self::called`] as its command and its role write it.
     fn id(&self) -> String {
-        self.name.replace('_', "-")
+        self.called().replace('_', "-")
     }
 
     fn job(&self) -> String {
-        format!("gold_{}_versions_build", self.name)
+        format!("gold_{}_versions_build", self.called())
     }
 
     /// The publisher's command that builds it.
@@ -199,15 +258,18 @@ impl<'a> Built<'a> {
     /// Its build's constant.
     pub(crate) fn build_constant(&self) -> String {
         format!(
-            "    FolderBuild {{\n        table: {table:?},\n        job: {job:?},\n        folder: {folder:?},\n    }},\n",
+            "    FolderBuild {{\n        table: {table:?},\n        job: {job:?},\n        folder: {folder:?},\n        \
+             stage: {stage:?},\n    }},\n",
             table = self.name(),
             job = self.build(),
             folder = self.place,
+            stage = self.definition.stage,
         )
     }
 
     /// Its lane's job and its entry among the platform's lanes.
     pub(crate) fn lane(&self) -> (String, Value) {
+        let kept = self.run.keeps.then(|| format!("work/{}/", self.build()));
         let entry = json!({
             "role": format!("gold-{}-versions", self.id()),
             "command": "run-gold-versions",
@@ -217,24 +279,39 @@ impl<'a> Built<'a> {
             "secrets": [],
             "environment": {"BUILD": self.build()},
             "work_dirs": [],
+            "write_prefixes": Vec::from_iter(kept),
         });
         (self.job(), entry)
     }
 
     /// Of what the folder says (`said`), what its rows are made by: its lane's version counts this and no word more
     /// (`code_versions.py`). What a column means or the table is called makes no row, and a column's type is its contract's,
-    /// which the catalog moves the table to.
-    pub(crate) fn shapes(&self, said: &Value) -> Value {
+    /// which the catalog moves the table to. None of a folder whose stage makes them: its version is that Rust's.
+    pub(crate) fn shapes(&self, said: &Value) -> Option<Value> {
+        if self.definition.stage.is_some() {
+            return None;
+        }
         let mut shapes = json!({"table": self.name(), "sql": self.definition.sql});
         for field in ["key", "split", "reads"] {
             shapes[field] = said[field].clone();
         }
-        shapes
+        Some(shapes)
+    }
+
+    /// The file that makes its rows, by its path under the platform.
+    fn made_by(&self) -> String {
+        let sql = || format!("datasets/{}/{}", self.place, self.definition.sql);
+        self.definition.stage_file().unwrap_or_else(sql)
     }
 
     /// What the definitions and the grants need of its lane and the folder does not say.
     pub(crate) fn runs(&self) -> Value {
-        json!({"job": self.job(), "build": self.build(), "reads": self.behind_the_door()})
+        json!({
+            "job": self.job(),
+            "build": self.build(),
+            "reads": self.behind_the_door(),
+            "made_by": self.made_by(),
+        })
     }
 }
 
@@ -248,3 +325,6 @@ fn words(sql: &str) -> impl Iterator<Item = &str> {
         .filter_map(|line| line.split("--").next())
         .flat_map(|line| line.split(|letter: char| !letter.is_alphanumeric() && letter != '_'))
 }
+
+#[cfg(test)]
+mod tests;

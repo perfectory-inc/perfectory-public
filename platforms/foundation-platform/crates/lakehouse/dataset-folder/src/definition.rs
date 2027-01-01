@@ -28,6 +28,12 @@ pub struct Definition {
     pub key: Vec<String>,
     /// How the table is built.
     pub split: Option<Split>,
+    /// The publisher's Rust stage that makes the table in the SQL's stead, by its module's name less `_stage`
+    /// ([`Self::stage_file`]). Only of a table built from other tables.
+    pub stage: Option<String>,
+    /// The order of the rows within the table's files, where it is not the key's. Only of a table built from other tables.
+    #[serde(default)]
+    pub sort: Vec<String>,
     /// The table's columns by name, in its order; of a folder that names its table, those whose range it says.
     #[serde(default)]
     pub columns: IndexMap<String, Column>,
@@ -121,6 +127,10 @@ impl Definition {
              document by its title, file and value"
         );
         ensure!(
+            (read.stage.is_none() && read.sort.is_empty()) || (built && read.is_placed()),
+            "only a table named by its folder's place and built from others has a stage or a sort"
+        );
+        ensure!(
             section || built || read.is_placed() || read.every_read().next().is_none(),
             "a folder that only says what its table's columns mean reads nothing"
         );
@@ -195,6 +205,14 @@ impl Definition {
         }
     }
 
+    /// The file of its [`stage`](Self::stage), by its path under the platform.
+    #[must_use]
+    pub fn stage_file(&self) -> Option<String> {
+        let file =
+            |stage| format!("crates/publisher/foundation-publisher-silver/src/{stage}_stage.rs");
+        self.stage.as_ref().map(file)
+    }
+
     /// Its inputs and its steps'.
     pub fn every_read(&self) -> impl Iterator<Item = &Read> {
         let of_steps = self.steps.values().flat_map(|step| step.reads.values());
@@ -208,6 +226,9 @@ impl Definition {
 pub enum Split {
     /// Not cut: a table no PNU keys, built in one pass (`dataset_whole`).
     Whole,
+    /// By 시도: a table of the parcels, built and committed a 시도 at a time by a [`stage`](Definition::stage)
+    /// (`kind_versions_stage`).
+    Sido,
     /// By the Bronze object its rows are read from (`dataset_object`).
     Object,
 }
@@ -215,7 +236,8 @@ pub enum Split {
 /// One input: a table's current rows, or the lines of a Bronze object.
 ///
 /// Of a table, `columns` are those the SQL reads beside `pnu`, and the parcels are the served ones, by their `pnu` alone.
-/// Of an object, they are the fields of a line it reads.
+/// Of an object, they are the fields of a line it reads. A [`stage`](Definition::stage) says in Rust which it reads, and its
+/// folder names the tables alone.
 ///
 /// A section's SQL reads `place_id` in `pnu`'s stead, and a table whose key is the lot gives a place the rows of one
 /// number. An input that names `pnu` among its columns gives those of every number the place has held,
@@ -324,6 +346,12 @@ pub struct Run {
     /// The task a table built from other tables is made on, where it is not [`Self::SIZE`]: a class of
     /// `config/aws-platform.contract.json` `collect.size_classes`.
     pub size: Option<String>,
+    /// What its job, its command and its role go by, where it is not the table's name: a job's name is kept, for its
+    /// history is under it.
+    pub called: Option<String>,
+    /// Whether a run keeps what it read in the work store, and one started again on the same inputs takes it from there.
+    #[serde(default)]
+    pub keeps: bool,
 }
 
 impl Run {

@@ -104,11 +104,13 @@ impl<'a> Table<'a> {
             member,
         };
         ensure!(
-            definition
-                .run
-                .as_ref()
-                .is_none_or(|run| run.changes_within_hours.is_some() && run.size.is_none()),
-            "its lane says within how many hours its source changes, and no size"
+            definition.run.as_ref().is_none_or(|run| {
+                run.changes_within_hours.is_some()
+                    && run.size.is_none()
+                    && run.called.is_none()
+                    && !run.keeps
+            }),
+            "its lane says within how many hours its source changes, and nothing else"
         );
         table.says_every_cell()?;
         table.is_keyed_by_its_columns()?;

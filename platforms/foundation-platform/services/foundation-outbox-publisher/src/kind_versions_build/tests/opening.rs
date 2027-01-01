@@ -163,6 +163,37 @@ async fn every_lane_opens_only_the_tables_its_job_names() -> anyhow::Result<()> 
     Ok(())
 }
 
+/// What a folder says of its lane is what the lane does: the tables it names draw its edges, which grant it its reads and
+/// start it, and a stage reads what its Rust says.
+#[test]
+fn a_folder_names_the_tables_its_build_reads_and_how_it_is_cut() -> anyhow::Result<()> {
+    let folders = read("config/dataset-folders.v1.json")?["folders"].clone();
+    for build in lakehouse_domain::FOLDER_BUILDS {
+        let kind = named(build.job).context(build.job)?;
+        let folder = &folders[build.folder];
+        let reads = folder["definition"]["reads"].as_object();
+        let tables = reads.into_iter().flatten().map(|(_, read)| &read["table"]);
+        let behind = folder["lane"]["reads"].as_array();
+        let said: BTreeSet<&str> = tables
+            .chain(behind.into_iter().flatten())
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(
+            BTreeSet::from_iter(kind.inputs()?),
+            said,
+            "{}",
+            build.folder
+        );
+        assert_eq!(
+            kind.sido_stage().is_some(),
+            folder["definition"]["split"] == "sido",
+            "{}",
+            build.folder
+        );
+    }
+    Ok(())
+}
+
 /// The sales' sections are built before anything was ever closed. Once something was, a run that finds no closing fails
 /// rather than show every closed sale again, and any other input that holds no row is waited for.
 #[tokio::test]

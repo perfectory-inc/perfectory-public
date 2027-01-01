@@ -30,7 +30,7 @@ pub struct FolderLane {
     pub source_document: &'static str,
 }
 
-/// The build of a folder whose SQL makes its table from other tables, in one pass.
+/// The build of a folder that makes its table from other tables.
 #[derive(Debug)]
 pub struct FolderBuild {
     /// The table.
@@ -39,6 +39,8 @@ pub struct FolderBuild {
     pub job: &'static str,
     /// The folder under `datasets/`.
     pub folder: &'static str,
+    /// The publisher's stage that makes the table, none where the folder's SQL does.
+    pub stage: Option<&'static str>,
 }
 
 /// The folder's lane that `export` runs, if any.
@@ -97,12 +99,14 @@ const fn is_pnu(name: &str) -> bool {
     matches!(name.as_bytes(), b"pnu")
 }
 
-/// What one current row is of a Gold built from other tables in one pass. The table that keeps its versions is made from
-/// it ([`crate::gold_versions_table`]); it has no partition, for a build commits it whole.
+/// What one current row is of a Gold built from other tables. The table that keeps its versions is made from it, its
+/// partition too ([`crate::gold_versions_table`]): the 시도 of one keyed by the parcel, and none of one a build commits whole.
 #[must_use]
 pub const fn built_table(
     table_name: crate::TableName,
     key: &'static [&'static str],
+    sort_order: &'static [&'static str],
+    write_distribution: LakehouseWriteDistribution,
     rules: &'static [&'static str],
     columns: &'static [LakehouseColumn],
 ) -> LakehouseTableContract {
@@ -117,8 +121,8 @@ pub const fn built_table(
         },
         columns,
         partition_spec: &[],
-        sort_order: key,
-        write_distribution: LakehouseWriteDistribution::Hash,
+        sort_order,
+        write_distribution,
         quality_gates: rules,
         load: LakehouseLoadUnit::Derived,
     }

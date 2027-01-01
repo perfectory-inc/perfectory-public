@@ -62,31 +62,32 @@ pub(crate) const FACTORY_INDUSTRY_BUILD: KindBuild = KindBuild {
     partitioning: Partitioning::Folder("national/factory-industries"),
 };
 
-/// The parcels' marker points, worked out of the served parcel boundaries' rows. It is a table and
-/// a lane of its own, so building it writes nothing the boundaries' readers follow.
-pub(crate) const PARCEL_MARKER_BUILD: KindBuild = KindBuild {
-    table: parcel_marker_stage::TABLE.as_str(),
-    job: "build-parcel-marker-versions",
-    partitioning: Partitioning::Sido(&parcel_marker_stage::PARCEL_MARKERS),
-};
-
 /// The lanes written here.
-const KIND_BUILDS: [&KindBuild; 7] = [
+const KIND_BUILDS: [&KindBuild; 6] = [
     &REAL_TRANSACTION_BUILD,
     &BOUNDARY_SERVED_BUILD,
     &COMPLEX_CATALOG_BUILD,
     &ADMINISTRATIVE_BOUNDARY_BUILD,
     &COMPLEX_BOUNDARY_BUILD,
     &FACTORY_INDUSTRY_BUILD,
-    &PARCEL_MARKER_BUILD,
 ];
 
-/// The lanes the dataset folders make: a folder whose SQL builds its table from other tables is one.
+/// The stages the dataset folders name, each by its module's name less `_stage` (`dataset.yaml` `stage`).
+const STAGES: [(&str, Partitioning); 1] = [(
+    "parcel_marker",
+    Partitioning::Sido(&parcel_marker_stage::PARCEL_MARKERS),
+)];
+
+/// The lanes the dataset folders make: a folder that builds its table from other tables is one, by its SQL or by a stage.
+/// One whose stage is not listed above is refused as a folder when it is opened.
 static OF_FOLDERS: LazyLock<Vec<KindBuild>> = LazyLock::new(|| {
     let of = |build: &lakehouse_domain::FolderBuild| KindBuild {
         table: build.table,
         job: build.job,
-        partitioning: Partitioning::Folder(build.folder),
+        partitioning: STAGES
+            .into_iter()
+            .find(|(stage, _)| build.stage == Some(*stage))
+            .map_or(Partitioning::Folder(build.folder), |(_, by)| by),
     };
     lakehouse_domain::FOLDER_BUILDS.iter().map(of).collect()
 });

@@ -1,6 +1,77 @@
 {
   "$comment": "Written from datasets/*/*/dataset.yaml by crates/lakehouse/dataset-folder; never edit. `lanes` are entries of config/aws-platform.contract.json collect.lanes.",
   "folders": {
+    "gold/parcel_marker": {
+      "definition": {
+        "absent": [
+          {
+            "table": "gold.parcel_boundary",
+            "what": "필지의 모양. 여기에는 점만 있다"
+          },
+          {
+            "table": "gold.place_id_registry",
+            "what": "경계를 아직 받지 못한 장소. 점이 빈 줄이 아니라 줄이 없다"
+          }
+        ],
+        "columns": {
+          "marker_lat": {
+            "meaning": "점의 위도(WGS84). 경도와 같이 읽는다",
+            "type": "double",
+            "unit": "도"
+          },
+          "marker_lon": {
+            "meaning": "점의 경도(WGS84). 모양이 빈 필지는 비어 있다",
+            "type": "double",
+            "unit": "도"
+          },
+          "place_id": {},
+          "place_unit": {},
+          "pnu": {
+            "required": true
+          },
+          "published_at_utc": {
+            "required": true
+          },
+          "source_snapshot_id": {
+            "required": true
+          }
+        },
+        "key": [
+          "pnu"
+        ],
+        "reads": {
+          "boundaries": {
+            "table": "gold.parcel_boundary"
+          }
+        },
+        "row": "장소 하나가 지도에 표시될 점. 점은 필지 안에 들어가는 가장 큰 원의 중심이라 굽거나 뚫린 필지에서도 필지 안이다",
+        "rules": [
+          "one row per pnu",
+          "pnu matches the cadastral grammar",
+          "the point lies inside the parcel's boundary"
+        ],
+        "run": {
+          "size": "xlarge"
+        },
+        "split": "sido",
+        "stage": "parcel_marker",
+        "title": "필지 마커 점"
+      },
+      "files": [
+        "crates/publisher/foundation-publisher-silver/src/parcel_marker_stage.rs"
+      ],
+      "lane": {
+        "build": "build-parcel-marker-versions",
+        "job": "gold_parcel_marker_versions_build",
+        "made_by": "crates/publisher/foundation-publisher-silver/src/parcel_marker_stage.rs",
+        "reads": [
+          "gold.place_id_registry",
+          "gold.place_number",
+          "silver.legal_dong_code_current"
+        ]
+      },
+      "table": "gold.parcel_marker"
+    },
     "gold/search_name": {
       "build": {
         "key": [
@@ -233,6 +304,7 @@
       "lane": {
         "build": "build-search-name-versions",
         "job": "gold_search_name_versions_build",
+        "made_by": "datasets/gold/search_name/document.sql",
         "reads": [
           "gold.place_id_registry",
           "gold.place_number"
@@ -8943,6 +9015,19 @@
     }
   },
   "lanes": {
+    "gold_parcel_marker_versions_build": {
+      "command": "run-gold-versions",
+      "environment": {
+        "BUILD": "build-parcel-marker-versions"
+      },
+      "handover": "none",
+      "role": "gold-parcel-marker-versions",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [],
+      "write_prefixes": []
+    },
     "gold_search_name_versions_build": {
       "command": "run-gold-versions",
       "environment": {
@@ -8953,7 +9038,8 @@
       "secrets": [],
       "size": "medium",
       "state": "table",
-      "work_dirs": []
+      "work_dirs": [],
+      "write_prefixes": []
     },
     "silver_refresh_building_permit_parking": {
       "command": "run-silver-refresh",

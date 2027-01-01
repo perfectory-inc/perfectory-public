@@ -81,6 +81,7 @@ pub(crate) struct KindBuild {
 }
 
 /// How a lane's table is cut into the parts that carry state.
+#[derive(Clone, Copy)]
 pub(crate) enum Partitioning {
     /// One partition, built whole as the dataset folder of this path under `datasets/` says.
     Folder(&'static str),

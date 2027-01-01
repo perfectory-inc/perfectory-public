@@ -11,7 +11,7 @@ binary whose crate graph is the whole workspace, so a digest of that graph chang
 
 - its ENTRY: the Rust modules its command resolves to, with their child modules and the files they include_str!. A
   lane that names a build in its BUILD setting (run-gold-versions) resolves to the build's stage in the build
-  registry (kind_versions_build/kinds.rs: the KindBuild whose job is the build, its stage's module); a build the
+  registry (kind_versions_build/kinds.rs: the KindBuild whose job is the build, or the stage its folder names); a build the
   registry gives a dataset folder has that folder's dataset.yaml and SQL files for its entry, with the ranges its
   tables' folders give the columns it reads, and no Rust, as has a lane that loads folders from Bronze
   (dataset_object_load.rs) and one that makes the sections of a document (contract `sections`), each of them with a
@@ -315,9 +315,13 @@ DEFINITION = re.compile(r'\b(?:const|static)\s+([A-Za-z_][A-Za-z0-9_]*)\s*:')
 
 @functools.cache
 def _kind_stages(platform: pathlib.Path) -> dict[str, str]:
-    """{build command: the name of its stage} from the build registry's KindBuild literals."""
+    """{build command: the name of its stage} from the build registry: its KindBuild literals, and the stages its folders
+    name."""
     text = _code(platform, KIND_REGISTRY)
-    return dict(re.findall(r'\bjob:\s*"([^"]+)"[^}&]*&\s*([A-Za-z_][A-Za-z0-9_:]*)', text))
+    stages = dict(re.findall(r'\(\s*"([a-z0-9_]+)",\s*Partitioning::\w+\(\s*&\s*([A-Za-z_][A-Za-z0-9_:]*)', text))
+    return dict(re.findall(r'\bjob:\s*"([^"]+)"[^}&]*&\s*([A-Za-z_][A-Za-z0-9_:]*)', text)) | {
+        folder["lane"]["build"]: stages[stage] for folder in _said(platform)["folders"].values()
+        if (stage := folder["definition"].get("stage"))}
 
 
 @functools.cache
@@ -350,11 +354,11 @@ def _defining_module(platform: pathlib.Path, name: str) -> tuple | None:
 @functools.cache
 def _kind_folders(platform: pathlib.Path) -> dict[str, str]:
     """{build command: the path under datasets/ of the folder it is built from}, from the same registry and from the
-    folders that are lanes themselves."""
+    folders that are lanes themselves; none of a folder that names a stage (_kind_stages)."""
     registered = dict(re.findall(r'\bjob:\s*"([^"]+)"[^}]*?\bPartitioning::Folder\(\s*"([^"]+)"\s*\)',
                                  _code(platform, KIND_REGISTRY), flags=re.S))
     return registered | {folder["lane"]["build"]: place for place, folder in _said(platform)["folders"].items()
-                         if "build" in folder.get("lane", {})}
+                         if "build" in folder.get("lane", {}) and "stage" not in folder["definition"]}
 
 
 @functools.cache
