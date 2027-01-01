@@ -180,8 +180,7 @@
       "businessImpact": "A build that lost a region of a section (every parcel still has its row, so the row bound sees nothing) is refused, and the served Gold stays.",
       "implementation": {
         "evaluatedBy": [
-          "platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_versions_commit.rs",
-          "platforms/foundation-platform/services/foundation-outbox-publisher/src/land_sections_sync.rs"
+          "platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_versions_commit.rs"
         ],
         "tables": [
           "gold.parcel_real_transaction"
