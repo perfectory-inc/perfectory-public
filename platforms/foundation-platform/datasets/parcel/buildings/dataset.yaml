@@ -172,6 +172,11 @@ value:
           description: 건물마다의 연면적을 더한 것과 다르다. 부속건축물의 넓이는 주건축물의 것에 들어 있다.
           type: [number, "null"]
           x-unit: ㎡
+        floor_area_source:
+          title: 연면적의 출처
+          description: 총괄표제부가 적은 합계(site_register)인지, 주건축물마다의 표제부를 더한 값(main_buildings)인지.
+          type: [string, "null"]
+          enum: [site_register, main_buildings, null]
         parking_count: {title: 주차 수, type: [integer, "null"], x-unit: 대}
         building_coverage_ratio: {title: 건폐율, type: [number, "null"], x-unit: "%"}
         floor_area_ratio: {title: 용적률, type: [number, "null"], x-unit: "%"}
