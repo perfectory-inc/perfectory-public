@@ -12,7 +12,7 @@ const CODES: &str = "title: t\nrow: r\nabsent: []\ncovers: {since: s, file: day,
     {bronze: vworldkr__c, member: CODES.csv}\ncolumns:\n  code: {from: CODE, meaning: m, required: true}\nrun: \
     {compared_by: 0}\n";
 /// A table of a building file.
-const BUILDING: &str = "title: t\nrow: r\nabsent: []\ncovers: {since: s, file: month, every: e}\nkey: [mgmt_key]\nstamps: \
+const BUILDING: &str = "title: t\nrow: r\nabsent: []\ncovers: {since: s, file: whole, every: e}\nkey: [mgmt_key]\nstamps: \
     hub_release\nreads:\n  file: {bronze: hubgokr__a, member: a.txt}\ncolumns:\n  mgmt_key: {from: 0, meaning: m}\n  \
     sigungu_cd: {from: 1, meaning: m}\n  bjdong_cd: {from: 2, meaning: m}\n  san_gubun: {from: 3, meaning: m}\n  bonbeon: \
     {from: 4, meaning: m}\n  bubeon: {from: 5, meaning: m}\nrun: {changes_within_hours: 9}\n";
@@ -156,6 +156,7 @@ fn a_folder_that_says_what_no_such_file_has_is_refused() {
         ),
     ] {
         assert!(of.contains(said), "{said}");
+        assert!(made(of).is_ok(), "{of}");
         assert!(made(&of.replace(said, instead)).is_err(), "{instead}");
     }
 }
