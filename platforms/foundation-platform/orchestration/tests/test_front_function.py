@@ -46,6 +46,14 @@ class TheFrontFunction(unittest.TestCase):
         self.assertIn("aws_cloudfront_function.front[each.key].arn", text)
         self.assertIn('ordered_cache_behavior.value.cache == "balanced" ? [aws_cloudfront_function.front["${each.key}-balanced"].arn]', text)
 
+    def test_a_web_behind_the_load_balancer_gets_its_visitors_whole_request(self) -> None:
+        """Its cookies and the Host its certificate and rule are for; and no list of headers, which Next adds to."""
+        rest = json.dumps(body("aws_cloudfront_distribution.front", CDN)["default_cache_behavior"]).replace('\\"', '"')
+        self.assertIn('contains(local.balanced_whole, each.key) ? "load-balancer" : each.value.default_door', rest)
+        self.assertIn("contains(local.balanced_whole, each.key) ? data.aws_cloudfront_origin_request_policy.all_viewer.id :", rest)
+        self.assertEqual(body("data.aws_cloudfront_origin_request_policy.all_viewer", CDN)["name"], "Managed-AllViewerAndCloudFrontHeaders-2022-06")
+        self.assertIn("if !contains(local.balanced_whole, name)", stack(CDN)["locals"]["front_functions"])
+
     def test_it_closes_what_the_web_passes_on_where_the_web_passes_it_on(self) -> None:
         self.assertEqual(FRONTS["fronts"]["gongzzang"]["relay"], named(ROOT / "packages" / "platform" / "browser.ts", r'RELAY_BASE = "([^"]+)"'))
 

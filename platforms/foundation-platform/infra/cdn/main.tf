@@ -91,18 +91,12 @@ locals {
   # The budget tells the platform's alarm topic, which AWS Chatbot carries to Slack;
   # the topic lets budgets.amazonaws.com publish for this account (infra/aws).
   alarm_topic = "arn:aws:sns:${local.platform.region}:${local.platform.account.id}:${local.platform.alarms.topic}"
-  # The members' applications' public hostnames: the host of each one's first redirect URI, as infra/identity-edge and
-  # infra/aws read the product's.
-  application_hostnames = {
-    for app in jsondecode(file("${path.module}/../../../identity-platform/config/member-applications.v1.json")).applications :
-    app.name => regex("^https://([^/]+)/", app.redirect_uris[0])[0]
-  }
   # Each front: one distribution on its public hostname, in its zone (the contract's, or for a
   # product's front its hostname's).
   fronts = {
     for name, front in local.contract.fronts : name => {
-      public_hostname = try(front.public_hostname, local.application_hostnames[front.application])
-      zone            = try(regex("[^.]+\\.[^.]+$", local.application_hostnames[front.application]), local.contract.zone)
+      public_hostname = module.doors.fronts[name].public_hostname
+      zone            = can(front.application) ? regex("[^.]+\\.[^.]+$", module.doors.fronts[name].public_hostname) : local.contract.zone
       default_door    = front.default_door
       http            = try(front.http, "redirect-to-https")
     }
@@ -123,6 +117,8 @@ locals {
   kept_static_fronts = { gongzzang = local.kept_static }
   # The balanced services' paths (../doors reads them from the public documents), which go to the load balancer.
   balanced = [for name in local.contract.load_balancer.services : module.doors.services[name]]
+  # The fronts of which the load balancer answers every path no behaviour names: a product's whose web is balanced.
+  balanced_whole = toset([for service in local.balanced : service.front if contains(service.paths, "/*")])
   # Every front's path behaviours, in order: the photo paths of a photo host first (CloudFront takes the first
   # behaviour that matches, and /media/* would match a listing photo's sizes), then each door's paths.
   # The public files and their sizes, which may be closed (contract cache.media_ttl_seconds).
@@ -141,7 +137,7 @@ locals {
       ] if door.front == name]),
       flatten([for service in local.balanced : [
         for path in service.paths : { path = path, origin = "load-balancer", cache = "balanced" }
-      ] if service.front == name]),
+      ] if service.front == name && !contains(local.balanced_whole, name)]),
     )
   }
   # The queries a fronted gateway accepts (r2-connections request_path.accepted_queries, e.g. the building lane's
@@ -161,7 +157,7 @@ locals {
   # {a function: its front, and the headers it hands on}: each front's own, and one for its paths that go to our services.
   front_functions = merge(
     { for name in keys(local.fronts) : name => { front = name, headers = [] } },
-    { for name in distinct([for service in local.balanced : service.front]) : "${name}-balanced" => { front = name, headers = local.service_headers } },
+    { for name in distinct([for service in local.balanced : service.front]) : "${name}-balanced" => { front = name, headers = local.service_headers } if !contains(local.balanced_whole, name) },
   )
   service_headers = [for name in concat(local.contract.load_balancer.headers, [local.r2.visitor_rate_limit.viewer_address_header, local.api_keys.header, local.api_keys.id_header]) : lower(name)]
   front_source    = file("${path.module}/front.js")
@@ -333,6 +329,12 @@ data "aws_cloudfront_origin_request_policy" "all_viewer_except_host" {
   name = "Managed-AllViewerExceptHostHeader"
 }
 
+# A web's whole request: its cookies, the Host the load balancer's certificate and rule are for, and the visitor's address
+# as CloudFront writes it.
+data "aws_cloudfront_origin_request_policy" "all_viewer" {
+  name = "Managed-AllViewerAndCloudFrontHeaders-2022-06"
+}
+
 # Every header that front.js, which runs first, left: the named ones, more than the ten a policy may name. The visitor's
 # address is CloudFront's own.
 resource "aws_cloudfront_origin_request_policy" "service" {
@@ -492,7 +494,7 @@ resource "aws_cloudfront_distribution" "front" {
       vpc_origin_config {
         vpc_origin_id            = origin.value
         origin_keepalive_timeout = local.contract.origin.keepalive_timeout_seconds
-        origin_read_timeout      = local.contract.load_balancer.read_timeout_seconds
+        origin_read_timeout      = module.doors.fronts[each.key].waits
       }
     }
   }
@@ -525,15 +527,17 @@ resource "aws_cloudfront_distribution" "front" {
     }
   }
 
-  # The default door answers every path no behaviour names (the API edge answers 404 to an unknown one).
+  # The default door answers every path no behaviour names (the API edge answers 404 to an unknown one), or the load
+  # balancer where a web stands behind it. A static file the store has not is asked of the door still: that way carries
+  # no Host, which the store's signature is without and the load balancer's certificate needs.
   default_cache_behavior {
-    target_origin_id           = each.value.default_door
+    target_origin_id           = contains(local.balanced_whole, each.key) ? "load-balancer" : each.value.default_door
     viewer_protocol_policy     = each.value.http
     compress                   = true
     allowed_methods            = local.doors[each.value.default_door].caching == "origin" ? ["GET", "HEAD", "OPTIONS"] : local.every_method
     cached_methods             = local.doors[each.value.default_door].caching == "origin" ? ["GET", "HEAD", "OPTIONS"] : ["GET", "HEAD"]
     cache_policy_id            = local.doors[each.value.default_door].caching == "origin" ? aws_cloudfront_cache_policy.kept["origin"].id : data.aws_cloudfront_cache_policy.disabled.id
-    origin_request_policy_id   = local.doors[each.value.default_door].caching == "origin" ? aws_cloudfront_origin_request_policy.visitor.id : data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id
+    origin_request_policy_id   = contains(local.balanced_whole, each.key) ? data.aws_cloudfront_origin_request_policy.all_viewer.id : local.doors[each.value.default_door].caching == "origin" ? aws_cloudfront_origin_request_policy.visitor.id : data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id
     response_headers_policy_id = aws_cloudfront_response_headers_policy.timing.id
     function_association {
       event_type   = "viewer-request"
@@ -592,6 +596,10 @@ resource "aws_cloudfront_distribution" "front" {
     precondition {
       condition     = alltrue([for door in local.doors : door.origin_hostname != each.value.public_hostname])
       error_message = "A door's origin is the front's own hostname: CloudFront would ask itself."
+    }
+    precondition {
+      condition     = !contains(local.balanced_whole, each.key) || local.doors[each.value.default_door].caching == "pass-through"
+      error_message = "A web behind the load balancer answers each visitor for themselves: nothing of its default door is cached."
     }
     precondition {
       condition     = local.doors[each.value.default_door].front == each.key && length(local.doors[each.value.default_door].paths) == 0
