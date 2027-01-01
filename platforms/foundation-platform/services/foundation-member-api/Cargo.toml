@@ -45,7 +45,7 @@ catalog-application = { workspace = true }
 catalog-domain = { workspace = true }
 foundation-identity-token = { workspace = true }
 foundation-media-originals = { workspace = true }
-foundation-shared-kernel = { workspace = true }
+foundation-shared-kernel = { workspace = true, features = ["sqlx"] }
 outbound-http-infrastructure = { workspace = true }
 foundation-workspace-hack.workspace = true
 
