@@ -47,3 +47,8 @@ reason = "orjson: PYSEC-2026-4403 과 같은 까닭이고 같은 날 지운다."
 id = "PYSEC-2026-4406"
 effectiveUntil = 2027-01-31
 reason = "orjson: PYSEC-2026-4403 과 같은 까닭이고 같은 날 지운다."
+
+[[IgnoredVulns]]
+id = "GHSA-jx7g-767m-86hp"
+effectiveUntil = 2027-02-02
+reason = "thrift: 받은 글을 읽을 때 메모리를 한없이 잡을 수 있다. 고친 0.24.0 은 못 쓴다: iceberg 0.11.0(2027-01-01 최신)의 parquet 58.4.2 가 ^0.23 으로 끌어온다(parquet 은 59 에서 thrift 를 뺐다). parquet 58 은 파일을 제 해석기로 읽고 thrift 의 읽는 부품은 제 시험과 parquet-layout 프로그램만 부르며, 우리는 둘 다 짓지 않는다. iceberg 가 parquet 59 이상으로 오르면 paste 와 함께 닫는다."
