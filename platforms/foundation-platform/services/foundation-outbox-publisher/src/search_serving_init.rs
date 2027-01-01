@@ -27,8 +27,9 @@ use hmac::{Hmac, Mac as _};
 use serde_json::{json, Value};
 use sha2::Sha256;
 
-use crate::search_name_index_sync::{
-    index_contract, run_scope, serving_store, CopyAbout, NamesAbout, ENGINE_IMAGE_ENV, KEY_ENV,
+use crate::{
+    search_index_contract::{index_contract, serving_store},
+    search_name_index_sync::{run_scope, CopyAbout, NamesAbout, ENGINE_IMAGE_ENV, KEY_ENV},
 };
 
 /// The volume the service reads.
