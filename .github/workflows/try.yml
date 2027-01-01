@@ -1,0 +1,40 @@
+# One crate's tests and lints, for a quick look while it is written. This branch is not landed.
+name: try
+on:
+  push:
+    branches: [w/t1-serving-files-try]
+permissions:
+  contents: read
+concurrency:
+  group: try-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+    working-directory: platforms/foundation-platform
+env:
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [foundation-try]
+        step: [test, clippy]
+    name: ${{ matrix.package }}-${{ matrix.step }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - run: sed -i 's|^    "crates/technical/foundation-serving-files",$|&\n    "services/foundation-try",|' Cargo.toml
+      - run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
+      - if: matrix.step == 'test'
+        run: cargo test -p ${{ matrix.package }} --no-fail-fast -- --show-output
+      - if: matrix.step == 'clippy'
+        run: cargo clippy -p ${{ matrix.package }} --lib --tests -- -D warnings
+      - if: matrix.step == 'mutate'
+        run: python3 try/mutate.py try/mutations.json ${{ matrix.package }}
+      - if: matrix.step == 'measure'
+        run: bash try/measure.sh

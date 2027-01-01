@@ -21,7 +21,8 @@ use foundation_outbox::object_storage::{R2ObjectStorage, WorkStoreSettings};
 use foundation_outbox::PublishError;
 pub use foundation_serving_files::datasets::{
     COMPLEX, COMPLEX_EDGE, FACILITY, FACTORY_POINTS, FACTORY_REGION, HIGHWAY_ACCESS, OTHER_CODE,
-    PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, REGION, REGION_MOVE, STORE, UNIT, UNIT_PRICE,
+    PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, REGION, REGION_MOVE, ROAD_ADDRESS, STORE, UNIT,
+    UNIT_PRICE,
 };
 use foundation_serving_files::read::{Files, Keys, Served, Store};
 use foundation_serving_files::shape::{file_key, texts, Edition, Fact, List, Name};
@@ -60,6 +61,7 @@ pub const DATASETS: &[&str] = &[
     STORE,
     FACTORY_REGION,
     FACTORY_POINTS,
+    ROAD_ADDRESS,
 ];
 
 /// How often the edition and the closed list are looked at.
@@ -288,7 +290,7 @@ impl Serving {
 }
 
 /// One edition and one closed list. No answer is made of two.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Reading {
     files: Arc<Files<Bucket>>,
     open: Arc<Open>,

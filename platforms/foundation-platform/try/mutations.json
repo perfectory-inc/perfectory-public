@@ -1,0 +1,458 @@
+[
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/shape.rs",
+  "old": "let (whole, more) = (bits / 8, bits % 8);",
+  "new": "let (whole, more) = (bits.div_ceil(8), 0);",
+  "test": "a_key_that_comes",
+  "why": "a large town cut by whole characters"
+ },
+ {
+  "package": "foundation-http-validators",
+  "file": "crates/technical/foundation-http-validators/src/lib.rs",
+  "old": "        .entry(header::CACHE_CONTROL)\n        .or_insert(HeaderValue::from_static(\"no-cache\"));",
+  "new": "        .insert(header::CACHE_CONTROL, HeaderValue::from_static(\"no-cache\"));",
+  "test": "an_answer_that_says",
+  "why": "the handler's rule overwritten"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/parcel/route.rs",
+  "old": "reading.open().regions.registered(dong)",
+  "new": "reading.open().regions.registered(lot)",
+  "test": "a_parcel_is_answered_by",
+  "why": "no other code of the 동 is tried"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/parcel/route.rs",
+  "old": "Ok(found.pop_first().filter(|_| found.is_empty()))",
+  "new": "Ok(found.pop_first())",
+  "test": "what_names_no_parcel",
+  "why": "one of two parcels taken for a number of both"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/parcel/route.rs",
+  "old": "        instead_of: ended.as_ref(),",
+  "new": "        instead_of: ended.as_ref().filter(|_| false),",
+  "test": "one_that_ended",
+  "why": "the parcel there now answered in silence"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/parcel/route.rs",
+  "old": "    if matches!(place.status, Standing::Ended) {\n        return Ok(None);\n    }\n    let facts",
+  "new": "    let facts",
+  "test": "the_units_of",
+  "why": "units of a parcel that ended"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/routes.rs",
+  "old": "        (name, reading.open().named.clone()),",
+  "new": "        (name, HeaderValue::from_static(\"first\")),",
+  "test": "an_answer_keeps_its_tag",
+  "why": "the header does not follow the edition"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/parcel.rs",
+  "old": "closed.holds(name, self.id, left_out)",
+  "new": "closed.holds(name, self.id, left_out.max(i64::MAX))",
+  "test": "a_closed_section",
+  "why": "a step back to an older edition opens what was closed"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/edition.rs",
+  "old": "        [(header::CACHE_CONTROL, \"private, max-age=60\")],",
+  "new": "        [(header::CACHE_CONTROL, \"no-cache\")],",
+  "test": "the_edition_tells",
+  "why": "the edition asked for again with every parcel"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/serving.rs",
+  "old": "        let open = open.or_else(|| held.map(|held| held.open));",
+  "new": "        let open = open.or_else(|| held.map(|held| held.open)).filter(|_| self.closed_key.is_empty());",
+  "test": "serving::",
+  "why": "nothing is ever answered"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/routes.rs",
+  "old": "    within_limits(routes)\n",
+  "new": "    let _: fn(Router) -> Router = within_limits;\n    routes\n",
+  "test": "nothing_is_answered_before",
+  "why": "the routes without the limits"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/routes.rs",
+  "old": "        (header::CACHE_CONTROL, KEPT),\n",
+  "new": "        (HeaderName::from_static(\"x-kept\"), KEPT),\n",
+  "test": "a_parcel_is_answered_by",
+  "why": "a cache on the way may keep a parcel's answer"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/parcel/route.rs",
+  "old": "Keys::One(format!(\"{key}{register_pk}\"))",
+  "new": "Keys::Under(format!(\"{key}{register_pk}\"))",
+  "test": "the_unit_prices_on",
+  "why": "the prices of a building whose number begins the same"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/parcel/route.rs",
+  "old": "|| Keys::Under(key.clone())",
+  "new": "|| Keys::All",
+  "test": "the_unit_prices_on",
+  "why": "the prices on every parcel"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/complexes/route.rs",
+  "old": ".json(COMPLEX, &complex_id, \"document\")",
+  "new": ".json(COMPLEX, &complex_id, \"summary\")",
+  "test": "the_complexes_are",
+  "why": "a complex told as its line in the list"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/regions.rs",
+  "old": "region.full_name == region.name && !self.in_force.contains_key(&sido)",
+  "new": "!self.in_force.contains_key(&sido)",
+  "test": "a_single_tier_city",
+  "why": "a gap in the names listed as a 시도"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/regions.rs",
+  "old": "Some(now) => Some(level.prefix_of(now.as_ref()?)),",
+  "new": "Some(_) => None,",
+  "test": "regions_list_children",
+  "why": "a renumbered parent is not followed"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/regions.rs",
+  "old": ".filter(|codes| codes.len() == 1);",
+  "new": ";",
+  "test": "a_code_answers",
+  "why": "one of two former codes taken for the region's"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/serving.rs",
+  "old": "T::OF.iter().all(same)",
+  "new": "T::OF.iter().any(same)",
+  "test": "an_edition_in_which_one",
+  "why": "a table kept past its change"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/serving.rs",
+  "old": "T::OF.iter().all(same)",
+  "new": "T::OF.iter().all(same) && T::OF.is_empty()",
+  "test": "an_edition_in_which_one",
+  "why": "every small table read again with each edition"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/regions.rs",
+  "old": "region.full_name == region.name && !self.in_force.contains_key(&sido)",
+  "new": "region.full_name == region.name && !sido.is_empty()",
+  "test": "a_single_tier_city",
+  "why": "a 시군구 named alone listed beside its own 시도"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/nearby.rs",
+  "old": "if squared <= *reach {",
+  "new": "if squared <= farthest * farthest {",
+  "test": "what_is_near_a_parcel",
+  "why": "every reach counts the farthest's stores"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/nearby.rs",
+  "old": "partition_point(|point| point.lon < lon - wide)",
+  "new": "partition_point(|point| point.lon < lon)",
+  "test": "what_is_near_a_parcel",
+  "why": "the stores to the west left out"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/nearby.rs",
+  "old": "band.south <= lat + tall && band.north",
+  "new": "band.south <= lat && band.north",
+  "test": "what_is_near_a_parcel",
+  "why": "the bands to the north left out"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/nearby.rs",
+  "old": ".then_with(|| one.row_key.cmp(&other.row_key))",
+  "new": "",
+  "test": "what_is_near_a_parcel",
+  "why": "two at one distance told apart by nothing"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/nearby.rs",
+  "old": "[lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin()]",
+  "new": "[lon, lat, 0.0]",
+  "test": "what_is_near_a_parcel",
+  "why": "the nearest in degrees, not in metres"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/nearby.rs",
+  "old": "let sigungu = pnu.get(..5)",
+  "new": "let sigungu = pnu.get(5..10)",
+  "test": "what_is_near_a_parcel",
+  "why": "the access points of nowhere"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/nearby.rs",
+  "old": "if points.total <= RECORD_BOUND {",
+  "new": "if points.total <= RECORD_BOUND + 1 {",
+  "test": "what_is_near_a_parcel",
+  "why": "one access point too many"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/nearby.rs",
+  "old": "is_sorted_by(|west, east| west.lon <= east.lon)",
+  "new": "is_sorted_by(|west, east| west.lon <= east.lon + 1.0)",
+  "test": "stores_out_of_their_order",
+  "why": "stores in any order are answered from"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/nearby.rs",
+  "old": "located: here.is_some(),",
+  "new": "located: true,",
+  "test": "a_parcel_whose_point",
+  "why": "an unknown point told as one with nothing near"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/parcel/route.rs",
+  "old": "    if matches!(place.status, Standing::Ended) {\n        return Ok(None);\n    }\n    let point",
+  "new": "    let point",
+  "test": "a_parcel_whose_point",
+  "why": "what is near a parcel that ended"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/industries.rs",
+  "old": "                code == NO_REGION\n",
+  "new": "                false\n",
+  "test": "the_factories_the_map",
+  "why": "a factory of no region is of a 시군구 without a name"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/industries.rs",
+  "old": "code.get(5..8) == Some(\"000\")",
+  "new": "false",
+  "test": "the_factories_the_map",
+  "why": "a factory of a 시군구 alone counted in none of its 읍면동"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/industries.rs",
+  "old": "counts[0] += unknown_industry;",
+  "new": "counts[0] = *unknown_industry;",
+  "test": "the_factories_the_map",
+  "why": "the last 법정동 alone"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/industries.rs",
+  "old": "            .take_while(|(code, _)| code.starts_with(under));",
+  "new": ";",
+  "test": "the_factories_the_map",
+  "why": "the regions after the asked one too"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/parcel.rs",
+  "old": "fact.built.get(as_of_region)",
+  "new": "fact.built.values().next().filter(|_| !as_of_region.is_empty())",
+  "test": "what_is_closed_is_withheld",
+  "why": "what another 시도 was built from is taken"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/parcel.rs",
+  "old": "sources.all(|source| built.as_of.contains_key(source))",
+  "new": "sources.any(|source| built.as_of.contains_key(source))",
+  "test": "a_parcel_says_where_it_is",
+  "why": "one of two sources read is taken for both"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/parcel.rs",
+  "old": "**name != PLACE",
+  "new": "true || **name != PLACE",
+  "test": "a_parcel_says_where_it_is",
+  "why": "where a parcel is is told twice"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/parcel.rs",
+  "old": "None if section.every_parcel || !read => State::NotYet,",
+  "new": "None if !read => State::NotYet,",
+  "test": "a_parcel_says_where_it_is",
+  "why": "a source of every parcel that says nothing of one is taken for read"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/parcel.rs",
+  "old": "said.is_some_and(|(_, other)| other)",
+  "new": "said.is_some_and(|(_, other)| !other)",
+  "test": "a_section_read_from_its_other",
+  "why": "the other source is named for the first"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/parcel.rs",
+  "old": "document.other_source.contains(name)",
+  "new": "false && document.other_source.contains(name)",
+  "test": "a_section_read_from_its_other",
+  "why": "a section of the other source is not told"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/parcel/route.rs",
+  "old": "other |= document.other_source.contains(name);",
+  "new": "other |= false && document.other_source.contains(name);",
+  "test": "the_units_of_a_parcel",
+  "why": "a section apart of the other source is not told"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/parcel/route.rs",
+  "old": "|| Keys::Under(key.clone()),",
+  "new": "|| Keys::One(key.clone()),",
+  "test": "the_unit_prices_on_a_parcel",
+  "why": "the prices of one building stand for all"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/parcel/route.rs",
+  "old": "|register_pk| Keys::One(format!(\"{key}{register_pk}\")),",
+  "new": "|register_pk| Keys::Under(format!(\"{key}{register_pk}\")),",
+  "test": "the_unit_prices_on_a_parcel",
+  "why": "the prices of a building with those whose numbers begin like its own"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/edition.rs",
+  "old": "fact.built.iter().filter_map(",
+  "new": "fact.built.iter().take(1).filter_map(",
+  "test": "the_edition_tells",
+  "why": "the dates of one 시도 alone"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/edition.rs",
+  "old": "sources(&fact.section.other_sources, fact)",
+  "new": "sources(&fact.section.other_sources[..0], fact)",
+  "test": "the_edition_tells",
+  "why": "the other sources are not told"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/answers.rs",
+  "old": "if !FINISHED.contains(&dataset.as_str()) {",
+  "new": "if FINISHED.contains(&\"none\") {",
+  "test": "answers",
+  "why": "다른 자료의 파일도 이름만 알면 준다"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/answers.rs",
+  "old": "name.parse().map_err(|_| nowhere())?;",
+  "new": "name.parse().map_err(|_| Refusal::opening())?;",
+  "test": "answers",
+  "why": "이름이 아닌 것에 503"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/answers.rs",
+  "old": "(header::CONTENT_ENCODING, \"gzip\".to_owned()),",
+  "new": "(header::CONTENT_LANGUAGE, \"gzip\".to_owned()),",
+  "test": "answers",
+  "why": "압축이라고 안 말함"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/answers.rs",
+  "old": "\"public, max-age=31536000, immutable\".to_owned(),",
+  "new": "\"public, max-age=31536000\".to_owned(),",
+  "test": "answers",
+  "why": "안 바뀐다고 안 말함"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/answers.rs",
+  "old": "(header::ETAG, format!(\"\\\"{name}\\\"\")),",
+  "new": "(header::ETAG, format!(\"\\\"{dataset}\\\"\")),",
+  "test": "answers",
+  "why": "꼬리표가 이름이 아님"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/answers.rs",
+  "old": "        \"/v1/answers/{dataset}/{name}\"\n",
+  "new": "        \"/v1/answers/{name}/{dataset}\"\n",
+  "test": "answers",
+  "why": "가리킨 자리에 답이 없음"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/answers.rs",
+  "old": "        .ok_or_else(nowhere)?;\n",
+  "new": "        .ok_or_else(Refusal::opening)?;\n",
+  "test": "answers",
+  "why": "없는 것을 잠깐 못 읽는 것으로"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/serving.rs",
+  "old": "Some(PublishError::ObjectNotFound { .. }) => Ok(None),",
+  "new": "Some(PublishError::ObjectNotFound { .. } | PublishError::Broadcaster(_)) => Ok(None),",
+  "test": "answers",
+  "why": "못 읽은 것을 없는 것으로"
+ },
+ {
+  "package": "foundation-try",
+  "file": "services/foundation-try/src/serving.rs",
+  "old": "            .filter_map(|dataset| served.list(dataset).ok());",
+  "new": "            .map_while(|dataset| served.list(dataset).ok());",
+  "test": "routes::tests",
+  "why": "없는 자료 뒤의 것은 기준일이 빠짐"
+ },
+ {
+  "package": "foundation-outbox",
+  "file": "crates/foundation-outbox/src/object_storage/r2/read_retry.rs",
+  "old": "return if status == Some(404) {",
+  "new": "return if status == Some(410) {",
+  "test": "read_retry",
+  "why": "없는 것도 못 읽은 것으로"
+ },
+ {
+  "package": "foundation-outbox",
+  "file": "crates/foundation-outbox/src/object_storage/r2/read_retry.rs",
+  "old": "return if status == Some(404) {",
+  "new": "return if status.is_some() {",
+  "test": "read_retry",
+  "why": "거절도 없는 것으로"
+ }
+]

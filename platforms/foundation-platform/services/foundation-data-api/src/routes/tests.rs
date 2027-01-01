@@ -11,14 +11,16 @@ use super::{router, Named};
 use crate::serving::shelf::{dataset, edge, empty, Dataset, Shelf, CLOSED_KEY};
 use crate::serving::{
     Keeper, COMPLEX, COMPLEX_EDGE, OTHER_CODE, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER,
-    REGION, UNIT, UNIT_PRICE,
+    REGION, REGION_MOVE, UNIT, UNIT_PRICE,
 };
 
 mod answers;
 mod coming;
 mod industries;
 mod nearby;
+mod places;
 mod regions;
+mod search;
 
 /// A standing parcel, the 동 it was born in, its number today and one it had.
 const LAND: &str = "00000000-0000-5000-8000-000000000001";
@@ -170,11 +172,19 @@ async fn service_on(datasets: Vec<Dataset>) -> Result<(Arc<Shelf>, Keeper, Route
 
 /// [`service_on`] before it has read anything.
 async fn opening(datasets: Vec<Dataset>) -> Result<(Arc<Shelf>, Keeper, Router)> {
+    opening_beside(datasets, Router::new()).await
+}
+
+/// [`opening`] with these routes `beside`.
+async fn opening_beside(
+    datasets: Vec<Dataset>,
+    beside: Router,
+) -> Result<(Arc<Shelf>, Keeper, Router)> {
     let (shelf, bucket) = Shelf::open().await?;
     shelf.close(&json!({})).await;
     shelf.publish("first", datasets).await?;
     let (keeper, serving) = Keeper::new(bucket, CLOSED_KEY.to_owned());
-    let app = router(serving, names());
+    let app = router(serving, beside, names());
     Ok((shelf, keeper, app))
 }
 
@@ -218,6 +228,7 @@ async fn nothing_is_answered_before_the_first_edition_was_read() -> Result<()> {
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(headers[header::CACHE_CONTROL], "no-store");
     assert!(headers.contains_key(header::RETRY_AFTER));
+    assert!(!headers.contains_key("Foundation-Parcel-Edition"));
     Ok(())
 }
 
@@ -291,6 +302,23 @@ async fn a_parcel_is_answered_by_its_id_and_by_every_number_it_has_or_had() -> R
     Ok(())
 }
 
+/// A region that split has no one name after it.
+#[tokio::test]
+async fn a_parcel_under_a_code_no_longer_in_force_is_where_that_went_or_last_was() -> Result<()> {
+    let now = json!({ "key": "9999920100", "name": "마상동", "full_name": "가상도 라상시 마상동", "lat": 0.5, "lon": 0.5 });
+    let former = "가상도 옛나상시 다상동";
+    for (code, name) in [("9999920100", "가상도 라상시 마상동"), ("", former)] {
+        let moved = json!({ "key": BORN_IN, "now": code, "full_name": former });
+        let mut datasets = edition("대", "2026-12-30")?;
+        datasets.push(dataset(REGION, std::slice::from_ref(&now))?);
+        datasets.push(dataset(REGION_MOVE, &[moved])?);
+        let (_shelf, _keeper, app) = service_on(datasets).await?;
+        let (_, _, answer) = ask(&app, LAND, None).await?;
+        assert_eq!(answer["address"]["region"], name);
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn one_that_ended_is_answered_with_the_one_that_stands_there_or_alone() -> Result<()> {
     let (_shelf, _keeper, app) = service().await?;
@@ -335,6 +363,10 @@ async fn what_names_no_parcel_is_refused() -> Result<()> {
         let (status, headers, _) = ask(&app, asked, None).await?;
         assert_eq!(status, refused, "{asked}");
         assert_eq!(headers[header::CACHE_CONTROL], "no-store", "{asked}");
+        assert_eq!(
+            headers["Foundation-Parcel-Edition"], "first",
+            "whoever writes down that it found nothing knows of which edition that is: {asked}"
+        );
     }
     Ok(())
 }

@@ -155,7 +155,7 @@ async fn the_first_edition_can_be_asked_for_before_any_is_in_service() -> Result
     };
     shelf.point(before).await?;
     let (keeper, serving) = Keeper::new(bucket, CLOSED_KEY.to_owned());
-    let app = router(serving, names());
+    let app = router(serving, Router::new(), names());
     let state = coming(&shelf).await?;
 
     used_as(&app, &state).await?;
@@ -507,7 +507,7 @@ async fn an_edition_comes_into_service_when_this_service_tells_what_lanes_gave()
     let (shelf, bucket) = Shelf::open().await?;
     shelf.close(&json!({})).await;
     let (keeper, serving) = Keeper::new(bucket, CLOSED_KEY.to_owned());
-    let app = router(serving, names());
+    let app = router(serving, Router::new(), names());
     let service = Asked {
         app: app.clone(),
         keeper,

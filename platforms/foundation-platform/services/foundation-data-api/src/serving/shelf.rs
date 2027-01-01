@@ -22,9 +22,9 @@ use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
 use super::{
-    Bucket, COMPLEX, COMPLEX_EDGE, FACILITY, FACTORY_POINTS, FACTORY_REGION, HIGHWAY_ACCESS,
-    OTHER_CODE, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, REGION, REGION_MOVE, STORE, UNIT,
-    UNIT_PRICE,
+    Bucket, Keeper, Reading, COMPLEX, COMPLEX_EDGE, FACILITY, FACTORY_POINTS, FACTORY_REGION,
+    HIGHWAY_ACCESS, OTHER_CODE, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, REGION,
+    REGION_MOVE, STORE, UNIT, UNIT_PRICE,
 };
 
 const RUN: &str = "0a1b2c3d";
@@ -235,7 +235,10 @@ pub fn empty() -> Result<Vec<Dataset>> {
             REGION,
             &[json!({ "key": "-", "name": "", "full_name": "", "lat": 0.5, "lon": 0.5 })],
         )?,
-        dataset(REGION_MOVE, &[json!({ "key": "-", "now": "" })])?,
+        dataset(
+            REGION_MOVE,
+            &[json!({ "key": "-", "now": "", "full_name": "" })],
+        )?,
         dataset(OTHER_CODE, &[json!({ "key": "-", "code": "" })])?,
         dataset(COMPLEX_EDGE, &[edge("-", "", [0.5; 4])])?,
         dataset(
@@ -258,6 +261,16 @@ pub fn empty() -> Result<Vec<Dataset>> {
         )?,
         whole(FACTORY_POINTS, &[]),
     ])
+}
+
+/// What a request reads of an edition of these datasets.
+pub async fn reading(datasets: Vec<Dataset>) -> Result<Reading> {
+    let (shelf, bucket) = Shelf::open().await?;
+    shelf.close(&json!({})).await;
+    shelf.publish("first", datasets).await?;
+    let (keeper, serving) = Keeper::new(bucket, CLOSED_KEY.to_owned());
+    keeper.look().await;
+    serving.reading().context("no edition is open")
 }
 
 /// An object as S3 gives it: whole, or the range asked for.
