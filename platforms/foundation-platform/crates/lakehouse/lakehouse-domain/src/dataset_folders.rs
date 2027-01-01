@@ -295,6 +295,46 @@ pub const SILVER_LAND_CHARACTERISTIC: LakehouseTableContract = vworld_release_ta
     ]),
 );
 
+/// 법정동코드 스냅숏.
+pub const SILVER_LEGAL_DONG_CODE: LakehouseTableContract = loaded_table(
+    TableName::new("silver.legal_dong_code"),
+    None,
+    LakehouseRowVersions::Editions {
+        edition_column: "snapshot_date",
+        newest_first: &["snapshot_date"],
+        per: &[],
+        read: LakehouseEditionRead::Newest,
+    },
+    &[],
+    &["snapshot_date", "region_cd"],
+    LakehouseWriteDistribution::Hash,
+    &[
+        "append_only",
+        "(snapshot_date, region_cd) unique",
+        "region_cd is 10 digits",
+        "status is 존재 or 폐지",
+    ],
+    LakehouseLoadUnit::Object {
+        column: "source_record_id",
+        object_prefix: None,
+        object_suffix_separator: None,
+    },
+    &[
+        column(("region_cd", "string", true)),
+        column(("full_name", "string", true)),
+        column(("status", "string", true)),
+        column(("snapshot_date", "date", true)),
+        column(("source_record_id", "string", true)),
+        column(("ingested_at_utc", "timestamp", true)),
+        column(("parent_cd", "string", false)),
+        column(("created_date", "string", false)),
+        column(("abolished_date", "string", false)),
+        column(("lowest_name", "string", false)),
+        column(("jumin_cd", "string", false)),
+        column(("jijuk_cd", "string", false)),
+    ],
+);
+
 /// 필지 경계.
 pub const SILVER_PARCEL_BOUNDARY: LakehouseTableContract = loaded_table(
     TableName::new("silver.parcel_boundary"),
@@ -462,6 +502,7 @@ pub const FOLDER_TABLES: &[LakehouseTableContract] = &[
     SILVER_BUILDING_PERMIT_PARKING,
     SILVER_BUILDING_REGISTER_TITLE,
     SILVER_LAND_CHARACTERISTIC,
+    SILVER_LEGAL_DONG_CODE,
     SILVER_PARCEL_BOUNDARY,
     SILVER_REAL_TRANSACTION,
     SILVER_REAL_TRANSACTION_REJECTED,
