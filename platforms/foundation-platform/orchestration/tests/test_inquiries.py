@@ -1,5 +1,6 @@
-"""Customers' mail (contract member_api.inquiry): SES writes it to a private bucket the member task alone reads and no one
-deletes from by hand, and nothing receives until the address and its zone are there."""
+"""Customers' mail (contract member_api.inquiry): no stack file but the receiver's and the member task's names its bucket,
+and nothing receives until the address and its zone are there. What each may do there is infra/aws/tests'.
+"""
 
 from __future__ import annotations
 
@@ -7,7 +8,7 @@ import json
 import unittest
 from pathlib import Path
 
-from aws_stack import body, statements
+from aws_stack import body
 
 PLATFORM = Path(__file__).resolve().parents[2]
 AWS = PLATFORM / "infra" / "aws"
@@ -15,18 +16,10 @@ EDGE = PLATFORM / "infra" / "identity-edge"
 
 
 class CustomersMail(unittest.TestCase):
-    def test_the_member_task_only_reads_and_only_ses_writes(self) -> None:
-        read = statements("data.aws_iam_policy_document.member_api_inquiries", AWS)
-        self.assertEqual({action for statement in read.values() for action in statement["actions"]}, {"s3:GetObject", "s3:ListBucket"})
-        write = statements("data.aws_iam_policy_document.inquiry_receiver", AWS)
-        self.assertEqual([statement["actions"] for statement in write.values()], [["s3:PutObject"]])
-        [assume] = body("data.aws_iam_policy_document.inquiry_receiver_assume", AWS)["statement"]
-        self.assertEqual(assume["principals"][0]["identifiers"], ["ses.amazonaws.com"])
-        self.assertEqual({condition["variable"] for condition in assume["condition"]}, {"aws:SourceAccount", "aws:SourceArn"})
+    def test_only_the_member_task_and_the_receiver_name_the_bucket(self) -> None:
+        # What each may do there is infra/aws/tests'.
         naming = {path.name for path in AWS.glob("*.tf") if "aws_s3_bucket.inquiries" in path.read_text(encoding="utf-8")}
         self.assertEqual(naming, {"inquiries.tf", "member-api.tf"})
-        self.assertTrue(all(body("aws_s3_bucket_public_access_block.inquiries", AWS)[key] is True
-                            for key in ("block_public_acls", "block_public_policy", "ignore_public_acls", "restrict_public_buckets")))
 
     def test_nothing_receives_until_the_address_and_its_zone_are_there(self) -> None:
         for name in ("aws_iam_role.inquiry_receiver", "aws_ses_receipt_rule_set.inquiries", "aws_ses_active_receipt_rule_set.inquiries",

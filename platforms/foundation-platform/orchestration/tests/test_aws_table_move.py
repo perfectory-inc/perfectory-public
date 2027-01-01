@@ -1,8 +1,8 @@
 """The lakehouse tables' one move to the catalog at AWS Glue (orchestration/foundation_dagster/table_move.py,
 infra/aws/table-move.tf, lakehouse-tables.tf).
 
-What failing this prevents: a table registered there with other columns, rows, tags or branches than it has, or a run
-that may take away more than a trial's table. The tables' metadata are synthetic."""
+What failing this prevents: a table registered there with other columns, rows, tags or branches than it has. What its
+run may do is infra/aws/tests'. The tables' metadata are synthetic."""
 
 import copy
 import gzip
@@ -16,7 +16,6 @@ import unittest
 import uuid
 from unittest import mock
 
-import aws_stack
 import boto3
 from foundation_dagster import collect_lane, table_move
 
@@ -338,16 +337,9 @@ class ARunMovesEveryTableItCan(unittest.TestCase):
 
 
 class ItsRunMayMakeAndMoveTablesAlone(unittest.TestCase):
-    def test_its_role_writes_nothing_at_the_old_catalog_and_deletes_a_checks_or_a_trials_alone(self):
+    def test_it_runs_as_its_own_role(self):
         role = json.loads(table_move.run_tags(CONTRACT)["ecs/task_overrides"])["taskRoleArn"]
         self.assertTrue(role.endswith(f"{CONTRACT['ecs']['run_role_path']}{CONTRACT['tags']['project']}-table-move"), role)
-        policy = aws_stack.statements("data.aws_iam_policy_document.table_move")
-        deletes = {sid: each for sid, each in policy.items() if any("Delete" in action for action in each["actions"])}
-        self.assertEqual({sid: each["actions"] for sid, each in deletes.items()},
-                         {"LetAChecksOrATrialsTableGo": ["glue:DeleteTable"], "DeleteAChecksFiles": ["s3:DeleteObject"]})
-        self.assertEqual(deletes["DeleteAChecksFiles"]["resources"], ["${local.tables_files}/silver/*_smoke-*"])
-        self.assertIn("_smoke", deletes["LetAChecksOrATrialsTableGo"]["resources"])
-        self.assertEqual(policy["ReadTheReadersCatalogClient"]["resources"], "${local.check_catalog_client}")
 
     def test_its_run_is_priced_with_the_spark_task_its_reshape_starts(self):
         from foundation_dagster import maintenance

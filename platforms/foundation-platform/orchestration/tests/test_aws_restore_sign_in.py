@@ -1,13 +1,12 @@
 """The restore drill's sign-in (restore_sign_in.py; infra/aws restore-sign-in.tf).
 
-What failing this prevents: a copy of the identity database that mails real members or calls out; a drill that passes
-though Zitadel signed nothing; and a drill whose Zitadel could open the live database.
+What failing this prevents: a copy of the identity database that mails real members or calls out, and a drill that
+passes though Zitadel signed nothing. What its Zitadel is given, and the steps' order, are infra/aws/tests'.
 """
 
 import base64
 import json
 import pathlib
-import re
 import shutil
 import subprocess
 import sys
@@ -18,8 +17,6 @@ import aws_stack
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "foundation_dagster"))
 import restore_sign_in as drill  # noqa: E402
-
-TASK = (aws_stack.STACK / "restore-sign-in.tf").read_text(encoding="utf-8")
 
 
 class Ec2:
@@ -48,9 +45,8 @@ class NothingLeavesBeforeZitadelStarts(unittest.TestCase):
         self.assertEqual(close(ec2), 0)
         [asked] = ec2.revoked
         self.assertEqual(asked["GroupId"], "sg-1")
-        # The rule the state machine opens, to the letter: another shape would leave it open.
-        opened = aws_stack.stack()["locals"]["restore_sign_in_way_out"]
-        self.assertEqual(asked["IpPermissions"], opened)
+        # The rule the state machine opens (infra/aws/tests), to the letter: another shape would leave it open.
+        self.assertEqual(asked["IpPermissions"], [{"IpProtocol": "tcp", "FromPort": 443, "ToPort": 443, "IpRanges": [{"CidrIp": "0.0.0.0/0"}]}])
 
     def test_a_way_out_that_stays_open_stops_the_drill(self):
         self.assertEqual(close(Ec2(stuck=True)), drill.STILL_OPEN)
@@ -67,20 +63,7 @@ class NothingLeavesBeforeZitadelStarts(unittest.TestCase):
         rules = [(address, value) for address, value in aws_stack.blocks()
                  if address.startswith("aws_vpc_security_group_") and value.get("security_group_id") == "${aws_security_group.restore_sign_in.id}"]
         self.assertEqual([address for address, _ in rules], ["aws_vpc_security_group_egress_rule.restore_sign_in_copy"])
-        self.assertEqual(rules[0][1]["referenced_security_group_id"], "${aws_security_group.restore_drill.id}")
         self.assertNotIn("egress", aws_stack.body("aws_security_group.restore_sign_in"))
-
-    def test_zitadel_waits_for_the_shutting_and_never_has_the_live_database(self):
-        containers = TASK[TASK.index("container_definitions"):TASK.index('data "aws_iam_policy_document" "restore_sign_in_launcher"')]
-        self.assertEqual(containers.count('{ containerName = "close", condition = "SUCCESS" }'), 2)
-        self.assertIn('if each.name != "ZITADEL_DATABASE_POSTGRES_HOST"]', containers)
-        # A log driver would hold a container that can no longer send its lines.
-        self.assertNotIn("logConfiguration", containers)
-        self.assertNotIn("aws_db_instance", containers)
-
-    def test_the_clients_come_as_the_whole_secret(self):
-        # By its key the list would come as Go prints it, which is no JSON.
-        self.assertIn('{ name = "CLIENTS", valueFrom = aws_secretsmanager_secret.identity_load_clients.arn }', TASK)
 
 
 @unittest.skipUnless(shutil.which("openssl"), "no openssl here")
@@ -116,19 +99,6 @@ class OnlyASignedTokenPasses(unittest.TestCase):
     def test_a_refused_token_and_a_zitadel_that_never_starts_fail(self):
         self.assertEqual(self.prove([self.key], token_status=500), drill.NO_TOKEN)
         self.assertEqual(self.prove([self.key], ready=0), drill.NOT_READY)
-
-
-class TheDrillComesBeforeTheVerdict(unittest.TestCase):
-    def test_each_step_leads_to_the_next_and_one_that_fails_to_the_check(self):
-        source = (aws_stack.STACK / "restore-validation.tf").read_text(encoding="utf-8")
-        states = source[source.index("    States = {"):]
-        steps = {name: re.search(rf"\n      {name} = {{\n(.*?)\n      }}\n", states, re.S).group(1)
-                 for name in ("FindTheCopy", "OpenTheWayOut", "SignIn", "CheckTheCopy")}
-        self.assertEqual([re.search(r'^        Next += "(\w+)"', step, re.M).group(1) for step in list(steps.values())[:3]],
-                         ["OpenTheWayOut", "SignIn", "CheckTheCopy"])
-        for step in ("FindTheCopy", "SignIn"):
-            self.assertRegex(steps[step], r"Catch += local\.restore_sign_in_not_run")
-        self.assertIn("'signIn': $signIn", steps["CheckTheCopy"])
 
 
 if __name__ == "__main__":

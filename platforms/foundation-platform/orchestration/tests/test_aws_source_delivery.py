@@ -22,7 +22,6 @@ except ImportError:  # pragma: no cover - CI installs it
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[1].parent
 AWS = PLATFORM / "orchestration" / "foundation_dagster"
-import aws_stack  # noqa: E402
 from fake_aws import fake_boto3  # noqa: E402
 from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import source_delivery  # noqa: E402
@@ -48,7 +47,7 @@ VENDED = {"account_id": "synthetic-account", "bucket": "synthetic-bucket", "read
 
 
 class TheRunReadsTheDatabaseAndBronze(unittest.TestCase):
-    def test_its_role_is_the_contracts_under_the_run_path_and_reads_the_database_role_and_bronze_only(self):
+    def test_its_role_is_the_contracts_under_the_run_path(self):
         tags = source_delivery.run_tags(CONTRACT)
         role = json.loads(tags["ecs/task_overrides"])["taskRoleArn"]
         self.assertEqual(role, f"arn:aws:iam::{CONTRACT['account']['id']}:role{CONTRACT['ecs']['run_role_path']}"
@@ -56,15 +55,6 @@ class TheRunReadsTheDatabaseAndBronze(unittest.TestCase):
         size = CONTRACT["collect"]["size_classes"][CONTRACT["source_delivery"]["size"]]
         self.assertEqual((tags["ecs/cpu"], tags["ecs/memory"]), (str(size["cpu"]), str(size["memory"])))
         self.assertEqual(tags[collect_lane.KIND_TAG], source_delivery.KIND)
-        policy = aws_stack.statements("data.aws_iam_policy_document.source_delivery")
-        self.assertEqual({sid: (each["actions"], each["resources"]) for sid, each in policy.items()}, {
-            "ReadTheDatabaseRole": (["secretsmanager:GetSecretValue"], ["${aws_secretsmanager_secret.foundation_runtime.arn}"]),
-            "AskTheVendorForTheBronzeReader": (["lambda:InvokeFunction"], ["${aws_lambda_alias.source_delivery.arn}"])})
-        lanes = " ".join(aws_stack.body("local.vendor_lanes").split())
-        self.assertIn('(local.contract.source_delivery.vend_alias) = { write_prefixes = [] read_prefixes = '
-                      '[jsondecode(file("${path.module}/../../config/naming.contract.json")).areas.bronze.prefix] }', lanes)
-        self.assertIn("local.contract.source_delivery.role", aws_stack.references(aws_stack.body("aws_iam_role.source_delivery")))
-        self.assertIn("local.contract.ecs.run_role_path", aws_stack.references(aws_stack.body("aws_iam_role.source_delivery")))
 
     def test_the_publisher_gets_no_writer_so_it_writes_no_object(self):
         env = source_delivery.environment("postgres://synthetic", VENDED, "renew")

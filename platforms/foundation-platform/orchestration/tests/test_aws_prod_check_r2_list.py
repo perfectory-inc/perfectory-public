@@ -1,13 +1,10 @@
 """r2-list (aws/prod_check.py): counts the objects and bytes under a serving prefix with the vendor's read-only alias for
-the checks, which only the check task's role invokes and which is minted on the serving area alone, and prints no
-credential. Split from test_aws_prod_check.py, whose runner it uses."""
+the checks, which only the check task's role invokes, and prints no credential. Split from test_aws_prod_check.py, whose runner it uses."""
 
 import io
 import json
 import unittest
 
-import aws_stack
-from aws_stack import statements
 from test_aws_prod_check import CHECKS, CONTRACT, prod_check, run
 from test_aws_prod_check_stack import STACK
 
@@ -91,16 +88,8 @@ class R2ListCountsTheServingArea(unittest.TestCase):
         self.assertEqual(code, prod_check.FAILED)
         self.assertIn("r2-mint-token", lines[-1]["unfinished"])
 
-    def test_the_alias_reads_its_areas_alone_and_only_the_check_role_invokes_it(self):
-        lanes = " ".join(aws_stack.body("local.vendor_lanes").split())
-        self.assertIn("(local.check_r2_list) = { write_prefixes = [] read_prefixes = local.check_r2_list_prefixes }", lanes)
-        self.assertIn("local.contract.checks.r2_list.vend_alias", aws_stack.references(aws_stack.body("local.check_r2_list")))
-        self.assertIn("local.contract.checks.r2_list.areas", aws_stack.references(aws_stack.body("local.check_r2_list_prefixes")))
-        # Serving first (the default), then what a Deep Archive copy would hold; never control/ or work/.
+    def test_it_lists_its_areas_and_only_the_check_role_names_its_alias(self):
+        # Serving first (the default), then what a Deep Archive copy would hold; never control/ or work/. The alias reads the same (infra/aws/tests).
         self.assertEqual(prod_check.R2_LIST_PREFIXES, ("serving/", "bronze/", "tables/"))
-        self.assertIn("local.check_r2_list", aws_stack.references(aws_stack.body("aws_lambda_alias.check_r2_list")))
-        role = statements("data.aws_iam_policy_document.check_r2_list", STACK)
-        self.assertEqual(role["AskTheVendorForTheListedAreasReader"]["actions"], ["lambda:InvokeFunction"])
-        self.assertEqual(role["AskTheVendorForTheListedAreasReader"]["resources"], ["${aws_lambda_alias.check_r2_list.arn}"])
         callers = [path.name for path in STACK.glob("*.tf") if "aws_lambda_alias.check_r2_list.arn" in path.read_text(encoding="utf-8")]
         self.assertEqual(callers, ["check.tf"])

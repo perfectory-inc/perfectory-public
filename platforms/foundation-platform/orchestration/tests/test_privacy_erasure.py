@@ -272,25 +272,6 @@ class TheStores(unittest.TestCase):
 
 
 class OnlyTheRunMarksALeavingDone(unittest.TestCase):
-    def test_the_run_starts_no_task_itself_only_the_fixed_launcher(self):
-        policy = aws_stack.statements("data.aws_iam_policy_document.privacy_erase")
-        actions = {action for each in policy.values() for action in each["actions"]}
-        self.assertFalse({"ecs:RunTask", "iam:PassRole"} & actions)
-        self.assertEqual(policy["StartTheZitadelErase"]["resources"], ["${local.privacy_launcher}"])
-
-    def test_only_the_run_deletes_copied_photos_and_only_under_the_photo_prefix(self):
-        policy = aws_stack.statements("data.aws_iam_policy_document.privacy_erase")
-        self.assertEqual(policy["ForgetTheCopiedPhotos"]["actions"], ["s3:DeleteObject"])
-        self.assertEqual(policy["AskTheVendorForThePhotos"]["resources"], ["${aws_lambda_alias.privacy_erase.arn}"])
-        copy_lane = aws_stack.statements("data.aws_iam_policy_document.lane")
-        actions = {action for each in copy_lane.values() for action in each.get("actions", [])}
-        self.assertFalse({"s3:DeleteObject", "s3:DeleteObjectVersion"} & actions, "the copy is kept by a side that cannot delete")
-
-    def test_the_run_reads_the_two_erasure_roles_and_no_other_secret(self):
-        policy = aws_stack.statements("data.aws_iam_policy_document.privacy_erase")
-        reads = [each["resources"] for each in policy.values() if "secretsmanager:GetSecretValue" in each["actions"]]
-        self.assertEqual(reads, [["${aws_secretsmanager_secret.foundation_erasure.arn}"]])
-
     def test_each_erasure_role_connects_with_its_own_keys_of_the_one_secret(self):
         platform = aws_stack.contract()
         secret = {"host": "db.example.invalid", "port": 5432, "dbname": "foundation",
@@ -307,25 +288,8 @@ class OnlyTheRunMarksALeavingDone(unittest.TestCase):
         with self.assertRaises(KeyError, msg="a role the contract does not name"):
             privacy.collect_lane.database_url(Client(), platform, "eraser")
 
-    def test_the_launcher_overrides_the_subjects_alone(self):
-        machine = aws_stack.body("aws_sfn_state_machine.privacy_erase")
-        text = json.dumps(machine["definition"])
-        self.assertNotIn("Command", text)
-        self.assertIn("^[0-9]+(,[0-9]+)*$", text)
-
-    def test_a_record_is_read_and_created_and_never_rewritten(self):
-        policy = aws_stack.statements("data.aws_iam_policy_document.erasure_ledger")
-        records = "${aws_s3_bucket.audit.arn}/${local.erasure_ledger.requests_prefix}*"
-        self.assertEqual({sid: (each["actions"], each["resources"]) for sid, each in policy.items()}, {
-            "ListAMembersRecords": (["s3:ListBucket"], ["${aws_s3_bucket.audit.arn}"]),
-            "ReadARecord": (["s3:GetObject"], [records]), "CreateARecord": (["s3:PutObject"], [records])})
-        [create_only] = policy["CreateARecord"]["condition"]
-        self.assertEqual((create_only["variable"], create_only["values"]), ("s3:if-none-match", ["*"]))
-
     def test_only_the_run_writes_results(self):
         results = "${aws_s3_bucket.audit.arn}/${local.erasure_ledger.results_prefix}*"
-        policy = aws_stack.statements("data.aws_iam_policy_document.privacy_erase")
-        self.assertEqual([each["resources"] for each in policy.values() if "s3:PutObject" in each["actions"]], [[results]])
         self.assertNotIn(results, json.dumps(aws_stack.body("data.aws_iam_policy_document.member_import")))
         self.assertFalse(LEDGER["requests_prefix"].startswith(LEDGER["results_prefix"]))
         self.assertFalse(LEDGER["results_prefix"].startswith(LEDGER["requests_prefix"]))

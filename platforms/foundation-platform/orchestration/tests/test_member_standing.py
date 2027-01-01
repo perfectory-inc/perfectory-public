@@ -2,9 +2,7 @@
 member_standing.py).
 
 What failing this prevents: a closed business or an office gone from the roster whose members keep listing because no
-run asks again; a run that reads a secret beyond the member role, the listing hold role and the tax office's key, or
-holds listings as the listing service's own role; a key the run cannot read
-because the slot's own policy left its role out; a failed check that the run calls done.
+run asks again; a failed check that the run calls done. What the run may read is infra/aws/tests'.
 """
 
 import json
@@ -109,22 +107,9 @@ class ThePreview(unittest.TestCase):
 
 
 class TheRole(unittest.TestCase):
-    def test_the_run_reads_the_member_and_listing_hold_roles_and_the_key_and_no_other_secret(self):
-        policy = aws_stack.statements("data.aws_iam_policy_document.member_standing")
-        reads = [each["resources"] for each in policy.values() if "secretsmanager:GetSecretValue" in each["actions"]]
-        self.assertEqual(reads, [["${aws_secretsmanager_secret.foundation_member.arn}",
-                                  "${aws_secretsmanager_secret.foundation_listing_holder.arn}",
-                                  "${aws_secretsmanager_secret.source[local.contract.member_api.business_registry_key].arn}"]])
-        self.assertEqual([action for each in policy.values() for action in each["actions"]], ["secretsmanager:GetSecretValue"])
-
-    def test_the_key_slot_lets_the_run_read(self):
-        self.assertIn("aws_iam_role.member_standing.arn", json.dumps(aws_stack.body("data.aws_iam_policy_document.source_secret")))
-
     def test_the_run_role_is_one_dagster_may_pass(self):
-        role = aws_stack.body("aws_iam_role.member_standing")
-        self.assertEqual(role["path"], "${local.contract.ecs.run_role_path}")
         tags = member_standing.run_tags(aws_stack.contract())
-        self.assertTrue(json.loads(tags["ecs/task_overrides"])["taskRoleArn"].endswith("-member-standing"))
+        self.assertTrue(json.loads(tags["ecs/task_overrides"])["taskRoleArn"].endswith(":role/perfectory-platform/run/perfectory-platform-member-standing"))
 
 
 @unittest.skipIf(dagster is None, "Dagster is not installed here")

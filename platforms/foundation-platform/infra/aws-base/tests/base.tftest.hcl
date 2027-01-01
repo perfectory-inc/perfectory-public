@@ -253,6 +253,47 @@ run "what_is_kept" {
   }
 }
 
+run "both_databases_are_copied_and_restored" {
+  command = plan
+  plan_options {
+    target = [
+      aws_backup_selection.platform, aws_backup_selection.catalog, aws_backup_restore_testing_selection.platform, aws_backup_restore_testing_selection.catalog,
+    ]
+  }
+  override_resource {
+    target = aws_db_instance.platform
+    values = { arn = "arn:aws:made:::platform-database" }
+  }
+  override_resource {
+    target = aws_security_group.restore_drill
+    values = { id = "sg-copy" }
+  }
+
+  # Each copy lands in a group of its own, which the drill alone reaches, never the database's.
+  assert {
+    condition = { for name, each in {
+      platform = { kept = aws_backup_selection.platform, drilled = aws_backup_restore_testing_selection.platform }, catalog = { kept = aws_backup_selection.catalog, drilled = aws_backup_restore_testing_selection.catalog },
+      } : name => [
+      join(",", each.kept.resources), join(",", each.drilled.protected_resource_arns), each.drilled.restore_metadata_overrides["dbInstanceClass"], each.drilled.restore_metadata_overrides["vpcSecurityGroupIds"],
+      ] } == {
+      platform = ["arn:aws:made:::platform-database", "arn:aws:made:::platform-database", local.contract.database.instance_class, "[\"sg-copy\"]"]
+      catalog = [
+        "arn:aws:rds:ap-northeast-2:${local.contract.account.id}:db:perfectory-lakekeeper-prod", "arn:aws:rds:ap-northeast-2:${local.contract.account.id}:db:perfectory-lakekeeper-prod",
+        jsondecode(file("../../config/lakekeeper-prod.contract.json")).databases.instance.instance_class, "[\"sg-copy\"]",
+      ]
+    }
+    error_message = "A database is not copied every day or not restored every month, or its copy lands where others reach it."
+  }
+
+  # The days any second may be asked back; infra/aws-lakekeeper keeps its own by the same values.
+  assert {
+    condition = [aws_db_instance.platform.backup_retention_period, aws_db_instance.platform.backup_window, aws_db_instance.platform.maintenance_window] == [
+      7, local.contract.backup.daily.window_utc, local.contract.database.maintenance_window_utc,
+    ]
+    error_message = "The database's own backups are kept another time, or its windows are not the contract's."
+  }
+}
+
 run "the_audit_chain" {
   command = plan
   plan_options {

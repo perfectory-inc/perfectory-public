@@ -1,6 +1,6 @@
-"""The stack around the production checks (infra/aws check.tf, infra/aws-ci check.tf): the launcher admits the declared
-checks alone and overrides nothing but their name and arguments, the reader policy only reads, and each role holds only
-its own. What the runner itself does is test_aws_prod_check.py's.
+"""The stack around the production checks (infra/aws check.tf, infra/aws-ci check.tf): which log groups the reader
+may read, who names the reader policy and the checks' roles, and the sizes Fargate takes. What the launcher admits and each
+role may do is infra/aws/tests'; what the runner itself does is test_aws_prod_check.py's.
 """
 
 import importlib.util
@@ -25,28 +25,7 @@ LAKEKEEPER = PLATFORM / "infra" / "aws-lakekeeper"
 
 
 class TheLauncherFixesWhatRuns(unittest.TestCase):
-    def test_it_admits_the_declared_checks_and_puts_in_only_the_name_and_the_arguments(self):
-        machine = body("aws_sfn_state_machine.check", STACK)
-        self.assertEqual((machine["name"], machine["type"], machine["role_arn"]),
-                         ("${local.contract.ci.check.launcher}", "STANDARD", "${aws_iam_role.check_launcher.arn}"))
-        definition = machine["definition"]
-        self.assertIn('QueryLanguage = "JSONata"', definition)
-        self.assertIn("$states.input.check in ${jsonencode(keys(local.contract.checks.names))}", definition)
-        self.assertIn('Resource = "arn:aws:states:::ecs:runTask.sync"', definition)
-        self.assertIn("TaskDefinition           = aws_ecs_task_definition.check.arn", definition)
-        self.assertIn('AssignPublicIp = "DISABLED"', definition)
-        self.assertIn("SecurityGroups = [aws_security_group.check.id]", definition)
-        self.assertIn('Command = "{% [$states.input.check, $states.input.args] %}"', definition)
-        # Nothing else of a container or a task is overridden: no environment, no role, no other container.
-        for never in ("Environment", "TaskRoleArn", "ExecutionRoleArn", "EnvironmentFiles", "EntryPoint", "LaunchType"):
-            self.assertNotIn(never, definition, never)
-
     def test_the_task_runs_the_runner_and_the_contract_s_sizes_are_fargate_s(self):
-        task = body("aws_ecs_task_definition.check", STACK)
-        self.assertEqual((task["family"], task["task_role_arn"], task["execution_role_arn"]),
-                         ("${local.contract.ci.check.task.family}", "${aws_iam_role.check.arn}", "${aws_iam_role.check_execution.arn}"))
-        self.assertIn("entryPoint = local.contract.checks.entry_point", task["container_definitions"])
-        self.assertIn("image      = var.dagster_image", task["container_definitions"])
         self.assertEqual(CHECKS["entry_point"][-1], "orchestration/foundation_dagster/prod_check.py")
         self.assertTrue((PLATFORM / CHECKS["entry_point"][-1]).is_file())
         fargate = {256: {512, 1024, 2048}, 512: set(range(1024, 4097, 1024)), 1024: set(range(2048, 8193, 1024)),
@@ -56,47 +35,13 @@ class TheLauncherFixesWhatRuns(unittest.TestCase):
         # The webserver listens where the checks look for it.
         self.assertIn(f'"-p", "{CHECKS["webserver_port"]}"', (STACK / "dagster.tf").read_text(encoding="utf-8"))
 
-    def test_a_load_test_runs_each_instance_in_its_own_task_whose_role_only_puts_its_files(self):
-        definition = body("aws_sfn_state_machine.check", STACK)["definition"]
+    def test_a_load_test_goes_out_by_https_alone_and_needs_no_browser(self):
         load = CHECKS["load"]
         self.assertIn(load["name"], CHECKS["names"])
-        # The load test goes to its Map alone, and the Map only to the load task.
-        self.assertIn("$states.input.check = '${local.contract.checks.load.name}'", definition)
-        self.assertIn("$states.input.check != '${local.contract.checks.load.name}'", definition)
-        self.assertRegex(definition, r'Type\s+= "Map"')
-        # On demand (a run that cannot resume, as the lanes'), and an instance that fails is caught as its result.
-        self.assertIn("CapacityProviderStrategy = [for each in local.contract.ecs.long_run_capacity_provider_strategy", definition)
-        self.assertRegex(definition, r'Catch\s+= \[\{ ErrorEquals = \["States.ALL"\], Output = "\{% \$states.errorOutput %\}", Next = "AnInstanceThatFailed" \}\]')
-        self.assertNotIn("ToleratedFailurePercentage", definition)
-        self.assertIn("TaskDefinition           = aws_ecs_task_definition.load.arn", definition)
-        self.assertIn("SecurityGroups = [aws_security_group.load.id]", definition)
-        # In the public subnets with an address of its own, but a scenario whose egress is nat (the login's): in the
-        # NAT's private subnet, out from the address the issuer's rate limit exempts (contract identity.rate_limit_reason).
-        via_nat = "$parse($states.input.args).scenario in ${jsonencode(local.load_via_nat)}"
-        self.assertIn(f'Subnets        = "{{% {via_nat} ? ${{jsonencode(local.egress_subnets)}} : ${{jsonencode([for subnet in data.aws_subnet.public : subnet.id])}} %}}"', definition)
-        self.assertIn(f"AssignPublicIp = \"{{% {via_nat} ? 'DISABLED' : 'ENABLED' %}}\"", definition)
-        # At the scenario's own size, or the check's.
-        for size in ("cpu", "memory"):
-            self.assertRegex(definition, rf'{size.title()}\s+= "{{% \$string\(\$lookup\(\$\{{jsonencode\(local.load_sizes\)\}}, \$parse\(\$states.input.args\).scenario\).{size}\) %}}"')
         scenarios = json.loads((STACK.parents[1] / "config" / "load-test.contract.json").read_text(encoding="utf-8"))["scenarios"]
-        self.assertEqual([name for name, scenario in scenarios.items() if scenario.get("egress", "public") != "public"],
-                         ["identity_steps", "login_page_steps"])
         self.assertEqual({scenario.get("egress", "public") for scenario in scenarios.values()}, {"public", "nat"})
-        task = body("aws_ecs_task_definition.load", STACK)
-        # Its role only puts its run's files under the results prefix.
-        self.assertEqual(task["task_role_arn"], "${aws_iam_role.load.arn}")
-        self.assertEqual(statements("data.aws_iam_policy_document.load", STACK)["PutItsRunsFiles"]["resources"],
-                         ["${aws_s3_bucket.load_results.arn}/${local.load.results.prefix}*"])
-        self.assertIn("days = local.load.results.expire_days", (STACK / "check.tf").read_text(encoding="utf-8"))
-        # One container: no browser beside it (W139b: SwiftShader does not start the map's layers).
-        self.assertEqual(task["container_definitions"].count("essential"), 1)
         self.assertNotIn("browser", CONTRACT["checks"]["load"])
         self.assertFalse(any("playwright" in image for image in CONTRACT["images"]["mirrors"]))
-        self.assertIn("run       = \"{% $states.context.Execution.Name %}\"", definition)
-        self.assertEqual((task["family"], task["execution_role_arn"]), ("${local.contract.checks.load.family}", "${aws_iam_role.check_execution.arn}"))
-        self.assertRegex(task["container_definitions"], r"entryPoint\s+= local\.contract\.checks\.entry_point")
-        self.assertIn("stopTimeout = local.contract.checks.load.stop_timeout_seconds", task["container_definitions"])
-        self.assertEqual(body("aws_security_group.load", STACK)["name"], "${local.contract.checks.load.security_group}")
         egress = [rule for rule in aws_stack.stack(STACK)["resource"]["aws_vpc_security_group_egress_rule"].values()
                   if rule["security_group_id"] == "${aws_security_group.load.id}"]
         self.assertEqual([(rule["from_port"], rule["to_port"]) for rule in egress], [(443, 443)])
@@ -113,13 +58,7 @@ class TheLauncherFixesWhatRuns(unittest.TestCase):
 
 
 class TheReadsAreOneSet(unittest.TestCase):
-    def test_the_reader_policy_only_reads_and_the_check_task_holds_it_alone(self):
-        reads = ("Describe", "Get", "List", "Filter", "Lookup", "StartQuery", "StopQuery")
-        for sid, statement in statements("data.aws_iam_policy_document.reader", STACK).items():
-            self.assertEqual(statement.get("effect", "Allow"), "Allow", sid)
-            for action in statement["actions"]:
-                self.assertTrue(action.split(":", 1)[1].startswith(reads), f"{sid}: {action}")
-        self.assertEqual(body("aws_iam_policy.reader", STACK)["name"], "${local.contract.reader.policy}")
+    def test_the_reader_policy_reads_the_decided_logs_and_the_check_task_holds_it_alone(self):
         # Each log group by its exact name, of the services reader.reads names; every service that declares one is decided
         # (deny by default). The identity service's is read (coordinator 2026-12-21), its lines may name a person.
         lakekeeper = json.loads((PLATFORM / "config" / "lakekeeper-prod.contract.json").read_text(encoding="utf-8"))["name"]
@@ -135,8 +74,6 @@ class TheReadsAreOneSet(unittest.TestCase):
                       {**reader, "withheld": ["identity_renamed"]}):  # no such block
             with self.subTest(wrong=wrong), self.assertRaises(declared.DefinitionError):
                 declared.reader_log_groups({**CONTRACT, "reader": wrong}, lakekeeper)
-        attached = body("aws_iam_role_policy_attachment.check_reader", STACK)
-        self.assertEqual((attached["role"], attached["policy_arn"]), ("${aws_iam_role.check.name}", "${aws_iam_policy.reader.arn}"))
         # The identity service's lines may name a person: the reader policy is the check task's role's alone.
         holders = sorted(name for name, attachment in aws_stack.stack(STACK)["resource"].get("aws_iam_role_policy_attachment", {}).items()
                          if attachment["policy_arn"] == "${aws_iam_policy.reader.arn}")
@@ -146,12 +83,8 @@ class TheReadsAreOneSet(unittest.TestCase):
         self.assertEqual(own, ["check_alarm_drill", "check_catalog", "check_database_load", "check_r2_list"],
                          "the check task's role holds the reader policy and, of its own, its catalog client, the databases' load, "
                          "the vendor's checks alias and the drill's one alarm alone")
-        # The drill sets one alarm, named whole in the code and in the policy, and nothing in the shared reader policy writes.
-        [allowed] = statements("data.aws_iam_policy_document.check_alarm_drill", STACK).values()
-        self.assertEqual((allowed["actions"], allowed["resources"]),
-                         (["cloudwatch:SetAlarmState"], ["${aws_cloudwatch_metric_alarm.edge_probe_silent.arn}"]))
-        name = body("aws_cloudwatch_metric_alarm.edge_probe_silent", STACK)["alarm_name"]
-        self.assertEqual(name.replace("${local.edge_probe_name}", "perfectory-platform-edge-probe"), alarm_checks.DRILL_ALARM)
+        # The drill sets the one alarm its policy names (infra/aws/tests).
+        self.assertEqual(alarm_checks.DRILL_ALARM, "perfectory-platform-edge-probe-not-running")
 
     def test_the_private_repository_s_role_holds_what_its_guard_leaves_it(self):
         allowed = {action for statement in statements("data.aws_iam_policy_document.check", CI_STACK).values() for action in statement["actions"]}

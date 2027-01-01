@@ -13,7 +13,6 @@ import copy
 import importlib.util
 import json
 import pathlib
-import re
 import unittest
 
 try:
@@ -23,7 +22,6 @@ except ImportError:  # pragma: no cover - CI installs it
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[1].parent
 AWS = PLATFORM / "orchestration" / "foundation_dagster"
-import aws_stack  # noqa: E402
 from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import matching  # noqa: E402
 
@@ -32,7 +30,6 @@ spec = importlib.util.spec_from_file_location(
     "train_masked_lots", PLATFORM / "orchestration" / "deploy" / "matching" / "train_masked_lots.py")
 train = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(train)
-TERRAFORM = (PLATFORM / "infra" / "aws" / "matching.tf").read_text(encoding="utf-8")
 
 
 class TheTaskIsTheContracts(unittest.TestCase):
@@ -52,7 +49,7 @@ class TheTaskIsTheContracts(unittest.TestCase):
         extras = matching.extras(PLATFORM_CONTRACT)
         self.assertEqual(extras, {"export": matching.EXPORT, "memory": PLATFORM_CONTRACT["matching"]["train_memory"]})
         self.assertEqual(matching.extras(PLATFORM_CONTRACT, {"d": {}})["weights"], {"d": {}})
-        self.assertIn(f'value = "{extras["export"]}"', TERRAFORM, "the export container writes where the training reads")
+        self.assertEqual(matching.EXPORT, "/work/export", "where the export's container writes (infra/aws/tests)")
 
     def test_the_runs_carry_the_matching_role_under_the_run_path_and_their_kind(self):
         tags = matching.run_tags(PLATFORM_CONTRACT)
@@ -61,18 +58,6 @@ class TheTaskIsTheContracts(unittest.TestCase):
                                         f"{PLATFORM_CONTRACT['ecs']['run_role_path']}"), role)
         self.assertTrue(role.endswith(PLATFORM_CONTRACT["matching"]["role"]))
         self.assertEqual(tags[collect_lane.KIND_TAG], matching.KIND)
-
-    def test_the_training_starts_after_the_export_succeeded_and_their_task_reads_the_tables_alone(self):
-        self.assertIn('dependsOn        = [{ containerName = local.matching.export_container, condition = "SUCCESS" }]',
-                      TERRAFORM)
-        self.assertIn("readOnly = true", TERRAFORM)
-        # No bucket of its own: at the old catalog its vended credentials read the tables, at AWS Glue the task's role.
-        self.assertNotRegex(TERRAFORM, re.compile(r"s3:|r2", re.I))
-        self.assertEqual(aws_stack.references(aws_stack.body("aws_ecs_task_definition.matching")["task_role_arn"]),
-                         ["aws_iam_role.matching_task.arn"])
-        self.assertEqual([aws_stack.references(policy["policy"]) for policy in aws_stack.stack()["resource"]["aws_iam_role_policy"].values()
-                          if "aws_iam_role.matching_task.id" in aws_stack.references(policy["role"])],
-                         [["data.aws_iam_policy_document.read_tables.json"]])
 
 
 @unittest.skipIf(dagster is None, "Dagster is not installed here; CI runs it")

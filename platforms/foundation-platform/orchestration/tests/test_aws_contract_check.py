@@ -14,7 +14,6 @@ try:
 except ImportError:  # pragma: no cover - CI installs it
     duckdb = None
 
-import aws_stack
 from foundation_dagster import collect_lane, contract_check, contract_rules
 
 CONTRACT = collect_lane.contract()
@@ -22,13 +21,9 @@ TABLES = ["gold.parcel_marker", "gold.search_name"]
 
 
 class TheRunReadsAsTheReaderAndWritesNothing(unittest.TestCase):
-    def test_its_role_reads_the_readers_client_alone(self):
+    def test_it_runs_as_its_own_role_and_as_a_reader_of_the_catalog(self):
         role = json.loads(contract_check.run_tags(CONTRACT)["ecs/task_overrides"])["taskRoleArn"]
         self.assertTrue(role.endswith(f"{CONTRACT['ecs']['run_role_path']}{CONTRACT['tags']['project']}-contract-check"), role)
-        policy = aws_stack.statements("data.aws_iam_policy_document.contract_check")
-        self.assertEqual({sid: each["actions"] for sid, each in policy.items()},
-                         {"ReadTheReadersCatalogClient": ["ssm:GetParameters"], "DecryptItsClientSecret": ["kms:Decrypt"],
-                          "KeepItsAnswers": ["s3:AbortMultipartUpload", "s3:GetObject", "s3:PutObject"], "ListItsAnswers": ["s3:ListBucket"]})
         self.assertTrue(CONTRACT["contract_check"]["kept_prefix"].startswith(CONTRACT["collect"]["work_store"]["expiring_prefix"]))
         writes = {lane for lane, grants in collect_lane.lakekeeper_declaration()["lanes"].items() if grants.get("write")}
         self.assertNotIn(CONTRACT["checks"]["catalog_principal"], writes)

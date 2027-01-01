@@ -17,12 +17,14 @@ LAKEKEEPER = aws_stack.PLATFORM / "infra" / "aws-lakekeeper"
 
 
 class TheTablesAreAtOnePlace(unittest.TestCase):
-    def test_the_stacks_tasks_are_told_what_a_lanes_run_is(self) -> None:
+    def test_a_lanes_run_is_told_what_the_stacks_tasks_are(self) -> None:
+        # infra/aws/tests holds the stack's tasks to the same.
         contract = aws_stack.contract()
         self.assertIn(contract["lakehouse"]["catalog"], ("lakekeeper", "glue"))
-        said = {name: value.replace("${local.contract.region}", contract["region"]).replace(
-            "${local.contract.account.id}", contract["account"]["id"]) for name, value in body("local.glue_catalog").items()}
-        self.assertEqual(said, collect_lane.glue_client(contract))
+        self.assertEqual(collect_lane.glue_client(contract), {
+            "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER": "aws_glue",
+            "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_URI": "https://glue.ap-northeast-2.amazonaws.com/iceberg",
+            "FOUNDATION_PLATFORM_LAKEHOUSE_WAREHOUSE": contract["account"]["id"]})
 
     def test_a_deployment_runs_the_reconcile_of_the_place_they_are_at_alone(self) -> None:
         for directory, enabled, place, blocks in (

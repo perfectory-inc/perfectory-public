@@ -209,34 +209,8 @@ class EveryCallIsLoggedWithoutAValue(unittest.TestCase):
 
 
 class TheStackFeedsTheVendorTheContractsLanes(unittest.TestCase):
-    def test_the_function_gets_no_catalog_secret_and_each_lane_its_state_prefix(self):
-        import aws_stack
-
-        # 2026-11-28 (W109e): with eleven lanes the list measured 4,744 bytes, past Lambda's 4 KB of environment, and
-        # the apply was refused. The environment holds fixed-size values only; the lanes are the package's lanes.json.
-        variables = aws_stack.body("aws_lambda_function.r2_vend")["environment"][0]["variables"]
-        # TILE_DERIVATIVES_BUCKET: the tile lanes' second bucket, one fixed name.
-        self.assertEqual(sorted(variables), ["BUCKET", "CREDENTIAL_TTL_SECONDS", "MINT_SECRET", "TILE_DERIVATIVES_BUCKET"])
-        self.assertEqual(variables["TILE_DERIVATIVES_BUCKET"], "${local.tile_bucket}")
-        package = aws_stack.body("data.archive_file.r2_vend")
-        self.assertIn("local.vendor_lanes", aws_stack.references(package))
-        self.assertIn("lanes.json", json.dumps(package))
+    def test_the_vendor_reads_the_lanes_from_the_package_s_file(self):
         self.assertEqual(vend.LANES_FILE.name, "lanes.json")
-        lanes = aws_stack.body("local.vendor_lanes")
-        self.assertIn("local.collect.state_prefix", aws_stack.references(aws_stack.body("local.lane_writes")))
-        self.assertNotIn("read_tables", json.dumps(lanes))
-        # The map's lists of tiles: every tile lane writes them.
-        self.assertIn("tile_prefixes = try(concat(lane.tiles.r2_prefixes, local.tile_lists), [])", " ".join(lanes.split()))
-
-    def test_the_worker_smoke_alias_reads_the_gate_samples_only(self):
-        import aws_stack
-
-        # infra/aws-ci's role invokes the contract's vend_alias; the alias is the platform stack's.
-        self.assertIn("local.contract.ci.cloudflare.vend_alias", aws_stack.references(aws_stack.body("local.by_pnu_smoke")))
-        self.assertIn("local.by_pnu_smoke", aws_stack.references(aws_stack.body("aws_lambda_alias.by_pnu_smoke")))
-        lanes = " ".join(aws_stack.body("local.vendor_lanes").split())
-        self.assertIn('(local.by_pnu_smoke) = { write_prefixes = [] read_prefixes = [local.gate_samples] }', lanes)
-        self.assertEqual(aws_stack.body("local.gate_samples"), "control/by-pnu-gate-sample/")
 
 
 if __name__ == "__main__":

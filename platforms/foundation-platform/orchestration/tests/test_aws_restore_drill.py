@@ -96,16 +96,13 @@ class TheFirstRestoreDrill(unittest.TestCase):
 
 
 class BothDatabasesKeepTheirDailyBackupsAlike(unittest.TestCase):
-    def test_both_databases_keep_their_daily_backups_by_the_one_contract_value(self) -> None:
-        # Owner 2026-12-19: one rule for both. Owner 2026-12-31: a week to any second; the locked daily copies stay 35 days.
-        platform = aws_stack.stack()["resource"]["aws_db_instance"]["platform"]
+    def test_the_catalog_s_keeps_its_daily_backups_by_the_contract_s_one_value(self) -> None:
+        # One rule for both databases: a week to any second, and the locked daily copies stay 35 days. The platform's is
+        # infra/aws-base/tests'.
         catalog = aws_stack.stack(aws_stack.STACK.parent / "aws-lakekeeper")["resource"]["aws_db_instance"]["catalog"]
-        self.assertEqual(platform["backup_retention_period"], "${local.contract.backup.point_in_time.days}")
         self.assertEqual(catalog["backup_retention_period"], "${local.platform.backup.point_in_time.days}")
         self.assertEqual((CONTRACT["backup"]["point_in_time"]["days"], CONTRACT["backup"]["daily"]["retention_days"]), (7, 35))
-        self.assertEqual(platform["backup_window"], "${local.contract.backup.daily.window_utc}")
         self.assertEqual(catalog["backup_window"], "${local.platform.backup.daily.window_utc}")
-        self.assertEqual(platform["maintenance_window"], "${local.database.maintenance_window_utc}")
         self.assertEqual(catalog["maintenance_window"], "${local.platform.database.maintenance_window_utc}")
 
     def test_the_vault_s_snapshots_start_clear_of_both_windows(self) -> None:
@@ -124,52 +121,17 @@ class BothDatabasesKeepTheirDailyBackupsAlike(unittest.TestCase):
 
 
 class EveryDatabaseIsBackedUpAndDrilledMonthly(unittest.TestCase):
-    def test_the_platform_s_and_the_catalog_s_instances_are_in_the_plan_and_the_restore_test(self) -> None:
-        # The catalog's database had automated backups alone and had never been restored (2026-12-19).
-        resources = aws_stack.stack()["resource"]
-        catalog = "${local.catalog_database_arn}"
-        backed_up = {arn for selection in resources["aws_backup_selection"].values() for arn in selection["resources"]}
-        drilled = {arn for selection in resources["aws_backup_restore_testing_selection"].values()
-                   for arn in selection["protected_resource_arns"]}
-        for found in (backed_up, drilled):
-            self.assertEqual(found, {"${aws_db_instance.platform.arn}", catalog})
-        named = aws_stack.stack()["locals"]["catalog_database_arn"]
-        self.assertTrue(named.endswith(":db:${local.catalog_database.identifier}"), named)
-        restore = resources["aws_backup_restore_testing_selection"]["catalog"]["restore_metadata_overrides"]
-        self.assertEqual(restore["dbInstanceClass"], "${local.catalog_database.instance_class}")
-        # Each copy lands in a group of its own, which only the content check reaches, on Postgres' port.
-        for selection in resources["aws_backup_restore_testing_selection"].values():
-            self.assertEqual(selection["restore_metadata_overrides"]["vpcSecurityGroupIds"],
-                             "${jsonencode([aws_security_group.restore_drill.id])}")
-        rules = {address: value for address, value in aws_stack.blocks()
-                 if address.startswith(("aws_vpc_security_group_ingress_rule.", "aws_vpc_security_group_egress_rule."))}
-        self.assertEqual(
-            sorted(address for address, value in rules.items() if "restore_drill" in json.dumps(value)),
-            ["aws_vpc_security_group_egress_rule.restore_sign_in_copy",
-             "aws_vpc_security_group_egress_rule.restore_validation_copy",
-             "aws_vpc_security_group_ingress_rule.restore_drill_from_sign_in",
-             "aws_vpc_security_group_ingress_rule.restore_drill_from_validation"])
-        way_in = rules["aws_vpc_security_group_ingress_rule.restore_drill_from_validation"]
-        self.assertEqual((way_in["from_port"], way_in["to_port"], way_in["referenced_security_group_id"]),
-                         (5432, 5432, "${aws_security_group.restore_validation.id}"))
-        self.assertNotIn("ingress", resources["aws_security_group"]["restore_drill"])
-        self.assertNotIn("egress", resources["aws_security_group"]["restore_drill"])
-
-
-class EveryDrillIsCheckedAndEveryFailureHeard(unittest.TestCase):
-    def test_a_completed_restore_test_starts_the_check_and_a_failed_restore_is_heard(self) -> None:
-        resources = aws_stack.stack()["resource"]
-        rule = resources["aws_cloudwatch_event_rule"]["restore_completed"]["event_pattern"]
-        # A restore job's event names its state status (AWS Backup's restore testing validation guide).
-        for needed in ('"Restore Job State Change"', 'status', '"COMPLETED"', 'restoreTestingPlanArn',
-                       'restore-testing-plan:${local.contract.backup.restore_test.plan}-*'):
-            self.assertIn(needed, rule)
-        target = resources["aws_cloudwatch_event_target"]["restore_completed"]
-        self.assertEqual(target["arn"], "${aws_sfn_state_machine.restore_validation.arn}")
-        failed = resources["aws_cloudwatch_event_rule"]["backup_failed"]["for_each"]
-        self.assertEqual(failed, {"backup": "state", "restore": "status"})
-        expected = aws_stack.stack()["locals"]["restore_expected_databases"]
-        self.assertEqual(len(expected), 2)
+    def test_only_the_drill_reaches_a_copy(self) -> None:
+        # What each rule opens is infra/aws/tests'.
+        rules = [address for address, value in aws_stack.blocks()
+                 if address.startswith(("aws_vpc_security_group_ingress_rule.", "aws_vpc_security_group_egress_rule."))
+                 and "restore_drill" in json.dumps(value)]
+        self.assertEqual(sorted(rules), ["aws_vpc_security_group_egress_rule.restore_sign_in_copy",
+                                         "aws_vpc_security_group_egress_rule.restore_validation_copy",
+                                         "aws_vpc_security_group_ingress_rule.restore_drill_from_sign_in",
+                                         "aws_vpc_security_group_ingress_rule.restore_drill_from_validation"])
+        group = aws_stack.stack()["resource"]["aws_security_group"]["restore_drill"]
+        self.assertFalse({"ingress", "egress"} & set(group))
 
 
 if __name__ == "__main__":

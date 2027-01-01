@@ -3,7 +3,7 @@ client, and which security group the catalog admits. Split from test_aws_prod_ch
 
 import unittest
 
-from aws_stack import body, statements
+from aws_stack import body
 from test_aws_prod_check_stack import LAKEKEEPER, STACK
 
 
@@ -18,15 +18,7 @@ class TheCatalogKnowsTheReader(unittest.TestCase):
     def test_only_the_reader_s_own_role_decrypts_its_client(self):
         self.assertIn('{ for name, role in local.readers : "reader-${name}" => { role = "/${role}", principals = [name] } }',
                       body("local.secret_readers", LAKEKEEPER))
-        role = statements("data.aws_iam_policy_document.check_catalog", STACK)
-        self.assertEqual(list(role), ["ReadItsCatalogClient"])
-        self.assertEqual(role["ReadItsCatalogClient"]["actions"], ["ssm:GetParameters"])
-        self.assertEqual(role["ReadItsCatalogClient"]["resources"], "${local.check_catalog_client}")
-        self.assertIn('concat([for field in ["client_id", "client_secret"] : "${local.lakekeeper_parameters}/principal/${local.contract.checks.catalog_principal}/${field}"], local.lakekeeper_catalog)',
-                      (STACK / "check.tf").read_text(encoding="utf-8"))
         # Round 2's catalog flow: the load task reads the same client, and the key lets its role decrypt that one.
-        client = statements("data.aws_iam_policy_document.load", STACK)["ReadTheChecksCatalogClient"]
-        self.assertEqual((client["actions"], client["resources"]), (["ssm:GetParameters"], "${local.check_catalog_client}"))
         self.assertIn('{ for name in keys(local.readers) : "load-${name}" => { role = "/${local.platform.checks.load.task_role}", principals = [name] } }',
                       body("local.secret_readers", LAKEKEEPER))
 
