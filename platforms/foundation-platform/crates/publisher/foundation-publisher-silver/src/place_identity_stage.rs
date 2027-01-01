@@ -35,7 +35,7 @@ pub(crate) const REFERENCE_SQL: &str = include_str!("place_identity_stage/refere
 fn reference() -> String {
     REFERENCE_SQL.replace("@exists@", crate::legal_dong_code_snapshot_stage::EXISTS)
 }
-/// The functions that read a lot and make its PNU, for the stages whose SQL is no dataset folder's.
+/// The functions that read a lot and make its PNU, which the two below call.
 pub const LOT_SQL: &str = concat!(
     include_str!("../../../../datasets/functions/lot_of.sql"),
     include_str!("../../../../datasets/functions/lot_pnu.sql"),
