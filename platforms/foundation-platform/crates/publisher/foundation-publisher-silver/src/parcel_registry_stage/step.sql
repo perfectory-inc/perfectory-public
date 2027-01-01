@@ -19,15 +19,15 @@
 CREATE OR REPLACE TEMP MACRO registry_key(valid_from, valid_to) AS
   coalesce(nullif(valid_from, ''), valid_to, '');
 
--- `parcel_identity.parcel_id_for(pnu, first_seen)`: uuid5 (RFC 4122 §4.3) under NAMESPACE_URL, the
--- SHA-1 of the namespace's bytes and the name, with the version and variant bits set.
+-- The number of a parcel (place-number.contract.json): uuid5 (RFC 4122 §4.3), the SHA-1 of the namespace's bytes and
+-- the name, with the version and variant bits set. {namespace} and {name} are the contract's (place_number_rule.rs).
 CREATE OR REPLACE TEMP MACRO parcel_uuid5_hex(name) AS
-  sha1(from_hex('6ba7b8119dad11d180b400c04fd430c8') || encode(name));
+  sha1(from_hex('{namespace}') || encode(name));
 CREATE OR REPLACE TEMP MACRO parcel_uuid5_of(h) AS
   substr(h, 1, 8) || '-' || substr(h, 9, 4) || '-5' || substr(h, 14, 3) || '-'
   || lower(hex((CAST(('0x' || substr(h, 17, 1)) AS INTEGER) & 3) | 8)) || substr(h, 18, 3) || '-' || substr(h, 21, 12);
 CREATE OR REPLACE TEMP MACRO parcel_id_for(pnu, first_seen) AS
-  parcel_uuid5_of(parcel_uuid5_hex('parcel:' || pnu || ':' || first_seen));
+  parcel_uuid5_of(parcel_uuid5_hex({name}));
 
 -- `fold(...).current` of a registry relation: (pnu, parcel_id) of every current id. Per PNU the id
 -- its last `current` row opened (by the fold's order, then the id), unless a later `historic` or

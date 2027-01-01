@@ -30,22 +30,25 @@ fn map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
         .collect()
 }
 
+/// Written out, not computed: with another rule every number that is served would be another.
 #[test]
-fn the_id_is_the_v5_of_the_stable_key_the_registry_already_used() -> anyhow::Result<()> {
-    let id = uuid::Uuid::parse_str(&administrative_unit_id("9999910100"))?;
+fn the_number_of_a_dong_is_the_one_it_has_always_had() -> anyhow::Result<()> {
     assert_eq!(
-        id,
-        uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_URL, b"scope:legal-dong:9999910100")
+        legal_dong("9999910100")?,
+        "a9e79312-e4b5-502a-a7ec-cba18c55198a"
     );
-    assert_eq!(id.get_version_num(), 5);
+    assert_eq!(
+        legal_dong("9999910200")?,
+        "7dd64ff1-0c2a-53fc-9713-306985b79886"
+    );
     Ok(())
 }
 
 #[test]
 fn a_renumbered_dong_keeps_the_id_of_the_dong_it_came_from() -> anyhow::Result<()> {
     let previous = map(&[
-        ("9999910100", &administrative_unit_id("9999910100")),
-        ("9999910200", &administrative_unit_id("9999910200")),
+        ("9999910100", &legal_dong("9999910100")?),
+        ("9999910200", &legal_dong("9999910200")?),
     ]);
     let (ids, counts) = resolve_unit_ids(
         &codes(&["9999920100", "9999910200", "9999930100"]),
@@ -55,7 +58,7 @@ fn a_renumbered_dong_keeps_the_id_of_the_dong_it_came_from() -> anyhow::Result<(
     )?;
     assert_eq!(ids["9999920100"], previous["9999910100"]);
     assert_eq!(ids["9999910200"], previous["9999910200"]);
-    assert_eq!(ids["9999930100"], administrative_unit_id("9999930100"));
+    assert_eq!(ids["9999930100"], legal_dong("9999930100")?);
     assert_eq!(
         counts,
         IdCounts {
@@ -73,13 +76,13 @@ fn a_renumbered_dong_keeps_the_id_of_the_dong_it_came_from() -> anyhow::Result<(
         &BTreeMap::new(),
         &[],
     )?;
-    assert_eq!(first["9999920100"], administrative_unit_id("9999910100"));
+    assert_eq!(first["9999920100"], legal_dong("9999910100")?);
     Ok(())
 }
 
 #[test]
 fn an_id_is_never_given_to_two_dongs() -> anyhow::Result<()> {
-    let previous = map(&[("9999910100", &administrative_unit_id("9999910100"))]);
+    let previous = map(&[("9999910100", &legal_dong("9999910100")?)]);
     let (ids, counts) = resolve_unit_ids(
         &codes(&["9999910100", "9999920100"]),
         &map(&[("9999920100", "9999910100")]),
@@ -99,18 +102,18 @@ fn an_id_is_never_given_to_two_dongs() -> anyhow::Result<()> {
 fn an_id_a_superseded_pair_gave_to_the_wrong_dong_moves_to_the_dong_in_force() -> anyhow::Result<()>
 {
     // The place's id went to 10300 through a pair official evidence later withdrew.
-    let place = administrative_unit_id("9999910100");
+    let place = legal_dong("9999910100")?;
     let previous = map(&[
         ("9999910300", &place),
-        ("9999910500", &administrative_unit_id("9999910500")),
-        ("9999910200", &administrative_unit_id("9999910200")),
+        ("9999910500", &legal_dong("9999910500")?),
+        ("9999910200", &legal_dong("9999910200")?),
     ]);
     let round = codes(&["9999910200", "9999910300", "9999910500"]);
     let predecessors = map(&[("9999910500", "9999910100")]);
     let corrected = [("9999910300".to_owned(), "9999910500".to_owned())];
     let (ids, counts) = resolve_unit_ids(&round, &predecessors, &previous, &corrected)?;
     assert_eq!(ids["9999910500"], place);
-    assert_eq!(ids["9999910300"], administrative_unit_id("9999910300"));
+    assert_eq!(ids["9999910300"], legal_dong("9999910300")?);
     assert_eq!(ids["9999910200"], previous["9999910200"]);
     assert_eq!(
         counts,

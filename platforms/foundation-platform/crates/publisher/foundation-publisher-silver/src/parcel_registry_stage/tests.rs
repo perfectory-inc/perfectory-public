@@ -14,9 +14,9 @@ use anyhow::Context as _;
 use serde_json::Value;
 
 use super::{
-    advance_groups, editions_through, fingerprint, past_limits, resolve_stewarded, run_id,
-    run_step, served, step, steward_resolved, text_rows, LineageRow, Mode, StepRequest,
-    ID_RULES_VERSION, PROBLEMS,
+    advance_groups, editions, editions_through, fingerprint, macros, past_limits,
+    resolve_stewarded, run_id, run_step, served, steward_resolved, text_rows, LineageRow, Mode,
+    StepRequest, ID_RULES_VERSION, PROBLEMS,
 };
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
@@ -65,7 +65,7 @@ fn registry_rows(value: &Value) -> anyhow::Result<BTreeSet<RegistryRow>> {
 fn stage() -> anyhow::Result<(tempfile::TempDir, DuckDbParquetStage)> {
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
-    stage.connection().execute_batch(step("macros")?)?;
+    stage.connection().execute_batch(&macros()?)?;
     stage.connection().execute_batch(
         "CREATE TEMP TABLE registry_region (parcel_id VARCHAR, pnu VARCHAR, status VARCHAR, valid_from VARCHAR, \
          valid_to VARCHAR, redirect_to VARCHAR, to_snapshot_id VARCHAR);
@@ -710,6 +710,18 @@ fn a_link_across_sido_reads_them_as_one_region() -> anyhow::Result<()> {
     assert_eq!(
         advance_groups(&[], &["98".to_owned()], &["98".to_owned()]),
         [("98".to_owned(), "98".to_owned())]
+    );
+    Ok(())
+}
+
+/// A map of before the first one would make every parcel it draws first seen on another day, and its number another.
+#[test]
+fn a_map_of_before_the_first_is_no_edition_of_the_chain() -> anyhow::Result<()> {
+    let (_directory, stage) = stage()?;
+    let drawn = "(SELECT unnest(['s__parcel-202603', 's__parcel-202609', 's__parcel-202606', NULL]) AS source_snapshot_id)";
+    assert_eq!(
+        editions(stage.connection(), drawn)?,
+        ["s__parcel-202606", "s__parcel-202609"]
     );
     Ok(())
 }
