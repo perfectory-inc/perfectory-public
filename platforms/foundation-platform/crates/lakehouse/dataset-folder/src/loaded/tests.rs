@@ -104,6 +104,46 @@ fn a_release_of_a_file_a_region_is_whole_when_each_of_them_is_there() -> anyhow:
 }
 
 #[test]
+fn a_zip_of_the_nation_is_whole_by_the_sido_of_the_code_list_and_its_changes_are_another_source(
+) -> anyhow::Result<()> {
+    let nation = APPENDED
+        .replace("run-a-load", "export-a-silver-handoff")
+        .replace("job: a_load", "called: lots")
+        .replace(
+            "{bronze: vworldkr__lot}",
+            "{bronze: vworldkr__lot, member: 'lot_{sido}.txt'}",
+        )
+        .replace(
+            "reads:\n",
+            "reads:\n  changes: {bronze: vworldkr__lot_daily}\n",
+        );
+    let Made { lane, document, .. } = made(&nation)?;
+    assert_eq!(lane.context("a lane")?.1["editions"], true);
+    assert_eq!(document["handoff_prefix"], "work/vworldkr__lot_lots");
+    let refresh = &document["silver_refresh"];
+    assert_eq!(refresh["source"], "vworldkr__lot");
+    assert_eq!(refresh["changes_source"], "vworldkr__lot_daily");
+    assert_eq!(refresh["member_name"], r"^lot_[a-z]+\.txt$");
+    assert_eq!(
+        refresh["completeness"],
+        json!({"load_granularity": "national", "count": 1, "regions_from": "silver.legal_dong_code"})
+    );
+    for (from, to) in [
+        ("lot_{sido}.txt'", "lot_{sido}.txt', regions: ['11']"),
+        ("lot_{sido}.txt", "lot.txt"),
+        ("changes:", "other:"),
+        (
+            "vworldkr__lot_daily}",
+            "vworldkr__lot_daily, member: 'day_{sido}.txt'}",
+        ),
+    ] {
+        assert!(nation.contains(from), "{from}");
+        assert!(made(&nation.replace(from, to)).is_err(), "{to}");
+    }
+    Ok(())
+}
+
+#[test]
 fn a_command_of_its_own_is_given_what_it_reads_and_nothing_to_write() -> anyhow::Result<()> {
     let whole = APPENDED
         .replace("run: {job: a_load}", "run: {job: a_load, called: lots, size: small, after_whole: a_collect}")

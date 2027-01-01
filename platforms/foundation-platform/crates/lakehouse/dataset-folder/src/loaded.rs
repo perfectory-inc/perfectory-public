@@ -31,6 +31,8 @@ const KNOWN: [&str; 13] = [
     "bbox_max_y",
     "geometry_checksum_sha256",
 ];
+/// What the name of a file holds in the one ZIP of the nation that has a file a 시도, each named by letters.
+const SIDO: &str = "{sido}";
 /// The columns by which the Silver refresh tells whether a shape moved.
 const SHAPE: [&str; 2] = ["geometry_wkb", "geometry_checksum_sha256"];
 
@@ -180,8 +182,9 @@ impl<'a> Loaded<'a> {
                     && (!read.head_only || read.table.is_some()),
                 "{name} is a source of Bronze, a table, or what a collector wrote; the command says which columns it reads"
             );
+            let by_region = read.member.is_some() && !is_of_the_nation(read);
             ensure!(
-                read.member.is_some() != read.regions.is_empty()
+                by_region != read.regions.is_empty()
                     && read.pending.iter().all(|region| read.regions.contains(region))
                     && read.regions.iter().all(|region| {
                         region.len() == read.regions[0].len()
@@ -193,9 +196,16 @@ impl<'a> Loaded<'a> {
         }
         ensure!(self.sources().next().is_some(), "it reads a source's files");
         let by_region = reads.values().any(|read| read.member.is_some());
+        let changes = self.changes();
         ensure!(
-            !by_region || (self.refreshes() && self.sources().count() == 1),
-            "only an export of one source reads a file a region"
+            !by_region
+                || (self.refreshes()
+                    && self.sources().count() == 1 + usize::from(changes.is_some())),
+            "only an export of one source, and of its `changes`, reads a file a region"
+        );
+        ensure!(
+            changes.is_none_or(|read| read.member.is_none()),
+            "the command says which files its changes are"
         );
         Ok(())
     }
@@ -361,15 +371,29 @@ impl<'a> Loaded<'a> {
 
     /// The work store's prefix its export hands its rows through, of one that has it.
     fn handoff(&self) -> Option<String> {
-        let through = self.run.keeps || self.by_region().is_some();
-        let (_, source) = self.sources().next().filter(|_| through)?;
-        Some(format!("work/{source}"))
+        let Some(read) = self.by_region() else {
+            let (_, source) = self.sources().next().filter(|_| self.run.keeps)?;
+            return Some(format!("work/{source}"));
+        };
+        let source = read.bronze.as_deref()?;
+        // The nation's ZIP holds the files of more than one table.
+        Some(if is_of_the_nation(read) {
+            format!("work/{source}_{}", self.called())
+        } else {
+            format!("work/{source}")
+        })
     }
 
     /// The input of a file a region, if it reads one.
     fn by_region(&self) -> Option<&Read> {
         let mut reads = self.definition.reads.values();
         reads.find(|read| read.member.is_some())
+    }
+
+    /// The source of the daily changes laid on the files of a release.
+    fn changes(&self) -> Option<&Read> {
+        self.by_region()?;
+        self.definition.reads.get("changes")
     }
 
     /// What the Silver refresh reads of its lane (`silver_refresh/lane.rs`).
@@ -382,18 +406,25 @@ impl<'a> Loaded<'a> {
         });
         let mut document = json!({"schema_version": 1});
         if let Some(read) = self.by_region() {
-            let digits = format!("(?P<region>[0-9]{{{}}})", read.regions[0].len());
+            let digits = read.regions.first().map_or(0, String::len);
+            let digits = format!("(?P<region>[0-9]{{{digits}}})");
             let member = read
                 .member
                 .as_deref()
                 .unwrap_or_default()
                 .replace('.', "\\.");
-            let member = member.replace("{region}", &digits);
+            let member = member.replace("{region}", &digits).replace(SIDO, "[a-z]+");
             let member = member.replace("{vintage}", "(?P<vintage>[0-9]{8})");
             refresh["source"] = json!(read.bronze);
             refresh["member_name"] = json!(format!("^{member}$"));
-            refresh["completeness"] =
-                json!({"load_granularity": "listed", "regions": read.regions});
+            refresh["completeness"] = if is_of_the_nation(read) {
+                json!({"load_granularity": "national", "count": 1, "regions_from": "silver.legal_dong_code"})
+            } else {
+                json!({"load_granularity": "listed", "regions": read.regions})
+            };
+            if let Some(changes) = self.changes() {
+                refresh["changes_source"] = json!(changes.bronze);
+            }
             document["handoff_suffix"] = json!(".parquet");
         } else {
             refresh["roles"] = json!(self.sources().collect::<BTreeMap<_, _>>());
@@ -494,6 +525,13 @@ impl<'a> Loaded<'a> {
             "handoff": self.handoff(),
         })
     }
+}
+
+/// Whether the files of `read` are the nation's, all in one ZIP.
+fn is_of_the_nation(read: &Read) -> bool {
+    read.member
+        .as_ref()
+        .is_some_and(|member| member.contains(SIDO))
 }
 
 /// The column `part` of a partition goes by: itself, or the one its transform is of.

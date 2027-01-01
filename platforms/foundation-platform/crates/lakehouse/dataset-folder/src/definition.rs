@@ -367,7 +367,8 @@ pub struct Read {
     pub bronze: Option<String>,
     /// What parts the cells of a line of the source's file.
     pub delimited: Option<String>,
-    /// The file's name within the ZIP the source gives, `{region}` and `{vintage}` where each file has its own.
+    /// The file's name within the ZIP the source gives, `{region}` and `{vintage}` where each file has its own, `{sido}`
+    /// where the nation's one ZIP has a file a 시도, each named by letters.
     pub member: Option<String>,
     /// The `{region}` of each file a release is made of, where they are not the code list's 시도.
     #[serde(default)]
