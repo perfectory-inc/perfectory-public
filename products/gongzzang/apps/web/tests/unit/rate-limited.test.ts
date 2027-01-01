@@ -76,15 +76,12 @@ describe("too many requests from one address", () => {
     });
   });
 
-  it.each(["/busy?to=%2Flogin", "/robots.txt", "/fonts/pretendardvariable-dynamic-subset.css"])(
-    "does not count %s",
-    async (path) => {
-      const res = await ask(path, "GET", TAB);
+  it.each(["/busy?to=%2Flogin", "/robots.txt"])("does not count %s", async (path) => {
+    const res = await ask(path, "GET", TAB);
 
-      expect(res.status).toBe(200);
-      expect(checkRate).not.toHaveBeenCalled();
-    },
-  );
+    expect(res.status).toBe(200);
+    expect(checkRate).not.toHaveBeenCalled();
+  });
 });
 
 describe("how many a minute", () => {

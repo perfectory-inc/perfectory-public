@@ -4,16 +4,15 @@ First-party material is governed by
 [`LICENSES/LicenseRef-Proprietary.txt`](LICENSES/LicenseRef-Proprietary.txt).
 The following bundled third-party material is excluded from that license.
 
-## Pretendard 1.3.9
+## Pretendard 1.3.9, modified as "Perfectory Sans"
 
-- Covered files: `products/gongzzang/apps/web/public/fonts/**/*.woff2` and
-  `pretendardvariable-dynamic-subset.css`
+- Covered files: `packages/ui/fonts/PerfectorySans.woff2` (its weights limited to 400–800 and renamed, as the license
+  asks of a modified version), `packages/ui/fonts/slices.txt`, and the slices a web's build cuts from them
 - Copyright: Copyright (c) 2021, Kil Hyung-jin
 - Reserved Font Name: Pretendard
 - License: SIL Open Font License 1.1
 - Upstream: https://github.com/orioncactus/pretendard/tree/v1.3.9
-- Bundled license:
-  `products/gongzzang/apps/web/public/fonts/LICENSE-PRETENDARD.txt`
+- Bundled license: `packages/ui/fonts/OFL.txt`
 
 ## aws-smithy-runtime 1.16.2: the client rate limiter
 

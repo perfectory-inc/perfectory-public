@@ -70,6 +70,7 @@ Postgres, Valkey, Identity처럼 운영 endpoint가 레포에 없는 백엔드�
 | `debounce`, `throttle`, `groupBy`, `chunk`, deep clone/equal 같은 범용 유틸리티 | [es-toolkit](https://github.com/toss/es-toolkit) | 같은 함수가 파일마다 조금씩 다르게 존재하고, 어느 것이 맞는지 판정할 SSOT가 없다 |
 | error boundary, Suspense 경계, loading flash 방지, client-only 렌더 | [@suspensive/react](https://github.com/toss/suspensive) | 클래스 컴포넌트로 boundary를 매번 새로 짠다. reset·selective catch·중첩 boundary는 대개 빠진 채로 남는다 |
 | 웹 서버가 제 기억에 잠깐 두는 것(주소마다의 요청 수): 오래된 것과 넘친 것은 저절로 잊는다 | [lru-cache](https://github.com/isaacs/node-lru-cache) | 지우는 줄을 빠뜨린 `Map` 이 서버가 도는 내내 자란다 |
+| 글꼴에서 쓸 글자만 잘라 내기 | [subset-font](https://github.com/papandreou/subset-font)(HarfBuzz 의 WebAssembly) — [packages/ui/fonts/build.mjs](../packages/ui/fonts/build.mjs) 만 부른다 | 굵기 축과 붙임 규칙(GPOS·GSUB)을 손으로 자르면 글자 사이가 조용히 벌어진다 |
 | 모달·다이얼로그·시트를 여닫고 결과를 돌려받기 | [overlay-kit](https://github.com/toss/overlay-kit) | 화면마다 `isOpen` state와 콜백이 흩어지고, 오버레이 UI가 그것을 띄운 화면에 묶여 재사용이 안 된다 |
 | 화면 부품의 동작(초점, 자판, 화면 읽기, 여닫기)과 지도 위에서 몇 자리에 멈추는 아래 판 | [React Aria Components](https://github.com/adobe/react-spectrum), 멈추는 판만 [pure-web-bottom-sheet](https://github.com/viliket/pure-web-bottom-sheet), 화면에서 빠진 판이 옅어질 때까지 남는 일만 [Motion](https://github.com/motiondivision/motion) — 셋 다 [packages/ui](../packages/ui/README.md) 만 부르고 화면은 그 부품을 쓴다 | 손가락으로 끄는 일을 손으로 짜면 안쪽 스크롤과 다투고, 화면을 막지 않는 판에서 뒤의 지도가 안 만져진다 |
 | 노드·간선 그림(파이프라인 지도, 계보)과 그 자동 배치 | [@xyflow/react](https://github.com/xyflow/xyflow) 위에 [elkjs](https://github.com/kieler/elkjs)(layered) | 좌표를 손으로 계산하는 배치가 화면마다 생기고, 순환·떨어진 노드·단계 열 순서에서 조용히 틀린다 |

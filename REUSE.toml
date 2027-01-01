@@ -8,9 +8,9 @@ SPDX-License-Identifier = "LicenseRef-Proprietary"
 
 [[annotations]]
 path = [
-  "products/gongzzang/apps/web/public/fonts/**/*.woff2",
-  "products/gongzzang/apps/web/public/fonts/pretendardvariable-dynamic-subset.css",
-  "products/gongzzang/apps/web/public/fonts/LICENSE-PRETENDARD.txt",
+  "packages/ui/fonts/PerfectorySans.woff2",
+  "packages/ui/fonts/slices.txt",
+  "packages/ui/fonts/OFL.txt",
 ]
 precedence = "override"
 SPDX-FileCopyrightText = "2021 Kil Hyung-jin"

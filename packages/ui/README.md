@@ -12,6 +12,7 @@ last_reviewed: 2027-01-01
 - `tokens/*.json`: 색, 글자, 크기, 움직임의 정본. 고친 뒤 `pnpm generate` 로 `generated/` 를 다시 쓰고 같이 커밋합니다.
 - `parts/`: 부품마다 CSS 하나와 TSX 하나. 모양은 CSS 에만, 동작은 React Aria Components 에만 있습니다.
 - `web/base.css`, `web/phone.css`: 브라우저에만 있는 것과, 좁은 화면(1023px 이하)과 손가락으로 누르는 기기의 모습. `parts/*.css` 는 앱도 받을 수 있는 속성만 씁니다(`stylelint` 가 막습니다).
+- `fonts/`: 두 웹의 글꼴. `PerfectorySans.woff2` 는 Pretendard 1.3.9 의 가변 글꼴을 굵기 400~800 으로 좁히고 이름을 바꾼 것입니다(OFL 은 고친 글꼴이 본래 이름을 쓰지 못하게 합니다). `build.mjs` 가 웹을 지을 때마다 그 웹의 글에 나오는 글자를 첫 조각에 모으고 나머지를 `slices.txt` 대로 나눕니다. 나온 조각은 커밋하지 않습니다.
 - `cls.ts`: 부품의 클래스 이름. CSS 에 없는 값을 고르면 타입이 막습니다.
 - `news.ts`(`@perfectory/ui/news`): 열린 화면이 대화가 바뀐 것을 듣는 일. 두 웹이 같이 씁니다.
 - `talk.ts`(`@perfectory/ui/talk`): 대화 하나의 글을 읽고, 보내고, 지우고, 읽었다고 알리는 일. 두 웹은 회원 서비스에 묻는 길(`TalkWays`)만 각자 넣습니다. 글의 길이나 지울 수 있는 시간 같은 한도는 `TALK_LIMITS` 이고, 회원 서비스의 규격에서 `scripts/ci/generate-declared.sh` 가 씁니다.

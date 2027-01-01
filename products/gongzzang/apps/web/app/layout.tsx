@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import "./globals.css";
+import "../fonts/fonts.css";
 import { preconnectDataOrigins } from "@/lib/browser-data-origins";
 import { env } from "@/lib/env";
 import { KnownWords } from "@/lib/i18n/known-words";
@@ -11,10 +12,7 @@ import { QueryProvider } from "@/lib/query";
 import { siteOrigin } from "@/lib/site-origin";
 import { Providers } from "@/screens/frame/providers";
 
-// Pretendard Variable v1.3.9 — OFL 1.1 (https://github.com/orioncactus/pretendard)
-// dynamic-subset CSS 는 unicode-range 단위로 92개 woff2 를 분리 → 브라우저가 실제
-// 렌더된 글자에 해당하는 subset 만 자동 다운로드 (한국어 페이지 보통 150-300 KB).
-// 4 weight 통째 self-host (3 MB+) → variable axis 1 file × subset = 95% 절감.
+const FIRST_FONT = String(new URL("../fonts/first.woff2", import.meta.url));
 
 export async function generateMetadata(): Promise<Metadata> {
   // Per request, as the page: the build has no real origin for the shared picture's address.
@@ -40,12 +38,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang={locale} data-release={env.WEB_RELEASE}>
       <head>
+        {/* 모든 화면이 쓰는 조각이에요. 미리 안 부르면 CSS 를 다 읽은 뒤에야 받기 시작해요. */}
+        <link rel="preload" as="font" type="font/woff2" crossOrigin="anonymous" href={FIRST_FONT} />
         {/* The data is fetched with CORS and no credentials, which uses the anonymous connection
             pool: a hint without crossOrigin would open a connection the fetch cannot reuse. */}
         {preconnectDataOrigins().map((origin) => (
           <link key={origin} rel="preconnect" href={origin} crossOrigin="anonymous" />
         ))}
-        <link rel="stylesheet" href="/fonts/pretendardvariable-dynamic-subset.css" />
       </head>
       <body>
         <NextIntlClientProvider messages={messages}>
