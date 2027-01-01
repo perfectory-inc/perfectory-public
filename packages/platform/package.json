@@ -21,7 +21,6 @@
     "./data": "./generated/data/index.ts",
     "./data/query": "./generated/data/@tanstack/react-query.gen.ts",
     "./catalog": "./generated/catalog/index.ts",
-    "./documents": "./generated/documents/index.ts",
     "./relay": "./generated/relay.ts",
     "./relay-staff": "./generated/relay-staff.ts"
   },

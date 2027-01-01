@@ -192,9 +192,9 @@ describe("the relay", () => {
     expect(services.asked[1]?.headers).not.toHaveProperty("x-staff-address");
   });
 
-  it("asks for a published document without the staff member's token", async () => {
+  it("asks for what everyone may read without the staff member's token", async () => {
     const { cookie } = await signIn();
-    const path = "industrial-complexes/index/current.json";
+    const path = "complexes";
     expect((await relay(`/v1/${path}`)).status).toBe(401);
     expect((await relay(`/v1/${path}`, { cookie, headers: { "cf-connecting-ip": ADDRESS } })).status).toBe(200);
     expect(services.asked).toEqual([expect.objectContaining({ url: `/v1/${path}` })]);
