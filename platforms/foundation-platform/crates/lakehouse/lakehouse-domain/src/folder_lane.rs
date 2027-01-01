@@ -30,6 +30,15 @@ pub struct FolderLane {
     pub source_document: &'static str,
 }
 
+/// A lane of the Silver refresh whose export is a command with rules of its own.
+#[derive(Debug)]
+pub struct FolderRefresh {
+    /// The table.
+    pub table: &'static str,
+    /// Its source contract, as the Silver refresh reads one.
+    pub source_document: &'static str,
+}
+
 /// The build of a folder that makes its table from other tables.
 #[derive(Debug)]
 pub struct FolderBuild {
@@ -126,6 +135,51 @@ pub const fn built_table(
         quality_gates: rules,
         load: LakehouseLoadUnit::Derived,
     }
+}
+
+/// A Silver table whose source's files a command of the publisher loads: its folder says each part of it.
+#[must_use]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each is a field of the contract, as its folder says it"
+)]
+pub const fn loaded_table(
+    table_name: crate::TableName,
+    current_row_predicate: Option<&'static str>,
+    row_versions: LakehouseRowVersions,
+    partition_spec: &'static [&'static str],
+    sort_order: &'static [&'static str],
+    write_distribution: LakehouseWriteDistribution,
+    rules: &'static [&'static str],
+    load: LakehouseLoadUnit,
+    columns: &'static [LakehouseColumn],
+) -> LakehouseTableContract {
+    LakehouseTableContract {
+        table_name,
+        layer: LakehouseLayer::Silver,
+        physical_format: format_of(columns),
+        serving_role: LakehouseServingRole::Canonical,
+        current_row_predicate,
+        row_versions,
+        columns,
+        partition_spec,
+        sort_order,
+        write_distribution,
+        quality_gates: rules,
+        load,
+    }
+}
+
+/// A table with a shape is `GeoParquet`.
+const fn format_of(columns: &[LakehouseColumn]) -> LakehousePhysicalFormat {
+    let mut index = 0;
+    while index < columns.len() {
+        if matches!(columns[index].logical_type.as_bytes(), b"binary") {
+            return LakehousePhysicalFormat::GeoParquet;
+        }
+        index += 1;
+    }
+    LakehousePhysicalFormat::Parquet
 }
 
 /// The Silver table of a V-World dataset, a file a 시도 of each edition. A release appends only the rows of its changed

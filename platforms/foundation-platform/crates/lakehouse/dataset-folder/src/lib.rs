@@ -8,12 +8,15 @@
 mod built;
 mod definition;
 mod folder;
+mod loaded;
 mod table;
 
 pub use built::Built;
 pub use definition::{
-    Absent, Column, Covers, Definition, DocumentFile, FileCovers, Kind, LookupDefinition, Place,
-    Read, Run, Split, Stamps, StepDefinition, NAMES_A_PERSON, PERSON_NAME_WORDS,
+    Absent, Column, Covers, Definition, Distribution, DocumentFile, Edition, EditionRead,
+    FileCovers, Kind, Latest, Loads, LookupDefinition, Place, Read, Run, Split, Stamps,
+    StepDefinition, Versions, NAMES_A_PERSON, PERSON_NAME_WORDS,
 };
 pub use folder::{document, folders, rust, Folder};
+pub use loaded::Loaded;
 pub use table::Table;

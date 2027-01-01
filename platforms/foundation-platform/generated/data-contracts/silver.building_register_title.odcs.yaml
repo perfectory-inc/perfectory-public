@@ -3,12 +3,12 @@
 apiVersion: "v3.1.0"
 kind: "DataContract"
 id: "silver.building_register_title"
-name: "건물 표제부"
+name: "건축물대장 표제부"
 version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "저장소에 변환 실행 경로가 있다. 운영 적재량·최신 성공 여부는 실행 원장에서 확인한다."
+  purpose: "건물 한 동의 지금 대장. 주건축물과 부속건축물이 저마다 한 줄이다"
 team:
   name: "foundation-platform"
 servers:

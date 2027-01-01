@@ -989,22 +989,89 @@ def built_definition(place, folder):
     }
 
 
-def folder_definitions(folders):
+# Where the sources are listed, each with the group whose node the graph has it under (`source-<group>`).
+ENDPOINTS = "platforms/foundation-platform/contracts/public-source-endpoint-catalog.v1.json"
+
+
+def source_nodes(root):
+    """{a source's slug: its group's node}."""
+    listed = read_json(root / ENDPOINTS)["endpoints"] if (root / ENDPOINTS).is_file() else []
+    return {each["bronze"]["source_slug"]: f"source-{kebab(each['group'])}" for each in listed}
+
+
+def loaded_definition(place, folder, nodes):
+    """The definition of a table a command of the publisher loads from a source's files: the table, its edges and, of one
+    that is a lane, its job. A table another's run makes too (`run.with`) has no job: its edges are that one's."""
+    said, command = folder["definition"], folder["definition"]["command"]
+    node, run = kebab(folder["table"].replace(".", "-")), said["run"]
+    lane = folder.get("lane")
+    refreshes = command.startswith("export-")
+    via, sources, edges = [command, *([SILVER_REFRESH] if refreshes else [])], {}, []
+    for read in said["reads"].values():
+        if "bronze" in read:
+            sources.setdefault(nodes[read["bronze"]], []).append(read["bronze"])
+    for source, slugs in sources.items():
+        edges.append({"from": source, "to": node, "relation": "feeds", "status": "implemented", "via": via,
+                      "source_slugs": slugs, "description": f"{said['title']}: 원천의 파일을 읽어 싣는다.",
+                      **({"pnu_resolution": said["pnu_from"]} if "pnu_from" in said else {})})
+    for read in said["reads"].values():
+        if "table" in read:
+            head = read.get("head_only", False)
+            edges.append({"from": kebab(read["table"].replace(".", "-")), "to": node, "status": "implemented", "via": [command],
+                          "relation": "validates" if head else "feeds",
+                          "description": (f"{said['title']}: 가장 새 판의 번호만 읽는다. 이 표가 바뀌어도 다시 돌지 않는다." if head
+                                          else f"{said['title']}: 원천의 줄을 옮길 때 지금 줄을 읽는다.")})
+    definition = {
+        "definition": DEFINITION,
+        "group": (lane["job"] if lane else node).replace("_", "-"),
+        "assets": [{"id": node, "type": "silver_table", "title": said["title"], "description": said["row"],
+                    "status": "implemented", "owner": "foundation-platform",
+                    "evidence_refs": [f"{DATASETS}/{place}/{FOLDER_FILE}"], "catalog": CATALOG_LAKEKEEPER}],
+        "dependencies": edges,
+    }
+    if not lane:
+        return definition
+    hours = run.get("changes_within_hours")
+    how = ("compares each release with the table's current rows, and appends the rows of the keys that changed and a removal "
+           "marker for each key it no longer holds" if refreshes else "appends what the table does not record yet")
+    definition["aws_jobs"] = [{
+        "id": lane["job"],
+        "dagster_group": "silver",
+        "started_by": "inputs",
+        **({"commits": "as_it_goes"} if refreshes else {}),
+        **({"disk_max": run["disk_max"]} if "disk_max" in run else {}),
+        "description": (f"Loads {folder['table']} ({said['title']}) from {', '.join(lane['sources'])} by {command}: {how}. "
+                        "`unchanged` when its source has nothing newer."),
+        "pipeline_graph_edges": [edge_id(edge) for edge in edges],
+        "expected_outcome": {"changes_within_hours": hours, **(
+            {"basis": f"the source puts a file up {said['covers']['every']}: the longest wait of its list, plus the days to "
+                      f"collect and load ({place}/{FOLDER_FILE})."} if hours else
+            {"no_change_bound_reason": "Changes only when its collector brought a file the table does not hold. That it is "
+                                       "not behind its inputs is the asset reconciler's lag."})},
+    }]
+    return definition
+
+
+def folder_definitions(folders, nodes):
     """group -> the definition of each table a dataset folder's lane makes: the table, its edges and its job."""
     definitions = {}
     for place, folder in folders.items():
-        if "lane" not in folder:
+        if "lane" not in folder:  # one another's run makes is below
             continue
         said, lane = folder["definition"], folder["lane"]
         if "build" in lane:
             definitions[lane["job"].replace("_", "-")] = built_definition(place, folder)
+            continue
+        if "command" in said:
+            definition = loaded_definition(place, folder, nodes)
+            definitions[definition["group"]] = definition
             continue
         source, pnu = FOLDER_SOURCES[said["stamps"]]
         node = kebab(folder["table"].replace(".", "-"))
         via = CROSSWALK_VIA if said["stamps"] == "hub_release" else LAND_LOAD_VIA
         edges = [{
             "from": source, "to": node, "relation": "feeds", "status": "implemented",
-            "via": [lane["export"], SILVER_REFRESH], "source_slugs": [lane["source"]],
+            "via": [lane["export"], SILVER_REFRESH], "source_slugs": lane["sources"],
             "description": f"{said['title']}({said['reads']['file']['member']})에서 바뀐 열쇠의 줄만 덧붙인다.",
             "pnu_resolution": pnu,
         }, *({
@@ -1026,7 +1093,7 @@ def folder_definitions(folders):
                 # Each release, and each bucket of its keys, is a commit of its own.
                 "commits": "as_it_goes",
                 "description": (
-                    f"Silver refresh of {folder['table']} ({said['title']}): takes what its source ({lane['source']}) put up "
+                    f"Silver refresh of {folder['table']} ({said['title']}): takes what its source ({lane['sources'][0]}) put up "
                     "since the newest release the table records, compares it with the table's current rows, and appends "
                     "the rows of the keys that changed and a removal marker for each key it no longer holds. `unchanged` "
                     "when there is no newer release."),
@@ -1038,6 +1105,15 @@ def folder_definitions(folders):
                 },
             }],
         }
+    for place, folder in folders.items():
+        if "with" not in folder:
+            continue
+        # The run that makes the other table makes this one, so what feeds this one starts it too.
+        made = next(each for each in folders.values() if each.get("table") == folder["with"])
+        definition = loaded_definition(place, folder, nodes)
+        definitions[definition["group"]] = definition
+        job = definitions[made["lane"]["job"].replace("_", "-")]["aws_jobs"][0]
+        job["pipeline_graph_edges"] += [edge_id(edge) for edge in definition["dependencies"]]
     return definitions
 
 
@@ -1052,7 +1128,7 @@ def read_definitions(root):
         definition.pop("$schema", None)
         definitions[group] = definition
     folders = dataset_folders(root)["folders"]
-    for group, definition in folder_definitions(folders).items():
+    for group, definition in folder_definitions(folders, source_nodes(root)).items():
         if group in definitions:
             raise DefinitionError(f"{group}{SUFFIX}: a dataset folder's definition is derived from its {FOLDER_FILE}; remove "
                                   "the file")
@@ -1217,12 +1293,12 @@ def silver_refresh_sources(root):
     lanes[FAMILY_LANE] = (family, [f"work/{slug}" for slug in family])
     document = dataset_folders(root)
     for place, folder in document["folders"].items():
-        if "source" not in folder.get("lane", {}):
+        if not folder.get("lane", {}).get("refreshes", "export" in folder.get("lane", {})):
             continue
         lane = document["lanes"][folder["lane"]["job"]]["environment"]["LANE"]
         if lane in lanes:
             raise DefinitionError(f"{DATASETS}/{place}: the lane {lane} is a contract's too")
-        lanes[lane] = ([folder["lane"]["source"]], [folder["lane"]["handoff"]])
+        lanes[lane] = (folder["lane"]["sources"], [each for each in [folder["lane"]["handoff"]] if each])
     return lanes
 
 

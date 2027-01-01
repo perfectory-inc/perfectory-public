@@ -64,7 +64,7 @@ const BASELINE_JSON: &str =
 const HUB_FEED_JSON: &str =
     include_str!("../../../../contracts/lakehouse/hub-register-feed.contract.json");
 const PARCEL_SOURCE_JSON: &str =
-    include_str!("../../../../datasets/silver/parcel-boundary/vworld-parcel-source-objects.json");
+    include_str!("../../../../datasets/silver/parcel_boundary/vworld-parcel-source-objects.json");
 #[cfg(test)]
 const BASELINE_FILE: &str = "sigungu-crosswalk-baseline.json";
 const HUB_FEED_FILE: &str = "hub-register-feed.contract.json";

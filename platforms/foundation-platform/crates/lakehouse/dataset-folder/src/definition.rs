@@ -31,7 +31,22 @@ pub struct Definition {
     /// The publisher's Rust stage that makes the table in the SQL's stead, by its module's name less `_stage`
     /// ([`Self::stage_file`]). Only of a table built from other tables.
     pub stage: Option<String>,
-    /// The order of the rows within the table's files, where it is not the key's. Only of a table built from other tables.
+    /// The publisher's command that loads a source's files into the table, by rules of its own: its SQL, or how it reads a
+    /// shape ([`Loaded`](crate::Loaded)).
+    pub command: Option<String>,
+    /// How the rows of such a table pile up.
+    pub versions: Option<Versions>,
+    /// What one load of such a table brings.
+    pub loads: Option<Loads>,
+    /// By what the files of such a table are parted.
+    #[serde(default)]
+    pub partition: Vec<String>,
+    /// How a write of such a table spreads its rows over files.
+    #[serde(default)]
+    pub distribution: Distribution,
+    /// How the `pnu` such a table writes comes to be a parcel's.
+    pub pnu_from: Option<String>,
+    /// The order of the rows within the table's files, where it is not the key's. Not of a table of `stamps`.
     #[serde(default)]
     pub sort: Vec<String>,
     /// The table's columns by name, in its order; of a folder that names its table, those whose range it says.
@@ -126,9 +141,22 @@ impl Definition {
             "a folder writes a table, by its split or its file, says what a table's columns mean, or gives a section of a \
              document by its title, file and value"
         );
+        let loaded = read.command.is_some();
         ensure!(
-            (read.stage.is_none() && read.sort.is_empty()) || (built && read.is_placed()),
-            "only a table named by its folder's place and built from others has a stage or a sort"
+            (read.stage.is_none() || built)
+                && (read.sort.is_empty() || built || loaded)
+                && (read.is_placed() || (read.stage.is_none() && !loaded && read.sort.is_empty())),
+            "only a table named by its folder's place has a stage, a command or a sort: a stage builds one from others, a \
+             command loads a source's files"
+        );
+        ensure!(
+            loaded
+                || (read.versions.is_none()
+                    && read.loads.is_none()
+                    && read.partition.is_empty()
+                    && read.distribution == Distribution::Hash
+                    && read.pnu_from.is_none()),
+            "versions, loads, partition, distribution and pnu_from are of a table a command loads"
         );
         ensure!(
             section || built || read.is_placed() || read.every_read().next().is_none(),
@@ -233,6 +261,83 @@ pub enum Split {
     Object,
 }
 
+/// How the rows of a table a command loads pile up (`LakehouseRowVersions`).
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Versions {
+    /// A load appends the rows of the keys that changed: a key's newest are its current ones.
+    Latest(Latest),
+    /// A load appends one whole edition.
+    Edition(Edition),
+    /// A row is a thing that happened: none replaces another, and every one is current.
+    Events,
+}
+
+/// Which of a key's rows are current: every one of its newest version.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Latest {
+    /// What orders a key's versions.
+    pub newest_first: Vec<String>,
+    /// The column that says `removed` of a key its source no longer has.
+    pub removal: Option<String>,
+    /// The columns that say nothing of the row, beside what every load writes: a row that differs in these alone is the same.
+    #[serde(default)]
+    pub not_content: Vec<String>,
+    /// Whether a key has one row alone.
+    #[serde(default)]
+    pub one_row: bool,
+}
+
+/// How a table's editions are told apart and ordered.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Edition {
+    /// The column that names a row's edition.
+    pub column: String,
+    /// What orders the editions.
+    pub newest_first: Vec<String>,
+    /// Which of them a reader takes.
+    pub read: EditionRead,
+    /// What holds of a current row.
+    pub current: Option<String>,
+}
+
+/// Which edition a reader takes.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum EditionRead {
+    /// The newest.
+    Newest,
+    /// The one it names.
+    Pinned,
+}
+
+/// What one load brings, by the column that names it: a load whose name the table holds is not made again.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Loads {
+    /// An object of Bronze.
+    pub object: Option<String>,
+    /// A release of the source, its objects together.
+    pub run: Option<String>,
+    /// What stands before the object's key in the column.
+    pub before: Option<String>,
+    /// What parts the object's key from what follows it there.
+    pub after: Option<String>,
+}
+
+/// How a write spreads a table's rows over files.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Distribution {
+    /// By a digest of its partition.
+    #[default]
+    Hash,
+    /// By ranges of its sort: a file holds one stretch of it, which a reader of a few keys finds.
+    Range,
+}
+
 /// One input: a table's current rows, or the lines of a Bronze object.
 ///
 /// Of a table, `columns` are those the SQL reads beside `pnu`, and the parcels are the served ones, by their `pnu` alone.
@@ -253,6 +358,17 @@ pub struct Read {
     pub delimited: Option<String>,
     /// The file's name within the ZIP the source gives, `{region}` and `{vintage}` where each file has its own.
     pub member: Option<String>,
+    /// The `{region}` of each file a release is made of, where they are not the code list's 시도.
+    #[serde(default)]
+    pub regions: Vec<String>,
+    /// Those of `regions` the map does not show yet.
+    #[serde(default)]
+    pub pending: Vec<String>,
+    /// What its collector wrote of the files it took, by its place under `control/`.
+    pub control: Option<String>,
+    /// Whether no row of the table is read, only which version is its newest: a change of it starts no run.
+    #[serde(default)]
+    pub head_only: bool,
     /// Those to show: one with a range is given empty where its value is out of it.
     #[serde(default)]
     pub columns: Vec<String>,
@@ -352,11 +468,40 @@ pub struct Run {
     /// Whether a run keeps what it read in the work store, and one started again on the same inputs takes it from there.
     #[serde(default)]
     pub keeps: bool,
+    /// The job's whole name, where a table a command loads has one from before the rule: a job's name is kept.
+    pub job: Option<String>,
+    /// The table whose run makes this one too: this folder is no lane.
+    pub with: Option<String>,
+    /// How many letters of the key part a release into what is compared and committed at a time
+    /// ([`Self::COMPARED_BY`] where it is not said).
+    pub compared_by: Option<u32>,
+    /// How many rows a part of the release's export has.
+    pub rows_per_part: Option<u32>,
+    /// Within how many metres a shape whose corners all lie is the same shape: a source draws its map anew each time.
+    pub same_within_metres: Option<f64>,
+    /// What the run may hold on the task's disk.
+    pub disk_max: Option<String>,
+    /// The collector whose whole read of its source a national rebuild waits for.
+    pub after_whole: Option<String>,
 }
 
 impl Run {
     /// The task's size where none is said.
     pub const SIZE: &'static str = "medium";
+    /// The letters of a key a release is parted by.
+    pub const COMPARED_BY: u32 = 2;
+
+    /// Whether it says what only the lane of a table a command loads does.
+    #[must_use]
+    pub const fn says_of_a_load(&self) -> bool {
+        self.job.is_some()
+            || self.with.is_some()
+            || self.compared_by.is_some()
+            || self.rows_per_part.is_some()
+            || self.same_within_metres.is_some()
+            || self.disk_max.is_some()
+            || self.after_whole.is_some()
+    }
 }
 
 /// A column of a table.

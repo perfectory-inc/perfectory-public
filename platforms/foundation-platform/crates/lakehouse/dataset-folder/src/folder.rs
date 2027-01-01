@@ -10,7 +10,7 @@ use std::{
 use anyhow::{ensure, Context};
 use serde_json::{json, Map, Value};
 
-use crate::{Built, Definition, Table};
+use crate::{Built, Definition, Loaded, Table};
 
 /// A dataset folder.
 #[derive(Debug)]
@@ -128,6 +128,7 @@ pub fn document(folders: &[Folder]) -> anyhow::Result<Value> {
         let said: Value = serde_saphyr::from_str(&folder.text)?;
         let mut entry = json!({"definition": said, "files": folder.files});
         let (table, lane, runs) = match made(folder)? {
+            Some(Made::Read(table)) => (table.name(), table.lane(), table.runs()),
             Some(Made::Loaded(table)) => (table.name(), table.lane(), table.runs()),
             Some(Made::Built(table)) => {
                 if let Some(shapes) = table.shapes(&entry["definition"]) {
@@ -143,6 +144,8 @@ pub fn document(folders: &[Folder]) -> anyhow::Result<Value> {
         if let Some((job, lane)) = lane {
             entry["lane"] = runs;
             lanes.insert(job, lane);
+        } else if folder.definition.command.is_some() {
+            entry["with"] = runs;
         }
         all.insert(folder.place.clone(), entry);
     }
@@ -161,9 +164,15 @@ pub fn document(folders: &[Folder]) -> anyhow::Result<Value> {
 pub fn rust(folders: &[Folder]) -> anyhow::Result<String> {
     let (mut constants, mut names, mut lanes) = (String::new(), String::new(), String::new());
     let (mut shapes, mut builds) = (String::new(), String::new());
+    let mut refreshes = String::new();
     for folder in folders {
         match made(folder)? {
             Some(Made::Loaded(table)) => {
+                constants += &table.constant();
+                writeln!(names, "    {},", table.constant_name())?;
+                refreshes += &table.refresh_constant();
+            }
+            Some(Made::Read(table)) => {
                 constants += &table.constant();
                 writeln!(names, "    {},", table.constant_name())?;
                 lanes += &table.lane_constant();
@@ -179,22 +188,28 @@ pub fn rust(folders: &[Folder]) -> anyhow::Result<String> {
     Ok(format!(
         "//! The tables the dataset folders make, and their lanes. Written from `datasets/*/*/dataset.yaml` by\n\
          //! `crates/lakehouse/dataset-folder`; never edit.\n\n\
-         use crate::{{\n    folder_lane::{{\n        built_table, column, vworld_release_columns, vworld_release_table, FolderBuild, FolderLane,\n    }},\n    \
+         use crate::{{\n    folder_lane::{{\n        built_table, column, loaded_table, vworld_release_columns, vworld_release_table, \
+         FolderBuild, FolderLane, FolderRefresh,\n    }},\n    \
          hub_lane_family::{{hub_release_columns, hub_release_table}},\n    \
-         lakehouse::{{LakehouseTableContract, LakehouseWriteDistribution}},\n    TableName,\n}};\n\n\
+         lakehouse::{{\n        LakehouseCurrentRowLatest, LakehouseEditionRead, LakehouseLoadUnit, LakehouseRowVersions, \
+         LakehouseTableContract,\n        LakehouseWriteDistribution,\n    }},\n    TableName,\n}};\n\n\
          {constants}\
          /// Those that take a source's files.\npub const FOLDER_TABLES: &[LakehouseTableContract] = &[\n{names}];\n\n\
          /// What a current row is of each built from other tables.\n\
          pub const FOLDER_SHAPES: &[&LakehouseTableContract] = &[\n{shapes}];\n\n\
          /// The lanes that read a source's file into one.\npub const FOLDER_LANES: &[FolderLane] = &[\n{lanes}];\n\n\
+         /// The Silver refresh's lanes whose export is a command of its own.\n\
+         pub const FOLDER_REFRESHES: &[FolderRefresh] = &[\n{refreshes}];\n\n\
          /// The builds of those built from other tables.\npub const FOLDER_BUILDS: &[FolderBuild] = &[\n{builds}];\n"
     ))
 }
 
 /// The table a folder makes, by where its rows are from.
 enum Made<'a> {
-    /// A source's files.
-    Loaded(Table<'a>),
+    /// A source's files, each cell of one where its folder says.
+    Read(Table<'a>),
+    /// A source's files, by a command of the publisher.
+    Loaded(Loaded<'a>),
     /// Other tables.
     Built(Built<'a>),
 }
@@ -206,8 +221,10 @@ fn made(folder: &Folder) -> anyhow::Result<Option<Made<'_>>> {
     }
     let made = if definition.split.is_some() {
         Built::of(&folder.place, definition, &folder.sql).map(Made::Built)
+    } else if definition.command.is_some() {
+        Loaded::of(&folder.place, definition).map(Made::Loaded)
     } else {
-        Table::of(&folder.place, definition).map(Made::Loaded)
+        Table::of(&folder.place, definition).map(Made::Read)
     };
     Ok(Some(made.with_context(|| folder.place.clone())?))
 }

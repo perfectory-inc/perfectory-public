@@ -1,0 +1,77 @@
+# `range` 는 칸이 뜻으로 가질 수 있는 값이다. 벗어난 값은 원천이 잘못 적은 것이라 읽는 쪽에는 비워 주고, 표에는 적힌 그대로 있다.
+# 자료를 보고 고른 문턱은 두지 않는다. 같은 것을 말하는 다른 공식 값이 있는 칸은 `step` 이 그것과 견준다.
+title: 건축물대장 표제부
+row: 건물 한 동의 지금 대장. 주건축물과 부속건축물이 저마다 한 줄이다
+absent:
+  - {what: 바뀌기 전의 값}
+  - {what: 층마다의 용도와 면적, table: silver.building_register_floor}
+  - {what: 호, table: silver.building_register_unit}
+  - {what: 대장이 여럿인 땅의 합계, table: silver.building_register_recap_title}
+  - {what: 없어진 건물, table: silver.building_register_closed_main}
+covers: {since: 2026년 3월 치, file: day, every: 달마다}
+key: [mgm_bldrgst_pk]
+sort: [pnu, mgm_bldrgst_pk]
+command: export-building-register-title-silver-handoff
+versions:
+  latest:
+    newest_first: [valid_from_utc, ingested_at_utc]
+    removal: row_state
+    not_content: [title_row_id]
+loads: {run: source_snapshot_id}
+pnu_from: 대장의 시군구·법정동·대지구분·번·지를 잇고, 바뀐 시군구는 지금의 코드로 옮긴다. 그 뒤에 합치거나 나뉜 필지는 장소 번호의 다리가 잇는다
+rules:
+  - "title_row_id_not_null"
+  - "register_parcel_key_not_null"
+  - "normalization_status_in_allowed_values"
+  - "main_or_annex_kind_in_allowed_values"
+  - "ordinary_land_pnu_null_share <= 0.0005 and increase <= 0.001"
+reads:
+  title: {bronze: hubgokr__building_register_main}
+  # 시군구가 바뀐 땅의 번호를 잇는 셋.
+  code_changes: {table: silver.legal_dong_code_change}
+  sigungu: {table: silver.sigungu_crosswalk}
+  codes: {table: silver.legal_dong_code}
+columns:
+  title_row_id: {meaning: 그 달 파일의 어느 줄인지로 지은 이름, required: true}
+  mgm_bldrgst_pk: {meaning: 관리건축물대장PK, required: true}
+  pnu: {meaning: 대지의 필지고유번호. 블록 땅과 대지구분을 적지 않은 줄은 빔}
+  register_parcel_key: {meaning: 대장이 적은 그대로의 시군구·법정동·대지구분·번·지, required: true}
+  dong_name_raw: {meaning: 동명칭}
+  main_or_annex_kind: {meaning: 주부속구분, required: true, codes: {main: 주건축물, annex: 부속건축물, unknown: 적지 않음}}
+  main_or_annex_name_raw: {meaning: 주부속구분명}
+  register_kind_name_raw: {meaning: 대장구분명}
+  register_type_name_raw: {meaning: 대장종류명}
+  jibun_address_raw: {meaning: 대지위치}
+  road_address_raw: {meaning: 도로명대지위치}
+  structure_code_raw: {meaning: 구조코드, codes: structure_name_raw}
+  structure_name_raw: {meaning: 구조코드명}
+  purpose_code_raw: {meaning: 주용도코드, codes: purpose_name_raw}
+  purpose_name_raw: {meaning: 주용도코드명}
+  purpose_detail_raw: {meaning: 기타용도}
+  roof_code_raw: {meaning: 지붕코드, codes: roof_name_raw}
+  roof_name_raw: {meaning: 지붕코드명}
+  building_area_m2: {type: double, meaning: 건축면적. 적지 않았거나 0 이하이면 빔, unit: ㎡}
+  floor_area_m2: {type: double, meaning: 연면적. 적지 않았거나 0 이하이면 빔, unit: ㎡, range: [0, null], step: datasets/silver/building-register-titles/beside_its_floors.sql}
+  building_coverage_ratio: {type: double, meaning: 건폐율. 적지 않았거나 0 이하이면 빔, unit: "%", range: [0, 100]}
+  floor_area_ratio: {type: double, meaning: 용적률. 적지 않았거나 0 이하이면 빔, unit: "%", range: [0, null]}
+  height_m: {type: double, meaning: 높이. 적지 않았거나 0 이하이면 빔, unit: m, range: [0, null]}
+  ground_floor_count: {type: int, meaning: 지상층수}
+  basement_floor_count: {type: int, meaning: 지하층수}
+  passenger_elevator_count: {type: int, meaning: 승용승강기수, range: [0, null]}
+  emergency_elevator_count: {type: int, meaning: 비상용승강기수, range: [0, null]}
+  indoor_mechanical_parking_count: {type: int, meaning: 옥내기계식대수}
+  outdoor_mechanical_parking_count: {type: int, meaning: 옥외기계식대수}
+  indoor_self_parking_count: {type: int, meaning: 옥내자주식대수}
+  outdoor_self_parking_count: {type: int, meaning: 옥외자주식대수}
+  approval_date_raw: {meaning: 사용승인일. 연도만 적은 줄도 있음}
+  approval_year: {type: int, meaning: 사용승인일의 해}
+  normalization_status: {meaning: 줄을 표의 모양으로 옮긴 결과, required: true}
+  normalization_reason: {meaning: 그 결과의 까닭, required: true}
+  source_record_id: {}
+  source_snapshot_id: {required: true}
+  bronze_object_key: {required: true}
+  source_line_number: {type: long}
+  valid_from_utc: {type: timestamp, meaning: 그 달 파일의 달 첫날, required: true}
+  ingested_at_utc: {type: timestamp, required: true}
+  row_state: {}
+run: {called: building_register_titles, changes_within_hours: 1104}

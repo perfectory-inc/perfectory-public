@@ -1,0 +1,52 @@
+title: 연속지적도 필지 경계
+row: 한 판의 필지 하나와 그 모양
+absent:
+  - {what: 판과 판 사이의 날마다 바뀐 모양}
+  - {what: 지목과 면적이 바뀐 날과 까닭, table: silver.land_transfer}
+  - {what: 소유, table: silver.land_ownership}
+covers: {since: 2026년 6월 판, file: day, every: 달마다}
+key: [source_snapshot_id, pnu]
+sort: [pnu, valid_from_utc]
+partition: [source_snapshot_id]
+distribution: range
+command: run-parcel-boundaries-silver
+versions:
+  edition: {column: source_snapshot_id, newest_first: [valid_from_utc], read: pinned, current: valid_to_utc IS NULL}
+loads: {object: source_record_id}
+pnu_from: 지적의 필지고유번호 그것이다. 다른 자료의 번호가 여기에 맞춰진다
+rules:
+  - "pnu passes shared PNU validation"
+  - "geometry_srid = 4326"
+  - "bbox min/max ordering is valid"
+  - "geometry_wkb is valid polygon or multipolygon"
+  - "one active parcel boundary per pnu"
+  - "geometry_checksum_sha256 is 64 lowercase hex"
+reads:
+  parcels: {bronze: vworldkr__parcel}
+  # 어느 판을 받아들였는지 수집기가 적는다.
+  accepted: {control: parcel-editions/accepted}
+columns:
+  boundary_id: {meaning: 그 판의 그 필지 모양의 이름, required: true}
+  pnu: {meaning: 필지고유번호, required: true}
+  sido_code: {meaning: 시도 코드, required: true}
+  sigungu_code: {meaning: 시군구 코드, required: true}
+  bjdong_code: {meaning: 법정동 코드, required: true}
+  jibun: {meaning: 지번}
+  bonbun: {meaning: 본번}
+  bubun: {meaning: 부번}
+  geometry_wkb: {type: binary, meaning: 필지의 모양, required: true}
+  geometry_srid: {type: int, required: true}
+  bbox_min_x: {type: double, required: true}
+  bbox_min_y: {type: double, required: true}
+  bbox_max_x: {type: double, required: true}
+  bbox_max_y: {type: double, required: true}
+  geometry_checksum_sha256: {required: true}
+  source_record_id: {required: true}
+  source_snapshot_id: {required: true}
+  valid_from_utc: {type: timestamp, meaning: 판의 기준 달 첫날, required: true}
+  valid_to_utc: {type: timestamp, meaning: 그 판의 쓰임이 끝난 때. 쓰는 판은 빔}
+  ingested_at_utc: {type: timestamp, required: true}
+run:
+  called: parcel_boundaries
+  job: parcel_boundaries_silver
+  size: xlarge

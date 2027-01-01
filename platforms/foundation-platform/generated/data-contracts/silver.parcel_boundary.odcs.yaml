@@ -3,12 +3,12 @@
 apiVersion: "v3.1.0"
 kind: "DataContract"
 id: "silver.parcel_boundary"
-name: "필지 경계"
+name: "연속지적도 필지 경계"
 version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "저장소에 변환 실행 경로가 있다. 운영 적재량·최신 성공 여부는 실행 원장에서 확인한다."
+  purpose: "한 판의 필지 하나와 그 모양"
 team:
   name: "foundation-platform"
 servers:
