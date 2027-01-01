@@ -6,7 +6,11 @@ the registry holds is an image already built and checked, and an apply knows eve
 
     images.py missing             GITHUB_OUTPUT jobs=<the release's builds whose image the registry lacks>
     images.py build <job>         builds what the registry lacks of one job, checks it with no network, pushes it
-    images.py check <file.json>   builds and checks every image this machine can, pushes nothing; the file names them
+    images.py check <file.json> [walk]
+                                  builds and checks the images of a walk (WALKS), or every image this machine can, pushes
+                                  nothing; the file names them
+    images.py walks               GITHUB_OUTPUT walks=<the walks these images have not passed>, and as=<the name each
+                                  that passes is kept under>
     images.py mirrors             copies the images we do not build into the registry, by their pinned digest
     images.py static              puts the static files of the web's image where windows of older releases find them
     images.py bases               the public images ours are built from and the ones AWS runs as they are, one
@@ -57,6 +61,19 @@ SERVICES = [name for name in IMAGES if "SOURCE_DATE_EPOCH" in BAKE["target"][nam
 # The tasks' OpenTofu variable -> its image.
 VARIABLES = {"dagster_service_image": "dagster", "dagster_image": "code-location", **{
     f"{name.replace('-', '_')}_image": name for name in IMAGES if name not in ("dagster", "code-location", *SERVICES)}}
+
+# What goes through the images before they are deployed (e2e/run.sh), each on a machine of its own: what members and staff
+# do, and the lanes. An image no walk runs is built and checked beside the lanes.
+MEMBERS = ["runtime", "code-location", "member-api", "listing-api", "identity", "identity-config", "console", "gongzzang-web"]
+WALKS = {"members": MEMBERS, "lanes": ["runtime", "code-location", *(name for name in IMAGES if name not in MEMBERS and name not in ON_X86)]}
+# What a walk reads of the checkout besides its images, and what of it is the other walk's alone.
+WALK_READS = {"e2e", ".github/actions/release-flow", "scripts/deploy", "scripts/ci/docker-pull.sh", "scripts/ci/lakekeeper-canary.py",
+              "tools/technology-versions.contract.json", "packages/web-session/session.sql", "products/gongzzang/apps/web/db",
+              "platforms/foundation-platform/config", "platforms/foundation-platform/infra/compose", "platforms/foundation-platform/infra/aws-base/*.sql",
+              "platforms/foundation-platform/infra/aws/*.sql", "platforms/foundation-platform/infra/aws/identity.tf",
+              "platforms/foundation-platform/infra/aws/edge-probe", "platforms/foundation-platform/infra/aws-lakekeeper",
+              "platforms/identity-platform/config", "platforms/identity-platform/infra"}
+ANOTHERS = {"members": inputs.glob_pattern("e2e/lanes/**"), "lanes": inputs.glob_pattern("e2e/*.ts")}
 
 EXTENSIONS = "platforms/foundation-platform/contracts/lakehouse/duckdb-extensions.contract.json"
 AGENT = "platforms/foundation-platform/config/provider-agent-packages.contract.json"
@@ -129,6 +146,36 @@ def reference(image: str) -> str:
 
 def variables() -> dict[str, str]:
     return {variable: reference(image) for variable, image in VARIABLES.items()}
+
+
+# --- the walks ------------------------------------------------------------------------------------------
+
+
+def walked_as(walk: str) -> str:
+    """The name a pass of `walk` is kept under: of the same images by the same steps, whichever commit went through."""
+    read = inputs.files_digest(WALK_READS, lambda path: bool(ANOTHERS[walk].match(path)))
+    made = json.dumps([{name: tag(name) for name in WALKS[walk]}, read], sort_keys=True)
+    return f"walked-{walk}-{hashlib.sha256(made.encode()).hexdigest()[:20]}"
+
+
+def walked(walk: str) -> bool:
+    """Whether a run of this repository's own branches kept a pass under that name. A fork's run keeps its files here
+    too, and no answer is not a pass."""
+    asked = subprocess.run(["gh", "api", f"repos/{{owner}}/{{repo}}/actions/artifacts?name={walked_as(walk)}&per_page=100"],
+                           cwd=ROOT, capture_output=True, text=True, check=False)
+    if asked.returncode:
+        print(f"images: GitHub did not say whether {walk} passed: {redact(asked.stderr).strip()[-400:]}", file=sys.stderr)
+        return False
+    return any(not each["expired"] and each["workflow_run"]["head_repository_id"] == each["workflow_run"]["repository_id"]
+               for each in json.loads(asked.stdout)["artifacts"])
+
+
+def walks() -> None:
+    left = [walk for walk in WALKS if not walked(walk)]
+    for walk in WALKS:
+        print(f"images: {walked_as(walk)} {'to walk' if walk in left else 'has passed'}")
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+        output.write(f"walks={json.dumps(left)}\nas={json.dumps({walk: walked_as(walk) for walk in WALKS})}\n")
 
 
 # --- the registry ---------------------------------------------------------------------------------------
@@ -319,7 +366,10 @@ def main() -> int:
     sub.add_parser("static")
     sub.add_parser("bases")
     sub.add_parser("build").add_argument("job", choices=sorted(jobs()))
-    sub.add_parser("check").add_argument("out", type=pathlib.Path)
+    sub.add_parser("walks")
+    check = sub.add_parser("check")
+    check.add_argument("out", type=pathlib.Path)
+    check.add_argument("walk", nargs="?", choices=sorted(WALKS))
     arguments = parser.parse_args()
     if arguments.command == "missing":
         found = {job: lacking(names) for job, names in jobs().items()}
@@ -328,6 +378,9 @@ def main() -> int:
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             output.write("jobs=" + json.dumps([{"job": job, "x86": job in ON_X86}
                                                for job, names in found.items() if names]) + "\n")
+        return 0
+    if arguments.command == "walks":
+        walks()
         return 0
     if arguments.command == "mirrors":
         sign_in()
@@ -350,8 +403,10 @@ def main() -> int:
         return 0
     # One job after another: the release's machines each build one, and two Rust links at once do not fit this one.
     images = {}
-    for job, names in jobs().items():
-        if (job in ON_X86) == (platform.machine() == "x86_64"):
+    wanted = WALKS.get(arguments.walk, IMAGES)
+    for job, grouped in jobs().items():
+        names = [name for name in grouped if name in wanted]
+        if names and (job in ON_X86) == (platform.machine() == "x86_64"):
             images |= build(names, push=False)
     arguments.out.write_text(json.dumps(images, indent=2) + "\n", encoding="utf-8")
     return 0

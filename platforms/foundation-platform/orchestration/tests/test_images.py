@@ -150,6 +150,37 @@ class EveryImageIsBuiltAndChecked(unittest.TestCase):
                 images.main()
                 self.assertEqual(sorted(json.loads(pathlib.Path(folder, "images.json").read_text(encoding="utf-8"))), built)
 
+    def test_the_walks_take_every_image_between_them_and_the_members_all_of_their_stack(self) -> None:
+        self.assertEqual(set(images.WALKS["members"]) | set(images.WALKS["lanes"]), set(images.IMAGES) - images.ON_X86)
+        compose = (images.ROOT / "e2e/compose.yml").read_text(encoding="utf-8")
+        ours = {name for name in re.findall(r"image: e2e-([\w-]+):local", compose)} - {"db", "zitadel", "zitadel-login"}
+        self.assertEqual(ours, set(images.WALKS["members"]))
+
+    def test_a_pass_is_of_all_a_walk_reads_and_of_nothing_the_other_walk_alone_does(self) -> None:
+        script = (images.ROOT / "e2e/run.sh").read_text(encoding="utf-8")
+        at = {"root": "."}
+        for name, parent, rest in re.findall(r'\b(\w+)="\$(\w+)/([\w/-]+)"', script.split("contract()")[0]):
+            at[name] = f"{at[parent]}/{rest}"
+        named = {str(pathlib.PurePosixPath(at[name], rest)) for name, rest in re.findall(
+            rf'\$({"|".join(at)})"?/(\{{[\w,-]+\}}[\w./-]*|[\w./-]+)', script.split("contract()", 1)[1])}
+        read = {path for each in named for path in inputs.files_under(each, images.ROOT)}
+        counted = {path for each in images.WALK_READS for path in inputs.files_under(each, images.ROOT)}
+        self.assertGreater(len(read), 20)
+        self.assertEqual(read - counted, set())
+        for walk, others in (("members", "e2e/lanes/run.py"), ("lanes", "e2e/scale.spec.ts")):
+            self.assertTrue(images.ANOTHERS[walk].match(others))
+            self.assertFalse(images.ANOTHERS[walk].match("e2e/run.sh"))
+
+    def test_only_a_pass_our_own_branches_kept_is_one(self) -> None:
+        def kept(expired: bool, head: int) -> str:
+            return json.dumps({"artifacts": [{"expired": expired, "workflow_run": {"repository_id": 1, "head_repository_id": head}}]})
+
+        for code, said, passed in ((0, kept(False, 1), True), (0, kept(True, 1), False), (0, kept(False, 2), False),
+                                   (0, '{"artifacts": []}', False), (1, "", False)):
+            with self.subTest(said), mock.patch.object(images, "walked_as", return_value="walked"), \
+                    mock.patch.object(images.subprocess, "run", return_value=mock.Mock(returncode=code, stdout=said, stderr="")):
+                self.assertEqual(images.walked("lanes"), passed)
+
     def test_every_outside_image_a_build_names_is_counted(self) -> None:
         named = {reference for build in images.BAKE["target"].values()
                  for reference in re.findall(r"([\w./-]+:[\w.-]+)@sha256:", (images.ROOT / build["context"] / build.get("dockerfile", "Dockerfile")).read_text(encoding="utf-8"))}
