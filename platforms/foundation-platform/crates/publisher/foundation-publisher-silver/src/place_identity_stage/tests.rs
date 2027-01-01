@@ -406,6 +406,60 @@ fn a_superseded_code_is_carried_and_a_split_or_withdrawn_pair_is_not() -> anyhow
     Ok(())
 }
 
+/// A 법정동's whole name finds the code its lots are numbered under, however a source spaces it, and the code it is
+/// carried to.
+#[test]
+fn a_whole_name_finds_its_code_however_it_is_spaced() -> anyhow::Result<()> {
+    let (_directory, stage) = stage()?;
+    let connection = stage.connection();
+    let reference = super::reference_sql()?;
+    connection.execute_batch(&format!(
+        "CREATE TABLE place_code_changes AS SELECT * FROM (VALUES
+           ('pair', '9999910300', '9999920300', 'eupmyeondong', '2099-01-01', 'derived:x'),
+           ('pair', '9999910400', '9999940100', 'eupmyeondong', '2099-01-01', 'derived:x'),
+           ('pair', '9999910400', '9999950100', 'eupmyeondong', '2099-01-01', 'derived:x'))
+           t(kind, old_code, new_code, level, effective_date, source);
+         CREATE TABLE place_dong_names AS SELECT * FROM (VALUES
+           ('9999900000', '합성도 가상시', '존재'),
+           ('9999910100', '합성도 가상시 첫동', '존재'), ('9999910200', '합성도 가상시 첫동', '폐지'),
+           ('9999910300', '합성도 가상시 옮긴동', '폐지'), ('9999910400', '합성도 가상시 나뉜동', '폐지'),
+           ('9999910500', '합성도 가상시 같은동', '존재'), ('9999910600', '합성도 가상시 같은동', '존재'),
+           ('9999925300', '합성도 가상시 가상읍', '존재'),
+           ('9999925331', '합성도 가상시 가상읍 가리(坪沙)', '존재'), ('9999925332', '합성도 가상시 가상읍 가리(平沙)', '존재'))
+           t(region_cd, full_name, status);
+         {reference}"
+    ))?;
+    for (written, codes) in [
+        ("합성도 가상시 첫동", "9999910100 9999910100"),
+        (
+            "  합성도\t가상시\u{a0}첫동\u{3000}",
+            "9999910100 9999910100",
+        ),
+        ("합성도 가상시 옮긴동", "9999910300 9999920300"),
+        ("합성도 가상시 나뉜동", "9999910400 none"),
+        ("합성도 가상시 가상읍 가리 (坪沙)", "9999925331 9999925331"),
+        (
+            "합성도 가상시 가상읍 가리 \u{3000}（ 平沙 ）",
+            "9999925332 9999925332",
+        ),
+        // Two codes in force, a name without its 한자, a 읍 that holds 리, a 시, and no name.
+        ("합성도 가상시 같은동", ""),
+        ("합성도 가상시 가상읍 가리", ""),
+        ("합성도 가상시 가상읍", ""),
+        ("합성도 가상시", ""),
+        ("", ""),
+    ] {
+        let found: String = connection.query_row(
+            "SELECT coalesce(string_agg(code || ' ' || coalesce(current_code, 'none')), '') \
+             FROM place_whole_names WHERE name = place_whole_name(?)",
+            [written],
+            |row| row.get(0),
+        )?;
+        assert_eq!(found, codes, "{written:?}");
+    }
+    Ok(())
+}
+
 /// The titles as a snapshot from before `row_state` holds them.
 ///
 /// A read pinned by snapshot id has that snapshot's schema. On 2026-11-19 the first production
