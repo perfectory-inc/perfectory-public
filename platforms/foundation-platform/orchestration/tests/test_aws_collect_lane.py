@@ -1259,6 +1259,13 @@ class ADeclaredRebuild(unittest.TestCase):
         self.assertEqual(collect_lane.asset_code_version(sections, energy),
                          collect_lane.code_version({**sections, "section": "energy"}))
         self.assertNotEqual(collect_lane.asset_code_version(sections, energy), collect_lane.code_version(sections))
+        # A table of the HUB families has its own, and the one of its current rows has the same.
+        family = collect_lane.contract()["collect"]["lanes"]["silver_refresh_hub_lane_family"]
+        zone, parking, now = (collect_lane.asset_code_version(family, types.SimpleNamespace(path=["iceberg", "silver", name]))
+                              for name in ("building_permit_district_zone", "housing_permit_parking",
+                                           "building_permit_district_zone__current"))
+        self.assertEqual(zone, now)
+        self.assertNotEqual(zone, parking)
         # The spec, the re-derivation, and a lane by edition's editions (lane_code_version, W144: a rebuilt table lists
         # every edition again) read the one version.
         self.assertEqual(source.count("collect_lane.asset_code_version("), 3)

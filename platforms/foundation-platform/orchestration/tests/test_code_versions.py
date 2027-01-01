@@ -12,7 +12,7 @@ from unittest import mock
 
 AWS = pathlib.Path(__file__).resolve().parents[1] / "foundation_dagster"
 
-from foundation_dagster import code_versions, collect_lane  # noqa: E402
+from foundation_dagster import code_versions, collect_lane, job_code_version  # noqa: E402
 
 PLATFORM = code_versions.PLATFORM_ROOT
 LANES = code_versions.lanes(PLATFORM)
@@ -338,6 +338,53 @@ class EveryLaneHasItsVersion(unittest.TestCase):
         runner = "crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job.rs"
         self.assertIn(runner, found["declared"])
         self.assertFalse([path for path in found["entry"] if path.startswith(runner.removesuffix(".rs"))])
+
+    def test_a_refresh_counts_its_own_source_contract_and_export_alone(self):
+        refreshes = {name: lane for name, lane in LANES.items() if lane["command"] == code_versions.REFRESH}
+        said = {name: code_versions.parts(PLATFORM, lane)["source"] for name, lane in refreshes.items()}
+        for name, sources in said.items():
+            with self.subTest(lane=name):
+                self.assertEqual({each["silver_refresh"]["table"] for each in sources},
+                                 set(code_versions._families(PLATFORM)) if code_versions.by_table(refreshes[name])
+                                 else {sources[0]["silver_refresh"]["table"]})
+        each = {name: lane for name, lane in code_versions.specs(PLATFORM).items() if lane["command"] == code_versions.REFRESH}
+        self.assertGreater(len(each), len(refreshes))
+        self.assertEqual(len({code_versions.rust_version(PLATFORM, lane) for lane in each.values()}), len(each))
+        exports = "crates/publisher/foundation-publisher-silver/src/{}_silver_export.rs"
+        for name, counted, not_counted in (("silver_refresh_land_use_plan", "land_use", "hub_register"),
+                                           ("silver_refresh_building_register_master", "hub_register", "land_use")):
+            with self.subTest(lane=name):
+                declared = code_versions.parts(PLATFORM, LANES[name])["declared"]
+                self.assertIn(exports.format(counted), declared)
+                self.assertNotIn(exports.format(not_counted), declared)
+
+    def test_a_source_contract_counts_by_what_it_says_of_the_rows(self):
+        found = code_versions._refreshes(PLATFORM)
+        # A land file's fields are named in its export's list, and every one of them is counted with its column.
+        land = found["land-characteristic"][0]
+        self.assertEqual(land["header"]["토지면적"], "area_m2")
+        self.assertIsNone(land["header"]["공시지가"])
+        self.assertEqual(land["types"]["area_m2"], "double")
+        rule = json.loads((PLATFORM / job_code_version.REBUILD_CONTRACT).read_text(encoding="utf-8"))
+        rule = rule["code_version"]["row_neutral"]
+
+        def kept(at=0, means="a", file="b"):
+            return job_code_version.without_row_neutral({
+                "source": file, "columns": {"n": {"index": at, "meaning": means}}, "unused": [[1, means]], "how_measured": means,
+                "handoff_prefix": file, "silver_refresh": {"lane": file, "table": "t", "compare": {"bucket_prefix_length": at}},
+            }, rule, code_versions.REFRESH_SOURCE)
+
+        self.assertEqual(kept(means="c", file="d"), kept())
+        self.assertNotEqual(kept(at=2), kept())
+        self.assertEqual(kept(), {"columns": {"n": {"index": 0}}, "silver_refresh": {"table": "t"}})
+
+    def test_a_table_of_the_hub_families_says_what_a_lane_of_its_own_would(self):
+        # The families' entries and a lane's own source contract say the same things in two shapes: one form of both, so
+        # a table that changes its shape alone is not loaded again.
+        found = code_versions._refreshes(PLATFORM)
+        family, own = found["silver.building_permit_district_zone"], found["building-permit-parking"]
+        self.assertEqual(family[1], own[1])
+        self.assertEqual(set(family[0]) - {"row_key"}, set(own[0]))
 
     def test_no_stage_module_is_counted_by_no_lane(self):
         # A *_stage module, or one that declares a CODE_VERSION, that no lane counts would leave its old rows served

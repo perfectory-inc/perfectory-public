@@ -41,6 +41,12 @@ use crate::silver_handoff_io::{
 };
 use foundation_shared_kernel::settings::{self, setting};
 
+/// The version of the rows these exports write.
+///
+/// Raise it in the change that changes a row any of them writes: the lanes that load them count it,
+/// and each its own header and columns, not this module's every byte.
+pub const CODE_VERSION: &str = "1";
+
 /// What a handoff of these lanes is named with: Parquet in the table's types, which the release
 /// append reads (`release_compare_stage::copy_release`, W138).
 const HANDOFF_SUFFIX: &str = ".parquet";

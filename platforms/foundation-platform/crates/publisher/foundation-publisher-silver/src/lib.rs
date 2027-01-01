@@ -22,7 +22,8 @@ pub mod vworld_cadastral_shapefile_rows;
 /// The lanes of the HUB `|` bulk files that are named in code: what each one exports.
 pub mod hub_register_lanes;
 
-mod hub_register_silver_export;
+/// What exports one HUB `|` bulk file by its layout, whichever lane it is of.
+pub mod hub_register_silver_export;
 
 /// Every HUB family lane's headerless ZIP to partitioned Silver handoff.
 pub mod hub_family_silver_export;
