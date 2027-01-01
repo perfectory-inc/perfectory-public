@@ -25,11 +25,17 @@ class LoadBalancerTimesTest(unittest.TestCase):
     def setUpClass(cls):
         cls.stack = aws_stack.stack()
         cls.waits = FRONTS["load_balancer"]["read_timeout_seconds"]
+        cls.behind = [path.parent for path in aws_stack.PLATFORM.glob("services/*/service.json") if "door" in json.loads(path.read_text(encoding="utf-8"))]
+        assert cls.behind
+
+    def test_a_service_with_a_door_is_the_shells(self):
+        """The shell's Api alone counts visitors, checks a partner's key, says whose browsers may read and answers the
+        balancer's look; a service that builds its own router would stand at the door without them."""
+        for service in self.behind:
+            self.assertTrue(any("Api::new()" in source.read_text(encoding="utf-8") for source in service.glob("src/**/*.rs")), service.name)
 
     def test_a_service_answers_before_the_front_stops_waiting(self):
-        behind = [path.parent for path in aws_stack.PLATFORM.glob("services/*/service.json") if "door" in json.loads(path.read_text(encoding="utf-8"))]
-        self.assertTrue(behind)
-        for service in behind:
+        for service in self.behind:
             self.assertLess(longest_answer(service), self.waits, service.name)
 
     def test_the_balancer_outwaits_the_fronts(self):
