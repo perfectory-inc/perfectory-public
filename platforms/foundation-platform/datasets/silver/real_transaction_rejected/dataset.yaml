@@ -1,0 +1,37 @@
+title: 실거래가 적재 거부 줄
+row: 실거래가 파일에서 싣지 않은 줄 하나. 줄 번호가 0이면 파일을 통째로 싣지 않은 것이다
+absent:
+  - {what: 실은 거래, table: silver.real_transaction}
+covers: {since: "매매는 2006년 1월, 전월세는 2011년 1월 계약", file: whole, every: 날마다}
+key: [source_record_id, source_line_number]
+command: run-rt-molit-real-transaction-silver
+versions: events
+loads: {object: source_record_id}
+rules:
+  - "append_only"
+  - "(source_record_id, source_line_number) unique"
+  - "line 0 is an export refused whole"
+reads:
+  # 실거래가 API 가 주는 열두 가지. 공개시스템에서 달마다 내려받던 파일은 더 받지 않고, 적재도 읽지 않는다.
+  apartment_presale: {bronze: datagokr__real_transaction_apartment_presale}
+  apartment_rent: {bronze: datagokr__real_transaction_apartment_rent}
+  apartment_trade: {bronze: datagokr__real_transaction_apartment_trade}
+  commercial_trade: {bronze: datagokr__real_transaction_commercial_trade}
+  detached_house_rent: {bronze: datagokr__real_transaction_detached_house_rent}
+  detached_house_trade: {bronze: datagokr__real_transaction_detached_house_trade}
+  industrial_trade: {bronze: datagokr__real_transaction_industrial_trade}
+  land_trade: {bronze: datagokr__real_transaction_land_trade}
+  officetel_rent: {bronze: datagokr__real_transaction_officetel_rent}
+  officetel_trade: {bronze: datagokr__real_transaction_officetel_trade}
+  row_house_rent: {bronze: datagokr__real_transaction_row_house_rent}
+  row_house_trade: {bronze: datagokr__real_transaction_row_house_trade}
+columns:
+  dataset_slug: {meaning: 거래의 종류, required: true, codes: {real_transaction_apartment_presale: 아파트 분양권·입주권 전매, real_transaction_apartment_rent: 아파트 전월세, real_transaction_apartment_trade: 아파트 매매, real_transaction_commercial_trade: 상업·업무용 매매, real_transaction_detached_house_rent: 단독·다가구 전월세, real_transaction_detached_house_trade: 단독·다가구 매매, real_transaction_industrial_trade: 공장·창고 매매, real_transaction_land_trade: 토지 매매, real_transaction_officetel_rent: 오피스텔 전월세, real_transaction_officetel_trade: 오피스텔 매매, real_transaction_row_house_rent: 연립·다세대 전월세, real_transaction_row_house_trade: 연립·다세대 매매}}
+  deal_ym: {meaning: "그 파일이 담은 계약한 달(YYYYMM)", required: true}
+  source_record_id: {required: true}
+  source_line_number: {type: int, required: true}
+  raw_line: {meaning: 그 줄의 원문}
+  reason: {meaning: 싣지 않은 까닭, required: true}
+  source_snapshot_id: {required: true}
+  ingested_at_utc: {type: timestamp, required: true}
+run: {with: real_transaction}

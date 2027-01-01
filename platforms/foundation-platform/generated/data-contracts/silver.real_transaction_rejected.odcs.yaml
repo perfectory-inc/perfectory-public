@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "draft"
 domain: "foundation-platform"
 description:
-  purpose: "실거래 내보내기에서 싣지 않은 줄(칸 수가 머리줄과 다름, NO 가 1..N 을 잇지 않음, 계약년월이 내보내기의 달 밖)과 통째로 거부한 내보내기를, Bronze 객체와 줄 번호와 원문으로 남긴다. 나머지 줄은 실린다."
+  purpose: "실거래가 파일에서 싣지 않은 줄 하나. 줄 번호가 0이면 파일을 통째로 싣지 않은 것이다"
 team:
   name: "foundation-platform"
 servers:

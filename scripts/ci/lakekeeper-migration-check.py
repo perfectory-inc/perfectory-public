@@ -264,7 +264,8 @@ def held_at(root: Path, base: str) -> set[str]:
     """The tables the Lakekeeper declaration held at commit `base`, read from the commit, not generated again: the
     declaration's `tables` are the graph's `catalog: lakekeeper` tables (scripts/catalog/declared_definitions.py
     lakekeeper_declaration), which are its definitions' marked assets, every HUB family lane's Silver table
-    (family_definitions marks them all) and the table of every dataset folder's lane (folder_definitions)."""
+    (family_definitions marks them all), and the table of every dataset folder's lane and of each its run makes
+    beside it (folder_definitions)."""
     def git(*args: str, stdin: bytes | None = None) -> bytes:
         shown = subprocess.run(["git", *args], cwd=root, input=stdin, capture_output=True, check=False)
         if shown.returncode != 0:
@@ -294,7 +295,7 @@ def held_at(root: Path, base: str) -> set[str]:
     families = documents(FAMILIES, lambda name: name.startswith("hub-lane-family-") and name.endswith(".v1.json"))
     held |= {entry.get("table", f"silver.{lane.replace('-', '_')}") for family in families for lane, entry in family["lanes"].items()}
     held |= {folder["table"] for folder in (at_base(root, base, declared_definitions.FOLDERS) or {"folders": {}})["folders"].values()
-             if "lane" in folder}
+             if "lane" in folder or "with" in folder}
     # A versioned table's current table is held with it, a family lane's too (declared_definitions.current_tables).
     return held | {contracts[table]["current_table"] for table in held if (contracts.get(table) or {}).get("current_table")}
 
