@@ -626,9 +626,7 @@ async fn build() -> anyhow::Result<()> {
         commits.push((commit, properties, run.as_str(), current_records));
     }
     let mut committed = Vec::new();
-    for (table, (commit, properties, run, current_records)) in
-        tables.iter().zip(commits)
-    {
+    for (table, (commit, properties, run, current_records)) in tables.iter().zip(commits) {
         let snapshot = versions::append(
             &committer,
             &catalog,

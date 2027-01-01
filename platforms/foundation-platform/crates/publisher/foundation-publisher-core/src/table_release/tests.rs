@@ -354,7 +354,7 @@ async fn a_table_built_in_part_is_said_so() -> anyhow::Result<()> {
             code_version: "code".to_owned(),
             served_edition: "edition".to_owned(),
         };
-        states.record(sido, "code", &from, 1, None);
+        states.record(sido, "code", &from, 1, true);
         let states = states.property()?;
         let summary = [
             ONE_ROW,
