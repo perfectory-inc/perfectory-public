@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::{
     live,
-    sign_in::{an_id, Records, Turned, WRONG_A_DAY, WRONG_A_MINUTE},
+    sign_in::{an_id, Records, Turned, WRONG_A_DAY},
     Answer, AppState,
 };
 
@@ -85,10 +85,10 @@ impl Records for PgPool {
         .flatten())
     }
 
-    async fn tried(&self, counted: &[u8]) -> anyhow::Result<Result<(), Turned>> {
+    async fn tried(&self, counted: &[u8], a_minute: i32) -> anyhow::Result<Result<(), Turned>> {
         let (may, today): (bool, bool) = sqlx::query_as(TRIED)
             .bind(counted)
-            .bind(WRONG_A_MINUTE)
+            .bind(a_minute)
             .bind(WRONG_A_DAY)
             .fetch_one(self)
             .await?;

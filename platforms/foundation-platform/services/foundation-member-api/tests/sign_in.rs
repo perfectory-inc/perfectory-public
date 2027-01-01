@@ -66,7 +66,7 @@ impl Records for Fake {
     async fn password_set_at(&self, _: &str) -> anyhow::Result<Option<String>> {
         Ok(None)
     }
-    async fn tried(&self, counted: &[u8]) -> anyhow::Result<Result<(), Turned>> {
+    async fn tried(&self, counted: &[u8], _: i32) -> anyhow::Result<Result<(), Turned>> {
         self.count(counted, |wrong| *wrong += 1);
         Ok(Ok(()))
     }

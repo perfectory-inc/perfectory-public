@@ -1,5 +1,4 @@
-//! What is typed on Zitadel's own sign-in pages, where staff sign in, counted as what members type is (`sign_in.rs`): ten
-//! wrong ones a minute and a hundred a day.
+//! What is typed on Zitadel's own sign-in pages, where staff sign in, counted as what members type is (`sign_in.rs`).
 //!
 //! Zitadel asks here before it looks at a password or a code, and tells when one was right and when a sign-in is whole (its
 //! Actions, infra/identity-zitadel). A refusal, no answer or a late one stops it before it looks. A browser someone came in
@@ -28,12 +27,16 @@ use sqlx::PgPool;
 use crate::{
     access::{came_in, has_come_in},
     document::hex,
-    sign_in::{an_id, error_id, Records as _, Turned, ZitadelDirectory},
+    sign_in::{an_id, error_id, Records as _, Turned, ZitadelDirectory, WRONG_A_MINUTE},
     Answer, AppState,
 };
 
 /// How far the time a call was signed at may be from now: Zitadel's own tolerance.
 const SIGNED_WITHIN_SECONDS: u64 = 300;
+
+/// How often the login page (v4.23.2) asks of what was typed once: when the session it has refuses it, again with a new one.
+/// So a person's hand finds no limit here that it does not find at the members' form.
+const ASKS_OF_ONE: i32 = 2;
 
 /// The gRPC code of an answer that there is no such thing.
 const NOT_FOUND: u8 = 5;
@@ -208,7 +211,9 @@ impl HostedSignIn {
             self.pool.not_wrong(&counted).await?;
             return Ok(Ok(()));
         }
-        self.pool.tried(&counted).await
+        self.pool
+            .tried(&counted, WRONG_A_MINUTE * ASKS_OF_ONE)
+            .await
     }
 
     /// Whose check `asked` is: the session's user's, and of a session that has none yet the one's it names.
