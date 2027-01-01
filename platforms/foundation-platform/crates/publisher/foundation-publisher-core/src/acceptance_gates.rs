@@ -210,7 +210,7 @@ mod tests {
     fn a_gate_names_the_tables_it_judges_and_whether_it_refuses() -> anyhow::Result<()> {
         assert!(judges("data_go_kr_file_shrink", "silver.port")?);
         assert!(!judges("data_go_kr_file_shrink", "silver.legal_dong_code")?);
-        assert!(!judges("table_rows_by_sido", "gold.parcel_profile")?);
+        assert!(!judges("table_rows_by_sido", "gold.parcel_boundary")?);
         assert!(refuses("data_go_kr_file_shrink")?);
         assert!(!refuses("parcel_source_resolution")?);
         assert!(judges("no_such_gate", "silver.port").is_err());
@@ -246,9 +246,13 @@ mod tests {
         let default = entry("gold_row_loss")?["implementation"]["default"]
             .as_str()
             .context("gold_row_loss declares no default")?;
+        let own = entry("silver_history_shrink")?["implementation"]["thresholds"]
+            .as_object()
+            .and_then(|own| own.keys().next())
+            .context("no table with a bound of its own")?;
         assert_eq!(
-            threshold_for("gold_row_loss", "gold.parcel_profile")?,
-            threshold("gold_row_loss", "gold.parcel_profile")?
+            threshold_for("silver_history_shrink", own)?,
+            threshold("silver_history_shrink", own)?
         );
         assert_eq!(
             threshold_for("gold_row_loss", "gold.no_such_kind")?,

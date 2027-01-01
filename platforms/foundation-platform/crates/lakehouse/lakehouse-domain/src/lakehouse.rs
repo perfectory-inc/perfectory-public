@@ -521,7 +521,6 @@ const INDUSTRIAL_COMPLEX_LAKEHOUSE_CONTRACTS: &[LakehouseTableContract] = &[
     SILVER_PARCEL_LINEAGE,
     SILVER_PARCEL_LINEAGE_RUN,
     SILVER_PARCEL_REGISTRY,
-    GOLD_NUMBER_WITHOUT_PLACE,
     crate::GOLD_COMPLEX_DOCUMENT_FACTS,
     crate::SILVER_MEDIA_PAPER_CHECK,
     crate::SILVER_PUBLIC_CLOSING,
@@ -530,8 +529,7 @@ const INDUSTRIAL_COMPLEX_LAKEHOUSE_CONTRACTS: &[LakehouseTableContract] = &[
 /// Returns every lakehouse table contract.
 ///
 /// Those written whole above, then the Silver table of every HUB
-/// family lane, the Gold table of every by-PNU data kind the R2 connection
-/// contract names and the Golds outside the lanes, each of the Golds made from its shape.
+/// family lane, and the Golds of appended row versions, each made from its shape.
 #[must_use]
 pub fn industrial_complex_lakehouse_contracts() -> &'static [LakehouseTableContract] {
     static ALL: std::sync::OnceLock<Vec<LakehouseTableContract>> = std::sync::OnceLock::new();
@@ -539,8 +537,7 @@ pub fn industrial_complex_lakehouse_contracts() -> &'static [LakehouseTableContr
         [
             INDUSTRIAL_COMPLEX_LAKEHOUSE_CONTRACTS,
             &crate::hub_lane_family::hub_family_tables(),
-            crate::by_pnu_kind_tables(),
-            crate::gold_versions_table::gold_versions_tables_outside_the_lanes(),
+            crate::gold_versions_table::gold_versions_tables(),
         ]
         .concat()
     })

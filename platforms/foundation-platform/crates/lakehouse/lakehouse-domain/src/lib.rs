@@ -8,7 +8,6 @@ pub mod industrial_complex_jsonl_transport;
 
 mod building_energy_monthly;
 mod building_maintenance_regular_inspection_history;
-mod building_panel;
 mod building_permit_annex_parking;
 mod building_permit_basis_outline;
 mod building_permit_building_outline;
@@ -23,7 +22,6 @@ mod building_register_apartment_price;
 mod building_register_exclusive_unit;
 mod building_register_master;
 mod building_register_sub_parcel;
-mod by_pnu_kind;
 mod changed_source;
 mod court_auction;
 mod data_go_kr_file_data;
@@ -45,7 +43,7 @@ mod land_use_zone_area;
 mod onbid_public_auction;
 mod parcel_marker;
 mod parcel_number_change_history;
-mod parcel_panel;
+mod parcel_real_transaction;
 mod public_closing;
 mod real_estate_broker;
 mod real_transaction;
@@ -53,7 +51,6 @@ mod real_transaction_rejected;
 mod registered_factory;
 mod search_name;
 mod unit_official_price;
-mod unit_price_panel;
 
 /// Provider-neutral table contracts.
 pub mod lakehouse;
@@ -84,7 +81,6 @@ pub use building_register_apartment_price::SILVER_BUILDING_REGISTER_APARTMENT_PR
 pub use building_register_exclusive_unit::SILVER_BUILDING_REGISTER_EXCLUSIVE_UNIT;
 pub use building_register_master::SILVER_BUILDING_REGISTER_MASTER;
 pub use building_register_sub_parcel::SILVER_BUILDING_REGISTER_SUB_PARCEL;
-pub use by_pnu_kind::{by_pnu_kind_table_error, by_pnu_kind_tables};
 pub use changed_source::ChangedSource;
 pub use data_go_kr_file_data::{
     DATA_GO_KR_FILE_DATA_TABLES, SILVER_ADM_DONG_CODE_LINKAGE, SILVER_AIRPORT,
@@ -121,9 +117,8 @@ pub use lakehouse::{
     LakehouseServingRole, LakehouseTableContract, LakehouseWriteDistribution, NewestEditionError,
     COMPUTED_CURRENT_TABLES, COMPUTED_DAY_CRON, COMPUTED_DAY_TIMEZONE, CURRENT_OF_PROPERTY,
     CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE, CURRENT_SNAPSHOT_PROPERTY,
-    CURRENT_TABLE_SUFFIX, GOLD_ADMINISTRATIVE_BOUNDARY, GOLD_BUILDING_PROFILE,
-    GOLD_INDUSTRIAL_COMPLEX_BOUNDARY, GOLD_INDUSTRIAL_COMPLEX_PROFILE, GOLD_LINEAGE_REVIEW_QUEUE,
-    GOLD_NUMBER_WITHOUT_PLACE, GOLD_PARCEL_PROFILE, GOLD_PLACE_ID_BRIDGE, GOLD_PLACE_ID_REGISTRY,
+    CURRENT_TABLE_SUFFIX, GOLD_ADMINISTRATIVE_BOUNDARY, GOLD_INDUSTRIAL_COMPLEX_BOUNDARY,
+    GOLD_INDUSTRIAL_COMPLEX_PROFILE, GOLD_PLACE_ID_BRIDGE, GOLD_PLACE_ID_REGISTRY,
     GOLD_PLACE_NUMBER, PAST_EDITION_PROPERTY, PLACE_ID_BRIDGE_UNKNOWN_START,
     REFERENCE_LEGAL_DONG_CODE_CHANGE, REFERENCE_LEGAL_DONG_CODE_SNAPSHOT,
     SILVER_ADMINISTRATIVE_BOUNDARIES, SILVER_BUILDING_REGISTER_FLOORS,
@@ -160,8 +155,8 @@ pub use lakehouse::{
 };
 pub use media_paper_check::SILVER_MEDIA_PAPER_CHECK;
 pub use parcel_marker::GOLD_PARCEL_MARKER;
+pub use parcel_real_transaction::GOLD_PARCEL_REAL_TRANSACTION;
 pub use public_closing::SILVER_PUBLIC_CLOSING;
 pub use real_estate_broker::{SILVER_REAL_ESTATE_BROKER_MEMBER, SILVER_REAL_ESTATE_BROKER_OFFICE};
 pub use search_name::GOLD_SEARCH_NAME;
 pub use unit_official_price::SILVER_UNIT_OFFICIAL_PRICE;
-pub use unit_price_panel::GOLD_UNIT_OFFICIAL_PRICE;

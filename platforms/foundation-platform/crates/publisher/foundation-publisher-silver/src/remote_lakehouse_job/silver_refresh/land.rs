@@ -13,8 +13,7 @@
 //! lists on the vintage's day ([`SidoCalendar`]). A count written in the contract stopped being
 //! true on 2026-07-01, when two 시도 merged into one.
 //!
-//! A release replaces the table (gold.parcel_profile reads one `source_snapshot_id` per land table):
-//! each object is exported to its own handoff by the lane's existing export, then the handoffs are
+//! A release replaces the table: each object is exported to its own handoff by the lane's existing export, then the handoffs are
 //! loaded in batches, the first overwriting and the rest appending. The table's ingest record
 //! names each Bronze object (`source_record_id`), so a run that stopped part way resumes at the
 //! first batch it does not hold, and a run of a loaded release writes nothing.

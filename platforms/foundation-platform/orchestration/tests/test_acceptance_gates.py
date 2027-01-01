@@ -23,7 +23,8 @@ class AcceptanceGatesTest(unittest.TestCase):
     def test_a_gate_keyed_by_table_falls_back_to_its_default(self) -> None:
         declared = acceptance_gates.thresholds("gold_row_loss")
         default = acceptance_gates.gate("gold_row_loss")["implementation"]["default"]
-        self.assertEqual(acceptance_gates.threshold_for("gold_row_loss", "gold.parcel_profile"), declared["gold.parcel_profile"])
+        for table, own in acceptance_gates.thresholds("silver_history_shrink").items():
+            self.assertEqual(acceptance_gates.threshold_for("silver_history_shrink", table), own)
         self.assertEqual(acceptance_gates.threshold_for("gold_row_loss", "gold.no_such_kind"), declared[default])
         with self.assertRaisesRegex(KeyError, "no default"):
             acceptance_gates.threshold_for("silver_history_shrink", "gold.no_such_table")

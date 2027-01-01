@@ -2,390 +2,46 @@
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
   "group": "served-documents",
-  "assets": [
-    {
-      "id": "gold-building-profile",
-      "type": "gold_table",
-      "title": "건물 프로필(판을 쌓는 표)",
-      "description": "짓는 레인도 읽는 코드도 없다. 땅 문서의 갈래가 같은 내용을 Silver 에서 바로 셈한다. 앞서 지은 줄이 남아 있어 표의 모양만 적어 둔다.",
-      "status": "contract_only",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "catalog": "lakekeeper"
-    },
-    {
-      "id": "gold-parcel-building-permit",
-      "type": "gold_table",
-      "title": "필지 건축인허가 표(판을 쌓는 표)",
-      "description": "짓는 레인도 읽는 코드도 없다. 땅 문서의 갈래가 같은 내용을 Silver 에서 바로 셈한다. 앞서 지은 줄이 남아 있어 표의 모양만 적어 둔다.",
-      "status": "contract_only",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "catalog": "lakekeeper"
-    },
-    {
-      "id": "gold-parcel-court-auction",
-      "type": "gold_table",
-      "title": "필지 경매 표(판을 쌓는 표)",
-      "description": "짓는 레인도 읽는 코드도 없다. 땅 문서의 갈래가 같은 내용을 Silver 에서 바로 셈한다. 앞서 지은 줄이 남아 있어 표의 모양만 적어 둔다.",
-      "status": "contract_only",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "catalog": "lakekeeper"
-    },
-    {
-      "id": "gold-parcel-demolition",
-      "type": "gold_table",
-      "title": "필지 철거·멸실 표(판을 쌓는 표)",
-      "description": "짓는 레인도 읽는 코드도 없다. 땅 문서의 갈래가 같은 내용을 Silver 에서 바로 셈한다. 앞서 지은 줄이 남아 있어 표의 모양만 적어 둔다.",
-      "status": "contract_only",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "catalog": "lakekeeper"
-    },
-    {
-      "id": "gold-parcel-energy-use",
-      "type": "gold_table",
-      "title": "필지 건물 에너지 표(판을 쌓는 표)",
-      "description": "짓는 레인도 읽는 코드도 없다. 땅 문서의 갈래가 같은 내용을 Silver 에서 바로 셈한다. 앞서 지은 줄이 남아 있어 표의 모양만 적어 둔다.",
-      "status": "contract_only",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "catalog": "lakekeeper"
-    },
-    {
-      "id": "gold-parcel-factory",
-      "type": "gold_table",
-      "title": "필지 등록공장 표(판을 쌓는 표)",
-      "description": "짓는 레인도 읽는 코드도 없다. 땅 문서의 갈래가 같은 내용을 Silver 에서 바로 셈한다. 앞서 지은 줄이 남아 있어 표의 모양만 적어 둔다.",
-      "status": "contract_only",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "catalog": "lakekeeper"
-    },
-    {
-      "id": "gold-parcel-ownership",
-      "type": "gold_table",
-      "title": "필지 토지소유 표(판을 쌓는 표)",
-      "description": "짓는 레인도 읽는 코드도 없다. 땅 문서의 갈래가 같은 내용을 Silver 에서 바로 셈한다. 앞서 지은 줄이 남아 있어 표의 모양만 적어 둔다.",
-      "status": "contract_only",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "catalog": "lakekeeper"
-    },
-    {
-      "id": "gold-parcel-profile",
-      "type": "gold_table",
-      "title": "필지 프로필(판을 쌓는 표)",
-      "description": "짓는 레인도 읽는 코드도 없다. 땅 문서의 갈래가 같은 내용을 Silver 에서 바로 셈한다. 앞서 지은 줄이 남아 있어 표의 모양만 적어 둔다.",
-      "status": "contract_only",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "catalog": "lakekeeper"
-    },
-    {
-      "id": "gold-parcel-public-auction",
-      "type": "gold_table",
-      "title": "필지 공매 표(판을 쌓는 표)",
-      "description": "짓는 레인도 읽는 코드도 없다. 땅 문서의 갈래가 같은 내용을 Silver 에서 바로 셈한다. 앞서 지은 줄이 남아 있어 표의 모양만 적어 둔다.",
-      "status": "contract_only",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "catalog": "lakekeeper"
-    },
-    {
-      "id": "gold-parcel-register-master",
-      "type": "gold_table",
-      "title": "필지 총괄표제부 표(판을 쌓는 표)",
-      "description": "짓는 레인도 읽는 코드도 없다. 땅 문서의 갈래가 같은 내용을 Silver 에서 바로 셈한다. 앞서 지은 줄이 남아 있어 표의 모양만 적어 둔다.",
-      "status": "contract_only",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "catalog": "lakekeeper"
-    },
-    {
-      "id": "gold-parcel-sub-parcel",
-      "type": "gold_table",
-      "title": "필지 부속지번 표(판을 쌓는 표)",
-      "description": "짓는 레인도 읽는 코드도 없다. 땅 문서의 갈래가 같은 내용을 Silver 에서 바로 셈한다. 앞서 지은 줄이 남아 있어 표의 모양만 적어 둔다.",
-      "status": "contract_only",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "catalog": "lakekeeper"
-    },
-    {
-      "id": "gold-unit-official-price",
-      "type": "gold_table",
-      "title": "호 공시가격(판을 쌓는 표)",
-      "description": "짓는 레인도 읽는 코드도 없다. 땅 문서의 갈래가 같은 내용을 Silver 에서 바로 셈한다. 앞서 지은 줄이 남아 있어 표의 모양만 적어 둔다.",
-      "status": "contract_only",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "catalog": "lakekeeper"
-    }
-  ],
-  "dependencies": [
-    {
-      "from": "silver-building-register-title",
-      "to": "gold-building-profile",
-      "relation": "feeds",
-      "status": "disabled",
-      "via": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "description": "멈춤: 짓던 레인이 없어졌다."
-    },
-    {
-      "from": "silver-building-permit-basis-outline",
-      "to": "gold-parcel-building-permit",
-      "relation": "feeds",
-      "status": "disabled",
-      "via": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "description": "멈춤: 짓던 레인이 없어졌다."
-    },
-    {
-      "from": "silver-court-auction-item",
-      "to": "gold-parcel-court-auction",
-      "relation": "feeds",
-      "status": "disabled",
-      "via": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "description": "멈춤: 짓던 레인이 없어졌다."
-    },
-    {
-      "from": "silver-building-permit-demolition-loss",
-      "to": "gold-parcel-demolition",
-      "relation": "feeds",
-      "status": "disabled",
-      "via": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "description": "멈춤: 짓던 레인이 없어졌다."
-    },
-    {
-      "from": "silver-building-energy-monthly-electricity",
-      "to": "gold-parcel-energy-use",
-      "relation": "feeds",
-      "status": "disabled",
-      "via": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "description": "멈춤: 짓던 레인이 없어졌다."
-    },
-    {
-      "from": "silver-registered-factory",
-      "to": "gold-parcel-factory",
-      "relation": "feeds",
-      "status": "disabled",
-      "via": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "description": "멈춤: 짓던 레인이 없어졌다."
-    },
-    {
-      "from": "silver-land-ownership",
-      "to": "gold-parcel-ownership",
-      "relation": "feeds",
-      "status": "disabled",
-      "via": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "description": "멈춤: 짓던 레인이 없어졌다."
-    },
-    {
-      "from": "silver-land-characteristic",
-      "to": "gold-parcel-profile",
-      "relation": "feeds",
-      "status": "disabled",
-      "via": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "description": "멈춤: 짓던 레인이 없어졌다."
-    },
-    {
-      "from": "silver-onbid-real-estate-item",
-      "to": "gold-parcel-public-auction",
-      "relation": "feeds",
-      "status": "disabled",
-      "via": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "description": "멈춤: 짓던 레인이 없어졌다."
-    },
-    {
-      "from": "silver-building-register-master",
-      "to": "gold-parcel-register-master",
-      "relation": "feeds",
-      "status": "disabled",
-      "via": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "description": "멈춤: 짓던 레인이 없어졌다."
-    },
-    {
-      "from": "silver-building-register-sub-parcel",
-      "to": "gold-parcel-sub-parcel",
-      "relation": "feeds",
-      "status": "disabled",
-      "via": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "description": "멈춤: 짓던 레인이 없어졌다."
-    },
-    {
-      "from": "silver-unit-official-price",
-      "to": "gold-unit-official-price",
-      "relation": "feeds",
-      "status": "disabled",
-      "via": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "description": "멈춤: 짓던 레인이 없어졌다."
-    }
-  ],
   "by_pnu_lanes": {
     "parcel-building-permits": {
       "host": "parcel_by_pnu_gateway",
-      "kind": "building-permits",
-      "columns": [
-        "building_permits_json",
-        "building_permit_total:long"
-      ],
-      "place_identity": [
-        "place_id"
-      ],
-      "gold_table": "gold.parcel_building_permit"
+      "kind": "building-permits"
     },
     "parcel-court-auction": {
       "host": "parcel_by_pnu_gateway",
-      "kind": "court-auction",
-      "columns": [
-        "court_auction_json"
-      ],
-      "place_identity": [
-        "place_id"
-      ],
-      "gold_table": "gold.parcel_court_auction"
+      "kind": "court-auction"
     },
     "parcel-demolitions": {
       "host": "parcel_by_pnu_gateway",
-      "kind": "demolitions",
-      "columns": [
-        "demolitions_json",
-        "demolition_total:long"
-      ],
-      "place_identity": [
-        "place_id"
-      ],
-      "gold_table": "gold.parcel_demolition"
+      "kind": "demolitions"
     },
     "parcel-energy": {
       "host": "parcel_by_pnu_gateway",
-      "kind": "energy",
-      "columns": [
-        "energy_json"
-      ],
-      "place_identity": [
-        "place_id"
-      ],
-      "gold_table": "gold.parcel_energy_use"
+      "kind": "energy"
     },
     "parcel-factories": {
       "host": "parcel_by_pnu_gateway",
-      "kind": "factories",
-      "columns": [
-        "factories_json",
-        "factory_total:long"
-      ],
-      "place_identity": [
-        "place_id"
-      ],
-      "gold_table": "gold.parcel_factory"
+      "kind": "factories"
     },
     "parcel-ownership": {
       "host": "parcel_by_pnu_gateway",
-      "kind": "ownership",
-      "columns": [
-        "ownership_json",
-        "owner_total:long"
-      ],
-      "place_identity": [
-        "place_id"
-      ],
-      "gold_table": "gold.parcel_ownership"
+      "kind": "ownership"
     },
     "parcel-public-auction": {
       "host": "parcel_by_pnu_gateway",
-      "kind": "public-auction",
-      "columns": [
-        "public_auction_json"
-      ],
-      "place_identity": [
-        "place_id"
-      ],
-      "gold_table": "gold.parcel_public_auction"
+      "kind": "public-auction"
     },
     "parcel-real-transaction": {
       "host": "parcel_by_pnu_gateway",
-      "kind": "real-transaction",
-      "columns": [
-        "real_transaction_json",
-        "transaction_total:long"
-      ],
-      "place_identity": [
-        "place_id"
-      ],
-      "gold_table": "gold.parcel_real_transaction"
+      "kind": "real-transaction"
     },
     "parcel-register-masters": {
       "host": "parcel_by_pnu_gateway",
-      "kind": "register-masters",
-      "columns": [
-        "register_masters_json",
-        "register_master_total:long"
-      ],
-      "place_identity": [
-        "place_id"
-      ],
-      "gold_table": "gold.parcel_register_master"
+      "kind": "register-masters"
     },
     "parcel-sub-parcels": {
       "host": "parcel_by_pnu_gateway",
-      "kind": "sub-parcels",
-      "columns": [
-        "sub_parcels_json"
-      ],
-      "place_identity": [
-        "place_id"
-      ],
-      "gold_table": "gold.parcel_sub_parcel"
+      "kind": "sub-parcels"
     },
     "unit-price": {
       "pack_only": true,
