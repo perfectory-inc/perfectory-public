@@ -128,13 +128,13 @@ function Ask({
   const { agree, unverified, refused, submit, busy, ask } = useDealing(
     notice,
     listing_id,
-    (listing_id, notice_version, key) => {
+    (listing_id, notice_version, once) => {
       const region = listing.parcels[0]?.pnu.slice(0, REGION_LENGTH);
       const conditions = {
         regions: region ? [region] : [],
         categories: category ? [category] : [],
       };
-      return add({ listing_id, notice_version, purpose: "undecided", conditions }, key);
+      return add({ listing_id, notice_version, purpose: "undecided", conditions }, once);
     },
     ({ request }) => router.push(ROUTES.me.deal(request.request_id) as Route),
   );

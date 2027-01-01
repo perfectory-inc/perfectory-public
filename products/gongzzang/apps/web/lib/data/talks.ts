@@ -243,8 +243,8 @@ export type Turn = keyof typeof TURNS;
 export function useTurn(id: string, telling: Telling) {
   const client = useQueryClient();
   return useSend({
-    send: async (turn: Turn) => {
-      await TURNS[turn](at(id));
+    send: async (turn: Turn, headers) => {
+      await TURNS[turn]({ ...at(id), headers });
     },
     shows: "after",
     // 중개법인의 연락을 그만 받으면 그곳의 다른 대화도 함께 막혀요.
@@ -257,8 +257,8 @@ export function useTurn(id: string, telling: Telling) {
 /** 받은 글을 신고해요. 상대에게는 알리지 않아요. */
 export const useReport = (id: string, telling: Telling) =>
   useSend({
-    send: async ({ number, ...body }: NewConversationReport & { number: number }) => {
-      await reportMessage({ path: { conversation_id: id, number }, body });
+    send: async ({ number, ...body }: NewConversationReport & { number: number }, headers) => {
+      await reportMessage({ path: { conversation_id: id, number }, body, headers });
     },
     shows: "after",
     ...telling,

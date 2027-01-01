@@ -4,6 +4,7 @@
  */
 
 import type { NewReport } from "@perfectory/platform/listing";
+import type { Once } from "@perfectory/ui/send";
 import vocabulary from "./listing-report.json";
 
 export type ReportBody = NewReport;
@@ -33,7 +34,11 @@ export const heldFor = (
 export const REPORT_MEMO_MAX = vocabulary.memo_max_chars;
 
 /** The service's functions come with the first report: the map's page carries this form and calls no other of them. */
-export async function reportListing(listing_id: string, body: ReportBody): Promise<void> {
+export async function reportListing(
+  listing_id: string,
+  body: ReportBody,
+  headers: Once,
+): Promise<void> {
   const { reportListing: report } = await import("@perfectory/platform/listing");
-  await report({ path: { listing_id }, body });
+  await report({ path: { listing_id }, body, headers });
 }

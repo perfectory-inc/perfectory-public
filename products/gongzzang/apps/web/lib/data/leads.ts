@@ -61,8 +61,8 @@ export function useSeeLead(office: string, { lead_id, new: fresh }: DealLead): v
 export function usePropose(office: string, telling: Telling) {
   const client = useQueryClient();
   return useSend({
-    send: async ({ lead_id, listing_id }: { lead_id: string; listing_id: string }) => {
-      await proposeListing({ path: { listing_id }, body: { lead_id } });
+    send: async ({ lead_id, listing_id }: { lead_id: string; listing_id: string }, headers) => {
+      await proposeListing({ path: { listing_id }, body: { lead_id }, headers });
     },
     shows: "after",
     reread: () => client.invalidateQueries({ queryKey: leadsKey(office) }),

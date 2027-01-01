@@ -113,9 +113,10 @@ it("a new listing is an office's, made once under its key", async () => {
   expect(sent().body).not.toHaveProperty("photos");
 });
 
-it("a report carries its reason", async () => {
-  await reportListing(ID, { reason: "sold", memo: "합성" });
-  expect(sent()).toEqual({ call: `POST /${ID}/reports`, body: { reason: "sold", memo: "합성" } });
+it("a report carries its reason and its press's key", async () => {
+  const body = { reason: "sold", memo: "합성" } as const;
+  await reportListing(ID, body, { "Idempotency-Key": "k" });
+  expect(sent()).toEqual({ call: `POST /${ID}/reports`, body, key: "k" });
 });
 
 describe("a member's own listings", () => {

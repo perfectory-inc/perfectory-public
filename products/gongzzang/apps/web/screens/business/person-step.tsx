@@ -17,7 +17,18 @@ import { StepPanel } from "./step-panel";
 
 export type AgentFiles = Readonly<Partial<Record<AgentPaper, File | undefined>>>;
 export const NO_FILES: AgentFiles = {};
-export type ClaimCall = Sending<() => Promise<NewClaim>, Claim>;
+
+/** 낼 인증: 적은 값과 서류, 또는 중개사무소의 번호와 대표자. */
+export type Asked =
+  | {
+      readonly kind: "business";
+      readonly values: BusinessValues;
+      readonly certificate_id: string | null;
+      readonly delegated: boolean;
+      readonly files: AgentFiles;
+    }
+  | Extract<NewClaim, { kind: "brokerage" }>;
+export type ClaimCall = Sending<Asked, Claim>;
 
 /** 이미 올린 서류의 번호. 다시 낼 때 같은 파일을 또 올리지 않아요. */
 const sent = new WeakMap<File, string>();
@@ -30,15 +41,14 @@ export async function paperIdOf(kind: AgentPaper, file: File): Promise<string> {
 }
 
 /** 적은 값과 서류로 만든 인증. 서류는 회원이 진짜라고 확인한 뒤 낼 때 올려요. */
-export async function businessClaim(
-  values: BusinessValues,
-  certificateId: string | null,
-  delegated: boolean,
-  files: AgentFiles,
-): Promise<NewClaim> {
-  const { power_of_attorney, seal_certificate } = files;
+export async function businessClaim({
+  values,
+  certificate_id,
+  delegated,
+  files: { power_of_attorney, seal_certificate },
+}: Extract<Asked, { kind: "business" }>): Promise<NewClaim> {
   return businessClaimOf(values, {
-    ...(certificateId && { certificate_id: certificateId }),
+    ...(certificate_id && { certificate_id }),
     ...(delegated &&
       power_of_attorney &&
       seal_certificate && {
@@ -85,7 +95,13 @@ export function PersonStep({
       at={4}
       question={t("title")}
       onSubmit={() =>
-        claim.send(() => businessClaim(values, certificate.id, delegated ?? false, files))
+        claim.send({
+          kind: "business",
+          values,
+          certificate_id: certificate.id,
+          delegated: delegated ?? false,
+          files,
+        })
       }
       note={claim.error && !(claim.error instanceof PaperRefused) && <NotSent of={claim.error} />}
       footer={

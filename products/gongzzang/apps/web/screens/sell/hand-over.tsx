@@ -140,7 +140,7 @@ function Handing({
     tells: "here",
     failed: t("failed"),
     why: detailOf,
-    send: async (body: Handed) => (await handOverListings({ path, body })).data,
+    send: async (body: Handed, headers) => (await handOverListings({ path, body, headers })).data,
     done: ({ count }) => {
       const name = taker?.called ?? "";
       toast(held ? t("doneOne", { name }) : t("done", { count, name }));

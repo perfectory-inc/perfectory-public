@@ -35,10 +35,10 @@ export function useReadNotifications(telling: Telling) {
   const list = notificationsQueryKey();
   const unread = unreadNotificationsQueryKey();
   return useSend({
-    send: async (id: string | null) => {
+    send: async (id: string | null, headers) => {
       await (id === null
-        ? readAllNotifications()
-        : readNotification({ path: { notification_id: id } }));
+        ? readAllNotifications({ headers })
+        : readNotification({ path: { notification_id: id }, headers }));
     },
     shows: (id) => [
       shownIn(list, (now: Notification[]) =>
