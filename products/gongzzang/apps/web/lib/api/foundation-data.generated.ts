@@ -942,6 +942,12 @@ export interface components {
                     floor_area_m2: number | null;
                     /** 용적률 */
                     floor_area_ratio: number | null;
+                    /**
+                     * 연면적의 출처
+                     * @description 총괄표제부가 적은 합계(site_register)인지, 주건축물마다의 표제부를 더한 값(main_buildings)인지.
+                     * @enum {string|null}
+                     */
+                    floor_area_source: "site_register" | "main_buildings" | null;
                     /** 주차 수 */
                     parking_count: number | null;
                 } | null;
@@ -1266,6 +1272,8 @@ export interface components {
                             sale_amount_krw: number | null;
                             /** 매각기일 */
                             sale_date: string;
+                            /** 매각결정기일 */
+                            sale_decision_date: string | null;
                             /** 매각장소 */
                             sale_place: string | null;
                             /** 매각 시각 */
