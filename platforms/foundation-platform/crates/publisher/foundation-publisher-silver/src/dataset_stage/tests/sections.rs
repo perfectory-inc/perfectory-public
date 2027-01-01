@@ -560,7 +560,7 @@ fn a_folder_is_a_section_by_its_title_file_and_value_and_has_nothing_of_a_table(
         assert!(of(&DEFINITION.replacen(from, to, 1)).is_err(), "{to}");
     }
     let table =
-        include_str!("../../../../../../datasets/national/industrial-complexes/dataset.yaml");
+        include_str!("../../../../../../datasets/gold/industrial_complex_profile/dataset.yaml");
     for (said, taken) in [("", true), ("every_parcel: true\n", false)] {
         let read = Definition::read(&format!("{table}\n{said}"));
         assert_eq!(read.is_ok(), taken, "{said}: {read:?}");

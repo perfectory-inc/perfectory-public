@@ -27,13 +27,6 @@ pub(crate) const BOUNDARY_SERVED_BUILD: KindBuild = KindBuild {
 /// committed (no table created, no tag moved). The lane's `rehearsal` job sets it (rehearsal_lane.py).
 pub(crate) const REHEARSAL_ENV: &str = "FOUNDATION_PLATFORM_GOLD_VERSIONS_REHEARSAL";
 
-/// The industrial-complex profiles: one partition, keyed by its complex. The profile export reads its current rows.
-pub(crate) const COMPLEX_CATALOG_BUILD: KindBuild = KindBuild {
-    table: "gold.industrial_complex_profile",
-    job: "build-complex-catalog-versions",
-    partitioning: Partitioning::Folder("national/industrial-complexes"),
-};
-
 /// The served administrative boundaries: one partition,
 /// keyed by the 읍면동 unit. The admin tile lane and the map-edit fold lane read its current rows.
 pub(crate) const ADMINISTRATIVE_BOUNDARY_BUILD: KindBuild = KindBuild {
@@ -55,10 +48,9 @@ pub(crate) const COMPLEX_BOUNDARY_BUILD: KindBuild = KindBuild {
 };
 
 /// The lanes written here.
-const KIND_BUILDS: [&KindBuild; 5] = [
+const KIND_BUILDS: [&KindBuild; 4] = [
     &REAL_TRANSACTION_BUILD,
     &BOUNDARY_SERVED_BUILD,
-    &COMPLEX_CATALOG_BUILD,
     &ADMINISTRATIVE_BOUNDARY_BUILD,
     &COMPLEX_BOUNDARY_BUILD,
 ];

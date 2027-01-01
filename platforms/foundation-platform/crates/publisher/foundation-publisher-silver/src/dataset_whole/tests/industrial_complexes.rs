@@ -6,7 +6,7 @@ use duckdb::Connection;
 use super::{empty_inputs, fill, folder, STAMP};
 use crate::{input_source::Source, whole_table_stage::content_for_test};
 
-const FOLDER: &str = "national/industrial-complexes";
+const FOLDER: &str = "gold/industrial_complex_profile";
 
 /// Complexes by id, 시도, 시군구, 법정동 and name (SQL literals), and the codes they stand on.
 fn load(connection: &Connection, complexes: &[[&str; 5]]) -> anyhow::Result<()> {

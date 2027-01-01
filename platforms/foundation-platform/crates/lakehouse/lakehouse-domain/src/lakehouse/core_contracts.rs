@@ -2,8 +2,8 @@
 //! `lakehouse.rs` unchanged.
 
 use super::building_and_gold_columns::{
-    GOLD_INDUSTRIAL_COMPLEX_PROFILE_COLUMNS, SILVER_BUILDING_REGISTER_FLOORS_COLUMNS,
-    SILVER_BUILDING_REGISTER_UNITS_COLUMNS, SILVER_BUILDING_REGISTER_UNIT_AREAS_COLUMNS,
+    SILVER_BUILDING_REGISTER_FLOORS_COLUMNS, SILVER_BUILDING_REGISTER_UNITS_COLUMNS,
+    SILVER_BUILDING_REGISTER_UNIT_AREAS_COLUMNS,
 };
 use super::{
     LakehouseCurrentRowLatest, LakehouseEditionRead, LakehouseLayer, LakehouseLoadUnit,
@@ -351,30 +351,4 @@ pub const SILVER_BUILDING_REGISTER_UNIT_AREAS: LakehouseTableContract = Lakehous
         object_prefix: None,
         object_suffix_separator: None,
     },
-};
-
-/// Gold projection for API list/detail and consumer read models.
-pub const GOLD_INDUSTRIAL_COMPLEX_PROFILE: LakehouseTableContract = LakehouseTableContract {
-    table_name: crate::TableName::new("gold.industrial_complex_profile"),
-    layer: LakehouseLayer::Gold,
-    physical_format: LakehousePhysicalFormat::Parquet,
-    serving_role: LakehouseServingRole::Projection,
-    current_row_predicate: None,
-    row_versions: LakehouseRowVersions::Replaced {
-        key: LakehouseRowKey::Columns(&["complex_id"]),
-    },
-    columns: GOLD_INDUSTRIAL_COMPLEX_PROFILE_COLUMNS,
-    // Follows the canonical table it projects: the snapshot the rows were published
-    // from.
-    partition_spec: &["source_snapshot_id"],
-    sort_order: &["name", "complex_id"],
-    write_distribution: LakehouseWriteDistribution::Hash,
-    quality_gates: &[
-        "one active row per complex_id",
-        "parcel_count is non-negative",
-        "iceberg_snapshot_id is present",
-        "published_at_utc is present",
-    ],
-    // silver.industrial_complex 에서 파생.
-    load: LakehouseLoadUnit::Derived,
 };

@@ -47,9 +47,10 @@ fn empty_inputs(connection: &Connection, stage: &WholeDataset) -> anyhow::Result
 #[test]
 fn a_whole_table_names_its_key_its_reads_and_its_sql() {
     let definition =
-        include_str!("../../../../../datasets/national/industrial-complexes/dataset.yaml");
+        include_str!("../../../../../datasets/gold/industrial_complex_profile/dataset.yaml");
     let files = [("document.sql", "SELECT * FROM complexes")];
-    assert!(WholeDataset::of("a/b", definition, &files).is_ok());
+    let place = "gold/industrial_complex_profile";
+    assert!(WholeDataset::of(place, definition, &files).is_ok());
     for (from, to) in [
         ("split: whole", "split: sido"),
         ("split: whole", "split: whole\ndocuments_of: [complexes]"),
@@ -64,7 +65,7 @@ fn a_whole_table_names_its_key_its_reads_and_its_sql() {
     ] {
         assert!(definition.contains(from), "{from}");
         let changed = definition.replacen(from, to, 1);
-        assert!(WholeDataset::of("a/b", &changed, &files).is_err(), "{to}");
+        assert!(WholeDataset::of(place, &changed, &files).is_err(), "{to}");
     }
 }
 
