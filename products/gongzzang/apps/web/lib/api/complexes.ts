@@ -79,8 +79,9 @@ export const ComplexInfoSchema = z.object({
   lakehouse_complex_id: z.string(),
   official_complex_code: z.string(),
   name: z.string(),
-  kind: z.string(),
-  development_stage: z.nullish(z.string()),
+  /** The kind, the state of the site and the state of the sale, in the words of the source. */
+  kind_raw: z.nullish(z.string()),
+  status_raw: z.nullish(z.string()),
   address_text: z.nullish(z.string()),
   area_m2: z.nullish(z.int()),
   management_agency_name: z.nullish(z.string()),
@@ -94,7 +95,7 @@ export const ComplexInfoSchema = z.object({
    * not the same as absent.
    */
   development_progress_percent: z.nullish(z.string()),
-  lot_sales_status: z.nullish(z.string()),
+  lot_sales_status_raw: z.nullish(z.string()),
   business_period_raw: z.nullish(z.string()),
   designation_basis_law_raw: z.nullish(z.string()),
   development_method_raw: z.nullish(z.string()),

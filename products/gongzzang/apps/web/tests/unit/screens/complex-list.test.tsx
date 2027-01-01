@@ -14,7 +14,7 @@ const one = (code: string, name: string, area: string, parent: string | null = n
   complex_id: `id-${code}`,
   official_complex_code: code,
   name,
-  kind: "national",
+  kind_raw: "국가",
   official_area_sqm: area,
   parent_official_complex_code: parent,
   profile_object_key: "k",

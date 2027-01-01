@@ -11,22 +11,22 @@ const ID = "0196e7e0-3c20-5000-8000-000000000001";
 const PROFILE = "serving/industrial_complex/profile/0196e7e0-3c20-5000-9000-000000000001.json";
 
 const index = {
-  schema_version: "foundation-platform.industrial_complex_index.v1",
+  schema_version: "foundation-platform.industrial_complex_index.v2",
   generation: 3,
   complexes: [
     {
       complex_id: ID,
       official_complex_code: "999901",
       name: "합성일반산업단지",
-      kind: "general",
-      development_stage: "site_completed",
+      kind_raw: "일반",
+      status_raw: "조성완료",
       profile_object_key: PROFILE,
     },
   ],
 };
 
 const profile = {
-  schema_version: "foundation-platform.industrial_complex_gold_profile.v1",
+  schema_version: "foundation-platform.industrial_complex_gold_profile.v2",
   schema_revision: 1,
   artifact_id: "0196e7e0-3c20-5000-9000-000000000001",
   complex_id: ID,
@@ -35,8 +35,8 @@ const profile = {
     complex_id: ID,
     official_complex_code: "999901",
     name: "합성일반산업단지",
-    kind: "general",
-    development_stage: "site_completed",
+    kind_raw: "일반",
+    status_raw: "조성완료",
     official_area_sqm: "297986.40",
     development_progress_percent: "0.00",
     management_agency_name: null,
