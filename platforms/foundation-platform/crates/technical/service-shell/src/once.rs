@@ -37,7 +37,7 @@ use axum::{
     middleware::Next,
     response::{IntoResponse as _, Response},
 };
-use foundation_shared_kernel::staff_address;
+use foundation_shared_kernel::{staff_address, MemberId};
 use sqlx::{PgPool, Postgres, Transaction};
 use utoipa::openapi::{
     path::{Operation, ParameterBuilder, ParameterIn},
@@ -124,7 +124,7 @@ pub trait Seal: Send + Sync {
     /// A key is gone, or cannot be asked for.
     async fn seal(
         &self,
-        members: &BTreeSet<Uuid>,
+        members: &BTreeSet<MemberId>,
         id: Uuid,
         answer: String,
     ) -> anyhow::Result<Vec<u8>>;
@@ -135,7 +135,7 @@ pub trait Seal: Send + Sync {
     /// As [`seal`](Self::seal), or it is not theirs.
     async fn open(
         &self,
-        members: &BTreeSet<Uuid>,
+        members: &BTreeSet<MemberId>,
         id: Uuid,
         sealed: Vec<u8>,
     ) -> anyhow::Result<String>;
@@ -357,7 +357,7 @@ async fn keep(
     answers: &Answers,
     once: &Once,
     secret: &[u8],
-    (met, head, body): (BTreeSet<Uuid>, &response::Parts, &[u8]),
+    (met, head, body): (BTreeSet<MemberId>, &response::Parts, &[u8]),
 ) -> anyhow::Result<()> {
     let body = if met.is_empty() {
         body.to_vec()
@@ -386,7 +386,7 @@ fn cipher(secret: &[u8]) -> anyhow::Result<RandomizedNonceKey> {
 /// The answer sealed: the nonce, then whom it shows, its status and its headers on a line, and its body after it.
 fn sealed(
     secret: &[u8],
-    met: BTreeSet<Uuid>,
+    met: BTreeSet<MemberId>,
     head: &response::Parts,
     body: &[u8],
 ) -> anyhow::Result<Vec<u8>> {
@@ -417,7 +417,7 @@ async fn opened(
         .map_err(|_| unread())?;
     let line = text.iter().position(|&byte| byte == b'\n');
     let (head, body) = text.split_at(line.ok_or_else(unread)? + 1);
-    let (met, status, headers): (BTreeSet<Uuid>, u16, Vec<(String, String)>) =
+    let (met, status, headers): (BTreeSet<MemberId>, u16, Vec<(String, String)>) =
         serde_json::from_slice(head)?;
     let mut body = body.to_vec();
     if !met.is_empty() {

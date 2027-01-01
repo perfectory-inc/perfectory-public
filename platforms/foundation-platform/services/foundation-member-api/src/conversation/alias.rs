@@ -2,6 +2,7 @@
 //! conversation, and they may choose another.
 
 use axum::extract::State;
+use foundation_shared_kernel::{MemberId, OrganizationId};
 use serde::{Deserialize, Serialize};
 use service_shell::{commit, Caller, Json, Member, MemberEvenSuspended};
 use sqlx::PgConnection;
@@ -94,7 +95,10 @@ fn made(id: Uuid) -> String {
 ///
 /// # Errors
 /// The store cannot be read.
-pub async fn business_of(reads: &mut PgConnection, member_id: Uuid) -> sqlx::Result<Option<Uuid>> {
+pub async fn business_of(
+    reads: &mut PgConnection,
+    member_id: MemberId,
+) -> sqlx::Result<Option<OrganizationId>> {
     sqlx::query_scalar(
         "SELECT m.organization_id FROM member.membership_current m JOIN member.organization_open USING (organization_id) \
          WHERE m.member_id = $1 AND m.kind = 'business' ORDER BY m.joined_at, m.organization_id LIMIT 1",
@@ -110,8 +114,8 @@ pub async fn business_of(reads: &mut PgConnection, member_id: Uuid) -> sqlx::Res
 /// The store cannot be written.
 pub async fn give(
     tx: &mut PgConnection,
-    member_id: Option<Uuid>,
-    organization_id: Option<Uuid>,
+    member_id: Option<MemberId>,
+    organization_id: Option<OrganizationId>,
 ) -> sqlx::Result<()> {
     sqlx::query(
         "INSERT INTO member.alias (member_id, organization_id, name) SELECT $1, $2, $3 \

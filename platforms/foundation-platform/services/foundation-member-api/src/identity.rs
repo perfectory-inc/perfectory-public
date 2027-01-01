@@ -12,6 +12,7 @@
 use anyhow::anyhow;
 use async_trait::async_trait;
 use axum::{extract::State, http::StatusCode};
+use foundation_shared_kernel::{ContactId, MemberId};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use service_shell::{commit, Caller, Joined, Json, Problem, SignedIn};
@@ -48,7 +49,7 @@ impl VerifiedPerson {
 /// Everything one verification gave of a member, sealed with their key: a row of `member.identity_record`.
 pub(crate) struct SealedRecord {
     record_id: uuid::Uuid,
-    member_id: uuid::Uuid,
+    member_id: MemberId,
     agency: &'static str,
     given: Vec<u8>,
 }
@@ -60,7 +61,7 @@ impl SealedRecord {
     /// The vault cannot seal it.
     pub(crate) async fn of(
         vault: &dyn Vault,
-        member_id: uuid::Uuid,
+        member_id: MemberId,
         agency: &'static str,
         given: &str,
     ) -> anyhow::Result<Self> {
@@ -232,7 +233,7 @@ pub(crate) async fn prove(state: &AppState, subject: &str, token: &str) -> Resul
 /// The store cannot be read.
 pub(crate) async fn is_of(
     pool: &sqlx::PgPool,
-    member_id: uuid::Uuid,
+    member_id: MemberId,
     ci_hmac: &[u8],
 ) -> sqlx::Result<bool> {
     sqlx::query_scalar(
@@ -251,7 +252,7 @@ pub(crate) async fn is_of(
 pub(crate) async fn holder(
     pool: &sqlx::PgPool,
     ci_hmac: &[u8],
-) -> sqlx::Result<Option<(uuid::Uuid, String, bool)>> {
+) -> sqlx::Result<Option<(MemberId, String, bool)>> {
     sqlx::query_as(
         "SELECT m.member_id, m.zitadel_sub, m.left_at IS NOT NULL FROM member.identity_verification v \
          JOIN member.member m USING (member_id) WHERE v.ci_hmac = $1 AND m.version IS NOT NULL",
@@ -284,9 +285,9 @@ pub(crate) enum NameIs {
 pub(crate) async fn verified_name(
     pool: &sqlx::PgPool,
     vault: &dyn Vault,
-    member_id: uuid::Uuid,
+    member_id: MemberId,
 ) -> anyhow::Result<Option<String>> {
-    let held: Option<(uuid::Uuid, Vec<u8>)> = sqlx::query_as(
+    let held: Option<(ContactId, Vec<u8>)> = sqlx::query_as(
         "SELECT c.contact_id, c.name FROM member.member m JOIN member.contact c ON c.contact_id = m.contact_id \
          WHERE m.member_id = $1 AND c.name IS NOT NULL \
            AND EXISTS (SELECT FROM member.identity_verification v WHERE v.member_id = m.member_id) \
@@ -297,9 +298,11 @@ pub(crate) async fn verified_name(
     .await?;
     Ok(match held {
         None => None,
-        Some((contact_id, sealed)) => {
-            Some(vault.open(member_id, "name", contact_id, &sealed).await?)
-        }
+        Some((contact_id, sealed)) => Some(
+            vault
+                .open(member_id, "name", contact_id.as_uuid(), &sealed)
+                .await?,
+        ),
     })
 }
 
@@ -307,7 +310,7 @@ pub(crate) async fn verified_name(
 ///
 /// # Errors
 /// The store cannot be read.
-pub(crate) async fn temporary(pool: &sqlx::PgPool, member_id: uuid::Uuid) -> sqlx::Result<bool> {
+pub(crate) async fn temporary(pool: &sqlx::PgPool, member_id: MemberId) -> sqlx::Result<bool> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM member.synthetic_member WHERE member_id = $1 AND kind = 'temporary')",
     )
@@ -324,7 +327,7 @@ pub(crate) async fn temporary(pool: &sqlx::PgPool, member_id: uuid::Uuid) -> sql
 pub(crate) async fn name_is(
     pool: &sqlx::PgPool,
     vault: &dyn Vault,
-    member_id: uuid::Uuid,
+    member_id: MemberId,
     written: &str,
 ) -> anyhow::Result<NameIs> {
     if temporary(pool, member_id).await? {
@@ -370,7 +373,7 @@ pub async fn record(
     pool: &sqlx::PgPool,
     vault: &dyn Vault,
     (logins, ledger): (&dyn crate::link::Logins, &dyn crate::erasure::ErasureLedger),
-    member_id: uuid::Uuid,
+    member_id: MemberId,
     zitadel_sub: &str,
     (ci_hmac, person): (&[u8], &VerifiedPerson),
 ) -> anyhow::Result<Recorded> {
@@ -416,10 +419,10 @@ pub async fn record(
 pub(crate) async fn keep(
     pool: &sqlx::PgPool,
     vault: &dyn Vault,
-    member_id: uuid::Uuid,
+    member_id: MemberId,
     (ci_hmac, person): (&[u8], &VerifiedPerson),
 ) -> anyhow::Result<Recorded> {
-    let contact_id: uuid::Uuid =
+    let contact_id: ContactId =
         sqlx::query_scalar("SELECT contact_id FROM member.member WHERE member_id = $1")
             .bind(member_id)
             .fetch_one(pool)

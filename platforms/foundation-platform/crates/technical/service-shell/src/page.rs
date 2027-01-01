@@ -2,12 +2,11 @@
 // What `ToSchema` writes for a generic type.
 #![allow(clippy::option_if_let_else)]
 
-use std::fmt::Display;
+use std::{fmt::Display, str::FromStr};
 
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
-use uuid::Uuid;
 
 use crate::problem::Problem;
 
@@ -40,8 +39,8 @@ impl PageQuery {
     ///
     /// # Errors
     /// The token is not one a page gave.
-    pub fn after(&self) -> Result<Option<Uuid>, Problem> {
-        self.after_as(|token| Uuid::try_parse(token).ok())
+    pub fn after<Id: FromStr>(&self) -> Result<Option<Id>, Problem> {
+        self.after_as(|token| token.parse().ok())
     }
 
     /// Where the page before ended, as `read` has it of the token, none for the first page.
@@ -92,6 +91,7 @@ impl PageQuery {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use uuid::Uuid;
 
     #[test]
     fn a_page_names_the_next_only_when_a_row_is_left() {

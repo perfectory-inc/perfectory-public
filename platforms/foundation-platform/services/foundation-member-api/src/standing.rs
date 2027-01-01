@@ -21,11 +21,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use foundation_shared_kernel::settings::non_blank;
+use foundation_shared_kernel::{settings::non_blank, MemberId, OrganizationId};
 use serde::Serialize;
 use service_shell::commit;
 use sqlx::{Acquire as _, PgConnection, PgPool};
-use uuid::Uuid;
 
 use crate::{
     deal::{
@@ -107,7 +106,7 @@ pub enum Why {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Changed {
     /// Which.
-    pub organization_id: Uuid,
+    pub organization_id: OrganizationId,
     /// Why.
     pub why: Why,
     /// Whether its listings may be out after the run.
@@ -157,7 +156,7 @@ pub async fn preview(
 ) -> anyhow::Result<Preview> {
     let mut tx = pool.begin().await?;
     let (report, changed) = whole(&mut tx, registry, queries).await?;
-    let open: Vec<Uuid> = sqlx::query_scalar(
+    let open: Vec<OrganizationId> = sqlx::query_scalar(
         "SELECT organization_id FROM member.organization_open WHERE organization_id = ANY($1)",
     )
     .bind(changed.keys().copied().collect::<Vec<_>>())
@@ -183,7 +182,7 @@ async fn whole(
     store: &mut PgConnection,
     registry: &dyn BusinessStatus,
     queries: &Queries,
-) -> anyhow::Result<(StandingReport, BTreeMap<Uuid, Why>)> {
+) -> anyhow::Result<(StandingReport, BTreeMap<OrganizationId, Why>)> {
     // First: a tax office that does not answer holds back no question.
     let deal_requests_asked = validity::ask(&mut *store, &Validity::from_contract()?).await?;
     let (mut report, changed, unanswered) = settle(store, registry, queries).await?;
@@ -210,7 +209,11 @@ async fn settle(
     store: &mut PgConnection,
     registry: &dyn BusinessStatus,
     queries: &Queries,
-) -> anyhow::Result<(StandingReport, BTreeMap<Uuid, Why>, Option<anyhow::Error>)> {
+) -> anyhow::Result<(
+    StandingReport,
+    BTreeMap<OrganizationId, Why>,
+    Option<anyhow::Error>,
+)> {
     // An empty roster is a load gone wrong, not every office closed.
     let roster: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM member.real_estate_broker_office WHERE retired_by_load_id IS NULL)",
@@ -238,7 +241,7 @@ async fn settle(
 }
 
 /// A place: its organization and its member.
-type PlaceOf = (Uuid, Uuid);
+type PlaceOf = (OrganizationId, MemberId);
 
 /// Ends each of `places` for `reason`, one transaction a place: how many.
 async fn end_all(
@@ -334,8 +337,8 @@ async fn ask_all(
     store: &mut PgConnection,
     registry: &dyn BusinessStatus,
     report: &mut StandingReport,
-) -> anyhow::Result<(BTreeMap<Uuid, Why>, Option<anyhow::Error>)> {
-    let workplaces: Vec<(Uuid, String)> = sqlx::query_as(
+) -> anyhow::Result<(BTreeMap<OrganizationId, Why>, Option<anyhow::Error>)> {
+    let workplaces: Vec<(OrganizationId, String)> = sqlx::query_as(
         "SELECT w.organization_id, w.registration_number FROM member.workplace w \
          WHERE EXISTS (SELECT FROM member.membership m \
                         WHERE m.organization_id = w.organization_id AND m.active AND m.kind = 'business') \
@@ -368,10 +371,10 @@ async fn ask_all(
         }
         commit(tx).await?;
     }
-    let asked: BTreeSet<Uuid> = workplaces.into_iter().map(|(id, _)| id).collect();
+    let asked: BTreeSet<OrganizationId> = workplaces.into_iter().map(|(id, _)| id).collect();
     report.businesses_asked = asked.len().try_into()?;
     // What its workplaces come to: whether it is suspended, or goes on under a number nobody claimed.
-    let businesses: Vec<(Uuid, bool, bool)> = sqlx::query_as(
+    let businesses: Vec<(OrganizationId, bool, bool)> = sqlx::query_as(
         "SELECT s.organization_id, s.standing = 'paused', \
                 s.standing <> 'closed' AND EXISTS (SELECT FROM member.workplace_current w \
                      WHERE w.organization_id = s.organization_id AND w.standing = 'merged') \
@@ -401,7 +404,7 @@ async fn ask_all(
 
 /// Tells everyone in the business that its number was closed into its head office's, by which to join again: once, on
 /// whichever day they are first in it.
-async fn tell_merged(tx: &mut PgConnection, organization_id: Uuid) -> sqlx::Result<()> {
+async fn tell_merged(tx: &mut PgConnection, organization_id: OrganizationId) -> sqlx::Result<()> {
     sqlx::query(&News::BusinessNumberMerged.sql(
         "SELECT md5(m.organization_id || ':merged:' || m.member_id)::uuid, m.member_id, m.organization_id, NULL \
          FROM member.membership_current m JOIN member.acting_member a USING (member_id) \
@@ -452,7 +455,7 @@ async fn keep(
 /// The store failed.
 pub(crate) async fn ask_now(
     state: &AppState,
-    organization_id: Uuid,
+    organization_id: OrganizationId,
     workplaces: &[Workplace],
 ) -> anyhow::Result<Option<Standing>> {
     let Some(registry) = &state.standing else {

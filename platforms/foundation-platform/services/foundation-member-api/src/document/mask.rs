@@ -3,9 +3,9 @@
 
 use std::collections::BTreeMap;
 
+use foundation_shared_kernel::{DocumentId, DocumentReadingId, MemberId};
 use serde_json::json;
 use sqlx::PgConnection;
-use uuid::Uuid;
 
 use super::{http::PageRegion, store};
 use crate::{
@@ -47,7 +47,7 @@ fn shape(region: &PageRegion) -> [(f32, f32); 4] {
 /// No such paper, one not read yet or being painted or read now, a region off its pages, or a store fails.
 pub(super) async fn paint(
     state: &AppState,
-    document_id: Uuid,
+    document_id: DocumentId,
     regions: &[PageRegion],
     staff_id: &str,
 ) -> Answer<()> {
@@ -62,7 +62,7 @@ pub(super) async fn paint(
 async fn paint_in(
     tx: &mut PgConnection,
     state: &AppState,
-    document_id: Uuid,
+    document_id: DocumentId,
     regions: &[PageRegion],
     staff_id: &str,
 ) -> Answer<()> {
@@ -83,7 +83,7 @@ async fn paint_in(
     if being_read == Some(true) {
         return Err(Reason::PaperBusy.into());
     }
-    let paper: Option<(Uuid, String, i16)> = sqlx::query_as(
+    let paper: Option<(MemberId, String, i16)> = sqlx::query_as(
         "SELECT d.member_id, d.object_key, r.pages FROM member.document d \
          JOIN member.member v ON v.member_id = d.member_id AND v.left_at IS NULL \
          JOIN LATERAL (SELECT pages FROM member.document_reading \
@@ -118,7 +118,7 @@ async fn paint_in(
                 (reading_id, document_id, done_by, by_staff_id, started_at, finished_at, pages, unread_fields) \
          VALUES ($1, $2, 'staff', $3, now(), now(), $4, '{}')",
     )
-    .bind(Uuid::now_v7())
+    .bind(DocumentReadingId::now_v7())
     .bind(document_id)
     .bind(staff_id)
     .bind(pages)
@@ -145,7 +145,7 @@ async fn paint_in(
 /// Paints `shapes` over `member_id`'s page `name`, the unpainted one while there is one, and keeps it.
 async fn paint_page(
     state: &AppState,
-    member_id: Uuid,
+    member_id: MemberId,
     name: &str,
     shapes: Vec<[(f32, f32); 4]>,
 ) -> anyhow::Result<()> {

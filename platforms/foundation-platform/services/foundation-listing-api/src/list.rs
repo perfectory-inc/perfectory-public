@@ -227,7 +227,10 @@ pub(crate) async fn list(
     Query(asked): Query<Asked>,
     Query(page): Query<PageQuery>,
 ) -> Answer<Json<Page<ListingView>>> {
-    let reader = caller.member.as_ref().map(|member| member.member_id);
+    let reader = caller
+        .member
+        .as_ref()
+        .map(|member| member.member_id.as_uuid());
     let filter = read(asked.filter.as_deref(), &state.properties)?;
     let within = bounds(asked.bbox.as_deref())?;
     if asked.view.is_some() && asked.sort.is_some() {

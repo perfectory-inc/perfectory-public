@@ -1,9 +1,9 @@
 //! The store of papers and of what was read of them.
 
 use chrono::{DateTime, Utc};
+use foundation_shared_kernel::{DocumentId, DocumentReadingId, ListingId, MemberId};
 use service_shell::{commit, PageQuery};
 use sqlx::{types::Json, PgConnection, PgPool, Postgres, Transaction};
-use uuid::Uuid;
 
 use super::{
     http::{KindCount, ReadingRow, Show, StaffDocumentFilter, StaffDocumentRow},
@@ -16,7 +16,7 @@ use crate::{staff::names, vault::Vault, Answer};
 ///
 /// # Errors
 /// The store cannot be reached.
-pub async fn hold(tx: &mut PgConnection, document_id: Uuid) -> sqlx::Result<bool> {
+pub async fn hold(tx: &mut PgConnection, document_id: DocumentId) -> sqlx::Result<bool> {
     sqlx::query_scalar(
         "SELECT pg_try_advisory_xact_lock(hashtextextended('paper:' || $1::text, 0))",
     )
@@ -42,14 +42,14 @@ pub(super) async fn let_go<T>(tx: Transaction<'_, Postgres>, answer: Answer<T>) 
 /// The store cannot be written.
 pub async fn ask_to_read(
     tx: &mut PgConnection,
-    document_id: Uuid,
+    document_id: DocumentId,
     by: Option<&str>,
 ) -> sqlx::Result<bool> {
     let asked = sqlx::query(
         "INSERT INTO member.document_reading (reading_id, document_id, done_by, by_staff_id) \
          VALUES ($1, $2, 'machine', $3) ON CONFLICT (document_id) WHERE finished_at IS NULL DO NOTHING",
     )
-    .bind(Uuid::now_v7())
+    .bind(DocumentReadingId::now_v7())
     .bind(document_id)
     .bind(by)
     .execute(tx)
@@ -63,8 +63,8 @@ pub async fn ask_to_read(
 /// The store cannot be read.
 pub async fn theirs(
     reads: &mut PgConnection,
-    member_id: Uuid,
-    papers: &[(Uuid, Kind)],
+    member_id: MemberId,
+    papers: &[(DocumentId, Kind)],
 ) -> sqlx::Result<bool> {
     for (document_id, kind) in papers {
         let is_theirs: bool = sqlx::query_scalar(
@@ -89,8 +89,8 @@ pub async fn theirs(
 /// The store cannot be read.
 pub async fn sealed_values(
     reads: &mut PgConnection,
-    document_id: Uuid,
-) -> sqlx::Result<Option<(Uuid, Vec<u8>)>> {
+    document_id: DocumentId,
+) -> sqlx::Result<Option<(DocumentReadingId, Vec<u8>)>> {
     sqlx::query_as(
         "SELECT reading_id, read_values FROM member.document_reading \
          WHERE document_id = $1 AND read_values IS NOT NULL ORDER BY recorded_at DESC, reading_id DESC LIMIT 1",
@@ -107,8 +107,8 @@ pub async fn sealed_values(
 pub async fn values(
     pool: &PgPool,
     vault: &dyn Vault,
-    member_id: Uuid,
-    document_id: Uuid,
+    member_id: MemberId,
+    document_id: DocumentId,
 ) -> anyhow::Result<Values> {
     let mut reads = pool.acquire().await?;
     let sealed = sealed_values(&mut reads, document_id).await?;
@@ -159,7 +159,7 @@ pub struct Listed {
 impl Listed {
     /// The paper.
     #[must_use]
-    pub fn document_id(&self) -> Uuid {
+    pub fn document_id(&self) -> DocumentId {
         self.shown.document_id
     }
 }
@@ -172,7 +172,7 @@ pub async fn list(
     pool: &PgPool,
     vault: &dyn Vault,
     filter: &StaffDocumentFilter,
-    after: Option<Uuid>,
+    after: Option<DocumentId>,
     page: &PageQuery,
 ) -> anyhow::Result<Vec<StaffDocumentRow>> {
     let of_one = filter.claim_id.is_some() || filter.listing_id.is_some();
@@ -241,11 +241,11 @@ pub async fn counts(pool: &PgPool) -> sqlx::Result<(i64, Vec<KindCount>)> {
 #[derive(Clone, Copy, Debug)]
 pub enum Which {
     /// One.
-    One(Uuid),
+    One(DocumentId),
     /// A listing's.
-    Listing(Uuid),
+    Listing(ListingId),
     /// A member's.
-    Member(Uuid),
+    Member(MemberId),
 }
 
 /// A paper opened.
@@ -272,13 +272,13 @@ pub async fn listed(
     pool: &PgPool,
     vault: &dyn Vault,
     which: Which,
-    after: Option<Uuid>,
+    after: Option<DocumentId>,
     most: i64,
 ) -> sqlx::Result<Vec<Listed>> {
     let (of, id) = match which {
-        Which::One(id) => ("s.document_id = $1", id),
-        Which::Listing(id) => ("$1 = ANY (s.listing_ids)", id),
-        Which::Member(id) => ("s.member_id = $1", id),
+        Which::One(id) => ("s.document_id = $1", id.as_uuid()),
+        Which::Listing(id) => ("$1 = ANY (s.listing_ids)", id.as_uuid()),
+        Which::Member(id) => ("s.member_id = $1", id.as_uuid()),
     };
     let rows: Vec<Listed> = sqlx::query_as(&format!(
         "{STATED} SELECT {LISTED} FROM stated s WHERE {of} AND ($2::uuid IS NULL OR s.document_id < $2) \
@@ -299,7 +299,7 @@ pub async fn listed(
 pub async fn row(
     pool: &PgPool,
     vault: &dyn Vault,
-    document_id: Uuid,
+    document_id: DocumentId,
 ) -> sqlx::Result<Option<StaffDocumentRow>> {
     let mut rows = listed(pool, vault, Which::One(document_id), None, 1).await?;
     Ok(rows.pop().map(|listed| listed.shown.0))
@@ -339,7 +339,10 @@ pub async fn open(
 ///
 /// # Errors
 /// The store cannot be read.
-pub async fn read_again(reads: &mut PgConnection, document_id: Option<Uuid>) -> sqlx::Result<i64> {
+pub async fn read_again(
+    reads: &mut PgConnection,
+    document_id: Option<DocumentId>,
+) -> sqlx::Result<i64> {
     sqlx::query_scalar(
         "SELECT count(*) FROM member.document_reading \
          WHERE done_by = 'machine' AND by_staff_id IS NOT NULL AND recorded_at > now() - interval '1 day' \
@@ -354,7 +357,10 @@ pub async fn read_again(reads: &mut PgConnection, document_id: Option<Uuid>) -> 
 ///
 /// # Errors
 /// The store cannot be read.
-pub async fn member_of(reads: &mut PgConnection, document_id: Uuid) -> sqlx::Result<Option<Uuid>> {
+pub async fn member_of(
+    reads: &mut PgConnection,
+    document_id: DocumentId,
+) -> sqlx::Result<Option<MemberId>> {
     sqlx::query_scalar(
         "SELECT d.member_id FROM member.document d \
          JOIN member.member v ON v.member_id = d.member_id AND v.left_at IS NULL \
@@ -371,8 +377,8 @@ pub async fn member_of(reads: &mut PgConnection, document_id: Uuid) -> sqlx::Res
 /// The store cannot be read.
 pub async fn mine(
     pool: &PgPool,
-    member_id: Uuid,
-    document_id: Uuid,
+    member_id: MemberId,
+    document_id: DocumentId,
 ) -> sqlx::Result<Option<(Kind, DateTime<Utc>, State, Option<UnreadReason>)>> {
     sqlx::query_as(
         "SELECT d.kind, d.recorded_at, r.state, r.reason FROM member.document d \
@@ -394,8 +400,8 @@ pub async fn mine(
 /// The store cannot be written.
 pub async fn looked(
     tx: &mut PgConnection,
-    document_ids: &[Uuid],
-    listing_id: Uuid,
+    document_ids: &[DocumentId],
+    listing_id: ListingId,
     staff_id: &str,
 ) -> sqlx::Result<()> {
     sqlx::query(
@@ -416,9 +422,9 @@ pub async fn looked(
 /// The store cannot be read.
 pub async fn looked_at(
     pool: &PgPool,
-    listing_id: Uuid,
+    listing_id: ListingId,
     since: DateTime<Utc>,
-) -> sqlx::Result<Vec<(Uuid, Uuid, Kind)>> {
+) -> sqlx::Result<Vec<(DocumentId, MemberId, Kind)>> {
     sqlx::query_as(
         "SELECT DISTINCT d.document_id, d.member_id, d.kind \
          FROM member.listing_document_look l JOIN member.document d USING (document_id) \
@@ -434,7 +440,7 @@ pub async fn looked_at(
 ///
 /// # Errors
 /// The store cannot be read.
-pub async fn one_unpainted(pool: &PgPool, listing_id: Uuid) -> sqlx::Result<bool> {
+pub async fn one_unpainted(pool: &PgPool, listing_id: ListingId) -> sqlx::Result<bool> {
     sqlx::query_scalar(&format!(
         "SELECT EXISTS (SELECT FROM member.listing_document l JOIN member.document d USING (document_id) \
                  WHERE l.listing_id = $1 AND {})",
@@ -448,7 +454,7 @@ pub async fn one_unpainted(pool: &PgPool, listing_id: Uuid) -> sqlx::Result<bool
 /// A reading as it is answered.
 #[derive(sqlx::FromRow)]
 struct Read {
-    reading_id: Uuid,
+    reading_id: DocumentReadingId,
     recorded_at: DateTime<Utc>,
     masked: bool,
     state: State,
@@ -456,7 +462,7 @@ struct Read {
     by_staff_id: Option<String>,
 }
 
-async fn history(pool: &PgPool, document_id: Uuid) -> sqlx::Result<Vec<ReadingRow>> {
+async fn history(pool: &PgPool, document_id: DocumentId) -> sqlx::Result<Vec<ReadingRow>> {
     let readings: Vec<Read> = sqlx::query_as(
         "SELECT r.reading_id, r.recorded_at, r.done_by = 'staff' AS masked, r.state, r.reason, r.by_staff_id \
          FROM member.reading_standing r WHERE r.document_id = $1 ORDER BY r.recorded_at DESC, r.reading_id DESC",

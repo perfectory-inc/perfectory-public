@@ -9,12 +9,12 @@ use std::{sync::Arc, time::Duration};
 use anyhow::anyhow;
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
 use catalog_domain::real_estate_broker::{BrokerMatch, BrokerVerifyQuery};
+use foundation_shared_kernel::{MemberId, OrganizationId};
 use serde::Serialize;
 use serde_json::json;
 use service_shell::{commit, Round};
 use sqlx::PgPool;
 use utoipa::ToSchema;
-use uuid::Uuid;
 
 use super::{
     store::{self, By, Change},
@@ -108,7 +108,7 @@ impl RosterWatch {
     /// # Errors
     /// The store, the vault or the roster failed.
     pub async fn look(&self) -> anyhow::Result<(usize, usize)> {
-        let unproven: Vec<(Uuid, Uuid, String, Option<String>)> = sqlx::query_as(
+        let unproven: Vec<(OrganizationId, MemberId, String, Option<String>)> = sqlx::query_as(
             "SELECT m.organization_id, m.member_id, o.registration_number, o.sigungu_code FROM member.membership m \
              JOIN member.membership_version v USING (organization_id, member_id, version) \
              JOIN member.organization o USING (organization_id) \

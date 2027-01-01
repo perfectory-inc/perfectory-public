@@ -587,7 +587,10 @@ pub(crate) async fn one(
     Path(listing_id): Path<Uuid>,
     Query(Viewed { view }): Query<Viewed>,
 ) -> Answer<Response> {
-    let reader = caller.member.as_ref().map(|member| member.member_id);
+    let reader = caller
+        .member
+        .as_ref()
+        .map(|member| member.member_id.as_uuid());
     if view == Some(View::Mine) {
         let member = reader.ok_or(Reason::NotAMember)?;
         let row = own(&state.pool, listing_id, Some(member)).await?;

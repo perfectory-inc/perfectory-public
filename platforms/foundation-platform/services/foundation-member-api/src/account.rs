@@ -14,11 +14,11 @@ use aws_lc_rs::constant_time::verify_slices_are_equal;
 use axum::{extract::State, http::StatusCode};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use chrono::Utc;
+use foundation_shared_kernel::{ContactId, MemberId};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use service_shell::{commit_so_far, Json, Problem};
 use utoipa::ToSchema;
-use uuid::Uuid;
 
 use crate::{
     audit, consent,
@@ -124,7 +124,7 @@ fn subject(browser: &str) -> String {
 /// That `browser` proved to be `member_id`, until `until` (epoch seconds): the two in the clear, and the vault's word.
 async fn proof(
     vault: &dyn Vault,
-    member_id: Uuid,
+    member_id: MemberId,
     until: i64,
     browser: &str,
 ) -> anyhow::Result<String> {
@@ -138,9 +138,9 @@ async fn proof(
 }
 
 /// Who `browser` proved to be by `given`, while it stands.
-async fn proven(vault: &dyn Vault, given: &str, browser: &str) -> anyhow::Result<Option<Uuid>> {
+async fn proven(vault: &dyn Vault, given: &str, browser: &str) -> anyhow::Result<Option<MemberId>> {
     let mut parts = given.splitn(3, '.');
-    let member_id = parts.next().and_then(|id| Uuid::parse_str(id).ok());
+    let member_id = parts.next().and_then(|id| id.parse().ok());
     let until = parts.next().and_then(|until| until.parse::<i64>().ok());
     let (Some(member_id), Some(until)) = (member_id, until) else {
         return Ok(None);
@@ -225,7 +225,7 @@ pub async fn finish(
 /// not join chooses that once signed in.
 async fn found(
     state: &AppState,
-    member_id: Uuid,
+    member_id: MemberId,
     left: bool,
     joining: bool,
     Proven { ci_hmac, person }: &Proven,
@@ -257,7 +257,7 @@ async fn joined(
     state: &AppState,
     consents: Vec<String>,
     Proven { ci_hmac, person }: &Proven,
-) -> Result<Uuid, Problem> {
+) -> Result<MemberId, Problem> {
     // A sign-up refused after this leaves a number no one signs in by.
     let sub = answered(ready(state)?.new_user().await.map(Ok))?;
     let new = NewMember {
@@ -278,13 +278,13 @@ async fn joined(
     member
         .as_ref()
         .and_then(|member| member["member_id"].as_str())
-        .and_then(|id| Uuid::parse_str(id).ok())
+        .and_then(|id| id.parse().ok())
         .ok_or_else(|| Problem::from(anyhow!("a new sign-in has no new member")))
 }
 
 /// The e-mail of `member_id`, none when they have none, audited as their own reading of it.
-async fn email_of(state: &AppState, member_id: Uuid) -> anyhow::Result<Option<String>> {
-    let held: Option<(Uuid, Vec<u8>)> = sqlx::query_as(
+async fn email_of(state: &AppState, member_id: MemberId) -> anyhow::Result<Option<String>> {
+    let held: Option<(ContactId, Vec<u8>)> = sqlx::query_as(
         "SELECT c.contact_id, c.email FROM member.member m \
          JOIN member.contact c ON c.contact_id = m.contact_id \
          WHERE m.member_id = $1 AND c.email IS NOT NULL",
@@ -297,7 +297,7 @@ async fn email_of(state: &AppState, member_id: Uuid) -> anyhow::Result<Option<St
     };
     let email = state
         .vault
-        .open(member_id, "email", contact_id, &sealed)
+        .open(member_id, "email", contact_id.as_uuid(), &sealed)
         .await?;
     let mut tx = state.pool.begin().await?;
     let member_id = member_id.to_string();
@@ -343,7 +343,7 @@ pub async fn set(
     if let Some(refused) = password_refused(&password) {
         return Err(refused.into());
     }
-    let (sub, contact_id): (String, Option<Uuid>) =
+    let (sub, contact_id): (String, Option<ContactId>) =
         sqlx::query_as("SELECT zitadel_sub, contact_id FROM member.member WHERE member_id = $1")
             .bind(member_id)
             .fetch_optional(&state.pool)
@@ -409,7 +409,7 @@ fn password_refused(password: &str) -> Option<Reason> {
 /// Audits that `member_id` set their `attribute`, with the `contact` it is in.
 async fn kept(
     state: &AppState,
-    member_id: Uuid,
+    member_id: MemberId,
     attribute: &str,
     contact: Option<SealedContact>,
 ) -> Result<(), Problem> {

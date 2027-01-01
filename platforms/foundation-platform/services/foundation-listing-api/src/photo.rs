@@ -781,7 +781,7 @@ pub(crate) async fn upload(
     }
     let upload_id = Uuid::now_v7();
     let most = photos.rules.per_member_per_day;
-    if !counted(&state.pool, caller.member_id, upload_id, most).await? {
+    if !counted(&state.pool, caller.member_id.as_uuid(), upload_id, most).await? {
         return Err(Reason::TooManyPhotos(most).into());
     }
     let expires = Duration::from_secs(photos.rules.url_seconds.into());
@@ -827,7 +827,7 @@ pub(crate) async fn confirm(
         "SELECT EXISTS (SELECT FROM listing.photo_upload WHERE upload_id = $1 AND member_id = $2)",
     )
     .bind(upload_id)
-    .bind(caller.member_id)
+    .bind(caller.member_id.as_uuid())
     .fetch_one(&state.pool)
     .await?;
     if !asked {

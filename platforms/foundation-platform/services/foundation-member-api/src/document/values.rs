@@ -1,8 +1,8 @@
 //! What was read of a paper, sealed with its member's key: names, numbers and addresses are in it.
 
 use anyhow::Context as _;
+use foundation_shared_kernel::{DocumentReadingId, MemberId};
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 
 use super::{http::PageRegion, Field};
 use crate::{papers::reader::Word, vault::Vault};
@@ -110,11 +110,13 @@ impl Values {
     pub async fn seal(
         &self,
         vault: &dyn Vault,
-        member_id: Uuid,
-        reading_id: Uuid,
+        member_id: MemberId,
+        reading_id: DocumentReadingId,
     ) -> anyhow::Result<Vec<u8>> {
         let text = serde_json::to_string(self)?;
-        vault.seal(member_id, COLUMN, reading_id, &text).await
+        vault
+            .seal(member_id, COLUMN, reading_id.as_uuid(), &text)
+            .await
     }
 
     /// Opens what [`Self::seal`] sealed.
@@ -123,11 +125,13 @@ impl Values {
     /// The vault cannot open it.
     pub async fn open(
         vault: &dyn Vault,
-        member_id: Uuid,
-        reading_id: Uuid,
+        member_id: MemberId,
+        reading_id: DocumentReadingId,
         sealed: &[u8],
     ) -> anyhow::Result<Self> {
-        let text = vault.open(member_id, COLUMN, reading_id, sealed).await?;
+        let text = vault
+            .open(member_id, COLUMN, reading_id.as_uuid(), sealed)
+            .await?;
         serde_json::from_str(&text).context("what was read of a paper is not as it was kept")
     }
 }

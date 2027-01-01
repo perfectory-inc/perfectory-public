@@ -11,14 +11,15 @@ use foundation_member_api::{
     organization::Kind,
     schema, tell_listing_news, Queries,
 };
+use foundation_shared_kernel::{ContactId, ListingId, MemberId, OrganizationId};
 use serde_json::json;
 use shared::rows::{listing, organization, place, told_in_other_words, told_now};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 /// A synthetic member with a contact of placeholder bytes, left when `left`.
-async fn member(pool: &PgPool, sub: &str, left: bool) -> TestResult<Uuid> {
-    let (member_id, contact_id) = (Uuid::now_v7(), Uuid::now_v7());
+async fn member(pool: &PgPool, sub: &str, left: bool) -> TestResult<MemberId> {
+    let (member_id, contact_id) = (MemberId::now_v7(), ContactId::now_v7());
     sqlx::query("INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $2)")
         .bind(member_id)
         .bind(sub)
@@ -52,20 +53,20 @@ async fn member(pool: &PgPool, sub: &str, left: bool) -> TestResult<Uuid> {
 }
 
 /// A listing's id that spells `name`.
-fn id(name: &str) -> Uuid {
-    Uuid::from_u128(
+fn id(name: &str) -> ListingId {
+    ListingId::new(Uuid::from_u128(
         name.bytes()
             .fold(0, |id, byte| (id << 8) | u128::from(byte)),
-    )
+    ))
 }
 
 /// A report on the listing `name` spells, decided: the decision, and whether it closed the listing.
 async fn report_decided(
     pool: &PgPool,
     (name, decision, listing_closed): (&str, &str, bool),
-    reporter: Uuid,
-    owner: Option<Uuid>,
-    office: Option<Uuid>,
+    reporter: MemberId,
+    owner: Option<MemberId>,
+    office: Option<OrganizationId>,
 ) -> TestResult {
     sqlx::query(
         "WITH report AS (INSERT INTO listing.listing_report (report_id, listing_id, listing_version, reporter_member_id, \
@@ -107,10 +108,10 @@ async fn a_reports_decision_tells_its_reporter_and_unless_dismissed_the_listings
 
         assert_eq!(told_now(&pool).await?, 9);
         assert_eq!(told_now(&pool).await?, 0, "a second look adds none");
-        let told = |member: Uuid| {
+        let told = |member: MemberId| {
             let admin = admin.clone();
             async move {
-                sqlx::query_as::<_, (String, String, Option<Uuid>)>(
+                sqlx::query_as::<_, (String, String, Option<MemberId>)>(
                     "SELECT kind, target_id, actor_member_id FROM member.notification WHERE member_id = $1 \
                      ORDER BY kind, target_id",
                 )
@@ -121,7 +122,7 @@ async fn a_reports_decision_tells_its_reporter_and_unless_dismissed_the_listings
         };
         assert_eq!(told(reporter).await?.len(), 6, "the reporter hears every decision");
         assert!(told(reporter).await?.iter().all(|(kind, _, actor)| kind == "listing_report_decided" && actor.is_none()));
-        let to_owner: Vec<(String, String, Option<Uuid>)> = told(owner).await?;
+        let to_owner: Vec<(String, String, Option<MemberId>)> = told(owner).await?;
         assert_eq!(
             to_owner,
             vec![
@@ -133,7 +134,7 @@ async fn a_reports_decision_tells_its_reporter_and_unless_dismissed_the_listings
         );
         assert!(told(left).await?.is_empty());
         // Each hears what came of it: the reporter the outcome, the owner why and until when.
-        let details = |member: Uuid| {
+        let details = |member: MemberId| {
             let admin = admin.clone();
             async move {
                 sqlx::query_scalar::<_, serde_json::Value>(
@@ -186,7 +187,11 @@ async fn a_reports_decision_tells_its_reporter_and_unless_dismissed_the_listings
 }
 
 /// An office of `staff`, each joining in turn with their role, all active.
-async fn office(pool: &PgPool, number: &str, staff: &[(Uuid, Role)]) -> TestResult<Uuid> {
+async fn office(
+    pool: &PgPool,
+    number: &str,
+    staff: &[(MemberId, Role)],
+) -> TestResult<OrganizationId> {
     let organization_id = organization(pool, Kind::Brokerage, number).await?;
     for (member_id, role) in staff {
         place(pool, organization_id, *member_id, *role, "staff").await?;
@@ -206,7 +211,7 @@ async fn a_decision_on_a_listing_with_no_owner_tells_its_offices_representative_
         for n in 0..7 {
             people.push(member(&admin, &format!("synthetic-sub-staff-{n}"), false).await?);
         }
-        let [older_broker, representative, assistant, first_broker, second_broker, lone_assistant, stayed]: [Uuid; 7] =
+        let [older_broker, representative, assistant, first_broker, second_broker, lone_assistant, stayed]: [MemberId; 7] =
             people.try_into().map_err(|_| "seven staff")?;
         let with_representative = office(
             &admin,
@@ -229,7 +234,7 @@ async fn a_decision_on_a_listing_with_no_owner_tells_its_offices_representative_
         // The reporter hears all four; a restriction holds the whole office, so its 중개보조원 hears that one too.
         assert_eq!(told_now(&pool).await?, 8);
         assert_eq!(told_now(&pool).await?, 0, "a second look adds none");
-        let told: Vec<(Uuid, String, String)> = sqlx::query_as(
+        let told: Vec<(MemberId, String, String)> = sqlx::query_as(
             "SELECT member_id, kind, target_id FROM member.notification WHERE member_id <> $1 ORDER BY target_id",
         )
         .bind(reporter)
@@ -415,7 +420,7 @@ async fn an_owner_hears_that_the_brokerage_has_their_listing_and_that_it_is_back
         }
         assert_eq!(told_now(&pool).await?, 4);
         assert_eq!(told_now(&pool).await?, 0, "a second look adds none");
-        let told: Vec<(Uuid, String, serde_json::Value)> = sqlx::query_as(
+        let told: Vec<(MemberId, String, serde_json::Value)> = sqlx::query_as(
             "SELECT member_id, kind, detail FROM member.notification ORDER BY kind, detail->'still_shown'",
         )
         .fetch_all(&admin)
@@ -483,7 +488,7 @@ async fn a_lister_hears_why_staff_took_a_listing_down_and_that_they_took_it_back
             .await?;
         }
         assert_eq!(told_now(&pool).await?, 4);
-        let told: Vec<(Uuid, String, serde_json::Value)> =
+        let told: Vec<(MemberId, String, serde_json::Value)> =
             sqlx::query_as("SELECT member_id, kind, detail - 'category' - 'address' FROM member.notification ORDER BY kind")
                 .fetch_all(&admin)
                 .await?;
@@ -506,7 +511,7 @@ async fn a_lister_hears_why_staff_took_a_listing_down_and_that_they_took_it_back
         assert_eq!(told_now(&pool).await?, 0, "held still");
         sqlx::query(lift).bind(its).execute(&admin).await?;
         assert_eq!(told_now(&pool).await?, 2);
-        let mut lifted: Vec<(Uuid, String)> = sqlx::query_as(
+        let mut lifted: Vec<(MemberId, String)> = sqlx::query_as(
             "SELECT member_id, target_id FROM member.notification WHERE kind = 'posting_restriction_lifted'",
         )
         .fetch_all(&admin)
@@ -556,7 +561,7 @@ async fn a_lister_hears_that_a_listing_is_asked_of_and_an_office_how_many() -> T
             .await?;
         assert_eq!(told_now(&pool).await?, 4);
         assert_eq!(told_now(&pool).await?, 0, "a second look adds none");
-        let told: Vec<(Uuid, String, String, String, serde_json::Value)> = sqlx::query_as(
+        let told: Vec<(MemberId, String, String, String, serde_json::Value)> = sqlx::query_as(
             "SELECT member_id, kind, target_kind, target_id, detail FROM member.notification \
              ORDER BY target_kind DESC, kind, member_id = $1 DESC",
         )

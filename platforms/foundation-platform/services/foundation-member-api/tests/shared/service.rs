@@ -37,6 +37,7 @@ use foundation_member_api::{
     zitadel::Api,
     AppState, Queries, StoredMembers, GONGZZANG, LISTING,
 };
+use foundation_shared_kernel::{ContactId, MemberId};
 use futures_util::StreamExt as _;
 use serde_json::{json, Value};
 use service_shell::{Identities, Services};
@@ -62,7 +63,7 @@ pub const LISTING_ROLE: &str = "arn:aws:iam::000000000000:role/the-listing-servi
 /// plaintext), which opens only for those.
 pub struct TestVault;
 
-pub fn sealed(member_id: Uuid, column: &str, id: Uuid, value: &str) -> Vec<u8> {
+pub fn sealed(member_id: MemberId, column: &str, id: Uuid, value: &str) -> Vec<u8> {
     let mut sealed = format!("{column}:{id}:{member_id}:").into_bytes();
     sealed.extend(value.bytes().map(|byte| !byte));
     sealed
@@ -72,7 +73,7 @@ pub fn sealed(member_id: Uuid, column: &str, id: Uuid, value: &str) -> Vec<u8> {
 impl Vault for TestVault {
     async fn seal(
         &self,
-        member_id: Uuid,
+        member_id: MemberId,
         column: &str,
         id: Uuid,
         value: &str,
@@ -81,7 +82,7 @@ impl Vault for TestVault {
     }
     async fn unseal(
         &self,
-        member_id: Uuid,
+        member_id: MemberId,
         column: &str,
         id: Uuid,
         sealed: &[u8],
@@ -113,10 +114,10 @@ struct NoLedger;
 
 #[async_trait]
 impl ErasureLedger for NoLedger {
-    async fn newest(&self, _: Uuid) -> anyhow::Result<Option<Record>> {
+    async fn newest(&self, _: MemberId) -> anyhow::Result<Option<Record>> {
         anyhow::bail!("nobody leaves here")
     }
-    async fn append(&self, _: Uuid, _: u32, _: Step) -> anyhow::Result<()> {
+    async fn append(&self, _: MemberId, _: u32, _: Step) -> anyhow::Result<()> {
         anyhow::bail!("nobody leaves here")
     }
 }
@@ -520,15 +521,15 @@ pub async fn send(
 }
 
 /// A synthetic member who may act and signs in as `sub`, their contact sealed as [`TestVault`] seals it: `name` theirs.
-pub async fn member(pool: &PgPool, sub: &str, name: &str) -> TestResult<Uuid> {
+pub async fn member(pool: &PgPool, sub: &str, name: &str) -> TestResult<MemberId> {
     let member_id = unverified(pool, sub, name).await?;
     verified(pool, member_id, None).await?;
     Ok(member_id)
 }
 
 /// [`member`], but for the verification: one brought from the old service without it.
-pub async fn unverified(pool: &PgPool, sub: &str, name: &str) -> TestResult<Uuid> {
-    let (member_id, contact_id) = (Uuid::now_v7(), Uuid::now_v7());
+pub async fn unverified(pool: &PgPool, sub: &str, name: &str) -> TestResult<MemberId> {
+    let (member_id, contact_id) = (MemberId::now_v7(), ContactId::now_v7());
     sqlx::query("INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $2)")
         .bind(member_id)
         .bind(sub)
@@ -540,9 +541,9 @@ pub async fn unverified(pool: &PgPool, sub: &str, name: &str) -> TestResult<Uuid
     )
     .bind(contact_id)
     .bind(member_id)
-    .bind(sealed(member_id, "name", contact_id, name))
-    .bind(sealed(member_id, "email", contact_id, "member@example.com"))
-    .bind(sealed(member_id, "phone", contact_id, "010-0000-0000"))
+    .bind(sealed(member_id, "name", contact_id.as_uuid(), name))
+    .bind(sealed(member_id, "email", contact_id.as_uuid(), "member@example.com"))
+    .bind(sealed(member_id, "phone", contact_id.as_uuid(), "010-0000-0000"))
     .execute(pool)
     .await?;
     sqlx::query(
@@ -556,7 +557,7 @@ pub async fn unverified(pool: &PgPool, sub: &str, name: &str) -> TestResult<Uuid
 }
 
 /// Ends `member_id`'s membership of the service: they left.
-pub async fn left(pool: &PgPool, member_id: Uuid) -> TestResult {
+pub async fn left(pool: &PgPool, member_id: MemberId) -> TestResult {
     sqlx::query(
         "INSERT INTO member.member_version (member_id, version, kind, contact_id, left_at) \
          SELECT member_id, version + 1, kind, contact_id, now() FROM member.member WHERE member_id = $1",
@@ -589,14 +590,14 @@ pub fn person(ci: &str, name: &str) -> VerifiedPerson {
 }
 
 /// The member's identity verification on record; `name` is theirs from it when it gave one.
-pub async fn verified(pool: &PgPool, member_id: Uuid, name: Option<&str>) -> TestResult {
+pub async fn verified(pool: &PgPool, member_id: MemberId, name: Option<&str>) -> TestResult {
     verified_as(pool, member_id, &member_id.to_string(), name).await
 }
 
 /// [`verified`], of the person whose CI is `ci`.
 pub async fn verified_as(
     pool: &PgPool,
-    member_id: Uuid,
+    member_id: MemberId,
     ci: &str,
     name: Option<&str>,
 ) -> TestResult {
@@ -609,7 +610,7 @@ pub async fn verified_as(
     .execute(pool)
     .await?;
     let Some(name) = name else { return Ok(()) };
-    let contact_id: Uuid =
+    let contact_id: ContactId =
         sqlx::query_scalar("SELECT contact_id FROM member.member WHERE member_id = $1")
             .bind(member_id)
             .fetch_one(pool)
@@ -620,7 +621,7 @@ pub async fn verified_as(
          FROM member.contact WHERE contact_id = $1",
     )
     .bind(contact_id)
-    .bind(sealed(member_id, "name", contact_id, name))
+    .bind(sealed(member_id, "name", contact_id.as_uuid(), name))
     .execute(pool)
     .await?;
     sqlx::query(
@@ -634,7 +635,7 @@ pub async fn verified_as(
 }
 
 /// The mark of a synthetic member of `kind`.
-pub async fn marked(pool: &PgPool, member_id: Uuid, kind: &str) -> TestResult {
+pub async fn marked(pool: &PgPool, member_id: MemberId, kind: &str) -> TestResult {
     sqlx::query("INSERT INTO member.synthetic_member (member_id, kind) VALUES ($1, $2)")
         .bind(member_id)
         .bind(kind)

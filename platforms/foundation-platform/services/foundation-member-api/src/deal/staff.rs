@@ -5,12 +5,12 @@
 
 use axum::{extract::State, http::HeaderMap};
 use chrono::{DateTime, NaiveDate, Utc};
+use foundation_shared_kernel::{ConversationId, DealRequestId, ListingId, MemberId};
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use service_shell::{commit, Caller, Json, Page, PageQuery, Path, Query, Staff};
 use utoipa::{IntoParams, ToSchema};
-use uuid::Uuid;
 
 use super::{
     http::{named, opened, sealed},
@@ -77,13 +77,16 @@ pub struct StaffDealRequest {
     /// 사람이 부르는 의뢰 번호.
     pub number: i64,
     /// 의뢰.
-    pub request_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub request_id: DealRequestId,
     /// 판. 일을 적을 때 `If-Match` 로 보낸다.
     pub version: i32,
     /// 회원과의 대화(`GET /v1/staff/conversations/{conversation_id}/messages`).
-    pub conversation_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub conversation_id: ConversationId,
     /// 의뢰한 회원의 id.
-    pub member_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub member_id: MemberId,
     /// 정지된 회원이다. 매물을 새로 보낼 수 없다.
     pub suspended: bool,
     /// 쉬는 의뢰다: 아직 찾는지 물었는데 오래 답이 없다. 회원이 답할 때까지 목록에 없고, 담당자가 하는 일을 받지 않는다.
@@ -99,7 +102,8 @@ pub struct StaffDealRequest {
     pub conditions: Conditions,
     /// 파는 매물. 사는 의뢰거나 아직 올린 매물이 없으면 null.
     #[schema(required = true)]
-    pub listing_id: Option<Uuid>,
+    #[schema(value_type = Option<uuid::Uuid>)]
+    pub listing_id: Option<ListingId>,
     /// 파는 매물의 카드. 지금 나와 있지 않으면 null.
     #[schema(required = true)]
     pub listing: Option<Card>,
@@ -150,7 +154,8 @@ pub struct StaffDealRequest {
 #[allow(clippy::struct_excessive_bools)]
 pub struct StaffDealListing {
     /// 매물.
-    pub listing_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub listing_id: ListingId,
     /// 카드. 회원이 지금 볼 수 없으면 null.
     #[schema(required = true)]
     pub card: Option<Card>,
@@ -185,7 +190,8 @@ pub struct DealStep {
     pub actor: String,
     /// 어느 매물.
     #[schema(required = true)]
-    pub listing_id: Option<Uuid>,
+    #[schema(value_type = Option<uuid::Uuid>)]
+    pub listing_id: Option<ListingId>,
     /// 자세한 것.
     pub detail: Value,
     /// 메모, 또는 그때 회원이 담당자에게 한 말. `note` 와 같은 때 null.
@@ -233,12 +239,14 @@ pub enum DealWork {
     /// 보낸 매물을 거둔다.
     Unsent {
         /// 매물.
-        listing_id: Uuid,
+        #[schema(value_type = uuid::Uuid)]
+        listing_id: ListingId,
     },
     /// 주소로 맡긴 곳을 중개법인의 매물로 올렸다. 파는 의뢰만. 다시 적으면 새 매물이 맞다.
     Listed {
         /// 올린 매물.
-        listing_id: Uuid,
+        #[schema(value_type = uuid::Uuid)]
+        listing_id: ListingId,
     },
     /// 활동지역이 의뢰의 지역과 겹치는 중개사무소에 이름과 연락처를 빼고 알린다. 사는 의뢰만. 이미 알린 사무소에는 다시 가지 않는다. 몇 곳에 새로 알렸는지는 `detail.offices` 이고, 0 이면 알릴 곳이 없었다.
     OfficesTold {},
@@ -252,7 +260,8 @@ pub enum DealWork {
     /// 매매 계약을 했다. 의뢰는 잔금을 기다린다(`settling`). 다시 적으면 새 날짜가 맞다.
     SaleSigned {
         /// 계약한 매물: 이 의뢰에 보낸 매물이나, 파는 의뢰의 매물.
-        listing_id: Uuid,
+        #[schema(value_type = uuid::Uuid)]
+        listing_id: ListingId,
         /// 계약한 날.
         signed_on: NaiveDate,
         /// 잔금을 치를 날.
@@ -304,7 +313,8 @@ impl From<DealClosing> for EndReason {
 #[serde(deny_unknown_fields)]
 pub struct DealSend {
     /// 보낼 매물.
-    pub listing_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub listing_id: ListingId,
 }
 
 /// 의뢰의 목록. 이름과 연락처는 없다. 연락할 날이 된 것, 오래 기다린 것, 연락할 날이 아직인 것의 차례다.
@@ -331,7 +341,7 @@ pub(crate) async fn list(
         }),
         after: page.after_as(|token| {
             let (place, request_id) = token.split_once('.')?;
-            Some((place.to_owned(), Uuid::try_parse(request_id).ok()?))
+            Some((place.to_owned(), request_id.parse().ok()?))
         })?,
     };
     let mut reads = state.pool.acquire().await?;
@@ -356,7 +366,7 @@ pub(crate) async fn under_contract(
 ) -> Answer<Json<Page<ListingUnderContract>>> {
     let after = page.after_as(|token| {
         let (ends_on, listing_id) = token.split_once('.')?;
-        Some((ends_on.parse().ok()?, Uuid::try_parse(listing_id).ok()?))
+        Some((ends_on.parse().ok()?, listing_id.parse().ok()?))
     })?;
     let mut reads = state.pool.acquire().await?;
     let rows = store::under_contract(&mut reads, after, page.read()).await?;
@@ -366,7 +376,7 @@ pub(crate) async fn under_contract(
 }
 
 /// The request `request_id` with its words opened.
-async fn whole(state: &AppState, request_id: Uuid) -> Answer<StaffDealRequest> {
+async fn whole(state: &AppState, request_id: DealRequestId) -> Answer<StaffDealRequest> {
     let mut reads = state.pool.acquire().await?;
     let row = store::one(&mut reads, request_id)
         .await?
@@ -473,7 +483,7 @@ async fn whole(state: &AppState, request_id: Uuid) -> Answer<StaffDealRequest> {
 pub(crate) async fn one(
     State(state): State<AppState>,
     _: Caller<Staff>,
-    Path(request_id): Path<Uuid>,
+    Path(request_id): Path<DealRequestId>,
 ) -> Answer<Json<StaffDealRequest>> {
     Ok(Json(whole(&state, request_id).await?))
 }
@@ -481,13 +491,13 @@ pub(crate) async fn one(
 /// What the sealed `contact` of `member_id` says.
 pub(super) async fn told(
     vault: &dyn Vault,
-    member_id: Uuid,
+    member_id: MemberId,
     contact: store::Contact,
 ) -> anyhow::Result<DealContact> {
     let open = |column: &'static str, value: Option<Vec<u8>>| async move {
         match value {
             Some(value) => vault
-                .open(member_id, column, contact.contact_id, &value)
+                .open(member_id, column, contact.contact_id.as_uuid(), &value)
                 .await
                 .map(Some),
             None => Ok(None),
@@ -515,7 +525,7 @@ pub(super) async fn told(
 pub(crate) async fn contact(
     State(state): State<AppState>,
     _: Caller<Staff>,
-    Path(request_id): Path<Uuid>,
+    Path(request_id): Path<DealRequestId>,
 ) -> Answer<Json<DealContact>> {
     let mut reads = state.pool.acquire().await?;
     let row = store::one(&mut reads, request_id)
@@ -558,7 +568,7 @@ const fn buyers(row: &store::Row) -> Result<(), Reason> {
 pub(crate) async fn candidates(
     State(state): State<AppState>,
     _: Caller<Staff>,
-    Path(request_id): Path<Uuid>,
+    Path(request_id): Path<DealRequestId>,
     Query(CandidateQuery { fits, handled_by }): Query<CandidateQuery>,
     Query(page): Query<PageQuery>,
 ) -> Answer<Json<Page<DealCandidate>>> {
@@ -600,7 +610,7 @@ pub(crate) async fn candidates(
 pub(crate) async fn send(
     State(state): State<AppState>,
     caller: Caller<Staff>,
-    Path(request_id): Path<Uuid>,
+    Path(request_id): Path<DealRequestId>,
     Json(DealSend { listing_id }): Json<DealSend>,
 ) -> Answer<Json<StaffDealRequest>> {
     let mut tx = state.pool.begin().await?;
@@ -656,7 +666,7 @@ pub(crate) async fn send(
 pub(crate) async fn step(
     State(state): State<AppState>,
     caller: Caller<Staff>,
-    Path(request_id): Path<Uuid>,
+    Path(request_id): Path<DealRequestId>,
     headers: HeaderMap,
     Json(new): Json<NewDealStep>,
 ) -> Answer<Json<StaffDealRequest>> {
@@ -694,7 +704,11 @@ pub(crate) async fn step(
 }
 
 /// Whether `listing_id`, which its agent listed, may be what the request `row` sells: the brokerage's own, and no other's.
-async fn may_list(tx: &mut sqlx::PgConnection, row: &store::Row, listing_id: Uuid) -> Answer<()> {
+async fn may_list(
+    tx: &mut sqlx::PgConnection,
+    row: &store::Row,
+    listing_id: ListingId,
+) -> Answer<()> {
     if row.conditions.site.is_none() {
         return Err(Reason::ValuesInvalid.into());
     }
@@ -712,7 +726,7 @@ async fn may_list(tx: &mut sqlx::PgConnection, row: &store::Row, listing_id: Uui
 async fn may_sign(
     tx: &mut sqlx::PgConnection,
     row: &store::Row,
-    listing_id: Uuid,
+    listing_id: ListingId,
     (signed_on, settle_on): (NaiveDate, NaiveDate),
 ) -> Answer<()> {
     if row.status == Status::Received {

@@ -1,11 +1,11 @@
 //! What an advertisement of a brokerage's listing must say of the office by law, read from the roster.
 
 use axum::extract::State;
+use foundation_shared_kernel::OrganizationId;
 use serde::Serialize;
 use service_shell::{Json, Path};
 use sqlx::{FromRow, PgConnection};
 use utoipa::ToSchema;
-use uuid::Uuid;
 
 use crate::{refusal::Reason, Answer, AppState};
 
@@ -34,7 +34,7 @@ pub struct BrokerageNotice {
 /// The store cannot be read.
 pub async fn notice(
     reads: &mut PgConnection,
-    organization_id: Uuid,
+    organization_id: OrganizationId,
 ) -> sqlx::Result<Option<BrokerageNotice>> {
     // The office's row now, or its last one: a load that left its district out takes no notice off a listing.
     sqlx::query_as(
@@ -56,6 +56,7 @@ pub async fn notice(
     get,
     path = "/v1/organizations/{organization_id}/notice",
     operation_id = "organizationNotice",
+    params(("organization_id" = Uuid, Path)),
     responses(
         (status = 200, description = "명부가 지금 말하는 그 사무소.", body = BrokerageNotice),
         (status = 404, description = "그런 중개사무소가 없다(`no_such_brokerage`). 사업자도 이것이다."),
@@ -63,7 +64,7 @@ pub async fn notice(
 )]
 pub(crate) async fn read(
     State(state): State<AppState>,
-    Path(organization_id): Path<Uuid>,
+    Path(organization_id): Path<OrganizationId>,
 ) -> Answer<Json<BrokerageNotice>> {
     let mut reads = state.pool.acquire().await?;
     Ok(Json(

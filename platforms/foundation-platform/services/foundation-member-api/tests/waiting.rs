@@ -8,12 +8,13 @@ mod shared;
 
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use foundation_member_api::erasure::{self, ErasureLedger, Order, Step, Stores, Terms};
+use foundation_shared_kernel::MemberId;
 use serde_json::{json, Value};
 use shared::{rows, MemoryLedger, MemoryPapers, Shredded};
 use sqlx::PgPool;
-use uuid::{uuid, Uuid};
+use uuid::uuid;
 
-const WAITING: Uuid = uuid!("99999999-0000-7000-8000-000000000001");
+const WAITING: MemberId = MemberId::new(uuid!("99999999-0000-7000-8000-000000000001"));
 
 /// The synthetic member [`WAITING`] with a contact, an office and a request for help buying.
 const MEMBER: &str = "
@@ -74,7 +75,11 @@ impl World {
     }
 
     /// The daily run's lines for `members`.
-    async fn run(&self, members: &[Uuid], order: Option<Order<'_>>) -> anyhow::Result<Vec<Value>> {
+    async fn run(
+        &self,
+        members: &[MemberId],
+        order: Option<Order<'_>>,
+    ) -> anyhow::Result<Vec<Value>> {
         let stores = Stores {
             pool: &self.eraser,
             ledger: &self.ledger,
@@ -125,7 +130,7 @@ async fn a_member_waiting_to_be_erased_stays_left_after_a_restore_and_loses_only
                     .execute(&world.admin)
                     .await?;
             }
-            let nobody = Uuid::now_v7();
+            let nobody = MemberId::now_v7();
             world.ledger.append(nobody, 1, Step::Left).await?;
             assert_eq!(
                 world.run(&[WAITING, nobody], None).await?,

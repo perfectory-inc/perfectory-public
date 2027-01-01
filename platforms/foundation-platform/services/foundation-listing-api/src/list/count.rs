@@ -58,7 +58,10 @@ pub(crate) async fn count(
     caller: Caller<GuestOrMember>,
     Query(Counted { bbox, filter }): Query<Counted>,
 ) -> Answer<Json<ListingCount>> {
-    let reader = caller.member.as_ref().map(|member| member.member_id);
+    let reader = caller
+        .member
+        .as_ref()
+        .map(|member| member.member_id.as_uuid());
     let filter = read(filter.as_deref(), &state.properties)?;
     let within = bounds(bbox.as_deref())?;
     let mut sql = QueryBuilder::new("SELECT count, count >= ");
@@ -106,7 +109,10 @@ pub(crate) async fn by_complex(
     caller: Caller<GuestOrMember>,
     Query(CountedByComplex { filter }): Query<CountedByComplex>,
 ) -> Answer<Json<Vec<ComplexListingCount>>> {
-    let reader = caller.member.as_ref().map(|member| member.member_id);
+    let reader = caller
+        .member
+        .as_ref()
+        .map(|member| member.member_id.as_uuid());
     let filter = read(filter.as_deref(), &state.properties)?;
     let mut sql = QueryBuilder::new(format!(
         "WITH near AS MATERIALIZED (SELECT {}, l.enclosing_complex_id FROM listing.listing l \

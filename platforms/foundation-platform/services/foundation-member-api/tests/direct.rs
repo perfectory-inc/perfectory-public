@@ -11,6 +11,7 @@ use foundation_disposable_database::{run_in_production_database, TestResult};
 use foundation_member_api::{
     deal::store::SELLERS_A_DAY, live::follow_the_store, membership::Role, organization::Kind,
 };
+use foundation_shared_kernel::{DealRequestId, ListingId, MemberId, OrganizationId};
 use serde_json::{json, Value};
 use shared::{
     rows::{self, pass},
@@ -30,11 +31,11 @@ const OFFICE: &str = "99999-2099-00001";
 /// The service with its brokerage open and its terms published, a buyer who agreed to them, and who lists a listing.
 struct Direct {
     rig: Rig,
-    brokerage: Uuid,
-    firm: Uuid,
-    buyer_id: Uuid,
-    seller_id: Uuid,
-    listing_id: Uuid,
+    brokerage: OrganizationId,
+    firm: OrganizationId,
+    buyer_id: MemberId,
+    seller_id: MemberId,
+    listing_id: ListingId,
     buyer: String,
     seller: String,
     agent: String,
@@ -92,7 +93,7 @@ impl Direct {
     }
 
     /// The buyer leaves `listing_id` to the brokerage from the map, with `key`.
-    async fn leave(&self, listing_id: Uuid, key: Uuid) -> TestResult<(u16, Value)> {
+    async fn leave(&self, listing_id: ListingId, key: Uuid) -> TestResult<(u16, Value)> {
         let new = json!({ "purpose": "undecided", "conditions": {}, "note": null, "notice_version": 1, "listing_id": listing_id });
         written(
             &self.rig,
@@ -104,7 +105,7 @@ impl Direct {
     }
 
     /// The request the listing was left to.
-    async fn left(&self) -> TestResult<Uuid> {
+    async fn left(&self) -> TestResult<DealRequestId> {
         let (status, made) = self.leave(self.listing_id, Uuid::now_v7()).await?;
         assert!(matches!(status, 200 | 201), "{made}");
         Ok(serde_json::from_value(
@@ -114,7 +115,7 @@ impl Direct {
 
     async fn answer(
         &self,
-        request_id: Uuid,
+        request_id: DealRequestId,
         answer: &str,
         version: Option<i32>,
     ) -> TestResult<(u16, Value)> {
@@ -132,7 +133,12 @@ impl Direct {
     }
 
     /// `who` writes down `what` they did for the request, from its newest version.
-    async fn step(&self, who: &str, request_id: Uuid, what: Value) -> TestResult<(u16, Value)> {
+    async fn step(
+        &self,
+        who: &str,
+        request_id: DealRequestId,
+        what: Value,
+    ) -> TestResult<(u16, Value)> {
         let version = self.staff(request_id).await?["version"].to_string();
         let path = format!("{STAFF}/{request_id}/steps");
         let key = Some(Uuid::now_v7());
@@ -150,8 +156,8 @@ impl Direct {
     async fn number(
         &self,
         who: &str,
-        request_id: Uuid,
-        listing_id: Uuid,
+        request_id: DealRequestId,
+        listing_id: ListingId,
     ) -> TestResult<(u16, Value)> {
         let path = format!("{STAFF}/{request_id}/seller-contact");
         self.rig
@@ -160,7 +166,12 @@ impl Direct {
     }
 
     /// `who` writes to who lists the listing, for the buyer.
-    async fn reach(&self, who: &str, request_id: Uuid, text: &str) -> TestResult<(u16, Value)> {
+    async fn reach(
+        &self,
+        who: &str,
+        request_id: DealRequestId,
+        text: &str,
+    ) -> TestResult<(u16, Value)> {
         let path = format!("{STAFF}/{request_id}/seller-conversation");
         let new = json!({ "listing_id": self.listing_id, "text": text });
         written(
@@ -189,7 +200,7 @@ impl Direct {
         .await?)
     }
 
-    async fn staff(&self, request_id: Uuid) -> TestResult<Value> {
+    async fn staff(&self, request_id: DealRequestId) -> TestResult<Value> {
         let (status, body) = self
             .rig
             .get(&self.agent, &format!("{STAFF}/{request_id}"))
@@ -210,7 +221,7 @@ impl Direct {
 }
 
 /// A listing for sale that `owner` lists for `firm`, for anyone.
-async fn listed(store: &PgPool, firm: Uuid, owner: Uuid) -> TestResult<Uuid> {
+async fn listed(store: &PgPool, firm: OrganizationId, owner: MemberId) -> TestResult<ListingId> {
     let listing_id = rows::out(
         store,
         (firm, "business"),
@@ -236,12 +247,12 @@ async fn listed(store: &PgPool, firm: Uuid, owner: Uuid) -> TestResult<Uuid> {
 }
 
 /// Gives `listing_id` to `owner` to answer for, its next version.
-async fn give(store: &PgPool, listing_id: Uuid, owner: Uuid) -> TestResult {
+async fn give(store: &PgPool, listing_id: ListingId, owner: MemberId) -> TestResult {
     pass(store, listing_id, None, owner).await
 }
 
 /// A request to sell `listing_id`, or, with none, the place `conditions` name.
-fn to_sell(listing_id: Option<Uuid>, conditions: &Value) -> Value {
+fn to_sell(listing_id: Option<ListingId>, conditions: &Value) -> Value {
     json!({ "purpose": "plain", "conditions": conditions, "note": null, "notice_version": 1, "listing_id": listing_id })
 }
 
@@ -251,7 +262,7 @@ fn place() -> Value {
 }
 
 /// The id of the request `asked` made.
-fn made(asked: &(u16, Value)) -> TestResult<Uuid> {
+fn made(asked: &(u16, Value)) -> TestResult<DealRequestId> {
     assert_eq!(asked.0, 201, "{}", asked.1);
     Ok(serde_json::from_value(
         asked.1["request"]["request_id"].clone(),
@@ -272,7 +283,7 @@ async fn an_owner_has_their_listing_sold_by_one_request() -> TestResult {
 
         // Only one of its business has it sold, once it is out, and says nothing of what a buyer looks for.
         assert_eq!(code(&direct.asks(&direct.buyer, &sell).await?), (404, "no_such_listing"));
-        let draft = Uuid::now_v7();
+        let draft = ListingId::now_v7();
         let whose = (direct.seller_id, Some(direct.firm));
         rows::listing(store, draft, (1, "unpublished", "draft"), whose, 0).await?;
         sqlx::query("UPDATE listing.listing SET filterable = '{\"deal_type\": \"sale\"}' WHERE listing_id = $1")
@@ -339,7 +350,7 @@ async fn an_owner_has_their_listing_sold_by_one_request() -> TestResult {
         assert_eq!(written(rig, agent, write, &send).await?.0, 422);
 
         // A sale signed waits for its balance, whoever takes the request then, and broken off it is worked on again.
-        let signed = |listing_id: Uuid, settle_on: &str| {
+        let signed = |listing_id: ListingId, settle_on: &str| {
             json!({ "kind": "sale_signed", "listing_id": listing_id, "signed_on": "2001-01-02", "settle_on": settle_on })
         };
         let sold = signed(direct.listing_id, "2999-01-01");
@@ -396,7 +407,7 @@ async fn a_place_never_listed_is_sold_as_the_listing_its_agent_made_of_it() -> T
 
         let brokerages = (direct.brokerage, "brokerage");
         let listing_id = rows::out(store, brokerages, "private", ("factory", 1)).await?;
-        let listed = |listing_id: Uuid| json!({ "kind": "listed", "listing_id": listing_id });
+        let listed = |listing_id: ListingId| json!({ "kind": "listed", "listing_id": listing_id });
         let owners = direct
             .step(agent, asked[0], listed(direct.listing_id))
             .await?;
@@ -469,7 +480,8 @@ async fn a_listing_left_to_the_brokerage_goes_to_the_one_open_request() -> TestR
         assert_eq!((first?.0, second?.0), (200, 200));
         let (_, mine) = direct.rig.get(&direct.buyer, MINE).await?;
         assert_eq!(mine["items"].as_array().map(Vec::len), Some(1), "{mine}");
-        let request_id: Uuid = serde_json::from_value(mine["items"][0]["request_id"].clone())?;
+        let request_id: DealRequestId =
+            serde_json::from_value(mine["items"][0]["request_id"].clone())?;
         let seen = direct.staff(request_id).await?;
         assert_eq!(seen["listings"].as_array().map(Vec::len), Some(3));
         assert_eq!(seen["steps"][0]["detail"]["fee_percent"], json!(0.5));
@@ -501,12 +513,13 @@ async fn a_listing_left_to_the_brokerage_goes_to_the_one_open_request() -> TestR
         );
         let answer = written(&direct.rig, &direct.agent, write, &unsent).await?;
         assert_eq!(code(&answer), (409, "not_offered"));
-        let theirs: Uuid = sqlx::query_scalar("SELECT organization_id FROM member.deal_brokerage")
-            .fetch_one(store)
-            .await?;
+        let theirs: OrganizationId =
+            sqlx::query_scalar("SELECT organization_id FROM member.deal_brokerage")
+                .fetch_one(store)
+                .await?;
         let brokered = rows::out(store, (theirs, "brokerage"), "public", ("factory", 1)).await?;
         assert_eq!(direct.leave(brokered, Uuid::now_v7()).await?.0, 422);
-        let nowhere = direct.leave(Uuid::now_v7(), Uuid::now_v7()).await?;
+        let nowhere = direct.leave(ListingId::now_v7(), Uuid::now_v7()).await?;
         assert_eq!(code(&nowhere), (404, "no_such_listing"));
 
         // The fee they read must be the one in force.
@@ -835,7 +848,7 @@ async fn an_agent_writes_to_who_lists_it_for_the_buyer_who_reads_none_of_it() ->
         ] {
             let looks = rows::looks(store, &format!("GET /v1/staff/conversations{route}")).await?;
             assert_eq!(looks.len(), 1, "{route}");
-            let seen: BTreeSet<Uuid> = serde_json::from_value(looks[0]["member_ids"].clone())?;
+            let seen: BTreeSet<MemberId> = serde_json::from_value(looks[0]["member_ids"].clone())?;
             assert_eq!(seen, whose, "{route}");
         }
         // The office's members, who do not read it, are told of it all the same.
@@ -1143,9 +1156,10 @@ async fn what_is_written_to_a_listing_goes_to_who_listed_it_and_to_the_represent
         assert_eq!(code(&none), (404, "no_such_listing"));
 
         // An office's assistant answers for no listing: its representative does.
-        let office: Uuid = sqlx::query_scalar("SELECT organization_id FROM member.deal_brokerage")
-            .fetch_one(store)
-            .await?;
+        let office: OrganizationId =
+            sqlx::query_scalar("SELECT organization_id FROM member.deal_brokerage")
+                .fetch_one(store)
+                .await?;
         let assistant = member(store, "sub-assistant", "합성 보조원").await?;
         rows::place(store, office, assistant, Role::Assistant, "roster").await?;
         let theirs = listed(store, office, assistant).await?;
@@ -1166,7 +1180,7 @@ async fn what_a_buyer_and_an_owner_wrote_stays_theirs_while_the_brokerage_has_th
     run_in_production_database("direct_passed", |admin| async move {
         let direct = Direct::new(admin).await?;
         let (rig, store) = (&direct.rig, &direct.rig.admin);
-        let broker_id: Uuid = sqlx::query_scalar(
+        let broker_id: MemberId = sqlx::query_scalar(
             "SELECT member_id FROM member.member WHERE zitadel_sub = 'sub-broker'",
         )
         .fetch_one(store)
@@ -1252,7 +1266,7 @@ async fn a_contract_is_seen_by_both_and_the_brokerage_hears_that_its_seller_with
         assert_eq!(rig.get(&direct.agent, held).await?.1["items"], json!([]));
 
         // As the listing service writes it.
-        let broker_id: Uuid = sqlx::query_scalar(
+        let broker_id: MemberId = sqlx::query_scalar(
             "SELECT member_id FROM member.member WHERE zitadel_sub = 'sub-broker'",
         )
         .fetch_one(store)

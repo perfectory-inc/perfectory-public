@@ -9,10 +9,10 @@ use axum::{
     extract::State,
     http::{HeaderMap, StatusCode},
 };
+use foundation_shared_kernel::{ConversationId, DealRequestId};
 use serde::Deserialize;
 use service_shell::{commit, Caller, Json, Page, PageQuery, Path, Query, Staff};
 use utoipa::IntoParams;
-use uuid::Uuid;
 
 use super::{
     all_shown, as_written, found,
@@ -86,7 +86,7 @@ pub(crate) async fn list(
 pub(crate) async fn shown(
     State(state): State<AppState>,
     caller: Caller<Staff>,
-    Path(conversation_id): Path<Uuid>,
+    Path(conversation_id): Path<ConversationId>,
 ) -> Answer<Json<Conversation>> {
     one(&state, Reader::Staff(&caller), conversation_id).await
 }
@@ -106,7 +106,7 @@ pub(crate) async fn shown(
 pub(crate) async fn messages(
     State(state): State<AppState>,
     caller: Caller<Staff>,
-    Path(conversation_id): Path<Uuid>,
+    Path(conversation_id): Path<ConversationId>,
     Query(query): Query<MessagesQuery>,
 ) -> Answer<Json<ConversationMessages>> {
     let (_, answer) = read(&state, Reader::Staff(&caller), conversation_id, query).await?;
@@ -128,7 +128,7 @@ pub(crate) async fn messages(
 pub(crate) async fn search(
     State(state): State<AppState>,
     caller: Caller<Staff>,
-    Path(conversation_id): Path<Uuid>,
+    Path(conversation_id): Path<ConversationId>,
     Query(query): Query<MessageSearchQuery>,
 ) -> Answer<Json<FoundMessages>> {
     Ok(Json(
@@ -158,7 +158,7 @@ pub(crate) async fn search(
 pub(crate) async fn say(
     State(state): State<AppState>,
     caller: Caller<Staff>,
-    Path(conversation_id): Path<Uuid>,
+    Path(conversation_id): Path<ConversationId>,
     headers: HeaderMap,
     Json(new): Json<NewMessage>,
 ) -> Answer<Json<ConversationMessage>> {
@@ -186,7 +186,7 @@ pub(crate) async fn say(
 pub(crate) async fn unsay(
     State(state): State<AppState>,
     caller: Caller<Staff>,
-    Path(message): Path<(Uuid, i32)>,
+    Path(message): Path<(ConversationId, i32)>,
 ) -> Answer<StatusCode> {
     unsend(&state, Reader::Staff(&caller), message).await
 }
@@ -213,7 +213,7 @@ pub(crate) async fn unsay(
 pub(crate) async fn start_with_seller(
     State(state): State<AppState>,
     caller: Caller<Staff>,
-    Path(request_id): Path<Uuid>,
+    Path(request_id): Path<DealRequestId>,
     headers: HeaderMap,
     Json(new): Json<NewConversation>,
 ) -> Answer<Json<StartedConversation>> {
@@ -262,7 +262,7 @@ pub(crate) async fn start_with_seller(
 pub(crate) async fn read_up_to(
     State(state): State<AppState>,
     caller: Caller<Staff>,
-    Path(conversation_id): Path<Uuid>,
+    Path(conversation_id): Path<ConversationId>,
     Json(ReadUpTo { number }): Json<ReadUpTo>,
 ) -> Answer<StatusCode> {
     mark(&state, Reader::Staff(&caller), conversation_id, number).await

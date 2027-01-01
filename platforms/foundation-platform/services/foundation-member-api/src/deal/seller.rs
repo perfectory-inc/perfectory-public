@@ -2,11 +2,11 @@
 //! while they agreed to that.
 
 use axum::extract::State;
+use foundation_shared_kernel::{DealRequestId, ListingId};
 use serde::Deserialize;
 use serde_json::json;
 use service_shell::{commit_so_far, Caller, Json, Path, Staff};
 use utoipa::ToSchema;
-use uuid::Uuid;
 
 use super::{
     staff::{told, DealContact},
@@ -19,14 +19,15 @@ use crate::{audit, refusal::Reason, Answer, AppState};
 #[serde(deny_unknown_fields)]
 pub struct EntrustedListing {
     /// 매물.
-    pub listing_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub listing_id: ListingId,
 }
 
 /// The request `request_id`, its member held, which left `listing_id` to the brokerage and whose agent may act on it now.
 pub(crate) async fn entrusted(
     tx: &mut sqlx::PgConnection,
-    request_id: Uuid,
-    listing_id: Uuid,
+    request_id: DealRequestId,
+    listing_id: ListingId,
 ) -> Answer<store::Row> {
     let row = store::one_to_write(tx, request_id)
         .await?
@@ -73,7 +74,7 @@ pub(crate) async fn entrusted(
 pub(crate) async fn contact(
     State(state): State<AppState>,
     caller: Caller<Staff>,
-    Path(request_id): Path<Uuid>,
+    Path(request_id): Path<DealRequestId>,
     Json(EntrustedListing { listing_id }): Json<EntrustedListing>,
 ) -> Answer<Json<DealContact>> {
     let staff_id = &*caller.staff_id;

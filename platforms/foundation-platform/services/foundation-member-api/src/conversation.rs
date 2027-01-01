@@ -20,6 +20,10 @@ use std::collections::BTreeMap;
 use anyhow::Context as _;
 use axum::http::{HeaderMap, StatusCode};
 use chrono::{DateTime, TimeDelta, Utc};
+use foundation_shared_kernel::{
+    ConversationId, ConversationPhotoId, DealRequestId, IdempotencyKey, ListingId, MemberId,
+    MessageId,
+};
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
 use serde::{Deserialize, Serialize};
 use service_shell::{access::StaffMember, commit};
@@ -112,7 +116,7 @@ pub enum ConversationWith {
 #[derive(Clone, Copy, Debug)]
 pub enum Reader<'a> {
     /// A member, of whichever side they are.
-    Member(Uuid),
+    Member(MemberId),
     /// An agent of the brokerage that takes requests.
     Staff(&'a StaffMember),
 }
@@ -122,7 +126,8 @@ pub enum Reader<'a> {
 #[derive(Serialize, ToSchema)]
 pub struct Conversation {
     /// 대화.
-    pub conversation_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub conversation_id: ConversationId,
     /// 어느 매물에 관한 대화인가. 의뢰의 대화면 null.
     #[schema(required = true)]
     pub listing: Option<ConversationListing>,
@@ -153,7 +158,8 @@ pub struct Conversation {
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
 pub struct ConversationListing {
     /// 매물.
-    pub listing_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub listing_id: ListingId,
     /// 분류(매물 계약의 `category`).
     #[schema(required = true)]
     pub category: Option<String>,
@@ -171,7 +177,8 @@ pub struct ConversationListing {
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
 pub struct ConversationRequest {
     /// 의뢰.
-    pub request_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub request_id: DealRequestId,
     /// 사람이 부르는 의뢰 번호.
     pub number: i64,
     /// 무엇에 쓸 곳인가.
@@ -230,7 +237,8 @@ pub struct ConversationMessage {
     pub by_me: bool,
     /// 바로 내가 쓴 글이면 보낼 때의 `Idempotency-Key`. 화면은 이것으로 아직 답을 기다리는 제 글과 맞춘다. 아니면 null.
     #[schema(required = true)]
-    pub idempotency_key: Option<Uuid>,
+    #[schema(value_type = Option<uuid::Uuid>)]
+    pub idempotency_key: Option<IdempotencyKey>,
     /// 중개사무소의 글이면 쓴 사람. 이름을 모르면 null 이고, 화면은 사무소 이름만 적는다.
     #[schema(required = true)]
     pub author: Option<ConversationAuthor>,
@@ -345,10 +353,12 @@ pub struct NewMessage {
     /// 함께 보낼 사진, 보일 차례대로. 이 대화에 내가 올렸고 아직 보내지 않은 것만 된다.
     #[serde(default)]
     #[schema(max_items = 30)]
-    pub photo_ids: Vec<Uuid>,
+    #[schema(value_type = Vec<uuid::Uuid>)]
+    pub photo_ids: Vec<ConversationPhotoId>,
     /// 함께 보낼 매물. 매물의 대화에서 매물을 맡은 쪽이 자기 매물만 보내고, 상대가 지금 볼 수 있는 것만 된다.
     #[serde(default)]
-    pub listing_id: Option<Uuid>,
+    #[schema(value_type = Option<uuid::Uuid>)]
+    pub listing_id: Option<ListingId>,
     /// 이 순번의 글에 답한다.
     #[serde(default)]
     pub reply_to: Option<i32>,
@@ -357,10 +367,10 @@ pub struct NewMessage {
 /// What a message is sent with beside its words.
 #[derive(Clone, Copy, Default)]
 struct Attached<'a> {
-    photo_ids: &'a [Uuid],
+    photo_ids: &'a [ConversationPhotoId],
     /// When it proposes to meet: its words are where.
     visit_at: Option<DateTime<Utc>>,
-    listing_id: Option<Uuid>,
+    listing_id: Option<ListingId>,
     /// The number of the message it answers.
     reply_to: Option<i32>,
 }
@@ -409,20 +419,25 @@ const fn shut(state: State) -> Option<Reason> {
 /// once for all of theirs.
 async fn opened(
     vault: &dyn Vault,
-    sealed: Vec<(Uuid, Uuid, Vec<u8>)>,
-) -> anyhow::Result<BTreeMap<Uuid, String>> {
-    let mut theirs: BTreeMap<Uuid, Vec<(Uuid, Vec<u8>)>> = BTreeMap::new();
+    sealed: Vec<(MemberId, MessageId, Vec<u8>)>,
+) -> anyhow::Result<BTreeMap<MessageId, String>> {
+    let mut theirs: BTreeMap<MemberId, Vec<(Uuid, Vec<u8>)>> = BTreeMap::new();
     for (key_member_id, message_id, words) in sealed {
         theirs
             .entry(key_member_id)
             .or_default()
-            .push((message_id, words));
+            .push((message_id.as_uuid(), words));
     }
     let opening: Vec<_> = theirs
         .into_iter()
         .map(|(key_member_id, sealed)| async move {
             let words = vault.open_all(key_member_id, WORDS, &sealed).await?;
-            anyhow::Ok(sealed.into_iter().map(|(id, _)| id).zip(words))
+            anyhow::Ok(
+                sealed
+                    .into_iter()
+                    .map(|(id, _)| MessageId::new(id))
+                    .zip(words),
+            )
         })
         .collect();
     let opened: Vec<_> = stream::iter(opening)
@@ -574,7 +589,7 @@ async fn all_told(
 async fn theirs(
     reads: &mut sqlx::PgConnection,
     reader: Reader<'_>,
-    conversation_id: Uuid,
+    conversation_id: ConversationId,
 ) -> Answer<store::Row> {
     Ok(store::one(reads, reader, conversation_id)
         .await?
@@ -585,7 +600,7 @@ async fn theirs(
 async fn theirs_to_answer(
     reads: &mut sqlx::PgConnection,
     reader: Reader<'_>,
-    conversation_id: Uuid,
+    conversation_id: ConversationId,
 ) -> Answer<store::Row> {
     let row = theirs(reads, reader, conversation_id).await?;
     if row.read_only {
@@ -598,7 +613,7 @@ async fn theirs_to_answer(
 async fn theirs_to_read(
     reads: &mut sqlx::PgConnection,
     reader: Reader<'_>,
-    conversation_id: Uuid,
+    conversation_id: ConversationId,
 ) -> Answer<store::Row> {
     let row = theirs(reads, reader, conversation_id).await?;
     if matches!(reader, Reader::Staff(_)) && row.undisclosed {
@@ -611,7 +626,7 @@ async fn theirs_to_read(
 async fn found(
     state: &AppState,
     reader: Reader<'_>,
-    conversation_id: Uuid,
+    conversation_id: ConversationId,
     words: &str,
 ) -> Answer<FoundMessages> {
     let words = words.trim().to_lowercase();
@@ -658,7 +673,7 @@ async fn found(
 async fn read(
     state: &AppState,
     reader: Reader<'_>,
-    conversation_id: Uuid,
+    conversation_id: ConversationId,
     query: MessagesQuery,
 ) -> Answer<(store::Row, ConversationMessages)> {
     let most = query.limit.unwrap_or(MOST_MESSAGES).clamp(1, MOST_MESSAGES);
@@ -695,8 +710,8 @@ async fn read(
 /// Whether the member `member_id` may read `conversation_id` now.
 pub(crate) async fn may_read(
     state: &AppState,
-    member_id: Uuid,
-    conversation_id: Uuid,
+    member_id: MemberId,
+    conversation_id: ConversationId,
 ) -> sqlx::Result<bool> {
     let mut reads = state.pool.acquire().await?;
     let row = store::one(&mut reads, Reader::Member(member_id), conversation_id).await?;
@@ -706,8 +721,8 @@ pub(crate) async fn may_read(
 /// What the member `member_id`, who may act or not, reads of `conversation_id` now: each part as its own read answers it.
 pub(crate) async fn now(
     state: &AppState,
-    (member_id, acts): (Uuid, bool),
-    conversation_id: Uuid,
+    (member_id, acts): (MemberId, bool),
+    conversation_id: ConversationId,
 ) -> Answer<ConversationNow> {
     let reader = Reader::Member(member_id);
     let newest = MessagesQuery {
@@ -735,24 +750,24 @@ pub(crate) async fn now(
 /// `text` written by `writer`, sealed with `key_member_id`'s key, for a message to be.
 async fn sealed(
     state: &AppState,
-    key_member_id: Uuid,
+    key_member_id: MemberId,
     text: &str,
 ) -> anyhow::Result<store::Sealed> {
-    let message_id = Uuid::now_v7();
+    let message_id = MessageId::now_v7();
     Ok(store::Sealed {
         message_id,
         words: state
             .vault
-            .seal(key_member_id, WORDS, message_id, text)
+            .seal(key_member_id, WORDS, message_id.as_uuid(), text)
             .await?,
     })
 }
 
 /// The id a screen gives a message (`Idempotency-Key`), which it knows it by when it reads it back.
-fn key(headers: &HeaderMap) -> Result<Uuid, Reason> {
+fn key(headers: &HeaderMap) -> Result<IdempotencyKey, Reason> {
     headers
         .get("idempotency-key")
-        .and_then(|key| Uuid::try_parse(key.to_str().ok()?).ok())
+        .and_then(|key| key.to_str().ok()?.parse().ok())
         .ok_or(Reason::BadIdempotencyKey)
 }
 
@@ -760,10 +775,10 @@ fn key(headers: &HeaderMap) -> Result<Uuid, Reason> {
 async fn write(
     tx: &mut sqlx::PgConnection,
     writer: Reader<'_>,
-    conversation_id: Uuid,
+    conversation_id: ConversationId,
     sealed: &store::Sealed,
     attached: Attached<'_>,
-    idempotency_key: Uuid,
+    idempotency_key: IdempotencyKey,
 ) -> Answer<i32> {
     // Before the conversation is held: who agrees again holds the request first, then its conversation.
     if let Reader::Member(member_id) = writer {
@@ -806,7 +821,7 @@ async fn write(
 /// The message `number` of `conversation_id`, as the one who wrote it reads it.
 async fn as_written(
     state: &AppState,
-    conversation_id: Uuid,
+    conversation_id: ConversationId,
     seen: (Side, Reader<'_>),
     number: i32,
 ) -> Answer<ConversationMessage> {
@@ -823,8 +838,8 @@ async fn as_written(
 async fn send(
     state: &AppState,
     writer: Reader<'_>,
-    conversation_id: Uuid,
-    idempotency_key: Uuid,
+    conversation_id: ConversationId,
+    idempotency_key: IdempotencyKey,
     new: &NewMessage,
 ) -> Answer<ConversationMessage> {
     let attached = Attached {
@@ -849,8 +864,8 @@ async fn send(
 async fn sent(
     state: &AppState,
     writer: Reader<'_>,
-    conversation_id: Uuid,
-    idempotency_key: Uuid,
+    conversation_id: ConversationId,
+    idempotency_key: IdempotencyKey,
     text: &str,
     attached: Attached<'_>,
 ) -> Answer<ConversationMessage> {
@@ -885,7 +900,7 @@ async fn sent(
 async fn unsend(
     state: &AppState,
     writer: Reader<'_>,
-    (conversation_id, number): (Uuid, i32),
+    (conversation_id, number): (ConversationId, i32),
 ) -> Answer<StatusCode> {
     let mut tx = state.pool.begin().await?;
     store::hold(&mut tx, conversation_id).await?;
@@ -901,6 +916,7 @@ async fn unsend(
 
 #[cfg(test)]
 mod tests {
+    use foundation_shared_kernel::{ConversationPhotoId, ListingId};
     use serde_json::{json, Value};
     use utoipa::PartialSchema;
     use uuid::Uuid;
@@ -954,7 +970,7 @@ mod tests {
 
     #[test]
     fn photos_or_a_listing_may_go_without_a_word_and_photos_are_not_too_many() {
-        let photos = [Uuid::nil(); MOST_PHOTOS + 1];
+        let photos = [ConversationPhotoId::new(Uuid::nil()); MOST_PHOTOS + 1];
         let with = |photo_ids| Attached {
             photo_ids,
             ..Attached::default()
@@ -965,7 +981,7 @@ mod tests {
             Some("합성")
         );
         let listing = Attached {
-            listing_id: Some(Uuid::nil()),
+            listing_id: Some(ListingId::new(Uuid::nil())),
             ..Attached::default()
         };
         assert_eq!(words_with("", listing).ok(), Some(""));

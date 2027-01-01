@@ -1,5 +1,6 @@
 //! Who may call a route: its door, and the caller it let in.
 
+use foundation_shared_kernel::MemberId;
 use std::{
     collections::{BTreeMap, BTreeSet},
     future::Future,
@@ -16,7 +17,6 @@ use axum::{
 use foundation_identity_token::{
     IdentityTokenVerificationError, IdentityTokenVerifier, VerifiedMember,
 };
-use uuid::Uuid;
 
 use crate::{audit::Looks, once::Answers, Behind, Problem};
 
@@ -72,7 +72,7 @@ pub trait Members: Send + Sync {
     ///
     /// # Errors
     /// The members could not be read.
-    async fn known(&self, subject: &str) -> anyhow::Result<Option<(Uuid, Standing)>>;
+    async fn known(&self, subject: &str) -> anyhow::Result<Option<(MemberId, Standing)>>;
 }
 
 /// Knows who holds a pass: a word the service gave a member for one opening, for where their token does not go.
@@ -290,7 +290,7 @@ pub struct Member;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ActingMember {
     /// The member.
-    pub member_id: Uuid,
+    pub member_id: MemberId,
     /// The subject they signed in as.
     pub subject: String,
 }

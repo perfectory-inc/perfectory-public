@@ -1,16 +1,16 @@
 //! A member's contact as the store keeps it: each value sealed with the member's own key, and what an e-mail and a phone
 //! are found by.
 
+use foundation_shared_kernel::{ContactId, MemberId};
 use sqlx::PgConnection;
-use uuid::Uuid;
 
 use crate::vault::{found_by, Vault};
 use crate::{NewContact, PersonalReadError};
 
 /// A contact's values, sealed.
 pub struct SealedContact {
-    member_id: Uuid,
-    contact_id: Uuid,
+    member_id: MemberId,
+    contact_id: ContactId,
     name: Option<Vec<u8>>,
     email: Option<Vec<u8>>,
     phone: Option<Vec<u8>>,
@@ -25,8 +25,8 @@ impl SealedContact {
     /// The vault cannot seal a value or make what it is found by.
     pub async fn of(
         vault: &dyn Vault,
-        member_id: Uuid,
-        contact_id: Uuid,
+        member_id: MemberId,
+        contact_id: ContactId,
         contact: &NewContact,
     ) -> Result<Self, PersonalReadError> {
         let given = |value: &Option<String>| {
@@ -42,7 +42,7 @@ impl SealedContact {
         let seal = |column: &'static str, value: Option<String>| async move {
             match value {
                 Some(value) => vault
-                    .seal(member_id, column, contact_id, &value)
+                    .seal(member_id, column, contact_id.as_uuid(), &value)
                     .await
                     .map(Some)
                     .map_err(PersonalReadError::Vault),

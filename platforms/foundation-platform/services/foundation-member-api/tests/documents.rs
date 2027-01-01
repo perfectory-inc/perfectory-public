@@ -25,6 +25,7 @@ use foundation_member_api::{
     vault::Vault,
     MemberKind, NewMember, Proof,
 };
+use foundation_shared_kernel::{ClaimId, DocumentId, ListingId, MemberId, OrganizationId};
 use serde_json::{json, Value};
 use shared::{
     rows,
@@ -43,7 +44,12 @@ fn refused(answer: &(u16, Value)) -> (u16, &str) {
 }
 
 /// A paper of `kind` whose page staff are to paint, its page in `rig`'s store.
-async fn waiting(rig: &Rig, member_id: Uuid, kind: &str, page: Vec<u8>) -> TestResult<Uuid> {
+async fn waiting(
+    rig: &Rig,
+    member_id: MemberId,
+    kind: &str,
+    page: Vec<u8>,
+) -> TestResult<DocumentId> {
     let document_id = rows::paper(&rig.admin, member_id, kind, Some("unread")).await?;
     let name = format!("documents/{document_id}/1.jpg");
     rig.papers
@@ -65,7 +71,7 @@ async fn staff_paint_the_paper_left_to_them_and_its_painted_pages_alone_are_kept
         let deed = waiting(&rig, member_id, "title_deed", page.clone()).await?;
         let seal = waiting(&rig, member_id, "seal_certificate", page.clone()).await?;
         let theirs = waiting(&rig, gone, "title_deed", page).await?;
-        let listing = Uuid::now_v7();
+        let listing = ListingId::now_v7();
         rows::attach(&rig.admin, deed, listing).await?;
 
         let opened = format!("/v1/listings/{listing}/ownership/opened?since=2020-01-01T00:00:00Z");
@@ -73,7 +79,7 @@ async fn staff_paint_the_paper_left_to_them_and_its_painted_pages_alone_are_kept
             rig.get(&rig.listing_service()?, &opened).await?.1["unpainted"],
             true
         );
-        let mask = |paper: Uuid| format!("{STAFF_DOCUMENTS}/{paper}/mask");
+        let mask = |paper: DocumentId| format!("{STAFF_DOCUMENTS}/{paper}/mask");
         let whole = json!({ "page": 1, "left": 0.0, "top": 0.0, "width": 0.5, "height": 1.0 });
         for (field, wrong) in [
             ("page", json!(2)),
@@ -89,7 +95,7 @@ async fn staff_paint_the_paper_left_to_them_and_its_painted_pages_alone_are_kept
                 .await?;
             assert_eq!(refused(&answer), (422, "paper_boxes"), "{field}");
         }
-        for nobodys in [theirs, Uuid::now_v7()] {
+        for nobodys in [theirs, DocumentId::now_v7()] {
             let answer = rig
                 .post(&staff, &mask(nobodys), json!({ "regions": [] }))
                 .await?;
@@ -123,7 +129,7 @@ async fn staff_paint_the_paper_left_to_them_and_its_painted_pages_alone_are_kept
                 .0,
             200
         );
-        let waiting: BTreeSet<Uuid> = rig
+        let waiting: BTreeSet<MemberId> = rig
             .papers
             .names(Area::Waiting)
             .into_iter()
@@ -174,7 +180,7 @@ async fn a_deed_opened_from_its_listing_was_looked_at_when_it_had_a_page_to_show
             .await?;
         assert_eq!(answer.0, 200, "{}", answer.1);
         for (paper, looked) in [(shown, true), (unread, false)] {
-            let listing = Uuid::now_v7();
+            let listing = ListingId::now_v7();
             rows::attach(&rig.admin, paper, listing).await?;
             rig.get(&staff, &format!("/v1/staff/listings/{listing}/ownership"))
                 .await?;
@@ -190,7 +196,7 @@ async fn a_deed_opened_from_its_listing_was_looked_at_when_it_had_a_page_to_show
         for list in [
             format!("/v1/staff/members/{member_id}/documents?page_size=1"),
             {
-                let listing = Uuid::now_v7();
+                let listing = ListingId::now_v7();
                 rows::attach(&rig.admin, shown, listing).await?;
                 rows::attach(&rig.admin, sent, listing).await?;
                 format!("/v1/staff/listings/{listing}/ownership?page_size=1")
@@ -238,7 +244,7 @@ async fn staff_find_every_paper_one_no_claim_uses_and_one_that_was_never_read() 
         }] });
         rows::read(&rig.admin, (certificate, member_id), &read).await?;
         let late = rows::asked(&rig.admin, member_id, "title_deed", 2).await?;
-        let listing_id = Uuid::now_v7();
+        let listing_id = ListingId::now_v7();
         rows::listing(&rig.admin, listing_id, (1, "unpublished", "in_review"), (member_id, None), 0).await?;
         rows::attach(&rig.admin, late, listing_id).await?;
         // One no reading came to either, which nothing that waits for staff was sent with.
@@ -336,8 +342,8 @@ async fn a_title_deeds_owners_are_shown_beside_the_lister_and_the_business_that_
             .execute(&rig.admin)
             .await?;
         assert_eq!(rig.decide().await?, 1);
-        let business: Uuid = sqlx::query_scalar("SELECT organization_id FROM member.claim").fetch_one(&rig.admin).await?;
-        let listing = Uuid::now_v7();
+        let business: OrganizationId = sqlx::query_scalar("SELECT organization_id FROM member.claim").fetch_one(&rig.admin).await?;
+        let listing = ListingId::now_v7();
         rows::listing(&rig.admin, listing, (1, "unpublished", "in_review"), (owner, Some(business)), 0).await?;
         let deed = rows::paper(&rig.admin, owner, "title_deed", None).await?;
         rows::attach(&rig.admin, deed, listing).await?;
@@ -370,11 +376,11 @@ async fn a_title_deeds_owners_are_shown_beside_the_lister_and_the_business_that_
             assert_eq!(compared(&fields[3]), [("representative", "same", "")]);
         }
         // The look is kept for the review it was in, and goes with the paper it was at.
-        let opened = |listing: Uuid, since: &str| format!("/v1/listings/{listing}/ownership/opened?since={since}");
+        let opened = |listing: ListingId, since: &str| format!("/v1/listings/{listing}/ownership/opened?since={since}");
         for (path, title_deed) in [
             (opened(listing, "2020-01-01T00:00:00Z"), true),
             (opened(listing, "2999-01-01T00:00:00Z"), false),
-            (opened(Uuid::now_v7(), "2020-01-01T00:00:00Z"), false),
+            (opened(ListingId::now_v7(), "2020-01-01T00:00:00Z"), false),
         ] {
             let (_, said) = rig.get(&rig.listing_service()?, &path).await?;
             assert_eq!((&said["title_deed"], &said["owners"]), (&json!(title_deed), &json!(if title_deed { 2 } else { 0 })));
@@ -432,7 +438,7 @@ impl Beyond {
 impl Vault for Beyond {
     async fn seal(
         &self,
-        member: Uuid,
+        member: MemberId,
         column: &str,
         id: Uuid,
         value: &str,
@@ -442,7 +448,7 @@ impl Vault for Beyond {
     }
     async fn unseal(
         &self,
-        member: Uuid,
+        member: MemberId,
         column: &str,
         id: Uuid,
         sealed: &[u8],
@@ -466,23 +472,34 @@ impl Vault for Beyond {
 
 #[async_trait]
 impl PaperStore for Beyond {
-    async fn put(&self, area: Area, member: Uuid, name: &str, body: Vec<u8>) -> anyhow::Result<()> {
+    async fn put(
+        &self,
+        area: Area,
+        member: MemberId,
+        name: &str,
+        body: Vec<u8>,
+    ) -> anyhow::Result<()> {
         anyhow::ensure!(!is(&body, NOT_KEPT), "synthetic");
         self.asked().await?;
         self.1.put(area, member, name, body).await
     }
-    async fn get(&self, area: Area, member: Uuid, name: &str) -> anyhow::Result<Option<Vec<u8>>> {
+    async fn get(
+        &self,
+        area: Area,
+        member: MemberId,
+        name: &str,
+    ) -> anyhow::Result<Option<Vec<u8>>> {
         self.asked().await?;
         self.1.get(area, member, name).await
     }
-    async fn delete(&self, area: Area, member: Uuid, name: Option<&str>) -> anyhow::Result<()> {
+    async fn delete(&self, area: Area, member: MemberId, name: Option<&str>) -> anyhow::Result<()> {
         self.asked().await?;
         self.1.delete(area, member, name).await
     }
     async fn view_url(
         &self,
         area: Area,
-        member: Uuid,
+        member: MemberId,
         name: &str,
         lasts: Duration,
     ) -> anyhow::Result<String> {
@@ -508,7 +525,7 @@ impl TextReader for Beyond {
     clippy::disallowed_methods,
     reason = "one connection of the test's own"
 )]
-async fn on_one_connection(admin: PgPool) -> TestResult<(Rig, String, Uuid)> {
+async fn on_one_connection(admin: PgPool) -> TestResult<(Rig, String, MemberId)> {
     let pool = login(&admin, "foundation_member").await?;
     let one = PgPoolOptions::new()
         .max_connections(1)
@@ -749,15 +766,15 @@ async fn a_paper_is_read_once_until_other_rules_or_staff_ask_and_within_the_days
 /// An agent's claim of `owner` numbered `number` with its two papers, both read, decided `days` ago if at all.
 async fn agents_claim(
     pool: &PgPool,
-    owner: Uuid,
+    owner: MemberId,
     number: &str,
     days: Option<i32>,
-) -> TestResult<(Uuid, [Uuid; 2])> {
+) -> TestResult<(ClaimId, [DocumentId; 2])> {
     let papers = [
         read_paper(pool, owner, "power_of_attorney").await?,
         read_paper(pool, owner, "seal_certificate").await?,
     ];
-    let claim_id = Uuid::now_v7();
+    let claim_id = ClaimId::now_v7();
     sqlx::query(
         "INSERT INTO member.claim (claim_id, member_id, kind, registration_number, state, state_reason, opened_on, \
                 trade_name, address, power_of_attorney_id, seal_certificate_id) \
@@ -786,7 +803,7 @@ async fn agents_claim(
 }
 
 /// A paper of `owner` read twice, a name on it each time.
-async fn read_paper(pool: &PgPool, owner: Uuid, kind: &str) -> TestResult<Uuid> {
+async fn read_paper(pool: &PgPool, owner: MemberId, kind: &str) -> TestResult<DocumentId> {
     let document_id = rows::paper(pool, owner, kind, None).await?;
     let named = json!({ "representatives_missing": false, "values": [
         { "field": "owner", "text": "합성 주인", "confidence": 99.0, "region": null } ] });
@@ -810,7 +827,7 @@ async fn a_paper_goes_with_all_that_was_read_once_what_it_was_for_is_over_its_da
         let eraser = login(&admin, "foundation_member_erase").await?;
         let owner = member(&admin, "sub-1", "합성 회원").await?;
         // Closed 31 days ago, closed 29 days ago, and still shown.
-        let (long_closed, just_closed, shown) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let (long_closed, just_closed, shown) = (ListingId::now_v7(), ListingId::now_v7(), ListingId::now_v7());
         for (listing, version, state, days) in [
             (long_closed, 1, "published", 40),
             (long_closed, 2, "closed", 31),
@@ -850,10 +867,10 @@ async fn a_paper_goes_with_all_that_was_read_once_what_it_was_for_is_over_its_da
         erasure::end_past(&eraser, &papers, &keep).await?;
         // Only the paper on the one listing closed past its days, the papers of the one claim decided past them and the
         // upload that broke off go, each file first, then its rows.
-        let gone: BTreeSet<Uuid> = [deeds[0], old.1[0], old.1[1], broken[0]].into();
-        let files: BTreeSet<(Uuid, Option<String>)> = papers.deleted().into_iter().collect();
+        let gone: BTreeSet<DocumentId> = [deeds[0], old.1[0], old.1[1], broken[0]].into();
+        let files: BTreeSet<(MemberId, Option<String>)> = papers.deleted().into_iter().collect();
         assert_eq!(files, gone.iter().map(|id| (owner, Some(format!("documents/{id}")))).collect());
-        let kept: BTreeSet<Uuid> = sqlx::query_scalar("SELECT document_id FROM member.document")
+        let kept: BTreeSet<DocumentId> = sqlx::query_scalar("SELECT document_id FROM member.document")
             .fetch_all(&admin)
             .await?
             .into_iter()
@@ -957,7 +974,7 @@ async fn a_paper_is_taken_for_a_listing_as_soon_as_it_is_written_and_for_its_own
     run_in_production_database("member_paper_of_a_new_listing", |admin| async move {
         let (rig, theirs, member_id) = on_one_connection(admin).await?;
         let other = member(&rig.admin, "sub-2", "합성 회원").await?;
-        let (mine, anothers) = (Uuid::now_v7(), Uuid::now_v7());
+        let (mine, anothers) = (ListingId::now_v7(), ListingId::now_v7());
         for (listing, owner) in [(mine, member_id), (anothers, other)] {
             rows::listing(
                 &rig.admin,
@@ -968,10 +985,10 @@ async fn a_paper_is_taken_for_a_listing_as_soon_as_it_is_written_and_for_its_own
             )
             .await?;
         }
-        let deed = |listing: Uuid| format!("title_deed&listing_id={listing}");
+        let deed = |listing: ListingId| format!("title_deed&listing_id={listing}");
         let (status, sent) = upload(&rig, &theirs, &deed(mine), photo(8)?).await?;
         assert_eq!(status, 200, "{sent}");
-        for not_theirs in [anothers, Uuid::now_v7()] {
+        for not_theirs in [anothers, ListingId::now_v7()] {
             let answer = upload(&rig, &theirs, &deed(not_theirs), photo(10)?).await?;
             assert_eq!(refused(&answer), (422, "listing"));
         }

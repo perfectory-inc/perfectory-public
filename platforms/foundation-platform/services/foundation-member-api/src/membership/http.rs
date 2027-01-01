@@ -2,12 +2,12 @@
 
 use axum::{extract::State, http::StatusCode};
 use chrono::{DateTime, Utc};
+use foundation_shared_kernel::{MemberId, OrganizationId};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use service_shell::{commit, Caller, Json, Member, Path, Problem, Query, Refused, Staff};
 use sqlx::{FromRow, PgConnection};
 use utoipa::{IntoParams, ToSchema};
-use uuid::Uuid;
 
 use super::{
     roster::{at_office, RosterPerson},
@@ -31,7 +31,8 @@ use crate::{
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct Membership {
     /// 나의 회원 id. 소속의 주소 `/v1/organizations/{organization_id}/members/{member_id}` 의 뒷자리다.
-    pub member_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub member_id: MemberId,
     /// 조직.
     pub organization: Organization,
     /// 역할.
@@ -55,7 +56,8 @@ pub struct RoleToGive {
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct OrganizationMember {
     /// 회원 id.
-    pub member_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub member_id: MemberId,
     /// 역할.
     pub role: Role,
     /// 대표가 이 사람에게 줄 수 있는 역할들, 지금 역할도 있다. 대표의 역할은 바꾸지 못해 빈 배열이다.
@@ -77,7 +79,8 @@ pub struct OrganizationMember {
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct Colleague {
     /// 회원 id.
-    pub member_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub member_id: MemberId,
     /// 본인인증한 이름. 없으면 null.
     #[schema(required = true)]
     pub name: Option<String>,
@@ -110,7 +113,8 @@ pub struct Invite {
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct InvitedTo {
     /// 조직 id.
-    pub organization_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub organization_id: OrganizationId,
     /// 상호. 명부에 아직 없으면 null.
     #[schema(required = true)]
     pub name: Option<String>,
@@ -120,17 +124,20 @@ pub struct InvitedTo {
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct ListingMembership {
     /// 조직 id.
-    pub organization_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub organization_id: OrganizationId,
     /// 갈래.
     pub kind: Kind,
     /// 회원 id.
-    pub member_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub member_id: MemberId,
     /// 역할.
     pub role: Role,
     /// 영업 상태. `open` 일 때만 새 매물을 올린다.
     pub standing: Standing,
     /// 대표 회원들, 먼저 들어온 사람부터. 중개보조원이 올린 매물의 담당은 첫 사람이다.
-    pub representative_member_ids: Vec<Uuid>,
+    #[schema(value_type = Vec<uuid::Uuid>)]
+    pub representative_member_ids: Vec<MemberId>,
 }
 
 /// 직원이 보는 회원 하나와 그 소속들.
@@ -268,8 +275,8 @@ pub(crate) async fn mine(
 /// `member_id` must have `duty` in `organization_id` now.
 async fn must(
     reads: &mut PgConnection,
-    organization_id: Uuid,
-    member_id: Uuid,
+    organization_id: OrganizationId,
+    member_id: MemberId,
     duty: Duty,
 ) -> Answer<()> {
     match store::duties(reads, organization_id, member_id).await? {
@@ -302,9 +309,9 @@ fn roles_to_give(roles: &[(Role, Vec<Duty>)], from: Role) -> Vec<RoleToGive> {
 /// emails is one audited read.
 async fn shown(
     state: &AppState,
-    member_id: Uuid,
-    organization_id: Uuid,
-    whose: Option<Uuid>,
+    member_id: MemberId,
+    organization_id: OrganizationId,
+    whose: Option<MemberId>,
 ) -> Answer<Vec<OrganizationMember>> {
     let mut reads = state.pool.acquire().await?;
     must(&mut reads, organization_id, member_id, Duty::Oversee).await?;
@@ -317,7 +324,10 @@ async fn shown(
         let (of, vault) = ((person.member_id, person.contact_id), state.vault.as_ref());
         let open = |column: &'static str, sealed: Option<Vec<u8>>| async move {
             match sealed {
-                Some(sealed) => vault.open(of.0, column, of.1, &sealed).await.map(Some),
+                Some(sealed) => vault
+                    .open(of.0, column, of.1.as_uuid(), &sealed)
+                    .await
+                    .map(Some),
                 None => Ok(None),
             }
         };
@@ -336,7 +346,7 @@ async fn shown(
             roster,
         });
     }
-    let ids: Vec<Uuid> = shown.iter().map(|person| person.member_id).collect();
+    let ids: Vec<MemberId> = shown.iter().map(|person| person.member_id).collect();
     let mut tx = state.pool.begin().await?;
     audit(
         &mut tx,
@@ -355,6 +365,7 @@ async fn shown(
     get,
     path = "/v1/organizations/{organization_id}/members",
     operation_id = "organizationMembers",
+    params(("organization_id" = Uuid, Path)),
     responses(
         (status = 200, description = "지금 함께하는 사람.", body = [OrganizationMember]),
         (status = 403, description = "이 조직의 대표가 아니다."),
@@ -363,7 +374,7 @@ async fn shown(
 pub(crate) async fn people(
     State(state): State<AppState>,
     caller: Caller<Member>,
-    Path(organization_id): Path<Uuid>,
+    Path(organization_id): Path<OrganizationId>,
 ) -> Answer<Json<Vec<OrganizationMember>>> {
     Ok(Json(
         shown(&state, caller.member_id, organization_id, None).await?,
@@ -377,6 +388,7 @@ pub(crate) async fn people(
     get,
     path = "/v1/organizations/{organization_id}/colleagues",
     operation_id = "colleagues",
+    params(("organization_id" = Uuid, Path)),
     responses(
         (status = 200, description = "지금 함께하는 사람.", body = [Colleague]),
         (status = 403, description = "이 조직의 사람이 아니다."),
@@ -385,7 +397,7 @@ pub(crate) async fn people(
 pub(crate) async fn colleagues(
     State(state): State<AppState>,
     caller: Caller<Member>,
-    Path(organization_id): Path<Uuid>,
+    Path(organization_id): Path<OrganizationId>,
 ) -> Answer<Json<Vec<Colleague>>> {
     let mut reads = state.pool.acquire().await?;
     if store::duties(&mut reads, organization_id, caller.member_id)
@@ -410,7 +422,7 @@ pub(crate) async fn colleagues(
 }
 
 /// Holds two members still, always in one order.
-async fn hold_both(tx: &mut PgConnection, one: Uuid, other: Uuid) -> sqlx::Result<()> {
+async fn hold_both(tx: &mut PgConnection, one: MemberId, other: MemberId) -> sqlx::Result<()> {
     store::hold(tx, one.min(other)).await?;
     store::hold(tx, one.max(other)).await
 }
@@ -420,6 +432,7 @@ async fn hold_both(tx: &mut PgConnection, one: Uuid, other: Uuid) -> sqlx::Resul
     patch,
     path = "/v1/organizations/{organization_id}/members/{member_id}",
     operation_id = "setMemberRole",
+    params(("organization_id" = Uuid, Path), ("member_id" = Uuid, Path)),
     request_body = RoleChange,
     responses(
         (status = 200, description = "바꾼 뒤의 그 사람.", body = OrganizationMember),
@@ -431,7 +444,7 @@ async fn hold_both(tx: &mut PgConnection, one: Uuid, other: Uuid) -> sqlx::Resul
 pub(crate) async fn set_role(
     State(state): State<AppState>,
     caller: Caller<Member>,
-    Path((organization_id, member_id)): Path<(Uuid, Uuid)>,
+    Path((organization_id, member_id)): Path<(OrganizationId, MemberId)>,
     Json(change): Json<RoleChange>,
 ) -> Answer<Json<OrganizationMember>> {
     let me = caller.member_id;
@@ -459,6 +472,7 @@ pub(crate) async fn set_role(
     delete,
     path = "/v1/organizations/{organization_id}/members/{member_id}",
     operation_id = "endMembership",
+    params(("organization_id" = Uuid, Path), ("member_id" = Uuid, Path)),
     responses(
         (status = 204, description = "끝냈다."),
         (status = 403, description = "이 조직의 대표가 아니고 나의 소속도 아니다."),
@@ -468,7 +482,7 @@ pub(crate) async fn set_role(
 pub(crate) async fn end(
     State(state): State<AppState>,
     caller: Caller<Member>,
-    Path((organization_id, member_id)): Path<(Uuid, Uuid)>,
+    Path((organization_id, member_id)): Path<(OrganizationId, MemberId)>,
 ) -> Answer<StatusCode> {
     let me = caller.member_id;
     let themself = me == member_id;
@@ -495,8 +509,8 @@ pub(crate) async fn end(
 /// The current invite code of `organization_id` for its representative, a new one when `remake`.
 async fn code(
     state: &AppState,
-    member_id: Uuid,
-    organization_id: Uuid,
+    member_id: MemberId,
+    organization_id: OrganizationId,
     remake: bool,
 ) -> Answer<Json<Invite>> {
     let mut tx = state.pool.begin().await?;
@@ -514,6 +528,7 @@ async fn code(
     get,
     path = "/v1/organizations/{organization_id}/invite",
     operation_id = "invite",
+    params(("organization_id" = Uuid, Path)),
     responses(
         (status = 200, description = "지금 초대 코드.", body = Invite),
         (status = 403, description = "이 중개사무소의 대표가 아니다."),
@@ -522,7 +537,7 @@ async fn code(
 pub(crate) async fn invite(
     State(state): State<AppState>,
     caller: Caller<Member>,
-    Path(organization_id): Path<Uuid>,
+    Path(organization_id): Path<OrganizationId>,
 ) -> Answer<Json<Invite>> {
     code(&state, caller.member_id, organization_id, false).await
 }
@@ -532,6 +547,7 @@ pub(crate) async fn invite(
     post,
     path = "/v1/organizations/{organization_id}/invite",
     operation_id = "remakeInvite",
+    params(("organization_id" = Uuid, Path)),
     responses(
         (status = 200, description = "새 초대 코드.", body = Invite),
         (status = 403, description = "이 중개사무소의 대표가 아니다."),
@@ -540,13 +556,13 @@ pub(crate) async fn invite(
 pub(crate) async fn remake_invite(
     State(state): State<AppState>,
     caller: Caller<Member>,
-    Path(organization_id): Path<Uuid>,
+    Path(organization_id): Path<OrganizationId>,
 ) -> Answer<Json<Invite>> {
     code(&state, caller.member_id, organization_id, true).await
 }
 
 /// Refuses a join for `reason`, counted against `member_id`'s day.
-async fn refused<T>(state: &AppState, member_id: Uuid, reason: Reason) -> Answer<T> {
+async fn refused<T>(state: &AppState, member_id: MemberId, reason: Reason) -> Answer<T> {
     let problem = Problem::from(reason);
     let mut tx = state.pool.begin().await?;
     attempt::count(&mut tx, member_id, Refused::code(&reason)).await?;
@@ -650,7 +666,11 @@ pub(crate) async fn join(
 }
 
 /// The place `member_id` has in `organization_id` now.
-async fn one(reads: &mut PgConnection, member_id: Uuid, organization_id: Uuid) -> Answer<Place> {
+async fn one(
+    reads: &mut PgConnection,
+    member_id: MemberId,
+    organization_id: OrganizationId,
+) -> Answer<Place> {
     let places = store::of_member(reads, member_id, Some(organization_id), false).await?;
     Ok(places.into_iter().next().ok_or(Reason::NoSuchMembership)?)
 }
@@ -660,6 +680,7 @@ async fn one(reads: &mut PgConnection, member_id: Uuid, organization_id: Uuid) -
     get,
     path = "/v1/members/{member_id}/memberships/{organization_id}",
     operation_id = "listingMembership",
+    params(("member_id" = Uuid, Path), ("organization_id" = Uuid, Path)),
     responses(
         (status = 200, description = "지금의 소속.", body = ListingMembership),
         (status = 404, description = "그 회원은 그 조직에 없다."),
@@ -667,7 +688,7 @@ async fn one(reads: &mut PgConnection, member_id: Uuid, organization_id: Uuid) -
 )]
 pub(crate) async fn for_listing(
     State(state): State<AppState>,
-    Path((member_id, organization_id)): Path<(Uuid, Uuid)>,
+    Path((member_id, organization_id)): Path<(MemberId, OrganizationId)>,
 ) -> Answer<Json<ListingMembership>> {
     let mut reads = state.pool.acquire().await?;
     let place = one(&mut reads, member_id, organization_id).await?;
@@ -698,6 +719,7 @@ pub(crate) async fn for_listing(
     get,
     path = "/v1/staff/members/{member_id}/memberships",
     operation_id = "staffMemberships",
+    params(("member_id" = Uuid, Path)),
     responses(
         (status = 200, description = "소속들.", body = StaffMemberships),
         (status = 404, description = "그런 회원이 없거나 탈퇴했다."),
@@ -706,7 +728,7 @@ pub(crate) async fn for_listing(
 pub(crate) async fn staff_list(
     State(state): State<AppState>,
     _: Caller<Staff>,
-    Path(member_id): Path<Uuid>,
+    Path(member_id): Path<MemberId>,
 ) -> Answer<Json<StaffMemberships>> {
     let mut reads = state.pool.acquire().await?;
     if !is_member(&mut reads, member_id).await? {
@@ -756,6 +778,7 @@ pub(crate) async fn staff_broker_offices(
     post,
     path = "/v1/staff/members/{member_id}/memberships",
     operation_id = "staffPlace",
+    params(("member_id" = Uuid, Path)),
     request_body = StaffPlacement,
     responses(
         (status = 200, description = "지금의 소속.", body = StaffMembership),
@@ -767,7 +790,7 @@ pub(crate) async fn staff_broker_offices(
 pub(crate) async fn staff_place(
     State(state): State<AppState>,
     caller: Caller<Staff>,
-    Path(member_id): Path<Uuid>,
+    Path(member_id): Path<MemberId>,
     Json(placement): Json<StaffPlacement>,
 ) -> Answer<Json<StaffMembership>> {
     let note = evidence(&placement.note).ok_or(Reason::EvidenceInvalid)?;
@@ -819,6 +842,7 @@ pub(crate) async fn staff_place(
     post,
     path = "/v1/staff/members/{member_id}/memberships/{organization_id}/end",
     operation_id = "staffEndMembership",
+    params(("member_id" = Uuid, Path), ("organization_id" = Uuid, Path)),
     request_body = StaffEnding,
     responses(
         (status = 204, description = "끝냈다."),
@@ -829,7 +853,7 @@ pub(crate) async fn staff_place(
 pub(crate) async fn staff_end(
     State(state): State<AppState>,
     caller: Caller<Staff>,
-    Path((member_id, organization_id)): Path<(Uuid, Uuid)>,
+    Path((member_id, organization_id)): Path<(MemberId, OrganizationId)>,
     Json(ending): Json<StaffEnding>,
 ) -> Answer<StatusCode> {
     let note = evidence(&ending.note).ok_or(Reason::EvidenceInvalid)?;

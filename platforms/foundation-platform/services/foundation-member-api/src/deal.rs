@@ -18,12 +18,12 @@ pub mod validity;
 use std::time::Duration;
 
 use chrono::NaiveDate;
+use foundation_shared_kernel::DealStepId;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use service_shell::Round;
 use sqlx::PgPool;
 use utoipa::ToSchema;
-use uuid::Uuid;
 
 /// The action whose consents a request asks (`x-member.consents`).
 pub const ACTION: &str = "deal_request";
@@ -340,7 +340,7 @@ impl std::fmt::Display for Actor<'_> {
 #[derive(Debug)]
 pub struct Words {
     /// The step.
-    pub step_id: Uuid,
+    pub step_id: DealStepId,
     /// Sealed.
     pub sealed: Option<Vec<u8>>,
 }

@@ -3,9 +3,9 @@
 pub mod notice;
 pub mod store;
 
+use foundation_shared_kernel::OrganizationId;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use uuid::Uuid;
 
 /// 조직의 갈래.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema, sqlx::Type)]
@@ -64,7 +64,8 @@ pub struct Workplace {
 #[derive(Clone, Debug, Serialize, ToSchema, sqlx::FromRow)]
 pub struct Organization {
     /// 조직 id.
-    pub organization_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub organization_id: OrganizationId,
     /// 갈래.
     pub kind: Kind,
     /// 중개사무소는 명부의 상호, 사업자는 국세청이 맞다고 한 상호. 모르면 null.

@@ -17,10 +17,10 @@ use std::time::Duration;
 
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
 use chrono::{NaiveDate, Utc};
+use foundation_shared_kernel::{ClaimId, MemberId, OrganizationId};
 use serde_json::json;
 use service_shell::{commit, Round};
 use sqlx::{PgConnection, PgPool};
-use uuid::Uuid;
 
 use super::{
     compare::{says, whose, Whose},
@@ -62,7 +62,7 @@ pub struct Decider {
     pub addresses: Option<Arc<AddressBook>>,
     /// The claims found to wait for the lane: they are not looked at again before it placed them, and each pass forgets
     /// those that wait no more.
-    pub for_the_lane: Arc<Mutex<BTreeSet<Uuid>>>,
+    pub for_the_lane: Arc<Mutex<BTreeSet<ClaimId>>>,
 }
 
 /// What a claim's certificate says beside the tax office.
@@ -136,7 +136,7 @@ impl Decider {
     ///
     /// # Errors
     /// The claims cannot be read.
-    pub async fn late(&self) -> sqlx::Result<BTreeSet<(Uuid, bool)>> {
+    pub async fn late(&self) -> sqlx::Result<BTreeSet<(ClaimId, bool)>> {
         store::late(&mut *self.pool.acquire().await?, LATE_MINUTES).await
     }
 
@@ -197,7 +197,7 @@ impl Decider {
         let mut decided = refused + self.leave_the_silent_to_staff().await?;
         let ready = {
             let mut tx = self.pool.acquire().await?;
-            let known: Vec<Uuid> = {
+            let known: Vec<ClaimId> = {
                 let known = self.for_the_lane.lock();
                 known
                     .unwrap_or_else(PoisonError::into_inner)
@@ -281,7 +281,7 @@ impl Decider {
             Outcome::Wait(reason) => Move::Wait(reason),
             Outcome::Refuse(reason) => Move::Refuse(reason),
             Outcome::Join => {
-                let ending: Vec<Uuid> = asked
+                let ending: Vec<MemberId> = asked
                     .iter()
                     .filter(|one| one.still_represents == StillRepresents::No)
                     .map(|one| one.member_id)
@@ -332,7 +332,7 @@ impl Decider {
         let name = match &claim.representative_name {
             Some(sealed) => Some(
                 self.vault
-                    .open(claim.member_id, NAME, claim.claim_id, sealed)
+                    .open(claim.member_id, NAME, claim.claim_id.as_uuid(), sealed)
                     .await?,
             ),
             None => None,
@@ -666,7 +666,7 @@ impl Decider {
     /// that opening date, and as `corporation`'s when it is given.
     async fn represents(
         &self,
-        who: (Uuid, Uuid, &[u8]),
+        who: (MemberId, ClaimId, &[u8]),
         of: (&str, NaiveDate),
         corporation: &str,
     ) -> StillRepresents {
@@ -684,13 +684,16 @@ impl Decider {
     /// it cannot be asked.
     async fn registered(
         &self,
-        (member_id, claim_id, name): (Uuid, Uuid, &[u8]),
+        (member_id, claim_id, name): (MemberId, ClaimId, &[u8]),
         (registration_number, opened_on): (&str, NaiveDate),
         corporation: &str,
     ) -> Option<anyhow::Result<Registered>> {
         let registry = self.registry.as_ref()?;
         let answer = async {
-            let name = self.vault.open(member_id, NAME, claim_id, name).await?;
+            let name = self
+                .vault
+                .open(member_id, NAME, claim_id.as_uuid(), name)
+                .await?;
             registry
                 .validate(&nts::Asked {
                     business_no: registration_number,
@@ -719,14 +722,14 @@ impl Decider {
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Company {
     /// The one the store says it is of ([`store::business`]).
-    pub held: Option<Uuid>,
+    pub held: Option<OrganizationId>,
     /// Else the claimant's own, which the tax office says is the same corporation.
-    pub same: Option<Uuid>,
+    pub same: Option<OrganizationId>,
 }
 
 impl Company {
     /// Which.
-    pub const fn organization_id(self) -> Option<Uuid> {
+    pub const fn organization_id(self) -> Option<OrganizationId> {
         match self.held {
             Some(organization_id) => Some(organization_id),
             None => self.same,
@@ -752,7 +755,7 @@ pub(super) async fn hold_unchanged(
     if let Some(organization_id) = company.organization_id() {
         places::hold_business(tx, &organization_id.to_string()).await?;
     }
-    let mut members: Vec<Uuid> = earlier.iter().map(|one| one.member_id).collect();
+    let mut members: Vec<MemberId> = earlier.iter().map(|one| one.member_id).collect();
     members.push(claim.member_id);
     members.sort_unstable();
     for member_id in members {
@@ -768,7 +771,7 @@ pub(super) async fn hold_unchanged(
         }
     }
     let now = store::earlier(tx, company.organization_id(), claim.member_id).await?;
-    let who = |all: &[Earlier]| -> Vec<(Uuid, i32)> {
+    let who = |all: &[Earlier]| -> Vec<(MemberId, i32)> {
         all.iter().map(|one| (one.member_id, one.version)).collect()
     };
     Ok(who(&now) == who(earlier))
@@ -783,10 +786,10 @@ pub(super) async fn admit(
     tx: &mut PgConnection,
     claim: &Row,
     company: &Company,
-    ending: &[Uuid],
+    ending: &[MemberId],
     verified_through: VerifiedThrough,
     by: By<'_>,
-) -> sqlx::Result<Result<Uuid, JoinRefusal>> {
+) -> sqlx::Result<Result<OrganizationId, JoinRefusal>> {
     let number = &claim.registration_number;
     let organization_id = match company.organization_id() {
         Some(organization_id) => {
@@ -832,7 +835,7 @@ pub(super) async fn admit(
             };
             let detail = Some(serde_json::json!({ "verified_by": verified_by }));
             News::BusinessTakenOver
-                .tell(tx, *member_id, organization_id, detail)
+                .tell(tx, *member_id, organization_id.as_uuid(), detail)
                 .await?;
         }
     }
@@ -846,7 +849,7 @@ pub(super) async fn admit(
 /// The store cannot be written.
 pub(super) async fn review(
     tx: &mut PgConnection,
-    organization_id: Uuid,
+    organization_id: OrganizationId,
     earlier: &[Earlier],
     asked: &[Asked],
 ) -> anyhow::Result<()> {

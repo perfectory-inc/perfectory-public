@@ -12,7 +12,7 @@ use axum::{
 };
 use foundation_disposable_database::{run_in_production_database, TestResult};
 use foundation_identity_token::{IdentityTokenVerificationError, VerifiedMember};
-use foundation_shared_kernel::staff_address;
+use foundation_shared_kernel::{staff_address, MemberId};
 use futures_util::future::join;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -41,7 +41,7 @@ impl Tokens for TestTokens {
     }
 }
 
-const MEMBER: Uuid = Uuid::from_u128(1);
+const MEMBER: MemberId = MemberId::new(Uuid::from_u128(1));
 
 /// The one member's key, which turns the bytes over; and opened it is seen.
 struct TestSeal;
@@ -50,7 +50,7 @@ struct TestSeal;
 impl Seal for TestSeal {
     async fn seal(
         &self,
-        members: &BTreeSet<Uuid>,
+        members: &BTreeSet<MemberId>,
         id: Uuid,
         answer: String,
     ) -> anyhow::Result<Vec<u8>> {
@@ -62,7 +62,7 @@ impl Seal for TestSeal {
 
     async fn open(
         &self,
-        members: &BTreeSet<Uuid>,
+        members: &BTreeSet<MemberId>,
         id: Uuid,
         sealed: Vec<u8>,
     ) -> anyhow::Result<String> {

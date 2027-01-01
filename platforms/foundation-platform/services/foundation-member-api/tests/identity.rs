@@ -11,19 +11,19 @@ use foundation_disposable_database::{login, run_in_production_database, TestResu
 use foundation_member_api::erasure::Step;
 use foundation_member_api::identity::{self, Recorded};
 use foundation_member_api::link::Logins;
+use foundation_shared_kernel::{ContactId, MemberId};
 use shared::{
     rows::{self, acting},
     service::{person, sealed, TestVault},
     MemoryLedger,
 };
 use sqlx::PgPool;
-use uuid::Uuid;
 
 // Placeholder HMACs: the store keeps a CI only as its 32-byte keyed hash.
 
 /// A synthetic member with a contact of placeholder bytes, left when `left`.
-async fn member(pool: &PgPool, sub: &str, left: bool) -> TestResult<Uuid> {
-    let (member_id, contact_id) = (Uuid::now_v7(), Uuid::now_v7());
+async fn member(pool: &PgPool, sub: &str, left: bool) -> TestResult<MemberId> {
+    let (member_id, contact_id) = (MemberId::now_v7(), ContactId::now_v7());
     sqlx::query("INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $2)")
         .bind(member_id)
         .bind(sub)
@@ -80,7 +80,7 @@ async fn a_member_without_a_verification_records_one_and_a_duplicate_joins_its_h
         let (logins, ledger) = (Moved::default(), MemoryLedger::default());
         let imported = member(&admin, "synthetic-imported", false).await?;
         assert_eq!(acting(&pool, "synthetic-imported").await?, Some((imported, false)));
-        let named = |member_id: Uuid, sub: &'static str, ci_hmac: &'static [u8], name: &'static str| {
+        let named = |member_id: MemberId, sub: &'static str, ci_hmac: &'static [u8], name: &'static str| {
             let (pool, beyond) = (&pool, (&logins as _, &ledger as _));
             async move {
                 identity::record(pool, &TestVault, beyond, member_id, sub, (ci_hmac, &person("", name))).await
@@ -94,12 +94,12 @@ async fn a_member_without_a_verification_records_one_and_a_duplicate_joins_its_h
         assert_eq!(record(imported, "synthetic-imported", &[2_u8; 32]).await?, Recorded::Mismatch);
         // Again with another name (a change of name): it is their contact's from now on, and their e-mail stays.
         assert_eq!(named(imported, "synthetic-imported", &[1_u8; 32], "합성 새이름").await?, Recorded::Verified);
-        let (contact_id, name, email): (Uuid, Vec<u8>, Vec<u8>) =
+        let (contact_id, name, email): (ContactId, Vec<u8>, Vec<u8>) =
             sqlx::query_as("SELECT contact_id, name, email FROM member.contact WHERE member_id = $1")
                 .bind(imported)
                 .fetch_one(&admin)
                 .await?;
-        assert_eq!(name, sealed(imported, "name", contact_id, "합성 새이름"));
+        assert_eq!(name, sealed(imported, "name", contact_id.as_uuid(), "합성 새이름"));
         assert_eq!(email, b"sealed");
         assert_eq!(rows::not_the_newest(&admin).await?, 0, "a contact now is its newest version");
         // Everything each verification gave is kept beside the earlier ones.

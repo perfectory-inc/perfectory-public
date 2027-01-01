@@ -8,12 +8,12 @@ use std::time::Duration;
 
 use axum::{extract::State, http::HeaderMap};
 use chrono::{DateTime, SubsecRound as _, TimeDelta, Utc};
+use foundation_shared_kernel::{ConversationId, IdempotencyKey, MessageId};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use service_shell::{commit, Caller, Json, Member, Path, Round, Staff};
 use sqlx::{FromRow, PgConnection, PgPool};
 use utoipa::ToSchema;
-use uuid::Uuid;
 
 use super::{
     http::one, key, sent, shut, store, theirs_to_answer, words, Attached, Conversation,
@@ -128,7 +128,7 @@ pub(super) fn of_message(m: &str) -> String {
 /// The store cannot be read.
 pub(super) async fn all(
     reads: &mut PgConnection,
-    conversation_id: Uuid,
+    conversation_id: ConversationId,
 ) -> sqlx::Result<Vec<ConversationVisit>> {
     sqlx::query_as(
         "SELECT m.number, v.state, v.starts_at FROM member.conversation_visit v \
@@ -146,8 +146,8 @@ pub(super) async fn all(
 /// The store cannot be written.
 pub(super) async fn proposed(
     tx: &mut PgConnection,
-    conversation_id: Uuid,
-    message_id: Uuid,
+    conversation_id: ConversationId,
+    message_id: MessageId,
     starts_at: DateTime<Utc>,
 ) -> sqlx::Result<()> {
     sqlx::query(
@@ -173,7 +173,7 @@ async fn take(
     tx: &mut PgConnection,
     row: &store::Row,
     writer: Reader<'_>,
-    visit_id: Uuid,
+    visit_id: MessageId,
     step: VisitStep,
 ) -> sqlx::Result<()> {
     sqlx::query(
@@ -185,12 +185,12 @@ async fn take(
     .execute(&mut *tx)
     .await?;
     let said = store::Said {
-        message_id: Uuid::now_v7(),
+        message_id: MessageId::now_v7(),
         words: None,
         step: Some((visit_id, step)),
         listing_id: None,
         reply_to: None,
-        idempotency_key: Uuid::now_v7(),
+        idempotency_key: IdempotencyKey::now_v7(),
     };
     store::add(tx, row, writer, &said).await?;
     store::tell_other_side(tx, row).await
@@ -206,7 +206,7 @@ pub(super) async fn call_off(
     row: &store::Row,
     number: Option<i32>,
 ) -> sqlx::Result<()> {
-    let coming: Vec<Uuid> = sqlx::query_scalar(
+    let coming: Vec<MessageId> = sqlx::query_scalar(
         "SELECT v.visit_id FROM member.conversation_visit v JOIN member.conversation_message m ON m.message_id = v.visit_id \
          WHERE v.conversation_id = $1 AND v.state IN ('proposed', 'agreed') AND v.starts_at > now() \
            AND ($2::integer IS NULL OR m.number = $2) ORDER BY m.number",
@@ -225,8 +225,8 @@ pub(super) async fn call_off(
 async fn propose(
     state: &AppState,
     writer: Reader<'_>,
-    conversation_id: Uuid,
-    idempotency_key: Uuid,
+    conversation_id: ConversationId,
+    idempotency_key: IdempotencyKey,
     new: &NewVisit,
 ) -> Answer<Json<ConversationMessage>> {
     let place = words(&new.place).map_err(|_| Reason::VisitInvalid)?;
@@ -257,7 +257,7 @@ async fn propose(
 async fn answer(
     state: &AppState,
     writer: Reader<'_>,
-    (conversation_id, number): (Uuid, i32),
+    (conversation_id, number): (ConversationId, i32),
     step: VisitStep,
 ) -> Answer<Json<Conversation>> {
     let mut tx = state.pool.begin().await?;
@@ -270,7 +270,7 @@ async fn answer(
     if matches!(writer, Reader::Staff(_)) && row.undisclosed {
         return Err(Reason::ConsentRequired.into());
     }
-    let (visit_id, side, now, coming): (Uuid, Side, VisitState, bool) = sqlx::query_as(
+    let (visit_id, side, now, coming): (MessageId, Side, VisitState, bool) = sqlx::query_as(
         "SELECT v.visit_id, m.side, v.state, v.starts_at > now() FROM member.conversation_visit v \
          JOIN member.conversation_message m ON m.message_id = v.visit_id WHERE v.conversation_id = $1 AND m.number = $2",
     )
@@ -331,7 +331,7 @@ async fn answer(
 pub(crate) async fn mine(
     State(state): State<AppState>,
     caller: Caller<Member>,
-    Path(conversation_id): Path<Uuid>,
+    Path(conversation_id): Path<ConversationId>,
     headers: HeaderMap,
     Json(new): Json<NewVisit>,
 ) -> Answer<Json<ConversationMessage>> {
@@ -359,7 +359,7 @@ pub(crate) async fn mine(
 pub(crate) async fn agree(
     State(state): State<AppState>,
     caller: Caller<Member>,
-    Path(visit): Path<(Uuid, i32)>,
+    Path(visit): Path<(ConversationId, i32)>,
 ) -> Answer<Json<Conversation>> {
     let writer = Reader::Member(caller.member_id);
     answer(&state, writer, visit, VisitStep::Agreed).await
@@ -384,7 +384,7 @@ pub(crate) async fn agree(
 pub(crate) async fn cancel(
     State(state): State<AppState>,
     caller: Caller<Member>,
-    Path(visit): Path<(Uuid, i32)>,
+    Path(visit): Path<(ConversationId, i32)>,
 ) -> Answer<Json<Conversation>> {
     let writer = Reader::Member(caller.member_id);
     answer(&state, writer, visit, VisitStep::Cancelled).await
@@ -412,7 +412,7 @@ pub(crate) async fn cancel(
 pub(crate) async fn staffs(
     State(state): State<AppState>,
     caller: Caller<Staff>,
-    Path(conversation_id): Path<Uuid>,
+    Path(conversation_id): Path<ConversationId>,
     headers: HeaderMap,
     Json(new): Json<NewVisit>,
 ) -> Answer<Json<ConversationMessage>> {
@@ -440,7 +440,7 @@ pub(crate) async fn staffs(
 pub(crate) async fn staff_agree(
     State(state): State<AppState>,
     caller: Caller<Staff>,
-    Path(visit): Path<(Uuid, i32)>,
+    Path(visit): Path<(ConversationId, i32)>,
 ) -> Answer<Json<Conversation>> {
     answer(&state, Reader::Staff(&caller), visit, VisitStep::Agreed).await
 }
@@ -464,7 +464,7 @@ pub(crate) async fn staff_agree(
 pub(crate) async fn staff_cancel(
     State(state): State<AppState>,
     caller: Caller<Staff>,
-    Path(visit): Path<(Uuid, i32)>,
+    Path(visit): Path<(ConversationId, i32)>,
 ) -> Answer<Json<Conversation>> {
     answer(&state, Reader::Staff(&caller), visit, VisitStep::Cancelled).await
 }

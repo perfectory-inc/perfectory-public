@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use async_trait::async_trait;
 use axum::{extract::State, http::StatusCode};
+use foundation_shared_kernel::{ContactId, MemberId};
 use futures_util::{stream, StreamExt as _};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -15,7 +16,6 @@ use service_shell::{
 };
 use sqlx::PgPool;
 use utoipa::ToSchema;
-use uuid::Uuid;
 
 use crate::vault::{found_by, Vault};
 use crate::{audit, contract, refusal::Reason, Answer, AppState, Queries};
@@ -53,7 +53,10 @@ pub(crate) fn evidence(memo: &str) -> Option<&str> {
 }
 
 /// Whether `member_id` is a member now (not left), the canary aside.
-pub(crate) async fn is_member(tx: &mut sqlx::PgConnection, member_id: Uuid) -> sqlx::Result<bool> {
+pub(crate) async fn is_member(
+    tx: &mut sqlx::PgConnection,
+    member_id: MemberId,
+) -> sqlx::Result<bool> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM member.member \
          WHERE member_id = $1 AND version IS NOT NULL AND left_at IS NULL AND member_id <> member.canary_id())",
@@ -73,9 +76,9 @@ impl Queries {
         pool: &PgPool,
         vault: &dyn Vault,
         contact: &str,
-    ) -> anyhow::Result<Vec<Uuid>> {
+    ) -> anyhow::Result<Vec<MemberId>> {
         let lookup = vault.lookup(contact).await?;
-        let members: Vec<Uuid> = sqlx::query_scalar(
+        let members: Vec<MemberId> = sqlx::query_scalar(
             "SELECT m.member_id FROM member.contact c \
              JOIN member.member m ON m.member_id = c.member_id AND m.contact_id = c.contact_id \
              WHERE (c.phone_lookup = $1 OR c.email_lookup = $1) AND m.left_at IS NULL \
@@ -95,7 +98,7 @@ impl Queries {
 const NAMES_AT_ONCE: usize = 10;
 
 /// A member's id, contact and the name on it, sealed.
-type Sealed = (Uuid, Uuid, Option<Vec<u8>>);
+type Sealed = (MemberId, ContactId, Option<Vec<u8>>);
 
 /// The names of `members` who have one, as every staff screen shows them.
 ///
@@ -106,9 +109,9 @@ type Sealed = (Uuid, Uuid, Option<Vec<u8>>);
 pub async fn names(
     pool: &PgPool,
     vault: &dyn Vault,
-    members: BTreeSet<Uuid>,
-) -> sqlx::Result<BTreeMap<Uuid, String>> {
-    let members: Vec<Uuid> = members.into_iter().collect();
+    members: BTreeSet<MemberId>,
+) -> sqlx::Result<BTreeMap<MemberId, String>> {
+    let members: Vec<MemberId> = members.into_iter().collect();
     let sealed: Vec<Sealed> = sqlx::query_as(
         "SELECT m.member_id, c.contact_id, c.name FROM member.member m JOIN member.contact c USING (contact_id) \
          WHERE m.member_id = ANY ($1) AND m.left_at IS NULL",
@@ -121,14 +124,14 @@ pub async fn names(
         .into_iter()
         .filter_map(|(member_id, contact_id, name)| Some((member_id, contact_id, name?)))
         .map(|(member_id, contact_id, name)| async move {
-            let opened = vault.open(member_id, "name", contact_id, &name).await;
+            let opened = vault.open(member_id, "name", contact_id.as_uuid(), &name).await;
             if let Err(error) = &opened {
                 tracing::warn!(%member_id, error = format!("{error:#}"), "a member's name was not opened");
             }
             Some((member_id, opened.ok()?))
         })
         .collect();
-    let opened: Vec<Option<(Uuid, String)>> = stream::iter(opening)
+    let opened: Vec<Option<(MemberId, String)>> = stream::iter(opening)
         .buffer_unordered(NAMES_AT_ONCE)
         .collect()
         .await;
@@ -247,7 +250,8 @@ pub(crate) async fn session(
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct FoundMember {
     /// 회원 id.
-    pub member_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub member_id: MemberId,
     /// 회원의 이름. 회원 정보에 이름이 없으면 null.
     #[schema(required = true)]
     pub member_name: Option<String>,

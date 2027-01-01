@@ -75,7 +75,7 @@ pub(crate) async fn mine(
         Some(sealed) => {
             let texts = state
                 .vault
-                .open(member_id, COLUMN, member_id, &sealed)
+                .open(member_id, COLUMN, member_id.as_uuid(), &sealed)
                 .await?;
             serde_json::from_str(&texts).map_err(anyhow::Error::from)?
         }
@@ -105,7 +105,7 @@ pub(crate) async fn change(
     let told = serde_json::to_string(&texts).map_err(anyhow::Error::from)?;
     let sealed = state
         .vault
-        .seal(member_id, COLUMN, member_id, &told)
+        .seal(member_id, COLUMN, member_id.as_uuid(), &told)
         .await?;
     sqlx::query(
         "INSERT INTO member.saved_reply (member_id, texts) VALUES ($1, $2) \

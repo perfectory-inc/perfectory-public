@@ -8,6 +8,7 @@ use axum::{
     middleware::Next,
     response::Response,
 };
+use foundation_shared_kernel::MemberId;
 use uuid::Uuid;
 
 use crate::problem::{Problem, Told};
@@ -25,7 +26,7 @@ const READ_FROM: [HeaderName; 3] = [
 
 tokio::task_local! {
     static ANSWERING: RequestId;
-    static MET: Mutex<BTreeSet<Uuid>>;
+    static MET: Mutex<BTreeSet<MemberId>>;
 }
 
 /// The number of the request being answered, for its audit events; none in a run of a program.
@@ -47,7 +48,7 @@ pub(crate) fn as_if_answering<A: std::future::Future>(
 
 /// Notes that the request being answered opened something of `member`'s, or found them by their contact: whom staff saw is
 /// told by it. Where a member's values are opened says it, once for every route.
-pub fn met(member: Uuid) {
+pub fn met(member: MemberId) {
     // A run of a program shows no one anything.
     let _ = MET.try_with(|met| {
         if let Ok(mut met) = met.lock() {
@@ -57,7 +58,7 @@ pub fn met(member: Uuid) {
 }
 
 /// Whom the request being answered met so far.
-pub(crate) fn those_met() -> BTreeSet<Uuid> {
+pub(crate) fn those_met() -> BTreeSet<MemberId> {
     MET.try_with(|met| met.lock().map(|met| met.clone()).unwrap_or_default())
         .unwrap_or_default()
 }

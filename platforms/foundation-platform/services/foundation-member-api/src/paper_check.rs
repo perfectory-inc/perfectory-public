@@ -9,7 +9,7 @@
 use std::time::Duration;
 
 use anyhow::Context as _;
-use uuid::Uuid;
+use foundation_shared_kernel::{DocumentId, MemberId};
 
 use crate::{
     claim::{
@@ -179,7 +179,7 @@ fn most_memory() -> Option<u64> {
 }
 
 /// The first load member.
-async fn load_member(state: &AppState) -> anyhow::Result<Uuid> {
+async fn load_member(state: &AppState) -> anyhow::Result<MemberId> {
     let subject = state
         .synthetic
         .iter()
@@ -275,14 +275,14 @@ pub async fn claim(state: &AppState) -> anyhow::Result<String> {
 
 /// A paper kept and read.
 struct Kept {
-    document_id: Uuid,
+    document_id: DocumentId,
     object_key: String,
     pages: i16,
     waits_for: Option<MaskingWait>,
 }
 
 /// Uploads `paper` as `member_id`, and waits until the service has read it.
-async fn send(state: &AppState, member_id: Uuid, paper: &Synthetic) -> anyhow::Result<Kept> {
+async fn send(state: &AppState, member_id: MemberId, paper: &Synthetic) -> anyhow::Result<Kept> {
     let to = document::http::Upload {
         kind: paper.kind,
         listing_id: None,
@@ -319,7 +319,7 @@ async fn send(state: &AppState, member_id: Uuid, paper: &Synthetic) -> anyhow::R
     anyhow::bail!("a synthetic paper is not read after five minutes")
 }
 
-async fn values(state: &AppState, member_id: Uuid, paper: &Kept) -> anyhow::Result<Values> {
+async fn values(state: &AppState, member_id: MemberId, paper: &Kept) -> anyhow::Result<Values> {
     let vault = state.vault.as_ref();
     document::store::values(&state.pool, vault, member_id, paper.document_id).await
 }
@@ -327,7 +327,7 @@ async fn values(state: &AppState, member_id: Uuid, paper: &Kept) -> anyhow::Resu
 async fn look(
     state: &AppState,
     paper: &Synthetic,
-    member_id: Uuid,
+    member_id: MemberId,
     kept: &Kept,
 ) -> anyhow::Result<Report> {
     let values = values(state, member_id, kept).await?;

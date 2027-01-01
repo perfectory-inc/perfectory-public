@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use anyhow::{anyhow, Context as _};
 use axum::{extract::State, http::StatusCode};
+use foundation_shared_kernel::{MemberId, TermsDraftId};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use service_shell::{commit, Caller, Joined, Json, Path, Problem, Staff, Violation};
@@ -212,7 +213,7 @@ fn row(b: &str) -> String {
 }
 
 /// `draft_id` as it now stands, in `tx`.
-async fn draft(tx: &mut PgConnection, draft_id: Uuid) -> sqlx::Result<Option<Value>> {
+async fn draft(tx: &mut PgConnection, draft_id: TermsDraftId) -> sqlx::Result<Option<Value>> {
     sqlx::query_scalar(&format!(
         "SELECT {DRAFT} FROM member.consent_terms_draft_current r \
          LEFT JOIN member.consent_terms_decision d USING (draft_id) WHERE r.draft_id = $1"
@@ -299,7 +300,7 @@ impl Queries {
         &self,
         reads: impl PgExecutor<'_>,
         action: &str,
-        member_id: Option<Uuid>,
+        member_id: Option<MemberId>,
     ) -> sqlx::Result<Option<Value>> {
         let Some(kinds) = self.consent_actions.get(action) else {
             return Ok(None);
@@ -334,7 +335,7 @@ impl Queries {
     ///
     /// # Errors
     /// The store cannot be read.
-    pub async fn consents(&self, pool: &PgPool, member_id: Uuid) -> sqlx::Result<Value> {
+    pub async fn consents(&self, pool: &PgPool, member_id: MemberId) -> sqlx::Result<Value> {
         sqlx::query_scalar(&format!(
             "SELECT COALESCE(jsonb_agg({CONSENT} ORDER BY g.recorded_at DESC, g.terms_id), '[]'::jsonb) \
              FROM member.consent_answer g JOIN member.consent_terms t ON t.terms_id = g.terms_id \
@@ -354,7 +355,7 @@ impl Queries {
     pub async fn consent(
         &self,
         pool: &PgPool,
-        member_id: Uuid,
+        member_id: MemberId,
         new: &NewConsent,
     ) -> sqlx::Result<Consented> {
         let mut tx = pool.begin().await?;
@@ -407,7 +408,11 @@ impl Queries {
     ///
     /// # Errors
     /// The store cannot be read.
-    pub async fn terms_draft(&self, pool: &PgPool, draft_id: Uuid) -> sqlx::Result<Option<Value>> {
+    pub async fn terms_draft(
+        &self,
+        pool: &PgPool,
+        draft_id: TermsDraftId,
+    ) -> sqlx::Result<Option<Value>> {
         draft(&mut *pool.acquire().await?, draft_id).await
     }
 
@@ -444,13 +449,13 @@ impl Queries {
     pub async fn write_terms_draft(
         &self,
         pool: &PgPool,
-        draft_id: Option<Uuid>,
+        draft_id: Option<TermsDraftId>,
         version: &Value,
         writer: &str,
     ) -> sqlx::Result<Drafted> {
         let mut tx = pool.begin().await?;
         let (draft_id, action) = match draft_id {
-            None => (Uuid::now_v7(), "terms.draft"),
+            None => (TermsDraftId::now_v7(), "terms.draft"),
             Some(draft_id) => {
                 // One writer or decider of a draft at a time.
                 sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))")
@@ -493,7 +498,7 @@ impl Queries {
     pub async fn decide_terms(
         &self,
         pool: &PgPool,
-        draft_id: Uuid,
+        draft_id: TermsDraftId,
         decision: &TermsDecision,
         decider: &str,
     ) -> sqlx::Result<Decided> {
@@ -574,7 +579,7 @@ impl Queries {
 /// Adds `member_id`'s consent to or withdrawal from `terms_id` to the ledger, audited as `member.consent` in `tx`.
 pub async fn record(
     tx: &mut PgConnection,
-    member_id: Uuid,
+    member_id: MemberId,
     terms_id: &str,
     given: bool,
 ) -> sqlx::Result<()> {
@@ -720,7 +725,7 @@ pub async fn unconsented(
     state: &AppState,
     reads: &mut sqlx::PgConnection,
     action: &str,
-    member_id: Option<Uuid>,
+    member_id: Option<MemberId>,
 ) -> Answer<Option<bool>> {
     let terms = state
         .queries
@@ -823,12 +828,16 @@ pub async fn drafts(State(state): State<AppState>) -> Answer {
     get,
     path = "/v1/staff/terms/{draft_id}",
     operation_id = "termsDraft",
+    params(("draft_id" = Uuid, Path)),
     responses(
         (status = 200, description = "그 초안.", body = contract::TermsDraft),
         (status = 404, description = "그런 초안이 없다."),
     )
 )]
-pub async fn one_draft(State(state): State<AppState>, Path(draft_id): Path<Uuid>) -> Answer {
+pub async fn one_draft(
+    State(state): State<AppState>,
+    Path(draft_id): Path<TermsDraftId>,
+) -> Answer {
     let draft = state.queries.terms_draft(&state.pool, draft_id).await?;
     Ok(Json(draft.ok_or(Reason::NoSuchDraft)?))
 }
@@ -857,6 +866,7 @@ pub async fn new_draft(
     post,
     path = "/v1/staff/terms/{draft_id}/revisions",
     operation_id = "reviseTermsDraft",
+    params(("draft_id" = Uuid, Path)),
     request_body = contract::ConsentTerms,
     responses(
         (status = 201, description = "쓴 초안.", body = contract::TermsDraft),
@@ -868,7 +878,7 @@ pub async fn new_draft(
 pub async fn revise(
     State(state): State<AppState>,
     caller: Caller<Staff>,
-    Path(draft_id): Path<Uuid>,
+    Path(draft_id): Path<TermsDraftId>,
     Json(version): Json<Value>,
 ) -> Answer<(StatusCode, Json<Value>)> {
     write(&state, &caller.staff_id, Some(draft_id), &version).await
@@ -877,7 +887,7 @@ pub async fn revise(
 async fn write(
     state: &AppState,
     writer: &str,
-    draft_id: Option<Uuid>,
+    draft_id: Option<TermsDraftId>,
     version: &Value,
 ) -> Answer<(StatusCode, Json<Value>)> {
     if let Some(why) = invalid(version) {
@@ -902,6 +912,7 @@ async fn write(
     post,
     path = "/v1/staff/terms/{draft_id}/decision",
     operation_id = "decideTermsDraft",
+    params(("draft_id" = Uuid, Path)),
     request_body = contract::TermsDecision,
     responses(
         (status = 201, description = "결정한 초안.", body = contract::TermsDraft),
@@ -913,7 +924,7 @@ async fn write(
 pub async fn decide(
     State(state): State<AppState>,
     caller: Caller<Staff>,
-    Path(draft_id): Path<Uuid>,
+    Path(draft_id): Path<TermsDraftId>,
     Json(decision): Json<TermsDecision>,
 ) -> Answer<(StatusCode, Json<Value>)> {
     match state

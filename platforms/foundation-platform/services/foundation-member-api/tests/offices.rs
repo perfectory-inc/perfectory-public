@@ -8,6 +8,7 @@ use std::sync::Arc;
 use axum::http::Method;
 use foundation_disposable_database::{run_in_production_database, TestResult};
 use foundation_member_api::{membership::Role, organization::Kind};
+use foundation_shared_kernel::{DealLeadId, DealRequestId, MemberId, OrganizationId};
 use serde_json::{json, Value};
 use shared::{
     rows,
@@ -25,9 +26,9 @@ const WORDS: &str = "합성 회원의 말";
 /// The brokerage that takes requests, two local offices, and a buyer who agreed to its terms.
 struct Town {
     rig: Rig,
-    office: Uuid,
-    elsewhere: Uuid,
-    buyer_id: Uuid,
+    office: OrganizationId,
+    elsewhere: OrganizationId,
+    buyer_id: MemberId,
     buyer: String,
     agent: String,
     /// The representative of `office`, and its assistant.
@@ -82,7 +83,7 @@ impl Town {
     }
 
     /// The buyer's request for a place in `regions`.
-    async fn asks(&self, regions: &Value) -> TestResult<Uuid> {
+    async fn asks(&self, regions: &Value) -> TestResult<DealRequestId> {
         let new = json!({ "purpose": "own_use", "conditions": { "regions": regions, "price_max_krw": 900_000_000 },
             "note": WORDS, "notice_version": 1, "listing_id": null });
         let write = (Method::POST, MINE, None, Some(Uuid::now_v7()));
@@ -93,7 +94,7 @@ impl Town {
         )?)
     }
 
-    async fn staff(&self, request_id: Uuid) -> TestResult<Value> {
+    async fn staff(&self, request_id: DealRequestId) -> TestResult<Value> {
         let path = format!("{STAFF}/{request_id}");
         let (status, body) = self.rig.get(&self.agent, &path).await?;
         assert_eq!(status, 200, "{body}");
@@ -101,7 +102,7 @@ impl Town {
     }
 
     /// The agent tells the offices of the request.
-    async fn tells(&self, request_id: Uuid) -> TestResult<(u16, Value)> {
+    async fn tells(&self, request_id: DealRequestId) -> TestResult<(u16, Value)> {
         let version = self.staff(request_id).await?["version"].to_string();
         let path = format!("{STAFF}/{request_id}/steps");
         let write = (
@@ -114,7 +115,7 @@ impl Town {
         written(&self.rig, &self.agent, write, &new).await
     }
 
-    async fn leads(&self, who: &str, office: Uuid) -> TestResult<Value> {
+    async fn leads(&self, who: &str, office: OrganizationId) -> TestResult<Value> {
         let path = format!("/v1/organizations/{office}/deal-leads");
         let (status, page) = self.rig.get(who, &path).await?;
         assert_eq!(status, 200, "{page}");
@@ -125,7 +126,7 @@ impl Town {
     async fn works(
         &self,
         who: &str,
-        office: Uuid,
+        office: OrganizationId,
         version: Option<&str>,
         areas: &Value,
     ) -> TestResult<(u16, Value)> {
@@ -244,7 +245,7 @@ async fn the_offices_near_a_request_hear_of_it_and_never_whose_it_is() -> TestRe
         // As the listing service writes them: an office shares a listing and proposes it.
         let listing_id = rows::out(store, (town.office, "brokerage"), "public", ("factory", 800_000_000)).await?;
         sqlx::query("UPDATE listing.listing SET co_brokerage = true WHERE listing_id = $1").bind(listing_id).execute(store).await?;
-        let lead_id: Uuid = serde_json::from_value(lead["lead_id"].clone())?;
+        let lead_id: DealLeadId = serde_json::from_value(lead["lead_id"].clone())?;
         sqlx::query("INSERT INTO listing.proposal (lead_id, listing_id) VALUES ($1, $2)")
             .bind(lead_id)
             .bind(listing_id)
@@ -342,7 +343,7 @@ async fn offices_are_told_only_of_a_buyer_whose_request_goes_on() -> TestResult 
             "note": null, "notice_version": 1, "listing_id": null });
         let write = (Method::POST, MINE, None, Some(Uuid::now_v7()));
         let (_, sells) = written(&town.rig, &town.buyer, write, &new).await?;
-        let sells: Uuid = serde_json::from_value(sells["request"]["request_id"].clone())?;
+        let sells: DealRequestId = serde_json::from_value(sells["request"]["request_id"].clone())?;
         assert_eq!(code(&town.tells(sells).await?), (422, "values_invalid"));
 
         let stands = "UPDATE member.deal_request SET status = $2, assigned_to = 'agent-1', settle_on = CASE WHEN $2 = 'settling' THEN now()::date END WHERE request_id = $1";

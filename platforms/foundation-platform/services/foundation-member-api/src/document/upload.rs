@@ -6,10 +6,10 @@
 use std::time::Duration;
 
 use anyhow::Context as _;
+use foundation_shared_kernel::{DocumentId, ListingId, MemberId};
 use serde_json::json;
 use service_shell::{commit, commit_so_far, Problem};
 use sqlx::PgConnection;
-use uuid::Uuid;
 
 use super::{
     http::Upload,
@@ -24,8 +24,8 @@ const OPENS_WITHIN: Duration = Duration::from_secs(60);
 /// Whether `listing_id` is a listing of `member_id`'s.
 async fn is_theirs(
     reads: &mut PgConnection,
-    member_id: Uuid,
-    listing_id: Uuid,
+    member_id: MemberId,
+    listing_id: ListingId,
 ) -> sqlx::Result<bool> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM listing.listing_of WHERE listing_id = $1 AND owner_member_id = $2)",
@@ -38,8 +38,8 @@ async fn is_theirs(
 
 async fn attach(
     tx: &mut PgConnection,
-    document_id: Uuid,
-    listing_id: Option<Uuid>,
+    document_id: DocumentId,
+    listing_id: Option<ListingId>,
 ) -> sqlx::Result<()> {
     let Some(listing_id) = listing_id else {
         return Ok(());
@@ -57,8 +57,8 @@ async fn attach(
 /// Keeps that `member_id` said `statement` of the paper `document_id` they handed in.
 async fn stated(
     tx: &mut PgConnection,
-    member_id: Uuid,
-    document_id: Uuid,
+    member_id: MemberId,
+    document_id: DocumentId,
     statement: Option<Statement>,
 ) -> sqlx::Result<()> {
     let Some(words) = statement else {
@@ -79,11 +79,11 @@ async fn stated(
 /// neither kept twice nor counted twice.
 async fn kept_before(
     tx: &mut PgConnection,
-    member_id: Uuid,
+    member_id: MemberId,
     kind: Kind,
     sha256: &str,
-) -> sqlx::Result<Option<Uuid>> {
-    let before: Option<(Uuid, bool)> = sqlx::query_as(
+) -> sqlx::Result<Option<DocumentId>> {
+    let before: Option<(DocumentId, bool)> = sqlx::query_as(
         "SELECT d.document_id, r.finished_at IS NOT NULL AND r.rules IS DISTINCT FROM $4 \
          FROM member.document d \
          LEFT JOIN LATERAL (SELECT finished_at, rules FROM member.document_reading \
@@ -112,7 +112,7 @@ async fn kept_before(
 /// papers. One that never came to be kept, refused or failed, counts only while it may still be on its way.
 async fn has_room(
     tx: &mut PgConnection,
-    member_id: Uuid,
+    member_id: MemberId,
     kind: Kind,
     per_day: i64,
 ) -> sqlx::Result<bool> {
@@ -135,10 +135,10 @@ async fn has_room(
 /// The file is refused, the member uploaded as many as they may in a day, or the store fails.
 pub(crate) async fn upload(
     state: &AppState,
-    member_id: Uuid,
+    member_id: MemberId,
     to: Upload,
     file: &[u8],
-) -> Answer<Uuid> {
+) -> Answer<DocumentId> {
     let Upload {
         kind,
         listing_id,
@@ -167,7 +167,7 @@ pub(crate) async fn upload(
         queries.business_documents_per_day
     };
     let sha256 = sha256(file);
-    let document_id = Uuid::now_v7();
+    let document_id = DocumentId::now_v7();
     let name = format!("documents/{document_id}");
 
     let mut tx = state.pool.begin().await?;

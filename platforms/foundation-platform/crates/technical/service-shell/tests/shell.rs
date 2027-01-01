@@ -17,7 +17,7 @@ use axum::{
     Router,
 };
 use foundation_identity_token::{IdentityTokenVerificationError, VerifiedMember};
-use foundation_shared_kernel::staff_address::noted;
+use foundation_shared_kernel::{staff_address::noted, MemberId};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use service_shell::{
@@ -32,7 +32,7 @@ use service_shell::{
 use tower::ServiceExt as _;
 use uuid::Uuid;
 
-const MEMBER: Uuid = Uuid::from_u128(7);
+const MEMBER: MemberId = MemberId::new(Uuid::from_u128(7));
 /// The role the calling service runs as.
 const ROLE: &str = "arn:aws:iam::000000000000:role/the-web";
 
@@ -59,7 +59,7 @@ struct TestMembers;
 
 #[async_trait]
 impl Members for TestMembers {
-    async fn known(&self, subject: &str) -> anyhow::Result<Option<(Uuid, Standing)>> {
+    async fn known(&self, subject: &str) -> anyhow::Result<Option<(MemberId, Standing)>> {
         let standing = match subject {
             "member" => Standing::Acting,
             "unverified" => Standing::Unverified,

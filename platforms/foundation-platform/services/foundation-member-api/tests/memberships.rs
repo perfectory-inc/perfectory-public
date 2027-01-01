@@ -11,13 +11,13 @@ use foundation_member_api::{
     nts::Registered,
     organization::Kind,
 };
+use foundation_shared_kernel::{MemberId, OrganizationId};
 use serde_json::{json, Value};
 use shared::{
     rows::{self, told_in_other_words, told_of_places, SIGUNGU},
     service::{ask, left, marked, member, verified, Rig, TaxOffice},
 };
 use sqlx::PgPool;
-use uuid::Uuid;
 
 const OFFICE: &str = "99999-2099-00001";
 const OTHER_OFFICE: &str = "99999-2099-09999";
@@ -83,7 +83,7 @@ fn office(number: &str, name: &str) -> Value {
 }
 
 /// A member who signs in as `sub` and verified as `name`: their token and id.
-async fn person(rig: &Rig, sub: &str, name: &str) -> TestResult<(String, Uuid)> {
+async fn person(rig: &Rig, sub: &str, name: &str) -> TestResult<(String, MemberId)> {
     let member_id = member(&rig.admin, sub, name).await?;
     verified(&rig.admin, member_id, Some(name)).await?;
     Ok((rig.member(sub)?, member_id))
@@ -189,7 +189,7 @@ async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_i
         assert_eq!(said, (["oversee", "write_listings", "take_charge", "answer"].map(str::to_owned).to_vec(), Vec::new()));
         // Whoever is there reads who the others are, and no more of them; no one else does.
         let colleagues = format!("/v1/organizations/{organization}/colleagues");
-        let one = |id: Uuid, name: &str, role: &str| json!({ "member_id": id, "name": name, "role": role, "can": can(role) });
+        let one = |id: MemberId, name: &str, role: &str| json!({ "member_id": id, "name": name, "role": role, "can": can(role) });
         let everyone = json!([
             one(head_id, HEAD, "representative"),
             one(broker_id, BROKER, "broker"),
@@ -230,7 +230,7 @@ async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_i
             let path = format!("{people}/{whose}");
             assert_eq!(ask(&rig.app, Method::DELETE, &path, who, None).await?.0, 204);
         }
-        let ended: Vec<(Uuid, String, Option<Uuid>)> = sqlx::query_as(
+        let ended: Vec<(MemberId, String, Option<MemberId>)> = sqlx::query_as(
             "SELECT member_id, ended_reason, by_member_id FROM member.membership_version \
              WHERE NOT active ORDER BY recorded_at",
         )
@@ -446,7 +446,7 @@ async fn staff_put_a_member_in_an_organization_and_end_it_on_the_papers_they_che
         let someone = member(&rig.admin, "sub-1", "합성 회원").await?;
         let gone = member(&rig.admin, "sub-2", "합성 회원").await?;
         left(&rig.admin, gone).await?;
-        let places = |member_id: Uuid| format!("/v1/staff/members/{member_id}/memberships");
+        let places = |member_id: MemberId| format!("/v1/staff/members/{member_id}/memberships");
         let note = "합성 등록증 사본 확인";
         let office = json!({
             "kind": "brokerage", "sigungu_code": SIGUNGU, "registration_number": OFFICE, "role": "broker", "note": note,
@@ -548,7 +548,7 @@ async fn the_listing_service_hears_a_members_place_and_how_the_organization_stan
         for member_id in [first, second] {
             rows::place(&rig.admin, business, member_id, Role::Representative, "nts").await?;
         }
-        let of = |member_id: Uuid, organization: Uuid| format!("/v1/members/{member_id}/memberships/{organization}");
+        let of = |member_id: MemberId, organization: OrganizationId| format!("/v1/members/{member_id}/memberships/{organization}");
         // The tax office is asked each time; when it does not answer, what it last said stands.
         for (said, standing) in [
             (Some(Registered::Open), "open"),
@@ -598,7 +598,7 @@ async fn anyone_reads_what_an_advertisement_says_of_a_brokerage_and_nothing_of_a
     run_in_production_database("member_brokerage_notice", |admin| async move {
         let rig = Rig::new(admin, |_| {}).await?;
         roster_gives(&rig.admin, None, Some("02-000-0000")).await?;
-        let of = |organization: Uuid| format!("/v1/organizations/{organization}/notice");
+        let of = |organization: OrganizationId| format!("/v1/organizations/{organization}/notice");
         let brokerage = of(rows::organization(&rig.admin, Kind::Brokerage, OFFICE).await?);
         let mut notice = json!({
             "name": "합성 중개사무소", "registration_number": OFFICE, "representative_name": HEAD,
@@ -620,7 +620,7 @@ async fn anyone_reads_what_an_advertisement_says_of_a_brokerage_and_nothing_of_a
         .await?;
         assert_eq!(rig.get("", &brokerage).await?.1["address"], notice["address"]);
         let business = rows::organization(&rig.admin, Kind::Business, "9999900001").await?;
-        for nobody in [business, Uuid::now_v7()] {
+        for nobody in [business, OrganizationId::now_v7()] {
             assert_eq!(refused(&rig.get("", &of(nobody)).await?), (404, "no_such_brokerage"));
         }
         Ok(())

@@ -4,10 +4,9 @@
 //! at its start, sealed like anyone's, and every read over many members and the erasure leave it out.
 
 use anyhow::{ensure, Context};
-use foundation_shared_kernel::settings::non_blank;
+use foundation_shared_kernel::{settings::non_blank, ContactId, MemberId};
 use service_shell::commit;
 use sqlx::PgPool;
-use uuid::Uuid;
 
 use crate::{
     contact::SealedContact,
@@ -28,7 +27,7 @@ pub const CONTACT: [(&str, &str); 3] = [
 ///
 /// # Errors
 /// The store refuses the read.
-pub async fn id(pool: &PgPool) -> sqlx::Result<Uuid> {
+pub async fn id(pool: &PgPool) -> sqlx::Result<MemberId> {
     sqlx::query_scalar("SELECT member.canary_id()")
         .fetch_one(pool)
         .await
@@ -52,7 +51,7 @@ pub async fn make(pool: &PgPool, vault: &dyn Vault) -> anyhow::Result<()> {
     if made == 0 {
         return Ok(());
     }
-    let contact_id = Uuid::now_v7();
+    let contact_id = ContactId::now_v7();
     let [name, email, phone] = CONTACT.map(|(_, value)| Some(value.to_owned()));
     SealedContact::of(
         vault,
@@ -80,8 +79,8 @@ pub async fn make(pool: &PgPool, vault: &dyn Vault) -> anyhow::Result<()> {
 /// There is no canary, its key is gone, or a value opens to something else.
 pub async fn check(pool: &PgPool, vault: &dyn Vault) -> anyhow::Result<()> {
     type Row = (
-        Uuid,
-        Uuid,
+        MemberId,
+        ContactId,
         Option<Vec<u8>>,
         Option<Vec<u8>>,
         Option<Vec<u8>>,
@@ -94,7 +93,9 @@ pub async fn check(pool: &PgPool, vault: &dyn Vault) -> anyhow::Result<()> {
     .context("the store has no canary member")?;
     for ((column, want), sealed) in CONTACT.into_iter().zip([name, email, phone]) {
         let sealed = sealed.with_context(|| format!("the canary has no {column}"))?;
-        let opened = vault.open(member_id, column, contact_id, &sealed).await?;
+        let opened = vault
+            .open(member_id, column, contact_id.as_uuid(), &sealed)
+            .await?;
         ensure!(
             opened == want,
             "the canary's {column} opened to another value"

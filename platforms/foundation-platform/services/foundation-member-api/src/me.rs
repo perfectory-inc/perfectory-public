@@ -5,11 +5,11 @@
 
 use axum::{extract::State, http::StatusCode};
 use chrono::{DateTime, TimeDelta, Utc};
+use foundation_shared_kernel::MemberId;
 use serde::{Deserialize, Serialize};
 use service_shell::{Caller, Json, SignedIn, Standing};
 use sqlx::PgPool;
 use utoipa::ToSchema;
-use uuid::Uuid;
 
 use crate::{
     claim::ClaimPapers,
@@ -82,7 +82,7 @@ pub struct Return {
 #[derive(Clone, Copy, Debug, sqlx::FromRow)]
 pub struct Known {
     /// Who.
-    pub member_id: Uuid,
+    pub member_id: MemberId,
     /// Whether they may act.
     pub standing: Standing,
     /// When they left.

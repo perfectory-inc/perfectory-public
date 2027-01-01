@@ -5,13 +5,13 @@ use std::time::Duration;
 use anyhow::Context as _;
 use async_trait::async_trait;
 use axum::{extract::DefaultBodyLimit, extract::FromRef, Router};
+use foundation_shared_kernel::MemberId;
 use serde_json::Value;
 use service_shell::{
     routes, Api, At, Behind, Identities, Joined, Limits, Member, MemberEvenSuspended, Members,
     Public, Service, SignedIn, Staff, Standing, UtoipaMethodRouterExt as _, WithPass,
 };
 use sqlx::PgPool;
-use uuid::Uuid;
 
 use crate::{
     access, account, claim, consent, contract, conversation, deal, document, enumerated, erasure,
@@ -97,7 +97,7 @@ pub struct StoredMembers(pub PgPool);
 
 #[async_trait]
 impl Members for StoredMembers {
-    async fn known(&self, subject: &str) -> anyhow::Result<Option<(Uuid, Standing)>> {
+    async fn known(&self, subject: &str) -> anyhow::Result<Option<(MemberId, Standing)>> {
         let known = me::known(&self.0, subject).await?;
         Ok(known.map(|known| (known.member_id, known.standing)))
     }

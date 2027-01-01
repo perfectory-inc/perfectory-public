@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use chrono::{DateTime, TimeDelta, Utc};
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use foundation_member_api::{password_watch::PasswordWatch, zitadel::Api};
+use foundation_shared_kernel::MemberId;
 use serde_json::{json, Value};
 use uuid::Uuid;
 use wiremock::matchers::{method, path};
@@ -50,7 +51,7 @@ async fn a_password_with_no_audit_row_beside_it_was_set_elsewhere() -> TestResul
             ("here", "password", earlier),
             ("email", "email", earlier),
         ] {
-            let (member, event) = (Uuid::now_v7(), Uuid::now_v7());
+            let (member, event) = (MemberId::now_v7(), Uuid::now_v7());
             sqlx::query("INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $2)")
                 .bind(member)
                 .bind(sub)

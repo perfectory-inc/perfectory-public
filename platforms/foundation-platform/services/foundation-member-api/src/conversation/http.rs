@@ -5,12 +5,12 @@ use axum::{
     extract::State,
     http::{HeaderMap, StatusCode},
 };
+use foundation_shared_kernel::{ConversationId, ListingId, MemberId};
 use serde::{Deserialize, Serialize};
 use service_shell::{
     commit, Caller, Json, Member, MemberEvenSuspended, Page, PageQuery, Path, Query,
 };
 use utoipa::{IntoParams, ToSchema};
-use uuid::Uuid;
 
 use super::{
     all_shown, as_written, brokerage, found, key, read, sealed, send, shut,
@@ -27,7 +27,8 @@ use crate::{deal, refusal::Reason, staff::is_member, Answer, AppState};
 #[serde(deny_unknown_fields)]
 pub struct NewConversation {
     /// 어느 매물에 관해.
-    pub listing_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub listing_id: ListingId,
     /// 첫 글.
     #[schema(min_length = 1, max_length = 5000)]
     pub text: String,
@@ -38,7 +39,8 @@ pub struct NewConversation {
 #[into_params(parameter_in = Query)]
 pub(crate) struct ConversationsQuery {
     /// 이 매물의 것만. 없으면 모두.
-    listing_id: Option<Uuid>,
+    #[param(value_type = Option<uuid::Uuid>)]
+    listing_id: Option<ListingId>,
     /// 상대의 이름이나 매물의 주소, 의뢰 번호에 이 말이 든 것만. 나눈 글에서는 찾지 않는다.
     q: Option<String>,
 }
@@ -48,7 +50,8 @@ pub(crate) struct ConversationsQuery {
 #[derive(Serialize, ToSchema)]
 pub struct StartedConversation {
     /// 대화.
-    pub conversation_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub conversation_id: ConversationId,
     /// 쓴 글.
     pub message: ConversationMessage,
 }
@@ -166,9 +169,9 @@ pub(super) fn at(row: &store::Row) -> String {
 }
 
 /// The same, read back.
-pub(super) fn place(token: &str) -> Option<(i64, Uuid)> {
+pub(super) fn place(token: &str) -> Option<(i64, ConversationId)> {
     let (place, conversation_id) = token.split_once('.')?;
-    Some((place.parse().ok()?, Uuid::try_parse(conversation_id).ok()?))
+    Some((place.parse().ok()?, conversation_id.parse().ok()?))
 }
 
 /// 대화 하나.
@@ -185,7 +188,7 @@ pub(super) fn place(token: &str) -> Option<(i64, Uuid)> {
 pub(crate) async fn my_one(
     State(state): State<AppState>,
     caller: Caller<MemberEvenSuspended>,
-    Path(conversation_id): Path<Uuid>,
+    Path(conversation_id): Path<ConversationId>,
 ) -> Answer<Json<Conversation>> {
     one(&state, Reader::Member(caller.member_id), conversation_id).await
 }
@@ -194,7 +197,7 @@ pub(crate) async fn my_one(
 pub(super) async fn one(
     state: &AppState,
     reader: Reader<'_>,
-    conversation_id: Uuid,
+    conversation_id: ConversationId,
 ) -> Answer<Json<Conversation>> {
     let mut reads = state.pool.acquire().await?;
     let row = theirs(&mut reads, reader, conversation_id).await?;
@@ -219,7 +222,7 @@ pub(super) async fn one(
 pub(crate) async fn messages(
     State(state): State<AppState>,
     caller: Caller<MemberEvenSuspended>,
-    Path(conversation_id): Path<Uuid>,
+    Path(conversation_id): Path<ConversationId>,
     Query(query): Query<MessagesQuery>,
 ) -> Answer<Json<ConversationMessages>> {
     let reader = Reader::Member(caller.member_id);
@@ -241,7 +244,7 @@ pub(crate) async fn messages(
 pub(crate) async fn search(
     State(state): State<AppState>,
     caller: Caller<MemberEvenSuspended>,
-    Path(conversation_id): Path<Uuid>,
+    Path(conversation_id): Path<ConversationId>,
     Query(query): Query<MessageSearchQuery>,
 ) -> Answer<Json<FoundMessages>> {
     let reader = Reader::Member(caller.member_id);
@@ -272,7 +275,7 @@ pub(crate) async fn search(
 pub(crate) async fn say(
     State(state): State<AppState>,
     caller: Caller<Member>,
-    Path(conversation_id): Path<Uuid>,
+    Path(conversation_id): Path<ConversationId>,
     headers: HeaderMap,
     Json(new): Json<NewMessage>,
 ) -> Answer<Json<ConversationMessage>> {
@@ -301,7 +304,7 @@ pub(crate) async fn say(
 pub(crate) async fn unsay(
     State(state): State<AppState>,
     caller: Caller<Member>,
-    Path(message): Path<(Uuid, i32)>,
+    Path(message): Path<(ConversationId, i32)>,
 ) -> Answer<StatusCode> {
     unsend(&state, Reader::Member(caller.member_id), message).await
 }
@@ -321,7 +324,7 @@ pub(crate) async fn unsay(
 pub(crate) async fn read_up_to(
     State(state): State<AppState>,
     caller: Caller<MemberEvenSuspended>,
-    Path(conversation_id): Path<Uuid>,
+    Path(conversation_id): Path<ConversationId>,
     Json(ReadUpTo { number }): Json<ReadUpTo>,
 ) -> Answer<StatusCode> {
     mark(
@@ -337,7 +340,7 @@ pub(crate) async fn read_up_to(
 pub(super) async fn mark(
     state: &AppState,
     reader: Reader<'_>,
-    conversation_id: Uuid,
+    conversation_id: ConversationId,
     number: i32,
 ) -> Answer<StatusCode> {
     let mut tx = state.pool.begin().await?;
@@ -350,8 +353,8 @@ pub(super) async fn mark(
 /// Does `what` to `conversation_id` for `member_id`'s side: the conversation after it.
 async fn alter(
     state: &AppState,
-    member_id: Uuid,
-    conversation_id: Uuid,
+    member_id: MemberId,
+    conversation_id: ConversationId,
     what: Move,
 ) -> Answer<Json<Conversation>> {
     let mut tx = state.pool.begin().await?;
@@ -398,7 +401,7 @@ async fn alter(
 pub(crate) async fn close(
     State(state): State<AppState>,
     caller: Caller<Member>,
-    Path(conversation_id): Path<Uuid>,
+    Path(conversation_id): Path<ConversationId>,
 ) -> Answer<Json<Conversation>> {
     alter(&state, caller.member_id, conversation_id, Move::Close).await
 }
@@ -419,7 +422,7 @@ pub(crate) async fn close(
 pub(crate) async fn reopen(
     State(state): State<AppState>,
     caller: Caller<Member>,
-    Path(conversation_id): Path<Uuid>,
+    Path(conversation_id): Path<ConversationId>,
 ) -> Answer<Json<Conversation>> {
     alter(&state, caller.member_id, conversation_id, Move::Reopen).await
 }
@@ -439,7 +442,7 @@ pub(crate) async fn reopen(
 pub(crate) async fn block(
     State(state): State<AppState>,
     caller: Caller<Member>,
-    Path(conversation_id): Path<Uuid>,
+    Path(conversation_id): Path<ConversationId>,
 ) -> Answer<Json<Conversation>> {
     alter(&state, caller.member_id, conversation_id, Move::Block).await
 }
@@ -459,7 +462,7 @@ pub(crate) async fn block(
 pub(crate) async fn unblock(
     State(state): State<AppState>,
     caller: Caller<Member>,
-    Path(conversation_id): Path<Uuid>,
+    Path(conversation_id): Path<ConversationId>,
 ) -> Answer<Json<Conversation>> {
     alter(&state, caller.member_id, conversation_id, Move::Unblock).await
 }

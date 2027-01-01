@@ -1,7 +1,7 @@
 //! The store of organizations: each made on its first member, read with what the roster or the tax office says now.
 
+use foundation_shared_kernel::OrganizationId;
 use sqlx::PgConnection;
-use uuid::Uuid;
 
 use super::Organization;
 
@@ -22,12 +22,12 @@ pub async fn office(
     tx: &mut PgConnection,
     sigungu_code: &str,
     registration_number: &str,
-) -> sqlx::Result<Uuid> {
+) -> sqlx::Result<OrganizationId> {
     sqlx::query(
         "INSERT INTO member.organization (organization_id, kind, sigungu_code, registration_number) \
          VALUES ($1, 'brokerage', $2, $3) ON CONFLICT (kind, sigungu_code, registration_number) DO NOTHING",
     )
-    .bind(Uuid::now_v7())
+    .bind(OrganizationId::now_v7())
     .bind(sigungu_code)
     .bind(registration_number)
     .execute(&mut *tx)
@@ -47,11 +47,14 @@ pub async fn office(
 ///
 /// # Errors
 /// The store cannot be written.
-pub async fn business(tx: &mut PgConnection, registration_number: &str) -> sqlx::Result<Uuid> {
+pub async fn business(
+    tx: &mut PgConnection,
+    registration_number: &str,
+) -> sqlx::Result<OrganizationId> {
     if let Some(organization_id) = of_workplace(tx, registration_number).await? {
         return Ok(organization_id);
     }
-    let organization_id = Uuid::now_v7();
+    let organization_id = OrganizationId::now_v7();
     sqlx::query("INSERT INTO member.organization (organization_id, kind) VALUES ($1, 'business')")
         .bind(organization_id)
         .execute(&mut *tx)
@@ -66,7 +69,7 @@ pub async fn business(tx: &mut PgConnection, registration_number: &str) -> sqlx:
 /// The store cannot be written.
 pub async fn add_workplace(
     tx: &mut PgConnection,
-    organization_id: Uuid,
+    organization_id: OrganizationId,
     registration_number: &str,
 ) -> sqlx::Result<()> {
     sqlx::query(
@@ -86,7 +89,7 @@ pub async fn add_workplace(
 pub async fn of_workplace(
     reads: &mut PgConnection,
     registration_number: &str,
-) -> sqlx::Result<Option<Uuid>> {
+) -> sqlx::Result<Option<OrganizationId>> {
     sqlx::query_scalar(
         "SELECT organization_id FROM member.workplace WHERE registration_number = $1",
     )
@@ -102,7 +105,7 @@ pub async fn of_workplace(
 pub async fn of_corporation(
     reads: &mut PgConnection,
     corporate_registration_number: &str,
-) -> sqlx::Result<Option<Uuid>> {
+) -> sqlx::Result<Option<OrganizationId>> {
     sqlx::query_scalar(
         "SELECT organization_id FROM member.organization WHERE corporate_registration_number = $1",
     )
@@ -118,7 +121,7 @@ pub async fn of_corporation(
 /// The store cannot be written.
 pub async fn incorporate(
     tx: &mut PgConnection,
-    organization_id: Uuid,
+    organization_id: OrganizationId,
     corporate_registration_number: &str,
 ) -> sqlx::Result<()> {
     sqlx::query(
@@ -139,7 +142,7 @@ pub async fn incorporate(
 /// The store cannot be read.
 pub async fn one(
     reads: &mut PgConnection,
-    organization_id: Uuid,
+    organization_id: OrganizationId,
 ) -> sqlx::Result<Option<Organization>> {
     sqlx::query_as(&format!(
         "SELECT {COLUMNS} FROM member.organization_standing s WHERE s.organization_id = $1"

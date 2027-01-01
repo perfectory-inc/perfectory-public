@@ -11,6 +11,7 @@ use axum::{
     extract::State,
     http::{header::CONTENT_TYPE, HeaderName},
 };
+use foundation_shared_kernel::{ConversationId, ConversationPhotoId, MemberId, MessageId};
 use image::{imageops::FilterType, DynamicImage};
 use serde::{Deserialize, Serialize};
 use service_shell::{
@@ -18,7 +19,6 @@ use service_shell::{
 };
 use sqlx::PgConnection;
 use utoipa::{IntoParams, ToSchema};
-use uuid::Uuid;
 
 use super::{shut, store, theirs, theirs_to_answer, Reader};
 use crate::{
@@ -41,7 +41,8 @@ const OPENS_WITHIN: Duration = Duration::from_secs(60);
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
 pub struct ConversationPhoto {
     /// 사진. 그림은 `GET …/photos/{photo_id}` 가 준다.
-    pub photo_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub photo_id: ConversationPhotoId,
     /// 큰 그림의 가로 픽셀.
     pub width: i32,
     /// 큰 그림의 세로 픽셀.
@@ -61,7 +62,7 @@ pub enum PhotoSize {
 
 impl PhotoSize {
     /// The file of `photo_id` in this size.
-    fn name(self, photo_id: Uuid) -> String {
+    fn name(self, photo_id: ConversationPhotoId) -> String {
         let size = match self {
             Self::Small => "small",
             Self::Large => "large",
@@ -94,7 +95,7 @@ fn small(large: &[u8]) -> anyhow::Result<Vec<u8>> {
 async fn keep(
     state: &AppState,
     writer: Reader<'_>,
-    conversation_id: Uuid,
+    conversation_id: ConversationId,
     file: &[u8],
 ) -> Answer<ConversationPhoto> {
     let mut reads = state.pool.acquire().await?;
@@ -129,7 +130,7 @@ async fn keep(
     .await
     .context("a photo was not made small")??;
     let photo = ConversationPhoto {
-        photo_id: Uuid::now_v7(),
+        photo_id: ConversationPhotoId::now_v7(),
         width: i32::try_from(width).context("a photo past i32")?,
         height: i32::try_from(height).context("a photo past i32")?,
     };
@@ -155,7 +156,7 @@ async fn keep(
 /// Adds the row of `photo`, sent with nothing yet; `false`, adding none, once a member uploaded as many as they may in a day.
 async fn add(
     pool: &sqlx::PgPool,
-    conversation_id: Uuid,
+    conversation_id: ConversationId,
     writer: Reader<'_>,
     photo: &ConversationPhoto,
 ) -> sqlx::Result<bool> {
@@ -184,10 +185,10 @@ async fn add(
 /// One of them is not theirs to send, was sent before, or is so old that it is about to go ([`crate::erasure`]).
 pub(super) async fn sent(
     tx: &mut PgConnection,
-    conversation_id: Uuid,
+    conversation_id: ConversationId,
     writer: Reader<'_>,
-    message_id: Uuid,
-    photo_ids: &[Uuid],
+    message_id: MessageId,
+    photo_ids: &[ConversationPhotoId],
 ) -> Answer<()> {
     if photo_ids.is_empty() {
         return Ok(());
@@ -217,7 +218,7 @@ pub(super) async fn sent(
 async fn picture(
     state: &AppState,
     reader: Reader<'_>,
-    (conversation_id, photo_id): (Uuid, Uuid),
+    (conversation_id, photo_id): (ConversationId, ConversationPhotoId),
     size: PhotoSize,
 ) -> Answer<([(HeaderName, &'static str); 1], Vec<u8>)> {
     let mut reads = state.pool.acquire().await?;
@@ -225,7 +226,7 @@ async fn picture(
     if matches!(reader, Reader::Staff(_)) && row.undisclosed {
         return Err(Reason::ConsentRequired.into());
     }
-    let owner: Option<Uuid> = sqlx::query_scalar(
+    let owner: Option<MemberId> = sqlx::query_scalar(
         "SELECT coalesce(p.member_id, c.seeker_member_id) \
          FROM member.conversation_photo p JOIN member.conversation c USING (conversation_id) \
          JOIN member.conversation_message m ON m.message_id = p.message_id \
@@ -242,8 +243,8 @@ async fn picture(
 /// The file of the photo `photo_id`, under `owner`, when there is one for who asks.
 pub(super) async fn file(
     state: &AppState,
-    owner: Option<Uuid>,
-    photo_id: Uuid,
+    owner: Option<MemberId>,
+    photo_id: ConversationPhotoId,
     size: PhotoSize,
 ) -> Answer<([(HeaderName, &'static str); 1], Vec<u8>)> {
     let owner = owner.ok_or(Reason::NoSuchPhoto)?;
@@ -282,7 +283,7 @@ pub(super) async fn file(
 pub(crate) async fn upload(
     State(state): State<AppState>,
     caller: Caller<Member>,
-    Path(conversation_id): Path<Uuid>,
+    Path(conversation_id): Path<ConversationId>,
     Bytes(file): Bytes,
 ) -> Answer<Json<ConversationPhoto>> {
     let writer = Reader::Member(caller.member_id);
@@ -307,7 +308,7 @@ pub(crate) async fn upload(
 pub(crate) async fn mine(
     State(state): State<AppState>,
     caller: Caller<MemberEvenSuspended>,
-    Path(photo): Path<(Uuid, Uuid)>,
+    Path(photo): Path<(ConversationId, ConversationPhotoId)>,
     Query(PhotoQuery { size }): Query<PhotoQuery>,
 ) -> Answer<([(HeaderName, &'static str); 1], Vec<u8>)> {
     picture(&state, Reader::Member(caller.member_id), photo, size).await
@@ -336,7 +337,7 @@ pub(crate) async fn mine(
 pub(crate) async fn staff_upload(
     State(state): State<AppState>,
     caller: Caller<Staff>,
-    Path(conversation_id): Path<Uuid>,
+    Path(conversation_id): Path<ConversationId>,
     Bytes(file): Bytes,
 ) -> Answer<Json<ConversationPhoto>> {
     let writer = Reader::Staff(&caller);
@@ -362,7 +363,7 @@ pub(crate) async fn staff_upload(
 pub(crate) async fn staffs(
     State(state): State<AppState>,
     caller: Caller<Staff>,
-    Path(photo): Path<(Uuid, Uuid)>,
+    Path(photo): Path<(ConversationId, ConversationPhotoId)>,
     Query(PhotoQuery { size }): Query<PhotoQuery>,
 ) -> Answer<([(HeaderName, &'static str); 1], Vec<u8>)> {
     picture(&state, Reader::Staff(&caller), photo, size).await

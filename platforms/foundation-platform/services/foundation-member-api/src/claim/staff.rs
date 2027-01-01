@@ -2,9 +2,9 @@
 
 use anyhow::Context as _;
 use chrono::{DateTime, Utc};
+use foundation_shared_kernel::{ClaimId, DocumentId, DocumentReadingId, MemberId};
 use service_shell::commit;
 use sqlx::{types::Json, PgConnection};
-use uuid::Uuid;
 
 use super::{
     decide::{admit, hold_unchanged, review, units_compared, Decider},
@@ -56,7 +56,7 @@ fn row() -> String {
 pub(super) async fn list(
     reads: &mut PgConnection,
     state: State,
-    after: Option<Uuid>,
+    after: Option<ClaimId>,
     most: i64,
 ) -> sqlx::Result<Vec<StaffClaimRow>> {
     let (which, past, order) = if state == State::Waiting {
@@ -89,9 +89,9 @@ struct Seen {
     /// What it said of each asked of at the last decision.
     last_asked: Vec<Asked>,
     /// The papers kept still.
-    document_ids: Vec<Uuid>,
+    document_ids: Vec<DocumentId>,
     /// The newest finished reading of each.
-    reading_ids: Vec<Uuid>,
+    reading_ids: Vec<DocumentReadingId>,
     decisions: Vec<ClaimDecision>,
     fingerprint: String,
     /// The roster office its last decision met.
@@ -129,7 +129,7 @@ fn said(earlier: &Earlier, last: &[Asked]) -> Asked {
         })
 }
 
-async fn see(reads: &mut PgConnection, claim_id: Uuid) -> anyhow::Result<Option<Seen>> {
+async fn see(reads: &mut PgConnection, claim_id: ClaimId) -> anyhow::Result<Option<Seen>> {
     let Some(claim) = store::one(reads, claim_id).await? else {
         return Ok(None);
     };
@@ -146,7 +146,7 @@ async fn see(reads: &mut PgConnection, claim_id: Uuid) -> anyhow::Result<Option<
     .bind(claim_id)
     .fetch_all(&mut *reads)
     .await?;
-    let papers: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(&format!(
+    let papers: Vec<(DocumentId, Option<DocumentReadingId>)> = sqlx::query_as(&format!(
         "SELECT p.document_id, (SELECT r.reading_id FROM member.document_reading r \
                 WHERE r.document_id = p.document_id AND r.finished_at IS NOT NULL \
                 ORDER BY r.finished_at DESC, r.reading_id DESC LIMIT 1) \
@@ -171,11 +171,12 @@ async fn see(reads: &mut PgConnection, claim_id: Uuid) -> anyhow::Result<Option<
     } else {
         earlier.iter().map(|one| said(one, &last_asked)).collect()
     };
-    let versions: Vec<(Uuid, i32)> = earlier
+    let versions: Vec<(MemberId, i32)> = earlier
         .iter()
         .map(|one| (one.member_id, one.version))
         .collect();
-    let reading_ids: Vec<Uuid> = papers.iter().filter_map(|(_, reading)| *reading).collect();
+    let reading_ids: Vec<DocumentReadingId> =
+        papers.iter().filter_map(|(_, reading)| *reading).collect();
     let looked = serde_json::to_vec(&(moves.len(), held, &versions, &papers, row.masking_waits))?;
     Ok(Some(Seen {
         fingerprint: sha256(&looked),
@@ -212,7 +213,7 @@ async fn see(reads: &mut PgConnection, claim_id: Uuid) -> anyhow::Result<Option<
 ///
 /// # Errors
 /// There is none, or the store cannot be read.
-pub(super) async fn one(reads: &mut PgConnection, claim_id: Uuid) -> Answer<StaffClaim> {
+pub(super) async fn one(reads: &mut PgConnection, claim_id: ClaimId) -> Answer<StaffClaim> {
     let seen = see(reads, claim_id).await?.ok_or(Reason::NoSuchClaim)?;
     let roster_office = match seen.office {
         Some((sigungu_code, registration_number))
@@ -283,7 +284,7 @@ pub(super) async fn one(reads: &mut PgConnection, claim_id: Uuid) -> Answer<Staf
 }
 
 /// The claim `claim_id`, which must wait for staff.
-async fn waiting(state: &AppState, claim_id: Uuid) -> Answer<Row> {
+async fn waiting(state: &AppState, claim_id: ClaimId) -> Answer<Row> {
     let mut reads = state.pool.acquire().await?;
     let claim = store::one(&mut reads, claim_id)
         .await?
@@ -298,7 +299,7 @@ async fn waiting(state: &AppState, claim_id: Uuid) -> Answer<Row> {
 ///
 /// # Errors
 /// The claim is none that waits, or the store fails.
-pub(super) async fn ask_again(state: &AppState, staff_id: &str, claim_id: Uuid) -> Answer<()> {
+pub(super) async fn ask_again(state: &AppState, staff_id: &str, claim_id: ClaimId) -> Answer<()> {
     let claim = waiting(state, claim_id).await?;
     let decider = Decider::of(state);
     let company = decider.company(&claim).await?;
@@ -316,7 +317,7 @@ pub(super) async fn ask_again(state: &AppState, staff_id: &str, claim_id: Uuid) 
 }
 
 /// The earlier representatives an approval ends, and what is kept of each.
-fn ended(approval: &Approval, asked: &[Asked]) -> Result<(Vec<Uuid>, Vec<Asked>), Reason> {
+fn ended(approval: &Approval, asked: &[Asked]) -> Result<(Vec<MemberId>, Vec<Asked>), Reason> {
     if !approval.end_earlier_representatives {
         return Ok((Vec::new(), asked.to_vec()));
     }
@@ -344,7 +345,7 @@ fn ended(approval: &Approval, asked: &[Asked]) -> Result<(Vec<Uuid>, Vec<Asked>)
 pub(super) async fn decide(
     state: &AppState,
     staff_id: &str,
-    claim_id: Uuid,
+    claim_id: ClaimId,
     decision: &StaffDecision,
 ) -> Answer<()> {
     let (note, fingerprint) = match decision {
@@ -430,7 +431,7 @@ pub(super) async fn decide(
     if !store::decide(&mut tx, claim_id, to, &basis, by).await? {
         return Err(Reason::ClaimNotWaiting.into());
     }
-    told.tell(&mut tx, claim.member_id, claim_id, None)
+    told.tell(&mut tx, claim.member_id, claim_id.as_uuid(), None)
         .await
         .context("the member could not be told")?;
     commit(tx).await?;

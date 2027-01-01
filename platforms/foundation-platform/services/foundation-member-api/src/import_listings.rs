@@ -10,6 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use catalog_domain::real_estate_broker::number_key;
+use foundation_shared_kernel::{ListingId, MemberId, OrganizationId};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -21,7 +22,7 @@ use crate::{
 /// Who an old listing was written by and for, by the old ids.
 pub struct OldListing {
     /// The listing's id, the same here.
-    pub listing_id: Uuid,
+    pub listing_id: ListingId,
     /// The old user who wrote it.
     pub author: Option<Uuid>,
     /// The old user who managed it: compared with the author, never moved.
@@ -54,7 +55,7 @@ pub struct Owners {
 }
 
 type OldListingRow = (
-    Uuid,
+    ListingId,
     Option<Uuid>,
     Option<Uuid>,
     bool,
@@ -104,7 +105,7 @@ pub async fn import_listings(
     left_out: &LeftOut,
     listings: &[OldListing],
 ) -> anyhow::Result<Owners> {
-    let accounts: BTreeMap<Uuid, Uuid> =
+    let accounts: BTreeMap<Uuid, MemberId> =
         sqlx::query_as("SELECT gongzzang_user_id, member_id FROM member.gongzzang_import")
             .fetch_all(pool)
             .await?
@@ -115,7 +116,7 @@ pub async fn import_listings(
         .filter(|member| !member.active)
         .map(|member| member.user_id)
         .collect();
-    let offices: Vec<(Uuid, String)> =
+    let offices: Vec<(OrganizationId, String)> =
         sqlx::query_as("SELECT organization_id, registration_number FROM member.organization WHERE kind = 'brokerage'")
             .fetch_all(pool)
             .await?;
@@ -173,7 +174,10 @@ pub async fn import_listings(
 }
 
 /// The one office here of `registration_no`, or `None` when none or more than one is.
-fn brokerage(offices: &[(Uuid, String)], registration_no: Option<&str>) -> Option<Uuid> {
+fn brokerage(
+    offices: &[(OrganizationId, String)],
+    registration_no: Option<&str>,
+) -> Option<OrganizationId> {
     let key = registration_no.and_then(number_key)?;
     let mut found = offices
         .iter()
@@ -185,10 +189,10 @@ fn brokerage(offices: &[(Uuid, String)], registration_no: Option<&str>) -> Optio
 /// Whether this office or business may not list now: a listing of one is shown to no one.
 async fn stopped(
     pool: &PgPool,
-    brokerage: Option<Uuid>,
-    business: Option<Uuid>,
+    brokerage: Option<OrganizationId>,
+    business: Option<OrganizationId>,
 ) -> sqlx::Result<bool> {
-    let lists_as: Vec<Uuid> = brokerage.into_iter().chain(business).collect();
+    let lists_as: Vec<OrganizationId> = brokerage.into_iter().chain(business).collect();
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM unnest($1::uuid[]) AS lists (organization_id) \
              WHERE NOT EXISTS (SELECT FROM member.organization_open o WHERE o.organization_id = lists.organization_id))",

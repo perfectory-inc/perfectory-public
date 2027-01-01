@@ -30,7 +30,6 @@ use utoipa::{
     PartialSchema as _, ToSchema as _,
 };
 use utoipa_axum::router::{OpenApiRouter, UtoipaMethodRouter};
-use uuid::Uuid;
 
 use crate::{
     access::{Caller, Door, Identities},
@@ -364,7 +363,7 @@ async fn asked(staff: String, parts: &mut Parts) -> anyhow::Result<Look> {
         members: path
             .iter()
             .filter(|(name, _)| name == "member_id")
-            .filter_map(|(_, id)| Uuid::parse_str(id).ok())
+            .filter_map(|(_, id)| id.parse().ok())
             .collect(),
         path,
         seen: Map::new(),

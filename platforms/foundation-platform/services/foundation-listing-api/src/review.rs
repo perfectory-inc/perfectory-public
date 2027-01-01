@@ -96,7 +96,7 @@ pub async fn waiting_listings(
          WHERE l.revision = 'in_review' AND ",
     );
     sql.push(visible::LISTED_BY_SOMEONE);
-    if let Some(after) = page.after()? {
+    if let Some(after) = page.after::<Uuid>()? {
         sql.push(" AND (l.updated_at, l.listing_id) > (SELECT a.updated_at, a.listing_id FROM listing.listing a WHERE a.listing_id = ")
             .push_bind(after)
             .push(")");
@@ -278,7 +278,7 @@ pub async fn waiting_reports(
 ) -> Answer<Json<Page<Report>>> {
     let mut sql = QueryBuilder::new(REPORT);
     sql.push("WHERE d.report_id IS NULL");
-    if let Some(after) = page.after()? {
+    if let Some(after) = page.after::<Uuid>()? {
         sql.push(" AND (r.reported_at, r.report_id) > (SELECT a.reported_at, a.report_id FROM listing.listing_report a WHERE a.report_id = ")
             .push_bind(after)
             .push(")");

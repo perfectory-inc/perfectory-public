@@ -25,9 +25,9 @@ use foundation_member_api::{
         Area, Masked, PaperStore as _,
     },
 };
+use foundation_shared_kernel::{DocumentId, ListingId, MemberId};
 use shared::{papers, rows::listing as listed, words, MemoryPapers, NoReader, Reads, Sheet};
 use sqlx::PgPool;
-use uuid::Uuid;
 
 /// How long a synthetic paper may take to open.
 const SOON: Duration = Duration::from_secs(60);
@@ -461,11 +461,11 @@ async fn a_pdf_that_forbids_printing_opens_and_one_that_asks_a_password_does_not
 async fn waiting(
     pool: &PgPool,
     kept: &MemoryPapers,
-    member_id: Uuid,
+    member_id: MemberId,
     kind: &str,
     days: i32,
-) -> TestResult<Uuid> {
-    let document_id = Uuid::now_v7();
+) -> TestResult<DocumentId> {
+    let document_id = DocumentId::now_v7();
     let object = format!("documents/{document_id}");
     // One of the old service's own kinds was brought here, never uploaded.
     let old = (kind == "license").then_some(kind);
@@ -507,7 +507,7 @@ async fn waiting(
 async fn a_paper_left_to_staff_goes_once_nobody_needs_it_painted() -> TestResult {
     run_in_production_database("member_papers_waiting", |admin| async move {
         let eraser = login(&admin, "foundation_member_erase").await?;
-        let (stays, left) = (Uuid::now_v7(), Uuid::now_v7());
+        let (stays, left) = (MemberId::now_v7(), MemberId::now_v7());
         for (member_id, versions) in [(stays, vec![false]), (left, vec![false, true])] {
             sqlx::query("INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $1::text)")
                 .bind(member_id)
@@ -526,7 +526,7 @@ async fn a_paper_left_to_staff_goes_once_nobody_needs_it_painted() -> TestResult
             }
         }
         let kept = MemoryPapers::default();
-        let (shown, closed) = (Uuid::now_v7(), Uuid::now_v7());
+        let (shown, closed) = (ListingId::now_v7(), ListingId::now_v7());
         for (listing, state) in [(shown, "published"), (closed, "closed")] {
             listed(&admin, listing, (1, state, "none"), (stays, None), 0).await?;
         }
@@ -558,7 +558,7 @@ async fn a_paper_left_to_staff_goes_once_nobody_needs_it_painted() -> TestResult
         ]
         .map(|(kind, days)| (kind.to_owned(), days));
         erasure::end_past(&eraser, &kept, &keep).await?;
-        let mut want: Vec<(Uuid, String)> = needed
+        let mut want: Vec<(MemberId, String)> = needed
             .iter()
             .map(|document_id| (stays, format!("documents/{document_id}/1.jpg")))
             .collect();

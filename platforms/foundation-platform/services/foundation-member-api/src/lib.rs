@@ -12,7 +12,7 @@ use anyhow::{anyhow, bail, Context};
 use axum::{extract::State, http::StatusCode};
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
 use foundation_identity_token::IdentityTokenVerifier;
-use foundation_shared_kernel::{panics::in_background, settings::non_blank};
+use foundation_shared_kernel::{panics::in_background, settings::non_blank, ContactId, MemberId};
 use roster::PgRealEstateBrokerRoster;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -22,7 +22,6 @@ use service_shell::{
 };
 use service_shell::{Answers, Caller, Identities, Joined, Json, Problem, Services, SignedIn};
 use sqlx::{PgConnection, PgPool};
-use uuid::Uuid;
 
 mod access;
 mod account;
@@ -117,7 +116,7 @@ pub struct Queries {
     /// The days a member who left may come back in, until they are erased.
     after_leave_days: i64,
     /// The members whose claim this process is answering (`claim::attempt::Answering`).
-    answering: std::sync::Mutex<std::collections::HashSet<uuid::Uuid>>,
+    answering: std::sync::Mutex<std::collections::HashSet<MemberId>>,
     /// The certificate photos a member may upload in a day (`x-member.certificates.per_day`).
     certificates_per_day: i64,
     /// The pages a certificate may have (`x-member.certificates.pages`).
@@ -303,7 +302,7 @@ impl Queries {
         }
         // Sealing asks S3 and KMS, so it is done before the transaction. Of two sign-ups at one moment one is kept; the
         // other leaves a data key that opens nothing.
-        let (member_id, contact_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let (member_id, contact_id) = (MemberId::now_v7(), ContactId::now_v7());
         let (contact, given) = match proof {
             Proof::Verified(_, person) => (
                 person.contact(),
@@ -596,13 +595,13 @@ async fn open_contact(vault: &dyn Vault, contact: &mut Value) -> anyhow::Result<
     use base64::Engine as _;
     let Some(contact_id) = contact["contact_id"]
         .as_str()
-        .and_then(|id| Uuid::parse_str(id).ok())
+        .and_then(|id| id.parse().ok())
     else {
         return Ok(());
     };
     let member_id = contact["member_id"]
         .as_str()
-        .and_then(|id| Uuid::parse_str(id).ok())
+        .and_then(|id| id.parse().ok())
         .context("a contact without its member, whose key sealed it")?;
     for column in SEALED_COLUMNS {
         if let Some(sealed) = contact[column].as_str() {

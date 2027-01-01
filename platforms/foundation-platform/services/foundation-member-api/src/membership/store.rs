@@ -2,9 +2,9 @@
 //! tells a member of each change of theirs that another made.
 
 use chrono::{DateTime, Utc};
+use foundation_shared_kernel::{ClaimId, ContactId, MemberId, OrganizationId};
 use serde_json::json;
 use sqlx::PgConnection;
-use uuid::Uuid;
 
 use super::{
     roster,
@@ -23,7 +23,7 @@ pub enum By<'a> {
     /// The service itself: a check that runs every day.
     Service,
     /// A member.
-    Member(Uuid),
+    Member(MemberId),
     /// Staff, with their note.
     Staff {
         /// Who.
@@ -42,7 +42,7 @@ impl<'a> By<'a> {
         }
     }
 
-    const fn columns(self) -> (Option<Uuid>, Option<&'a str>, Option<&'a str>) {
+    const fn columns(self) -> (Option<MemberId>, Option<&'a str>, Option<&'a str>) {
         match self {
             Self::Service => (None, None, None),
             Self::Member(member_id) => (Some(member_id), None, None),
@@ -55,9 +55,9 @@ impl<'a> By<'a> {
 #[derive(Clone, Copy, Debug)]
 pub struct NewPlace<'a> {
     /// Where.
-    pub organization_id: Uuid,
+    pub organization_id: OrganizationId,
     /// Whose.
-    pub member_id: Uuid,
+    pub member_id: MemberId,
     /// As what.
     pub role: Role,
     /// On what proof.
@@ -65,14 +65,14 @@ pub struct NewPlace<'a> {
     /// The roster's row of them, when it proved them.
     pub roster_person_id: Option<i64>,
     /// The claim they join by.
-    pub claim_id: Option<Uuid>,
+    pub claim_id: Option<ClaimId>,
     /// Who puts them there.
     pub by: By<'a>,
 }
 
 /// What became of a place, as its member is told (contract `Notification.detail.place`); none when they made the change
 /// themself, or are told of it as another thing: a claim's decision, or the representative who came for them.
-fn told(change: Change, by: By<'_>, member_id: Uuid) -> Option<&'static str> {
+fn told(change: Change, by: By<'_>, member_id: MemberId) -> Option<&'static str> {
     match (change, by) {
         (_, By::Member(by)) if by == member_id => None,
         (
@@ -92,14 +92,14 @@ fn told(change: Change, by: By<'_>, member_id: Uuid) -> Option<&'static str> {
 /// Tells `member_id` what became of their place in `organization_id`, with their role in it when that is the news.
 async fn tell(
     tx: &mut PgConnection,
-    organization_id: Uuid,
-    member_id: Uuid,
+    organization_id: OrganizationId,
+    member_id: MemberId,
     became: &str,
     role: Option<Role>,
 ) -> sqlx::Result<()> {
     let detail = Some(json!({ "place": became, "role": role }));
     News::MembershipChanged
-        .tell(tx, member_id, organization_id, detail)
+        .tell(tx, member_id, organization_id.as_uuid(), detail)
         .await
 }
 
@@ -107,7 +107,7 @@ async fn tell(
 ///
 /// # Errors
 /// The store does not answer.
-pub async fn hold(tx: &mut PgConnection, member_id: Uuid) -> sqlx::Result<()> {
+pub async fn hold(tx: &mut PgConnection, member_id: MemberId) -> sqlx::Result<()> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))")
         .bind(member_id)
         .execute(&mut *tx)
@@ -136,8 +136,8 @@ pub async fn hold_business(tx: &mut PgConnection, named: &str) -> sqlx::Result<(
 /// The store cannot be read.
 pub async fn role(
     reads: &mut PgConnection,
-    organization_id: Uuid,
-    member_id: Uuid,
+    organization_id: OrganizationId,
+    member_id: MemberId,
 ) -> sqlx::Result<Option<Role>> {
     sqlx::query_scalar(
         "SELECT role FROM member.membership WHERE organization_id = $1 AND member_id = $2 AND active",
@@ -154,8 +154,8 @@ pub async fn role(
 /// The store cannot be read.
 pub async fn duties(
     reads: &mut PgConnection,
-    organization_id: Uuid,
-    member_id: Uuid,
+    organization_id: OrganizationId,
+    member_id: MemberId,
 ) -> sqlx::Result<Option<Vec<Duty>>> {
     sqlx::query_scalar(
         "SELECT member.duties(kind, role) FROM member.membership \
@@ -173,7 +173,7 @@ pub async fn duties(
 /// The store cannot be read.
 pub async fn roles(
     reads: &mut PgConnection,
-    organization_id: Uuid,
+    organization_id: OrganizationId,
 ) -> sqlx::Result<Vec<(Role, Vec<Duty>)>> {
     sqlx::query_as(
         "SELECT r.role, d.can FROM member.organization o \
@@ -284,8 +284,8 @@ pub enum Change {
 /// The store cannot be written.
 pub async fn change(
     tx: &mut PgConnection,
-    organization_id: Uuid,
-    member_id: Uuid,
+    organization_id: OrganizationId,
+    member_id: MemberId,
     change: Change,
     by: By<'_>,
 ) -> sqlx::Result<bool> {
@@ -344,7 +344,7 @@ pub async fn change(
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct Place {
     /// Whose.
-    pub member_id: Uuid,
+    pub member_id: MemberId,
     /// The organization.
     #[sqlx(flatten)]
     pub organization: Organization,
@@ -371,8 +371,8 @@ pub struct Place {
 /// The store cannot be read.
 pub async fn of_member(
     reads: &mut PgConnection,
-    member_id: Uuid,
-    organization_id: Option<Uuid>,
+    member_id: MemberId,
+    organization_id: Option<OrganizationId>,
     ended: bool,
 ) -> sqlx::Result<Vec<Place>> {
     sqlx::query_as(&format!(
@@ -394,7 +394,7 @@ pub async fn of_member(
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct Person {
     /// Who.
-    pub member_id: Uuid,
+    pub member_id: MemberId,
     /// As what.
     pub role: Role,
     /// What that may do there.
@@ -402,7 +402,7 @@ pub struct Person {
     /// Since when.
     pub joined_at: DateTime<Utc>,
     /// Their contact, which both are sealed for.
-    pub contact_id: Uuid,
+    pub contact_id: ContactId,
     /// The name their identity verification gave; none when none did.
     pub name: Option<Vec<u8>>,
     /// The email.
@@ -421,8 +421,8 @@ pub struct Person {
 /// The store cannot be read.
 pub async fn people(
     reads: &mut PgConnection,
-    organization_id: Uuid,
-    member_id: Option<Uuid>,
+    organization_id: OrganizationId,
+    member_id: Option<MemberId>,
 ) -> sqlx::Result<Vec<Person>> {
     sqlx::query_as(&format!(
         "SELECT m.member_id, m.role, member.duties(m.kind, m.role) AS can, m.joined_at, c.contact_id, c.email, \
@@ -450,8 +450,8 @@ pub async fn people(
 /// The store cannot be read.
 pub async fn representatives(
     reads: &mut PgConnection,
-    organization_id: Uuid,
-) -> sqlx::Result<Vec<Uuid>> {
+    organization_id: OrganizationId,
+) -> sqlx::Result<Vec<MemberId>> {
     sqlx::query_scalar(
         "SELECT m.member_id FROM member.membership m JOIN member.acting_member a USING (member_id) \
          WHERE m.organization_id = $1 AND m.active AND m.role = 'representative' \

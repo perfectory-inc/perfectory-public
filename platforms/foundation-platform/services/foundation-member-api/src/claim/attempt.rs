@@ -3,9 +3,9 @@
 use std::collections::HashSet;
 use std::sync::{Mutex, PoisonError};
 
+use foundation_shared_kernel::MemberId;
 use serde_json::json;
 use sqlx::{PgConnection, PgPool};
-use uuid::Uuid;
 
 use crate::{audit, refusal::Reason, Queries};
 
@@ -17,7 +17,7 @@ impl Queries {
     pub(crate) async fn may_claim(
         &self,
         pool: &PgPool,
-        member_id: Uuid,
+        member_id: MemberId,
     ) -> sqlx::Result<Result<Answering<'_>, Reason>> {
         // shortcut: held in this process, so each copy of the service lets one through; a row in the store is the
         // upgrade once more than a few copies run.
@@ -52,8 +52,8 @@ impl Queries {
 
 /// A member's claim being answered; dropped, their next may be.
 pub struct Answering<'a> {
-    members: &'a Mutex<HashSet<Uuid>>,
-    member_id: Uuid,
+    members: &'a Mutex<HashSet<MemberId>>,
+    member_id: MemberId,
 }
 
 impl Drop for Answering<'_> {
@@ -69,7 +69,7 @@ impl Drop for Answering<'_> {
 ///
 /// # Errors
 /// The store cannot be written.
-pub async fn count(tx: &mut PgConnection, member_id: Uuid, why: &str) -> sqlx::Result<()> {
+pub async fn count(tx: &mut PgConnection, member_id: MemberId, why: &str) -> sqlx::Result<()> {
     sqlx::query("INSERT INTO member.refused_attempt (member_id) VALUES ($1)")
         .bind(member_id)
         .execute(&mut *tx)
