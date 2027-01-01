@@ -42,6 +42,12 @@ const ROADS: Cut = Cut {
     rows_a_block: 256,
 };
 
+/// The regions in force, of what [`named_into`] and [`moved_into`] leave.
+pub(crate) const REGIONS: &str =
+    "SELECT legal_dong_code AS key, name, display_name AS full_name, lat, lon \
+                                  FROM named ANTI JOIN moved ON moved.code = named.legal_dong_code \
+                                  WHERE legal_dong_code IS NOT NULL ORDER BY key";
+
 /// Gives the edition those of the tables that are behind, and says what they came to.
 ///
 /// # Errors
@@ -107,17 +113,11 @@ fn tables<'a>(
         dataset,
         edition: in_service,
         of: of.to_vec(),
-        from: None,
+        from: Vec::new(),
         says: Says::Rows(WHOLE, query.to_owned()),
     };
     vec![
-        table(
-            REGION,
-            &[names, codes],
-            "SELECT legal_dong_code AS key, name, display_name AS full_name, lat, lon \
-             FROM named ANTI JOIN moved ON moved.code = named.legal_dong_code \
-             WHERE legal_dong_code IS NOT NULL ORDER BY key",
-        ),
+        table(REGION, &[names, codes], REGIONS),
         table(
             REGION_MOVE,
             &[codes],
@@ -145,7 +145,7 @@ fn tables<'a>(
             dataset: ROAD_ADDRESS,
             edition: registry,
             of: vec![places, addresses],
-            from: None,
+            from: Vec::new(),
             says: Says::Rows(
                 ROADS,
                 "SELECT printf('%05d', main_no) || road_name AS key, sigungu, sub_no::BIGINT AS sub_no, \
@@ -170,21 +170,10 @@ fn prepare(
     let (complexes, addresses) = (&contract.complexes, &contract.roads.addresses);
     let codes = at(&regions.codes)?;
     if behind(&[REGION, REGION_MOVE]) {
-        connection.execute_batch(&format!(
-            "CREATE TEMP TABLE moved AS \
-               SELECT code, current_code AS now FROM {codes} WHERE current_code IS DISTINCT FROM code;"
-        ))?;
+        moved_into(connection, &codes)?;
     }
     if behind(&[REGION]) {
-        connection.execute_batch(&format!(
-            "CREATE TEMP TABLE named AS {};",
-            source.current_rows_sql(
-                connection,
-                table_contract(&contract.table)?,
-                &["legal_dong_code", "name", "display_name", "lat", "lon"],
-                &format!("kind = '{}'", regions.kind),
-            )?
-        ))?;
+        named_into(connection, source, contract)?;
     }
     if behind(&[REGION_MOVE]) {
         connection.execute_batch(&format!(
@@ -242,6 +231,31 @@ fn prepare(
         )?;
     }
     Ok(())
+}
+
+/// Leaves `moved`: the codes no longer in force, each with the one it became or none, of the code table `codes`.
+pub(crate) fn moved_into(connection: &Connection, codes: &str) -> anyhow::Result<()> {
+    Ok(connection.execute_batch(&format!(
+        "CREATE TEMP TABLE moved AS \
+           SELECT code, current_code AS now FROM {codes} WHERE current_code IS DISTINCT FROM code;"
+    ))?)
+}
+
+/// Leaves `named`: the regions the search names, by every code.
+pub(crate) fn named_into(
+    connection: &Connection,
+    source: &Source<'_>,
+    contract: &IndexContract,
+) -> anyhow::Result<()> {
+    Ok(connection.execute_batch(&format!(
+        "CREATE TEMP TABLE named AS {};",
+        source.current_rows_sql(
+            connection,
+            table_contract(&contract.table)?,
+            &["legal_dong_code", "name", "display_name", "lat", "lon"],
+            &format!("kind = '{}'", contract.regions.kind),
+        )?
+    ))?)
 }
 
 /// Leaves `standing`: the number and the id of every parcel that stands, with the point of its marker or none. Those born

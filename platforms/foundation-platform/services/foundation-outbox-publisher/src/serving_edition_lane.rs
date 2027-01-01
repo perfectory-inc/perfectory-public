@@ -26,9 +26,9 @@ use foundation_publisher_silver::{
 use foundation_serving_files::{
     customer::Service,
     datasets::{
-        COMPLEX, COMPLEX_EDGE, COMPLEX_REGION, FACILITY, FACTORY_POINTS, FACTORY_REGION,
-        HIGHWAY_ACCESS, OTHER_CODE, PARCEL, PARCEL_ID, PARCEL_NUMBER, REGION, REGION_MOVE,
-        ROAD_ADDRESS, STORE,
+        COMPLEX, COMPLEX_DEAL, COMPLEX_EDGE, COMPLEX_REGION, DEAL, DEAL_CELL, DEAL_REGIONS,
+        FACILITY, FACTORY_POINTS, FACTORY_REGION, HIGHWAY_ACCESS, OTHER_CODE, PARCEL, PARCEL_ID,
+        PARCEL_NUMBER, REGION, REGION_MOVE, ROAD_ADDRESS, STORE,
     },
     read::Files,
     write::{Release, Store, Switched, Writer},
@@ -47,7 +47,10 @@ const PREFIX: &str = "FOUNDATION_PLATFORM_SERVING_EDITION";
 /// The datasets whose kept rows are held against what a customer is told of them.
 const ASKED: [&str; 4] = [PARCEL, PARCEL_ID, PARCEL_NUMBER, COMPLEX];
 /// Those no question asks for by itself yet: their rows are held against nothing. No edition is without one of either.
-const UNASKED: [&str; 11] = [
+const UNASKED: [&str; 14] = [
+    DEAL,
+    DEAL_CELL,
+    DEAL_REGIONS,
     REGION,
     REGION_MOVE,
     OTHER_CODE,
@@ -60,6 +63,10 @@ const UNASKED: [&str; 11] = [
     FACTORY_REGION,
     FACTORY_POINTS,
 ];
+
+/// As [`UNASKED`], but the first editions are without it: it is told once the documents of every 시도 name their deals. From
+/// then on the next edition has it too, for it goes on with those of the one in service and none may be of another release.
+const LATER: &str = COMPLEX_DEAL;
 
 /// A run's outcome and what it says of it.
 type Ended = (&'static str, Value);
@@ -182,7 +189,7 @@ async fn switch<S: Store + Clone>(
         table: PLACES_SOURCE.as_str(),
         snapshot: registry,
         datasets: &[&ASKED[..], &UNASKED].concat(),
-        unasked: &UNASKED,
+        unasked: &[&UNASKED[..], &[LATER]].concat(),
         rehearsal,
     };
     let (outcome, found, asked) = match writer.switch(&release, standing, service).await? {

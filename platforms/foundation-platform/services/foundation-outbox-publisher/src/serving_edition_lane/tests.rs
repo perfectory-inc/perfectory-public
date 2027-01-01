@@ -33,9 +33,19 @@ fn answers(lots: u32) -> Answers {
     Answers::of(bodies)
 }
 
-/// Puts the datasets other lanes write of the edition, a row of each.
+/// Puts the datasets other lanes write of the edition and it is never without, a row of each.
 async fn others(lands: &Lands) -> anyhow::Result<()> {
-    for dataset in [&UNASKED[..], &[COMPLEX]].concat() {
+    give(
+        lands,
+        &[&UNASKED[..], &[COMPLEX]].concat(),
+        &Built::default(),
+    )
+    .await
+}
+
+/// Puts a row of each of `datasets`, `built` so.
+async fn give(lands: &Lands, datasets: &[&str], built: &Built) -> anyhow::Result<()> {
+    for dataset in datasets {
         let rows = lands.work.path().join(dataset);
         lands.connection.execute_batch(&format!(
             "COPY (SELECT 'c1' AS key, '{LINE}' AS summary, '{WHOLE}' AS document) TO '{}' (FORMAT parquet)",
@@ -44,10 +54,10 @@ async fn others(lands: &Lands) -> anyhow::Result<()> {
         let writer = lands.writer();
         let held = writer.held(&lands.edition(), dataset).await?;
         let part = Part {
-            section: dataset.to_owned(),
+            section: (*dataset).to_owned(),
             whole: true,
             rows,
-            built: Built::default(),
+            built: built.clone(),
         };
         let cut = Cut {
             group: 0,
@@ -88,8 +98,8 @@ async fn an_edition_comes_into_service_once_all_of_it_is_there() -> anyhow::Resu
     assert_eq!(early, waits("nothing of edition 1 is there"));
     lands.run(&[]).await?;
     let early = look(&lands, &service, false).await?;
-    let missing =
-        "not there of this release: complex, region, region-move, other-code, complex-edge, \
+    let missing = "not there of this release: complex, deal, deal-cell, deal-regions, region, \
+         region-move, other-code, complex-edge, \
                    complex-region, road-address, facility, highway-access, store, factory-region, \
                    factory-points";
     assert_eq!(early, waits(missing));
@@ -107,6 +117,36 @@ async fn an_edition_comes_into_service_once_all_of_it_is_there() -> anyhow::Resu
     let (outcome, summary) = done(look(&lands, &service, false).await?)?;
     assert_eq!((outcome, &summary["found"]), ("unchanged", &Value::Null));
     assert_eq!(summary["asked"]["told"]["parcel/place"], 4, "{summary}");
+    Ok(())
+}
+
+/// The first editions are without the deals inside the complexes. Once one has them, none after it goes without.
+#[tokio::test]
+async fn the_deals_inside_the_complexes_come_later_and_stay() -> anyhow::Result<()> {
+    let (mut lands, service) = (Lands::new(1)?, answers(1));
+    lands.run(&[]).await?;
+    others(&lands).await?;
+    let (outcome, _) = done(look(&lands, &service, false).await?)?;
+    assert_eq!(outcome, "changed");
+
+    let registry = PLACES_SOURCE.as_str();
+    let of = |snapshot: i64| Built {
+        tables: [(registry.to_owned(), snapshot)].into(),
+        ..Built::default()
+    };
+    give(&lands, &[LATER], &of(1)).await?;
+    let pointer = Shelf::pointer(&lands.shelf).await?;
+    assert!(pointer.edition.datasets.contains_key(LATER));
+    lands.tables.insert(registry.to_owned(), 2);
+    lands.run(&[]).await?;
+    let early = look(&lands, &service, false).await?;
+    assert_eq!(
+        early,
+        waits("not there of this release: complex-deal/complex-deal/00")
+    );
+    give(&lands, &[LATER], &of(2)).await?;
+    let (outcome, _) = done(look(&lands, &service, false).await?)?;
+    assert_eq!(outcome, "changed");
     Ok(())
 }
 

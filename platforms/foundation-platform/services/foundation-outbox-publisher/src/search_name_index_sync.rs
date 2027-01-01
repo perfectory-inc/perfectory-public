@@ -1273,6 +1273,6 @@ pub async fn run() -> anyhow::Result<()> {
 }
 
 pub mod complexes;
-mod tables;
+pub mod tables;
 #[cfg(test)]
 mod tests;
