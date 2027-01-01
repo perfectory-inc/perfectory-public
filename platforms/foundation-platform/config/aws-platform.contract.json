@@ -916,7 +916,8 @@
       "gold.parcel_sub_parcel__current", "gold.unit_official_price", "gold.unit_official_price__current", "silver.building_register_exclusive_unit",
       "silver.building_register_exclusive_unit__current", "silver.court_auction_appraisal_report_fetch_attempt",
       "silver.court_auction_appraisal_report_fetch_attempt__current", "silver.court_auction_case_document_fetch_attempt",
-      "silver.court_auction_case_document_fetch_attempt__current", "silver.court_auction_item_detail",
+      "silver.court_auction_case_document_fetch_attempt__current", "silver.court_auction_dividend_property",
+      "silver.court_auction_dividend_property__current", "silver.court_auction_item_detail",
       "silver.court_auction_item_detail__current", "silver.court_auction_sale_specification_fetch_attempt",
       "silver.court_auction_sale_specification_fetch_attempt__current", "silver.unit_official_price", "silver.unit_official_price__current"
     ],
