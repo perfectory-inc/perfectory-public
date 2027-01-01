@@ -8,7 +8,9 @@ use foundation_publisher_core::wkb_polygons::polygons;
 use foundation_publisher_silver::duckdb::{params, Connection};
 use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE};
 
-use super::{table_contract, ComplexCopy};
+use crate::{
+    gold_versions_support::contract as table_contract, search_index_contract::ComplexCopy,
+};
 
 /// The 법정동 of each complex, from its boundary, else its address, the road addresses, its parts and the registered
 /// factories.

@@ -15,9 +15,8 @@ use serde_json::json;
 use tokio::process::{Child, Command};
 
 use crate::{
-    search_name_index_sync::{
-        finished, index_contract, search_key, settings_saying, ENGINE_IMAGE_ENV,
-    },
+    search_index_contract::index_contract,
+    search_name_index_sync::{finished, search_key, settings_saying, ENGINE_IMAGE_ENV},
     search_said_names::SaidNames,
     search_serving_init::search_only_key,
 };

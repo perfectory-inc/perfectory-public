@@ -28,7 +28,7 @@ use serde_json::{json, Value};
 
 use crate::{
     gold_versions_support::contract as table_contract,
-    search_name_index_sync::{
+    search_index_contract::{
         beside_the_last, copy_pin, index_contract, serving_store, NearbyCopy, WORK_ENV,
     },
 };
@@ -318,7 +318,7 @@ impl FacilityFile<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::search_name_index_sync::IndexContract;
+    use crate::search_index_contract::IndexContract;
 
     /// A table of a source file: `(row_key, provider_fields_json, code, ingested_at_utc, row_state)` rows, the code its
     /// PNU and its 법정동.

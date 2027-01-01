@@ -53,6 +53,7 @@ mod industrial_complex_canonical_load;
 mod industrial_complex_gold_pointer_publish;
 mod industrial_complex_gold_profile_export;
 mod search_engine;
+mod search_index_contract;
 mod search_name_index_sync;
 mod search_said_names;
 mod search_serving_init;

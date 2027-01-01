@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 use crate::{
     edition_place::EditionPlace,
     gold_versions_support::contract as table_contract,
-    search_name_index_sync::{
+    search_index_contract::{
         beside_the_last, copy_pin, index_contract, serving_store, IndexContract, WORK_ENV,
     },
 };
