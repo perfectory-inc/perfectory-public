@@ -80,9 +80,18 @@ impl BootstrapMasterAdmin {
             granted_at: now,
             granted_by: staff_id,
         };
-        self.bootstrap_uow
+        if let Err(error) = self
+            .bootstrap_uow
             .create_first_master_admin(&staff, &role_grant)
-            .await?;
+            .await
+        {
+            // Another copy that started beside this one may have made theirs since the look above.
+            return if self.bootstrap_uow.master_admin_exists().await? {
+                Ok(BootstrapMasterAdminOutcome::AlreadyPresent)
+            } else {
+                Err(error)
+            };
+        }
 
         Ok(BootstrapMasterAdminOutcome::Created {
             staff: Box::new(staff),
