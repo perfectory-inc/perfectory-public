@@ -27,23 +27,15 @@ mod hub_register_silver_export;
 /// Every HUB family lane's headerless ZIP to partitioned Silver handoff.
 pub mod hub_family_silver_export;
 
-/// Shared FLOOR producer and native resource contract support.
 pub mod building_register_floor_silver_export;
-
-/// Shared FLOOR producer and native resource contract support.
-pub mod bounded_bytes;
 
 /// An export's JSON Lines written as Parquet of its table by `DuckDB`.
 pub mod json_lines_parquet;
 
-/// Shared FLOOR producer and native resource contract support.
 pub mod building_register_zip_lines;
 
 /// The Bronze zip and the handoff files of the building-register exports.
 pub mod register_handoff;
-
-/// Shared FLOOR producer and native resource contract support.
-pub mod building_register_snapshot;
 
 /// The one definition of a hub.go.kr Bronze file's provider day, month and release.
 pub mod hub_provider_release;
@@ -51,13 +43,6 @@ pub mod hub_provider_release;
 /// How much memory the process may still allocate, from its cgroup and the host.
 pub mod process_memory;
 
-/// Shared FLOOR producer and native resource contract support.
-pub mod building_register_source_role;
-
-/// Shared FLOOR producer and native resource contract support.
-pub mod serving_scratch;
-
-/// Shared FLOOR producer and native resource contract support.
 pub mod lakehouse_engine_contract;
 
 /// Keeps a versioned table's `<table>__current` after the publisher's commit.

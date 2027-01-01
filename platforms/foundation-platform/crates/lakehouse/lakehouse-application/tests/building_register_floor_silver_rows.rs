@@ -1,9 +1,11 @@
 //! Contract tests for building-register floor Silver row normalization.
 
+use std::collections::BTreeSet;
+
 use chrono::{DateTime, Utc};
 use foundation_shared_kernel::pnu::SigunguCrosswalk;
 use lakehouse_application::{
-    build_building_register_floor_silver_handoff, normalize_building_register_floor_silver_rows,
+    building_register_floor_silver_row_to_jsonl, normalize_building_register_floor_silver_rows,
     parse_building_register_floor_source_row_from_hub_bulk_text_line, BuildingRegisterFloorFacts,
     BuildingRegisterFloorSilverRowsInput, BuildingRegisterFloorSourceRow,
 };
@@ -54,12 +56,6 @@ fn normalizes_building_register_floor_rows_into_silver_shape() -> TestResult {
     assert_eq!(row.floor_kind, "basement");
     assert_eq!(row.floor_number, Some(2));
     assert_eq!(row.floor_index, Some(-2));
-    assert_eq!(row.floor_display_ko.as_deref(), Some("지하 2층"));
-    assert_eq!(row.normalization_status, "accepted");
-    assert_eq!(
-        row.normalization_reason,
-        "accepted_basement_generic_label_with_number"
-    );
     assert_eq!(row.source_record_id, "line-42");
     assert_eq!(
         row.source_snapshot_id,
@@ -75,56 +71,60 @@ fn normalizes_building_register_floor_rows_into_silver_shape() -> TestResult {
     Ok(())
 }
 
+/// The name beside the number is kept as written and changes nothing: the land document weighs them.
 #[test]
-fn preserves_proposal_required_rows_in_silver_handoff() -> TestResult {
+fn a_floor_is_what_its_code_and_number_say() -> TestResult {
     let rows =
         normalize_building_register_floor_silver_rows(&BuildingRegisterFloorSilverRowsInput {
-            records: &[
-                floor_row("line-42", "10", "지하", "2", Some("지층")),
-                floor_row("line-43", "10", "지하", "1", Some("1층")),
-            ],
+            records: &[floor_row("line-43", "10", "지하", "1", Some("1층"))],
             source_snapshot_id: "hubgokr-building-register-floor-overview-20260620",
             bronze_object_key:
                 "bronze/source=hubgokr__building_register_floor_overview/OPN209912310000000013.zip",
             valid_from_utc: parse_utc(FIXTURE_VALID_FROM_UTC)?,
             ingested_at_utc: parse_utc(FIXTURE_INGESTED_AT_UTC)?,
         })?;
+    assert_eq!(rows[0].floor_index, Some(-1));
+    assert_eq!(rows[0].floor_label_raw.as_deref(), Some("1층"));
 
-    assert_eq!(rows[0].normalization_status, "accepted");
-    assert_eq!(rows[1].normalization_status, "proposal_required");
-    assert_eq!(rows[1].normalization_reason, "label_kind_mismatch");
-    assert_eq!(rows[1].floor_display_ko, None);
-
-    let handoff = build_building_register_floor_silver_handoff(&rows)?;
-
+    let line: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(&building_register_floor_silver_row_to_jsonl(&rows[0])?)?;
     assert_eq!(
-        handoff.contract_table_name,
-        "silver.building_register_floor"
-    );
-    assert_eq!(
-        handoff.table_columns,
+        line.keys().map(String::as_str).collect::<BTreeSet<_>>(),
         SILVER_BUILDING_REGISTER_FLOORS
             .columns
             .iter()
-            .map(|column| column.name.to_owned())
-            .collect::<Vec<_>>()
+            .map(|column| column.name)
+            // the removal column is the release compare's, never a source row's; nothing writes
+            // the display name any more, and the table drops it in the next deployment
+            .filter(|name| !matches!(*name, "row_state" | "floor_display_ko"))
+            .collect::<BTreeSet<_>>()
     );
-    assert_eq!(handoff.quality_metrics["row_count"], 2);
-    assert_eq!(handoff.quality_metrics["proposal_required_count"], 1);
-    assert_eq!(handoff.source_snapshot_count, 1);
-    assert_eq!(
-        handoff.source_snapshot_ids,
-        vec!["hubgokr-building-register-floor-overview-20260620".to_owned()]
-    );
+    Ok(())
+}
 
-    let lines = handoff.jsonl.lines().collect::<Vec<_>>();
-    assert_eq!(lines.len(), 2);
-    let first: serde_json::Value = serde_json::from_str(lines[0])?;
-    assert_eq!(first["floor_kind"], "basement");
-    assert_eq!(first["floor_display_ko"], "지하 2층");
-    let second: serde_json::Value = serde_json::from_str(lines[1])?;
-    assert_eq!(second["normalization_status"], "proposal_required");
-    assert!(second["floor_display_ko"].is_null());
+/// Two uses of one floor: an occurrence ranked over the whole release wins over the batch's own.
+#[test]
+fn a_ranked_occurrence_names_the_row() -> TestResult {
+    let mut second = floor_row("line-43", "20", "지상", "1", Some("1층"));
+    second.key_occurrence = Some(2);
+    let first = floor_row("line-42", "20", "지상", "1", Some("1층"));
+    let ids = |records: &[BuildingRegisterFloorSourceRow]| -> TestResult<Vec<String>> {
+        Ok(
+            normalize_building_register_floor_silver_rows(&BuildingRegisterFloorSilverRowsInput {
+                records,
+                source_snapshot_id: "synthetic",
+                bronze_object_key: "bronze/source=synthetic/OPN20991231.zip",
+                valid_from_utc: parse_utc(FIXTURE_VALID_FROM_UTC)?,
+                ingested_at_utc: parse_utc(FIXTURE_INGESTED_AT_UTC)?,
+            })?
+            .into_iter()
+            .map(|row| row.floor_row_id)
+            .collect(),
+        )
+    };
+    let together = ids(&[first.clone(), first.clone()])?;
+    assert_eq!(ids(&[first])?, together[..1]);
+    assert_eq!(ids(&[second])?, together[1..]);
     Ok(())
 }
 
@@ -205,7 +205,7 @@ fn parses_hub_bulk_floor_overview_text_line_into_silver_source_row() -> TestResu
 }
 
 #[test]
-fn preserves_hub_bulk_floor_rows_with_missing_floor_type_code_for_review() -> TestResult {
+fn preserves_hub_bulk_floor_rows_with_missing_floor_type_code() -> TestResult {
     let mut fields = vec![""; 35];
     fields[0] = "SYNTHETIC-FLOOR-0001";
     fields[20] = "1";
@@ -232,8 +232,9 @@ fn preserves_hub_bulk_floor_rows_with_missing_floor_type_code_for_review() -> Te
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].pnu, None);
     assert_eq!(rows[0].floor_type_code_raw, "");
-    assert_eq!(rows[0].normalization_status, "proposal_required");
-    assert_eq!(rows[0].normalization_reason, "unknown_floor_type");
+    assert_eq!(rows[0].floor_kind, "unknown");
+    assert_eq!(rows[0].floor_number, Some(1));
+    assert_eq!(rows[0].floor_index, None);
     assert_eq!(rows[0].source_line_number, Some(35));
     Ok(())
 }
@@ -255,6 +256,7 @@ fn floor_row(
         floor_label_raw: floor_label_raw.map(str::to_owned),
         facts: BuildingRegisterFloorFacts::default(),
         source_line_number: Some(fixture_line_number(source_record_id)),
+        key_occurrence: None,
     }
 }
 
@@ -277,6 +279,7 @@ fn floor_source_row(
         floor_label_raw: floor_label_raw.map(str::to_owned),
         facts: BuildingRegisterFloorFacts::default(),
         source_line_number,
+        key_occurrence: None,
     }
 }
 

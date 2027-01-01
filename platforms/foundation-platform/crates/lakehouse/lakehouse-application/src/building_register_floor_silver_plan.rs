@@ -1,49 +1,31 @@
-//! Silver handoff helpers for official building-register floor rows.
+//! Silver rows of the official building-register floor overview (층별개요).
 
+use chrono::{DateTime, Utc};
+use foundation_shared_kernel::pnu::SigunguCrosswalk;
+use serde::Serialize;
+use thiserror::Error;
+
+use crate::building_register_line::{RegisterFloor, RegisterLine, MGM_BLDRGST_PK_INDEX};
 use crate::building_register_row_identity::{
     natural_key_occurrences, natural_row_identity, NaturalKeyRank,
 };
-use std::collections::{BTreeMap, HashMap};
-
-mod columns;
-mod hub_bulk;
-
-use chrono::{DateTime, Utc};
-use foundation_normalization_domain::{
-    building_register_floor_evidence_numbers, building_register_floor_label_is_attic,
-    normalize_building_register_floor, resolve_building_floors, BuildingFloorCounts,
-    FloorRowEvidence, NormalizedBuildingRegisterFloor, RawBuildingRegisterFloor,
-};
-use lakehouse_domain::SILVER_BUILDING_REGISTER_FLOORS;
-use serde::{Deserialize, Serialize};
-use thiserror::Error;
-
 use crate::building_register_unit_area_silver_plan::parse_area_m2;
-use crate::silver_quality::{
-    column_names, increment_metric, record_required_string_quality, required_quality_metrics,
-    validate_lineage_part,
-};
+use crate::silver_quality::validate_lineage_part;
 use crate::silver_row_json::row_to_jsonl;
-use columns::building_register_floor_transport_columns;
-pub use hub_bulk::parse_building_register_floor_source_row_from_hub_bulk_text_line;
 
-/// Input required to normalize building-register floor source rows into Silver rows.
-pub struct BuildingRegisterFloorSilverRowsInput<'a> {
-    /// Parsed provider source rows ordered by the caller.
-    pub records: &'a [BuildingRegisterFloorSourceRow],
-    /// Source-snapshot lineage id for this normalization batch.
-    pub source_snapshot_id: &'a str,
-    /// Bronze object key that carried these source rows.
-    pub bronze_object_key: &'a str,
-    /// UTC timestamp from which these source facts are valid.
-    pub valid_from_utc: DateTime<Utc>,
-    /// UTC timestamp when the rows entered the lakehouse flow.
-    pub ingested_at_utc: DateTime<Utc>,
-}
+/// Column layout of a hub.go.kr 층별개요 (`mart_djy_04`) TXT line (33 columns). Its parcel codes
+/// stand four columns before the other registers': it writes no 대장구분 and 대장종류.
+const LOT_COLUMNS: [usize; 5] = [4, 5, 6, 7, 8];
+const FLOOR_TYPE_CODE_INDEX: usize = 18;
+const FLOOR_TYPE_NAME_INDEX: usize = 19;
+const FLOOR_NUMBER_INDEX: usize = 20;
+const FLOOR_LABEL_INDEX: usize = 21;
+/// Up to 면적제외여부, the last of [`BuildingRegisterFloorFacts`].
+const MIN_FIELD_COUNT: usize = 32;
 
 /// What a provider row says of its floor beside the floor's place: one use of it, with the area.
 /// Each as the source writes it, and absent when it writes nothing.
-#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
 pub struct BuildingRegisterFloorFacts {
     /// Structure code.
     pub structure_code_raw: Option<String>,
@@ -82,8 +64,8 @@ impl BuildingRegisterFloorFacts {
     }
 }
 
-/// Parsed source-side floor fields before deterministic normalization.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+/// One 층별개요 line's fields.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BuildingRegisterFloorSourceRow {
     /// Stable row-level source lineage id.
     pub source_record_id: String,
@@ -91,22 +73,40 @@ pub struct BuildingRegisterFloorSourceRow {
     pub mgm_bldrgst_pk: String,
     /// The land the register's codes name; none for a block parcel and a hub placeholder.
     pub pnu: Option<String>,
-    /// Raw provider floor-kind code.
+    /// Raw 층구분 code.
     pub floor_type_code_raw: String,
-    /// Raw provider floor-kind name.
+    /// Raw 층구분 name.
     pub floor_type_name_raw: String,
-    /// Raw provider floor-number field.
+    /// Raw 층번호.
     pub floor_number_raw: String,
-    /// Raw provider floor label when present in the source dataset.
+    /// The floor's name as the register writes it (층번호명).
     pub floor_label_raw: Option<String>,
     /// The row's use of the floor.
     pub facts: BuildingRegisterFloorFacts,
     /// 1-based source line number inside the Bronze object when available.
     pub source_line_number: Option<u64>,
+    /// Occurrence among the release's rows that share this row's identity, when the caller
+    /// ranked a release larger than one batch ([`floor_key_rank`]); `None` ranks within the
+    /// batch.
+    pub key_occurrence: Option<u32>,
+}
+
+/// Input required to normalize building-register floor source rows into Silver rows.
+pub struct BuildingRegisterFloorSilverRowsInput<'a> {
+    /// Parsed provider source rows ordered by the caller.
+    pub records: &'a [BuildingRegisterFloorSourceRow],
+    /// Source-snapshot lineage id for this normalization batch.
+    pub source_snapshot_id: &'a str,
+    /// Bronze object key that carried these source rows.
+    pub bronze_object_key: &'a str,
+    /// UTC timestamp from which these source facts are valid.
+    pub valid_from_utc: DateTime<Utc>,
+    /// UTC timestamp when the rows entered the lakehouse flow.
+    pub ingested_at_utc: DateTime<Utc>,
 }
 
 /// Silver `silver.building_register_floor` row prepared from one source row.
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct BuildingRegisterFloorSilverRow {
     /// Stable Silver row id: the row's natural key, not its file position.
     pub floor_row_id: String,
@@ -114,31 +114,29 @@ pub struct BuildingRegisterFloorSilverRow {
     pub mgm_bldrgst_pk: String,
     /// The land the register's codes name; none for a block parcel and a hub placeholder.
     pub pnu: Option<String>,
-    /// Raw provider floor-kind code.
+    /// Raw 층구분 code.
     pub floor_type_code_raw: String,
-    /// Raw provider floor-kind name.
+    /// Raw 층구분 name.
     pub floor_type_name_raw: String,
-    /// Raw provider floor-number field.
+    /// Raw 층번호.
     pub floor_number_raw: String,
-    /// Raw provider floor label when present in the source dataset.
+    /// The floor's name as the register writes it (층번호명).
     pub floor_label_raw: Option<String>,
     /// The row's use of the floor.
     #[serde(flatten)]
     pub facts: BuildingRegisterFloorFacts,
     /// `area_m2_raw` as a number; none when it is not one.
     pub area_m2: Option<f64>,
-    /// Canonical floor-kind wire value.
+    /// Canonical floor kind wire value.
     pub floor_kind: String,
-    /// Canonical floor number when deterministic normalization accepted one.
+    /// 층번호 as a number; none where the register writes none.
     pub floor_number: Option<u16>,
     /// Signed floor position: above-ground positive, basement negative.
     pub floor_index: Option<i16>,
-    /// Korean display label derived from deterministic rules.
-    pub floor_display_ko: Option<String>,
-    /// Normalization status wire value.
-    pub normalization_status: String,
-    /// Normalization reason wire value.
-    pub normalization_reason: String,
+    /// `accepted`, as is its reason: the table requires both until the next deployment drops them.
+    pub normalization_status: &'static str,
+    /// As `normalization_status`.
+    pub normalization_reason: &'static str,
     /// Stable row-level source lineage id.
     pub source_record_id: String,
     /// Source-snapshot lineage id.
@@ -157,30 +155,6 @@ pub struct BuildingRegisterFloorSilverRow {
     pub ingested_at_utc: DateTime<Utc>,
 }
 
-/// Writer-neutral JSONL handoff for `silver.building_register_floor`.
-///
-/// This is transient transport for writers and tests. The canonical lakehouse table storage remains
-/// the `LakehouseTableContract` physical format, currently `Parquet`.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct BuildingRegisterFloorSilverHandoff {
-    /// Static lakehouse contract table name.
-    pub contract_table_name: &'static str,
-    /// Target table columns in static contract order.
-    pub table_columns: Vec<String>,
-    /// JSONL transport columns in stable writer input order.
-    pub transport_columns: Vec<String>,
-    /// Newline-delimited JSON records for a downstream writer, not final lakehouse storage.
-    pub jsonl: String,
-    /// Quality metrics, keyed by name.
-    pub quality_metrics: BTreeMap<String, u64>,
-    /// Number of distinct source snapshots represented by the handoff.
-    pub source_snapshot_count: u64,
-    /// Distinct source snapshot ids represented by the handoff.
-    pub source_snapshot_ids: Vec<String>,
-    /// Whether `source_snapshot_ids` was truncated by this builder.
-    pub source_snapshot_truncated: bool,
-}
-
 /// Error returned while normalizing building-register floors into Silver rows.
 #[derive(Clone, Debug, Eq, Error, PartialEq)]
 pub enum BuildingRegisterFloorSilverPlanError {
@@ -189,89 +163,43 @@ pub enum BuildingRegisterFloorSilverPlanError {
     InvalidInput(String),
 }
 
-/// Normalizes building-register floor source rows into Silver rows.
+/// Parses one hub.go.kr 층별개요 TXT line.
 ///
 /// # Errors
-/// Returns `BuildingRegisterFloorSilverPlanError` when required lineage or source identity is
-/// empty.
-pub fn normalize_building_register_floor_silver_rows(
-    input: &BuildingRegisterFloorSilverRowsInput<'_>,
-) -> Result<Vec<BuildingRegisterFloorSilverRow>, BuildingRegisterFloorSilverPlanError> {
-    normalize_building_register_floor_silver_rows_with_title_counts(input, &HashMap::new())
-}
+/// Returns `BuildingRegisterFloorSilverPlanError` when lineage is invalid, the line has fewer
+/// fields than the official floor columns require, its management key is empty, or a parcel code
+/// is malformed.
+pub fn parse_building_register_floor_source_row_from_hub_bulk_text_line(
+    sigungu_crosswalk: &SigunguCrosswalk,
+    line: &str,
+    bronze_object_key: &str,
+    one_based_line_number: u64,
+) -> Result<BuildingRegisterFloorSourceRow, BuildingRegisterFloorSilverPlanError> {
+    let fields = RegisterLine::read(
+        "building-register floor",
+        MIN_FIELD_COUNT,
+        LOT_COLUMNS,
+        line,
+        bronze_object_key,
+        one_based_line_number,
+    )
+    .map_err(BuildingRegisterFloorSilverPlanError::InvalidInput)?;
+    let written = |column: usize| Some(fields.text(column)).filter(|text| !text.is_empty());
 
-/// Normalizes building-register floor source rows into Silver rows, using
-/// 표제부 (building-title) floor counts as the third witness for building-level
-/// contradiction resolution.
-///
-/// `title_floor_counts` maps `mgm_bldrgst_pk` to the 지상층수 / 지하층수 counts.
-/// Buildings absent from the map fall back to the two internal witnesses only
-/// (identical to [`normalize_building_register_floor_silver_rows`]).
-///
-/// # Errors
-/// Returns `BuildingRegisterFloorSilverPlanError` when required lineage or source identity is
-/// empty.
-pub fn normalize_building_register_floor_silver_rows_with_title_counts<
-    S: std::hash::BuildHasher,
->(
-    input: &BuildingRegisterFloorSilverRowsInput<'_>,
-    title_floor_counts: &HashMap<String, BuildingFloorCounts, S>,
-) -> Result<Vec<BuildingRegisterFloorSilverRow>, BuildingRegisterFloorSilverPlanError> {
-    validate_lineage_part("source_snapshot_id", input.source_snapshot_id)
-        .map_err(BuildingRegisterFloorSilverPlanError::InvalidInput)?;
-    validate_lineage_part("bronze_object_key", input.bronze_object_key)
-        .map_err(BuildingRegisterFloorSilverPlanError::InvalidInput)?;
-
-    // Pass 1: per-row deterministic normalization plus the two witness numbers.
-    let mut normalized: Vec<NormalizedBuildingRegisterFloor> =
-        Vec::with_capacity(input.records.len());
-    let mut evidence: Vec<FloorRowEvidence> = Vec::with_capacity(input.records.len());
-    for record in input.records {
-        validate_lineage_part("source_record_id", &record.source_record_id)
-            .map_err(BuildingRegisterFloorSilverPlanError::InvalidInput)?;
-        validate_lineage_part("mgm_bldrgst_pk", &record.mgm_bldrgst_pk)
-            .map_err(BuildingRegisterFloorSilverPlanError::InvalidInput)?;
-        let raw = raw_floor(record);
-        let per_row = normalize_building_register_floor(raw);
-        let (provider_number, label_number) = building_register_floor_evidence_numbers(raw);
-        evidence.push(FloorRowEvidence {
-            provider_number,
-            label_number,
-            attic_candidate: building_register_floor_label_is_attic(raw.floor_label),
-            per_row: per_row.clone(),
-        });
-        normalized.push(per_row);
-    }
-
-    // Pass 2: building-level contradiction resolution, one building (동) in isolation
-    // so a witness majority never leaks across buildings. Records may interleave
-    // buildings, so group by management key rather than assuming contiguity.
-    let mut group_indices: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
-    for (index, record) in input.records.iter().enumerate() {
-        group_indices
-            .entry(record.mgm_bldrgst_pk.as_str())
-            .or_default()
-            .push(index);
-    }
-    for (pk, indices) in &group_indices {
-        let counts = title_floor_counts.get(*pk).copied().unwrap_or_default();
-        let group: Vec<FloorRowEvidence> = indices.iter().map(|&i| evidence[i].clone()).collect();
-        let resolved = resolve_building_floors(&group, counts);
-        for (local, &global) in indices.iter().enumerate() {
-            normalized[global] = resolved[local].clone();
-        }
-    }
-
-    // Pass 3: build Silver rows from the (possibly resolved) results, each named by its natural
-    // key. The batch must hold every row of a building, as the hub export's groups do.
-    let occurrences = floor_key_occurrences(input.records)?;
-    Ok(input
-        .records
-        .iter()
-        .zip(normalized.iter())
-        .zip(occurrences)
-        .map(|((record, per_row), occurrence)| build_silver_row(record, per_row, occurrence, input))
-        .collect())
+    Ok(BuildingRegisterFloorSourceRow {
+        source_record_id: bronze_object_key.to_owned(),
+        mgm_bldrgst_pk: fields.text(MGM_BLDRGST_PK_INDEX),
+        pnu: fields
+            .pnu(sigungu_crosswalk)
+            .map_err(BuildingRegisterFloorSilverPlanError::InvalidInput)?,
+        floor_type_code_raw: fields.text(FLOOR_TYPE_CODE_INDEX),
+        floor_type_name_raw: fields.text(FLOOR_TYPE_NAME_INDEX),
+        floor_number_raw: fields.text(FLOOR_NUMBER_INDEX),
+        floor_label_raw: written(FLOOR_LABEL_INDEX),
+        facts: BuildingRegisterFloorFacts::read(written),
+        source_line_number: Some(one_based_line_number),
+        key_occurrence: None,
+    })
 }
 
 /// The provider's 층별개요 rows have no row key: a floor (`mgm_bldrgst_pk`, 층구분, 층번호) holds
@@ -285,89 +213,67 @@ const fn floor_identity(record: &BuildingRegisterFloorSourceRow) -> [&str; 3] {
     ]
 }
 
-fn floor_key_occurrences(
-    records: &[BuildingRegisterFloorSourceRow],
-) -> Result<Vec<u32>, BuildingRegisterFloorSilverPlanError> {
-    let ranks = records
-        .iter()
-        .enumerate()
-        .map(|(index, record)| {
-            let index = u32::try_from(index).map_err(|_| {
-                BuildingRegisterFloorSilverPlanError::InvalidInput(
-                    "floor batch exceeds u32 rows".to_owned(),
-                )
-            })?;
-            let facts = &record.facts;
-            Ok(NaturalKeyRank::new(
-                &floor_identity(record),
-                &[
-                    record.floor_type_name_raw.as_str(),
-                    record.floor_label_raw.as_deref().unwrap_or(""),
-                    facts.usage_code_raw.as_deref().unwrap_or(""),
-                    facts.usage_detail_raw.as_deref().unwrap_or(""),
-                    facts.area_m2_raw.as_deref().unwrap_or(""),
-                ],
-                index,
-            ))
-        })
-        .collect::<Result<Vec<_>, BuildingRegisterFloorSilverPlanError>>()?;
-    Ok(natural_key_occurrences(ranks))
+/// The rank entry of one 층별개요 row, for a caller that ranks a whole release before normalizing
+/// it row by row; feed the entries to
+/// [`natural_key_occurrences`](crate::building_register_row_identity::natural_key_occurrences)
+/// and set each row's `key_occurrence`.
+#[must_use]
+pub fn floor_key_rank(record: &BuildingRegisterFloorSourceRow, index: u32) -> NaturalKeyRank {
+    let facts = &record.facts;
+    NaturalKeyRank::new(
+        &floor_identity(record),
+        &[
+            record.floor_type_name_raw.as_str(),
+            record.floor_label_raw.as_deref().unwrap_or(""),
+            facts.usage_code_raw.as_deref().unwrap_or(""),
+            facts.usage_detail_raw.as_deref().unwrap_or(""),
+            facts.area_m2_raw.as_deref().unwrap_or(""),
+        ],
+        index,
+    )
 }
 
-fn raw_floor(record: &BuildingRegisterFloorSourceRow) -> RawBuildingRegisterFloor<'_> {
-    RawBuildingRegisterFloor {
-        floor_type_code: &record.floor_type_code_raw,
-        floor_type_name: &record.floor_type_name_raw,
-        floor_number: &record.floor_number_raw,
-        floor_label: record.floor_label_raw.as_deref(),
-    }
-}
-
-/// Builds a writer-neutral JSONL handoff from Silver building-register floor rows.
+/// Normalizes building-register floor source rows into Silver rows.
 ///
 /// # Errors
-/// Returns `BuildingRegisterFloorSilverPlanError` when a row has invalid required fields or JSON
-/// serialization fails.
-pub fn build_building_register_floor_silver_handoff(
-    rows: &[BuildingRegisterFloorSilverRow],
-) -> Result<BuildingRegisterFloorSilverHandoff, BuildingRegisterFloorSilverPlanError> {
-    let mut quality_metrics = required_quality_metrics(&SILVER_BUILDING_REGISTER_FLOORS);
-    quality_metrics.insert("row_count".to_owned(), rows.len() as u64);
-    quality_metrics.insert("proposal_required_count".to_owned(), 0);
-
-    let mut jsonl = String::new();
-    let mut source_snapshot_ids = Vec::<String>::new();
-
-    for row in rows {
-        validate_handoff_row(row, &mut quality_metrics);
-        if !source_snapshot_ids.contains(&row.source_snapshot_id) {
-            source_snapshot_ids.push(row.source_snapshot_id.clone());
-        }
-        jsonl.push_str(
-            &row_to_jsonl(row).map_err(BuildingRegisterFloorSilverPlanError::InvalidInput)?,
-        );
-        jsonl.push('\n');
+/// Returns `BuildingRegisterFloorSilverPlanError` when required lineage or source identity is
+/// empty.
+pub fn normalize_building_register_floor_silver_rows(
+    input: &BuildingRegisterFloorSilverRowsInput<'_>,
+) -> Result<Vec<BuildingRegisterFloorSilverRow>, BuildingRegisterFloorSilverPlanError> {
+    let lineage = |label, value: &str| {
+        validate_lineage_part(label, value)
+            .map_err(BuildingRegisterFloorSilverPlanError::InvalidInput)
+    };
+    lineage("source_snapshot_id", input.source_snapshot_id)?;
+    lineage("bronze_object_key", input.bronze_object_key)?;
+    let mut ranks = Vec::with_capacity(input.records.len());
+    for (index, record) in input.records.iter().enumerate() {
+        lineage("source_record_id", &record.source_record_id)?;
+        lineage("mgm_bldrgst_pk", &record.mgm_bldrgst_pk)?;
+        let index = u32::try_from(index).map_err(|_| {
+            BuildingRegisterFloorSilverPlanError::InvalidInput(
+                "floor batch exceeds u32 rows".to_owned(),
+            )
+        })?;
+        ranks.push(floor_key_rank(record, index));
     }
-
-    source_snapshot_ids.sort();
-    Ok(BuildingRegisterFloorSilverHandoff {
-        contract_table_name: SILVER_BUILDING_REGISTER_FLOORS.table_name.as_str(),
-        table_columns: column_names(&SILVER_BUILDING_REGISTER_FLOORS),
-        transport_columns: building_register_floor_transport_columns(),
-        jsonl,
-        quality_metrics,
-        source_snapshot_count: source_snapshot_ids.len() as u64,
-        source_snapshot_ids,
-        source_snapshot_truncated: false,
-    })
+    Ok(input
+        .records
+        .iter()
+        .zip(natural_key_occurrences(ranks))
+        .map(|(record, occurrence)| {
+            build_silver_row(record, record.key_occurrence.unwrap_or(occurrence), input)
+        })
+        .collect())
 }
 
 fn build_silver_row(
     record: &BuildingRegisterFloorSourceRow,
-    normalized: &NormalizedBuildingRegisterFloor,
     occurrence: u32,
     input: &BuildingRegisterFloorSilverRowsInput<'_>,
 ) -> BuildingRegisterFloorSilverRow {
+    let floor = RegisterFloor::read(&record.floor_type_code_raw, &record.floor_number_raw);
     BuildingRegisterFloorSilverRow {
         floor_row_id: natural_row_identity(
             "building-register-floor",
@@ -382,12 +288,11 @@ fn build_silver_row(
         floor_label_raw: record.floor_label_raw.clone(),
         area_m2: record.facts.area_m2_raw.as_deref().and_then(parse_area_m2),
         facts: record.facts.clone(),
-        floor_kind: normalized.kind.wire_name().to_owned(),
-        floor_number: normalized.floor_number,
-        floor_index: normalized.floor_index,
-        floor_display_ko: normalized.display_ko.clone(),
-        normalization_status: normalized.status.wire_name().to_owned(),
-        normalization_reason: normalized.reason.wire_name().to_owned(),
+        floor_kind: floor.kind.to_owned(),
+        floor_number: floor.number,
+        floor_index: floor.index,
+        normalization_status: "accepted",
+        normalization_reason: "accepted",
         source_record_id: record.source_record_id.clone(),
         source_snapshot_id: input.source_snapshot_id.to_owned(),
         bronze_object_key: input.bronze_object_key.to_owned(),
@@ -398,32 +303,12 @@ fn build_silver_row(
     }
 }
 
-fn validate_handoff_row(
+/// Serializes a Silver floor row to one compact JSON line.
+///
+/// # Errors
+/// Returns `BuildingRegisterFloorSilverPlanError` when JSON serialization fails.
+pub fn building_register_floor_silver_row_to_jsonl(
     row: &BuildingRegisterFloorSilverRow,
-    quality_metrics: &mut BTreeMap<String, u64>,
-) {
-    record_required_string_quality("floor_row_id", &row.floor_row_id, quality_metrics);
-    record_required_string_quality("mgm_bldrgst_pk", &row.mgm_bldrgst_pk, quality_metrics);
-    record_required_string_quality("floor_kind", &row.floor_kind, quality_metrics);
-    record_required_string_quality(
-        "normalization_status",
-        &row.normalization_status,
-        quality_metrics,
-    );
-    record_required_string_quality(
-        "normalization_reason",
-        &row.normalization_reason,
-        quality_metrics,
-    );
-    record_required_string_quality("source_record_id", &row.source_record_id, quality_metrics);
-    record_required_string_quality(
-        "source_snapshot_id",
-        &row.source_snapshot_id,
-        quality_metrics,
-    );
-    record_required_string_quality("bronze_object_key", &row.bronze_object_key, quality_metrics);
-
-    if row.normalization_status == "proposal_required" {
-        increment_metric(quality_metrics, "proposal_required_count");
-    }
+) -> Result<String, BuildingRegisterFloorSilverPlanError> {
+    row_to_jsonl(row).map_err(BuildingRegisterFloorSilverPlanError::InvalidInput)
 }

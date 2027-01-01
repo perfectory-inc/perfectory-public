@@ -46,11 +46,13 @@ floor_lists AS (
         'floor_kind': floor_kind,
         'floor_number': floor_number,
         'floor_index': floor_index,
-        'floor_display_ko': floor_display_ko,
+        'floor_label': floor_label,
+        'floor_name': floor_name,
         'usage_name': nullif(trim(usage_name_raw), ''),
         'area_m2': CASE WHEN area_m2 > 0 THEN area_m2 END
       } ORDER BY floor_kind = 'rooftop', floor_index NULLS LAST, floor_number NULLS LAST, area_m2 DESC NULLS LAST)
-    END AS floors
+    END AS floors,
+    list(CASE WHEN is_disputed THEN 'buildings.floors.floor_number' END) AS disagrees
   FROM floors
   GROUP BY place_id, register_pk
 ),
@@ -96,6 +98,7 @@ building_lists AS (
       floors := coalesce(floors, []),
       unit_count := coalesce(unit_count, 0)
     ) ORDER BY register_pk) AS buildings,
+    flatten(list(floor_lists.disagrees)) AS disagrees,
     flatten(list(sewage_lists.unread)) AS unread
   FROM cards
   LEFT JOIN floor_lists USING (place_id, register_pk)
@@ -167,6 +170,7 @@ SELECT
   site,
   coalesce(buildings, []) AS buildings,
   coalesce(loose.unit_count, 0) AS unlinked_unit_count,
+  building_lists.disagrees,
   list_concat(building_lists.unread, site_unread.unread) AS unread
 FROM building_lists
 FULL JOIN (FROM homes WHERE register_pk IS NULL) AS loose USING (place_id)

@@ -4,13 +4,10 @@ use crate::building_register_row_identity::{
     natural_key_occurrences, natural_row_identity, NaturalKeyRank,
 };
 
-use foundation_normalization_domain::{
-    normalize_building_register_unit, NormalizedBuildingRegisterUnit, RawBuildingRegisterFloor,
-    RawBuildingRegisterUnit,
-};
-
 use crate::building_register_basis::{BuildingRegisterBasisIndex, BuildingRegisterUnitParent};
-use crate::building_register_line::{RegisterLine, LOT_COLUMNS, MGM_BLDRGST_PK_INDEX};
+use crate::building_register_line::{
+    RegisterFloor, RegisterLine, LOT_COLUMNS, MGM_BLDRGST_PK_INDEX,
+};
 use crate::building_register_title::BuildingTitleKeyIndex;
 use crate::silver_row_json::row_to_jsonl;
 use chrono::{DateTime, Utc};
@@ -83,27 +80,18 @@ pub struct BuildingRegisterUnitSilverRow {
     /// Register-internal parcel key (hub-native composition; **not** a PNU).
     /// Total for every row — the register's own join/scope key.
     pub register_parcel_key: String,
-    /// 동 join text (매칭 키; empty → null).
-    pub dong_join_name: Option<String>,
     /// Raw 동명칭.
     pub dong_name_raw: String,
-    /// Raw 호명칭.
+    /// Raw 호명칭, which is the unit's name: nothing here reads a number out of it.
     pub unit_name_raw: String,
-    /// Extracted unit number (호번호).
+    /// Always null: the number once read out of the name is gone, and the table's sort order
+    /// keeps its column.
     pub unit_number: Option<u32>,
-    /// Explicit non-numeric unit label, when deterministically safe.
-    pub unit_label_ko: Option<String>,
-    /// Whitespace-compacted raw 호명 — collision-free matching designation
-    /// (`D07-01호`, `아파트501`). Derived from `unit_name_raw`; null when empty.
-    pub unit_designation: Option<String>,
-    /// Conservative normalized designation — the cross-registry
-    /// matching form; null when the raw name normalizes to nothing.
-    pub unit_designation_normalized: Option<String>,
     /// Canonical floor kind wire value.
     pub floor_kind: String,
     /// Signed floor position: above-ground positive, basement negative.
     pub floor_index: Option<i16>,
-    /// Canonical floor number when accepted.
+    /// 층번호 as a number; none where the register writes none.
     pub floor_number: Option<u16>,
     /// 표제부 management key of the building this 호 belongs to, when linked.
     pub building_mgm_bldrgst_pk: Option<String>,
@@ -122,10 +110,10 @@ pub struct BuildingRegisterUnitSilverRow {
     /// Unit count (호수) on the linked building's title card; `0` = no units,
     /// but the card is sometimes unfilled — evidence, not gospel.
     pub building_title_unit_count: Option<u32>,
-    /// Normalization status wire value.
-    pub normalization_status: String,
-    /// Normalization reason wire value.
-    pub normalization_reason: String,
+    /// `accepted`, as is its reason: the table requires both until the next deployment drops them.
+    pub normalization_status: &'static str,
+    /// As `normalization_status`.
+    pub normalization_reason: &'static str,
     /// Always null: the staff override that filled it is gone, the table's column is not.
     pub normalization_application_id: Option<String>,
     /// Stable row-level source lineage id.
@@ -298,16 +286,7 @@ fn build_silver_row(
     occurrence: u32,
     input: &BuildingRegisterUnitSilverRowsInput<'_>,
 ) -> Result<BuildingRegisterUnitSilverRow, BuildingRegisterUnitSilverPlanError> {
-    let normalized = normalize_building_register_unit(RawBuildingRegisterUnit {
-        dong_name: &record.dong_name_raw,
-        unit_name: &record.unit_name_raw,
-        floor: RawBuildingRegisterFloor {
-            floor_type_code: &record.floor_type_code_raw,
-            floor_type_name: &record.floor_type_name_raw,
-            floor_number: &record.floor_number_raw,
-            floor_label: None,
-        },
-    });
+    let floor = RegisterFloor::read(&record.floor_type_code_raw, &record.floor_number_raw);
     let row = BuildingRegisterUnitSilverRow {
         // Named by the unit's key, never its file line: a monthly file moves every line.
         unit_row_id: natural_row_identity(
@@ -318,16 +297,12 @@ fn build_silver_row(
         mgm_bldrgst_pk: record.mgm_bldrgst_pk.clone(),
         pnu: record.pnu.clone(),
         register_parcel_key: record.register_parcel_key.clone(),
-        dong_join_name: normalized.dong_join_name.clone(),
         dong_name_raw: record.dong_name_raw.clone(),
         unit_name_raw: record.unit_name_raw.clone(),
-        unit_number: normalized.unit_number,
-        unit_label_ko: normalized.unit_label_ko.clone(),
-        unit_designation: normalized.unit_designation.clone(),
-        unit_designation_normalized: normalized.unit_designation_normalized.clone(),
-        floor_kind: normalized.floor.kind.wire_name().to_owned(),
-        floor_index: normalized.floor.floor_index,
-        floor_number: normalized.floor.floor_number,
+        unit_number: None,
+        floor_kind: floor.kind.to_owned(),
+        floor_index: floor.index,
+        floor_number: floor.number,
         building_mgm_bldrgst_pk: None,
         building_link_method: "unresolved".to_owned(),
         building_link_source_record_id: None,
@@ -335,8 +310,8 @@ fn build_silver_row(
         building_link_reason: Some("source_parent_key_required".to_owned()),
         building_main_or_annex: None,
         building_title_unit_count: None,
-        normalization_status: normalized.status.wire_name().to_owned(),
-        normalization_reason: unit_reason_wire(&normalized),
+        normalization_status: "accepted",
+        normalization_reason: "accepted",
         normalization_application_id: None,
         source_record_id: record.source_record_id.clone(),
         source_snapshot_id: input.source_snapshot_id.to_owned(),
@@ -370,10 +345,6 @@ pub(crate) fn validate_pnu_block_invariant(
     Err(BuildingRegisterUnitSilverPlanError::InvalidInput(format!(
         "pnu/block invariant violated: pnu={pnu:?}, register_parcel_key={register_parcel_key}"
     )))
-}
-
-fn unit_reason_wire(normalized: &NormalizedBuildingRegisterUnit) -> String {
-    normalized.reason.wire_name().to_owned()
 }
 
 /// Serializes a Silver unit row to one compact JSON line.
@@ -453,11 +424,9 @@ mod tests {
         assert_eq!(row.pnu.as_deref(), Some("9999900401100890004"));
         // 내부 조인 키는 허브 조립 그대로 (PNU 아님).
         assert_eq!(row.register_parcel_key, "9999900401000890004");
-        assert_eq!(row.dong_join_name.as_deref(), Some("102동"));
-        assert_eq!(row.unit_number, Some(624));
+        assert_eq!(row.unit_name_raw, "624호");
         assert_eq!(row.floor_kind, "above_ground");
         assert_eq!(row.floor_index, Some(6));
-        assert_eq!(row.normalization_status, "accepted");
         Ok(())
     }
 
@@ -508,8 +477,18 @@ mod tests {
             .columns
             .iter()
             .map(|column| column.name)
-            // the removal column is the release compare's, never a source row's
-            .filter(|name| *name != "row_state")
+            // the removal column is the release compare's, never a source row's; the others
+            // nothing writes any more, and the table drops them in the next deployment
+            .filter(|name| {
+                ![
+                    "row_state",
+                    "dong_join_name",
+                    "unit_label_ko",
+                    "unit_designation",
+                    "unit_designation_normalized",
+                ]
+                .contains(name)
+            })
             .collect::<std::collections::BTreeSet<_>>();
         assert_eq!(
             record
@@ -584,20 +563,8 @@ mod tests {
     #[test]
     fn basement_unit_gets_negative_floor() -> Result<(), Box<dyn std::error::Error>> {
         let row = normalize_one(&line("", "7호", "10", "지하", "1"))?;
-        assert_eq!(row.unit_number, Some(7));
         assert_eq!(row.floor_kind, "basement");
         assert_eq!(row.floor_index, Some(-1));
-        assert_eq!(row.dong_join_name, None);
-        Ok(())
-    }
-
-    #[test]
-    fn preserves_non_numeric_unit_label_in_silver_row() -> Result<(), Box<dyn std::error::Error>> {
-        let row = normalize_one(&line("", "가호", "20", "above", "1"))?;
-        assert_eq!(row.unit_number, None);
-        assert_eq!(row.unit_label_ko.as_deref(), Some("가호"));
-        assert_eq!(row.normalization_status, "accepted");
-        assert_eq!(row.normalization_reason, "accepted_unit_label");
         Ok(())
     }
 
@@ -671,21 +638,6 @@ mod tests {
     }
 
     #[test]
-    fn carries_unit_designation_in_silver_row() -> Result<(), Box<dyn std::error::Error>> {
-        let row = normalize_one(&line("", "D07-01 호", "20", "above", "1"))?;
-        assert_eq!(row.unit_designation.as_deref(), Some("D07-01호"));
-        let jsonl = building_register_unit_silver_row_to_jsonl(&row)?;
-        assert!(
-            jsonl.contains("\"unit_designation\":\"D07-01호\""),
-            "{jsonl}"
-        );
-
-        let empty = normalize_one(&line("", "", "20", "above", "1"))?;
-        assert_eq!(empty.unit_designation, None);
-        Ok(())
-    }
-
-    #[test]
     fn unresolved_building_links_preserve_silver_rows_and_source_lineage(
     ) -> Result<(), Box<dyn std::error::Error>> {
         use crate::building_register_title::BuildingTitleLinkEntry;
@@ -751,7 +703,6 @@ mod tests {
                 assert_eq!(row.building_main_or_annex, None);
                 assert_eq!(row.building_title_unit_count, None);
                 assert_eq!(row.normalization_application_id, None);
-                assert_eq!(row.normalization_status, "accepted");
                 assert!(row.unit_row_id.starts_with("building-register-unit:nk1:"));
                 assert_eq!(row.source_record_id, record.source_record_id);
                 assert_eq!(row.mgm_bldrgst_pk, record.mgm_bldrgst_pk);
@@ -764,7 +715,6 @@ mod tests {
                 assert_eq!(row.bronze_object_key, bronze_key);
                 assert_eq!(row.valid_from_utc, valid_from_utc);
                 assert_eq!(row.ingested_at_utc, ingested_at_utc);
-                assert_eq!(row.unit_number, Some(624));
                 assert_eq!(row.floor_index, Some(6));
                 let json: JsonValue = serde_json::from_str(&row_to_jsonl(row)?)?;
                 assert_eq!(json["building_mgm_bldrgst_pk"], JsonValue::Null);
@@ -829,19 +779,8 @@ mod tests {
                 );
                 assert_eq!(row.pnu.is_none(), land_kind == "2");
                 assert_eq!(row.register_parcel_key, record.register_parcel_key);
-                assert_eq!(row.normalization_status, "accepted");
             }
         }
-        Ok(())
-    }
-
-    #[test]
-    fn numberless_unit_name_is_a_proposal() -> Result<(), Box<dyn std::error::Error>> {
-        let row = normalize_one(&line("A", ".", "20", "above", "1"))?;
-        assert_eq!(row.unit_number, None);
-        assert_eq!(row.unit_label_ko, None);
-        assert_eq!(row.normalization_status, "proposal_required");
-        assert_eq!(row.normalization_reason, "no_unit_number");
         Ok(())
     }
 }

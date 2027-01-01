@@ -1,15 +1,8 @@
-//! hub.go.kr 표제부 (building-register main) title floor-count parsing.
-//!
-//! The 표제부 register carries one row per building (동) with the authoritative
-//! 지상층수 / 지하층수 counts. These counts are the independent third witness used
-//! by [`foundation_normalization_domain::resolve_building_floors`] to break num-vs-label ties that
-//! the floor rows alone cannot settle.
+//! hub.go.kr 표제부 (building-register main) titles a unit's building is looked up in.
 
 use std::collections::HashMap;
 
-use foundation_normalization_domain::BuildingFloorCounts;
-
-/// Provider management key column (shared with 층별개요 for the 동-level join).
+/// Provider management key column.
 const MGM_BLDRGST_PK_INDEX: usize = 0;
 /// 주부속구분명 column (`주건축물` / `부속건축물`).
 const MAIN_ANNEX_KIND_INDEX: usize = 24;
@@ -17,49 +10,8 @@ const MAIN_ANNEX_KIND_INDEX: usize = 24;
 /// The card can be unfilled (`0`) or stale, so consumers must treat it as
 /// supporting evidence rather than an authoritative unit count.
 const TITLE_UNIT_COUNT_INDEX: usize = 40;
-/// 지상층수 column (above-ground floor count, excludes 옥탑).
-const GROUND_FLOOR_COUNT_INDEX: usize = 43;
-/// 지하층수 column (basement floor count).
-const BASEMENT_FLOOR_COUNT_INDEX: usize = 44;
-const MIN_FIELD_COUNT: usize = BASEMENT_FLOOR_COUNT_INDEX + 1;
 /// PK and register kind are the minimum identity fields.
 const MIN_LINK_FIELD_COUNT: usize = 4;
-
-/// Parses one hub.go.kr 표제부 (`mart_djy_03`) TXT line into the building management
-/// key and its title floor counts.
-///
-/// The provider file is UTF-8 pipe-delimited text with no header. Returns `None`
-/// when the line is too short or the management key is empty. Each count is
-/// best-effort: an empty, non-numeric, or zero count becomes `None` so it never
-/// forces a spurious match in downstream resolution.
-#[must_use]
-pub fn parse_building_title_floor_counts_from_hub_bulk_text_line(
-    line: &str,
-) -> Option<(String, BuildingFloorCounts)> {
-    let fields = line.split('|').collect::<Vec<_>>();
-    if fields.len() < MIN_FIELD_COUNT {
-        return None;
-    }
-    let mgm_bldrgst_pk = fields[MGM_BLDRGST_PK_INDEX].trim();
-    if mgm_bldrgst_pk.is_empty() {
-        return None;
-    }
-    let counts = BuildingFloorCounts {
-        above_ground: parse_positive_count(fields[GROUND_FLOOR_COUNT_INDEX]),
-        below_ground: parse_positive_count(fields[BASEMENT_FLOOR_COUNT_INDEX]),
-    };
-    Some((mgm_bldrgst_pk.to_owned(), counts))
-}
-
-/// Parses a floor count, keeping only positive values. Zero means "no floors of
-/// this kind" and is treated as absent so it never matches an observed sequence.
-fn parse_positive_count(raw: &str) -> Option<u16> {
-    let value = raw.trim();
-    if value.is_empty() {
-        return None;
-    }
-    value.parse::<u16>().ok().filter(|count| *count >= 1)
-}
 
 /// How a 호 was linked to its building.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -253,48 +205,6 @@ pub fn parse_building_title_building_link_from_hub_bulk_text_line(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn line_with(pk: &str, ground: &str, basement: &str) -> String {
-        let mut fields = vec![String::new(); MIN_FIELD_COUNT];
-        fields[MGM_BLDRGST_PK_INDEX] = pk.to_owned();
-        fields[GROUND_FLOOR_COUNT_INDEX] = ground.to_owned();
-        fields[BASEMENT_FLOOR_COUNT_INDEX] = basement.to_owned();
-        fields.join("|")
-    }
-
-    #[test]
-    fn parses_ground_and_basement_counts() -> Result<(), &'static str> {
-        let line = line_with("100211753", "14", "6");
-        let (pk, counts) = parse_building_title_floor_counts_from_hub_bulk_text_line(&line)
-            .ok_or("valid title line should parse floor counts")?;
-        assert_eq!(pk, "100211753");
-        assert_eq!(counts.above_ground, Some(14));
-        assert_eq!(counts.below_ground, Some(6));
-        Ok(())
-    }
-
-    #[test]
-    fn treats_zero_and_empty_counts_as_absent() -> Result<(), &'static str> {
-        let line = line_with("1002121184", "2", "0");
-        let (_, counts) = parse_building_title_floor_counts_from_hub_bulk_text_line(&line)
-            .ok_or("zero basement count line should parse")?;
-        assert_eq!(counts.above_ground, Some(2));
-        assert_eq!(counts.below_ground, None);
-
-        let blank = line_with("1002121184", "", "");
-        let (_, blank_counts) = parse_building_title_floor_counts_from_hub_bulk_text_line(&blank)
-            .ok_or("blank floor count line should parse")?;
-        assert_eq!(blank_counts.above_ground, None);
-        assert_eq!(blank_counts.below_ground, None);
-        Ok(())
-    }
-
-    #[test]
-    fn rejects_short_lines_and_empty_keys() {
-        assert!(parse_building_title_floor_counts_from_hub_bulk_text_line("100|1|2").is_none());
-        let empty_key = line_with("", "3", "1");
-        assert!(parse_building_title_floor_counts_from_hub_bulk_text_line(&empty_key).is_none());
-    }
 
     fn entry(pk: &str) -> BuildingTitleLinkEntry {
         BuildingTitleLinkEntry {
