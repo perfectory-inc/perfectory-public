@@ -2,7 +2,7 @@
 //!
 //! The serving state of a lane is one base generation plus a list of patch generations, newest
 //! first. The manifest is the lane's one mutable object; the gateway Workers read the same
-//! shape (`services/foundation-{parcel,building}-gateway/src/index.ts`).
+//! shape (`apps/edge/foundation-by-pnu-gateway/src/index.ts`).
 //!
 //! Reading and writing check different things. The contract's `max_patches` and
 //! `pnu_prefix_length` bind only the manifest being written; a manifest being read is held to the

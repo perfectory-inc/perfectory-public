@@ -10,7 +10,7 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-FOUNDATION = Path("platforms/foundation-platform")
+FOUNDATION = Path()
 GRAPH = FOUNDATION / "docs/catalog/pipeline-graph.v1.json"
 EXAMPLE = GRAPH.with_name("pipeline-graph.v1.example.json")
 ENDPOINTS = FOUNDATION / "contracts/public-source-endpoint-catalog.v1.json"

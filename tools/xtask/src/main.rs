@@ -214,7 +214,7 @@ struct NodeCommandPlan {
 const AREAS: &[Area] = &[
     Area {
         slug: "foundation",
-        dir: "platforms/foundation-platform",
+        dir: ".",
         python_tests: &[
             PythonTests {
                 dir: "apps/foundation-provider-acquisition-worker",

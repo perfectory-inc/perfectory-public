@@ -44,7 +44,7 @@ docker build -t local ./../outside
 # ok: images-are-built-from-this-repository
 docker build -t local . && true
 # ok: images-are-built-from-this-repository
-docker build --quiet --tag local --file "$work/Dockerfile" ./platforms/example
+docker build --quiet --tag local --file "$work/Dockerfile" ./apps/example
 # ok: images-are-built-from-this-repository
 docker build \
   --tag local \

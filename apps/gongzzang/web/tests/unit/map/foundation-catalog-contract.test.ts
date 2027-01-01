@@ -7,10 +7,7 @@ import { describe, expect, it } from "vitest";
 const webRoot = resolve(__dirname, "../../..");
 // The provider's own document (SSOT item 20: no consumer copy); the generated types must be
 // exactly what it produces.
-const snapshot = resolve(
-  webRoot,
-  "../../../generated/openapi/catalog.v1.json",
-);
+const snapshot = resolve(webRoot, "../../../generated/openapi/catalog.v1.json");
 const generated = resolve(webRoot, "lib/api/foundation-catalog.generated.ts");
 const normalize = (text: string) => text.replaceAll("\r\n", "\n").trim();
 

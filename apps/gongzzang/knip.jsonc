@@ -4,7 +4,6 @@
   // The workspace file is the repository's, two levels up, where knip does not look.
   "workspaces": {
     ".": {},
-    "apps/*": {},
     "web": { "stylelint": { "config": ["parts/stylelint.config.mjs"] } }
   },
   "ignoreFiles": [

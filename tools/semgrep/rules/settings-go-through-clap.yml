@@ -4,7 +4,7 @@
 # Prevents: a setting nobody declared, so a unit that lacks it fails only when the code reads it. Clap refuses the run
 # at its start, by name.
 #
-# Scope: every Rust file under platforms/, products/ and consoles/ (tools/xtask is a dev tool and outside them).
+# Scope: every Rust file under apps/ and crates/ (tools/xtask is a dev tool and outside them).
 # Until its conversion lands, a path that still reads by hand is excluded below, one line each, and the line goes
 # with that conversion (W126f, W137b). Converted code declares each name as a clap argument: a settings struct
 # loaded with `settings::load`, a name made at run time (a unit's prefix and a shared suffix) read with
@@ -24,9 +24,8 @@ rules:
       flattens it).
     paths:
       include:
-        - /platforms/**/*.rs
-        - /products/**/*.rs
-        - /consoles/**/*.rs
+        - /apps/**/*.rs
+        - /crates/**/*.rs
         - /tools/semgrep/rules/settings-go-through-clap.rs
       exclude:
         # A build script's inputs are the variables Cargo sets for it (OUT_DIR); it has no command line.

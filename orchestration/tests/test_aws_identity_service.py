@@ -132,7 +132,7 @@ class IdentityOnAws(unittest.TestCase):
 
     def test_the_configuration_makes_the_first_administrator_and_changes_no_right_after(self) -> None:
         zitadel = aws_stack.STACK.parent / "identity-zitadel"
-        grants = json.loads((aws_stack.PLATFORM.parent / "identity-platform/config/staff-grants.v1.json")
+        grants = json.loads((aws_stack.PLATFORM / "apps/identity/config/staff-grants.v1.json")
                             .read_text(encoding="utf-8"))["grants"]
         self.assertEqual(grants, [{"who": "owner", "role": "Admin"}])
         self.assertEqual(body("zitadel_user_grant.staff", zitadel)["lifecycle"][0]["ignore_changes"], ["${role_keys}"])

@@ -52,7 +52,7 @@ elif edit == "twice":
     job = json.loads(with_jobs[0].read_text(encoding="utf-8"))["aws_jobs"][0]
     rewrite(with_jobs[1], lambda doc: doc["aws_jobs"].append(job))
 elif edit == "undeclared-bucket":
-    wrangler = next(p for p in sorted(root.glob("apps/*/wrangler*.jsonc"))
+    wrangler = next(p for p in sorted(root.glob("apps/edge/*/wrangler*.jsonc"))
                     if '"bucket_name": "' in p.read_text(encoding="utf-8"))
     wrangler.write_text(wrangler.read_text(encoding="utf-8").replace('"bucket_name": "', '"bucket_name": "undeclared-', 1),
                         encoding="utf-8")

@@ -10,10 +10,7 @@ vi.mock("@/lib/public-env", () => ({
 
 const { prefix } = JSON.parse(
   readFileSync(
-    resolve(
-      __dirname,
-      "../../../../../../../config/r2-connections.contract.json",
-    ),
+    resolve(__dirname, "../../../../../../../config/r2-connections.contract.json"),
     "utf8",
   ),
 ).by_pnu_lanes["unit-price"].request_path;

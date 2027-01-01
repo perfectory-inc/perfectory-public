@@ -19,11 +19,10 @@ rules:
       config/lakehouse-bucket.contract.json instead.
     paths:
       include:
-        - /platforms/**/*.py
-        - /platforms/**/*.rs
-        - /platforms/**/*.sh
-        - /platforms/**/*.ts
-        - /platforms/**/*.tf
+        - /apps/**
+        - /crates/**
+        - /infra/**
+        - /orchestration/**
         - /scripts/**
         - /tools/semgrep/rules/one-writer-of-the-lakehouse-lifecycle.py
       exclude:
