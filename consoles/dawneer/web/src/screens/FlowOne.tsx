@@ -2,36 +2,30 @@
 // What is open beside the 데이터 흐름 screen: one dataset with what comes before and after it, or one lane. Each neighbour
 // opens in the same place, so staff walk the flow a step at a time.
 import { formatClock, formatNumber } from "@perfectory/korean";
-import { Card, List, ListRow, Result, Skeleton, Stack, Table, Text, TextButton, TextField } from "@perfectory/ui";
-import { useQuery } from "@tanstack/react-query";
+import { Card, List, ListRow, Result, Stack, Table, Text, TextButton, TextField } from "@perfectory/ui";
+import { getDataCatalogEntityOptions } from "@perfectory/platform/data-catalog/query";
+import { useRead } from "@perfectory/ui/read";
 import { useState } from "react";
 
-import type { AwsLane, DawneerClient } from "../api/client";
+import { type AwsLane, runLaneNow } from "@perfectory/platform/data-catalog";
 import { ConfirmAction } from "../components/ConfirmAction";
+import { readNow } from "../lib/asks";
 import { type Dataset, laneWork } from "../lib/dataFlow";
 import { type FlowFocus, flowHref, type FlowTab } from "../lib/routes";
 import { runNowProblem, runNowRefusal, runsOf } from "../lib/runNow";
+import { refusal } from "../lib/refusal";
 import { One } from "../parts/ListAndOne";
+import { Shown } from "../parts/Shown";
 import type { Flow } from "./FlowPage";
 
-export function FlowOne({ client, flow, tab, focus }: { client: DawneerClient; flow: Flow | undefined; tab: FlowTab; focus: FlowFocus }) {
+export function FlowOne({ flow, tab, focus }: { flow: Flow; tab: FlowTab; focus: FlowFocus }) {
   const close = flowHref(tab);
-  if (!flow)
-    return (
-      <One title="불러오는 중" href={close}>
-        <Card>
-          <Skeleton />
-          <Skeleton />
-          <Skeleton />
-        </Card>
-      </One>
-    );
   const dataset = focus.kind === "dataset" ? flow.datasets.find((one) => one.id === focus.id) : undefined;
   const lane = focus.kind === "lane" ? flow.lanes.find((one) => one.lane_id === focus.id) : undefined;
   if (dataset) {
     return (
       <One title={dataset.title} href={close}>
-        <DatasetView client={client} flow={flow} tab={tab} dataset={dataset} />
+        <DatasetView flow={flow} tab={tab} dataset={dataset} />
       </One>
     );
   }
@@ -40,7 +34,7 @@ export function FlowOne({ client, flow, tab, focus }: { client: DawneerClient; f
     return (
       <One title={workName(makes)} href={close}>
         <Card>
-          <LaneRun client={client} lane={lane} makes={makes} />
+          <LaneRun lane={lane} makes={makes} />
         </Card>
         <Neighbours title="재료" none="밖에서 바로 받아 옵니다." datasets={reads} tab={tab} />
         <Neighbours title="만드는 자료" none="흐름에 적힌 자료가 없습니다." datasets={makes} tab={tab} />
@@ -60,7 +54,7 @@ export function FlowOne({ client, flow, tab, focus }: { client: DawneerClient; f
 const workName = ([first, ...rest]: Dataset[]) =>
   first ? `${first.title}${rest.length ? ` 외 ${formatNumber(rest.length)}개` : ""} 만드는 작업` : "자료를 받아 오는 작업";
 
-function DatasetView({ client, flow, tab, dataset }: { client: DawneerClient; flow: Flow; tab: FlowTab; dataset: Dataset }) {
+function DatasetView({ flow, tab, dataset }: { flow: Flow; tab: FlowTab; dataset: Dataset }) {
   const pick = (ids: string[]) => flow.datasets.filter((one) => ids.includes(one.id));
   const lanes = flow.lanes.filter((lane) => dataset.lanes.includes(lane.lane_id));
   return (
@@ -70,7 +64,7 @@ function DatasetView({ client, flow, tab, dataset }: { client: DawneerClient; fl
           {[dataset.stage, dataset.kind, dataset.table].filter(Boolean).join(" · ")}
         </Text>
         <Text as="p" typography="body-small">
-          {dataset.about ?? "설명이 없습니다."}
+          {dataset.about || "설명이 없습니다."}
         </Text>
       </Card>
       <Neighbours title="재료" none="앞 단계가 없습니다. 여기서 시작합니다." datasets={pick(dataset.from)} tab={tab} />
@@ -88,13 +82,13 @@ function DatasetView({ client, flow, tab, dataset }: { client: DawneerClient; fl
               <TextButton size="body-small" href={flowHref(tab, { kind: "lane", id: lane.lane_id })}>
                 {makes.length > 1 ? `자료 ${formatNumber(makes.length)}개를 함께 만드는 작업` : "이 자료만 만드는 작업"}
               </TextButton>
-              <LaneRun client={client} lane={lane} makes={makes} />
+              <LaneRun lane={lane} makes={makes} />
             </Stack>
           );
         })}
       </Card>
       <Neighbours title="쓰이는 곳" none="이 자료로 만드는 것이 없습니다." datasets={pick(dataset.to)} tab={tab} />
-      {dataset.table && <Columns client={client} id={dataset.id} />}
+      {dataset.table && <Columns id={dataset.id} />}
     </>
   );
 }
@@ -124,28 +118,31 @@ function Neighbours({ title, none, datasets, tab }: { title: string; none: strin
   );
 }
 
-function Columns({ client, id }: { client: DawneerClient; id: string }) {
-  const read = useQuery({ queryKey: ["flow-columns", id], queryFn: () => client.catalogEntity(id), staleTime: 300_000 });
-  const fields = read.data?.fields;
-  if (read.isError || fields?.length === 0) return null;
+function Columns({ id }: { id: string }) {
+  const read = useRead({ ...getDataCatalogEntityOptions({ query: { urn: id } }), staleTime: 300_000 });
+  if (readNow(read)?.fields.length === 0) return null;
   return (
     <Card>
-      <Title>{fields ? `표의 칸 ${formatNumber(fields.length)}` : "표의 칸"}</Title>
-      <Table
-        label="표의 칸"
-        rows={fields}
-        rowKey={(field) => field.path}
-        columns={[
-          { title: "칸", rowHeader: true, cell: (field) => field.path },
-          { title: "형식", cell: (field) => field.native_type },
-        ]}
-      />
+      <Title>표의 칸</Title>
+      <Shown read={read} waiting="표의 칸을 불러오는 중" lost={{ title: "표의 칸을 불러오지 못했습니다", why: refusal }}>
+        {({ fields }) => (
+          <Table
+            label="표의 칸"
+            rows={fields}
+            rowKey={(field) => field.path}
+            columns={[
+              { title: "칸", rowHeader: true, cell: (field) => field.path },
+              { title: "형식", cell: (field) => field.native_type },
+            ]}
+          />
+        )}
+      </Shown>
     </Card>
   );
 }
 
 /** Run one lane once now. The platform records who asked and why; Dagster starts it within ten minutes. */
-function LaneRun({ client, lane, makes }: { client: DawneerClient; lane: AwsLane; makes: Dataset[] }) {
+function LaneRun({ lane, makes }: { lane: AwsLane; makes: Dataset[] }) {
   const [reason, setReason] = useState("");
   const [until, setUntil] = useState<string>();
   const runs = runsOf(lane.lane_id);
@@ -169,8 +166,8 @@ function LaneRun({ client, lane, makes }: { client: DawneerClient; lane: AwsLane
             "지금 도는 중인지는 Dagster 화면에서 먼저 확인하세요.",
           ]}
           onConfirm={async () => {
-            const recorded = await client.runLaneNow(lane.lane_id, { reason: reason.trim() });
-            setUntil(recorded.expires_at);
+            const { data } = await runLaneNow({ path: { lane_id: lane.lane_id }, body: { reason: reason.trim() } });
+            setUntil(data.expires_at);
             setReason("");
           }}
           refusal={runNowRefusal}

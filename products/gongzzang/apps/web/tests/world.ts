@@ -4,6 +4,15 @@
  */
 
 import type {
+  BuildingSites,
+  DealKind,
+  DealRegionLevel,
+  DealRegionsResponse,
+  DealsResponse,
+  Nearby,
+  Place,
+} from "@perfectory/platform/data";
+import type {
   ComplexListingCount,
   Listing,
   ListingCount,
@@ -35,13 +44,10 @@ import type {
   SavedReplies,
   UnreadNotifications,
 } from "@perfectory/platform/member";
-import type { components } from "@/lib/api/foundation-data.generated";
 import { dealOf, detailOf, leadOf, NOTICE, REGION, sentListing } from "./deals";
 import { documentOf } from "./documents";
 import { edgeRegions } from "./regions";
 import { ADDRESS, building, canOf, LOT, membership, PNU, register, unit } from "./selling";
-
-type Data = components["schemas"];
 
 /** 소속이 없는 회원, 사업자, 중개사무소의 대표. */
 export type Who = "guest" | "business" | "office";
@@ -358,7 +364,7 @@ const LISTING: Readonly<Record<string, Answer>> = {
   }),
 };
 
-const place = (pnu: string): Data["Place"] => ({
+const place = (pnu: string): Place => ({
   place_id: `p_${pnu.slice(11, 15)}`,
   current_code: pnu,
   enclosing_complex_id: COMPLEX,
@@ -382,7 +388,7 @@ const year = {
 const DATA: Readonly<Record<string, Answer>> = {
   "/places:lookup": ({ query }) => place(query.get("pnu") ?? ""),
   "/places/*": () => place(PNU),
-  "/places/*/building-sites": (): Data["BuildingSites"] => ({
+  "/places/*/building-sites": (): BuildingSites => ({
     pnu: PNU,
     place_id: "p_0012",
     area_m2: 330.5,
@@ -393,7 +399,7 @@ const DATA: Readonly<Record<string, Answer>> = {
       },
     ],
   }),
-  "/places/*/nearby": (): Data["Nearby"] => ({
+  "/places/*/nearby": (): Nearby => ({
     located: true,
     nearest: [{ kind: "subway_station", name: "합성역", detail: "합성선", distance_m: 850 }],
     stores: [{ reach_m: 500, count: 42 }],
@@ -402,15 +408,15 @@ const DATA: Readonly<Record<string, Answer>> = {
       records: [{ route_name: "합성선", facility_name: "합성IC" }],
     },
   }),
-  "/deals": ({ query }): Data["DealsResponse"] => ({
+  "/deals": ({ query }): DealsResponse => ({
     as_of: "2026-12-01",
-    kind: (query.get("kind") ?? "land") as Data["DealKind"],
+    kind: (query.get("kind") ?? "land") as DealKind,
     regions: [{ chosen_by: "request", legal_dong_code: TOWN, name: "다다동", full_name: "다다동" }],
     regions_partial: false,
     years: [year],
     // 용도지역을 말하지 않고 물은 토지는 모두 섞은 답이에요.
     zone: (query.get("zone") ??
-      (query.has("land_use") ? "industrial" : null)) as Data["DealsResponse"]["zone"],
+      (query.has("land_use") ? "industrial" : null)) as DealsResponse["zone"],
     zones: {
       from: "2026-01-01",
       to: "2026-12-31",
@@ -429,11 +435,11 @@ const DATA: Readonly<Record<string, Answer>> = {
       },
     ],
   }),
-  "/deals/regions": ({ query }): Data["DealRegionsResponse"] => ({
+  "/deals/regions": ({ query }): DealRegionsResponse => ({
     from: "2025-12-01",
     to: "2026-12-01",
-    kind: (query.get("kind") ?? "land") as Data["DealKind"],
-    level: (query.get("level") ?? "legal_dong") as Data["DealRegionLevel"],
+    kind: (query.get("kind") ?? "land") as DealKind,
+    level: (query.get("level") ?? "legal_dong") as DealRegionLevel,
     regions: [
       {
         code: TOWN.slice(0, 8),

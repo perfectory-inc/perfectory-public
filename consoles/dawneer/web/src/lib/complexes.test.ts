@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { Complex } from "../api/client";
+import type { Complex } from "./complexes";
 import { complexesFound, sidosOf, statusesOf } from "./complexes";
 
 const one = (official_complex_code: string, name: string, more: Partial<Complex> = {}): Complex => ({

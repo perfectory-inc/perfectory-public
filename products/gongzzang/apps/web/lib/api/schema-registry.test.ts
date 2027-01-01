@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { generate } from "../../codegen/gen-schemas.mjs";
 
 // 2026-10-29: an old build of this web refused the public auction's v2 documents —
 // its own z.enum of version strings no longer matched what the foundation published. The web now
@@ -41,14 +40,6 @@ function paths(schema: Record<string, unknown>, at = ""): string[] {
 }
 
 describe("the web parses what the schema registry says", () => {
-  it("commits exactly what pnpm gen:schemas generates from the registry", () => {
-    const files = generate(REPOSITORY);
-    expect(files.length).toBeGreaterThan(0);
-    for (const file of files) {
-      expect(readFileSync(resolve(REPOSITORY, file.path), "utf8"), file.path).toBe(file.text);
-    }
-  });
-
   // A fact of the parcel panel parses its document with the `DocumentSchema` of the file beside the generated one.
   const facts = registry.subjects.flatMap(({ subject, consumers }) =>
     consumers

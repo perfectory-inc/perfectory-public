@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ConsentTerms } from "../api/client";
+import type { ConsentTerms } from "@perfectory/platform/member";
 import { asSent, changedLines, termsStatuses } from "./terms";
 
 const version = (terms_id: string, kind: ConsentTerms["kind"], effective_from: string): ConsentTerms => ({

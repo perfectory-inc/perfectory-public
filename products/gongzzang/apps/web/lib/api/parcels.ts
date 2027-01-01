@@ -5,11 +5,11 @@
 // base URL; there is no server hop and no projection database in the path. Every value the panel
 // shows is the source's own: names and words as the source gives them, never
 // a code translated here.
+import type { Region, RegionLookupResponse } from "@perfectory/platform/data";
 import { queryOptions } from "@tanstack/react-query";
 import * as z from "zod/mini";
 import { env } from "@/lib/public-env";
 import { type DataThrough, documentUrl, edgeAnswer, edgeDocument } from "./edge-document";
-import type { components } from "./foundation-data.generated";
 
 const text = z.nullish(z.string());
 const number = z.nullish(z.number());
@@ -114,11 +114,9 @@ export const dongQuery = (pnu: string) => {
   const code = pnu.slice(0, 10);
   return queryOptions({
     queryKey: ["region", code],
-    queryFn: async ({ signal }): Promise<components["schemas"]["Region"] | null> => {
+    queryFn: async ({ signal }): Promise<Region | null> => {
       const url = `${env.NEXT_PUBLIC_PLATFORM_API_BASE_URL}/v1/regions:lookup?codes=${code}`;
-      const body = (await edgeDocument("region", url, signal)) as
-        | components["schemas"]["RegionLookupResponse"]
-        | undefined;
+      const body = (await edgeDocument("region", url, signal)) as RegionLookupResponse | undefined;
       return body?.found[0]?.region ?? null;
     },
     staleTime: 60 * 60_000,

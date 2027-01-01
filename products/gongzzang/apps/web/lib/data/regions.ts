@@ -1,9 +1,8 @@
+import type { Region, RegionLookupResponse, RegionsResponse } from "@perfectory/platform/data";
 import { queryOptions } from "@tanstack/react-query";
 import { edgeDocument } from "@/lib/api/edge-document";
-import type { components } from "@/lib/api/foundation-data.generated";
 import { env } from "@/lib/public-env";
 
-type Region = components["schemas"]["Region"];
 /** 고를 수 있는 지역 하나: 시·군·구(5자리)나 시·도(2자리). */
 export type Area = Pick<Region, "code" | "name" | "full_name" | "level">;
 
@@ -12,7 +11,7 @@ const regionsAt = (path: string, signal: AbortSignal) =>
 
 async function under(parent: string | null, signal: AbortSignal): Promise<readonly Area[]> {
   const body = (await regionsAt(parent ? `?parent=${parent}` : "", signal)) as
-    | components["schemas"]["RegionsResponse"]
+    | RegionsResponse
     | undefined;
   return body?.regions ?? [];
 }
@@ -48,7 +47,7 @@ export const areaNamesQuery = (codes: readonly string[]) => {
       for (let at = 0; at < asked.length; at += ASKED) {
         const some = asked.slice(at, at + ASKED).map((code) => code.padEnd(10, "0"));
         const body = (await regionsAt(`:lookup?codes=${some.join(",")}`, signal)) as
-          | components["schemas"]["RegionLookupResponse"]
+          | RegionLookupResponse
           | undefined;
         for (const [index, { region }] of (body?.found ?? []).entries()) {
           const code = asked[at + index];

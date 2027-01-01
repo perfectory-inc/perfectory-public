@@ -1,12 +1,7 @@
 // What the 대화 신고 screens say about a message a member reported.
 import type { ChatBubble } from "@perfectory/ui";
 
-import type {
-  ConversationMessage,
-  ConversationReportCase,
-  ConversationReportReason,
-  ConversationReportVerdict,
-} from "../api/client";
+import type { ConversationMessage, ConversationReportCase, ConversationReportReason, ConversationReportVerdict } from "@perfectory/platform/member";
 import { authorText, type PhotoAt, photosOf, saidAt, saidText } from "./talk";
 import { noRight, refusal } from "./refusal";
 

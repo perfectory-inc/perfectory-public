@@ -4,9 +4,8 @@ import { usePicked } from "@perfectory/ui/photo";
 import { mayUnsend, TALK_LIMITS } from "@perfectory/ui/talk";
 import { useState } from "react";
 
-import type { DawneerClient } from "../api/client";
 import { ActDialog } from "../components/ConfirmAction";
-import { bubbles, type Quoted, quoted, SHUT, talkRefusal, talkUnread, talkRefused } from "../lib/talk";
+import { bubbles, photoIn, type Quoted, quoted, SHUT, talkRefusal, talkUnread, talkRefused } from "../lib/talk";
 import { useTalk } from "../lib/useTalk";
 import { Failed } from "../parts/Failed";
 import { TalkBox } from "../parts/TalkBox";
@@ -17,19 +16,17 @@ import { useVisits } from "./TalkVisits";
 
 /** A conversation and, for who `acts`, the field that writes in it. */
 export function Talk({
-  client,
   id,
   title,
   who,
   acts,
 }: {
-  client: DawneerClient;
   id: string;
   title: string;
   who: string;
   acts: boolean;
 }) {
-  const { read: talk, lines, typing, onTyping, earlier, say, again, takeBack } = useTalk(client, id, acts);
+  const { read: talk, lines, typing, onTyping, earlier, say, again, takeBack } = useTalk(id, acts);
   const messages = lines.flatMap(({ said }) => said ?? []);
   const [text, setText] = useState("");
   const [asked, setAsked] = useState<number>();
@@ -40,7 +37,7 @@ export function Talk({
   const refused = talk.error && talkRefused(talk.error);
   const state = talk.data?.state;
   const writes = acts && state === "open";
-  const visits = useVisits(client, id, talk.data?.visits ?? [], messages, writes, talk.refetch);
+  const visits = useVisits(id, talk.data?.visits ?? [], messages, writes, talk.refetch);
   const { send: sendPicked, ...photos } = usePicked({
     most: TALK_LIMITS.photos,
     onNotPhoto: (name) => toast(`${name} 파일은 사진으로 열리지 않습니다`, { done: false }),
@@ -53,7 +50,7 @@ export function Talk({
       setWords("");
     },
   });
-  const saved = useSaved(client, (said) => setText((now) => (now ? `${now}\n${said}` : said)));
+  const saved = useSaved((said) => setText((now) => (now ? `${now}\n${said}` : said)));
   return (
     <Section title={title} note="회원에게는 중개법인 이름과 답한 사람의 이름이 보입니다. 대화를 볼 때마다 누가 보았는지 기록이 남습니다.">
       {refused ? (
@@ -64,7 +61,7 @@ export function Talk({
         <>
           <SearchField label="이 대화에서 찾기" value={words} onSearch={setWords} />
           {words ? (
-            <TalkFound key={words} client={client} id={id} who={who} words={words} />
+            <TalkFound key={words} id={id} who={who} words={words} />
           ) : (
             <TalkBox>
               <ChatBubbles
@@ -72,18 +69,18 @@ export function Talk({
                 items={bubbles(
                   lines,
                   talk.data.other_read,
-                  (photo, size) => client.conversationPhoto(id, photo, size),
+                  photoIn("conversations", id),
                   {
-                    actsOf: (message) => [
+                  actsOf: (message) => [
                       ...(writes && !message.unsent
                         ? [{ label: "답장", icon: "reply" as const, onPress: () => setAnswers(quoted(message, who)) }]
                         : []),
                       ...(acts && mayUnsend(message)
                         ? [{ label: "지우기", icon: "trash" as const, danger: true, onPress: () => setAsked(message.number) }]
                         : []),
-                    ],
-                    cardOf: visits.cardOf,
-                    who,
+                  ],
+                  cardOf: visits.cardOf,
+                  who,
                   },
                 )}
                 onResend={again}
@@ -136,7 +133,7 @@ export function Talk({
           )}
         </>
       ) : talk.isError ? (
-        <Failed title="대화를 불러오지 못했습니다" why={talkUnread(talk.error)} query={talk} />
+        <Failed title="대화를 불러오지 못했습니다" why={talkUnread(talk.error)} again={() => void talk.refetch()} />
       ) : (
         <Result title="불러오는 중입니다" />
       )}

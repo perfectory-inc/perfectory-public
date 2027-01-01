@@ -3,7 +3,7 @@ import { formatClock, formatTime } from "@perfectory/korean";
 import { Badge, Button, Card, Grid, Stack, Table, Text, TextButton } from "@perfectory/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-import type { DawneerClient, FieldRead, StaffDocument, StaffDocumentRow } from "../api/client";
+import { type FieldRead, type StaffDocument, type StaffDocumentRow, staffReadDocumentAgain } from "@perfectory/platform/member";
 import {
   documentRefusal,
   FIELD_LABEL,
@@ -20,6 +20,7 @@ import {
 import { useStaffNames } from "../lib/staffNames";
 import { FieldNumber } from "../parts/Paper";
 import { PaperPages } from "./PaperPages";
+import { readAgain } from "../lib/asks";
 
 /** A member by name, their number small beside it: the end of it alone tells two of one name apart. */
 export function MemberLink({ of }: { of: Pick<StaffDocumentRow, "member_id" | "member_name"> }) {
@@ -157,20 +158,17 @@ function Fields({ document }: { document: StaffDocument }) {
 
 /** Each time the document was read, and having it read again. What was decided on it stays. */
 function Readings({
-  client,
   document,
   onAgain,
 }: {
-  client: DawneerClient;
   document: StaffDocument;
   onAgain: () => void;
 }) {
   const again = useMutation({
-    mutationFn: () => client.staffReadDocumentAgain(document.document_id),
+    mutationFn: () => staffReadDocumentAgain({ path: { document_id: document.document_id } }),
     onSuccess: onAgain,
   });
   const staffName = useStaffNames(
-    client,
     document.history.map((reading) => reading.made_by_staff_id),
   );
   const left = document.reads_left_today;
@@ -242,18 +240,16 @@ function Readings({
  * them what was read, what it was compared with and where it is used. `onAgain` looks at the
  * document again, which is another audit event: nothing here does it on its own but a press. */
 export function DocumentCard({
-  client,
   document,
   onAgain,
 }: {
-  client: DawneerClient;
   document: StaffDocument;
   onAgain: () => void;
 }) {
   const queries = useQueryClient();
   // A list or a claim that shows this document is asked for again: it may be decided now, on what is seen now.
   const changed = () => {
-    for (const key of ["staff-documents", "staff-claims", "staff-claim"]) void queries.invalidateQueries({ queryKey: [key] });
+    void readAgain(queries, "staffDocuments", "staffClaims", "staffClaim");
     onAgain();
   };
   const [tone, label] = STATE[document.state];
@@ -275,7 +271,7 @@ export function DocumentCard({
               직원이 가려야 함: {MASKING_WAIT_LABEL[document.masking_waits_for]}
             </Text>
           )}
-          <PaperPages client={client} document={document} onPainted={changed} />
+          <PaperPages document={document} onPainted={changed} />
           <Text as="p" typography="caption" color="tertiary">
             그림은 {formatClock(document.url_expires_at)}까지 열립니다. <TextButton onPress={onAgain}>다시 보기</TextButton>
           </Text>
@@ -296,7 +292,7 @@ export function DocumentCard({
               </Text>
             )}
           </Card>
-          <Readings client={client} document={document} onAgain={changed} />
+          <Readings document={document} onAgain={changed} />
         </Stack>
       </Grid>
     </Stack>

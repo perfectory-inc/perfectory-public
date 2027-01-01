@@ -1,4 +1,15 @@
-import type { components } from "@/lib/api/foundation-data.generated";
+import type {
+  BuildingSites,
+  DealCell,
+  DealRegionsResponse,
+  DealsResponse,
+  FactoryRegister,
+  LotHit,
+  NameHit,
+  Nearby,
+  Place,
+  SearchResponse,
+} from "@perfectory/platform/data";
 import { publicRead, ReadError } from "@/lib/http/public-read";
 import {
   LAKEHOUSE_COMPLEX_ID_PATTERN,
@@ -9,19 +20,12 @@ import type { PanelStackEntry } from "@/lib/panel/types";
 import platformHosts from "@/lib/platform-hosts.json";
 import { env } from "@/lib/public-env";
 
-// The platform's data API, area 1: text search and places, typed from its OpenAPI document
-// (pnpm api:generate), read through the API edge like the listings.
-export type SearchResponse = components["schemas"]["SearchResponse"];
-type FactoryRegister = components["schemas"]["FactoryRegister"];
-export type NameHit = components["schemas"]["NameHit"];
-export type LotHit = components["schemas"]["LotHit"];
-export type Place = components["schemas"]["Place"];
-export type BuildingSites = components["schemas"]["BuildingSites"];
-export type Nearby = components["schemas"]["Nearby"];
-export type TownDeals = components["schemas"]["DealsResponse"];
+// The platform's data API, area 1: text search and places, typed from its OpenAPI document,
+// read through the API edge like the listings.
+export type { BuildingSites, DealCell, LotHit, NameHit, Nearby, Place, SearchResponse };
+export type TownDeals = DealsResponse;
 /** What the 시군구 or the 읍면동 of the country sold for in the last year, and what sold on the parcels of a square of the map. */
-export type DealRegions = components["schemas"]["DealRegionsResponse"];
-export type DealCell = components["schemas"]["DealCell"];
+export type DealRegions = DealRegionsResponse;
 /** What was sold: a factory or a warehouse, land alone, or a shop, an office or another building for business. */
 export type DealKind = TownDeals["kind"];
 /** The zonings that are priced alike, as one. */

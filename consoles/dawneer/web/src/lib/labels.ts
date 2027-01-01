@@ -2,12 +2,16 @@
 // screen says them.
 import { formatDay, formatNumber, formatPnu } from "@perfectory/korean";
 
-import type { components } from "../api/foundation";
+import type {
+  LineageDecisionOutcome,
+  LineageReasonCode,
+  LineageReviewItem,
+  LineageReviewKind,
+  LineageReviewStatus,
+} from "@perfectory/platform/lineage-review";
 import { noRight, refusal } from "./refusal";
 
-type S = components["schemas"];
-
-export const STATUS_LABEL: Record<S["LineageReviewStatus"], string> = {
+export const STATUS_LABEL: Record<LineageReviewStatus, string> = {
   needs_review: "소유 불일치",
   pending: "짝 없음",
   sample: "표본 검사",
@@ -16,7 +20,7 @@ export const STATUS_LABEL: Record<S["LineageReviewStatus"], string> = {
   awaiting_data: "자료를 기다림",
 };
 
-export const KIND_LABEL: Record<S["LineageReviewKind"], string> = {
+export const KIND_LABEL: Record<LineageReviewKind, string> = {
   parcel: "필지 계보",
   legal_dong: "법정동 짝",
   place_reference: "자리를 못 찾은 자료",
@@ -63,7 +67,7 @@ export function placeSourceLabel(source: string): string {
 }
 
 /** A 법정동 decision is a pair, so its outcomes read differently. */
-export const LEGAL_DONG_OUTCOME_LABEL: Record<S["LineageDecisionOutcome"], string> = {
+export const LEGAL_DONG_OUTCOME_LABEL: Record<LineageDecisionOutcome, string> = {
   link: "짝으로 정하기",
   not_a_link: "후보 중 짝 없음",
   unsure: "모르겠음",
@@ -117,14 +121,14 @@ export function waitsFor(missing: string): string {
     : "바뀌기 전과 뒤의 지적도, 또는 필지 번호 변동 공식 기록";
 }
 
-export const OUTCOME_LABEL: Record<S["LineageDecisionOutcome"], string> = {
+export const OUTCOME_LABEL: Record<LineageDecisionOutcome, string> = {
   link: "같은 땅",
   not_a_link: "원래 번호 없음",
   unsure: "모르겠음",
   escalate: "조정자에게 넘김",
 };
 
-export const REASON_LABEL: Record<S["LineageReasonCode"], string> = {
+export const REASON_LABEL: Record<LineageReasonCode, string> = {
   building_register: "건축물대장",
   ownership_record: "소유 기록",
   site_survey: "현장 확인",
@@ -185,7 +189,7 @@ export function codeTableDay(day: string): string {
 }
 
 /** A review item's subject or candidate code as staff read it: a PNU split, a 법정동 code as is. */
-export function formatCode(kind: S["LineageReviewKind"], code: string): string {
+export function formatCode(kind: LineageReviewKind, code: string): string {
   if (kind === "place_reference") {
     // `<source table>|<reason>|<법정동 code or ->`, as the queue writes it.
     const [source = "", reason = "", dong = "-"] = code.split("|");
@@ -194,9 +198,13 @@ export function formatCode(kind: S["LineageReviewKind"], code: string): string {
   return kind === "parcel" ? formatPnu(code) : code;
 }
 
-/** The name of the place an item is about: the run's own for a 법정동 pair, today's name of the region for a parcel. */
-export function subjectName(item: S["LineageReviewItem"], nameOf: (code: string) => string | undefined): string | undefined {
-  return item.kind === "parcel" ? nameOf(item.subject_code) : item.legal_dong?.name;
+/** The name of the place an item is about: `dong`, the run's own, for a 법정동 pair, today's name of the region for a parcel. */
+export function subjectName(
+  item: Pick<LineageReviewItem, "kind" | "subject_code">,
+  dong: string | null | undefined,
+  nameOf: (code: string) => string | undefined,
+): string | null | undefined {
+  return item.kind === "parcel" ? nameOf(item.subject_code) : dong;
 }
 
 /** What a refused look at the review means to staff. */

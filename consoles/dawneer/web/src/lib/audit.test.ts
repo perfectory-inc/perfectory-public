@@ -38,18 +38,16 @@ describe("labels", () => {
 describe("auditQuery", () => {
   it("leaves empty filters out and turns KST days into instants", () => {
     const query = auditQuery({ actor: "me", objectType: " job ", objectId: "", from: "2026-11-19", to: "2026-11-19" });
-    expect(query.get("actor")).toBe("me");
-    expect(query.get("object_type")).toBe("job");
-    expect(query.has("object_id")).toBe(false);
+    expect(query.actor).toBe("me");
+    expect(query.object_type).toBe("job");
+    expect(query).not.toHaveProperty("object_id");
     // 2026-11-19 00:00 KST is 11-18 15:00 UTC; the end of the day is the next day's start.
-    expect(query.get("from")).toBe("2026-11-18T15:00:00.000Z");
-    expect(query.get("to")).toBe("2026-11-19T15:00:00.000Z");
+    expect(query.from).toBe("2026-11-18T15:00:00.000Z");
+    expect(query.to).toBe("2026-11-19T15:00:00.000Z");
   });
 
-  it("ignores a day that is not YYYY-MM-DD and carries extra fields", () => {
-    const query = auditQuery({ from: "yesterday" }, { limit: "100" });
-    expect(query.has("from")).toBe(false);
-    expect(query.get("limit")).toBe("100");
+  it("ignores a day that is not YYYY-MM-DD", () => {
+    expect(auditQuery({ from: "yesterday" })).toEqual({});
   });
 });
 

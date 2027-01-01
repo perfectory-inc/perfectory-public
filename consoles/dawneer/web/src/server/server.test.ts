@@ -5,7 +5,7 @@ import { fakeIssuer, ORG, PERSON, PROJECT } from "@perfectory/web-session/fake-i
 import { NextRequest } from "next/server";
 import { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { DELETE as remove, GET as read, POST as write, PUT as put } from "../app/api/[api]/[...path]/route";
+import { DELETE as remove, GET as read, POST as write, PUT as put } from "../app/api/platform/[...path]/route";
 import { GET as whoami } from "../app/api/session/route";
 import { GET as callback } from "../app/auth/callback/route";
 import { GET as login } from "../app/auth/login/route";
@@ -97,13 +97,12 @@ async function signIn() {
   return { cookie: session, me, csrf: { "x-csrf": me.csrf as string } };
 }
 
-/** Asks the relay for `/api/<api>/<path>`. */
+/** Asks the relay for a service's own path. */
 function relay(path: string, init: Parameters<typeof ask>[1] = {}) {
-  const [api = "", ...rest] = path.split("/");
   const handler = { GET: read, POST: write, PUT: put, DELETE: remove }[init.method ?? "GET"] ?? read;
-  return handler(ask(`/api/${path}`, init), { params: Promise.resolve({ api, path: rest }) });
+  return handler(ask(`/api/platform${path}`, init));
 }
-const LIST = "foundation/lineage-review/items?limit=5";
+const LIST = "/catalog/v1/lineage-review/items?limit=5";
 
 describe("signing in", () => {
   it("opens nothing before it", async () => {
@@ -122,8 +121,8 @@ describe("signing in", () => {
     );
     issuer.staffName = "한보기";
     const { me } = await signIn();
-    expect(me).toMatchObject({ sub: PERSON, name: "한보기", email: "steward@example.test", roles: ["Admin"], gongzzang: "https://site.example.test", photos: new URL(services.base).origin });
-    expect(Object.keys(me).sort()).toEqual(["can", "csrf", "email", "ends_in_seconds", "gongzzang", "name", "photos", "roles", "sub"]);
+    expect(me).toMatchObject({ sub: PERSON, name: "한보기", email: "steward@example.test", can: expect.arrayContaining(["listStaffAccounts"]), gongzzang: "https://site.example.test", photos: new URL(services.base).origin });
+    expect(Object.keys(me).sort()).toEqual(["can", "csrf", "email", "ends_in_seconds", "gongzzang", "name", "photos", "sub"]);
     expect(me.ends_in_seconds).toBeGreaterThan(12 * 3600 - 10);
     expect(me.ends_in_seconds).toBeLessThanOrEqual(12 * 3600);
   });
@@ -196,8 +195,8 @@ describe("the relay", () => {
   it("asks for a published document without the staff member's token", async () => {
     const { cookie } = await signIn();
     const path = "industrial-complexes/index/current.json";
-    expect((await relay(`documents/${path}`)).status).toBe(401);
-    expect((await relay(`documents/${path}`, { cookie, headers: { "cf-connecting-ip": ADDRESS } })).status).toBe(200);
+    expect((await relay(`/v1/${path}`)).status).toBe(401);
+    expect((await relay(`/v1/${path}`, { cookie, headers: { "cf-connecting-ip": ADDRESS } })).status).toBe(200);
     expect(services.asked).toEqual([expect.objectContaining({ url: `/v1/${path}` })]);
     expect(services.asked[0]?.headers).not.toHaveProperty("authorization");
     expect(services.asked[0]?.headers).not.toHaveProperty("x-staff-address");
@@ -205,13 +204,13 @@ describe("the relay", () => {
 
   it("passes no write but one of the console's own pages, and no address it does not list", async () => {
     const { cookie, csrf } = await signIn();
-    const path = `foundation/lineage-review/items/${ID}/decisions`;
+    const path = `/catalog/v1/lineage-review/items/${ID}/decisions`;
     const business = { "content-type": "application/json", "idempotency-key": "decide-key-0001", "if-match": '"7"' };
     const decide = (headers: Record<string, string>, body = "{}") => relay(path, { cookie, method: "POST", headers: { ...business, ...headers }, body });
     for (const headers of [{}, { "x-csrf": "wrong" }, { ...csrf, origin: "https://elsewhere.example.test" }])
       expect((await decide(headers)).status).toBe(403);
-    expect((await relay(`listing/listings/${ID}/submit`, { cookie, method: "POST", headers: csrf })).status).toBe(404);
-    expect((await relay(`foundation/lineage-review/items/${ID}/delete`, { cookie })).status).toBe(404);
+    expect((await relay(`/v1/listings/${ID}/submit`, { cookie, method: "POST", headers: csrf })).status).toBe(404);
+    expect((await relay(`/catalog/v1/lineage-review/items/${ID}/delete`, { cookie })).status).toBe(404);
     expect((await decide(csrf, "x".repeat(64 * 1024 + 1))).status).toBe(413);
     expect(services.asked).toEqual([]);
 
@@ -222,11 +221,11 @@ describe("the relay", () => {
   it("passes a photo as it is, up to what the member service takes, and nothing else that large", async () => {
     const { cookie, csrf } = await signIn();
     const upload = (path: string, body: string) => relay(path, { cookie, method: "POST", headers: { ...csrf, "content-type": "image/jpeg", "content-length": `${body.length}` }, body });
-    const photos = `member/staff/conversations/${ID}/photos`;
+    const photos = `/v1/staff/conversations/${ID}/photos`;
     const contract = await readFile("../../../platforms/foundation-platform/config/member.contract.json", "utf8");
     const photo = "x".repeat(JSON.parse(contract)["x-member"].photo_upload.max_bytes);
     expect((await upload(photos, `${photo}x`)).status).toBe(413);
-    expect((await upload(`member/staff/conversations/${ID}/messages`, photo)).status).toBe(413);
+    expect((await upload(`/v1/staff/conversations/${ID}/messages`, photo)).status).toBe(413);
     expect(services.asked).toEqual([]);
     expect((await upload(photos, photo)).status).toBe(200);
     expect(services.asked[0]?.headers).toMatchObject({ "content-type": "image/jpeg" });
@@ -242,7 +241,7 @@ describe("the relay", () => {
 
   it("takes one message back, by the console's own page", async () => {
     const { cookie, csrf } = await signIn();
-    const message = `member/staff/conversations/${ID}/messages/3`;
+    const message = `/v1/staff/conversations/${ID}/messages/3`;
     expect((await relay(message, { cookie, method: "DELETE" })).status).toBe(403);
     expect((await relay(message, { cookie, method: "DELETE", headers: csrf })).status).toBe(200);
     expect(services.asked).toEqual([expect.objectContaining({ method: "DELETE", url: `/v1/staff/conversations/${ID}/messages/3` })]);
@@ -265,7 +264,6 @@ describe("the relay", () => {
     await relay(LIST, { cookie });
     expect(services.asked[0]?.headers.authorization).toBe(`Bearer ${issuer.access}`);
     const me = await (await whoami()).json();
-    expect(me.roles).toEqual(["Operator"]);
     expect(me.can).toEqual(expect.arrayContaining(["staffListings", "staffSuspendMember", "staffMembersWaiting"]));
     expect(me.can).not.toContain("listStaffAccounts");
     issuer.roles = [];
@@ -331,7 +329,7 @@ describe("the relay", () => {
         services.answer = null;
         response.destroy();
       };
-      return relay("member/staff/conversations/00000000-0000-5000-8000-000000000001/messages", {
+      return relay("/v1/staff/conversations/00000000-0000-5000-8000-000000000001/messages", {
         method: "POST",
         cookie,
         headers: { ...csrf, "content-type": "application/json", ...headers },
@@ -355,7 +353,7 @@ describe("the relay", () => {
         response.on("close", done);
       };
     });
-    const answer = await relay("member/staff/conversations", { cookie });
+    const answer = await relay("/v1/staff/conversations", { cookie });
     expect(answer.headers.get("cache-control")).toBe("no-store, no-transform");
     const reader = answer.body?.getReader();
     expect(new TextDecoder().decode((await reader?.read())?.value)).toBe("data: 1\n\n");
@@ -377,7 +375,7 @@ describe("ending sessions", () => {
       later.cookie = cookie.split("=")[1] ?? "";
       return (await whoami()).status;
     };
-    const change = () => relay(`identity/staff-accounts/${PERSON}/${action}`, { cookie: mine.cookie, method: "POST", headers: mine.csrf, body: "{}" });
+    const change = () => relay(`/identity/v1/staff-accounts/${PERSON}/${action}`, { cookie: mine.cookie, method: "POST", headers: mine.csrf, body: "{}" });
     services.answer = (response) => response.writeHead(409).end();
     expect((await change()).status).toBe(409);
     expect(await signedIn(other)).toBe(200);

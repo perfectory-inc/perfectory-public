@@ -7,11 +7,23 @@
   "sideEffects": false,
   "exports": {
     ".": "./index.ts",
+    "./browser": "./browser.ts",
     "./listing": "./generated/listing/index.ts",
     "./listing/query": "./generated/listing/@tanstack/react-query.gen.ts",
     "./member": "./generated/member/index.ts",
     "./member/query": "./generated/member/@tanstack/react-query.gen.ts",
-    "./relay": "./generated/relay.ts"
+    "./data-catalog": "./generated/data-catalog/index.ts",
+    "./data-catalog/query": "./generated/data-catalog/@tanstack/react-query.gen.ts",
+    "./lineage-review": "./generated/lineage-review/index.ts",
+    "./lineage-review/query": "./generated/lineage-review/@tanstack/react-query.gen.ts",
+    "./staff-accounts": "./generated/staff-accounts/index.ts",
+    "./staff-accounts/query": "./generated/staff-accounts/@tanstack/react-query.gen.ts",
+    "./data": "./generated/data/index.ts",
+    "./data/query": "./generated/data/@tanstack/react-query.gen.ts",
+    "./catalog": "./generated/catalog/index.ts",
+    "./documents": "./generated/documents/index.ts",
+    "./relay": "./generated/relay.ts",
+    "./relay-staff": "./generated/relay-staff.ts"
   },
   "scripts": {
     "generate": "node generate.mjs",

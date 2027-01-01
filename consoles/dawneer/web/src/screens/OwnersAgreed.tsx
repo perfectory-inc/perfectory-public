@@ -1,7 +1,8 @@
 /** @jsxImportSource @perfectory/ui */
 import { Button, Select, Stack, Text } from "@perfectory/ui";
 
-import type { OwnerAgreed, StaffDocument } from "../api/client";
+import type { Owner as OwnerAgreed } from "@perfectory/platform/listing";
+import type { StaffDocument } from "@perfectory/platform/member";
 import { ownersRead, papersOfAnother } from "../lib/ownership";
 
 const word = (owner: OwnerAgreed) =>

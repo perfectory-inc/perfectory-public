@@ -1,28 +1,21 @@
 /** @jsxImportSource @perfectory/ui */
 import { formatDay, formatTime, koreaToday } from "@perfectory/korean";
-import {
-  Alert,
-  Badge,
-  Button,
-  DatePicker,
-  Grid,
-  InfoList,
-  List,
-  ListRow,
-  MultilineTextField,
-  Result,
-  Stack,
-  Table,
-  Text,
-  TextButton,
-  toast,
-} from "@perfectory/ui";
+import { Alert, Badge, Button, DatePicker, Grid, InfoList, List, ListRow, MultilineTextField, Stack, Table, Text, TextButton, toast } from "@perfectory/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { ApiError, type DawneerClient, type Deal, type DealWork, type SessionInfo } from "../api/client";
+import { PlatformError } from "@perfectory/platform";
+import {
+  type DealWork,
+  type StaffDealRequest,
+  staffDealContact,
+  staffSellerContact,
+  staffStartSellerConversation,
+} from "@perfectory/platform/member";
+import type { SessionInfo } from "../api/session";
 import { ConfirmAction } from "../components/ConfirmAction";
+import { once, readNow } from "../lib/asks";
 import {
   ANSWER,
   asked,
@@ -46,7 +39,8 @@ import {
 import { useRegionNames } from "../lib/regions";
 import { type StaffNameOf, useStaffNames } from "../lib/staffNames";
 import { type RecordWork, useDeal } from "../lib/useDeal";
-import { Failed } from "../parts/Failed";
+import { Screen } from "../parts/Screen";
+import { Shown } from "../parts/Shown";
 import { DealContract, Listed } from "./DealContract";
 import { Offices, Proposals } from "./DealOffices";
 import { ListingName } from "./ListingName";
@@ -54,106 +48,106 @@ import { Section } from "./Section";
 import { Talk } from "./Talk";
 
 /** What each part of the screen is given: the request, whether this person acts on it, and how. */
-type Part = { deal: Deal; acts: boolean; record: RecordWork; me: SessionInfo };
+type Part = { deal: StaffDealRequest; acts: boolean; record: RecordWork; me: SessionInfo };
 
 /** One request: what is known on the left, what to do on the right. */
-export function DealPage({ client, requestId, me }: { client: DawneerClient; requestId: string; me: SessionInfo }) {
-  const { deal: read, acts, record, entrust, send } = useDeal(client, requestId, me);
-  const staffName = useStaffNames(client, [
-    read.data?.assigned_to,
-    ...(read.data?.steps ?? []).flatMap((step) => [step.actor, (step.detail as { to?: string }).to]),
+export function DealPage({ requestId, me }: { requestId: string; me: SessionInfo }) {
+  const { deal: read, acts, record, entrust, send } = useDeal(requestId, me);
+  const found = readNow(read);
+  const staffName = useStaffNames([
+    found?.assigned_to,
+    ...(found?.steps ?? []).flatMap((step) => [step.actor, (step.detail as { to?: string }).to]),
   ]);
-  if (read.data === undefined)
-    return read.isError ? (
-      <Failed title="의뢰를 불러오지 못했습니다" why={dealUnread(read.error)} query={read} />
-    ) : (
-      <Result title="불러오는 중입니다" />
-    );
-  const deal = read.data;
-  const part = { deal, acts, record, me };
-  const [status, color] = dealStatus(deal);
   return (
-    <Stack as="section" gap="16">
-      <Text typography="body-small">
-        <TextButton href="/deals" back color="neutral">
-          의뢰
-        </TextButton>
-      </Text>
-      <Stack row between align="end" gap="16" wrap>
-        <Stack gap="4">
-          <Stack row gap="8" align="center" wrap>
-            <Text as="h1" typography="title">
-              {`${SIDE[deal.side]} 의뢰 ${deal.number}`}
-            </Text>
-            <Badge color={color}>{status}</Badge>
-            {deal.suspended && <Badge color="red">정지된 회원</Badge>}
-          </Stack>
-          <Text as="p" typography="body-small" color="tertiary">
-            {[
-              PURPOSE[deal.purpose],
-              `${formatDay(deal.created_at)} 의뢰`,
-              deal.ended_at && `${formatDay(deal.ended_at)} 끝남`,
-              deal.end_reason && END_REASON[deal.end_reason],
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </Text>
-        </Stack>
-        {deal.other_requests.length > 0 && (
-          <Stack row gap="8" wrap>
-            <Text typography="body-small" color="tertiary">
-              같은 회원의 다른 의뢰
-            </Text>
-            {deal.other_requests.map(({ request_id, number }) => (
-              <Text key={request_id} typography="body-small">
-                <TextButton href={`/deals/${request_id}`}>{number}</TextButton>
-              </Text>
-            ))}
-          </Stack>
-        )}
-      </Stack>
-      {deal.status !== "ended" && !me.roles.includes("DealAgent") && (
-        <Alert color="blue">맡기, 매물 보내기, 중개사에게 알리기, 계약 적기는 의뢰 담당만 할 수 있습니다. 관리자는 의뢰와 연락처를 볼 수 있습니다.</Alert>
-      )}
-      {onHold(deal).map((why) => (
-        <Alert key={why} color="yellow" icon="warning">
-          {why}
-        </Alert>
-      ))}
-      <Grid min="480">
-        <Stack gap="16">
-          {deal.side === "buy" ? (
+    <Screen back={{ href: "/deals", label: "의뢰" }} {...(found && headOf(found))}>
+      <Shown read={read} waiting="의뢰를 불러오는 중" lost={{ title: "의뢰를 불러오지 못했습니다", why: dealUnread }}>
+        {(deal) => {
+          const part = { deal, acts, record, me };
+          return (
             <>
-              <Conditions client={client} deal={deal} />
-              <Sent client={client} {...part} />
-              <Proposals deal={deal} me={me} send={acts && deal.status !== "settling" && onHold(deal).length === 0 ? send : undefined} />
+              {deal.status !== "ended" && !me.can.includes("recordDealStep") && (
+                <Alert color="blue">맡기, 매물 보내기, 중개사에게 알리기, 계약 적기는 의뢰 담당만 할 수 있습니다. 관리자는 의뢰와 연락처를 볼 수 있습니다.</Alert>
+              )}
+              {onHold(deal).map((why) => (
+                <Alert key={why} color="yellow" icon="warning">
+                  {why}
+                </Alert>
+              ))}
+              <Grid min="480">
+                <Stack gap="16">
+                  {deal.side === "buy" ? (
+                    <>
+                      <Conditions deal={deal} />
+                      <Sent {...part} />
+                      <Proposals deal={deal} me={me} send={acts && deal.status !== "settling" && onHold(deal).length === 0 ? send : undefined} />
+                    </>
+                  ) : (
+                    <Offer {...part} />
+                  )}
+                  <Steps deal={deal} staffName={staffName} />
+                </Stack>
+                <Stack gap="16">
+                  <Contact staffName={staffName} {...part} />
+                  <Talk id={deal.conversation_id} title="회원과의 대화" who="의뢰한 회원" acts={acts} />
+                  {deal.side === "buy" && (deal.status === "received" || deal.status === "working") && (
+                    <Offices deal={deal} acts={acts} record={record} />
+                  )}
+                  {acts && <DealContract deal={deal} record={record} entrust={entrust} />}
+                </Stack>
+              </Grid>
             </>
-          ) : (
-            <Offer {...part} />
-          )}
-          <Steps deal={deal} staffName={staffName} />
-        </Stack>
-        <Stack gap="16">
-          <Contact client={client} staffName={staffName} {...part} />
-          <Talk client={client} id={deal.conversation_id} title="회원과의 대화" who="의뢰한 회원" acts={acts} />
-          {deal.side === "buy" && (deal.status === "received" || deal.status === "working") && (
-            <Offices client={client} deal={deal} acts={acts} record={record} />
-          )}
-          {acts && <DealContract deal={deal} record={record} entrust={entrust} />}
-        </Stack>
-      </Grid>
-    </Stack>
+          );
+        }}
+      </Shown>
+    </Screen>
   );
 }
 
-function Conditions({ client, deal }: { client: DawneerClient; deal: Deal }) {
-  const { note, conditions } = deal;
-  const nameOf = useRegionNames(client, conditions.regions);
+/** What the request is called, how it stands and what else its member asked. */
+function headOf(deal: StaffDealRequest) {
+  const [status, color] = dealStatus(deal);
+  return {
+    title: `${SIDE[deal.side]} 의뢰 ${deal.number}`,
+    state: (
+      <>
+        <Badge color={color}>{status}</Badge>
+        {deal.suspended && <Badge color="red">정지된 회원</Badge>}
+      </>
+    ),
+    note: [
+      PURPOSE[deal.purpose],
+      `${formatDay(deal.created_at)} 의뢰`,
+      deal.ended_at && `${formatDay(deal.ended_at)} 끝남`,
+      deal.end_reason && END_REASON[deal.end_reason],
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    beside: deal.other_requests.length > 0 && (
+      <Stack row gap="8" wrap>
+        <Text typography="body-small" color="tertiary">
+          같은 회원의 다른 의뢰
+        </Text>
+        {deal.other_requests.map(({ request_id, number }) => (
+          <Text key={request_id} typography="body-small">
+            <TextButton href={`/deals/${request_id}`}>{number}</TextButton>
+          </Text>
+        ))}
+      </Stack>
+    ),
+  };
+}
+
+function Conditions({ deal }: { deal: StaffDealRequest }) {
+  const {
+    note,
+    conditions: { regions = [] },
+  } = deal;
+  const nameOf = useRegionNames(regions);
   return (
     <Section title="조건">
       <InfoList
         rows={[
-          ...asked(deal, regionsText(conditions.regions, nameOf)),
+          ...asked(deal, regionsText(regions, nameOf)),
           note !== null && [
             "담당자에게 한 말",
             <Text key="note" lines>
@@ -191,7 +185,7 @@ function Offer({ deal, acts, record, me }: Part) {
   );
 }
 
-function Sent({ client, deal, acts, record, me }: Part & { client: DawneerClient }) {
+function Sent({ deal, acts, record, me }: Part) {
   const router = useRouter();
   const sent = deal.listings.filter((listing) => listing.sent && !listing.by_member).length;
   return (
@@ -214,7 +208,7 @@ function Sent({ client, deal, acts, record, me }: Part & { client: DawneerClient
                 {DIRECT_ONLY}
               </Text>
             ) : (
-              <Seller client={client} requestId={deal.request_id} listingId={listing_id} acts={acts} />
+              <Seller requestId={deal.request_id} listingId={listing_id} acts={acts} />
             ))
           }
           columns={[
@@ -279,20 +273,22 @@ function Sent({ client, deal, acts, record, me }: Part & { client: DawneerClient
 
 /** How to reach who offers a listing the member left to us: their number when they agreed to it, or a message. */
 function Seller({
-  client,
   requestId,
   listingId,
   acts,
 }: {
-  client: DawneerClient;
   requestId: string;
   listingId: string;
   acts: boolean;
 }) {
   const router = useRouter();
   // Kept by this screen alone: gone when it closes.
-  const contact = useMutation({ mutationFn: () => client.sellerContact(requestId, listingId), gcTime: 0 });
-  const refused = contact.error instanceof ApiError ? contact.error.reason : undefined;
+  const path = { request_id: requestId };
+  const contact = useMutation({
+    mutationFn: async () => (await staffSellerContact({ path, body: { listing_id: listingId } })).data,
+    gcTime: 0,
+  });
+  const refused = contact.error instanceof PlatformError ? contact.error.code : undefined;
   if (contact.data)
     return (
       <InfoList
@@ -326,7 +322,10 @@ function Seller({
             memo="보낼 글"
             memoMax={5000}
             onConfirm={async (text) => {
-              const { conversation_id } = await client.writeToSeller(requestId, listingId, text);
+              const ask = { path, body: { listing_id: listingId, text } };
+              const { conversation_id } = await once(["seller", ask], (key) =>
+                staffStartSellerConversation({ ...ask, headers: { "Idempotency-Key": key } }),
+              );
               router.push(`/talks/${conversation_id}`);
             }}
             refusal={dealRefusal}
@@ -353,7 +352,7 @@ function Seller({
   );
 }
 
-function Steps({ deal, staffName }: { deal: Deal; staffName: StaffNameOf }) {
+function Steps({ deal, staffName }: { deal: StaffDealRequest; staffName: StaffNameOf }) {
   const listing = (id: string) => {
     const card = listingIn(deal, id);
     return card ? cardTitle(card) : NOT_SHOWN;
@@ -374,10 +373,10 @@ function Steps({ deal, staffName }: { deal: Deal; staffName: StaffNameOf }) {
   );
 }
 
-function Contact({ client, deal, acts, record, me, staffName }: Part & { client: DawneerClient; staffName: StaffNameOf }) {
+function Contact({ deal, acts, record, me, staffName }: Part & { staffName: StaffNameOf }) {
   const open = deal.status !== "ended";
   // Kept by this screen alone: gone when it closes.
-  const contact = useMutation({ mutationFn: () => client.dealContact(deal.request_id), gcTime: 0 });
+  const contact = useMutation({ mutationFn: async () => (await staffDealContact({ path: { request_id: deal.request_id } })).data, gcTime: 0 });
   const quick = useMutation({
     mutationFn: ({ what, said, words }: { what: DealWork; said: string; words?: string }) => record(deal, what, said, words),
   });

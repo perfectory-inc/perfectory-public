@@ -1,6 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
+import { opened } from "./opened";
 import { flowFocus, flowHref, MENU, menuFor, under } from "./routes";
 
 describe("routes", () => {
@@ -22,33 +23,9 @@ describe("routes", () => {
     expect(at("/members")).toEqual(["/claims", "/members"]);
   });
 
-  it("shows a menu to those whom the API lets read its first page, and to nobody else", () => {
-    const read = (path: string) => JSON.parse(readFileSync(`../../../platforms/${path}`, "utf8"));
-    const opens = (document: string, path: string) =>
-      read(`foundation-platform/generated/openapi/${document}.v1.json`).paths[path].get.security[0].staffToken.toSorted();
-    const { reviewers } = read("foundation-platform/config/listing.contract.json")["x-listing"];
-    const roles = Object.fromEntries(MENU.map((item) => [item.href, item.roles.toSorted()]));
-    for (const [href, document, path] of [
-      ["/deals", "member", "/v1/staff/deal-requests"],
-      ["/lineage", "lineage-review", "/catalog/v1/lineage-review/items"],
-      ["/flow", "data-catalog", "/data-catalog/v1/data-status"],
-      // It reads what everyone may: every one of staff opens it, as this route.
-      ["/complexes", "catalog", "/catalog/v1/pipeline-graph"],
-      ["/talk-reports", "member", "/v1/staff/conversation-reports"],
-      ["/terms", "member", "/v1/staff/terms"],
-      ["/claims", "member", "/v1/staff/claims"],
-      ["/members", "member", "/v1/staff/members/{member_id}/memberships"],
-      ["/documents", "member", "/v1/staff/documents"],
-      ["/inquiries", "member", "/v1/staff/inquiries"],
-      ["/audit", "data-catalog", "/data-catalog/v1/audit/events"],
-    ] as const)
-      expect(roles[href], href).toEqual(opens(document, path));
-    for (const href of ["/listings", "/reports"]) expect(roles[href], href).toEqual(reviewers.toSorted());
-  });
-
   it("gives each person their own menus", () => {
-    const labels = (...roles: string[]) => menuFor(roles).map((item) => item.label);
-    expect(labels()).toEqual([]);
+    const labels = (...roles: string[]) => menuFor(opened(roles)).map((item) => item.label);
+    expect(labels()).toEqual(["산업단지"]);
     expect(labels("BrokerVerifier")).toEqual(["산업단지", "회원·인증", "서류"]);
     expect(labels("DealAgent")).toEqual(["의뢰", "산업단지"]);
     expect(labels("LineageSteward")).toEqual(["필지 계보 검토", "데이터 흐름", "산업단지"]);
@@ -67,7 +44,7 @@ describe("routes", () => {
       "감사 기록",
       "권한 설정",
     ]);
-    const opens = (role: string) => menuFor([role]).find(({ label }) => label === "회원·인증")?.href;
+    const opens = (role: string) => menuFor(opened([role])).find(({ label }) => label === "회원·인증")?.href;
     expect([opens("BrokerVerifier"), opens("Operator")]).toEqual(["/claims", "/members"]);
   });
 });

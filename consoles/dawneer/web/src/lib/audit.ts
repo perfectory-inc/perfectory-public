@@ -1,7 +1,8 @@
 // The audit chain screen's pure parts: the filters as a query, the words shown for
 // the chain's own words, and what changed between before and after.
 
-import type { AuditEvent } from "../api/client";
+import type { AuditEventView } from "@perfectory/platform/data-catalog";
+import { said } from "./asks";
 import { shortId } from "./documents";
 import type { StaffNameOf } from "./staffNames";
 
@@ -22,33 +23,27 @@ export interface AuditFilter {
 }
 
 /** A KST calendar day's start as an RFC 3339 instant. */
-function kstDayStart(day: string, plusDays = 0): string | null {
+function kstDayStart(day: string, plusDays = 0): string | undefined {
   const match = day.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!match) return null;
+  if (!match) return undefined;
   const utc = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + plusDays) - 9 * 3600 * 1000;
   return new Date(utc).toISOString();
 }
 
-/** The API query of a filter; empty fields are left out. */
-export function auditQuery(filter: AuditFilter, extra: Record<string, string> = {}): URLSearchParams {
-  const query = new URLSearchParams();
-  const set = (name: string, value: string | undefined) => {
-    const trimmed = value?.trim();
-    if (trimmed) query.set(name, trimmed);
-  };
-  set("actor", filter.actor);
-  set("actor_external", filter.actorExternal);
-  set("object_type", filter.objectType);
-  set("object_id", filter.objectId);
-  set("source", filter.source);
-  set("action", filter.action);
-  set("result", filter.result);
-  set("change_id", filter.changeId);
-  set("from", filter.from ? (kstDayStart(filter.from) ?? undefined) : undefined);
-  set("to", filter.to ? (kstDayStart(filter.to, 1) ?? undefined) : undefined);
-  for (const [name, value] of Object.entries(extra)) query.set(name, value);
-  return query;
-}
+/** What the API is asked by a filter; empty fields are left out. */
+export const auditQuery = (filter: AuditFilter) =>
+  said({
+    actor: filter.actor?.trim(),
+    actor_external: filter.actorExternal?.trim(),
+    object_type: filter.objectType?.trim(),
+    object_id: filter.objectId?.trim(),
+    source: filter.source,
+    action: filter.action,
+    result: filter.result,
+    change_id: filter.changeId,
+    from: filter.from && kstDayStart(filter.from),
+    to: filter.to && kstDayStart(filter.to, 1),
+  });
 
 /** The chain's sources, as the screen names them. */
 export const SOURCE_LABELS: Record<string, string> = {
@@ -311,7 +306,7 @@ export const appliedViaText = (kind: string, ref: string | null | undefined) =>
 
 const isUuid = (id: string) => /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id);
 
-type Actor = Pick<AuditEvent, "actor_kind" | "actor_staff_id" | "actor_subject" | "actor_external">;
+type Actor = Pick<AuditEventView, "actor_kind" | "actor_staff_id" | "actor_subject" | "actor_external">;
 
 /** The staff member who acted: the number they sign in as, or the account an event of before names alone. */
 export function staffOf(event: Actor): string | null {

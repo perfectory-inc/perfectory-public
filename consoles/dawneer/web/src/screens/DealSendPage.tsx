@@ -1,140 +1,125 @@
 /** @jsxImportSource @perfectory/ui */
 import { formatAreaM2, formatDay } from "@perfectory/korean";
-import { Alert, Badge, Card, Result, SegmentedControl, Select, Stack, Table, Text, TextButton } from "@perfectory/ui";
-import { useQuery } from "@tanstack/react-query";
+import { Alert, Badge, Card, SegmentedControl, Select, Stack, Text, TextButton } from "@perfectory/ui";
+import { staffDealCandidatesInfiniteOptions } from "@perfectory/platform/member/query";
+import { type Pages, type Read, usePages } from "@perfectory/ui/read";
 import { useState } from "react";
 
-import type { DawneerClient, Deal, DealCandidate, DealCard, SessionInfo } from "../api/client";
+import type { DealCandidate, DealListingCard, PageDealCandidate, StaffDealRequest } from "@perfectory/platform/member";
+import type { SessionInfo } from "../api/session";
 import { ConfirmAction } from "../components/ConfirmAction";
+import { paged, readNow, rowsOf, said } from "../lib/asks";
 import { ANSWER, cardHoists, cardPrice, cardTitle, dealRefusal, dealUnread, HANDLED_BY, onHold, wanted } from "../lib/deals";
 import { useRegionNames } from "../lib/regions";
 import { useDeal } from "../lib/useDeal";
-import { Failed } from "../parts/Failed";
-import { PageButtons } from "../parts/PageButtons";
+import { Screen } from "../parts/Screen";
+import { Listed, Shown } from "../parts/Shown";
 
 /** The listings that may be sent for a request, and the act of sending one. */
-export function DealSendPage({ client, requestId, me }: { client: DawneerClient; requestId: string; me: SessionInfo }) {
-  const { deal: read, acts, send } = useDeal(client, requestId, me);
+export function DealSendPage({ requestId, me }: { requestId: string; me: SessionInfo }) {
+  const { deal: read, acts, send } = useDeal(requestId, me);
   const [match, setMatch] = useState<"all" | "region">("all");
-  const [handledBy, setHandledBy] = useState<DealCard["handled_by"]>();
-  const [cursors, setCursors] = useState<string[]>([]);
-  const filter = { match, handled_by: handledBy, after: cursors.at(-1) };
-  const page = useQuery({
-    queryKey: ["deal-candidates", requestId, filter],
-    queryFn: () => client.dealCandidates(requestId, filter),
-  });
-  const regions = read.data?.conditions.regions ?? [];
-  const nameOf = useRegionNames(client, regions);
-  if (read.data === undefined)
-    return read.isError ? (
-      <Failed title="의뢰를 불러오지 못했습니다" why={dealUnread(read.error)} query={read} />
-    ) : (
-      <Result title="불러오는 중입니다" />
-    );
-  const deal = read.data;
-  const held = onHold(deal);
-  const { categories, price, land, building } = wanted(deal.conditions);
-  const next = page.data?.next_page_token;
-
+  const [handledBy, setHandledBy] = useState<DealListingCard["handled_by"]>();
+  const candidates = usePages(
+    paged(staffDealCandidatesInfiniteOptions({ path: { request_id: requestId }, query: { match, ...said({ handled_by: handledBy }) } })),
+  );
+  const found = readNow(read);
+  const { regions = [] } = found?.conditions ?? {};
+  const nameOf = useRegionNames(regions);
+  const { categories, price, land, building } = wanted(found?.conditions ?? {});
   return (
-    <Stack as="section" gap="16">
-      <Text typography="body-small">
-        <TextButton href={`/deals/${requestId}`} back color="neutral">
-          {`매수 의뢰 ${deal.number}`}
-        </TextButton>
-      </Text>
-      <Stack row between align="end" gap="16" wrap>
-        <Stack gap="4">
-          <Text as="h1" typography="title">
-            매물 골라 보내기
-          </Text>
-          <Text as="p" typography="body-small" color="tertiary">
-            {[
-              regions.map((code) => nameOf(code) ?? "지역 이름을 불러오는 중").join(", ") || "어디든",
-              categories,
-              price,
-              land && `토지 ${land}`,
-              building && `건물 ${building}`,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </Text>
-        </Stack>
+    <Screen
+      back={{ href: `/deals/${requestId}`, label: found ? `매수 의뢰 ${found.number}` : "의뢰" }}
+      title="매물 골라 보내기"
+      note={
+        found &&
+        [
+          regions.map((code) => nameOf(code) ?? "지역 이름을 불러오는 중").join(", ") || "어디든",
+          categories,
+          price,
+          land && `토지 ${land}`,
+          building && `건물 ${building}`,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      }
+      beside={
         <SegmentedControl
           label="어디까지 봅니까"
           size="m"
           value={match}
-          onChange={(value) => {
-            setMatch(value);
-            setCursors([]);
-          }}
+          onChange={setMatch}
           items={[
             { value: "all", label: "조건에 맞는 것" },
             { value: "region", label: "이 지역 모두" },
           ]}
         />
-      </Stack>
-      {held.map((why) => (
-        <Alert key={why} color="yellow" icon="warning">
-          {why}
-        </Alert>
-      ))}
-      <Card gap="16">
-        <Stack row>
-          <Select
-            label="구분"
-            none="모두"
-            value={handledBy}
-            options={(Object.keys(HANDLED_BY) as DealCard["handled_by"][]).map((value) => ({
-              value,
-              label: HANDLED_BY[value][0],
-            }))}
-            onChange={(value) => {
-              setHandledBy(value);
-              setCursors([]);
-            }}
-          />
-        </Stack>
-        {page.isError ? (
-          <Failed title="매물을 불러오지 못했습니다" why={dealUnread(page.error)} query={page} />
-        ) : page.data?.items.length === 0 ? (
-          <Result
-            title={match === "all" ? "조건에 맞는 매물이 없습니다" : "이 지역에 보낼 수 있는 매물이 없습니다"}
-            {...(match === "all" ? { description: "「이 지역 모두」로 넓혀 보거나, 의뢰에서 지역 중개사에게 알려 보세요." } : {})}
-          />
-        ) : (
-          <Candidates rows={page.data?.items} deal={deal} me={me} send={acts && held.length === 0 ? send : undefined} />
+      }
+    >
+      <Shown read={read} waiting="의뢰를 불러오는 중" lost={{ title: "의뢰를 불러오지 못했습니다", why: dealUnread }}>
+        {(deal) => (
+          <>
+            {onHold(deal).map((why) => (
+              <Alert key={why} color="yellow" icon="warning">
+                {why}
+              </Alert>
+            ))}
+            <Card gap="16">
+              <Stack row>
+                <Select
+                  label="구분"
+                  none="모두"
+                  value={handledBy}
+                  options={(Object.keys(HANDLED_BY) as DealListingCard["handled_by"][]).map((value) => ({
+                    value,
+                    label: HANDLED_BY[value][0],
+                  }))}
+                  onChange={setHandledBy}
+                />
+              </Stack>
+              <Candidates
+                read={candidates}
+                none={match === "all" ? "조건에 맞는 매물이 없습니다" : "이 지역에 보낼 수 있는 매물이 없습니다"}
+                hint={match === "all" ? "「이 지역 모두」로 넓혀 보거나, 의뢰에서 지역 중개사에게 알려 보세요." : undefined}
+                deal={deal}
+                me={me}
+                send={acts && onHold(deal).length === 0 ? send : undefined}
+              />
+              <Text typography="caption" color="tertiary">
+                매물 이름을 누르면 공짱에서 상세와 사진을 봅니다. 전체 공개가 아닌 매물은 공짱에 중개법인의 대표나 소속 중개사로
+                로그인해 있어야 열립니다. 공동중개에 동의하지 않은 중개사의 매물은 나오지 않습니다.
+              </Text>
+            </Card>
+          </>
         )}
-        <PageButtons
-          previous={cursors.length > 0 && (() => setCursors(cursors.slice(0, -1)))}
-          next={Boolean(next) && (() => next && setCursors([...cursors, next]))}
-        />
-        <Text typography="caption" color="tertiary">
-          매물 이름을 누르면 공짱에서 상세와 사진을 봅니다. 전체 공개가 아닌 매물은 공짱에 중개법인의 대표나 소속 중개사로
-          로그인해 있어야 열립니다. 공동중개에 동의하지 않은 중개사의 매물은 나오지 않습니다.
-        </Text>
-      </Card>
-    </Stack>
+      </Shown>
+    </Screen>
   );
 }
 
 function Candidates({
-  rows,
+  read,
   deal,
   me,
   send,
+  ...empty
 }: {
-  rows: DealCandidate[] | undefined;
-  deal: Deal;
+  read: Read<Pages<PageDealCandidate>>;
+  none: string;
+  hint: string | undefined;
+  deal: StaffDealRequest;
   me: SessionInfo;
   send: ((listingId: string) => Promise<void>) | undefined;
 }) {
   const sentAt = new Map(deal.listings.filter(({ sent }) => sent).map((each) => [each.listing_id, each.sent_at]));
   const area = (m2: number | null) => (m2 === null ? null : formatAreaM2(m2));
   return (
-    <Table
+    <Listed
+      read={read}
+      rows={rowsOf(read)}
+      lost={{ title: "매물을 불러오지 못했습니다", why: dealUnread }}
+      {...empty}
       label="보낼 수 있는 매물"
-      rows={rows}
       rowKey={({ listing_id }) => listing_id}
       columns={[
         {
@@ -192,7 +177,7 @@ export function SendAction({
   send,
 }: {
   row: Pick<DealCandidate, "listing_id" | "card">;
-  deal: Deal;
+  deal: StaffDealRequest;
   send: (listingId: string) => Promise<void>;
 }) {
   return (

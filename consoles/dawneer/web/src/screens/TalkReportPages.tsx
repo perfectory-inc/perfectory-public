@@ -1,17 +1,20 @@
 /** @jsxImportSource @perfectory/ui */
 import { formatNumber, formatTime } from "@perfectory/korean";
-import { Badge, Card, ChatBubbles, Grid, InfoList, Result, Skeleton, Stack, Table, Text, TextButton } from "@perfectory/ui";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { Badge, Card, ChatBubbles, Grid, InfoList, Stack, Text, TextButton } from "@perfectory/ui";
+import { useQueryClient } from "@tanstack/react-query";
 
-import type { ConversationReport, ConversationReportCase, ConversationReportVerdict, DawneerClient } from "../api/client";
+import { type ConversationReport, type ConversationReportCase, type ConversationReportVerdict, staffDecideConversationReport } from "@perfectory/platform/member";
 import { ConfirmAction } from "../components/ConfirmAction";
 import { shortId } from "../lib/documents";
 import { type StaffNameOf, useStaffNames } from "../lib/staffNames";
 import { REPORT_REASON, reportedBubbles, reportedText, talkReportRefusal, VERDICT } from "../lib/talkReport";
-import { Failed } from "../parts/Failed";
-import { PageButtons } from "../parts/PageButtons";
 import { Section } from "./Section";
+import { staffConversationReportOptions, staffConversationReportQueryKey, staffConversationReportsInfiniteOptions } from "@perfectory/platform/member/query";
+import { usePages, useRead } from "@perfectory/ui/read";
+import { paged, readAgain, rowsOf } from "../lib/asks";
+import { photoIn } from "../lib/talk";
+import { Screen } from "../parts/Screen";
+import { Listed, Shown } from "../parts/Shown";
 
 const Member = ({ id }: { id: string }) => (
   <TextButton href={`/members/${id}`} title={id}>
@@ -26,102 +29,74 @@ function Writer({ of: { writer_member_id, writer_staff_id }, name }: { of: Conve
 }
 
 /** Members' reports of messages waiting for a decision, oldest first, page by page. */
-export function TalkReportListPage({ client }: { client: DawneerClient }) {
-  const [cursors, setCursors] = useState<string[]>([]);
-  const cursor = cursors.at(-1);
-  const page = useQuery({ queryKey: ["talk-reports", cursor ?? ""], queryFn: () => client.talkReports(cursor) });
-  const next = page.data?.next_page_token;
-  const name = useStaffNames(client, page.data?.items.map(({ writer_staff_id }) => writer_staff_id) ?? []);
+export function TalkReportListPage() {
+  const read = usePages(paged(staffConversationReportsInfiniteOptions()));
+  const rows = rowsOf(read);
+  const name = useStaffNames(rows?.map(({ writer_staff_id }) => writer_staff_id) ?? []);
 
   return (
-    <Stack as="section" gap="16">
-      <Stack gap="4">
-        <Text as="h1" typography="title">
-          대화 신고
-        </Text>
-        <Text as="p" typography="body-small" color="tertiary">
-          회원이 대화에서 받은 글을 신고한 것입니다. 오래된 것부터 봅니다.
-        </Text>
-      </Stack>
+    <Screen title="대화 신고" note="회원이 대화에서 받은 글을 신고한 것입니다. 오래된 것부터 봅니다.">
       <Card gap="16">
-        {page.isError ? (
-          <Failed title="신고를 불러오지 못했습니다" why={talkReportRefusal(page.error)} query={page} />
-        ) : page.data?.items.length === 0 ? (
-          <Result title="결정을 기다리는 신고가 없습니다" />
-        ) : (
-          <Table
-            label="대화 신고"
-            rows={page.data?.items}
-            rowKey={(report) => report.report_id}
-            columns={[
-              {
-                title: "신고 이유",
-                rowHeader: true,
-                wide: true,
+        <Listed
+          read={read}
+          rows={rows}
+          lost={{ title: "신고를 불러오지 못했습니다", why: talkReportRefusal }}
+          none="결정을 기다리는 신고가 없습니다"
+          label="대화 신고"
+          rowKey={(report) => report.report_id}
+          columns={[
+            {
+              title: "신고 이유",
+              rowHeader: true,
+              wide: true,
                 cell: (report) => (
                   <TextButton href={`/talk-reports/${report.report_id}`}>{REPORT_REASON[report.reason]}</TextButton>
                 ),
-              },
-              { title: "글을 쓴 사람", nowrap: true, cell: (report) => <Writer of={report} name={name} /> },
-              {
-                title: "이 사람이 받은 신고",
-                nowrap: true,
-                cell: (report) => `${formatNumber(report.reports_of_writer)}건`,
-              },
-              { title: "신고한 때", nowrap: true, cell: (report) => formatTime(report.reported_at) },
-            ]}
-          />
-        )}
-        <PageButtons
-          previous={cursors.length > 0 && (() => setCursors(cursors.slice(0, -1)))}
-          next={Boolean(next) && (() => next && setCursors([...cursors, next]))}
+            },
+            { title: "글을 쓴 사람", nowrap: true, cell: (report) => <Writer of={report} name={name} /> },
+            {
+              title: "이 사람이 받은 신고",
+              nowrap: true,
+              cell: (report) => `${formatNumber(report.reports_of_writer)}건`,
+            },
+            { title: "신고한 때", nowrap: true, cell: (report) => formatTime(report.reported_at) },
+          ]}
         />
       </Card>
-    </Stack>
+    </Screen>
   );
 }
 
 /** One report: the message with those around it, and the one decision. */
-export function TalkReportPage({ client, reportId }: { client: DawneerClient; reportId: string }) {
-  const view = useQuery({
-    queryKey: ["talk-report", reportId],
-    queryFn: () => client.talkReport(reportId),
-    // Every read is one audit event: only opening the report reads it, not a window coming back.
-    refetchOnWindowFocus: false,
+export function TalkReportPage({ reportId }: { reportId: string }) {
+  const queries = useQueryClient();
+  const asked = staffConversationReportOptions({ path: { report_id: reportId } });
+  const read = useRead({
+    ...asked,
+    // Every read is one audit event: only opening the report reads it.
     refetchOnReconnect: false,
     // What members wrote to each other does not stay behind the closed screen.
     gcTime: 0,
   });
   return (
-    <Stack as="section" gap="16">
-      <Text typography="body-small">
-        <TextButton href="/talk-reports" back color="neutral">
-          대화 신고
-        </TextButton>
-      </Text>
-      {view.data ? (
-        <Opened client={client} view={view.data} reread={view.refetch} />
-      ) : view.isError ? (
-        <Failed title="신고를 불러오지 못했습니다" why={talkReportRefusal(view.error)} query={view} />
-      ) : (
-        <div role="progressbar" aria-busy="true" aria-label="신고를 불러오는 중">
-          <Skeleton size="block" />
-        </div>
-      )}
-    </Stack>
+    <Screen back={{ href: "/talk-reports", label: "대화 신고" }}>
+      <Shown read={read} waiting="신고를 불러오는 중" lost={{ title: "신고를 불러오지 못했습니다", why: talkReportRefusal }}>
+        {(view) => <Opened view={view} reread={() => queries.refetchQueries({ queryKey: asked.queryKey })} />}
+      </Shown>
+    </Screen>
   );
 }
 
-function Opened({ client, view, reread }: { client: DawneerClient; view: ConversationReportCase; reread: () => unknown }) {
+function Opened({ view, reread }: { view: ConversationReportCase; reread: () => unknown }) {
   const queries = useQueryClient();
   const { report, memo } = view;
   const { report_id, decision } = report;
-  const name = useStaffNames(client, [report.writer_staff_id, decision?.decided_by]);
+  const name = useStaffNames([report.writer_staff_id, decision?.decided_by]);
   const decide = async (verdict: ConversationReportVerdict) => {
     try {
-      const decided = await client.decideTalkReport(report_id, verdict);
-      queries.setQueryData<ConversationReportCase>(["talk-report", report_id], { ...view, report: decided });
-      void queries.invalidateQueries({ queryKey: ["talk-reports"] });
+      const { data: decided } = await staffDecideConversationReport({ path: { report_id }, body: { decision: verdict } });
+      queries.setQueryData(staffConversationReportQueryKey({ path: { report_id } }), { ...view, report: decided });
+      void readAgain(queries, "staffConversationReports");
     } catch (error) {
       // Someone else may have decided it: how it stands is read again under the refusal.
       void reread();
@@ -211,7 +186,7 @@ function Opened({ client, view, reread }: { client: DawneerClient; view: Convers
           <ChatBubbles
             who="상대"
             me="신고한 쪽"
-            items={reportedBubbles(view, (id, size) => client.talkReportPhoto(report_id, id, size))}
+            items={reportedBubbles(view, photoIn("conversation-reports", report_id))}
             onResend={() => undefined}
             none="보관 기간이 끝나 보일 글이 없습니다."
           />

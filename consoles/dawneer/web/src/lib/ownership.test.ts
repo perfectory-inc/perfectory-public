@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { StaffDocument } from "../api/client";
+import type { StaffDocument } from "@perfectory/platform/member";
 import { needsReason, ownersRead, papersOfAnother } from "./ownership";
 
 const paper = (

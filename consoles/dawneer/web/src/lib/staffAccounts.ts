@@ -1,4 +1,4 @@
-import type { InviteSteps, StaffInvited } from "../api/client";
+import type { InviteStaffResponse, InviteSteps } from "@perfectory/platform/staff-accounts";
 import { refusal } from "./refusal";
 
 const STEP: Record<keyof InviteSteps, string> = {
@@ -12,7 +12,7 @@ export function undone({
   account,
   steps,
   invite_link,
-}: Pick<StaffInvited, "account" | "steps" | "invite_link">): [part: string, done: boolean][] | null {
+}: Pick<InviteStaffResponse, "account" | "steps" | "invite_link">): [part: string, done: boolean][] | null {
   const parts = (Object.keys(STEP) as (keyof InviteSteps)[]).map((step): [string, boolean] => [STEP[step], steps[step] === "done"]);
   if (parts.some(([, done]) => !done)) return parts;
   return account.state === "active" || invite_link ? null : [...parts, ["초대 링크", false]];
@@ -39,3 +39,9 @@ export const accountRefusal = (
     422: "적은 것이 맞지 않습니다. 고쳐서 다시 하세요.",
     "5xx": `로그인 서버가 답하지 않았습니다. ${unanswered}`,
   });
+
+/** The staff service takes a reason of one line; staff may write it on several. */
+export const oneLined = <Change extends { reason: string }>(change: Change): Change => ({
+  ...change,
+  reason: change.reason.trim().replace(/\s+/g, " "),
+});

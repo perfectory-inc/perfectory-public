@@ -8,12 +8,15 @@ WORKDIR /repo
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml /repo/
 COPY consoles/dawneer/web/package.json /repo/consoles/dawneer/web/
 COPY packages/korean/package.json /repo/packages/korean/
+COPY packages/platform/package.json /repo/packages/platform/
 COPY packages/ui/package.json /repo/packages/ui/
 COPY packages/web-session/package.json /repo/packages/web-session/
 RUN corepack enable && pnpm install --frozen-lockfile --filter "@perfectory/dawneer-web..."
-COPY packages/korean /repo/packages/korean
-COPY packages/ui /repo/packages/ui
-COPY packages/web-session /repo/packages/web-session
+# What packages/platform is generated from, which the build does first.
+COPY platforms/foundation-platform/generated/openapi /repo/platforms/foundation-platform/generated/openapi
+COPY platforms/foundation-platform/contracts/schema-registry /repo/platforms/foundation-platform/contracts/schema-registry
+COPY platforms/foundation-platform/config/r2-connections.contract.json /repo/platforms/foundation-platform/config/
+COPY packages /repo/packages
 COPY consoles/dawneer/web /repo/consoles/dawneer/web
 RUN NEXT_TELEMETRY_DISABLED=1 pnpm -C consoles/dawneer/web build
 

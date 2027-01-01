@@ -1,4 +1,4 @@
-import { Button, Text, useKeepFocus } from "@perfectory/ui";
+import { Button, SkipToPage, Text, useKeepFocus } from "@perfectory/ui";
 import Link from "next/link";
 import { type ReactNode, useRef } from "react";
 import "./frame.css";
@@ -25,9 +25,7 @@ export function Frame({
   useKeepFocus();
   return (
     <>
-      <button type="button" className="frame__skip" onClick={() => page.current?.focus()}>
-        메뉴 건너뛰기
-      </button>
+      <SkipToPage page={page} />
       <header className="frame__bar">
         <div className="frame__row">
           <Link href="/" prefetch={false} className="frame__home">
@@ -51,7 +49,7 @@ export function Frame({
           </div>
         </div>
       </header>
-      <main ref={page} tabIndex={-1} className="frame__body">{children}</main>
+      <main ref={page} className="frame__body">{children}</main>
     </>
   );
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { ApiError, type Listing, type ListingState } from "../api/client";
+import { PlatformError } from "@perfectory/platform";
+import type { Listing, ListingState } from "@perfectory/platform/listing";
 import { leftOutText, listingRefusal, listingStatus, listingTitle, offeredText, whereText } from "./listingReview";
 
 const state = { publication: "unpublished", revision: "none", closed_reason: null, hidden: null };
@@ -52,7 +53,7 @@ describe("listing review labels", () => {
   });
 
   it("passes on what the service said, and says so when it did not answer", () => {
-    expect(listingRefusal(new ApiError(409, "그 사이 바뀌었습니다."))).toBe("그 사이 바뀌었습니다.");
-    expect(listingRefusal(new ApiError(502, "x"))).toContain("답하지 않았습니다");
+    expect(listingRefusal(new PlatformError(409, undefined, { detail: "그 사이 바뀌었습니다." }))).toBe("그 사이 바뀌었습니다.");
+    expect(listingRefusal(new PlatformError(502, undefined, undefined))).toContain("답하지 않았습니다");
   });
 });

@@ -1,7 +1,7 @@
 import type { Opened } from "@perfectory/web-session";
 import { asked } from "@perfectory/web-session/again";
 import type { NextRequest } from "next/server";
-import { addressOf, OPEN } from "../../../../server/relay";
+import { askedFor } from "../../../../server/relay";
 import { ANSWERS_WITHIN_MS, asStaff } from "../../../../server/services";
 import { staff } from "../../../../server/staff";
 
@@ -11,16 +11,16 @@ const BODY_LIMIT = 64 * 1024;
  * service takes, and how long one may take to come and be answered. */
 const PHOTO_LIMIT = 10 * 1024 * 1024;
 const PHOTO_WITHIN_MS = 60_000;
-const PHOTO = /^staff\/conversations\/[^/]+\/photos$/;
 const PASSED_IN = ["content-type", "if-match", "if-none-match", "idempotency-key"];
 /** How long an answer may be kept, and by what it is asked again, is its service's to say. One that says nothing is not kept. */
-const PASSED_OUT = ["content-type", "cache-control", "etag"];
+const PASSED_OUT = ["content-type", "cache-control", "etag", "x-request-id"];
 
 /** After these a person is signed out of every browser. Roles need no such thing: each request goes by what they are now. */
-const ENDS_SESSIONS = /^staff-accounts\/(\d+)\/(deactivate|password-link)$/;
+const ENDS_SESSIONS: readonly string[] = ["deactivateStaff", "makeStaffPasswordLink"];
 
-const refuse = (status: number, error: string) =>
-  Response.json({ error }, { status, headers: { "cache-control": "no-store" } });
+/** Refuses in the services' own form, so a screen reads one `detail` whoever refused. */
+const refuse = (status: number, detail: string) =>
+  Response.json({ status, detail }, { status, headers: { "cache-control": "no-store", "content-type": "application/problem+json" } });
 
 const CLOSED = {
   "signed-out": () => refuse(401, "로그인이 끝났습니다. 다시 로그인하세요."),
@@ -41,19 +41,17 @@ async function bodyOf(request: Request): Promise<Buffer<ArrayBuffer> | undefined
 }
 
 /** Hands a listed request to its service with the session's token, and the answer back. */
-async function relay(request: NextRequest, { params }: RouteContext<"/api/[api]/[...path]">): Promise<Response> {
+async function relay(request: NextRequest): Promise<Response> {
   const { method, nextUrl } = request;
-  const { api } = await params;
   const cookie = request.cookies.get(staff().cookieName)?.value;
   let opened = await staff().open(cookie);
   if (opened.state !== "open") return CLOSED[opened.state]();
   if (method !== "GET" && !staff().isOwnWrite(request, opened.session))
     return refuse(403, "이 화면에서 보낸 것이 아닙니다. 새로 고친 뒤 다시 하세요.");
-  // The path as it was sent: a decoded one could name another route than the list was asked about.
-  const path = nextUrl.pathname.slice(`/api/${api}/`.length);
-  const address = addressOf(method, api, path);
-  if (!address) return refuse(404, "콘솔에 없는 주소입니다.");
-  const photo = method === "POST" && api === "member" && PHOTO.test(path);
+  const asks = askedFor(method, nextUrl.pathname);
+  if (!asks) return refuse(404, "콘솔에 없는 주소입니다.");
+  const { address, operation, path } = asks;
+  const photo = operation.operationId === "staffUploadConversationPhoto";
   const body = method === "GET" ? null : photo ? request.body : await bodyOf(request);
   if (body === undefined || (photo && !(Number(request.headers.get("content-length") ?? Number.NaN) <= PHOTO_LIMIT))) return refuse(413, "보낸 내용이 너무 큽니다.");
 
@@ -61,7 +59,7 @@ async function relay(request: NextRequest, { params }: RouteContext<"/api/[api]/
   const stop = new AbortController();
   request.signal.addEventListener("abort", () => stop.abort());
   const ask = async (token: string) => {
-    const headers = api === OPEN ? new Headers() : asStaff(request, token);
+    const headers = operation.signedIn ? asStaff(request, token) : new Headers();
     for (const name of PASSED_IN) {
       const value = request.headers.get(name);
       if (value) headers.set(name, value);
@@ -86,8 +84,8 @@ async function relay(request: NextRequest, { params }: RouteContext<"/api/[api]/
       if (photo) return CLOSED.unavailable();
       answer = await ask(opened.session.accessToken);
     }
-    const person = api === "identity" && answer.ok && ENDS_SESSIONS.exec(path)?.[1];
-    if (person) await staff().endAll(person);
+    const person = ENDS_SESSIONS.includes(operation.operationId) && path.user_id;
+    if (person && answer.ok) await staff().endAll(person);
     const headers = new Headers({ "cache-control": "no-store" });
     for (const name of PASSED_OUT) {
       const value = answer.headers.get(name);
@@ -97,7 +95,7 @@ async function relay(request: NextRequest, { params }: RouteContext<"/api/[api]/
     if (headers.get("content-type")?.startsWith("text/event-stream")) headers.set("cache-control", "no-store, no-transform");
     return new Response(answer.body, { status: answer.status, headers });
   } catch (error) {
-    if (!request.signal.aborted) console.warn(`[relay] ${method} ${api} was not answered:`, error);
+    if (!request.signal.aborted) console.warn(`[relay] ${operation.operationId} was not answered:`, error);
     return refuse(502, "서비스가 답하지 않았습니다. 잠시 뒤 다시 하세요.");
   }
 }

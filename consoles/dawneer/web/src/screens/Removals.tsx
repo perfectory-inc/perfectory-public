@@ -2,13 +2,13 @@
 import { formatTime } from "@perfectory/korean";
 import { Card, InfoList, Stack, Text } from "@perfectory/ui";
 
-import type { DawneerClient, ListingCase } from "../api/client";
+import type { ListingCase } from "@perfectory/platform/listing";
 import { removedText } from "../lib/listingReport";
 import { useStaffNames } from "../lib/staffNames";
 
 /** Every time staff took the listing down, oldest first, and brought it back; nothing when they never did. */
-export function Removals({ client, removals }: { client: DawneerClient; removals: ListingCase["removals"] }) {
-  const staffName = useStaffNames(client, removals.flatMap(({ removed_by, undone }) => [removed_by, undone?.undone_by]));
+export function Removals({ removals }: { removals: ListingCase["removals"] }) {
+  const staffName = useStaffNames(removals.flatMap(({ removed_by, undone }) => [removed_by, undone?.undone_by]));
   if (removals.length === 0) return null;
   const staff = (id: string) => (
     <Text key={id} title={id}>

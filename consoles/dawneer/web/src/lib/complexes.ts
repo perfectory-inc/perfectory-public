@@ -1,4 +1,28 @@
-import type { Complex } from "../api/client";
+// The industrial complexes, from the two documents the platform publishes for everyone: the list, and one of each.
+import { ask } from "@perfectory/platform/browser";
+import type { ComplexIndex, ComplexProfile as Published } from "@perfectory/platform/documents";
+import { queryOptions } from "@tanstack/react-query";
+
+export type Complex = ComplexIndex["complexes"][number];
+
+const published = async <Document>(path: string, signal: AbortSignal): Promise<Document> =>
+  (await ask(`/v1/industrial-complexes/${path}`, { signal })).json() as Promise<Document>;
+
+/** Every complex. It changes with a designation. */
+export const complexesOptions = () =>
+  queryOptions({
+    queryKey: ["complexes"],
+    queryFn: async ({ signal }) => (await published<ComplexIndex>("index/current.json", signal)).complexes,
+    staleTime: 300_000,
+  });
+
+/** One complex's document, whose key its line of the list names and which never changes under it. */
+export const complexProfileOptions = (key: string) =>
+  queryOptions({
+    queryKey: ["complex", key],
+    queryFn: async ({ signal }) => (await published<Published>(key.replace(/^serving\/industrial_complex\//, ""), signal)).attributes,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
 
 export interface ComplexFilter {
   /** Part of a name or of an official number. */

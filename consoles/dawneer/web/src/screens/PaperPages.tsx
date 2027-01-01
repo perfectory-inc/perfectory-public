@@ -3,7 +3,7 @@ import { Button, ConfirmDialog, Result, Stack, Text } from "@perfectory/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 
-import type { DawneerClient, PageRegion, StaffDocument } from "../api/client";
+import { type PageRegion, type StaffDocument, staffMaskDocument } from "@perfectory/platform/member";
 import { Turn } from "../components/Turn";
 import { documentRefusal, KIND_LABEL } from "../lib/documents";
 import { Paper, PaperToMask } from "../parts/Paper";
@@ -12,11 +12,9 @@ import { Paper, PaperToMask } from "../parts/Paper";
  * numbered box where each field was read. Each link opens its page for five minutes. Staff paint over what the machine
  * left: only the painted pages are kept, and `onPainted` reads the paper again. */
 export function PaperPages({
-  client,
   document,
   onPainted,
 }: {
-  client: DawneerClient;
   document: StaffDocument;
   onPainted: () => void;
 }) {
@@ -24,7 +22,7 @@ export function PaperPages({
   const [asking, setAsking] = useState(false);
   const [turned, setPage] = useState(1);
   const paint = useMutation({
-    mutationFn: (drawn: PageRegion[]) => client.staffMaskDocument(document.document_id, drawn),
+    mutationFn: (drawn: PageRegion[]) => staffMaskDocument({ path: { document_id: document.document_id }, body: { regions: drawn } }),
     onSuccess: () => {
       setAsking(false);
       setBoxes(null);

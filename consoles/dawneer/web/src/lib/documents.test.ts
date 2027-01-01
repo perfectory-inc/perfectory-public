@@ -43,7 +43,7 @@ describe("a comparison's pill", () => {
 
 describe("the list's filter", () => {
 	it("goes to the address and back, and drops what the API does not take", () => {
-		const filter = { show: "all", kind: "title_deed", from: "2026-12-01" };
+		const filter = { show: "all", kind: "title_deed", from: "2026-12-01" } as const;
 		expect(documentFilter(documentQuery(filter))).toEqual(filter);
 		expect(documentFilter("kind=&name=x&state=failed")).toEqual({
 			state: "failed",

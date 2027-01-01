@@ -4,11 +4,13 @@
 !package.json
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
-!packages/korean
-!packages/ui
-!packages/web-session
+!packages
+!platforms/foundation-platform/generated/openapi
+!platforms/foundation-platform/contracts/schema-registry
+!platforms/foundation-platform/config/r2-connections.contract.json
 !consoles/dawneer/web
 **/node_modules
+packages/platform/generated
 **/.next
 **/*.tsbuildinfo
 **/.env
@@ -19,3 +21,4 @@ packages/web-session/fake-issuer.ts
 **/*.test.tsx
 **/vitest.config.ts
 **/vitest.setup.ts
+consoles/dawneer/web/src/testing

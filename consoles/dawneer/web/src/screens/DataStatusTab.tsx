@@ -3,20 +3,26 @@
 // of now.
 import { formatAgo, formatDay, formatNumber } from "@perfectory/korean";
 import { Accordion, Alert, Badge, type BadgeColor, Card, type Column, Result, Stack, Table, Text, TextButton } from "@perfectory/ui";
-import { useQuery, type UseQueryResult } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
+import { dataStatusOptions } from "@perfectory/platform/data-catalog/query";
+import { Read, readOf } from "@perfectory/ui/read";
 
-import type { AwsLane, DataState, DataStatus, DawneerClient } from "../api/client";
+import type { AwsLane, DataState, DataStatus } from "@perfectory/platform/data-catalog";
 import { countStates, DATA_STATE_WORD, DATA_STATES, type DataLine, dataLines } from "../lib/dataStatus";
 import { flowHref } from "../lib/routes";
-import { Failed } from "../parts/Failed";
 import { noRight, refusal } from "../lib/refusal";
+import { Shown } from "../parts/Shown";
 
 const COLOR: Record<DataState, BadgeColor> = { failed: "red", late: "yellow", paused: "grey", unjudged: "blue", ok: "green", not_collected: "grey" };
 
 export const StateBadge = ({ state }: { state: DataState }) => <Badge color={COLOR[state]}>{DATA_STATE_WORD[state]}</Badge>;
 
-export const useDataStatus = (client: DawneerClient) =>
-  useQuery({ queryKey: ["data-status"], queryFn: () => client.dataStatus(), refetchInterval: 60_000 });
+/** How each source stands. A judgement that cannot be read again is not how things are now, so it goes. */
+export function useDataStatus(): Read<DataStatus> {
+  const query = useQuery({ ...dataStatusOptions(), refetchInterval: 60_000 });
+  const { isError, error, refetch } = query;
+  return isError ? new Read({ is: "lost", lost: { error, again: () => void refetch() } }) : readOf(query);
+}
 
 interface Beside {
   /** What can be opened beside the list; not every work the judge names is a lane. */
@@ -25,53 +31,54 @@ interface Beside {
 }
 
 /** Every source's state, the bad ones first; `openedId` is the lane open beside it. */
-export function DataStatusTab({ read, ...beside }: { read: UseQueryResult<DataStatus> } & Beside) {
-  const status = read.data;
-  if (read.isError)
-    return (
-      <Card>
-        <Failed title="자료 상태를 불러오지 못했습니다" why={refusal(read.error, { 403: noRight("자료 상태를 볼") })} query={read} />
-      </Card>
-    );
-  if (status && !status.current)
-    return (
-      <Alert color="yellow" title="지금 확인하지 못했습니다">
-        {status.judged_at ? `마지막으로 확인한 때는 ${formatAgo(status.judged_at)}입니다.` : "아직 한 번도 확인하지 않았습니다."}
-      </Alert>
-    );
-  return <Lines status={status} {...beside} />;
+export function DataStatusTab({ read, ...beside }: { read: Read<DataStatus> } & Beside) {
+  return (
+    <Shown
+      read={read}
+      waiting="자료 상태를 불러오는 중"
+      lost={{ title: "자료 상태를 불러오지 못했습니다", why: (error) => refusal(error, { 403: noRight("자료 상태를 볼") }) }}
+    >
+      {(status) =>
+        status.current ? (
+          <Lines status={status} {...beside} />
+        ) : (
+          <Alert color="yellow" title="지금 확인하지 못했습니다">
+            {status.judged_at ? `마지막으로 확인한 때는 ${formatAgo(status.judged_at)}입니다.` : "아직 한 번도 확인하지 않았습니다."}
+          </Alert>
+        )
+      }
+    </Shown>
+  );
 }
 
-function Lines({ status, lanes, openedId }: { status: DataStatus | undefined } & Beside) {
-  const lines = status && dataLines(status);
-  const counts = lines && countStates(lines);
-  const left = lines?.filter((line) => line.state === "not_collected") ?? [];
+function Lines({ status, lanes, openedId }: { status: DataStatus } & Beside) {
+  const lines = dataLines(status);
+  const counts = countStates(lines);
+  const left = lines.filter((line) => line.state === "not_collected");
   return (
     <>
-      {status && counts && (
-        <Stack gap="4">
-          <Text as="p" typography="body-small" strong>
-            {`자료 ${formatNumber(lines.length)}가지: ${DATA_STATES.map((state) => `${DATA_STATE_WORD[state]} ${formatNumber(counts[state])}`).join(", ")}`}
-          </Text>
-          <Text as="p" typography="body-small" color="tertiary">
-            {[status.judged_at && `${formatAgo(status.judged_at)} 확인했습니다.`, status.paused && `자동 실행은 ${status.paused}`].filter(Boolean).join(" ")}
-          </Text>
-        </Stack>
-      )}
-      {status && status.steps.length > 0 && <Steps steps={status.steps} lanes={lanes} openedId={openedId} />}
+      <Stack gap="4">
+        <Text as="p" typography="body-small" strong>
+          {`자료 ${formatNumber(lines.length)}가지: ${DATA_STATES.map((state) => `${DATA_STATE_WORD[state]} ${formatNumber(counts[state])}`).join(", ")}`}
+        </Text>
+        <Text as="p" typography="body-small" color="tertiary">
+          {[status.judged_at && `${formatAgo(status.judged_at)} 확인했습니다.`, status.paused && `자동 실행은 ${status.paused}`].filter(Boolean).join(" ")}
+        </Text>
+      </Stack>
+      {status.steps.length > 0 && <Steps steps={status.steps} lanes={lanes} openedId={openedId} />}
       <Card gap="16">
         <Text as="h2" typography="body" strong>
           자료마다의 상태
         </Text>
-        {lines?.length === 0 ? (
+        {lines.length === 0 ? (
           <Result title="지켜보는 자료가 없습니다" />
         ) : (
           <Table
             label="자료 상태"
-            rows={lines?.filter((line) => line.state !== "not_collected")}
+            rows={lines.filter((line) => line.state !== "not_collected")}
             rowKey={(line) => line.name}
             current={(line) => line.lane !== null && line.lane === openedId}
-            columns={columns(status?.paused, lanes)}
+            columns={columns(status.paused, lanes)}
           />
         )}
         {left.length > 0 && (

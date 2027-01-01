@@ -3,26 +3,17 @@
 // why, how it was applied and the rest of its change. It is read only here: the actions it records write it, and an
 // export is one of them.
 import { formatNumber, formatTime, koreaToday } from "@perfectory/korean";
-import {
-  Badge,
-  Button,
-  Card,
-  Checkbox,
-  DatePicker,
-  InfoList,
-  Result,
-  SearchField,
-  Select,
-  Skeleton,
-  Stack,
-  Table,
-  Text,
-  TextButton,
-} from "@perfectory/ui";
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import { Badge, Button, Card, Checkbox, DatePicker, InfoList, SearchField, Select, Stack, Table, Text, TextButton } from "@perfectory/ui";
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 
-import type { AuditEvent, DawneerClient } from "../api/client";
+import { type AuditEventView, type ExportAuditEventsData, exportAuditEvents } from "@perfectory/platform/data-catalog";
+import {
+  auditImportStatusOptions,
+  listAuditEventsInfiniteOptions,
+  listAuditEventsOptions,
+} from "@perfectory/platform/data-catalog/query";
+import { usePages, useRead } from "@perfectory/ui/read";
 import {
   ACTION_LABELS,
   type AuditFilter,
@@ -40,8 +31,10 @@ import {
   sourceText,
   staffOf,
 } from "../lib/audit";
+import { paged, pagesOf } from "../lib/asks";
 import { useStaffNames } from "../lib/staffNames";
-import { Failed } from "../parts/Failed";
+import { Screen } from "../parts/Screen";
+import { Listed, Shown } from "../parts/Shown";
 import { noRight, refusal } from "../lib/refusal";
 
 const PAGE_SIZE = 100;
@@ -50,14 +43,13 @@ const RESULT_COLOR: Record<string, "green" | "red"> = { succeeded: "green", fail
 const options = (labels: Record<string, string>) => Object.entries(labels).map(([value, label]) => ({ value, label }));
 
 const auditRefusal = (error: Error) => refusal(error, { 403: noRight("감사 기록을 볼") });
+const LOST = { title: "감사 기록을 불러오지 못했습니다", why: auditRefusal };
 
 export function AuditPage({
-  client,
   actor,
   objectType,
   objectId,
 }: {
-  client: DawneerClient;
   actor: string | null;
   objectType: string | null;
   objectId: string | null;
@@ -72,20 +64,9 @@ export function AuditPage({
     setFilter({ ...filter, ...change });
     setOpened(null);
   };
-  const events = useInfiniteQuery({
-    queryKey: ["audit-events", filter],
-    initialPageParam: null as number | null,
-    queryFn: ({ pageParam }) =>
-      client.auditEvents(
-        auditQuery(filter, {
-          limit: String(PAGE_SIZE),
-          ...(pageParam === null ? {} : { before_seq: String(pageParam) }),
-        }),
-      ),
-    getNextPageParam: (last) => last.next_before_seq ?? null,
-  });
-  const rows = events.data?.pages.flatMap((page) => page.events);
-  const staffName = useStaffNames(client, rows?.map(staffOf) ?? []);
+  const read = usePages(paged(listAuditEventsInfiniteOptions({ query: { ...auditQuery(filter), limit: PAGE_SIZE } }), ({ next_before_seq }) => next_before_seq));
+  const rows = pagesOf(read)?.flatMap(({ events }) => events);
+  const staffName = useStaffNames(rows?.map(staffOf) ?? []);
   const one = [
     filter.actor && filter.actor !== "me" && staffName(filter.actor),
     filter.actorExternal && actorText({ actor_kind: "unlinked", actor_external: filter.actorExternal }, staffName),
@@ -93,15 +74,7 @@ export function AuditPage({
   ].filter(Boolean);
 
   return (
-    <Stack as="section" gap="16">
-      <Stack gap="4">
-        <Text as="h1" typography="title">
-          감사 기록
-        </Text>
-        <Text as="p" typography="body-small" color="tertiary">
-          누가 언제 무엇을 보고 바꾸었는지 남긴 기록입니다. 고치거나 지울 수 없습니다.
-        </Text>
-      </Stack>
+    <Screen title="감사 기록" note="누가 언제 무엇을 보고 바꾸었는지 남긴 기록입니다. 고치거나 지울 수 없습니다.">
       <Card gap="16">
         <Stack row wrap gap="8">
           <Checkbox
@@ -128,81 +101,73 @@ export function AuditPage({
             </TextButton>
           </Text>
         )}
-        {events.isError ? (
-          <Failed title="감사 기록을 불러오지 못했습니다" why={auditRefusal(events.error)} query={events} />
-        ) : rows?.length === 0 ? (
-          <Result title="그런 기록이 없습니다" />
-        ) : (
-          <Table
-            label="감사 기록"
-            rows={rows}
-            rowKey={(event) => event.seq}
-            opened={(event) => opened === event.seq && <EventDetail client={client} event={event} />}
-            columns={[
-              {
-                title: "한 일",
-                rowHeader: true,
-                nowrap: true,
-                cell: (event) => (
+        <Listed
+          read={read}
+          rows={rows}
+          lost={LOST}
+          none="그런 기록이 없습니다"
+          label="감사 기록"
+          rowKey={(event) => event.seq}
+          opened={(event) => opened === event.seq && <EventDetail event={event} />}
+          columns={[
+            {
+              title: "한 일",
+              rowHeader: true,
+              nowrap: true,
+              cell: (event) => (
                   <TextButton
                     expanded={opened === event.seq}
                     onPress={() => setOpened(opened === event.seq ? null : event.seq)}
                   >
-                    {actionText(event.action)}
+                  {actionText(event.action)}
+                </TextButton>
+              ),
+            },
+            { title: "언제", nowrap: true, cell: (event) => formatTime(event.occurred_at) },
+            {
+              title: "누가",
+              nowrap: true,
+              cell: (event) => {
+                const staff = staffOf(event);
+                const { actor_external: external, actor_kind: kind } = event;
+                if (!staff && (!external || kind === "system")) return actorText(event, staffName);
+                return (
+                  <TextButton
+                    color="neutral"
+                    onPress={() => show(staff ? { actor: staff, actorExternal: undefined } : { actor: undefined, actorExternal: external ?? undefined })}
+                  >
+                    {actorText(event, staffName)}
                   </TextButton>
-                ),
+                );
               },
-              { title: "언제", nowrap: true, cell: (event) => formatTime(event.occurred_at) },
-              {
-                title: "누가",
-                nowrap: true,
-                cell: (event) => {
-                  const staff = staffOf(event);
-                  const { actor_external: external, actor_kind: kind } = event;
-                  if (!staff && (!external || kind === "system")) return actorText(event, staffName);
-                  return (
-                    <TextButton
-                      color="neutral"
-                      onPress={() => show(staff ? { actor: staff, actorExternal: undefined } : { actor: undefined, actorExternal: external ?? undefined })}
-                    >
-                      {actorText(event, staffName)}
-                    </TextButton>
-                  );
-                },
-              },
-              {
-                title: "무엇을",
-                wide: true,
-                cell: (event) => (
+            },
+            {
+              title: "무엇을",
+              wide: true,
+              cell: (event) => (
                   <TextButton
                     color="neutral"
                     title={event.object_id}
                     onPress={() => show({ objectType: event.object_type, objectId: event.object_id })}
                   >
-                    {objectText(event.object_type, event.object_id, event.action)}
-                  </TextButton>
-                ),
-              },
-              {
-                title: "결과",
-                nowrap: true,
-                cell: (event) => <Badge color={RESULT_COLOR[event.result] ?? "grey"}>{resultText(event.result)}</Badge>,
-              },
-              { title: "어디서", nowrap: true, cell: (event) => sourceText(event.source) },
-            ]}
-          />
-        )}
+                  {objectText(event.object_type, event.object_id, event.action)}
+                </TextButton>
+              ),
+            },
+            {
+              title: "결과",
+              nowrap: true,
+              cell: (event) => <Badge color={RESULT_COLOR[event.result] ?? "grey"}>{resultText(event.result)}</Badge>,
+            },
+            { title: "어디서", nowrap: true, cell: (event) => sourceText(event.source) },
+          ]}
+        />
         <Stack row wrap gap="8">
-          {events.hasNextPage && (
-            <Button size="s" color="neutral" variant="weak" loading={events.isFetchingNextPage} onPress={() => void events.fetchNextPage()}>
-              더 보기
-            </Button>
-          )}
-          <Download client={client} filter={filter} />
+          <Download filter={filter} />
         </Stack>
       </Card>
-      <ImportStatus client={client} />
-    </Stack>
+      <ImportStatus />
+    </Screen>
   );
 }
 
@@ -211,11 +176,15 @@ const FORMATS = [
   ["jsonl", "원본으로 내려받기"],
 ] as const;
 
+/** The document says only that the answer is text; the browser keeps it as the file it is. */
+const exported = async (query: NonNullable<ExportAuditEventsData["query"]>) =>
+  (await exportAuditEvents({ query, parseAs: "blob" })).data as unknown as Blob;
+
 /** The rows of the filter as a file. */
-function Download({ client, filter }: { client: DawneerClient; filter: AuditFilter }) {
+function Download({ filter }: { filter: AuditFilter }) {
   const download = useMutation({
     mutationFn: async (format: (typeof FORMATS)[number][0]) => {
-      const url = URL.createObjectURL(await client.exportAudit(auditQuery(filter, { format })));
+      const url = URL.createObjectURL(await exported({ ...auditQuery(filter), format }));
       const link = document.createElement("a");
       link.href = url;
       link.download = `audit-${koreaToday()}.${format}`;
@@ -251,7 +220,7 @@ function Download({ client, filter }: { client: DawneerClient; filter: AuditFilt
   );
 }
 
-function EventDetail({ client, event }: { client: DawneerClient; event: AuditEvent }) {
+function EventDetail({ event }: { event: AuditEventView }) {
   const changes = changedKeys(event.before, event.after);
   const via = appliedViaHref(event.applied_via_kind, event.applied_via_ref);
   const applied = event.applied_via_kind && appliedViaText(event.applied_via_kind, event.applied_via_ref);
@@ -300,28 +269,30 @@ function EventDetail({ client, event }: { client: DawneerClient; event: AuditEve
           ]}
         />
       )}
-      {event.change_id && <ChangeChain client={client} changeId={event.change_id} seq={event.seq} />}
+      {event.change_id && <ChangeChain changeId={event.change_id} seq={event.seq} />}
     </Stack>
   );
 }
 
 /** The other events of the same change, oldest first: the request, its switch, its deploy, ... */
-function ChangeChain({ client, changeId, seq }: { client: DawneerClient; changeId: string; seq: number }) {
-  const chain = useQuery({
-    queryKey: ["audit-change", changeId],
-    queryFn: () => client.auditEvents(auditQuery({ changeId }, { limit: "50" })),
-  });
-  if (chain.isPending) return <Skeleton />;
-  if (chain.isError) return <Failed title="함께 일어난 일을 불러오지 못했습니다" why={auditRefusal(chain.error)} query={chain} />;
-  const others = chain.data.events.filter((event) => event.seq !== seq).reverse();
-  if (others.length === 0) return null;
+function ChangeChain({ changeId, seq }: { changeId: string; seq: number }) {
+  const chain = useRead(listAuditEventsOptions({ query: { ...auditQuery({ changeId }), limit: 50 } }));
+  return (
+    <Shown read={chain} waiting="함께 일어난 일을 불러오는 중" lost={{ title: "함께 일어난 일을 불러오지 못했습니다", why: auditRefusal }}>
+      {({ events }) => <Together events={events.filter((event) => event.seq !== seq).reverse()} />}
+    </Shown>
+  );
+}
+
+function Together({ events }: { events: AuditEventView[] }) {
+  if (events.length === 0) return null;
   return (
     <Stack gap="4">
       <Text as="h2" typography="body-small" strong>
         함께 일어난 일
       </Text>
       <Stack as="ul" gap="4">
-        {others.map((event) => (
+        {events.map((event) => (
           <li key={event.seq}>
             <Text typography="body-small">
               {[formatTime(event.occurred_at), sourceText(event.source), actionText(event.action), resultText(event.result)].join(" · ")}
@@ -334,43 +305,40 @@ function ChangeChain({ client, changeId, seq }: { client: DawneerClient; changeI
 }
 
 /** How far the rows of other systems have come in, and when the record was last sealed against change. */
-function ImportStatus({ client }: { client: DawneerClient }) {
-  const status = useQuery({ queryKey: ["audit-import-status"], queryFn: () => client.auditImportStatus() });
-  const digest = status.data?.latest_digest;
+function ImportStatus() {
+  const read = useRead(auditImportStatusOptions());
   return (
     <Card>
       <Text as="h2" typography="body" strong>
         다른 곳에서 가져오는 기록
       </Text>
-      {status.isError ? (
-        <Failed title="가져온 상태를 불러오지 못했습니다" why={auditRefusal(status.error)} query={status} />
-      ) : (
-        <>
-          {status.data?.sources.length === 0 ? (
-            <Text as="p" typography="body-small" color="tertiary">
-              아직 가져온 기록이 없습니다.
-            </Text>
-          ) : (
-            <Table
-              label="다른 곳에서 가져오는 기록"
-              fit
-              rows={status.data?.sources}
-              rowKey={(source) => source.source}
-              columns={[
-                { title: "어디서", rowHeader: true, nowrap: true, cell: (source) => sourceText(source.source) },
-                {
-                  title: "상태",
-                  nowrap: true,
-                  cell: (source) => {
-                    const [color, label] = IMPORT_STATE[source.state] ?? ["grey", source.state];
-                    return <Badge color={color}>{label}</Badge>;
+      <Shown read={read} waiting="가져온 상태를 불러오는 중" lost={{ title: "가져온 상태를 불러오지 못했습니다", why: auditRefusal }}>
+        {({ sources, latest_digest: digest }) => (
+          <>
+            {sources.length === 0 ? (
+              <Text as="p" typography="body-small" color="tertiary">
+                아직 가져온 기록이 없습니다.
+              </Text>
+            ) : (
+              <Table
+                label="다른 곳에서 가져오는 기록"
+                fit
+                rows={sources}
+                rowKey={(source) => source.source}
+                columns={[
+                  { title: "어디서", rowHeader: true, nowrap: true, cell: (source) => sourceText(source.source) },
+                  {
+                    title: "상태",
+                    nowrap: true,
+                    cell: (source) => {
+                      const [color, label] = IMPORT_STATE[source.state] ?? ["grey", source.state];
+                      return <Badge color={color}>{label}</Badge>;
+                    },
                   },
-                },
-                { title: "마지막으로 가져온 때", nowrap: true, cell: (source) => formatTime(source.advanced_at) },
-              ]}
-            />
-          )}
-          {status.data && (
+                  { title: "마지막으로 가져온 때", nowrap: true, cell: (source) => formatTime(source.advanced_at) },
+                ]}
+              />
+            )}
             <Text as="p" typography="caption" color="tertiary">
               {digest
                 ? `${formatTime(digest.made_at)}에 ${formatNumber(digest.row_count)}줄을 고칠 수 없게 묶었습니다. ${
@@ -378,9 +346,9 @@ function ImportStatus({ client }: { client: DawneerClient }) {
                   }`
                 : "아직 고칠 수 없게 묶은 줄이 없습니다."}
             </Text>
-          )}
-        </>
-      )}
+          </>
+        )}
+      </Shown>
     </Card>
   );
 }

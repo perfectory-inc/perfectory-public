@@ -12,6 +12,7 @@
   "scripts": {
     "build": "pnpm --filter @gongzzang/web run build",
     "dev": "pnpm --filter @gongzzang/web run dev",
+    "prelint": "pnpm --filter @gongzzang/web run platform",
     "lint": "biome check . && knip",
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",

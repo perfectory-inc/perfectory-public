@@ -3,7 +3,7 @@ import { Card, Stack, Text } from "@perfectory/ui";
 import { mediaFileSrc, storedPhoto } from "@perfectory/ui/photo-src";
 import { useState } from "react";
 
-import type { SignedPhoto } from "../api/client";
+import type { SignedPhoto } from "@perfectory/platform/listing";
 import { Turn } from "../components/Turn";
 import { ListingPhoto } from "../parts/Paper";
 

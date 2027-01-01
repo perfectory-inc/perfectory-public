@@ -1,32 +1,28 @@
 /** @jsxImportSource @perfectory/ui */
 import { formatDay, formatNumber, formatTime, koreaToday } from "@perfectory/korean";
-import {
-  Badge,
-  Button,
-  Card,
-  Checkbox,
-  DatePicker,
-  Form,
-  Grid,
-  MultilineTextField,
-  Result,
-  Select,
-  Skeleton,
-  Stack,
-  Table,
-  Text,
-  TextButton,
-  TextField,
-} from "@perfectory/ui";
-import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Badge, Button, Card, Checkbox, DatePicker, Form, Grid, MultilineTextField, Result, Select, Stack, Table, Text, TextButton, TextField } from "@perfectory/ui";
+import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import type { ConsentTerms, ConsentTermsRow, DawneerClient, TermsDraft, TermsDraftRow } from "../api/client";
+import {
+  type ConsentTerms,
+  type ConsentTermsRow,
+  decideTermsDraft,
+  newTermsDraft,
+  reviseTermsDraft,
+  type TermsDraft,
+  type TermsDraftRow,
+  termsDraft,
+} from "@perfectory/platform/member";
+import { consentTermsVersionOptions, consentTermsVersionsOptions, termsDraftsOptions } from "@perfectory/platform/member/query";
+import { useRead } from "@perfectory/ui/read";
 import { ActDialog, ConfirmAction } from "../components/ConfirmAction";
+import { readAgain, readNow } from "../lib/asks";
+import { noRight, refusal } from "../lib/refusal";
 import { useStaffNames } from "../lib/staffNames";
 import { asSent, changedLines, TERMS_KIND_LABEL, TERMS_STATUS_LABEL, type TermsStatus, termsStatuses } from "../lib/terms";
-import { Failed } from "../parts/Failed";
-import { noRight, refusal } from "../lib/refusal";
+import { Screen } from "../parts/Screen";
+import { Shown } from "../parts/Shown";
 
 type Kind = ConsentTerms["kind"];
 type Recipient = ConsentTerms["recipients"][number];
@@ -56,18 +52,13 @@ const termsRefusal = (error: Error) =>
   });
 
 /** The wording of a published version, which never changes. */
-const versionText = (client: DawneerClient, id: string) =>
-  queryOptions({
-    queryKey: ["terms-version", id],
-    queryFn: () => client.termsVersion(id),
-    staleTime: Number.POSITIVE_INFINITY,
-  });
+const versionText = (id: string) => ({ ...consentTermsVersionOptions({ path: { terms_id: id } }), staleTime: Number.POSITIVE_INFINITY });
 
 /** The wording of a draft, read again once the list names a newer revision. */
-const draftText = (client: DawneerClient, { draft_id, revision }: Pick<TermsDraftRow, "draft_id" | "revision">) =>
+const draftText = ({ draft_id, revision }: Pick<TermsDraftRow, "draft_id" | "revision">) =>
   queryOptions({
     queryKey: ["terms-draft", draft_id, revision],
-    queryFn: () => client.termsDraft(draft_id),
+    queryFn: async ({ signal }) => (await termsDraft({ path: { draft_id }, signal })).data,
     staleTime: Number.POSITIVE_INFINITY,
   });
 
@@ -84,7 +75,7 @@ function CardTitle({ children }: { children: string }) {
  * and the approved version is published on its effective date; published versions never change (the database refuses).
  * The member service checks the staff role and that nothing is left to confirm.
  */
-export function TermsPage({ client, me }: { client: DawneerClient; me: string }) {
+export function TermsPage({ me }: { me: string }) {
   const queries = useQueryClient();
   // What the form writes: a new draft, or a revision of an open one.
   const [editing, setEditing] = useState<{ draftId: string | null; version: ConsentTerms } | null>(null);
@@ -93,25 +84,26 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
   const [asking, setAsking] = useState(false);
   const [opened, setOpened] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<string | null>(null);
-  const versions = useQuery({ queryKey: ["terms-versions"], queryFn: () => client.termsVersions() });
-  const drafts = useQuery({ queryKey: ["terms-drafts"], queryFn: () => client.termsDrafts() });
+  const versionsRead = useRead(consentTermsVersionsOptions());
+  const draftsRead = useRead(termsDraftsOptions());
+  const versions = readNow(versionsRead);
+  const drafts = readNow(draftsRead);
   const settled = (said: string) => {
     setOutcome(said);
-    void queries.invalidateQueries({ queryKey: ["terms-drafts"] });
-    void queries.invalidateQueries({ queryKey: ["terms-versions"] });
+    void readAgain(queries, "termsDrafts", "consentTermsVersions");
   };
-  const statuses = termsStatuses(versions.data ?? [], koreaToday());
+  const statuses = termsStatuses(versions ?? [], koreaToday());
   const inEffect = (kind: Kind) =>
-    versions.data?.find((version) => version.kind === kind && statuses.get(version.terms_id) === "current");
-  const staffName = useStaffNames(client, drafts.data?.flatMap((draft) => [draft.written_by, draft.decided_by]) ?? []);
+    versions?.find((version) => version.kind === kind && statuses.get(version.terms_id) === "current");
+  const staffName = useStaffNames(drafts?.flatMap((draft) => [draft.written_by, draft.decided_by]) ?? []);
   const who = (staff: string) => (staff === me ? "나" : staff === "import" ? "처음 옮긴 글" : staffName(staff));
   // Both need the wording, which the lists do not carry.
   const read = useMutation({
     mutationFn: async ({ row, to }: { row: TermsDraftRow; to: "revise" | "approve" }) => {
       const current = to === "approve" ? inEffect(row.version.kind) : undefined;
       const [draft, before] = await Promise.all([
-        queries.fetchQuery(draftText(client, row)),
-        current && queries.fetchQuery(versionText(client, current.terms_id)),
+        queries.fetchQuery(draftText(row)),
+        current && queries.fetchQuery(versionText(current.terms_id)),
       ]);
       return { row, draft, before };
     },
@@ -129,7 +121,7 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
   );
 
   const decide = async (draft: Pick<TermsDraft, "draft_id" | "revision"> & { version: ConsentTermsRow }, decision: "approved" | "withdrawn") => {
-    await client.decideTermsDraft(draft.draft_id, { revision: draft.revision, decision });
+    await decideTermsDraft({ path: { draft_id: draft.draft_id }, body: { revision: draft.revision, decision } });
     settled(`「${draft.version.title}」 초안을 ${decision === "approved" ? "승인했습니다." : "철회했습니다."}`);
   };
   /** What a decision on `draft` is asked over. */
@@ -141,7 +133,7 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
     ];
   };
   const seen = ({ draft_id }: TermsDraftRow) =>
-    `${draft_id}/${drafts.data?.find((draft) => draft.draft_id === draft_id)?.revision}`;
+    `${draft_id}/${drafts?.find((draft) => draft.draft_id === draft_id)?.revision}`;
   const decisions = (draft: TermsDraftRow) => {
     const reads = (to: "revise" | "approve") => ({
       size: "s" as const,
@@ -153,7 +145,7 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
     return (
       <Stack row gap="8">
         <Button {...reads("revise")}>고치기</Button>
-        <Button {...reads("approve")} disabled={!versions.data}>
+        <Button {...reads("approve")} disabled={!versions}>
           승인
         </Button>
         <ConfirmAction
@@ -201,15 +193,7 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
   };
 
   return (
-    <Stack as="section" gap="16">
-      <Stack gap="4">
-        <Text as="h1" typography="title">
-          약관
-        </Text>
-        <Text as="p" typography="body-small" color="tertiary">
-          초안을 쓰고 승인하면 시행일부터 회원에게 보입니다. 쓴 직원이 승인해도 됩니다.
-        </Text>
-      </Stack>
+    <Screen title="약관" note="초안을 쓰고 승인하면 시행일부터 회원에게 보입니다. 쓴 직원이 승인해도 됩니다.">
       {outcome && (
         <Text as="p" role="status" typography="body-small" color="positive">
           {outcome}
@@ -228,7 +212,7 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
           revising={editing.draftId !== null}
           onClose={() => setEditing(null)}
           onSave={async (version) => {
-            await (editing.draftId ? client.reviseTermsDraft(editing.draftId, version) : client.newTermsDraft(version));
+            await (editing.draftId ? reviseTermsDraft({ path: { draft_id: editing.draftId }, body: version }) : newTermsDraft({ body: version }));
             setEditing(null);
             settled(`「${version.title}」 초안을 저장했습니다.`);
           }}
@@ -249,92 +233,92 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
             </Button>
           )}
         </Stack>
-        {drafts.isError ? (
-          <Failed title="초안을 불러오지 못했습니다" why={termsRefusal(drafts.error)} query={drafts} />
-        ) : drafts.data?.length === 0 ? (
-          <Result title="초안이 없습니다" />
-        ) : (
-          <Table
-            label="초안"
-            rows={drafts.data}
-            rowKey={(draft) => draft.draft_id}
-            opened={(draft) => opened === draft.draft_id && <DraftText client={client} draft={draft} />}
-            columns={[
-              { title: "제목", rowHeader: true, wide: true, cell: (draft) => title(draft.draft_id, draft.version) },
-              { title: "종류", nowrap: true, cell: (draft) => TERMS_KIND_LABEL[draft.version.kind] },
-              { title: "시행일", nowrap: true, cell: (draft) => formatDay(draft.version.effective_from) },
-              { title: "마지막으로 쓴 때", nowrap: true, cell: (draft) => `${formatTime(draft.written_at)} · ${who(draft.written_by)}` },
-              {
-                title: "상태",
-                nowrap: true,
-                cell: ({ decision, decided_by: by }) =>
-                  decision ? (
-                    <Badge color={decision === "approved" ? "green" : "grey"}>
-                      {`${decision === "approved" ? "승인함" : "철회함"}${by ? ` · ${who(by)}` : ""}`}
-                    </Badge>
-                  ) : (
-                    <Badge color="yellow">승인 기다림</Badge>
-                  ),
-              },
-              { title: "할 일", untitled: true, drops: true, nowrap: true, cell: (draft) => draft.decision === null && decisions(draft) },
-            ]}
-          />
-        )}
+        <Shown read={draftsRead} waiting="초안을 불러오는 중" lost={{ title: "초안을 불러오지 못했습니다", why: termsRefusal }}>
+          {(all) =>
+            all.length === 0 ? (
+              <Result title="초안이 없습니다" />
+            ) : (
+              <Table
+                label="초안"
+                rows={all}
+                rowKey={(draft) => draft.draft_id}
+                opened={(draft) => opened === draft.draft_id && <DraftText draft={draft} />}
+                columns={[
+                  { title: "제목", rowHeader: true, wide: true, cell: (draft) => title(draft.draft_id, draft.version) },
+                  { title: "종류", nowrap: true, cell: (draft) => TERMS_KIND_LABEL[draft.version.kind] },
+                  { title: "시행일", nowrap: true, cell: (draft) => formatDay(draft.version.effective_from) },
+                  { title: "마지막으로 쓴 때", nowrap: true, cell: (draft) => `${formatTime(draft.written_at)} · ${who(draft.written_by)}` },
+                  {
+                    title: "상태",
+                    nowrap: true,
+                    cell: ({ decision, decided_by: by }) =>
+                      decision ? (
+                        <Badge color={decision === "approved" ? "green" : "grey"}>
+                          {`${decision === "approved" ? "승인함" : "철회함"}${by ? ` · ${who(by)}` : ""}`}
+                        </Badge>
+                      ) : (
+                        <Badge color="yellow">승인 기다림</Badge>
+                      ),
+                  },
+                  { title: "할 일", untitled: true, drops: true, nowrap: true, cell: (draft) => draft.decision === null && decisions(draft) },
+                ]}
+              />
+            )
+          }
+        </Shown>
       </Card>
       <Card gap="16">
         <CardTitle>승인한 판</CardTitle>
-        {versions.isError ? (
-          <Failed title="승인한 판을 불러오지 못했습니다" why={termsRefusal(versions.error)} query={versions} />
-        ) : versions.data?.length === 0 ? (
-          <Result title="아직 승인한 판이 없습니다" />
-        ) : (
-          <Table
-            label="승인한 판"
-            rows={versions.data}
-            rowKey={(version) => version.terms_id}
-            opened={(version) => opened === version.terms_id && <VersionText client={client} id={version.terms_id} />}
-            columns={[
-              { title: "제목", rowHeader: true, wide: true, cell: (version) => title(version.terms_id, version) },
-              { title: "종류", nowrap: true, cell: (version) => TERMS_KIND_LABEL[version.kind] },
-              { title: "시행일", nowrap: true, cell: (version) => formatDay(version.effective_from) },
-              {
-                title: "상태",
-                nowrap: true,
-                cell: (version) => {
-                  const status = statuses.get(version.terms_id) ?? "past";
-                  return <Badge color={STATUS_COLOR[status]}>{TERMS_STATUS_LABEL[status]}</Badge>;
-                },
-              },
-              { title: "회원에게", nowrap: true, cell: (version) => (version.major ? "다시 물음" : "묻지 않음") },
-              { title: "판 번호", nowrap: true, cell: (version) => version.terms_id },
-            ]}
-          />
-        )}
+        <Shown read={versionsRead} waiting="승인한 판을 불러오는 중" lost={{ title: "승인한 판을 불러오지 못했습니다", why: termsRefusal }}>
+          {(all) =>
+            all.length === 0 ? (
+              <Result title="아직 승인한 판이 없습니다" />
+            ) : (
+              <Table
+                label="승인한 판"
+                rows={all}
+                rowKey={(version) => version.terms_id}
+                opened={(version) => opened === version.terms_id && <VersionText id={version.terms_id} />}
+                columns={[
+                  { title: "제목", rowHeader: true, wide: true, cell: (version) => title(version.terms_id, version) },
+                  { title: "종류", nowrap: true, cell: (version) => TERMS_KIND_LABEL[version.kind] },
+                  { title: "시행일", nowrap: true, cell: (version) => formatDay(version.effective_from) },
+                  {
+                    title: "상태",
+                    nowrap: true,
+                    cell: (version) => {
+                      const status = statuses.get(version.terms_id) ?? "past";
+                      return <Badge color={STATUS_COLOR[status]}>{TERMS_STATUS_LABEL[status]}</Badge>;
+                    },
+                  },
+                  { title: "회원에게", nowrap: true, cell: (version) => (version.major ? "다시 물음" : "묻지 않음") },
+                  { title: "판 번호", nowrap: true, cell: (version) => version.terms_id },
+                ]}
+              />
+            )
+          }
+        </Shown>
       </Card>
-    </Stack>
+    </Screen>
   );
 }
 
-const DraftText = ({ client, draft }: { client: DawneerClient; draft: TermsDraftRow }) => {
-  const read = useQuery(draftText(client, draft));
-  return <TermsText of={read.data?.version} read={read} />;
-};
+const TEXT = { waiting: "글을 불러오는 중", lost: { title: "글을 불러오지 못했습니다", why: termsRefusal } };
 
-const VersionText = ({ client, id }: { client: DawneerClient; id: string }) => {
-  const read = useQuery(versionText(client, id));
-  return <TermsText of={read.data} read={read} />;
-};
+const DraftText = ({ draft }: { draft: TermsDraftRow }) => (
+  <Shown read={useRead(draftText(draft))} {...TEXT}>
+    {({ version }) => <TermsText version={version} />}
+  </Shown>
+);
+
+const VersionText = ({ id }: { id: string }) => (
+  <Shown read={useRead(versionText(id))} {...TEXT}>
+    {(version) => <TermsText version={version} />}
+  </Shown>
+);
 
 /** A version as members read it. */
-function TermsText({
-  of: version,
-  read,
-}: {
-  of: ConsentTerms | undefined;
-  read: { error: Error | null; refetch: () => unknown; isFetching: boolean };
-}) {
-  if (read.error) return <Failed title="글을 불러오지 못했습니다" why={termsRefusal(read.error)} query={read} />;
-  if (!version) return <Skeleton />;
+function TermsText({ version }: { version: ConsentTerms }) {
   return (
     <Stack gap="16">
       <Text as="p" typography="body-small" lines>
@@ -424,7 +408,7 @@ function DraftForm({
             required
             maxLength={63}
             value={version.terms_id}
-              check={TERMS_ID.test(version.terms_id) ? undefined : "영어 소문자와 숫자, 줄표로 적어 주세요."}
+            check={TERMS_ID.test(version.terms_id) ? undefined : "영어 소문자와 숫자, 줄표로 적어 주세요."}
             onChange={(terms_id) => set({ terms_id })}
           />
         </Grid>

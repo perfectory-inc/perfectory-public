@@ -1,50 +1,44 @@
+import { RELAY_BASE } from "@perfectory/platform/browser";
+import { type Operation, RELAYED, type RelayedOperation, type Service } from "@perfectory/platform/relay-staff";
 import { settings } from "./settings";
-import relayed from "../api/relayed-routes.json";
 
-/** What stands for an id in a route of `relayed-routes.json`. */
-const IDS: Record<string, string> = {
-  uuid: "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
-  // A person's id at the issuer.
-  account: "[0-9]{1,40}",
-  // An AWS lane's, as orchestration/jobs.v1.json names it.
-  lane: "[a-z][a-z0-9_]*",
-  // The one Amazon SES gives a mail it receives.
-  mail: "[A-Za-z0-9-]{1,128}",
-  // A message's place in its conversation.
-  number: "[0-9]{1,10}",
-  // A terms version's, as the member contract's `terms_id` is written.
-  terms: "[a-z0-9][a-z0-9-]{0,62}",
-};
+/** What this server asks for itself: no screen puts a sign-in on record or asks when a password changed. */
+const OWN: readonly Operation[] = ["staffSession", "staffPasswordChangedAt"];
 
-const ROUTES = relayed.routes.map(({ method, api, path }) => ({
-  method,
-  api,
-  pattern: new RegExp(`^${path.replaceAll(".", "\\.").replace(/\{(\w+)\}/g, (_, id: string) => IDS[id] ?? "(?!)")}$`),
+const OPERATIONS = RELAYED.filter(({ operationId }) => !OWN.includes(operationId)).map((operation) => ({
+  ...operation,
+  pattern: new URLPattern({ pathname: `${RELAY_BASE}${operation.pattern}` }),
 }));
 
-/** The API whose answers are everyone's. */
-export const OPEN = "documents";
-
-/** Where each API is, by the name the screens call it. */
-const bases = () => {
+/** Where each service is. */
+function originOf(service: Service): string {
   const { foundation, edge } = settings();
-  return new Map([
-    ["foundation", `${foundation}/catalog/v1`],
-    ["data-catalog", `${foundation}/data-catalog/v1`],
-    ["listing", `${edge}/v1`],
-    ["member", `${edge}/v1`],
-    // What everyone may read: published documents, asked for without the staff member's token.
-    [OPEN, `${edge}/v1`],
-    ["identity", `${foundation}/identity/v1`],
-  ]);
-};
+  // The staff's own services have no public address.
+  return ["data-catalog", "lineage-review", "staff-accounts"].includes(service) ? foundation : edge;
+}
+
+export interface Asked {
+  operation: Pick<RelayedOperation, "operationId" | "signedIn">;
+  /** The service's address of it, without the query. */
+  address: string;
+  /** The values in its path. */
+  path: Record<string, string | undefined>;
+}
 
 /**
- * The service's address of `method api/path`, or null for one no screen calls. The services decide who may do what; this
- * only narrows what a signed-in browser can ask for at all.
+ * What a signed-in browser asks for by `method pathname`, or null for what no screen may. The services decide who may do
+ * what; this only narrows what can be asked for at all.
  */
-export function addressOf(method: string, api: string, path: string): string | null {
-  const listed = ROUTES.some((route) => route.method === method && route.api === api && route.pattern.test(path));
-  const base = bases().get(api);
-  return listed && base ? `${base}/${path}` : null;
+export function askedFor(method: string, pathname: string): Asked | null {
+  for (const { pattern, ...operation } of OPERATIONS) {
+    const found = operation.method === method && pattern.exec({ pathname });
+    if (found)
+      return {
+        operation,
+        // As the pattern read it, so no other operation is reached.
+        address: originOf(operation.service) + found.pathname.input.slice(RELAY_BASE.length),
+        path: found.pathname.groups,
+      };
+  }
+  return null;
 }

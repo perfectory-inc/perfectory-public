@@ -1,39 +1,17 @@
 // @vitest-environment happy-dom
-import { I18nProvider } from "@perfectory/ui";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import type { Conversation, ConversationMessage, ConversationMessages } from "@perfectory/platform/member";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
-import {
-  ApiError,
-  type Conversation,
-  type ConversationMessage,
-  type ConversationMessages,
-  type DawneerClient,
-  type SessionInfo,
-} from "../api/client";
+import { saidKey } from "@perfectory/ui/talk";
+import { type Asked, id, refused, serves, shows, staffWith } from "../testing/serves";
 import { Talk } from "./Talk";
 import { TalkPage, TalksPage } from "./TalkPages";
 
-afterEach(() => {
-  cleanup();
-  vi.useRealTimers();
-});
+afterEach(() => void vi.useRealTimers());
 
-const id = (n: number) => `00000000-0000-7000-8000-${String(n).padStart(12, "0")}`;
-const ME: SessionInfo = {
-  sub: "1",
-  name: "한보기",
-  email: "s@example.test",
-  roles: ["DealAgent"],
-  can: [],
-  csrf: "x",
-  gongzzang: "https://site.example.test",
-  photos: "https://api.example.test",
-  ends_in_seconds: 1800,
-};
+const ME = staffWith("DealAgent");
 const message = (number: number, text: string, mine = false): ConversationMessage => ({
   number,
   text,
@@ -75,17 +53,24 @@ const talked = (more: Partial<Conversation>): Conversation => ({
   ...more,
 });
 
-function show(screenOf: (client: DawneerClient) => ReactNode, client: Partial<Record<keyof DawneerClient, unknown>>) {
-  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <I18nProvider locale="ko-KR">
-      <QueryClientProvider client={queries}>{screenOf({ readConversation: async () => {}, sayTyping: async () => {}, conversationNews: () => new Promise(() => {}), ...client } as unknown as DawneerClient)}</QueryClientProvider>
-    </I18nProvider>,
-  );
-  return { user: userEvent.setup({ delay: null }), again: () => queries.refetchQueries({ queryKey: ["talk", id(70)] }) };
+type Answers = Parameters<typeof serves>[0];
+const talk = (answers: Answers, acts = true) => {
+  serves(answers);
+  const queries = shows(<Talk id={id(70)} title="회원과의 대화" who="의뢰한 회원" acts={acts} />);
+  return { user: userEvent.setup({ delay: null }), again: () => queries.refetchQueries({ queryKey: saidKey(id(70)) }) };
+};
+const path = { conversation_id: id(70) };
+/** What a message is sent with. */
+const sending = (body: object) => ({ path, headers: { "idempotency-key": expect.any(String) }, body });
+/** The news the screen hears, and how the test says it. */
+function news() {
+  const stream = new TransformStream<string, string>();
+  const said = stream.writable.getWriter();
+  return {
+    staffStream: () => new Response(stream.readable.pipeThrough(new TextEncoderStream())),
+    says: (event: string, data: object) => said.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),
+  };
 }
-const talk = (client: Partial<Record<keyof DawneerClient, unknown>>, acts = true) =>
-  show((c) => <Talk client={c} id={id(70)} title="회원과의 대화" who="의뢰한 회원" acts={acts} />, client);
 const field = () => screen.findByRole<HTMLTextAreaElement>("textbox", { name: "보낼 글" });
 const log = () => screen.getByRole("log", { name: /대화$/ }).textContent ?? "";
 const send = async (user: ReturnType<typeof userEvent.setup>, text: string) => {
@@ -94,83 +79,78 @@ const send = async (user: ReturnType<typeof userEvent.setup>, text: string) => {
 };
 
 it("asks for what came before its own message too, when the two crossed", async () => {
-  const conversationMessages = vi
+  const staffConversationMessages = vi
     .fn()
     .mockResolvedValueOnce(page([message(1, "안녕하세요")]))
     .mockResolvedValueOnce(page([message(2, "토요일도 되나요"), message(3, "언제 볼까요", true)], { other_read: 3 }));
-  const { user } = talk({ conversationMessages, sendMessage: async () => message(3, "언제 볼까요", true) });
+  const { user } = talk({ staffConversationMessages, staffSendMessage: async () => message(3, "언제 볼까요", true) });
   await send(user, "언제 볼까요");
   await waitFor(() => expect(log()).toContain("언제 볼까요"));
   // Asked at once, since no news is heard here, and from the last one that was read, not from its own.
-  await waitFor(() => expect(conversationMessages).toHaveBeenNthCalledWith(2, id(70), { after: 1 }));
+  await waitFor(() => expect(staffConversationMessages).toHaveBeenNthCalledWith(2, { path, query: { after: "1" } }));
   await waitFor(() => expect(log()).toMatch(/안녕하세요.*토요일도 되나요.*언제 볼까요.*읽음/s));
   expect(log().match(/언제 볼까요/g)).toHaveLength(1);
 });
 
 it("asks for nothing when a side only read, and shows that the member did", async () => {
-  const news = new TransformStream<string, string>();
-  const said = news.writable.getWriter();
-  const reads = (mine: boolean) =>
-    said.write(`event: conversation\ndata: ${JSON.stringify({ conversation_id: id(70), read: { mine, number: 2 } })}\n\n`);
-  const conversationMessages = vi.fn(async () => page([message(1, "안녕하세요"), message(2, "네", true)]));
-  const conversationNews = vi.fn(async (_since: string) => new Response(news.readable.pipeThrough(new TextEncoderStream())));
-  talk({ conversationMessages, conversationNews });
+  const { staffStream, says } = news();
+  const reads = (mine: boolean) => says("conversation", { conversation_id: id(70), read: { mine, number: 2 } });
+  const staffConversationMessages = vi.fn(() => page([message(1, "안녕하세요"), message(2, "네", true)]));
+  const stream = vi.fn(staffStream);
+  talk({ staffConversationMessages, staffStream: stream });
   await waitFor(() => expect(log()).toContain("안녕하세요"));
-  expect(conversationNews.mock.calls[0]?.[0]).toMatch(/^\?read_ms_ago=\d+$/);
-  await said.write("event: still\ndata: {}\n\n");
+  expect(stream.mock.calls).toEqual([[{ query: { read_ms_ago: expect.stringMatching(/^\d+$/) } }]]);
+  await says("still", {});
   await reads(true);
   expect(log()).not.toContain("읽음");
   await reads(false);
   await waitFor(() => expect(log()).toContain("읽음"));
-  expect(conversationMessages).toHaveBeenCalledTimes(1);
+  expect(staffConversationMessages).toHaveBeenCalledTimes(1);
 });
 
 it("reads the conversation again as soon as its news comes, and not for another's", async () => {
-  const news = new TransformStream<string, string>();
-  const said = news.writable.getWriter();
-  const changed = (n: number) => said.write(`event: conversation\ndata: ${JSON.stringify({ conversation_id: id(n) })}\nid: ${n}\n\n`);
-  const conversationMessages = vi
+  const { staffStream, says } = news();
+  const changed = (n: number) => says("conversation", { conversation_id: id(n) });
+  const staffConversationMessages = vi
     .fn()
     .mockResolvedValueOnce(page([message(1, "안녕하세요")]))
     .mockResolvedValueOnce(page([message(2, "토요일도 되나요")]));
-  talk({ conversationMessages, conversationNews: async () => new Response(news.readable.pipeThrough(new TextEncoderStream())) });
+  talk({ staffConversationMessages, staffStream });
   await waitFor(() => expect(log()).toContain("안녕하세요"));
   await changed(71);
-  expect(conversationMessages).toHaveBeenCalledTimes(1);
+  expect(staffConversationMessages).toHaveBeenCalledTimes(1);
   await changed(70);
   await waitFor(() => expect(log()).toContain("토요일도 되나요"));
-  expect(conversationMessages).toHaveBeenCalledTimes(2);
+  expect(staffConversationMessages).toHaveBeenCalledTimes(2);
 });
 
 it("shows that the member types until their message comes, and says that an agent types", async () => {
-  const news = new TransformStream<string, string>();
-  const said = news.writable.getWriter();
-  const says = (event: string) => said.write(`event: ${event}\ndata: ${JSON.stringify({ conversation_id: id(70) })}\n\n`);
-  const conversationMessages = vi
+  const { staffStream, says } = news();
+  const staffConversationMessages = vi
     .fn()
     .mockResolvedValueOnce(page([message(1, "안녕하세요")]))
     .mockResolvedValueOnce(page([message(2, "토요일도 되나요")]));
-  const sayTyping = vi.fn(async () => {});
-  const { user } = talk({ conversationMessages, sayTyping, conversationNews: async () => new Response(news.readable.pipeThrough(new TextEncoderStream())) });
+  const staffSayTyping = vi.fn();
+  const { user } = talk({ staffConversationMessages, staffSayTyping, staffStream });
   await waitFor(() => expect(log()).toContain("안녕하세요"));
-  await says("typing");
+  await says("typing", path);
   expect(await screen.findByText("의뢰한 회원 입력 중")).toBeTruthy();
-  await says("conversation");
+  await says("conversation", path);
   await waitFor(() => expect(log()).toContain("토요일도 되나요"));
   expect(screen.queryByText("의뢰한 회원 입력 중")).toBeNull();
-  expect(sayTyping).not.toHaveBeenCalled();
+  expect(staffSayTyping).not.toHaveBeenCalled();
   await user.type(await field(), "네");
-  expect(sayTyping.mock.calls).toEqual([[id(70)]]);
+  expect(staffSayTyping.mock.calls).toEqual([[{ path }]]);
 });
 
 it("sends a message that did not go again with the same key", async () => {
-  const sendMessage = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(message(1, "네", true));
-  const { user } = talk({ conversationMessages: async () => page([]), sendMessage });
+  const staffSendMessage = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(message(1, "네", true));
+  const { user } = talk({ staffConversationMessages: () => page([]), staffSendMessage });
   await send(user, "네");
   await user.click(await screen.findByRole("button", { name: "다시 보내기" }));
   await waitFor(() => expect(screen.queryByRole("button", { name: "다시 보내기" })).toBeNull());
-  expect(sendMessage).toHaveBeenCalledTimes(2);
-  expect(sendMessage.mock.calls[1]).toEqual(sendMessage.mock.calls[0]);
+  expect(staffSendMessage).toHaveBeenCalledTimes(2);
+  expect(staffSendMessage.mock.calls[1]).toEqual(staffSendMessage.mock.calls[0]);
 });
 
 it("sends picked photos without words, uploading each once however often it is tried", async () => {
@@ -178,13 +158,13 @@ it("sends picked photos without words, uploading each once however often it is t
     if (!file.type.startsWith("image/")) throw new Error("not a picture");
     return { width: 4, height: 3, close: () => {} };
   });
-  const uploadConversationPhoto = vi.fn(async () => ({ photo_id: id(9), width: 4, height: 3 }));
-  const sendMessage = vi
+  const staffUploadConversationPhoto = vi.fn(() => ({ photo_id: id(9), width: 4, height: 3 }));
+  const staffSendMessage = vi
     .fn()
     .mockRejectedValueOnce(new Error("offline"))
-    .mockRejectedValueOnce(new ApiError(422, "x", "photo_not_ready"))
+    .mockRejectedValueOnce(refused(422, "photo_not_ready"))
     .mockResolvedValueOnce({ ...message(1, "", true), photos: [{ photo_id: id(9), width: 4, height: 3 }] });
-  const { user } = talk({ conversationMessages: async () => page([]), uploadConversationPhoto, sendMessage });
+  const { user } = talk({ staffConversationMessages: () => page([]), staffUploadConversationPhoto, staffSendMessage });
   await field();
   const files = [new File(["jpeg"], "마당.jpg", { type: "image/jpeg" }), new File(["text"], "글.txt", { type: "text/plain" })];
   await userEvent.setup({ applyAccept: false }).upload(screen.getByLabelText("보낼 사진"), files);
@@ -193,13 +173,13 @@ it("sends picked photos without words, uploading each once however often it is t
   await user.click(screen.getByRole("button", { name: "보내기" }));
   const again = () => screen.findByRole("button", { name: "다시 보내기" });
   await user.click(await again());
-  await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2));
-  expect(uploadConversationPhoto).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(staffSendMessage).toHaveBeenCalledTimes(2));
+  expect(staffUploadConversationPhoto).toHaveBeenCalledTimes(1);
   // The service threw it away meanwhile.
   await user.click(await again());
-  await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(3));
-  expect(uploadConversationPhoto).toHaveBeenCalledTimes(2);
-  expect(sendMessage).toHaveBeenLastCalledWith(id(70), expect.any(String), "", undefined, [id(9)]);
+  await waitFor(() => expect(staffSendMessage).toHaveBeenCalledTimes(3));
+  expect(staffUploadConversationPhoto).toHaveBeenCalledTimes(2);
+  expect(staffSendMessage).toHaveBeenLastCalledWith(sending({ text: "", photo_ids: [id(9)] }));
   await waitFor(() => expect(screen.queryByRole("button", { name: "다시 보내기" })).toBeNull());
   // Its own picture stays, not fetched once more.
   expect(document.querySelector(".chat__image")?.getAttribute("src")).toMatch(/^blob:/);
@@ -207,38 +187,38 @@ it("sends picked photos without words, uploading each once however often it is t
 });
 
 it("says why a refused message will not go, without offering to try again", async () => {
-  const sendMessage = vi.fn().mockRejectedValue(new ApiError(409, "x", "conversation_blocked"));
-  const { user } = talk({ conversationMessages: async () => page([]), sendMessage });
+  const staffSendMessage = vi.fn().mockRejectedValue(refused(409, "conversation_blocked"));
+  const { user } = talk({ staffConversationMessages: () => page([]), staffSendMessage });
   await send(user, "네");
   expect(await screen.findByText(/차단된 대화입니다/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "다시 보내기" })).toBeNull();
 });
 
 it("marks as read only what someone who answers has seen", async () => {
-  const conversationMessages = async () => page([message(1, "안녕하세요"), message(2, "네", true)]);
-  const readConversation = vi.fn(async () => {});
-  talk({ conversationMessages, readConversation }, false);
+  const staffConversationMessages = () => page([message(1, "안녕하세요"), message(2, "네", true)]);
+  const staffReadConversation = vi.fn();
+  talk({ staffConversationMessages, staffReadConversation }, false);
   await waitFor(() => expect(log()).toContain("안녕하세요"));
-  expect(readConversation).not.toHaveBeenCalled();
+  expect(staffReadConversation).not.toHaveBeenCalled();
   expect(screen.queryByRole("textbox")).toBeNull();
   cleanup();
-  talk({ conversationMessages, readConversation });
-  await waitFor(() => expect(readConversation).toHaveBeenCalledExactlyOnceWith(id(70), 1));
+  talk({ staffConversationMessages, staffReadConversation });
+  await waitFor(() => expect(staffReadConversation).toHaveBeenCalledExactlyOnceWith({ path, body: { number: 1 } }));
 });
 
 it("shows no conversation until the member agrees again, and no field in a closed one", async () => {
-  talk({ conversationMessages: async () => Promise.reject(new ApiError(403, "x", "consent_required")) });
+  talk({ staffConversationMessages: async () => Promise.reject(refused(403, "consent_required")) });
   expect(await screen.findByText(/회원이 다시 동의할 때까지/)).toBeTruthy();
   expect(screen.queryByRole("textbox")).toBeNull();
   cleanup();
-  talk({ conversationMessages: async () => page([message(1, "안녕하세요")], { state: "closed" }) });
+  talk({ staffConversationMessages: () => page([message(1, "안녕하세요")], { state: "closed" }) });
   expect(await screen.findByText(/닫힌 대화입니다/)).toBeTruthy();
   expect(screen.queryByRole("textbox")).toBeNull();
 });
 
 it("takes back one's own message of the last day after asking, and shows what others took back since", async () => {
   const until = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
-  const conversationMessages = vi
+  const staffConversationMessages = vi
     .fn()
     .mockResolvedValueOnce(
       page([
@@ -249,11 +229,10 @@ it("takes back one's own message of the last day after asking, and shows what ot
       ]),
     )
     .mockResolvedValue(page([], { unsent: [1] }));
-  const takeBackMessage = vi.fn(async () => {});
-  const conversationPhoto = (_: string, photo: string, size: string) => `/${photo}/${size}`;
-  const { user, again } = talk({ conversationMessages, takeBackMessage, conversationPhoto });
+  const staffUnsendMessage = vi.fn();
+  const { user, again } = talk({ staffConversationMessages, staffUnsendMessage });
   const photo = await screen.findByRole("button", { name: "사진 크게 보기" });
-  expect(photo.querySelector("img")?.getAttribute("src")).toBe(`/${id(80)}/small`);
+  expect(photo.querySelector("img")?.getAttribute("src")).toBe(`/api/platform/v1/staff/conversations/${id(70)}/photos/${id(80)}?size=small`);
   await again();
   await waitFor(() => expect(log()).not.toContain("계좌를 보냈어요"));
   expect(log()).toContain("지운 글이에요");
@@ -269,19 +248,19 @@ it("takes back one's own message of the last day after asking, and shows what ot
   await user.click(await screen.findByRole("menuitem", { name: "지우기" }));
   await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "지우기" }));
   await waitFor(() => expect(log()).not.toContain("잘못 보낸 글"));
-  expect(takeBackMessage).toHaveBeenCalledExactlyOnceWith(id(70), 4);
+  expect(staffUnsendMessage).toHaveBeenCalledExactlyOnceWith({ path: { ...path, number: "4" } });
   expect(log()).toContain("동료의 글");
 });
 
 it("offers nobody who only watches to take a message back, and says in words a message with none of its own", async () => {
   const visit = { number: 1, starts_at: "2026-12-28T05:00:00Z" };
-  const conversationMessages = async () =>
+  const staffConversationMessages = () =>
     page([
       { ...message(1, "합성: 정문 앞", true), unsend_until: new Date(Date.now() + 3_600_000).toISOString(), visit: { ...visit, step: "proposed" } },
       { ...message(2, ""), visit: { ...visit, step: "agreed" } },
       { ...message(3, ""), listing: { listing_id: id(2), address: null, category: "factory", photo: null, published: false } },
     ]);
-  talk({ conversationMessages }, false);
+  talk({ staffConversationMessages }, false);
   await waitFor(() => expect(log()).toContain("2026. 12. 28. 오후 2:00합성: 정문 앞"));
   expect(log()).toContain("방문 약속 수락: 2026. 12. 28. 오후 2:00");
   expect(log()).toContain("매물: 주소 모름 공장");
@@ -297,75 +276,78 @@ const visitOf = (number: number, state: "proposed" | "agreed" | "cancelled" | "c
 
 it("lets staff accept the other side's visit, which then stands above the conversation until it is called off", async () => {
   let state: "proposed" | "agreed" | "cancelled" = "proposed";
-  const conversationMessages = async () => page([proposal(1, "합성: 정문 앞")], { visits: [visitOf(1, state)] });
-  const answerVisit = vi.fn(async (_id: string, _number: number, answer: string) => {
-    state = answer === "agree" ? "agreed" : "cancelled";
+  const staffConversationMessages = () => page([proposal(1, "합성: 정문 앞")], { visits: [visitOf(1, state)] });
+  const staffAgreeVisit = vi.fn(() => {
+    state = "agreed";
   });
-  const { user } = talk({ conversationMessages, answerVisit });
+  const staffCancelVisit = vi.fn(() => {
+    state = "cancelled";
+  });
+  const { user } = talk({ staffConversationMessages, staffAgreeVisit, staffCancelVisit });
   expect(await screen.findByRole("button", { name: "거절" })).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "수락" }));
-  expect(answerVisit).toHaveBeenLastCalledWith(id(70), 1, "agree");
+  expect(staffAgreeVisit).toHaveBeenCalledExactlyOnceWith({ path: { ...path, number: "1" } });
   expect(await screen.findByText(/^방문 약속: /)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "수락" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "약속 취소" }));
   await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "약속 취소" }));
   await waitFor(() => expect(screen.queryByText(/^방문 약속: /)).toBeNull());
-  expect(answerVisit).toHaveBeenLastCalledWith(id(70), 1, "cancel");
+  expect(staffCancelVisit).toHaveBeenCalledExactlyOnceWith({ path: { ...path, number: "1" } });
   expect(log()).toContain("취소됨");
 });
 
 it("offers no answer to one's own side's proposal but to call it off, and none at all to who only watches", async () => {
-  const conversationMessages = async () => page([proposal(1, "합성: 정문 앞", true)], { visits: [visitOf(1, "proposed")] });
-  talk({ conversationMessages });
+  const staffConversationMessages = () => page([proposal(1, "합성: 정문 앞", true)], { visits: [visitOf(1, "proposed")] });
+  talk({ staffConversationMessages });
   expect(await screen.findByRole("button", { name: "제안 취소" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "수락" })).toBeNull();
   cleanup();
-  talk({ conversationMessages }, false);
+  talk({ staffConversationMessages }, false);
   await screen.findByText("합성: 정문 앞");
   expect(screen.queryByRole("button", { name: "제안 취소" })).toBeNull();
 });
 
 it("proposes a visit once a day, a time and a place are written", async () => {
   vi.setSystemTime("2026-12-10T03:00:00Z");
-  const proposeVisit = vi.fn(async () => {});
-  const { user } = talk({ conversationMessages: async () => page([message(1, "안녕하세요")]), proposeVisit });
+  const staffProposeVisit = vi.fn();
+  const { user } = talk({ staffConversationMessages: () => page([message(1, "안녕하세요")]), staffProposeVisit });
   await user.click(await screen.findByRole("button", { name: "더 보내기" }));
   await user.click(await screen.findByRole("menuitem", { name: "방문 약속 제안" }));
   const dialog = within(await screen.findByRole("alertdialog"));
   await user.click(dialog.getByRole("button", { name: "제안하기" }));
-  expect(proposeVisit).not.toHaveBeenCalled();
+  expect(staffProposeVisit).not.toHaveBeenCalled();
   await user.click(within(dialog.getByRole("group", { name: "날짜" })).getByRole("button"));
   await user.click(await screen.findByRole("button", { name: /12월 14일/ }));
   await user.type(dialog.getByRole("textbox", { name: "만날 곳" }), " 합성: 정문 앞 ");
   await user.click(dialog.getByRole("button", { name: "제안하기" }));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-  expect(proposeVisit).toHaveBeenCalledExactlyOnceWith(id(70), { starts_at: "2026-12-14T01:00:00.000Z", place: "합성: 정문 앞" });
+  expect(staffProposeVisit).toHaveBeenCalledExactlyOnceWith(sending({ starts_at: "2026-12-14T01:00:00.000Z", place: "합성: 정문 앞" }));
 });
 
 it("shows what a message answers", async () => {
   const reply_to = { number: 1, mine: true, text: "합성: 언제가 좋으세요?", photos: 0, listing: false, unsent: false };
-  talk({ conversationMessages: async () => page([{ ...message(2, "합성: 토요일이요"), reply_to }]) });
+  talk({ staffConversationMessages: () => page([{ ...message(2, "합성: 토요일이요"), reply_to }]) });
   await waitFor(() => expect(log()).toContain("우리 쪽에게 답장합성: 언제가 좋으세요?합성: 토요일이요"));
 });
 
 it("answers a message, and forgets what it said when it is taken back meanwhile", async () => {
-  const conversationMessages = vi
+  const staffConversationMessages = vi
     .fn()
     .mockResolvedValueOnce(page([message(1, "합성: 언제가 좋으세요?")]))
     .mockResolvedValue(page([]));
-  const sendMessage = vi.fn().mockRejectedValue(new ApiError(404, "x", "no_such_message"));
-  const { user, again } = talk({ conversationMessages, sendMessage });
+  const staffSendMessage = vi.fn().mockRejectedValue(refused(404, "no_such_message"));
+  const { user, again } = talk({ staffConversationMessages, staffSendMessage });
   const answer = async () => {
     await user.click(await screen.findByRole("button", { name: /이 글에서 할 일/ }));
     await user.click(await screen.findByRole("menuitem", { name: "답장" }));
   };
   await answer();
   await send(user, "토요일이요");
-  expect(sendMessage).toHaveBeenCalledExactlyOnceWith(id(70), expect.any(String), "토요일이요", 1, []);
+  expect(staffSendMessage).toHaveBeenCalledExactlyOnceWith(sending({ text: "토요일이요", photo_ids: [], reply_to: 1 }));
   expect(await screen.findByText("답하려던 글이 지워져 보낼 수 없습니다.")).toBeTruthy();
   await answer();
   expect(screen.getByRole("button", { name: "답장 그만두기" })).toBeTruthy();
-  conversationMessages.mockResolvedValue(page([], { unsent: [1] }));
+  staffConversationMessages.mockResolvedValue(page([], { unsent: [1] }));
   await again();
   await waitFor(() => expect(screen.queryByRole("button", { name: "답장 그만두기" })).toBeNull());
   expect(document.body.textContent).not.toContain("언제가 좋으세요");
@@ -373,11 +355,11 @@ it("answers a message, and forgets what it said when it is taken back meanwhile"
 
 it("forgets in an answer what the answered message said, once it is taken back", async () => {
   const reply_to = { number: 1, mine: false, text: "합성: 계좌예요", photos: 0, listing: false, unsent: false };
-  const conversationMessages = vi
+  const staffConversationMessages = vi
     .fn()
     .mockResolvedValueOnce(page([{ ...message(2, "합성: 네", true), reply_to }]))
     .mockResolvedValue(page([], { unsent: [1] }));
-  const { again } = talk({ conversationMessages });
+  const { again } = talk({ staffConversationMessages });
   await waitFor(() => expect(log()).toContain("계좌예요"));
   await again();
   await waitFor(() => expect(log()).toContain("의뢰한 회원에게 답장지운 글이에요"));
@@ -385,17 +367,17 @@ it("forgets in an answer what the answered message said, once it is taken back",
 });
 
 it("finds the messages that hold a word, the newest first, and opens one among those around it", async () => {
-  const conversationMessages = vi.fn(async () => page([message(1, "안녕하세요")]));
-  const searchMessages = vi.fn(async () => ({ messages: [message(12, "합성: 전기 용량이요"), message(40, "합성: 전기는 300kW 예요", true)], more: false }));
-  const { user } = talk({ conversationMessages, searchMessages });
+  const staffConversationMessages = vi.fn(() => page([message(1, "안녕하세요")]));
+  const staffSearchConversation = vi.fn(() => ({ messages: [message(12, "합성: 전기 용량이요"), message(40, "합성: 전기는 300kW 예요", true)], more: false }));
+  const { user } = talk({ staffConversationMessages, staffSearchConversation });
   await user.type(await screen.findByRole("searchbox", { name: "이 대화에서 찾기" }), "전기{Enter}");
   expect(await screen.findByText("찾은 글 2개")).toBeTruthy();
-  expect(searchMessages).toHaveBeenCalledExactlyOnceWith(id(70), "전기");
+  expect(staffSearchConversation).toHaveBeenCalledExactlyOnceWith({ path, query: { q: "전기" } });
   const rows = screen.getAllByRole("button", { name: /전기/ });
   expect(rows.map((row) => row.textContent)).toEqual([expect.stringMatching(/300kW.*우리 쪽/), expect.stringMatching(/용량이요.*의뢰한 회원/)]);
   await user.click(rows[1] as HTMLElement);
   expect(await screen.findByText(/^찾은 글: 의뢰한 회원/)).toBeTruthy();
-  expect(conversationMessages).toHaveBeenLastCalledWith(id(70), { before: 38 });
+  expect(staffConversationMessages).toHaveBeenLastCalledWith({ path, query: { before: "38" } });
   await user.click(screen.getByRole("button", { name: "찾은 글" }));
   expect(await screen.findByText("찾은 글 2개")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "지우기" }));
@@ -404,15 +386,15 @@ it("finds the messages that hold a word, the newest first, and opens one among t
 
 it("puts what staff often write in the field without sending it, and changes the list whole", async () => {
   let texts = ["합성: 확인하고 연락드리겠습니다", "합성: 감사합니다"];
-  const savedReplies = vi.fn(async () => ({ texts }));
-  const changeSavedReplies = vi.fn(async (now: string[]) => {
-    texts = now;
+  const staffSavedReplies = vi.fn(() => ({ texts }));
+  const staffChangeSavedReplies = vi.fn(({ body }: Asked) => {
+    ({ texts } = body as { texts: string[] });
     return { texts };
   });
-  const sendMessage = vi.fn();
-  const { user } = talk({ conversationMessages: async () => page([]), savedReplies, changeSavedReplies, sendMessage });
+  const staffSendMessage = vi.fn();
+  const { user } = talk({ staffConversationMessages: () => page([]), staffSavedReplies, staffChangeSavedReplies, staffSendMessage });
   await user.type(await field(), "안녕하세요.");
-  expect(savedReplies).not.toHaveBeenCalled();
+  expect(staffSavedReplies).not.toHaveBeenCalled();
   const open = async () => {
     await user.click(screen.getByRole("button", { name: "더 보내기" }));
     await user.click(await screen.findByRole("menuitem", { name: "자주 쓰는 말" }));
@@ -421,7 +403,7 @@ it("puts what staff often write in the field without sending it, and changes the
   await user.click(await screen.findByRole("button", { name: /감사합니다/ }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect((await field()).value).toBe("안녕하세요.\n합성: 감사합니다");
-  expect(sendMessage).not.toHaveBeenCalled();
+  expect(staffSendMessage).not.toHaveBeenCalled();
 
   await open();
   await user.click(await screen.findByRole("button", { name: "고치기" }));
@@ -432,20 +414,22 @@ it("puts what staff often write in the field without sending it, and changes the
   await user.click(screen.getByRole("button", { name: "하나 더 적기" }));
   await user.click(screen.getByRole("button", { name: "저장" }));
   expect(await screen.findByRole("button", { name: "고치기" })).toBeTruthy();
-  expect(changeSavedReplies).toHaveBeenCalledExactlyOnceWith(["합성: 감사합니다", "합성: 내일 뵙겠습니다"]);
+  expect(staffChangeSavedReplies).toHaveBeenCalledExactlyOnceWith({ body: { texts: ["합성: 감사합니다", "합성: 내일 뵙겠습니다"] } });
   expect(screen.queryByRole("button", { name: /확인하고/ })).toBeNull();
 });
 
 it("lists the conversations by who and what, and asks for the unread ones", async () => {
   const request = { request_id: id(41), number: 1041, purpose: "own_use" } as unknown as Conversation["request"];
-  const conversations = vi.fn(async () => ({
+  const staffConversations = vi.fn(() => ({
     items: [
       talked({ unread: 2 }),
       talked({ conversation_id: id(71), listing: null, request, other: { kind: "member", name: null, changed_at: null, changed_to: null }, last_message: { text: null, photos: 0, unsent: false, visit: null, listing: false, mine: false, sent_at: "2026-12-24T01:02:00Z" } }),
     ],
     next_page_token: null,
   }));
-  const { user } = show((client) => <TalksPage client={client} me={ME} />, { conversations });
+  serves({ staffConversations });
+  shows(<TalksPage me={ME} />);
+  const user = userEvent.setup({ delay: null });
   const row = (name: string) => within(screen.getByRole("link", { name }).closest("tr") as HTMLElement);
   await screen.findByRole("link", { name: "느린고래" });
   expect(screen.getByRole("link", { name: "느린고래" }).getAttribute("href")).toBe(`/talks/${id(70)}`);
@@ -454,21 +438,22 @@ it("lists the conversations by who and what, and asks for the unread ones", asyn
   expect(row("의뢰한 회원").getByText(/다시 동의할 때까지/)).toBeTruthy();
   await user.click(screen.getByRole("button", { name: /모두 글$|글 모두/ }));
   await user.click(screen.getByRole("option", { name: "안 읽은 것만" }));
-  await waitFor(() => expect(conversations).toHaveBeenLastCalledWith({ unread: true, mine: false, after: undefined }));
+  await waitFor(() => expect(staffConversations).toHaveBeenLastCalledWith({ query: { unread: "true" } }));
   await user.type(screen.getByRole("searchbox", { name: "이름, 주소, 의뢰 번호" }), " 솔안리 {Enter}");
-  await waitFor(() => expect(conversations).toHaveBeenLastCalledWith({ unread: true, mine: false, q: "솔안리", after: undefined }));
+  await waitFor(() => expect(staffConversations).toHaveBeenLastCalledWith({ query: { unread: "true", q: "솔안리" } }));
 });
 
 it("opens a conversation beside the listing it is about", async () => {
-  show((client) => <TalkPage client={client} conversationId={id(70)} me={ME} />, {
-    conversation: async () =>
+  serves({
+    staffConversation: () =>
       talked({
         for_a_buyer: true,
         request: { request_id: id(41), number: 1041, purpose: "own_use" } as unknown as Conversation["request"],
         other: { kind: "member", name: "느린고래", changed_at: "2026-12-24T01:02:00Z", changed_to: null },
       }),
-    conversationMessages: async () => page([message(1, "안녕하세요")]),
+    staffConversationMessages: () => page([message(1, "안녕하세요")]),
   });
+  shows(<TalkPage conversationId={id(70)} me={ME} />);
   expect(await screen.findByRole("heading", { name: "느린고래" })).toBeTruthy();
   expect(screen.getByRole("link", { name: /가람시 솔안리 300 공장/ }).getAttribute("href")).toBe(`https://site.example.test/listings/${id(2)}`);
   expect(screen.getByRole("link", { name: "매수 의뢰 1041" }).getAttribute("href")).toBe(`/deals/${id(41)}`);
@@ -477,23 +462,24 @@ it("opens a conversation beside the listing it is about", async () => {
 });
 
 it("reads again the one conversation that changed, and the whole list when it was picked by something", async () => {
-  const news = new TransformStream<string, string>();
-  const said = news.writable.getWriter();
-  const changed = (n: number) => said.write(`event: conversation\ndata: ${JSON.stringify({ conversation_id: id(n) })}\nid: ${n}\n\n`);
+  const { staffStream, says } = news();
+  const changed = (n: number) => says("conversation", { conversation_id: id(n) });
   const other = talked({ conversation_id: id(71), other: { kind: "member", name: "빠른거북", changed_at: null, changed_to: null } });
-  const conversations = vi.fn(async () => ({ items: [talked({}), other], next_page_token: null }));
+  const staffConversations = vi.fn(() => ({ items: [talked({}), other], next_page_token: null }));
   const last = other.last_message;
-  const conversation = vi.fn(async () => ({ ...other, unread: 2, last_message: last && { ...last, text: "토요일도 되나요", sent_at: "2026-12-24T02:00:00Z" } }));
-  const { user } = show((client) => <TalksPage client={client} me={ME} />, { conversations, conversation, conversationNews: async () => new Response(news.readable.pipeThrough(new TextEncoderStream())) });
+  const staffConversation = vi.fn(() => ({ ...other, unread: 2, last_message: last && { ...last, text: "토요일도 되나요", sent_at: "2026-12-24T02:00:00Z" } }));
+  serves({ staffConversations, staffConversation, staffStream });
+  shows(<TalksPage me={ME} />);
+  const user = userEvent.setup({ delay: null });
   await screen.findByText("빠른거북");
   await changed(71);
   expect(await screen.findByText("토요일도 되나요")).toBeTruthy();
   expect(screen.getAllByRole("rowheader").map((each) => each.textContent)).toEqual([expect.stringContaining("빠른거북"), expect.stringContaining("느린고래")]);
-  expect([conversations.mock.calls.length, conversation.mock.calls]).toEqual([1, [[id(71)]]]);
+  expect([staffConversations.mock.calls.length, staffConversation.mock.calls]).toEqual([1, [[{ path: { conversation_id: id(71) } }]]]);
 
   await user.type(screen.getByRole("searchbox"), "거북{Enter}");
-  await waitFor(() => expect(conversations).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(staffConversations).toHaveBeenCalledTimes(2));
   await changed(71);
-  await waitFor(() => expect(conversations).toHaveBeenCalledTimes(3));
-  expect(conversation).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(staffConversations).toHaveBeenCalledTimes(3));
+  expect(staffConversation).toHaveBeenCalledTimes(1);
 });

@@ -2,7 +2,8 @@
 import { formatDay } from "@perfectory/korean";
 import { Alert, Stack, Table, Text } from "@perfectory/ui";
 
-import type { DawneerClient, Deal, SessionInfo } from "../api/client";
+import type { StaffDealRequest } from "@perfectory/platform/member";
+import type { SessionInfo } from "../api/session";
 import { ConfirmAction } from "../components/ConfirmAction";
 import { asked, dealRefusal, onHold, regionsText, toldOffices } from "../lib/deals";
 import { useRegionNames } from "../lib/regions";
@@ -12,9 +13,9 @@ import { ListingName } from "./ListingName";
 import { Section } from "./Section";
 
 /** Telling the brokers where a buyer looks of what they look for, and of nothing else. */
-export function Offices({ client, deal, acts, record }: { client: DawneerClient; deal: Deal; acts: boolean; record: RecordWork }) {
-  const { regions } = deal.conditions;
-  const nameOf = useRegionNames(client, regions);
+export function Offices({ deal, acts, record }: { deal: StaffDealRequest; acts: boolean; record: RecordWork }) {
+  const { regions = [] } = deal.conditions;
+  const nameOf = useRegionNames(regions);
   const where = regionsText(regions, nameOf);
   const total = deal.offices_told;
   const times = deal.steps.filter(({ kind }) => kind === "offices_told");
@@ -74,7 +75,7 @@ export function Proposals({
   me,
   send,
 }: {
-  deal: Deal;
+  deal: StaffDealRequest;
   me: SessionInfo;
   send: ((listingId: string) => Promise<void>) | undefined;
 }) {
