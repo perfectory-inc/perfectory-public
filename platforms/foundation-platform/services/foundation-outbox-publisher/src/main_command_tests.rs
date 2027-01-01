@@ -569,18 +569,6 @@ fn export_industrial_complex_bronze_raw_jsonl_command_is_explicit() -> anyhow::R
     Ok(())
 }
 
-#[test]
-fn build_industrial_complex_address_resolution_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "build-industrial-complex-address-resolution",
-        ])?,
-        Command::BuildIndustrialComplexAddressResolution
-    );
-    Ok(())
-}
-
 /// The collection engine; the lane's environment names the source.
 #[test]
 fn collect_command_is_explicit() -> anyhow::Result<()> {

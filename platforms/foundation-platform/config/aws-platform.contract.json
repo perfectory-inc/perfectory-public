@@ -3284,8 +3284,6 @@
         "read_prefixes": [
           "bronze/source=industrylandorkr__industrial_complex_detail/",
           "bronze/source=industrylandorkr__industrial_complex_list/",
-          "bronze/source=industrylandorkr__industrial_complex_notice/",
-          "bronze/source=vworldkr__boundary_sigungu/",
           "bronze/source=vworldkr__industrial_complex_profile/"
         ]
       },
