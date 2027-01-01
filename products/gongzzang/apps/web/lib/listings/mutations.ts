@@ -18,6 +18,7 @@ import {
   submitListing,
   withdrawListing,
 } from "@perfectory/platform/listing";
+import type { Once } from "@perfectory/ui/send";
 import { infiniteQueryOptions, type QueryClient, queryOptions } from "@tanstack/react-query";
 import type { Listing, ListingView } from "@/lib/listings/platform";
 import { createListingBody, editListingBody, type SaidAnswers } from "@/lib/listings/schema";
@@ -115,8 +116,13 @@ const thisVersion = ({ listing_id, version }: Listing) => ({
 });
 
 /** A step (`POST /listings/{id}/{step}`) of the version `listing` is. */
-export async function actOnListing(listing: Listing, action: MemberAction): Promise<ListingView> {
-  const at = thisVersion(listing);
+export async function actOnListing(
+  listing: Listing,
+  action: MemberAction,
+  once?: Once,
+): Promise<ListingView> {
+  const { path, headers } = thisVersion(listing);
+  const at = { path, headers: { ...headers, ...once } };
   const { data } = await (action.step === "close"
     ? closeListing({ ...at, body: { reason: action.reason } })
     : STEPS[action.step](at));
@@ -172,5 +178,5 @@ export async function agreeToShare(listing_id: string, agreed: boolean): Promise
 }
 
 /** 「네, 내놓고 있어요」: asked again a month later. */
-export const sayStillOffered = async (listing_id: string): Promise<Answered> =>
-  (await listingStillOffered({ path: { listing_id }, body: {} })).data;
+export const sayStillOffered = async (listing_id: string, headers: Once): Promise<Answered> =>
+  (await listingStillOffered({ path: { listing_id }, body: {}, headers })).data;

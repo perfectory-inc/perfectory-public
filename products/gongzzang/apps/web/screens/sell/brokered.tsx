@@ -95,7 +95,7 @@ export function StillOffered({
     tells: "toast",
     failed: t("failed"),
     why: detailOf,
-    send: () => sayStillOffered(id),
+    send: sayStillOffered,
     done: reread,
   });
   if (say.answer) {
@@ -128,7 +128,7 @@ export function StillOffered({
               {t("fill")}
             </Button>
           ) : (
-            <Button loading={say.busy} onPress={() => say.send()}>
+            <Button loading={say.busy} onPress={() => say.send(id)}>
               {t("yes")}
             </Button>
           )}

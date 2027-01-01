@@ -32,10 +32,11 @@ export function ReplacePaper({
     shows: "after",
     leaves: true,
     tells: "apart",
-    send: async (paper: File) =>
+    send: async (paper: File, headers) =>
       replaceClaimPapers({
         path: { claim_id: claimId },
         body: { [`${kind}_id`]: await paperIdOf(kind, paper) },
+        headers,
       }),
     done: () => businessChanged(queryClient),
   });

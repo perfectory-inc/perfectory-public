@@ -27,7 +27,7 @@ import { useIdentityAgain } from "../me/identity-again";
 import { useWayOut } from "../me/way-out";
 import type { Certificate } from "./certificate-step";
 import { Differs } from "./differs";
-import { type AgentFiles, businessClaim, type ClaimCall } from "./person-step";
+import type { AgentFiles, ClaimCall } from "./person-step";
 import { ReplacePaper } from "./replace-paper";
 
 type Asset = Extract<PanelSectionProps, { look: "question" }>["asset"];
@@ -95,7 +95,8 @@ export function Answer(props: AnswerProps): React.ReactElement {
       />
     );
   }
-  const send = () => again.send(() => businessClaim(values, certificate.id, delegated, files));
+  const send = () =>
+    again.send({ kind: "business", values, certificate_id: certificate.id, delegated, files });
   if (step === "check_values" && props.fresh && claim.kind === "business") {
     return (
       <Differs

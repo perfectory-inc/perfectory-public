@@ -42,10 +42,10 @@ export function useAct(held: MyListing) {
     tells: "toast",
     failed: t("notSaved.act"),
     why: (error) => (isMoved(error) ? t("notSaved.moved") : detailOf(error)),
-    send: async ({ to, again = false }: { to: MemberAction; again?: boolean }) => {
+    send: async ({ to, again = false }: { to: MemberAction; again?: boolean }, once) => {
       const answers = answersOf(listing, photosOf(held)) as SaidAnswers;
       const now = again ? (await editListing(listing, answers)).listing : listing;
-      return actOnListing(now, to);
+      return actOnListing(now, to, once);
     },
     done: (_, { to }) => {
       const done =

@@ -24,11 +24,11 @@ export function OfficeStep({
       question={t("title")}
       description={t("what")}
       onSubmit={() =>
-        claim.send(async () => ({
+        claim.send({
           kind: "brokerage",
           registration_number: number.trim(),
           representative_name: name.trim(),
-        }))
+        })
       }
       note={claim.error && <NotSent of={claim.error} />}
       footer={

@@ -209,8 +209,8 @@ function Questions({
   const dealing = useDealing(
     notice,
     body,
-    (body, notice_version, key) =>
-      editing ? change(editing, body) : add({ ...body, notice_version }, key),
+    (body, notice_version, once) =>
+      editing ? change(editing, body) : add({ ...body, notice_version }, once),
     ({ request: { request_id } }) => {
       forget();
       if (editing) return router.push(ROUTES.me.deal(request_id) as Route);

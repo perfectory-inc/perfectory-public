@@ -102,8 +102,8 @@ function Tell({
     tells: "here",
     title: t("failed"),
     failed: t("failedWhat"),
-    send: async () => {
-      await reportListing(listing, { reason: reason.code, memo: memo.trim() || null });
+    send: async (memo: string | null, once) => {
+      await reportListing(listing, { reason: reason.code, memo }, once);
       return true;
     },
   });
@@ -139,7 +139,7 @@ function Tell({
   }
   const other = reason.code === "other";
   return (
-    <Form onSubmit={() => (signedIn ? send.send() : login())}>
+    <Form onSubmit={() => (signedIn ? send.send(memo.trim() || null) : login())}>
       <Panel
         title={t("title")}
         {...way}

@@ -303,7 +303,7 @@ function Questions({
   const dealing = useDealing(
     notice,
     { give, held, mountain },
-    async ({ give, held, mountain }, notice_version, key) => {
+    async ({ give, held, mountain }, notice_version, once) => {
       const how = held ? held.listing.leaseback && "leaseback" : howOf(give);
       const body = {
         purpose: how || "plain",
@@ -312,7 +312,7 @@ function Questions({
       };
       return editing && before
         ? change(before, body)
-        : add({ ...body, notice_version, listing_id: held?.listing.listing_id ?? null }, key);
+        : add({ ...body, notice_version, listing_id: held?.listing.listing_id ?? null }, once);
     },
     ({ request }) => {
       forget();
