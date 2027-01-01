@@ -4,6 +4,27 @@
  */
 
 export interface paths {
+    "/v1/answers/{dataset}/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A finished answer, by the name a question told. It never changes.
+         * @description # Errors
+         *     No answer has such a name (404), or it cannot be read now (503).
+         */
+        get: operations["answer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/complexes": {
         parameters: {
             query?: never;
@@ -99,7 +120,7 @@ export interface paths {
         /**
          * What each 시군구 or 읍면동 of the country sold for in the last year held.
          * @description # Errors
-         *     Not a kind and a level (400), or the registry copy or the deals' files are missing or did not answer (503).
+         *     Not a kind and a level (400), or the files are missing or did not answer (503).
          */
         get: operations["deal_regions"];
         put?: never;
@@ -141,7 +162,7 @@ export interface paths {
         /**
          * Every registered factory on the map, with the industry its company reports to the employment and accident insurance.
          * @description # Errors
-         *     The factory points are not there yet or did not answer (503).
+         *     The factory points are not there yet (503).
          */
         get: operations["factory_points"];
         put?: never;
@@ -159,7 +180,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The industries of 한국표준산업분류 11차 and the words people say for them. */
+        /**
+         * The industries of 한국표준산업분류 11차 and the words people say for them.
+         * @description # Errors
+         *     The contract in the program is not one (500).
+         */
         get: operations["industries"];
         put?: never;
         post?: never;
@@ -179,8 +204,7 @@ export interface paths {
         /**
          * How many registered factories of each region have no known industry or no place on the map.
          * @description # Errors
-         *     Not a level, or `under` is not a 시군구 code or stands without `level=dong` (400), or a copy is not there yet or did
-         *     not answer (503).
+         *     Not a level, or `under` is not a 시군구 code or stands without `level=dong` (400), or no edition was read yet (503).
          */
         get: operations["industry_regions"];
         put?: never;
@@ -207,6 +231,28 @@ export interface paths {
          *     Neither a number nor an id (400), none has it (404), or the files cannot be read now (503).
          */
         get: operations["parcel"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/parcels/{asked}/nearby": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What is near a parcel.
+         * @description # Errors
+         *     A reach that is not one, or neither a number nor an id (400), no standing parcel has it (404), or the files cannot be
+         *     read now (503).
+         */
+        get: operations["nearby"];
         put?: never;
         post?: never;
         delete?: never;
@@ -265,9 +311,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * A place's identity and code history.
+         * A parcel by its id alone: where it stands and the numbers it has had.
          * @description # Errors
-         *     No such place (404), or the registry copy is missing or did not answer (503).
+         *     No such place (404), or the files cannot be read now (503).
          */
         get: operations["place"];
         put?: never;
@@ -288,7 +334,7 @@ export interface paths {
         /**
          * The land of every building that stands on a parcel.
          * @description # Errors
-         *     No such parcel standing today (404), or a document or the registry copy did not answer (503).
+         *     No such parcel standing today (404), or a document or a file did not answer (503).
          */
         get: operations["building_sites"];
         put?: never;
@@ -307,11 +353,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * What is near a parcel.
+         * What is near a parcel, as `/v1/parcels/{asked}/nearby` answers.
          * @description # Errors
-         *     A reach that is not one (400), no such parcel standing today (404), or a copy did not answer or is not there yet (503).
+         *     As there.
          */
-        get: operations["nearby"];
+        get: operations["place_nearby"];
         put?: never;
         post?: never;
         delete?: never;
@@ -330,7 +376,7 @@ export interface paths {
         /**
          * The place a PNU names, today's or an earlier one: `303` to it (a split parcel's old PNU, its closed place).
          * @description # Errors
-         *     Not a PNU (400), no place had it (404), or the registry copy did not answer or does not cover its 시도 (503).
+         *     Not a PNU (400), no place had it (404), or the files cannot be read now (503).
          */
         get: operations["lookup"];
         put?: never;
@@ -368,8 +414,7 @@ export interface paths {
         /**
          * The regions under a parent.
          * @description # Errors
-         *     Not a 시도, 시군구 or 읍면동 code (400), no such region or one that split (404), or the copy did
-         *     not answer (503).
+         *     Not a 시도, 시군구 or 읍면동 code (400), no such region or one that split (404), or no edition was read yet (503).
          */
         get: operations["regions"];
         put?: never;
@@ -390,7 +435,7 @@ export interface paths {
         /**
          * The regions many codes stand for today.
          * @description # Errors
-         *     No code, too many, or one that is not 10 digits (400), or the copy did not answer (503).
+         *     No code, too many, or one that is not 10 digits (400), or no edition was read yet (503).
          */
         get: operations["region_lookup"];
         put?: never;
@@ -411,8 +456,7 @@ export interface paths {
         /**
          * Searches names and lot numbers.
          * @description # Errors
-         *     An empty or too long query or half a centre (400), or the engine or the parcel copy did not
-         *     answer (503).
+         *     An empty or too long query or half a centre (400), or the engine or the files did not answer (503).
          */
         get: operations["search"];
         put?: never;
@@ -503,10 +547,97 @@ export interface components {
             /** @description What of the parcel was sold. */
             sold: components["schemas"]["SoldPart"][];
         };
+        /** @description An industrial complex, or a part of one, with all that is known of it. */
+        Complex: components["schemas"]["ComplexLine"] & {
+            /** @description The last month of it. */
+            business_period_end_month?: string | null;
+            /** @description The time its making takes in its source's words, mostly `YYYY-MM~YYYY-MM`. */
+            business_period_raw?: string | null;
+            /** @description The first month of that, `YYYY-MM`; null where the words name no months. */
+            business_period_start_month?: string | null;
+            /** @description The day its site was approved as made. */
+            completion_date?: string | null;
+            /** @description The day the making of its site began. */
+            construction_start_date?: string | null;
+            /** @description The day it was designated, `YYYY-MM-DD`. */
+            designated_date?: string | null;
+            /** @description The law it was designated under, in its source's words. */
+            designation_basis_law_raw?: string | null;
+            /** @description Who made it. */
+            developer_name?: string | null;
+            /** @description How it is made, in its source's words. */
+            development_method_raw?: string | null;
+            /** @description How much of its site is made, in percent, as exact decimal text; `0.00` is one not begun. */
+            development_progress_percent?: string | null;
+            /** @description What it is made for, in its source's words. */
+            development_purpose_raw?: string | null;
+            document_facts?: null | components["schemas"]["ComplexFacts"];
+            /** @description The industries it is made for, in its source's words. */
+            invited_industries_raw?: string | null;
+            /** @description Who manages it. */
+            management_agency_name?: string | null;
+            /** @description How `parent_official_complex_code` is known: `official`, its source says it; `inferred_code_scheme`, by its own number. */
+            parent_method?: string | null;
+        };
+        /**
+         * @description What the notices of an industrial complex say, each by the newest notice that says it.
+         *
+         *     The two tables of areas divide the complex by different laws: neither replaces the other, and they are not summed.
+         */
+        ComplexFacts: {
+            industries?: null | components["schemas"]["NoticePages"];
+            land_use?: null | components["schemas"]["NoticeAreas"];
+            management_zones?: null | components["schemas"]["NoticeAreas"];
+        };
+        /** @description An industrial complex, or a part of one, as the list of them has it. */
+        ComplexLine: {
+            /** @description Its address in its source's words. One complex may lie in several 시군구. */
+            address_text?: string | null;
+            /** @description Its id. */
+            complex_id: string;
+            /**
+             * Format: int64
+             * @description Its level in the tree of 산업입지정보시스템: 0 a complex, 1 or 2 a part of one. Who counts or sums complexes takes
+             *     those of 0 and null, for a complex counts its parts.
+             */
+            hierarchy_level?: number | null;
+            /** @description What kind of complex it is, in its source's words. */
+            kind_raw?: string | null;
+            /**
+             * Format: double
+             * @description Latitude of the same point.
+             */
+            lat?: number | null;
+            /**
+             * Format: double
+             * @description Longitude of the middle of its boundary; null without one.
+             */
+            lon?: number | null;
+            /** @description How far the sale of its lots is, apart from `status_raw`, in its source's words. */
+            lot_sales_status_raw?: string | null;
+            /** @description Its name. */
+            name: string;
+            /** @description Its area in square metres, as exact decimal text. */
+            official_area_sqm?: string | null;
+            /** @description Its number in 산업입지정보시스템. */
+            official_complex_code: string;
+            /** @description The number of the complex it is a part of, where that is known. */
+            parent_official_complex_code?: string | null;
+            /** @description The ids of its parts, of either level. Of a complex drawn by its parts, a parcel in it names one of these. */
+            part_complex_ids?: string[];
+            /** @description The code of its 시도. */
+            sido_code?: string | null;
+            /** @description The name of its 시도. */
+            sido_name?: string | null;
+            /** @description The code of its 시군구. */
+            sigungu_code?: string | null;
+            /** @description How far the making of its site is, in its source's words. */
+            status_raw?: string | null;
+        };
         /** @description Every industrial complex. */
         ComplexList: {
             /** @description A line each, by its id. */
-            complexes: Record<string, never>[];
+            complexes: components["schemas"]["ComplexLine"][];
         };
         /** @description A deal as its source gives it. */
         Deal: {
@@ -558,8 +689,9 @@ export interface components {
             sold: components["schemas"]["SoldPart"];
         };
         /**
-         * @description The deals on the parcels of one square of the map, each list a column: the first `deal_count` of `deals` are of the
-         *     first parcel, the next of the second, and so on.
+         * @description The deals on the parcels of one square of the map, each list a column.
+         *
+         *     The first `deal_count` of `deals` are of the first parcel, the next of the second, and so on.
          */
         DealCell: {
             /** @description Their deals, the newest first on each. */
@@ -661,6 +793,23 @@ export interface components {
         EnclosingComplex: {
             complex_id: string;
             name: string;
+        };
+        /** @description Pages of a notice, as a PDF of their own. */
+        Excerpt: {
+            /**
+             * Format: int64
+             * @description The first page of the notice it has, from 1.
+             */
+            first_page: number;
+            /**
+             * Format: int64
+             * @description The last page it has.
+             */
+            last_page: number;
+            /** @description Every page it has, where those between are not all in it. */
+            pages?: number[] | null;
+            /** @description The name of the PDF among the media: the SHA-256 of what it holds. */
+            sha256: string;
         };
         /**
          * @description The registered factories as points, column by column: the `n`th of every list from `lon` on is of one point, one of
@@ -885,7 +1034,7 @@ export interface components {
             /** @description Its 시군구 code. */
             sigungu?: string | null;
         };
-        /** @description What is near a parcel, measured from the point inside it a map marker stands on (`lat`, `lon` of the place). */
+        /** @description What is near a parcel, measured from the point inside it a map marker stands on (`lat`, `lon` of the parcel). */
         Nearby: {
             /** @description The highway access points (고속도로 출입시설) of the parcel's 시군구, whether or not its point is known. */
             highway_access_points: components["schemas"]["HighwayAccessPoints"];
@@ -918,6 +1067,71 @@ export interface components {
             kind: string;
             /** @description Its name in its source. */
             name?: string | null;
+        };
+        /** @description A notice that is newer than the one that is told. */
+        NewerNotice: components["schemas"]["Notice"] & {
+            /**
+             * @description Why it is not the one told: `unread`, it could not be read; `other_area`, its areas are of more or less than the
+             *     complex.
+             */
+            because: string;
+        };
+        /** @description A notice, as its publisher names it. */
+        Notice: {
+            /** @description Its day, `YYYY-MM-DD`. */
+            notice_date?: string | null;
+            /** @description Its number. */
+            notice_number?: string | null;
+            /** @description Its name. */
+            notice_title?: string | null;
+            /** @description Its page at its publisher, with the whole of it. */
+            url?: string | null;
+        };
+        /** @description A row of a notice's table. */
+        NoticeArea: {
+            /**
+             * Format: double
+             * @description In square metres.
+             */
+            area_m2: number;
+            /** @description What the area is for. */
+            label: string;
+            /** @description The row it is a part of. */
+            parent?: string | null;
+            /**
+             * Format: double
+             * @description Its share of the total, in percent, as the notice has it.
+             */
+            ratio_pct?: number | null;
+        };
+        /** @description A table of areas of a notice. */
+        NoticeAreas: {
+            excerpt?: null | components["schemas"]["Excerpt"];
+            newer_unread_notice?: null | components["schemas"]["NewerNotice"];
+            /** @description The notice. */
+            notice: components["schemas"]["Notice"];
+            /** @description `land_use_plan` or `management_plan`; null when unread. */
+            plan?: string | null;
+            register?: null | components["schemas"]["RegisterArea"];
+            /** @description Its rows. */
+            rows: components["schemas"]["NoticeArea"][];
+            /**
+             * @description How its total stands against the area of the register. `official`: it is that area. `newer_than_official`: it
+             *     changes that area, and is dated after the register. `unread`: neither is so, and only the notice is told.
+             */
+            standing: string;
+            /**
+             * Format: double
+             * @description Its total in square metres; null when unread.
+             */
+            total_m2?: number | null;
+        };
+        /** @description A notice that lists industries. */
+        NoticePages: {
+            excerpt?: null | components["schemas"]["Excerpt"];
+            newer_unread_notice?: null | components["schemas"]["NewerNotice"];
+            /** @description The notice. */
+            notice: components["schemas"]["Notice"];
         };
         /** @description One number (PNU) a parcel has had. */
         Number: {
@@ -969,9 +1183,9 @@ export interface components {
             };
             status: components["schemas"]["Standing"];
         };
-        /** @description A place: what it is now and every version the registry appended. */
+        /** @description A parcel as a place: what it is now and the numbers it has had. */
         Place: {
-            /** @description Its code now (a parcel's PNU), when it has one. */
+            /** @description Its number (PNU) today, while it stands. */
             current_code?: string | null;
             /**
              * @description The industrial complex whose boundary that point lies in, by its id, or the part of one drawn by its parts:
@@ -979,7 +1193,7 @@ export interface components {
              *     more than one.
              */
             enclosing_complex_id?: string | null;
-            /** @description Every version the registry appended, oldest first: its code history. */
+            /** @description Every number it has had, oldest first. */
             history: components["schemas"]["PlaceVersion"][];
             /**
              * Format: double
@@ -994,38 +1208,35 @@ export interface components {
             /**
              * @description The parcel standing on its spot today: itself while it stands; for one that ended by a split or a merger the
              *     one the map draws there now, which is where to look and not the same land (no price, area or history of the one
-             *     is the other's). None when the map draws no parcel there now, and for a place that is no parcel.
+             *     is the other's). None when the map draws no parcel there now.
              */
             now_at?: string | null;
             /** @description The place's id. */
             place_id: string;
             /** @description The place it became, when redirected. */
             redirect_to?: string | null;
-            /** @description The 시도 the registry keeps it under, or `national` (a 읍면동's). */
+            /** @description The 시도 it was first registered in. */
             scope: string;
             /** @description `current`, `historic` or `redirected`. */
             status: string;
-            /** @description What kind of place it is (`parcel`, `building`, …). */
+            /** @description `parcel`. */
             unit: string;
         };
-        /** @description One version of a place as the registry appended it. */
+        /** @description A place under one number. */
         PlaceVersion: {
-            /** @description The code the place had in this version. */
+            /** @description The number (PNU). */
             code?: string | null;
-            /** @description When it was published (UTC, RFC 3339). */
+            /** @description None, as the release. */
             published_at?: string | null;
-            /** @description The place it became, when redirected. */
+            /** @description None. */
             redirect_to?: string | null;
-            /** @description The release that appended it. */
+            /** @description None: an edition keeps no releases. */
             release_id?: string | null;
-            /** @description The place was removed in this version. */
+            /** @description False. */
             removed: boolean;
-            /** @description `current`, `historic` or `redirected`; null for a removal. */
+            /** @description `current`. */
             status?: string | null;
-            /**
-             * Format: int64
-             * @description The registry's order of versions.
-             */
+            /** @description Its turn among them. */
             version_seq: number;
         };
         /** @description A word people say and the industry it is said for. */
@@ -1117,6 +1328,16 @@ export interface components {
             regions: components["schemas"]["Region"][];
             /** @description The code the parent was renumbered into, when it was (SSOT item 1). */
             resolved_parent?: string | null;
+        };
+        /** @description The area the register has of a complex. */
+        RegisterArea: {
+            /**
+             * Format: double
+             * @description In square metres.
+             */
+            area_m2: number;
+            /** @description The day the register is of. */
+            as_of: string;
         };
         /** @description The names of one kind. */
         SearchGroup: {
@@ -1266,6 +1487,45 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    answer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description What it answers */
+                dataset: string;
+                /** @description Its fingerprint and the run that wrote it */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answer to the question that told its name, gzipped whatever is asked for */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description No answer has this name */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It cannot be read now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     complexes: {
         parameters: {
             query?: never;
@@ -1311,7 +1571,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["Complex"];
                 };
             };
             /** @description No industrial complex has the id */
@@ -1374,7 +1634,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The registry copy or the deals' files are missing or did not answer */
+            /** @description The files are missing or did not answer */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1452,7 +1712,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The registry copy or the deals' files are missing or did not answer */
+            /** @description The files are missing or did not answer */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1506,7 +1766,14 @@ export interface operations {
                     "application/json": components["schemas"]["FactoryPoints"];
                 };
             };
-            /** @description The factory points are missing or did not answer */
+            /** @description Where that answer lies */
+            307: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The factory points are not there yet */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1565,7 +1832,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The registry copy or the factory points are missing or did not answer */
+            /** @description No edition was read yet */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1603,6 +1870,56 @@ export interface operations {
                 content?: never;
             };
             /** @description No parcel has it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The files cannot be read now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    nearby: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Count the stores within this many metres alone, in a straight line from the parcel's point: a whole number from
+                 *     1 to 3000. Without it, within 500, 1000 and 3000.
+                 */
+                store_reach_m?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The parcel's number (PNU, 19 digits), today's or an earlier one, or its id */
+                asked: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The nearest facilities, the stores around and the highway access points; `located` false when the parcel's point is not known yet */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Nearby"];
+                };
+            };
+            /** @description Neither a number nor an id, or `store_reach_m` is not a whole number from 1 to 3000 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No standing parcel has it */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1724,7 +2041,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The place now and every version of it */
+            /** @description The place now and every number it has had */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1733,14 +2050,14 @@ export interface operations {
                     "application/json": components["schemas"]["Place"];
                 };
             };
-            /** @description No such place in the task's 시도 */
+            /** @description No such place */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description The registry copy is missing or did not answer */
+            /** @description The files cannot be read now */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1777,7 +2094,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description A document or the registry copy did not answer */
+            /** @description A document or a file did not answer */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1786,7 +2103,7 @@ export interface operations {
             };
         };
     };
-    nearby: {
+    place_nearby: {
         parameters: {
             query?: {
                 /**
@@ -1797,7 +2114,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description A parcel's place id */
+                /** @description The place's id */
                 place_id: string;
             };
             cookie?: never;
@@ -1820,14 +2137,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description No such place, or not a parcel standing today */
+            /** @description No standing parcel has it */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description The registry copy or the facilities' file is missing or did not answer */
+            /** @description The files cannot be read now */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1869,7 +2186,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description sido_not_covered: the copy answering does not hold the PNU's 시도 yet, so whether a place has it is not known; or the registry copy is missing or did not answer */
+            /** @description The files cannot be read now */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1933,7 +2250,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The registry copy is missing or did not answer */
+            /** @description The files cannot be read now */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1970,7 +2287,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The registry copy is missing or did not answer */
+            /** @description The files cannot be read now */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -2013,7 +2330,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The search engine did not answer */
+            /** @description The search engine or the files did not answer */
             503: {
                 headers: {
                     [name: string]: unknown;
