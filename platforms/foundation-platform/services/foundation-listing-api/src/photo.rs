@@ -418,7 +418,7 @@ pub async fn shown_photos(
     let shown: Vec<String> = sqlx::query_scalar(&format!(
         "SELECT DISTINCT photo FROM listing.listing l, \
          jsonb_array_elements_text(coalesce(l.body->'photos', '[]')) AS photo \
-         WHERE {} AND ($1::text[] IS NULL OR photo = ANY($1))",
+         WHERE {} AND ($1::text[] IS NULL OR l.body->'photos' ?| $1 AND photo = ANY($1))",
         visible::PUBLIC
     ))
     .bind(keys)
