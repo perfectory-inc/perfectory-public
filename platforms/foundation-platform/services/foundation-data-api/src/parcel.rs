@@ -15,6 +15,7 @@ use utoipa::ToSchema;
 use crate::{closed::Closed, lot};
 
 pub mod route;
+pub mod sections;
 #[cfg(test)]
 mod tests;
 
@@ -69,7 +70,7 @@ pub struct Parcel<'a> {
     /// The 시도 by which `/v1/edition` tells the dates of its sources: the one it was first registered in, which stays
     /// when the region is renumbered.
     as_of_region: &'a str,
-    /// By their names. Their values are the registry's `parcel_document`.
+    /// By their names; a parcel that ended has none.
     sections: BTreeMap<&'a str, Section<'a>>,
 }
 

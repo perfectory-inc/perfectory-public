@@ -147,8 +147,8 @@ pub struct Section {
     pub other_sources: BTreeMap<String, String>,
     /// Whether the source has a row of every lot.
     pub every_parcel: bool,
-    /// The JSON Schema of the value.
-    value: Value,
+    /// The JSON Schema of the value. Every field its objects name is there, one without a value null.
+    pub value: Value,
     schema: jsonschema::Validator,
 }
 
@@ -210,6 +210,25 @@ pub fn no_rows(connection: &Connection, file: &Path) -> anyhow::Result<()> {
     ))?)
 }
 
+/// `schema` with every field of its objects required and, when `alone`, no other let in. The SQL gives an object whole, so
+/// a field that is missing or unsaid is a mistake of the folder's SQL or of its `value`.
+fn whole(schema: &Value, alone: bool) -> Value {
+    let mut said = schema.clone();
+    if let Some(fields) = schema["properties"].as_object() {
+        said["required"] = fields.keys().cloned().collect();
+        for (name, field) in fields {
+            said["properties"][name] = whole(field, alone);
+        }
+        if alone {
+            said["additionalProperties"] = false.into();
+        }
+    }
+    if let Some(items) = schema.get("items") {
+        said["items"] = whole(items, alone);
+    }
+    said
+}
+
 /// Whether the value `schema` tells of has the field `name`.
 fn has_field(schema: &Value, name: &str) -> bool {
     name.split('.')
@@ -240,7 +259,7 @@ impl Section {
             );
         }
         let (sources, other_sources) = sources_of(definition).with_context(|| title.clone())?;
-        let schema = jsonschema::validator_for(value)
+        let schema = jsonschema::validator_for(&whole(value, true))
             .map_err(|error| anyhow::anyhow!("{title}: its value is no JSON Schema: {error}"))?;
         Ok(Self {
             title,
@@ -248,7 +267,7 @@ impl Section {
             sources,
             other_sources,
             every_parcel: definition.every_parcel,
-            value: value.clone(),
+            value: whole(value, false),
             schema,
         })
     }
