@@ -1,22 +1,25 @@
-# A Gongzzang screen sends through useSend of @/lib/send.
+# A screen sends through its own web's useSend (lib/send.tsx), or what stands on it: the console's act and useAsk.
 #
 # Prevents: a press that shows nothing until the answer comes, sends twice, or fails without its reason and its request
 # number. `useMutation` leaves each of these to the screen; `useSend` asks once, by type, what is shown before the answer
-# and where a failure is told.
+# and where a failure is told, and gives what is asked again after no answer came the key it first had.
 rules:
-  - id: gongzzang-sends-through-one-part
+  - id: sends-through-one-part
     languages: [typescript]
     severity: ERROR
     message: >-
-      This press settles by hand what shows before the answer and what is told when it fails. Send with useSend
-      (@/lib/send); say `shows: "after"` for what cannot be taken back.
+      This press settles by hand what shows before the answer and what is told when it fails. Send with what
+      the web's own lib/send.tsx gives; say `shows: "after"` for what cannot be taken back.
     paths:
       include:
         - /products/gongzzang/apps/web/**/*.ts
         - /products/gongzzang/apps/web/**/*.tsx
-        - /tools/semgrep/rules/gongzzang-sends-through-one-part.ts
+        - /consoles/dawneer/web/src/**/*.ts
+        - /consoles/dawneer/web/src/**/*.tsx
+        - /tools/semgrep/rules/sends-through-one-part.ts
       exclude:
         - /products/gongzzang/apps/web/lib/send.tsx
+        - /consoles/dawneer/web/src/lib/send.tsx
         - /products/gongzzang/apps/web/tests/**
         - "*.test.ts"
         - "*.test.tsx"

@@ -1,9 +1,11 @@
 /** @jsxImportSource @perfectory/ui */
 import { Button, ConfirmDialog, InfoList, type InfoListProps, MultilineTextField, Stack, Text } from "@perfectory/ui";
-import { useMutation } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 
-interface Act {
+import { type Act, useAct } from "../lib/send";
+import { Told } from "../parts/Told";
+
+interface Asking {
   title: string;
   now?: InfoListProps["rows"];
   effects?: ReactNode[];
@@ -18,9 +20,10 @@ interface Act {
   danger?: boolean;
   /** Names the state staff decide on, such as its version. */
   seen?: string | number | undefined;
-  onConfirm: (memo: string, note: string) => Promise<unknown>;
-  /** What a failure means to staff; nothing when `children` say it. */
-  refusal: (error: Error) => string | undefined;
+  /** The write it is; nothing when something is still to be picked. */
+  onConfirm: (memo: string, note: string) => Act | undefined;
+  /** What a failure means to staff. */
+  refusal: (error: Error) => string;
   /** What else the act asks, above the memo. Each field says what it lacks in its own `check`. */
   children?: ReactNode;
 }
@@ -37,7 +40,7 @@ export function ConfirmAction({
   size = "m",
   disabled = false,
   ...act
-}: Act & {
+}: Asking & {
   label: string;
   /** The dialog's own button, when the label does not say what it does. */
   confirm?: string;
@@ -81,7 +84,7 @@ export function ActDialog({
   onConfirm,
   refusal,
   children,
-}: Act & { open: boolean; onClose: () => void; confirm: string }) {
+}: Asking & { open: boolean; onClose: () => void; confirm: string }) {
   const [was, setWas] = useState(open);
   const [openedOn, setOpenedOn] = useState(seen);
   if (was !== open) {
@@ -91,20 +94,19 @@ export function ActDialog({
   // Kept when the act fails or the dialog closes.
   const [written, setWritten] = useState("");
   const [noted, setNoted] = useState("");
-  const act = useMutation({
-    mutationFn: () => onConfirm(written.trim(), noted.trim()),
-    onSuccess: () => {
+  const { act, busy, error, forget } = useAct(refusal);
+  const onOpen = useEffectEvent(() => busy || forget());
+  useEffect(() => {
+    if (open) onOpen();
+  }, [open]);
+  // The act itself may bring the new state in just before it ends.
+  const moved = open && was && !busy && openedOn !== seen;
+  const press = () =>
+    act(onConfirm(written.trim(), noted.trim()), () => {
       onClose();
       setWritten("");
       setNoted("");
-    },
-  });
-  const { reset } = act;
-  useEffect(() => {
-    if (open) reset();
-  }, [open, reset]);
-  // The act itself may bring the new state in just before it ends.
-  const moved = open && was && !act.isPending && openedOn !== seen;
+    });
   return (
     <ConfirmDialog
       open={open}
@@ -112,15 +114,13 @@ export function ActDialog({
       title={title}
       confirm={confirm}
       danger={danger}
-      loading={act.isPending}
+      loading={busy}
       error={
         moved
           ? "창을 연 뒤에 내용이 바뀌었습니다. 창을 닫고 바뀐 내용을 확인한 뒤 다시 누르세요."
-          : act.error
-            ? refusal(act.error)
-            : undefined
+          : error && <Told error={error} why={refusal(error)} />
       }
-      onConfirm={() => moved || act.mutate()}
+      onConfirm={() => moved || press()}
     >
       <Stack gap="16">
         {now && <InfoList rows={now} />}

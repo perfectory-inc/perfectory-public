@@ -11,6 +11,7 @@ import { ConfirmAction } from "../components/ConfirmAction";
 import { paged, readNow, rowsOf, said } from "../lib/asks";
 import { ANSWER, cardHoists, cardPrice, cardTitle, dealRefusal, dealUnread, HANDLED_BY, onHold, wanted } from "../lib/deals";
 import { useRegionNames } from "../lib/regions";
+import type { Act } from "../lib/send";
 import { useDeal } from "../lib/useDeal";
 import { Screen } from "../parts/Screen";
 import { Listed, Shown } from "../parts/Shown";
@@ -109,7 +110,7 @@ function Candidates({
   hint: string | undefined;
   deal: StaffDealRequest;
   me: SessionInfo;
-  send: ((listingId: string) => Promise<void>) | undefined;
+  send: ((listingId: string) => Act) | undefined;
 }) {
   const sentAt = new Map(deal.listings.filter(({ sent }) => sent).map((each) => [each.listing_id, each.sent_at]));
   const area = (m2: number | null) => (m2 === null ? null : formatAreaM2(m2));
@@ -178,7 +179,7 @@ export function SendAction({
 }: {
   row: Pick<DealCandidate, "listing_id" | "card">;
   deal: StaffDealRequest;
-  send: (listingId: string) => Promise<void>;
+  send: (listingId: string) => Act;
 }) {
   return (
     <ConfirmAction

@@ -167,7 +167,7 @@ function Talking({
         <FindIn
           id={talk.conversation_id}
           name={name}
-          going={reach.isPending}
+          going={reach.busy}
           onGo={find.go}
           {...way}
           onBack={find.stop}
@@ -246,12 +246,12 @@ function useFind(reach: ReturnType<typeof useSaid>["reach"], lines: readonly Lin
     },
     stop: () => setFinding(false),
     go: (number: number) =>
-      reach.mutate(number, {
-        onSuccess: () => {
+      reach.send(number, {
+        done: () => {
           setNumber(number);
           setFinding(false);
         },
-        onError: (error) => toast(notDone(error, t("failed")), { done: false }),
+        refused: (error) => toast(notDone(error, t("failed")), { done: false }),
       }),
   };
 }

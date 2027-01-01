@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 import { formatTime } from "@perfectory/korean";
 import { Badge, Button, Card, Grid, InfoList, SegmentedControl, Select, Stack, Table, Text, TextButton } from "@perfectory/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { PlatformError } from "@perfectory/platform";
@@ -31,6 +31,7 @@ import {
   WORKPLACE_STANDING,
 } from "../lib/claims";
 import { FIELD_LABEL, KIND_LABEL as PAPER_LABEL, STATE, TONE_COLOR } from "../lib/documents";
+import { act, useAsk } from "../lib/send";
 import { useStaffNames } from "../lib/staffNames";
 import { Screen } from "../parts/Screen";
 import { Listed, Shown } from "../parts/Shown";
@@ -347,21 +348,25 @@ function Decide({ claim }: { claim: StaffClaim }) {
   const [refusal, setRefusal] = useState<StaffClaim["refusal_choices"][number]>();
   const path = { claim_id: claim.claim_id };
   const { queryKey } = staffClaimOptions({ path });
-  /** Does the act and shows the claim as it now stands; a claim that moved meanwhile is read again under the refusal. */
-  const act = async (moved: Promise<{ data: StaffClaim }>) => {
-    try {
-      queries.setQueryData(queryKey, (await moved).data);
-    } catch (error) {
-      if (error instanceof PlatformError && error.status === 409) void queries.invalidateQueries({ queryKey });
-      throw error;
-    }
+  const show = (now: StaffClaim) => queries.setQueryData(queryKey, now);
+  /** A claim that moved meanwhile is read again under the refusal. */
+  const refused = (error: unknown) => {
+    if (error instanceof PlatformError && error.status === 409) void queries.invalidateQueries({ queryKey });
   };
-  const ask = useMutation({ mutationFn: () => act(staffAskRepresentatives({ path })) });
-  const decide = async (decision: StaffDecision) => {
-    await act(staffDecideClaim({ path, body: decision }));
-    void readAgain(queries, "staffClaims");
-  };
-  const blocked = ask.isPending || claim.masking_waits;
+  const ask = useAsk(staffAskRepresentatives, staffRefusal, { done: show, refused });
+  const decide = (decision: StaffDecision) =>
+    act(
+      staffDecideClaim,
+      { path, body: decision },
+      {
+        done: (now) => {
+          show(now);
+          void readAgain(queries, "staffClaims");
+        },
+        refused,
+      },
+    );
+  const blocked = ask.busy || claim.masking_waits;
   const earlier = claim.representatives.length;
   const may = ending(claim.representatives);
   const { fingerprint } = claim;
@@ -425,7 +430,7 @@ function Decide({ claim }: { claim: StaffClaim }) {
       )}
       <Stack row wrap gap="8">
         {may === "needs_reason" && (
-          <Button loading={ask.isPending} onPress={() => ask.mutate()}>
+          <Button loading={ask.busy} onPress={() => ask.send({ path })}>
             국세청에 다시 묻기
           </Button>
         )}
@@ -450,9 +455,7 @@ function Decide({ claim }: { claim: StaffClaim }) {
               ? "회원은 이 회사에 이미 들어와 있습니다. 그 소속이 바로 끝나 매물과 문의를 다룰 수 없습니다."
               : "앞에 있는 대표는 그대로입니다.",
           ]}
-          onConfirm={async (note) =>
-            refusal && (await decide({ decision: "refuse", reason: refusal.reason, note, fingerprint }))
-          }
+          onConfirm={(note) => refusal && decide({ decision: "refuse", reason: refusal.reason, note, fingerprint })}
         >
           <Select
             label="이유"
@@ -478,11 +481,7 @@ function Decide({ claim }: { claim: StaffClaim }) {
           <Stack row>{endEarlier}</Stack>
         </>
       )}
-      {ask.isError && (
-        <Text as="p" typography="body-small" color="danger" role="alert">
-          {staffRefusal(ask.error)}
-        </Text>
-      )}
+      {ask.line}
     </Card>
   );
 }

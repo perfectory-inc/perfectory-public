@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { expect, test, vi } from "vitest";
-import { type Said, type SaidPage, type TalkWays, useTakesBack, useTalk } from "./talk";
+import { type Said, type SaidPage, type TalkWays, useTalk, useTookBack } from "./talk";
 
 const said = (number: number, more: Partial<Said> = {}): Said => ({
   number,
@@ -33,7 +33,6 @@ function open(ways: Partial<TalkWays<Said, SaidPage<Said>, object>>, heard = tru
     lostPhotos: () => false,
     tellRead: vi.fn(async () => {}),
     tellTyping: async () => {},
-    takeBack: async () => {},
     shownIn: () => [],
     ...ways,
   };
@@ -44,7 +43,7 @@ function open(ways: Partial<TalkWays<Said, SaidPage<Said>, object>>, heard = tru
     renderHook(
       () => ({
         ...useTalk(all, "가", { heard, typed: new Map(), gcTime: 0 }),
-        takeBack: useTakesBack(all, "가"),
+        tookBack: useTookBack(all, "가"),
       }),
       { wrapper },
     );
@@ -110,7 +109,7 @@ test("지운 글은 하던 말이 답과 약속까지 비고, 읽음은 새 글�
   });
   const { result } = show();
   await waitFor(() => expect(result.current.lines).toHaveLength(2));
-  await act(() => result.current.takeBack.mutateAsync(1));
+  await act(async () => result.current.tookBack.done(1));
   await waitFor(() => expect(result.current.lines[0]?.said?.unsent).toBe(true));
   expect(result.current.lines[0]?.said).toMatchObject({ text: "", visit: null });
   expect(result.current.lines[1]?.said?.reply_to).toMatchObject({

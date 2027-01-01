@@ -6,9 +6,10 @@ import type { ListingCase } from "@perfectory/platform/listing";
 import { ConfirmAction } from "../components/ConfirmAction";
 import { reasonText, removedText, restrictsUntil, staffOnly } from "../lib/listingReport";
 import { listingRefusal, listingTitle } from "../lib/listingReview";
+import type { Act } from "../lib/send";
 
 /** That staff took the listing down, as its lister reads why, and the act that brings it back; nothing of any other. */
-export function Removed({ view, onRestore }: { view: ListingCase; onRestore: (reason: string) => Promise<unknown> }) {
+export function Removed({ view, onRestore }: { view: ListingCase; onRestore: (reason: string) => Act }) {
   const removed = view.listing?.state?.removed;
   if (!view.listing || !removed) return null;
   const why: [string, string][] = [

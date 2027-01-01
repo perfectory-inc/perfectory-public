@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 import { formatDay, formatNumber, formatTime, koreaToday } from "@perfectory/korean";
 import { Badge, Button, Card, Checkbox, DatePicker, Form, Grid, MultilineTextField, Result, Select, Stack, Table, Text, TextButton, TextField } from "@perfectory/ui";
-import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import {
@@ -19,6 +19,7 @@ import { useRead } from "@perfectory/ui/read";
 import { ActDialog, ConfirmAction } from "../components/ConfirmAction";
 import { readAgain, readNow } from "../lib/asks";
 import { noRight, refusal } from "../lib/refusal";
+import { type Act, act, useAct, useSend } from "../lib/send";
 import { useStaffNames } from "../lib/staffNames";
 import { asSent, changedLines, TERMS_KIND_LABEL, TERMS_STATUS_LABEL, type TermsStatus, termsStatuses } from "../lib/terms";
 import { Screen } from "../parts/Screen";
@@ -98,8 +99,10 @@ export function TermsPage({ me }: { me: string }) {
   const staffName = useStaffNames(drafts?.flatMap((draft) => [draft.written_by, draft.decided_by]) ?? []);
   const who = (staff: string) => (staff === me ? "나" : staff === "import" ? "처음 옮긴 글" : staffName(staff));
   // Both need the wording, which the lists do not carry.
-  const read = useMutation({
-    mutationFn: async ({ row, to }: { row: TermsDraftRow; to: "revise" | "approve" }) => {
+  const read = useSend({
+    shows: "after",
+    refusal: termsRefusal,
+    send: async ({ row, to }: { row: TermsDraftRow; to: "revise" | "approve" }) => {
       const current = to === "approve" ? inEffect(row.version.kind) : undefined;
       const [draft, before] = await Promise.all([
         queries.fetchQuery(draftText(row)),
@@ -107,8 +110,7 @@ export function TermsPage({ me }: { me: string }) {
       ]);
       return { row, draft, before };
     },
-    onMutate: () => setOutcome(null),
-    onSuccess: (got, { to }) => {
+    done: (got, { to }) => {
       if (to === "revise") return setEditing({ draftId: got.draft.draft_id, version: got.draft.version });
       setApproving(got);
       setAsking(true);
@@ -120,10 +122,12 @@ export function TermsPage({ me }: { me: string }) {
     </TextButton>
   );
 
-  const decide = async (draft: Pick<TermsDraft, "draft_id" | "revision"> & { version: ConsentTermsRow }, decision: "approved" | "withdrawn") => {
-    await decideTermsDraft({ path: { draft_id: draft.draft_id }, body: { revision: draft.revision, decision } });
-    settled(`「${draft.version.title}」 초안을 ${decision === "approved" ? "승인했습니다." : "철회했습니다."}`);
-  };
+  const decide = (draft: Pick<TermsDraft, "draft_id" | "revision"> & { version: ConsentTermsRow }, decision: "approved" | "withdrawn") =>
+    act(
+      decideTermsDraft,
+      { path: { draft_id: draft.draft_id }, body: { revision: draft.revision, decision } },
+      { done: () => settled(`「${draft.version.title}」 초안을 ${decision === "approved" ? "승인했습니다." : "철회했습니다."}`) },
+    );
   /** What a decision on `draft` is asked over. */
   const over = ({ version, revision }: { version: ConsentTermsRow; revision: number }): [string, string][] => {
     const current = inEffect(version.kind);
@@ -139,8 +143,11 @@ export function TermsPage({ me }: { me: string }) {
       size: "s" as const,
       color: "neutral" as const,
       variant: "weak" as const,
-      loading: read.isPending && read.variables.to === to && read.variables.row.draft_id === draft.draft_id,
-      onPress: () => read.mutate({ row: draft, to }),
+      loading: read.sent?.to === to && read.sent.row.draft_id === draft.draft_id,
+      onPress: () => {
+        setOutcome(null);
+        read.send({ row: draft, to });
+      },
     });
     return (
       <Stack row gap="8">
@@ -199,11 +206,7 @@ export function TermsPage({ me }: { me: string }) {
           {outcome}
         </Text>
       )}
-      {read.error && (
-        <Text as="p" role="alert" typography="body-small" color="danger">
-          {termsRefusal(read.error)}
-        </Text>
-      )}
+      {read.line}
       {approving && approval(approving)}
       {editing && (
         <DraftForm
@@ -211,10 +214,14 @@ export function TermsPage({ me }: { me: string }) {
           first={editing.version}
           revising={editing.draftId !== null}
           onClose={() => setEditing(null)}
-          onSave={async (version) => {
-            await (editing.draftId ? reviseTermsDraft({ path: { draft_id: editing.draftId }, body: version }) : newTermsDraft({ body: version }));
-            setEditing(null);
-            settled(`「${version.title}」 초안을 저장했습니다.`);
+          onSave={(version) => {
+            const done = () => {
+              setEditing(null);
+              settled(`「${version.title}」 초안을 저장했습니다.`);
+            };
+            return editing.draftId
+              ? act(reviseTermsDraft, { path: { draft_id: editing.draftId }, body: version }, { done })
+              : act(newTermsDraft, { body: version }, { done });
           }}
         />
       )}
@@ -378,16 +385,16 @@ function DraftForm({
   first: ConsentTerms;
   revising: boolean;
   onClose: () => void;
-  onSave: (version: ConsentTerms) => Promise<void>;
+  onSave: (version: ConsentTerms) => Act;
 }) {
   const [version, setVersion] = useState(first);
-  const save = useMutation({ mutationFn: () => onSave(asSent(version)) });
+  const save = useAct(termsRefusal);
   const set = (change: Partial<ConsentTerms>) => setVersion((now) => ({ ...now, ...change }));
   const thirdParty = version.kind === "third_party";
   return (
     <Card gap="16">
       <CardTitle>{revising ? "초안 고치기" : "새 초안"}</CardTitle>
-      <Form onSubmit={save.mutate}>
+      <Form onSubmit={() => save.act(onSave(asSent(version)))}>
         <Stack row wrap gap="8" align="start">
           <Select
             label="종류"
@@ -429,16 +436,12 @@ function DraftForm({
           />
         </Grid>
         {thirdParty && <Recipients list={version.recipients} onChange={(recipients) => set({ recipients })} />}
-        {save.error && (
-          <Text as="p" role="alert" typography="body-small" color="danger">
-            {termsRefusal(save.error)}
-          </Text>
-        )}
+        {save.line}
         <Stack row gap="8">
-          <Button type="submit" loading={save.isPending}>
+          <Button type="submit" loading={save.busy}>
             저장
           </Button>
-          <Button color="neutral" variant="weak" disabled={save.isPending} onPress={onClose}>
+          <Button color="neutral" variant="weak" disabled={save.busy} onPress={onClose}>
             닫기
           </Button>
         </Stack>

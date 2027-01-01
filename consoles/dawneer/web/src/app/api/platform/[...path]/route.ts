@@ -1,5 +1,6 @@
 import type { Opened } from "@perfectory/web-session";
 import { asked } from "@perfectory/web-session/again";
+import { REQUEST_ID, requestIdOf } from "@perfectory/web-session/request-id";
 import type { NextRequest } from "next/server";
 import { askedFor } from "../../../../server/relay";
 import { ANSWERS_WITHIN_MS, asStaff } from "../../../../server/services";
@@ -13,7 +14,7 @@ const PHOTO_LIMIT = 10 * 1024 * 1024;
 const PHOTO_WITHIN_MS = 60_000;
 const PASSED_IN = ["content-type", "if-match", "if-none-match", "idempotency-key"];
 /** How long an answer may be kept, and by what it is asked again, is its service's to say. One that says nothing is not kept. */
-const PASSED_OUT = ["content-type", "cache-control", "etag", "x-request-id"];
+const PASSED_OUT = ["content-type", "cache-control", "etag"];
 
 /** After these a person is signed out of every browser. Roles need no such thing: each request goes by what they are now. */
 const ENDS_SESSIONS: readonly string[] = ["deactivateStaff", "makeStaffPasswordLink"];
@@ -40,8 +41,16 @@ async function bodyOf(request: Request): Promise<Buffer<ArrayBuffer> | undefined
   return Buffer.concat(parts);
 }
 
-/** Hands a listed request to its service with the session's token, and the answer back. */
+/** Relays a request under one number, which the service's log, this one's and the answer all name. */
 async function relay(request: NextRequest): Promise<Response> {
+  const number = requestIdOf(request.headers, ["cf-ray"]);
+  const answer = await handed(request, number);
+  answer.headers.set(REQUEST_ID, number);
+  return answer;
+}
+
+/** Hands a listed request to its service with the session's token, and the answer back. */
+async function handed(request: NextRequest, number: string): Promise<Response> {
   const { method, nextUrl } = request;
   const cookie = request.cookies.get(staff().cookieName)?.value;
   let opened = await staff().open(cookie);
@@ -60,6 +69,7 @@ async function relay(request: NextRequest): Promise<Response> {
   request.signal.addEventListener("abort", () => stop.abort());
   const ask = async (token: string) => {
     const headers = operation.signedIn ? asStaff(request, token) : new Headers();
+    headers.set(REQUEST_ID, number);
     for (const name of PASSED_IN) {
       const value = request.headers.get(name);
       if (value) headers.set(name, value);
@@ -95,7 +105,7 @@ async function relay(request: NextRequest): Promise<Response> {
     if (headers.get("content-type")?.startsWith("text/event-stream")) headers.set("cache-control", "no-store, no-transform");
     return new Response(answer.body, { status: answer.status, headers });
   } catch (error) {
-    if (!request.signal.aborted) console.warn(`[relay] ${operation.operationId} was not answered:`, error);
+    if (!request.signal.aborted) console.warn(`[relay] ${number} ${operation.operationId} was not answered:`, error);
     return refuse(502, "서비스가 답하지 않았습니다. 잠시 뒤 다시 하세요.");
   }
 }

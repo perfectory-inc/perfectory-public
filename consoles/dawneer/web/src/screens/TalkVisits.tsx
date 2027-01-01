@@ -7,7 +7,8 @@ import { type ReactNode, useState } from "react";
 import { type ConversationMessage, type ConversationVisit, staffAgreeVisit, staffCancelVisit, staffProposeVisit } from "@perfectory/platform/member";
 import { ActDialog } from "../components/ConfirmAction";
 import { talkRefusal } from "../lib/talk";
-import { once } from "../lib/asks";
+import { act, useAsk } from "../lib/send";
+import { Told } from "../parts/Told";
 
 /** How far off a visit may be. */
 const FARTHEST_MS = TALK_LIMITS.visitYears * 365 * 86_400_000;
@@ -31,7 +32,6 @@ export function useVisits(
   reread: () => Promise<unknown>,
 ): { cardOf: (message: ConversationMessage) => ChatBubble["card"]; ahead: ReactNode; more: NonNullable<MenuProps["items"]>; dialogs: ReactNode } {
   const [asked, setAsked] = useState<Asked>();
-  const [agreeing, setAgreeing] = useState(false);
   const [day, setDay] = useState<string>();
   const [picked, setPicked] = useState<string | undefined>("10:00");
   const [place, setPlace] = useState("");
@@ -39,17 +39,11 @@ export function useVisits(
   const coming = ({ starts_at }: ConversationVisit) => Date.parse(starts_at) > now;
   const placeOf = (number: number) => messages.find((message) => message.number === number)?.text;
 
-  const agree = async (number: number) => {
-    setAgreeing(true);
-    try {
-      await staffAgreeVisit({ path: { conversation_id: id, number } });
-      toast("방문 약속을 정했습니다");
-    } catch (error) {
-      toast(talkRefusal(error as Error), { done: false });
-    }
-    await reread();
-    setAgreeing(false);
-  };
+  const agreeing = useAsk(staffAgreeVisit, talkRefusal, {
+    done: () => toast("방문 약속을 정했습니다"),
+    refused: (error) => toast(<Told error={error} why={talkRefusal(error as Error)} />, { done: false }),
+    reread,
+  });
 
   const cardOf = ({ visit: said, text, mine, unsent }: ConversationMessage): ReactNode => {
     if (said?.step !== "proposed" || unsent) return undefined;
@@ -77,7 +71,7 @@ export function useVisits(
         {waits && acts && (
           <Stack row wrap gap="8">
             {!mine && (
-              <Button size="s" loading={agreeing} onPress={() => void agree(visit.number)}>
+              <Button size="s" loading={agreeing.busy} onPress={() => agreeing.send({ path: { conversation_id: id, number: visit.number } })}>
                 수락
               </Button>
             )}
@@ -133,13 +127,19 @@ export function useVisits(
             "상대가 수락하면 약속이 정해집니다. 하루 전과 한 시간 전에 상대에게 알림이 가고, 직원에게는 가지 않습니다.",
             agreed && "지금 정해진 약속은 상대가 새 제안을 수락할 때까지 그대로입니다.",
           ].filter(Boolean)}
-          onConfirm={async () => {
+          onConfirm={() => {
             if (!day || !time) return;
-            const ask = { path: { conversation_id: id }, body: { starts_at: timeOf(day, time).toISOString(), place: place.trim() } };
-            await once(["visit", ask], (key) => staffProposeVisit({ ...ask, headers: { "Idempotency-Key": key } }));
-            setDay(undefined);
-            setPlace("");
-            await reread();
+            return act(
+              staffProposeVisit,
+              { path: { conversation_id: id }, body: { starts_at: timeOf(day, time).toISOString(), place: place.trim() } },
+              {
+                done: () => {
+                  setDay(undefined);
+                  setPlace("");
+                },
+                reread,
+              },
+            );
           }}
           refusal={talkRefusal}
         >
@@ -170,11 +170,9 @@ export function useVisits(
           danger
           now={answered ? [["만나는 때", formatTime(answered.visit.starts_at)]] : []}
           effects={["상대의 대화에도 그렇게 보입니다. 다시 만나려면 새로 제안해야 합니다."]}
-          onConfirm={async () => {
-            if (!answered) return;
-            await staffCancelVisit({ path: { conversation_id: id, number: answered.visit.number } });
-            await reread();
-          }}
+          onConfirm={() =>
+            answered && act(staffCancelVisit, { path: { conversation_id: id, number: answered.visit.number } }, { reread })
+          }
           refusal={talkRefusal}
         />
       </>

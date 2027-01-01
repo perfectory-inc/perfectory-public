@@ -73,9 +73,7 @@ function Entrust({ deal, entrust }: { deal: StaffDealRequest; entrust: EntrustLi
           : "끝나는 날이 지나면 매물이 저절로 매도자에게 돌아갑니다.",
       ]}
       seen={deal.listing_version ?? undefined}
-      onConfirm={async () => {
-        if (from && to) await entrust(deal, { from, to }, said);
-      }}
+      onConfirm={() => (from && to ? entrust(deal, { from, to }, said) : undefined)}
       refusal={(error) => dealRefusal(error, LISTING_REASON)}
     >
       <Stack row gap="8" wrap>
@@ -148,9 +146,9 @@ function Brokerage({ deal, record }: Acts) {
       title="매수자와 맺은 중개 계약을 적을까요?"
       effects={["이 의뢰의 「한 일」에 계약 기간이 남습니다."]}
       seen={deal.version}
-      onConfirm={async () => {
-        if (from && to) await record(deal, { kind: "contracted", starts_on: from, ends_on: to }, "중개 계약을 적었습니다");
-      }}
+      onConfirm={() =>
+        from && to ? record(deal, { kind: "contracted", starts_on: from, ends_on: to }, "중개 계약을 적었습니다") : undefined
+      }
       refusal={dealRefusal}
     >
       <Stack row gap="8" wrap>
@@ -187,14 +185,11 @@ function SaleSigned({ deal, record }: Acts) {
       {...(only ? { now: [["매물", listings[0]?.label]] } : {})}
       effects={["「계약함」이 됩니다.", "잔금을 치른 뒤에 직접 끝내야 합니다. 저절로 끝나지 않습니다."]}
       seen={deal.version}
-      onConfirm={async () => {
-        if (listingId && on && settles)
-          await record(
-            deal,
-            { kind: "sale_signed", listing_id: listingId, signed_on: on, settle_on: settles },
-            "매매 계약을 적었습니다",
-          );
-      }}
+      onConfirm={() =>
+        listingId && on && settles
+          ? record(deal, { kind: "sale_signed", listing_id: listingId, signed_on: on, settle_on: settles }, "매매 계약을 적었습니다")
+          : undefined
+      }
       refusal={dealRefusal}
     >
       <Stack gap="12">
@@ -246,9 +241,7 @@ function Close({ deal, record }: Acts) {
       memo="메모"
       memoHelp="의뢰 담당과 관리자만 봅니다"
       memoOptional
-      onConfirm={async (memo) => {
-        if (why) await record(deal, { kind: "ended", reason: why }, "의뢰를 끝냈습니다", memo);
-      }}
+      onConfirm={(memo) => why && record(deal, { kind: "ended", reason: why }, "의뢰를 끝냈습니다", memo)}
       refusal={dealRefusal}
     >
       <RadioCards
@@ -279,9 +272,7 @@ export function Listed({ deal, record, me }: Acts & { me: SessionInfo }) {
         now={[["맡긴 곳", deal.conditions.site?.address ?? "주소 모름"]]}
         effects={["회원의 「내 의뢰」에 이 매물이 보입니다."]}
         seen={deal.version}
-        onConfirm={async () => {
-          if (listingId) await record(deal, { kind: "listed", listing_id: listingId }, "올린 매물을 적었습니다");
-        }}
+        onConfirm={() => (listingId ? record(deal, { kind: "listed", listing_id: listingId }, "올린 매물을 적었습니다") : undefined)}
         refusal={(error) => dealRefusal(error, { not_offered: "플랫폼중개법인의 매물이 아니거나 지금 나와 있지 않습니다." })}
       >
         <TextField

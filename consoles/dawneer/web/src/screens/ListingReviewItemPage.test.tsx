@@ -43,11 +43,14 @@ it("publishes a direct listing with how each owner of its deed agreed, and why w
   const decideListingCase = vi.fn().mockResolvedValue({ ...waiting, actions: [] });
   serves({
     staffListingCase: () => waiting,
-    staffListingOwnership: () => [
-      paper("deed", "title_deed", ["owner", "합성일"], ["owner", "합성이"]),
-      paper("power", "power_of_attorney", ["principal", "합성이"]),
-      paper("seal", "seal_certificate", ["name", "합성이"]),
-    ],
+    staffListingOwnership: () => ({
+      items: [
+        paper("deed", "title_deed", ["owner", "합성일"], ["owner", "합성이"]),
+        paper("power", "power_of_attorney", ["principal", "합성이"]),
+        paper("seal", "seal_certificate", ["name", "합성이"]),
+      ],
+      next_page_token: null,
+    }),
     decideListingCase,
   });
   show();

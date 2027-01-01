@@ -25,6 +25,8 @@ type Answers = { [Name in Operation]?: (asked: Asked) => unknown };
 
 const OPERATIONS = RELAYED.map((one) => ({ ...one, pattern: new URLPattern({ pathname: RELAY_BASE + one.pattern }) }));
 const READ = ["if-match"];
+/** The key of each new thing asked for, in order: that one asked again is the same is what a test looks at. */
+export const keys: (string | null)[] = [];
 /** What most screens ask beside their own; a test that looks at one answers it itself. */
 const BESIDE: Answers = {
   region_lookup: () => ({ found: [] }),
@@ -42,6 +44,7 @@ const given = <T,>(values: Record<string, T>) => (Object.keys(values).length > 0
  */
 export function serves(answers: Answers): void {
   const all = { ...BESIDE, ...answers };
+  keys.length = 0;
   vi.stubGlobal("fetch", async (address: string, { method = "GET", headers, body }: RequestInit = {}) => {
     const { pathname, searchParams } = new URL(address, "http://console.example.test");
     for (const { operationId, method: theirs, pattern } of OPERATIONS) {
@@ -50,6 +53,7 @@ export function serves(answers: Answers): void {
       const answer = all[operationId];
       if (!answer) throw new Error(`the test answers no ${operationId}`);
       const sent = new Headers(headers);
+      if (method === "POST") keys.push(sent.get("idempotency-key"));
       const asked = {
         path: given(found.pathname.groups as Record<string, string>),
         query: given(Object.fromEntries(searchParams)),

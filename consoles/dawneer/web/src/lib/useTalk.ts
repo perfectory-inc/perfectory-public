@@ -1,10 +1,11 @@
 import { useConversationNews } from "@perfectory/ui/news";
-import { saidKey, type TalkWays, useTakesBack, useTalk as useSharedTalk } from "@perfectory/ui/talk";
+import { saidKey, type TalkWays, useTalk as useSharedTalk, useTookBack } from "@perfectory/ui/talk";
 import { useTyped } from "@perfectory/ui/typing";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { PlatformError, RELAY_BASE } from "@perfectory/platform";
 import { type ConversationMessage, type ConversationMessages, staffConversationMessages, staffReadConversation, staffSayTyping, staffSendMessage, staffUnsendMessage, staffUploadConversationPhoto } from "@perfectory/platform/member";
+import { act } from "./send";
 import type { With } from "./talk";
 
 const at = (conversation_id: string) => ({ path: { conversation_id } });
@@ -23,7 +24,6 @@ const WAYS: TalkWays<ConversationMessage, ConversationMessages, With> = {
   lostPhotos: (error) => error instanceof PlatformError && error.code === "photo_not_ready",
   tellRead: (id, number) => staffReadConversation({ ...at(id), body: { number } }),
   tellTyping: (id) => staffSayTyping(at(id)),
-  takeBack: (id, number) => staffUnsendMessage({ path: { conversation_id: id, number } }),
   shownIn: (act) => [[{ _id: "staffConversations" }], ...(act === "read" ? [[{ _id: "staffDealRequests" }]] : [])],
 };
 
@@ -47,7 +47,9 @@ export function useTalk(id: string, acts: boolean) {
     },
     hearTyping,
   );
-  const { mutateAsync: takeBack } = useTakesBack(WAYS, id);
+  const { done, reread } = useTookBack(WAYS, id);
+  const takeBack = (number: number) =>
+    act(staffUnsendMessage, { path: { conversation_id: id, number } }, { done: () => done(number), reread });
   // A person's words are gone when the screen closes.
   return { ...useSharedTalk(WAYS, id, { heard, typed, reads: acts, gcTime: 0 }), takeBack };
 }

@@ -9,6 +9,8 @@ it("says the screen's own words by code, then by status", () => {
   expect(refusal(refused(409, "changed"), words)).toBe("그 사이에 바뀌었습니다.");
   expect(refusal(refused(409, "else"), words)).toBe("겹칩니다.");
   expect(refusal(refused(502), words)).toBe("적지 못했습니다.");
+  // One done before is not one that someone else changed.
+  expect(refusal(refused(409, "already_done"), words)).toContain("이미 처리한");
 });
 
 it("shows a service's sentence only when it is one for staff", () => {

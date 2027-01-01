@@ -7,6 +7,7 @@ import type { SessionInfo } from "../api/session";
 import { ConfirmAction } from "../components/ConfirmAction";
 import { asked, dealRefusal, onHold, regionsText, toldOffices } from "../lib/deals";
 import { useRegionNames } from "../lib/regions";
+import type { Act } from "../lib/send";
 import type { RecordWork } from "../lib/useDeal";
 import { SendAction } from "./DealSendPage";
 import { ListingName } from "./ListingName";
@@ -77,7 +78,7 @@ export function Proposals({
 }: {
   deal: StaffDealRequest;
   me: SessionInfo;
-  send: ((listingId: string) => Promise<void>) | undefined;
+  send: ((listingId: string) => Act) | undefined;
 }) {
   if (deal.proposals.length === 0) return null;
   return (

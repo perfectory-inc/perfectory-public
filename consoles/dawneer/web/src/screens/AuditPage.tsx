@@ -4,7 +4,6 @@
 // export is one of them.
 import { formatNumber, formatTime, koreaToday } from "@perfectory/korean";
 import { Badge, Button, Card, Checkbox, DatePicker, InfoList, SearchField, Select, Stack, Table, Text, TextButton } from "@perfectory/ui";
-import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { type AuditEventView, type ExportAuditEventsData, exportAuditEvents } from "@perfectory/platform/data-catalog";
@@ -14,6 +13,7 @@ import {
   listAuditEventsOptions,
 } from "@perfectory/platform/data-catalog/query";
 import { usePages, useRead } from "@perfectory/ui/read";
+import { useSend } from "../lib/send";
 import {
   ACTION_LABELS,
   type AuditFilter,
@@ -182,14 +182,17 @@ const exported = async (query: NonNullable<ExportAuditEventsData["query"]>) =>
 
 /** The rows of the filter as a file. */
 function Download({ filter }: { filter: AuditFilter }) {
-  const download = useMutation({
-    mutationFn: async (format: (typeof FORMATS)[number][0]) => {
+  const download = useSend({
+    shows: "after",
+    refusal: (error) => `내려받지 못했습니다. ${auditRefusal(error)}`,
+    send: async (format: (typeof FORMATS)[number][0]) => {
       const url = URL.createObjectURL(await exported({ ...auditQuery(filter), format }));
       const link = document.createElement("a");
       link.href = url;
       link.download = `audit-${koreaToday()}.${format}`;
       link.click();
       URL.revokeObjectURL(url);
+      return format;
     },
   });
   return (
@@ -200,18 +203,14 @@ function Download({ filter }: { filter: AuditFilter }) {
           size="s"
           color="neutral"
           variant="weak"
-          loading={download.isPending && download.variables === format}
-          onPress={() => download.mutate(format)}
+          loading={download.sent === format}
+          onPress={() => download.send(format)}
         >
           {label}
         </Button>
       ))}
-      {download.isError && (
-        <Text role="alert" typography="body-small" color="danger">
-          내려받지 못했습니다. {auditRefusal(download.error)}
-        </Text>
-      )}
-      {download.isSuccess && (
+      {download.line}
+      {download.answer && (
         <Text role="status" typography="body-small" color="tertiary">
           내려받았습니다. 내려받은 것도 기록에 남습니다.
         </Text>

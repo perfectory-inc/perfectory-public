@@ -4,8 +4,10 @@ import { staffListingCaseOptions } from "@perfectory/platform/listing/query";
 import { useRead } from "@perfectory/ui/read";
 import { useQueryClient } from "@tanstack/react-query";
 import { readAgain } from "./asks";
+import { type Act, act } from "./send";
 
-export type DecideCase = (decision: NewDecision) => Promise<ListingCase>;
+/** Decides on the case; `done` is told how the decision left it. */
+export type DecideCase = (decision: NewDecision, done: (now: ListingCase) => unknown) => Act;
 
 /** The case, and deciding on it as it was seen. */
 export function useCase(listingId: string) {
@@ -17,17 +19,19 @@ export function useCase(listingId: string) {
   return {
     read: useRead(asked),
     again,
-    decide: (async (decision) => {
-      try {
-        const { data } = await decideListingCase({ path, body: decision });
-        queries.setQueryData(queryKey, data);
-        void readAgain(queries, "staffListings", "staffReports");
-        return data;
-      } catch (error) {
-        // What was seen may be no longer how it stands: it is read again under the refusal.
-        again();
-        throw error;
-      }
-    }) satisfies DecideCase,
+    decide: ((decision, done) =>
+      act(
+        decideListingCase,
+        { path, body: decision },
+        {
+          done: (now) => {
+            queries.setQueryData(queryKey, now);
+            void readAgain(queries, "staffListings", "staffReports");
+            return done(now);
+          },
+          // What was seen may be no longer how it stands: it is read again under the refusal.
+          refused: again,
+        },
+      )) satisfies DecideCase,
   };
 }
