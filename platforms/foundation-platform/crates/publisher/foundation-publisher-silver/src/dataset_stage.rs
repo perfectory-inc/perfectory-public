@@ -30,7 +30,7 @@ use crate::{
         current_rows_query, elapsed, fill, input_places_check, is_plain, KindVersionsStage,
         ResultCheck, RowSet, BASE_SUFFIX, PLACES_SOURCE,
     },
-    place_door::{CODES_SOURCE, DOOR, DOOR_NAMES, NUMBERS_SOURCE},
+    place_door::{self, CODES_SOURCE, DOOR, DOOR_NAMES, NUMBERS_SOURCE},
     row_fold::changed_keys_sql,
 };
 
@@ -747,8 +747,16 @@ fn step_of(
     }
     let view = kept(format!("{name}_step"));
     let columns = definition.columns.into_iter().map(kept).collect();
+    let door = place_door::TABLES.iter().map(|table| table.as_str());
+    let of_door = door.filter(|_| follows);
     let set = RowSet {
-        prepared: Some(inputs.iter().map(|input| input.table).collect()),
+        prepared: Some(
+            inputs
+                .iter()
+                .map(|input| input.table)
+                .chain(of_door)
+                .collect(),
+        ),
         distinct: true,
         ..row_set(name.to_owned(), view, columns, &BTreeSet::new())
     };
@@ -841,15 +849,18 @@ impl KindVersionsStage for DatasetStage {
     }
 
     fn inputs(&self) -> Vec<&'static str> {
-        let mut inputs = vec![PLACES_SOURCE.as_str()];
-        for table in self.reads.iter().flat_map(RowSet::inputs) {
-            // Two steps may read one table.
-            if !inputs.contains(table) {
+        let of_rows = self.reads.iter().flat_map(RowSet::inputs).copied();
+        let tables = std::iter::once(PLACES_SOURCE.as_str())
+            .chain(of_rows)
+            .chain(self.lookups.iter().map(|lookup| lookup.source))
+            .chain([NUMBERS_SOURCE.as_str(), CODES_SOURCE.as_str()]);
+        let mut inputs = Vec::new();
+        for table in tables {
+            // Two steps may read one table, and one that follows the door reads its tables.
+            if !inputs.contains(&table) {
                 inputs.push(table);
             }
         }
-        inputs.extend(self.lookups.iter().map(|lookup| lookup.source));
-        inputs.extend([NUMBERS_SOURCE.as_str(), CODES_SOURCE.as_str()]);
         inputs
     }
 

@@ -1,0 +1,56 @@
+# Named crates' lints and tests, for a quick look while they are written. This branch is never landed.
+name: try
+on:
+  push:
+    branches: ["try/**"]
+permissions:
+  contents: read
+concurrency:
+  group: try-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+    working-directory: platforms/foundation-platform
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  crates:
+    strategy:
+      fail-fast: false
+      matrix:
+        step: [clippy, test]
+    name: ${{ matrix.step }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SCCACHE_R2_ENDPOINT: ${{ secrets.SCCACHE_R2_ENDPOINT }}
+      CI_SCCACHE_ACCESS_KEY_ID: ${{ secrets.CI_SCCACHE_ACCESS_KEY_ID }}
+      CI_SCCACHE_SECRET_ACCESS_KEY: ${{ secrets.CI_SCCACHE_SECRET_ACCESS_KEY }}
+      CI_SCCACHE_WRITES: "false"
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
+        working-directory: .
+      - uses: ./.github/actions/pinned-cache
+        with:
+          mode: restore
+      - uses: ./.github/actions/rust-setup
+        with:
+          workspaces: |
+            platforms/foundation-platform
+            tools/xtask
+          shared-key: rust-quality-dependencies
+          save: never
+      - run: bash scripts/ci/sccache-setup.sh
+        working-directory: .
+      - run: echo "CARGO_PROFILE_DEV_DEBUG=line-tables-only" >>"$GITHUB_ENV"
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: "24.24.0"
+      - if: matrix.step == 'clippy'
+        run: cargo clippy -p foundation-publisher-silver -p foundation-publisher-core -p foundation-outbox-publisher -p foundation-serving-files --all-targets --all-features -- -D warnings
+      - if: matrix.step == 'test'
+        run: cargo test -p foundation-publisher-silver -p foundation-publisher-core -p foundation-outbox-publisher -p foundation-serving-files --all-features --no-fail-fast
