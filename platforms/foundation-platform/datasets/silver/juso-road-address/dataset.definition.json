@@ -81,11 +81,7 @@
         "source-juso-electronic-map-bulk-to-silver-juso-road-address",
         "silver-legal-dong-code-to-silver-juso-road-address",
         "silver-legal-dong-code-change-to-silver-juso-road-address"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": 1128,
-        "basis": "The whole file comes once a month (1,104 hours with its collection, juso_public_file_collect) and a day for the load. The daily changes bring the table to yesterday between two months; until their real files have been held against a whole month, the month alone is what the table promises."
-      }
+      ]
     }
   ]
 }

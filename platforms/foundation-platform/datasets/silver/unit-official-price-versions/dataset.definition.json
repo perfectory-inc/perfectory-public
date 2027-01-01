@@ -50,11 +50,7 @@
       "pipeline_graph_edges": [
         "silver-building-register-apartment-price-to-silver-unit-official-price",
         "silver-building-register-exclusive-unit-to-silver-unit-official-price"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "A run changes the table only when the price table records a vintage this table does not; between vintages (about one a month) every run is `unchanged`."
-      }
+      ]
     }
   ]
 }

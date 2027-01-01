@@ -13,8 +13,6 @@
         "source-ilis-to-silver-industrial-complex-notice-attachment"
       ],
       "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "The provider publishes notices on no fixed day (endpoint catalog expected_cadence irregular, ilis-industrial_complex_notice_detail); that the job runs and finishes is its done expectation.",
         "landed_within_hours": 30,
         "landed_basis": "the board keeps a notice only while its provider lists it (endpoint catalog provider_retention, group ilis). 30 h is one daily turn, its run and room for a late start; how soon a post leaves the board is not measured."
       }
@@ -27,11 +25,7 @@
       "pipeline_graph_edges": [
         "source-ilis-to-silver-industrial-complex-notice-detail",
         "source-ilis-to-silver-industrial-complex-notice-attachment"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its collector wrote a notice object; that it is not behind its inputs is the asset reconciler's lag."
-      }
+      ]
     }
   ],
   "assets": [

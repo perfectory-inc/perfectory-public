@@ -12,6 +12,7 @@ datasets:
   industrial_land_sale_notice_detail:
     name_ko: 한국산업단지공단 임대/분양 게시판 글·첨부
     institution_ko: 한국산업단지공단
+    published: irregular
     mode:
       posts:
         operation: detail

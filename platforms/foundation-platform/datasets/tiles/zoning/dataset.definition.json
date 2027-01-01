@@ -12,10 +12,6 @@
         "silver-land-use-zone-area-to-zoning-overlay-tiles"
       ],
       "commits": "at_end",
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag and its lane's behind-inputs bound; a change bound here would report a source that published nothing."
-      },
       "disk_max": "1G"
     }
   ],

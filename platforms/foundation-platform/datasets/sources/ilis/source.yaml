@@ -12,6 +12,7 @@ datasets:
   industrial_complex_list:
     name_ko: ILIS 산업단지 목록
     institution_ko: 국토교통부
+    published: irregular
     mode:
       rows:
         path: /il/danji/list.do
@@ -21,6 +22,7 @@ datasets:
   industrial_complex_notice:
     name_ko: ILIS 산업단지 고시 목록
     institution_ko: 국토교통부
+    published: irregular
     mode:
       rows:
         path: /il/danref/list.do
@@ -30,6 +32,7 @@ datasets:
   industrial_complex_detail:
     name_ko: ILIS 산업단지 상세
     institution_ko: 국토교통부
+    published: irregular
     mode:
       rows:
         path: /il/danji/det/info.do
@@ -40,6 +43,7 @@ datasets:
   industrial_complex_notice_detail:
     name_ko: ILIS 산업단지 고시 상세·첨부
     institution_ko: 국토교통부
+    published: irregular
     mode:
       # 고시는 관보처럼 한 번 내고 고치지 않는다: 바꿀 때는 새 고시를 낸다. 목록은 위의 고시 목록이 담는다.
       posts:
@@ -51,10 +55,12 @@ datasets:
   industrial_land_sale_notice_list:
     name_ko: ILIS 산업단지 분양공고 목록
     institution_ko: 국토교통부
+    published: irregular
     mode: { listing: { operation: parcelList } }
   industrial_land_sale_notice_detail:
     name_ko: ILIS 산업단지 분양공고 상세·첨부
     institution_ko: 국토교통부
+    published: irregular
     mode:
       # 내려간 공고는 되찾을 수 없다(2026-11-22 실측: 846건 가운데 105건이 목록에 없다). 그래서 목록 답도 바뀔 때마다 둔다.
       posts:

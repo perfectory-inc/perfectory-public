@@ -74,11 +74,7 @@
         "silver-legal-dong-code-change-to-silver-building-permit-structure-ledger",
         "silver-sigungu-crosswalk-to-silver-building-permit-structure-ledger",
         "silver-legal-dong-code-to-silver-building-permit-structure-ledger"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": 912,
-        "basis": "the provider's list, 24 monthly editions to 2026-12; the longest wait was 35 days, plus three days to collect and load."
-      }
+      ]
     }
   ]
 }
