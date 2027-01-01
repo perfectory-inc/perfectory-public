@@ -19,9 +19,9 @@ use std::time::Duration;
 
 use anyhow::{bail, ensure, Context as _};
 use foundation_serving_files::write::Squares;
+use foundation_shared_kernel::ids::LaneRunId;
 use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
-use uuid::Uuid;
 
 #[path = "pmtiles_feature_ids.rs"]
 mod pmtiles_feature_ids;
@@ -583,7 +583,7 @@ async fn bake_unit(
 
 /// Tells the store of the map's edits that the map shows those up to `through` itself, so that they are laid over it no
 /// more. `run` is the run that made the map: the store keeps it with the number.
-async fn record_fold(config: &Config, through: u64, run: Uuid) -> anyhow::Result<()> {
+async fn record_fold(config: &Config, through: u64, run: LaneRunId) -> anyhow::Result<()> {
     if through == 0 {
         return Ok(());
     }

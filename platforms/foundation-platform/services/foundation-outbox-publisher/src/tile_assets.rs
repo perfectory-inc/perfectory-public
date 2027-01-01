@@ -27,6 +27,7 @@ use std::path::PathBuf;
 use anyhow::{ensure, Context as _};
 use foundation_publisher_core::pipes;
 use foundation_publisher_tiles::lakehouse_tile_bake::assets::{self, Tables};
+use foundation_shared_kernel::ids::LaneRunId;
 use lakehouse_domain::GOLD_PLACE_ID_REGISTRY;
 use uuid::Uuid;
 
@@ -48,9 +49,10 @@ fn setting(name: &str) -> anyhow::Result<String> {
 }
 
 /// The run that started the step: what it puts is named after it.
-fn run_id() -> anyhow::Result<Uuid> {
+fn run_id() -> anyhow::Result<LaneRunId> {
     let run = setting("STEP_RUN_ID")?;
-    Uuid::parse_str(&run).with_context(|| format!("{ENV}STEP_RUN_ID {run:?} is not a run's id"))
+    run.parse()
+        .with_context(|| format!("{ENV}STEP_RUN_ID {run:?} is not a run's id"))
 }
 
 /// `run-tile-step`.

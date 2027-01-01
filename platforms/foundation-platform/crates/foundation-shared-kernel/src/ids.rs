@@ -167,6 +167,7 @@ minted_id! {
     DocumentReadingId, "One reading of a paper.";
     TermsDraftId, "A draft of the terms members agree to.";
     NotificationId, "A notification to a member.";
+    LaneRunId, "A run of a lane. What it writes is named after it.";
     IdempotencyKey, "The key a caller gives a write, the same when it asks again.";
 }
 

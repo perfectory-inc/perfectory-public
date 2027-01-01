@@ -15,6 +15,7 @@ use foundation_publisher_core::serving_store::{edition_of, ServingStore};
 use foundation_serving_files::shape::Built;
 use foundation_serving_files::write::{archive_key, Baked, Store, Writer, Written};
 use serde::Serialize;
+use uuid::Uuid;
 
 use super::recipe::made_of;
 use super::*;
@@ -54,9 +55,9 @@ fn unit_of_step() -> anyhow::Result<(Config, BakeContract, Unit)> {
     Ok((config, contract, unit))
 }
 
-async fn writer_of(run: Uuid) -> anyhow::Result<Writer<ServingStore>> {
+async fn writer_of(run: LaneRunId) -> anyhow::Result<Writer<ServingStore>> {
     let store = ServingStore::from_env().await?;
-    Ok(Writer::new(store, run.simple().to_string()))
+    Ok(Writer::new(store, run.as_uuid().simple().to_string()))
 }
 
 /// The edition that rows read from `tables` are of: the one of the register the map is drawn by, else the one in
@@ -100,7 +101,7 @@ pub async fn bake_partition(
     prefix: &str,
     (handoff, summary): (PathBuf, PathBuf),
     tables: Tables,
-    run: Uuid,
+    run: LaneRunId,
 ) -> anyhow::Result<Partition> {
     let (config, contract, unit) = unit_of_step()?;
     let served: ServedSummary =
@@ -188,7 +189,7 @@ pub async fn bake_partition(
 pub async fn make_map(
     head: &BTreeMap<String, Tables>,
     edits_through: u64,
-    run: Uuid,
+    run: LaneRunId,
 ) -> anyhow::Result<Written> {
     let (config, _, unit) = unit_of_step()?;
     let writer = writer_of(run).await?;
