@@ -81,7 +81,7 @@
       "engine": "foundation",
       "dimension": "consistency",
       "severity": "error",
-      "description": "Of a Gold versions table's current rows (the whole table, or one 시도 of a by-PNU kind), the share of keys one commit changes, when neither the code that builds the table nor the rule the rows of an input it reads were written by moved since. A key whose document moved on to a later reference period (base_date, or base_year with base_month) and holds no fewer periods is not counted: a price published once a year changes every document at once.",
+      "description": "Of a Gold versions table's current rows (the whole table, or one 시도 of a table of the parcels), the share of keys one commit changes, when neither the code that builds the table nor the rule the rows of an input it reads were written by moved since. A key whose document moved on to a later reference period (base_date, or base_year with base_month) and holds no fewer periods is not counted: a price published once a year changes every document at once.",
       "businessImpact": "The build stops before anything is appended; a code version or an input's rule that moved is recorded instead and explains a change of any size, once.",
       "implementation": {
         "evaluatedBy": [
@@ -89,25 +89,13 @@
         ],
         "tables": [
           "gold.administrative_boundary",
-          "gold.building_profile",
           "gold.factory_industry",
           "gold.industrial_complex_boundary",
           "gold.industrial_complex_profile",
           "gold.parcel_boundary",
-          "gold.parcel_building_permit",
-          "gold.parcel_court_auction",
-          "gold.parcel_demolition",
-          "gold.parcel_energy_use",
-          "gold.parcel_factory",
           "gold.parcel_marker",
-          "gold.parcel_ownership",
-          "gold.parcel_profile",
-          "gold.parcel_public_auction",
           "gold.parcel_real_transaction",
-          "gold.parcel_register_master",
-          "gold.parcel_sub_parcel",
-          "gold.search_name",
-          "gold.unit_official_price"
+          "gold.search_name"
         ],
         "thresholds": {
           "changed_key_share": {
@@ -126,78 +114,30 @@
       "engine": "foundation",
       "dimension": "completeness",
       "severity": "error",
-      "description": "A rebuild of a Gold table (a by-PNU panel, the unit price panel, a data kind's table, and the table of appended row versions that replaces one) may hold at most this share fewer current rows than the served Gold. The Spark planner turns it into the producer's minimum row count (gold_rebuild.load_contract, minimum_row_count); the publisher's versions builds refuse a commit below it, and a table built anew on a branch is held to it, whole and by 시도, at the step that would make it the served one (lakehouse-rebuild-publish): to the threshold <table>@<branch> when the loss of that one rebuild is explained, else to the table's. The search's served files (the names' snapshot, and the copy's parcels and places) are held to the bound of the table each is read from, against the file they would replace.",
-      "businessImpact": "A rebuild past it is refused before it writes, and the served Gold stays: an input that lost a region or a broken join never reaches the bake.",
+      "description": "A rebuild of a Gold table may hold at most this share fewer current rows than the served Gold. The publisher's versions builds refuse a commit below it, and a table built anew on a branch is held to it, whole and by 시도, at the step that would make it the served one (lakehouse-rebuild-publish): to the threshold <table>@<branch> when the loss of that one rebuild is explained, else to the table's. The search's served files (the names' snapshot, and the copy's parcels and places) are held to the bound of the table each is read from, against the file they would replace.",
+      "businessImpact": "A rebuild past it is refused before it writes, and the served Gold stays: an input that lost a region or a broken join never reaches a reader.",
       "implementation": {
         "evaluatedBy": [
           "platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_versions_support.rs"
         ],
         "tables": [
           "gold.administrative_boundary",
-          "gold.building_profile",
           "gold.factory_industry",
           "gold.industrial_complex_boundary",
           "gold.industrial_complex_profile",
           "gold.parcel_boundary",
-          "gold.parcel_building_permit",
-          "gold.parcel_court_auction",
-          "gold.parcel_demolition",
-          "gold.parcel_energy_use",
-          "gold.parcel_factory",
           "gold.parcel_marker",
-          "gold.parcel_ownership",
-          "gold.parcel_profile",
-          "gold.parcel_public_auction",
           "gold.parcel_real_transaction",
-          "gold.parcel_register_master",
-          "gold.parcel_sub_parcel",
-          "gold.search_name",
-          "gold.unit_official_price"
+          "gold.search_name"
         ],
         "keyedBy": "table",
-        "default": "by_pnu_kind",
+        "default": "default",
         "thresholds": {
-          "gold.parcel_profile": {
+          "default": {
             "measure": "the share of the served Gold's current rows a rebuild would no longer hold",
             "mustBeLessOrEqualTo": 0.01,
             "unit": "share",
-            "reason": "One row per current parcel. A monthly national parcel refresh moves the count by far less than 1% (parcels split, merge or retire a few thousand at a time out of about 40 million); losing more means an input lost a region or a join broke, which must not reach the bake."
-          },
-          "gold.building_profile": {
-            "measure": "the share of the served Gold's current rows a rebuild would no longer hold",
-            "mustBeLessOrEqualTo": 0.01,
-            "unit": "share",
-            "reason": "One row per PNU that has a building title or unit. Building registers grow; a monthly refresh moves the count by far less than 1% of about 6 million. Losing more means an input lost a region or a join broke, which must not reach the bake."
-          },
-          "gold.building_profile@rebuild-2026-12-28-place-in-key": {
-            "measure": "the share of the served Gold's current rows this one rebuild would no longer hold",
-            "mustBeLessOrEqualTo": 0.06,
-            "unit": "share",
-            "reason": "The served table holds a document for every number a title register writes; the rebuild holds one for every place. Counted 2026-12-29 over the November title file and the place numbers: of 5,945,980 numbers 282,399 are of no lot, and at most 3,131 former numbers join the document of the present one, 4.8% together. No screen opens a document of a number no lot has. This rebuild's alone: the table's next loads keep the bound of its kind."
-          },
-          "gold.unit_official_price": {
-            "measure": "the share of the served Gold's current rows a rebuild would no longer hold",
-            "mustBeLessOrEqualTo": 0.01,
-            "unit": "share",
-            "reason": "One row per PNU with a priced unit. A price vintage keeps every reference date it ever published and units are rarely removed, so a monthly refresh moves the count by far less than 1%; losing more means a vintage lost a region or the unit join broke, which must not reach the bake."
-          },
-          "by_pnu_kind": {
-            "measure": "the share of the served Gold's current rows a rebuild would no longer hold",
-            "mustBeLessOrEqualTo": 0.01,
-            "unit": "share",
-            "reason": "One row per PNU that has the kind's section, a subset of its host panel's rows. A monthly vintage moves those PNUs by far less than 1%; losing more means an input lost a region or a join broke, which must not reach the bake."
-          },
-          "gold.parcel_public_auction": {
-            "measure": "the share of the served Gold's current rows a rebuild would no longer hold",
-            "mustBeLessOrEqualTo": 0.5,
-            "unit": "share",
-            "reason": "The 공매 kind's rows are the parcels with an auction round Onbid lists, which come and go every day — unlike the slowly-growing registers the 1% default is for, this count swings widely day to day (a batch of rounds leaving the list drops those PNUs). The bound here catches a catastrophic loss (an input lost a region, a join broke, or, as on 2026-10-21, a producer change that drops real sales) rather than normal daily variation; tighten it once the daily volatility is measured against a clean baseline."
-          },
-          "gold.parcel_court_auction": {
-            "measure": "the share of the served Gold's current rows a rebuild would no longer hold",
-            "mustBeLessOrEqualTo": 0.5,
-            "unit": "share",
-            "reason": "The 경매 kind's rows are the parcels with a sale result or a court auction item the site lists in progress, which leave as the site takes them off its list and arrive as cases are listed: like the 공매 kind, the count swings day to day, unlike the slowly-growing registers the 1% default is for. The bound catches a catastrophic loss (the item Silver lost a region, a join broke, a night's pass loaded only in part) rather than daily variation; tighten it once a month of daily counts is measured."
+            "reason": "One row per parcel, building or complex the table is of. A monthly vintage moves those by far less than 1%; losing more means an input lost a region or a join broke, which must not reach a reader."
           }
         }
       }
@@ -236,28 +176,18 @@
       "engine": "foundation",
       "dimension": "coverage",
       "severity": "error",
-      "description": "Every table that carries served sections (the host panel of a by-PNU kind line, and each kind's table): per section and per 시도 (the one its place was born in), and over the whole table, a panel's share of PNUs whose section is non-empty, or a kind table's count of them, may fall by at most this share of what the served snapshot has. A region may lose the larger of this share and noise_sigmas (the parcel_source_resolution gate's) square roots of its own served count, so a small 시도 is held to its own noise and one emptied is refused. The publisher's versions commits (gold_versions_commit) refuse a build past it before it writes. The auctions' tables are not listed: their documents are of the places of the Silver current set, so a round the source took off its list leaves by rule, and they are held to those places themselves (kind_versions_stage input_places_check).",
+      "description": "A table that carries a served section: per 시도 (the one its place was born in) and over the whole table, its count of places whose section is non-empty may fall by at most this share of what the served snapshot has. A region may lose the larger of this share and noise_sigmas (the parcel_source_resolution gate's) square roots of its own served count, so a small 시도 is held to its own noise and one emptied is refused. The publisher's versions commits (gold_versions_commit) refuse a build past it before it writes.",
       "businessImpact": "A build that lost a region of a section (every parcel still has its row, so the row bound sees nothing) is refused, and the served Gold stays.",
       "implementation": {
         "evaluatedBy": [
           "platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_versions_commit.rs"
         ],
         "tables": [
-          "gold.building_profile",
-          "gold.parcel_building_permit",
-          "gold.parcel_demolition",
-          "gold.parcel_energy_use",
-          "gold.parcel_factory",
-          "gold.parcel_ownership",
-          "gold.parcel_profile",
-          "gold.parcel_real_transaction",
-          "gold.parcel_register_master",
-          "gold.parcel_sub_parcel",
-          "gold.unit_official_price"
+          "gold.parcel_real_transaction"
         ],
         "thresholds": {
           "section_share_drop": {
-            "measure": "how far a section's share (a panel) or count (a kind table) of PNUs fell, as a share of the served snapshot's",
+            "measure": "how far a section's count of places fell, as a share of the served snapshot's",
             "mustBeLessOrEqualTo": 0.05,
             "unit": "share",
             "reason": "Measured 2026-10-17 on the parcel table (Trino, read-only): between the served snapshots of 10-14 and today no section of any 시도 fell by more than 1.3% (land rights of 시도 28; the transfer history of 시도 41 grew 11% as the 10-14 build had missed it). The 10-16 morning snapshot, rows unchanged at 39,861,511, had the forest ledger, transfer history and land rights of 시도 29 and 46 at 0 and lost 21-22% of 시도 28's forest ledger and land rights; 5% leaves four times the measured drift and refuses every one of those. A small 시도 (land rights of 시도 36: 865) can move by more than 5% in one refresh; there the region's own noise bound is wider than the share and holds instead."

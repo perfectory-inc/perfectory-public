@@ -122,18 +122,6 @@
         "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
       ],
       "catalog": "lakekeeper"
-    },
-    {
-      "id": "gold-lineage-review-queue",
-      "type": "gold_table",
-      "title": "스튜어드 검토 큐(판을 쌓는 표)",
-      "description": "짓는 레인도 읽는 코드도 없다. 검토할 목록은 직원 DB 하나에만 있다. 앞서 지은 줄이 남아 있어 표의 모양만 적어 둔다.",
-      "status": "contract_only",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "catalog": "lakekeeper"
     }
   ],
   "dependencies": [
@@ -490,16 +478,6 @@
         "run-lineage-review-queue"
       ],
       "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
-    },
-    {
-      "from": "silver-parcel-lineage",
-      "to": "gold-lineage-review-queue",
-      "relation": "feeds",
-      "status": "disabled",
-      "via": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "description": "멈춤: 짓던 레인이 없어졌다."
     }
   ],
   "aws_jobs": [

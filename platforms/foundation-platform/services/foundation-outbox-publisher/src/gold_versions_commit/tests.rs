@@ -293,8 +293,8 @@ fn a_removed_row_is_ended_only_with_its_place() -> anyhow::Result<()> {
 fn a_place_whose_number_moved_is_one_changed_row_and_leaves_no_marker() -> anyhow::Result<()> {
     let versions = industrial_complex_lakehouse_contracts()
         .iter()
-        .find(|contract| contract.table_name == "gold.parcel_factory")
-        .context("the factories versions table")?;
+        .find(|contract| contract.table_name == "gold.parcel_real_transaction")
+        .context("the deals versions table")?;
     let content_columns: Vec<&'static str> = versions
         .columns
         .iter()
@@ -303,7 +303,7 @@ fn a_place_whose_number_moved_is_one_changed_row_and_leaves_no_marker() -> anyho
         .collect();
     let columns = table_columns(versions, &content_columns);
     let commit = Commit {
-        table: lakehouse_domain::TableName::fixture("gold.parcel_factory"),
+        table: lakehouse_domain::GOLD_PARCEL_REAL_TRANSACTION.table_name,
         versions,
         content_columns,
         head: None,
@@ -330,7 +330,7 @@ fn a_place_whose_number_moved_is_one_changed_row_and_leaves_no_marker() -> anyho
     ] {
         connection.execute(
             &format!(
-                "INSERT INTO {table} (place_id, place_unit, pnu, factories_json, row_digest) \
+                "INSERT INTO {table} (place_id, place_unit, pnu, real_transaction_json, row_digest) \
                  VALUES (?, '9801', ?, '[]', ?)"
             ),
             foundation_publisher_silver::duckdb::params![place, pnu, digest(n)],
@@ -353,7 +353,7 @@ fn a_place_whose_number_moved_is_one_changed_row_and_leaves_no_marker() -> anyho
         found(&[("a", "9904", "added"), ("b", "9903", "changed")])
     );
     let shape = foundation_publisher_core::lakehouse_data_commit::TableShape {
-        location: "s3://bucket/gold/parcel_factory".to_owned(),
+        location: "s3://bucket/gold/parcel_real_transaction".to_owned(),
         fields: versions
             .columns
             .iter()
@@ -859,10 +859,10 @@ fn a_partition_past_the_file_size_is_staged_as_consecutive_key_ranges_each_sorte
     // by the key and the files follow one another. Synthetic PNUs.
     let versions = industrial_complex_lakehouse_contracts()
         .iter()
-        .find(|contract| contract.table_name == "gold.parcel_ownership")
-        .context("the ownership versions table")?;
+        .find(|contract| contract.table_name == "gold.parcel_real_transaction")
+        .context("the deals versions table")?;
     let shape = foundation_publisher_core::lakehouse_data_commit::TableShape {
-        location: "s3://bucket/gold/parcel_ownership".to_owned(),
+        location: "s3://bucket/gold/parcel_real_transaction".to_owned(),
         fields: versions
             .columns
             .iter()
@@ -892,7 +892,7 @@ fn a_partition_past_the_file_size_is_staged_as_consecutive_key_ranges_each_sorte
         .collect();
     for pnu in &keys {
         connection.execute(
-            "INSERT INTO appended (pnu, ownership_json, owner_total, row_digest, source_snapshot_id, \
+            "INSERT INTO appended (pnu, real_transaction_json, transaction_total, row_digest, source_snapshot_id, \
              published_at_utc, version_seq, change) VALUES (?, repeat('x', 100), 1, 'd', 's', 't', 2, 'added')",
             foundation_publisher_silver::duckdb::params![pnu],
         )?;
