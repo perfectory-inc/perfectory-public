@@ -3017,7 +3017,7 @@ export interface components {
                         price_won: number;
                     }[];
                 }[];
-            };
+            }[];
         };
         /**
          * 호실

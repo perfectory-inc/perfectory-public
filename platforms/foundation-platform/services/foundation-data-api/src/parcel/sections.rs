@@ -26,7 +26,12 @@ pub fn describe(document: &mut Value) -> anyhow::Result<()> {
         schema["title"] = section.title.clone().into();
         let fields = schema["properties"].as_object_mut();
         let fields = fields.context("a section has no fields")?;
-        fields.insert("value".to_owned(), section.value.clone());
+        let value = match section.file {
+            // A document is one building's, and the parcel's are answered together.
+            DocumentFile::UnitPrice => json!({ "type": "array", "items": section.value }),
+            _ => section.value.clone(),
+        };
+        fields.insert("value".to_owned(), value);
         if section.other_sources.is_empty() {
             fields.remove("source");
         }
@@ -100,6 +105,12 @@ mod tests {
         // Only a section two sources give says which of them its value is from.
         assert!(energy["properties"].get("source").is_none());
         assert!(schemas["OwnershipSection"]["properties"]["source"].is_object());
+        let prices = &schemas["UnitPricesSection"]["properties"]["value"];
+        assert_eq!(
+            prices["items"]["required"],
+            json!(["register_pk", "units"]),
+            "a list of buildings"
+        );
 
         let mut names = Vec::new();
         named(&document, &mut names);
