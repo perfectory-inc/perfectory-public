@@ -5,7 +5,7 @@ use foundation_publisher_silver::duckdb_parquet_stage::create_contract_table;
 use anyhow::bail;
 
 use super::*;
-use crate::{edition_tables::tests::given, search_name_index_sync::index_contract};
+use crate::{edition_tables::tests::given, search_index_contract::index_contract};
 
 /// Two lands of 가동 inside the boundary of 가단지, a land of 라동 outside it that was born in another 시도, and one of a
 /// 동 that changed its code, which stands no more. The other complexes have no boundary: the place of one is told by the
