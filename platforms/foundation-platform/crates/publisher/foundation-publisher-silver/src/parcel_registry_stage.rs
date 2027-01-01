@@ -1216,9 +1216,13 @@ pub fn build_step(
             read.registry_rows,
             request.to_snapshot
         );
-        run_step(stage, "current", &request.to_date)?;
         chose = !links.try_exists()?;
         if chose {
+            run_step(stage, "current", &request.to_date)?;
+            if let Some(pin) = pins.lineage {
+                recorded_late(stage, &current_lineage_at(pin, pins)?, through)?;
+            }
+            run_step(stage, "settle", &request.to_date)?;
             read_lineage(stage, pins, from, &request.to_snapshot)?;
             carry(stage, &request.to_date)?;
             counts.insert(
@@ -1302,7 +1306,7 @@ fn read_inputs(
         .join(", ");
     connection
         .execute_batch(&format!(
-            "CREATE OR REPLACE TEMP TABLE registry_region AS SELECT {REGISTRY_ROW}, to_snapshot_id FROM {} \
+            "CREATE OR REPLACE TEMP TABLE registry_region AS SELECT {REGISTRY_ROW}, to_snapshot_id, recorded_at_utc FROM {} \
              WHERE to_snapshot_id IN ({through_list}) AND {region};
              CREATE OR REPLACE TEMP TABLE registry_after AS SELECT DISTINCT pnu FROM {} \
              WHERE {};",
@@ -1428,13 +1432,53 @@ fn read_lineage(
     Ok(())
 }
 
-/// The lineage as the registry reads it, from `lineage_pair`: `registry_carry`, and refuses one that names two parcels
-/// for one.
-fn carry(stage: &DuckDbParquetStage, to_date: &str) -> anyhow::Result<()> {
+/// Adds to `registry_late` what `lineage` says was recorded, since the region's earlier editions were registered, of the lots they gave
+/// a fresh id: where such a lot came from, by an official record or a steward's word, and a steward's word that it came
+/// from nowhere.
+fn recorded_late(
+    stage: &DuckDbParquetStage,
+    lineage: &str,
+    through: &[String],
+) -> anyhow::Result<()> {
+    let registered = &through[..through.len().saturating_sub(1)];
+    let Some(first) = registered.first() else {
+        return Ok(());
+    };
+    let connection = stage.connection();
+    connection
+        .execute_batch(&format!(
+            "CREATE OR REPLACE TEMP TABLE lineage_since AS              WITH fresh AS (SELECT pnu, valid_from, to_snapshot_id, recorded_at_utc FROM registry_region                WHERE status = 'current' AND to_snapshot_id <> {first} AND parcel_id = parcel_id_for(pnu, valid_from))              SELECT DISTINCT f.to_snapshot_id, f.pnu, f.valid_from AS day FROM {lineage} l              JOIN fresh f ON f.pnu = l.successor_pnu AND f.to_snapshot_id = l.to_snapshot_id              WHERE l.derived_at_utc IS NULL OR l.derived_at_utc > f.recorded_at_utc",
+            first = literal(first)
+        ))
+        .context("DuckDB failed to look for what was recorded late")?;
+    for pair in registered.windows(2) {
+        let [from, to] = [literal(&pair[0]), literal(&pair[1])];
+        if count(stage, &format!("lineage_since WHERE to_snapshot_id = {to}"))? == 0 {
+            continue;
+        }
+        // Every row of those lots, and of the lots they claim: what a link is worth is told from all of these.
+        connection
+            .execute_batch(&format!(
+                "CREATE OR REPLACE TEMP TABLE lineage_late AS                  SELECT pnu, day FROM lineage_since WHERE to_snapshot_id = {to};                  CREATE OR REPLACE TEMP TABLE lineage_pair AS                  WITH pair AS (SELECT {LINEAGE_COLUMNS} FROM {lineage}                    WHERE from_snapshot_id = {from} AND to_snapshot_id = {to}),                  late AS (SELECT * FROM pair WHERE successor_pnu IN (SELECT pnu FROM lineage_late))                  SELECT * FROM late UNION ALL SELECT * FROM pair                  WHERE successor_pnu NOT IN (SELECT pnu FROM lineage_late)                    AND predecessor_pnu IN (SELECT predecessor_pnu FROM late WHERE predecessor_pnu IS NOT NULL);"
+            ))
+            .context("DuckDB failed to read what was recorded late")?;
+        read_carry(stage, "")?;
+        run_step(stage, "late", "")?;
+    }
+    Ok(())
+}
+
+/// The lineage as the registry reads it, from `lineage_pair`: `registry_carry` and `lineage_conflicts`.
+fn read_carry(stage: &DuckDbParquetStage, to_date: &str) -> anyhow::Result<()> {
     run_step(stage, "lineage", to_date)?;
     // A steward's standing decision replaces the derived rows of its parcel.
     resolve_stewarded(stage)?;
-    run_step(stage, "carry", to_date)?;
+    run_step(stage, "carry", to_date)
+}
+
+/// [`read_carry`] of the edition being registered, which refuses a lineage that names two parcels for one.
+fn carry(stage: &DuckDbParquetStage, to_date: &str) -> anyhow::Result<()> {
+    read_carry(stage, to_date)?;
     let conflicts = text_rows(
         stage,
         "SELECT successor_pnu, 0 FROM lineage_conflicts ORDER BY 1 LIMIT 20",
@@ -1454,15 +1498,19 @@ fn carry(stage: &DuckDbParquetStage, to_date: &str) -> anyhow::Result<()> {
 }
 
 /// Leaves at `links` what the lineage and the ledger say of the region's parcels: `{"edition", "from", "to", "of",
-/// "method"}` a line, `edition` being the day of the edition registered and `of` that of the one the link is of.
+/// "method"}` a line, `edition` being the day of the edition registered and `of` that of the one the link is of: an
+/// earlier one's for what was recorded late.
 fn choose(stage: &DuckDbParquetStage, to_date: &str, links: &Path) -> anyhow::Result<()> {
     run_step(stage, "choose", to_date)?;
     let day = literal(to_date);
     stage
         .connection()
         .execute_batch(&format!(
-            "COPY (SELECT {day} AS edition, \"from\", \"to\", {day} AS \"of\", method FROM registry_links \
-                   ORDER BY \"from\", \"to\") TO '{}' (FORMAT json, COMPRESSION gzip)",
+            "COPY (SELECT {day} AS edition, \"from\", \"to\", \"of\", method FROM ( \
+                     SELECT \"from\", \"to\", {day} AS \"of\", method FROM registry_links \
+                     UNION ALL SELECT \"from\", \"to\", \"of\", method FROM registry_settling \
+                     UNION ALL SELECT NULL, \"to\", \"of\", method FROM registry_parting) \
+                   ORDER BY \"of\", \"from\", \"to\") TO '{}' (FORMAT json, COMPRESSION gzip)",
             sql_path(links)?
         ))
         .context("DuckDB failed to write the links")
@@ -1475,6 +1523,8 @@ fn follow(
     links: &Path,
 ) -> anyhow::Result<BTreeMap<String, u64>> {
     let connection = stage.connection();
+    run_step(stage, "current", to_date)?;
+    let day = literal(to_date);
     connection
         .execute_batch(&format!(
             "CREATE OR REPLACE TEMP TABLE registry_links AS SELECT * FROM read_json('{}', format = 'newline_delimited', \
@@ -1483,17 +1533,20 @@ fn follow(
             sql_path(links)?
         ))
         .context("DuckDB failed to read the links")?;
-    let of_others = count(
+    let of_others: u64 = count(
         stage,
-        &format!(
-            "registry_links WHERE edition IS DISTINCT FROM {}",
-            literal(to_date)
-        ),
+        &format!("registry_links WHERE edition IS DISTINCT FROM {day}"),
     )?;
     ensure!(
         of_others == 0,
         "{of_others} links are of an edition other than {to_date}'s"
     );
+    connection.execute_batch(&format!(
+        "INSERT INTO registry_late SELECT \"from\", \"to\", \"of\", method FROM registry_links \
+         WHERE \"of\" IS DISTINCT FROM {day}; \
+         DELETE FROM registry_links WHERE \"of\" IS DISTINCT FROM {day}"
+    ))?;
+    run_step(stage, "settle", to_date)?;
     run_step(stage, "advance", to_date)?;
     let of = |name: &str| -> anyhow::Result<u64> {
         let value: i64 =
@@ -1507,7 +1560,7 @@ fn follow(
         strays == 0,
         "{strays} links join no two parcels of the editions and end none"
     );
-    ["kept", "carried", "issued", "retired", "missing"]
+    ["kept", "carried", "issued", "retired", "missing", "settled"]
         .into_iter()
         .map(|name| Ok((name.to_owned(), of(name)?)))
         .collect()

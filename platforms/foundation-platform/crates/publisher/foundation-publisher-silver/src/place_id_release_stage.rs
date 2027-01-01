@@ -8,6 +8,9 @@
 //!
 //! - **Region**: the 시도 of the first PNU an id was registered with; it never changes.
 //! - **Registry**: an id's newest row (a current row wins a tie of the same instant).
+//! - **Redirected**: an id found to be another's parcel names that one in the registry, and the periods it had are the
+//!   other's. Of its own it keeps the number it was given, closed the day it was: where its document was is told by where it
+//!   was born. A later row of its own gives it its periods back.
 //! - **Bridge**: one period per (id, PNU), from the first current row to the last historic one,
 //!   open while the pair's newest row is current; an open PNU under a superseded code is bridged
 //!   again under its current code unless a period holds that code already or two ids would take
@@ -110,18 +113,27 @@ FROM code_current WHERE status = 'current' AND hops > 0;";
 /// row groups a region skips). The lakehouse is read once. The region is the 시도 of the id's first
 /// row by (`valid_from` first, none last; then `recorded_at_utc`, then `pnu`), as
 /// `parcel_place_id_release.with_scope` orders them, an aggregate that spills rather than a sort of
-/// the 40M rows in memory.
+/// the 40M rows in memory. What a redirected id's rows tell, but for where it was redirected, they tell of that id;
+/// `redirected_births` has the number each was given and the day.
 const REGISTRY_ROWS_SQL: &str = "\
 COPY (SELECT parcel_id, pnu, status, valid_from, valid_to, redirect_to, method, recorded_at_utc, to_snapshot_id \
   FROM @registry@ WHERE to_snapshot_id IN (@served@) AND id_rules_version = '@rules@') \
   TO '@dir@/registry_read.parquet' (FORMAT parquet); \
+CREATE OR REPLACE TEMP TABLE redirected_births AS \
+WITH own AS (SELECT *, @newest_row@ AS n FROM read_parquet('@dir@/registry_read.parquet') WHERE parcel_id IN ( \
+  SELECT parcel_id FROM read_parquet('@dir@/registry_read.parquet') WHERE status = '@redirected@')) \
+SELECT parcel_id, max(redirect_to) FILTER (n = 1) AS redirect_to, \
+  arg_min(pnu, valid_from) FILTER (status = '@current@') AS code, min(valid_from) FILTER (status = '@current@') AS day \
+FROM own GROUP BY parcel_id HAVING bool_or(n = 1 AND status = '@redirected@'); \
 COPY (WITH spooled AS (SELECT * FROM read_parquet('@dir@/registry_read.parquet')), \
   scoped AS ( \
     SELECT parcel_id, substr(arg_min(pnu, {'unknown': valid_from IS NULL, 'valid_from': coalesce(valid_from, ''), \
       'recorded': recorded_at_utc IS NOT NULL, 'recorded_at': coalesce(epoch_us(recorded_at_utc), 0), \
       'named': pnu IS NOT NULL, 'pnu': coalesce(pnu, '')}), 1, 2) AS scope \
     FROM spooled GROUP BY parcel_id) \
-  SELECT r.*, s.scope FROM spooled r JOIN scoped s USING (parcel_id) ORDER BY s.scope) \
+  SELECT r.* REPLACE (coalesce(d.redirect_to, r.parcel_id) AS parcel_id), s.scope \
+  FROM spooled r LEFT JOIN redirected_births d ON d.parcel_id = r.parcel_id AND r.status <> '@redirected@' \
+  JOIN scoped s ON s.parcel_id = coalesce(d.redirect_to, r.parcel_id) ORDER BY s.scope) \
   TO '@dir@/registry_rows.parquet' (FORMAT parquet); \
 CREATE OR REPLACE VIEW registry_rows AS SELECT * FROM read_parquet('@dir@/registry_rows.parquet');";
 
@@ -198,6 +210,8 @@ FROM scope_periods p LEFT JOIN ( \
     GROUP BY place_id, old_pnu) c \
   ON p.valid_to IS NULL AND c.place_id = p.place_id AND c.old_pnu = p.code; \
 INSERT INTO built_bridge \
+SELECT '@unit@', '@scope@', parcel_id, code, day, day, NULL FROM redirected_births WHERE substr(code, 1, 2) = '@scope@'; \
+INSERT INTO built_bridge \
 SELECT '@unit@', scope, place_id, code, min(valid_from), max(closed), '@method@' \
 FROM scope_carried GROUP BY scope, place_id, code; \
 INSERT INTO built_bridge \
@@ -220,6 +234,7 @@ CREATE OR REPLACE TABLE place_redirects (place_id VARCHAR, redirect_to VARCHAR);
 
 /// Adds the built region's lines to `number_lines`. The birth unit is the bridge's one rule
 /// (`place_id_join::place_ids_sql`): the first `@digits@` digits of the place's earliest dated code.
+/// `place_redirects` holds each redirect there ever was, both ways.
 const ADD_NUMBER_LINES_SQL: &str = "\
 INSERT INTO number_lines \
 SELECT b.code, b.place_id, substr(born.code, 1, @digits@), b.valid_to, r.status = '@current@' \
@@ -228,7 +243,8 @@ FROM built_bridge b JOIN built_registry r USING (place_id) JOIN ( \
       FILTER (WHERE valid_from <> '@unknown@') AS code \
     FROM built_bridge GROUP BY place_id) born USING (place_id); \
 INSERT INTO place_redirects \
-SELECT place_id, redirect_to FROM built_registry WHERE redirect_to IS NOT NULL;";
+SELECT unnest([parcel_id, redirect_to]), unnest([redirect_to, parcel_id]) FROM registry_rows \
+WHERE status = '@redirected@' AND scope IN (SELECT scope FROM built_registry);";
 
 /// `built_number(pnu, place_id, place_unit)` of the numbers of one 시도: a number's place is that of
 /// its open period, else of its latest closed one, and it is a number only while that place stands.
@@ -245,9 +261,9 @@ const NEWEST_LINE_SQL: &str = "row_number() OVER (PARTITION BY pnu \
 
 /// The numbers of one 시도 the former release (`former_lines`) answers and the built one answers
 /// otherwise, with no reason on record: `lost`, one the build has no line of, and `moved`, one a
-/// place still held that another place now answers. A place redirected to the other is the reason on
+/// place still held that another place now answers. The registry's having redirected one of the two to the other, or
+/// having done so once and taken it back, is the reason on
 /// record; a number whose last period had ended may be given to another place.
-/// shortcut: one redirect is followed, a chain of them when a steward's decision ever makes one.
 const MISPLACED_SQL: &str = "\
 WITH former AS (SELECT pnu, place_id, valid_to FROM ( \
     SELECT *, @newest@ AS newest FROM former_lines WHERE @range@) WHERE newest = 1), \
@@ -361,6 +377,9 @@ pub fn load_parcel_rows(
             ("served", &served),
             ("rules", crate::parcel_registry_stage::ID_RULES_VERSION),
             ("dir", &dir_text),
+            ("newest_row", NEWEST_ROW_SQL),
+            ("current", CURRENT),
+            ("redirected", REDIRECTED),
         ],
     ))?;
     connection.execute_batch(&fill(
@@ -596,6 +615,7 @@ pub fn add_number_lines(connection: &Connection) -> anyhow::Result<()> {
         &[
             ("digits", &lakehouse_domain::PLACE_UNIT_DIGITS.to_string()),
             ("current", CURRENT),
+            ("redirected", REDIRECTED),
             ("unknown", PLACE_ID_BRIDGE_UNKNOWN_START),
         ],
     ))?)
