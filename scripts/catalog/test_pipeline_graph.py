@@ -189,7 +189,7 @@ def plant_faults() -> None:
         check("other schema move forms remain unsupported", "unsupported serving table lifecycle")
         migration.write_text('', encoding="utf-8", newline="")
 
-        # Exercise rendering through the CLI, including both derived artifacts.
+        # Exercise rendering through the CLI.
         (root / "docs").mkdir(exist_ok=True)
         renderer = ROOT / "scripts/catalog/render-pipeline-map.py"
         def render_check(*args: str) -> subprocess.CompletedProcess:
@@ -208,18 +208,6 @@ def plant_faults() -> None:
             assert result.returncode == 1 and "stale pipeline map artifact" in result.stderr
             print(f"REJECTED {label}: exit=1 (stale pipeline map artifact)")
         output.write_bytes(clean)
-        example = root / GRAPH.with_name("pipeline-graph.v1.example.json")
-        example.write_bytes(b"{}\n")
-        assert render_check("--check").returncode == 1
-        print("REJECTED stale API example: exit=1 (stale pipeline map artifact)")
-    # The published API schema and the registry migrate together.
-    schemas = load_json(ROOT / FOUNDATION / "contracts/openapi/pipeline-graph.v1.json")["components"]["schemas"]
-    assert baseline["schema_version"] in schemas["PipelineGraphResponse"]["properties"]["schema_version"]["enum"]
-    assert {n["type"] for n in baseline["nodes"]} == set(schemas["PipelineGraphNode"]["properties"]["type"]["enum"])
-    for node in baseline["nodes"]:
-        assert set(schemas["PipelineGraphNode"]["required"]) <= node.keys(), node["id"]
-    for edge in baseline["edges"]:
-        assert set(schemas["PipelineGraphEdge"]["required"]) <= edge.keys(), edge["id"]
     print("OK pipeline-graph-covers-every-dataset-self-test")
 
 

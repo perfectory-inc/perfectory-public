@@ -90,6 +90,48 @@ pub struct AwsLanes {
     pub lanes: Vec<AwsLane>,
 }
 
+/// Every dataset of the pipeline graph and what feeds it: what a screen draws, none of the registry's own notes.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema)]
+pub struct PipelineGraph {
+    /// The datasets, the services and what they are kept in.
+    pub nodes: Vec<PipelineGraphNode>,
+    /// Which feeds which.
+    pub edges: Vec<PipelineGraphEdge>,
+}
+
+/// A dataset, a service or a source.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema)]
+pub struct PipelineGraphNode {
+    /// Its id, which the edges name.
+    pub id: String,
+    /// `source_group`, `silver_table`, `reference_table`, `gold_table`, `serving_surface` or `serving_group`.
+    #[serde(rename = "type")]
+    pub node_type: String,
+    /// The name people know it by.
+    pub title: String,
+    /// What it is.
+    pub description: String,
+    /// `implemented`, `planned`, `waiting` or another of the registry's words.
+    pub status: String,
+    /// A table's own name in the lakehouse.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table_name: Option<String>,
+    /// What kind of service it is (`tiles`, `r2_baked_documents`, …).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub surface_kind: Option<String>,
+}
+
+/// One dataset made from another.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema)]
+pub struct PipelineGraphEdge {
+    /// Its id, which the lanes name.
+    pub id: String,
+    /// The node it is made from.
+    pub from: String,
+    /// The node that is made.
+    pub to: String,
+}
+
 /// What a source's data is like now, worst first.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Deserialize, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]

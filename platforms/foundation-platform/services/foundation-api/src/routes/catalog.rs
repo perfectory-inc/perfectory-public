@@ -5,7 +5,6 @@
 
 use std::time::Duration;
 
-use axum::extract::State;
 use foundation_contracts::catalog::{
     BuildingResponse, IndustrialComplexDevelopmentStageValue, IndustrialComplexKindValue,
     IndustrialComplexLotSalesStatusValue, ParcelCharacteristicResponse, ParcelForestLedgerResponse,
@@ -15,7 +14,7 @@ use foundation_contracts::catalog::{
     VectorTileRuntimeLineageResponse, VectorTileRuntimeManifestResponse,
     VectorTileRuntimeSourceResponse, VectorTileStaticPmtilesResponse,
 };
-use service_shell::{routes, Api, At, Json};
+use service_shell::{routes, Api, At};
 use utoipa::OpenApi;
 
 use super::door;
@@ -27,13 +26,11 @@ mod map_edits;
 const ASKS_THE_EDIT_STORE: Duration = Duration::from_secs(15);
 
 pub(super) fn api() -> Api<AppState> {
-    Api::new()
-        .route(door::any_staff(), routes!(pipeline_graph))
-        .route_within(
-            ASKS_THE_EDIT_STORE,
-            door::map_edit(),
-            routes!(map_edits::append_map_edit),
-        )
+    Api::new().route_within(
+        ASKS_THE_EDIT_STORE,
+        door::map_edit(),
+        routes!(map_edits::append_map_edit),
+    )
 }
 
 /// What no route names, so that a consumer generates it from this document.
@@ -75,15 +72,4 @@ struct Document;
 #[must_use]
 pub fn catalog_openapi_document() -> utoipa::openapi::OpenApi {
     Document::openapi().merge_from(api().openapi(At::Console))
-}
-
-/// The pipeline graph the release ships (`docs/catalog/pipeline-graph.v1.json`).
-#[utoipa::path(
-    get,
-    path = "/catalog/v1/pipeline-graph",
-    operation_id = "pipelineGraph",
-    responses((status = 200, body = Object))
-)]
-async fn pipeline_graph(State(state): State<AppState>) -> Json<serde_json::Value> {
-    Json(state.release.graph.clone())
 }

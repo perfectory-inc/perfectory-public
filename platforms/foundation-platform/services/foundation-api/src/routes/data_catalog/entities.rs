@@ -1,8 +1,8 @@
 //! Finding data and reading one dataset with its columns and one step of lineage either
 //! way.
 //!
-//! An entity is a node of the pipeline graph (`docs/catalog/pipeline-graph.v1.json`, the file
-//! `GET /catalog/v1/pipeline-graph` serves): its identifier is the node's `id`, its neighbours are
+//! An entity is a node of the pipeline graph (`docs/catalog/pipeline-graph.v1.json`, which
+//! `GET /catalog/v1/pipeline-graph` serves the drawn part of): its identifier is the node's `id`, its neighbours are
 //! the graph's edges, and the columns of a node that names an Iceberg table are the ones its
 //! contract declares (`lakehouse_domain`), which every writer creates the table from. Both come
 //! with the release, so this service needs no access to the lakehouse catalog.
@@ -10,7 +10,7 @@
 use axum::{extract::State, http::StatusCode};
 use foundation_contracts::data_catalog::{
     DataCatalogEntity, DataCatalogEntityKind, DataCatalogField, DataCatalogNeighbourhood,
-    DataCatalogSearchPage,
+    DataCatalogSearchPage, PipelineGraph,
 };
 use lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name;
 use serde::Deserialize;
@@ -42,6 +42,17 @@ pub(super) struct SearchQuery {
 pub(super) struct EntityQuery {
     /// The entity's `urn`, exactly as a search result or a neighbour gave it.
     urn: String,
+}
+
+/// Every dataset and what feeds it.
+#[utoipa::path(
+    get,
+    path = "/catalog/v1/pipeline-graph",
+    operation_id = "pipelineGraph",
+    responses((status = 200, body = PipelineGraph))
+)]
+pub(super) async fn pipeline_graph(State(state): State<AppState>) -> Json<PipelineGraph> {
+    Json(state.release.flow.clone())
 }
 
 /// Finds datasets by name or description.

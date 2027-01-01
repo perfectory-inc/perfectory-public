@@ -2877,6 +2877,7 @@ dependencies = [
  "csv",
  "foundation-contracts",
  "foundation-disposable-database",
+ "foundation-http-validators",
  "foundation-identity-token",
  "foundation-shared-kernel",
  "foundation-workspace-hack",

@@ -12,7 +12,6 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 FOUNDATION = Path("platforms/foundation-platform")
 GRAPH = FOUNDATION / "docs/catalog/pipeline-graph.v1.json"
-EXAMPLE = GRAPH.with_name("pipeline-graph.v1.example.json")
 ENDPOINTS = FOUNDATION / "contracts/public-source-endpoint-catalog.v1.json"
 CONTRACTS = FOUNDATION / "contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
 SCHEMA_VERSION = 2
