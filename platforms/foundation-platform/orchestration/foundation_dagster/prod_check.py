@@ -230,7 +230,8 @@ class CodeServerAway(Unfinished):
 
 
 def contract():
-    return json.loads(CONTRACT.read_text(encoding="utf-8"))
+    """The platform contract with every lane of the platform, those the dataset folders make too."""
+    return collect_lane.contract()
 
 
 def bounded(args, key, low, high, default):
