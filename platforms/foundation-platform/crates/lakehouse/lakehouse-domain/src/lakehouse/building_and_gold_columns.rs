@@ -619,7 +619,7 @@ pub(super) const GOLD_INDUSTRIAL_COMPLEX_PROFILE_COLUMNS: &[LakehouseColumn] = &
     // fill one in.
     //
     // `primary_bjdong_code` is deliberately not among them. Silver declares the column, but zero of
-    // its 1,442 rows carry a value — the address resolution reaches sigungu granularity at best.
+    // its 1,442 rows carry a value — ILIS states a complex's sigungu and no dong.
     // Projecting it would add a column no producer fills, which is a shape
     // to refuse. It reaches Gold when something fills it in Silver, not before.
     LakehouseColumn {
