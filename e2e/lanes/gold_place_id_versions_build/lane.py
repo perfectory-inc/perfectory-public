@@ -10,7 +10,8 @@ it was when the run after the ledger writes the rest.
 
 A place keeps its id through a number an official record changes (its 동 or its 시도 renumbered, a 등록전환, a 지번변경, a
 record of the provider's) and through an edition that lacks it. A lot split off another is a place of its own, and one
-merged away or gone from the ledger ends. The first three editions are the source contract's; the others were accepted since."""
+merged away or gone from the ledger ends. One number ends in the second edition and another is new there, with no record that
+they are one lot; the record comes before the third, which gives the lot its first id back. The first three editions are the source contract's; the others were accepted since."""
 
 import gzip
 import hashlib
@@ -52,8 +53,10 @@ KEPT = [*((SECOND, lot(old, main), lot(new, main), "code_change_official") for o
         (SECOND, lot(STANDS, 4), lot(STANDS, 104), "jibun_change"),
         (THIRD, WOODLAND, lot(STANDS, 5), METHOD),
         *((since, lot(STANDS, main), lot(STANDS, 100 + main), "parcel_number_change") for since, main in ((LAST, 6), (LEFT_OUT, 11)))]
-NEW = [(THIRD, lot(STANDS, 3, 1)), (THIRD, lot(GROWN, 4)), (LAST, lot(GROWN, 5)), *((LEFT_OUT, lot(UNTOLD, main)) for main in (1, 2, 3))]
-ENDED = [(SECOND, lot(STANDS, 8), None), (LAST, lot(STANDS, 2), place(MERGED_INTO))]
+# What is known only later: the edition it is told in, the one it is of, and the lot's two numbers.
+TOLD_IN, TOLD_OF, LEFT, TAKEN = THIRD, SECOND, lot(STANDS, 12), lot(STANDS, 112)
+NEW = [(TOLD_OF, TAKEN), (THIRD, lot(STANDS, 3, 1)), (THIRD, lot(GROWN, 4)), (LAST, lot(GROWN, 5)), *((LEFT_OUT, lot(UNTOLD, main)) for main in (1, 2, 3))]
+ENDED = [(TOLD_OF, LEFT, None), (SECOND, lot(STANDS, 8), None), (LAST, lot(STANDS, 2), place(MERGED_INTO))]
 # The one link of 99 in the third edition, as the file decided before has it: by another record than the lineage reads now.
 DECIDED = {(THIRD, WOODLAND): "jibun_change"}
 # A record of long before the first edition: the number no edition drew answers too.
@@ -72,6 +75,8 @@ def numbers(edition):
     for since, number, _ in ENDED:
         if since <= edition:
             del held[number]
+    if edition >= TOLD_IN:
+        held[TAKEN] = (place(LEFT), TAKEN)
     return {number: at for number, at in held.items() if (number, edition) != (LACKED, THIRD)}
 
 
@@ -170,8 +175,9 @@ def accepted(edition):
 
 def decided():
     """The file of the links 99 was registered over in the third edition."""
-    lines = b"".join(json.dumps({"edition": day(since), "from": old, "to": new, "of": day(since), "method": DECIDED[since, old]}).encode()
-                     + b"\n" for since, old, new, _ in KEPT if (since, old) in DECIDED)
+    links = [(old, new, since, DECIDED[since, old]) for since, old, new, _ in KEPT if (since, old) in DECIDED]
+    lines = b"".join(json.dumps({"edition": day(THIRD), "from": old, "to": new, "of": day(since), "method": method}).encode()
+                     + b"\n" for old, new, since, method in [*links, (LEFT, TAKEN, TOLD_OF, METHOD)])
     return {f"bronze/source=perfectory__parcel_link/{THIRD}-99--sha256-{hashlib.sha256(lines).hexdigest()}.gz": gzip.compress(lines)}
 
 
@@ -208,21 +214,26 @@ def registered(edition):
                for line in ((old, at, "historic", None, day(since), None, snapshot(since)),
                             (new, at, "current", day(since), None, DECIDED.get((since, old), method), snapshot(since)))),
              *((number, place(number, since), "current", day(since), None, None, snapshot(since)) for since, number in NEW),
-             *((number, place(number), "historic", None, day(since), None, snapshot(since)) for since, number, _ in ENDED)]
+             *((number, place(number), "historic", None, day(since), None, snapshot(since)) for since, number, _ in ENDED),
+             (TAKEN, place(TAKEN, TOLD_OF), "redirected", day(TOLD_IN), None, None, snapshot(TOLD_IN)),
+             (TAKEN, place(LEFT), "current", day(TOLD_IN), None, METHOD, snapshot(TOLD_IN))]
     return {"silver.parcel_registry": said(("pnu", "parcel_id", "status", "valid_from", "valid_to", "method", "to_snapshot_id"),
                                            [line for line in lines if line[-1] <= snapshot(edition)])}
 
 
 def released(edition):
     """What a release that serves `edition` answers for each number, and what it says of each place."""
-    here = numbers(edition)
+    here, told = numbers(edition), edition >= TOLD_IN
     return {
         PLACED: said(("pnu", "place_id"), [
+            *([(LEFT, place(LEFT))] if told else []),
             *((number, at) for number, (at, _) in here.items()), (FORMER[0], place(FORMER[1])),
             *((old, here.get(new, numbers(since)[new])[0]) for since, old, new, _ in KEPT if since <= edition)]),
         "gold.place_id_registry": said(("place_id", "status", "current_code", "now_at"), [
             *((at, "current", number, None) for number, (at, _) in here.items()), (UNIT, "current", STANDS, None),
-            *((place(number), "historic", None, now) for since, number, now in ENDED if since <= edition)])}
+            *([(place(TAKEN, TOLD_OF), "redirected", None, None)] if told else []),
+            *((place(number), "historic", None, now) for since, number, now in ENDED
+              if since <= edition and not (told and number == LEFT))])}
 
 
 RUNS = [
