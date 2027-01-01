@@ -7,7 +7,6 @@ use axum::{
     extract::{Path, State},
     http::{header, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
-    Extension,
 };
 use foundation_serving_files::{
     shape::{Layer, Name},
@@ -18,7 +17,7 @@ use utoipa::ToSchema;
 
 use crate::{
     refusal::Refusal,
-    routes::{told, Named},
+    routes::told,
     serving::{Reading, Serving},
 };
 
@@ -91,11 +90,7 @@ impl From<Layer> for MapLayer {
         (status = 503, description = "The files cannot be read now")
     )
 )]
-pub async fn maps(
-    State(serving): State<Serving>,
-    Extension(named): Extension<Named>,
-    reading: Reading,
-) -> Result<Response, Refusal> {
+pub async fn maps(State(serving): State<Serving>, reading: Reading) -> Result<Response, Refusal> {
     let mut maps = BTreeMap::new();
     for map in MAPS {
         let Some(name) = reading.list_named(map) else {
@@ -113,7 +108,7 @@ pub async fn maps(
         };
         maps.insert(map, served);
     }
-    Ok(told(&reading, named, ServedMaps { maps }))
+    Ok(told(ServedMaps { maps }))
 }
 
 /// One vector tile of a map (Mapbox Vector Tile 2.1, gzip).

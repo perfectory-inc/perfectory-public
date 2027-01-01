@@ -82,6 +82,12 @@ impl Complexes {
         complex.edges.push(edge);
     }
 
+    /// The edges of the boundary of the complex `id`, each from its south end; none when it has no boundary.
+    #[must_use]
+    pub fn edges(&self, id: &str) -> Option<&[[f64; 4]]> {
+        self.0.get(id).map(|complex| complex.edges.as_slice())
+    }
+
     /// The id and the name of the one complex the point lies in; none when it lies in none or in two.
     #[must_use]
     pub fn around(&self, lon: f64, lat: f64) -> Option<(&str, &str)> {

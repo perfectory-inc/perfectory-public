@@ -73,7 +73,7 @@ async fn start(bucket: &Bucket) -> (Keeper, Router) {
         served: HeaderName::from_static("foundation-parcel-edition"),
         coming: HeaderName::from_static("foundation-coming-edition"),
     };
-    (keeper, router(serving, named))
+    (keeper, router(serving, Router::new(), named))
 }
 
 async fn get(app: &Router, path: &str) -> Result<(StatusCode, HeaderMap, Bytes)> {

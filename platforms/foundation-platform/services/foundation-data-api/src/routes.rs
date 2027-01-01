@@ -3,12 +3,12 @@
 use std::future::{ready, Future};
 
 use axum::{
-    extract::FromRequestParts,
+    extract::{FromRequestParts, Request, State},
     http::{header, request::Parts, HeaderName, HeaderValue},
-    middleware::from_fn,
+    middleware::{from_fn, from_fn_with_state, Next},
     response::{IntoResponse, Response},
     routing::get,
-    Extension, Json, Router,
+    Json, Router,
 };
 use serde::Serialize;
 
@@ -21,7 +21,11 @@ use crate::{
     limits::within_limits,
     maps,
     nearby::nearby,
-    parcel::route::{parcel, unit_prices, units},
+    parcel::{
+        by_place::{lookup, place, place_nearby},
+        route::{parcel, unit_prices, units},
+    },
+    queryables::queryables,
     refusal::Refusal,
     regions::{region_lookup, regions},
     serving::{Reading, Serving},
@@ -46,55 +50,76 @@ pub struct Named {
     pub coming: HeaderName,
 }
 
-/// The routes, read from `serving`.
-pub fn router(serving: Serving, named: Named) -> Router {
-    let routes = Router::new()
+/// The routes, read from `serving`, and those `beside` them that ask something else too.
+pub fn router(serving: Serving, beside: Router, named: Named) -> Router {
+    let of_one_edition = Router::new()
         .route("/v1/parcels/{asked}", get(parcel))
         .route("/v1/parcels/{asked}/units", get(units))
         .route("/v1/parcels/{asked}/unit-prices", get(unit_prices))
         .route("/v1/parcels/{asked}/nearby", get(nearby))
+        .route("/v1/places/{place_id}", get(place))
+        .route("/v1/places/{place_id}/nearby", get(place_nearby))
+        .route("/v1/places:lookup", get(lookup))
         .route("/v1/complexes", get(complexes))
         .route("/v1/complexes/{complex_id}", get(complex))
         .route("/v1/regions", get(regions))
         .route("/v1/regions:lookup", get(region_lookup))
-        .route("/v1/industries", get(industries))
         .route("/v1/industries/regions", get(industry_regions))
         .route("/v1/factories/points", get(factory_points))
-        .route("/v1/answers/{dataset}/{name}", get(answer))
         .route("/v1/edition", get(edition::edition))
-        .route("/v1/maps", get(maps::maps))
+        .route("/v1/maps", get(maps::maps).with_state(serving.clone()))
+        // Ready once an edition is open, which is what most answers are of.
+        .route("/healthz", get(|| async { "ok" }))
+        .merge(beside)
+        .layer(from_fn_with_state((serving.clone(), named), read_one));
+    let routes = Router::new()
+        .route("/v1/answers/{dataset}/{name}", get(answer))
         .route("/v1/maps/{map}/{list}/{z}/{x}/{y}", get(maps::tile))
-        .with_state(serving);
+        .with_state(serving)
+        .route("/v1/industries", get(industries))
+        .route("/v1/queryables", get(queryables))
+        .merge(of_one_edition);
     within_limits(routes)
-        .layer(Extension(named))
         // The tag is the body's own: what nothing changed for keeps it in the next edition.
         .layer(from_fn(foundation_http_validators::validate))
 }
 
-/// What a request reads: the edition in service, or the one a run names.
-impl FromRequestParts<Serving> for Reading {
+/// Gives a request the one edition it reads, in service or the one a run names, and its answer that edition's name. One
+/// that found nothing says it too: whoever writes that down asks again in the next.
+async fn read_one(
+    State((serving, named)): State<(Serving, Named)>,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    let state = request.headers().get(&named.coming);
+    let reading = state.map_or_else(
+        || serving.reading(),
+        |state| serving.reading_in(state.to_str().unwrap_or_default()),
+    );
+    let Some(reading) = reading else {
+        return Refusal::opening().into_response();
+    };
+    let edition = reading.open().named.clone();
+    request.extensions_mut().insert(reading);
+    let mut answer = next.run(request).await;
+    answer.headers_mut().insert(named.served, edition);
+    answer
+}
+
+impl<S: Sync> FromRequestParts<S> for Reading {
     type Rejection = Refusal;
 
     fn from_request_parts(
         parts: &mut Parts,
-        serving: &Serving,
+        _: &S,
     ) -> impl Future<Output = Result<Self, Refusal>> + Send {
-        let named = parts.extensions.get::<Named>();
-        let state = named.and_then(|named| parts.headers.get(&named.coming));
-        let reading = state.map_or_else(
-            || serving.reading(),
-            |state| serving.reading_in(state.to_str().unwrap_or_default()),
-        );
+        let reading = parts.extensions.get::<Self>().cloned();
         ready(reading.ok_or_else(Refusal::opening))
     }
 }
 
-/// `answer`, with the edition it was read from and where its sources are told.
-pub fn told(reading: &Reading, named: Named, answer: impl Serialize) -> Response {
-    let headers = [
-        (named.served, reading.open().named.clone()),
-        (header::LINK, DESCRIBED_BY),
-        (header::CACHE_CONTROL, KEPT),
-    ];
+/// `answer`, with where its sources are told.
+pub fn told(answer: impl Serialize) -> Response {
+    let headers = [(header::LINK, DESCRIBED_BY), (header::CACHE_CONTROL, KEPT)];
     (headers, Json(answer)).into_response()
 }

@@ -120,7 +120,7 @@ export interface paths {
         /**
          * What each 시군구 or 읍면동 of the country sold for in the last year held.
          * @description # Errors
-         *     Not a kind and a level (400), or the registry copy or the deals' files are missing or did not answer (503).
+         *     Not a kind and a level (400), or the files are missing or did not answer (503).
          */
         get: operations["deal_regions"];
         put?: never;
@@ -353,9 +353,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * A place's identity and code history.
+         * A parcel by its id alone: where it stands and the numbers it has had.
          * @description # Errors
-         *     No such place (404), or the registry copy is missing or did not answer (503).
+         *     No such place (404), or the files cannot be read now (503).
          */
         get: operations["place"];
         put?: never;
@@ -376,9 +376,30 @@ export interface paths {
         /**
          * The land of every building that stands on a parcel.
          * @description # Errors
-         *     No such parcel standing today (404), or a document or the registry copy did not answer (503).
+         *     No such parcel standing today (404), or a document or a file did not answer (503).
          */
         get: operations["building_sites"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/places/{place_id}/nearby": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What is near a parcel, as `/v1/parcels/{asked}/nearby` answers.
+         * @description # Errors
+         *     As there.
+         */
+        get: operations["place_nearby"];
         put?: never;
         post?: never;
         delete?: never;
@@ -397,7 +418,7 @@ export interface paths {
         /**
          * The place a PNU names, today's or an earlier one: `303` to it (a split parcel's old PNU, its closed place).
          * @description # Errors
-         *     Not a PNU (400), no place had it (404), or the registry copy did not answer or does not cover its 시도 (503).
+         *     Not a PNU (400), no place had it (404), or the files cannot be read now (503).
          */
         get: operations["lookup"];
         put?: never;
@@ -477,8 +498,7 @@ export interface paths {
         /**
          * Searches names and lot numbers.
          * @description # Errors
-         *     An empty or too long query or half a centre (400), or the engine or the parcel copy did not
-         *     answer (503).
+         *     An empty or too long query or half a centre (400), or the engine or the files did not answer (503).
          */
         get: operations["search"];
         put?: never;
@@ -1244,9 +1264,9 @@ export interface components {
             };
             status: components["schemas"]["Standing"];
         };
-        /** @description A place: what it is now and every version the registry appended. */
+        /** @description A parcel as a place: what it is now and the numbers it has had. */
         Place: {
-            /** @description Its code now (a parcel's PNU), when it has one. */
+            /** @description Its number (PNU) today, while it stands. */
             current_code?: string | null;
             /**
              * @description The industrial complex whose boundary that point lies in, by its id, or the part of one drawn by its parts:
@@ -1254,7 +1274,7 @@ export interface components {
              *     more than one.
              */
             enclosing_complex_id?: string | null;
-            /** @description Every version the registry appended, oldest first: its code history. */
+            /** @description Every number it has had, oldest first. */
             history: components["schemas"]["PlaceVersion"][];
             /**
              * Format: double
@@ -1269,38 +1289,35 @@ export interface components {
             /**
              * @description The parcel standing on its spot today: itself while it stands; for one that ended by a split or a merger the
              *     one the map draws there now, which is where to look and not the same land (no price, area or history of the one
-             *     is the other's). None when the map draws no parcel there now, and for a place that is no parcel.
+             *     is the other's). None when the map draws no parcel there now.
              */
             now_at?: string | null;
             /** @description The place's id. */
             place_id: string;
             /** @description The place it became, when redirected. */
             redirect_to?: string | null;
-            /** @description The 시도 the registry keeps it under, or `national` (a 읍면동's). */
+            /** @description The 시도 it was first registered in. */
             scope: string;
             /** @description `current`, `historic` or `redirected`. */
             status: string;
-            /** @description What kind of place it is (`parcel`, `building`, …). */
+            /** @description `parcel`. */
             unit: string;
         };
-        /** @description One version of a place as the registry appended it. */
+        /** @description A place under one number. */
         PlaceVersion: {
-            /** @description The code the place had in this version. */
+            /** @description The number (PNU). */
             code?: string | null;
-            /** @description When it was published (UTC, RFC 3339). */
+            /** @description None, as the release. */
             published_at?: string | null;
-            /** @description The place it became, when redirected. */
+            /** @description None. */
             redirect_to?: string | null;
-            /** @description The release that appended it. */
+            /** @description None: an edition keeps no releases. */
             release_id?: string | null;
-            /** @description The place was removed in this version. */
+            /** @description False. */
             removed: boolean;
-            /** @description `current`, `historic` or `redirected`; null for a removal. */
+            /** @description `current`. */
             status?: string | null;
-            /**
-             * Format: int64
-             * @description The registry's order of versions.
-             */
+            /** @description Its turn among them. */
             version_seq: number;
         };
         /** @description A word people say and the industry it is said for. */
@@ -1717,7 +1734,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The registry copy or the deals' files are missing or did not answer */
+            /** @description The files are missing or did not answer */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1795,7 +1812,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The registry copy or the deals' files are missing or did not answer */
+            /** @description The files are missing or did not answer */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -2210,7 +2227,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The place now and every version of it */
+            /** @description The place now and every number it has had */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2219,14 +2236,14 @@ export interface operations {
                     "application/json": components["schemas"]["Place"];
                 };
             };
-            /** @description No such place in the task's 시도 */
+            /** @description No such place */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description The registry copy is missing or did not answer */
+            /** @description The files cannot be read now */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -2263,7 +2280,57 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description A document or the registry copy did not answer */
+            /** @description A document or a file did not answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    place_nearby: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Count the stores within this many metres alone, in a straight line from the parcel's point: a whole number from
+                 *     1 to 3000. Without it, within 500, 1000 and 3000.
+                 */
+                store_reach_m?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The place's id */
+                place_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The nearest facilities, the stores around and the highway access points; `located` false when the parcel's point is not known yet */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Nearby"];
+                };
+            };
+            /** @description `store_reach_m` is not a whole number from 1 to 3000 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No standing parcel has it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The files cannot be read now */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -2305,7 +2372,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description sido_not_covered: the copy answering does not hold the PNU's 시도 yet, so whether a place has it is not known; or the registry copy is missing or did not answer */
+            /** @description The files cannot be read now */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -2449,7 +2516,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The search engine did not answer */
+            /** @description The search engine or the files did not answer */
             503: {
                 headers: {
                     [name: string]: unknown;

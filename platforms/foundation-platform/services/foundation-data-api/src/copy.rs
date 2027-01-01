@@ -1,14 +1,12 @@
-//! The registry copy the service answers from, and the newer one it takes while it runs.
+//! The deals' files by year the service answers from, and the newer ones it takes while it runs.
 //!
 //! The init container leaves the first copy and its record on the shared volume. From then on the service asks the
 //! work store for the record now and then ([`follow`]) and, when it names another copy, takes it beside the first,
 //! opens it on the same engine, and puts it in the old one's place. A request holds the copy it began with, so a
 //! query running at that moment ends on the copy it started on, and the old copy closes with its last request.
 //!
-//! A kind kept in parts (`ServingParts`: the deals, by kind and contract years) is one copy too: views over the open
-//! files of its parts. A newer one opens the parts that moved and shares the others with the copy before it.
-//!
-//! Two editions of the parcels can be open at once (`editions`): each has copies of its own on the one engine.
+//! It is kept in parts (`ServingParts`, by kind and contract years) and is views over their open files. A newer one
+//! opens the parts that moved and shares the others with the copy before it.
 
 use std::{
     collections::BTreeMap,
@@ -21,9 +19,10 @@ use std::{
 };
 
 use anyhow::Context as _;
+use axum::http::StatusCode;
 use foundation_outbox::object_storage::{
-    part_path, settle_parts, settled_parts, write_record, ServingFile, ServingFileKind,
-    ServingFileStore, ServingParts, WorkStoreSettings,
+    part_path, settle_parts, settled_parts, ServingFileKind, ServingFileStore, ServingParts,
+    WorkStoreSettings,
 };
 use foundation_publisher_silver::duckdb_parquet_stage::open_engine;
 use tokio::{
@@ -32,11 +31,11 @@ use tokio::{
     task::AbortHandle,
 };
 
-/// Reads of the registry copy at once; the next waits its turn. The edge's allowance is each visitor's, not the sum's.
-const COPY_READS: usize = 16;
-/// Reads at once of each copy beside it. Few: every read shares the engine and the task's CPU, so reads that take long
-/// wait for one another, never a search or a place for them.
-const BESIDE_READS: usize = 2;
+use crate::refusal::Refusal;
+
+/// Reads at once of one kind. Few: every read shares the engine and the task's CPU, so those that take long wait for one
+/// another, never another kind's for them.
+const READS: usize = 2;
 
 /// How often the work store's record is asked: the lane writes a copy a day at most.
 const ASK_EVERY: Duration = Duration::from_secs(300);
@@ -52,8 +51,6 @@ type Serving = Arc<RwLock<Option<Arc<Opened>>>>;
 pub struct Copy {
     engine: Arc<Mutex<duckdb::Connection>>,
     serving: Serving,
-    /// Every kind's copy on the engine, this one's too, in the order they were made.
-    kinds: Arc<Mutex<Vec<Serving>>>,
     opened: Arc<AtomicU64>,
     turns: Arc<Semaphore>,
 }
@@ -62,8 +59,8 @@ pub struct Copy {
 pub struct Opened {
     connection: Mutex<duckdb::Connection>,
     name: String,
-    /// The sha256 of its bytes, by the record it came with; of its parts', one after another.
-    sha256: Option<String>,
+    /// The sha256 of its bytes; of its parts', one after another.
+    sha256: String,
     /// The files its views read, when it is kept in parts: each closes with the last copy that reads it.
     parts: Vec<Arc<Self>>,
 }
@@ -96,12 +93,6 @@ impl Opened {
         Ok(connection)
     }
 
-    /// Its `table` as a read of another kind's copy names it: every copy is on the one engine. The reader holds this copy
-    /// to its end, or the engine lets go of it.
-    pub fn table(&self, table: &str) -> String {
-        format!("{}.{table}", self.name)
-    }
-
     /// Runs `read` on a connection of its own off the request thread, holding `turn` until it has really ended. The
     /// read ends with its asker: dropping this future (the router's time limit, a closed connection) stops it.
     pub async fn read<T: Send + 'static>(
@@ -109,21 +100,28 @@ impl Opened {
         turn: OwnedSemaphorePermit,
         read: impl FnOnce(&duckdb::Connection) -> anyhow::Result<T> + Send + 'static,
     ) -> anyhow::Result<T> {
-        let connection = self.connect()?;
-        let query = connection.interrupt_handle();
         // The copy too: a read stopped with its asker still ends on it.
-        let held = (turn, Arc::clone(self));
-        let task = tokio::task::spawn_blocking(move || {
-            let _held = held;
-            let connection = connection;
-            read(&connection)
-        });
-        let _stop = StopWithAsker {
-            running: task.abort_handle(),
-            query,
-        };
-        task.await?
+        run(self.connect()?, (turn, Arc::clone(self)), read).await
     }
+}
+
+/// Runs `read` on `connection` off the request thread, holding `held` until it has really ended.
+async fn run<T: Send + 'static>(
+    connection: duckdb::Connection,
+    held: impl Send + 'static,
+    read: impl FnOnce(&duckdb::Connection) -> anyhow::Result<T> + Send + 'static,
+) -> anyhow::Result<T> {
+    let query = connection.interrupt_handle();
+    let task = tokio::task::spawn_blocking(move || {
+        let _held = held;
+        let connection = connection;
+        read(&connection)
+    });
+    let _stop = StopWithAsker {
+        running: task.abort_handle(),
+        query,
+    };
+    task.await?
 }
 
 /// Interrupts a read still running when its asker has gone.
@@ -155,60 +153,54 @@ impl Drop for StopWithAsker {
 impl Copy {
     /// The engine, with no copy yet.
     pub fn open() -> anyhow::Result<Self> {
-        let serving = Serving::default();
         Ok(Self {
             engine: Arc::new(Mutex::new(open_engine(None, None)?)),
-            kinds: Arc::new(Mutex::new(vec![Arc::clone(&serving)])),
-            serving,
+            serving: Serving::default(),
             opened: Arc::default(),
-            turns: Arc::new(Semaphore::new(COPY_READS)),
+            turns: Arc::new(Semaphore::new(READS)),
         })
     }
 
-    /// Another kind of copy on the same engine: one memory limit holds every kind, and each has turns of its own.
+    /// Another kind's on the same engine, which has turns of its own.
     #[must_use]
     pub fn beside(&self) -> Self {
-        let serving = Serving::default();
-        self.kinds
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(Arc::clone(&serving));
         Self {
-            engine: Arc::clone(&self.engine),
-            kinds: Arc::clone(&self.kinds),
-            serving,
-            opened: Arc::clone(&self.opened),
-            turns: Arc::new(Semaphore::new(BESIDE_READS)),
-        }
-    }
-
-    /// The first copy of another edition on the same engine, with that edition's kinds: this very copy when the two have
-    /// `same` one, else none yet.
-    #[must_use]
-    pub fn apart(&self, same: bool) -> Self {
-        let serving = if same {
-            Arc::clone(&self.serving)
-        } else {
-            Serving::default()
-        };
-        Self {
-            kinds: Arc::new(Mutex::new(vec![Arc::clone(&serving)])),
-            serving,
+            serving: Serving::default(),
+            turns: Arc::new(Semaphore::new(READS)),
             ..self.clone()
         }
     }
 
-    /// `copy`, of another edition, as one of this one's kinds too.
-    #[must_use]
-    pub fn sharing(&self, copy: &Self) -> Self {
-        self.kinds
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(Arc::clone(&copy.serving));
-        Self {
-            kinds: Arc::clone(&self.kinds),
-            ..copy.clone()
-        }
+    /// Runs `read` on the copy in service.
+    ///
+    /// # Errors
+    /// There is none, or it did not answer (503).
+    pub async fn read<T: Send + 'static>(
+        &self,
+        read: impl FnOnce(&duckdb::Connection) -> anyhow::Result<T> + Send + 'static,
+    ) -> Result<T, Refusal> {
+        let copy = self.now().ok_or_else(unavailable)?;
+        let turn = self.turn().await.map_err(|_| unavailable())?;
+        copy.read(turn, read).await.map_err(unanswered)
+    }
+
+    /// Runs `read` on the engine, which reads what it is given alone.
+    ///
+    /// # Errors
+    /// It did not answer (503).
+    pub async fn reckon<T: Send + 'static>(
+        &self,
+        read: impl FnOnce(&duckdb::Connection) -> anyhow::Result<T> + Send + 'static,
+    ) -> Result<T, Refusal> {
+        let turn = self.turn().await.map_err(|_| unavailable())?;
+        let connection = self.clone_engine().map_err(unanswered)?;
+        run(connection, turn, read).await.map_err(unanswered)
+    }
+
+    /// A connection of the caller's own. Not `duckdb_parquet_stage`'s, which would log four lines a request.
+    fn clone_engine(&self) -> anyhow::Result<duckdb::Connection> {
+        let engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
+        Ok(engine.try_clone()?)
     }
 
     /// A turn to read this copy, held to the read's end.
@@ -224,52 +216,18 @@ impl Copy {
             .clone()
     }
 
-    /// What every kind's copies in service hold, as one text: it changes when any of them does. Of every kind, not of
-    /// the ones a route reads: a route that reads one more needs no word here. `None` when a copy came with no record.
+    /// What the copy in service holds, as one text: it changes with it. None while there is none.
     pub fn edition(&self) -> Option<String> {
-        let kinds = self
-            .kinds
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        let held: Option<Vec<String>> = kinds
-            .iter()
-            .map(|serving| {
-                let opened = serving.read().unwrap_or_else(PoisonError::into_inner);
-                opened
-                    .as_ref()
-                    .map_or_else(|| Some("none".to_owned()), |opened| opened.sha256.clone())
-            })
-            .collect();
-        held.map(|held| held.join(" "))
+        self.now().map(|now| now.sha256.clone())
     }
 
     /// Serves the copy that lies where `source` keeps it, and says whether one does.
     pub fn serve_first(&self, source: &Source) -> anyhow::Result<bool> {
-        let tables = source.tables();
-        if source.in_parts {
-            let Some(record) = settled_parts::<About>(&source.first) else {
-                return Ok(false);
-            };
-            self.serve_parts(&source.first, &record, &tables)?;
-        } else if source.first.exists() {
-            self.serve(&source.first, &tables)?;
-        } else {
+        let Some(record) = settled_parts::<About>(&source.first) else {
             return Ok(false);
-        }
+        };
+        self.serve_parts(&source.first, &record, &source.tables())?;
         Ok(true)
-    }
-
-    /// Opens the copy at `path`, the record beside it, and serves it from the next request on; the one in service
-    /// stays when it does not open or lacks one of `tables`.
-    pub fn serve(&self, path: &Path, tables: &[&str]) -> anyhow::Result<()> {
-        self.serve_as(path, tables, first_record(path).map(|record| record.sha256))
-    }
-
-    /// [`Self::serve`], the copy's bytes known by `sha256`.
-    fn serve_as(&self, path: &Path, tables: &[&str], sha256: Option<String>) -> anyhow::Result<()> {
-        self.put_in_service(self.attach(path, sha256)?, tables)
-            .with_context(|| format!("{} is not served", path.display()))
     }
 
     /// Serves the `record`'s parts, which `dir` holds, from the next request on: a view for each of `tables`, over the
@@ -285,9 +243,9 @@ impl Copy {
         let mut views = BTreeMap::<&str, Vec<String>>::new();
         for (name, file) in &record.parts {
             let mut held = now.iter().flat_map(|now| &now.parts);
-            let part = match held.find(|part| part.sha256.as_ref() == Some(&file.sha256)) {
+            let part = match held.find(|part| part.sha256 == file.sha256) {
                 Some(open) => Arc::clone(open),
-                None => Arc::new(self.attach(&part_path(dir, file), Some(file.sha256.clone()))?),
+                None => Arc::new(self.attach(&part_path(dir, file), file.sha256.clone())?),
             };
             let table = name
                 .split_once('-')
@@ -298,7 +256,7 @@ impl Copy {
             ));
             parts.push(part);
         }
-        let copy = self.attach_as("':memory:'", "", Some(record.edition()), parts)?;
+        let copy = self.attach_as("':memory:'", "", record.edition(), parts)?;
         let connection = copy.connect()?;
         for (table, parts) in views {
             connection.execute_batch(&format!(
@@ -312,7 +270,7 @@ impl Copy {
     }
 
     /// The file at `path`, open on the engine.
-    fn attach(&self, path: &Path, sha256: Option<String>) -> anyhow::Result<Opened> {
+    fn attach(&self, path: &Path, sha256: String) -> anyhow::Result<Opened> {
         let file = format!("'{}'", path.display().to_string().replace('\'', "''"));
         self.attach_as(&file, "(READ_ONLY)", sha256, Vec::new())
             .with_context(|| format!("failed to open the copy {}", path.display()))
@@ -324,16 +282,11 @@ impl Copy {
         &self,
         database: &str,
         options: &str,
-        sha256: Option<String>,
+        sha256: String,
         parts: Vec<Arc<Opened>>,
     ) -> anyhow::Result<Opened> {
         let name = format!("copy_{}", self.opened.fetch_add(1, Ordering::Relaxed));
-        // A plain clone: `clone_engine`'s would log four lines a request.
-        let connection = self
-            .engine
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .try_clone()?;
+        let connection = self.clone_engine()?;
         connection.execute_batch(&format!("ATTACH {database} AS {name} {options};"))?;
         Ok(Opened {
             connection: Mutex::new(connection),
@@ -367,13 +320,10 @@ pub struct Store {
 /// Where one kind of copy comes from and lies.
 #[derive(Clone, Debug)]
 pub struct Source {
-    pub scope: Vec<String>,
     /// Its place in the store.
     pub kind: ServingFileKind,
-    /// The copy the init left, if it had one to leave; its record is beside it. A directory for a kind `in_parts`.
+    /// The directory of the copy the init left, if it had one to leave, and of its record.
     pub first: PathBuf,
-    /// Whether the kind is kept in parts.
-    pub in_parts: bool,
     /// The tables the service reads of it: a copy without one is not served.
     pub tables: Vec<String>,
 }
@@ -382,97 +332,29 @@ impl Source {
     fn tables(&self) -> Vec<&str> {
         self.tables.iter().map(String::as_str).collect()
     }
-}
 
-/// A copy the store's record names, taken beside the first.
-enum Taken {
-    File(ServingFile<About>, PathBuf),
-    Parts(ServingParts<About>),
-}
-
-impl Taken {
-    /// Which one it is, as [`first_edition`] tells the first.
-    fn edition(&self) -> String {
-        match self {
-            Self::File(record, _) => record.key.clone(),
-            Self::Parts(record) => record.edition(),
-        }
-    }
-
-    fn bytes(&self) -> u64 {
-        match self {
-            Self::File(record, _) => record.bytes,
-            Self::Parts(record) => record.parts.values().map(|part| part.bytes).sum(),
-        }
-    }
-
-    fn serve(&self, copy: &Copy, first: &Path, tables: &[&str]) -> anyhow::Result<()> {
-        match self {
-            Self::File(record, path) => copy.serve_as(path, tables, Some(record.sha256.clone())),
-            Self::Parts(record) => copy.serve_parts(first, record, tables),
-        }
-    }
-
-    /// Puts it, in service now, where a container started again in its task reads it with no init before it; the volume
-    /// holds two copies at most while one is taken. A request still on the copy replaced keeps its open files.
-    fn keep(&self, first: &Path) -> anyhow::Result<()> {
-        match self {
-            Self::File(record, taken) => {
-                std::fs::rename(taken, first)
-                    .with_context(|| format!("failed to move a copy to {}", first.display()))?;
-                write_record(record, &first.with_extension("json"))?;
-            }
-            Self::Parts(record) => settle_parts(first, record)?,
-        }
-        Ok(())
-    }
-
-    /// Removes it, refused.
-    fn discard(&self, first: &Path) -> anyhow::Result<()> {
-        match self {
-            Self::File(_, path) => std::fs::remove_file(path)?,
-            Self::Parts(_) => {
-                if let Some(held) = settled_parts::<About>(first) {
-                    settle_parts(first, &held)?;
-                }
-            }
-        }
-        Ok(())
+    /// Which copy lies there.
+    fn held(&self) -> Option<String> {
+        settled_parts::<About>(&self.first).map(|record| record.edition())
     }
 }
 
 /// Leaves the copy the store's record names where `source` keeps it, unless it lies there, and says whether one does.
 pub async fn leave(store: &Store, source: &Source) -> anyhow::Result<bool> {
-    let held = first_edition(source);
+    let held = source.held();
     let Some(taken) = newer(store, source, held.as_deref()).await? else {
         return Ok(held.is_some());
     };
-    taken.keep(&source.first)?;
-    tracing::info!(kind = %source.kind.name, bytes = taken.bytes(), "a copy is on the volume");
+    settle_parts(&source.first, &taken)?;
+    let bytes: u64 = taken.parts.values().map(|part| part.bytes).sum();
+    tracing::info!(kind = %source.kind.name, bytes, "a copy is on the volume");
     Ok(true)
-}
-
-/// [`leave`]s the copy the store's record names, and serves it.
-pub async fn take(copy: &Copy, store: Option<&Store>, source: &Source) -> anyhow::Result<()> {
-    if let Some(store) = store {
-        leave(store, source).await?;
-    }
-    let (copy, source) = (copy.clone(), source.clone());
-    tokio::task::spawn_blocking(move || {
-        anyhow::ensure!(
-            copy.serve_first(&source)?,
-            "no lane has left {}",
-            source.kind.name
-        );
-        Ok(())
-    })
-    .await?
 }
 
 /// Takes each newer copy the store's record names, for as long as the service runs. A copy that cannot be taken or
 /// opened is told and asked again; the one in service answers meanwhile.
 pub async fn follow(copy: Copy, store: Store, source: Source) {
-    let mut served = first_edition(&source);
+    let mut served = source.held();
     let mut asked = tokio::time::interval(ASK_EVERY);
     asked.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
@@ -480,38 +362,33 @@ pub async fn follow(copy: Copy, store: Store, source: Source) {
         match newer(&store, &source, served.as_deref()).await {
             Ok(None) => {}
             Ok(Some(taken)) => {
-                let taken = Arc::new(taken);
                 let edition = taken.edition();
+                let taken = Arc::new(taken);
                 let swapped = {
                     let (taken, copy) = (Arc::clone(&taken), copy.clone());
                     let source = source.clone();
                     tokio::task::spawn_blocking(move || {
-                        taken.serve(&copy, &source.first, &source.tables())
+                        copy.serve_parts(&source.first, &taken, &source.tables())
                     })
                     .await
                     .map_err(anyhow::Error::from)
                     .and_then(std::convert::identity)
                 };
-                match swapped {
+                // Where a container started again in its task reads it with no init before it.
+                let settled = match swapped {
                     Ok(()) => {
                         tracing::info!(kind = %source.kind.name, copy = %edition, "a newer copy is in service");
-                        if let Err(error) = taken.keep(&source.first) {
-                            tracing::warn!(
-                                error = format!("{error:#}"),
-                                "the copy in service is not where a restart reads it"
-                            );
-                        }
                         served = Some(edition);
+                        settle_parts(&source.first, &*taken)
                     }
                     Err(error) => {
                         tracing::error!(kind = %source.kind.name, copy = %edition, error = format!("{error:#}"), "the newer copy was refused; the one in service stays");
-                        if let Err(error) = taken.discard(&source.first) {
-                            tracing::warn!(
-                                error = format!("{error:#}"),
-                                "a refused copy was not removed"
-                            );
-                        }
+                        let held = settled_parts::<About>(&source.first);
+                        held.map_or(Ok(()), |held| settle_parts(&source.first, &held))
                     }
+                };
+                if let Err(error) = settled {
+                    tracing::warn!(%error, "the volume holds files no copy in service reads");
                 }
             }
             Err(error) => {
@@ -524,70 +401,78 @@ pub async fn follow(copy: Copy, store: Store, source: Source) {
     }
 }
 
-/// The record of the copy the init left, beside it.
-fn first_record(first: &Path) -> Option<ServingFile<About>> {
-    let record = std::fs::read(first.with_extension("json")).ok()?;
-    serde_json::from_slice(&record).ok()
-}
-
-/// Which copy the init left, by its record.
-fn first_edition(source: &Source) -> Option<String> {
-    if source.in_parts {
-        settled_parts::<About>(&source.first).map(|record| record.edition())
-    } else {
-        first_record(&source.first).map(|record| record.key)
-    }
-}
-
-/// The copy the store's record names, taken beside the first, when it is not the `served` one.
+/// The copy the store's record names, its parts taken beside those of the first, when it is not the `served` one.
 async fn newer(
     store: &Store,
     source: &Source,
     served: Option<&str>,
-) -> anyhow::Result<Option<Taken>> {
-    let store: ServingFileStore<About> = ServingFileStore::open(
-        &store.settings,
-        &store.prefix,
-        &source.scope,
-        source.kind.clone(),
-    )
-    .await?;
-    if source.in_parts {
-        let Some(record) = store.parts().await? else {
-            return Ok(None);
-        };
-        if served == Some(record.edition().as_str()) {
-            return Ok(None);
-        }
-        store.take_parts(&record, &source.first).await?;
-        return Ok(Some(Taken::Parts(record)));
-    }
-    let Some(record) = store.record_to_serve().await? else {
+) -> anyhow::Result<Option<ServingParts<About>>> {
+    let store: ServingFileStore<About> =
+        ServingFileStore::open(&store.settings, &store.prefix, &[], source.kind.clone()).await?;
+    let Some(record) = store.parts().await? else {
         return Ok(None);
     };
-    if served == Some(record.key.as_str()) {
+    if served == Some(record.edition().as_str()) {
         return Ok(None);
     }
-    // The first one's name and the bytes': the engine takes no second file by the path of one it has open.
-    let path = source
-        .first
-        .with_extension(format!("{}.duckdb", record.sha256));
-    store.take(&record, &path).await?;
-    Ok(Some(Taken::File(record, path)))
+    store.take_parts(&record, &source.first).await?;
+    Ok(Some(record))
+}
+
+fn unavailable() -> Refusal {
+    Refusal(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "the copy is unavailable".to_owned(),
+    )
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "what `map_err` gives")]
+fn unanswered(error: anyhow::Error) -> Refusal {
+    tracing::warn!(error = format!("{error:#}"), "the copy did not answer");
+    unavailable()
+}
+
+/// Whether the copy's `table` has `column`: as [`holds`], for a table that gained one.
+pub fn holds_column(
+    connection: &duckdb::Connection,
+    table: &str,
+    column: &str,
+) -> anyhow::Result<bool> {
+    Ok(connection.query_row(
+        "SELECT count(*) = 1 FROM duckdb_columns() \
+         WHERE database_name = current_database() AND table_name = ? AND column_name = ?",
+        [table, column],
+        |row| row.get(0),
+    )?)
+}
+
+/// Whether the copy has `table`: the service is deployed before the lane writes a copy with a new one.
+pub fn holds(connection: &duckdb::Connection, table: &str) -> anyhow::Result<bool> {
+    Ok(connection.query_row(
+        "SELECT count(*) = 1 FROM information_schema.tables WHERE table_catalog = current_database() AND table_name = ?",
+        [table],
+        |row| row.get(0),
+    )?)
 }
 
 #[cfg(test)]
 mod tests {
+    use foundation_outbox::object_storage::ServingFile;
+
     use super::*;
+
+    /// A copy whose one part is the table `t` of one row, and the directory its file lies in.
+    fn of_one_row() -> anyhow::Result<(Copy, tempfile::TempDir)> {
+        let dir = tempfile::tempdir()?;
+        let copy = Copy::open()?;
+        copy.serve_parts(dir.path(), &record_of(dir.path(), &[("t-1", 1)])?, &["t"])?;
+        Ok((copy, dir))
+    }
 
     /// 2026-12-24: one slow lot search held the copy's one connection, and every other search waited for it.
     #[test]
     fn a_read_does_not_wait_for_another() -> anyhow::Result<()> {
-        let dir = tempfile::tempdir()?;
-        let path = dir.path().join("parcels.duckdb");
-        duckdb::Connection::open(&path)?.execute_batch("CREATE TABLE t AS SELECT 1 AS n;")?;
-        let copy = Copy::open()?;
-        copy.serve(&path, &["t"])?;
+        let (copy, _dir) = of_one_row()?;
         let opened = copy.now().context("no copy")?;
         let count = |connection: &duckdb::Connection| {
             connection.query_row("SELECT count(*) FROM t", [], |row| row.get::<_, i64>(0))
@@ -602,21 +487,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reads_of_a_copy_beside_leave_the_registry_its_turns() -> anyhow::Result<()> {
-        let registry = Copy::open()?;
-        let (deals, nearby) = (registry.beside(), registry.beside());
+    async fn reads_of_one_kind_leave_another_its_turns() -> anyhow::Result<()> {
+        let (deals, _dir) = of_one_row()?;
+        let sites = deals.beside();
         let soon = Duration::from_millis(100);
         let mut held = Vec::new();
         while let Ok(turn) = tokio::time::timeout(soon, deals.turn()).await {
             held.push(turn?);
         }
-        assert_eq!(held.len(), BESIDE_READS);
-        for other in [&registry, &nearby] {
-            let turn = tokio::time::timeout(soon, other.turn())
+        assert_eq!(held.len(), READS);
+        let one = number("SELECT 1");
+        assert_eq!(
+            sites
+                .reckon(one)
                 .await
-                .context("a read waits for another kind's")?;
-            held.push(turn?);
-        }
+                .map_err(|refused| anyhow::anyhow!("{refused:?}"))?,
+            1
+        );
         drop(held);
         Ok(())
     }
@@ -630,11 +517,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_read_ends_with_its_asker_and_gives_its_turn_back() -> anyhow::Result<()> {
-        let dir = tempfile::tempdir()?;
-        let path = dir.path().join("parcels.duckdb");
-        duckdb::Connection::open(&path)?.execute_batch("CREATE TABLE t AS SELECT 1 AS n;")?;
-        let copy = Copy::open()?;
-        copy.serve(&path, &["t"])?;
+        let (copy, _dir) = of_one_row()?;
         let opened = copy.now().context("no copy")?;
         let turns = Arc::new(tokio::sync::Semaphore::new(1));
         let endless = opened.read(
@@ -724,71 +607,28 @@ mod tests {
         Ok(())
     }
 
-    /// A copy a request still reads stays open; its file is let go with the last request, not with the process.
+    /// A copy a request still reads stays open; its files are let go with the last request, not with the process.
     #[test]
     fn a_replaced_copy_is_let_go_with_its_last_request() -> anyhow::Result<()> {
-        let dir = tempfile::tempdir()?;
-        let copy = Copy::open()?;
+        let (copy, dir) = of_one_row()?;
         let open = || -> anyhow::Result<i64> {
-            Ok(copy
-                .engine
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .query_row(
-                    "SELECT count(*) FROM duckdb_databases() WHERE database_name LIKE 'copy_%'",
-                    [],
-                    |row| row.get(0),
-                )?)
+            let databases =
+                "SELECT count(*) FROM duckdb_databases() WHERE database_name LIKE 'copy_%'";
+            let engine = copy.clone_engine()?;
+            Ok(engine.query_row(databases, [], |row| row.get(0))?)
         };
-        let write = |name: &str, value: i64| -> anyhow::Result<PathBuf> {
-            let path = dir.path().join(name);
-            duckdb::Connection::open(&path)?
-                .execute_batch(&format!("CREATE TABLE t AS SELECT {value} AS v"))?;
-            Ok(path)
-        };
-        let read = |held: &Opened| -> anyhow::Result<i64> {
-            Ok(held
-                .connect()?
-                .query_row("SELECT v FROM t", [], |row| row.get(0))?)
-        };
-        copy.serve(&write("first.duckdb", 1)?, &["t"])?;
+        // The views and the file of their one part.
         let asked = copy.now().context("no copy")?;
-        copy.serve(&write("second.duckdb", 2)?, &["t"])?;
-        assert_eq!((read(&asked)?, open()?), (1, 2));
+        let next = |value| record_of(dir.path(), &[("t-1", value)]);
+        copy.serve_parts(dir.path(), &next(2)?, &["t"])?;
+        assert_eq!(open()?, 4);
         drop(asked);
-        assert_eq!(open()?, 1);
+        assert_eq!(open()?, 2);
         // A copy refused for a table it lacks is let go too.
-        assert!(copy.serve(&write("third.duckdb", 3)?, &["absent"]).is_err());
-        assert_eq!(open()?, 1);
-        let now = copy.now().context("no copy")?;
-        assert_eq!(read(&now)?, 2);
-        Ok(())
-    }
-
-    /// 2026-12-22: ECS starts a stopped container again in its task, and the first copy was gone by then.
-    #[test]
-    fn a_container_started_again_finds_the_copy_it_served_last() -> anyhow::Result<()> {
-        let dir = tempfile::tempdir()?;
-        let (first, taken) = (
-            dir.path().join("parcels.duckdb"),
-            dir.path().join("taken-b.duckdb"),
-        );
-        std::fs::write(&first, "a")?;
-        std::fs::write(&taken, "b")?;
-        let record = ServingFile {
-            key: "copies/99/parcels-b.duckdb".to_owned(),
-            sha256: "b".to_owned(),
-            bytes: 1,
-            previous: None,
-            about: About::new(),
-        };
-        Taken::File(record, taken.clone()).keep(&first)?;
-        assert_eq!(std::fs::read_to_string(&first)?, "b");
-        assert!(!taken.exists());
-        assert_eq!(
-            first_record(&first).map(|record| record.key).as_deref(),
-            Some("copies/99/parcels-b.duckdb")
-        );
+        assert!(copy
+            .serve_parts(dir.path(), &next(3)?, &["absent"])
+            .is_err());
+        assert_eq!(open()?, 2);
         Ok(())
     }
 }

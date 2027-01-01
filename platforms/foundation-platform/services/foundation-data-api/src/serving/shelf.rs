@@ -2,8 +2,9 @@
 //! them over HTTP.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use arrow_array::{ArrayRef, BooleanArray, Float64Array, Int64Array, RecordBatch, StringArray};
@@ -22,9 +23,9 @@ use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
 use super::{
-    Bucket, COMPLEX, COMPLEX_EDGE, FACILITY, FACTORY_POINTS, FACTORY_REGION, HIGHWAY_ACCESS,
-    OTHER_CODE, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, REGION, REGION_MOVE, STORE, UNIT,
-    UNIT_PRICE,
+    Bucket, Keeper, Reading, COMPLEX, COMPLEX_EDGE, FACILITY, FACTORY_POINTS, FACTORY_REGION,
+    HIGHWAY_ACCESS, OTHER_CODE, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, REGION,
+    REGION_MOVE, STORE, UNIT, UNIT_PRICE,
 };
 
 const RUN: &str = "0a1b2c3d";
@@ -38,6 +39,8 @@ pub struct Shelf {
     asked: Mutex<Vec<String>>,
     /// Answers every asking with a 503.
     pub refusing: AtomicBool,
+    /// How many milliseconds a part of an object is waited for.
+    pub late: AtomicU64,
 }
 
 /// A dataset's files and its facts.
@@ -236,7 +239,10 @@ pub fn empty() -> Result<Vec<Dataset>> {
             REGION,
             &[json!({ "key": "-", "name": "", "full_name": "", "lat": 0.5, "lon": 0.5 })],
         )?,
-        dataset(REGION_MOVE, &[json!({ "key": "-", "now": "" })])?,
+        dataset(
+            REGION_MOVE,
+            &[json!({ "key": "-", "now": "", "full_name": "" })],
+        )?,
         dataset(OTHER_CODE, &[json!({ "key": "-", "code": "" })])?,
         dataset(COMPLEX_EDGE, &[edge("-", "", [0.5; 4])])?,
         dataset(
@@ -261,6 +267,16 @@ pub fn empty() -> Result<Vec<Dataset>> {
     ])
 }
 
+/// What a request reads of an edition of these datasets.
+pub async fn reading(datasets: Vec<Dataset>) -> Result<Reading> {
+    let (shelf, bucket) = Shelf::open().await?;
+    shelf.close(&json!({})).await;
+    shelf.publish("first", datasets).await?;
+    let (keeper, serving) = Keeper::new(bucket, CLOSED_KEY.to_owned());
+    keeper.look().await;
+    serving.reading().context("no edition is open")
+}
+
 /// An object as S3 gives it: whole, or the range asked for.
 async fn object(State(shelf): State<Arc<Shelf>>, request: Request) -> Response {
     let key = request.uri().path().trim_start_matches("/bucket/");
@@ -276,6 +292,10 @@ async fn object(State(shelf): State<Arc<Shelf>>, request: Request) -> Response {
         .headers()
         .get(header::RANGE)
         .and_then(|range| range.to_str().ok());
+    if range.is_some() {
+        let late = shelf.late.load(Ordering::Relaxed);
+        tokio::time::sleep(Duration::from_millis(late)).await;
+    }
     match range.map(|range| part(range, &object)) {
         None => object.into_response(),
         Some(Ok(part)) => (StatusCode::PARTIAL_CONTENT, part).into_response(),
