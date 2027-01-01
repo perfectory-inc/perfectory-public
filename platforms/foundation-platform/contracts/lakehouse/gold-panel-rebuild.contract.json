@@ -20,6 +20,10 @@
         "range": "What a column can mean: the table keeps a value out of it as written, so it moves the lanes that are given the column, by its own place in the folder (code_versions._ranges), and not the one that writes the table.",
         "step": "The file of the step that sets a column beside another table: a lane that is given the column names the file itself, and the one that writes the table runs none of it."
       },
+      "properties": {
+        "title": "What a field of a document is called; an entry of a `properties` mapping (a section's `value`) says it, for the schema's readers.",
+        "x-unit": "The unit of a field's numbers, for the schema's readers."
+      },
       "fields": {
         "vworld-parcel-source-objects.json": {
           "new_edition_bounds.max_sido_set_difference": "How far a proposed edition's 시도 may differ before the proposal is refused: read by vworld_parcel_editions::check_not_partial, which no Gold producer reaches.",

@@ -2,6 +2,7 @@
 
     python3 code_versions.py --write <path>     every lane's version and parts as JSON (the release image bakes it)
     python3 code_versions.py --explain <lane>   one lane's parts: the files and declared versions its version digests
+                                                (<lane>/<section>: one section's, of a lane that makes a document's)
 
 Dagster's code_version is the version of the logic that makes an asset, not a hash of every source byte
 (https://docs.dagster.io/guides/build/assets/asset-versioning-and-caching). Every lane command is a subcommand of one
@@ -13,8 +14,9 @@ binary whose crate graph is the whole workspace, so a digest of that graph chang
   registry (kind_versions_build/kinds.rs: the KindBuild whose job is the build, its stage's module); a build the
   registry gives a dataset folder has that folder's dataset.yaml and SQL files for its entry, with the ranges its
   tables' folders give the columns it reads, and no Rust, as has a lane that loads folders from Bronze
-  (dataset_object_load.rs); another command resolves to the modules its dispatch arm in main.rs calls, and reaches the
-  arm of every other command it names (a step it starts as its child);
+  (dataset_object_load.rs) and one that makes the sections of a document (contract `sections`), each of them with a
+  version of its own (specs); another command resolves to the modules its dispatch arm in main.rs calls, and reaches
+  the arm of every other command it names (a step it starts as its child);
 - the declared CODE_VERSION of every module its entry reaches (`pub const CODE_VERSION: &str = "<n>";`): a shared
   module that can change rows (the legal-dong code change views, place-id rules, shared SQL) declares one and its
   author raises it, as a Gold's author declares its version; the SQL and data files such a module
@@ -60,6 +62,8 @@ KIND_REGISTRY_PARENT = ("kind_versions_build",)
 DATASETS = "datasets"
 DATASET_ENGINES = {split: ("crates/publisher/foundation-publisher-silver", (module,))
                    for split, module in (("whole", "dataset_whole"), ("object", "dataset_object"))}
+# The module that makes the sections of a document from their folders (contract `sections`), counted the same way.
+SECTION_ENGINE = ("crates/publisher/foundation-publisher-silver", ("dataset_stage", "section"))
 # The lanes that load dataset folders from Bronze: each its command and its folders.
 OBJECT_LANES = "services/foundation-outbox-publisher/src/dataset_object_load.rs"
 SPLIT = re.compile(r"^split: (\w+)$", re.M)
@@ -358,7 +362,11 @@ def _object_folders(platform: pathlib.Path) -> dict[str, list[str]]:
 
 
 def _folders(platform: pathlib.Path, lane: dict) -> list[str]:
-    """The paths under datasets/ of the folders `lane` builds its tables from; none for a lane built by a stage."""
+    """The paths under datasets/ of the folders `lane` builds its rows from; none for a lane built by a stage. Of a lane
+    that makes the sections of a document, every section's, or that of the one its entry names (specs)."""
+    if within := lane.get("sections"):
+        return [f"{within}/{name}" for name in ([lane["section"]] if "section" in lane else sorted(
+            path.parent.name for path in (platform / DATASETS / within).glob("*/dataset.yaml")))]
     built = _kind_folders(platform).get(lane.get("environment", {}).get(SELECTOR))
     return [built] if built else _object_folders(platform).get(lane.get("command"), [])
 
@@ -409,6 +417,8 @@ def _with_stages(platform: pathlib.Path, modules: set[tuple]) -> set[tuple]:
 def entry(platform: pathlib.Path, lane: dict) -> set[tuple]:
     """The modules a lane resolves to: the engines of its dataset folders, else its BUILD's stage in the build registry,
     else its commands' dispatch arms with the stage modules they name (_with_stages)."""
+    if "sections" in lane:
+        return {SECTION_ENGINE}
     build = lane.get("environment", {}).get(SELECTOR)
     if folders := _folders(platform, lane):
         return {DATASET_ENGINES[SPLIT.search(_read(platform, f"{DATASETS}/{folder}/dataset.yaml"))[1]]
@@ -520,7 +530,10 @@ def spec_key(lane: dict) -> str:
 def fixture_files(platform: pathlib.Path, lane: dict) -> list[str]:
     """The expected-row fixtures of `lane`'s entry modules (and their child modules): the outputs its rows are held to.
     The lanes built from dataset folders share one engine and the fixtures beside it, so of those a lane's are the files
-    named after its folders' tables."""
+    named after its folders' tables. A document's section keeps its own in its folder's test cases."""
+    if "sections" in lane:
+        return sorted(path.relative_to(platform).as_posix() for folder in _folders(platform, lane) if "section" in lane
+                      for path in (platform / DATASETS / folder).glob("tests/*/expect.jsonl"))
     files = set()
     for crate, path in entry(platform, lane):
         files |= _with_children(platform, crate, path)
@@ -546,7 +559,7 @@ def fixture_record(platform: pathlib.Path = PLATFORM_ROOT, of=None) -> dict:
     """{lane: {"fixtures": {fixture file: its digest}, "version": its Rust version}} for every lane with any, or for the
     lanes `of` alone: a change's base is read for the lanes that still stand."""
     record = {}
-    for name, lane in sorted(lanes(platform).items()):
+    for name, lane in sorted(specs(platform).items()):
         files = fixture_files(platform, lane) if of is None or name in of else []
         if files:
             record[name] = {"fixtures": {each: hashlib.sha256(_read(platform, each).encode()).hexdigest()
@@ -565,7 +578,7 @@ def fixture_verdicts(was: dict, now: dict, platform: pathlib.Path = PLATFORM_ROO
         held = was[name]["fixtures"]
         moved = any(held.get(each) != digest for each, digest in now[name]["fixtures"].items())
         if moved and was[name]["version"] == now[name]["version"]:
-            declared = sorted(parts(platform, lanes(platform)[name])["declared"])
+            declared = sorted(parts(platform, specs(platform)[name])["declared"])
             verdicts.append(f"{name}: its fixture outputs changed and its code version did not. Raise CODE_VERSION in "
                             f"the shared module whose change moved them (one of {', '.join(declared) or 'none yet'}), "
                             "or declare one in the module you changed")
@@ -601,12 +614,23 @@ def lanes(platform: pathlib.Path) -> dict:
     return json.loads(_read(platform, CONTRACT))["collect"]["lanes"]
 
 
+def specs(platform: pathlib.Path) -> dict:
+    """{name: its entry} of all that has a version: every contract lane and, as `<lane>/<section>`, each section of a
+    document a lane makes, an asset of its own (collect_lane.asset_code_version): the lane's entry naming it `section`."""
+    found = dict(lanes(platform))
+    for name, lane in lanes(platform).items():
+        for folder in _folders(platform, lane) if "sections" in lane else ():
+            section = pathlib.PurePosixPath(folder).name
+            found[f"{name}/{section}"] = {**lane, "section": section}
+    return found
+
+
 def computed(platform: pathlib.Path = PLATFORM_ROOT) -> dict:
-    """{"lanes": {lane: {"rust_version", **parts}}, "by_spec": {spec_key: rust_version}} for every contract lane."""
+    """{"lanes": {name: {"rust_version", **parts}}, "by_spec": {spec_key: rust_version}} for all of `specs`."""
+    every = specs(platform)
     found = {name: {"rust_version": rust_version(platform, lane), **parts(platform, lane)}
-             for name, lane in sorted(lanes(platform).items())}
-    return {"lanes": found,
-            "by_spec": {spec_key(lane): found[name]["rust_version"] for name, lane in lanes(platform).items()}}
+             for name, lane in sorted(every.items())}
+    return {"lanes": found, "by_spec": {spec_key(lane): found[name]["rust_version"] for name, lane in every.items()}}
 
 
 @functools.cache
@@ -630,7 +654,7 @@ def main(argv: list[str]) -> int:
         pathlib.Path(argv[1]).write_text(json.dumps(computed(), indent=1, sort_keys=True) + "\n", encoding="utf-8")
         return 0
     if len(argv) == 2 and argv[0] == "--explain":
-        lane = lanes(PLATFORM_ROOT).get(argv[1])
+        lane = specs(PLATFORM_ROOT).get(argv[1])
         if lane is None:
             print(f"code_versions: {argv[1]} is no lane of {CONTRACT}", file=sys.stderr)
             return 64
