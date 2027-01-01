@@ -122,6 +122,31 @@ pub struct Part {
     pub least: u64,
 }
 
+/// Why a run's rows are refused whose section too few places would have: the others of the run may be put without it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TooFew {
+    /// The section.
+    pub section: String,
+    /// The 시도 its rows are of.
+    pub sido: String,
+    /// How many places would have it.
+    pub places: u64,
+    /// The fewest that [may](Part::least).
+    pub least: u64,
+}
+
+impl std::fmt::Display for TooFew {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} of {} would be left to {} places, and {} are the fewest that may have it",
+            self.section, self.sido, self.places, self.least
+        )
+    }
+}
+
+impl std::error::Error for TooFew {}
+
 /// How a dataset is cut into files.
 #[derive(Clone, Copy, Debug)]
 pub struct Cut {
@@ -235,7 +260,7 @@ impl<S: Store> Writer<S> {
     /// # Errors
     ///
     /// A file is out of order, tells of a place twice, of one of another 시도 or of one that is not there; changes are
-    /// given for a section that was never given whole; fewer places would have one than its part [allows](Part::least);
+    /// given for a section that was never given whole; too few places would have one ([`TooFew`]);
     /// another run wrote the same section meanwhile, or put another edition in the place of this one; or the store fails.
     /// Then nothing changes for a reader.
     pub async fn documents(
@@ -897,17 +922,18 @@ impl Work {
     }
 
     /// Refuses what leaves a section to fewer places than its part allows.
-    fn holds(&self, written: &Written) -> anyhow::Result<()> {
+    fn holds(&self, written: &Written) -> Result<(), TooFew> {
         for part in &self.parts {
             let places = written.places.get(&part.section).copied();
             let places = places.unwrap_or_default();
-            ensure!(
-                places >= part.least,
-                "{} of {} would be left to {places} places, and {} are the fewest that may have it",
-                part.section,
-                self.region(),
-                part.least
-            );
+            if places < part.least {
+                return Err(TooFew {
+                    section: part.section.clone(),
+                    sido: self.region().to_owned(),
+                    places,
+                    least: part.least,
+                });
+            }
         }
         Ok(())
     }
