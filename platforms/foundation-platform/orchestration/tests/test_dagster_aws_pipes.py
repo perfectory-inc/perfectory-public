@@ -493,6 +493,7 @@ class InATaskOfItsOwn(unittest.TestCase):
         self.assertEqual(calls, [("judged", candidate), ("published", candidate)])
         event = instance.get_latest_materialization_event(module.table_key(self.TABLE))
         self.assertEqual(module.version_of(event), "101")
+        self.assertIn("perfectory-platform/task-size", instance.get_run_by_id(result.run_id).tags)
         self.assertIn({"name": "FOUNDATION_PLATFORM_LAKEHOUSE_CANDIDATE_BRANCHES", "value": candidate},
                       override["environment"])
 

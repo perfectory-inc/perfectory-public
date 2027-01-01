@@ -61,7 +61,7 @@ def lakehouse(queries, run):
     `lakehouse-query` with `arguments`: `--answers` names the file it answers in (answers_file.rs), read here alone.
     Its stdout and stderr are its log (its tracing, DuckDB's Metrics lines) and go to the step's log as they are
     (2026-12-16: five lanes' contract steps took a Metrics line for an answer). It fails only when a service it calls
-    did not answer (a query's error is in its answer), and the step's RetryPolicy runs it again."""
+    did not answer, which the step's RetryPolicy runs again, or its task is too small (a query's error is in its answer)."""
     if not queries:
         return []
     lines = [json.dumps({"table": table, "sql": sql, **({"snapshot_id": snapshot} if snapshot else {})})

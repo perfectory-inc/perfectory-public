@@ -1692,6 +1692,17 @@ def row_accounts(instance, tables, root):
 COUNTED = ("snapshot_id", "rules", "current_rule")
 
 
+def judged(context, job_id, *args, **asked):
+    """collect_lane.contract_checks of lane `job_id`, its failures told as its contract step's."""
+    try:
+        return collect_lane.contract_checks(job_id, *args, **asked)
+    except contract_judge.NotCounted as error:
+        # The query itself is wrong: asked again it answers the same.
+        raise collect_lane.deterministic_failure(context, f"{job_id} contract: {error}") from None
+    except collect_lane.RunFailed as error:
+        raise collect_lane.step_failure(context, job_id, "contract", error, load=False) from None
+
+
 def standing_verdicts(context, job_id, tables, parameters):
     """The contract checks of `tables` as readers read them, for a run of lane `job_id` that changed none: rows published
     by a run that never reached this step were judged by no one until the table changed again (2026-12-27). Only a verdict
@@ -1700,14 +1711,12 @@ def standing_verdicts(context, job_id, tables, parameters):
     so a WARN is always a finding, never "not run", and a standing failure fails one run, not each."""
     latest = latest_evaluations(context.instance)
     try:
-        found = collect_lane.contract_checks(job_id, tables, parameters, latest, settings={
+        found = judged(context, job_id, tables, parameters, latest, settings={
             **collect_lane.engine_log_environment(), collect_lane.REBUILD_BRANCHES_ENV: collect_lane.NO_TABLES})
     except collect_lane.NotReady as waiting:
         # The load said it already: this lane's catalog client is not there yet.
         context.log.info(f"{job_id}: its tables are not judged: {waiting}")
         return []
-    except contract_judge.NotCounted as error:
-        raise collect_lane.deterministic_failure(context, f"{job_id} contract: {error}") from None
     before = latest([(table, check) for table, check, *_ in found])
 
     def counted(metadata):
@@ -1786,22 +1795,16 @@ def contract_definitions(job_id, lane, platform, declaration):
             yield from in_selection([*standing_verdicts(context, job_id, tables, parameters), *said], context)
             return
         accounts = row_accounts(context.instance, tables, root)
-        try:
-            found = {(table, check): rest for table, check, *rest in collect_lane.contract_checks(
-                job_id, tables, parameters, latest_evaluations(context.instance), accounts=accounts.__getitem__,
-                candidates=candidates, accepted=collect_lane.accepted_rows(context.run.tags),
-                settings=settings)}
-        except contract_judge.NotCounted as error:
-            # The query itself is wrong: asked again it answers the same.
-            raise collect_lane.deterministic_failure(context, f"{job_id} contract: {error}") from None
-
-        judged = [(table, check, *found.get((table, check), (
+        found = {(table, check): rest for table, check, *rest in judged(
+            context, job_id, tables, parameters, latest_evaluations(context.instance), accounts=accounts.__getitem__,
+            candidates=candidates, accepted=collect_lane.accepted_rows(context.run.tags), settings=settings)}
+        verdicts = [(table, check, *found.get((table, check), (
             False, "ERROR", {"reason": "the catalog has no such table, though the load just materialized it"})))
             for table, check in pairs]
-        judged += [(*key, *rest) for key, rest in found.items() if key[1] == court_sale_days.CHECK]
+        verdicts += [(*key, *rest) for key, rest in found.items() if key[1] == court_sale_days.CHECK]
         if lane["command"] in findings.VALUE_COMMANDS:
-            judged.append(findings.values_read(tables[0], accounts, latest_evaluations(context.instance)))
-        failed = [(table, check, metadata) for table, check, passed, severity, metadata in judged
+            verdicts.append(findings.values_read(tables[0], accounts, latest_evaluations(context.instance)))
+        failed = [(table, check, metadata) for table, check, passed, severity, metadata in verdicts
                   if not passed and severity == "ERROR"]
         if failed:
             # A blocking check that refused fails the run; the same tables meet the same rule in a new run.
@@ -1824,7 +1827,7 @@ def contract_definitions(job_id, lane, platform, declaration):
         told = {alerts.REFUSED_CANDIDATE: MetadataValue.json(refusals)} if refusals else {}
         yield from in_selection([*(AssetCheckResult(
             asset_key=table_key(table), check_name=check, passed=passed, severity=AssetCheckSeverity(severity),
-            metadata={**metadata, **told}) for table, check, passed, severity, metadata in judged), *said], context,
+            metadata={**metadata, **told}) for table, check, passed, severity, metadata in verdicts), *said], context,
             unjudged="the contract step gave no verdict of it")
 
     return contract
