@@ -1355,6 +1355,22 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         code, _, _ = self.launch({"lane": "deals_sync", "close": sale, "reason": "asked"}, jobs=["deals_sync_job"])
         self.assertEqual(code, prod_check.REFUSED)
 
+    def test_a_person_looks_at_an_edition_takes_it_back_or_lets_it_go(self):
+        lane, jobs = "serving_edition_switch", ["serving_edition_switch_job"]
+        former = {"dataset": "parcel", "list": f"{'0' * 64}-20990101T000000Z"}
+        for word, thing, told in (("rehearse", True, None), ("let_go", True, None), ("back_to_edition", "7", "7"),
+                                  ("back_to_list", former, former)):
+            code, _, sent = self.launch({"lane": lane, "reason": "asked", word: thing}, jobs=jobs)
+            self.assertEqual(code, 0, word)
+            config = sent[-1]["variables"]["params"]["runConfigData"]["ops"][lane]["config"]
+            self.assertEqual(json.loads(config["request"]), {word: told})
+        for wrong in ({"rehearse": True, "let_go": True}, {"let_go": False}, {"back_to_edition": ""},
+                      {"back_to_list": "parcel"}):
+            code, _, sent = self.launch({"lane": lane, "reason": "asked"} | wrong, jobs=jobs)
+            self.assertEqual((code, sent), (prod_check.REFUSED, []), wrong)
+        code, _, _ = self.launch({"lane": "deals_sync", "rehearse": True, "reason": "asked"}, jobs=["deals_sync_job"])
+        self.assertEqual(code, prod_check.REFUSED)
+
     def test_an_entry_of_some_tables_asks_dagster_for_those_tables_alone(self):
         for lane, chosen in (("silver_refresh_hub_lane_family", [
                 {"path": ["iceberg", "silver", "building_register_closed_main"]},

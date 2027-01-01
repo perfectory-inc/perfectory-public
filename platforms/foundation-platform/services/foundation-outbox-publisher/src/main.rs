@@ -121,6 +121,7 @@ mod real_estate_broker_lookup_load;
 mod rt_molit_silver_load;
 mod scoring_pairs_export;
 mod served_handoff;
+mod serving_edition_lane;
 mod serving_inputs;
 mod shapefile_polygon_reader;
 mod tile_assets;
@@ -303,6 +304,8 @@ enum Command {
     SyncParcelPlaces,
     #[command(name = "sync-land-sections")]
     SyncLandSections,
+    #[command(name = "switch-serving-edition")]
+    SwitchServingEdition,
     #[command(name = "build-unit-official-price-versions")]
     BuildUnitOfficialPriceVersions,
     #[command(name = "export-legal-dong-steward-decisions")]
@@ -677,6 +680,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::InitSearchServing => Box::pin(search_serving_init::run()),
         Command::SyncParcelPlaces => Box::pin(parcel_places_sync::run()),
         Command::SyncLandSections => Box::pin(land_sections_sync::run()),
+        Command::SwitchServingEdition => Box::pin(serving_edition_lane::run()),
         Command::BuildUnitOfficialPriceVersions => {
             Box::pin(unit_official_price_versions_build::run())
         }
