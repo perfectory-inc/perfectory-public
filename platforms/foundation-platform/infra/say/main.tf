@@ -1,9 +1,9 @@
 # What a person says to production, once: a declared word (config/aws-platform.contract.json says.words) is one state
-# machine, which writes down who says what and why, runs the word's one task, and writes down how it ended. One machine a
+# machine, which writes down who says what and why, does the word's steps, and writes down how it ended. One machine a
 # word, because IAM tells machines apart and not what a machine is given: who may say a word is who may start its machine.
 #
-# It stands on Step Functions, S3 and ECS alone: a word is said while GitHub, Dagster or the database is down. This module
-# is the machine's text; infra/aws says.tf makes the machine, its role and its task.
+# It stands on Step Functions, S3 and what its steps call alone: a word is said while GitHub, Dagster or the database is
+# down. This module is the machine's text; infra/aws says.tf makes the machine, its role and what its steps call.
 
 variable "name" {
   description = "The word, a key of says.words."
@@ -11,7 +11,7 @@ variable "name" {
 }
 
 variable "word" {
-  description = "The word as the contract declares it: what it takes, each a pattern of the whole value, and how long its task may run."
+  description = "The word as the contract declares it: what it takes, each a pattern of the whole value, and how long a step of it may run."
   type        = object({ takes = map(string), minutes = number })
 }
 
@@ -20,13 +20,8 @@ variable "records" {
   type        = object({ bucket = string, prefix = string })
 }
 
-variable "task" {
-  description = "Step Functions' arguments of runTask.sync, whose command reads what the word takes."
-  type        = any
-}
-
-variable "retry" {
-  description = "How a start ECS refuses is asked again."
+variable "steps" {
+  description = "What the word does, in turn: {name, resource, arguments, retry, keep}. The arguments read what the word takes ($states.input) and what an earlier step answered, under the name it is kept by."
   type        = any
 }
 
@@ -42,6 +37,22 @@ locals {
   record = "'${var.records.prefix}' & $replace($states.context.Execution.StartTime, ':', '') & '-${var.name}-' & $states.context.Execution.Name"
   # Written once: the bucket takes no second object of a name (infra/aws-ci-root said.tf).
   put = { Bucket = var.records.bucket, ContentType = "application/json", IfNoneMatch = "*", ChecksumAlgorithm = "CRC32" }
+  # Whichever step fails is the end of the word, written down.
+  steps = { for index, step in var.steps : step.name => merge(
+    {
+      Type           = "Task"
+      Resource       = step.resource
+      Arguments      = step.arguments
+      TimeoutSeconds = var.word.minutes * 60
+      Retry          = step.retry
+      Catch          = [{ ErrorEquals = ["States.ALL"], Output = { done = false, error = "{% $states.errorOutput.Error %}", cause = "{% $exists($states.errorOutput.Cause) ? $substring($states.errorOutput.Cause, 0, 2000) : '' %}" }, Next = "WriteTheEnd" }]
+    },
+    { for key, answer in { Assign = { for name in compact([step.keep]) : name => "{% $states.result %}" } } : key => answer if length(answer) > 0 },
+    {
+      Next   = try(var.steps[index + 1].name, "WriteTheEnd")
+      Output = [{ done = true }, "{% $states.input %}"][index == length(var.steps) - 1 ? 0 : 1]
+    },
+  ) }
 }
 
 output "definition" {
@@ -50,7 +61,7 @@ output "definition" {
     Comment       = "${var.name}: said by a person, written down, done, and written down again."
     QueryLanguage = "JSONata"
     StartAt       = "OnlyWhatTheWordTakes"
-    States = {
+    States = merge(local.steps, {
       OnlyWhatTheWordTakes = {
         Type    = "Choice"
         Choices = [{ Condition = "{% ${join(" and ", local.asked)} %}", Next = "WriteItDown" }]
@@ -70,17 +81,7 @@ output "definition" {
           Body = { word = var.name, said = "{% $states.input %}", at = "{% $states.context.Execution.StartTime %}", execution = "{% $states.context.Execution.Id %}" }
         })
         Output = "{% $states.input %}"
-        Next   = "DoIt"
-      }
-      DoIt = {
-        Type           = "Task"
-        Resource       = "arn:aws:states:::ecs:runTask.sync"
-        Arguments      = var.task
-        TimeoutSeconds = var.word.minutes * 60
-        Retry          = var.retry
-        Catch          = [{ ErrorEquals = ["States.ALL"], Output = { done = false, error = "{% $states.errorOutput.Error %}", cause = "{% $exists($states.errorOutput.Cause) ? $substring($states.errorOutput.Cause, 0, 2000) : '' %}" }, Next = "WriteTheEnd" }]
-        Output         = { done = true }
-        Next           = "WriteTheEnd"
+        Next   = var.steps[0].name
       }
       WriteTheEnd = {
         Type     = "Task"
@@ -103,6 +104,6 @@ output "definition" {
         Error = "{% $states.input.error %}"
         Cause = "{% $states.input.cause %}"
       }
-    }
+    })
   }
 }

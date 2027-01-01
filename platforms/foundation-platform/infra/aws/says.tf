@@ -1,6 +1,6 @@
 # What a person says to production (contract says): each word's state machine, which infra/say writes, with the role that
-# starts the word's task and the task itself. Who may start a machine is in infra/aws-ci-root said.tf, with the records'
-# bucket. A new word is a line of says.words and its task here.
+# does its steps and the task, where the word has one. Who may start a machine is in infra/aws-ci-root said.tf, with the
+# records' bucket. A new word is a line of says.words and its task, or its steps, here.
 
 locals {
   says = local.contract.says
@@ -19,8 +19,68 @@ locals {
       container  = { Name = "sign-out", Command = "{% [$states.input.who] %}" }
     } : null
   } : word => task if task != null }
-  # The words that can be said: those whose task is there.
-  say_words = { for word, each in local.says.words : word => each if contains(keys(local.say_tasks), word) }
+  # close and open: one key of the front's store, which infra/cdn makes and no stack writes (contract closing). Its
+  # version is asked again each time, since a write names the one it changes. Its name finds it, so neither stack waits
+  # for the other's apply.
+  say_store  = jsondecode(file("${path.module}/../../config/cdn-front-door.contract.json")).closing.store
+  say_stores = "arn:aws:cloudfront::${local.contract.account.id}:key-value-store/"
+  say_closed = "{% '${local.say_stores}' & $store.KeyValueStore.Id %}"
+  say_keys = {
+    close = { name = "CloseIt", does = "putKey", may = "PutKey", key = {
+      Key   = "{% $states.input.what %}"
+      Value = "{% $string({'why': $states.input.told, 'until': $states.input.until}) %}"
+    } }
+    open = { name = "OpenIt", does = "deleteKey", may = "DeleteKey", key = { Key = "{% $states.input.what %}" } }
+  }
+  say_asked_again = [{ ErrorEquals = ["States.TaskFailed"], IntervalSeconds = 1, BackoffRate = 2, MaxAttempts = 3 }]
+  # A word's steps, as infra/say takes them.
+  say_steps = merge(
+    { for word, task in local.say_tasks : word => [{
+      name     = "DoIt"
+      resource = "arn:aws:states:::ecs:runTask.sync"
+      retry    = local.task_start_retry
+      keep     = null
+      # On demand: a word is said when something is wrong, and a reclaimed task would be half of it.
+      arguments = {
+        Cluster                  = aws_ecs_cluster.platform.arn
+        TaskDefinition           = task.definition
+        CapacityProviderStrategy = [for each in local.contract.ecs.long_run_capacity_provider_strategy : { CapacityProvider = each.capacityProvider, Weight = each.weight }]
+        NetworkConfiguration = {
+          AwsvpcConfiguration = {
+            Subnets        = local.egress_subnets
+            SecurityGroups = [data.aws_security_group.tasks.id]
+            AssignPublicIp = "DISABLED"
+          }
+        }
+        Overrides = { ContainerOverrides = [task.container] }
+      }
+    }] },
+    { for word, key in local.say_keys : word => [
+      {
+        name      = "FindTheStore"
+        resource  = "arn:aws:states:::aws-sdk:cloudfront:describeKeyValueStore"
+        arguments = { Name = local.say_store }
+        retry     = local.say_asked_again
+        keep      = "store"
+      },
+      {
+        name      = "AskItsVersion"
+        resource  = "arn:aws:states:::aws-sdk:cloudfrontkeyvaluestore:describeKeyValueStore"
+        arguments = { KvsARN = local.say_closed }
+        retry     = local.say_asked_again
+        keep      = "version"
+      },
+      {
+        name      = key.name
+        resource  = "arn:aws:states:::aws-sdk:cloudfrontkeyvaluestore:${key.does}"
+        arguments = merge(key.key, { KvsARN = local.say_closed, IfMatch = "{% $version.ETag %}" })
+        retry     = []
+        keep      = null
+      },
+    ] },
+  )
+  # The words that can be said: those whose steps are there.
+  say_words = { for word, each in local.says.words : word => each if contains(keys(local.say_steps), word) }
   say_logs = {
     logDriver = "awslogs"
     options = {
@@ -39,21 +99,7 @@ module "say" {
   name     = each.key
   word     = each.value
   records  = { bucket = local.says.bucket, prefix = local.says.prefix }
-  retry    = local.task_start_retry
-  # On demand: a word is said when something is wrong, and a reclaimed task would be half of it.
-  task = {
-    Cluster                  = aws_ecs_cluster.platform.arn
-    TaskDefinition           = local.say_tasks[each.key].definition
-    CapacityProviderStrategy = [for each in local.contract.ecs.long_run_capacity_provider_strategy : { CapacityProvider = each.capacityProvider, Weight = each.weight }]
-    NetworkConfiguration = {
-      AwsvpcConfiguration = {
-        Subnets        = local.egress_subnets
-        SecurityGroups = [data.aws_security_group.tasks.id]
-        AssignPublicIp = "DISABLED"
-      }
-    }
-    Overrides = { ContainerOverrides = [local.say_tasks[each.key].container] }
-  }
+  steps    = local.say_steps[each.key]
 }
 
 resource "aws_sfn_state_machine" "say" {
@@ -73,17 +119,22 @@ resource "aws_iam_role" "say_launcher" {
 }
 
 data "aws_iam_policy_document" "say_launcher" {
-  for_each = local.say_words
+  for_each                = local.say_words
+  source_policy_documents = [merge(data.aws_iam_policy_document.say_runs, data.aws_iam_policy_document.say_writes)[each.key].json]
   # Added to, never read or written over: the bucket takes a name once.
   statement {
     sid       = "WriteItDown"
     actions   = ["s3:PutObject"]
     resources = ["arn:aws:s3:::${local.says.bucket}/${local.says.prefix}*"]
   }
+}
+
+data "aws_iam_policy_document" "say_runs" {
+  for_each = local.say_tasks
   statement {
     sid       = "RunTheWordsTask"
     actions   = ["ecs:RunTask"]
-    resources = ["arn:aws:ecs:${local.contract.region}:${local.contract.account.id}:task-definition/${local.say_tasks[each.key].family}:*"]
+    resources = ["arn:aws:ecs:${local.contract.region}:${local.contract.account.id}:task-definition/${each.value.family}:*"]
     condition {
       test     = "ArnEquals"
       variable = "ecs:cluster"
@@ -98,7 +149,7 @@ data "aws_iam_policy_document" "say_launcher" {
   statement {
     sid       = "HandItItsRoles"
     actions   = ["iam:PassRole"]
-    resources = local.say_tasks[each.key].roles
+    resources = each.value.roles
     condition {
       test     = "StringEquals"
       variable = "iam:PassedToService"
@@ -109,6 +160,16 @@ data "aws_iam_policy_document" "say_launcher" {
     sid       = "HearThatItStopped"
     actions   = ["events:DescribeRule", "events:PutRule", "events:PutTargets"]
     resources = ["arn:aws:events:${local.contract.region}:${local.contract.account.id}:rule/StepFunctionsGetEventsForECSTaskRule"]
+  }
+}
+
+data "aws_iam_policy_document" "say_writes" {
+  for_each = local.say_keys
+  # CloudFront tells its stores apart by an id it gives one when it is made, not by name.
+  statement {
+    sid       = "WriteTheFrontsStore"
+    actions   = ["cloudfront:DescribeKeyValueStore", "cloudfront-keyvaluestore:DescribeKeyValueStore", "cloudfront-keyvaluestore:${each.value.may}"]
+    resources = ["${local.say_stores}*"]
   }
 }
 

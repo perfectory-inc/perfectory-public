@@ -106,18 +106,30 @@ class EveryoneIsSignedOut(unittest.TestCase):
 class TheWords(unittest.TestCase):
     SCRIPTS = {"back": service_back, "sign_out": sign_out}
 
-    def test_every_word_has_a_task_which_reads_what_the_word_takes(self) -> None:
+    KEYS = {"close", "open"}
+
+    def test_every_word_has_a_task_or_a_key_which_reads_what_the_word_takes(self) -> None:
         words = aws_stack.contract()["says"]["words"]
         stack = aws_stack.stack(aws_stack.STACK)
         tasks = stack["locals"]["say_tasks"]
-        self.assertEqual(set(re.findall(r"^\s*(\w+) = (?:local\.identity_runs \? )?\{$", tasks, re.M)), set(words))
+        self.assertEqual(set(re.findall(r"^\s*(\w+) = (?:local\.identity_runs \? )?\{$", tasks, re.M)), set(self.SCRIPTS))
         for word, script in self.SCRIPTS.items():
             with self.subTest(word=word):
                 task = stack["resource"]["aws_ecs_task_definition"][f"say_{word}"]["container_definitions"]
                 self.assertIn(f'["python", "orchestration/foundation_dagster/{pathlib.Path(script.__file__).name}"]', task)
                 [taken] = words[word]["takes"]
                 self.assertIn(f"[$states.input.{taken}]", tasks)
-        self.assertEqual(set(self.SCRIPTS), set(words))
+        self.assertEqual(set(self.SCRIPTS) | self.KEYS, set(words))
+
+    def test_the_words_that_close_and_open_write_what_they_take_and_their_own_key_alone(self) -> None:
+        words = aws_stack.contract()["says"]["words"]
+        keys = aws_stack.stack(aws_stack.STACK)["locals"]["say_keys"]
+        written = {word: set(re.findall(r"\$states\.input\.(\w+)", str(key["key"]))) for word, key in keys.items()}
+        self.assertEqual(written, {word: set(words[word]["takes"]) for word in self.KEYS})
+        self.assertEqual(words["close"]["takes"]["what"], words["open"]["takes"]["what"], "what is closed can be opened")
+        role = aws_stack.statements("data.aws_iam_policy_document.say_writes", aws_stack.STACK)["WriteTheFrontsStore"]
+        self.assertEqual(role["actions"], ["cloudfront:DescribeKeyValueStore", "cloudfront-keyvaluestore:DescribeKeyValueStore",
+                                           "cloudfront-keyvaluestore:${each.value.may}"])
 
     def test_who_may_be_signed_out_is_who_the_script_knows(self) -> None:
         self.assertEqual(aws_stack.contract()["says"]["words"]["sign_out"]["takes"]["who"].split("|"), list(sign_out.ORGANIZATIONS))

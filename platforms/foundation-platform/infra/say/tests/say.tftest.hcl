@@ -3,8 +3,10 @@ variables {
   name    = "synthetic"
   word    = { takes = { to = "[0-9a-f]{10,40}" }, minutes = 15 }
   records = { bucket = "records", prefix = "said/" }
-  task    = { TaskDefinition = "family" }
-  retry   = [{ ErrorEquals = ["ECS.AmazonECSException"] }]
+  steps = [
+    { name = "Look", resource = "arn:aws:states:::aws-sdk:synthetic:look", arguments = { Name = "a" }, retry = [{ ErrorEquals = ["States.TaskFailed"] }], keep = "seen" },
+    { name = "DoIt", resource = "arn:aws:states:::ecs:runTask.sync", arguments = { TaskDefinition = "family" }, retry = [], keep = null },
+  ]
 }
 
 run "a_word" {
@@ -22,14 +24,15 @@ run "a_word" {
     error_message = "The machine starts on what the word does not take, or without who and why."
   }
 
-  # Refused, or written down, done and written down: no way past a record, whatever becomes of the task.
+  # Refused, or written down, done and written down: no way past a record, whatever becomes of its steps.
   assert {
     condition = output.definition.StartAt == "OnlyWhatTheWordTakes" && jsonencode({ for name, state in output.definition.States : name => compact(concat(
       [try(state.Next, ""), try(state.Default, "")], [for way in concat(try(state.Choices, []), try(state.Catch, [])) : way.Next],
       )) }) == jsonencode({
       OnlyWhatTheWordTakes = ["NotThisWord", "WriteItDown"]
       NotThisWord          = []
-      WriteItDown          = ["DoIt"]
+      WriteItDown          = ["Look"]
+      Look                 = ["DoIt", "WriteTheEnd"]
       DoIt                 = ["WriteTheEnd", "WriteTheEnd"]
       WriteTheEnd          = ["WasItDone"]
       WasItDone            = ["NotDone", "Done"]
@@ -47,10 +50,12 @@ run "a_word" {
   }
 
   assert {
-    condition = jsonencode([
-      output.definition.States.DoIt.Resource, output.definition.States.DoIt.TimeoutSeconds, output.definition.States.DoIt.Arguments.TaskDefinition,
-      output.definition.States.DoIt.Catch[0].ErrorEquals,
-    ]) == jsonencode(["arn:aws:states:::ecs:runTask.sync", 900, "family", ["States.ALL"]])
-    error_message = "The word's task is another, runs without a limit, or fails unwritten."
+    condition = jsonencode([for step in [output.definition.States.Look, output.definition.States.DoIt] : [
+      step.Resource, step.Arguments, step.TimeoutSeconds, step.Catch[0].ErrorEquals, try(step.Assign, null), step.Output,
+      ]]) == jsonencode([
+      ["arn:aws:states:::aws-sdk:synthetic:look", { Name = "a" }, 900, ["States.ALL"], { seen = "{% $states.result %}" }, "{% $states.input %}"],
+      ["arn:aws:states:::ecs:runTask.sync", { TaskDefinition = "family" }, 900, ["States.ALL"], null, { done = true }],
+    ])
+    error_message = "A step of the word is another, runs without a limit, fails unwritten, or says it is done before the last."
   }
 }

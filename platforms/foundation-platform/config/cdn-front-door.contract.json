@@ -12,6 +12,10 @@
     "read_timeout_seconds": 30,
     "reason": "60 s is CloudFront's largest keep-alive without a quota request: the regional edge cache reuses one TLS connection to the Cloudflare edge instead of a handshake per miss. 30 s is CloudFront's default read timeout and above every Worker's answer (the by-PNU latency gate bounds them in seconds)."
   },
+  "closing": {
+    "store": "perfectory-closed",
+    "reason": "What is closed without a deployment is a key of this store of the front's, {why, until}, which the words close and open alone write (aws-platform.contract.json says.words, infra/aws says.tf). No stack says what is closed, so a deployment opens nothing."
+  },
   "cache": {
     "min_ttl_seconds": 0,
     "default_ttl_seconds": 0,
