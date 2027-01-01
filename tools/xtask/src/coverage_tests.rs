@@ -72,9 +72,9 @@ fn a_test_that_names_its_lane_is_that_lanes_target_and_a_backend_free_one_is_non
                 "apps/area/crate/tests/smoke.rs",
                 "#[ignore = \"live:r2\"]\nfn b() {}\n",
             ),
-            ("platforms/area/crate/tests/service/main.rs", "mod lists;\n"),
+            ("apps/area/crate/tests/service/main.rs", "mod lists;\n"),
             (
-                "platforms/area/crate/tests/service/lists.rs",
+                "apps/area/crate/tests/service/lists.rs",
                 "#[ignore = \"live:postgres: needs a database\"]\nfn d() {}\n",
             ),
             (
@@ -172,8 +172,8 @@ fn a_live_test_outside_every_target_is_refused() {
         "outside",
         &[
             MANIFEST,
-            ("platforms/area/crate/tests/shared/part.rs", live),
-            ("platforms/area/crate/examples/shown.rs", live),
+            ("apps/area/crate/tests/shared/part.rs", live),
+            ("apps/area/crate/examples/shown.rs", live),
         ],
     );
     let (targets, found) = discover(&root, &IGNORED);

@@ -69,10 +69,7 @@ describe("신청", () => {
 });
 
 it("서류를 낼 때 확인하는 글은 계약의 글과 같아요", () => {
-  const contract = readFileSync(
-    "../../../generated/openapi/member.v1.json",
-    "utf8",
-  );
+  const contract = readFileSync("../../../generated/openapi/member.v1.json", "utf8");
   const said = JSON.stringify(`\`${PAPER_STATEMENT}\`: "${messages.organization.paper.statement}"`);
   expect(contract).toContain(said.slice(1, -1));
 });

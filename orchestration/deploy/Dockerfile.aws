@@ -34,6 +34,7 @@ COPY apps/foundation-data-api /platform/apps/foundation-data-api
 COPY apps/foundation-listing-api /platform/apps/foundation-listing-api
 COPY apps/foundation-member-api /platform/apps/foundation-member-api
 COPY apps/foundation-pipeline /platform/apps/foundation-pipeline
+COPY apps/edge/foundation-by-pnu-gateway/src /platform/apps/edge/foundation-by-pnu-gateway/src
 COPY contracts /platform/contracts
 COPY datasets /platform/datasets
 COPY config /platform/config

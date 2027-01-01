@@ -74,13 +74,14 @@ fn in_area(area: &Area, path: &str) -> String {
     }
 }
 
-/// The files of an area, without those of an area inside it: the root area holds every other one.
+/// The files of an area, without those of an area inside it: the root area holds every other one, and the tools.
 fn area_files(root: &Path, area: &Area) -> Vec<PathBuf> {
     let inside = in_area(area, "");
     let nested: Vec<PathBuf> = AREAS
         .iter()
         .filter(|other| other.dir != area.dir && other.dir.starts_with(&inside))
         .map(|other| root.join(other.dir))
+        .chain((area.dir == ".").then(|| root.join("tools")))
         .collect();
     let mut files = files_under(&root.join(area.dir));
     files.retain(|file| !nested.iter().any(|dir| file.starts_with(dir)));

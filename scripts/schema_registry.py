@@ -48,6 +48,9 @@ from typing import Any
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "orchestration" / "redaction"))
 from redact import redact  # noqa: E402
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "catalog"))
+from declared_definitions import at_root  # noqa: E402
+
 PLATFORM = pathlib.Path(__file__).resolve().parents[1]
 REGISTRY = pathlib.Path("contracts/schema-registry")
 COMPATIBILITY_MODES = ("FULL_TRANSITIVE",)
@@ -347,7 +350,7 @@ def evolved_since(platform: pathlib.Path, base: str) -> list[str]:
     merge_base = subprocess.run(["git", "-C", str(platform), "merge-base", base, "HEAD"], capture_output=True, text=True, check=False)
     if merge_base.returncode != 0:
         return [f"cannot find the merge base of {base} and HEAD"]
-    at = merge_base.stdout.strip()
+    at = at_root(platform, merge_base.stdout.strip())
 
     def show(path: pathlib.Path) -> str | None:
         shown = subprocess.run(["git", "-C", str(platform), "show", f"{at}:{path.as_posix()}"],
