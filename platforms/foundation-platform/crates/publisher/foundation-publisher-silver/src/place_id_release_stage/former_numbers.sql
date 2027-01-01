@@ -9,6 +9,7 @@
 -- and the registered number its links lead to. A number two links claim, or that leads to two, leads nowhere: a
 -- merge or a split is no 1:1 record. A number the ledger holds after that day is another lot's now, given again:
 -- its rows are not this place's.
+-- Of two records of one day the method is the one last by name: days are written in one width, so the two sort as one text.
 CREATE OR REPLACE TEMP TABLE former_links AS
 WITH official AS (
   SELECT predecessor_pnu AS old, successor_pnu AS new, evidence_kind AS method,
@@ -17,7 +18,7 @@ WITH official AS (
   WHERE grade = 'official' AND nullif(predecessor_pnu, '') IS NOT NULL AND nullif(successor_pnu, '') IS NOT NULL
     AND relation IN ('code_change', 'registration_conversion', 'jibun_change', 'parcel_number_change')
 ), one_new AS (
-  SELECT old, any_value(new) AS new, arg_max(method, day) AS method, max(day) AS day
+  SELECT old, any_value(new) AS new, arg_max(method, day || method) AS method, max(day) AS day
   FROM official GROUP BY old HAVING count(DISTINCT new) = 1
 )
 SELECT * FROM one_new
@@ -70,7 +71,7 @@ WITH RECURSIVE walked AS (
   SELECT r.current_code || substr(f.old, 11, 9), f.day, f.method, f.reached
   FROM found f JOIN place_remap r ON substr(f.old, 1, 10) = r.old_code
 )
-SELECT code AS pnu, max(day) AS day, arg_max(method, day) AS method, any_value(reached) AS held, code AS now FROM named
+SELECT code AS pnu, max(day) AS day, arg_max(method, day || method) AS method, any_value(reached) AS held, code AS now FROM named
 WHERE code NOT IN (SELECT pnu FROM former_held)
 GROUP BY code HAVING count(DISTINCT reached) = 1;
 

@@ -675,6 +675,28 @@ fn methods(connection: &Connection) -> anyhow::Result<BTreeMap<(String, String),
 }
 
 #[test]
+fn two_records_of_one_day_give_one_method_in_either_order() -> anyhow::Result<()> {
+    let (old, new) = ("9999910600100080000", "9999910200100070000");
+    let of_day = ["jibun_change", "registration_conversion"];
+    for records in [of_day, [of_day[1], of_day[0]]] {
+        let connection = connection(ROWS, PAIRS)?;
+        for record in records {
+            connection.execute_batch(&format!(
+                "INSERT INTO silver_parcel_lineage VALUES ('{old}', '{new}', '{record}', 'official', '{record}', \
+                   '1998-05-01', 'before', 'after', 'run');"
+            ))?;
+        }
+        release_of(&connection)?;
+        assert_eq!(
+            methods(&connection)?[&("a".to_owned(), old.to_owned())].as_deref(),
+            Some("registration_conversion"),
+            "{records:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn a_carried_line_names_the_code_change_and_the_id_holds_its_official_code() -> anyhow::Result<()> {
     let connection = connection(ROWS, PAIRS)?;
     let (registry, _) = release_of(&connection)?;
