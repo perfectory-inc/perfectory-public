@@ -7895,7 +7895,7 @@
           "pnu",
           "mgm_bldrgst_pk"
         ],
-        "title": "건축물대장 표제부",
+        "title": "건물 표제부",
         "versions": {
           "latest": {
             "newest_first": [
@@ -9386,7 +9386,7 @@
           "pnu",
           "valid_from_utc"
         ],
-        "title": "연속지적도 필지 경계",
+        "title": "필지 경계",
         "versions": {
           "edition": {
             "column": "source_snapshot_id",

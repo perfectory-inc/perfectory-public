@@ -3,7 +3,7 @@
 apiVersion: "v3.1.0"
 kind: "DataContract"
 id: "silver.parcel_boundary"
-name: "연속지적도 필지 경계"
+name: "필지 경계"
 version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
