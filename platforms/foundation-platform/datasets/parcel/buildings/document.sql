@@ -181,12 +181,18 @@ site_words AS (
 sites AS (
   SELECT
     place_id,
+    stated_floor_area(
+      any_value(floor_area_m2 ORDER BY turn),
+      any_value(building_area_m2 ORDER BY turn),
+      max(floor_count)
+    ) AS stated_area_m2,
     {
-      'floor_area_m2': stated_floor_area(
-        any_value(floor_area_m2 ORDER BY turn),
-        any_value(building_area_m2 ORDER BY turn),
-        max(floor_count)
-      ),
+      'floor_area_m2': stated_area_m2,
+      'floor_area_source': CASE
+        WHEN stated_area_m2 IS NULL THEN NULL
+        WHEN count(floor_area_m2) FILTER (WHERE turn = 1) > 0 THEN 'site_register'
+        ELSE 'main_buildings'
+      END,
       'parking_count': first(parking_count ORDER BY turn),
       'building_coverage_ratio': first(building_coverage_ratio ORDER BY turn),
       'floor_area_ratio': first(floor_area_ratio ORDER BY turn)

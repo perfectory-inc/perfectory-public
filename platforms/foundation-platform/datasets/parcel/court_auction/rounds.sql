@@ -331,6 +331,7 @@ SELECT
     'sale_date': sale_date,
     'sale_time_raw': sale_time_raw,
     'sale_place': sale_place,
+    'sale_decision_date': sale_decision_date,
     'building_name': building_name,
     'print_address_raw': print_address_raw,
     'appraisal_amount_krw': nullif(appraisal_amount_krw, 0),
