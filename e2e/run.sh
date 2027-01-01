@@ -138,6 +138,8 @@ once zitadel-init
 once zitadel-setup
 sudo chmod -R a+r "$RUN/tokens"
 LOGIN_TOKEN="$(tr -d '\n' <"$RUN/tokens/login")"; export LOGIN_TOKEN
+# One first: it makes its cache's tables when it starts, and of two that make them at once one stops.
+compose up --detach --wait --scale zitadel=1 zitadel
 compose up --detach --wait zitadel
 config="$identity/config"
 export TF_VAR_zitadel_host=zitadel TF_VAR_zitadel_port=8080 TF_VAR_issuer_host="$ISSUER_HOST" \
