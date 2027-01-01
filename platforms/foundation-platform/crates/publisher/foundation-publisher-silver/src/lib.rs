@@ -127,6 +127,7 @@ pub mod place_follow;
 pub mod place_id_join;
 /// The place-id release's registry and bridge.
 pub mod place_id_release_stage;
+pub mod place_number_rule;
 /// What a whole-table lane gives the shared versions build (revision 2026-11-26).
 pub mod whole_table_stage;
 
