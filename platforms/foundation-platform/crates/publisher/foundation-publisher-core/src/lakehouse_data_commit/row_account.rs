@@ -20,12 +20,12 @@
 //! It also says what those rows held: per column a number or a day is read into, how many cells the source
 //! wrote in and how many of them gave no value ([`Cells`], held to the column's own past by the lane's
 //! `values_read` check, `findings.py`), and per group the newest day they are as of, which the commit keeps on the
-//! table ([`AS_OF_PROPERTY`]).
+//! table ([`AS_OF`]).
 //!
 //! [`DataAppend`]: super::DataAppend
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 
 use anyhow::ensure;
@@ -44,9 +44,9 @@ fn sido_column(contract: &LakehouseTableContract) -> Option<&'static str> {
 pub const ROW_ACCOUNT: &str = "row_account";
 /// Where an account, and a converter's summary, says its [`Cells`].
 pub const UNREAD_VALUES: &str = "unread_values";
-/// The table property of the newest day a group's rows are as of, `YYYY-MM` or `YYYY-MM-DD`: this and the
-/// group. A document reads it to say what day it is as of.
-pub const AS_OF_PROPERTY: &str = "foundation.as-of.";
+/// The snapshot summary field of the newest day the rows a commit read are as of, a JSON object of each group's
+/// `YYYY-MM` or `YYYY-MM-DD`. The table's release mark gathers it (`table_release`), and a reader asks the mark.
+pub const AS_OF: &str = "foundation.as-of";
 /// The group of a table that has no code column (`table_health.WHOLE`).
 pub const WHOLE: &str = "all";
 /// The group of a row whose code is empty (`table_health.NONE`).
@@ -258,15 +258,12 @@ impl RowAccount {
         self
     }
 
-    /// The days newer than the ones `held`, the table's properties, as properties: an older release loaded
-    /// late takes nothing back. The rows with no code to read a group from have no reader.
-    pub(super) fn newer_days(&self, held: &HashMap<String, String>) -> Vec<(String, String)> {
-        self.as_of
-            .iter()
-            .filter(|(group, _)| *group != NONE)
-            .map(|(group, day)| (format!("{AS_OF_PROPERTY}{group}"), day.clone()))
-            .filter(|(property, day)| held.get(property).is_none_or(|held| held < day))
-            .collect()
+    /// [`AS_OF`] and its value; none of an account that says no day. The rows with no code to read a group from have
+    /// no reader.
+    pub(super) fn days(&self) -> Option<(String, String)> {
+        let days = self.as_of.iter().filter(|(group, _)| *group != NONE);
+        let days: BTreeMap<&String, &String> = days.collect();
+        (!days.is_empty()).then(|| (AS_OF.to_owned(), json!(days).to_string()))
     }
 
     /// Reads `counts` ({group: rows}) as read.
@@ -473,7 +470,7 @@ mod tests {
     }
 
     #[test]
-    fn a_run_s_cells_are_summed_and_only_a_newer_day_reaches_the_table() {
+    fn a_run_s_cells_are_summed_and_its_newest_days_are_said() {
         let area =
             |written, unread| BTreeMap::from([("area_m2".to_owned(), Cells { written, unread })]);
         let mut first = RowAccount::changing(Unit::Rows, Some("pnu"));
@@ -494,13 +491,8 @@ mod tests {
             said["as_of"],
             json!({"98": "2025-12", "99": "2025-12", "none": "2025-12"})
         );
-        let held = HashMap::from([
-            (format!("{AS_OF_PROPERTY}98"), "2026-01".to_owned()),
-            (format!("{AS_OF_PROPERTY}99"), "2025-11".to_owned()),
-        ]);
-        assert_eq!(
-            first.newer_days(&held),
-            [(format!("{AS_OF_PROPERTY}99"), "2025-12".to_owned())]
-        );
+        let days = r#"{"98":"2025-12","99":"2025-12"}"#;
+        assert_eq!(first.days(), Some((AS_OF.to_owned(), days.to_owned())));
+        assert_eq!(RowAccount::changing(Unit::Rows, None).days(), None);
     }
 }

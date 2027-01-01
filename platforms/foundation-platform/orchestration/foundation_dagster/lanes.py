@@ -1599,6 +1599,29 @@ def load_summary(event):
     return entry.value if entry is not None else None
 
 
+def finished(instance, tables, root):
+    """{table: the code version} of each of `tables` whose every row was last judged under one: by its newest load, which
+    may stand on a candidate of the run group `root`, or by the newest of each 시도 of one cut into them (alerts.settled
+    passes over a load that left its rows unread under its version). None of a table a part of which was not."""
+    def version(key, sido):
+        ours = [record for record in sido_partitions.materializations(instance, key, sido, 1).records
+                if changed_in(record.event_log_entry, root) and alerts.settles(record, sido, candidate=True)]
+        record = ours[0] if ours else alerts.settled(instance, key, sido)
+        if record is None:
+            return None
+        under = (record.asset_materialization.metadata or {}).get(EFFECTIVE)
+        provenance = extract_data_provenance_from_entry(record.event_log_entry)
+        return under.value if under is not None else provenance.code_version if provenance is not None else None
+
+    found = {}
+    for table in tables:
+        key = table_key(table)
+        versions = {version(key, sido) for sido in sorted(instance.get_materialized_partitions(key)) or [None]}
+        if len(versions) == 1 and None not in versions:
+            found[table] = versions.pop()
+    return found
+
+
 def approved_first_build(events):
     """The first_build_environment the loads of materializations `events` ran under (candidate_facts)."""
     held = [event.asset_materialization.metadata or {} for event in events]
@@ -1765,9 +1788,10 @@ def contract_definitions(job_id, lane, platform, declaration):
         candidates = collect_lane.candidate_setting(job_id, root, declaration)
         settings = {**approved_first_build(loads.values()), **collect_lane.engine_log_environment()}
 
-        def settled(passed):
+        def settled(passed, refused=False):
+            under = {} if refused else finished(context.instance, tables, root)
             try:
-                records = collect_lane.settle_candidates(job_id, candidates, passed, parameters, settings)
+                records = collect_lane.settle_candidates(job_id, candidates, passed, parameters, settings, under)
             except collect_lane.RunFailed as error:
                 # Asked again it goes on from where it was cut off (retried in the run), unless it refused.
                 raise collect_lane.step_failure(context, job_id, "publish", error, load=False) from None
@@ -1809,7 +1833,7 @@ def contract_definitions(job_id, lane, platform, declaration):
                               f"rebuild stays on its branch): {'; '.join(refusals)}")
         # Every table's rows become what readers read together, or none's do.
         try:
-            settled(passed=not refusals)
+            settled(passed=not refusals, refused=bool(refusals))
         except Failure as error:
             if not refusals:
                 raise

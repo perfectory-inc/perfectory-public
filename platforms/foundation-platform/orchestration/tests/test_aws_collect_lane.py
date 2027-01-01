@@ -1190,7 +1190,7 @@ class ADeclaredRebuild(unittest.TestCase):
         seen = []
 
         def run(argv, **kwargs):
-            seen.append((argv[1], kwargs["env"][collect_lane.CANDIDATE_BRANCHES_ENV], kwargs.get("timeout"),
+            seen.append((*argv[1:], kwargs["env"][collect_lane.CANDIDATE_BRANCHES_ENV], kwargs.get("timeout"),
                          kwargs["env"].get(collect_lane.DISK_MAX_ENV), kwargs["env"].get("APPROVED")))
             return types.SimpleNamespace(returncode=0, stdout='a log line\n{"published": {"table": "silver.x", "head": 7}}\n',
                                          stderr="")
@@ -1198,21 +1198,22 @@ class ADeclaredRebuild(unittest.TestCase):
         def refused(_argv, **_kwargs):
             return types.SimpleNamespace(returncode=1, stdout="", stderr="main moved")
 
-        def settle(candidates, passed, run):
-            return collect_lane.settle_candidates("writer", candidates, passed, None, {"APPROVED": "ok"}, program="publisher",
-                                                  run=run)
+        def settle(candidates, passed, run, finished=None):
+            return collect_lane.settle_candidates("writer", candidates, passed, None, {"APPROVED": "ok"}, finished,
+                                                  program="publisher", run=run)
 
         with mock.patch.object(collect_lane, "lakekeeper_declaration", return_value=self.DECLARATION), \
                 mock.patch.object(collect_lane, "disk_environment", return_value={collect_lane.DISK_MAX_ENV: "8"}), \
                 mock.patch.object(collect_lane, "catalog_client", return_value={}):
             self.assertEqual(settle("silver.x=candidate-r", True, run), [{"published": {"table": "silver.x", "head": 7}}])
-            settle("silver.x=candidate-r", False, run)
+            settle("silver.x=candidate-r", False, run, {"silver.y": "b", "silver.x": "a"})
             self.assertEqual(settle(collect_lane.NO_TABLES, True, refused), [], "no table to settle")
             with self.assertRaisesRegex(collect_lane.RunFailed, "main moved"):
                 settle("silver.x=candidate-r", True, refused)
         # Both bring the current tables along, a first build as long as the run may take.
         self.assertEqual(seen, [("lakehouse-candidate-publish", "silver.x=candidate-r", None, "8", "ok"),
-                                ("lakehouse-candidate-discard", "silver.x=candidate-r", None, "8", "ok")])
+                                ("lakehouse-candidate-discard", "--finished=silver.x=a", "--finished=silver.y=b",
+                                 "silver.x=candidate-r", None, "8", "ok")])
 
     def test_its_id_gives_the_table_s_asset_a_new_code_version(self):
         lane = collect_lane.contract()["collect"]["lanes"]["gold_parcel_marker_versions_build"]

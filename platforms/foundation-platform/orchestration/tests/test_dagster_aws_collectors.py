@@ -340,7 +340,7 @@ def ran_through_its_contract(job_id, collect, verdict=passes, instance=None, set
                          if region or check != contract_rules.REGION_CODES_PAIRED), *beside]
         return list(reported)
 
-    def settles(_job_id, candidates, passed, _parameters, settings):
+    def settles(_job_id, candidates, passed, _parameters, settings, _finished):
         if module.FIRST_BUILD_ENV in settings:
             calls.append(("first build", settings[module.FIRST_BUILD_ENV]))
         calls.append(("published" if passed else "discarded", candidates))

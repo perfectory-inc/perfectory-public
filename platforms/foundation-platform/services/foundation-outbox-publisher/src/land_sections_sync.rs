@@ -19,7 +19,7 @@ use anyhow::{ensure, Context as _};
 use chrono::Utc;
 use foundation_publisher_core::{
     code_change, lakehouse_catalog,
-    lakehouse_data_commit::row_account::{AS_OF_PROPERTY, WHOLE},
+    lakehouse_data_commit::row_account::WHOLE,
     pipes,
     serving_store::{edition_of, ServingStore},
 };
@@ -213,8 +213,8 @@ async fn days(
     let mut days = BTreeMap::new();
     for table in tables {
         let named = lakehouse_catalog::contract_table(table)?;
-        let said = catalog.load_properties_under(named, AS_OF_PROPERTY).await?;
-        days.insert(table.clone(), said.unwrap_or_default());
+        let built = catalog.load_built(named).await?.unwrap_or_default();
+        days.insert(table.clone(), built.as_of);
     }
     Ok(days)
 }

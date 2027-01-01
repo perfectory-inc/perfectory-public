@@ -10,22 +10,46 @@
 //! client is the lane's. stdout: one JSON line a table, `{"published": {...}}` or `{"discarded": "<table>"}`, and one a set,
 //! `table_release::Settled`.
 
+use anyhow::Context as _;
 use foundation_publisher_core::{
-    lakehouse_catalog::catalog_from_env, lakehouse_data_commit::LakehouseDataCommitter,
-    table_release,
+    code_change, lakehouse_catalog::catalog_from_env,
+    lakehouse_data_commit::LakehouseDataCommitter, table_release,
 };
 
 use crate::lakehouse_rebuild_publish;
 
-pub(crate) async fn publish() -> anyhow::Result<()> {
+/// What the run's loads say of its tables beside their rows.
+#[derive(Clone, Debug, Default, Eq, PartialEq, clap::Args)]
+pub(crate) struct Judged {
+    /// A table whose every row a finished load judged under a code version: `<table>=<code version>`.
+    #[arg(long = "finished", value_parser = finished)]
+    finished: Vec<(String, String)>,
+}
+
+fn finished(text: &str) -> anyhow::Result<(String, String)> {
+    let (table, version) = text
+        .split_once('=')
+        .context("no table with its code version")?;
+    Ok((table.to_owned(), code_change::code_version(version)?))
+}
+
+pub(crate) async fn publish(judged: Judged) -> anyhow::Result<()> {
     let catalog = catalog_from_env().await?;
     lakehouse_rebuild_publish::publish(&catalog).await?;
     let committer = LakehouseDataCommitter::from_env().await?;
-    table_release::publish(&catalog, |table| committer.follow_current_of(table)).await
+    let finished = judged.finished.into_iter().collect();
+    table_release::publish(&catalog, &finished, |table| {
+        committer.follow_current_of(table)
+    })
+    .await
 }
 
-pub(crate) async fn discard() -> anyhow::Result<()> {
+pub(crate) async fn discard(judged: Judged) -> anyhow::Result<()> {
     let catalog = catalog_from_env().await?;
     let committer = LakehouseDataCommitter::from_env().await?;
-    table_release::discard(&catalog, |table| committer.follow_current_of(table)).await
+    let finished = judged.finished.into_iter().collect();
+    table_release::discard(&catalog, &finished, |table| {
+        committer.follow_current_of(table)
+    })
+    .await
 }

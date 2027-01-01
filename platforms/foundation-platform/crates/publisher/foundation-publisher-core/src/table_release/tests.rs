@@ -86,8 +86,13 @@ async fn write(lake: &Lake, run: &str, tables: &[Contract]) -> anyhow::Result<()
 
 /// The publish command of run `run`.
 async fn published(lake: &Lake, run: &str) -> anyhow::Result<()> {
+    published_under(lake, run, &Finished::new()).await
+}
+
+/// [`published`], of a run that `finished` the tables it names.
+async fn published_under(lake: &Lake, run: &str, finished: &Finished) -> anyhow::Result<()> {
     let (committer, catalog) = lake.run(Some(run)).await?;
-    publish(&catalog, |table| follow(&committer, table)).await
+    publish(&catalog, finished, |table| follow(&committer, table)).await
 }
 
 /// A whole run.
@@ -198,6 +203,122 @@ async fn a_run_that_moved_no_row_moves_no_mark() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Each edition says what its own rows were built from: what a run does not say stands, no day goes back, a load of no new
+/// row says it of the edition it finds, and readers taken back are told what they read then.
+#[tokio::test]
+async fn an_edition_says_what_its_rows_were_built_from() -> anyhow::Result<()> {
+    let lake = born().await?;
+    let [bridge, registry, _] = set();
+    let input = registry.table_name.as_str();
+    let pins = |snapshot: i64| json!({ input: snapshot.to_string() }).to_string();
+    let write = async |run: &str, table: Contract, said: &[(&str, &str)]| {
+        let (committer, _) = lake.run(Some(run)).await?;
+        let head = lake.served.head(table, "main");
+        append_saying(&committer, table, run, head, said).await
+    };
+    let built = async || {
+        let (_, reader) = lake.run(None).await?;
+        anyhow::Ok((
+            reader.load_built(bridge.table_name).await?,
+            reader.load_built(registry.table_name).await?,
+        ))
+    };
+    let days = |days: &[(&str, &str)]| -> BTreeMap<String, String> {
+        let owned = |(key, value): &(&str, &str)| ((*key).to_owned(), (*value).to_owned());
+        days.iter().map(owned).collect()
+    };
+
+    let received = r#"{"a":"2099-01-01","b":"2099-01-02"}"#;
+    let first = [
+        ONE_ROW,
+        (AS_OF, r#"{"98":"2099-01","99":"2099-02"}"#),
+        (RECEIVED_THROUGH_PROPERTY, received),
+    ];
+    write("1", registry, &first).await?;
+    let code = Finished::from([(input.to_owned(), "code1".to_owned())]);
+    published_under(&lake, "1", &code).await?;
+    let at = lake.served.head(registry, "main").context("it has rows")?;
+    let one = Built {
+        as_of: days(&[("98", "2099-01"), ("99", "2099-02")]),
+        received: days(&[("a", "2099-01-01"), ("b", "2099-01-02")]),
+        version: "code1".to_owned(),
+        ..Built::default()
+    };
+    assert_eq!(built().await?, (None, Some(one.clone())));
+
+    // A late file of an older day, and a later record of one source.
+    let second = [
+        ONE_ROW,
+        (AS_OF, r#"{"98":"2099-03","99":"2099-01"}"#),
+        (RECEIVED_THROUGH_PROPERTY, r#"{"a":"2099-01-05"}"#),
+    ];
+    write("2", registry, &second).await?;
+    published(&lake, "2").await?;
+    let two = Built {
+        as_of: days(&[("98", "2099-03"), ("99", "2099-02")]),
+        received: days(&[("a", "2099-01-05"), ("b", "2099-01-02")]),
+        ..one.clone()
+    };
+    assert_eq!(built().await?.1, Some(two.clone()));
+
+    // No row moved: the edition stays and says more.
+    let edition = mark(&lake)?["run"].clone();
+    write(
+        "3",
+        registry,
+        &[(RECEIVED_THROUGH_PROPERTY, r#"{"b":"2099-01-07"}"#)],
+    )
+    .await?;
+    let code = Finished::from([(input.to_owned(), "code2".to_owned())]);
+    published_under(&lake, "3", &code).await?;
+    assert_eq!(mark(&lake)?["run"], edition);
+    let three = Built {
+        received: days(&[("a", "2099-01-05"), ("b", "2099-01-07")]),
+        version: "code2".to_owned(),
+        ..two
+    };
+    assert_eq!(built().await?.1, Some(three.clone()));
+
+    let (_, staff) = lake.run(None).await?;
+    take_back(&staff, FIRST).await?;
+    assert_eq!(
+        built().await?.1,
+        Some(one),
+        "what the rows they read are of"
+    );
+    let (_, staff) = lake.run(None).await?;
+    let_go(&staff, FIRST, "staff").await?;
+    let now = built().await?.1.context("it has rows")?;
+    assert_eq!((&now.as_of, &now.received), (&three.as_of, &three.received));
+    assert_eq!(now.version, "code1", "no run said it since");
+
+    // Built from a table whose rows moved since, it says nothing of what was received; from its rows of now, as it does.
+    for (run, pin, says) in [
+        ("4", at, BTreeMap::new()),
+        (
+            "5",
+            lake.served.head(registry, "main").context("rows")?,
+            three.received,
+        ),
+    ] {
+        let said = pins(pin);
+        write(
+            run,
+            bridge,
+            &[
+                ONE_ROW,
+                ("foundation.source-iceberg-snapshots", said.as_str()),
+            ],
+        )
+        .await?;
+        published(&lake, run).await?;
+        let built = built().await?.0.context("it has rows")?;
+        assert_eq!(built.tables, BTreeMap::from([(input.to_owned(), pin)]));
+        assert_eq!(built.received, says);
+    }
+    Ok(())
+}
+
 /// A compaction leaves a current table's rows in new files: readers read those once the mark is settled again, and the
 /// edition stays the one it was.
 #[tokio::test]
@@ -263,7 +384,10 @@ async fn a_discarded_run_shows_readers_nothing_of_it() -> anyhow::Result<()> {
 
     write(&lake, "refused", &set()).await?;
     let (committer, catalog) = lake.run(Some("refused")).await?;
-    discard(&catalog, |table| follow(&committer, table)).await?;
+    discard(&catalog, &Finished::new(), |table| {
+        follow(&committer, table)
+    })
+    .await?;
     for table in set() {
         assert_eq!(lake.served.head(table, "candidate-refused"), None);
     }
