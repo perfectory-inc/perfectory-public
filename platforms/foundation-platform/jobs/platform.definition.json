@@ -543,7 +543,7 @@
           "copies_prefix": "gold/vector-tiles/manifests/",
           "content_type": "application/json",
           "cache_control": "no-cache",
-          "reason": "The active v2 runtime manifest the map reads first, served from the pointer object the Dagster asset tiles/manifest writes from Catalog's active one after every step that moves a unit's release (tile_manifest.py, foundation-outbox publish_active_runtime_manifest), beside its immutable copy under copies_prefix. object_key and copies_prefix are foundation-shared-kernel VECTOR_TILE_RUNTIME_MANIFEST_POINTER_OBJECT_KEY and vector_tile_runtime_manifest_object_key, and every tile lane's credentials reach both (infra/aws collect.tf). It moves with every publication, so a client asks again each time and an unchanged manifest is a 304 by its ETag; the Workers Paid plan (2026-10-06) prices the map's 4-second poll that was left open."
+          "reason": "The active v2 runtime manifest the map reads first, served from the pointer object the Dagster asset tiles/manifest writes from Catalog's active one after every step that moves a unit's release (tile_manifest.py, object-store publish_active_runtime_manifest), beside its immutable copy under copies_prefix. object_key and copies_prefix are foundation-shared-kernel VECTOR_TILE_RUNTIME_MANIFEST_POINTER_OBJECT_KEY and vector_tile_runtime_manifest_object_key, and every tile lane's credentials reach both (infra/aws collect.tf). It moves with every publication, so a client asks again each time and an unchanged manifest is a 304 by its ETag; the Workers Paid plan (2026-10-06) prices the map's 4-second poll that was left open."
         },
         "cors": {
           "grammar": "comma-separated-serialized-http-origins-v1",

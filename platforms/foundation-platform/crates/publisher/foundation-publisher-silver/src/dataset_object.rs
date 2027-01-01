@@ -23,7 +23,7 @@ use std::{
 use anyhow::{ensure, Context};
 use chrono::{DateTime, Utc};
 use duckdb::Connection;
-use foundation_publisher_core::lakehouse_data_commit::Cells;
+use lakehouse::data_commit::Cells;
 use lakehouse_domain::{LakehouseRowVersions, LakehouseTableContract};
 use serde::Serialize;
 

@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, ensure, Context};
 use chrono::NaiveDate;
-use foundation_publisher_core::partition_states::PartitionStates;
+use lakehouse::partition_states::PartitionStates;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -135,7 +135,7 @@ impl PublishConfig {
     /// The day the published Gold reflects each source dataset through.
     async fn read_editions(&self) -> anyhow::Result<BTreeMap<String, Option<NaiveDate>>> {
         let gold = pins::parse_snapshot(&self.expected_gold_snapshot)?;
-        let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+        let catalog = lakehouse::catalog::catalog_from_env().await?;
         let past = pins::past_of(&catalog, gold_table(self.lane), gold).await?;
         Ok(PartitionStates::of(&past)?.reflected_editions())
     }
@@ -146,7 +146,7 @@ impl PublishConfig {
         let Some(table) = numbers::table(lane)? else {
             return Ok(None);
         };
-        let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+        let catalog = lakehouse::catalog::catalog_from_env().await?;
         let pinned = |gold: String| {
             let catalog = &catalog;
             async move {

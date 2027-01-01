@@ -17,10 +17,6 @@ use std::{
 };
 
 use anyhow::{ensure, Context};
-use foundation_publisher_core::{
-    lakehouse_catalog::{contract_table, CatalogSettings},
-    lakehouse_data_commit::LakehouseDataCommitter,
-};
 use foundation_publisher_silver::{
     data_go_kr_file_data_stage::PlaceInputs,
     dataset_folders,
@@ -32,6 +28,10 @@ use foundation_publisher_silver::{
     silver_load_plan::{plan_dirs, planned_objects, PlannedObject},
 };
 use foundation_shared_kernel::settings;
+use lakehouse::{
+    catalog::{contract_table, CatalogSettings},
+    data_commit::LakehouseDataCommitter,
+};
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 

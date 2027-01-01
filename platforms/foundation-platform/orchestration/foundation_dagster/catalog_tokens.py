@@ -1,5 +1,5 @@
 """The run's one Lakekeeper token of each catalog client (W136, 2026-12-17), handed to every publisher command the run
-starts in the variable the publisher starts its token store from (lakehouse_rest_catalog.rs HANDED_TOKENS_ENV): a
+starts in the variable the publisher starts its token store from (lakehouse::rest_catalog HANDED_TOKENS_ENV): a
 command that starts with a fresh token asks Cognito for none, and neither does a DuckDB stage in it
 (duckdb_parquet_stage.rs kept_token).
 
@@ -24,7 +24,7 @@ import urllib.request
 
 # Seconds a run's token must still have for a command it starts to take it (a lane's token lives 60 minutes,
 # lakekeeper-prod.contract.json lane_access_token_minutes): a command keeps a handed token until two minutes before it
-# expires (lakehouse_rest_catalog.rs RENEW_BEFORE_EXPIRY_SECONDS) and then exchanges its own.
+# expires (lakehouse::rest_catalog RENEW_BEFORE_EXPIRY_SECONDS) and then exchanges its own.
 HANDED_TOKEN_MIN_SECONDS = 900
 
 
@@ -61,7 +61,7 @@ class RunTokens:
         None for no client or an exchange that failed."""
         if not (token_uri and client_id and secret):
             return None
-        # The publisher's key of a client's token (lakehouse_rest_catalog.rs client_key).
+        # The publisher's key of a client's token (lakehouse::rest_catalog client_key).
         key = f"{token_uri}\n{client_id}\n{scope}"
         held = self._held.get(key)
         if held is None or held[1] - self._clock() < HANDED_TOKEN_MIN_SECONDS:

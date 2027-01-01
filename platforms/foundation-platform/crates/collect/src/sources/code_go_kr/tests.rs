@@ -1,6 +1,6 @@
 use collection_domain::BronzeObject;
-use foundation_outbox::FileObjectStorage;
-use foundation_publisher_core::legal_dong_table::CONTRACT_JSON;
+use lane::legal_dong_table::CONTRACT_JSON;
+use object_store::FileObjectStorage;
 use serde_json::Value as JsonValue;
 use wiremock::{
     matchers::{body_string_contains, header, method, path},

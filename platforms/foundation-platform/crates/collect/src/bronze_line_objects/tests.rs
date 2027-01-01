@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use collection_domain::{source_slug, SourceAuthKind, SourceCatalogEntry, SourcePayloadFormat};
-use foundation_outbox::FileObjectStorage;
 use foundation_shared_kernel::ids::SourceCatalogId;
+use object_store::FileObjectStorage;
 use serde_json::{json, Value as JsonValue};
 use uuid::Uuid;
 

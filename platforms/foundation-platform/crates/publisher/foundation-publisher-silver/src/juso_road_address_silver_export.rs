@@ -20,9 +20,9 @@ use std::{
 use anyhow::{bail, ensure, Context};
 use chrono::Utc;
 use duckdb::{params, Connection};
-use foundation_outbox::{object_storage::WorkStoreSettings, R2ObjectStorage};
-use foundation_publisher_core::lakehouse_data_commit::Reason;
+use lakehouse::data_commit::Reason;
 use lakehouse_domain::{LakehouseTableContract, SILVER_JUSO_RELATED_LOT, SILVER_JUSO_ROAD_ADDRESS};
+use object_store::{R2ObjectStorage, WorkStoreSettings};
 use serde_json::json;
 
 use crate::duckdb_parquet_stage::{literal, sql_path, DuckDbParquetStage};

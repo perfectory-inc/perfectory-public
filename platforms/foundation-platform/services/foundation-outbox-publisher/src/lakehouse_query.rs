@@ -27,8 +27,8 @@ use std::io::BufRead as _;
 use std::path::Path;
 
 use anyhow::{bail, Context};
-use foundation_publisher_core::lakehouse_data_commit::{FirstBuildWaits, LakehouseDataCommitter};
 use foundation_publisher_silver::silver_load_pass::{HeadRows, HeadRowsAt};
+use lakehouse::data_commit::{FirstBuildWaits, LakehouseDataCommitter};
 use lakehouse_domain::LakehouseTableContract;
 use serde::{Deserialize, Serialize};
 
@@ -209,9 +209,7 @@ pub(crate) async fn run(file: AnswersFile) -> anyhow::Result<()> {
         match asked.snapshot_id {
             Some(snapshot) => answer.snapshot_id = Some(snapshot),
             None => match reader
-                .main_snapshot(
-                    foundation_publisher_core::lakehouse_catalog::contract_table(&asked.table)?,
-                )
+                .main_snapshot(lakehouse::catalog::contract_table(&asked.table)?)
                 .await
             {
                 Ok(None) => answer.absent = true,

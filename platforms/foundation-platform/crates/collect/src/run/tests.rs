@@ -1,4 +1,4 @@
-use foundation_outbox::FileObjectStorage;
+use object_store::FileObjectStorage;
 
 use super::*;
 use crate::{recording_ledger::RecordingLedger, source::Whole};

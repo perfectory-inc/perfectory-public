@@ -1,7 +1,7 @@
 """The 시도 partitions of the tables a lane commits a 시도 at a time.
 
 A Gold versions build whose job commits as it goes (collect_lane.cut_into_sido) writes each 시도 of its
-tables in a commit of its own, and records what each 시도 was built from (foundation_publisher_core partition_states).
+tables in a commit of its own, and records what each 시도 was built from (lakehouse partition_states).
 Its tables are partitioned by 시도 (the contract's collect.sido_partitions, one list), so a 시도 that moved is built
 alone.
 

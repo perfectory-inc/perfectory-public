@@ -1,7 +1,7 @@
 //! The closed list of `dataset.yaml`, and each folder's rules over its own made-up inputs.
 
 use anyhow::{bail, Context};
-use foundation_publisher_core::schema_registry::lane_document_schema;
+use object_store::schema_registry::lane_document_schema;
 use serde_json::Value;
 
 use super::{contract, DatasetStage};

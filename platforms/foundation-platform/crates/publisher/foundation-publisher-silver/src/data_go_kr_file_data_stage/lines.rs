@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
-use foundation_publisher_core::lakehouse_data_commit::Cells;
+use lakehouse::data_commit::Cells;
 use lakehouse_domain::LakehouseTableContract;
 
 use super::{count, text, texts, FileEntry, PlannedFile};

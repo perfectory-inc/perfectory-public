@@ -60,11 +60,10 @@ pub async fn run() -> anyhow::Result<()> {
     let config = UnitAreaExportConfig::from_env()?;
     let crosswalk = hub_sigungu_crosswalk().await?;
     // The parts and their manifest go to the work store (W140), read back by the same run.
-    let storage = foundation_outbox::R2ObjectStorage::work_store(
-        &foundation_outbox::object_storage::WorkStoreSettings::from_env()?,
-    )
-    .await
-    .context("the unit-area part export writes the work store")?;
+    let storage =
+        object_store::R2ObjectStorage::work_store(&object_store::WorkStoreSettings::from_env()?)
+            .await
+            .context("the unit-area part export writes the work store")?;
     let runtime = tokio::runtime::Handle::current();
     let report = tokio::task::spawn_blocking(move || {
         export_handoff_via(&config, &crosswalk, |output: &OutputSink| {

@@ -30,17 +30,15 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
-use foundation_outbox::object_storage::R2ObjectStorageConfig;
-use foundation_outbox::R2ObjectStorage;
-use foundation_publisher_core::{
-    code_change, lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
-};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     industrial_complex_silver_stage::{stage_export, CHANGED_ROWS, TABLE},
     row_account_count::add_held,
 };
+use lakehouse::{catalog::CatalogSettings, data_commit::LakehouseDataCommitter};
 use lakehouse_domain::SILVER_INDUSTRIAL_COMPLEXES;
+use lane::code_change;
+use object_store::{R2ObjectStorage, R2ObjectStorageConfig};
 use serde_json::{json, Value};
 
 use crate::bronze_ledger_objects::{ledger_from_env, objects_of, LedgerObject};
@@ -275,7 +273,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
     // Every input ends recorded under the run's code version: before this run, or by its commit.
     let summary = code_change::settled(json!({}), code_change::rebuild()?.as_deref());
     if plan["owed"] != Value::Bool(true) {
-        foundation_publisher_core::pipes::outcome("unchanged", Some(&summary));
+        lane::pipes::outcome("unchanged", Some(&summary));
         return Ok(());
     }
     let authority = plan["sigungu_authority"]
@@ -298,7 +296,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
     )?;
     // A commit that only records the inputs changes no row a reader sees: what reads the table is not woken.
     let changed = load_from(&work, &export).await?;
-    foundation_publisher_core::pipes::outcome(
+    lane::pipes::outcome(
         if changed == 0 { "unchanged" } else { "changed" },
         Some(&summary),
     );

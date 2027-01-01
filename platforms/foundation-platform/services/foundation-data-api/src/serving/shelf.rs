@@ -11,8 +11,8 @@ use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse as _, Response};
 use axum::Router;
 use bytes::Bytes;
-use foundation_outbox::object_storage::{R2KeyNamespace, R2ObjectStorage, R2ObjectStorageConfig};
 use foundation_serving_files::shape::{file_key, file_of, list_key, List, Name, EDITION_KEY};
+use object_store::{R2KeyNamespace, R2ObjectStorage, R2ObjectStorageConfig};
 use serde_json::{json, Map, Value};
 use tokio::sync::Mutex;
 

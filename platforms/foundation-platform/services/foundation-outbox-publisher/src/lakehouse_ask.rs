@@ -20,9 +20,9 @@
 use std::path::Path;
 
 use anyhow::{bail, Context};
-use foundation_outbox::object_storage::WorkStoreSettings;
-use foundation_publisher_core::lakehouse_catalog::contract_table;
 use foundation_shared_kernel::settings;
+use lakehouse::catalog::contract_table;
+use object_store::WorkStoreSettings;
 use serde::{Deserialize, Serialize};
 
 use crate::answers_file::{Answers, AnswersFile};

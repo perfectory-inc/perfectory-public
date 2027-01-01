@@ -5,13 +5,13 @@ use std::collections::BTreeMap;
 
 use anyhow::Context;
 use chrono::{DateTime, Utc};
-use foundation_outbox::R2ObjectStorage;
 use foundation_shapefile::ZipShapefileReader;
 use foundation_shared_kernel::Pnu;
 use lakehouse_application::{
     normalize_vworld_cadastral_silver_parcel_boundary_rows, VWorldCadastralFeature,
     VWorldCadastralSilverParcelBoundaryRow, VWorldCadastralSilverParcelBoundaryRowsInput,
 };
+use object_store::R2ObjectStorage;
 use serde_json::json;
 
 use crate::silver_handoff_io::{open_source, InputSource};

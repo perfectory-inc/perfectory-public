@@ -211,7 +211,7 @@ fn a_spool_is_removed_when_its_run_ends() -> anyhow::Result<()> {
 fn the_gate_list_names_every_kind_table_for_the_gates_its_commit_judges() -> anyhow::Result<()> {
     use crate::gold_versions_commit::COVERAGE_GATE;
     use crate::gold_versions_support::{CHANGED_KEY_SHARE_GATE, ROW_LOSS_GATE};
-    use foundation_publisher_core::acceptance_gates::judges;
+    use lane::acceptance_gates::judges;
 
     for kind in KIND_BUILDS {
         for gate in [ROW_LOSS_GATE, CHANGED_KEY_SHARE_GATE] {

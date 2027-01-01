@@ -10,8 +10,6 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context as _};
-use foundation_outbox::object_storage::NEARBY_COPY;
-use foundation_publisher_core::code_change;
 use foundation_publisher_silver::duckdb::Connection;
 use foundation_publisher_silver::duckdb_parquet_stage::{
     table_at, with_contract_columns, DuckDbParquetStage, LakehouseRead,
@@ -23,6 +21,8 @@ use foundation_publisher_silver::nearby_facilities::{
 use foundation_publisher_silver::place_door::{other_codes_sql, other_numbers_sql, NUMBERS_SOURCE};
 use foundation_shared_kernel::settings;
 use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE};
+use lane::code_change;
+use object_store::NEARBY_COPY;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -59,7 +59,7 @@ fn sources<'a>() -> impl Iterator<Item = &'a str> {
 pub async fn run() -> anyhow::Result<()> {
     let contract = index_contract()?;
     let (markers, regions) = (&contract.parcels.markers, &contract.regions);
-    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+    let catalog = lakehouse::catalog::catalog_from_env().await?;
     let mut heads = BTreeMap::new();
     for table in sources().chain([
         NUMBERS_SOURCE.as_str(),
@@ -80,7 +80,7 @@ pub async fn run() -> anyhow::Result<()> {
             "nearby-facilities {}",
             json!({"heads": heads, "copy": null})
         );
-        foundation_publisher_core::pipes::outcome("unchanged", Some(&json!({"heads": heads})));
+        lane::pipes::outcome("unchanged", Some(&json!({"heads": heads})));
         return Ok(());
     }
     let work = settings::one(WORK_ENV)?.map_or_else(std::env::temp_dir, PathBuf::from);
@@ -113,7 +113,7 @@ pub async fn run() -> anyhow::Result<()> {
     let key = store.publish(&path, about, last.as_ref()).await?;
     let summary = json!({"heads": heads, "rows": rows, "beside_the_last": beside, "copy": key});
     println!("nearby-facilities {summary}");
-    foundation_publisher_core::pipes::outcome("changed", Some(&summary));
+    lane::pipes::outcome("changed", Some(&summary));
     Ok(())
 }
 

@@ -279,9 +279,9 @@ fn the_crate_selection_is_read_exactly() {
 #[test]
 fn an_affected_selection_narrows_clippy_and_the_tests() {
     let some = Selection::Some {
-        changed: names(&["foundation-outbox"]),
+        changed: names(&["object-store"]),
         readers: names(&["catalog-application"]),
-        affected: names(&["catalog-application", "foundation-api", "foundation-outbox"]),
+        affected: names(&["catalog-application", "foundation-api", "object-store"]),
     };
     let clippy = clippy_command(&some).unwrap();
     assert!(!clippy.contains(&"--workspace".to_owned()));
@@ -294,7 +294,7 @@ fn an_affected_selection_narrows_clippy_and_the_tests() {
             "-p",
             "foundation-api",
             "-p",
-            "foundation-outbox"
+            "object-store"
         ])[..]
     );
     let (command, filterset) = test_selection(&some).unwrap();
@@ -302,7 +302,7 @@ fn an_affected_selection_narrows_clippy_and_the_tests() {
     assert_eq!(command.iter().filter(|arg| *arg == "-p").count(), 3);
     assert_eq!(
         filterset.as_deref(),
-        Some("rdeps(=foundation-outbox) | package(=catalog-application)")
+        Some("rdeps(=object-store) | package(=catalog-application)")
     );
 
     let nothing = Selection::Some {

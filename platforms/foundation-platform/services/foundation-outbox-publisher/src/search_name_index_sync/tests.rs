@@ -1,5 +1,5 @@
-use foundation_outbox::object_storage::{DEAL_YEARS, FACTORY_POINTS, NEARBY_COPY};
 use foundation_publisher_silver::duckdb_parquet_stage::create_contract_table;
+use object_store::{DEAL_YEARS, FACTORY_POINTS, NEARBY_COPY};
 
 use super::*;
 
@@ -93,8 +93,8 @@ fn the_copys_place_of_a_code_is_the_one_rule_and_carries_no_split() -> anyhow::R
     let codes: i64 =
         connection.query_row("SELECT count(*) FROM place_of_code", [], |row| row.get(0))?;
     assert_eq!(codes, 7, "one row per code");
-    let unit_length = foundation_publisher_core::by_pnu_gateway_contract::section_pack_policy()?
-        .unit_prefix_length;
+    let unit_length =
+        object_store::by_pnu_gateway_contract::section_pack_policy()?.unit_prefix_length;
     let unit: String = connection.query_row(
         "SELECT place_unit FROM place_of_code WHERE pnu = '9999910101100020000'",
         [],
@@ -695,7 +695,7 @@ fn a_serving_file_of_other_tables_takes_another_name() -> anyhow::Result<()> {
             (kind.name.as_ref(), shape(&at(file))?.as_str()),
             (name, tables),
             "the tables of a serving file changed: a data API that reads the new ones does not start on the file that \
-             stands, so give the kind a new name (foundation_outbox `serving_file.rs`) and write both here, or let the \
+             stands, so give the kind a new name (object_store `serving_file.rs`) and write both here, or let the \
              data API read a file without them (`places::holds_column`) and write the tables here"
         );
     }

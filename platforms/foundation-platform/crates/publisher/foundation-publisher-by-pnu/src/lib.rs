@@ -25,14 +25,11 @@
 //!
 //! The by-PNU documents, section packs, manifest publication and rollback, serving state, pins and
 //! patches. The publisher executable parses the commands and calls `run` here; this crate
-//! depends on `foundation-publisher-core` and on no other lane.
+//! depends on the base crates and on no other lane.
 
 // The shared modules keep their `crate::` paths in this lane.
-use foundation_publisher_core::building_link_evidence;
-use foundation_publisher_core::by_pnu_gateway_contract;
-use foundation_publisher_core::lakehouse_snapshot_scan;
-use foundation_publisher_core::r2_layout;
-use foundation_publisher_core::schema_registry;
+use lane::building_link_evidence;
+use object_store::{by_pnu_gateway_contract, r2_layout, schema_registry};
 
 pub mod building_by_pnu_serving_export;
 #[cfg(test)]

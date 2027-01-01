@@ -12,12 +12,12 @@
 use std::{collections::BTreeMap, path::Path};
 
 use anyhow::{ensure, Context as _};
-use foundation_publisher_core::lakehouse_catalog::catalog_from_env;
 use foundation_publisher_silver::{
     duckdb::Connection,
     duckdb_parquet_stage::{table_at, with_contract_columns, DuckDbParquetStage, LakehouseRead},
 };
 use foundation_shared_kernel::settings;
+use lakehouse::catalog::catalog_from_env;
 use lakehouse_domain::{
     LakehouseTableContract, TableName, GOLD_PLACE_ID_BRIDGE, GOLD_PLACE_ID_REGISTRY,
     GOLD_PLACE_NUMBER, SILVER_LAND_TRANSFER_HISTORY, SILVER_PARCEL_BOUNDARIES,
@@ -707,7 +707,7 @@ mod tests {
     /// The compared tables keep versions of their rows, and each says which parcel a row is of.
     #[test]
     fn every_compared_table_says_its_current_parcels() -> anyhow::Result<()> {
-        use foundation_publisher_core::by_pnu_gateway_contract::ByPnuLane;
+        use object_store::by_pnu_gateway_contract::ByPnuLane;
 
         let lanes = ByPnuLane::all()?.into_iter().map(|lane| lane.gold());
         let boundary = TableName::known("gold.parcel_boundary").context("the tiled parcels")?;

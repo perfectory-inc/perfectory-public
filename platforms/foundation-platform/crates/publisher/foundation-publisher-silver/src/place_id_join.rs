@@ -70,8 +70,8 @@ pub fn place_ids_sql(
         let keys = format!("unit = 'parcel' AND ({keys})");
         current_lines_sql(connection, source, BRIDGE_SOURCE, columns, &keys)
     };
-    let unit_length = foundation_publisher_core::by_pnu_gateway_contract::section_pack_policy()?
-        .unit_prefix_length;
+    let unit_length =
+        object_store::by_pnu_gateway_contract::section_pack_policy()?.unit_prefix_length;
     Ok(format!(
         "WITH own AS (SELECT code AS pnu, place_id FROM ( \
            SELECT code, place_id, row_number() OVER (PARTITION BY code \
@@ -149,8 +149,7 @@ mod place_unit_tests {
             })?
             .collect::<Result<Vec<_>, _>>()?;
         let unit_length =
-            foundation_publisher_core::by_pnu_gateway_contract::section_pack_policy()?
-                .unit_prefix_length;
+            object_store::by_pnu_gateway_contract::section_pack_policy()?.unit_prefix_length;
         let born = |code: &str| Some(code[..unit_length].to_owned());
         assert_eq!(
             units,

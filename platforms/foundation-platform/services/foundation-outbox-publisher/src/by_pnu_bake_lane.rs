@@ -52,23 +52,21 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
-use foundation_outbox::object_storage::WorkStoreSettings;
 use foundation_publisher_by_pnu::building_by_pnu_serving_export::section_packs::numbers;
 use foundation_publisher_by_pnu::{
     by_pnu_serving_pins::{past_of, pins_at},
     by_pnu_serving_store::MANIFEST_KEY,
 };
-use foundation_publisher_core::{
-    by_pnu_gateway_contract::ByPnuLane,
-    code_change,
-    lakehouse_catalog::{CatalogSettings, TokenHandover},
-    pipes,
-    public_data_control_support::read_json,
-    r2_layout::by_pnu,
-    serving_edition::{self, ServingEdition},
-};
+use lakehouse::catalog::{CatalogSettings, TokenHandover};
 use lakehouse_domain::GOLD_PLACE_ID_REGISTRY;
 use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary};
+use lane::{
+    code_change, pipes,
+    public_data_control_support::read_json,
+    serving_edition::{self, ServingEdition},
+};
+use object_store::WorkStoreSettings;
+use object_store::{by_pnu_gateway_contract::ByPnuLane, r2_layout::by_pnu};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -211,7 +209,7 @@ async fn edition_of_the_last_release() -> anyhow::Result<Option<(ServingEdition,
     let Some(file) = serving_edition::read().await? else {
         return Ok(None);
     };
-    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+    let catalog = lakehouse::catalog::catalog_from_env().await?;
     let releases = history(&catalog, GOLD_PLACE_ID_REGISTRY.table_name).await?;
     Ok(Some((file, follow::last_release(&releases)?)))
 }
@@ -695,7 +693,7 @@ impl Lane {
     fn behind_the_places(&self, gold: &str) -> anyhow::Result<Option<String>> {
         let own_table = self.lane.gold().table_name;
         block_on(async {
-            let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+            let catalog = lakehouse::catalog::catalog_from_env().await?;
             let releases = history(&catalog, GOLD_PLACE_ID_REGISTRY.table_name).await?;
             // The run writes into the edition of the release it found at its start, so it bakes no Gold of another.
             let last = follow::last_release(&releases)?;
@@ -768,7 +766,7 @@ impl Lane {
         };
         let own_table = self.lane.gold().table_name;
         let differ = block_on(async {
-            let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+            let catalog = lakehouse::catalog::catalog_from_env().await?;
             let (own, served) = (gold.parse()?, theirs.parse()?);
             let mine = pins_at(&past_of(&catalog, own_table, own).await?, own)?;
             let theirs_pins = pins_at(&past_of(&catalog, table, served).await?, served)?;
@@ -875,7 +873,7 @@ impl Lane {
     fn numbers_of(&self, gold: Option<&str>) -> anyhow::Result<Option<i64>> {
         let Some(gold) = gold else { return Ok(None) };
         block_on(async {
-            let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+            let catalog = lakehouse::catalog::catalog_from_env().await?;
             numbers::pinned_by(&catalog, self.lane, gold).await
         })
     }

@@ -16,9 +16,6 @@ use std::{
 
 use anyhow::{ensure, Context};
 use collect::{data_go_kr::kst_date, media_store::store_document};
-use foundation_outbox::object_storage::R2ObjectStorageConfig;
-use foundation_outbox::{ObjectStorageService, R2ObjectStorage};
-use foundation_publisher_core::code_change;
 use foundation_shared_kernel::{
     content_addressed_key, settings, source_key, MediaFormat, ObjectKeyPrefix, Sha256Hex,
 };
@@ -28,6 +25,8 @@ use lakehouse_domain::{
     SILVER_ONBID_REAL_ESTATE_ITEM, SILVER_ONBID_REAL_ESTATE_ITEM_DETAIL,
     SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO,
 };
+use lane::code_change;
+use object_store::{ObjectStorageService, R2ObjectStorage, R2ObjectStorageConfig};
 use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 
@@ -347,7 +346,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         summary[code_change::REBUILT_UNDER] = version.into();
     }
     println!("media-paper-check {summary}");
-    foundation_publisher_core::pipes::outcome(
+    lane::pipes::outcome(
         if read == 0 { "unchanged" } else { "changed" },
         Some(&summary),
     );
@@ -356,12 +355,12 @@ pub(crate) async fn run() -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use foundation_outbox::object_storage::FileObjectStorage;
     use foundation_publisher_silver::{
         duckdb_parquet_stage::DuckDbParquetStage,
         intelligence_documents_stage::{relation, stage_run_rows},
     };
     use foundation_shared_kernel::document_key;
+    use object_store::FileObjectStorage;
 
     use super::*;
 

@@ -21,22 +21,10 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context as _};
-use foundation_outbox::object_storage::{
-    ConditionalWrite, ObjectStorageService as _, ObjectWriteMode, PutObjectRequest,
-    R2ObjectStorage, ServingFileKind, ServingFileStore, WorkStoreSettings, DEAL_YEARS,
-    FACTORY_POINTS, PARCEL_COPY,
-};
 use foundation_publisher_by_pnu::{
     building_by_pnu_serving_export::section_packs::numbers,
     by_pnu_serving_manifest::ServedManifest,
     by_pnu_serving_pins::{parse_snapshot, past_of, pin, SnapshotPins},
-};
-use foundation_publisher_core::{
-    by_pnu_gateway_contract::ByPnuLane,
-    lakehouse_catalog::catalog_from_env,
-    partition_states::{settled_snapshot, PartitionStates},
-    r2_layout::by_pnu,
-    serving_edition::{policy, proof_tile, Edition, ServingEdition},
 };
 use foundation_publisher_tiles::tile_derivative_object_storage::TileDerivativeR2Config;
 use foundation_shared_kernel::{
@@ -46,10 +34,21 @@ use foundation_shared_kernel::{
         vector_tile_runtime_manifest_object_key, VECTOR_TILE_RUNTIME_MANIFEST_POINTER_OBJECT_KEY,
     },
 };
+use lakehouse::{
+    catalog::catalog_from_env,
+    partition_states::{settled_snapshot, PartitionStates},
+};
 use lakehouse_domain::{TableName, GOLD_PLACE_ID_REGISTRY, GOLD_PLACE_NUMBER};
 use lakehouse_infrastructure::{
     data_head, iceberg_rest_catalog::rebuild_branch, reader_tag, same_rows, IcebergRestCatalog,
     IcebergSnapshotSummary, SnapshotPin,
+};
+use lane::serving_edition::{policy, proof_tile, Edition, ServingEdition};
+use object_store::{by_pnu_gateway_contract::ByPnuLane, r2_layout::by_pnu};
+use object_store::{
+    ConditionalWrite, ObjectStorageService as _, ObjectWriteMode, PutObjectRequest,
+    R2ObjectStorage, ServingFileKind, ServingFileStore, WorkStoreSettings, DEAL_YEARS,
+    FACTORY_POINTS, PARCEL_COPY,
 };
 use serde_json::{json, Value};
 
@@ -922,9 +921,7 @@ fn said(file: &ServingEdition, dry_run: bool) -> anyhow::Result<()> {
 mod tests {
     use std::cell::RefCell;
 
-    use foundation_publisher_core::partition_states::{
-        BuiltFrom, PARTITION_STATE_PROPERTY, VERSION_SEQ_PROPERTY,
-    };
+    use lakehouse::partition_states::{BuiltFrom, PARTITION_STATE_PROPERTY, VERSION_SEQ_PROPERTY};
     use wiremock::{matchers::path, Mock, MockServer, ResponseTemplate};
 
     use super::*;

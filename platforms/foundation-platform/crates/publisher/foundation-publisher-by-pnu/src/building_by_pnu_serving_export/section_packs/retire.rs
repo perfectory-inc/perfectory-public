@@ -278,7 +278,7 @@ async fn retire(store: &ByPnuServingStore, plan: &Plan) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use foundation_publisher_core::serving_edition::ServingEdition;
+    use lane::serving_edition::ServingEdition;
 
     use super::*;
 

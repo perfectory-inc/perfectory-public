@@ -34,8 +34,6 @@ use std::{
 };
 
 use anyhow::{ensure, Context};
-use foundation_outbox::{object_storage::R2ObjectStorageConfig, R2ObjectStorage};
-use foundation_publisher_core::{code_change, lakehouse_data_commit::LakehouseDataCommitter};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{table_at, DuckDbParquetStage, LakehouseRead},
     parcel_boundaries_stage::{loaded_regions, refusals, stage_object, OBJECT_ROWS, TABLE},
@@ -48,6 +46,9 @@ use foundation_publisher_silver::{
     },
 };
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
+use lakehouse::data_commit::LakehouseDataCommitter;
+use lane::code_change;
+use object_store::{R2ObjectStorage, R2ObjectStorageConfig};
 use serde_json::{json, Value};
 
 use crate::silver_load_lane::{contract, head, locked, seconds, TableChecks, TablePass};
@@ -130,7 +131,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     // reconciler made it, elsewhere an absent table is the load's to make.
     committer.create_table_if_absent(table_contract).await?;
     // The catalog the environment names: the current one, or Lakekeeper with the lane's client.
-    let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
+    let catalog = lakehouse::catalog::CatalogSettings::from_env()?
         .rest_catalog()
         .await?;
     let stage = Mutex::new(DuckDbParquetStage::open_reading_lakehouse(
@@ -242,7 +243,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         "memory_peak_bytes": process_memory::cgroup_peak_bytes(),
     });
     println!("parcel-boundaries-silver-summary-json {summary}");
-    foundation_publisher_core::pipes::outcome(
+    lane::pipes::outcome(
         if changed { "changed" } else { "unchanged" },
         // Forward only: an accepted edition's 시도 is loaded once (step 2), so new code owes what is held nothing.
         Some(&code_change::settled(

@@ -1,5 +1,5 @@
 """Under Dagster's PipesSubprocessClient, the real collect_lane.collect with a fake publisher that writes the Pipes
-messages foundation_publisher_core::pipes writes (W119c;
+messages lane::pipes writes (W119c;
 foundation_dagster/lanes.py): what the command reports is the step's result, with the run's state facts and data version
 added, and the step reports what the command did not. Dagster wants every selected asset of a step that opened a
 session, so a run whose command ran materializes, whether it wrote, read nothing new or waits for an input.
@@ -44,7 +44,7 @@ def catalog_client(job_id):
             **{f"/{name}/catalog/{field}": plain.CLIENT[field] for field in ("token_uri", "scope", "catalog_uri", "warehouse")}}
 
 
-# A publisher command as foundation_publisher_core::pipes reports under a Pipes session: the bootstrap variables
+# A publisher command as lane::pipes reports under a Pipes session: the bootstrap variables
 # (base64 of zlib-compressed JSON) name its messages file and its context; it writes `opened`, the lane's checks named
 # by the context's extras, a materialization of each of the run's assets when it changed something, then `closed`.
 PIPES_PUBLISHER = """

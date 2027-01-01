@@ -5,7 +5,6 @@
 use std::path::Path;
 
 use anyhow::Context as _;
-use foundation_publisher_core::by_pnu_gateway_contract::ByPnuLane;
 use foundation_publisher_silver::{
     closed_sales,
     duckdb_parquet_stage::{table_at, with_contract_columns, DuckDbParquetStage, LakehouseRead},
@@ -13,6 +12,7 @@ use foundation_publisher_silver::{
 };
 use lakehouse_domain::{LakehouseTableContract, SILVER_PUBLIC_CLOSING};
 use lakehouse_infrastructure::{reader_tag, SnapshotPin};
+use object_store::by_pnu_gateway_contract::ByPnuLane;
 use serde::Deserialize;
 
 /// The closings a Gold leaves out.
@@ -43,7 +43,7 @@ pub(crate) async fn left_out(
     if closed_sales::left_out_sql(lane, "documents", "closings").is_none() {
         return Ok(None);
     }
-    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+    let catalog = lakehouse::catalog::catalog_from_env().await?;
     let Some(newest) = head(&catalog, SILVER_PUBLIC_CLOSING.table_name).await? else {
         return Ok(Some(LeftOut {
             through: 0,

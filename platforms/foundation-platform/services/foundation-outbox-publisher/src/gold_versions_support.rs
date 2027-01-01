@@ -4,9 +4,9 @@
 //! and `lineage_review_queue_versions_build`.
 
 use anyhow::Context;
-use foundation_publisher_core::{
+use lakehouse::data_commit::LakehouseDataCommitter;
+use lane::{
     acceptance_gates::{self, Bound},
-    lakehouse_data_commit::LakehouseDataCommitter,
     pipes,
 };
 

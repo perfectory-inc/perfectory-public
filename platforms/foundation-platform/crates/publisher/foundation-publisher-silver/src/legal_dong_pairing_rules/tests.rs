@@ -12,7 +12,7 @@ use super::{
 };
 use crate::legal_dong_code_change_stage::read_pairs_in_force;
 use crate::legal_dong_code_change_stage::ChangeRow;
-use foundation_publisher_core::legal_dong_table::CONTRACT_JSON;
+use lane::legal_dong_table::CONTRACT_JSON;
 
 /// The recorded cases of one function, one JSON object per line.
 fn cases(jsonl: &str) -> anyhow::Result<Vec<Value>> {

@@ -16,8 +16,8 @@ use collection_domain::{
     IngestionTrigger, SnapshotBasis, SnapshotGranularity,
 };
 use flate2::read::MultiGzDecoder;
-use foundation_outbox::ObjectStorageService;
 use foundation_shared_kernel::{ids::IngestionRunId, ObjectKey, Sha256Hex};
+use object_store::ObjectStorageService;
 use serde_json::{json, Value as JsonValue};
 use sqlx::PgPool;
 use uuid::Uuid;

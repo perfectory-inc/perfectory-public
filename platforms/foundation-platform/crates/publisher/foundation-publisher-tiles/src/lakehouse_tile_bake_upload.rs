@@ -1,7 +1,7 @@
 //! The gates of a merged archive, and its publication as the unit's release.
 
 use super::*;
-use foundation_outbox::object_storage::{
+use object_store::{
     create_only_copy_and_rehash, CreateOnlyCopyObjectRequest, StreamingObjectRehash,
     SINGLE_COPY_MAX_BYTES,
 };

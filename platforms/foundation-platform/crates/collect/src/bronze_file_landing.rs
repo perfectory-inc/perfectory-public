@@ -22,9 +22,9 @@ use collection_domain::{
     build_bronze_content_object_key, BronzeObject, IngestionRun, IngestionRunStatus,
     IngestionTrigger, SourceCatalogEntry,
 };
-use foundation_outbox::{ObjectStorageService, ObjectStorageStreamingService};
 use foundation_shared_kernel::ids::{BronzeObjectId, IngestionRunId};
 use foundation_shared_kernel::ObjectKey;
+use object_store::{ObjectStorageService, ObjectStorageStreamingService};
 use serde_json::Value as JsonValue;
 use uuid::Uuid;
 

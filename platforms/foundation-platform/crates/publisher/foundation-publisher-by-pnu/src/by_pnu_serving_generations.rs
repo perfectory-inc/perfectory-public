@@ -15,10 +15,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use anyhow::{bail, Context};
-use foundation_outbox::{
-    object_storage::{R2InventoryRequest, MAX_R2_INVENTORY_MAX_KEYS},
-    R2ObjectStorage,
-};
+use object_store::{R2InventoryRequest, R2ObjectStorage, MAX_R2_INVENTORY_MAX_KEYS};
 
 use crate::by_pnu_gateway_contract::ByPnuLane;
 use crate::r2_layout::by_pnu;

@@ -1,7 +1,7 @@
 use chrono::Duration;
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_disposable_database::{shared_login, TestResult};
-use foundation_outbox::FileObjectStorage;
+use object_store::FileObjectStorage;
 
 use super::*;
 use crate::{

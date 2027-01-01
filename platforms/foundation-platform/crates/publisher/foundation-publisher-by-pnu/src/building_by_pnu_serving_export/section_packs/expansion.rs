@@ -238,7 +238,7 @@ async fn load_served_dong(
 
 /// Whether two documents of the lane say the same, whatever version and snapshot stamped them.
 ///
-/// The documents are read as the values they say (`foundation_publisher_core::json_values`): a
+/// The documents are read as the values they say (`lane::json_values`): a
 /// null member is the field's absence, a number its value, an instant its time; text, members and
 /// the order of a list stay as written.
 fn same_content(served: &[u8], rendered: &[u8]) -> anyhow::Result<bool> {
@@ -253,7 +253,7 @@ fn content(bytes: &[u8]) -> anyhow::Result<JsonValue> {
         fields.remove("schema_revision");
         fields.remove("source");
     }
-    foundation_publisher_core::json_values::canonical(&mut document);
+    lane::json_values::canonical(&mut document);
     Ok(document)
 }
 

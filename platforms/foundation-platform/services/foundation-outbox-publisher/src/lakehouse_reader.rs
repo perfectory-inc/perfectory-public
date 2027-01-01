@@ -9,13 +9,13 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use anyhow::Context;
-use foundation_outbox::object_storage::WorkStoreSettings;
-use foundation_publisher_core::lakehouse_catalog::{CatalogAccess, CatalogSettings};
 use foundation_publisher_silver::duckdb_parquet_stage::{
     DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG,
 };
+use lakehouse::catalog::{CatalogAccess, CatalogSettings};
 use lakehouse_application::ports::LakehouseCatalog as _;
 use lakehouse_infrastructure::{iceberg_rest_catalog::CurrentRowsAt, IcebergRestCatalog};
+use object_store::WorkStoreSettings;
 
 /// The catalog and the `DuckDB` a command reads with. The connection is not shared between threads,
 /// so it sits behind a lock taken for each query and never held across an await.

@@ -22,14 +22,14 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
-use foundation_publisher_core::lakehouse_data_commit::{
+use lakehouse::data_commit::{
     AppendOutcome, DataAppend, LakehouseDataCommitter, Reason, RowAccount, Said, StagedFile, Unit,
 };
-use foundation_publisher_core::{acceptance_gates, code_change};
 use lakehouse_domain::{
     industrial_complex_lakehouse_contract_by_table_name, LakehouseTableContract,
 };
 use lakehouse_infrastructure::IcebergRestCatalog;
+use lane::{acceptance_gates, code_change};
 use sha2::{Digest, Sha256};
 
 use super::{land, lane::LaneContract};
@@ -117,7 +117,7 @@ pub struct Release<'a> {
     pub expected_rows: Option<u64>,
     /// The work store the handoffs are in (W140), when they are there rather than in the lane's
     /// bucket: the stage reads them with the task role's credentials, inside AWS.
-    pub work_store: Option<&'a foundation_outbox::object_storage::WorkStoreSettings>,
+    pub work_store: Option<&'a object_store::WorkStoreSettings>,
     /// What the exports' summaries say of the rows they read (`row_account_count::said_of_summary`): the
     /// release's row account counts the ones they did not write as read and dropped, and the cells they read.
     pub said: &'a Said,

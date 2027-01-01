@@ -1,15 +1,15 @@
-//! What the load stages of the synthetic full table (`foundation-publisher-core`, `legal_dong_table/fixtures`).
+//! What the load stages of the synthetic full table (`lane`, `legal_dong_table/fixtures`).
 
 use anyhow::Context as _;
 use chrono::NaiveDate;
-use foundation_publisher_core::legal_dong_table::FullTableContract;
+use lane::legal_dong_table::FullTableContract;
 
 use super::{previous_row_count_in, same_day_table_in, stage_snapshot, TABLE};
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
 fn fixture(name: &str) -> anyhow::Result<String> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../foundation-publisher-core/src/legal_dong_table/fixtures")
+        .join("../../lane/src/legal_dong_table/fixtures")
         .join(name);
     std::fs::read_to_string(&path).with_context(|| format!("cannot read {}", path.display()))
 }

@@ -4,11 +4,11 @@
 use std::{path::Path, sync::Mutex};
 
 use anyhow::Context;
-use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     intelligence_documents_stage::{relation, stage_run_rows},
 };
+use lakehouse::data_commit::LakehouseDataCommitter;
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::Value;
 
@@ -63,7 +63,7 @@ impl Lakehouse {
         )?;
         Ok(Self {
             committer,
-            catalog: foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?,
+            catalog: lakehouse::catalog::catalog_from_env().await?,
             stage: Mutex::new(stage),
         })
     }

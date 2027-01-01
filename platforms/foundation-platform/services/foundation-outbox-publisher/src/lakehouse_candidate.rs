@@ -10,9 +10,7 @@
 //! written before a current table follows, so a caller knows what readers read whatever comes after.
 
 use anyhow::Context;
-use foundation_publisher_core::{
-    lakehouse_catalog::catalog_from_env, lakehouse_data_commit::LakehouseDataCommitter,
-};
+use lakehouse::{catalog::catalog_from_env, data_commit::LakehouseDataCommitter};
 use serde_json::json;
 
 pub(crate) async fn publish() -> anyhow::Result<()> {

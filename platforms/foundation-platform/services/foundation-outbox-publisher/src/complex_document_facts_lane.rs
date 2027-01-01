@@ -21,15 +21,14 @@ use std::{
 
 use anyhow::{ensure, Context};
 use collect::media_store::store_document;
-use foundation_outbox::object_storage::R2ObjectStorageConfig;
-use foundation_outbox::{ObjectStorageService, R2ObjectStorage};
-use foundation_publisher_core::code_change;
 use foundation_publisher_silver::{
     duckdb_parquet_stage::rows_at,
     intelligence_documents_stage::{media_key, ATTACHMENT_TABLE, COMPLEX_FACTS, DETAIL_TABLE},
 };
 use foundation_shared_kernel::{settings, MediaFormat, ObjectKeyPrefix};
 use lakehouse_infrastructure::{IcebergRestCatalog, SnapshotPin};
+use lane::code_change;
+use object_store::{ObjectStorageService, R2ObjectStorage, R2ObjectStorageConfig};
 use serde_json::{json, Map as JsonMap, Value as JsonValue};
 
 use crate::complex_catalog_current;
@@ -736,7 +735,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         summary[code_change::REBUILT_UNDER] = version.into();
     }
     println!("complex-document-facts {summary}");
-    foundation_publisher_core::pipes::outcome(
+    lane::pipes::outcome(
         if read == 0 { "unchanged" } else { "changed" },
         Some(&summary),
     );
@@ -771,10 +770,10 @@ fn outcome(line: &JsonValue) -> String {
 
 #[cfg(test)]
 mod tests {
-    use foundation_outbox::object_storage::FileObjectStorage;
     use foundation_publisher_silver::{
         duckdb_parquet_stage::DuckDbParquetStage, intelligence_documents_stage::stage_run_rows,
     };
+    use object_store::FileObjectStorage;
 
     use foundation_shared_kernel::Sha256Hex;
 

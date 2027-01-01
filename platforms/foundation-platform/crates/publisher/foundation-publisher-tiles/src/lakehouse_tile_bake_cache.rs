@@ -5,7 +5,7 @@
 //! (`tile_lane.PARTITION_SHAPE`), so a release that changes either re-materializes every prefix, and
 //! none is left under a name or a summary the merge no longer reads.
 
-use foundation_outbox::object_storage::WorkStoreSettings;
+use object_store::WorkStoreSettings;
 
 use super::*;
 

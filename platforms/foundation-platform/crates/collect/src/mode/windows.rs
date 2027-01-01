@@ -5,7 +5,7 @@ use anyhow::Context as _;
 use async_trait::async_trait;
 use bytes::Bytes;
 use chrono::{Days, NaiveDate};
-use foundation_publisher_core::provider_outcome;
+use lane::provider_outcome;
 use serde_json::Value as JsonValue;
 
 use crate::{

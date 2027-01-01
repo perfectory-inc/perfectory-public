@@ -16,7 +16,7 @@ use std::{
 };
 
 use anyhow::{ensure, Context};
-use foundation_publisher_core::{code_change, pipes};
+use lane::{code_change, pipes};
 use serde_json::Value;
 
 use crate::{

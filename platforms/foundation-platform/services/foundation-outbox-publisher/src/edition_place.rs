@@ -5,8 +5,8 @@
 //! places of their own, which the data API takes when the edition file names them. The files of the edition in service
 //! that hold a parcel's number then stand as they are until the switch: the tables they were made of have moved on.
 
-use foundation_outbox::object_storage::{ServingFile, ServingFileKind};
-use foundation_publisher_core::serving_edition::{self, ServingEdition};
+use lane::{serving_edition, serving_edition::ServingEdition};
+use object_store::{ServingFile, ServingFileKind};
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
 
@@ -125,7 +125,7 @@ fn named(file: &ServingEdition, kind: &ServingFileKind) -> anyhow::Result<Vec<Se
 
 #[cfg(test)]
 mod tests {
-    use foundation_outbox::object_storage::PARCEL_COPY;
+    use object_store::PARCEL_COPY;
 
     use super::*;
 

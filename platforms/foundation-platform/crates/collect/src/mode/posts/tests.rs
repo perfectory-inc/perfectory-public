@@ -1,7 +1,7 @@
 use std::io::Read as _;
 
 use flate2::read::MultiGzDecoder;
-use foundation_outbox::{FileObjectStorage, ObjectStorageService as _};
+use object_store::{FileObjectStorage, ObjectStorageService as _};
 use wiremock::{
     matchers::{method, path, query_param},
     Mock, MockServer, ResponseTemplate,

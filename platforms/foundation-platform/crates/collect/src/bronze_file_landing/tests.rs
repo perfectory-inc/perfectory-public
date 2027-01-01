@@ -7,8 +7,8 @@ use collection_application::{
 use collection_domain::{
     IngestionRunStatus, IngestionTrigger, SourceAuthKind, SourceCatalogEntry, SourcePayloadFormat,
 };
-use foundation_outbox::FileObjectStorage;
 use foundation_shared_kernel::ids::SourceCatalogId;
+use object_store::FileObjectStorage;
 use serde_json::json;
 use uuid::Uuid;
 

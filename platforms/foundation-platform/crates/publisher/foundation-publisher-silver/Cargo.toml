@@ -27,8 +27,9 @@ duckdb = { workspace = true }
 encoding_rs = { workspace = true }
 flate2 = { workspace = true }
 foundation-normalization-domain = { workspace = true }
-foundation-outbox = { workspace = true }
-foundation-publisher-core = { workspace = true }
+object-store = { workspace = true }
+lakehouse = { workspace = true }
+lane = { workspace = true }
 foundation-shapefile = { workspace = true }
 foundation-shared-kernel = { workspace = true }
 jsonschema = { workspace = true }

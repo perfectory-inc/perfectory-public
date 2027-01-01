@@ -15,11 +15,10 @@ use std::{
 
 use anyhow::{bail, Context};
 use chrono::{DateTime, Utc};
-use foundation_outbox::{
-    object_storage::{R2MultipartUploadWriter, R2ObjectStorageConfig, R2SeekableObjectReader},
-    R2ObjectStorage,
-};
 use foundation_shared_kernel::settings::Given;
+use object_store::{
+    R2MultipartUploadWriter, R2ObjectStorage, R2ObjectStorageConfig, R2SeekableObjectReader,
+};
 use uuid::Uuid;
 
 /// How much of an R2 object one ranged request fetches.

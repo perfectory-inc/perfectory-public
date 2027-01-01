@@ -20,9 +20,6 @@ use std::{
 
 use anyhow::Context;
 use chrono::{DateTime, Duration, Utc};
-use foundation_publisher_core::{
-    acceptance_gates::threshold, code_change, lakehouse_data_commit::LakehouseDataCommitter, pipes,
-};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     land_transfer_relation_stage::{reads_history, HISTORY_TABLE, RELATION_TABLE},
@@ -36,7 +33,9 @@ use foundation_publisher_silver::{
     process_memory,
 };
 use foundation_shared_kernel::settings;
+use lakehouse::data_commit::LakehouseDataCommitter;
 use lakehouse_infrastructure::IcebergRestCatalog;
+use lane::{acceptance_gates::threshold, code_change, pipes};
 use serde_json::json;
 
 use crate::silver_load_lane::{contract, head, input_pin, locked, pinned, seconds, TablePass};
@@ -62,7 +61,7 @@ struct Opened {
 /// one the environment names: the current one, or Lakekeeper with the lane's client (#1902's class).
 async fn open(stage_dir: &Path) -> anyhow::Result<Opened> {
     let committer = LakehouseDataCommitter::from_env().await?;
-    let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
+    let catalog = lakehouse::catalog::CatalogSettings::from_env()?
         .rest_catalog()
         .await?;
     let stage = Mutex::new(DuckDbParquetStage::open_reading_lakehouse(

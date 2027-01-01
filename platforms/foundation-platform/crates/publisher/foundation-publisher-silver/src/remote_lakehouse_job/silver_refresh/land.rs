@@ -21,8 +21,8 @@
 use crate::legal_dong_code_change_stage::PairInForce;
 use crate::legal_dong_code_snapshot_stage::{ABOLISHED, EXISTS};
 use crate::row_account_count::said_of_summary;
-use foundation_outbox::object_storage::WorkStoreSettings;
-use foundation_publisher_core::lakehouse_data_commit::Said;
+use lakehouse::data_commit::Said;
+use object_store::WorkStoreSettings;
 use std::{
     collections::{btree_map::Entry, BTreeMap, BTreeSet},
     path::Path,

@@ -23,13 +23,13 @@ use std::{
 
 use anyhow::{bail, Context};
 use chrono::{DateTime, Utc};
-use foundation_publisher_core::lakehouse_data_commit::{row_account::UNREAD_VALUES, Cells};
 use foundation_publisher_silver::building_register_zip_lines::decode_zip_lines;
 use foundation_publisher_silver::register_handoff::{
     bronze_object_key, locate_zip_object, utc_from_env, write_file, JsonlWriter,
 };
 use foundation_publisher_silver::sigungu_crosswalk::{hub_sido_tally, hub_sigungu_crosswalk};
 use foundation_shared_kernel::pnu::SigunguCrosswalk;
+use lakehouse::{data_commit::row_account::UNREAD_VALUES, data_commit::Cells};
 use lakehouse_application::building_register_title_silver_plan::{
     building_register_title_silver_row_to_jsonl, normalize_building_register_title_silver_rows,
     number_cells, parse_building_register_title_source_row_from_hub_bulk_text_line_via,

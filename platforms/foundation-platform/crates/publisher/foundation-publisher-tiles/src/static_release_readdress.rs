@@ -16,12 +16,12 @@ use catalog_domain::{
     VectorTileBuildOutcome,
 };
 use catalog_infrastructure::PgCatalogUnitOfWork;
-use foundation_outbox::object_storage::{
+use foundation_shared_kernel::ids::{StaffId, VectorTileBuildJobId, VectorTileReleaseId};
+use foundation_shared_kernel::settings::{self, setting, Database};
+use object_store::{
     create_only_copy_and_rehash, CreateOnlyCopyObjectRequest, R2ObjectStorage,
     StreamingObjectRehash, SINGLE_COPY_MAX_BYTES,
 };
-use foundation_shared_kernel::ids::{StaffId, VectorTileBuildJobId, VectorTileReleaseId};
-use foundation_shared_kernel::settings::{self, setting, Database};
 use reqwest::Client;
 use sha2::{Digest as _, Sha256};
 use sqlx::{pool::PoolConnection, PgPool, Postgres, Row as _};

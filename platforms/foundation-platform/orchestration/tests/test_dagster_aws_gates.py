@@ -266,8 +266,8 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
         builds = (PUBLISHER / "kind_versions_build.rs").read_text(encoding="utf-8")
         passes = (PUBLISHER / "silver_load_lane.rs").read_text(encoding="utf-8")
         roster = command_source(findings.ROSTER_COMMAND).read_text(encoding="utf-8")
-        accounts = (REPOSITORY / "platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/"
-                    "lakehouse_data_commit/row_account.rs").read_text(encoding="utf-8")
+        accounts = (REPOSITORY / "platforms/foundation-platform/crates/lakehouse/src/"
+                    "data_commit/row_account.rs").read_text(encoding="utf-8")
         children = {command: command_source(command).read_text(encoding="utf-8")
                     for command in (findings.FACTS_COMMAND, findings.PAPERS_COMMAND)}
         declared, unreported = set(), set()

@@ -2,11 +2,11 @@
 
 use std::{collections::HashMap, sync::Arc};
 
-use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
 use iceberg::{
     memory::{MemoryCatalogBuilder, MEMORY_CATALOG_WAREHOUSE},
     CatalogBuilder, NamespaceIdent,
 };
+use lakehouse::data_commit::LakehouseDataCommitter;
 
 use super::*;
 use crate::lakehouse_catalog_writes_check::{append, SMOKE};

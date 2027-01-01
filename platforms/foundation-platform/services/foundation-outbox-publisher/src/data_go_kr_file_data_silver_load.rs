@@ -39,12 +39,6 @@ use std::{
 
 use anyhow::Context;
 use chrono::{DateTime, Utc};
-use foundation_publisher_core::{
-    lakehouse_catalog::CatalogSettings,
-    lakehouse_data_commit::LakehouseDataCommitter,
-    pipes,
-    refusal::{is_refused, Refused},
-};
 use foundation_publisher_silver::{
     data_go_kr_file_data_stage::{
         changed, changed_relation, changes, current, edition_filter, file_values, keyed, link,
@@ -59,7 +53,12 @@ use foundation_publisher_silver::{
     row_account_count::add_held,
     silver_load_plan::plan_dirs,
 };
+use lakehouse::{catalog::CatalogSettings, data_commit::LakehouseDataCommitter};
 use lakehouse_infrastructure::IcebergRestCatalog;
+use lane::{
+    pipes,
+    refusal::{is_refused, Refused},
+};
 use serde_json::{json, Value};
 
 use crate::{
@@ -352,9 +351,7 @@ impl Run {
         // A table no edition was ever loaded into has no row to link.
         let Some(recorded) = self
             .catalog
-            .load_ingested_batch_objects(
-                foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
-            )
+            .load_ingested_batch_objects(lakehouse::catalog::contract_table(&table)?)
             .await?
         else {
             return Ok(None);

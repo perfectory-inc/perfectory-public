@@ -9,7 +9,7 @@ use std::path::Path;
 
 use anyhow::{ensure, Context};
 
-use foundation_publisher_core::refusal::Refused;
+use lane::refusal::Refused;
 
 use crate::by_pnu_gateway_contract::ByPnuLane;
 use crate::r2_layout::by_pnu;

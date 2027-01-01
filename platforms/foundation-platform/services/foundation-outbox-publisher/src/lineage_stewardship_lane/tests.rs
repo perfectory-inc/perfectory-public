@@ -4,7 +4,7 @@ use super::child;
 
 #[test]
 fn a_step_never_sees_the_pipes_bootstrap_so_only_the_run_reports() {
-    for name in foundation_publisher_core::pipes::BOOTSTRAP_ENV {
+    for name in lane::pipes::BOOTSTRAP_ENV {
         let mut command = Command::new("sh");
         command
             .arg("-c")
@@ -25,7 +25,7 @@ fn a_step_hands_the_run_the_acceptance_gates_it_judged() {
     let mut command = Command::new("sh");
     command.arg("-c").arg(format!(
         "printf '%s\\n' '{line}' >> \"${}\"",
-        foundation_publisher_core::pipes::GATE_RELAY_ENV
+        lane::pipes::GATE_RELAY_ENV
     ));
     let taken = child(command, "a step");
     assert!(

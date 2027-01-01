@@ -8,7 +8,7 @@
 use std::{collections::BTreeMap, path::Path};
 
 use anyhow::Context as _;
-use foundation_publisher_core::lakehouse_data_commit::{RowAccount, Unit};
+use lakehouse::data_commit::{RowAccount, Unit};
 use lakehouse_domain::LakehouseTableContract;
 
 use super::{fingerprint, release_relation, Bucket, LOAD_COLUMNS};

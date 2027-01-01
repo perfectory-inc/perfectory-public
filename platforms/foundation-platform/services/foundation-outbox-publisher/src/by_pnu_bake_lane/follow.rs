@@ -8,11 +8,10 @@ use std::collections::BTreeMap;
 
 use anyhow::{ensure, Context};
 use foundation_publisher_by_pnu::by_pnu_serving_pins::pins_at;
-use foundation_publisher_core::{
-    by_pnu_gateway_contract::ByPnuLane, partition_states::PartitionStates,
-};
+use lakehouse::partition_states::PartitionStates;
 use lakehouse_domain::GOLD_PLACE_ID_REGISTRY;
 use lakehouse_infrastructure::IcebergSnapshotSummary;
+use object_store::by_pnu_gateway_contract::ByPnuLane;
 use serde_json::Value;
 
 use crate::gold_versions_support::REBUILD_CONTRACT;
@@ -168,9 +167,7 @@ pub(super) fn older_sidos(
 
 #[cfg(test)]
 mod tests {
-    use foundation_publisher_core::partition_states::{
-        BuiltFrom, PARTITION_STATE_PROPERTY, VERSION_SEQ_PROPERTY,
-    };
+    use lakehouse::partition_states::{BuiltFrom, PARTITION_STATE_PROPERTY, VERSION_SEQ_PROPERTY};
 
     use super::*;
 

@@ -1,4 +1,4 @@
-use foundation_outbox::FileObjectStorage;
+use object_store::FileObjectStorage;
 use wiremock::{
     matchers::{method, path, query_param},
     Mock, MockServer, ResponseTemplate,

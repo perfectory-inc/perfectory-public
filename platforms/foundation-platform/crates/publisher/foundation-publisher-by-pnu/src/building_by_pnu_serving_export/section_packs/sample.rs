@@ -79,7 +79,7 @@ pub async fn record_count(
     table: lakehouse_domain::TableName,
     snapshot: &str,
 ) -> anyhow::Result<u64> {
-    foundation_publisher_core::lakehouse_catalog::catalog_from_env()
+    lakehouse::catalog::catalog_from_env()
         .await
         .context("failed to configure the Iceberg catalog")?
         .load_snapshot_record_count(table, crate::by_pnu_serving_pins::parse_snapshot(snapshot)?)

@@ -1,4 +1,4 @@
-use foundation_publisher_core::provider_outcome::is_stop;
+use lane::provider_outcome::is_stop;
 use outbound_http_infrastructure::LOSSES_BEFORE_UNREACHABLE;
 use wiremock::{
     matchers::{method, path, query_param},

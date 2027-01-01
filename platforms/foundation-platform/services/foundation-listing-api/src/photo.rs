@@ -32,13 +32,12 @@ use aws_sdk_s3::{
 };
 use axum::{extract::State as Shared, http::StatusCode};
 use chrono::{DateTime, TimeDelta, Utc};
-use foundation_outbox::{
-    object_storage::{ObjectWriteMode, PutObjectRequest},
-    ObjectStorageService as _, PublishError, R2ObjectStorage,
-};
 use foundation_shared_kernel::{MediaFormat, Sha256Hex};
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
 use hmac::{Hmac, Mac as _};
+use object_store::{
+    ObjectStorageService as _, ObjectWriteMode, PutObjectRequest, R2ObjectStorage, StoreError,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use service_shell::{Caller, Json, Member, Path, Problem};
@@ -192,7 +191,7 @@ impl Photos {
                     sha256: None,
                 };
                 match self.storage.put_object(made).await {
-                    Ok(()) | Err(PublishError::ObjectAlreadyExists { .. }) => {}
+                    Ok(()) | Err(StoreError::ObjectAlreadyExists { .. }) => {}
                     Err(error) => return Err(error.into()),
                 }
                 let kept = self.storage.get_object_bytes(&self.pass_key_at).await?;

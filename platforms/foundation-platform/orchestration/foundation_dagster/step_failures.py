@@ -14,7 +14,7 @@ def step_retry(platform):
             "jitter": retry["jitter"]}
 
 
-# A refusal of the inputs, which a retry refuses again: sysexits' EX_DATAERR, foundation_publisher_core::refusal's code.
+# A refusal of the inputs, which a retry refuses again: sysexits' EX_DATAERR, lane::refusal's code.
 REFUSED_EXIT = 65
 OOM_KILLED = (-9, 137)  # SIGKILL, as Popen (-9) and as a shell (128 + 9) report it
 

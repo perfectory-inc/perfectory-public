@@ -30,7 +30,7 @@ from foundation_dagster import source_delivery  # noqa: E402
 CONTRACT = collect_lane.contract()
 COLLECTORS = [["collect", "synthetic_collector_a"], ["collect", "synthetic_collector_b"]]
 # The publisher's stand-in: it writes its argv and environment, and reports its days through Pipes, as
-# foundation_publisher_core::pipes::outcome does.
+# lane::pipes::outcome does.
 STAND_IN = """#!/usr/bin/env python3
 import json, os, sys
 from dagster_pipes import open_dagster_pipes

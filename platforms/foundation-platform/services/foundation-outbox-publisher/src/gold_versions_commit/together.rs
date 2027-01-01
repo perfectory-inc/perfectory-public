@@ -3,9 +3,7 @@
 use std::collections::BTreeMap;
 
 use anyhow::Context;
-use foundation_publisher_core::lakehouse_data_commit::{
-    AppendOutcome, DataAppend, LakehouseDataCommitter, StagedFile,
-};
+use lakehouse::data_commit::{AppendOutcome, DataAppend, LakehouseDataCommitter, StagedFile};
 use lakehouse_infrastructure::IcebergRestCatalog;
 
 use super::{head_holding, Commit, Diff};

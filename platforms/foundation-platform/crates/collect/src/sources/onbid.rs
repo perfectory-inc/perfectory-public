@@ -205,7 +205,7 @@ impl Source for Api {
             match self.one(ask, http, out).await {
                 Ok(line) => lines.push(line),
                 Err(error) => {
-                    let stop = foundation_publisher_core::provider_outcome::is_stop(&error);
+                    let stop = lane::provider_outcome::is_stop(&error);
                     failed.push(error);
                     if stop || failed.len() == FAILURES_PER_OBJECT {
                         break;

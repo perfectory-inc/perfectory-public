@@ -34,7 +34,6 @@ use std::{
 };
 
 use anyhow::{ensure, Context};
-use foundation_publisher_core::{code_change, lakehouse_data_commit::LakehouseDataCommitter};
 use foundation_publisher_silver::{
     duckdb::params,
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
@@ -46,10 +45,12 @@ use foundation_publisher_silver::{
     },
     process_memory,
 };
+use lakehouse::data_commit::LakehouseDataCommitter;
 use lakehouse_domain::{
     GOLD_LINEAGE_REVIEW_QUEUE, GOLD_VERSIONS_REMOVAL_COLUMN, GOLD_VERSION_SEQ_COLUMN,
 };
 use lakehouse_infrastructure::IcebergRestCatalog;
+use lane::code_change;
 use serde_json::{json, Value};
 use stewardship_domain::handoff::{
     parse_handoff, HandoffItem, ReviewHandoff, HANDOFF_SCHEMA_VERSION,
@@ -116,7 +117,7 @@ async fn input_heads(
             continue;
         }
         let head = catalog
-            .load_input_pin(foundation_publisher_core::lakehouse_catalog::contract_table(input)?)
+            .load_input_pin(lakehouse::catalog::contract_table(input)?)
             .await?
             .flatten();
         let Some(head) = head else {
@@ -263,7 +264,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         .iter()
         .map(|column| column.name)
         .collect();
-    let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
+    let catalog = lakehouse::catalog::CatalogSettings::from_env()?
         .rest_catalog()
         .await?;
     let committer = LakehouseDataCommitter::from_env().await?;
