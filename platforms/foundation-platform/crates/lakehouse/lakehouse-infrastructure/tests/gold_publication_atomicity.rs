@@ -218,7 +218,9 @@ impl PointerFailureTrigger {
              BEFORE INSERT ON catalog.industrial_complex_gold_pointer
              FOR EACH ROW EXECUTE FUNCTION catalog.{function_name}();"
         );
-        sqlx::raw_sql(&sql).execute(pool).await?;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str()))
+            .execute(pool)
+            .await?;
         Ok(Self {
             trigger_name,
             function_name,
@@ -231,7 +233,9 @@ impl PointerFailureTrigger {
              DROP FUNCTION IF EXISTS catalog.{}();",
             self.trigger_name, self.function_name
         );
-        sqlx::raw_sql(&sql).execute(pool).await?;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str()))
+            .execute(pool)
+            .await?;
         Ok(())
     }
 }

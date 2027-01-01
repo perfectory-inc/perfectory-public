@@ -32,7 +32,9 @@ async fn committed_pause(pool: &PgPool) -> Result<Uuid, sqlx::Error> {
 
 async fn refused(tx: &mut Transaction<'_, Postgres>, sql: &str) -> Result<bool, sqlx::Error> {
     sqlx::query("SAVEPOINT attempt").execute(&mut **tx).await?;
-    let outcome = sqlx::query(sql).execute(&mut **tx).await;
+    let outcome = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .execute(&mut **tx)
+        .await;
     sqlx::query("ROLLBACK TO SAVEPOINT attempt")
         .execute(&mut **tx)
         .await?;
@@ -190,7 +192,7 @@ async fn a_move_waits_until_every_row_is_in_a_digest() -> Result<(), sqlx::Error
     sqlx::query("SELECT * FROM audit.make_digest()")
         .execute(&mut *tx)
         .await?;
-    sqlx::query(&format!("SELECT * FROM {MOVE}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("SELECT * FROM {MOVE}")))
         .execute(&mut *tx)
         .await?;
     tx.rollback().await
@@ -210,11 +212,11 @@ async fn after_a_move_the_chain_goes_on_and_the_next_digest_starts_from_nothing(
         .execute(&mut *tx)
         .await?;
     let (last_no, last_hash, moved, all_rows, hashed): (i64, Vec<u8>, i64, i64, bool) =
-        sqlx::query_as(&format!(
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT m.last_digest_no, m.last_digest_sha256, m.row_count, (SELECT count(*) FROM audit.event),
                     m.rows_sha256 = audit.rows_sha256(ARRAY(SELECT e FROM audit.event AS e))
              FROM {MOVE} AS m"
-        ))
+        )))
         .fetch_one(&mut *tx)
         .await?;
     assert_eq!(moved, all_rows, "the move did not record every row");
@@ -314,7 +316,7 @@ async fn a_record_put_back_to_an_earlier_time_gets_what_it_lost_from_its_copy(
     let before: i64 = sqlx::query_scalar("SELECT max(digest_no) - 1 FROM audit.digest")
         .fetch_one(&mut *tx)
         .await?;
-    sqlx::query(&format!("SELECT * FROM {MOVE}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("SELECT * FROM {MOVE}")))
         .execute(&mut *tx)
         .await?;
     // A row of this transaction is one its own snapshot does not see, so the next epoch's is written as if by an ended one.
@@ -338,7 +340,7 @@ async fn a_record_put_back_to_an_earlier_time_gets_what_it_lost_from_its_copy(
     assert_eq!(copy.len(), 2);
 
     // The database of an earlier time: neither the digests nor their rows nor the move.
-    sqlx::raw_sql(&format!(
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "ALTER TABLE audit.event DISABLE TRIGGER USER;
          ALTER TABLE audit.digest DISABLE TRIGGER USER;
          ALTER TABLE audit.chain_move DISABLE TRIGGER USER;
@@ -350,7 +352,7 @@ async fn a_record_put_back_to_an_earlier_time_gets_what_it_lost_from_its_copy(
          ALTER TABLE audit.event ENABLE TRIGGER USER;
          ALTER TABLE audit.digest ENABLE TRIGGER USER;
          ALTER TABLE audit.chain_move ENABLE TRIGGER USER;"
-    ))
+    )))
     .execute(&mut *tx)
     .await?;
     assert_ne!(whole(&mut tx).await?, kept);
@@ -364,7 +366,7 @@ async fn a_record_put_back_to_an_earlier_time_gets_what_it_lost_from_its_copy(
             .len();
     }
     assert!(back >= 2, "{back} rows are put back");
-    sqlx::query(&format!("SELECT * FROM {MOVE}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("SELECT * FROM {MOVE}")))
         .execute(&mut *tx)
         .await?;
     assert_eq!(whole(&mut tx).await?, kept, "the record is what it was");

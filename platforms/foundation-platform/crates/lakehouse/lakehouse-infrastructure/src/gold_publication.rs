@@ -63,7 +63,7 @@ impl IndustrialComplexGoldPointerReader for PgIndustrialComplexGoldPointerReader
              WHERE gp.complex_id = ANY($1)
              ORDER BY gp.complex_id"
         );
-        let rows = sqlx::query(&query)
+        let rows = sqlx::query(sqlx::AssertSqlSafe(query.as_str()))
             .bind(&complex_uuids)
             .fetch_all(&self.pool)
             .await
@@ -84,7 +84,7 @@ impl IndustrialComplexGoldPointerReader for PgIndustrialComplexGoldPointerReader
                     ON spatial_file.id = gp.spatial_locator_file_asset_id
              WHERE gp.complex_id = $1"
         );
-        let row = sqlx::query(&query)
+        let row = sqlx::query(sqlx::AssertSqlSafe(query.as_str()))
             .bind(complex_id.as_uuid())
             .fetch_optional(&self.pool)
             .await

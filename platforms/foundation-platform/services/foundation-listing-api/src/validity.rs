@@ -179,7 +179,7 @@ async fn wanted(reads: &mut PgConnection, listing_id: Uuid) -> sqlx::Result<bool
              AND (w.conditions->>'{most}' IS NULL OR {column} <= (w.conditions->>'{most}')::float8)"
         )
     };
-    sqlx::query_scalar(&format!(
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT EXISTS (SELECT FROM listing.listing l CROSS JOIN member.buyer_wants w WHERE l.listing_id = $1 \
            AND (w.conditions->'regions' = '[]' OR w.conditions->'regions' ? left(l.pnu, 5)) \
            AND (w.conditions->'categories' = '[]' OR w.conditions->'categories' ? (l.filterable->>'category')) \
@@ -191,7 +191,7 @@ async fn wanted(reads: &mut PgConnection, listing_id: Uuid) -> sqlx::Result<bool
             "building_area_min_m2",
             "building_area_max_m2"
         ),
-    ))
+    )))
     .bind(listing_id)
     .fetch_one(reads)
     .await

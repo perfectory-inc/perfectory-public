@@ -1106,7 +1106,7 @@ async fn a_hidden_listing_sent_to_a_member_opens_to_them_while_it_is_sent_and_ou
         let rivals = stage.shown(other, rival, &seen_by("public")).await?;
         let draft = stage.draft(broker, brokerage, &land()).await?;
         let request = Uuid::now_v7();
-        sqlx::raw_sql(&format!(
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
             "INSERT INTO member.consent_terms_draft (draft_id, revision, terms_id, kind, effective_from, body, written_by)
              VALUES ('{request}', 1, '{0}'::jsonb->>'terms_id', 'third_party', '2001-01-01', '{0}', 'synthetic-writer');
              INSERT INTO member.consent_terms_decision (draft_id, revision, decision, decided_by)
@@ -1120,7 +1120,7 @@ async fn a_hidden_listing_sent_to_a_member_opens_to_them_while_it_is_sent_and_ou
             json!({ "terms_id": "third-party-1", "kind": "third_party", "title": "합성 제3자 제공", "effective_from": "2001-01-01",
                 "major": true, "body": "합성 전문", "refusal_right": "", "refusal_consequence": "", "recipients": [
                     { "recipient_id": "recipient-a", "name": "", "purpose": "", "items": ["연락처"], "retention": "" }] }),
-        ))
+        )))
         .execute(&stage.admin)
         .await?;
         let offered = || async {

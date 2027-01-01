@@ -336,7 +336,7 @@ pub async fn ask_again(
     places: &Places,
     asked: &mut BTreeMap<Uuid, Instant>,
 ) -> anyhow::Result<usize> {
-    let mut waiting: Vec<(Uuid, i32, i32)> = sqlx::query_as(&format!(
+    let mut waiting: Vec<(Uuid, i32, i32)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT l.listing_id, \
                 jsonb_array_length(jsonb_path_query_array(v.body, '$.parcels[*] ? (!exists(@.place_id))')), \
                 jsonb_array_length(jsonb_path_query_array(v.body, \
@@ -344,7 +344,7 @@ pub async fn ask_again(
          FROM listing.listing l JOIN listing.listing_version v USING (listing_id, version) \
          WHERE NOT (l.publication = 'closed' AND l.revision = 'none') \
            AND v.body->'parcels' @? '$[*] ? (!exists(@.place_id))' ORDER BY l.listing_id"
-    ))
+    )))
     .fetch_all(pool)
     .await?;
     // Said even when there is none: nothing else counts those of a listing that is not out. The rest wait for an answer.

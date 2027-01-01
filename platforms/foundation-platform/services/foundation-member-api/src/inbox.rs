@@ -266,12 +266,12 @@ impl Queries {
         target_kind: Option<&str>,
     ) -> sqlx::Result<Value> {
         let parcel = place::now("k.target_id");
-        sqlx::query_scalar(&format!(
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT COALESCE(jsonb_agg({INTEREST} ORDER BY i.since DESC, i.target_kind, i.target_id), '[]'::jsonb) \
              FROM (SELECT target_kind, CASE WHEN target_kind = 'parcel' THEN {parcel} ELSE target_id END AS target_id, \
                           max(since) AS since FROM member.interest k \
                     WHERE member_id = $1 AND active AND ($2::text IS NULL OR target_kind = $2) GROUP BY 1, 2) i"
-        ))
+        )))
         .bind(member_id)
         .bind(target_kind)
         .fetch_one(pool)
@@ -293,10 +293,10 @@ impl Queries {
         let mut tx = pool.begin().await?;
         let target_id = standing_at(&mut tx, target_kind, target_id).await?;
         let in_it = in_it();
-        let (last, held): (i32, bool) = sqlx::query_as(&format!(
+        let (last, held): (i32, bool) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT coalesce(max(i.version) FILTER (WHERE i.target_id = $3), 0), coalesce(bool_or(i.active), false) \
              FROM member.interest i WHERE {in_it}"
-        ))
+        )))
         .bind(member_id)
         .bind(target_kind)
         .bind(&target_id)
@@ -316,10 +316,10 @@ impl Queries {
             .execute(&mut *tx)
             .await?;
         }
-        let interest = sqlx::query_scalar(&format!(
+        let interest = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT {INTEREST} FROM (SELECT $2 AS target_kind, $3 AS target_id, max(i.since) AS since \
                                        FROM member.interest i WHERE {in_it} AND i.active) i"
-        ))
+        )))
         .bind(member_id)
         .bind(target_kind)
         .bind(&target_id)
@@ -341,11 +341,11 @@ impl Queries {
         target_id: &str,
     ) -> sqlx::Result<()> {
         let in_it = in_it();
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "INSERT INTO member.interest_version (member_id, target_kind, target_id, version, active) \
              SELECT i.member_id, i.target_kind, i.target_id, i.version + 1, false FROM member.interest i \
              WHERE {in_it} AND i.active ON CONFLICT DO NOTHING"
-        ))
+        )))
         .bind(member_id)
         .bind(target_kind)
         .bind(target_id)
@@ -365,7 +365,7 @@ impl Queries {
         unread_only: bool,
         limit: i64,
     ) -> sqlx::Result<Value> {
-        sqlx::query_scalar(&format!(
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT COALESCE(jsonb_agg(s.notification ORDER BY s.recorded_at DESC, s.notification_id DESC), '[]'::jsonb) \
              FROM (SELECT jsonb_build_object('notification_id', n.notification_id, 'kind', n.kind, \
                    'target_kind', n.target_kind, 'target_id', n.target_id, 'detail', n.detail, \
@@ -373,7 +373,7 @@ impl Queries {
                    FROM member.notification n \
                    WHERE n.member_id = $1 AND {NOTIFIED_WITHIN} AND (NOT $2 OR n.read_at IS NULL) \
                    ORDER BY n.recorded_at DESC, n.notification_id DESC LIMIT $3) s"
-        ))
+        )))
         .bind(member_id)
         .bind(unread_only)
         .bind(limit)
@@ -386,10 +386,10 @@ impl Queries {
     /// # Errors
     /// The store cannot be read.
     pub async fn unread(&self, pool: &PgPool, member_id: Uuid) -> sqlx::Result<i64> {
-        sqlx::query_scalar(&format!(
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT count(*) FROM (SELECT 1 FROM member.notification n WHERE n.member_id = $1 AND {NOTIFIED_WITHIN} \
              AND n.read_at IS NULL LIMIT $2) s"
-        ))
+        )))
         .bind(member_id)
         .bind(UNREAD_COUNT_CAP)
         .fetch_one(pool)
@@ -449,7 +449,7 @@ async fn standing_at(
     if target_kind != "parcel" {
         return Ok(target_id.to_owned());
     }
-    sqlx::query_scalar(&format!("SELECT {}", place::now("$1")))
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT {}", place::now("$1"))))
         .bind(target_id)
         .fetch_one(reads)
         .await
@@ -471,7 +471,7 @@ pub async fn tell_listing_news(pool: &PgPool) -> sqlx::Result<u64> {
     }
     let mut told = 0;
     for (news, whom) in OF_LISTINGS {
-        let done = sqlx::query(&news.sql(whom))
+        let done = sqlx::query(sqlx::AssertSqlSafe(news.sql(whom)))
             .bind(&ended)
             .execute(&mut *tx)
             .await?;

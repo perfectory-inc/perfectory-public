@@ -309,7 +309,7 @@ async fn corporations_in_two(store: &mut PgConnection) -> sqlx::Result<i64> {
 /// trade name, its spaces removed, holds a broker office's word (x-member.broker_office).
 async fn broker_offices(store: &mut PgConnection, queries: &Queries) -> sqlx::Result<Vec<PlaceOf>> {
     let theirs = place::now("c.place_id");
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "WITH office AS MATERIALIZED (SELECT DISTINCT coalesce(moved.redirect_to, r.place_id) AS place_id \
                                        FROM member.real_estate_broker_office r \
                                        LEFT JOIN member.place_redirect moved ON moved.place_id = r.place_id \
@@ -321,7 +321,7 @@ async fn broker_offices(store: &mut PgConnection, queries: &Queries) -> sqlx::Re
               AND EXISTS (SELECT FROM unnest($2::text[]) word \
                            WHERE strpos(regexp_replace(c.trade_name, '\\s', '', 'g'), word) > 0)) \
          ORDER BY m.organization_id, m.member_id"
-    ))
+    )))
     .bind(&queries.broker_office_open)
     .bind(&queries.broker_office_words)
     .fetch_all(store)
@@ -402,11 +402,11 @@ async fn ask_all(
 /// Tells everyone in the business that its number was closed into its head office's, by which to join again: once, on
 /// whichever day they are first in it.
 async fn tell_merged(tx: &mut PgConnection, organization_id: Uuid) -> sqlx::Result<()> {
-    sqlx::query(&News::BusinessNumberMerged.sql(
+    sqlx::query(sqlx::AssertSqlSafe(News::BusinessNumberMerged.sql(
         "SELECT md5(m.organization_id || ':merged:' || m.member_id)::uuid, m.member_id, m.organization_id, NULL \
          FROM member.membership_current m JOIN member.acting_member a USING (member_id) \
          WHERE m.organization_id = $1",
-    ))
+    )))
     .bind(organization_id)
     .execute(tx)
     .await

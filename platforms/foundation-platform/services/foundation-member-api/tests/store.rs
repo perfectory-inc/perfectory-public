@@ -607,7 +607,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         let leaving = member(&admin, "sub-leaving", false).await?;
         let staying = member(&admin, "sub-staying", false).await?;
         // The owner's temporary member, who goes on launch day: what they claimed and hold goes, the mark stays.
-        sqlx::raw_sql(&format!(
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
             "INSERT INTO member.synthetic_member (member_id, kind) VALUES ('{leaving}', 'temporary');
              INSERT INTO member.claim (claim_id, member_id, kind, registration_number, state, opened_on, trade_name, address, ask_again_at)
              VALUES ('{0}', '{leaving}', 'business', '9999900001', 'checking', '2020-01-01', '합성 상호', '예시도', now());
@@ -616,7 +616,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
              INSERT INTO member.refused_attempt (member_id) VALUES ('{leaving}');
              INSERT INTO member.access_record (access_id, kind, zitadel_sub) VALUES ('{0}', 'login', 'sub-leaving');",
             Uuid::now_v7()
-        ))
+        )))
         .execute(&admin)
         .await?;
         let business = rows::organization(&admin, Kind::Business, "9999900001").await?;
@@ -659,7 +659,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             &serde_json::json!([rows::third_party("third-party-1", "2001-01-01")]),
         )
         .await?;
-        sqlx::raw_sql(&format!(
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
             "INSERT INTO member.deal_notice (version, organization_id, recipient_id, fee_percent) VALUES (1, '{business}', 'recipient-a', 0.5);
              INSERT INTO member.deal_request (request_id, member_id, version, purpose, conditions, status, notice_version, terms_id)
              VALUES ('{0}', '{leaving}', 1, 'own_use', '{{}}', 'received', 1, 'third-party-1');
@@ -691,7 +691,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
              -- What they took back is erased with the rest, however lately.
              UPDATE member.conversation_message SET unsent_at = now() WHERE member_id = '{leaving}' AND conversation_id = '{leaving}';",
             Uuid::now_v7()
-        ))
+        )))
         .execute(&admin)
         .await?;
         // Each member's CI as its HMAC: two different 32-byte values.

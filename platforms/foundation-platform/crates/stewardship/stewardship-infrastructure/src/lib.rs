@@ -409,13 +409,13 @@ async fn decisions_of<'e, E>(
 where
     E: sqlx::Executor<'e, Database = Postgres>,
 {
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {DECISION_COLUMNS}
          FROM catalog.lineage_steward_decision d
          LEFT JOIN catalog.lineage_steward_approval a USING (decision_id)
          WHERE d.item_id = ANY($1)
          ORDER BY d.decided_at DESC, d.decision_id DESC"
-    ))
+    )))
     .bind(item_ids)
     .fetch_all(executor)
     .await
@@ -427,12 +427,12 @@ async fn decision_by_id(
     tx: &mut Transaction<'_, Postgres>,
     decision_id: Uuid,
 ) -> Result<Option<DecisionRecord>, StewardshipError> {
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {DECISION_COLUMNS}
          FROM catalog.lineage_steward_decision d
          LEFT JOIN catalog.lineage_steward_approval a USING (decision_id)
          WHERE d.decision_id = $1"
-    ))
+    )))
     .bind(decision_id)
     .fetch_optional(&mut **tx)
     .await
@@ -473,7 +473,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
     ) -> Result<Vec<ReviewItemView>, StewardshipError> {
         // An item is decided when a lineage-writing decision on its current evidence stands:
         // not superseded, and not refused by a second person.
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {ITEM_COLUMNS}
              FROM catalog.lineage_review_item i
              WHERE ($1::text IS NULL OR i.status = $1)
@@ -493,7 +493,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
                           WHERE s.supersedes_decision_id = d.decision_id)))
              ORDER BY i.subject_code
              LIMIT $5"
-        ))
+        )))
         .bind(filter.status.map(|status| status.to_string()))
         .bind(filter.code_prefix)
         .bind(filter.after_subject_code)
@@ -549,9 +549,9 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
         item_id: Uuid,
         now: DateTime<Utc>,
     ) -> Result<ReviewItemView, StewardshipError> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {ITEM_COLUMNS} FROM catalog.lineage_review_item i WHERE i.item_id = $1"
-        ))
+        )))
         .bind(item_id)
         .fetch_optional(&self.pool)
         .await
@@ -809,9 +809,9 @@ async fn lock_item(
     tx: &mut Transaction<'_, Postgres>,
     item_id: Uuid,
 ) -> Result<ReviewItem, StewardshipError> {
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {ITEM_COLUMNS} FROM catalog.lineage_review_item i WHERE i.item_id = $1 FOR UPDATE"
-    ))
+    )))
     .bind(item_id)
     .fetch_optional(&mut **tx)
     .await

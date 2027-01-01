@@ -145,11 +145,13 @@ const REPORT: &str = "SELECT r.report_id, r.number, r.reason, r.reporter_member_
 
 /// The report `report_id`.
 async fn one(reads: &mut PgConnection, report_id: Uuid) -> Answer<ConversationReport> {
-    Ok(sqlx::query_as(&format!("{REPORT} WHERE r.report_id = $1"))
-        .bind(report_id)
-        .fetch_optional(reads)
-        .await?
-        .ok_or(Reason::NoSuchReport)?)
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{REPORT} WHERE r.report_id = $1"
+    )))
+    .bind(report_id)
+    .fetch_optional(reads)
+    .await?
+    .ok_or(Reason::NoSuchReport)?)
 }
 
 /// 상대가 쓴 글을 사진까지 함께 신고한다. 지운 글도 된다. 직원이 그 글과 앞뒤 글을 보고, 상대에게는 알리지 않는다. 이미 신고한 글이면 처음 신고가 온다.
@@ -247,12 +249,12 @@ pub(crate) async fn waiting(
     _: Caller<Staff>,
     Query(page): Query<PageQuery>,
 ) -> Answer<Json<Page<ConversationReport>>> {
-    let rows: Vec<ConversationReport> = sqlx::query_as(&format!(
+    let rows: Vec<ConversationReport> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{REPORT} WHERE r.report_id IN (SELECT w.item::uuid FROM member.staff_waiting w \
              WHERE w.queue = 'conversation_report') AND ($1::uuid IS NULL OR (r.reported_at, r.report_id) > \
              (SELECT a.reported_at, a.report_id FROM member.conversation_report a WHERE a.report_id = $1)) \
          ORDER BY r.reported_at, r.report_id LIMIT $2"
-    ))
+    )))
     .bind(page.after()?)
     .bind(page.read())
     .fetch_all(&state.pool)

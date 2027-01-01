@@ -186,8 +186,9 @@ parquet = { version = "60", default-features = false, features = [
 ] }
 
 # DB
-sqlx = { version = "0.8", default-features = false, features = [
-    "runtime-tokio-rustls",
+sqlx = { version = "0.9", default-features = false, features = [
+    "runtime-tokio",
+    "tls-rustls-ring-webpki",
     "postgres",
     "macros",
     "uuid",

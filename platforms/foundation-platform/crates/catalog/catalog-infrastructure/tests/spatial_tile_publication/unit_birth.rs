@@ -78,12 +78,12 @@ async fn a_unit_is_born_static_beside_the_units_it_carries_and_then_bakes_like_a
 
         // The birth release has no build row, and a bake still reads it as lakehouse-made; the
         // carried unit's release, seeded by another oven, is not.
-        let lakehouse_made: Vec<(String, bool)> = sqlx::query_as(&format!(
+        let lakehouse_made: Vec<(String, bool)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT unit.unit_key, {RELEASE_IS_LAKEHOUSE_MADE_SQL}
              FROM catalog.vector_tile_publication_unit AS unit
              JOIN catalog.vector_tile_release AS release ON release.id = unit.active_release_id
              WHERE unit.unit_key IN ('zoning', 'complex') ORDER BY unit.unit_key"
-        ))
+        )))
         .fetch_all(&pool)
         .await?;
         assert_eq!(
@@ -93,10 +93,10 @@ async fn a_unit_is_born_static_beside_the_units_it_carries_and_then_bakes_like_a
         // A unit first published another way (`born_from` NULL) whose release no build row names,
         // as the AWS catalog's admin and complex releases were on 2026-12-10: not lakehouse-made,
         // and never NULL (a NULL failed every bake of theirs decoding it, W135).
-        let unnamed: Option<bool> = sqlx::query_scalar(&format!(
+        let unnamed: Option<bool> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT {RELEASE_IS_LAKEHOUSE_MADE_SQL}
              FROM (SELECT NULL::text AS born_from) AS unit, (SELECT $1::uuid AS id) AS release"
-        ))
+        )))
         .bind(Uuid::now_v7())
         .fetch_one(&pool)
         .await?;

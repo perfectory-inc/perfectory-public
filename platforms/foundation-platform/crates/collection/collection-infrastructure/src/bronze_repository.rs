@@ -115,7 +115,7 @@ impl BronzeIngestRepository for PgBronzeIngestRepository {
              FROM catalog.source_catalog
              WHERE slug = $1"
         );
-        let row = sqlx::query(&query)
+        let row = sqlx::query(sqlx::AssertSqlSafe(query.as_str()))
             .bind(slug)
             .fetch_optional(&self.pool)
             .await
@@ -133,7 +133,7 @@ impl BronzeIngestRepository for PgBronzeIngestRepository {
              FROM catalog.ingestion_run
              WHERE id = $1"
         );
-        let row = sqlx::query(&query)
+        let row = sqlx::query(sqlx::AssertSqlSafe(query.as_str()))
             .bind(id.as_uuid())
             .fetch_optional(&self.pool)
             .await
@@ -152,7 +152,7 @@ impl BronzeIngestRepository for PgBronzeIngestRepository {
              WHERE ingestion_run_id = $1
              ORDER BY collected_at, id"
         );
-        let rows = sqlx::query(&query)
+        let rows = sqlx::query(sqlx::AssertSqlSafe(query.as_str()))
             .bind(run_id.as_uuid())
             .fetch_all(&self.pool)
             .await
@@ -212,7 +212,7 @@ impl BronzeIngestUnitOfWork for PgBronzeIngestUnitOfWork {
              ORDER BY collected_at DESC, created_at DESC, id DESC
              LIMIT 1"
         );
-        let row = sqlx::query(&query)
+        let row = sqlx::query(sqlx::AssertSqlSafe(query.as_str()))
             .bind(source_catalog_id.as_uuid())
             .bind(object_key.trim())
             .fetch_optional(&self.pool)
@@ -259,7 +259,7 @@ async fn upsert_source_catalog_entry_on(
              version = catalog.source_catalog.version + 1
          RETURNING {SOURCE_CATALOG_COLUMNS}"
     );
-    let row = sqlx::query(&query)
+    let row = sqlx::query(sqlx::AssertSqlSafe(query.as_str()))
         .bind(entry.id.as_uuid())
         .bind(entry.slug.trim())
         .bind(entry.name.trim())
@@ -295,7 +295,7 @@ async fn create_ingestion_run_on(
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
          RETURNING {INGESTION_RUN_COLUMNS}"
     );
-    let row = sqlx::query(&query)
+    let row = sqlx::query(sqlx::AssertSqlSafe(query.as_str()))
         .bind(run.id.as_uuid())
         .bind(run.source_catalog_id.as_uuid())
         .bind(run.trigger.wire_name())
@@ -335,7 +335,7 @@ async fn complete_ingestion_run_on(
          WHERE id = $1
          RETURNING {INGESTION_RUN_COLUMNS}"
     );
-    let row = sqlx::query(&query)
+    let row = sqlx::query(sqlx::AssertSqlSafe(query.as_str()))
         .bind(command.id.as_uuid())
         .bind(command.status.wire_name())
         .bind(command.finished_at)
@@ -360,7 +360,7 @@ async fn record_bronze_object_on(
         .map(|count| u64_to_i64("logical_record_count", count))
         .transpose()?;
     let query = record_bronze_object_query();
-    let row = sqlx::query(&query)
+    let row = sqlx::query(sqlx::AssertSqlSafe(query.as_str()))
         .bind(object.id.as_uuid())
         .bind(object.source_catalog_id.as_uuid())
         .bind(object.ingestion_run_id.as_uuid())

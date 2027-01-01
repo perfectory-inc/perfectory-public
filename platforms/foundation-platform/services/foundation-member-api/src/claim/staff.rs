@@ -67,10 +67,10 @@ pub(super) async fn list(
                       WHERE t.member_id = c.member_id AND t.kind = 'load')";
         (stands, "<", "DESC")
     };
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{} WHERE {which} AND ($2::uuid IS NULL OR c.claim_id {past} $2) ORDER BY c.claim_id {order} LIMIT $3",
         row()
-    ))
+    )))
     .bind(state)
     .bind(after)
     .bind(most)
@@ -133,10 +133,13 @@ async fn see(reads: &mut PgConnection, claim_id: Uuid) -> anyhow::Result<Option<
     let Some(claim) = store::one(reads, claim_id).await? else {
         return Ok(None);
     };
-    let row: StaffClaimRow = sqlx::query_as(&format!("{} WHERE c.claim_id = $1", row()))
-        .bind(claim_id)
-        .fetch_one(&mut *reads)
-        .await?;
+    let row: StaffClaimRow = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{} WHERE c.claim_id = $1",
+        row()
+    )))
+    .bind(claim_id)
+    .fetch_one(&mut *reads)
+    .await?;
     let moves: Vec<Moved> = sqlx::query_as(
         "SELECT state, CASE WHEN state = 'waiting' THEN state_reason END AS waits_for, \
                 CASE WHEN state = 'refused' THEN state_reason END AS refusal_reason, by_staff_id, note, recorded_at, \
@@ -146,14 +149,14 @@ async fn see(reads: &mut PgConnection, claim_id: Uuid) -> anyhow::Result<Option<
     .bind(claim_id)
     .fetch_all(&mut *reads)
     .await?;
-    let papers: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(&format!(
+    let papers: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT p.document_id, (SELECT r.reading_id FROM member.document_reading r \
                 WHERE r.document_id = p.document_id AND r.finished_at IS NOT NULL \
                 ORDER BY r.finished_at DESC, r.reading_id DESC LIMIT 1) \
          FROM member.claim c CROSS JOIN LATERAL (SELECT p.document_id FROM {PAPERS}) p \
          WHERE c.claim_id = $1 \
          ORDER BY array_position(ARRAY[c.certificate_id, c.power_of_attorney_id, c.seal_certificate_id], p.document_id)"
-    ))
+    )))
     .bind(claim_id)
     .fetch_all(&mut *reads)
     .await?;

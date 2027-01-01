@@ -37,12 +37,12 @@ impl PgCatalogRepository {
     }
 
     async fn fetch_industrial_complexes(&self) -> Result<Vec<IndustrialComplex>, CatalogError> {
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {INDUSTRIAL_COMPLEX_COLUMNS}
              FROM catalog.industrial_complex
              WHERE archived_at IS NULL
              ORDER BY official_complex_code, id"
-        ))
+        )))
         .fetch_all(&self.pool)
         .await
         .map_err(map_sqlx)?;
@@ -121,7 +121,7 @@ impl CatalogRepository for PgCatalogRepository {
             "
         );
 
-        let rows = sqlx::query(&sql)
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
             .bind(text_pattern.as_deref())
             .bind(sido_code)
             .bind(stages.as_deref())
@@ -189,11 +189,11 @@ impl CatalogRepository for PgCatalogRepository {
     }
 
     async fn find_complex(&self, id: ComplexId) -> Result<Option<IndustrialComplex>, CatalogError> {
-        let row_opt = sqlx::query(&format!(
+        let row_opt = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {INDUSTRIAL_COMPLEX_COLUMNS}
              FROM catalog.industrial_complex
              WHERE id = $1"
-        ))
+        )))
         .bind(id.as_uuid())
         .fetch_optional(&self.pool)
         .await

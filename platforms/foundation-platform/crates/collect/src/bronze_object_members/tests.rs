@@ -566,11 +566,11 @@ mod postgres {
     }
 
     async fn count(pool: &PgPool, table: &str) -> TestResult<i64> {
-        Ok(
-            sqlx::query_scalar(&format!("SELECT count(*) FROM catalog.{table}"))
-                .fetch_one(pool)
-                .await?,
-        )
+        Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT count(*) FROM catalog.{table}"
+        )))
+        .fetch_one(pool)
+        .await?)
     }
 
     #[tokio::test]

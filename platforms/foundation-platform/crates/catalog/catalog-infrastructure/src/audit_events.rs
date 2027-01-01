@@ -113,7 +113,7 @@ fn like_prefix(prefix: &str) -> String {
 }
 
 /// `SELECT <events> FROM audit.event WHERE <every filter given>`.
-fn select_events(filter: &AuditEventFilter) -> QueryBuilder<'static, Postgres> {
+fn select_events(filter: &AuditEventFilter) -> QueryBuilder<Postgres> {
     let mut query = QueryBuilder::<Postgres>::new(format!(
         "SELECT {EVENT_COLUMNS} FROM audit.event WHERE true"
     ));
@@ -245,14 +245,14 @@ async fn export_in(
     // Every digest whose range can hold one of these transactions: it must see the transaction
     // (`txid < xmax(to)`) and the digest before must not have (`txid >= xmin(from)`). Bounded by the
     // rows' own span, never the whole table of digests.
-    let digests = sqlx::query(&format!(
+    let digests = sqlx::query(sqlx::AssertSqlSafe(format!(
         "WITH t AS (SELECT min(x) AS lo, max(x) AS hi FROM unnest($1::text[]::xid8[]) x)
          SELECT {DIGEST_COLUMNS}, t
          WHERE t.lo IS NOT NULL
            AND t.lo < pg_snapshot_xmax(d.to_snapshot)
            AND (d.from_snapshot IS NULL OR pg_snapshot_xmin(d.from_snapshot) <= t.hi)
          ORDER BY d.digest_no"
-    ))
+    )))
     .bind(&txids)
     .fetch_all(&mut **tx)
     .await?
@@ -351,9 +351,9 @@ impl AuditEventStore for PgAuditEventStore {
     }
 
     async fn latest_digest(&self) -> Result<Option<AuditDigest>, AuditStoreError> {
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {DIGEST_COLUMNS} ORDER BY d.digest_no DESC LIMIT 1"
-        ))
+        )))
         .fetch_optional(&self.pool)
         .await
         .map_err(|error| unavailable(&error))?

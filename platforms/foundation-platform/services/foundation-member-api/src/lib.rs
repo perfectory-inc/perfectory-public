@@ -270,7 +270,7 @@ impl Queries {
         reads: &mut PgConnection,
         zitadel_sub: &str,
     ) -> Result<Option<Value>, PersonalReadError> {
-        sqlx::query_scalar(&self.me)
+        sqlx::query_scalar(sqlx::AssertSqlSafe(self.me.as_str()))
             .bind(zitadel_sub)
             .fetch_optional(&mut *reads)
             .await

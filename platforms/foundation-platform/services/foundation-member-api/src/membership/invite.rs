@@ -63,12 +63,12 @@ impl Queries {
         let Some(code) = code(typed) else {
             return Ok(None);
         };
-        sqlx::query_as(&format!(
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT s.organization_id, s.sigungu_code, s.registration_number, s.name \
              FROM member.invite i JOIN member.organization s USING (organization_id) \
              WHERE i.code = $1 AND {GOOD} \
                AND i.version = (SELECT max(version) FROM member.invite WHERE organization_id = i.organization_id)"
-        ))
+        )))
         .bind(code)
         .bind(self.invite_days)
         .fetch_optional(&mut *reads)
@@ -89,14 +89,15 @@ impl Queries {
             .bind(organization_id)
             .execute(&mut *tx)
             .await?;
-        let held: Option<(i32, String, DateTime<Utc>, bool)> = sqlx::query_as(&format!(
-            "SELECT i.version, i.code, i.recorded_at, {GOOD} \
+        let held: Option<(i32, String, DateTime<Utc>, bool)> =
+            sqlx::query_as(sqlx::AssertSqlSafe(format!(
+                "SELECT i.version, i.code, i.recorded_at, {GOOD} \
              FROM member.invite i WHERE i.organization_id = $1 ORDER BY i.version DESC LIMIT 1"
-        ))
-        .bind(organization_id)
-        .bind(self.invite_days)
-        .fetch_optional(&mut *tx)
-        .await?;
+            )))
+            .bind(organization_id)
+            .bind(self.invite_days)
+            .fetch_optional(&mut *tx)
+            .await?;
         let (code, made_at) = match held {
             Some((_, code, made_at, true)) if !remake => (code, made_at),
             held => {

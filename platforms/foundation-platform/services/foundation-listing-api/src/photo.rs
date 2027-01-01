@@ -415,12 +415,12 @@ pub async fn shown_photos(
     reads: &mut PgConnection,
     keys: Option<&[String]>,
 ) -> sqlx::Result<BTreeSet<String>> {
-    let shown: Vec<String> = sqlx::query_scalar(&format!(
+    let shown: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT DISTINCT photo FROM listing.listing l, \
          jsonb_array_elements_text(coalesce(l.body->'photos', '[]')) AS photo \
          WHERE {} AND ($1::text[] IS NULL OR photo = ANY($1))",
         visible::PUBLIC
-    ))
+    )))
     .bind(keys)
     .fetch_all(reads)
     .await?;
@@ -458,14 +458,15 @@ async fn named(
 /// The store refuses a read or the write, the purge queue a send, or the photo store a put or a delete.
 pub async fn mark(photos: &Photos, pool: &PgPool, listing_id: Uuid) -> anyhow::Result<()> {
     let mut tx = pool.begin().await?;
-    let versions: Option<(Option<i32>, Option<i32>)> = sqlx::query_as(&format!(
-        "SELECT {}, l.photos_marked_version FROM listing.listing l WHERE l.listing_id = $1 \
+    let versions: Option<(Option<i32>, Option<i32>)> =
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT {}, l.photos_marked_version FROM listing.listing l WHERE l.listing_id = $1 \
          FOR UPDATE OF l SKIP LOCKED",
-        served_version()
-    ))
-    .bind(listing_id)
-    .fetch_optional(&mut *tx)
-    .await?;
+            served_version()
+        )))
+        .bind(listing_id)
+        .fetch_optional(&mut *tx)
+        .await?;
     let Some((served, marked)) = versions.filter(|(served, marked)| served != marked) else {
         return Ok(());
     };
@@ -535,10 +536,10 @@ pub async fn keep(photos: Arc<Photos>, pool: PgPool) {
     let mut every = tokio::time::interval(Duration::from_secs(60));
     loop {
         every.tick().await;
-        let waiting: sqlx::Result<Vec<Uuid>> = sqlx::query_scalar(&format!(
+        let waiting: sqlx::Result<Vec<Uuid>> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT l.listing_id FROM listing.listing l WHERE l.photos_marked_version IS DISTINCT FROM ({}) LIMIT 500",
             served_version()
-        ))
+        )))
         .fetch_all(&pool)
         .await;
         match waiting {

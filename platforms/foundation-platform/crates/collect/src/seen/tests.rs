@@ -20,11 +20,13 @@ async fn landed(pool: &PgPool, source: &str) -> TestResult<[Vec<Landing>; 2]> {
         format!("SELECT item, fingerprint, run_id, seen_at FROM {from} source = $1 ORDER BY seen_at, item")
     };
     Ok([
-        sqlx::query_as(&rows("collect.seen WHERE state = 'landed' AND"))
-            .bind(source)
-            .fetch_all(pool)
-            .await?,
-        sqlx::query_as(&rows("collect.seen_in_bronze WHERE"))
+        sqlx::query_as(sqlx::AssertSqlSafe(rows(
+            "collect.seen WHERE state = 'landed' AND",
+        )))
+        .bind(source)
+        .fetch_all(pool)
+        .await?,
+        sqlx::query_as(sqlx::AssertSqlSafe(rows("collect.seen_in_bronze WHERE")))
             .bind(source)
             .fetch_all(pool)
             .await?,

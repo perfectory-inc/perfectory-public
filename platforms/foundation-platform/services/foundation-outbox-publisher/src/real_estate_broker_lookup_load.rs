@@ -512,10 +512,10 @@ async fn place_waiting(
     table: &str,
     key: &str,
 ) -> anyhow::Result<usize> {
-    let waiting: Vec<(String, String)> = sqlx::query_as(&format!(
+    let waiting: Vec<(String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {key}::text, address FROM member.{table} WHERE address IS NOT NULL AND placed_at IS NULL \
          ORDER BY recorded_at LIMIT $1"
-    ))
+    )))
     .bind(ADDRESSES_PER_RUN)
     .fetch_all(&mut *conn)
     .await?;
@@ -536,10 +536,10 @@ async fn place_waiting(
         placed_rows(reader, places, "waiting_addresses", &["address".to_owned()])?;
     for place in &placed {
         // Its member may have put the address right meanwhile: that one waits for the next run.
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE member.{table} SET pnu = $2, place_id = $3, unresolved_reason = $4, placed_at = now() \
              WHERE {key} = $1::uuid AND placed_at IS NULL AND address = $5"
-        ))
+        )))
         .bind(&place.id)
         .bind(&place.pnu)
         .bind(&place.place_id)
@@ -776,7 +776,7 @@ pub async fn run() -> anyhow::Result<()> {
 /// Writes down each district that lost too many of its offices at once since the load `completed`, with every load that
 /// took some of them off the roster.
 async fn note_gaps(conn: &mut PgConnection, completed: i64) -> anyhow::Result<()> {
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "WITH missing AS (
              SELECT f.sigungu_code, f.registration_no, f.retired_by_load_id AS load_id
                FROM member.real_estate_broker_office f WHERE f.retired_by_load_id > $1 AND {MISSING}
@@ -789,7 +789,7 @@ async fn note_gaps(conn: &mut PgConnection, completed: i64) -> anyhow::Result<()
          INSERT INTO member.roster_gap (load_id, sigungu_code, held, lost)
          SELECT DISTINCT load_id, sigungu_code, kept + lost, lost FROM missing JOIN district USING (sigungu_code)
           WHERE lost > $2 AND lost * 100 > (kept + lost) * $3"
-    ))
+    )))
     .bind(completed)
     .bind(MISSING_OVER)
     .bind(MISSING_OVER_PERCENT)
@@ -801,7 +801,7 @@ async fn note_gaps(conn: &mut PgConnection, completed: i64) -> anyhow::Result<()
 /// The districts whose offices a cut file left out and that still miss too many of them, each with what it misses:
 /// `load_clean` (`orchestration/foundation_dagster/findings.py`) names them to a person.
 async fn missing_offices(conn: &mut PgConnection) -> anyhow::Result<BTreeMap<String, String>> {
-    let gaps: Vec<(String, i64, i32)> = sqlx::query_as(&format!(
+    let gaps: Vec<(String, i64, i32)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT p.sigungu_code, count(DISTINCT f.registration_no), max(p.held)
            FROM member.roster_gap p
            JOIN member.real_estate_broker_office f
@@ -810,7 +810,7 @@ async fn missing_offices(conn: &mut PgConnection) -> anyhow::Result<BTreeMap<Str
           GROUP BY p.sigungu_code
          HAVING count(DISTINCT f.registration_no) > $1
             AND count(DISTINCT f.registration_no) * 100 > max(p.held) * $2"
-    ))
+    )))
     .bind(MISSING_OVER)
     .bind(MISSING_OVER_PERCENT)
     .fetch_all(&mut *conn)
@@ -993,11 +993,11 @@ async fn write_load(conn: &mut PgConnection, load: &Load<'_>) -> anyhow::Result<
         "member.real_estate_broker_office",
         "member.real_estate_broker_member",
     ] {
-        retired += sqlx::query(&format!(
+        retired += sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE {table} AS t SET retired_by_load_id = $1 FROM changed_broker_office c
              WHERE t.retired_by_load_id IS NULL
                AND t.sigungu_code = c.sigungu_code AND t.registration_no = c.registration_no"
-        ))
+        )))
         .bind(load_id)
         .execute(&mut *tx)
         .await?
@@ -1013,15 +1013,15 @@ async fn write_load(conn: &mut PgConnection, load: &Load<'_>) -> anyhow::Result<
          "sigungu_code, registration_no, registration_key, member_name, name_key, member_kind_code, member_kind_name, license_no, license_key, position_code, position_name, data_reference_date",
          load.member_lines),
     ] {
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "CREATE TEMP TABLE stage_{table} ON COMMIT DROP AS SELECT {columns} FROM member.{table} WITH NO DATA"
-        ))
+        )))
         .execute(&mut *tx)
         .await?;
         copy_rows(&mut tx, &format!("COPY stage_{table} ({columns}) FROM STDIN WITH (FORMAT text)"), lines).await?;
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "INSERT INTO member.{table} ({columns}, loaded_by_load_id) SELECT {columns}, $1 FROM stage_{table}"
-        ))
+        )))
         .bind(load_id)
         .execute(&mut *tx)
         .await?;

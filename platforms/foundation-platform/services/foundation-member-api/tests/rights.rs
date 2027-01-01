@@ -18,7 +18,7 @@ fn holds(privilege: &str) -> String {
 async fn a_members_rows_are_read_by_their_own_service_and_rewritten_by_few() -> TestResult {
     run_in_production_database("member_rights", |admin| async move {
         let ask = async |sql: String| {
-            sqlx::query_scalar::<_, String>(&sql).fetch_all(&admin).await
+            sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(sql.as_str())).fetch_all(&admin).await
         };
         // The broker roster is public; of the rest a lane, the listing service and staff read no name, contact or paper.
         let read_by_others = ask(format!(

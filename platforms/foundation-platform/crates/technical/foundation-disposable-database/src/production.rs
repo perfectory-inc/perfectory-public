@@ -114,10 +114,16 @@ async fn plans_are_small(admin: &PgPool) -> TestResult {
                 let again = format!("PREPARE looked_at{types} AS {query}");
                 let explained = format!("EXPLAIN (MEMORY, FORMAT JSON) EXECUTE looked_at{nulls}");
                 // One that was refused, or read a temporary table now gone, has no plan.
-                if connection.execute(again.as_str()).await.is_err() {
+                if connection
+                    .execute(sqlx::AssertSqlSafe(again.as_str()))
+                    .await
+                    .is_err()
+                {
                     continue;
                 }
-                let plan = connection.fetch_one(explained.as_str()).await;
+                let plan = connection
+                    .fetch_one(sqlx::AssertSqlSafe(explained.as_str()))
+                    .await;
                 connection.execute("DEALLOCATE looked_at").await?;
                 let Ok(plan) = plan else { continue };
                 let plan: serde_json::Value = plan.try_get(0)?;
@@ -146,7 +152,9 @@ pub async fn shared_login(role: &str) -> TestResult<PgPool> {
     let mut admin = locked_admin().await?;
     if !exists(&mut admin, &name).await? {
         admin
-            .execute(format!(r#"CREATE DATABASE "{name}" TEMPLATE "{template}""#).as_str())
+            .execute(sqlx::AssertSqlSafe(format!(
+                r#"CREATE DATABASE "{name}" TEMPLATE "{template}""#
+            )))
             .await?;
     }
     admin.close().await?;
@@ -192,11 +200,15 @@ async fn template() -> TestResult<String> {
         // Renamed once whole, so a rollout that failed leaves no template behind.
         let making = format!("{name}_making");
         admin
-            .execute(format!(r#"DROP DATABASE IF EXISTS "{making}" WITH (FORCE)"#).as_str())
+            .execute(sqlx::AssertSqlSafe(format!(
+                r#"DROP DATABASE IF EXISTS "{making}" WITH (FORCE)"#
+            )))
             .await?;
         roll_out(&mut admin, &migrations, &making).await?;
         admin
-            .execute(format!(r#"ALTER DATABASE "{making}" RENAME TO "{name}""#).as_str())
+            .execute(sqlx::AssertSqlSafe(format!(
+                r#"ALTER DATABASE "{making}" RENAME TO "{name}""#
+            )))
             .await?;
     }
     admin.close().await?;
@@ -374,9 +386,9 @@ mod tests {
             let wide = [2, 3, 4, 5, 6, 7, 8]
                 .map(|n| format!(" JOIN pg_attribute a{n} USING (attrelid, attnum, attname)"))
                 .concat();
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "SELECT FROM pg_attribute a{wide} WHERE a.attlen = $1"
-            ))
+            )))
             .bind(-7_i16)
             .execute(&service)
             .await?;

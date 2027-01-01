@@ -26,13 +26,13 @@ pub(super) async fn upsert_industrial_complexes_by_official_code(
         // rather than minting a second one beside it.
         // `sido_name` and `hierarchy_level` are read beside the aggregate, not into it: only this
         // load writes them and only the 시도 facet reads them.
-        let existing_row = sqlx::query(&format!(
+        let existing_row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {INDUSTRIAL_COMPLEX_COLUMNS}, sido_name AS stored_sido_name,
                     hierarchy_level AS stored_hierarchy_level
              FROM catalog.industrial_complex
              WHERE id = $1
              FOR UPDATE"
-        ))
+        )))
         .bind(ComplexId::for_official_complex_code(&command.official_complex_code).as_uuid())
         .fetch_optional(&mut *tx)
         .await
@@ -85,7 +85,7 @@ pub(super) async fn update_industrial_complex_from_upsert(
     command: &UpsertIndustrialComplexCommand,
 ) -> Result<IndustrialComplex, CatalogError> {
     let area_i64 = u64_to_i64(command.area_m2)?;
-    let updated_row = sqlx::query(&format!(
+    let updated_row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE catalog.industrial_complex
          SET name = $2,
              kind = $3,
@@ -119,7 +119,7 @@ pub(super) async fn update_industrial_complex_from_upsert(
              version = version + 1
          WHERE id = $1
          RETURNING {INDUSTRIAL_COMPLEX_COLUMNS}"
-    ))
+    )))
     .bind(existing.id.as_uuid())
     .bind(&command.name)
     .bind(command.kind.wire_name())
@@ -178,7 +178,7 @@ pub(super) async fn insert_industrial_complex_from_upsert(
 ) -> Result<IndustrialComplex, CatalogError> {
     let now = Utc::now();
     let area_i64 = u64_to_i64(command.area_m2)?;
-    let inserted_row = sqlx::query(&format!(
+    let inserted_row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO catalog.industrial_complex
          (id, official_complex_code, name, kind, primary_bjdong_code,
           area_m2, status, sido_code, sigungu_code, address_text, management_agency_name,
@@ -192,7 +192,7 @@ pub(super) async fn insert_industrial_complex_from_upsert(
                  $18, $19, $20::numeric, $21, $22, $23, $24, $25, $26, 1, $27, $28, $29, $30, $31,
                  $32)
          RETURNING {INDUSTRIAL_COMPLEX_COLUMNS}"
-    ))
+    )))
     .bind(ComplexId::for_official_complex_code(&command.official_complex_code).as_uuid())
     .bind(&command.official_complex_code)
     .bind(&command.name)

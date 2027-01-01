@@ -569,7 +569,7 @@ impl ActiveStatic {
 /// contract's `tile_max_zoom` when it sets one.
 async fn read_active_static(pool: &PgPool, config: &Config) -> anyhow::Result<ActiveStatic> {
     let unit_key = config.unit_key.as_str();
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT unit.active_release_id, unit.serving_generation, release.source_kind,
                 release.canonical_iceberg_snapshot_id, release.pmtiles_object_key,
                 release.bake_inputs_sha256,
@@ -581,7 +581,7 @@ async fn read_active_static(pool: &PgPool, config: &Config) -> anyhow::Result<Ac
          JOIN catalog.vector_tile_release AS release ON release.id = unit.active_release_id
          JOIN catalog.vector_tile_release_layer AS layer ON layer.release_id = release.id
          WHERE unit.unit_key = $1"
-    ))
+    )))
     .bind(unit_key)
     .fetch_all(pool)
     .await?;

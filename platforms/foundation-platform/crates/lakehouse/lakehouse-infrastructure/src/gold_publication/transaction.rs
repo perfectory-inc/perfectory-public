@@ -237,7 +237,7 @@ async fn load_gold_pointer(
                 ON spatial_file.id = gp.spatial_locator_file_asset_id
          WHERE gp.complex_id = $1"
     );
-    let row = sqlx::query(&query)
+    let row = sqlx::query(sqlx::AssertSqlSafe(query.as_str()))
         .bind(complex_id.as_uuid())
         .fetch_one(&mut **tx)
         .await

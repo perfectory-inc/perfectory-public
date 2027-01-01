@@ -374,14 +374,14 @@ pub async fn of_member(
     organization_id: Option<Uuid>,
     ended: bool,
 ) -> sqlx::Result<Vec<Place>> {
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT m.member_id, {COLUMNS}, m.role, member.duties(m.kind, m.role) AS can, m.active, m.verified_through, m.joined_at, CASE WHEN NOT m.active THEN v.recorded_at END AS ended_at, \
                 v.ended_reason \
          FROM member.membership m JOIN member.membership_version v USING (organization_id, member_id, version) \
          JOIN member.organization s USING (organization_id) \
          WHERE m.member_id = $1 AND ($2::uuid IS NULL OR m.organization_id = $2) AND (m.active OR $3) \
          ORDER BY m.active DESC, m.joined_at DESC, m.organization_id"
-    ))
+    )))
     .bind(member_id)
     .bind(organization_id)
     .bind(ended)
@@ -423,7 +423,7 @@ pub async fn people(
     organization_id: Uuid,
     member_id: Option<Uuid>,
 ) -> sqlx::Result<Vec<Person>> {
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT m.member_id, m.role, member.duties(m.kind, m.role) AS can, m.joined_at, c.contact_id, c.email, \
                 listed.id IS NOT NULL AS listed, listed.member_kind_name, listed.position_name, \
                 CASE WHEN EXISTS (SELECT FROM member.identity_record r WHERE r.member_id = m.member_id) \
@@ -436,7 +436,7 @@ pub async fn people(
          WHERE m.organization_id = $1 AND m.active AND ($2::uuid IS NULL OR m.member_id = $2) \
          ORDER BY m.role <> 'representative', m.joined_at, m.member_id",
         roster::NOW
-    ))
+    )))
     .bind(organization_id)
     .bind(member_id)
     .fetch_all(&mut *reads)

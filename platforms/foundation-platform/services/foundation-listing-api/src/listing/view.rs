@@ -319,7 +319,7 @@ const REJECTION: &str = "LEFT JOIN LATERAL ( \
        ORDER BY r.version DESC LIMIT 1) rejection ON l.revision IN ('draft', 'rejected') ";
 
 /// Adds the columns of a [`PublicRow`] of `l`: the version that is out.
-pub fn select_public(sql: &mut QueryBuilder<'_, Postgres>) {
+pub fn select_public(sql: &mut QueryBuilder<Postgres>) {
     sql.push(
         "SELECT l.listing_id, l.published_version AS version, l.published_at, l.visibility, l.body, \
          l.price_krw, l.main_area_m2, ",
@@ -384,7 +384,7 @@ impl PublicRow {
 /// Adds the columns of an [`OwnRow`] of `l`: its newest version, and where it stands.
 ///
 /// Whether `reader` may change it is said to a member; staff change nothing.
-pub fn select_own(reader: Option<Uuid>, sql: &mut QueryBuilder<'_, Postgres>) {
+pub fn select_own(reader: Option<Uuid>, sql: &mut QueryBuilder<Postgres>) {
     sql.push("SELECT ");
     if let Some(member) = reader {
         sql.push("coalesce(");

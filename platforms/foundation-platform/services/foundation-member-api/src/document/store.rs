@@ -173,7 +173,7 @@ pub async fn list(
     } else {
         "document_id IN (SELECT w.item::uuid FROM member.staff_waiting w WHERE w.queue = 'document')"
     };
-    let rows: Vec<Listed> = sqlx::query_as(&format!(
+    let rows: Vec<Listed> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{STATED} SELECT {LISTED} FROM ( \
              SELECT * FROM stated WHERE {which} AND ($1::text IS NULL OR kind = $1) \
              AND ($2::text IS NULL OR state = $2) AND ($3::uuid IS NULL OR $3 = ANY (claim_ids)) \
@@ -182,7 +182,7 @@ pub async fn list(
              AND ($6::date IS NULL OR recorded_at < ($6::date + 1)::timestamp AT TIME ZONE 'Asia/Seoul') \
              AND ($7::uuid IS NULL OR document_id < $7) ORDER BY document_id DESC LIMIT $8) s \
          ORDER BY s.document_id DESC"
-    ))
+    )))
     .bind(filter.kind)
     .bind(filter.state)
     .bind(filter.claim_id)
@@ -263,9 +263,9 @@ async fn rows(pool: &PgPool, vault: &dyn Vault, which: Which) -> sqlx::Result<Ve
         Which::Listing(id) => ("$1 = ANY (s.listing_ids)", id),
         Which::Member(id) => ("s.member_id = $1", id),
     };
-    let rows: Vec<Listed> = sqlx::query_as(&format!(
+    let rows: Vec<Listed> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{STATED} SELECT {LISTED} FROM stated s WHERE {of} ORDER BY s.document_id DESC LIMIT 100"
-    ))
+    )))
     .bind(id)
     .fetch_all(pool)
     .await?;
@@ -411,11 +411,11 @@ pub async fn looked_at(
 /// # Errors
 /// The store cannot be read.
 pub async fn one_unpainted(pool: &PgPool, listing_id: Uuid) -> sqlx::Result<bool> {
-    sqlx::query_scalar(&format!(
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT EXISTS (SELECT FROM member.listing_document l JOIN member.document d USING (document_id) \
                  WHERE l.listing_id = $1 AND {})",
         unpainted("d.document_id")
-    ))
+    )))
     .bind(listing_id)
     .fetch_one(pool)
     .await

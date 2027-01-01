@@ -41,18 +41,18 @@ async fn fill(admin: &PgPool) -> TestResult {
         .await?;
     let sent = rows::asked(admin, one, "power_of_attorney", 2).await?;
     for who in [one, other, gone, load] {
-        sqlx::raw_sql(&format!(
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
             "INSERT INTO member.claim (claim_id, member_id, kind, registration_number, state, state_reason, recorded_at) VALUES
                  (gen_random_uuid(), '{who}', 'brokerage', '99999-2099-00001', 'waiting', 'delegated', now() - interval '3 days'),
                  (gen_random_uuid(), '{who}', 'brokerage', '99999-2099-00001', 'refused', 'other', now());",
-        ))
+        )))
         .execute(admin)
         .await?;
     }
     // The one paper is to be painted; the other was not read, and the claim that waits was sent with it.
     rows::paper(admin, other, "seal_certificate", Some("unread")).await?;
     rows::asked(admin, other, "title_deed", 2).await?;
-    sqlx::raw_sql(&format!(
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "UPDATE member.claim SET power_of_attorney_id = '{sent}', seal_certificate_id = '{sent}'
              WHERE member_id = '{one}' AND state = 'waiting';
          INSERT INTO member.deal_request (request_id, member_id, version, purpose, conditions, status, end_reason, ended_at,
@@ -67,7 +67,7 @@ async fn fill(admin: &PgPool) -> TestResult {
          SELECT gen_random_uuid(), '{one}', gen_random_uuid(), n, 'other', '{one}', 'seeker', '{other}' FROM generate_series(1, 3) n;
          INSERT INTO member.conversation_report_decision (report_id, decision, decided_by)
          SELECT report_id, 'no_problem', 's1' FROM member.conversation_report WHERE number = 3;",
-    ))
+    )))
     .execute(admin)
     .await?;
     Ok(())

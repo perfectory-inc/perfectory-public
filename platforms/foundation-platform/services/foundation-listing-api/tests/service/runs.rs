@@ -62,7 +62,7 @@ async fn a_listing_closed_past_its_period_leaves_whole() -> TestResult {
         assert_eq!(photos_past_retention(&pool, &keep()).await?, Vec::<String>::new());
         for table in ["listing", "listing_version"] {
             let left: Vec<Uuid> =
-                sqlx::query_scalar(&format!("SELECT DISTINCT listing_id FROM listing.{table} ORDER BY listing_id"))
+                sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT DISTINCT listing_id FROM listing.{table} ORDER BY listing_id")))
                     .fetch_all(&stage.admin)
                     .await?;
             assert_eq!(left, ids[1..], "{table}");
@@ -204,7 +204,7 @@ async fn erasure_lets_an_organization_have_a_members_listings_and_ends_those_of_
         // One from before anyone said whose it is.
         let old = stage.shown(leaving, firm, &land()).await?;
         for table in ["listing", "listing_version"] {
-            sqlx::query(&format!("UPDATE listing.{table} SET organization_id = NULL, organization_kind = NULL WHERE listing_id = $1"))
+            sqlx::query(sqlx::AssertSqlSafe(format!("UPDATE listing.{table} SET organization_id = NULL, organization_kind = NULL WHERE listing_id = $1")))
                 .bind(old)
                 .execute(&stage.admin)
                 .await?;
@@ -357,10 +357,10 @@ async fn no_listing_role_rewrites_or_deletes_a_version_or_reads_a_person() -> Te
 async fn whether_a_listing_is_out_is_asked_of_no_roster() -> TestResult {
     run_in_production_database("listing_out_plan", |admin| async move {
         for out in [visible::OUT, visible::OUT_ONE_BY_ONE, visible::OUT_OF_NEAR] {
-            let plan: Vec<String> = sqlx::query_scalar(&format!(
+            let plan: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                 "EXPLAIN WITH near AS (SELECT {} FROM listing.listing l) SELECT count(*) FROM near l WHERE {out}",
                 visible::SAID
-            ))
+            )))
             .fetch_all(&admin)
             .await?;
             let plan = plan.join("\n");

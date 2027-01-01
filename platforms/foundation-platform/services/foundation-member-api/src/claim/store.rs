@@ -554,10 +554,10 @@ const ROW: &str = "c.claim_id, c.member_id, c.kind, c.registration_number, c.rec
 /// # Errors
 /// The store cannot be read.
 pub async fn one(reads: &mut PgConnection, claim_id: Uuid) -> sqlx::Result<Option<Row>> {
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {ROW} FROM member.claim c \
          JOIN member.member v ON v.member_id = c.member_id AND v.left_at IS NULL WHERE c.claim_id = $1"
-    ))
+    )))
     .bind(claim_id)
     .fetch_optional(&mut *reads)
     .await
@@ -569,14 +569,14 @@ pub async fn one(reads: &mut PgConnection, claim_id: Uuid) -> sqlx::Result<Optio
 /// # Errors
 /// The store cannot be written.
 pub async fn to_ask(conn: &mut PgConnection) -> sqlx::Result<Option<Row>> {
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE member.claim c SET ask_again_at = now() \
                 + least(greatest((now() - c.recorded_at) / 2, interval '30 seconds'), interval '10 minutes') \
          WHERE c.claim_id = (SELECT d.claim_id FROM member.claim d \
               JOIN member.member v ON v.member_id = d.member_id AND v.left_at IS NULL \
               WHERE d.ask_again_at <= now() AND d.state IN ('checking', 'waiting') ORDER BY d.ask_again_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED) \
          RETURNING {ROW}"
-    ))
+    )))
     .fetch_optional(&mut *conn)
     .await
 }
@@ -633,14 +633,14 @@ pub async fn not_placed(reads: &mut PgConnection, claims: &[Uuid]) -> sqlx::Resu
 /// # Errors
 /// The store cannot be read.
 pub async fn undecided(reads: &mut PgConnection, for_the_lane: &[Uuid]) -> sqlx::Result<Vec<Row>> {
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {ROW} FROM member.claim c WHERE c.state = 'checking' AND c.kind = 'business' AND c.ask_again_at IS NULL \
            AND (c.placed_at IS NOT NULL OR c.claim_id <> ALL ($1)) \
            AND NOT ((cardinality(c.unconfirmed) > 0 OR num_nonnulls(c.sector, c.item) = 0) AND EXISTS ( \
                SELECT FROM member.document_reading r \
                WHERE r.document_id = c.certificate_id AND r.finished_at IS NULL)) \
          ORDER BY c.placed_at IS NULL, c.recorded_at LIMIT 100"
-    ))
+    )))
     .bind(for_the_lane)
     .fetch_all(&mut *reads)
     .await
@@ -669,7 +669,7 @@ pub async fn late(reads: &mut PgConnection, minutes: i32) -> sqlx::Result<BTreeS
 /// # Errors
 /// The store cannot be read.
 pub async fn listed(reads: &mut PgConnection, days: i32) -> sqlx::Result<Vec<Row>> {
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {ROW} FROM member.claim c \
          JOIN member.member v ON v.member_id = c.member_id AND v.left_at IS NULL \
          WHERE c.state = 'checking' AND c.kind = 'brokerage' \
@@ -677,7 +677,7 @@ pub async fn listed(reads: &mut PgConnection, days: i32) -> sqlx::Result<Vec<Row
                SELECT FROM member.real_estate_broker_office o WHERE o.retired_by_load_id IS NULL \
                  AND o.registration_key = regexp_replace(c.registration_number, '[[:space:]-]', '', 'g'))) \
          ORDER BY c.recorded_at LIMIT 100"
-    ))
+    )))
     .bind(days)
     .fetch_all(&mut *reads)
     .await
@@ -981,12 +981,12 @@ pub async fn named_offices(
     compact: &str,
 ) -> sqlx::Result<Vec<NamedOffice>> {
     let office = place::now("o.place_id");
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT sigungu_code || ':' || registration_no AS key, \
                 coalesce(left(pnu, 5), sigungu_code) AS sigungu_code, {office} AS place_id \
          FROM member.real_estate_broker_office o \
          WHERE retired_by_load_id IS NULL AND member.names_in(representative_name) @> ARRAY[$1]"
-    ))
+    )))
     .bind(compact)
     .fetch_all(&mut *reads)
     .await
