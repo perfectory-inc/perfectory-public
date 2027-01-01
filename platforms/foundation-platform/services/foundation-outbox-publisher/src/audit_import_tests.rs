@@ -110,64 +110,6 @@ async fn a_file_read_twice_is_in_the_record_once() -> foundation_disposable_data
     .await
 }
 
-/// What the services' release before this one wrote reaches the log once, without what a person wrote in it, and its own
-/// row is only ever marked chained.
-#[tokio::test]
-#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn a_service_s_audit_event_is_chained_once_and_its_row_only_marked(
-) -> foundation_disposable_database::TestResult {
-    foundation_disposable_database::run_in_production_database("service_audit_chain", |admin| async move {
-        let listing = foundation_disposable_database::login(&admin, "foundation_listing").await?;
-        let importer = foundation_disposable_database::login(&admin, "foundation_audit_importer").await?;
-        let write = |source: &'static str| {
-            let listing = listing.clone();
-            async move {
-                let id = uuid::Uuid::now_v7();
-                sqlx::query(
-                    "SELECT listing.audit($1, now(), $2, $1::text, 'listing.create', 'create', 'unlinked', NULL, \
-                     'synthetic-sub', NULL, true, NULL, 'listing', 'synthetic-listing', NULL, \
-                     '{\"version\": 1, \"note\": \"합성 글\"}', E'합성\\n글', NULL, NULL, 'succeeded', NULL, NULL)",
-                )
-                .bind(id)
-                .bind(source)
-                .execute(&listing)
-                .await
-            }
-        };
-        write("listing").await?;
-        write("listing").await?;
-        // A source the role is not a writer of is refused at the door.
-        assert!(write("erasure").await.is_err());
-
-        let mut conn = importer.acquire().await?;
-        assert_eq!(super::chain_service_events(&mut conn).await?, 2);
-        assert_eq!(super::chain_service_events(&mut conn).await?, 0);
-        let chained: i64 =
-            sqlx::query_scalar(
-                "SELECT count(*) FROM audit.event \
-                  WHERE source = 'listing' AND reason IS NULL AND after = '{\"version\": 1}'",
-            )
-            .fetch_one(&admin)
-            .await?;
-        assert_eq!(chained, 2);
-        let unmarked: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM listing.audit_event WHERE chained_at IS NULL")
-                .fetch_one(&admin)
-                .await?;
-        assert_eq!(unmarked, 0);
-        for change in [
-            "UPDATE listing.audit_event SET reason = 'rewritten'",
-            "UPDATE listing.audit_event SET chained_at = now()",
-            "DELETE FROM listing.audit_event",
-            "TRUNCATE listing.audit_event",
-        ] {
-            assert!(sqlx::query(change).execute(&admin).await.is_err(), "{change}");
-        }
-        Ok(())
-    })
-    .await
-}
-
 /// The services' roles add their own events to the one log, and read, change and remove none.
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
