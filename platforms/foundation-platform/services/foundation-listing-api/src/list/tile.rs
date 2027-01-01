@@ -2,18 +2,19 @@
 
 use std::f64::consts::PI;
 
-use axum::{
-    extract::State as Shared,
-    http::header::CONTENT_TYPE,
-    response::{IntoResponse, Response},
-};
+use axum::{extract::State as Shared, http::header::CONTENT_TYPE, response::Response};
 use serde::Deserialize;
-use service_shell::{Caller, GuestOrMember, Path, Query};
-use sqlx::QueryBuilder;
+use service_shell::{Path, Query};
+use sqlx::{Postgres, QueryBuilder};
 use utoipa::IntoParams;
 
-use super::read;
-use crate::{refusal::Reason, visible, Answer, AppState};
+use super::{filter::Filter, read};
+use crate::{
+    edition::Asks,
+    refusal::Reason,
+    visible::{self, Eye},
+    Answer, AppState,
+};
 
 /// The deepest zoom a tile is asked at.
 const MAX_ZOOM: u8 = 22;
@@ -69,7 +70,7 @@ pub(crate) struct Counted {
 )]
 pub(crate) async fn tile(
     Shared(state): Shared<AppState>,
-    caller: Caller<GuestOrMember>,
+    asks: Asks,
     Path((z, x, y)): Path<(u8, u32, u32)>,
     Query(Counted { filter }): Query<Counted>,
 ) -> Answer<Response> {
@@ -77,7 +78,22 @@ pub(crate) async fn tile(
         return Err(Reason::NoSuchTile.into());
     }
     let filter = read(filter.as_deref(), &state.properties)?;
-    let reader = caller.member.as_ref().map(|member| member.member_id);
+    let pool = &state.pool;
+    asks.answered(&state, |eye| async move {
+        let mut sql = drawn((z, x, y), eye, filter.as_ref());
+        let bytes: Vec<u8> = sql.build_query_scalar().fetch_one(pool).await?;
+        let kind = [(CONTENT_TYPE, "application/vnd.mapbox-vector-tile")];
+        Ok((kind, bytes))
+    })
+    .await
+}
+
+/// The tile of the listings `eye` sees that `filter` keeps.
+fn drawn(
+    (z, x, y): (u8, u32, u32),
+    eye: Eye,
+    filter: Option<&Filter>,
+) -> QueryBuilder<'static, Postgres> {
     let (by, told) = if z < PARCELS_FROM_ZOOM {
         (
             format!("floor(across / {CELL}), floor(down / {CELL})"),
@@ -93,19 +109,17 @@ pub(crate) async fn tile(
     let [west, south, east, north] = corners(across, x, y);
     // Its box as numbers, not asked of the database: the planner tells by them how many listings are in it.
     let mut sql = QueryBuilder::new(format!(
-        "WITH near AS MATERIALIZED (SELECT {}, l.listing_id, l.now_at[1] AS land, l.pnu, l.published_at, \
+        "WITH placed AS (SELECT l.listing_id, l.now_at[1] AS land, l.pnu, l.published_at, \
              ((public.ST_X(l.point) + 180) / 360 * {across} - {x}) * {EXTENT} AS across, \
              ((1 - asinh(tan(radians(public.ST_Y(l.point)))) / pi()) / 2 * {across} - {y}) * {EXTENT} AS down \
-             FROM listing.listing l WHERE l.publication = 'published' AND l.point OPERATOR(public.&&) \
-                 public.ST_MakeEnvelope({west}, {south}, {east}, {north}, 4326)",
-        visible::SAID
+             FROM listing.listing l WHERE l.point OPERATOR(public.&&) \
+                 public.ST_MakeEnvelope({west}, {south}, {east}, {north}, 4326) AND "
     ));
-    if let Some(filter) = &filter {
+    visible::to(eye, &mut sql);
+    if let Some(filter) = filter {
         sql.push(" AND ");
         filter.condition(&mut sql);
     }
-    sql.push("), placed AS (SELECT * FROM near l WHERE ");
-    visible::to(reader, visible::OUT_OF_NEAR, &mut sql);
     sql.push(format!(
         "), \
          dot AS (SELECT public.ST_MakePoint(round(avg(across)), round(avg(down))) AS geom, count(*)::integer AS count, \
@@ -119,12 +133,7 @@ pub(crate) async fn tile(
              FROM dot d LEFT JOIN listing.listing t ON t.listing_id = d.told) \
          SELECT coalesce(public.ST_AsMVT(feature, 'listings', {EXTENT}, 'geom'), '') FROM feature"
     ));
-    let bytes: Vec<u8> = sql.build_query_scalar().fetch_one(&state.pool).await?;
-    Ok((
-        [(CONTENT_TYPE, "application/vnd.mapbox-vector-tile")],
-        bytes,
-    )
-        .into_response())
+    sql
 }
 
 #[cfg(test)]

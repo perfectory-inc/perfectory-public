@@ -9,18 +9,19 @@
 //! `no-store` unless the handler said otherwise, so no error is kept.
 //!
 //! An answer decided by its address and by data whose edition is known needs no body to be tagged:
-//! under [`validate_edition`] a request that names the edition's tag is answered before the handler runs. An answer whose
+//! under [`validate_edition`] a request that names the edition's tag is answered before the handler runs, and a handler
+//! that learns the edition only as it is asked does the same with [`in_edition`]. An answer whose
 //! headers say which edition it is of goes under [`validate_in`]: with the edition's change its tag changes too.
 
 use axum::{
     body::{to_bytes, Body},
     extract::Request,
-    http::{header, HeaderMap, HeaderValue, Method, StatusCode},
+    http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri},
     middleware::Next,
     response::{IntoResponse, Response},
 };
 use sha2::{Digest, Sha256};
-use std::fmt::Write as _;
+use std::{fmt::Write as _, future::Future};
 
 /// The largest body tagged: a page of the public APIs is far smaller.
 const MOST: usize = 32 * 1024 * 1024;
@@ -67,19 +68,31 @@ pub async fn validate_in(edition: &str, request: Request, next: Next) -> Respons
 
 /// Tags the answer to a `GET` by `edition`, everything but the request's address that decides it, and answers a request
 /// that names that tag without running the handler. It goes inside [`validate`].
-///
-/// `edition` is what it was before the handler reads: an answer made of newer data than its tag says is only asked
-/// for once more, one made of older data would stay.
 pub async fn validate_edition(edition: &str, request: Request, next: Next) -> Response {
     if request.method() != Method::GET {
         return next.run(request).await;
     }
-    let tag = tag(edition, format!("\n{}", request.uri()).as_bytes());
-    let asked = request.headers().get(header::IF_NONE_MATCH);
+    let address = request.uri().clone();
+    let asked = request.headers().get(header::IF_NONE_MATCH).cloned();
+    in_edition(edition, &address, asked.as_ref(), next.run(request)).await
+}
+
+/// The answer `made` makes to a `GET` of `address`, tagged by the two and `edition`, which is everything else that decides
+/// it. `made` is not run for a request whose `If-None-Match`, `asked`, names that tag.
+///
+/// `edition` is what it was before `made` reads: an answer made of newer data than its tag says is only asked
+/// for once more, one made of older data would stay.
+pub async fn in_edition(
+    edition: &str,
+    address: &Uri,
+    asked: Option<&HeaderValue>,
+    made: impl Future<Output = Response>,
+) -> Response {
+    let tag = tag(edition, format!("\n{address}").as_bytes());
     let mut response = if asked.is_some_and(|asked| names(asked, &tag)) {
         StatusCode::NOT_MODIFIED.into_response()
     } else {
-        next.run(request).await
+        made.await
     };
     if matches!(response.status(), StatusCode::OK | StatusCode::NOT_MODIFIED) {
         set(response.headers_mut(), &tag);

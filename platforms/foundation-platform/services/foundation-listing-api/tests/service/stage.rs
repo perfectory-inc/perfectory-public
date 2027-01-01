@@ -21,7 +21,7 @@ use foundation_listing_api::{
     list::filter::Properties,
     members::{MemberService, StoredMembers},
     place::Places,
-    router, AppState,
+    router, AppState, Kept,
 };
 use foundation_shared_kernel::industry_codes::industry_codes;
 use serde_json::{json, Value};
@@ -111,6 +111,8 @@ pub struct Stage {
     pub app: Router,
     /// The member service, the data API and the served documents.
     pub others: MockServer,
+    state: AppState,
+    identities: Identities,
     issuer: MockServer,
     /// The roster load every office is on.
     roster: i64,
@@ -122,27 +124,28 @@ impl Stage {
         let pool = login(&admin, LISTING).await?;
         let (issuer, others) = (issuer().await, MockServer::start().await);
         let roster = roster_load(&admin).await?;
-        let app = router(
-            &AppState {
-                pool: pool.clone(),
-                contract: Arc::new(Contract::load()?),
-                industries: Arc::new(industry_codes()?),
-                properties: Arc::new(Properties::declared(&schema()?)?),
-                members: Arc::new(MemberService::new(
-                    &others.uri(),
-                    RoleToken::new(role_tokens(&others, ROLE_TOKEN, 300).await, "member-api"),
-                    "synthetic-secret-of-the-listing-service".to_owned(),
-                )?),
-                places: Some(Arc::new(Places::new(&others.uri(), Some(&others.uri()))?)),
-                photos: None,
-            },
-            identities(&issuer.uri(), &pool)?,
-        )?;
+        let service = AppState {
+            pool: pool.clone(),
+            contract: Arc::new(Contract::load()?),
+            industries: Arc::new(industry_codes()?),
+            properties: Arc::new(Properties::declared(&schema()?)?),
+            members: Arc::new(MemberService::new(
+                &others.uri(),
+                RoleToken::new(role_tokens(&others, ROLE_TOKEN, 300).await, "member-api"),
+                "synthetic-secret-of-the-listing-service".to_owned(),
+            )?),
+            places: Some(Arc::new(Places::new(&others.uri(), Some(&others.uri()))?)),
+            photos: None,
+            kept: Kept::new("the release under test"),
+        };
+        let identities = identities(&issuer.uri(), &pool)?;
         let stage = Self {
             admin,
             pool,
-            app,
+            app: router(&service, identities.clone())?,
             others,
+            state: service,
+            identities,
             issuer,
             roster,
             numbers: AtomicU32::new(1),
@@ -382,6 +385,19 @@ impl Stage {
         headers: &[(header::HeaderName, &str)],
         body: Option<&Value>,
     ) -> TestResult<Answer> {
+        let app = self.app.clone();
+        self.send_to(app, who, method, uri, headers, body).await
+    }
+
+    async fn send_to(
+        &self,
+        app: Router,
+        who: As,
+        method: Method,
+        uri: &str,
+        headers: &[(header::HeaderName, &str)],
+        body: Option<&Value>,
+    ) -> TestResult<Answer> {
         let mut request = Request::builder()
             .method(method)
             .uri(uri)
@@ -400,7 +416,7 @@ impl Stage {
             request = request.header(name, *value);
         }
         let body = body.map_or_else(Body::empty, |body| Body::from(body.to_string()));
-        let response = self.app.clone().oneshot(request.body(body)?).await?;
+        let response = app.oneshot(request.body(body)?).await?;
         let (parts, body) = response.into_parts();
         let bytes = to_bytes(body, 1 << 20).await?.to_vec();
         Ok(Answer {
@@ -411,8 +427,26 @@ impl Stage {
         })
     }
 
+    /// What `who` is answered at `uri`. Of the listings that are out it must be what a service that answered nothing yet
+    /// says: an answer kept is never an old one.
     pub async fn get(&self, who: As, uri: &str) -> TestResult<Answer> {
-        self.send(who, Method::GET, uri, &[], None).await
+        // A listing's land is read behind the answers, and may come between the two.
+        for _ in 0..5 {
+            let answer = self.send(who, Method::GET, uri, &[], None).await?;
+            if matches!(who, As::Reviewer | As::Agent) || !uri.starts_with("/v1/listings") {
+                return Ok(answer);
+            }
+            let state = AppState {
+                kept: Kept::new("one just started"),
+                ..self.state.clone()
+            };
+            let anew = router(&state, self.identities.clone())?;
+            let anew = self.send_to(anew, who, Method::GET, uri, &[], None).await?;
+            if (answer.status, &answer.bytes) == (anew.status, &anew.bytes) {
+                return Ok(answer);
+            }
+        }
+        Err(format!("{who:?} {uri}: an old answer").into())
     }
 
     pub async fn post(&self, who: As, uri: &str, body: &Value) -> TestResult<Answer> {

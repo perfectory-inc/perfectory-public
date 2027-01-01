@@ -356,17 +356,18 @@ async fn no_listing_role_rewrites_or_deletes_a_version_or_reads_a_person() -> Te
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn whether_a_listing_is_out_is_asked_of_no_roster() -> TestResult {
     run_in_production_database("listing_out_plan", |admin| async move {
-        for out in [visible::OUT, visible::OUT_ONE_BY_ONE, visible::OUT_OF_NEAR] {
-            let plan: Vec<String> = sqlx::query_scalar(&format!(
-                "EXPLAIN WITH near AS (SELECT {} FROM listing.listing l) SELECT count(*) FROM near l WHERE {out}",
-                visible::SAID
-            ))
-            .fetch_all(&admin)
-            .await?;
-            let plan = plan.join("\n");
-            assert!(plan.contains("organization"), "{plan}");
-            assert!(!plan.contains("roster") && !plan.contains("real_estate_broker"), "{plan}");
-        }
+        let plan: Vec<String> = sqlx::query_scalar(&format!(
+            "EXPLAIN SELECT count(*) FROM listing.listing l WHERE {}",
+            visible::OUT
+        ))
+        .fetch_all(&admin)
+        .await?;
+        let plan = plan.join("\n");
+        assert!(plan.contains("organization"), "{plan}");
+        assert!(
+            !plan.contains("roster") && !plan.contains("real_estate_broker"),
+            "{plan}"
+        );
         Ok(())
     })
     .await
