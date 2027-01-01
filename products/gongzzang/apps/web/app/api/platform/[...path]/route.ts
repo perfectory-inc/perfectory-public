@@ -8,10 +8,10 @@ import { numberOf } from "@/lib/platform/request-number";
 import { SERVICE_ORIGIN, sendFor } from "@/lib/platform/server";
 import { checkRate } from "@/lib/ratelimit";
 import { memberOf, members, SessionUnavailable } from "@/lib/session/members";
-import { fromOurSite } from "@/lib/site-origin";
 
-// The browser's one way to the platform services. `proxy.ts` does not run on this path: Next.js would hold every body a
-// second time for it. What that file does for a page is done here, or is no matter for data.
+// The browser's one way to the platform services. `proxy.ts` refuses what no page of ours sent and does not run on the
+// rest: Next.js would hold every body a second time for it. What else that file does for a page is done here, or is no
+// matter for data.
 
 // Leaving goes through /api/auth/withdraw alone, which also ends the person's sessions on every device.
 const OPERATIONS = RELAYED.filter(({ operationId }) => operationId !== "leave").map(
@@ -45,7 +45,6 @@ const GUARD = {
 
 const REFUSALS = {
   "not-relayed": [404, "routeNotAllowedTitle", "routeNotAllowedDetail"],
-  "other-origin": [403, "routeNotAllowedTitle", "routeNotAllowedDetail"],
   "session-required": [401, "sessionRequiredTitle", "sessionRequiredDetail"],
   "too-many-requests": [429, "rateLimitedTitle", "retryLaterDetail"],
   "length-required": [411, "bodyRefusedTitle", "retryLaterDetail"],
@@ -94,13 +93,12 @@ const rateOf = (req: NextRequest, operationId: string) => {
   return operationId === "listingTile" ? RATE.tile : RATE.read;
 };
 
-/** The operation asked for and who asks, once the table, the origin, the session and the rate all let it by. */
+/** The operation asked for and who asks, once the table, the session and the rate all let it by. */
 async function admit(req: NextRequest, pathname: string) {
   const operation = OPERATIONS.find(
     ({ method, pattern }) => method === req.method && pattern.test({ pathname }),
   );
   if (!operation) throw new Refused("not-relayed");
-  if (!reads(req) && !fromOurSite(req)) throw new Refused("other-origin");
   const who = await memberOf(req.cookies.get(members.cookieName)?.value);
   if (!who && operation.signedIn)
     throw who === null ? new Refused("session-required") : new SessionUnavailable();
