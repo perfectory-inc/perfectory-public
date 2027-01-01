@@ -904,14 +904,8 @@
     "size": "xlarge",
     "task": {"cpu": 2048, "memory": 8192},
     "stays": [
-      "gold.building_profile", "gold.building_profile__current", "gold.lineage_review_queue", "gold.lineage_review_queue__current",
-      "gold.number_without_place", "gold.parcel_building_permit", "gold.parcel_building_permit__current", "gold.parcel_court_auction",
-      "gold.parcel_court_auction__current", "gold.parcel_demolition", "gold.parcel_demolition__current", "gold.parcel_energy_use",
-      "gold.parcel_energy_use__current", "gold.parcel_factory", "gold.parcel_factory__current", "gold.parcel_ownership",
-      "gold.parcel_ownership__current", "gold.parcel_profile", "gold.parcel_profile__current", "gold.parcel_public_auction",
-      "gold.parcel_public_auction__current", "gold.parcel_register_master", "gold.parcel_register_master__current", "gold.parcel_sub_parcel",
-      "gold.parcel_sub_parcel__current", "gold.unit_official_price", "gold.unit_official_price__current", "silver.building_register_exclusive_unit",
-      "silver.building_register_exclusive_unit__current", "silver.unit_official_price", "silver.unit_official_price__current"
+      "silver.building_register_exclusive_unit", "silver.building_register_exclusive_unit__current", "silver.unit_official_price",
+      "silver.unit_official_price__current"
     ],
     "drops": ["raw_columns"],
     "reason": "The tables' one move to AWS Glue's catalog, by hand (orchestration/foundation_dagster/table_move.py), gone with this block once the lanes are switched. `stays` names what is not copied: the tables a land's documents are no longer made from, and those nothing reads. `drops` names the columns its reshape takes out of whatever table holds them: raw_columns repeats a building-hub line whose fields are the table's other columns, and the file it came from is in Bronze. Its role, under the run path, reads the client of checks.catalog_principal, which writes nothing, and writes the tables at AWS Glue (infra/aws/table-move.tf). size is a collect size class; task is the Spark task of the reshape, the maintenance's (lakehouse-maintenance.contract.json aws.run), which prices a run."
