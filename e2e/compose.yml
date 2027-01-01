@@ -28,6 +28,7 @@ x-zitadel: &zitadel
   ZITADEL_EXTERNALSECURE: "true"
   ZITADEL_TLS_ENABLED: "false"
   ZITADEL_SERVICEPING_ENABLED: "false"
+  ZITADEL_HTTPCLIENT_DENYLIST: ${HOSTED_SIGN_IN_DENIED}
   ZITADEL_MASTERKEY: ${SECRET:?run.sh sets it}
   ZITADEL_DATABASE_POSTGRES_HOST: db
   ZITADEL_DATABASE_POSTGRES_PORT: "5432"
@@ -104,12 +105,17 @@ services:
           - ${WORK_BUCKET}.s3.${REGION}.amazonaws.com
           - ${COPY_BUCKET}.s3.${REGION}.amazonaws.com
 
+  # Its task's two containers in one, the release's binary beside what passes its word to the member service (infra/aws
+  # identity.tf), so that every copy has its own.
   zitadel:
     <<: *service
     deploy: *two
-    image: e2e-zitadel:local
+    image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+    user: "1000"
+    entrypoint: [sh, -ec, 'caddy run --config /etc/caddy/Caddyfile & exec /app/zitadel "$$@"', --]
     command: [start, --masterkeyFromEnv, --tlsMode, external]
-    environment: *zitadel
+    volumes: ["${RUN}/ca.pem:/e2e/ca.pem:ro", "${RUN}/zitadel:/app/zitadel:ro", "../platforms/foundation-platform/infra/aws/hosted-sign-in.caddy:/etc/caddy/Caddyfile:ro"]
+    environment: { <<: *zitadel, ADDRESS: "${HOSTED_SIGN_IN_ADDRESS}", PORT: "${HOSTED_SIGN_IN_PORT}", WITHIN: "${HOSTED_SIGN_IN_WITHIN}s", MEMBER_API: "http://member-api:8080" }
     env_file: ["${RUN}/hasher.env"]
   zitadel-init:
     <<: *service
@@ -276,6 +282,8 @@ services:
       FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_ORGANIZATION: ${MEMBER_ORG_ID:-}
       FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_TOKEN: ${SIGN_IN_TOKEN:?run.sh sets it}
       FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CLIENTS: ${SIGN_IN_CLIENTS:-}
+      FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_USER: ${SIGN_IN_USER:-}
+      FOUNDATION_PLATFORM_MEMBER_API_HOSTED_SIGN_IN_KEY: ${HOSTED_SIGN_IN_KEY:?run.sh sets it}
       FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CALLER: ${SECRET}
       FOUNDATION_PLATFORM_MEMBER_API_SYNTHETIC: ${SYNTHETIC:-}
       DATA_GO_KR_SERVICE_KEY: ${SECRET:?run.sh sets it}

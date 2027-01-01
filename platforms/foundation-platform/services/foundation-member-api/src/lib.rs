@@ -36,6 +36,7 @@ pub mod deal;
 pub mod document;
 pub mod email;
 pub mod erasure;
+pub mod hosted_sign_in;
 pub mod identity;
 pub mod import;
 pub mod import_businesses;
@@ -695,6 +696,8 @@ pub struct AppState {
     /// The members' sign-in on the product's own screens; none without the login client's token, and those routes
     /// answer `503`.
     pub sign_in: Option<Arc<sign_in::SignIn>>,
+    /// The counting of what is typed on Zitadel's own sign-in pages; none without the key Zitadel signs its calls by.
+    pub hosted_sign_in: Option<Arc<hosted_sign_in::HostedSignIn>>,
     /// Customers' mail; none without its bucket, and the inquiry routes answer `503`.
     pub mailbox: Option<Arc<dyn inquiry::Mailbox>>,
     /// Rings the screens that are open.
@@ -878,6 +881,13 @@ pub struct MemberApiSettings {
     /// The member apps' client ids, comma-separated: the only auth requests a sign-in finishes.
     #[arg(long = "sign-in-clients", env = "FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CLIENTS", value_parser = non_blank, requires = "sign_in_token")]
     pub sign_in_clients: Option<String>,
+    /// The login client's own user, whose sign-ins this service counts itself.
+    #[arg(long = "sign-in-user", env = "FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_USER", value_parser = non_blank, requires = "sign_in_token")]
+    pub sign_in_user: Option<String>,
+    /// What Zitadel signs its calls by, when it tells of what is typed on its own pages; with none that route answers
+    /// `503`, and Zitadel then looks at nothing typed there.
+    #[arg(long = "hosted-sign-in-key", env = "FOUNDATION_PLATFORM_MEMBER_API_HOSTED_SIGN_IN_KEY", hide_env_values = true, value_parser = non_blank, requires = "sign_in_user")]
+    pub hosted_sign_in_key: Option<String>,
     /// Our services that call this one and the role each runs as (`{"<service>": "<role ARN>"}`): those whose
     /// `service.json` says so (`infra/aws/service-callers.tf`).
     #[arg(long = "callers", env = "FOUNDATION_PLATFORM_MEMBER_API_CALLERS", value_parser = non_blank)]
@@ -952,16 +962,54 @@ fn user_manager(settings: &MemberApiSettings) -> anyhow::Result<Option<(zitadel:
     Ok(Some((api, organization.clone())))
 }
 
+/// Zitadel as the login client of the settings reaches it: none without its token.
+///
+/// # Errors
+/// The issuer has no host, or the HTTP client cannot be built.
+fn login_client(settings: &MemberApiSettings) -> anyhow::Result<Option<sign_in::ZitadelDirectory>> {
+    let (Some(token), Some(url)) = (&settings.sign_in_token, &settings.zitadel_url) else {
+        return Ok(None);
+    };
+    let issuer_host = reqwest::Url::parse(&settings.oidc_issuer)
+        .ok()
+        .and_then(|issuer| issuer.host_str().map(str::to_owned))
+        .context("the issuer names no host")?;
+    let api = zitadel::Api::new(url.clone(), issuer_host, token.clone())?;
+    Ok(Some(sign_in::ZitadelDirectory::new(api)))
+}
+
+/// The counting of what is typed on Zitadel's own pages: none without the key its calls are signed by.
+///
+/// # Errors
+/// As [`login_client`].
+fn hosted_sign_in(
+    settings: &MemberApiSettings,
+    pool: &PgPool,
+) -> anyhow::Result<Option<Arc<hosted_sign_in::HostedSignIn>>> {
+    let (Some(key), Some(ours), Some(directory)) = (
+        &settings.hosted_sign_in_key,
+        &settings.sign_in_user,
+        login_client(settings)?,
+    ) else {
+        return Ok(None);
+    };
+    Ok(Some(Arc::new(hosted_sign_in::HostedSignIn::new(
+        directory,
+        pool.clone(),
+        key,
+        ours.clone(),
+    ))))
+}
+
 /// The members' sign-in the settings name: none without the login client's token.
 ///
 /// # Errors
-/// The token comes without the Zitadel URL's organization or the member apps, the issuer has no host, or the HTTP
-/// client cannot be built.
+/// The token comes without the Zitadel URL's organization or the member apps, or as [`login_client`].
 fn members_sign_in(
     settings: &MemberApiSettings,
     emails: email::StoredEmails,
 ) -> anyhow::Result<Option<Arc<sign_in::SignIn>>> {
-    let (Some(token), Some(url)) = (&settings.sign_in_token, &settings.zitadel_url) else {
+    let Some(directory) = login_client(settings)? else {
         return Ok(None);
     };
     let organization = settings
@@ -972,14 +1020,9 @@ fn members_sign_in(
     if clients.is_empty() {
         bail!("the sign-in needs the member apps' client ids");
     }
-    let issuer_host = reqwest::Url::parse(&settings.oidc_issuer)
-        .ok()
-        .and_then(|issuer| issuer.host_str().map(str::to_owned))
-        .context("the issuer names no host")?;
-    let api = zitadel::Api::new(url.clone(), issuer_host, token.clone())?;
     let (records, vault) = (Arc::new(emails.pool.clone()), emails.vault.clone());
     Ok(Some(Arc::new(sign_in::SignIn::new(
-        Arc::new(sign_in::ZitadelDirectory::new(api)),
+        Arc::new(directory),
         Arc::new(emails),
         records,
         vault,
@@ -1074,6 +1117,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         vault: vault.clone(),
     };
     let sign_in = members_sign_in(settings, emails)?;
+    let hosted_sign_in = hosted_sign_in(settings, &pool)?;
     in_background(inbox::follow_listing_news(pool.clone()));
     in_background(deal::follow_agreements(pool.clone()));
     in_background(conversation::visit::follow(pool.clone()));
@@ -1117,6 +1161,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         addresses,
         synthetic: Arc::new(synthetic::kinds(settings.synthetic.as_deref())?),
         sign_in,
+        hosted_sign_in,
         mailbox: inquiry::mailbox(settings.inquiries.as_deref()).await?,
         live: live::Bell::default(),
     };
