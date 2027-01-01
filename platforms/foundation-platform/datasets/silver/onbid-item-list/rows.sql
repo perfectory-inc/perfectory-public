@@ -64,4 +64,3 @@ SELECT
   py_text(item['evcRsbyTrgtCont']) AS evc_rsby_trgt_cont,
   onbid_decimal(item['feeRate']) AS fee_rate
 FROM (SELECT line_number, unnest(onbid_items(onbid_answer(http_status, body)), max_depth := 2) FROM answers)
-QUALIFY row_number() OVER (PARTITION BY cltr_mng_no, pbct_cdtn_no ORDER BY line_number DESC, ordinal DESC) = 1
