@@ -1,440 +1,14 @@
-//! Bronze ingestion metadata for raw public-data objects.
+//! The keys of the objects in Bronze.
 
 use std::fmt::Write as _;
 
-use chrono::{DateTime, NaiveDate, Utc};
-use foundation_shared_kernel::ids::{
-    BronzeObjectId, IngestionRunId, SourceCatalogId, SourceRecordId,
-};
 use foundation_shared_kernel::{ObjectKey, ObjectKeyError};
-use serde::{Deserialize, Serialize};
-use serde_json::Value as JsonValue;
 use thiserror::Error;
-
-/// Authentication model required by a source dataset.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub enum SourceAuthKind {
-    /// No authentication is required.
-    NoAuth,
-    /// Public-data service key authentication is required.
-    ServiceKey,
-    /// `OAuth2` authentication is required.
-    OAuth2,
-    /// Credentials or files are handled manually outside automated ingestion.
-    Manual,
-}
-
-impl SourceAuthKind {
-    /// Returns the stable wire value stored in `PostgreSQL`.
-    #[must_use]
-    pub const fn wire_name(self) -> &'static str {
-        match self {
-            Self::NoAuth => "none",
-            Self::ServiceKey => "service_key",
-            Self::OAuth2 => "oauth2",
-            Self::Manual => "manual",
-        }
-    }
-
-    /// Parses a stable wire value into a source authentication kind.
-    ///
-    /// # Errors
-    /// Returns `ParseSourceAuthKindError::Unknown` for unsupported wire values.
-    pub fn from_wire(raw: &str) -> Result<Self, ParseSourceAuthKindError> {
-        match raw {
-            "none" => Ok(Self::NoAuth),
-            "service_key" => Ok(Self::ServiceKey),
-            "oauth2" => Ok(Self::OAuth2),
-            "manual" => Ok(Self::Manual),
-            other => Err(ParseSourceAuthKindError::Unknown(other.to_owned())),
-        }
-    }
-}
-
-/// Error returned while parsing source authentication kinds.
-#[derive(Debug, Error)]
-pub enum ParseSourceAuthKindError {
-    /// Unsupported wire value.
-    #[error("unknown SourceAuthKind wire value: {0:?}")]
-    Unknown(String),
-}
-
-/// Payload format returned by a source dataset.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub enum SourcePayloadFormat {
-    /// JSON payload.
-    Json,
-    /// XML payload.
-    Xml,
-    /// CSV payload.
-    Csv,
-    /// ZIP archive payload.
-    Zip,
-    /// HTML document payload.
-    Html,
-    /// Binary payload without a more specific format.
-    Binary,
-    /// Unknown or mixed payload format.
-    Unknown,
-}
-
-impl SourcePayloadFormat {
-    /// Returns the stable wire value stored in `PostgreSQL`.
-    #[must_use]
-    pub const fn wire_name(self) -> &'static str {
-        match self {
-            Self::Json => "json",
-            Self::Xml => "xml",
-            Self::Csv => "csv",
-            Self::Zip => "zip",
-            Self::Html => "html",
-            Self::Binary => "binary",
-            Self::Unknown => "unknown",
-        }
-    }
-
-    /// Parses a stable wire value into a payload format.
-    ///
-    /// # Errors
-    /// Returns `ParseSourcePayloadFormatError::Unknown` for unsupported wire values.
-    pub fn from_wire(raw: &str) -> Result<Self, ParseSourcePayloadFormatError> {
-        match raw {
-            "json" => Ok(Self::Json),
-            "xml" => Ok(Self::Xml),
-            "csv" => Ok(Self::Csv),
-            "zip" => Ok(Self::Zip),
-            "html" => Ok(Self::Html),
-            "binary" => Ok(Self::Binary),
-            "unknown" => Ok(Self::Unknown),
-            other => Err(ParseSourcePayloadFormatError::Unknown(other.to_owned())),
-        }
-    }
-}
-
-/// Error returned while parsing source payload formats.
-#[derive(Debug, Error)]
-pub enum ParseSourcePayloadFormatError {
-    /// Unsupported wire value.
-    #[error("unknown SourcePayloadFormat wire value: {0:?}")]
-    Unknown(String),
-}
-
-/// Trigger that started an ingestion run.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub enum IngestionTrigger {
-    /// Human-triggered collection.
-    Manual,
-    /// Scheduler-triggered collection.
-    Scheduled,
-    /// Historical backfill collection.
-    Backfill,
-    /// Replay of an existing source snapshot or known input set.
-    Replay,
-    /// Test collection that should not be treated as production source coverage.
-    Test,
-}
-
-impl IngestionTrigger {
-    /// Returns the stable wire value stored in `PostgreSQL`.
-    #[must_use]
-    pub const fn wire_name(self) -> &'static str {
-        match self {
-            Self::Manual => "manual",
-            Self::Scheduled => "scheduled",
-            Self::Backfill => "backfill",
-            Self::Replay => "replay",
-            Self::Test => "test",
-        }
-    }
-
-    /// Parses a stable wire value into an ingestion trigger.
-    ///
-    /// # Errors
-    /// Returns `ParseIngestionTriggerError::Unknown` for unsupported wire values.
-    pub fn from_wire(raw: &str) -> Result<Self, ParseIngestionTriggerError> {
-        match raw {
-            "manual" => Ok(Self::Manual),
-            "scheduled" => Ok(Self::Scheduled),
-            "backfill" => Ok(Self::Backfill),
-            "replay" => Ok(Self::Replay),
-            "test" => Ok(Self::Test),
-            other => Err(ParseIngestionTriggerError::Unknown(other.to_owned())),
-        }
-    }
-}
-
-/// Error returned while parsing ingestion triggers.
-#[derive(Debug, Error)]
-pub enum ParseIngestionTriggerError {
-    /// Unsupported wire value.
-    #[error("unknown IngestionTrigger wire value: {0:?}")]
-    Unknown(String),
-}
-
-/// Lifecycle status of an ingestion run.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub enum IngestionRunStatus {
-    /// Run has been planned but has not started work.
-    Planned,
-    /// Run is currently collecting source data.
-    Running,
-    /// Run completed successfully.
-    Succeeded,
-    /// Run ended with an error.
-    Failed,
-    /// Run was cancelled before normal completion.
-    Cancelled,
-}
-
-impl IngestionRunStatus {
-    /// Returns the stable wire value stored in `PostgreSQL`.
-    #[must_use]
-    pub const fn wire_name(self) -> &'static str {
-        match self {
-            Self::Planned => "planned",
-            Self::Running => "running",
-            Self::Succeeded => "succeeded",
-            Self::Failed => "failed",
-            Self::Cancelled => "cancelled",
-        }
-    }
-
-    /// Parses a stable wire value into an ingestion status.
-    ///
-    /// # Errors
-    /// Returns `ParseIngestionRunStatusError::Unknown` for unsupported wire values.
-    pub fn from_wire(raw: &str) -> Result<Self, ParseIngestionRunStatusError> {
-        match raw {
-            "planned" => Ok(Self::Planned),
-            "running" => Ok(Self::Running),
-            "succeeded" => Ok(Self::Succeeded),
-            "failed" => Ok(Self::Failed),
-            "cancelled" => Ok(Self::Cancelled),
-            other => Err(ParseIngestionRunStatusError::Unknown(other.to_owned())),
-        }
-    }
-}
-
-/// Error returned while parsing ingestion run statuses.
-#[derive(Debug, Error)]
-pub enum ParseIngestionRunStatusError {
-    /// Unsupported wire value.
-    #[error("unknown IngestionRunStatus wire value: {0:?}")]
-    Unknown(String),
-}
-
-/// Registered source dataset that foundation-platform can collect into Bronze storage.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct SourceCatalogEntry {
-    /// Stable foundation-platform source catalog identifier.
-    pub id: SourceCatalogId,
-    /// Stable lowercase source slug used by operators and ingestion jobs.
-    pub slug: String,
-    /// Human-readable source name.
-    pub name: String,
-    /// Source provider or agency.
-    pub provider: String,
-    /// Provider-side dataset name.
-    pub dataset_name: String,
-    /// Optional base URL for automated collection.
-    pub base_url: Option<String>,
-    /// Authentication model required by the source.
-    pub auth_kind: SourceAuthKind,
-    /// Payload format returned by the source.
-    pub payload_format: SourcePayloadFormat,
-    /// Optional license name.
-    pub license_name: Option<String>,
-    /// Optional license URL.
-    pub license_url: Option<String>,
-    /// Optional terms-of-use URL.
-    pub terms_url: Option<String>,
-    /// Optional expected collection frequency.
-    pub collection_frequency: Option<String>,
-    /// Whether this source is active for new ingestion runs.
-    pub is_active: bool,
-    /// UTC timestamp when the source catalog entry was created.
-    pub created_at: DateTime<Utc>,
-    /// UTC timestamp when the source catalog entry was last updated.
-    pub updated_at: DateTime<Utc>,
-    /// Monotonic version used for optimistic concurrency and audit.
-    pub version: i64,
-}
-
-/// One collection attempt for a source catalog entry.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct IngestionRun {
-    /// Stable foundation-platform ingestion run identifier.
-    pub id: IngestionRunId,
-    /// Source catalog entry collected by this run.
-    pub source_catalog_id: SourceCatalogId,
-    /// Trigger that started the run.
-    pub trigger: IngestionTrigger,
-    /// Current lifecycle status.
-    pub status: IngestionRunStatus,
-    /// Request parameters used by the collector.
-    pub request_params: JsonValue,
-    /// UTC timestamp when collection started.
-    pub started_at: DateTime<Utc>,
-    /// Optional UTC timestamp when collection ended.
-    pub finished_at: Option<DateTime<Utc>>,
-    /// Number of logical source records observed by the collector, when countable.
-    pub logical_records_seen: u64,
-    /// Number of R2 objects written to Bronze storage.
-    pub objects_written: u64,
-    /// Optional failure message for failed or cancelled runs.
-    pub error_message: Option<String>,
-    /// UTC timestamp when the run row was created.
-    pub created_at: DateTime<Utc>,
-    /// UTC timestamp when the run row was last updated.
-    pub updated_at: DateTime<Utc>,
-    /// Monotonic version used for optimistic concurrency and audit.
-    pub version: i64,
-}
-
-/// Immutable metadata for one Bronze R2 object or object batch.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct BronzeObject {
-    /// Stable foundation-platform Bronze object identifier.
-    pub id: BronzeObjectId,
-    /// Source catalog entry that produced the object.
-    pub source_catalog_id: SourceCatalogId,
-    /// Ingestion run that first recorded this object.
-    pub ingestion_run_id: IngestionRunId,
-    /// Optional normalized Catalog source record created from this object.
-    pub source_record_id: Option<SourceRecordId>,
-    /// Optional provider-side partition key represented by the object.
-    pub source_partition_key: Option<String>,
-    /// Canonical source coverage identity used for skip, coverage, and dedupe.
-    pub source_identity_key: String,
-    /// Caller-provided idempotency key scoped to the source catalog entry.
-    pub dedupe_key: String,
-    /// Request parameters that produced this object.
-    pub request_params: JsonValue,
-    /// Provider-neutral object key for the Bronze payload.
-    pub object_key: ObjectKey,
-    /// Lowercase SHA-256 checksum of the Bronze payload.
-    pub checksum_sha256: String,
-    /// MIME type observed for the Bronze payload.
-    pub content_type: String,
-    /// Bronze payload size in bytes.
-    pub size_bytes: u64,
-    /// Optional number of logical source records packed into this object.
-    pub logical_record_count: Option<u64>,
-    /// UTC timestamp when the object was collected.
-    pub collected_at: DateTime<Utc>,
-    /// Human-readable source period bucket, when applicable.
-    pub snapshot_period: Option<String>,
-    /// Canonical source as-of date.
-    pub snapshot_date: NaiveDate,
-    /// Granularity of [`snapshot_date`](Self::snapshot_date).
-    pub snapshot_granularity: SnapshotGranularity,
-    /// Provenance of [`snapshot_date`](Self::snapshot_date).
-    pub snapshot_basis: SnapshotBasis,
-    /// Provider file id for bulk sources, when applicable.
-    pub provider_file_id: Option<String>,
-    /// Provider file name for bulk sources, when applicable.
-    pub provider_file_name: Option<String>,
-    /// Provider update date, when supplied by the source inventory.
-    pub provider_updated_at: Option<NaiveDate>,
-    /// Optional effective date represented by the source object.
-    pub effective_date: Option<NaiveDate>,
-    /// UTC timestamp when the Bronze object row was created.
-    pub created_at: DateTime<Utc>,
-}
-
-/// Granularity of the source snapshot date recorded for a Bronze object.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub enum SnapshotGranularity {
-    /// The source object represents one calendar day.
-    Day,
-    /// The source object represents one calendar month.
-    Month,
-}
-
-impl SnapshotGranularity {
-    /// Returns the stable database/API wire value.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Day => "day",
-            Self::Month => "month",
-        }
-    }
-
-    /// Parses a stable database/API wire value.
-    ///
-    /// # Errors
-    /// Returns [`BronzeSnapshotMetadataError`] when the value is unknown.
-    pub fn from_wire(value: &str) -> Result<Self, BronzeSnapshotMetadataError> {
-        match value {
-            "day" => Ok(Self::Day),
-            "month" => Ok(Self::Month),
-            _ => Err(BronzeSnapshotMetadataError::InvalidGranularity(
-                value.to_owned(),
-            )),
-        }
-    }
-}
-
-/// Provenance of the snapshot date recorded for a Bronze object.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub enum SnapshotBasis {
-    /// The provider supplied an explicit data 기준일.
-    ProviderSnapshotDate,
-    /// The provider supplied a file period such as `2026-05`.
-    ProviderFilePeriod,
-    /// The request month selected the data, such as data.go.kr `DEAL_YMD=202605`.
-    RequestMonth,
-    /// The provider supplied an update date and no better 기준일.
-    ProviderUpdatedAt,
-    /// No provider date was available; the collection date was used explicitly as a fallback.
-    CollectedAtFallback,
-}
-
-impl SnapshotBasis {
-    /// Returns the stable database/API wire value.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::ProviderSnapshotDate => "provider_snapshot_date",
-            Self::ProviderFilePeriod => "provider_file_period",
-            Self::RequestMonth => "request_month",
-            Self::ProviderUpdatedAt => "provider_updated_at",
-            Self::CollectedAtFallback => "collected_at_fallback",
-        }
-    }
-
-    /// Parses a stable database/API wire value.
-    ///
-    /// # Errors
-    /// Returns [`BronzeSnapshotMetadataError`] when the value is unknown.
-    pub fn from_wire(value: &str) -> Result<Self, BronzeSnapshotMetadataError> {
-        match value {
-            "provider_snapshot_date" => Ok(Self::ProviderSnapshotDate),
-            "provider_file_period" => Ok(Self::ProviderFilePeriod),
-            "request_month" => Ok(Self::RequestMonth),
-            "provider_updated_at" => Ok(Self::ProviderUpdatedAt),
-            "collected_at_fallback" => Ok(Self::CollectedAtFallback),
-            _ => Err(BronzeSnapshotMetadataError::InvalidBasis(value.to_owned())),
-        }
-    }
-}
-
-/// Error returned when parsing Bronze snapshot metadata wire values.
-#[derive(Debug, Error)]
-pub enum BronzeSnapshotMetadataError {
-    /// Unknown snapshot granularity.
-    #[error("invalid Bronze snapshot granularity: {0}")]
-    InvalidGranularity(String),
-    /// Unknown snapshot basis.
-    #[error("invalid Bronze snapshot basis: {0}")]
-    InvalidBasis(String),
-}
 
 /// Inputs required to build a canonical Bronze object key.
 ///
 /// The key is a readable physical location label and is request/file-deterministic: it
-/// carries no `run_id` (run/lineage lives only in the `bronze_object` row + run manifest), no
+/// carries no `run_id` (the run lives only in the record that the object came), no
 /// `partition=` wrapper, and no unique-id-as-directory. Partitions are clean Hive `key=value`
 /// segments and the provider file/page identity is the leaf filename, not a directory.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -474,7 +48,7 @@ pub enum BronzeObjectKeyError {
 /// The key is a readable physical location label and is request/file-deterministic: the
 /// same provider file or same page request resolves to the same key, with no `run_id` segment and no
 /// `partition=` wrapper. The provider file/page identity is the leaf filename; content identity,
-/// snapshot semantics, and lineage live in `bronze_object`.
+/// the day it is of and the run it came in live in the record that it came.
 ///
 /// # Errors
 ///
@@ -498,6 +72,39 @@ pub fn build_bronze_object_key(
     let _ = write!(&mut key, "/{}.{}", parts.leaf_name, parts.extension);
 
     Ok(ObjectKey::parse(&key)?)
+}
+
+/// Builds the key of a file a provider gave: `bronze/source=<source>/<file_id>[--sha256-<sha256>].<extension>`.
+///
+/// `operation` is a directory of its own unless the source is called after it. The SHA-256 is given when the provider may
+/// give other bytes under the same id.
+///
+/// # Errors
+/// As [`build_bronze_object_key`].
+pub fn build_bronze_file_key(
+    source_slug: &str,
+    operation: &str,
+    file_id: &str,
+    extension: &str,
+    sha256: Option<&str>,
+) -> Result<ObjectKey, BronzeObjectKeyError> {
+    let of_the_source =
+        crate::operation_dataset_slug::operation_collapses_into_slug(operation, source_slug);
+    let partition_path = if of_the_source {
+        String::new()
+    } else {
+        format!("operation={operation}")
+    };
+    let key = build_bronze_object_key(BronzeObjectKeyParts {
+        source_slug,
+        partition_path: &partition_path,
+        leaf_name: file_id,
+        extension,
+    })?;
+    match sha256 {
+        Some(sha256) => build_bronze_content_object_key(&key, sha256),
+        None => Ok(key),
+    }
 }
 
 /// Validates an existing key with the same canonical contract used by Bronze writers.
@@ -605,10 +212,9 @@ fn validate_source_slug(source_slug: &str) -> Result<(), BronzeObjectKeyError> {
     // This Collection domain package is a pure low-level crate with no registry I/O, so membership
     // cannot be checked here without embedding a generated table or file I/O (meta-machine/ceremony,
     // against the product-first rule). Source membership is enforced upstream, closer to where the
-    // slug is born: (1) the catalog parity test (source_slug_catalog_parity.rs), (2) the curated
+    // slug is born: (1) the catalog parity test (source_slug_catalog_parity.rs) and (2) the curated
     // operation->dataset_slug maps (operation_dataset_slug.rs) which return None for any unregistered
-    // operation, and (3) resolve_canonical_source_slug override validation. This boundary is the
-    // last-resort *shape* gate, not a membership gate — by design.
+    // operation. This boundary is the last-resort *shape* gate, not a membership gate — by design.
     if !crate::source_slug::is_canonical_source_slug(source_slug) {
         return Err(invalid_bronze_key_part(
             "source_slug",
@@ -840,45 +446,9 @@ fn invalid_bronze_key_part(field: &'static str, reason: &str) -> BronzeObjectKey
 #[cfg(test)]
 mod tests {
     use super::{
-        bronze_content_object_key_checksum, build_bronze_content_object_key,
-        build_bronze_object_key, is_opaque_hash_or_uuid, BronzeObjectKeyParts, SnapshotBasis,
-        SnapshotGranularity,
+        bronze_content_object_key_checksum, build_bronze_content_object_key, build_bronze_file_key,
+        build_bronze_object_key, is_opaque_hash_or_uuid, BronzeObjectKeyParts,
     };
-
-    #[test]
-    fn snapshot_granularity_round_trips_wire_values() -> Result<(), Box<dyn std::error::Error>> {
-        assert_eq!(SnapshotGranularity::Day.as_str(), "day");
-        assert_eq!(SnapshotGranularity::Month.as_str(), "month");
-        assert_eq!(
-            SnapshotGranularity::from_wire("day")?,
-            SnapshotGranularity::Day
-        );
-        assert_eq!(
-            SnapshotGranularity::from_wire("month")?,
-            SnapshotGranularity::Month
-        );
-        assert!(SnapshotGranularity::from_wire("hour").is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn snapshot_basis_round_trips_wire_values() -> Result<(), Box<dyn std::error::Error>> {
-        for (basis, wire) in [
-            (
-                SnapshotBasis::ProviderSnapshotDate,
-                "provider_snapshot_date",
-            ),
-            (SnapshotBasis::ProviderFilePeriod, "provider_file_period"),
-            (SnapshotBasis::RequestMonth, "request_month"),
-            (SnapshotBasis::ProviderUpdatedAt, "provider_updated_at"),
-            (SnapshotBasis::CollectedAtFallback, "collected_at_fallback"),
-        ] {
-            assert_eq!(basis.as_str(), wire);
-            assert_eq!(SnapshotBasis::from_wire(wire)?, basis);
-        }
-        assert!(SnapshotBasis::from_wire("effective_date").is_err());
-        Ok(())
-    }
 
     #[test]
     fn bronze_object_key_uses_readable_identity_layout() -> Result<(), Box<dyn std::error::Error>> {
@@ -914,6 +484,44 @@ mod tests {
             key.as_str(),
             "bronze/source=hubgokr__building_register_main/OPN209912310000000008.zip"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_file_is_kept_under_the_provider_s_id_of_it() -> Result<(), Box<dyn std::error::Error>> {
+        let key = |source: &str, operation: &str, id: &str, sha256: Option<&str>| {
+            build_bronze_file_key(source, operation, id, "zip", sha256)
+        };
+        assert_eq!(
+            key(
+                "hubgokr__building_register_main",
+                "building_register_main",
+                "OPN209912310000000008",
+                None
+            )?
+            .as_str(),
+            "bronze/source=hubgokr__building_register_main/OPN209912310000000008.zip"
+        );
+        // An operation the source is not called after is a directory of its own, and bytes that may change name the key.
+        let sha256 = "a".repeat(64);
+        assert_eq!(
+            key("codegokr__legal_dong_code", "regCodeL", "regcode", Some(&sha256))?.as_str(),
+            format!("bronze/source=codegokr__legal_dong_code/operation=regCodeL/regcode--sha256-{sha256}.zip")
+        );
+        assert!(key(
+            "hubgokr__building_register_main",
+            "building_register_main",
+            "../OPN1",
+            None
+        )
+        .is_err());
+        assert!(key(
+            "hubgokr__building_register_main",
+            "building_register_main",
+            "OPN1",
+            Some("short")
+        )
+        .is_err());
         Ok(())
     }
 

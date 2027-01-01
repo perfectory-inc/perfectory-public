@@ -73,6 +73,7 @@ fn stage_pages_bounded(
     std::fs::write(&path, object_bytes(pages)?)?;
     let object = PlannedObject {
         object_key: format!("bronze/source=datagokr__{dataset}/x-209904--sha256-synthetic.gz"),
+        landing: String::new(),
         dataset: dataset.to_owned(),
         month: "209904".to_owned(),
         source_snapshot_id: "20990501T000000Z".to_owned(),

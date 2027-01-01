@@ -4,7 +4,6 @@ use std::{collections::BTreeSet, path::PathBuf};
 
 use anyhow::{bail, ensure, Context as _};
 use chrono::{DateTime, SecondsFormat, Utc};
-use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_outbox::ObjectStorageService;
 use foundation_publisher_core::{
     ledger_pool, pipes,
@@ -30,7 +29,7 @@ use crate::{
         releases::{distinct, listed, newest_first, receive, Catalogue, Spool},
         windows,
     },
-    seen::{Rule, Seen},
+    seen::Seen,
     source::Source,
     sources::{self, code_go_kr, court_auction, ilis, Make},
     spec::{Dataset, FileFormat, Files, Mode, Spec},
@@ -51,28 +50,26 @@ pub async fn run() -> anyhow::Result<()> {
     }
     live_write_target_preflight().context("the collection may not write to this target")?;
     let pool = ledger_pool::connect(&settings::required("DATABASE_URL")?).await?;
-    let ledger = PgBronzeIngestUnitOfWork::new(pool.clone());
     let storage = live_write_bronze_object_storage_from_env().await?;
     let http = Http::new(&spec, &spec.base_url)?;
     let at = Utc::now();
+    let open = |dataset| opened(&spec, dataset, kind, storage.as_ref(), &pool, at);
     let mut held = Held::default();
     if let Make::Feed(make) = kind {
         let feed = make(&spec)?;
         let mut outs = Vec::new();
         for dataset in datasets {
-            let seen = seen_of(&pool, &spec, dataset, storage.as_ref(), kind).await?;
-            let out = Bronze::new(&spec, dataset, seen, &ledger, storage.as_ref(), at);
-            outs.push((dataset.windows()?, out));
+            outs.push((dataset.windows()?, open(dataset).await?));
         }
         let failed = windows::walk(feed.as_ref(), spec.windows()?, &http, &mut outs).await;
         outs.iter().for_each(|(_, out)| held.add(out));
         return end(&held, failed);
     }
     if matches!(kind, Make::Site) {
-        return screens(&spec, &datasets, &pool, &ledger, storage.as_ref(), at).await;
+        return screens(&spec, &datasets, &pool, storage.as_ref(), at).await;
     }
     let regions = match kind {
-        Make::Regions(_) => Some(code_go_kr::regions(&pool, &ledger, at).await?),
+        Make::Regions(_) => Some(code_go_kr::regions(&pool, at).await?),
         _ => None,
     };
     let streaming = match &spec.media {
@@ -82,8 +79,7 @@ pub async fn run() -> anyhow::Result<()> {
     let zipped = zipped_editions(&spec, &datasets)?;
     let (mut failed, mut counted) = (Vec::new(), Vec::new());
     for dataset in datasets {
-        let seen = seen_of(&pool, &spec, dataset, storage.as_ref(), kind).await?;
-        let mut out = Bronze::new(&spec, dataset, seen, &ledger, storage.as_ref(), at);
+        let mut out = open(dataset).await?;
         if let (true, Mode::Posts(posts)) = (count_only, &dataset.mode) {
             let board = kind.board(dataset, at)?;
             let owed = posts::count(board.as_ref(), posts, &http, &out).await?;
@@ -99,15 +95,7 @@ pub async fn run() -> anyhow::Result<()> {
                 let mut kept = match &posts.kept_in {
                     Some(list) => {
                         let list = spec.datasets.get(list).context("kept in no dataset")?;
-                        let seen = seen_of(&pool, &spec, list, storage.as_ref(), kind).await?;
-                        Some(Bronze::new(
-                            &spec,
-                            list,
-                            seen,
-                            &ledger,
-                            storage.as_ref(),
-                            at,
-                        ))
+                        Some(open(list).await?)
                     }
                     None => None,
                 };
@@ -126,7 +114,7 @@ pub async fn run() -> anyhow::Result<()> {
                 let listed = match &dataset.answers()?.asked_of {
                     Some(list) => {
                         let list = spec.datasets.get(list).context("asked of no dataset")?;
-                        Some(seen_of(&pool, &spec, list, storage.as_ref(), kind).await?)
+                        Some(open(list).await?.seen)
                     }
                     None => None,
                 };
@@ -139,7 +127,7 @@ pub async fn run() -> anyhow::Result<()> {
                 collect(&make(&spec, dataset, regions)?, &http, &mut out).await
             }
             (Make::Codes(make, _), _) => {
-                match ilis::codes(&pool, &ledger, storage.as_ref(), &spec, dataset, at).await {
+                match ilis::codes(&pool, storage.as_ref(), &spec, dataset, at).await {
                     Ok(codes) => collect(&make(dataset, codes)?, &http, &mut out).await,
                     Err(error) => vec![("plan".to_owned(), error)],
                 }
@@ -197,7 +185,6 @@ async fn screens(
     spec: &Spec,
     datasets: &[&Dataset],
     pool: &PgPool,
-    ledger: &PgBronzeIngestUnitOfWork,
     storage: &dyn ObjectStorageService,
     at: chrono::DateTime<Utc>,
 ) -> anyhow::Result<()> {
@@ -205,15 +192,14 @@ async fn screens(
     let streaming = live_write_bronze_streaming_object_storage_from_env().await?;
     let (mut outs, mut failed) = (court_auction::Outs::default(), Failed::new());
     for &dataset in datasets {
-        let seen = match seen_of(pool, spec, dataset, storage, Make::Site).await {
-            Ok(seen) => seen,
+        let mut out = match opened(spec, dataset, Make::Site, storage, pool, at).await {
+            Ok(out) => out,
             Err(error) => {
                 failed.push((format!("{} seen", dataset.slug), error));
                 outs.unknown.insert(dataset.slug.clone());
-                Seen::nothing(&dataset.slug)
+                Bronze::new(spec, dataset, Seen::default(), storage, at)?
             }
         };
-        let mut out = Bronze::new(spec, dataset, seen, ledger, storage, at);
         out.media = Some(MediaStore {
             head: storage,
             stream: streaming.as_ref(),
@@ -232,7 +218,6 @@ async fn screens(
     spec: &Spec,
     _: &[&Dataset],
     _: &PgPool,
-    _: &PgBronzeIngestUnitOfWork,
     _: &dyn ObjectStorageService,
     _: chrono::DateTime<Utc>,
 ) -> anyhow::Result<()> {
@@ -291,29 +276,16 @@ fn ended(failed: Failed) -> anyhow::Result<Option<String>> {
     }
 }
 
-/// What `dataset` gave before.
-async fn seen_of(
-    ledger: &PgPool,
+/// `dataset` with all that came of it before.
+async fn opened<'a>(
     spec: &Spec,
-    dataset: &Dataset,
-    storage: &dyn ObjectStorageService,
+    dataset: &'a Dataset,
     kind: Make,
-) -> anyhow::Result<Seen> {
-    let source = spec.bronze_source(dataset)?;
-    match (kind, &dataset.mode) {
-        (_, Mode::Posts(_)) => {
-            Seen::load_answers(ledger, &source, storage, Rule::first(posts::told)).await
-        }
-        (Make::Site, _) => match court_auction::rule(dataset) {
-            Some(rule) => Seen::load_answers(ledger, &source, storage, rule).await,
-            None => Seen::load(ledger, &source).await,
-        },
-        (Make::Answers(_, told), _) => {
-            let rule = Rule::first(told(dataset.answers()?)?);
-            Seen::load_answers(ledger, &source, storage, rule).await
-        }
-        _ => Seen::load(ledger, &source).await,
-    }
+    storage: &'a dyn ObjectStorageService,
+    tables: &PgPool,
+    at: DateTime<Utc>,
+) -> anyhow::Result<Bronze<'a>> {
+    Bronze::open(spec, dataset, kind.rule(dataset)?, storage, tables, at).await
 }
 
 /// What failed of a run, by name.

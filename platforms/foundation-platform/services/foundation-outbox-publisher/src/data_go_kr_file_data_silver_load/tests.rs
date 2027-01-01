@@ -48,6 +48,7 @@ fn file(directory: &Path, slug: &str, leaf: &str, text: &str) -> anyhow::Result<
     )?;
     Ok(PlannedFile {
         object_key: format!("bronze/source=datagokr__{slug}/{leaf}"),
+        landing: format!("bronze/source=datagokr__{slug}/{leaf}"),
         slug: slug.to_owned(),
         path,
         ledger: serde_json::Value::Null,
@@ -124,7 +125,8 @@ async fn a_file_its_contract_refuses_is_held_and_the_others_load() -> anyhow::Re
         let pass = passes
             .remove(table)
             .ok_or_else(|| anyhow::anyhow!("{table} has no pass"))?;
-        pass.commit(&run.committer, &stage).await?;
+        pass.commit_having_read(None, &run.committer, &stage)
+            .await?;
         let commits = tables.commits(name).await?;
         assert_eq!(
             recorded(&commits[0]),
@@ -168,12 +170,16 @@ async fn a_later_edition_takes_the_place_of_a_held_one() -> anyhow::Result<()> {
     let pass = passes
         .remove(LINKAGE)
         .ok_or_else(|| anyhow::anyhow!("{LINKAGE} has no pass"))?;
-    pass.commit(&run.committer, &stage).await?;
+    let read = ("foundation.received-through".to_owned(), "{}".to_owned());
+    pass.commit_having_read(Some(read), &run.committer, &stage)
+        .await?;
     let commits = tables.commits(contract(LINKAGE)?.table_name).await?;
     let (Some(objects), rows) = recorded(&commits[0]) else {
         anyhow::bail!("the commit records no object");
     };
     assert_eq!(rows, Some("1"));
+    let read = commits[0].summary.get("foundation.received-through");
+    assert_eq!(read.map(String::as_str), Some("{}"), "how far it has read");
     assert!(
         objects.contains("a-held.csv") && objects.contains("b.csv"),
         "{objects}"

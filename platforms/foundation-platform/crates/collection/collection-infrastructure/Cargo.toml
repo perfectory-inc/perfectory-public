@@ -23,10 +23,8 @@ outbound-http-infrastructure = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-sqlx = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
-uuid = { workspace = true }
 wreq = { workspace = true, optional = true }
 wreq-util = { workspace = true, optional = true }
 foundation-workspace-hack.workspace = true
@@ -37,6 +35,5 @@ foundation-workspace-hack.workspace = true
 court-auction-browser = ["dep:wreq", "dep:wreq-util"]
 
 [dev-dependencies]
-foundation-disposable-database = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 wiremock = { workspace = true }

@@ -65,8 +65,10 @@ pub fn landed_at(entry: &Value) -> anyhow::Result<DateTime<Utc>> {
 pub struct PlannedObject {
     /// When the collector's run collected it ([`snapshot_id`]).
     pub source_snapshot_id: String,
-    /// Its key in the lakehouse bucket: the batch identity the table records.
+    /// Its key in the lakehouse bucket.
     pub object_key: String,
+    /// What the table records of it.
+    pub landing: String,
     /// The table it loads into.
     pub table: String,
     /// The Bronze source it is of, by its ledger's slug.
@@ -112,6 +114,7 @@ pub fn planned_objects(plan_dirs: &[PathBuf]) -> anyhow::Result<Vec<PlannedObjec
             objects.push(PlannedObject {
                 source_snapshot_id: snapshot_id(entry)?,
                 object_key: key.to_owned(),
+                landing: text("landing")?.to_owned(),
                 table: table.to_owned(),
                 source: text("source_slug")?.to_owned(),
                 path: plan_dir.join(local),
@@ -122,9 +125,9 @@ pub fn planned_objects(plan_dirs: &[PathBuf]) -> anyhow::Result<Vec<PlannedObjec
     let mut seen = BTreeSet::new();
     for object in &objects {
         ensure!(
-            seen.insert((&object.table, &object.object_key)),
+            seen.insert((&object.table, &object.landing)),
             "the plans name {} twice for {}",
-            object.object_key,
+            object.landing,
             object.table
         );
     }
@@ -161,7 +164,7 @@ mod tests {
     fn a_plan_names_its_table_and_each_object_once_oldest_first() -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
         let entry = |key: &str, day: &str| {
-            json!({"object_key": key, "source_slug": "synthetic", "local_path": "objects/a.gz",
+            json!({"object_key": key, "landing": key, "source_slug": "synthetic", "local_path": "objects/a.gz",
                    "collected_at": format!("{day}T03:04:05.9Z")})
         };
         let write = |objects: serde_json::Value, schema: &str| {
@@ -198,6 +201,11 @@ mod tests {
             PLAN_SCHEMA,
         )?;
         assert!(planned_objects(&plans).is_err(), "one object twice");
+        // One that came back after another had taken its place is loaded once more.
+        let mut back = entry("a", "2099-01-03");
+        back["landing"] = json!("a#20990103T030405000000Z-run");
+        write(json!([entry("a", "2099-01-02"), back]), PLAN_SCHEMA)?;
+        assert_eq!(planned_objects(&plans)?.len(), 2);
         write(json!([entry("a", "2099-01-02")]), "another")?;
         assert!(planned_objects(&plans).is_err(), "another format");
         let mut outside = entry("a", "2099-01-02");

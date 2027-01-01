@@ -23,18 +23,16 @@
 //!
 //! A source is its description (`datasets/sources/<source>/source.yaml`, read by [`spec`]) and only the code no other
 //! source needs ([`sources`]). What it plans, fetches and calls whole is a [`source::Source`], and the shapes that
-//! recur are written once ([`mode`]). [`run`] plans, fetches and reports; [`seen`] remembers what was received, and
-//! [`bronze`] is the one way in.
+//! recur are written once ([`mode`]). [`run`] plans, fetches and reports; [`bronze`] is the one way in, [`received`] writes
+//! down what came, and [`seen`] is what a run knows of it.
 
 use foundation_publisher_core::runtime_environment;
 
 mod body_retry;
 pub mod bronze;
-pub mod bronze_file_landing;
 pub mod bronze_line_objects;
 pub mod bronze_object_members;
 pub mod bronze_object_storage;
-pub mod bulk_streaming_bronze;
 pub mod complex_profile;
 pub mod content_spool;
 pub mod data_go_kr;
@@ -44,8 +42,8 @@ pub mod http;
 pub mod lane;
 pub mod media_store;
 pub mod mode;
-#[cfg(any(test, feature = "test-fixtures"))]
-pub mod recording_ledger;
+pub mod put;
+pub mod received;
 pub mod run;
 pub mod seen;
 pub mod source;

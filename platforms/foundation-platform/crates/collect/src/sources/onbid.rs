@@ -1,7 +1,7 @@
 //! 차세대 온비드 (KAMCO), seven open APIs of the portal: three lists read whole every run, and four that answer for one
 //! round, item or announcement of a list, asked once and again when the provider changes it.
 //!
-//! What is owed is read from Bronze alone: every answer's line says what was asked, so [`told`] makes what was seen of
+//! What is owed is read from Bronze alone: every answer's line says what was asked, so [`rule`] makes what was seen of
 //! each round, item and announcement from the landed objects. A round is one `(cltrMngNo, pbctCdtnNo)`; its photos,
 //! appraisals and bid information belong to the item, so one answer serves all of its rounds.
 
@@ -20,6 +20,7 @@ use crate::{
     bronze::Bronze,
     data_go_kr::{kst_date, read_answer, Answer, OpenApi, ResultCodes, KST_HOURS},
     http::Http,
+    received::Rule,
     seen::{Seen, Told},
     source::{Source, Task, Whole},
     spec::{Answers, Dataset, Mode, Spec},
@@ -170,7 +171,7 @@ impl Api {
 
     /// Answers one of [`Self::asks`]; the files it names are stored first and the line names them.
     async fn one(&self, ask: &Ask, http: &Http, out: &Bronze<'_>) -> anyhow::Result<String> {
-        let (_, line) = self.api.ask(ask, out.at, http).await?;
+        let (_, line) = self.api.ask(ask, out.at(), http).await?;
         let Some(media) = &self.media else {
             return Ok(line);
         };
@@ -195,7 +196,11 @@ impl Source for Api {
         if let Some(rows) = self.page_rows {
             let mut parts = Vec::new();
             for ask in &self.asks {
-                parts.push(self.api.pages(ask, rows, out.at, http, &mut lines).await?);
+                parts.push(
+                    self.api
+                        .pages(ask, rows, out.at(), http, &mut lines)
+                        .await?,
+                );
             }
             let whole = Whole::of(out.dataset, parts)?;
             return out.answers(&lines, whole).await;
@@ -258,7 +263,7 @@ fn announcement_lists(
         .context("a list of announcements is asked by 개찰일")?;
     let today = kst_date(at);
     let mut from = today - Duration::days(window.days_before);
-    if let Some(last) = seen.when(&answers.file) {
+    if let Some(last) = seen.last_landed_at() {
         from = from.min(kst_date(last));
     }
     let day = |day: chrono::NaiveDate| day.format("%Y%m%d").to_string();
@@ -317,8 +322,7 @@ fn results_owed(listed: &Seen, seen: &Seen, at: DateTime<Utc>) -> Vec<Ask> {
             let name = round_name(round.item, round.condition);
             match (seen.get(&name), seen.when(&name)) {
                 (Some(said), Some(asked)) if asked >= round.told => {
-                    asks_so_far(said).is_some_and(|asks| asks < ASKS)
-                        && kst_date(asked) < kst_date(at)
+                    !is_settled(said) && kst_date(asked) < kst_date(at)
                 }
                 _ => true,
             }
@@ -356,8 +360,7 @@ fn items_owed(listed: &Seen, seen: &Seen, at: DateTime<Utc>) -> Vec<Ask> {
         .filter(
             |(item, (_, changed))| match (seen.get(item), seen.when(item)) {
                 (Some(said), Some(asked)) => {
-                    asks_so_far(said).is_some_and(|asks| asks < ASKS)
-                        || *changed > kst_digits(asked).as_str()
+                    !is_settled(said) || *changed > kst_digits(asked).as_str()
                 }
                 _ => true,
             },
@@ -387,10 +390,7 @@ fn closed_items_owed(listed: &Seen, seen: &Seen) -> Vec<Ask> {
     closed
         .into_iter()
         .filter(|(item, _)| !listed_now.contains(item))
-        .filter(|(item, _)| {
-            seen.get(item)
-                .is_none_or(|said| asks_so_far(said).is_some_and(|asks| asks < ASKS))
-        })
+        .filter(|(item, _)| seen.get(item).is_none_or(|said| !is_settled(said)))
         .map(|(item, condition)| ask_of(item, condition))
         .collect()
 }
@@ -402,9 +402,7 @@ fn announcements_owed(listed: &Seen, seen: &Seen) -> Vec<Ask> {
         .filter(|(_, said, _)| said.starts_with(ROW))
         .filter(
             |(number, _, told)| match (seen.get(number), seen.when(number)) {
-                (Some(said), Some(asked)) => {
-                    asks_so_far(said).is_some_and(|asks| asks < ASKS) || asked < *told
-                }
+                (Some(said), Some(asked)) => !is_settled(said) || asked < *told,
                 _ => true,
             },
         )
@@ -432,6 +430,12 @@ fn asks_so_far(said: &str) -> Option<u32> {
     said.strip_prefix(NOT_WHOLE)?.parse().ok()
 }
 
+/// Whether what `said` is of is asked again only when the provider changes it: its answer is whole, or was asked for often
+/// enough.
+fn is_settled(said: &str) -> bool {
+    asks_so_far(said).is_none_or(|asks| asks >= ASKS)
+}
+
 /// What an answer about `name` says, after what `seen` holds of it.
 fn said(seen: &Seen, name: &str, whole: bool) -> String {
     if whole {
@@ -441,12 +445,12 @@ fn said(seen: &Seen, name: &str, whole: bool) -> String {
     format!("{NOT_WHOLE}{}", before + 1)
 }
 
-/// How the landed objects of `file` are read back.
+/// How the landed files of `answers` are read.
 ///
 /// # Errors
 /// There is no such file.
-pub fn told(answers: &Answers) -> anyhow::Result<Told> {
-    Ok(match answers.file.as_str() {
+pub fn rule(answers: &Answers) -> anyhow::Result<Rule> {
+    let told: Told = match answers.file.as_str() {
         "item-list" => told_rounds,
         "announcement-list" => told_announcements,
         "announcement-bid-result-list" => |_, _| Ok(BTreeMap::new()),
@@ -455,7 +459,8 @@ pub fn told(answers: &Answers) -> anyhow::Result<Told> {
         "item-detail" => |seen, lines| told_details(seen, lines, "cltrMngNo"),
         "announcement-detail" => |seen, lines| told_details(seen, lines, "pbancMngNo"),
         other => bail!("온비드 has no {other}"),
-    })
+    };
+    Ok(Rule { told, version: 1 })
 }
 
 type Lines<'a> = &'a mut dyn Iterator<Item = anyhow::Result<JsonValue>>;

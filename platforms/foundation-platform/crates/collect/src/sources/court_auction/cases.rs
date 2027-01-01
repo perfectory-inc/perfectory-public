@@ -14,7 +14,7 @@ use super::{
     due::Listed,
     text, PARTS,
 };
-use crate::bronze::LineWriter;
+use crate::bronze_line_objects::JsonLinesWriter;
 
 /// A case's documents, in the order they are asked. The last is the 사건상세, so that its line says the others were asked.
 #[derive(Clone, Debug, Deserialize)]
@@ -111,7 +111,7 @@ pub async fn read(
     asking: &Asking<'_>,
     asked: &[Listed],
     left: &[Listed],
-    into: &mut [LineWriter<'_>],
+    into: &mut [JsonLinesWriter<'_>],
     said: &mut (dyn FnMut(&str) -> anyhow::Result<()> + Send),
     until: Instant,
 ) -> anyhow::Result<Cases> {
@@ -138,7 +138,7 @@ pub async fn read(
             read.failed += usize::from(answer.read.is_err());
             lines[document].push(answer.into_line());
         }
-        LineWriter::push_together(into, &lines).await?;
+        JsonLinesWriter::push_together(into, &lines).await?;
         for line in &lines[last] {
             said(line)?;
         }

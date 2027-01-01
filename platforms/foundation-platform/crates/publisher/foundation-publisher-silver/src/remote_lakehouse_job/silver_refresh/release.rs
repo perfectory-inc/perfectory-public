@@ -9,21 +9,30 @@ use crate::hub_provider_release::{ProviderMonth, ProviderRelease};
 use anyhow::{bail, ensure, Context};
 use chrono::NaiveDate;
 use sha2::{Digest, Sha256};
-use sqlx::{PgPool, Row};
+use sqlx::PgPool;
 
-/// A read bound: the hub sources hold a few dozen monthly objects each.
-const MAX_LEDGER_ROWS: i64 = 10_000;
+/// A read bound: the hub sources hold a few dozen monthly objects each, the largest land source about a thousand.
+pub(super) const MAX_LEDGER_ROWS: i64 = 10_000;
 
 /// One committed Bronze object of one of the lane's sources, as the ledger records it.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, sqlx::FromRow)]
 pub(in crate::remote_lakehouse_job) struct LedgerObject {
     pub slug: String,
     pub object_key: String,
+    /// The day the provider says it is of, else the one it was collected on.
     pub snapshot_date: NaiveDate,
     pub provider_updated_at: Option<NaiveDate>,
+    #[sqlx(try_from = "i64")]
     pub size_bytes: u64,
     pub checksum_sha256: String,
 }
+
+/// The columns of `collect.landed` a [`LedgerObject`] is read from, and which of its rows are one: a file that came back
+/// after another had taken its place is the object it was.
+pub(super) const LEDGER_COLUMNS: &str =
+    "source AS slug, object_key, coalesce(day, (collected_at AT TIME ZONE 'UTC')::date) AS snapshot_date,
+     (said ->> 'provider_updated_at')::date AS provider_updated_at, bytes AS size_bytes, sha256 AS checksum_sha256";
+pub(super) const ONCE_EACH: &str = "landing = object_key";
 
 impl LedgerObject {
     /// The provider file name: the last segment of the Bronze key.
@@ -74,6 +83,12 @@ impl Release {
             self.month.vintage(),
             &hex[..16]
         )
+    }
+
+    /// The received files it is read from.
+    pub(in crate::remote_lakehouse_job) fn received(&self) -> Vec<String> {
+        let objects = self.objects.values();
+        objects.map(|object| object.object_key.clone()).collect()
     }
 
     pub(in crate::remote_lakehouse_job) fn object(
@@ -324,34 +339,20 @@ pub(in crate::remote_lakehouse_job) async fn read_ledger(
     roles: &BTreeMap<String, String>,
 ) -> anyhow::Result<Vec<LedgerObject>> {
     let slugs: Vec<String> = roles.values().cloned().collect();
-    let rows = sqlx::query(
-        "SELECT s.slug, b.object_key, b.snapshot_date, b.provider_updated_at, b.size_bytes,
-                b.checksum_sha256
-         FROM catalog.bronze_object b
-         JOIN catalog.source_catalog s ON s.id = b.source_catalog_id
-         WHERE s.slug = ANY($1)
-         ORDER BY b.snapshot_date DESC, b.object_key
-         LIMIT $2",
-    )
+    let objects: Vec<LedgerObject> = sqlx::query_as(&format!(
+        "SELECT {LEDGER_COLUMNS} FROM collect.landed
+          WHERE source = ANY($1) AND {ONCE_EACH}
+          ORDER BY snapshot_date DESC, object_key
+          LIMIT $2"
+    ))
     .bind(&slugs)
     .bind(MAX_LEDGER_ROWS + 1)
     .fetch_all(pool)
     .await
     .context("cannot read the Bronze ledger")?;
     ensure!(
-        i64::try_from(rows.len())? <= MAX_LEDGER_ROWS,
+        i64::try_from(objects.len())? <= MAX_LEDGER_ROWS,
         "the lane's sources hold more than {MAX_LEDGER_ROWS} ledger rows"
     );
-    rows.iter()
-        .map(|row| {
-            Ok(LedgerObject {
-                slug: row.try_get("slug")?,
-                object_key: row.try_get("object_key")?,
-                snapshot_date: row.try_get("snapshot_date")?,
-                provider_updated_at: row.try_get("provider_updated_at")?,
-                size_bytes: u64::try_from(row.try_get::<i64, _>("size_bytes")?)?,
-                checksum_sha256: row.try_get("checksum_sha256")?,
-            })
-        })
-        .collect()
+    Ok(objects)
 }

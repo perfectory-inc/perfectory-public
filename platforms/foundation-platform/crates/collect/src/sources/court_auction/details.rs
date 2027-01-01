@@ -14,10 +14,7 @@ use super::{
     photos::{keep, PhotoStore, Photos},
     Court, PARTS,
 };
-use crate::{
-    bronze::{Bronze, LineWriter},
-    sources::onbid,
-};
+use crate::{bronze::Bronze, bronze_line_objects::JsonLinesWriter, sources::onbid};
 
 /// How a property is asked, and what its answer is.
 #[derive(Clone, Debug, Deserialize)]
@@ -110,7 +107,7 @@ async fn into(
     asking: &Asking<'_>,
     asked: &[Listed],
     store: &PhotoStore<'_>,
-    lines: &mut LineWriter<'_>,
+    lines: &mut JsonLinesWriter<'_>,
     until: Instant,
 ) -> anyhow::Result<Details> {
     let mut read = Details {

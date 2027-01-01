@@ -27,7 +27,7 @@ use futures_util::{stream::BoxStream, StreamExt as _};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt as _;
 
-use crate::bulk_streaming_bronze::HashedLocalFile;
+use crate::put::{is_page, HashedLocalFile};
 
 /// Free space the spool leaves on its filesystem beyond every reservation.
 pub const SPOOL_MIN_FREE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
@@ -156,7 +156,7 @@ pub async fn spool_payload(
             continue;
         }
         if first {
-            if crate::bulk_streaming_bronze::is_html_payload(content_type, &chunk) {
+            if is_page(content_type, &chunk) {
                 bail!("provider file {provider_file_id} returned HTML instead of a provider file");
             }
             first = false;
@@ -187,7 +187,7 @@ pub async fn spool_payload(
     Ok(SpoolFile {
         file: path,
         _reservation: reservation,
-        checksum_sha256: crate::bulk_streaming_bronze::sha256_hex(&hasher.finalize()),
+        checksum_sha256: format!("{:x}", hasher.finalize()),
         size_bytes,
     })
 }

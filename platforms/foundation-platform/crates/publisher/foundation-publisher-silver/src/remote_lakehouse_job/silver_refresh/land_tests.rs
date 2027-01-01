@@ -10,7 +10,6 @@ use chrono::NaiveDate;
 
 use super::land::{
     self, Candidate, Completeness, LandRelease, LandRule, MeasuredObject, Reading, SidoCalendar,
-    MEASURE_COMMAND,
 };
 use super::lane::{ExportKind, Lane, LaneContract};
 use super::release::LedgerObject;
@@ -501,7 +500,7 @@ fn a_sido_filed_again_under_its_new_code_is_read_from_the_later_filing() -> anyh
 }
 
 #[test]
-fn an_object_not_yet_measured_refuses_the_run_and_names_the_command() -> anyhow::Result<()> {
+fn an_object_not_yet_measured_refuses_the_run_and_is_named() -> anyhow::Result<()> {
     let measured = [
         price("SYNTHETIC-01", "97", "20990101", None)?,
         MeasuredObject {
@@ -513,7 +512,6 @@ fn an_object_not_yet_measured_refuses_the_run_and_names_the_command() -> anyhow:
         .err()
         .context("an unmeasured object may hold the newest vintage")?;
     let message = error.to_string();
-    assert!(message.contains(MEASURE_COMMAND), "{message}");
     assert!(message.contains("SYNTHETIC-NEW"), "{message}");
     assert!(message.contains(PRICE), "{message}");
     Ok(())

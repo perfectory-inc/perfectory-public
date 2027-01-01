@@ -24,6 +24,7 @@ use foundation_publisher_core::lakehouse_data_commit::{
     row_account::WHOLE, AppendOutcome, Cells, DataAppend, LakehouseDataCommitter, Reason,
     RowAccount, Unit,
 };
+use foundation_publisher_core::received_through::received_through;
 use foundation_publisher_silver::{
     duckdb_parquet_stage::DuckDbParquetStage,
     row_account_count::{rows_by_group, staged_account},
@@ -327,13 +328,30 @@ impl TablePass {
 
     /// The table's one commit of the pass, on the head the pass opened on: the pass's rows as files named after
     /// its objects, and a snapshot recording every one of them, in its summary and, for after expiry, in a table
-    /// property of the same commit. Nothing when the pass recorded no object for the table.
+    /// property of the same commit, and how far the table has then read what was received. Nothing when the pass
+    /// recorded no object for the table.
     ///
     /// # Errors
     /// What `LakehouseDataCommitter::append_at_head` refuses (`HeadMoved` when another commit landed since the
-    /// pass opened).
+    /// pass opened), and a ledger that cannot be read.
     pub(crate) async fn commit(
+        self,
+        committer: &LakehouseDataCommitter,
+        stage: &Mutex<DuckDbParquetStage>,
+    ) -> anyhow::Result<PassCommit> {
+        let read = if self.objects.is_empty() {
+            None
+        } else {
+            let held = self.recorded.iter().chain(&self.objects);
+            received_through(held.map(String::as_str)).await?
+        };
+        self.commit_having_read(read, committer, stage).await
+    }
+
+    /// [`Self::commit`], `read` being how far the table has then read what was received.
+    pub(crate) async fn commit_having_read(
         mut self,
+        read: Option<(String, String)>,
         committer: &LakehouseDataCommitter,
         stage: &Mutex<DuckDbParquetStage>,
     ) -> anyhow::Result<PassCommit> {
@@ -384,6 +402,7 @@ impl TablePass {
                         .derivation
                         .iter()
                         .map(|version| (code_change::COMMIT_SUMMARY.to_owned(), version.clone()))
+                        .chain(read)
                         .collect(),
                 },
                 self.head,

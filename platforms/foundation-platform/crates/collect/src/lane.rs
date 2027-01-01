@@ -4,17 +4,15 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
-    sync::Arc,
 };
 
 use anyhow::{ensure, Context as _};
 use async_trait::async_trait;
 use chrono::Utc;
 use collection_domain::CollectionError;
-use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_outbox::{
     object_storage::{R2InventoryRequest, WorkStoreSettings},
-    R2ObjectStorage,
+    ObjectStorageService, R2ObjectStorage,
 };
 use foundation_publisher_core::{ledger_pool, pipes};
 use foundation_shared_kernel::settings;
@@ -23,8 +21,8 @@ use serde_json::{json, Value as JsonValue};
 use sqlx::PgPool;
 
 use crate::{
-    bronze::{objects_of, Bronze},
-    bronze_object_members::{self, RunConfig},
+    bronze::Bronze,
+    bronze_object_members,
     bronze_object_storage::{
         live_write_bronze_object_storage_from_env,
         live_write_bronze_streaming_object_storage_from_env,
@@ -33,6 +31,7 @@ use crate::{
     mode::releases::{
         distinct, listed, newest_first, receive, within, Body, Catalogue, Listed, Spool,
     },
+    received::objects_of,
     seen::Seen,
     sources,
     spec::{Dataset, Limits, Spec},
@@ -176,13 +175,23 @@ impl Lane {
         Ok(datasets)
     }
 
+    /// What Bronze holds of `dataset`, with what an agent or a run that was cut short wrote down there alone.
+    async fn held(
+        &self,
+        dataset: &Dataset,
+        storage: &dyn ObjectStorageService,
+    ) -> anyhow::Result<Seen> {
+        let out = Bronze::open(&self.spec, dataset, None, storage, &self.pool, Utc::now());
+        Ok(out.await?.seen)
+    }
+
     async fn shelves<'a>(&'a self, datasets: Vec<&'a Dataset>) -> anyhow::Result<Vec<Shelf<'a>>> {
         let mut shelves = Vec::new();
         for dataset in datasets {
             shelves.push(Shelf {
                 dataset,
                 files: listed(self.from.as_ref(), dataset).await?,
-                seen: Seen::load(&self.pool, &self.spec.bronze_source(dataset)?).await?,
+                seen: Seen::read(&self.pool, &self.spec.bronze_source(dataset)?).await?,
             });
         }
         distinct(shelves.iter().flat_map(|shelf| &shelf.files))?;
@@ -310,6 +319,7 @@ pub async fn files() -> anyhow::Result<()> {
     for shelf in &mut shelves {
         shelf.files.retain(|file| wanted.contains(&file.release()));
     }
+    let storage = live_write_bronze_object_storage_from_env().await?;
     let mut report: BTreeMap<String, JsonValue> = wanted
         .into_iter()
         .map(|release| (release, json!({"status": UNLISTED})))
@@ -329,7 +339,7 @@ pub async fn files() -> anyhow::Result<()> {
     let mut sources = BTreeSet::new();
     for shelf in &shelves {
         let source = lane.spec.bronze_source(shelf.dataset)?;
-        let seen = Seen::load(&lane.pool, &source).await?;
+        let seen = lane.held(shelf.dataset, storage.as_ref()).await?;
         let objects = objects_of(
             &lane.pool,
             &source,
@@ -348,10 +358,10 @@ pub async fn files() -> anyhow::Result<()> {
                         .map_or("the release did not land", String::as_str);
                     json!({"status": "failed", "error": why})
                 },
-                |(sha256, object)| {
+                |(sha256, (key, bytes))| {
                     let before = file.held(&shelf.seen).is_some();
-                    json!({"status": if before { "skipped_existing" } else { "succeeded" }, "object_key": object.key,
-                           "size_bytes": object.bytes, "checksum_sha256": sha256, "error": null})
+                    json!({"status": if before { "skipped_existing" } else { "succeeded" }, "object_key": key,
+                           "size_bytes": bytes, "checksum_sha256": sha256, "error": null})
                 },
             );
             if held.is_some() {
@@ -402,46 +412,46 @@ async fn received(
     Ok(failed)
 }
 
-/// Receives `files` of `dataset` into Bronze, by way of the directory `work`, and returns what failed, by release.
+/// Receives those of `files` of `dataset` that Bronze lacks, by way of the directory `work`, and returns what failed, by
+/// release.
 ///
 /// # Errors
 /// The store may not be written, the spool cannot be made, or the provider does not let the collector in.
-pub async fn release_files(
+pub async fn release_files<'a>(
     spec: &Spec,
     from: &dyn Catalogue,
     dataset: &Dataset,
-    files: &[Listed],
+    files: impl IntoIterator<Item = &'a Listed>,
     pool: &PgPool,
     work: &Path,
 ) -> anyhow::Result<Vec<(String, anyhow::Error)>> {
-    let ledger = PgBronzeIngestUnitOfWork::new(pool.clone());
     let storage = live_write_bronze_object_storage_from_env().await?;
     let streaming = live_write_bronze_streaming_object_storage_from_env().await?;
     let spool = Spool {
         dir: SpoolDir::open(&work.join("spool"))?,
         storage: streaming.as_ref(),
     };
-    let seen = Seen::load(pool, &spec.bronze_source(dataset)?).await?;
-    let mut out = Bronze::new(spec, dataset, seen, &ledger, storage.as_ref(), Utc::now());
-    receive(files, from, &spool, &mut out).await
+    let mut out = Bronze::open(spec, dataset, None, storage.as_ref(), pool, Utc::now()).await?;
+    let lacked: Vec<Listed> = files
+        .into_iter()
+        .filter(|file| file.held(&out.seen).is_none())
+        .cloned()
+        .collect();
+    receive(&lacked, from, &spool, &mut out).await
 }
 
-/// Measures the ZIPs of `sources` not measured yet.
+/// Reads what is inside the ZIPs of `sources` nothing has read.
 ///
 /// # Errors
-/// The ledger or the store is out of reach. A ZIP that cannot be read is counted, and the next run reads it again.
+/// The database or the store is out of reach. A ZIP that cannot be read is counted, and the next run reads it again.
 pub async fn measured(sources: &BTreeSet<String>) -> anyhow::Result<JsonValue> {
-    let members = RunConfig::for_sources(sources.iter().map(String::as_str))?;
-    // The measurement records members.concurrency objects at a time.
-    let pool =
-        ledger_pool::connect_concurrent(&settings::required("DATABASE_URL")?, members.concurrency)
-            .await?;
-    let storage = R2ObjectStorage::from_env()
-        .context("cannot configure the lakehouse for the member measurement")?;
-    let summary = bronze_object_members::run_with(&pool, Arc::new(storage), &members).await?;
-    Ok(
-        json!({"selected": summary.selected, "zip": summary.zip, "members": summary.members, "failed": summary.failed}),
-    )
+    let url = settings::required("DATABASE_URL")?;
+    let tables = ledger_pool::connect_concurrent(&url, bronze_object_members::CONCURRENCY).await?;
+    let storage =
+        R2ObjectStorage::from_env().context("cannot configure the lakehouse to read the ZIPs")?;
+    Ok(json!(
+        bronze_object_members::read_new(&tables, &storage, sources).await?
+    ))
 }
 
 #[cfg(test)]

@@ -67,6 +67,28 @@ async fn file_object_storage_streaming_write_persists_chunks_without_full_body_r
 }
 
 #[tokio::test]
+async fn file_object_storage_lists_the_keys_after_one_in_order() -> TestResult {
+    let root = tempfile::tempdir()?;
+    let storage = FileObjectStorage::new(&root)?;
+    for key in ["a/2.json", "a/1.json", "a/3.json", "b/9.json"] {
+        storage
+            .put_object(PutObjectRequest {
+                key: key.to_owned(),
+                body: Vec::new(),
+                content_type: "application/json".to_owned(),
+                cache_control: "no-store, max-age=0".to_owned(),
+                write_mode: ObjectWriteMode::CreateOnly,
+                sha256: None,
+            })
+            .await?;
+    }
+    let after = storage.list_keys_after("a/", "a/1.json").await?;
+    assert_eq!(after, ["a/2.json", "a/3.json"]);
+    assert_eq!(storage.list_keys_after("a/", "a/").await?.len(), 3);
+    Ok(())
+}
+
+#[tokio::test]
 async fn file_object_storage_rejects_path_traversal_keys() -> TestResult {
     let root = std::env::temp_dir().join(format!(
         "foundation-platform-file-object-storage-{}",

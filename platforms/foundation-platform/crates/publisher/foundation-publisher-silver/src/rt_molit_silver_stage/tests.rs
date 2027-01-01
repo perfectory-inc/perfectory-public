@@ -60,6 +60,7 @@ fn staged_items(
     std::fs::write(&path, encoder.finish()?)?;
     let object = PlannedObject {
         object_key: OBJECT_KEY.to_owned(),
+        landing: String::new(),
         dataset: DATASET.to_owned(),
         month: MONTH.to_owned(),
         source_snapshot_id: "20990501T000000Z".to_owned(),
@@ -356,9 +357,9 @@ fn the_plan_gives_each_object_its_dataset_month_and_landing_time() -> anyhow::Re
         "schema_version": PLAN_SCHEMA,
         "table": TABLE,
         "objects": [
-            {"object_key": OBJECT_KEY, "source_slug": slug,
+            {"object_key": OBJECT_KEY, "landing": OBJECT_KEY, "source_slug": slug,
              "landed_at": "2099-05-01T09:00:00+09:00", "local_path": "objects/1.gz"},
-            {"object_key": OBJECT_KEY.replace("209904", "209903"), "source_slug": slug,
+            {"object_key": OBJECT_KEY.replace("209904", "209903"), "landing": "another", "source_slug": slug,
              "landed_at": "2099-04-30T00:00:00Z", "local_path": "objects/0.gz"},
         ],
     });
@@ -388,7 +389,7 @@ fn the_plan_gives_each_object_its_dataset_month_and_landing_time() -> anyhow::Re
         "schema_version": PLAN_SCHEMA,
         "table": TABLE,
         "objects": [{"object_key": "bronze/source=rtmolitgokr__real_transaction_land_trade/period=2099-04/x.csv",
-                     "source_slug": "rtmolitgokr__real_transaction_land_trade",
+                     "landing": "x", "source_slug": "rtmolitgokr__real_transaction_land_trade",
                      "landed_at": "2099-05-01T00:00:00Z", "local_path": "objects/2.csv"}],
     });
     std::fs::write(directory.path().join("plan.json"), bulk.to_string())?;
