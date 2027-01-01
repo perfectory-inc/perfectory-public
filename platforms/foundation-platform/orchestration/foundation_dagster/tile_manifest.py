@@ -77,12 +77,11 @@ def definitions(lanes, platform, job_list):
         job_id = context.run.tags.get(collect_lane.LANE_TAG)
         if job_id not in tiles:
             raise collect_lane.deterministic_failure(context, f"the run is of {job_id!r}, not of a tile lane")
-        report, facts = tile_lane.run_here(context, job_id, tiles[job_id], platform, STEP, LINE)
-        summary = report.summary or {}
+        summary = tile_lane.run_here(context, job_id, tiles[job_id], platform, STEP, LINE).summary or {}
         if not isinstance(summary.get("generation"), int):
             raise collect_lane.deterministic_failure(context, "the manifest step reported no generation")
         failures = served(summary["generation"], read_as_a_visitor)
-        return MaterializeResult(metadata={**summary, **facts}, check_results=[AssetCheckResult(
+        return MaterializeResult(metadata=summary, check_results=[AssetCheckResult(
             check_name=SERVED, passed=not failures, severity=AssetCheckSeverity.ERROR,
             metadata={"failures": failures})])
 

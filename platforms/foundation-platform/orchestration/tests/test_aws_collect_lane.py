@@ -5,7 +5,7 @@ With the vendor, Secrets Manager, R2 and the publisher replaced:
 - which lanes run here: every overlap lane, a handoff lane only while its job is off on the host (a provider
   quota is never spent by two copies);
 - a lane's beat is placed where it declares (schedule.py);
-- a run's tags carry the lane's role and size class and no time number;
+- a run's tags carry the lane's role, no size and no time number;
 - a run starts from the newest aws/ state, else the newest host/ state, and with neither asks nothing;
 - the state goes back as a new object after every run that started its command, a failed one too, and never
   over an earlier key;
@@ -39,6 +39,7 @@ from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import contract_judge  # noqa: E402
 from foundation_dagster import credential_profiles  # noqa: E402
 from foundation_dagster import job_code_version  # noqa: E402
+from foundation_dagster import run_sizes  # noqa: E402
 from foundation_dagster import service_redeploy  # noqa: E402
 from foundation_dagster import step_failures  # noqa: E402
 
@@ -149,7 +150,7 @@ def launch_into(log):
         for line in lines:
             log(line)
         if done.returncode:
-            return collect_lane.Report(failed=f"exited {done.returncode}")
+            return collect_lane.Report(failed=f"exited {done.returncode}", code=done.returncode)
         reported = [json.loads(line[len(REPORT):]) for line in lines if line.startswith(REPORT)]
         return collect_lane.Report(**(reported[-1] if reported else {}))
 
@@ -286,14 +287,6 @@ class Run(unittest.TestCase):
         with self.assertRaises(collect_lane.RunFailed):
             self.collect(store, word="failed", exit_code=1)
         self.assertEqual(len(store.puts), 1)
-
-    def test_the_run_reads_its_command_s_peak_memory_whichever_launcher_ran_it(self):
-        # No launcher measures memory: collect reads it once the launch returns.
-        with mock.patch.object(collect_lane.run_usage, "command_usage", lambda: {"peak_rss_kib": 2048, "cpu_seconds": 9.5}):
-            result, _ = self.collect(Store())
-        self.assertEqual((result["report"].peak_rss_kib, result["report"].cpu_seconds), (2048, 9.5))
-        self.assertGreaterEqual(result["report"].disk_mib, result["report"].peak_disk_mib)
-        self.assertGreater(result["report"].peak_disk_mib, 0)
 
     def test_the_outcome_is_what_the_command_reported_and_none_counts_as_changed(self):
         def store():
@@ -565,45 +558,31 @@ class TheLaneAsDeclared(unittest.TestCase):
         self.assertIn("pub const DISK_MAX_ENV: &str = foundation_shared_kernel::settings::names::"
                       f"{collect_lane.DISK_MAX_ENV.removeprefix('FOUNDATION_PLATFORM_')};", stage)
 
-    def test_a_lane_s_hour_is_priced_at_every_size_it_starts(self):
-        """The ceilings on a run's time and the approved plan's stop both read this price: each task size the contract
-        gives a lane, wherever in its entry, and the size its run's tags ask ECS for (2026-12-23: the map tile bakes'
-        4 vCPU task was priced at the 0.25 vCPU task that waits for it)."""
-        price = CONTRACT["checks"]["code_changed"]
-
-        def sizes(entry):
-            nested = [size for value in entry.values() if isinstance(value, dict) for size in sizes(value)]
-            return [(entry["cpu"], entry["memory"]), *nested] if "cpu" in entry else nested
-
+    def test_a_run_tells_the_queue_what_it_holds_beside_its_own_task(self):
+        """Its ceiling on time and its price count everything (run_sizes.run_hourly_usd): the task it starts, which the
+        queue sizes, and the databases it restores."""
         for job_id, lane in LANES.items():
             with self.subTest(lane=job_id):
                 tags = collect_lane.run_tags(CONTRACT, job_id, lane)
-                started = [(int(tags["ecs/cpu"]), int(tags["ecs/memory"])), *sizes(lane)]
-                usd = sum(cpu / 1024 * price["vcpu_hour_usd"] + memory / 1024 * price["gb_hour_usd"] for cpu, memory in started)
-                usd += sum(each["hourly_usd"] for each in lane.get("restored_databases", {}).values())
-                self.assertAlmostEqual(collect_lane.hourly_usd(CONTRACT, job_id), usd)
+                self.assertEqual(run_sizes.STARTS_TASK_TAG in tags, collect_lane.task_of(lane) is not None)
+                restored = sum(each["hourly_usd"] for each in lane.get("restored_databases", {}).values())
+                self.assertEqual(float(tags.get(run_sizes.BESIDE_TAG, 0)), restored)
 
-    def test_every_tile_run_has_a_ceiling_at_its_own_cost(self):
+    def test_every_tile_run_is_held_to_its_cost_which_the_longest_merge_fits(self):
         for job_id, lane in LANES.items():
             if "tiles" in lane:
                 with self.subTest(lane=job_id):
-                    seconds = int(collect_lane.run_tags(CONTRACT, job_id, lane)["dagster/max_runtime"])
-                    self.assertEqual(seconds, collect_lane.run_seconds(CONTRACT, job_id, lane["tiles"]["max_cost_usd"]))
-                    self.assertGreater(seconds, 2400, "longer than the longest merge, 36 minutes (2026-12-16)")
+                    self.assertEqual(collect_lane.run_tags(CONTRACT, job_id, lane)[run_sizes.MAX_COST_TAG],
+                                     str(lane["tiles"]["max_cost_usd"]))
+        # The parcels' merge took 36 minutes (2026-12-16); here both the run's tasks are the largest.
+        hourly = 2 * run_sizes.hourly_usd(run_sizes.LARGEST, CONTRACT["checks"]["code_changed"])
+        self.assertGreater(LANES["parcel_tile_bake"]["tiles"]["max_cost_usd"] / hourly * 60, 36)
 
-    def test_a_lanes_task_disk_holds_what_its_job_declares(self):
-        # On the task's own disk DuckDB spills into what is free past the files its
-        # job declares (disk_max) and bounds the spill itself (max_temp_directory_size). That the disk holds those files
-        # is decided here, from the lane's size and its job, not measured again when the stage opens: a second measure
-        # raced the first (run 6db916b9, 2026-12-10). Fargate's own disk is 20 GiB unless the size says more.
-        fargate_default_gib = 20
-        short = {}
-        for job_id, lane in LANES.items():
-            declared = collect_lane.disk_environment(job_id).get(collect_lane.DISK_MAX_ENV)
-            size = CONTRACT["collect"]["size_classes"][lane["size"]]
-            disk = size.get("ephemeral_storage_gib", fargate_default_gib) << 30
-            if declared is not None and int(declared) >= disk:
-                short[job_id] = (lane["size"], disk, int(declared))
+    def test_the_first_task_s_disk_holds_what_a_lane_s_job_declares(self):
+        # DuckDB spills into what is free past the files its job declares (disk_max) and bounds the spill itself
+        # (max_temp_directory_size); what the stage opens on is not measured again there.
+        short = {job_id: declared for job_id in LANES for declared in collect_lane.disk_environment(job_id).values()
+                 if int(declared) >= run_sizes.FIRST["ephemeral_storage_gib"] << 30}
         self.assertEqual(short, {})
 
     def test_a_lanes_env_prefix_is_its_commands_and_said_once(self):
@@ -678,37 +657,20 @@ class TheLaneAsDeclared(unittest.TestCase):
             self.assertNotIn("silver_load_", path, "the shared plan and commit are not the lane's derivation")
         self.assertRegex(collect_lane.code_version(LANES["rt_molit_real_transaction_silver"]), r"^[0-9a-f]{64}$")
 
-    def test_the_run_tags_are_the_lane_s_role_and_size_and_no_time_number(self):
+    def test_the_run_tags_are_the_lane_s_role_and_neither_its_size_nor_a_time(self):
         for job_id, lane in LANES.items():
             tags = collect_lane.run_tags(CONTRACT, job_id, lane)
-            size = CONTRACT["collect"]["size_classes"][lane["size"]]
-            self.assertEqual((tags["ecs/cpu"], tags["ecs/memory"]), (str(size["cpu"]), str(size["memory"])))
-            self.assertEqual(tags.get("ecs/ephemeral_storage"),
-                             str(size["ephemeral_storage_gib"]) if "ephemeral_storage_gib" in size else None)
+            self.assertTrue(tags.keys().isdisjoint(run_sizes.OWN.values()), "the queue gives it (run_coordinator.py)")
             role = json.loads(tags["ecs/task_overrides"])["taskRoleArn"]
             self.assertTrue(role.endswith(f":role{CONTRACT['ecs']['run_role_path']}{collect_lane.lane_role_name(CONTRACT, lane)}"))
             # A lane's kind is its job's group, a label of its runs (dagster.yaml has no tag limit): a
             # load started by its inputs is a Silver or a Gold build.
             expected = {"silver", "gold"} if collect_lane.started_by_inputs(lane) else {"collect"}
             self.assertIn(tags[collect_lane.KIND_TAG], expected, job_id)
-            # A tile lane is held to its cost (test_every_tile_run_has_a_ceiling_at_its_own_cost), a lane approved to
-            # rebuild to its approved one.
-            if "tiles" not in lane and job_id not in CONTRACT["checks"]["code_changed"]["approved"]:
-                self.assertFalse([tag for tag in tags if "runtime" in tag or "timeout" in tag], job_id)
+            self.assertFalse([tag for tag in tags if "runtime" in tag or "timeout" in tag], job_id)
             # No lane carries retry tags. Its failed step is retried in the run by
             # the lanes' one RetryPolicy (collect.step_retry), and Dagster's run retries take only a dead worker.
             self.assertFalse([tag for tag in tags if "retr" in tag], job_id)
-
-    def test_a_size_with_its_own_disk_asks_the_launcher_for_it(self):
-        # The parcel boundary load stages one sido (about 2.4 GB) and four ZIPs at a time.
-        platform = json.loads(json.dumps(CONTRACT))
-        lane = dict(next(iter(LANES.values())), size="xlarge")
-        tags = collect_lane.run_tags(platform, next(iter(LANES)), lane)
-        xlarge = platform["collect"]["size_classes"]["xlarge"]
-        self.assertEqual((tags["ecs/cpu"], tags["ecs/memory"], tags["ecs/ephemeral_storage"]),
-                         (str(xlarge["cpu"]), str(xlarge["memory"]), str(xlarge["ephemeral_storage_gib"])))
-        # Fargate ARM: 4 vCPU takes 8 to 30 GB, and a task's disk is 21 to 200 GiB.
-        self.assertTrue(8192 <= xlarge["memory"] <= 30720 and 21 <= xlarge["ephemeral_storage_gib"] <= 200)
 
     def test_a_load_starts_on_the_lanes_that_produce_its_inputs_and_has_no_beat(self):
         # Silver and Gold are eager(); the producers are read from the graph, never listed.
@@ -1270,52 +1232,6 @@ class ALaneWithAPlaceInTheWorkStoreGetsIt(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-
-class ARunsMemoryIsRecordedBesideItsTasks(unittest.TestCase):
-    """Every AWS run records its command's peak resident memory beside its size class's memory, and a run at 80% of it
-    is near its limit: a lane's size is read from its runs, not set by hand."""
-
-    def test_the_peak_is_set_beside_the_size_class_and_named_near_the_limit(self):
-        platform = {"collect": {"size_classes": {"xlarge": {"cpu": 4096, "memory": 16384}}}}
-        lane = {"size": "xlarge"}
-        fits = collect_lane.Report(outcome="changed", peak_rss_kib=10 * 1024 * 1024, cpu_seconds=71.5,
-                                   peak_disk_mib=9000, disk_mib=50000)
-        self.assertEqual(collect_lane.memory_facts(platform, lane, fits),
-                         {"peak_rss_mib": 10240, "task_memory_mib": 16384, "near_memory_limit": False,
-                          "cpu_seconds": 71.5, "peak_disk_mib": 9000, "task_disk_mib": 50000})
-        near = collect_lane.Report(failed="exit 137", code=137, peak_rss_kib=14 * 1024 * 1024)
-        self.assertTrue(collect_lane.memory_facts(platform, lane, near)["near_memory_limit"])
-        self.assertEqual(collect_lane.memory_facts(platform, lane, collect_lane.Report()), {})
-        self.assertEqual(collect_lane.memory_facts(platform, lane, None), {})
-
-    def test_a_command_in_a_task_of_its_own_is_set_beside_that_task(self):
-        platform = {"collect": {"size_classes": {"small": {"cpu": 256, "memory": 1024}}}}
-        warned = []
-        report = collect_lane.Report(outcome="changed", peak_rss_kib=14 * 1024 * 1024, memory_mib=16384)
-        facts = collect_lane.memory_facts(platform, {"size": "small"}, report, warned.append, "tiles")
-        self.assertEqual(facts, {"peak_rss_mib": 14336, "task_memory_mib": 16384, "near_memory_limit": True,
-                                 "cpu_seconds": None, "peak_disk_mib": None, "task_disk_mib": None})
-        self.assertEqual(len(warned), 1)
-        self.assertIn("tiles", warned[0])
-
-    def test_a_task_lane_answer_carries_its_task_s_peak_and_the_largest_of_its_tasks(self):
-        from foundation_dagster import task_lane
-
-        one = task_lane.answer("x", [{"outcome": "changed", "seconds": 1.0, "ran": True, "summary": {},
-                                      "peak_rss_kib": 2048, "cpu_seconds": 3.0, "peak_disk_mib": 700}], 4096)
-        two = task_lane.answer("x", [{"outcome": "unchanged", "seconds": 1.0, "ran": True, "summary": {},
-                                      "peak_rss_kib": 4096, "cpu_seconds": 4.5}], 4096)
-        self.assertEqual((one["report"].peak_rss_kib, one["report"].memory_mib), (2048, 4096))
-        merged = task_lane.merged([one, two], "")
-        self.assertEqual((merged["report"].peak_rss_kib, merged["report"].memory_mib), (4096, 4096))
-        self.assertEqual((merged["report"].cpu_seconds, merged["report"].peak_disk_mib), (7.5, 700))
-
-    def test_every_size_class_names_its_memory(self):
-        sizes = collect_lane.contract()["collect"]["size_classes"]
-        self.assertTrue(sizes)
-        for name, size in sizes.items():
-            self.assertIsInstance(size["memory"], int, name)
 
 
 class TheReadersProfile(unittest.TestCase):

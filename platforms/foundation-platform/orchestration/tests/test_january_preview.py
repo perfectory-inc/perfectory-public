@@ -48,31 +48,6 @@ class ThePlan(unittest.TestCase):
         self.assertEqual((steps, hours), ({"a": 0, "b": 1}, 0.0))
 
 
-class TheSize(unittest.TestCase):
-    CLASSES = {"small": {"cpu": 256, "memory": 1024}, "medium": {"cpu": 512, "memory": 4096},
-               "big": {"cpu": 4096, "memory": 16384}}
-    HOURLY = {"small": 0.014, "medium": 0.036, "big": 0.224}  # at 0.04 a vCPU hour and 0.004 a GB hour
-
-    def test_the_fitting_size_holds_one_and_a_half_times_the_peak_in_the_least_memory(self):
-        self.assertEqual([january_preview.fitting_size(self.CLASSES, peak) for peak in (682, 683, 20000, None)],
-                         ["small", "medium", None, None])
-
-    def fit(self, hours, *used):
-        found = january_preview.fit(self.CLASSES, "big", hours, self.HOURLY, list(used))
-        return found["fits"], found["vcpus_used"], found["usd_at_fits"]
-
-    def test_a_held_run_s_peak_sizes_no_lane(self):
-        self.assertEqual(self.fit(12.0, (20.0, 252, 5.0)), (None, 0.25, None))
-        self.assertEqual(self.fit(12.0), (None, None, None))
-
-    def test_a_run_that_used_more_vcpus_than_the_size_has_takes_as_much_longer_there(self):
-        # 10 hours at 2 vCPUs are 40 at medium's half: 40 x (0.5 x 0.04 + 4 x 0.004).
-        self.assertEqual(self.fit(10.0, (36000.0, 2000, 72000.0), (20.0, 252, 5.0)), ("medium", 2.0, 1.44))
-        self.assertEqual(self.fit(10.0, (36000.0, 2000, 3600.0)), ("medium", 0.1, 0.36))
-        # Not counted: as if it used all four.
-        self.assertEqual(self.fit(10.0, (36000.0, 2000, None)), ("medium", None, 2.88))
-
-
 class TheSensors(unittest.TestCase):
     def test_a_new_name_that_defaults_to_running_and_a_lost_name_are_shown(self):
         deployed = [{"kind": "sensor", "name": "a_sensor", "status": "STOPPED", "default": "STOPPED", "runs": True},
@@ -82,35 +57,33 @@ class TheSensors(unittest.TestCase):
         self.assertEqual(january_preview.renamed_instigators(deployed, head), (["new_sensor"], ["old_alerts (RUNNING)"]))
 
     def test_the_table_has_a_row_a_lane_the_totals_and_the_sensors(self):
-        priced = [{"lane": "a", "usd_estimate": 1.0, "usd_at_fits": 0.5, "longest_run_hours": 2.0, "size": "large",
-                   "fits": "medium", "plan": {"step": 0, "runs": 1}},
-                  {"lane": "b", "usd_estimate": 0.2, "usd_at_fits": None, "longest_run_hours": 1.0, "size": "small",
-                   "fits": None, "downstream_of": ["a"], "estimated_from": "size small median of 3",
-                   "plan": {"step": 1, "runs": 17}},
+        priced = [{"lane": "a", "usd_estimate": 1.0, "longest_run_hours": 2.0, "plan": {"step": 0, "runs": 1}},
+                  {"lane": "b", "usd_estimate": 0.2, "longest_run_hours": 1.0, "downstream_of": ["a"],
+                   "estimated_from": "build-b median of 3", "plan": {"step": 1, "runs": 17}},
                   {"lanes": 2, "total_usd_estimate": 1.0, "unpriced": [],
-                   "plan": {"runs": 18, "usd": 4.4, "usd_at_fits": 0.5, "hours": 3.0, "unpriced": [], "beat": ["d"]}},
+                   "plan": {"runs": 18, "usd": 4.4, "hours": 3.0, "unpriced": [], "beat": ["d"]}},
                   {"instigators": [{"kind": "sensor", "name": "a_sensor", "status": "RUNNING", "default": "STOPPED",
                                     "runs": True}]}]
         text = "\n".join(january_preview.render(priced, [{"name": "a_sensor", "default_status": "STOPPED"}]))
-        self.assertIn("| 0 | a | 코드 바뀜(승인) | 1 | 2.0h | large → medium | 1.00 | 0.50 | 1.00 |", text)
-        self.assertIn("| 1 | b | 하류(입력 바뀜) | 17 | 1.0h 추정 | small → ? | 0.20 추정 | ? | 3.40 추정 |", text)
+        self.assertIn("| 0 | a | 코드 바뀜(승인) | 1 | 2.0h | 1.00 | 1.00 |", text)
+        self.assertIn("| 1 | b | 하류(입력 바뀜) | 17 | 1.0h 추정 | 0.20 추정 | 3.40 추정 |", text)
         self.assertIn("실행 18번(레인마다 한 번, 시도마다 따로 도는 레인은 시도 수만큼), 합계 4.40 USD", text)
-        self.assertIn("b (size small median of 3)", text)
+        self.assertIn("b (build-b median of 3)", text)
         self.assertIn("| 지금 RUNNING(실행을 거는 것) | 1 | sensor a_sensor |", text)
         self.assertNotIn("출시 확인", text)
 
     def test_the_launch_check_follows_the_plan_measured_or_at_its_cost(self):
         priced = [{"lanes": 0, "total_usd_estimate": 0.0, "unpriced": [],
-                   "plan": {"runs": 0, "usd": 0.0, "usd_at_fits": 0.0, "hours": 0.0, "unpriced": [], "beat": []}},
+                   "plan": {"runs": 0, "usd": 0.0, "hours": 0.0, "unpriced": [], "beat": []}},
                   {"instigators": []},
-                  {"acceptance": {"sido": "28", "approved": False, "usd": 0.12, "hours": 1.62, "lanes": [
-                      {"lane": "a_bake", "size": "large", "hours": 0.3, "usd": 0.02, "measured": True},
-                      {"lane": "b_bake", "size": "large", "hours": 1.62, "usd": 0.1, "measured": False}]}}]
+                  {"acceptance": {"sido": "28", "approved": False, "usd": 0.12, "hours": 0.3, "lanes": [
+                      {"lane": "a_bake", "hours": 0.3, "usd": 0.02, "measured": True},
+                      {"lane": "b_bake", "hours": None, "usd": 0.1, "measured": False}]}}]
         text = "\n".join(january_preview.render(priced, []))
-        self.assertIn("| 출시 확인(위 계획이 다 끝난 뒤 한 번, 시도 28) | 크기 | 1번 시간 | USD |", text)
-        self.assertIn("| a_bake | large | 0.3h | 0.02 |", text)
-        self.assertIn("| b_bake | large | 1.62h 상한 | 0.10 상한 |", text)
-        self.assertIn("확인 2번(레인마다 한 번, 서로 다른 작업이라 나란히), 합계 0.12 USD, 걸리는 시간 최대 1.62시간", text)
+        self.assertIn("| 출시 확인(위 계획이 다 끝난 뒤 한 번, 시도 28) | 1번 시간 | USD |", text)
+        self.assertIn("| a_bake | 0.3h | 0.02 |", text)
+        self.assertIn("| b_bake | ?h | 0.10 상한 |", text)
+        self.assertIn("확인 2번(레인마다 한 번, 서로 다른 작업이라 나란히), 합계 0.12 USD, 걸리는 시간 최대 0.3시간", text)
         self.assertIn("승인 전", text)
 
 

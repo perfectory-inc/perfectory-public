@@ -2,7 +2,7 @@
 
 The lanes are the contract's (config/aws-platform.contract.json, collect.lanes): a job of the job list
 (orchestration/jobs.v1.json `aws_jobs`, same id; SSOT 19 deleted the host's list with the host), the publisher command it runs, its env prefix, its beat (how often it
-starts, schedule.py), its size class, its hand-over kind and its scope. lanes.py makes one asset per lane from
+starts, schedule.py), its hand-over kind and its scope. lanes.py makes one asset per lane from
 this module; nothing here names a lane. For a run:
 
 1. When: at its beat (schedule.py places the time), only when no run of it is in progress.
@@ -53,7 +53,6 @@ import hashlib
 import importlib
 import io
 import json
-import operator
 import os
 import pathlib
 import pickle
@@ -74,10 +73,10 @@ from redact import redact  # noqa: E402
 from foundation_dagster import catalog_tokens  # noqa: E402
 from foundation_dagster import code_versions  # noqa: E402
 from foundation_dagster import credential_profiles  # noqa: E402
-from foundation_dagster import run_usage  # noqa: E402
+from foundation_dagster import run_sizes  # noqa: E402
 from foundation_dagster.step_failures import (  # noqa: E402, F401 (the lanes' name for each)
-    NO_RUN_RETRY, OOM_KILLED, PLAN_TAG, REFUSED_EXIT, deterministic_failure, met_again, no_run_retry, retried_in_run,
-    step_retry)
+    NO_RUN_RETRY, OOM_KILLED, PLAN_TAG, REFUSED_EXIT, deterministic_failure, larger_helps, met_again, no_run_retry,
+    retried_in_run, step_retry)
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
 ENV_NAMING = PLATFORM_ROOT / "config" / "environment-variable-naming.contract.json"
@@ -122,8 +121,7 @@ WAITING, HELD, CURRENT_TABLE_UNBUILT = "waiting", "held", "current_table_unbuilt
 LEFT_OUT = "left_out"
 QUIET = ("unchanged", WAITING, "skipped", HELD)
 # Labels of a run (the UI filters by them); the run queue limits by neither.
-KIND_TAG = "perfectory-platform/kind"
-LANE_TAG = "perfectory-platform/lane"
+KIND_TAG, LANE_TAG = run_sizes.KIND_TAG, run_sizes.LANE_TAG
 # A run a person launched (prod_check launch-run): the day's limit on a whole lane counts it, and its failure is always told.
 LAUNCHED_BY = {"key": "perfectory-platform/launched-by", "value": "launch-run"}
 BLOCKED_TAG = "perfectory-platform/blocked"  # a failed run whose provider refused the collector: its alarm says so
@@ -643,14 +641,10 @@ def lane_role_arn(platform, lane):
     return run_role_arn(platform, lane_role_name(platform, lane))
 
 
-def task_tags(platform, size, kind, role=None):
-    """The ECS task of a run (dagster-aws's EcsRunLauncher reads these tags): its size class, by name, or a size of its
-    own, its kind, and its role `<project>-<role>`, the default run role when it names none."""
-    size = platform["collect"]["size_classes"][size] if isinstance(size, str) else size
-    tags = {"ecs/cpu": str(size["cpu"]), "ecs/memory": str(size["memory"]), KIND_TAG: kind}
-    if "ephemeral_storage_gib" in size:
-        # The task's own disk beyond Fargate's 20 GiB default.
-        tags["ecs/ephemeral_storage"] = str(size["ephemeral_storage_gib"])
+def task_tags(platform, kind, role=None):
+    """What a run carries whatever it does: its kind, and its role `<project>-<role>`, which dagster-aws's EcsRunLauncher gives
+    its task, or the default run role when it names none. Its size is the queue's to give (run_coordinator.py)."""
+    tags = {KIND_TAG: kind}
     if role:
         arn = run_role_arn(platform, f"{platform['tags']['project']}-{role}")
         tags["ecs/task_overrides"] = json.dumps({"taskRoleArn": arn})
@@ -742,13 +736,17 @@ def pool(job_id, lane, platform=None):
 
 
 def run_tags(platform, job_id, lane, job_list=None):
-    """The run's ECS task: the lane's role and size class, and its kind and lane labels. The lane's sensor and its job
-    carry them (lanes.py). Its time is the platform's one ceiling, the instance's run monitoring, unless a cost holds it
+    """What a run of the lane carries: its role, its kind and its lane, and what the queue sizes and times it by
+    (run_coordinator.py): that it starts a task of its own, and the hourly price of the databases it restores
+    (restored_database.py). Its time is the platform's one ceiling, the instance's run monitoring, unless a cost holds it
     (below)."""
+    restored = sum(each["hourly_usd"] for each in lane.get("restored_databases", {}).values())
     tags = {
-        **task_tags(platform, lane["size"], kind(job_id, lane, job_list)),
+        **task_tags(platform, kind(job_id, lane, job_list)),
         "ecs/task_overrides": json.dumps({"taskRoleArn": lane_role_arn(platform, lane)}),
         LANE_TAG: job_id,
+        **({run_sizes.STARTS_TASK_TAG: "true"} if task_of(lane) else {}),
+        **({run_sizes.BESIDE_TAG: str(restored)} if restored else {}),
     }
     if started_by_inputs(lane) and job(job_id, job_list).get("commits") != AS_IT_GOES:
         # A load whose job commits once at its end cannot resume mid-way, so it runs on demand (contract
@@ -759,26 +757,10 @@ def run_tags(platform, job_id, lane, job_list=None):
             {"capacityProviderStrategy": platform["ecs"]["long_run_capacity_provider_strategy"]})
     held = platform["checks"]["code_changed"].get("approved", {}).get(job_id) or lane.get("tiles")
     if held:
-        # The owner's approved rebuild (code_change.approval), else a tile lane's own cost (tiles.max_cost_usd): each run's
-        # ceiling on time, which Dagster's run monitoring holds (owner 2026-12-19: over the cost, stop and report).
-        tags["dagster/max_runtime"] = str(run_seconds(platform, job_id, held["max_cost_usd"]))
+        # The approved rebuild (code_change.approval), else a tile lane's own cost (tiles.max_cost_usd): over it, each run
+        # stops and reports.
+        tags[run_sizes.MAX_COST_TAG] = str(held["max_cost_usd"])
     return tags
-
-
-def run_seconds(platform, job_id, max_cost_usd):
-    """How long a lane's run may run for `max_cost_usd`: the cost over its hourly price (hourly_usd)."""
-    return int(max_cost_usd / hourly_usd(platform, job_id) * 3600)
-
-
-def hourly_usd(platform, job_id):
-    """The on-demand price of an hour of a lane's run (contract checks.code_changed): of every task it holds, its own
-    (run_tags) and the one it starts and waits for (task_of), and of the databases it restores (restored_database.py). A
-    job that is no lane (checks.launch.jobs) names its block there."""
-    block = platform["checks"]["launch"]["jobs"].get(job_id, {}).get("block", "").split(".")
-    lane = platform["collect"]["lanes"].get(job_id) or functools.reduce(operator.getitem, block, platform)
-    tasks = [platform["collect"]["size_classes"][lane["size"]], *filter(None, [task_of(lane)])]
-    return (sum(run_usage.hourly_usd(task, platform["checks"]["code_changed"]) for task in tasks)
-            + sum(each["hourly_usd"] for each in lane.get("restored_databases", {}).values()))
 
 
 def files_run_tags(platform, job_id, lane, job_list=None):
@@ -794,16 +776,16 @@ def files_run_tags(platform, job_id, lane, job_list=None):
     return tags
 
 
-def step_failure(context, job_id, step, error, load, metadata=None):
+def step_failure(context, job_id, step, error, load):
     """The Failure a lane's step raises for `error` (NotReady, RunFailed): every step's one route into Dagster's
     RetryPolicy (W145). A failed run is retried in the run only as retried_in_run classifies it (`load`: a load's step);
-    a lane that is not ready is not. `metadata`: what the Failure carries (a run's memory facts, memory_facts)."""
+    a lane that is not ready is not."""
     from dagster import Failure
 
     report = getattr(error, "report", None)
     if isinstance(error, RunFailed) and retried_in_run(load, report):
-        return Failure(f"{job_id} {step}: {error}", allow_retries=True, metadata=metadata)
-    return deterministic_failure(context, f"{job_id} {step}: {error}", metadata, report)
+        return Failure(f"{job_id} {step}: {error}", allow_retries=True)
+    return deterministic_failure(context, f"{job_id} {step}: {error}", report)
 
 
 def state_prefix(platform, job_id):
@@ -823,38 +805,8 @@ class Report(typing.NamedTuple):
     # How the command exited when it failed: its exit code, negative for the signal that ended it; None when it exited
     # 0 or did not run (retried_in_run).
     code: int | None = None
-    # What the command used of its task (run_usage.measured): its peak resident memory in KiB, its CPU seconds, the most
-    # the task's disk held and that disk's size; None when it did not run.
-    peak_rss_kib: int | None = None
-    cpu_seconds: float | None = None
-    peak_disk_mib: int | None = None
-    disk_mib: int | None = None
-    # The memory in MiB of the ECS task the command ran in when that is a task of the lane's own (task_lane: its
-    # `task` or `files.task`); None for the run's own task, whose memory is the lane's size class.
-    memory_mib: int | None = None
-
-
-# A run whose command's peak reaches this share of its task's memory is near its limit (80%).
-NEAR_LIMIT_SHARE = 0.8
-
-
-def memory_facts(platform, lane, report, warn=None, job_id=None):
-    """What the run used beside what its task has: the command's peak resident memory and the memory of
-    the task it ran in (`report.memory_mib`, else the lane's size class), in MiB, and whether the peak is near that
-    limit. Every AWS run records them, so a lane's size is read from its runs (Dagster's metadata plots per asset)
-    rather than set by hand, and a lane near its limit is named (`warn`, a run's log) before it fails. Empty when the
-    command did not run."""
-    if report is None or report.peak_rss_kib is None:
-        return {}
-    memory = report.memory_mib or platform["collect"]["size_classes"][lane["size"]]["memory"]
-    peak = report.peak_rss_kib // 1024
-    near = peak >= NEAR_LIMIT_SHARE * memory
-    if near and warn is not None:
-        warn(f"{job_id}: its command peaked at {peak} MiB of its task's {memory} MiB, near its limit: "
-             "its size is set from its runs' peak_rss_mib")
-    # Its CPU seconds over its wall seconds are the vCPUs it used: a smaller size saves nothing on a run that used them all.
-    return {"peak_rss_mib": peak, "task_memory_mib": memory, "near_memory_limit": near, "cpu_seconds": report.cpu_seconds,
-            "peak_disk_mib": report.peak_disk_mib, "task_disk_mib": report.disk_mib}
+    # Whether it ran in the task the run started (task_lane.py), whose size is not the run's own.
+    in_task: bool = False
 
 
 class RunFailed(Exception):
@@ -1298,11 +1250,7 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
             if task:
                 env.update({f"{lane['env_prefix']}_{name}": value
                             for name, value in task_of(lane).get("environment", {}).items()})
-            # What the command used is read here, beside the one launch every launcher is called from, so no launcher
-            # measures it or can leave it out.
-            with run_usage.measured(work) as used:
-                report = launch(command(lane, program, files, task), unblank(env))
-            report = report._replace(**used)
+            report = launch(command(lane, program, files, task), unblank(env))
         finally:
             written = None
             if keeps_state and (digest(work / "state") != before or side == "host"):

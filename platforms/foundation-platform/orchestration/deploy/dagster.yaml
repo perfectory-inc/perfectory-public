@@ -18,10 +18,16 @@ storage:
         # The roots the server's certificate is checked against: PGSSLROOTCERT, which both images set.
         sslmode: verify-full
 
+# Dagster's own queue, which also gives each run that enters it its job's tags and its task's size
+# (foundation_dagster/run_coordinator.py, run_sizes.py).
 run_coordinator:
-  module: dagster._core.run_coordinator
-  class: QueuedRunCoordinator
+  module: foundation_dagster.run_coordinator
+  class: LaneRunCoordinator
   config:
+    # The contract's on-demand prices (checks.code_changed): what a run held to a cost may run for.
+    price:
+      vcpu_hour_usd: 0.03725
+      gb_hour_usd: 0.00409
     # The code server is one Spot task: while a taken one is replaced (3 minutes on 2026-12-29), a queued run whose turn
     # comes goes back to the queue for a minute. Dagster's default, 0, fails it.
     max_user_code_failure_retries: 10
@@ -53,7 +59,7 @@ concurrency:
 # role a run gets when its lane names none is the default run role, which has no policy, so a run reaches
 # only what its lane's role gives it (`ecs/task_overrides`, §2-8). Its execution role injects only the
 # database role's password, which a run needs to write its events. Network: the service task's subnet and
-# security group (use_current_ecs_task_config). Image: the code location's. Size: its tags (§2-9).
+# security group (use_current_ecs_task_config). Image: the code location's. Size: the tags the queue gave it.
 run_launcher:
   module: dagster_aws.ecs
   class: EcsRunLauncher
@@ -96,13 +102,14 @@ run_launcher:
     task_definition_prefix:
       env: DAGSTER_RUN_TASK_DEFINITION_PREFIX
 
-# A failed run starts again with no person (SSOT item 23, coordinator 2026-12-16), from its failure, at most twice: a run
-# task that died (Spot, memory; found by the launcher's health check), and a run whose step failed past the attempts the
-# lanes' one RetryPolicy gave it in its run (contract collect.step_retry, about 26 minutes) in a way a later run may pass:
-# an outage longer than that (the NAT's of 2026-12-16 04:52Z cut 15 tile partitions nobody could start again). A step
-# that failed deterministically (a rule's stop, an OOM kill, a broken report, a blocking check's refusal) is retried
-# neither in its run nor as a run: collect_lane.deterministic_failure / no_run_retry tag its run
-# dagster/retry_on_asset_or_op_failure=false, the run tag Dagster reads (1.13.27 _core/execution/retries.py), since its
+# A failed run starts again with no person (SSOT item 23), from its failure, at most twice: a run task that died (Spot;
+# found by the launcher's health check); a run whose command was short of its task's memory or disk, which the queue gives
+# twice as much (run_sizes.py); and a run whose step failed past the attempts the lanes' one RetryPolicy gave it in its run
+# (contract collect.step_retry, about 26 minutes) in a way a later run may pass: an outage longer than that (the NAT's of
+# 2026-12-16 04:52Z cut 15 tile partitions nobody could start again). A step that failed deterministically (a rule's stop, a
+# broken report, a blocking check's refusal, the largest task too small) is retried neither in its run nor as a run:
+# collect_lane.deterministic_failure / no_run_retry tag its run dagster/retry_on_asset_or_op_failure=false, the run tag
+# Dagster reads (1.13.27 _core/execution/retries.py), since its
 # run retry does not read a step's Failure(allow_retries=False). A run whose task
 # has not started in ten minutes (a cold pull of the code location image from GHCR) is failed, and so is
 # one past the platform's one ceiling.

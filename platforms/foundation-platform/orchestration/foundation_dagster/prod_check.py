@@ -46,7 +46,7 @@ artifact, where a worker reads them with gh.
   시도 from `sido` to `last_sido`, in the contract's order (collect.sido_partitions). A `whole` lane is small, its run cost approved
   (`max_cost_usd`, `approved`): it takes no 시도, succeeds at most once a day from here under each code version of its
   job (CODE_VERSION_TAG: a new version is built the day it lands; a failed run is retried, checks.launch.whole_per_day)
-  and is failed at the time its cost allows (`dagster/max_runtime`). `verify_sido` (a 시도's or one 시군구's digits) asks
+  and is failed at the time its cost allows (run_coordinator.py). `verify_sido` (a 시도's or one 시군구's digits) asks
   the industrial-complex profile export to hold that area's served documents to Gold,
   writing nothing (collect_lane.VERIFY_SIDO_TAG, the served_matches_gold check). A verifying lane checks.launch.lanes
   does not name is launched as a whole run for the January launch check (checks.acceptance: its 시도 alone, at its cost)
@@ -79,7 +79,7 @@ artifact, where a worker reads them with gh.
   backfill's failed partitions again and what waits on them (FROM_FAILURE), every 시도 done kept. Only an approved
   training (checks.launch.training: its cost and approval) is launched, never beside a training run queued or going
   or a training backfill not done (TRAINING_QUERIES), and `retry` names only a backfill of the training's assets.
-  Each run carries the matching role and size (matching.run_tags), the reason, LAUNCHED_BY, one retry (a Spot reclaim)
+  Each run carries the matching role (matching.run_tags), the reason, LAUNCHED_BY, one retry (a Spot reclaim)
   and one 시도 run's most time (`dagster/max_runtime`, matching.run_max_seconds). Its mutations
   (TRAINING_MUTATIONS) are those two alone.
 - instigators (coordinator 2026-12-18): Dagster's schedules and sensors that can start a run, by their nature, not by a
@@ -92,8 +92,8 @@ artifact, where a worker reads them with gh.
   export and the commit are three steps its sensors order). Its mutations (INSTIGATOR_MUTATIONS) are those six alone;
   with launch-run's, the only writes of this file.
 - lanes-unproven: each lane of the contract never succeeded or not started by a running sensor (lanes_unproven.py).
-- code-changed-lanes: the lanes Dagster holds stale for their own new code version, each with a national run's price
-  estimated from its longest recent successful run (the owner's January list, 2026-12-17), and the preview of approving
+- code-changed-lanes: the lanes Dagster holds stale for their own new code version, each with a national run's price,
+  what its longest recent successful run cost (the owner's January list, 2026-12-17), and the preview of approving
   them all (coordinator 2026-12-19): the loads downstream of them, each lane's runs in Dagster's order, the totals and
   the deployment's sensors and schedules, then the launch check that follows the plan (contract checks.acceptance:
   each verifying lane once for one 시도, priced from its runs that verified it, else at its cost); january_preview.py
@@ -160,7 +160,7 @@ from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import current_tables  # noqa: E402
 from foundation_dagster import january_preview  # noqa: E402
 from foundation_dagster import matching  # noqa: E402
-from foundation_dagster import alarm_checks, contract_check, database_load, lanes_unproven, log_groups, privacy, public_closing, refetch, release_read, run_usage, secret_reads, table_move, token_requests  # noqa: E402
+from foundation_dagster import alarm_checks, contract_check, database_load, lanes_unproven, log_groups, privacy, public_closing, refetch, release_read, run_sizes, secret_reads, table_move, token_requests  # noqa: E402
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CONTRACT = PLATFORM_ROOT / "config" / "aws-platform.contract.json"
@@ -594,61 +594,47 @@ def unsettled_partitions(node, newest):
 # hold and end in seconds (2026-12-19: silver_refresh_land_use_plan priced 0.00 USD from a held run, its national
 # load took 387 minutes).
 PRICED_RUNS = 30
-# The memory each run's command peaked at (collect_lane.memory_facts), over the asset's latest PRICED_RUNS
-# materializations: the size a lane needs is read from its runs, a held run's few MiB beside the national one's.
-PEAK_QUERY = """query Peak($key: AssetKeyInput!, $limit: Int!) {
-  assetNodeOrError(assetKey: $key) { ... on AssetNode { assetMaterializations(limit: $limit) {
-    metadataEntries { label ... on IntMetadataEntry { intValue } ... on FloatMetadataEntry { floatValue } } } } }
-}"""
-
-def usage(context, paths, url):
-    """What the latest materializations of the assets at `paths` record their command used: seconds, peak, CPU seconds."""
-    used = []
-    for path in paths:
-        node = graphql(context, PEAK_QUERY, {"key": {"path": path}, "limit": PRICED_RUNS}, url).get("assetNodeOrError") or {}
-        for event in node.get("assetMaterializations") or []:
-            facts = {entry.get("label"): entry.get("intValue", entry.get("floatValue")) for entry in event.get("metadataEntries") or []}
-            if facts.get("peak_rss_mib") is not None:
-                used.append((facts.get("seconds") or 0.0, facts["peak_rss_mib"], facts.get("cpu_seconds")))
-    return used
 
 
-def lane_price(context, lane_id, assets, url, partitions=1, one_run=False):
-    """A lane's national run priced from the longest of its recent successful runs (PRICED_RUNS) at its size class, and
-    at the size its runs' peak memory needs (`fits`). A lane cut into `partitions` 시도 has national runs (every 시도's, or
-    no partition's tag) and runs of one 시도; one of some of them prices nothing. Its `one_run` of every 시도 is its longest
-    national run, else its longest of one 시도, which read the nation too; a run a 시도 is that national run over the 시도,
-    else its median run of one (`per_sido` says which)."""
-    price, classes = context.contract["checks"]["code_changed"], context.contract["collect"]["size_classes"]
-    lane = context.contract["collect"]["lanes"][lane_id]
-    size_name, own_task = lane["size"], collect_lane.task_of(lane)
+def tags_of(run):
+    """{its tag: its value} of a run as the webserver lists it."""
+    return {tag["key"]: tag["value"] for tag in run.get("tags") or []}
+
+
+def gone(run, price):
+    """(the hours, the cost) of a run that has ended, at the sizes its tags gave its tasks (run_sizes.py); None before it has."""
+    if not run.get("endTime") or run.get("startTime") is None:
+        return None
+    hours = (run["endTime"] - run["startTime"]) / 3600
+    return hours, hours * run_sizes.run_hourly_usd(tags_of(run), price)
+
+
+def lane_price(context, lane_id, url, partitions=1, one_run=False):
+    """A lane's national run priced as the longest of its recent successful runs (PRICED_RUNS) went. A lane cut into
+    `partitions` 시도 has national runs (every 시도's, or no partition's tag) and runs of one 시도; one of some of them prices
+    nothing. Its `one_run` of every 시도 is its longest national run, else its longest of one 시도, which read the nation
+    too; a run a 시도 is that national run over the 시도, else its median run of one (`per_sido` says which)."""
     runs = runs_of(context, {"tags": [{"key": LANE_TAG, "value": lane_id}], "statuses": ["SUCCESS"]}, PRICED_RUNS, url)
     national, single, every = [], [], collect_lane.every_sido(context.contract)
     for run in runs:
-        if run.get("endTime") and run.get("startTime") is not None:
-            tags = {tag["key"]: tag["value"] for tag in run.get("tags") or []}
-            if tags.keys().isdisjoint(PARTITION_RANGE_TAGS) or every.items() <= tags.items():
-                (single if PARTITION_TAG in tags else national).append((run["endTime"] - run["startTime"]) / 3600)
+        went, tags = gone(run, context.contract["checks"]["code_changed"]), tags_of(run)
+        if went and (tags.keys().isdisjoint(PARTITION_RANGE_TAGS) or every.items() <= tags.items()):
+            (single if PARTITION_TAG in tags else national).append(went)
     basis = {}
     if partitions == 1:
-        hours = max(national + single, default=None)
+        went = max(national + single, default=None)
     elif national:
-        hours = max(national)
+        went = max(national)
         if not one_run:
-            hours, basis = hours / partitions, {"per_sido": f"national run / {partitions}"}
+            went, basis = [each / partitions for each in went], {"per_sido": f"national run / {partitions}"}
     elif single and one_run:
-        hours, basis = max(single), {"per_sido": f"longest of {len(single)} 시도 runs"}
+        went, basis = max(single), {"per_sido": f"longest of {len(single)} 시도 runs"}
     elif single:
-        hours, basis = sorted(single)[len(single) // 2], {"per_sido": f"median of {len(single)} 시도 runs"}
+        went, basis = sorted(single)[len(single) // 2], {"per_sido": f"median of {len(single)} 시도 runs"}
     else:
-        hours = None
-    # A lane whose work runs in a task of its own has that task's size, no class (hours None: `fits` is read from none).
-    sizes = {name: run_usage.hourly_usd(size, price) for name, size in classes.items()}
-    return {"longest_run_hours": None if hours is None else round(hours, 2), "size": size_name,
-            **{part: (own_task or classes[size_name])[part] for part in ("cpu", "memory")},
-            "usd_estimate": None if hours is None else round(hours * collect_lane.hourly_usd(context.contract, lane_id), 2),
-            **january_preview.fit(classes, size_name, None if own_task else hours, sizes,
-                                  usage(context, [a.split("/") for a in assets], url)), **basis}
+        went = None
+    hours, usd = went or (None, None)
+    return {"longest_run_hours": hours and round(hours, 2), "usd_estimate": None if usd is None else round(usd, 2), **basis}
 
 
 def code_changed_lanes(args, context):
@@ -697,7 +683,7 @@ def code_changed_lanes(args, context):
         version = code_change.awaited([(version, None if "/".join(path) in unbuilt else "") for path, version in nodes_of])
         rows[lane_id] = {"lane": lane_id, "assets": assets, "version": version,
                          **({"first_build": sorted(unbuilt)} if unbuilt else {}),
-                         **lane_price(context, lane_id, assets, url, partitions.get(lane_id, 1), lane_id in one_run)}
+                         **lane_price(context, lane_id, url, partitions.get(lane_id, 1), lane_id in one_run)}
     upstream = january_preview.lane_graph(nodes, lanes)
     # A tile lane's inputs are observed, and a lane by edition's are its editions': the assets of its job name neither,
     # the contract does (approved_rebuilds.py's edges).
@@ -709,26 +695,24 @@ def code_changed_lanes(args, context):
         assets = sorted(assets_of.get(lane_id, ()))
         rows[lane_id] = {"lane": lane_id, "assets": assets, "version": None,
                          "downstream_of": sorted(upstream.get(lane_id, set()) & (below | set(changed))),
-                         **lane_price(context, lane_id, assets, url, partitions.get(lane_id, 1), lane_id in one_run)}
-    january_preview.estimate(rows, lanes, {lane_id: collect_lane.hourly_usd(context.contract, lane_id) for lane_id in rows})
+                         **lane_price(context, lane_id, url, partitions.get(lane_id, 1), lane_id in one_run)}
+    january_preview.estimate(rows, lanes)
     # A lane's runs take turns (one run of a lane at a time: its op's pool), so its 시도 add up on the chain.
     steps, hours = january_preview.plan(set(changed), upstream, loads, {
         lane_id: row["longest_run_hours"] and row["longest_run_hours"] * starts.get(lane_id, 1)
         for lane_id, row in rows.items()})
-    totals = {"usd": 0.0, "usd_at_fits": 0.0, "runs": 0}
+    totals = {"usd": 0.0, "runs": 0}
     for lane_id, row in sorted(rows.items()):
         if lane_id in steps:
             runs = starts.get(lane_id, 1)
             row["plan"] = {"step": steps[lane_id], "runs": runs}
             totals["runs"] += runs
             totals["usd"] += runs * (row["usd_estimate"] or 0.0)
-            totals["usd_at_fits"] += runs * (row["usd_at_fits"] or row["usd_estimate"] or 0.0)
         yield row
     priced = [row for lane_id, row in rows.items() if lane_id in changed]
     yield {"lanes": len(changed), "total_usd_estimate": round(sum(row["usd_estimate"] or 0.0 for row in priced), 2),
            "unpriced": sorted(row["lane"] for row in priced if row["usd_estimate"] is None),
-           "plan": {"runs": totals["runs"], "usd": round(totals["usd"], 2),
-                    "usd_at_fits": round(totals["usd_at_fits"], 2), "hours": hours,
+           "plan": {"runs": totals["runs"], "usd": round(totals["usd"], 2), "hours": hours,
                     "unpriced": sorted(lane_id for lane_id in steps if rows[lane_id]["usd_estimate"] is None),
                     "beat": sorted(set(changed) - loads)}}
     yield {"instigators": [{"kind": kind, "name": name, "status": status, "default": default, "runs": runs}
@@ -740,9 +724,9 @@ def code_changed_lanes(args, context):
 
 def acceptance_plan(context, url):
     """The January launch check (contract checks.acceptance, coordinator 2026-12-19), after every lane of the plan has
-    ended: each lane whose command verifies, run once for the acceptance's 시도, priced from its longest successful run
-    that verified that 시도, else at the cost each such run is held to, its hours then the time that cost allows
-    (`measured` false). The lanes are different jobs, so they run side by side: the hours are the longest one's."""
+    ended: each lane whose command verifies, run once for the acceptance's 시도, priced as its longest successful run
+    that verified that 시도, else at the cost each such run is held to, its hours then not known (`measured` false). The
+    lanes are different jobs, so they run side by side: the hours are the longest one's."""
     acceptance = context.contract["checks"]["acceptance"]
     rows = []
     for lane_id, lane in sorted(context.contract["collect"]["lanes"].items()):
@@ -751,22 +735,16 @@ def acceptance_plan(context, url):
         runs = runs_of(context, {"tags": [{"key": LANE_TAG, "value": lane_id},
                                           {"key": collect_lane.VERIFY_SIDO_TAG, "value": acceptance["sido"]}],
                                  "statuses": ["SUCCESS"]}, PRICED_RUNS, url)
-        spans = [(run["endTime"] - run["startTime"]) / 3600 for run in runs
-                 if run.get("endTime") and run.get("startTime") is not None]
-        if spans:
-            hours, usd = round(max(spans), 2), round(max(spans) * collect_lane.hourly_usd(context.contract, lane_id), 2)
-        else:
-            hours = round(collect_lane.run_seconds(context.contract, lane_id, acceptance["max_cost_usd"]) / 3600, 2)
-            usd = acceptance["max_cost_usd"]
-        rows.append({"lane": lane_id, "command": lane["command"], "size": lane["size"], "hours": hours, "usd": usd,
-                     "measured": bool(spans)})
+        went = max(filter(None, (gone(run, context.contract["checks"]["code_changed"]) for run in runs)), default=None)
+        rows.append({"lane": lane_id, "command": lane["command"], "measured": went is not None, **(
+            {"hours": round(went[0], 2), "usd": round(went[1], 2)} if went else {"hours": None, "usd": acceptance["max_cost_usd"]})})
     return {"sido": acceptance["sido"], "approved": bool(acceptance.get("approved")), "lanes": rows,
-            "usd": round(sum(row["usd"] for row in rows), 2), "hours": max((row["hours"] for row in rows), default=0.0)}
+            "usd": round(sum(row["usd"] for row in rows), 2), "hours": max((row["hours"] or 0.0 for row in rows), default=0.0)}
 
 
 # The code location and repository that hold each job (launchRun's selector names them), and each job's run tags: a
 # launch through GraphQL merges the job's `tags` alone, not its `run_tags` (dagster_graphql run_lifecycle), and a lane's
-# run tags hold its task role and size (collect_lane.run_tags). Launched without them, the 2026-12-18 shadow ran as the
+# run tags hold its task role (collect_lane.run_tags). Launched without them, the 2026-12-18 shadow ran as the
 # default role and could not ask for its R2 credentials.
 JOBS_QUERY = """query Jobs {
   repositoriesOrError {
@@ -825,12 +803,6 @@ GOING = ["QUEUED", "NOT_STARTED", "STARTING", "STARTED"]
 FAILED_STATUSES = ("FAILURE", "CANCELED")
 DAY_SECONDS = 86400
 COUNTS = {"key": collect_lane.COUNT_ONLY_TAG, "value": "1"}  # the tag of a run that counts posts and reads none
-
-
-def whole_run_seconds(lane, entry, platform):
-    """How long a whole lane's run may run for its approved cost (collect_lane.run_seconds), so Dagster's run monitoring
-    (`dagster/max_runtime`) fails it before it costs more."""
-    return collect_lane.run_seconds(platform, lane, entry["max_cost_usd"])
 
 
 def acceptance_entry(lane, args, context):
@@ -1107,12 +1079,12 @@ def launch_now(args, context):
     if edition:
         tags[PARTITION_TAG] = edition
     if "max_cost_usd" in entry:
-        # The approved cost (every whole lane's, a partition lane's when given) is a ceiling on its run's time, and a
-        # retry would spend it again.
-        tags["dagster/max_runtime"] = str(whole_run_seconds(lane, entry, context.contract))
+        # The approved cost (every whole lane's, a partition lane's when given) is a ceiling on its run's time
+        # (run_coordinator.py), and a retry would spend it again.
+        tags[run_sizes.MAX_COST_TAG] = str(entry["max_cost_usd"])
         tags["dagster/max_retries"] = "0"
         # Nor may Spot take it back: what it wrote stands on its own candidate, so a run nothing retries loses it all.
-        # Its ceiling is priced on demand already (collect_lane.hourly_usd).
+        # Its ceiling is priced on demand already (run_sizes.hourly_usd).
         tags[collect_lane.RUN_TASK_KWARGS_TAG] = json.dumps(
             {"capacityProviderStrategy": context.contract["ecs"]["long_run_capacity_provider_strategy"]})
     if approved or lane == public_closing.NAME:  # what must close waits for no code version's approval
@@ -1222,7 +1194,7 @@ def launch_training(args, context):
     if open_:
         raise Refused(f"the training backfill {open_[0]['id']} is still {open_[0]['status']}")
     if retry is not None:
-        # Its runs take the training's role and size: only a backfill of the training's assets is retried here.
+        # Its runs take the training's role: only a backfill of the training's assets is retried here.
         parent = training_query(context, "one", {"id": retry}, url)
         if parent.get("__typename") != "PartitionBackfill" or not is_training(parent):
             raise Refused(f"{retry} is not a backfill of the training's assets ({parent.get('__typename')})")

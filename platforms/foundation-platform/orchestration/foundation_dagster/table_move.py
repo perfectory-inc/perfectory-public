@@ -70,8 +70,8 @@ def run_config(args):
 
 
 def run_tags(platform):
-    """Its run's task: its role, under the run path Dagster may pass (infra/aws table-move.tf), and its size."""
-    return collect_lane.task_tags(platform, platform[NAME]["size"], NAME, platform[NAME]["role"])
+    """Its run's role, under the run path Dagster may pass (infra/aws table-move.tf)."""
+    return collect_lane.task_tags(platform, NAME, platform[NAME]["role"])
 
 
 def publisher(command, *arguments, env, **how):
@@ -306,7 +306,7 @@ def jobs(platform):
     def moved():
         copy_and_register()
 
-    @job(name=f"{NAME}_reshape", run_tags=run_tags(platform),
+    @job(name=f"{NAME}_reshape", run_tags=run_tags(platform) | maintenance.spark_tags(platform, maintenance.contract()),
          description="Writes the named tables at AWS Glue's catalog again without the columns the contract drops, by hand.")
     def reshaped():
         change()

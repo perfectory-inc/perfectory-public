@@ -161,7 +161,7 @@ def ask(tables, questions, platform, parameters, keep=None, principal=None, prog
 
 
 def run_tags(platform):
-    return collect_lane.task_tags(platform, platform[NAME]["size"], NAME, platform[NAME]["role"])
+    return collect_lane.task_tags(platform, NAME, platform[NAME]["role"])
 
 
 def contract_check_job(platform, latest_of):

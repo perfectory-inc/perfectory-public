@@ -1053,7 +1053,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertEqual((params["selector"]["jobName"], params["runConfigData"]), (job, {}))
             tags = {tag["key"]: tag["value"] for tag in params["executionMetadata"]["tags"]}
             self.assertEqual((tags[prod_check.PARTITION_TAG], tags["dagster/max_retries"]), (prefix, "0"))
-            self.assertEqual(tags["dagster/max_runtime"], str(prod_check.collect_lane.run_seconds(CONTRACT, lane, 0.1)))
+            self.assertEqual(tags[prod_check.run_sizes.MAX_COST_TAG], "0.1")
             for refused in ({"prefix": ""}, {"prefix": "36,11"}, {"prefix": 36}, {"sido": "36"}, {"approved": True},
                             {"job": "address"}, {"lane": "lineage_stewardship"}):
                 code, _, sent = self.launch({**args, **refused}, jobs=(job, f"{lane}_address"))
@@ -1119,7 +1119,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertEqual(params["selector"]["jobName"], job)
             tags = {tag["key"]: tag["value"] for tag in params["executionMetadata"]["tags"]}
             self.assertEqual((tags[prod_check.PARTITION_TAG], tags["dagster/max_retries"]), (release, "0"))
-            self.assertIn("dagster/max_runtime", tags)
+            self.assertIn(prod_check.run_sizes.MAX_COST_TAG, tags)
         code, _, sent = self.launch(args, jobs=(job,), added="UnauthorizedError")
         self.assertEqual((code, sent[-1]["query"]), (prod_check.FAILED, prod_check.ADD_PARTITION_MUTATION))
         for refused in ({"release": f"{release},x"}, {"release": 7}, {"job": "job"}, {"approved": True}, {"sido": "36"},
@@ -1143,8 +1143,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         tags = {tag["key"]: tag["value"] for tag in sent[-1]["variables"]["params"]["executionMetadata"]["tags"]}
         self.assertEqual([tags[key] for key in prod_check.PARTITION_RANGE_TAGS], [first, last])
         self.assertNotIn(prod_check.PARTITION_TAG, tags)
-        self.assertEqual(tags["dagster/max_runtime"], str(prod_check.collect_lane.run_seconds(
-            platform, lane, files["range"]["max_cost_usd"])))
+        self.assertEqual(tags[prod_check.run_sizes.MAX_COST_TAG], str(files["range"]["max_cost_usd"]))
         code, _, sent = self.launch({**args, "last_release": "OPN 55"}, jobs=(job,), platform=platform)
         self.assertEqual((code, sent), (prod_check.REFUSED, []))
 
@@ -1165,8 +1164,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertEqual(code, 0)
         tags = {tag["key"]: tag["value"] for tag in sent[-1]["variables"]["params"]["executionMetadata"]["tags"]}
         self.assertEqual(tags[prod_check.collect_lane.VERIFY_SIDO_TAG], sido)
-        self.assertEqual(tags["dagster/max_runtime"], str(prod_check.collect_lane.run_seconds(
-            platform, "other", platform["checks"]["acceptance"]["max_cost_usd"])))
+        self.assertEqual(tags[prod_check.run_sizes.MAX_COST_TAG], str(platform["checks"]["acceptance"]["max_cost_usd"]))
         # Another 시도, a lane that verifies nothing, or no lane at all is no launch check.
         for refused in ({**args, "verify_sido": "11"}, {**args, "lane": "legal_dong_code_current_x"},
                         {**args, "lane": ["other"]}):
@@ -1182,7 +1180,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         params = sent[-1]["variables"]["params"]
         self.assertEqual(params["runConfigData"], {})
         self.assertIn({"key": prod_check.PARTITION_TAG, "value": "28"}, params["executionMetadata"]["tags"])
-        self.assertNotIn("dagster/max_runtime", {tag["key"] for tag in params["executionMetadata"]["tags"]})
+        self.assertNotIn(prod_check.run_sizes.MAX_COST_TAG, {tag["key"] for tag in params["executionMetadata"]["tags"]})
         self.assertEqual(self.launch({"lane": "lineage_stewardship", "reason": "national"}, platform=platform)[0],
                          prod_check.REFUSED)
         # An approved cost bounds a partition's run as it does a whole lane's.
@@ -1191,8 +1189,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         _, _, sent = self.launch({"lane": "lineage_stewardship", "sido": "28", "reason": "shadow"}, platform=platform)
         tags = {tag["key"]: tag["value"] for tag in sent[-1]["variables"]["params"]["executionMetadata"]["tags"]}
         self.assertEqual(tags["dagster/max_retries"], "0")
-        self.assertEqual(tags["dagster/max_runtime"], str(prod_check.whole_run_seconds(
-            "lineage_stewardship", platform["checks"]["launch"]["lanes"]["lineage_stewardship"], platform)))
+        self.assertEqual(tags[prod_check.run_sizes.MAX_COST_TAG], "0.1")
 
     def test_launch_run_builds_several_partitions_of_a_partitioned_lane_in_one_run_at_its_cost(self):
         platform = json.loads(json.dumps(CONTRACT))
@@ -1204,8 +1201,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         tags = {tag["key"]: tag["value"] for tag in sent[-1]["variables"]["params"]["executionMetadata"]["tags"]}
         self.assertLessEqual(prod_check.collect_lane.every_sido(platform).items(), tags.items())
         self.assertNotIn(prod_check.PARTITION_TAG, tags)
-        self.assertEqual(tags["dagster/max_runtime"], str(prod_check.whole_run_seconds(
-            "lineage_stewardship", lanes["lineage_stewardship"], platform)))
+        self.assertEqual(tags[prod_check.run_sizes.MAX_COST_TAG], "0.1")
         for wrong in ({"sido": codes[-1], "last_sido": codes[0]}, {"last_sido": codes[0]}, {"last_sido": "99"},
                       {"sido": "99"}, {"last_sido": [codes[-1]]}):
             self.assertEqual(self.launch({**args, **wrong}, platform=platform)[0], prod_check.REFUSED, wrong)
@@ -1255,8 +1251,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                                                         "tags": [prod_check.LAUNCHED_BY], "updatedAfter": 1_000_000.0 - 86400})
         self.assertEqual(today["variables"]["limit"], 8)
         tags = {tag["key"]: tag["value"] for tag in launch["variables"]["params"]["executionMetadata"]["tags"]}
-        # 0.01 USD at the small size (0.25 vCPU, 1 GB) on-demand: about 45 minutes.
-        self.assertEqual(tags["dagster/max_runtime"], "2686")
+        self.assertEqual(tags[prod_check.run_sizes.MAX_COST_TAG], str(CHECKS["launch"]["lanes"]["legal_dong_code_current"]["max_cost_usd"]))
         self.assertEqual(tags["dagster/max_retries"], "0")
         self.assertEqual(json.loads(tags["ecs/run_task_kwargs"]),
                          {"capacityProviderStrategy": [{"capacityProvider": "FARGATE", "weight": 1}]},
@@ -1405,15 +1400,15 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                     self.assertTrue("tiles" in held or held["command"] in ("run-gold-versions", "import-gongzzang-listings"), lane)
                 self.assertGreater(entry["max_cost_usd"], 0, lane)
                 self.assertTrue(entry["approved"].strip(), lane)
-                self.assertGreater(prod_check.whole_run_seconds(lane, entry, CONTRACT), 60, lane)
+                largest = prod_check.run_sizes.hourly_usd(prod_check.run_sizes.LARGEST, CHECKS["code_changed"])
+                self.assertGreater(entry["max_cost_usd"] / largest * 3600, 60, lane)
             else:
                 self.assertEqual(set(entry), {"scope"}, lane)
 
     def test_launch_run_runs_dagster_s_own_job_whole_under_its_cost(self):
         for job, entry in CHECKS["launch"]["jobs"].items():
             self.assertNotIn(job, CONTRACT["collect"]["lanes"], job)
-            self.assertGreater(prod_check.collect_lane.hourly_usd(CONTRACT, job), 0, job)
-            self.assertEqual(set(entry) - {"jobs", "per_day"}, {"scope", "block", "max_cost_usd", "approved"}, job)
+            self.assertEqual(set(entry) - {"jobs", "per_day"}, {"scope", "max_cost_usd", "approved"}, job)
             self.assertEqual(entry["scope"], "whole", job)
             self.assertLessEqual(entry["max_cost_usd"], 0.1, job)
             code, _, sent = self.launch({"lane": job, "reason": "count",
@@ -1421,7 +1416,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertEqual(code, 0, job)
             params = sent[-1]["variables"]["params"]
             self.assertEqual(params["selector"]["jobName"], f"{job}_job")
-            self.assertIn("dagster/max_runtime", {tag["key"] for tag in params["executionMetadata"]["tags"]})
+            self.assertIn(prod_check.run_sizes.MAX_COST_TAG, {tag["key"] for tag in params["executionMetadata"]["tags"]})
         # A rehearsal is a job of its own: its day is not the run's, and the run's is not its.
         done = [{"runId": f"r{n}", "jobName": "member_standing_rehearsal", "status": "SUCCESS", "startTime": 1.0, "endTime": 2.0,
                  "tags": []} for n in range(2)]
@@ -1464,8 +1459,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
 
     def test_a_lane_cut_into_sido_is_priced_the_run_the_plan_starts(self):
         # One run of every 시도, or one a 시도: a national run over the 시도, else the median 시도 run.
-        lane = next(name for name, entry in sorted(CONTRACT["collect"]["lanes"].items()) if "size" in entry)
-        context = types.SimpleNamespace(contract=CONTRACT)
+        lane, context = min(CONTRACT["collect"]["lanes"]), types.SimpleNamespace(contract=CONTRACT)
 
         def run(hours, sido=None, last=None):
             tags = {prod_check.PARTITION_TAG: sido} if last is None else dict(
@@ -1474,9 +1468,8 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                     "tags": [{"key": key, "value": value} for key, value in tags.items() if value]}
 
         def price(runs, partitions, one_run=False):
-            with mock.patch.object(prod_check, "runs_of", return_value=runs), \
-                    mock.patch.object(prod_check, "usage", return_value=[]):
-                row = prod_check.lane_price(context, lane, [], "u", partitions, one_run)
+            with mock.patch.object(prod_check, "runs_of", return_value=runs):
+                row = prod_check.lane_price(context, lane, "u", partitions, one_run)
             return row["longest_run_hours"], row.get("per_sido")
 
         codes = CONTRACT["collect"]["sido_partitions"]["codes"]
@@ -1490,17 +1483,20 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertEqual(price([run(17.0), run(3.0, "41")], 1), (17.0, None))
         self.assertEqual(price([], 17), (None, None))
 
-    def test_a_lane_whose_work_runs_in_a_task_of_its_own_is_priced_at_that_task_s_size(self):
+    def test_a_lane_is_priced_at_what_its_longest_run_held_its_task_and_the_one_it_started(self):
         # Until 2026-12-23 the map tile bakes were priced at the small task that waits for theirs, a sixteenth of it.
-        context, lane = types.SimpleNamespace(contract=CONTRACT), "parcel_tile_bake"
-        run = {"startTime": 0.0, "endTime": 36000.0, "tags": []}
-        with mock.patch.object(prod_check, "runs_of", return_value=[run]), \
-                mock.patch.object(prod_check, "usage", return_value=[(36000.0, 700, 3600.0)]):
-            row = prod_check.lane_price(context, lane, [], "u")
-        task = CONTRACT["collect"]["lanes"][lane]["task"]
-        self.assertEqual((row["cpu"], row["memory"], row["fits"]), (task["cpu"], task["memory"], None))
-        self.assertEqual(row["usd_estimate"], round(10 * prod_check.collect_lane.hourly_usd(CONTRACT, lane), 2))
-        self.assertGreater(row["usd_estimate"], 2)
+        sizes, price = prod_check.run_sizes, CHECKS["code_changed"]
+        small, large = {**sizes.FIRST, "cpu": 256, "memory": 1024}, sizes.LARGEST
+
+        def run(hours, tags):
+            return {"startTime": 0.0, "endTime": hours * 3600, "tags": [{"key": key, "value": value} for key, value in tags.items()]}
+
+        runs = [run(0.1, sizes.own_tags(large)), run(10.0, {**sizes.own_tags(small), sizes.TASK_SIZE_TAG: json.dumps(large)}),
+                {"startTime": 0.0, "endTime": None, "tags": []}]
+        with mock.patch.object(prod_check, "runs_of", return_value=runs):
+            row = prod_check.lane_price(types.SimpleNamespace(contract=CONTRACT), "parcel_tile_bake", "u")
+        self.assertEqual(row, {"longest_run_hours": 10.0, "usd_estimate": round(
+            10 * (sizes.hourly_usd(small, price) + sizes.hourly_usd(large, price)), 2)})
 
     def test_a_run_that_settled_nothing_does_not_hide_a_code_change(self):
         def record(version, **facts):
@@ -1583,11 +1579,11 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                 self.assertIn("unfinished", lines[0])
 
     def test_code_changed_lanes_lists_each_lane_stale_for_its_own_code_with_a_national_run_s_price(self):
-        # Owner 2026-12-17: the January list, each lane a code change holds, priced from its newest successful run.
+        # Owner 2026-12-17: the January list, each lane a code change holds, priced as its longest recent run went.
         lanes = CONTRACT["collect"]["lanes"]
         lane = next(name for name, entry in sorted(prod_check.collect_lane.contract()["collect"]["lanes"].items())
-                    if "size" in entry and prod_check.collect_lane.started_by_inputs(entry))
-        size = CONTRACT["collect"]["size_classes"][lanes[lane]["size"]]
+                    if prod_check.collect_lane.started_by_inputs(entry))
+        size = {"cpu": 2048, "memory": 8192, "ephemeral_storage_gib": 21}
         sent = []
 
         def urlopen(request, timeout):
@@ -1617,37 +1613,23 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                     {"assetKey": {"path": ["iceberg", "c"]}, "jobNames": [f"{lane}_job"], "staleCauses": [],
                      "assetMaterializations": [{"metadataEntries": [{"label": "outcome", "text": "unchanged"}]}]},
                     {"assetKey": {"path": ["other"]}, "jobNames": ["no_lane_job"], "staleCauses": [own]}]}}).encode())
-            if payload["query"] == prod_check.PEAK_QUERY:
-                # The national run's peak and a held run's few MiB: the highest sizes the lane.
-                peaks = {"t": [(700, 7000.0), (12, 20.0)], "n": [(None, 1.0)]}.get(payload["variables"]["key"]["path"][-1], [])
-                return Answer(json.dumps({"data": {"assetNodeOrError": {"assetMaterializations": [
-                    {"metadataEntries": [{"label": "peak_rss_mib", "intValue": peak}, {"label": "outcome", "text": "x"},
-                                         {"label": "seconds", "floatValue": seconds}, {"label": "cpu_seconds", "floatValue": 700.0}]}
-                    for peak, seconds in peaks]}}}).encode())
             # A held run of seconds after the national one: the longest prices it.
             return Answer(json.dumps({"data": {"runsOrError": {"__typename": "Runs", "results": [
                 {"runId": "h", "jobName": f"{lane}_job", "status": "SUCCESS", "startTime": 9000.0, "endTime": 9030.0,
                  "tags": []},
                 {"runId": "r", "jobName": f"{lane}_job", "status": "SUCCESS", "startTime": 0.0, "endTime": 7200.0,
-                 "tags": []}]}}}).encode())
+                 "tags": [{"key": key, "value": value} for key, value in prod_check.run_sizes.own_tags(size).items()]}]}}}).encode())
 
         # What the plan's lanes read is asked of the catalog; here it holds nothing.
         with mock.patch.object(prod_check, "catalog_tables", return_value=lambda table: None):
             code, lines = run(["code-changed-lanes", "{}"], clients={"ecs": Ecs()}, urlopen=urlopen)
         self.assertEqual(lines[4], {"current_tables": {"read": 0, "built": 0, "held": []}})
         self.assertEqual(code, 0)
-        price = CHECKS["code_changed"]
-        usd = round(2 * (size["cpu"] / 1024 * price["vcpu_hour_usd"] + size["memory"] / 1024 * price["gb_hour_usd"]), 2)
-        fits = prod_check.january_preview.fitting_size(CONTRACT["collect"]["size_classes"], 700)
-        at_fits = round(2 * prod_check.run_usage.hourly_usd(CONTRACT["collect"]["size_classes"][fits], price), 2)
+        usd = round(2 * prod_check.run_sizes.hourly_usd(size, CHECKS["code_changed"]), 2)
         self.assertEqual(lines[0], {"lane": lane, "assets": ["iceberg/n", "iceberg/p", "iceberg/t"], "version": "v9",
-                                    "longest_run_hours": 2.0, "cpu": size["cpu"],
-                                    "memory": size["memory"], "usd_estimate": usd, "size": lanes[lane]["size"],
-                                    "peak_rss_mib": 700, "peak_run_hours": 1.94, "vcpus_used": 0.1, "fits": fits, "usd_at_fits": at_fits,
-                                    "plan": {"step": 0, "runs": 1}})
+                                    "longest_run_hours": 2.0, "usd_estimate": usd, "plan": {"step": 0, "runs": 1}})
         self.assertEqual(lines[1], {"lanes": 1, "total_usd_estimate": usd, "unpriced": [],
-                                    "plan": {"runs": 1, "usd": usd, "usd_at_fits": at_fits, "hours": 2.0,
-                                             "unpriced": [], "beat": []}})
+                                    "plan": {"runs": 1, "usd": usd, "hours": 2.0, "unpriced": [], "beat": []}})
         # The deployment's sensors, the alarms' among them: the preview compares their names with the code's.
         self.assertEqual(sorted(lines[2]["instigators"], key=lambda row: row["runs"]), [
             {"kind": "sensor", "name": "alerts", "status": "RUNNING", "default": "RUNNING", "runs": False},
@@ -1669,7 +1651,6 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                          {"tags": [{"key": "perfectory-platform/lane", "value": lane}], "statuses": ["SUCCESS"]})
         self.assertTrue(prod_check.STALE_QUERY.startswith("query "))
         self.assertNotRegex(prod_check.STALE_QUERY.lower(), r"mutation|subscription")
-        self.assertNotRegex(prod_check.PEAK_QUERY.lower(), r"mutation|subscription")
 
     def test_a_check_that_cannot_finish_says_so_and_fails(self):
         code, lines = run(["dagster-runs", "{}"], clients={"ecs": Ecs(webserver=False)})

@@ -53,8 +53,6 @@ class TheRunReadsTheDatabaseAndBronze(unittest.TestCase):
         role = json.loads(tags["ecs/task_overrides"])["taskRoleArn"]
         self.assertEqual(role, f"arn:aws:iam::{CONTRACT['account']['id']}:role{CONTRACT['ecs']['run_role_path']}"
                                f"{CONTRACT['tags']['project']}-{CONTRACT['source_delivery']['role']}")
-        size = CONTRACT["collect"]["size_classes"][CONTRACT["source_delivery"]["size"]]
-        self.assertEqual((tags["ecs/cpu"], tags["ecs/memory"]), (str(size["cpu"]), str(size["memory"])))
         self.assertEqual(tags[collect_lane.KIND_TAG], source_delivery.KIND)
         policy = aws_stack.statements("data.aws_iam_policy_document.source_delivery")
         self.assertEqual({sid: (each["actions"], each["resources"]) for sid, each in policy.items()}, {

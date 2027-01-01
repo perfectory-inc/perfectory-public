@@ -30,8 +30,7 @@ KIND = "member_standing"
 
 
 def run_tags(platform):
-    standing = platform["member_api"]["standing"]
-    return collect_lane.task_tags(platform, standing["size"], KIND, standing["role"])
+    return collect_lane.task_tags(platform, KIND, platform["member_api"]["standing"]["role"])
 
 
 def service_key(client, platform):

@@ -3,7 +3,7 @@
 - one asset, `sources/delivery`, downstream of every collector here: it starts when a collector's data version changes
   (definitions.inputs_changed()), never by a schedule, and the code server, whose role reads no job's secret (infra/aws
   dagster.tf), never polls the database;
-- its run, under the contract's source_delivery role and a collect size class, runs the publisher's read-source-delivery
+- its run, under the contract's source_delivery role, runs the publisher's read-source-delivery
   through Dagster Pipes (PipesSubprocessClient, as a lane's command) with the database role and a read pair on Bronze,
   from the credential vendor's alias of its own. It reads the Bronze ledger, which every collector writes, so this one
   run after each collector judges every source;
@@ -59,8 +59,7 @@ def reported_summary(metadata):
 
 
 def run_tags(platform):
-    source_delivery = platform["source_delivery"]
-    return collect_lane.task_tags(platform, source_delivery["size"], KIND, source_delivery["role"])
+    return collect_lane.task_tags(platform, KIND, platform["source_delivery"]["role"])
 
 
 def environment(url, credentials, refresh):

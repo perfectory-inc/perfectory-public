@@ -59,10 +59,9 @@ def place_inference():
 
 
 def run_tags(platform):
-    """Every training run's: the matching role, the small size and its kind. A backfill carries them (prod_check
+    """Every training run's: the matching role and its kind. A backfill carries them (prod_check
     launch-training), so every run it starts has them."""
-    matching = platform["matching"]
-    return collect_lane.task_tags(platform, matching["size"], KIND, matching["role"])
+    return collect_lane.task_tags(platform, KIND, platform["matching"]["role"])
 
 
 def training_task(platform, network, sido):

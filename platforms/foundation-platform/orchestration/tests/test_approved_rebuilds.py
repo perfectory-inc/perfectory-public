@@ -13,6 +13,7 @@ import test_dagster_aws_collectors as collectors  # noqa: E402
 dagster = collectors.dagster
 try:
     from foundation_dagster import approved_rebuilds
+    from foundation_dagster import run_sizes
 except ImportError:  # pragma: no cover - CI installs Dagster
     approved_rebuilds = None
 
@@ -136,15 +137,16 @@ class EachLaneOnce(unittest.TestCase):
 
     def test_a_plan_past_its_stop_asks_for_nothing_more_and_says_it_once(self):
         plan, sent = self.plan, []
-        hourly = dict.fromkeys(LOADS, 2.0)
+        price = {"vcpu_hour_usd": 0.5, "gb_hour_usd": 0.25}
+        sized = run_sizes.own_tags({"cpu": 2048, "memory": 4096, "ephemeral_storage_gib": 21})  # 2 USD an hour
         run = lambda lane, status, end: SimpleNamespace(  # noqa: E731
-            dagster_run=SimpleNamespace(tags=self.done(lane), status=status), start_time=0.0, end_time=end)
+            dagster_run=SimpleNamespace(tags={**self.done(lane), **sized}, status=status), start_time=0.0, end_time=end)
         status = dagster.DagsterRunStatus
         # A failed run cost its hours too, and one under way costs until now; one still queued costs nothing.
         records = [run("a", status.FAILURE, 3600.0), run("a", status.SUCCESS, 3600.0), run("b", status.STARTED, None)]
         queued = SimpleNamespace(dagster_run=SimpleNamespace(tags=self.done("c"), status=status.QUEUED), start_time=None,
                                  end_time=None)
-        self.assertEqual(self.rebuilds.spent([*records, queued], plan, hourly, 7200.0), 8.0)
+        self.assertEqual(self.rebuilds.spent([*records, queued], price, 7200.0), 8.0)
 
         @dagster.op
         def nothing():
@@ -153,7 +155,7 @@ class EachLaneOnce(unittest.TestCase):
         jobs = {lane: dagster.GraphDefinition(name=name, node_defs=[nothing]).to_job() for lane, name in JOBS.items()}
 
         def tick(stop_usd, cursor=None):
-            ask = self.rebuilds.definition(plan, UPSTREAM, {}, jobs, hourly, stop_usd, 60,
+            ask = self.rebuilds.definition(plan, UPSTREAM, {}, jobs, price, stop_usd, 60,
                                            dagster.DefaultSensorStatus.RUNNING)
             with dagster.build_sensor_context(instance=dagster.DagsterInstance.ephemeral(), cursor=cursor) as context, \
                     mock.patch.object(self.rebuilds, "started", return_value=[records[1]]), \

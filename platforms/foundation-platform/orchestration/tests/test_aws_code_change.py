@@ -11,7 +11,7 @@ import unittest
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 from foundation_dagster import code_change  # noqa: E402
 from foundation_dagster import code_versions  # noqa: E402
-from foundation_dagster import collect_lane  # noqa: E402
+from foundation_dagster import collect_lane, run_sizes  # noqa: E402
 
 PART = "crates/publisher/foundation-publisher-core/src/code_change.rs"
 # A command decides with the shared part: it asks what a version owes or whether a build moved, or reads the version a
@@ -118,13 +118,12 @@ class TheRule(unittest.TestCase):
             self.assertTrue(collect_lane.started_by_inputs(self.LANES[job_id]), f"{job_id}: only a load is held")
             self.assertEqual(set(entry), {"version", "approved", "max_cost_usd"}, job_id)
             self.assertTrue(entry["version"].strip() and entry["approved"].strip(), job_id)
-            seconds = collect_lane.run_seconds(collect_lane.contract(), job_id, entry["max_cost_usd"])
-            self.assertGreater(seconds, 60, job_id)
+            hourly = run_sizes.hourly_usd(run_sizes.LARGEST, collect_lane.contract()["checks"]["code_changed"])
+            self.assertGreater(entry["max_cost_usd"] / hourly * 3600, 60, job_id)
 
-    def test_an_approved_rebuild_s_cost_is_each_run_s_ceiling_on_time(self):
+    def test_an_approved_rebuild_s_cost_is_told_to_the_queue_which_times_the_run_by_it(self):
         platform = collect_lane.contract()
-        job_id = next(name for name, lane in sorted(self.LANES.items())
-                      if collect_lane.started_by_inputs(lane) and "size" in lane)
+        job_id = next(name for name, lane in sorted(self.LANES.items()) if collect_lane.started_by_inputs(lane))
 
         def tags(approved):
             # Whatever the contract itself approves now.
@@ -132,9 +131,8 @@ class TheRule(unittest.TestCase):
             under = {**platform, "checks": {**platform["checks"], "code_changed": rule}}
             return collect_lane.run_tags(under, job_id, self.LANES[job_id])
 
-        self.assertNotIn("dagster/max_runtime", tags({}))
-        self.assertEqual(tags({job_id: {"version": "v2", "approved": "owner", "max_cost_usd": 1.0}})["dagster/max_runtime"],
-                         str(collect_lane.run_seconds(platform, job_id, 1.0)))
+        self.assertNotIn(run_sizes.MAX_COST_TAG, tags({}))
+        self.assertEqual(tags({job_id: {"version": "v2", "approved": "owner", "max_cost_usd": 1.0}})[run_sizes.MAX_COST_TAG], "1.0")
 
     def test_a_command_that_wrote_nothing_under_a_rebuild_did_not_rebuild(self):
         rebuild = {code_change.REBUILD_ENV: "v2"}

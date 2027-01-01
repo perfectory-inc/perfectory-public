@@ -23,6 +23,7 @@ PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 ROOT = PLATFORM.parents[1]
 
 from foundation_dagster import collect_lane  # noqa: E402
+from foundation_dagster import run_sizes  # noqa: E402
 from foundation_dagster import task_lane  # noqa: E402
 import aws_stack  # noqa: E402
 
@@ -186,6 +187,11 @@ def message(method, **params):
     return {"__dagster_pipes_version": "0.1", "method": method, "params": params}
 
 
+def a_run(run_id="run-1", **tags):
+    """A run as the queue let it in, with `tags`."""
+    return mock.Mock(run_id=run_id, tags=tags)
+
+
 class OneLaneOnePlanItsTaskTakesTheRest(unittest.TestCase):
     """Coordinator 2026-12-03 option B: one writer per source, so the plan adds the task's files as the lane's own
     partitions and only their step runs elsewhere."""
@@ -219,7 +225,7 @@ class OneLaneOnePlanItsTaskTakesTheRest(unittest.TestCase):
 class TheTaskReportsAsTheLaneRunner(unittest.TestCase):
     def test_the_task_starts_the_lane_s_family_with_the_runner_and_its_releases(self):
         task = SWEEP["files"]["task"]
-        params = task_lane.task_params(CONTRACT, SWEEP, "vworld_dataset_sweep", "run-1", {"cluster": "c"},
+        params = task_lane.task_params(CONTRACT, SWEEP, "vworld_dataset_sweep", a_run(), {"cluster": "c"},
                                        ["20991231DS99999-9-20261101", "20991231DS99999-8-20261101"])
         self.assertEqual(params["cluster"], "c")
         self.assertEqual(params["taskDefinition"], task["family"])
@@ -236,7 +242,7 @@ class TheTaskReportsAsTheLaneRunner(unittest.TestCase):
 
     def test_the_task_lists_only_the_endpoints_its_plan_named(self):
         # W123n: every RAON file's run listed every V-World endpoint (108 s of its 270 s, 2026-12-03).
-        params = task_lane.task_params(CONTRACT, SWEEP, "vworld_dataset_sweep", "run-1", {},
+        params = task_lane.task_params(CONTRACT, SWEEP, "vworld_dataset_sweep", a_run(), {},
                                        ["20991231DS99999-9-20261101"], ["vworld-dataset-synthetic"])
         [override] = params["overrides"]["containerOverrides"]
         self.assertEqual(override["command"][-1], "vworld-dataset-synthetic")
@@ -246,7 +252,7 @@ class TheTaskReportsAsTheLaneRunner(unittest.TestCase):
 
     def test_a_task_s_overrides_stay_inside_run_task_s_limit(self):
         releases = [f"20991231DS99999-{number}-20261101" for number in range(10000, 10000 + task_lane.TASK_RELEASES)]
-        params = task_lane.task_params(CONTRACT, SWEEP, "vworld_dataset_sweep", "0" * 36, {}, releases)
+        params = task_lane.task_params(CONTRACT, SWEEP, "vworld_dataset_sweep", a_run("0" * 36), {}, releases)
         # RunTask's overrides are at most 8,192 characters; the Pipes bootstrap variables take the rest, once in each of
         # the task's two containers (files.task.agent; measured 2026-12-04: 492 characters a container).
         self.assertLess(len(json.dumps(params["overrides"])), 4096)
@@ -388,8 +394,8 @@ class TheAgentRunsApart(unittest.TestCase):
         self.assertIn("trap stop TERM INT", agent)
         self.assertIn("  exit 0\n}", agent)
 
-    def test_pipes_reads_the_task_s_container_and_the_run_tells_its_size(self):
-        ran, context = {}, mock.Mock(run=mock.Mock(run_id="r"))
+    def test_pipes_reads_the_task_s_container(self):
+        ran, context = {}, mock.Mock(run=a_run("r"))
 
         class Client:
             def __init__(self, **_):
@@ -406,9 +412,6 @@ class TheAgentRunsApart(unittest.TestCase):
                 mock.patch.object(collect_lane, "child_task_kwargs", return_value={}):
             task_lane.collect(context, "vworld_dataset_sweep", SWEEP, CONTRACT, ["20991231DS99999-1-20261101"])
         self.assertEqual(ran["pipes_container_name"], SWEEP["files"]["task"]["container"])
-        task = SWEEP["files"]["task"]
-        context.instance.add_run_tags.assert_called_once_with("r", {task_lane.TASK_SIZE_TAG: json.dumps(
-            {"cpu": task["cpu"], "memory": task["memory"], "ephemeral_storage_gib": 21})})
 
 if __name__ == "__main__":
     unittest.main()
@@ -417,8 +420,7 @@ if __name__ == "__main__":
 # A tile bake lane as the contract declares one (W135): its whole run in the tiles task.
 TILES_LANE = {"command": "run-synthetic-tile-bake", "env_prefix": "FOUNDATION_PLATFORM_SYNTHETIC_TILES",
               "task": {"family": "perfectory-platform-synthetic-tiles", "container": "tiles", "image": "tiles",
-                       "python": "/usr/bin/python3", "cpu_architecture": "ARM64", "cpu": 4096, "memory": 16384,
-                       "ephemeral_storage_gib": 60, "environment": {"UNIT": "synthetic"}}}
+                       "python": "/usr/bin/python3", "cpu_architecture": "ARM64", "environment": {"UNIT": "synthetic"}}}
 
 
 class ALanesWholeRunInItsTask(unittest.TestCase):
@@ -426,7 +428,7 @@ class ALanesWholeRunInItsTask(unittest.TestCase):
     task is; the task runs collect_lane.collect on the lane's own command with the task's environment."""
 
     def test_the_run_starts_the_lane_s_family_with_the_runner_and_no_releases(self):
-        params = task_lane.lane_task_params(TILES_LANE, "synthetic_tile_bake", "run-1", {"cluster": "c"},
+        params = task_lane.lane_task_params(TILES_LANE, "synthetic_tile_bake", a_run(), {"cluster": "c"},
                                             {"FOUNDATION_PLATFORM_SYNTHETIC_TILES_PREFIXES": "first"})
         self.assertEqual((params["cluster"], params["taskDefinition"]), ("c", "perfectory-platform-synthetic-tiles"))
         [override] = params["overrides"]["containerOverrides"]
@@ -437,8 +439,19 @@ class ALanesWholeRunInItsTask(unittest.TestCase):
         version = task_lane.version_environment(TILES_LANE)
         self.assertEqual(override["environment"],
                          [*version, {"name": "FOUNDATION_PLATFORM_SYNTHETIC_TILES_PREFIXES", "value": "first"}])
-        [plain] = task_lane.lane_task_params(TILES_LANE, "j", "r", {}, {})["overrides"]["containerOverrides"]
+        [plain] = task_lane.lane_task_params(TILES_LANE, "j", a_run(), {}, {})["overrides"]["containerOverrides"]
         self.assertEqual(plain["environment"], version, "the tiles image holds no baked versions: the run gives it")
+
+    def test_the_task_is_as_large_as_the_queue_said(self):
+        size = {"cpu": 2048, "memory": 8192, "ephemeral_storage_gib": 60}
+
+        def asked(run):
+            overrides = task_lane.lane_task_params(TILES_LANE, "j", run, {}, {})["overrides"]
+            return {name: value for name, value in overrides.items() if name != "containerOverrides"}
+
+        self.assertEqual(asked(a_run(**{run_sizes.TASK_SIZE_TAG: json.dumps(size)})),
+                         {"cpu": "2048", "memory": "8192", "ephemeralStorage": {"sizeInGiB": 60}})
+        self.assertEqual(asked(a_run())["memory"], str(run_sizes.FIRST["memory"]), "a run started past the queue")
 
     def test_the_task_runs_the_lane_s_own_command_with_the_task_s_environment(self):
         self.assertIs(collect_lane.task_of(TILES_LANE), TILES_LANE["task"])

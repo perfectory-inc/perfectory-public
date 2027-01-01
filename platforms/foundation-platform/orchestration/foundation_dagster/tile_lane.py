@@ -114,7 +114,7 @@ def plain_launch(log, extra, summary_line=INPUTS_LINE):
 
 
 def run_here(context, job_id, lane, platform, step, summary_line):
-    """A step that needs no tool and little memory, in the run's own task: its report and its memory facts."""
+    """The report of a step that needs no tool and little memory, in the run's own task."""
     import boto3
 
     region = platform["region"]
@@ -125,7 +125,7 @@ def run_here(context, job_id, lane, platform, step, summary_line):
             plain_launch(context.log.info, step_environment(lane, step, context.run.run_id), summary_line))
     except (collect_lane.NotReady, collect_lane.RunFailed) as error:
         raise collect_lane.step_failure(context, job_id, step, error, collect_lane.started_by_inputs(lane)) from None
-    return answer["report"], collect_lane.memory_facts(platform, lane, answer["report"], context.log.warning, job_id)
+    return answer["report"]
 
 
 def versions(context, summary):
@@ -212,26 +212,20 @@ def definitions(job_id, lane, platform, job_list, code_changed, upstream, held):
         return version is not None
 
     def run_task(context, step, **settings):
-        """The step in the lane's tiles task (task_lane.run): its outcome, its report's summary and its memory beside
-        the task's (collect_lane.memory_facts); a Failure, with that memory, when it failed."""
+        """The step in the lane's tiles task (task_lane.run): its outcome and its report's summary; a Failure when it failed."""
         code_change.refuse_past_cost(context)
         environment = {**collect_lane.engine_log_environment(),
                        **step_environment(lane, step, context.run.run_id, **settings)}
         try:
             answer = task_lane.run(context, job_id, lane, platform, environment)
         except (collect_lane.NotReady, collect_lane.RunFailed) as error:
-            facts = collect_lane.memory_facts(platform, lane, error.report, context.log.warning, job_id)
-            raise collect_lane.step_failure(context, job_id, step, error, collect_lane.started_by_inputs(lane),
-                                            metadata=facts) from None
-        facts = collect_lane.memory_facts(platform, lane, answer["report"], context.log.warning, job_id)
-        return answer["outcome"], answer["report"].summary or {}, facts
+            raise collect_lane.step_failure(context, job_id, step, error, collect_lane.started_by_inputs(lane)) from None
+        return answer["outcome"], answer["report"].summary or {}
 
     @observable_source_asset(key=inputs_key, partitions_def=partitions_def, group_name=GROUP,
                              description=f"Each prefix's input version at the served head ({description}).")
     def inputs(context):
-        report, facts = run_here(context, job_id, lane, platform, INPUTS, INPUTS_LINE)
-        # An observation records no output metadata: its memory is the run's log line (and its warning near the limit).
-        context.log.info(f"{job_id} inputs: {facts}")
+        report = run_here(context, job_id, lane, platform, INPUTS, INPUTS_LINE)
         held = versions(context, report.summary)
         known = set(context.instance.get_dynamic_partitions(partitions_def.name))
         added = [prefix for prefix in sorted(held) if prefix not in known]
@@ -247,13 +241,13 @@ def definitions(job_id, lane, platform, job_list, code_changed, upstream, held):
     def partitions(context):
         if waits(context, [context.partition_key]):
             return  # yields nothing: a None returned for an optional output materializes the asset (1.13.27)
-        outcome, partition, facts = run_task(context, "partition", prefix=context.partition_key)
+        outcome, partition = run_task(context, "partition", prefix=context.partition_key)
         if partition.get("prefix") != context.partition_key or not partition.get("key"):
             raise collect_lane.deterministic_failure(context, f"{job_id}: the partition step reported {partition!r}")
         # Every bake materializes (§2: eager() asks a merge only once every prefix has); the archive's name is its
         # content, so the same rows are the same version.
         yield MaterializeResult(data_version=DataVersion(partition["key"]),
-                                metadata={"partition": partition, "outcome": outcome, **facts})
+                                metadata={"partition": partition, "outcome": outcome})
 
     @asset(key=merged_key, group_name=GROUP, pool=collect_lane.pool(job_id, lane, platform), kinds={"pmtiles"},
            deps=[AssetDep(partitions_key, partition_mapping=AllPartitionMapping())],
@@ -269,7 +263,7 @@ def definitions(job_id, lane, platform, job_list, code_changed, upstream, held):
                                    metadata={alerts.NOT_JUDGED: "held: its new code version needs the owner's approval"})
             return
         listed = latest_partitions(context, lane, wanted)
-        _, evidence, facts = run_task(context, "merge", partitions=compact(listed))
+        _, evidence = run_task(context, "merge", partitions=compact(listed))
         if not evidence.get("evidence_key"):
             raise collect_lane.deterministic_failure(context, f"{job_id}: the merge step reported no evidence")
         metadata = {name: evidence[name] for name in ("evidence_key", "snapshot", "merged_key", "partitions",
@@ -279,7 +273,7 @@ def definitions(job_id, lane, platform, job_list, code_changed, upstream, held):
             # The blocking gate refused the merge: a new run gates the same archives again.
             collect_lane.no_run_retry(context)
         yield MaterializeResult(data_version=DataVersion(evidence["evidence_key"]),
-                                metadata={**metadata, "passed": bool(evidence.get("passed")), **facts},
+                                metadata={**metadata, "passed": bool(evidence.get("passed"))},
                                 check_results=[AssetCheckResult(
                                     check_name=GATED, passed=bool(evidence.get("passed")),
                                     severity=AssetCheckSeverity.ERROR,
@@ -295,8 +289,8 @@ def definitions(job_id, lane, platform, job_list, code_changed, upstream, held):
             raise collect_lane.deterministic_failure(context, f"{job_id}: no merge to release")
         # The step reads the evidence and refuses one that did not pass (§2 (나)): a release run alone, or one the
         # blocking check did not hold, publishes nothing ungated.
-        outcome, _, facts = run_task(context, "release", evidence_key=metadata["evidence_key"].value)
-        return MaterializeResult(metadata={"outcome": outcome, "evidence_key": metadata["evidence_key"].value, **facts})
+        outcome, _ = run_task(context, "release", evidence_key=metadata["evidence_key"].value)
+        return MaterializeResult(metadata={"outcome": outcome, "evidence_key": metadata["evidence_key"].value})
 
     # The release's pool too: a readdress and a release both move the unit's one active release.
     @asset(key=address_key, group_name=GROUP, pool=collect_lane.pool(job_id, lane, platform), kinds={"pmtiles"},
@@ -304,8 +298,8 @@ def definitions(job_id, lane, platform, job_list, code_changed, upstream, held):
            automation_condition=(AutomationCondition.on_missing() | code_changed).with_label("new_or_address_changed"),
            description="The active release under the contract's tile address, readdressed (not baked) if it names another.")
     def address(context):
-        outcome, _, facts = run_task(context, ADDRESS, tile=gateway()["proof_tile"])
-        return MaterializeResult(metadata={"outcome": outcome, "address": public_tiles_base(), **facts})
+        outcome, _ = run_task(context, ADDRESS, tile=gateway()["proof_tile"])
+        return MaterializeResult(metadata={"outcome": outcome, "address": public_tiles_base()})
 
     tags = collect_lane.run_tags(platform, job_id, lane, job_list)
     sensor = AutomationConditionSensorDefinition(

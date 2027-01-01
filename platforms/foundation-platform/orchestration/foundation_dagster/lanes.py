@@ -9,7 +9,7 @@ Component (components.ContractLanes, definitions.py its entry) calls; collect_la
   data_version_changed() for its inputs' update, §1-2 and its 2026-12-02 addendum), its assets are the tables it
   writes (`iceberg/<namespace>/<table>`), and a collector that has not run yet does not hold it
   back; a new or missing lane starts on its first evaluation, with no hand start (W109f);
-- its own automation sensor carries its run's tags: the lane's role and size class, and the kind and lane tags
+- its own automation sensor carries its run's tags: the lane's role, and the kind and lane tags
   (labels, the run queue limits by neither); it is evaluated every
   `dagster.automation.minimum_interval_seconds` of the contract, not Dagster's 30 s: a tick costs the same for every
   lane, so its count is what grows with lanes;
@@ -1084,8 +1084,10 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             # The 시도 of one run fail together: the first speaks for them.
             count = failed_runs(context.instance, run_id, seen, partitions[0] if partitions else None) if load else 1
             # One that would only be met again spends it at once: a new input, code or release asks for the load, no tick.
+            # A larger task may end it otherwise: the run's retry has one (deterministic_failure).
             again = collect_lane.met_again(error.report)
-            spent = load and not stopped and (again or count > collect_lane.step_retry(platform)["max_retries"])
+            spent = (load and not stopped and not collect_lane.larger_helps(error.report, context.run.tags)
+                     and (again or count > collect_lane.step_retry(platform)["max_retries"]))
             retried = collect_lane.retried_in_run(load, error.report)
             if stopped:
                 # A rule ended the run (contract collect.step_retry_reason): a retry would only meet it again.
@@ -1107,8 +1109,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                                  metadata={"failed": str(error)}),
                 *not_checked({"not run": str(error)}), *reached(None, {"failed": str(error)}),
                 *unstopped(not (stopped or spent), {"failed": str(error), FAILED_RUNS: count}, seen, spent)],
-                collect_lane.memory_facts(platform, lane, error.report, context.log.warning, job_id),
-                decided=True))
+                {}, decided=True))
             # Dagster's RetryPolicy passes over a Failure that allows no retry (1.13.27 plan/utils.py).
             if retried and not (stopped or spent):
                 raise Failure(str(error), allow_retries=True) from None
@@ -1123,7 +1124,6 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         if read is not None:
             context.log_event(read)
         facts = {name: result[name] for name in ("state_read", "state_written", "seconds") if result[name] is not None}
-        facts.update(collect_lane.memory_facts(platform, lane, result["report"], context.log.warning, job_id))
         metadata = {"outcome": word, **facts}
         if (redeployed := service_redeploy.after(platform, lane, result["report"])) is not None:
             context.log.info(f"{job_id}: started a new deployment of {redeployed}, whose tasks take what this run left")

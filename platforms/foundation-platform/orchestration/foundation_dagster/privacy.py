@@ -374,8 +374,7 @@ def delete_subjects(zitadel_url, issuer_host, token, subjects, urlopen=urllib.re
 
 
 def run_tags(platform):
-    erase = platform["privacy"]["erase"]
-    return collect_lane.task_tags(platform, erase["size"], KIND, erase["role"])
+    return collect_lane.task_tags(platform, KIND, platform["privacy"]["erase"]["role"])
 
 
 def definitions(platform=None, terms=None):

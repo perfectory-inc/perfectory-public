@@ -29,6 +29,7 @@ AWS = PLATFORM / "orchestration" / "foundation_dagster"
 SPARK = PLATFORM / "orchestration" / "deploy" / "maintenance" / "spark_maintenance.py"
 from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import maintenance  # noqa: E402
+from foundation_dagster import run_sizes  # noqa: E402
 
 CONTRACT = maintenance.contract()
 PLATFORM_CONTRACT = collect_lane.contract()
@@ -327,11 +328,11 @@ class EveryDeclaredTableHasItsMaintenance(unittest.TestCase):
         self.assertEqual(sensor.run_tags, maintenance.run_tags(PLATFORM_CONTRACT))
         self.assertFalse(defs.jobs, "the job by hand is where its table is")
         check = PLATFORM_CONTRACT["maintenance"]["check"]
-        self.assertEqual(check["task"], CONTRACT["aws"]["run"], "priced at the Spark task's size")
         by_hand = maintenance.definitions([*TABLES, check["table"]], spark=spark)
         job = by_hand.resolve_job_def(maintenance.JOB)
         self.assertEqual(job.asset_layer.executable_asset_keys, {maintenance.maintenance_key(check["table"])})
         self.assertEqual({key: job.run_tags[key] for key in sensor.run_tags}, sensor.run_tags)
+        self.assertGreater(float(job.run_tags[run_sizes.BESIDE_TAG]), 0.1, "its ceiling counts the Spark task it waits for")
         result = dagster.materialize(defs.assets, raise_on_error=False,
                                      selection=[maintenance.maintenance_key(table) for table in TABLES])
         self.assertFalse(result.success, "a table that did not finish fails the run")

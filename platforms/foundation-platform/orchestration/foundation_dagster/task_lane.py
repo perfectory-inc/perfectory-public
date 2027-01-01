@@ -30,14 +30,12 @@ import sys
 import tempfile
 import zlib
 
-from foundation_dagster import collect_lane
+from foundation_dagster import collect_lane, run_sizes
 
 # An attended plan run's count of the files its task takes (a whole number), in place of the contract's `files_per_run`.
 MAX_TASK_FILES_TAG = "perfectory-platform/max-task-files"
 # What an attended plan run that gave its task a backlog set its lane's pool to (`<pool>=<slots>`, W123n).
 BACKLOG_WIDTH_TAG = "perfectory-platform/backlog-width"
-# The size of the task a run started and waited for, as `ecs/cpu` and its like tell the run's own.
-TASK_SIZE_TAG = "perfectory-platform/task-size"
 # The most releases one task takes: RunTask's overrides, the command and the Pipes bootstrap variables with it, are at
 # most 8,192 characters (https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_RunTask.html, `overrides`), and
 # a release is about 30.
@@ -93,35 +91,37 @@ def split(lane, keys):
     return [key for key in keys if key not in tasked], [key[len(prefix):] for key in tasked]
 
 
-def told_size(context, task):
-    """Leaves the size that `task`, the lane's, gives the run's task on the run (TASK_SIZE_TAG)."""
-    size = {"cpu": task["cpu"], "memory": task["memory"], "ephemeral_storage_gib": task.get("ephemeral_storage_gib", 21)}
-    context.instance.add_run_tags(context.run.run_id, {TASK_SIZE_TAG: json.dumps(size)})
+def size_override(tags):
+    """The size the run's `tags` give its task (run_coordinator.py), in RunTask's words, which replace the definition's."""
+    size = run_sizes.task_size(tags) or run_sizes.FIRST
+    return {"cpu": str(size["cpu"]), "memory": str(size["memory"]),
+            "ephemeralStorage": {"sizeInGiB": size["ephemeral_storage_gib"]}}
 
 
-def task_params(platform, lane, job_id, run_id, network, releases, endpoints=None):
-    """run_task's parameters: the run's cluster, network and capacity (`network`,
-    collect_lane.child_task_kwargs) and the lane's files' task definition, whose role is the lane's. `endpoints`:
+def task_params(platform, lane, job_id, run, network, releases, endpoints=None):
+    """run_task's parameters: the `run`'s cluster, network and capacity (`network`,
+    collect_lane.child_task_kwargs), the lane's files' task definition, whose role is the lane's, and its size. `endpoints`:
     the listing endpoints of the releases, as their plan named them (listing_environment)."""
     task = lane["files"]["task"]
-    command = [task["python"], str(PROGRAM), job_id, run_id, ",".join(releases)]
+    command = [task["python"], str(PROGRAM), job_id, run.run_id, ",".join(releases)]
     if endpoints:
         command.append(",".join(endpoints))
     return {**network, "taskDefinition": task["family"],
-            "overrides": {"containerOverrides": [{"name": task["container"], "command": command,
-                                                  "environment": version_environment(lane)}]}}
+            "overrides": {**size_override(run.tags), "containerOverrides": [
+                {"name": task["container"], "command": command, "environment": version_environment(lane)}]}}
 
 
-def lane_task_params(lane, job_id, run_id, network, environment):
+def lane_task_params(lane, job_id, run, network, environment):
     """run_task's parameters for a lane whose whole run is its task's (`task`, W135): the lane's command runs there,
     with `environment` (the run's tags read as the collector reads them: an attended bake's reason, the engine's
     log filter), none of it secret; the lane's keys are vended in the task."""
     task = lane["task"]
-    override = {"name": task["container"], "command": [task["python"], str(PROGRAM), job_id, run_id],
+    override = {"name": task["container"], "command": [task["python"], str(PROGRAM), job_id, run.run_id],
                 "environment": sorted([*version_environment(lane), *({"name": name, "value": value}
                                                                       for name, value in (environment or {}).items())],
                                       key=lambda each: each["name"])}
-    return {**network, "taskDefinition": task["family"], "overrides": {"containerOverrides": [override]}}
+    return {**network, "taskDefinition": task["family"],
+            "overrides": {**size_override(run.tags), "containerOverrides": [override]}}
 
 
 def version_environment(lane):
@@ -130,20 +130,15 @@ def version_environment(lane):
     return [{"name": collect_lane.CODE_VERSION_ENV, "value": collect_lane.code_version(lane)}]
 
 
-# The Report's fields of what the command used (run_usage.measured), as a task's message carries them.
-USED = ("peak_rss_kib", "cpu_seconds", "peak_disk_mib", "disk_mib")
-
-
-def answer(job_id, messages, memory=None, record=None):
+def answer(job_id, messages, record=None):
     """collect_lane.collect's answer from the task's custom messages (its last), or its NotReady or RunFailed; its
-    report holds the command's peak memory and the task's `memory` (MiB), which collect_lane.memory_facts compares, and
-    as its `record` the invocation what the command reported came back through (relay)."""
+    report's `record` is the invocation what the command reported came back through (relay)."""
     if not messages:
         raise collect_lane.RunFailed(f"{job_id}: its task reported nothing")
     message = messages[-1]
     report = collect_lane.Report(outcome=message.get("outcome"), waiting=message.get("waiting"),
                                  failed=message.get("failed"), summary=message.get("summary"), code=message.get("code"),
-                                 record=record, memory_mib=memory, **{name: message.get(name) for name in USED})
+                                 record=record, in_task=True)
     ran = report if message.get("ran") else None
     if message.get("failed"):
         raise collect_lane.RunFailed(message["failed"], ran)
@@ -163,11 +158,7 @@ def merged(answers, prefix):
             measured[name] = measured.get(name, 0) + value
     word = collect_lane.MATERIALIZES if any(each["outcome"] == collect_lane.MATERIALIZES for each in answers) \
         else answers[-1]["outcome"]
-    most = {name: max((getattr(each["report"], name) for each in answers if getattr(each["report"], name) is not None), default=None)
-            for name in USED if name != "cpu_seconds"}
-    report = collect_lane.Report(outcome=word, waiting=None, failed=None, summary={"files": files, "measured": measured},
-                                 memory_mib=answers[-1]["report"].memory_mib, **most,
-                                 cpu_seconds=sum(each["report"].cpu_seconds or 0 for each in answers))
+    report = collect_lane.Report(outcome=word, waiting=None, failed=None, summary={"files": files, "measured": measured})
     return {"outcome": word, "seconds": sum(each["seconds"] or 0 for each in answers), "report": report}
 
 
@@ -188,16 +179,15 @@ def collect(context, job_id, lane, platform, releases, endpoints=None):
     network = collect_lane.child_task_kwargs(platform, ecs, boto3.resource("ec2", region_name=region))
     client = PipesECSClient(client=ecs, message_reader=PipesCloudWatchMessageReader(
         client=boto3.client("logs", region_name=region)))
-    told_size(context, lane["files"]["task"])
     answers = []
     for start in range(0, len(releases), TASK_RELEASES):
         chunk = releases[start:start + TASK_RELEASES]
         # The task has the agent's container too (files.task.agent): Pipes reads the task's container's log, and with
         # more than one container it must be named (dagster-aws 0.29.27 PipesECSClient.run).
         invocation = client.run(context=context, extras={}, pipes_container_name=lane["files"]["task"]["container"],
-                                run_task_params=task_params(platform, lane, job_id, context.run.run_id, network, chunk,
+                                run_task_params=task_params(platform, lane, job_id, context.run, network, chunk,
                                                             endpoints))
-        answers.append(answer(job_id, invocation.get_custom_messages(), lane["files"]["task"]["memory"]))
+        answers.append(answer(job_id, invocation.get_custom_messages()))
     return merged(answers, lane["files"]["task"]["key_prefix"])
 
 
@@ -213,10 +203,9 @@ def run(context, job_id, lane, platform, environment, extras=None):
     network = collect_lane.child_task_kwargs(platform, ecs, boto3.resource("ec2", region_name=region))
     client = PipesECSClient(client=ecs, message_reader=PipesCloudWatchMessageReader(
         client=boto3.client("logs", region_name=region)))
-    told_size(context, lane["task"])
     invocation = client.run(context=context, extras=extras or {}, pipes_container_name=lane["task"]["container"],
-                            run_task_params=lane_task_params(lane, job_id, context.run.run_id, network, environment))
-    return answer(job_id, invocation.get_custom_messages(), lane["task"]["memory"], invocation)
+                            run_task_params=lane_task_params(lane, job_id, context.run, network, environment))
+    return answer(job_id, invocation.get_custom_messages(), invocation)
 
 
 def encoded(value):
@@ -309,13 +298,12 @@ def main(argv):
                                           files=releases, task=True)
             message = {"outcome": result["outcome"], "seconds": result["seconds"], "ran": True,
                        "state_read": result["state_read"], "state_written": result["state_written"],
-                       "summary": result["report"].summary, **{name: getattr(result["report"], name) for name in USED}}
+                       "summary": result["report"].summary}
         except (collect_lane.NotReady, collect_lane.RunFailed) as stopped:
             said = stopped.report
             key = "waiting" if isinstance(stopped, collect_lane.NotReady) else "failed"
             message = {key: str(stopped), "ran": said is not None, "summary": None if said is None else said.summary,
-                       "code": None if said is None else said.code,
-                       **{name: getattr(said, name, None) for name in USED}}
+                       "code": None if said is None else said.code}
         pipes.report_custom_message(message)
 
 

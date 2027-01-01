@@ -38,6 +38,7 @@ from foundation_dagster import alerts
 from foundation_dagster import collect_lane
 from foundation_dagster import instigators
 from foundation_dagster import january_preview
+from foundation_dagster import run_sizes
 from foundation_dagster import sido_partitions
 from foundation_dagster import tile_lane
 from foundation_dagster.dagster_internals import AssetCheckExecutionRecordStatus
@@ -85,10 +86,9 @@ def started(instance, plan):
     return instance.get_run_records(RunsFilter(tags={PLAN_TAG: sorted(plan.values())}))
 
 
-def spent(records, plan, hourly, now):
-    """What the plan's runs have cost so far, on demand; `hourly` {lane: its run's hourly price}."""
-    lanes = {key: lane for lane, key in plan.items()}
-    return sum(((record.end_time or now) - record.start_time) / 3600 * hourly[lanes[record.dagster_run.tags[PLAN_TAG]]]
+def spent(records, price, now):
+    """What the plan's runs have cost so far, on demand, each at the sizes it had; `price` the contract's (run_sizes.hourly_usd)."""
+    return sum(((record.end_time or now) - record.start_time) / 3600 * run_sizes.run_hourly_usd(record.dagster_run.tags, price)
                for record in records if record.start_time is not None)
 
 
@@ -136,10 +136,10 @@ def stopped(cost, stop_usd, waiting):
         "checks.code_changed.approved_stop_usd resumes them", ["dagster", SENSOR])
 
 
-def definition(plan, upstream, partitions, jobs, hourly, stop_usd, interval, status, after_whole=None, whole=None):
+def definition(plan, upstream, partitions, jobs, price, stop_usd, interval, status, after_whole=None, whole=None):
     """The sensor of `plan` ({lane: run key}); `partitions` {lane: its partition keys, or how to read them of the
     instance}, `jobs` {lane: its lane job},
-    `hourly` {lane: its run's hourly price}, `stop_usd` the plan's stop, `status` its default (instigators.rebuilds_status),
+    `price` the contract's hourly prices, `stop_usd` the plan's stop, `status` its default (instigators.rebuilds_status),
     `after_whole` {lane: (the collector it waits for, that collector's code version)}, `whole` as `requests` takes it."""
     @sensor(name=SENSOR, jobs=list(jobs.values()), default_status=status,
             minimum_interval_seconds=interval,
@@ -148,7 +148,7 @@ def definition(plan, upstream, partitions, jobs, hourly, stop_usd, interval, sta
         records = started(context.instance, plan)
         left = owed(records, plan, {lane: parts(context.instance) if callable(parts) else parts
                                     for lane, parts in partitions.items()})
-        cost = spent(records, plan, hourly, time.time())
+        cost = spent(records, price, time.time())
         waiting = sorted(lane for lane, parts in left.items() if parts)
         if waiting and cost >= stop_usd:
             if context.cursor != str(stop_usd):
@@ -182,10 +182,10 @@ def sensors(loads, assets, platform, job_list, declaration, steps, parted):
     if not approvals:
         return []
     upstream, first = {job_id: above(job_id) for job_id in loads}, {}
-    jobs, lane_of, partitions = dict(loads), {job_id: job_id for job_id in loads}, {}
+    jobs, partitions = dict(loads), {}
     for job_id, asked in stages(steps, above).items():
         for stage, job, waits in asked:
-            jobs[stage], lane_of[stage], upstream[stage] = job, job_id, waits
+            jobs[stage], upstream[stage] = job, waits
         first[job_id], partitions[asked[1][0]] = asked[0][0], parted[job_id]
         if job_id in approvals:  # changed code: every stage, from the first
             approvals[first[job_id]] = approvals.pop(job_id)
@@ -197,7 +197,6 @@ def sensors(loads, assets, platform, job_list, declaration, steps, parted):
     after_whole = {first.get(job_id, job_id): (collector, collect_lane.code_version(lanes[collector])) for job_id in plan if job_id in loads
                    and (collector := lanes[job_id].get("after_whole", {}).get("collector"))}
     return [definition(plan, upstream, partitions, {stage: jobs[stage] for stage in plan},
-                       {stage: collect_lane.hourly_usd(platform, lane_of[stage]) for stage in plan},
-                       platform["checks"]["code_changed"]["approved_stop_usd"],
+                       platform["checks"]["code_changed"], platform["checks"]["code_changed"]["approved_stop_usd"],
                        platform["dagster"]["automation"]["minimum_interval_seconds"], instigators.rebuilds_status(platform),
                        after_whole, whole)]

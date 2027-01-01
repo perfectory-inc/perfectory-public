@@ -50,6 +50,8 @@ def module(path: pathlib.Path):
 
 
 canary = module(ROOT / "scripts" / "ci" / "lakekeeper-canary.py")
+# No run here passes the queue that sizes one: a task has what the first run of a lane gets there.
+SIZE = module(PLATFORM / "orchestration" / "foundation_dagster" / "run_sizes.py").FIRST
 
 
 def load(path: pathlib.Path) -> dict:
@@ -237,7 +239,7 @@ def through(lane: str, runs: list[dict], images: dict, platform: dict, work: pat
                 container = json.loads(asked.read_text(encoding="utf-8"))
                 values = {**environment, **container["environment"]}
                 ended = subprocess.run(
-                    ["docker", "run", "--rm", *given, "--cpus", str(task["cpu"] / 1024), "--memory", f"{task['memory']}m",
+                    ["docker", "run", "--rm", *given, "--cpus", str(SIZE["cpu"] / 1024), "--memory", f"{SIZE['memory']}m",
                      *canary.env_args(values), images[task["image"]], *container["command"]],
                     env=canary.with_env(values), check=False).returncode
                 asked.rename(asked.with_suffix(".done"))

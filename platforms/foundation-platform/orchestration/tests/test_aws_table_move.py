@@ -13,7 +13,7 @@ import unittest
 from unittest import mock
 
 import aws_stack
-from foundation_dagster import collect_lane, table_move
+from foundation_dagster import collect_lane, run_sizes, table_move
 
 CONTRACT = collect_lane.contract()
 TABLE = "silver.building_permit_annex_parking"
@@ -294,10 +294,10 @@ class ItsRunMayMakeAndMoveTablesAlone(unittest.TestCase):
     def test_its_run_is_priced_with_the_spark_task_its_reshape_starts(self):
         from foundation_dagster import maintenance
 
-        block = CONTRACT["table_move"]
-        self.assertEqual(block["task"], maintenance.contract()["aws"]["run"])
-        alone = collect_lane.run_usage.hourly_usd(CONTRACT["collect"]["size_classes"][block["size"]], CONTRACT["checks"]["code_changed"])
-        self.assertGreater(collect_lane.hourly_usd(CONTRACT, "table_move"), alone)
+        price, spark = CONTRACT["checks"]["code_changed"], maintenance.contract()["aws"]["run"]
+        tags = run_sizes.own_tags(run_sizes.FIRST) | maintenance.spark_tags(CONTRACT, maintenance.contract())
+        self.assertAlmostEqual(run_sizes.run_hourly_usd(tags, price),
+                               run_sizes.hourly_usd(run_sizes.FIRST, price) + run_sizes.hourly_usd(spark, price), 3)
 
 
 if __name__ == "__main__":

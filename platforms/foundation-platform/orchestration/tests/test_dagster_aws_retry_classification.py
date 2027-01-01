@@ -7,6 +7,7 @@ Failure an AWS step raises says whether a retry can help.
 from __future__ import annotations
 
 import ast
+import json
 import pathlib
 import sys
 import unittest
@@ -111,6 +112,41 @@ class TheOneClassification(unittest.TestCase):
                 self.assertEqual(failure.allow_retries, passing)
                 self.assertEqual(tags, {} if passing else self.collect_lane.NO_RUN_RETRY)
 
+    def test_a_step_short_of_its_task_says_of_what_and_its_run_s_retry_has_twice_that(self):
+        from foundation_dagster import run_sizes
+
+        small = run_sizes.own_tags({"cpu": 256, "memory": 1024, "ephemeral_storage_gib": 21})
+        largest = run_sizes.own_tags(run_sizes.LARGEST)
+        started = {**small, run_sizes.TASK_SIZE_TAG: json.dumps({**run_sizes.LARGEST, "ephemeral_storage_gib": 50})}
+        for code, in_task, had, left in (
+                (137, False, small, {run_sizes.SHORT_TAG: "memory"}),
+                (73, False, small, {run_sizes.SHORT_TAG: "ephemeral_storage_gib"}),
+                (137, False, largest, self.collect_lane.NO_RUN_RETRY),
+                (73, True, started, {run_sizes.TASK_SHORT_TAG: "ephemeral_storage_gib"}),
+                (137, True, started, self.collect_lane.NO_RUN_RETRY)):
+            for load in (True, False):
+                with self.subTest(code=code, in_task=in_task, load=load):
+                    error = self.collect_lane.RunFailed("boom", self.report(code)._replace(in_task=in_task))
+                    failure, tags = self.failure(self.collect_lane.step_failure, "lane", "commit", error, load=load, run_tags=had)
+                    self.assertFalse(failure.allow_retries, "the same task meets the same limit")
+                    self.assertEqual(tags, left)
+
+    def test_a_lane_short_of_memory_runs_again_until_its_task_is_the_largest(self):
+        from test_dagster_aws_collectors import RETRY_AT_ONCE, WhatARunReports
+        from foundation_dagster import run_sizes
+
+        def killed(*args, **kwargs):
+            raise self.collect_lane.RunFailed("boom", self.report(137))
+
+        lane = WhatARunReports()
+        lane.JOB = "industrial_land_sale_notice_silver"
+        with dagster.instance_for_test(overrides={"run_retries": {"enabled": True, "max_retries": 2}}) as instance:
+            for size, again, short in ((run_sizes.FIRST, True, "memory"), (run_sizes.LARGEST, False, None)):
+                result, _ = lane.run_lane(killed, instance=instance, step_retry=RETRY_AT_ONCE, tags=run_sizes.own_tags(size))
+                tags = instance.get_run_by_id(result.run_id).tags
+                self.assertEqual((tags["dagster/will_retry"], tags.get(run_sizes.SHORT_TAG)), (str(again).lower(), short))
+                self.assertEqual(lane.checks(result)["not_stopped"], again, "a lane at the largest waits for a change")
+
     def test_a_load_of_the_approved_plan_is_left_to_dagster_s_run_retries(self):
         # The plan asks for each lane once and failed_again is stopped meanwhile (approved_rebuilds.py): one passing
         # refusal of the catalog (exit 1) would end the lane and every lane that waits for it.
@@ -152,14 +188,15 @@ class TheOneClassification(unittest.TestCase):
                                           tags={**ceiling, **self.collect_lane.NO_RUN_RETRY})
             instance.report_run_failed(stopped, "Exceeded maximum runtime of 3600 seconds.")
             self.assertEqual(instance.get_run_by_id(stopped.run_id).tags["dagster/will_retry"], "true")
-        for ran, tags, ends in ((3601, {**ceiling, RETRY_NUMBER_TAG: "1"}, True),  # stopped at its cost
-                                (3000, {**ceiling, RETRY_NUMBER_TAG: "1"}, False),  # its worker was lost before
-                                (3601, ceiling, False),  # a person's re-execution
-                                (3601, {RETRY_NUMBER_TAG: "1"}, False)):  # no approved cost
-            with self.subTest(ran=ran, tags=tags):
+        for ran, had, tags, ends in ((3601, ceiling, {RETRY_NUMBER_TAG: "1"}, True),  # stopped at its cost
+                                     (3000, ceiling, {RETRY_NUMBER_TAG: "1"}, False),  # its worker was lost before
+                                     (3601, ceiling, {}, False),  # a person's re-execution
+                                     (3601, {}, {RETRY_NUMBER_TAG: "1"}, False)):  # no approved cost
+            with self.subTest(ran=ran, had=had, tags=tags):
                 context = mock.Mock()
                 context.run.tags = tags
-                context.instance.get_run_record_by_id.return_value = mock.Mock(start_time=100.0, end_time=100.0 + ran)
+                context.instance.get_run_record_by_id.return_value = mock.Mock(
+                    start_time=100.0, end_time=100.0 + ran, dagster_run=mock.Mock(tags=had))
                 if not ends:
                     code_change.refuse_past_cost(context)
                     continue

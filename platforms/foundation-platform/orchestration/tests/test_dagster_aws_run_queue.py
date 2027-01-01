@@ -99,10 +99,9 @@ class OneRunOfALaneAtATime(unittest.TestCase):
 
     def test_a_queued_run_waits_out_a_code_server_that_is_being_replaced(self):
         # 2026-12-29: a taken Spot task left the code location without a server for three minutes.
-        from dagster._core.run_coordinator import QueuedRunCoordinator
+        from foundation_dagster.run_coordinator import LaneRunCoordinator
 
-        asked = aws_instance()["run_coordinator"]["config"]
-        queue = QueuedRunCoordinator(**asked).get_run_queue_config()
+        queue = LaneRunCoordinator(**aws_instance()["run_coordinator"]["config"]).get_run_queue_config()
         self.assertGreaterEqual(queue.max_user_code_failure_retries * queue.user_code_failure_retry_delay, 2 * 180)
 
     def test_a_lane_s_second_run_waits_whatever_started_it_and_another_lane_s_run_starts(self):

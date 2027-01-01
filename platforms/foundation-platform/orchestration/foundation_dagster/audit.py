@@ -254,7 +254,7 @@ def staff_events(url, since):
 
 
 def run_tags(platform, which):
-    return collect_lane.task_tags(platform, platform["audit"][which]["size"], KIND, platform["audit"][which]["role"])
+    return collect_lane.task_tags(platform, KIND, platform["audit"][which]["role"])
 
 
 def environment(url, **extra):

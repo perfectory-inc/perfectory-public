@@ -63,11 +63,11 @@ def refuse_past_cost(context):
     (`dagster/max_runtime`, collect_lane.run_tags; owner 2026-12-19: over the approved cost, stop and report). Dagster
     reports that stop without a failure reason, so no tag keeps its run retries off it as off a failed step's (1.13.27
     run_monitoring.check_run_timeout, retries.auto_reexecution_should_retry_run)."""
-    ceiling = context.run.tags.get("dagster/max_runtime")
-    if ceiling is None or "dagster/retry_number" not in context.run.tags:
+    if "dagster/retry_number" not in context.run.tags:
         return
     before = context.instance.get_run_record_by_id(context.run.parent_run_id)
-    if before and before.start_time and before.end_time and before.end_time - before.start_time >= float(ceiling):
+    ceiling = before and before.dagster_run.tags.get("dagster/max_runtime")
+    if ceiling and before.start_time and before.end_time and before.end_time - before.start_time >= float(ceiling):
         raise collect_lane.deterministic_failure(
             context, f"the run before this one was stopped at its approved cost ({ceiling} s); not run again")
 

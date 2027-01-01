@@ -40,18 +40,15 @@ variable "documents_image" {
 
 locals {
   # Each lane with a task of its own (its whole run's, `task`, or its files', `files.task`), to that task in one shape:
-  # the lane's role, and its agent and its disk beyond Fargate's default, or null.
+  # the lane's role, and its agent or null.
   task_lane_declared = { for id, lane in local.collect.lanes : id => merge(try(lane.task, lane.files.task), { role = lane.role }) if try(lane.task, lane.files.task, null) != null }
   task_lanes = { for id, task in local.task_lane_declared : id => {
-    family                = task.family
-    container             = task.container
-    image                 = task.image
-    cpu                   = task.cpu
-    memory                = task.memory
-    cpu_architecture      = task.cpu_architecture
-    role                  = task.role
-    ephemeral_storage_gib = try(task.ephemeral_storage_gib, null)
-    agent                 = try(task.agent, null)
+    family           = task.family
+    container        = task.container
+    image            = task.image
+    cpu_architecture = task.cpu_architecture
+    role             = task.role
+    agent            = try(task.agent, null)
   } }
   # Each task's image, by the name the contract gives it.
   task_lane_images = { raon = var.raon_image, tiles = var.tiles_image, documents = var.documents_image }
@@ -96,22 +93,16 @@ resource "aws_ecs_task_definition" "task_lane" {
   family                   = each.value.family
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = each.value.cpu
-  memory                   = each.value.memory
-  execution_role_arn       = aws_iam_role.task_lane_execution[each.key].arn
-  task_role_arn            = aws_iam_role.task_lane[each.key].arn
+  # Fargate's least, which a definition has to name: every run starts its task at the size the queue gave it
+  # (orchestration/foundation_dagster/task_lane.py size_override), its disk with it.
+  cpu                = 256
+  memory             = 512
+  execution_role_arn = aws_iam_role.task_lane_execution[each.key].arn
+  task_role_arn      = aws_iam_role.task_lane[each.key].arn
   runtime_platform {
     # The contract's, the one exception it names with its reason (files.task.architecture_reason).
     cpu_architecture        = each.value.cpu_architecture
     operating_system_family = "LINUX"
-  }
-  # The task's disk past Fargate's default 20 GiB (the contract's task.ephemeral_storage_gib, W135: a tile bake holds its
-  # handoff, the GDAL sequence, tippecanoe's spill and the archive).
-  dynamic "ephemeral_storage" {
-    for_each = each.value.ephemeral_storage_gib == null ? [] : [each.value.ephemeral_storage_gib]
-    content {
-      size_in_gib = ephemeral_storage.value
-    }
   }
   # The task's agent (the contract's files.task.agent, W123o): a container of its own beside the task's, with its own
   # user and Fargate's default private PID and mount namespaces; the one directory they share is ready_file's.

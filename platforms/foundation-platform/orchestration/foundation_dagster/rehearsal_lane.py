@@ -1,4 +1,4 @@
-"""A versions build's rehearsal: `<lane>_rehearsal` runs the lane's build with its keys, size and pool, every row built,
+"""A versions build's rehearsal: `<lane>_rehearsal` runs the lane's build with its keys and pool, every row built,
 checked and compared with the table's head, and nothing committed (the publisher's kind_versions_build REHEARSAL_ENV).
 The old listings' import has one, too: each listing written, read back and taken back (gongzzang_listing_import.rs).
 
@@ -36,9 +36,7 @@ def rehearsal_job(job_id, lane, platform, job_list, launcher):
             return report._replace(summary=json.loads(summary.read_text(encoding="utf-8")))
 
         def failure(why, report):
-            return collect_lane.deterministic_failure(
-                context, f"{job_id} rehearsal: {why}",
-                collect_lane.memory_facts(platform, lane, report, context.log.warning, job_id))
+            return collect_lane.deterministic_failure(context, f"{job_id} rehearsal: {why}", report)
 
         try:
             report = collect_lane.collect(
@@ -49,8 +47,7 @@ def rehearsal_job(job_id, lane, platform, job_list, launcher):
             raise failure(error, error.report) from None
         if report.summary["outcome"] != "rehearsed":
             raise failure(f"the build says {report.summary['outcome']}, not rehearsed", report)
-        facts = {**{name: report.summary.get(name) for name in REHEARSAL_FACTS},
-                 **collect_lane.memory_facts(platform, lane, report, context.log.warning, job_id)}
+        facts = {name: report.summary.get(name) for name in REHEARSAL_FACTS}
         # The line a person reads through prod-check logs-query.
         context.log.info(f"{job_id} rehearsal: {json.dumps(facts, ensure_ascii=False, sort_keys=True)}")
         return Output(None, metadata={"rehearsal": MetadataValue.json(facts)})

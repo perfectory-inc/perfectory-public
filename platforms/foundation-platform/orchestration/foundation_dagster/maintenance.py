@@ -4,7 +4,7 @@
   `maintenance/<ns>/<table>`, on the table's own asset `iceberg/<ns>/<table>`;
 - it starts by AutomationCondition.on_cron at the beat of aws-platform.contract.json `maintenance.beat`: after the beat,
   once the table changed since it (Dagster 1.13 "on_cron"); one automation sensor at the platform contract's interval,
-  whose runs carry the maintenance role, the small size of a run that only waits, and the kind
+  whose runs carry the maintenance role and the kind
   label; its op's Dagster pool, `lakehouse_maintenance`, holds it to one run at a time (dagster.yaml
   `concurrency.pools`);
 - the run starts one ECS task of the maintenance Spark task definition (aws-platform.contract.json maintenance,
@@ -17,7 +17,7 @@
 
 import json
 
-from foundation_dagster import collect_lane
+from foundation_dagster import collect_lane, run_sizes
 
 MAINTENANCE_CONTRACT = collect_lane.LAKEHOUSE_CONTRACTS / "lakehouse-maintenance.contract.json"
 ENGINE_CONTRACT = collect_lane.LAKEHOUSE_CONTRACTS / "lakehouse-engine.contract.json"
@@ -50,8 +50,13 @@ def maintenance_key(table):
 
 
 def run_tags(platform):
-    maintenance = platform["maintenance"]
-    return collect_lane.task_tags(platform, maintenance["size"], KIND, maintenance["role"])
+    return collect_lane.task_tags(platform, KIND, platform["maintenance"]["role"])
+
+
+def spark_tags(platform, maintenance):
+    """What a run that starts the Spark task says of it to the queue, which does not size it: its hourly price."""
+    price = run_sizes.hourly_usd(maintenance["aws"]["run"], platform["checks"]["code_changed"])
+    return {run_sizes.BESIDE_TAG: str(round(price, 4))}
 
 
 def retention(maintenance):
@@ -193,6 +198,6 @@ def definitions(tables, platform=None, maintenance=None, spark=run_spark):
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description="Starts each table's maintenance by its condition with its run's tags.")
     one = platform["maintenance"]["check"]["table"]
-    by_hand = [define_asset_job(JOB, selection=[maintenance_key(one)], run_tags=run_tags(platform),
+    by_hand = [define_asset_job(JOB, selection=[maintenance_key(one)], run_tags=run_tags(platform) | spark_tags(platform, maintenance),
                                 description=f"The maintenance of {one} alone, by hand.")] if one in tables else []
     return Definitions(assets=[lakehouse_maintenance], sensors=[sensor], jobs=by_hand)

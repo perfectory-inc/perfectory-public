@@ -280,7 +280,6 @@ class UnderPipes(unittest.TestCase):
                             program=[sys.executable, str(fake)], store_factory=lambda credentials: plain.Store({}))
 
             with mock.patch.object(collect_lane, "collect", collect), fake_boto3(), \
-                    mock.patch.object(collect_lane.run_usage, "command_usage", return_value={"peak_rss_kib": 2048, "cpu_seconds": 9.5}), \
                     mock.patch.dict(os.environ, {"FAKE_OUTCOME": outcome}):
                 return rehearsal.execute_in_process(raise_on_error=False)
 
@@ -293,7 +292,6 @@ class UnderPipes(unittest.TestCase):
         facts = output.event_specific_data.metadata["rehearsal"].value
         self.assertEqual((facts["diff"], facts["moved_inputs"]), ({"added": 0, "changed": 0, "removed": 0}, []))
         self.assertNotIn("checks", facts, "a check's samples stay out of the log")
-        self.assertEqual((facts["peak_rss_mib"], facts["cpu_seconds"]), (2, 9.5))
 
     def test_a_rehearsal_whose_build_was_held_fails(self):
         self.assertFalse(self.rehearse("held").success)
@@ -493,7 +491,6 @@ class InATaskOfItsOwn(unittest.TestCase):
         self.assertEqual(calls, [("judged", candidate), ("published", candidate)])
         event = instance.get_latest_materialization_event(module.table_key(self.TABLE))
         self.assertEqual(module.version_of(event), "101")
-        self.assertIn("perfectory-platform/task-size", instance.get_run_by_id(result.run_id).tags)
         self.assertIn({"name": "FOUNDATION_PLATFORM_LAKEHOUSE_CANDIDATE_BRANCHES", "value": candidate},
                       override["environment"])
 
