@@ -1,82 +1,44 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { complexQuery, wholeSquareMetres } from "./complexes";
+import { areaOf, complexesQuery, complexQuery } from "./complexes";
 
 vi.mock("@/lib/public-env", () => ({
-  env: { NEXT_PUBLIC_PROFILE_EDGE_BASE_URL: "https://profiles.example.test" },
+  env: { NEXT_PUBLIC_PLATFORM_API_BASE_URL: "https://api.example.test" },
 }));
 
-// The panel reads the index on the profile edge, then the profile it names. Synthetic ids.
 const ID = "0196e7e0-3c20-5000-8000-000000000001";
-const PROFILE = "serving/industrial_complex/profile/0196e7e0-3c20-5000-9000-000000000001.json";
-
-const index = {
-  schema_version: "foundation-platform.industrial_complex_index.v2",
-  generation: 3,
-  complexes: [
-    {
-      complex_id: ID,
-      official_complex_code: "999901",
-      name: "합성일반산업단지",
-      kind_raw: "일반",
-      status_raw: "조성완료",
-      profile_object_key: PROFILE,
-    },
-  ],
-};
-
-const profile = {
-  schema_version: "foundation-platform.industrial_complex_gold_profile.v2",
-  schema_revision: 1,
-  artifact_id: "0196e7e0-3c20-5000-9000-000000000001",
-  complex_id: ID,
-  source: { table: "gold.complex_catalog", iceberg_snapshot_id: "999990000000000001" },
-  attributes: {
-    complex_id: ID,
-    official_complex_code: "999901",
-    name: "합성일반산업단지",
-    kind_raw: "일반",
-    status_raw: "조성완료",
-    official_area_sqm: "297986.40",
-    development_progress_percent: "0.00",
-    management_agency_name: null,
-  },
-};
+const line = { complex_id: ID, official_complex_code: "999901", name: "합성일반산업단지" };
 
 afterEach(() => vi.unstubAllGlobals());
 
-const read = (id: string, client = new QueryClient()) => client.fetchQuery(complexQuery(id));
-
-describe("complexQuery", () => {
-  it("reads the profile the index names, maps it to the summary, and does not read the index again", async () => {
-    const fetched: string[] = [];
-    vi.stubGlobal("fetch", async (url: string) => {
-      fetched.push(url);
-      return Response.json(url.endsWith("/index/current.json") ? index : profile);
+describe("the complexes of the data API", () => {
+  it("reads one without reading the list of them all", async () => {
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: URL) => {
+      asked.push(String(url));
+      return Response.json(line);
     });
-    const client = new QueryClient();
-    const info = await read(ID, client);
-    expect(await read("0196e7e0-3c20-5000-8000-000000000009", client)).toBeNull();
-    expect(fetched).toEqual([
-      "https://profiles.example.test/v1/industrial-complexes/index/current.json",
-      "https://profiles.example.test/v1/industrial-complexes/profile/0196e7e0-3c20-5000-9000-000000000001.json",
-    ]);
-    expect(info?.lakehouse_complex_id).toBe(ID);
-    expect(info?.area_m2).toBe(297_986);
-    expect(info?.development_progress_percent).toBe("0.00");
-    expect(info?.management_agency_name).toBeNull();
+    expect(await new QueryClient().fetchQuery(complexQuery(ID))).toEqual(line);
+    expect(asked).toEqual([`https://api.example.test/v1/complexes/${ID}`]);
   });
 
-  it("reads a complex the index does not list as none", async () => {
-    vi.stubGlobal("fetch", async () => Response.json(index));
-    expect(await read("0196e7e0-3c20-5000-8000-000000000009")).toBeNull();
+  it("reads one nobody knows as none, and one that could not be read as a failure", async () => {
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
+    expect(await new QueryClient().fetchQuery(complexQuery(ID))).toBeNull();
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 503 }));
+    await expect(new QueryClient().fetchQuery(complexQuery(ID))).rejects.toThrow();
+  });
+
+  it("reads the lines of the list", async () => {
+    vi.stubGlobal("fetch", async () => Response.json({ complexes: [line] }));
+    expect(await new QueryClient().fetchQuery(complexesQuery)).toEqual([line]);
   });
 });
 
-describe("wholeSquareMetres", () => {
+describe("areaOf", () => {
   it("rounds decimal text and keeps an unstated area null", () => {
-    expect(wholeSquareMetres("1234.50")).toBe(1235);
-    expect(wholeSquareMetres(null)).toBeNull();
-    expect(wholeSquareMetres(" ")).toBeNull();
+    expect(areaOf({ official_area_sqm: "1234.50" })).toBe(1235);
+    expect(areaOf({ official_area_sqm: null })).toBeNull();
+    expect(areaOf({ official_area_sqm: " " })).toBeNull();
   });
 });

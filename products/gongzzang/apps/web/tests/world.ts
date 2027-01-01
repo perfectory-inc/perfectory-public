@@ -37,7 +37,7 @@ import type {
 } from "@perfectory/platform/member";
 import type { components } from "@/lib/api/foundation-data.generated";
 import { dealOf, detailOf, leadOf, NOTICE, REGION, sentListing } from "./deals";
-import { documentOf } from "./documents";
+import { answerOf, documentOf } from "./documents";
 import { edgeRegions } from "./regions";
 import { ADDRESS, building, canOf, LOT, membership, PNU, register, unit } from "./selling";
 
@@ -379,6 +379,8 @@ const year = {
   whole_price_by_building: priced,
 };
 
+const ONE_COMPLEX = { complex_id: COMPLEX, official_area_sqm: "3000000" };
+
 const DATA: Readonly<Record<string, Answer>> = {
   "/places:lookup": ({ query }) => place(query.get("pnu") ?? ""),
   "/places/*": () => place(PNU),
@@ -467,17 +469,8 @@ const DATA: Readonly<Record<string, Answer>> = {
   "/parcels/public-auction/by-pnu/*": () =>
     documentOf("parcel_public_auction_by_pnu", { cltr_mng_no: ONBID, bid_ends_at: LATER }),
   "/parcels/*/by-pnu/*": ({ id }) => documentOf(`parcel_${id.replaceAll("-", "_")}_by_pnu`),
-  "/industrial-complexes/index/current.json": () =>
-    documentOf("industrial_complex_index", {
-      complex_id: COMPLEX,
-      official_area_sqm: "3000000",
-      profile_object_key: "serving/industrial_complex/profile.json",
-    }),
-  "/industrial-complexes/profile.json": () =>
-    documentOf("industrial_complex_gold_profile", {
-      complex_id: COMPLEX,
-      official_area_sqm: "3000000",
-    }),
+  "/complexes": () => answerOf("ComplexList", ONE_COMPLEX),
+  "/complexes/*": () => answerOf("Complex", ONE_COMPLEX),
 };
 
 const ANSWERS = Object.entries({ ...MEMBER, ...LISTING, ...DATA }).map(

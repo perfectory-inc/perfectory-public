@@ -62,7 +62,7 @@ export function useOpenedParcel(
 }
 
 /**
- * Where a complex stands. The search answers by name even those the complexes' own index leaves out: one with no
+ * Where a complex stands. The search answers by name even those the list of complexes leaves out: one with no
  * boundary stands only roughly, so its point is where the map goes and nothing is drawn or measured from it.
  */
 const complexPointQuery = (id: string) =>

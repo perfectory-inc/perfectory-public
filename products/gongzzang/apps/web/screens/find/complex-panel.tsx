@@ -18,7 +18,7 @@ import {
 import { mediaFileSrc } from "@perfectory/ui/photo-src";
 import { useRead } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
-import { type ComplexDocumentFacts, type ComplexInfo, complexQuery } from "@/lib/api/complexes";
+import { areaOf, type Complex, type ComplexFacts, complexQuery } from "@/lib/api/complexes";
 import { stated } from "@/lib/complexes/stated";
 import { formatAreaWide } from "@/lib/listings/format";
 import { countText } from "@/lib/listings/use-listings";
@@ -54,14 +54,14 @@ function Sheet({
   way,
 }: {
   readonly id: string;
-  readonly of: ComplexInfo;
+  readonly of: Complex;
   readonly way: ReturnType<typeof usePanelWay>;
 }) {
   const t = useTranslations("find.complex");
   const marks = [of.kind_raw, of.status_raw, of.lot_sales_status_raw].flatMap(
     (said) => stated(said) ?? [],
   );
-  const { land_use, management_zones, industries } = of.document_facts?.kinds ?? {};
+  const { land_use, management_zones, industries } = of.document_facts ?? {};
   // 세는 것이 다른 두 표라 저마다 제 고시와 날짜를 달아요. 더하거나 한 표로 섞지 않아요.
   const areas = [land_use, management_zones].flatMap((area) =>
     area ? [[isZones(area) ? "zones" : "plan", area] as const] : [],
@@ -104,7 +104,7 @@ function Sheet({
               ))}
             </Stack>
           )}
-          <Facts ids={ids} area={of.area_m2} />
+          <Facts ids={ids} area={areaOf(of)} />
         </Stack>
       </PanelSection>
       <SectionTabs
@@ -148,13 +148,7 @@ function Trades({ ids }: { readonly ids: readonly string[] }) {
 }
 
 /** 머리의 세 칸: 단지 안이나 근처 공장의 땅값, 넓이, 나온 매물. */
-function Facts({
-  ids,
-  area,
-}: {
-  readonly ids: readonly string[];
-  readonly area: number | null | undefined;
-}) {
+function Facts({ ids, area }: { readonly ids: readonly string[]; readonly area: number | null }) {
   const t = useTranslations("find.complex");
   const pyeong = useMapStore((state) => state.pyeong);
   const cell = (value: string, title = t("landPrice")): [string, string] => [title, value];
@@ -178,7 +172,7 @@ function Facts({
       look="cells"
       rows={[
         landPrice,
-        [t("area"), area == null ? t("unsaid") : formatAreaWide(area, pyeong)],
+        [t("area"), area === null ? t("unsaid") : formatAreaWide(area, pyeong)],
         count && [t("listings.title"), t("listings.some", { count: countText(count) })],
       ]}
     />
@@ -195,7 +189,7 @@ function Industries({
   invited,
   code,
 }: {
-  readonly read: Kinds["industries"];
+  readonly read: ComplexFacts["industries"];
   /** 이 단지의 고시를 읽었는지. 읽지 않았으면 찾지 못했다고 말하지 않아요. */
   readonly looked: boolean;
   readonly invited: string | undefined;
@@ -238,11 +232,11 @@ function Industries({
   );
 }
 
-type IndustriesExcerpt = NonNullable<Kinds["industries"]>["excerpt"];
+type IndustriesExcerpt = NonNullable<ComplexFacts["industries"]>["excerpt"];
 /** 업종 발췌가 담은 쪽들. 쪽을 모두 적기 전에 만든 발췌는 한 쪽을 골라낸 것이라 없는 것으로 봐요. */
 const pagesOf = (excerpt: IndustriesExcerpt) => excerpt?.pages ?? [];
 
-const industriesSaid = (read: Kinds["industries"]) => {
+const industriesSaid = (read: ComplexFacts["industries"]) => {
   if (!read) return "industriesNotFound";
   return pagesOf(read.excerpt).length > 0 ? "industriesAtNotice" : "industriesNoPages";
 };
@@ -252,11 +246,12 @@ const dayOf = (day: Parameters<typeof stated>[0]) => {
   return said && formatSourceDay(said);
 };
 
-function About({ of }: { readonly of: ComplexInfo }) {
+function About({ of }: { readonly of: Complex }) {
   const t = useTranslations("find.complex");
+  const area = areaOf(of);
   const progress = stated(of.development_progress_percent);
   const rows = [
-    ["area", of.area_m2 == null ? undefined : formatArea(of.area_m2)],
+    ["area", area === null ? undefined : formatArea(area)],
     ["progress", progress && t("percent", { value: Number(progress) })],
     ["designated", dayOf(of.designated_date)],
     ["started", dayOf(of.construction_start_date)],
@@ -276,15 +271,14 @@ function About({ of }: { readonly of: ComplexInfo }) {
 }
 
 /** 단지를 설명하는 긴 글들. */
-const wordsOf = (of: ComplexInfo) =>
+const wordsOf = (of: Complex) =>
   [
     ["law", stated(of.designation_basis_law_raw)],
     ["method", stated(of.development_method_raw)],
     ["purpose", stated(of.development_purpose_raw)],
   ] as const;
 
-type Kinds = ComplexDocumentFacts["kinds"];
-type PlanFacts = NonNullable<Kinds["land_use"]>;
+type PlanFacts = NonNullable<ComplexFacts["land_use"]>;
 /** 관리기본계획의 구역이에요. 토지이용계획의 용지와는 나누는 기준이 달라요. */
 const isZones = (of: PlanFacts) => of.plan === "management_plan";
 
@@ -354,7 +348,7 @@ function NoticePages({
   of: { notice, excerpt },
   holds,
 }: {
-  readonly of: Pick<PlanFacts, "notice" | "excerpt"> | NonNullable<Kinds["industries"]>;
+  readonly of: Pick<PlanFacts, "notice" | "excerpt"> | NonNullable<ComplexFacts["industries"]>;
   readonly holds: "industries" | "plan" | "zones";
 }) {
   const t = useTranslations("find.complex.notice");

@@ -23,9 +23,9 @@ vi.mock("@/lib/listings/platform", async (original) => ({
   fetchListingCount: vi.fn(),
 }));
 vi.mock("@/lib/api/complexes", () => ({
-  complexIndexQuery: {
-    queryKey: ["complex-index"],
-    queryFn: async () => ({ complexes: [{ complex_id: "id-900010", name: "가상단지" }] }),
+  complexesQuery: {
+    queryKey: ["complexes"],
+    queryFn: async () => [{ complex_id: "id-900010", name: "가상단지" }],
   },
 }));
 vi.mock("@/screens/find/heart", () => ({ Heart: () => null }));

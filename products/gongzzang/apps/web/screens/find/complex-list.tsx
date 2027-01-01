@@ -7,7 +7,7 @@ import { Read, useRead } from "@perfectory/ui/read";
 import { queryOptions } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
-import { type ComplexIndex, complexIndexQuery, wholeSquareMetres } from "@/lib/api/complexes";
+import { areaOf, type ComplexLine, complexesQuery } from "@/lib/api/complexes";
 import { useAside } from "@/lib/aside";
 import { stated } from "@/lib/complexes/stated";
 import { formatAreaWide } from "@/lib/listings/format";
@@ -17,19 +17,16 @@ import { HeartRoom, Seen, Split } from "@/parts/card";
 import { useMapStore } from "@/stores/map";
 import { lostCard } from "../frame/read-panel";
 
-type Complex = ComplexIndex["complexes"][number];
 type Cards = NonNullable<PanelProps["cards"]>;
 type CardMore = { readonly onPress?: () => void; readonly side?: ReactNode };
-
-const areaOf = (one: Complex) => wholeSquareMetres(one.official_area_sqm);
 
 /** 한 번에 그리는 단지의 수. 끝까지 굴리면 그만큼 더 그려요. */
 const STEP = 30;
 
 /** 지도에 보이는 산업단지, 넓은 것부터. 단지와 그 안의 구역이 같이 보이면 단지 하나로 세고, 지도에 못 그리면 전국이에요. */
-export function useComplexesInSight(): Read<readonly Complex[]> {
+export function useComplexesInSight(): Read<readonly ComplexLine[]> {
   const seen = useMapStore((state) => state.complexes);
-  const inSight = (complexes: readonly Complex[]) => {
+  const inSight = (complexes: readonly ComplexLine[]) => {
     const ids = seen && new Set(seen);
     const shown = ids ? complexes.filter((one) => ids.has(one.complex_id)) : complexes;
     const codes = new Set(shown.map((one) => one.official_complex_code));
@@ -38,7 +35,7 @@ export function useComplexesInSight(): Read<readonly Complex[]> {
       .sort((a, b) => (areaOf(b) ?? -1) - (areaOf(a) ?? -1));
   };
   // 무엇이 보이는지는 지도가 말해요.
-  return useRead(complexIndexQuery).flatMap(({ complexes }) =>
+  return useRead(complexesQuery).flatMap((complexes) =>
     seen === undefined ? Read.waiting : Read.of(inSight(complexes)),
   );
 }
@@ -51,7 +48,7 @@ const countsQuery = queryOptions({
 
 /** 단지에 나온 매물의 수. 구역으로 나눠 그린 단지는 구역의 것을 더해요. 아직 모르면 null. */
 export function useComplexCounts(): (
-  one: Pick<Complex, "complex_id" | "part_complex_ids">,
+  one: Pick<ComplexLine, "complex_id" | "part_complex_ids">,
 ) => number | null {
   const counts = useAside(useRead(countsQuery), "count");
   return ({ complex_id, part_complex_ids }) =>
@@ -64,7 +61,7 @@ export function useComplexCounts(): (
 }
 
 /** 목록의 산업단지 하나. 누르면 그 판이 열려요. */
-export function useComplexCard(): (one: Complex, more?: CardMore) => PanelCard {
+export function useComplexCard(): (one: ComplexLine, more?: CardMore) => PanelCard {
   const t = useTranslations("find.complex");
   const tList = useTranslations("find.list");
   const pyeong = useMapStore((state) => state.pyeong);
@@ -126,7 +123,7 @@ export function useComplexCards(): { readonly cards: Cards; readonly failed: boo
   const t = useTranslations("find.list");
   const cardOf = useComplexCard();
   const [shown, setShown] = useState(STEP);
-  const itemsOf = (complexes: readonly Complex[]): PanelCard[] => {
+  const itemsOf = (complexes: readonly ComplexLine[]): PanelCard[] => {
     if (complexes.length === 0) {
       const none = <Result title={t("noComplexes")} description={t("noComplexesWhat")} />;
       return [{ id: "none", children: none }];

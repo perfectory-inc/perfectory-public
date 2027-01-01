@@ -7,7 +7,7 @@ import { storedPhoto } from "@perfectory/ui/photo-src";
 import { useRead } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect } from "react";
-import { complexIndexQuery } from "@/lib/api/complexes";
+import { complexesQuery } from "@/lib/api/complexes";
 import { useAside } from "@/lib/aside";
 import { formatPricePerPyeong } from "@/lib/listings/format";
 import { kindOf, type Listing, type ListingView, violatesOn } from "@/lib/listings/platform";
@@ -142,14 +142,11 @@ function useWhere(
   inComplex: boolean,
 ) {
   const t = useTranslations("find.card");
-  const complexes = useAside(
-    useRead(!inComplex && id !== null ? complexIndexQuery : null),
-    "complex",
-  );
+  const complexes = useAside(useRead(!inComplex && id !== null ? complexesQuery : null), "complex");
   if (inComplex) return [building.name];
   return [
     address ? shortTownOf(address) : t("addressWait"),
-    building.name ?? complexes?.complexes.find((one) => one.complex_id === id)?.name,
+    building.name ?? complexes?.find((one) => one.complex_id === id)?.name,
   ];
 }
 

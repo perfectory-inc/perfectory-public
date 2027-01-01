@@ -1,18 +1,21 @@
-/** 자료의 문서를 그 규격에서 지어내요: 칸마다 값이 있고 목록마다 하나씩 있어요. 규격의 판이 오르면 따라 올라가요. */
+/** 자료의 문서와 답을 그 규격에서 지어내요. 규격이 바뀌면 따라 바뀌어요. */
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { PNU } from "./selling";
 
-const REGISTRY = resolve(
-  __dirname,
-  "../../../../../platforms/foundation-platform/contracts/schema-registry",
-);
-const read = (path: string) => JSON.parse(readFileSync(resolve(REGISTRY, path), "utf8"));
+const FOUNDATION = resolve(__dirname, "../../../../../platforms/foundation-platform");
+const json = (path: string) => JSON.parse(readFileSync(resolve(FOUNDATION, path), "utf8"));
+const read = (path: string) => json(`contracts/schema-registry/${path}`);
 
 interface Shape {
+  readonly $ref?: string;
+  readonly oneOf?: readonly Shape[];
+  readonly allOf?: readonly Shape[];
+  readonly required?: readonly string[];
   readonly type?: string | readonly string[];
   readonly enum?: readonly unknown[];
+  readonly "x-open-enum"?: readonly unknown[];
   readonly pattern?: string;
   readonly properties?: Readonly<Record<string, Shape>>;
   readonly items?: Shape;
@@ -30,9 +33,11 @@ const SHAPED: Readonly<Record<string, string>> = {
 /** 이름으로 정한 칸들의 값. 문서 안의 같은 이름은 모두 이 값이에요. */
 type Said = Readonly<Record<string, unknown>>;
 
-function sampleOf(name: string, shape: Shape, said: Said): unknown {
+function sampleOf(name: string, written: Shape, said: Said): unknown {
   if (name in said) return said[name];
-  if (shape.enum) return shape.enum[0];
+  const shape = shapeOf(written);
+  const values = shape.enum ?? shape["x-open-enum"];
+  if (values) return values[0];
   const kind = [shape.type].flat().find((each) => each !== "null");
   switch (kind) {
     case "object":
@@ -51,6 +56,68 @@ function sampleOf(name: string, shape: Shape, said: Said): unknown {
       return /(^|_)(at|date|day|on)$/.test(name) ? "2026-12-01" : `합성 ${name}`;
   }
 }
+
+/** 자료 API 의 답들의 규격. */
+const ANSWERS: Readonly<Record<string, Shape>> = json("generated/openapi/data.v1.json").components
+  .schemas;
+
+/** 가리키는 것까지 따라간 모양. 없어도 되는 것(`null`)은 있을 때의 모양이고, 다른 것을 품은 것은 그 칸까지예요. */
+function shapeOf(shape: Shape): Shape {
+  if (shape.allOf) {
+    const all = shape.allOf.map(shapeOf);
+    return {
+      type: "object",
+      required: all.flatMap(({ required = [] }) => required),
+      properties: Object.assign({}, ...all.map(({ properties }) => properties)),
+    };
+  }
+  const there = shape.oneOf?.find(({ type }) => type !== "null");
+  if (there) return shapeOf(there);
+  const named = shape.$ref && ANSWERS[shape.$ref.split("/").at(-1) ?? ""];
+  return named ? shapeOf(named) : shape;
+}
+
+/** 자료 API 의 답 하나: 칸마다 값이 있고 목록마다 하나씩 있어요. */
+export const answerOf = (name: string, said: Said = {}): unknown =>
+  sampleOf("", ANSWERS[name] ?? {}, said);
+
+const mayBeNull = ({ type, oneOf, enum: values }: Shape): boolean =>
+  [type].flat().includes("null") ||
+  values?.includes(null) === true ||
+  oneOf?.some(mayBeNull) === true;
+
+/** `part` 에 적지 않은 칸은 규격대로 비운 것. 규격에 없는 칸이나, 비울 수 없는데 적지 않은 칸은 틀린 시험이에요. */
+function filled(part: unknown, written: Shape, at: string): unknown {
+  if (part === null) return null;
+  const shape = shapeOf(written);
+  if (Array.isArray(part)) {
+    return part.map((each, n) => filled(each, shape.items ?? {}, `${at}[${n}]`));
+  }
+  if (typeof part !== "object" || !shape.properties) return part;
+  const { properties, required = [] } = shape;
+  const unknown = Object.keys(part).filter((key) => !(key in properties));
+  if (unknown.length > 0) throw new Error(`${at} has no ${unknown.join(", ")}`);
+  const blank = (key: string) => {
+    const empty = properties[key] as Shape;
+    if (mayBeNull(empty)) return null;
+    if (shapeOf(empty).type === "array") return [];
+    if (shapeOf(empty).type === "boolean") return false;
+    throw new Error(`${at} says no ${key}`);
+  };
+  return {
+    ...Object.fromEntries(required.filter((key) => !(key in part)).map((key) => [key, blank(key)])),
+    ...Object.fromEntries(
+      Object.entries(part).map(([key, value]) => [
+        key,
+        filled(value, properties[key] as Shape, `${at}.${key}`),
+      ]),
+    ),
+  };
+}
+
+/** 자료 API 의 답 하나: `part` 에 적은 것만 있고 나머지는 비었어요. */
+export const filledOf = (name: string, part: unknown): unknown =>
+  filled(part, ANSWERS[name] ?? {}, name);
 
 /** `short` 의 지금 판의 문서 하나. */
 export function documentOf(short: string, said: Said = {}): Record<string, never> {

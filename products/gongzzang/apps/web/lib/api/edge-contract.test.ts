@@ -17,7 +17,6 @@ import { DocumentSchema as PublicAuctionDocumentSchema } from "@/features/parcel
 import { PNU_PATTERN } from "@/lib/identity/patterns";
 import { env } from "@/lib/public-env";
 import { EdgeBuildingPageSchema, EdgeBuildingProfileSchema } from "./building-edge";
-import { COMPLEX_INDEX_PATH, COMPLEX_KEY_ROOT, COMPLEX_REQUEST_PREFIX } from "./complexes";
 import { ParcelDocumentSchema } from "./parcels";
 
 // The web's copies of what the foundation publishes are checked against their sources: the
@@ -124,17 +123,6 @@ describe("the web reads what the foundation publishes", () => {
       readFileSync(resolve(FOUNDATION, "contracts/lakehouse/pnu.contract.json"), "utf8"),
     );
     expect(PNU_PATTERN.source).toBe(`^${contract.pattern}$`);
-  });
-
-  it("reads the industrial-complex documents where the contract puts them, on the profile edge", () => {
-    const documents = connections.industrial_complex_documents;
-    expect(COMPLEX_INDEX_PATH).toBe(documents.index_object);
-    expect(documents.gateway).toBe("profile_gateway");
-    expect(COMPLEX_KEY_ROOT).toBe(documents.key_root);
-    expect(COMPLEX_REQUEST_PREFIX).toBe(documents.request_prefix);
-    expect(new URL(env.NEXT_PUBLIC_PROFILE_EDGE_BASE_URL).host).toBe(
-      connections.profile_gateway.public_hostname,
-    );
   });
 
   it("reads each by-PNU edge on its gateway's host", () => {

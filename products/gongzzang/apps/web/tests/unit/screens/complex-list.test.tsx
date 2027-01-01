@@ -17,23 +17,20 @@ const one = (code: string, name: string, area: string, parent: string | null = n
   kind_raw: "국가",
   official_area_sqm: area,
   parent_official_complex_code: parent,
-  profile_object_key: "k",
 });
 vi.mock("@/lib/api/complexes", async (original) => ({
   ...(await original<typeof import("@/lib/api/complexes")>()),
-  complexIndexQuery: {
-    queryKey: ["complex-index"],
-    queryFn: async () => ({
-      complexes: [
-        {
-          ...one("900010", "가상단지", "3000000"),
-          part_complex_ids: ["id-900011", "id-900012"],
-        },
-        one("900011", "가상단지(가지구)", "1000000", "900010"),
-        one("900012", "가상단지(나지구)", "2000000", "900010"),
-        one("900020", "먼단지", "500000"),
-      ],
-    }),
+  complexesQuery: {
+    queryKey: ["complexes"],
+    queryFn: async () => [
+      {
+        ...one("900010", "가상단지", "3000000"),
+        part_complex_ids: ["id-900011", "id-900012"],
+      },
+      one("900011", "가상단지(가지구)", "1000000", "900010"),
+      one("900012", "가상단지(나지구)", "2000000", "900010"),
+      one("900020", "먼단지", "500000"),
+    ],
   },
 }));
 vi.mock("@/lib/listings/platform", async (original) => ({

@@ -3,14 +3,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type ComplexInfo, ComplexInfoSchema, complexQuery } from "@/lib/api/complexes";
+import { type Complex, complexQuery } from "@/lib/api/complexes";
 import ComplexPanel from "@/screens/find/complex-panel";
+import { filledOf } from "@/tests/documents";
 import { words } from "@/tests/show";
 
 vi.mock("@/lib/public-env", () => ({
   env: {
     NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: "https://catalog.example.test",
-    NEXT_PUBLIC_PROFILE_EDGE_BASE_URL: "https://profiles.example.test",
     NEXT_PUBLIC_PLATFORM_API_BASE_URL: "https://api.example.test",
   },
 }));
@@ -27,19 +27,19 @@ const COMPLEX_ID = "7df3859c-1e0a-51fa-8b7d-9a1c2e3f4a5b";
 beforeEach(() => vi.stubGlobal("fetch", () => new Promise(() => {})));
 afterEach(() => vi.unstubAllGlobals());
 
-/** Through the schema, as production does: a test cannot assert a shape the API layer would never produce. */
-function complexInfo(overrides: Record<string, unknown> = {}): ComplexInfo {
-  return ComplexInfoSchema.parse({
-    lakehouse_complex_id: COMPLEX_ID,
+/** Held to the published spec: a test cannot assert a shape the API would never answer. */
+function complexInfo(overrides: Record<string, unknown> = {}): Complex {
+  return filledOf("Complex", {
+    complex_id: COMPLEX_ID,
     official_complex_code: "999010",
     name: "가가산업단지",
     kind_raw: "국가",
-    area_m2: 12_345_678,
+    official_area_sqm: "12345678.00",
     ...overrides,
-  });
+  }) as Complex;
 }
 
-function show(data: ComplexInfo): HTMLElement {
+function show(data: Complex): HTMLElement {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(complexQuery(COMPLEX_ID).queryKey, data);
   render(
@@ -112,22 +112,17 @@ describe("what a complex's notices state", () => {
     last_page,
   });
   const facts = () => ({
-    table: "gold.industrial_complex_document_fact",
-    iceberg_snapshot_id: "999990000000000001",
-    run_id: "20991231T000000Z",
-    kinds: {
-      land_use: {
-        standing: "official",
-        total_m2: 125801.5,
-        notice,
-        rows: [
-          { label: "산업시설용지", area_m2: 123456, ratio_pct: 61.5 },
-          { label: "도로", parent: "공공시설용지", area_m2: 2345.5, ratio_pct: null },
-        ],
-        excerpt: excerpt(4, 5),
-      },
-      industries: { notice, excerpt: { ...excerpt(4, 7), pages: [4, 5, 7] } },
+    land_use: {
+      standing: "official",
+      total_m2: 125801.5,
+      notice,
+      rows: [
+        { label: "산업시설용지", area_m2: 123456, ratio_pct: 61.5 },
+        { label: "도로", parent: "공공시설용지", area_m2: 2345.5, ratio_pct: null },
+      ],
+      excerpt: excerpt(4, 5),
     },
+    industries: { notice, excerpt: { ...excerpt(4, 7), pages: [4, 5, 7] } },
   });
   const INCOMPLETE =
     "업종이나 입주제한 내용이 일부 빠져 있을 수 있어요. 계약 전에 고시 전체를 확인하세요.";
@@ -166,18 +161,18 @@ describe("what a complex's notices state", () => {
   });
 
   it("opens no page of an excerpt that does not say which pages it holds", () => {
-    const { kinds, ...read } = facts();
+    const kinds = facts();
     const industries = { notice, excerpt: excerpt(7, 7) };
-    show(complexInfo({ document_facts: { ...read, kinds: { ...kinds, industries } } }));
+    show(complexInfo({ document_facts: { ...kinds, industries } }));
     expect(within(part("업종")).getByRole("link")).toHaveAttribute("href", AT_PUBLISHER);
     expect(within(part("업종")).getByText(NO_PAGES)).toBeVisible();
   });
 
   it("has no column of ratios where the notice gives none", () => {
-    const { kinds, ...read } = facts();
+    const kinds = facts();
     const rows = kinds.land_use.rows.map((row) => ({ ...row, ratio_pct: null }));
     const land_use = { ...kinds.land_use, rows };
-    show(complexInfo({ document_facts: { ...read, kinds: { land_use } } }));
+    show(complexInfo({ document_facts: { land_use } }));
     const plan = within(part("토지이용계획"));
     expect(plan.getAllByRole("columnheader").map((head) => head.textContent)).toEqual([
       "용지",
@@ -200,9 +195,9 @@ describe("what a complex's notices state", () => {
   });
 
   it("puts the zones under the land use plan as a table of its own with its own notice", () => {
-    const { kinds, ...read } = facts();
+    const kinds = facts();
     const management_zones = zonesOf("합성시 고시 제2099-8호");
-    show(complexInfo({ document_facts: { ...read, kinds: { ...kinds, management_zones } } }));
+    show(complexInfo({ document_facts: { ...kinds, management_zones } }));
     const [plan, zones] = [part("토지이용계획"), part("용도별 구역")];
     expect(plan.compareDocumentPosition(zones)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(plan.textContent).toContain("합성시 고시 제2099-1호 · 2099.01.01");
@@ -215,10 +210,10 @@ describe("what a complex's notices state", () => {
   });
 
   it("says the zones of a management plan are not the lots of a land use plan", () => {
-    const { kinds, ...read } = facts();
+    const kinds = facts();
     const { industries } = kinds;
     const management_zones = zonesOf("합성시 고시 제2099-8호");
-    show(complexInfo({ document_facts: { ...read, kinds: { industries, management_zones } } }));
+    show(complexInfo({ document_facts: { industries, management_zones } }));
     const said = within(part("용도별 구역"));
     expect(said.getByRole("columnheader", { name: "구역" })).toBeVisible();
     expect(said.getByText("산업시설구역")).toBeVisible();
@@ -229,7 +224,7 @@ describe("what a complex's notices state", () => {
 
   it("names both total areas while a notice is ahead of the official register", () => {
     const ahead = facts();
-    Object.assign(ahead.kinds.land_use, {
+    Object.assign(ahead.land_use, {
       standing: "newer_than_official",
       register: { area_m2: 120000, as_of: "2098-06-01" },
     });
@@ -247,8 +242,8 @@ describe("what a complex's notices state", () => {
     show(
       complexInfo({
         document_facts: {
-          ...facts(),
-          kinds: { land_use: { standing: "unread", notice, rows: [] }, industries: { notice } },
+          land_use: { standing: "unread", notice, rows: [] },
+          industries: { notice },
         },
       }),
     );
@@ -267,7 +262,7 @@ describe("what a complex's notices state", () => {
   ] as const)(
     "names a newer notice of %s it could not read before what the older one states",
     (kind, name, other, order) => {
-      const { kinds, ...read } = facts();
+      const kinds = facts();
       const newer_unread_notice = {
         notice_title: "합성 산업단지계획 새 고시",
         notice_number: "합성시 고시 제2099-9호",
@@ -276,7 +271,7 @@ describe("what a complex's notices state", () => {
         because: "unread",
       };
       const stated = { ...kinds, [kind]: { ...kinds[kind], newer_unread_notice } };
-      show(complexInfo({ document_facts: { ...read, kinds: stated } }));
+      show(complexInfo({ document_facts: stated }));
       const said = part(name);
       expect(said.textContent).toMatch(order);
       expect(said.textContent).toMatch(
@@ -291,14 +286,14 @@ describe("what a complex's notices state", () => {
   );
 
   it("opens nothing for a newer notice whose page at its publisher is not known", () => {
-    const { kinds, ...read } = facts();
+    const kinds = facts();
     const newer_unread_notice = {
       notice_title: "합성 산업단지계획 새 고시",
       url: null,
       because: "unread",
     };
     const land_use = { ...kinds.land_use, newer_unread_notice };
-    show(complexInfo({ document_facts: { ...read, kinds: { land_use } } }));
+    show(complexInfo({ document_facts: { land_use } }));
     const said = within(part("토지이용계획"));
     expect(said.getByText("합성 산업단지계획 새 고시")).toBeVisible();
     expect(said.queryByRole("link", { name: /새 고시 보기/ })).toBeNull();
@@ -308,9 +303,9 @@ describe("what a complex's notices state", () => {
     ["other_area", /새 고시에 적힌 면적이 이 단지의 면적과 달라서/],
     ["some_future_reason", /^아래에는 그 전 고시를 보여 드려요/],
   ])("does not say a newer notice was unread when the reason is %s", (because, why) => {
-    const { kinds, ...read } = facts();
+    const kinds = facts();
     const land_use = { ...kinds.land_use, newer_unread_notice: { ...notice, because } };
-    show(complexInfo({ document_facts: { ...read, kinds: { land_use } } }));
+    show(complexInfo({ document_facts: { land_use } }));
     const said = within(part("토지이용계획"));
     expect(said.getByText("더 새 고시가 있어요")).toBeVisible();
     expect(said.getByText(why)).toBeVisible();
@@ -318,9 +313,9 @@ describe("what a complex's notices state", () => {
   });
 
   it("says the date of a notice is not known rather than leave it out", () => {
-    const { kinds, ...read } = facts();
+    const kinds = facts();
     const industries = { ...kinds.industries, notice: { ...notice, notice_date: null } };
-    show(complexInfo({ document_facts: { ...read, kinds: { ...kinds, industries } } }));
+    show(complexInfo({ document_facts: { ...kinds, industries } }));
     expect(
       within(part("업종")).getByText("합성시 고시 제2099-1호 · 고시 날짜를 알 수 없어요"),
     ).toBeVisible();
@@ -328,7 +323,7 @@ describe("what a complex's notices state", () => {
 
   const unread = { land_use: { standing: "unread", notice, rows: [] } };
   it.each([
-    ["were not found once its notices were read", { ...facts(), kinds: unread }, 1],
+    ["were not found once its notices were read", unread, 1],
     ["are at the publisher while its notices are not read", undefined, 0],
   ])("says the industries %s", (_, document_facts, said) => {
     show(complexInfo({ document_facts }));
@@ -610,36 +605,5 @@ describe("what factories near a complex sold for", () => {
     show(complexInfo());
     expect(await screen.findByText("신고된 공장이나 창고 거래가 없어요")).toBeVisible();
     expect(screen.getByText("3월 9일까지의 자료예요")).toBeVisible();
-  });
-});
-
-describe("ComplexInfoSchema", () => {
-  it("rejects a response missing a column the card always draws", () => {
-    expect(() =>
-      ComplexInfoSchema.parse({
-        lakehouse_complex_id: COMPLEX_ID,
-        official_complex_code: "111010",
-        kind_raw: "국가",
-        area_m2: 1,
-      }),
-    ).toThrow();
-  });
-
-  it("does not pass through a column the schema does not name", () => {
-    // The API growing a column must not reach a card until this file admits it. `ComplexInfo` is
-    // derived from this schema, so a card reading an undeclared column also fails to type-check —
-    // this is the runtime half of the same guard.
-    const parsed = ComplexInfoSchema.parse({
-      ...complexInfo(),
-      secret_internal_column: "should not reach the card",
-    }) as Record<string, unknown>;
-
-    expect("secret_internal_column" in parsed).toBe(false);
-  });
-
-  it("accepts both spellings of an absent column", () => {
-    const absent = ComplexInfoSchema.parse({ ...complexInfo(), status_raw: null });
-    expect(absent.status_raw).toBeNull();
-    expect(complexInfo().status_raw).toBeUndefined();
   });
 });

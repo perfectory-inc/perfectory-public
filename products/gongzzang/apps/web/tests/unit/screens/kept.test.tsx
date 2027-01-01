@@ -25,17 +25,16 @@ vi.mock("@/lib/panel/use-panel-stack", () => ({
 }));
 vi.mock("@/lib/api/complexes", async (original) => ({
   ...(await original<typeof import("@/lib/api/complexes")>()),
-  complexIndexQuery: {
-    queryKey: ["complex-index"],
-    queryFn: async () => ({
-      complexes: ["c1", "c2"].map((id) => ({
+  complexesQuery: {
+    queryKey: ["complexes"],
+    queryFn: async () =>
+      ["c1", "c2"].map((id) => ({
         complex_id: id,
         official_complex_code: id,
         name: `가상단지 ${id}`,
         kind_raw: "국가",
         official_area_sqm: "1000000",
       })),
-    }),
   },
 }));
 

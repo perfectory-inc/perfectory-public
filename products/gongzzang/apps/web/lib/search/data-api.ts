@@ -47,22 +47,27 @@ export async function fetchSearch(q: string, signal?: AbortSignal): Promise<Sear
   return (await response.json()) as SearchResponse;
 }
 
-async function readData<T>(path: string, signal: AbortSignal | undefined): Promise<T> {
+/** What the data API answers at `/v1/<path>`, whose shape its OpenAPI document gives. */
+export async function readData<T>(path: string, signal: AbortSignal | undefined): Promise<T> {
   const url = new URL(`${base()}/v1/${path}`);
   const response = await publicRead(url, { signal, headers: { accept: "application/json" } });
   if (!response.ok) throw new ReadError(url.pathname, response.status);
   return response.json();
 }
 
-/** The place a parcel is called by: its own id, or a number it has or had. Null when there is none. */
-export const fetchPlace = (name: string, signal?: AbortSignal): Promise<Place | null> =>
-  readData<Place>(
-    PNU_PATTERN.test(name) ? `places:lookup?pnu=${name}` : `places/${encodeURIComponent(name)}`,
-    signal,
-  ).catch((error: unknown) => {
+/** The same of what may not be there: null where the API knows none of that name, which is an answer and not a failure. */
+export const findData = <T>(path: string, signal: AbortSignal | undefined): Promise<T | null> =>
+  readData<T>(path, signal).catch((error: unknown) => {
     if (error instanceof ReadError && error.status === 404) return null;
     throw error;
   });
+
+/** The place a parcel is called by: its own id, or a number it has or had. Null when there is none. */
+export const fetchPlace = (name: string, signal?: AbortSignal): Promise<Place | null> =>
+  findData(
+    PNU_PATTERN.test(name) ? `places:lookup?pnu=${name}` : `places/${encodeURIComponent(name)}`,
+    signal,
+  );
 
 /** The parcel on the spot today of one that ended: another land, by its place. */
 export const standingAt = ({ place_id, now_at }: Place): string | undefined =>

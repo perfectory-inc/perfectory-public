@@ -24,11 +24,6 @@ export const env = {
     process.env.NEXT_PUBLIC_BUILDING_EDGE_BASE_URL,
     "building_by_pnu_gateway",
   ),
-  // The industrial-complex index and profiles.
-  NEXT_PUBLIC_PROFILE_EDGE_BASE_URL: servedAt(
-    process.env.NEXT_PUBLIC_PROFILE_EDGE_BASE_URL,
-    "profile_gateway",
-  ),
   // The unit price lane's gateway.
   NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL: servedAt(
     process.env.NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL,
