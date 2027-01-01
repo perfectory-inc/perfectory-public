@@ -73,7 +73,8 @@ impl LakehouseReader {
     }
 
     /// Gives up everything but `tables` for as long as the reader is open (`DuckDbParquetStage::lock_to`):
-    /// each table's own folder in the lakehouse, the catalog, and the folder `kept` of the work store.
+    /// each table's own folder in the lakehouse, the catalog, and of the work store the folder `kept` and the files that
+    /// `served` names.
     ///
     /// # Errors
     /// The catalog has no such table or cannot be read, or `DuckDB` refuses the lock.
@@ -81,6 +82,7 @@ impl LakehouseReader {
         &self,
         tables: &[lakehouse_domain::TableName],
         kept: (&WorkStoreSettings, &str),
+        served: &[(String, Vec<String>)],
     ) -> anyhow::Result<()> {
         let mut folders = Vec::with_capacity(tables.len());
         for table in tables {
@@ -97,7 +99,8 @@ impl LakehouseReader {
             folders.push((table.as_str(), folder.to_owned()));
         }
         self.with_stage(|stage| {
-            stage.lock_to(&folders, kept, &self.catalog_uri, self.token_uri.as_deref())
+            let token_uri = self.token_uri.as_deref();
+            stage.lock_to(&folders, kept, served, &self.catalog_uri, token_uri)
         })
     }
 

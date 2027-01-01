@@ -4,14 +4,18 @@
 //!
 //! What a question may do is held twice: the run reads as the catalog's reader, which writes no table,
 //! and `DuckDB` is locked before it sees the first (`DuckDbParquetStage::lock_to`): the named tables'
-//! files, the catalog and one folder of the work store alone, no other address, no file of the machine, no
-//! setting.
+//! files, the catalog, one folder of the work store and the served files named alone, no other address, no file of the
+//! machine, no setting.
 //!
 //! That folder holds the answers a run was asked to keep, each a Parquet file until the store's lifecycle takes it, and
 //! what a lane leaves there to be compared. A question reads one as `kept('<name>')`, its key there without `.parquet`.
 //!
+//! What customers read, a question reads as `served."<dataset>"`, or `served."<dataset>/<start>"` for the keys that begin
+//! so: the files the edition names that is being built, or the one in service while none is.
+//!
 //! stdin: one JSON object, `{"tables": ["<namespace>.<name>", …], "questions": ["SELECT …", …],
-//! "rows": <the most rows of an answer>, "folder": "<the prefix of the kept answers>", "keep": "<name>" or none}`.
+//! "rows": <the most rows of an answer>, "folder": "<the prefix of the kept answers>", "keep": "<name>" or none,
+//! "served": ["<dataset>", "<dataset>/<start>", …] or none}`.
 //! Answers, in the file `--answers` names: one JSON object a question, in the order asked,
 //! `{"rows": [{…}]}`, with an `"error"` and no row when it was refused, failed or answered more rows
 //! than that; the run goes on to the next. With `keep`, the answer to question N is the file `<name>/N` of the folder,
@@ -19,9 +23,13 @@
 
 use std::path::Path;
 
-use anyhow::{bail, Context};
+use anyhow::{bail, ensure, Context};
 use foundation_outbox::object_storage::WorkStoreSettings;
-use foundation_publisher_core::lakehouse_catalog::contract_table;
+use foundation_publisher_core::{lakehouse_catalog::contract_table, serving_store::ServingStore};
+use foundation_serving_files::{
+    read::Files,
+    shape::{file_key, list_key, FileLine, List},
+};
 use foundation_shared_kernel::settings;
 use serde::{Deserialize, Serialize};
 
@@ -36,6 +44,8 @@ struct Asked {
     rows: usize,
     folder: String,
     keep: Option<String>,
+    #[serde(default)]
+    served: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -57,7 +67,10 @@ pub(crate) async fn run(file: AnswersFile) -> anyhow::Result<()> {
     let work = settings::required(settings::names::LAKEHOUSE_QUERY_WORK)?;
     let reader = LakehouseReader::open(Path::new(&work)).await?;
     let store = WorkStoreSettings::from_env()?;
-    reader.lock_to(&tables, (&store, &asked.folder)).await?;
+    let served = served(&asked.served).await?;
+    reader
+        .lock_to(&tables, (&store, &asked.folder), &served)
+        .await?;
     for (number, question) in (1..).zip(&asked.questions) {
         let target = asked
             .keep
@@ -73,6 +86,41 @@ pub(crate) async fn run(file: AnswersFile) -> anyhow::Result<()> {
         answers.write(&answer)?;
     }
     answers.finish()
+}
+
+/// Each of `asked` with the keys of its files in the work store.
+async fn served(asked: &[String]) -> anyhow::Result<Vec<(String, Vec<String>)>> {
+    if asked.is_empty() {
+        return Ok(Vec::new());
+    }
+    let files = Files::new(ServingStore::from_env().await?, &[], 0);
+    let pointer = files.pointer().await?;
+    let edition = pointer.coming().unwrap_or(pointer.edition);
+    let mut served = Vec::with_capacity(asked.len());
+    for name in asked {
+        let (dataset, start) = name.split_once('/').unwrap_or((name, ""));
+        let list = edition
+            .datasets
+            .get(dataset)
+            .with_context(|| format!("edition {} has no {dataset}", edition.edition))?;
+        let list: List =
+            serde_json::from_slice(&files.whole(&list_key(dataset, &list.list)).await?)?;
+        let keys: Vec<String> = list
+            .files()
+            .iter()
+            .filter(|file| has_keys_from(file, start))
+            .map(|file| file_key(dataset, &file.name))
+            .collect();
+        ensure!(!keys.is_empty(), "no file holds {name}");
+        served.push((name.clone(), keys));
+    }
+    Ok(served)
+}
+
+/// Whether a key that begins with `start` may lie in `file`.
+fn has_keys_from(file: &FileLine, start: &str) -> bool {
+    file.last_key.as_str() >= start
+        && (file.first_key.as_str() <= start || file.first_key.starts_with(start))
 }
 
 /// The rows `question` answers, no more than `most`: an answer past it is refused and never cut, since
@@ -102,3 +150,6 @@ fn answered(
     })?;
     Ok(rows)
 }
+
+#[cfg(test)]
+mod tests;
