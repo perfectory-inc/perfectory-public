@@ -4,10 +4,6 @@ WITH answers_read AS (
          court_whole(json_extract(request, '$.*.dspslGdsSeq')[1]).value AS property_seq,
          json_extract(court_data(read_outcome, body), '$.dma_result') AS data
   FROM answers
-), latest AS (
-  SELECT * FROM answers_read
-  WHERE py_truthy(json_extract(data, '$.dspslGdsDxdyInfo')) AND json_type(data, '$.dspslGdsDxdyInfo') = 'OBJECT'
-  QUALIFY row_number() OVER (PARTITION BY court_office_code, case_no, property_seq ORDER BY line_number DESC) = 1
 )
 SELECT court_office_code, case_no, property_seq,
   py_text(json_extract(spec, '$.auctnGdsUsgCd')) AS item_usage_code,
@@ -35,4 +31,5 @@ SELECT court_office_code, case_no, property_seq,
   py_text(json_extract(spec, '$.dspslGdsRmk')) AS item_remarks,
   py_text(json_extract(spec, '$.dspslGdsSpcfcEcdocId')) AS spec_document_id,
   line_number AS source_line_number
-FROM (SELECT *, json_extract(data, '$.dspslGdsDxdyInfo') AS spec FROM latest)
+FROM (SELECT *, json_extract(data, '$.dspslGdsDxdyInfo') AS spec FROM answers_read)
+WHERE json_type(spec) = 'OBJECT' AND py_truthy(spec)

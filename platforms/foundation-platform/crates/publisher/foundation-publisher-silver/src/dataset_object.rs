@@ -1,10 +1,15 @@
 //! A dataset folder whose table is read from Bronze (`split: object`): the rows one landed object gives.
 //!
 //! `DuckDB` reads the object itself, a JSON line at a time, and the SQL reads its lines by the name the definition gives
-//! them: `line_number` and the envelope fields it names, each as JSON. The SQL returns one row per key. What a load
-//! writes beside them (the object, the run and the instant) is written here once; which of the rows are appended is the
-//! table contract's to say ([`crate::silver_changes`]). Whether an object is the whole of its list, so that a key it does
-//! not hold has left the source, is the folder's to say (`removed_when`).
+//! them: `line_number` and the envelope fields it names, each as JSON. The SQL returns what each line tells, the lines
+//! apart. What a load writes beside them (the object, the run and the instant) is written here once; which of the rows are
+//! appended is the table contract's to say ([`crate::silver_changes`]). Whether an object is the whole of its list, so that
+//! a key it does not hold has left the source, is the folder's to say (`removed_when`).
+//!
+//! What an object tells twice stands as it was told last (`ObjectDataset::told_last`), for a list moves on between two of
+//! its pages and a question may be asked again: a table of whole lists keeps the list of the last line that tells one, and
+//! any other the last row of each key, in the order the SQL returns them. An SQL that joins says that order itself
+//! (`ORDER BY`) where one line can tell a key twice.
 //!
 //! A function that reads a number, a day or a time gives its `value` beside the `text` it read it from: the table keeps
 //! the value, and the texts that gave none are counted here once ([`ObjectRows::cells`]). A column the SQL tells rows
@@ -296,8 +301,8 @@ impl ObjectDataset {
     /// parcel nobody asked about reads as absent.
     ///
     /// # Errors
-    /// A line is no JSON object, the SQL fails or returns other columns than the table's, a row lacks its key or
-    /// repeats another's, or a list's rows are of more than one line.
+    /// A line is no JSON object, the SQL fails or returns other columns than the table's, or a row lacks its key or
+    /// repeats another's of its list.
     pub fn read(
         &self,
         stage: &DuckDbParquetStage,
@@ -382,8 +387,10 @@ impl ObjectDataset {
             .join(", ");
         connection
             .execute_batch(&format!(
-                "CREATE OR REPLACE TEMP TABLE document AS WITH {given} FROM (\n{}\n);",
-                self.sql
+                "CREATE OR REPLACE TEMP TABLE document AS WITH {given} SELECT * EXCLUDE (_at) \
+                 FROM (SELECT *, row_number() OVER () AS _at FROM (\n{}\n)) QUALIFY {};",
+                self.sql,
+                self.told_last(),
             ))
             .with_context(|| {
                 format!(
@@ -400,6 +407,24 @@ impl ObjectDataset {
             ))
             .with_context(|| format!("the columns of {}", self.contract.table_name))?;
         Ok((given, cells))
+    }
+
+    /// Whether a row of the SQL, the `_at`th it returned, is not told again after it.
+    fn told_last(&self) -> String {
+        lists_per(self.contract).map_or_else(
+            || {
+                format!(
+                    "row_number() OVER (PARTITION BY {} ORDER BY {SOURCE_LINE_NUMBER} DESC, _at DESC) = 1",
+                    self.key.join(", ")
+                )
+            },
+            |per| {
+                format!(
+                    "{SOURCE_LINE_NUMBER} = max({SOURCE_LINE_NUMBER}) OVER (PARTITION BY {})",
+                    per.join(", ")
+                )
+            },
+        )
     }
 
     /// Puts what the rows of `objects` tell of their parcels where the resolver reads what it is asked about, all of a
@@ -718,22 +743,6 @@ impl ObjectDataset {
             self.contract.table_name,
             rows - keys
         );
-        // A list is one answer's: rows of two would stand together as a list no answer gave.
-        if let Some(per) = lists_per(self.contract) {
-            let mixed: i64 = connection.query_row(
-                &format!(
-                    "SELECT count(*) FROM (SELECT 1 FROM {ROWS} GROUP BY {} HAVING count(DISTINCT {SOURCE_LINE_NUMBER}) > 1)",
-                    per.join(", ")
-                ),
-                [],
-                |row| row.get(0),
-            )?;
-            ensure!(
-                mixed == 0,
-                "{object_key}: {mixed} lists of {} per {per:?} hold rows of more than one line",
-                self.contract.table_name
-            );
-        }
         Ok((u64::try_from(rows)?, u64::try_from(lines)?))
     }
 }

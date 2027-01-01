@@ -1,4 +1,4 @@
--- 온비드 물건의 사진·감정평가서·첨부. 파일은 물건의 것이라 같은 물건의 같은 해시는 한 줄이고, 뒤에 온 것이 남는다.
+-- 온비드 물건의 사진·감정평가서·첨부. 파일은 물건의 것이라 같은 물건의 같은 해시는 한 줄이다.
 WITH media AS (
   -- 원천 계약의 `media.fields` 가 미디어라고 적은 칸과 그 종류. 수집기는 '|' 로 이은 칸 옆에 <칸>Media 를, 썸네일 옆에 <칸>Original 을 적는다.
   SELECT row_number() OVER (ORDER BY kind_order, list_position(['potoUrlList', 'apslEvlClgList', 'atchFileList'], field) NULLS LAST, field)
@@ -37,4 +37,5 @@ SELECT cltr_mng_no, pbct_cdtn_no,
 FROM files
 -- 받지 못한 파일에는 해시가 없다.
 WHERE json_type(file) = 'OBJECT' AND sha256 IS NOT NULL
-QUALIFY row_number() OVER (PARTITION BY cltr_mng_no, sha256 ORDER BY line_number DESC, ordinal DESC, field_order DESC, place DESC) = 1
+-- 한 줄이 같은 파일을 두 번 말하면 뒤의 칸이 말한 것이 남는다.
+ORDER BY line_number, ordinal, field_order, place

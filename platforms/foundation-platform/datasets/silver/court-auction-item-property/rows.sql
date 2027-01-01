@@ -4,10 +4,6 @@ WITH answers_read AS (
          court_whole(json_extract(request, '$.*.dspslGdsSeq')[1]).value AS property_seq,
          json_extract(court_data(read_outcome, body), '$.dma_result') AS data
   FROM answers
-), latest AS (
-  SELECT * FROM answers_read
-  WHERE json_type(data) = 'OBJECT'
-  QUALIFY row_number() OVER (PARTITION BY court_office_code, case_no, property_seq ORDER BY line_number DESC) = 1
 )
 SELECT court_office_code, case_no, property_seq,
   court_whole(json_extract(item, '$.dspslObjctSeq')).value AS object_seq,
@@ -32,6 +28,6 @@ SELECT court_office_code, case_no, property_seq,
   court_blank_zero(court_decimal(json_extract(item, '$.dspslStkDnmnVal'))) AS share_denominator,
   py_text(json_extract(item, '$.rgstRdngYn')) AS register_read_yn,
   line_number AS source_line_number
-FROM (SELECT court_office_code, case_no, property_seq, line_number, unnest(court_items(json_extract(data, '$.gdsDspslObjctLst')), max_depth := 2) FROM latest)
+FROM (SELECT court_office_code, case_no, property_seq, line_number, unnest(court_items(json_extract(data, '$.gdsDspslObjctLst')), max_depth := 2) FROM answers_read)
 WHERE object_seq IS NOT NULL
-QUALIFY row_number() OVER (PARTITION BY court_office_code, case_no, property_seq, object_seq ORDER BY n) = 1
+QUALIFY row_number() OVER (PARTITION BY line_number, object_seq ORDER BY n) = 1
