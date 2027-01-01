@@ -34,7 +34,7 @@ reads:
     table: silver.building_permit_annex_parking
     columns: [permit_mgmt_key, land_category_name, related_jibun_name]
   structures:
-    table: silver.building_permit_structure_ledger
+    table: silver.building_permit_structure_register
     columns:
       - permit_mgmt_key
       - facility_kind_name
@@ -155,7 +155,7 @@ steps:
   regular_inspections:
     reads:
       inspections:
-        table: silver.building_maintenance_regular_inspection_history
+        table: silver.building_regular_inspection
         columns:
           - bjdong_cd
           - bonbeon

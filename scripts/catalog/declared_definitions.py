@@ -951,15 +951,16 @@ def family_definitions(contracts):
         files.append(f"{FAMILY_CONTRACTS}/{path.name}")
         for lane, entry in sorted(family["lanes"].items()):
             snake = lane.replace("-", "_")
-            edges.append(f"source-building-hub-bulk-to-silver-{lane}")
-            edges.append(f"silver-legal-dong-code-change-to-silver-{lane}")
-            edges.extend(f"{crosswalk_input}-to-silver-{lane}" for crosswalk_input in CROSSWALK_INPUTS)
+            node = kebab(entry.get("table", f"silver.{snake}").replace(".", "-"))
+            edges.append(f"source-building-hub-bulk-to-{node}")
+            edges.append(f"silver-legal-dong-code-change-to-{node}")
+            edges.extend(f"{crosswalk_input}-to-{node}" for crosswalk_input in CROSSWALK_INPUTS)
             estimates.append(entry["first_run"]["estimate_seconds"])
-            definitions[f"silver-{lane}"] = {
+            definitions[node] = {
                 "definition": DEFINITION,
-                "group": f"silver-{lane}",
+                "group": node,
                 "assets": [{
-                    "id": f"silver-{lane}",
+                    "id": node,
                     "type": "silver_table",
                     "title": entry["title"],
                     "description": entry["description"],
@@ -971,7 +972,7 @@ def family_definitions(contracts):
                 }],
                 "dependencies": [{
                     "from": "source-building-hub-bulk",
-                    "to": f"silver-{lane}",
+                    "to": node,
                     "relation": "feeds",
                     "status": "partial",
                     "via": [
@@ -987,7 +988,7 @@ def family_definitions(contracts):
                     # A read only its code named until W109f: the export composes each PNU through
                     # the 시군구 crosswalk of the code change table (sigungu_crosswalk.rs).
                     "from": "silver-legal-dong-code-change",
-                    "to": f"silver-{lane}",
+                    "to": node,
                     "relation": "feeds",
                     # As the lane's source edge: its table is a contract until the family run lands it.
                     "status": "partial",
@@ -995,7 +996,7 @@ def family_definitions(contracts):
                     "description": ("The export composes each PNU through the 시군구 crosswalk of "
                                     "silver.legal_dong_code_change, proven against its history since the "
                                     "build."),
-                }, *crosswalk_reads(f"silver-{lane}", "partial")],
+                }, *crosswalk_reads(node, "partial")],
             }
     if not edges:
         return definitions

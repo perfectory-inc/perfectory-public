@@ -53,11 +53,11 @@ def refresh_units():
             units[refresh["table"]] = ("batches" if "member_name" in refresh
                                        else "buckets" if refresh.get("compare", {}).get("bucket_prefix_length") else None)
     for path in sorted(CONTRACTS.glob("hub-lane-family-*.v1.json")):
-        # A family entry's table is silver.<id> (the file's $comment, lakehouse-domain hub_lane_family). The family's
+        # A family entry's table is silver.<id> unless it names one (the file's $comment, lakehouse-domain hub_lane_family). The family's
         # one run commits each lane's release alone, in name order, the next run resuming at the lane it did not finish
         # (silver_refresh.rs, the family's job description): a table compared in one piece is still its own commit.
         for lane_id, lane in json.loads(path.read_text(encoding="utf-8"))["lanes"].items():
-            units[f"silver.{lane_id.replace('-', '_')}"] = "buckets" if lane.get("bucket_prefix_length") else "lane"
+            units[lane.get("table", f"silver.{lane_id.replace('-', '_')}")] = "buckets" if lane.get("bucket_prefix_length") else "lane"
     return units
 
 

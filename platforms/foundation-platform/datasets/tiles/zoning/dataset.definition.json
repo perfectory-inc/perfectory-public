@@ -6,10 +6,10 @@
     {
       "id": "zoning_tile_bake",
       "dagster_group": "gold",
-      "description": "The regulation-zone map tiles: the AWS tile lane reads the current zones of silver.land_use_zone_area at one snapshot, bakes one archive per layer whose rows moved, merges the layers and publishes the merged release. Started when the Silver lane reports a change, and daily as the fallback.",
+      "description": "The regulation-zone map tiles: the AWS tile lane reads the current zones of silver.regulation_zone at one snapshot, bakes one archive per layer whose rows moved, merges the layers and publishes the merged release. Started when the Silver lane reports a change, and daily as the fallback.",
       "started_by": "inputs",
       "pipeline_graph_edges": [
-        "silver-land-use-zone-area-to-zoning-overlay-tiles"
+        "silver-regulation-zone-to-zoning-overlay-tiles"
       ],
       "commits": "at_end",
       "expected_outcome": {
@@ -34,13 +34,13 @@
       "surface_kind": "tiles",
       "publication_unit": {
         "key": "zoning",
-        "snapshot_table": "silver.land_use_zone_area"
+        "snapshot_table": "silver.regulation_zone"
       }
     }
   ],
   "dependencies": [
     {
-      "from": "silver-land-use-zone-area",
+      "from": "silver-regulation-zone",
       "to": "zoning-overlay-tiles",
       "relation": "feeds",
       "status": "implemented",

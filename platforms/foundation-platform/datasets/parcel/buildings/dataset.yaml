@@ -32,7 +32,7 @@ reads:
       - emergency_elevator_count
   # 총괄표제부. 카드가 여럿인 땅도 있어 열쇠를 함께 읽는다.
   registers:
-    table: silver.building_register_master
+    table: silver.building_register_recap_title
     columns:
       - mgmt_key
       - building_area_m2

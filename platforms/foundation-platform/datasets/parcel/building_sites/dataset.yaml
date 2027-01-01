@@ -27,16 +27,16 @@ steps:
         table: gold.place_number
         columns: [pnu, place_id]
       ledgers:
-        table: silver.land_forest_ledger
+        table: silver.land_forest_register
         columns: [pnu, area_m2]
       characteristics:
         table: silver.land_characteristic
         columns: [pnu, area_m2]
       transfers:
-        table: silver.land_transfer_history
+        table: silver.land_transfer
         columns: [pnu, reason_code, reason]
       recaps:
-        table: silver.building_register_master
+        table: silver.building_register_recap_title
         columns: [mgmt_key, plot_area_m2]
     sql: sites.sql
     columns:

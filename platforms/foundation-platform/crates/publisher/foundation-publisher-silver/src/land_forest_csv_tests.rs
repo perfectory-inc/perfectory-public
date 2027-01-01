@@ -76,7 +76,7 @@ async fn land_forest_csv_preserves_every_named_field_and_numeric_values() -> any
         .collect();
     assert_eq!(
         keys,
-        SILVER_LAND_FOREST_LEDGER
+        SILVER_LAND_FOREST_REGISTER
             .columns
             .iter()
             .map(|c| c.name)
