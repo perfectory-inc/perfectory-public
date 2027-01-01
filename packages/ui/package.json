@@ -9,6 +9,8 @@
   ],
   "exports": {
     ".": "./index.ts",
+    "./broken": "./broken.tsx",
+    "./client": "./client.ts",
     "./cls": "./cls.ts",
     "./news": "./news.ts",
     "./photo": "./photo.ts",

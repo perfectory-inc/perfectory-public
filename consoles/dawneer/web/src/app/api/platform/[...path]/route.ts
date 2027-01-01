@@ -106,7 +106,8 @@ async function handed(request: NextRequest, number: string): Promise<Response> {
     return new Response(answer.body, { status: answer.status, headers });
   } catch (error) {
     if (!request.signal.aborted) console.warn(`[relay] ${number} ${operation.operationId} was not answered:`, error);
-    return refuse(502, "서비스가 답하지 않았습니다. 잠시 뒤 다시 하세요.");
+    // One that was waited for to the end is not worth another wait: the screen asks no more by itself.
+    return refuse(stop.signal.aborted ? 504 : 502, "서비스가 답하지 않았습니다. 잠시 뒤 다시 하세요.");
   }
 }
 
