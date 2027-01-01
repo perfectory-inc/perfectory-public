@@ -402,7 +402,7 @@ fn names_a_part(fields: &Fields) -> bool {
 }
 
 /// Whether a building is offered whole or a unit or a part of it, none when the listing names no building.
-fn form(fields: &Fields) -> Option<&'static str> {
+pub(crate) fn form(fields: &Fields) -> Option<&'static str> {
     if fields.get("scope").is_some_and(|scope| scope == "part") || names_a_part(fields) {
         Some("unit_or_part")
     } else {

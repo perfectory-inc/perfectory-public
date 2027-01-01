@@ -98,7 +98,11 @@ it("writes on the map's tag the area and the price the card says, and stands it 
     const own = { listing_id: `${i}`, sale_price_krw: (i + 3) * 100_000_000 };
     return { ...view, listing: { ...one.listing, ...kind, ...own } } as unknown as ListingView;
   });
-  vi.mocked(fetchListingPage).mockResolvedValue({ items: views, next_page_token: null });
+  vi.mocked(fetchListingPage).mockResolvedValue({
+    items: views,
+    next_page_token: null,
+    count: null,
+  });
   show();
   for (const { id, tag } of dotsOf(views)) {
     const price = formatPriceShort(tag.sale_price_krw ?? 0);

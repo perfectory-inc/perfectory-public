@@ -54,10 +54,12 @@ pub struct Listing {
     pub co_brokerage: bool,
 }
 
-/// What of `fields` says which land and which floor a listing offers: the values read of them hold while it stays. What
-/// a parcel or a building has (its water, its floor height) is no part of it, nor is a number: land is its place, once it
-/// has one.
-fn offered(fields: &Fields) -> Value {
+/// What of `fields` says which land and which floor a listing offers: the values read of them hold while it stays.
+///
+/// What a parcel or a building has (its water, its floor height) is no part of it, nor is a number: land is its place, once
+/// it has one.
+#[must_use]
+pub fn offered(fields: &Fields) -> Value {
     let land: Value = lines(fields, "parcels")
         .map(|parcel| json!(parcel.get("place_id").or_else(|| parcel.get("pnu"))))
         .collect();
@@ -394,7 +396,7 @@ pub async fn commit_in(
              enclosing_complex_id = CASE WHEN place_id = $12 THEN enclosing_complex_id END, \
              zone_name = CASE WHEN place_id = $12 THEN zone_name END, \
              built_year = CASE WHEN $20 THEN built_year END, building_name = CASE WHEN $20 THEN building_name END, \
-             floor_label = CASE WHEN $20 THEN floor_label END, \
+             floor_label = CASE WHEN $20 THEN floor_label END, unit_name = CASE WHEN $20 THEN unit_name END, \
              land_category_codes = CASE WHEN $23 THEN land_category_codes END, \
              area_m2 = CASE WHEN $23 AND body->'scope' IS NOT DISTINCT FROM $16::jsonb->'scope' THEN area_m2 END, \
              floor_area_m2 = CASE WHEN $20 THEN floor_area_m2 END, \

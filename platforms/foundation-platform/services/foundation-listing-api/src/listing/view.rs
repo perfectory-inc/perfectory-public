@@ -21,10 +21,10 @@ use uuid::Uuid;
 
 use super::{
     state::{ClosedReason, PublicationWord, Revision},
-    store::document,
+    store::{self, document},
 };
 use crate::{
-    fields::{lines, Fields},
+    fields::{form, lines, Fields},
     members::OrganizationKind,
     openapi, photo,
     refusal::Reason,
@@ -38,18 +38,43 @@ pub struct ListingView {
     /// 매물에 적힌 것.
     #[schema(value_type = openapi::Listing)]
     pub listing: Value,
+    /// What the list says of it too.
+    #[serde(flatten)]
+    pub facts: ListingFacts,
+    /// 내놓은 것에 적힌 업종 코드(`industry_codes`)와 그 이름, 코드 차례로 한 번씩. 적은 것이 없으면 비어 있다.
+    pub industries: Vec<Industry>,
+    /// 중개 매물을 올린 사무소. 직거래 매물이면 null: 올린 사업자는 올린 쪽과 직원만 안다(`state`).
+    #[schema(required = true)]
+    pub organization_id: Option<Uuid>,
+}
+
+/// 매물 하나의 답과 목록의 줄이 똑같이 말하는 것.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct ListingFacts {
     /// 맨 앞 필지의 점, `[경도, 위도]`. 아직 찾는 중이거나 점이 없는 필지면 null.
     #[schema(required = true)]
     pub point: Option<[f64; 2]>,
+    /// 맨 앞 필지의 지금 번호. 끝난 필지면 지금 그 자리에 선 필지의 것이다. 아직 읽지 않았으면 null.
+    #[schema(required = true)]
+    pub pnu: Option<String>,
     /// 맨 앞 필지의 주소, 법정동 이름과 지번. 아직 읽지 않았으면 null.
     #[schema(required = true)]
     pub address: Option<String>,
     /// 매물의 면적.
     pub area: Area,
+    /// 내놓은 건물, 호실이나 일부. 적지 않았으면 null: 토지 매물이거나, 건물을 적지 않은 옮겨 온 매물이다.
+    #[schema(required = true)]
+    pub offered: Option<Offered>,
     /// 대장에 적힌 건물. 토지 매물이면 셋 다 null.
     pub building: Building,
-    /// 내놓은 것에 적힌 업종 코드(`industry_codes`)와 그 이름, 코드 차례로 한 번씩. 적은 것이 없으면 비어 있다.
-    pub industries: Vec<Industry>,
+    /// 내놓은 것 가운데 대장에 위반건축물로 적힌 것이 있나.
+    pub violation_on_register: bool,
+    /// 설명의 앞 100자, 글만. 설명이 없으면 null.
+    #[schema(required = true)]
+    pub excerpt: Option<String>,
+    /// 첫 사진의 키. 사진이 없으면 null.
+    #[schema(required = true)]
+    pub photo: Option<String>,
     /// 맨 앞 필지의 주된 용도지역 이름. 모르면 null.
     #[schema(required = true)]
     pub zone_name: Option<String>,
@@ -61,10 +86,7 @@ pub struct ListingView {
     /// null.
     #[schema(required = true)]
     pub unit_price: Option<UnitPrice>,
-    /// 중개 매물을 올린 사무소. 직거래 매물이면 null: 올린 사업자는 올린 쪽과 직원만 안다(`state`).
-    #[schema(required = true)]
-    pub organization_id: Option<Uuid>,
-    /// 누구나 보는 매물이 아니면, 부른 사람이 그 사진을 보는 표.
+    /// 누구나 보는 매물이 아니면, 부른 사람이 그 사진을 보는 표. 목록에서는 첫 사진의 것만 있다.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(required = false)]
     pub photos: Option<photo::SignedPhotos>,
@@ -113,6 +135,76 @@ pub struct Building {
     pub floor: Option<String>,
 }
 
+/// 무엇을 내놓았나.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OfferedKind {
+    /// 건물 통째.
+    Building,
+    /// 호실.
+    Unit,
+    /// 건물의 일부.
+    Part,
+}
+
+/// 내놓은 건물, 호실이나 일부.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, ToSchema)]
+pub struct Offered {
+    /// 무엇인가.
+    pub kind: OfferedKind,
+    /// 몇 곳인가.
+    pub count: usize,
+    /// 맨 앞 것의 이름: 호실이면 대장에 적힌 그대로(`701`, 동이 있으면 `가동 701`), 대장에 없는 호면 올린 사람이 적은
+    /// 그대로. 건물 통째이거나 이름을 모르면 null.
+    #[schema(required = true)]
+    pub name: Option<String>,
+}
+
+/// What `fields` offer of buildings; `unit_name` is the register's of its first unit.
+fn offered(fields: &Fields, unit_name: Option<String>) -> Option<Offered> {
+    let is_unit = |space: &Fields| space.contains_key("unit_id");
+    let first = lines(fields, "spaces").next()?;
+    let kind = if lines(fields, "spaces").all(is_unit) {
+        OfferedKind::Unit
+    } else if form(fields) == Some("unit_or_part") {
+        OfferedKind::Part
+    } else {
+        OfferedKind::Building
+    };
+    Some(Offered {
+        kind,
+        count: lines(fields, "spaces").count(),
+        name: if is_unit(first) {
+            unit_name
+        } else {
+            first.get("name").and_then(Value::as_str).map(str::to_owned)
+        },
+    })
+}
+
+/// How much of a listing's description its card says, in characters.
+const EXCERPT: usize = 100;
+
+/// The first words of the description `document`, without its marks and lines; none when it has none.
+fn excerpt(document: &Value) -> Option<String> {
+    fn read(node: &Value, said: &mut String) {
+        if let Some(text) = node["text"].as_str() {
+            said.push_str(text);
+            return;
+        }
+        for child in node["content"].as_array().into_iter().flatten() {
+            read(child, said);
+        }
+        // A paragraph and a line end a word; what is written inside one does not.
+        said.push(' ');
+    }
+    let mut said = String::new();
+    read(document, &mut said);
+    let words: Vec<&str> = said.split_whitespace().collect();
+    let said: String = words.join(" ").chars().take(EXCERPT).collect();
+    (!said.is_empty()).then_some(said)
+}
+
 /// 한국표준산업분류의 업종 하나.
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct Industry {
@@ -149,9 +241,9 @@ pub struct UnitPrice {
 }
 
 /// The columns of a [`Placed`] of `l`.
-const PLACED: &str = "public.ST_X(l.point) AS lon, public.ST_Y(l.point) AS lat, l.address, l.area_m2 AS land_m2, \
+const PLACED: &str = "public.ST_X(l.point) AS lon, public.ST_Y(l.point) AS lat, l.pnu, l.address, l.area_m2 AS land_m2, \
      l.floor_area_m2 AS floor_m2, CASE WHEN l.filterable ? 'form' THEN 'floor' ELSE 'land' END AS main, \
-     l.built_year, l.building_name, l.floor_label, l.zone_name, l.enclosing_complex_id, \
+     l.built_year, l.building_name, l.floor_label, l.unit_name, l.zone_name, l.enclosing_complex_id, \
      l.unit_price_krw, listing.priced_by(l.filterable, l.body) AS priced_by, \
      CASE WHEN l.organization_kind = 'brokerage' THEN l.organization_id END AS office_id";
 
@@ -160,6 +252,7 @@ const PLACED: &str = "public.ST_X(l.point) AS lon, public.ST_Y(l.point) AS lat, 
 struct Placed {
     lon: Option<f64>,
     lat: Option<f64>,
+    pnu: Option<String>,
     address: Option<String>,
     land_m2: Option<f64>,
     floor_m2: Option<f64>,
@@ -167,6 +260,7 @@ struct Placed {
     built_year: Option<i32>,
     building_name: Option<String>,
     floor_label: Option<String>,
+    unit_name: Option<String>,
     zone_name: Option<String>,
     enclosing_complex_id: Option<String>,
     unit_price_krw: Option<f64>,
@@ -175,6 +269,31 @@ struct Placed {
 }
 
 impl Placed {
+    /// These values, read of what `standing` offers, as far as they are true of a version that says `fields`: where it is
+    /// while its first parcel is the same, and the rest while all it offers is.
+    fn of(self, fields: &Fields, standing: &Fields) -> Self {
+        let place = |fields| lines(fields, "parcels").next()?.get("place_id");
+        if place(fields) != place(standing) {
+            return Self {
+                main: self.main,
+                office_id: self.office_id,
+                ..Self::default()
+            };
+        }
+        if store::offered(fields) == store::offered(standing) {
+            return self;
+        }
+        Self {
+            land_m2: None,
+            floor_m2: None,
+            built_year: None,
+            building_name: None,
+            floor_label: None,
+            unit_name: None,
+            ..self
+        }
+    }
+
     /// The answer of the listing that says `listing` there; `out` is whether that is the version that is out, whose price
     /// the unit price is.
     fn view(
@@ -184,21 +303,28 @@ impl Placed {
         photos: Option<photo::SignedPhotos>,
         out: bool,
     ) -> ListingView {
-        ListingView {
-            listing,
+        let said = listing.as_object();
+        let facts = ListingFacts {
             point: self.lon.zip(self.lat).map(Into::into),
+            pnu: self.pnu,
             address: self.address,
             area: Area {
                 land_m2: self.land_m2,
                 floor_m2: self.floor_m2,
                 main: self.main,
             },
+            offered: said.and_then(|fields| offered(fields, self.unit_name)),
             building: Building {
                 built_year: self.built_year,
                 name: self.building_name,
                 floor: self.floor_label,
             },
-            industries,
+            violation_on_register: said.is_some_and(|fields| {
+                lines(fields, "spaces")
+                    .any(|space| space.get("violation_on_register") == Some(&Value::Bool(true)))
+            }),
+            excerpt: excerpt(&listing["description"]),
+            photo: listing["photos"][0].as_str().map(str::to_owned),
             zone_name: self.zone_name,
             enclosing_complex_id: self.enclosing_complex_id,
             unit_price: self
@@ -206,9 +332,14 @@ impl Placed {
                 .filter(|_| out)
                 .zip(self.priced_by)
                 .map(|(krw_per_m2, by)| UnitPrice { krw_per_m2, by }),
-            organization_id: self.office_id,
             photos,
             state: None,
+        };
+        ListingView {
+            listing,
+            facts,
+            industries,
+            organization_id: self.office_id,
         }
     }
 }
@@ -398,7 +529,7 @@ pub fn select_own(reader: Option<Uuid>, sql: &mut QueryBuilder<'_, Postgres>) {
          l.listing_id, l.version, l.published_at, l.updated_at, v.body, l.publication, l.revision, \
          l.closed_reason, l.published_version, l.organization_id, l.organization_kind, l.co_brokerage, \
          member.in_charge(l.organization_id, l.owner_member_id) AS owner_member_id, \
-         v.body #>> '{parcels,0,place_id}' IS DISTINCT FROM l.place_id AS moves, ",
+         CASE WHEN l.body <> v.body THEN l.body END AS standing, ",
     )
     .push(PLACED)
     .push(", rejection.reason AS rejection_reason, rejection.to_mend, CASE WHEN l.publication = 'published' \
@@ -441,8 +572,8 @@ pub struct OwnRow {
     can_edit: bool,
     contract: Option<Stored<ContractTerm>>,
     co_brokerage: bool,
-    /// Whether its newest version is of another land than the one that stands, whose values are read.
-    moves: bool,
+    /// What stands while its newest version waits, of which the values are read; none when that version stands itself.
+    standing: Option<Stored<Fields>>,
 }
 
 impl OwnRow {
@@ -452,7 +583,7 @@ impl OwnRow {
     /// The photo store's keys, or what passes are signed with, cannot be had.
     pub async fn view_for_staff(self, state: &AppState) -> Answer<ListingView> {
         let mut view = self.view(state, usize::MAX).await?;
-        if let Some(photos) = &mut view.photos {
+        if let Some(photos) = &mut view.facts.photos {
             photo::with_files(state, photos).await?;
         }
         Ok(view)
@@ -466,6 +597,10 @@ impl OwnRow {
         let photos = photo::signed(state, &self.body.0, most).await?;
         let missing = state.contract.missing(&self.body.0);
         let industries = industries(&state.industries, &self.body.0);
+        let placed = match &self.standing {
+            Some(standing) => self.placed.of(&self.body.0, &standing.0),
+            None => self.placed,
+        };
         let listing = document(
             self.listing_id,
             self.version,
@@ -474,40 +609,30 @@ impl OwnRow {
             self.body.0,
         );
         let out = self.published_version == Some(self.version);
-        let placed = if self.moves {
-            Placed {
-                main: self.placed.main,
-                office_id: self.placed.office_id,
-                ..Placed::default()
-            }
-        } else {
-            self.placed
-        };
-        Ok(ListingView {
-            state: Some(ListingState {
-                publication: self.publication,
-                revision: self.revision,
-                closed_reason: self.closed_reason,
-                removed: self.removed.map(|removed| removed.0),
-                published_version: self.published_version,
-                hidden: self.hidden,
-                asked_at: self.asked_at,
-                needs_answer: self.asked_at.is_some_and(|asked| {
-                    let waits = state.contract.validity.needs_answer_after_days;
-                    asked + Duration::days(waits) <= Utc::now()
-                }),
-                rejection_reason: self.rejection_reason,
-                to_mend: self.to_mend.map(|told| told.0).unwrap_or_default(),
-                organization_id: self.organization_id,
-                organization_kind: self.organization_kind,
-                owner_member_id: self.owner_member_id,
-                can_edit: self.can_edit,
-                contract: self.contract.map(|contract| contract.0),
-                co_brokerage: self.co_brokerage,
-                missing,
+        let mut view = placed.view(listing, industries, photos, out);
+        view.facts.state = Some(ListingState {
+            publication: self.publication,
+            revision: self.revision,
+            closed_reason: self.closed_reason,
+            removed: self.removed.map(|removed| removed.0),
+            published_version: self.published_version,
+            hidden: self.hidden,
+            asked_at: self.asked_at,
+            needs_answer: self.asked_at.is_some_and(|asked| {
+                let waits = state.contract.validity.needs_answer_after_days;
+                asked + Duration::days(waits) <= Utc::now()
             }),
-            ..placed.view(listing, industries, photos, out)
-        })
+            rejection_reason: self.rejection_reason,
+            to_mend: self.to_mend.map(|told| told.0).unwrap_or_default(),
+            organization_id: self.organization_id,
+            organization_kind: self.organization_kind,
+            owner_member_id: self.owner_member_id,
+            can_edit: self.can_edit,
+            contract: self.contract.map(|contract| contract.0),
+            co_brokerage: self.co_brokerage,
+            missing,
+        });
+        Ok(view)
     }
 }
 
@@ -616,6 +741,109 @@ mod tests {
             .map(|one| format!("{} {}", one.code, one.name))
             .collect();
         assert_eq!(named, ["011 작물 재배업", "259 기타 금속 가공제품 제조업"]);
+        Ok(())
+    }
+
+    #[test]
+    fn what_is_offered_is_told_by_its_kind_its_number_and_its_first_name() -> anyhow::Result<()> {
+        use OfferedKind::{Building, Part, Unit};
+        for (spaces, scope, told) in [
+            (json!([]), "all", None),
+            (
+                json!([{ "building_register_key": "9" }, { "building_register_key": "10" }]),
+                "all",
+                Some((Building, 2, None)),
+            ),
+            (
+                json!([{ "unit_id": "a" }, { "unit_id": "b" }]),
+                "part",
+                Some((Unit, 2, Some("가동 701"))),
+            ),
+            // A unit the register has not is a part of its building, called what its lister wrote.
+            (
+                json!([{ "name": "702", "area_m2": 30.0 }, { "unit_id": "a" }]),
+                "part",
+                Some((Part, 2, Some("702"))),
+            ),
+            (
+                json!([{ "floors": [{ "floor_kind": "above_ground", "floor_number": 2 }] }]),
+                "part",
+                Some((Part, 1, None)),
+            ),
+        ] {
+            let fields: Fields =
+                serde_json::from_value(json!({ "scope": scope, "spaces": spaces }))?;
+            assert_eq!(
+                offered(&fields, Some("가동 701".to_owned())),
+                told.map(|(kind, count, name)| Offered {
+                    kind,
+                    count,
+                    name: name.map(str::to_owned),
+                }),
+                "{spaces}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_card_says_the_first_words_of_the_description_alone() {
+        let paragraph = |texts: &[&str]| {
+            let texts: Vec<Value> = texts
+                .iter()
+                .map(|text| json!({ "type": "text", "text": text }))
+                .collect();
+            json!({ "type": "paragraph", "content": texts })
+        };
+        let of = |paragraphs: &[Value]| excerpt(&json!({ "type": "doc", "content": paragraphs }));
+        assert_eq!(excerpt(&Value::Null), None);
+        assert_eq!(of(&[]), None);
+        assert_eq!(of(&[paragraph(&["  ", "\n"])]), None);
+        assert_eq!(
+            of(&[
+                paragraph(&["큰길에서 ", "가까워요."]),
+                paragraph(&["층고가\n높아요."])
+            ]),
+            Some("큰길에서 가까워요. 층고가 높아요.".to_owned())
+        );
+        let long = of(&[paragraph(&["가".repeat(EXCERPT + 1).as_str()])]);
+        assert_eq!(long.map(|said| said.chars().count()), Some(EXCERPT));
+    }
+
+    #[test]
+    fn what_was_read_is_told_of_a_waiting_version_as_far_as_it_is_of_it() -> anyhow::Result<()> {
+        let fields = |place: &str, unit: &str, price: i64| {
+            serde_json::from_value::<Fields>(json!({
+                "parcels": [{ "place_id": place }], "spaces": [{ "unit_id": unit }], "sale_price_krw": price,
+            }))
+        };
+        let standing = fields("p1", "a", 1)?;
+        for (waiting, address, name, land) in [
+            (
+                fields("p1", "a", 2)?,
+                Some("가동 1"),
+                Some("701"),
+                Some(9.0),
+            ),
+            (fields("p1", "b", 1)?, Some("가동 1"), None, None),
+            (fields("p2", "a", 1)?, None, None, None),
+        ] {
+            let placed = Placed {
+                address: Some("가동 1".to_owned()),
+                unit_name: Some("701".to_owned()),
+                land_m2: Some(9.0),
+                ..Placed::default()
+            };
+            let told = placed.of(&waiting, &standing);
+            assert_eq!(
+                (
+                    told.address.as_deref(),
+                    told.unit_name.as_deref(),
+                    told.land_m2
+                ),
+                (address, name, land)
+            );
+        }
         Ok(())
     }
 }
