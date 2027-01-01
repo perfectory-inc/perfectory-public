@@ -2,10 +2,11 @@
 //! tells a member. Both name their target by kind and id alone and a person by `member_id`, so no answer here
 //! holds a person's values and none is audited.
 
+use anyhow::ensure;
 use axum::{extract::State, http::StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use service_shell::{commit, Caller, Json, Member, Path, Query};
+use service_shell::{commit, Caller, Json, Member, Path, Query, Round};
 use sqlx::{PgConnection, PgPool};
 use std::time::Duration;
 use utoipa::IntoParams;
@@ -43,10 +44,13 @@ pub const PAST: &str =
 pub const UNREAD_COUNT_CAP: i64 = 1000;
 
 /// How often the service looks for news of listings: a member hears of it this late at most.
-pub const LISTING_NEWS_EVERY: Duration = Duration::from_secs(30);
-
-/// News waiting longer than this is not being told: a look keeps failing, or another write has been open that long.
-const LISTING_NEWS_LATE: Duration = Duration::from_secs(600);
+const LISTING_NEWS: Round = Round {
+    name: "member.listing_news",
+    every: Duration::from_secs(30),
+    late: Duration::from_mins(10),
+};
+/// News a look leaves waiting longer than this was not told: another write has been open that long.
+const LISTING_NEWS_WAITS: i64 = 60;
 
 /// Up to which transaction all have ended, and the one that may move the cursor there: a version numbered before it and
 /// committed after a look would be passed over by one that read by time. Beside it, whether the cursor stands past every
@@ -487,27 +491,19 @@ pub async fn tell_listing_news(pool: &PgPool) -> sqlx::Result<u64> {
     Ok(told)
 }
 
-/// Tells the news of listings every [`LISTING_NEWS_EVERY`] while the service runs; a look that fails is tried again at
-/// the next, and news that has waited [`LISTING_NEWS_LATE`] is said in an ERROR line, which the alarm counts.
+/// Tells the news of listings for as long as the service runs. A look that leaves some waiting is not done.
 pub async fn follow_listing_news(pool: PgPool) {
-    let mut every = tokio::time::interval(LISTING_NEWS_EVERY);
-    every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    loop {
-        every.tick().await;
-        match tell_listing_news(&pool).await {
-            Ok(0) => {}
-            Ok(told) => tracing::info!(told, "members told of reviews and report decisions"),
-            Err(error) => tracing::warn!(%error, "the news of listings was not read"),
-        }
-        let waiting = sqlx::query_scalar::<_, Option<i64>>(WAITING)
-            .fetch_one(&pool)
-            .await;
-        if let Ok(Some(seconds)) = waiting {
-            if u64::try_from(seconds).is_ok_and(|seconds| seconds > LISTING_NEWS_LATE.as_secs()) {
-                tracing::error!(seconds, "the news of listings is not reaching the members");
-            }
-        }
-    }
+    let tell = || async {
+        let told = tell_listing_news(&pool).await?;
+        let waiting: Option<i64> = sqlx::query_scalar(WAITING).fetch_one(&pool).await?;
+        let waiting = waiting.unwrap_or_default();
+        ensure!(
+            waiting <= LISTING_NEWS_WAITS,
+            "the news of listings has waited {waiting} seconds"
+        );
+        Ok((told > 0).then(|| json!({ "told": told })))
+    };
+    LISTING_NEWS.run(pool.clone(), tell).await;
 }
 
 /// A target id as the store keeps it: trimmed, 1 to 64 characters.

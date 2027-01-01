@@ -15,8 +15,13 @@ pub mod store;
 pub mod tally;
 pub mod validity;
 
+use std::time::Duration;
+
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
+use service_shell::Round;
+use sqlx::PgPool;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -340,22 +345,20 @@ pub struct Words {
     pub sealed: Option<Vec<u8>>,
 }
 
-/// How often the service looks for requests that wait for their member to agree again: terms begin with a day.
-const LOOKS_EVERY: std::time::Duration = std::time::Duration::from_secs(300);
+/// The look for requests that wait for their member to agree again: terms begin with a day.
+const AGREEMENTS: Round = Round {
+    name: "member.agreements",
+    every: Duration::from_mins(5),
+    late: Duration::from_mins(30),
+};
 
-/// Tells the members whose requests wait for them, every [`LOOKS_EVERY`] while the service runs; a look that fails is
-/// tried again at the next.
-pub async fn follow_agreements(pool: sqlx::PgPool) {
-    let mut every = tokio::time::interval(LOOKS_EVERY);
-    every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    loop {
-        every.tick().await;
-        match store::tell_to_agree_again(&pool).await {
-            Ok(0) => {}
-            Ok(told) => tracing::info!(told, "members told to agree again"),
-            Err(error) => tracing::warn!(%error, "the requests to agree again to were not read"),
-        }
-    }
+/// Tells the members whose requests wait for them, for as long as the service runs.
+pub async fn follow_agreements(pool: PgPool) {
+    let tell = || async {
+        let told = store::tell_to_agree_again(&pool).await?;
+        Ok((told > 0).then(|| json!({ "told": told })))
+    };
+    AGREEMENTS.run(pool.clone(), tell).await;
 }
 
 /// The vault's column of [`Words`].

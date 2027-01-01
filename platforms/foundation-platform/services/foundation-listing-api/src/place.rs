@@ -24,8 +24,9 @@ use futures_util::future::join_all;
 use reqwest::{header::LOCATION, StatusCode};
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
-use service_shell::commit;
+use service_shell::{commit, Round};
 use sqlx::PgPool;
+use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use crate::{
@@ -413,24 +414,25 @@ pub async fn ask_again(
     Ok(written)
 }
 
+const ASKS: Round = Round {
+    name: "listing.places",
+    every: Duration::from_mins(5),
+    late: Duration::from_hours(1),
+};
+
 /// [`ask_again`] every five minutes.
 pub(crate) async fn keep(state: crate::AppState) {
     let Some(places) = state.places.clone() else {
         return;
     };
-    let mut every = tokio::time::interval(Duration::from_secs(300));
-    let mut asked = BTreeMap::new();
-    loop {
-        every.tick().await;
-        match ask_again(&state.pool, &state.contract, &places, &mut asked).await {
-            Ok(0) => {}
-            Ok(written) => tracing::info!(written, "waiting listings were placed"),
-            Err(error) => tracing::error!(
-                error = format!("{error:#}"),
-                "the waiting listings were not asked for again"
-            ),
-        }
-    }
+    let asked = Mutex::new(BTreeMap::new());
+    let again = || async {
+        let mut asked = asked.lock().await;
+        let written = ask_again(&state.pool, &state.contract, &places, &mut asked).await?;
+        drop(asked);
+        Ok((written > 0).then(|| json!({ "placed": written })))
+    };
+    ASKS.run(state.pool.clone(), again).await;
 }
 
 #[cfg(test)]

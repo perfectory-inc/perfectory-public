@@ -315,6 +315,8 @@ GRANT EXECUTE ON FUNCTION
 -- What a request sent again is told from: the shell of each service writes, reads and lets go of its rows.
 GRANT USAGE ON SCHEMA service TO foundation_listing, foundation_member, foundation_staff;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE service.answered TO foundation_listing, foundation_member, foundation_staff;
+-- And when each thing a service does again and again is due, and was last done: its own rows alone (the table's policy).
+GRANT SELECT, INSERT, UPDATE ON TABLE service.round TO foundation_listing, foundation_member, foundation_staff;
 COMMIT;
 
 -- Counts only, for the deploy's log (prod-check logs-query, contains "unfilled rows"): what the tables no code fills

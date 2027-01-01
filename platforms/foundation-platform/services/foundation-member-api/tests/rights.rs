@@ -160,6 +160,7 @@ async fn a_members_rows_are_read_by_their_own_service_and_rewritten_by_few() -> 
                 "foundation_member listing.to_entrust",
                 "foundation_member listing.validity_news",
                 "foundation_member service.answered",
+                "foundation_member service.round",
                 "foundation_member_erase listing.listing_of",
             ]
         );

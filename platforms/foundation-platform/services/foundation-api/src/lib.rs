@@ -98,7 +98,7 @@ pub async fn serve(settings: StaffApiSettings) -> anyhow::Result<()> {
         &settings.staff_audience,
         pool.clone(),
     )?);
-    in_background(Arc::clone(&staff_accounts).look_daily());
+    in_background(Arc::clone(&staff_accounts).look_daily(pool.clone()));
     let mut state = state::AppState::new(pool.clone(), release, staff_accounts);
     if let (Some(gateway), Some(token)) = (settings.map_edit_gateway, settings.map_edit_write_token)
     {

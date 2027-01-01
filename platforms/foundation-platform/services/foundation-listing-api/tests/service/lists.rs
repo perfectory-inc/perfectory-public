@@ -892,7 +892,9 @@ async fn a_listing_is_read_again_in_the_edition_that_came_out_and_in_one_alone()
                     .mount(&stage.others)
                     .await;
             }
-            values::read_again(&places, &stage.pool).await;
+            // One whose documents are not there yet is not read, and the round says so.
+            let round = values::read_again(&places, &stage.pool).await;
+            assert_eq!(round.is_ok(), edition == documents);
             let read: Option<String> = sqlx::query_scalar(
                 "SELECT place_edition FROM listing.listing WHERE listing_id = $1",
             )

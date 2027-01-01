@@ -368,14 +368,16 @@ told="$(old_members -d foundation <<<"SELECT count(*) FROM audit.event told WHER
 [[ "$told" == 0 ]]
 if compose logs foundation-api foundation-api-2 | grep -E 'code=|"level":"ERROR"'; then exit 1; fi
 soon() { for _ in {1..45}; do if "$@"; then return; fi; sleep 2; done; return 1; }
-# The members' passwords are looked at a minute after the member service starts, and what the login server answers is read.
-looked() { compose logs member-api | grep "message\":\"members' passwords held against the audit"; }
-soon looked
-if compose logs member-api | grep "set past the member service"; then exit 1; fi
-# Both sides of the flow's visit are told of it a day before: the member service looks as it starts, and every five minutes.
+# What the member service does again and again it does as it starts, once its time has come. The members' passwords are
+# looked at, and what the login server answers is read; both sides of the flow's visit are told of it a day before.
 due() { old_members -d foundation <<<"SELECT count(*) FROM member.conversation_visit WHERE state = 'agreed' AND starts_at <= now() + interval '24 hours'" | grep -x 1; }
 soon due
+old_members -d foundation <<<"UPDATE service.round SET due_at = now() WHERE name IN ('member.passwords', 'member.visits') RETURNING name" | grep -x member.visits
+restarted="$(date -u +%FT%TZ)"
 compose restart member-api
+looked() { compose logs --since "$restarted" member-api | grep '"a round was done".*"member.passwords"'; }
+soon looked
+if compose logs member-api | grep "set past the member service"; then exit 1; fi
 reminded() { old_members -d foundation <<<"SELECT count(*) FROM member.notification WHERE kind = 'visit_in_a_day'" | grep -x 2; }
 soon reminded
 # A run of the configuration after it leaves the rights the console gave.

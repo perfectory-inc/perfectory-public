@@ -4,10 +4,13 @@
 //! proposal takes the place of one not answered, and one agreed to that of the one agreed before. Closing a conversation
 //! or blocking the other side calls off what is to come. Both are reminded a day and an hour before.
 
+use std::time::Duration;
+
 use axum::{extract::State, http::HeaderMap};
 use chrono::{DateTime, SubsecRound as _, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
-use service_shell::{commit, Caller, Json, Member, Path, Staff};
+use serde_json::json;
+use service_shell::{commit, Caller, Json, Member, Path, Round, Staff};
 use sqlx::{FromRow, PgConnection, PgPool};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -23,7 +26,11 @@ pub(super) const MOST_PLACE: usize = 200;
 /// How many years ahead a time may be, each of 365 days.
 const FARTHEST_YEARS: i64 = 1;
 /// How often the service looks for whom to remind.
-const LOOKS_EVERY: std::time::Duration = std::time::Duration::from_secs(300);
+const REMINDS: Round = Round {
+    name: "member.visits",
+    every: Duration::from_mins(5),
+    late: Duration::from_mins(15),
+};
 /// What both sides are told before they meet: the news, the column that says they were, and how long before.
 /// One agreed to later than that is not told of.
 const REMINDERS: [(News, &str, &str); 2] = [
@@ -489,16 +496,11 @@ pub async fn remind(pool: &PgPool) -> sqlx::Result<u64> {
     Ok(told)
 }
 
-/// Reminds ([`remind`]) every [`LOOKS_EVERY`] while the service runs; a look that fails is tried again at the next.
+/// Reminds ([`remind`]) for as long as the service runs.
 pub async fn follow(pool: PgPool) {
-    let mut every = tokio::time::interval(LOOKS_EVERY);
-    every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    loop {
-        every.tick().await;
-        match remind(&pool).await {
-            Ok(0) => {}
-            Ok(told) => tracing::info!(told, "members reminded of a visit"),
-            Err(error) => tracing::warn!(%error, "the visits to come were not read"),
-        }
-    }
+    let tell = || async {
+        let told = remind(&pool).await?;
+        Ok((told > 0).then(|| json!({ "told": told })))
+    };
+    REMINDS.run(pool.clone(), tell).await;
 }

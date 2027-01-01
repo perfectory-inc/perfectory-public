@@ -29,6 +29,21 @@ rules:
         - /tools/semgrep/rules/services-ask-through-the-shell.rs
     pattern-regex: \.commit\(\)
 
+  # What a service does again and again is found late when it fails, and done by one copy.
+  - id: services-go-round-through-the-shell
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      This does a thing again and again in a loop of its own, and nobody is told when it stops. Say its name, how often
+      and by when as a `service_shell::Round`, and `run` it.
+    paths:
+      include:
+        - /platforms/foundation-platform/services/foundation-api/src/**/*.rs
+        - /platforms/foundation-platform/services/foundation-listing-api/src/**/*.rs
+        - /platforms/foundation-platform/services/foundation-member-api/src/**/*.rs
+        - /tools/semgrep/rules/services-ask-through-the-shell.rs
+    pattern-regex: \btime::interval\(
+
   # Whom a member's notifications go to, what they say and when they are told again are one table.
   - id: members-are-told-in-one-place
     languages: [regex]

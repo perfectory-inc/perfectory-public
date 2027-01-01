@@ -4,14 +4,14 @@
 //! Whom the roster did not hold when they came in has none until it does: every day it is asked again of them by the
 //! name their identity verification gave ([`RosterWatch`]).
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use anyhow::anyhow;
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
 use catalog_domain::real_estate_broker::{BrokerMatch, BrokerVerifyQuery};
 use serde::Serialize;
 use serde_json::json;
-use service_shell::commit;
+use service_shell::{commit, Round};
 use sqlx::PgPool;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -20,7 +20,7 @@ use super::{
     store::{self, By, Change},
     Role,
 };
-use crate::{claim::office::role_of, daily::every_day, identity, vault::Vault};
+use crate::{claim::office::role_of, identity, vault::Vault};
 
 /// The row the roster holds now of the person the row `v.roster_person_id` proved, at the same office.
 ///
@@ -75,6 +75,13 @@ pub(super) async fn at_office(
     Ok(found.filter(|found| found.sigungu_code.as_deref() == sigungu_code))
 }
 
+/// The look of [`RosterWatch`].
+const ASKS: Round = Round {
+    name: "member.roster",
+    every: Duration::from_hours(24),
+    late: Duration::from_hours(25),
+};
+
 /// Asks the roster again, every day, of the people of offices it did not hold.
 pub struct RosterWatch {
     /// The member store.
@@ -88,14 +95,11 @@ pub struct RosterWatch {
 impl RosterWatch {
     /// Looks every day for as long as the service runs.
     pub async fn run(self) {
-        every_day(
-            "the roster asked of an office's people it did not hold",
-            || async {
-                let (asked, listed) = self.look().await?;
-                Ok(json!({ "asked": asked, "listed": listed }))
-            },
-        )
-        .await;
+        let look = || async {
+            let (asked, listed) = self.look().await?;
+            Ok(Some(json!({ "asked": asked, "listed": listed })))
+        };
+        ASKS.run(self.pool.clone(), look).await;
     }
 
     /// Asks of each person of an office whom no row of the roster proved: how many were asked of, and how many it holds
