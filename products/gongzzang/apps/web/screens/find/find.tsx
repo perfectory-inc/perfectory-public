@@ -36,7 +36,8 @@ const LIST_ROOM = 112;
 /** 찾기: 지도, 지도에 보이는 것의 목록, 그리고 주소가 연 판. */
 export function Find(): React.ReactElement {
   const { layer, spot } = useFind();
-  const top = usePanelStack().stack.entries.at(-1);
+  const { stack, truncate } = usePanelStack();
+  const top = stack.entries.at(-1);
   const half = useLeavesMap(top);
   const [listed, setListed] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -57,7 +58,12 @@ export function Find(): React.ReactElement {
       {!phone && !listed && !top && <Pill onOpen={() => setListed(true)} />}
     </MapArea>
   );
-  const list = <List {...(!phone && { onClose: () => setListed(false) })} onFailed={setFailed} />;
+  // 첫째 판을 닫으면 그 옆에 열린 판도 함께 닫혀요.
+  const onClose = () => {
+    setListed(false);
+    truncate(0);
+  };
+  const list = <List {...(!phone && { onClose })} onFailed={setFailed} />;
   if (!phone) {
     return (
       <Board ground={ground} behind={behind} opened={top && <Opened entry={top} />}>
