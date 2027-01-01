@@ -211,6 +211,22 @@ test("관리자가 직원을 들이고, 권한을 바꾸고, 새 비밀번호의
     expect(await relayed()).toBe(200);
   });
 
+  await test.step("한 사람의 비밀번호는 한 번에 스무 번만 본다 — 본인이 들어오던 브라우저는 그대로 들어온다", async () => {
+    const wrong = () =>
+      login(request, "session.v2.SessionService/CreateSession", {
+        checks: { user: { loginName: colleague.email }, password: { password: `Staff-${randomBytes(10).toString("hex")}!` } },
+      });
+    const answers = await Promise.all(Array.from({ length: 30 }, async () => (await (await wrong()).json()).code));
+    const counted = (code: string) => answers.filter((answer) => answer === code).length;
+    expect([counted("invalid_argument"), counted("failed_precondition")], answers.join()).toEqual([20, 10]);
+    expect(await tokenOf(request, colleague.email, first)).toBeNull();
+    // The login server forgets who was in by this browser, not which one it is.
+    await tab.context().clearCookies({ name: "sessions" });
+    await tab.goto(`${consoleUrl}/auth/login`);
+    await enterConsole(tab, colleague.email, first);
+    expect(await relayed()).toBe(200);
+  });
+
   await test.step("비밀번호를 잊으면 링크로 새로 정한다", async () => {
     const setAt = async () => {
       const told = await ask(theirs, "GET", "staff/password");

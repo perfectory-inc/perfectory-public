@@ -1027,19 +1027,19 @@ async fn wrong_passwords_are_counted_by_every_copy_together() -> TestResult {
         ];
         let (name, another) = ([7; 32], [8; 32]);
         for copy in copies.iter().cycle().take(20) {
-            assert_eq!(copy.tried(&name).await?, Ok(()));
+            assert_eq!(copy.tried(&name, 10).await?, Ok(()));
             copy.not_wrong(&name).await?;
         }
         for copy in copies.iter().cycle().take(10) {
-            assert_eq!(copy.tried(&name).await?, Ok(()));
+            assert_eq!(copy.tried(&name, 10).await?, Ok(()));
         }
         for copy in &copies {
             assert_eq!(
-                copy.tried(&name).await?,
+                copy.tried(&name, 10).await?,
                 Err(Turned::Resting),
                 "it rests at both"
             );
-            assert_eq!(copy.tried(&another).await?, Ok(()));
+            assert_eq!(copy.tried(&another, 10).await?, Ok(()));
         }
         Ok(())
     })

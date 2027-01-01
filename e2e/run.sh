@@ -393,6 +393,21 @@ compose stop --timeout 30 zitadel; soon unwell
 compose restart --timeout 30 login; soon unwell
 compose start zitadel; soon well
 
+echo "== a password the member service does not hear of is not looked at"
+# The code of Zitadel's refusal of the staff owner's own, or that it was right.
+typed() {
+  jq -cn '{checks: {user: {loginName: env.STAFF_LOGIN}, password: {password: env.PASSWORD}}}' |
+    at "$ISSUER_HOST" /zitadel.session.v2.SessionService/CreateSession --no-fail --header "Authorization: Bearer $LOGIN_TOKEN" --json @- | jq -r 'if .sessionToken then "right" else .code end'
+}
+right() { local code; code="$(typed)"; [[ "$code" == right ]]; }
+soon right
+compose pause member-api
+SECONDS=0; refused="$(typed)"; echo "$refused after $SECONDS s"
+# Answered by no copy in time, or by the forwarder that no copy answered.
+[[ "$refused" =~ ^(unknown|failed_precondition)$ ]]
+((SECONDS <= 5))
+compose unpause member-api; soon right
+
 # asset <key> <the words its counts follow in its log> [flags...]: a daily asset as Dagster runs it, and those counts.
 asset() {
   once asset --select "key:\"$1\"" "${@:3}" >"$RUN/asset.log" 2>&1 || { cat "$RUN/asset.log" >&2; return 1; }
@@ -524,7 +539,7 @@ none "still there when every period is over" "$left"
 found="$(files)"
 none "files of theirs" "$(grep -E "$gone|$waits|$photo" <<<"$found" || true)"
 # Nor does a row of any store or a service's log say in plain words who they were or what they wrote.
-words='길동|길순|010-?0000-?000|old[.](member|unconfirmed)@|synthetic-ci|끊긴 사이|끊긴 동안|흐름 시험 매물|합성 (물음|욕설|덧붙임|정문|대답|되물음|주고받기|답장|상호|해제)'
+words='(Staff|E2e)-[0-9a-f]{20,}!|길동|길순|010-?0000-?000|old[.](member|unconfirmed)@|synthetic-ci|끊긴 사이|끊긴 동안|흐름 시험 매물|합성 (물음|욕설|덧붙임|정문|대답|되물음|주고받기|답장|상호|해제)'
 for database in foundation "$GONGZZANG_DB" zitadel; do
   told="$(old_members -d "$database" --set words="$words" <<'SQL'
 SELECT format('SELECT %L, count(*) FROM %s told WHERE told::text ~ %L HAVING count(*) > 0', oid::regclass, oid::regclass, :'words')
@@ -534,6 +549,9 @@ SQL
   none "$database says it in" "$told"
 done
 compose logs --no-color >"$RUN/services.log"
+echo "what hearing of the login server's pages takes, in ms:"
+sed -n '/hosted-sign-in/s/.*"ms":\([0-9]*\).*/\1/p' "$RUN/services.log" |
+  jq -sc 'sort | {calls: length, half: .[length / 2 | floor], most: .[length * 0.95 | floor]}'
 none "logged" "$(grep -aE "$words" "$RUN/services.log" | cut -c1-300 || true)"
 
 echo "== the lanes"

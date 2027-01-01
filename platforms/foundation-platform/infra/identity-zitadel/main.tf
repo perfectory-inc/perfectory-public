@@ -465,6 +465,7 @@ resource "zitadel_hosted_login_translation" "staff" {
   language = "en"
   translations = jsonencode({
     password = {
+      errors = { failedToAuthenticateNoLimit = "Could not sign in. After several wrong tries, try again in a minute or set a new password. 여러 번 틀렸으면 1분 뒤에 다시 하거나 비밀번호를 새로 정하세요." }
       verify = { info = { passwordResetSent = "Please check your email. If no mail comes, ask an administrator for a link. 메일이 오지 않으면 관리자에게 링크를 받으세요." } }
       set    = { codeSent = "A new code has been sent to your email address. If no mail comes, ask an administrator for a link. 메일이 오지 않으면 관리자에게 링크를 받으세요." }
     }
@@ -1195,6 +1196,19 @@ resource "zitadel_action_target" "hosted_sign_in" {
   timeout            = "${var.hosted_sign_in.within_seconds}s"
   interrupt_on_error = true
   payload_type       = "PAYLOAD_TYPE_JSON"
+}
+
+# Asked before a password or a code is looked at, and told when it was right and when a sign-in is whole.
+resource "zitadel_action_execution_request" "hosted_sign_in" {
+  for_each   = toset(["CreateSession", "SetSession"])
+  method     = "/zitadel.session.v2.SessionService/${each.value}"
+  target_ids = [zitadel_action_target.hosted_sign_in.id]
+}
+
+resource "zitadel_action_execution_response" "hosted_sign_in" {
+  for_each   = toset(["session.v2.SessionService/CreateSession", "session.v2.SessionService/SetSession", "oidc.v2.OIDCService/CreateCallback"])
+  method     = "/zitadel.${each.value}"
+  target_ids = [zitadel_action_target.hosted_sign_in.id]
 }
 
 # Synthetic members (contract identity.synthetic_members): human users of the members' organization, made here alone,
