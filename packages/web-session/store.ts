@@ -30,7 +30,6 @@ export interface Held extends Tokens {
 export interface Row {
   readonly id: string;
   readonly person: string;
-  readonly signedInAt: Date;
   readonly endsAt: Date;
   readonly held: Held;
 }
@@ -59,7 +58,7 @@ const PENDING_SECONDS = 600;
 /** Longer than any browser's own name for itself. */
 const BROWSER_CHARACTERS = 400;
 
-const COLUMNS = `id, person, signed_in_at AS "signedInAt", expires_at AS "endsAt", held`;
+const COLUMNS = `id, person, expires_at AS "endsAt", held`;
 
 export const hashOf = (value: string): string => createHash("sha256").update(value).digest("hex");
 
