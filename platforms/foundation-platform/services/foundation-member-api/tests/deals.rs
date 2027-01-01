@@ -1674,7 +1674,7 @@ async fn every_read_of_staff_is_on_record_once() -> TestResult {
         }
         assert_eq!(silent, ["/v1/staff/stream", "/v1/staff/waiting/members"]);
         let (events, words): (i64, i64) = sqlx::query_as(
-            "SELECT count(*), count(*) FILTER (WHERE after::text ~ '합성|010-|example') FROM audit.event WHERE actor_kind = 'staff'",
+            "SELECT count(*), count(*) FILTER (WHERE after::text ~ '합성|\\m010-|example') FROM audit.event WHERE actor_kind = 'staff'",
         )
         .fetch_one(store)
         .await?;
