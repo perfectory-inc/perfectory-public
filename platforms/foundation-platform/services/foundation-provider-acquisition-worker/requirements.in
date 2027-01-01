@@ -5,4 +5,4 @@ requests==2.34.2
 # scrapling 0.4 pins the patchright whose browser Dockerfile.raon-batch checks by its sha256.
 scrapling[fetchers]==0.4.11
 # With browserforge 2, scrapling 0.4 sends a random system's User-Agent (Windows, Firefox) instead of its own browser's.
-browserforge==1.2.4
+browserforge==2.1.1

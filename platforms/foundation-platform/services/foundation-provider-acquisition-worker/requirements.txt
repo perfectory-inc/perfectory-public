@@ -7,12 +7,10 @@ anyio==4.16.0 \
 apify-fingerprint-datapoints==0.17.0 \
     --hash=sha256:03edaeb3e2d106367456fe48d6e818675d9dc868385f8887a552bf4df055d7c7 \
     --hash=sha256:9404ac1956c133ef2a2bff3ad700d0fe606a3ada3c06b13cb98bb4dd1dbc691b
-    # via
-    #   browserforge
-    #   scrapling
-browserforge==1.2.4 \
-    --hash=sha256:05686473793769856ebd3528c69071f5be0e511260993e8b2ba839863711a0c4 \
-    --hash=sha256:fb1c14e62ac09de221dcfc73074200269f697596c642cb200ceaab1127a17542
+    # via scrapling
+browserforge==2.1.1 \
+    --hash=sha256:a13e46ee87021c79d6488f065c5b66370b4b2a5cd83fa520e45f4b783cc7d2c3 \
+    --hash=sha256:e79e3c0a8fa14a934944dc0f815cf880411761a325f0b73e42de35cf59425f2b
     # via
     #   -r requirements.in
     #   scrapling
@@ -301,9 +299,7 @@ charset-normalizer==3.5.3 \
 click==8.5.1 \
     --hash=sha256:8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37 \
     --hash=sha256:9bbfada76703fd1d784b83eea012e3e8c6a001a876543ef104fa56aaaeb072b4
-    # via
-    #   browserforge
-    #   scrapling
+    # via scrapling
 cssselect==1.6.0 \
     --hash=sha256:6df6eab9b264c0f2092a6e386b33610e1684a25e27925ecebe25e3d97cbf3525 \
     --hash=sha256:8c83a7139e97b93aa5ebdc0f46e785f7056a08a8bf201e597a6a2629d7eb11db
