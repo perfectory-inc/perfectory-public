@@ -116,9 +116,10 @@ LAKEKEEPER_PROD = "platforms/foundation-platform/config/lakekeeper-prod.contract
 SECTION_FOLDERS = f"{DATASETS}/parcel"
 SECTION_YAML = "dataset.yaml"
 SECTION_TITLE = re.compile(r"^title: (.+)$", re.M)
-SECTION_FILE = re.compile(r"^file: (slow|daily)$", re.M)
+SECTION_FILE = re.compile(r"^file: (slow|daily|unit|unit_price)$", re.M)
 SECTION_TABLE = re.compile(r"^\s+table: ((?:silver|gold)\.\w+)$", re.M)
-SECTION_SURFACES = {"slow": "parcel-document", "daily": "parcel-daily-document"}
+SECTION_SURFACES = {"slow": "parcel-document", "daily": "parcel-daily-document", "unit": "parcel-units",
+                    "unit_price": "parcel-unit-prices"}
 SILVER_REFRESH = "run-silver-refresh"
 FAMILY_LANE = "hub-lane-family"
 

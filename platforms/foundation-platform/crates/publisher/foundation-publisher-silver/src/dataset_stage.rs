@@ -22,7 +22,7 @@ use serde_json::Value;
 
 use self::section::wholly_ordered;
 pub(crate) use self::section::ROWS_A_GROUP;
-pub use self::section::{DocumentFile, Section, SectionRows};
+pub use self::section::{no_rows, DocumentFile, Section, SectionRows};
 use crate::{
     dataset_columns::{Column, Held, Tables, ODD},
     dataset_folders::tables,
