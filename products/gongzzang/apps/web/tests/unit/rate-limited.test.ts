@@ -1,12 +1,11 @@
 // @vitest-environment node
 
 import { NextRequest } from "next/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { signedInAs } from "../web-session";
 
-const query = vi.fn(async (_sql: string, _values: unknown[]) => ({
-  rows: [{ weighted: Number.POSITIVE_INFINITY }],
-}));
-vi.mock("@/lib/session/db", () => ({ getDb: () => ({ query }) }));
+const checkRate = vi.hoisted(() => vi.fn(() => false));
+vi.mock("@/lib/ratelimit", () => ({ checkRate }));
 vi.mock("@perfectory/web-session", async (original) =>
   (await import("../web-session")).mocked(original),
 );
@@ -20,7 +19,10 @@ function ask(path: string, method: string, headers: Record<string, string>) {
   return proxy(new NextRequest(`${SITE}${path}`, { method, headers }));
 }
 
-afterEach(() => query.mockClear());
+beforeEach(() => {
+  checkRate.mockClear();
+  signedInAs(null);
+});
 
 describe("too many requests from one address", () => {
   it("sends a person's form to the page that says so, with the page they posted from to try again", async () => {
@@ -69,14 +71,13 @@ describe("too many requests from one address", () => {
     });
   });
 
-  // robots.txt is what the container's health check reads: a database that stops must not stop the web.
   it.each(["/busy?to=%2Flogin", "/robots.txt", "/fonts/pretendardvariable-dynamic-subset.css"])(
     "does not count %s",
     async (path) => {
       const res = await ask(path, "GET", TAB);
 
       expect(res.status).toBe(200);
-      expect(query).not.toHaveBeenCalled();
+      expect(checkRate).not.toHaveBeenCalled();
     },
   );
 });
@@ -102,12 +103,12 @@ describe("how many a minute", () => {
     ["/none-of-ours", 1200, "page"],
     ["/busy/none-of-ours", 1200, "page"],
   ])("%s: %i from one address, counted as %s", async (path, limit, as) => {
-    const counted = async (weighted: number) => {
-      query.mockResolvedValueOnce({ rows: [{ weighted }] });
+    const asked = async (within: boolean) => {
+      checkRate.mockReturnValueOnce(within);
       return (await ask(path, "GET", { "x-forwarded-for": "forged, 192.0.2.7" })).status;
     };
-    expect(await counted(limit)).not.toBe(429);
-    expect(await counted(limit + 0.1)).toBe(429);
-    expect(query.mock.lastCall).toEqual([expect.any(String), [`web:${as}:192.0.2.7`, 60]]);
+    expect(await asked(true)).not.toBe(429);
+    expect(await asked(false)).toBe(429);
+    expect(checkRate).toHaveBeenLastCalledWith(`${as}:192.0.2.7`, limit, expect.any(Headers));
   });
 });

@@ -422,9 +422,9 @@ jobs:
         run: pnpm run typecheck
       - name: Unit tests
         run: pnpm run test
-      # Twice: each deployment applies the same files to the tables that are there.
+      # Twice: each deployment applies the same file to the tables that are there.
       - name: The web's tables
-        run: for _ in 1 2; do psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f ../../packages/web-session/session.sql -f apps/web/db/limits.sql; done
+        run: for _ in 1 2; do psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f ../../packages/web-session/session.sql; done
       - name: Database-backed integration tests
         run: pnpm --filter=@gongzzang/web run test:integration
       - name: Build

@@ -251,13 +251,12 @@ resource "aws_ecs_service" "gongzzang" {
 # platform's migrate task, infra/aws-base foundation-database.tf):
 #   bootstrap   the master, on `postgres`: the logins, their passwords and the database (gongzzang-bootstrap.sql).
 #   open        the master, on the database: the migrator's CREATE on the schema its tables fill.
-#   tables      the migrator: the web's tables (packages/web-session/session.sql, products/gongzzang/apps/web/db/limits.sql)
-#               and the web's rights on them.
+#   tables      the migrator: the web's tables (packages/web-session/session.sql) and the web's rights on them.
 locals {
   gongzzang_steps = [
     { name = "bootstrap", user = local.database.master_username, database = "postgres", sql = "${local.role_password_sql}${file("${path.module}/gongzzang-bootstrap.sql")}" },
     { name = "open", user = local.database.master_username, database = local.gongzzang_database.name, sql = "GRANT USAGE, CREATE ON SCHEMA public TO ${local.gongzzang_database.logins.migrator};" },
-    { name = "tables", user = local.gongzzang_database.logins.migrator, database = local.gongzzang_database.name, sql = "${file("${path.module}/../../../../packages/web-session/session.sql")}${file("${path.module}/../../../../products/gongzzang/apps/web/db/limits.sql")}${file("${path.module}/gongzzang-grants-aws.sql")}" },
+    { name = "tables", user = local.gongzzang_database.logins.migrator, database = local.gongzzang_database.name, sql = "${file("${path.module}/../../../../packages/web-session/session.sql")}${file("${path.module}/gongzzang-grants-aws.sql")}" },
   ]
   gongzzang_logins = { for login, name in local.gongzzang_database.logins : "${upper(login)}_PASSWORD" => login }
 }

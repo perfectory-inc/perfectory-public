@@ -2,6 +2,7 @@
 
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { COOKIE, web } from "../web-session";
 
 vi.mock("@/lib/ratelimit", () => ({
   checkRate: vi.fn(),
@@ -22,7 +23,8 @@ const checkRateMock = vi.mocked(checkRate);
 describe("proxy public map access", () => {
   beforeEach(() => {
     checkRateMock.mockReset();
-    checkRateMock.mockResolvedValue({ allowed: true, remaining: 99 });
+    checkRateMock.mockReturnValue(true);
+    web.read.mockResolvedValue(null);
   });
 
   it("opens the browsing pages without sid, each counted against its public rate", async () => {
@@ -48,7 +50,7 @@ describe("proxy public map access", () => {
   });
 
   it("refuses a browsing page past its public rate", async () => {
-    checkRateMock.mockResolvedValue({ allowed: false, remaining: 0 });
+    checkRateMock.mockReturnValue(false);
 
     const res = await proxy(new NextRequest("http://localhost:3000/listings"));
 
@@ -61,6 +63,24 @@ describe("proxy public map access", () => {
 
       expect(res.status, path).toBe(307);
       expect(new URL(res.headers.get("location") ?? "").pathname, path).toBe("/login");
+    }
+  });
+
+  it("opens every page, and signs nobody out, while it cannot be read whose session it is", async () => {
+    web.read.mockRejectedValue(new Error("connect ECONNREFUSED"));
+    for (const path of [
+      "/listings",
+      "/listings?p=parcel:9999900000100120003.summary",
+      "/complexes",
+      "/me",
+      "/me/listings",
+      "/consents",
+    ]) {
+      const req = new NextRequest(`http://localhost:3000${path}`, { headers: { cookie: COOKIE } });
+      const res = await proxy(req);
+
+      expect([path, res.status]).toEqual([path, 200]);
+      expect(res.headers.get("set-cookie"), path).toBeNull();
     }
   });
 

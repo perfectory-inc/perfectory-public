@@ -128,7 +128,7 @@ for _ in 1 2; do
   sql "$DB_ADMIN" foundation <"$platform/infra/compose/finalize-foundation.sql"
 
   sql "$DB_ADMIN" "$GONGZZANG_DB" <<<'GRANT USAGE, CREATE ON SCHEMA public TO gongzzang_migrator;'
-  cat "$root/packages/web-session/session.sql" "$root/products/gongzzang/apps/web/db/limits.sql" "$aws/gongzzang-grants-aws.sql" | sql gongzzang_migrator "$GONGZZANG_DB"
+  cat "$root/packages/web-session/session.sql" "$aws/gongzzang-grants-aws.sql" | sql gongzzang_migrator "$GONGZZANG_DB"
 done
 sql "$DB_ADMIN" foundation <"$here/roles.sql"
 

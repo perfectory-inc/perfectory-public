@@ -74,7 +74,7 @@ export type Opened =
   | { readonly state: "signed-out" }
   /** The account holds no role any more; the session stays. */
   | { readonly state: "no-role" }
-  /** The issuer could not say; the session stays and the request may be tried again. */
+  /** The issuer or the database could not say; the session stays and the request may be tried again. */
   | { readonly state: "unavailable" };
 
 export const CSRF_HEADER = "x-csrf";
@@ -314,14 +314,13 @@ export function webSession(settings: Settings) {
   async function openSession(cookie: string | undefined, rejected?: string): Promise<Opened> {
     if (!cookie) return { state: "signed-out" };
     const id = hashOf(cookie);
-    const row = await store.get(id);
-    if (!row) return { state: "signed-out" };
-    const now = usable(row, rejected) ? opened(row) : await renewed(id, rejected);
-    if (!confirm) return now;
     try {
-      return await confirmed(id, now);
+      const row = await store.get(id);
+      if (!row) return { state: "signed-out" };
+      const now = usable(row, rejected) ? opened(row) : await renewed(id, rejected);
+      return confirm ? await confirmed(id, now) : now;
     } catch (error) {
-      console.error("[session] the issuer did not say what a token stands for:", said(error));
+      console.error("[session] nobody could say whose a session is:", said(error));
       return { state: "unavailable" };
     }
   }

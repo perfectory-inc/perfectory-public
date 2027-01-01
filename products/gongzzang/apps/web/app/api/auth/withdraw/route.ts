@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
   if (!fromOurSite(req)) return refused("auth/other-origin", "이 화면에서 할 수 없습니다.", 403);
   const cookie = req.cookies.get(members.cookieName)?.value;
   // 토큰을 지금 새로 받을 수 없으면 로그인이 끝난 게 아니라 접수하지 못한 거예요.
-  const member = await memberOf(cookie).catch(() => undefined);
+  const member = await memberOf(cookie);
   if (member === null) return refused("auth/no-session", "로그인이 필요합니다.", 401);
 
   const answer = member ? await askToLeave(member) : null;

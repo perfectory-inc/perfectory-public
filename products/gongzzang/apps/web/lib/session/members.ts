@@ -2,6 +2,7 @@
 
 import { type Opened, type Session, webSession } from "@perfectory/web-session";
 import { cookies } from "next/headers";
+import { cache } from "react";
 import { env } from "@/lib/env";
 import { siteOrigin } from "@/lib/site-origin";
 import { getDb } from "./db";
@@ -34,26 +35,28 @@ export interface Member {
   readonly session: Session;
 }
 
-/** 발급자가 답하지 못해 지금은 토큰을 새로 받을 수 없어요. 세션은 그대로라 다시 하면 돼요. */
+/** 부른 사람. 로그인하지 않았으면 null, 세션이나 로그인 서버가 답하지 못해 지금은 누구인지 모르면 undefined 예요. */
+export type Caller = Member | null | undefined;
+
+/** 누구인지 몰라 지금은 답할 수 없어요. 세션은 그대로라 다시 하면 돼요. */
 export class SessionUnavailable extends Error {}
 
-function memberIn(cookie: string, opened: Opened): Member | null {
+function memberIn(cookie: string, opened: Opened): Caller {
   if (opened.state === "open") return { cookie, session: opened.session };
-  if (opened.state === "signed-out") return null;
-  throw new SessionUnavailable(opened.state);
+  return opened.state === "signed-out" ? null : undefined;
 }
 
 /** 이 쿠키의 회원. 토큰은 쓸 수 있는 것으로 새로 받아 와요. */
-export async function memberOf(cookie: string | undefined): Promise<Member | null> {
+export async function memberOf(cookie: string | undefined): Promise<Caller> {
   return cookie ? memberIn(cookie, await members.open(cookie)) : null;
 }
 
 /** 서비스가 `member` 의 토큰을 거절했을 때: 새 토큰을 가진 같은 회원. */
-export async function renewed({ cookie, session }: Member): Promise<Member | null> {
+export async function renewed({ cookie, session }: Member): Promise<Caller> {
   return memberIn(cookie, await members.open(cookie, session.accessToken));
 }
 
-/** 지금 화면을 연 회원. server component 가 불러요. */
-export async function currentMember(): Promise<Member | null> {
-  return memberOf((await cookies()).get(members.cookieName)?.value);
-}
+/** 지금 화면을 연 사람. server component 가 부르고, 한 화면은 한 번만 읽어요. */
+export const currentMember = cache(async () =>
+  memberOf((await cookies()).get(members.cookieName)?.value),
+);
