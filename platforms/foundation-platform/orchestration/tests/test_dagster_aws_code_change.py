@@ -340,12 +340,16 @@ class ACodeChange(unittest.TestCase):
 
         before, built = run("changed")
         self.assertEqual((built, set(settled().values())), (codes, {before.run_id}))
+        self.assertEqual(list(module.finished(instance, [table], "another")), [table])
         with mock.patch.object(collect_lane, "asset_code_version", lambda *a, **k: "new-code"):
             probe, built = run("changed", {"base_code_version": "built-under", "diff": {"added": 0, "changed": 0, "removed": 0}})
             self.assertEqual(built, [sido])
             self.assertEqual(settled(), {**dict.fromkeys(codes, before.run_id), sido: probe.run_id})
+            self.assertEqual(module.finished(instance, [table], "another"), {}, "its 시도 are of two code versions")
             rest, built = run("changed")
             self.assertEqual((built, set(settled().values())), (codes, {rest.run_id}))
+            self.assertEqual(module.finished(instance, [table], "another"), {table: "built-under"},
+                             "new code that changed no row leaves the rows under the version that built them")
         with mock.patch.object(collect_lane, "asset_code_version", lambda *a, **k: "newer-code"):
             differs, built = run("changed", {"base_code_version": "built-under", "diff": {"added": 1, "changed": 0, "removed": 0}})
             self.assertEqual(built, [sido])

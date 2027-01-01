@@ -384,7 +384,10 @@ async fn a_discarded_run_shows_readers_nothing_of_it() -> anyhow::Result<()> {
 
     write(&lake, "refused", &set()).await?;
     let (committer, catalog) = lake.run(Some("refused")).await?;
-    discard(&catalog, |table| follow(&committer, table)).await?;
+    discard(&catalog, &Finished::new(), |table| {
+        follow(&committer, table)
+    })
+    .await?;
     for table in set() {
         assert_eq!(lake.served.head(table, "candidate-refused"), None);
     }
