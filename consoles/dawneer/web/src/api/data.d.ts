@@ -930,8 +930,8 @@ export interface components {
         /** @description An official source. */
         OfficialSource: {
             /**
-             * @description The day or the month whose state it tells, by the 시도 a parcel was first registered in (its `as_of_region`). One
-             *     it is not read for yet is not among them.
+             * @description The day or the month whose state it tells, by the 시도 a parcel was first registered in (its `as_of_region`); of
+             *     what is no parcel's, under `00`. One it is not read for yet is not among them.
              */
             as_of: {
                 [key: string]: string;
@@ -1156,7 +1156,10 @@ export interface components {
         ServedEdition: {
             /** @description Its name, which the header `Foundation-Parcel-Edition` of the answers read from it says too. */
             edition: string;
-            /** @description Where each section of its answers comes from, by the section's name. */
+            /**
+             * @description Where each section of its answers comes from, by the section's name; `place` is what a parcel's answer says above
+             *     its sections, its numbers and where it is.
+             */
             sections: {
                 [key: string]: components["schemas"]["SectionSources"];
             };

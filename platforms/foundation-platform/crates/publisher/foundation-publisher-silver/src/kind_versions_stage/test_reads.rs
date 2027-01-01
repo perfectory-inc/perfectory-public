@@ -33,15 +33,7 @@ pub fn read_for_test(
             }
         }
     }
-    let spooled = spool(
-        stage,
-        connection,
-        &Source::Local,
-        edition,
-        None,
-        suffix,
-        &dir,
-    )?;
+    let spooled = spool(stage, connection, &Source::Local, edition, suffix, &dir)?;
     ensure!(
         spooled.sidos.len() == 1,
         "a test's served parcels lie in one 시도, not {:?}",
@@ -105,15 +97,7 @@ pub fn partial_for_test(
 ) -> anyhow::Result<(BaseSpool, u64)> {
     let dir = tempfile::tempdir()?;
     new()?;
-    let spooled = spool(
-        stage,
-        connection,
-        &Source::Local,
-        edition,
-        None,
-        "",
-        dir.path(),
-    )?;
+    let spooled = spool(stage, connection, &Source::Local, edition, "", dir.path())?;
     base()?;
     let moved = moved.iter().map(|input| (*input).to_owned()).collect();
     let read = spool_base(
@@ -121,7 +105,6 @@ pub fn partial_for_test(
         connection,
         &Source::Local,
         edition,
-        None,
         dir.path(),
         &moved,
     )?;

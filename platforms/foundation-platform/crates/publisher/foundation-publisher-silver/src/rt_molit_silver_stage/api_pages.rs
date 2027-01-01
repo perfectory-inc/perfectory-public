@@ -6,9 +6,9 @@
 //! reader leaves (`rt_header_<i>`, `rt_cells_<i>`, `rt_records_<i>`, `rt_line_rejects_<i>`), its
 //! fields named by the bulk export's headers through the RTMS contract's `silver.fields`, so
 //! `names.sql`, `lots.sql` and the placement read both sources alike. The 시군구 cell is the full
-//! name the 법정동 code snapshot gives the item's 시군구 code, then its `umdNm`: `place_whole_names`
-//! resolves it as it resolves the export's. An item whose 시군구 code the snapshot
-//! does not hold, or whose full name `place_whole_names` does not hold, is rejected with that reason.
+//! name the 법정동 code snapshot gives the item's 시군구 code, then its `umdNm`: the placement's
+//! `address_codes` resolves it as it resolves the export's. An item whose 시군구 code the snapshot
+//! does not hold, or whose full name `address_codes` does not hold, is rejected with that reason.
 
 use std::{collections::BTreeMap, collections::BTreeSet, io::Read as _};
 
@@ -190,7 +190,8 @@ fn page_items(body: &str) -> Result<Vec<Value>, String> {
 /// The reasons a deal is rejected for an address the code list does not hold: its 시군구 code, or its
 /// 법정동 name under that 시군구 (the source's own slips, such as a dong under the wrong 시군구). A 리
 /// written with its hanja is no slip: the list names a 리 two places share that way, `가리(加)`, and
-/// `place_whole_name` reads MOLIT's `가리 (加)` as the same. Each is that deal's reject, never its export's: an API object has no
+/// the address key reads MOLIT's `가리 (加)` as the same name (`placement::ADDRESS_KEY_MACRO`; until
+/// 2026-12-10 it did not, and 3,736 deals were rejected). Each is that deal's reject, never its export's: an API object has no
 /// lines of its own to be broken, so they do not count toward `max_rejected_share`
 /// (one such deal quarantined whole months of 공장·창고 trades, W121g 2026-12-09).
 pub(super) const UNPLACED_REASONS: [&str; 2] =
@@ -296,11 +297,11 @@ fn items_of(
 }
 
 /// The full names the newest 법정동 snapshot (`code_names`) gives each 시군구 code (its first five
-/// digits), in one spacing (`place_whole_name`, which `load_reference` put on the stage).
+/// digits), as address keys (`placement::ADDRESS_KEY_MACRO`, which `load_reference` put on the stage).
 fn sigungu_names(connection: &duckdb::Connection) -> anyhow::Result<BTreeMap<String, String>> {
     let rows = connection
         .prepare(
-            "SELECT substr(region_cd, 1, 5), place_whole_name(full_name) FROM code_names \
+            "SELECT substr(region_cd, 1, 5), rt_address_key(full_name) FROM code_names \
              WHERE length(region_cd) = 10 AND substr(region_cd, 6) = '00000' AND substr(region_cd, 3, 3) <> '000'",
         )?
         .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
@@ -311,7 +312,7 @@ fn sigungu_names(connection: &duckdb::Connection) -> anyhow::Result<BTreeMap<Str
 /// Reads one API object into the export reader's tables and names its rows (`names.sql`).
 ///
 /// Or says why the object is refused whole. Runs after the 법정동 tables are on the stage
-/// (`load_reference`): it reads `code_names` and `place_whole_names`.
+/// (`load_reference`): it reads `code_names` and `address_codes`.
 ///
 /// # Errors
 /// Returns a `DuckDB` failure, or an object that cannot be read from disk.
@@ -398,11 +399,11 @@ pub(super) fn read_api_pages(
         .execute_batch(&format!(
             "CREATE OR REPLACE TEMP TABLE rt_header_{suffix} AS SELECT idx, value AS name FROM rt_cells_{suffix} WHERE record = 1;
              INSERT INTO rt_line_rejects_{suffix}
-               SELECT c.record, 'legal_dong_name_not_found: ' || place_whole_name(c.value)
+               SELECT c.record, 'legal_dong_name_not_found: ' || rt_address_key(c.value)
                FROM rt_cells_{suffix} c JOIN rt_header_{suffix} h ON h.idx = c.idx AND h.name = '{ADDRESS}'
                WHERE c.record > 1
                  AND c.record NOT IN (SELECT record FROM rt_line_rejects_{suffix})
-                 AND place_whole_name(c.value) NOT IN (SELECT name FROM place_whole_names);"
+                 AND rt_address_key(c.value) NOT IN (SELECT _address FROM address_codes WHERE _address IS NOT NULL);"
         ))
         .with_context(|| format!("DuckDB failed to read the pages of {}", object.object_key))?;
     connection

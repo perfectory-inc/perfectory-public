@@ -7,8 +7,7 @@
 -- run's day, the one resolution every reader reads, SSOT item 1); place_dong_names(region_cd,
 -- full_name, status): every row of the newest snapshot of silver.legal_dong_code.
 -- Output: place_remap(old_code, current_code), place_ambiguous(code), place_forms(code10, form10, rank),
--- place_sido_prefixes(prefix, sido), place_dongs(sido, place, code), place_regions(sido, sigungu, code),
--- place_whole_names(name, code, current_code).
+-- place_sido_prefixes(prefix, sido), place_dongs(sido, place, code), place_regions(sido, sigungu, code).
 
 -- code_crosswalk: each code resolved to its current code by the one resolution; a split or a cycle
 -- is ambiguous. A code recorded as changing to itself is no change.
@@ -60,30 +59,6 @@ WHERE left(old_code, 10) <> left(new_code, 10);
 CREATE OR REPLACE TEMP TABLE place_names AS
 SELECT region_cd AS code, place_words(place_hanja_first(full_name)) AS words, status FROM place_dong_names
 WHERE length(coalesce(region_cd, '')) = 10;
-
--- A whole name in one spacing, for a source whose address is a 법정동's whole name and no more (MOLIT's deals): a
--- full-width parenthesis is '(' or ')', no whitespace stands before or inside one, and every other run is one space. The list
--- writes a 리 two places share with its 한자, '가리(加)', where the source writes '가리 (加)'.
-CREATE OR REPLACE MACRO place_whole_name(t) AS
-  trim(regexp_replace(regexp_replace(regexp_replace(replace(replace(coalesce(t, ''), '（', '('), '）', ')'),
-    '[\s\pZ]*\([\s\pZ]*', '(', 'g'), '[\s\pZ]+\)', ')', 'g'), '[\s\pZ]+', ' ', 'g'));
-
--- The code a whole name has in the snapshot, which a source's lots are numbered under, and the one it is carried to (NULL for
--- a split). A name in force wins over an abolished one, and a name two codes of one standing share is left out. No lot
--- is of a 시도 or 시군구, nor of a 읍·면 that holds 리.
-CREATE OR REPLACE TEMP TABLE place_whole_names AS
-WITH named AS (
-  SELECT DISTINCT place_whole_name(full_name) AS name, region_cd AS code, status IS NOT DISTINCT FROM '@exists@' AS in_force
-  FROM place_dong_names WHERE regexp_full_match(region_cd, '[0-9]{10}')
-), held AS (
-  SELECT name, code FROM named
-  WHERE right(code, 5) <> '00000'
-    AND (right(code, 2) <> '00' OR left(code, 8) NOT IN (SELECT left(code, 8) FROM named WHERE right(code, 2) <> '00'))
-  QUALIFY in_force = bool_or(in_force) OVER (PARTITION BY name)
-)
-SELECT name, h.code, CASE WHEN h.code NOT IN (SELECT code FROM place_ambiguous) THEN coalesce(r.current_code, h.code) END AS current_code
-FROM (SELECT name, min(code) AS code FROM held GROUP BY name HAVING count(DISTINCT code) = 1) h
-LEFT JOIN place_remap r ON r.old_code = h.code;
 
 -- sido_prefixes: {address word prefix: current 시도}, from every row of the newest snapshot and the
 -- 시도 pairs in force.

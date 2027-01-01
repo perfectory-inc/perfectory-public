@@ -1,3 +1,0 @@
-court_office_code,case_no,property_seq,schedule_seq,schedule_date,schedule_time_raw,schedule_kind_code,schedule_place,result_code,minimum_bid_price_krw
-B000001,20990130000001,1,2,2099-06-25,schedules.schedule_time_raw,schedules.schedule_kind_code,schedules.schedule_place,no such code,0
-B000001,20990130000001,1,1,2099-06-29,schedules.schedule_time_raw,schedules.schedule_kind_code,schedules.schedule_place,schedules.result_code,184

@@ -1,4 +1,0 @@
-court_office_code,case_no,round_seq,tenant_seq,tenant_name,object_seq,usage_raw,deposit_raw,monthly_rent_raw,move_in_raw,fixed_date_raw,leased_part_raw
-B000001,20990130000001,1,1,an earlier round,220,tenants.usage_raw,tenants.deposit_raw,tenants.monthly_rent_raw,tenants.move_in_raw,tenants.fixed_date_raw,tenants.leased_part_raw
-B000001,20990130000001,2,2,,,tenants.usage_raw,tenants.deposit_raw,tenants.monthly_rent_raw,tenants.move_in_raw,tenants.fixed_date_raw,tenants.leased_part_raw
-B000001,20990130000001,2,1,홍○○ 990909-9,233,tenants.usage_raw,tenants.deposit_raw,tenants.monthly_rent_raw,tenants.move_in_raw,tenants.fixed_date_raw,tenants.leased_part_raw

@@ -137,6 +137,10 @@ async fn a_moved_version_is_reported_and_not_an_error() -> TestResult {
         "<Error><Code>NoSuchKey</Code><Message>The specified key does not exist.</Message></Error>";
     let (result, _) = conditional_put(reply(404, "", gone)).await?;
     assert_eq!(result?, ConditionalWrite::VersionChanged);
+    // Of two writers at one moment S3 refuses one before either has landed.
+    let at_once = "<Error><Code>ConditionalRequestConflict</Code><Message>The conditional request cannot succeed due to a conflicting operation against this resource.</Message></Error>";
+    let (result, _) = conditional_put(reply(409, "", at_once)).await?;
+    assert_eq!(result?, ConditionalWrite::VersionChanged);
     // Any other failure stays an error, never a silent "moved".
     let denied = "<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>";
     let (result, _) = conditional_put(reply(403, "", denied)).await?;

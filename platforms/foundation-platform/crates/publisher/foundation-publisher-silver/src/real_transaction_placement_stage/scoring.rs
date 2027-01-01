@@ -306,7 +306,7 @@ WITH members AS (
   UNION SELECT mgmt_key, sub_pnu, sub_lot FROM sub_parcels WHERE sub_pnu IS NOT NULL
 )
 SELECT DISTINCT list_sort(list(DISTINCT m.lot)) AS lots
-FROM members m LEFT JOIN place_remap x ON x.old_code = substr(m.pnu, 1, 10) GROUP BY m.mgmt_key
+FROM members m LEFT JOIN crosswalk x ON x.old_code = substr(m.pnu, 1, 10) GROUP BY m.mgmt_key
 HAVING count(DISTINCT m.lot) >= 2
    AND count(DISTINCT coalesce(x.current_code, substr(m.pnu, 1, 10)) || substr(m.pnu, 11, 1)) = 1;
 ";
@@ -365,7 +365,7 @@ bare AS (
 said AS (
   SELECT r.*, coalesce(x.current_code, substr(r.pnu, 1, 10)) AS dong
   FROM (SELECT * FROM hist UNION ALL BY NAME SELECT * FROM bare) r
-  LEFT JOIN place_remap x ON x.old_code = substr(r.pnu, 1, 10)
+  LEFT JOIN crosswalk x ON x.old_code = substr(r.pnu, 1, 10)
 ),
 -- One row a day: a history issued again under a new code says each day twice.
 states AS (
@@ -396,7 +396,7 @@ SELECT v.* REPLACE (n.pnu AS pnu, n.dong AS dong, substr(n.pnu, 11, 1) AS mtn,
                     TRY_CAST(substr(n.pnu, 12, 4) AS INTEGER) AS bon)
 FROM score_versions v JOIN (
   SELECT p.place_id AS lot, coalesce(x.current_code, substr(p.pnu, 1, 10)) AS dong, min(p.pnu) AS pnu
-  FROM place_numbers p LEFT JOIN place_remap x ON x.old_code = substr(p.pnu, 1, 10)
+  FROM place_numbers p LEFT JOIN crosswalk x ON x.old_code = substr(p.pnu, 1, 10)
   GROUP BY 1, 2, substr(p.pnu, 11)
 ) n USING (lot)
 ANTI JOIN score_numbers s ON s.lot = n.lot AND s.dong = n.dong AND substr(s.pnu, 11) = substr(n.pnu, 11);
@@ -411,7 +411,7 @@ ANTI JOIN score_numbers s ON s.lot = n.lot AND s.dong = n.dong AND substr(s.pnu,
 /// `land_category`, `area_m2`, `zone_name_1`, `data_reference_date`), `ownership` (`pnu`,
 /// `ownership_changed_on`, `ownership_change_reason`, `data_reference_date`), `titles` (`pnu`, `approval_year`,
 /// `floor_area_m2`: the main buildings'), `sub_parcels`, each with the `lot` its rows are of (`registers.sql`),
-/// `place_numbers` and `place_remap`.
+/// `place_numbers` and `crosswalk`.
 #[must_use]
 pub fn candidates_sql(scoring: &Scoring) -> String {
     let causes = if scoring.ownership_causes.is_empty() {

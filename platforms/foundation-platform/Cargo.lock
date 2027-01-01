@@ -3225,6 +3225,7 @@ dependencies = [
  "collection-domain",
  "flate2",
  "foundation-outbox",
+ "foundation-serving-files",
  "foundation-shared-kernel",
  "foundation-workspace-hack",
  "iceberg",
@@ -3268,7 +3269,6 @@ dependencies = [
  "foundation-shared-kernel",
  "foundation-workspace-hack",
  "iceberg",
- "jsonschema",
  "lakehouse-application",
  "lakehouse-domain",
  "lakehouse-infrastructure",
@@ -3329,7 +3329,9 @@ dependencies = [
  "anyhow",
  "arrow-array 60.2.0",
  "arrow-schema 60.2.0",
+ "arrow-select 60.2.0",
  "bytes",
+ "chrono",
  "foundation-workspace-hack",
  "futures-util",
  "moka",
@@ -3337,6 +3339,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
  "tokio",
 ]
 

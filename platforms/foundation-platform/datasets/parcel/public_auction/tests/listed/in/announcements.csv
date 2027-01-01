@@ -1,3 +1,0 @@
-onbid_pbanc_no,pbct_no,cltr_opbd_dt,pbanc_mng_no,onbid_pbanc_nm,pbanc_kind_nm,pbanc_ymd,org_nm,rspb_sbr_nm
-700,71,2099-01-24 01:00:00+00,notice-700-earlier,an earlier call,announcements.pbanc_kind_nm,2100-07-10,announcements.org_nm,announcements.rspb_sbr_nm
-700,72,2099-01-24 06:00:00+00,notice-700,announcements.onbid_pbanc_nm,announcements.pbanc_kind_nm,2100-07-16,announcements.org_nm,announcements.rspb_sbr_nm

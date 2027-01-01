@@ -1,3 +1,0 @@
-{"place_id":"one","value":[{"reason":"구획정리 완료","moved_at":"2021"},{"reason":"지목변경","moved_at":"2020-01-05"},{"reason":"3번과 합병","moved_at":"2020-01-05"},{"reason":"분할되어 본번에 -1을 부함","moved_at":"1990-01-01"},{"reason":"등록전환","moved_at":null},{"reason":"축척변경 완료","moved_at":null}],"other_source":false}
-{"place_id":"two","value":[{"reason":"3번과 합병","moved_at":"2021-03-01"},{"reason":"3번과 합병","moved_at":"2021-03-01"}],"other_source":false}
-{"place_id":"renumbered","value":[{"reason":"행정구역변경","moved_at":"2026-07-01"},{"reason":"분할","moved_at":"2010-01-01"},{"reason":"신규등록","moved_at":"1980-01-01"}],"other_source":false}

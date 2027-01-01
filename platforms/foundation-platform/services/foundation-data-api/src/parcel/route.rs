@@ -4,7 +4,6 @@
 //! request reads one edition from its start to its end.
 
 use std::collections::BTreeSet;
-use std::future::Future;
 
 use anyhow::Context as _;
 use axum::{
@@ -13,18 +12,19 @@ use axum::{
     response::Response,
     Extension,
 };
-use foundation_serving_files::{read::Keys, shape::KEY};
+use foundation_serving_files::read::Keys;
+use foundation_serving_files::shape::{texts, Document, DOCUMENT, KEY};
 use foundation_shared_kernel::{pnu::is_pnu, PlaceId};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use utoipa::IntoParams;
 
-use super::{Around, Daily, Document, Parcel, Section, Standing};
+use super::{Around, Parcel, Place, Section, Standing};
 use crate::{
     refusal::Refusal,
     routes::{told, Named},
     serving::{
-        listed, texts, Reading, Serving, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, UNIT,
+        column, listed, Reading, Serving, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, UNIT,
         UNIT_PRICE,
     },
 };
@@ -179,17 +179,19 @@ async fn answer_of(
     };
     let found = rows_of(reading, key).await?;
     let document: Document<'_> = serde_json::from_str(&found.document)?;
+    let place = Place::of(&document)?;
     let there;
-    let (rows, document, ended) = match document.now_at {
-        None => (&found, document, None),
+    let (rows, document, place, ended) = match place.now_at {
+        None => (&found, document, place, None),
         Some(now_at) => {
             let key = key_of(reading, &Asked::Id(now_at.to_owned())).await?;
             there = rows_of(reading, key.context("no row for the parcel there now")?).await?;
-            let standing: Document<'_> = serde_json::from_str(&there.document)?;
-            (&there, standing, Some(document))
+            let document: Document<'_> = serde_json::from_str(&there.document)?;
+            let standing = Place::of(&document)?;
+            (&there, document, standing, Some(place))
         }
     };
-    let daily: Daily<'_> = rows
+    let daily: Document<'_> = rows
         .daily
         .as_deref()
         .map(serde_json::from_str)
@@ -197,19 +199,19 @@ async fn answer_of(
         .unwrap_or_default();
     let open = reading.open();
     let around = Around {
-        region: document
+        region: place
             .pnu
             .get(..DONG_DIGITS)
             .and_then(|code| open.region(code)),
-        complex: document
+        complex: place
             .lon
-            .zip(document.lat)
+            .zip(place.lat)
             .and_then(|(lon, lat)| open.complexes.around(lon, lat)),
         instead_of: ended.as_ref(),
     };
     let facts = reading.facts(&[PARCEL, PARCEL_DAILY])?;
-    let parcel: Parcel<'_> = document.answer(
-        &daily,
+    let parcel: Parcel<'_> = place.answer(
+        [&daily, &document],
         born_in(&rows.key),
         &facts,
         reading.closed(),
@@ -226,8 +228,8 @@ async fn units_of(
     let Some(key) = key_of(reading, asked).await? else {
         return Ok(None);
     };
-    let units = reading.json(UNIT, &key, "document");
-    section_apart(reading, &key, UNIT, units, named).await
+    let wanted = Keys::One(key.clone());
+    section_apart(reading, &key, UNIT, wanted, only, named).await
 }
 
 async fn prices_of(
@@ -243,35 +245,47 @@ async fn prices_of(
         || Keys::Under(key.clone()),
         |register_pk| Keys::One(format!("{key}{register_pk}")),
     );
-    let prices = async {
-        let rows = reading
-            .rows(UNIT_PRICE, vec![wanted], &["document"])
-            .await?;
-        listed(&rows, "document")
-    };
-    section_apart(reading, &key, UNIT_PRICE, prices, named).await
+    section_apart(reading, &key, UNIT_PRICE, wanted, listed, named).await
 }
 
-/// The one section that the files of `dataset` hold, of the parcel at `key`: its `value` is read beside the parcel's
-/// document. None for a parcel that ended.
+/// The text a section has in its one row.
+fn only(texts: &[&str]) -> anyhow::Result<Option<Box<RawValue>>> {
+    let text = texts.first().map(|text| (*text).to_owned());
+    Ok(text.map(RawValue::from_string).transpose()?)
+}
+
+/// The one section that the files of `dataset` hold, of the parcel at `key`: its value is what `value` makes of the texts
+/// it has in the rows `wanted`, which are read beside the parcel's document. None for a parcel that ended.
 async fn section_apart(
     reading: &Reading,
     key: &str,
     dataset: &str,
-    value: impl Future<Output = anyhow::Result<Option<Box<RawValue>>>>,
+    wanted: Keys,
+    value: fn(&[&str]) -> anyhow::Result<Option<Box<RawValue>>>,
     named: Named,
 ) -> anyhow::Result<Option<Response>> {
-    let (document, value) = tokio::try_join!(reading.text(PARCEL, key, "document"), value)?;
+    let (document, rows) = tokio::try_join!(
+        reading.text(PARCEL, key, DOCUMENT),
+        reading.rows(dataset, vec![wanted], &[DOCUMENT]),
+    )?;
     let document = document.context("no row for a parcel that has a name")?;
-    let document: Document<'_> = serde_json::from_str(&document)?;
-    if matches!(document.status, Standing::Ended) {
+    let place = Place::of(&serde_json::from_str(&document)?)?;
+    if matches!(place.status, Standing::Ended) {
         return Ok(None);
     }
     let facts = reading.facts(&[dataset])?;
     let (name, fact) = facts
         .first_key_value()
         .with_context(|| format!("the files of {dataset} name no section"))?;
-    let section = document.section(name, fact, born_in(key), value.as_deref(), reading.closed());
+    let (mut texts, mut other) = (Vec::new(), false);
+    for text in column(&rows, DOCUMENT)? {
+        let document: Document<'_> = serde_json::from_str(text)?;
+        other |= document.other_source.contains(name);
+        texts.extend(document.sections.get(name).copied().map(RawValue::get));
+    }
+    let value = value(&texts)?;
+    let said = value.as_deref().map(|value| (value, other));
+    let section = place.section(name, fact, born_in(key), said, reading.closed());
     Ok(Some(told(reading, named, section)))
 }
 
@@ -329,8 +343,8 @@ fn born_in(key: &str) -> &str {
 
 async fn rows_of(reading: &Reading, key: String) -> anyhow::Result<Rows> {
     let (document, daily) = tokio::try_join!(
-        reading.text(PARCEL, &key, "document"),
-        reading.text(PARCEL_DAILY, &key, "document"),
+        reading.text(PARCEL, &key, DOCUMENT),
+        reading.text(PARCEL_DAILY, &key, DOCUMENT),
     )?;
     let document = document.context("no row for a parcel that has a name")?;
     Ok(Rows {

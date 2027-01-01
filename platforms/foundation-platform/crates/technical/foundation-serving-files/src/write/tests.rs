@@ -1,0 +1,1177 @@
+//! The writer, against a bucket in memory.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+
+use anyhow::{ensure, Context as _};
+use arrow_array::{ArrayRef, BooleanArray, Int64Array, RecordBatch, StringArray};
+use chrono::{DateTime, TimeDelta, Utc};
+use parquet::arrow::ArrowWriter;
+use tempfile::{NamedTempFile, TempDir};
+
+use super::clear::Cleared;
+use super::{Cut, Held, Part, Writer, Written};
+use crate::read::{Files, Keys};
+use crate::shape::{
+    file_key, list_key, texts, Built, FileLine, Pointer, Section, DOCUMENT, EDITION_KEY, KEY, PLACE,
+};
+use crate::shelf::Shelf;
+use crate::synthetic::lands;
+
+mod clearing;
+
+const EDITION: &str = "202612-7";
+const LAND: &str = "land";
+const NUMBER: &str = "number";
+const ENERGY: &str = "energy";
+const OWNERSHIP: &str = "ownership";
+const REGISTRY: &str = "gold.registry";
+
+/// The two 시도 of these tests.
+const HERE: &str = "99";
+const THERE: &str = "98";
+
+/// What a lane says of a land: a section's text, unless it has it no more, and whether its other source says it.
+type Row = (String, Option<String>, bool);
+
+/// A lane of these tests: its bucket, and the files its SQL would leave.
+struct Lane {
+    shelf: Arc<Shelf>,
+    files: TempDir,
+}
+
+/// The lands of a town of the other 시도.
+fn lands_there(town: u32, count: usize) -> Vec<String> {
+    lands(town, count)
+        .into_iter()
+        .map(|land| land.replacen(HERE, THERE, 1))
+        .collect()
+}
+
+/// That `section` says `text` of each of the lands.
+fn say(lands: &[String], text: &str) -> Vec<Row> {
+    let row = |land: &String| {
+        let value = format!(r#"{{"says":"{text}","of":"{}"}}"#, &land[11..]);
+        (land.clone(), Some(value), false)
+    };
+    lands.iter().map(row).collect()
+}
+
+/// That it says nothing of them any more.
+fn say_nothing(lands: &[String]) -> Vec<Row> {
+    let row = |land: &String| (land.clone(), None, false);
+    lands.iter().map(row).collect()
+}
+
+/// What rows of the tables' version `snapshot` were built from.
+fn built(snapshot: i64) -> Built {
+    Built {
+        as_of: BTreeMap::from([("원천".to_owned(), format!("2026-{snapshot:02}"))]),
+        tables: BTreeMap::from([
+            (REGISTRY.to_owned(), 7),
+            ("silver.rows".to_owned(), snapshot),
+        ]),
+        version: "1".to_owned(),
+        closed_revision: snapshot % 3,
+        places: 0,
+    }
+}
+
+/// What the code says of the sections `names`.
+fn sections(names: &[&str]) -> BTreeMap<String, Section> {
+    let section = |name: &&str| {
+        let section = Section {
+            sources: vec!["원천".to_owned()],
+            other_sources: Vec::new(),
+            every_parcel: *name == OWNERSHIP,
+        };
+        ((*name).to_owned(), section)
+    };
+    names.iter().map(section).collect()
+}
+
+/// So many days from now on.
+fn later(days: i64) -> DateTime<Utc> {
+    Utc::now() + TimeDelta::days(days)
+}
+
+impl Lane {
+    fn new() -> anyhow::Result<Self> {
+        Ok(Self {
+            shelf: Arc::default(),
+            files: TempDir::new()?,
+        })
+    }
+
+    fn writer(&self, run: &str) -> Writer<Arc<Shelf>> {
+        Writer::new(Arc::clone(&self.shelf), run)
+    }
+
+    /// The rows as a file of a run's.
+    fn file(&self, rows: &RecordBatch) -> anyhow::Result<std::path::PathBuf> {
+        let (file, path) = NamedTempFile::new_in(self.files.path())?.keep()?;
+        let mut writer = ArrowWriter::try_new(file, rows.schema(), None)?;
+        writer.write(rows)?;
+        writer.close()?;
+        Ok(path)
+    }
+
+    fn part(
+        &self,
+        section: &str,
+        whole: bool,
+        rows: &[Row],
+        snapshot: i64,
+    ) -> anyhow::Result<Part> {
+        let columns: [(&str, ArrayRef); 3] = [
+            (
+                KEY,
+                Arc::new(StringArray::from_iter_values(rows.iter().map(|row| &row.0))),
+            ),
+            (
+                "value",
+                Arc::new(StringArray::from_iter(
+                    rows.iter().map(|row| row.1.as_ref()),
+                )),
+            ),
+            (
+                "other_source",
+                Arc::new(BooleanArray::from_iter(rows.iter().map(|row| Some(row.2)))),
+            ),
+        ];
+        Ok(Part {
+            section: section.to_owned(),
+            whole,
+            rows: self.file(&RecordBatch::try_from_iter(columns)?)?,
+            built: built(snapshot),
+        })
+    }
+
+    async fn held(&self) -> anyhow::Result<Held> {
+        self.writer("look").held(EDITION, LAND).await
+    }
+
+    /// A clearing at `now`, when the lanes make `datasets`: its preview says the same, and moves nothing.
+    async fn clear(&self, datasets: &[&str], now: DateTime<Utc>) -> anyhow::Result<Cleared> {
+        let made = datasets
+            .iter()
+            .map(|dataset| (*dataset).to_owned())
+            .collect();
+        let (writer, there) = (
+            self.writer("clearing"),
+            self.shelf.objects.lock().await.clone(),
+        );
+        let told = writer.clear(&made, now, true).await;
+        ensure!(
+            there == *self.shelf.objects.lock().await,
+            "the preview moved something"
+        );
+        let cleared = writer.clear(&made, now, false).await?;
+        ensure!(told? == cleared, "the preview said otherwise");
+        Ok(cleared)
+    }
+
+    /// One run of the lane, of documents with a place, energy and ownership.
+    async fn run(&self, run: &str, sido: &str, parts: Vec<Part>) -> anyhow::Result<Written> {
+        let writer = self.writer(run);
+        let held = writer.held(EDITION, LAND).await?;
+        let sections = sections(&[PLACE, ENERGY, OWNERSHIP]);
+        writer.documents(&held, sido, &sections, parts).await
+    }
+
+    /// The documents of these lands from their first run on, in service.
+    async fn first(&self, lands: &[String]) -> anyhow::Result<()> {
+        for sido in [HERE, THERE] {
+            let of_sido: Vec<String> = lands
+                .iter()
+                .filter(|land| land.starts_with(sido))
+                .cloned()
+                .collect();
+            // Whichever comes first: a run gives them as they were done.
+            let parts = [ENERGY, PLACE, OWNERSHIP]
+                .map(|section| self.part(section, true, &say(&of_sido, "first"), 1))
+                .into_iter()
+                .collect::<anyhow::Result<_>>()?;
+            self.run("first", sido, parts).await?;
+        }
+        self.writer("first").switch(EDITION, REGISTRY, 7).await?;
+        self.shelf.read_since().await;
+        self.shelf.put_since().await;
+        Ok(())
+    }
+
+    /// Every document in service, by its land.
+    async fn documents(&self) -> anyhow::Result<BTreeMap<String, String>> {
+        let reader = Files::new(Arc::clone(&self.shelf), &[LAND], 1 << 20);
+        let served = reader.edition_after(None).await?.context("no edition")?;
+        let rows = reader
+            .rows(&served, LAND, vec![Keys::All], &[KEY, DOCUMENT])
+            .await?;
+        self.shelf.read_since().await;
+        let mut documents = BTreeMap::new();
+        for rows in &rows {
+            for (land, document) in texts(rows, KEY)?.iter().zip(texts(rows, DOCUMENT)?) {
+                let (land, document) = land.zip(document).context("no document")?;
+                documents.insert(land.to_owned(), document.to_owned());
+            }
+        }
+        Ok(documents)
+    }
+
+    /// What `section` says in the document of `land`.
+    async fn says(&self, section: &str, land: &str) -> anyhow::Result<Option<String>> {
+        let documents = self.documents().await?;
+        let document = documents.get(land).context("no such document")?;
+        let document: crate::shape::Document<'_> = serde_json::from_str(document)?;
+        Ok(document
+            .sections
+            .get(section)
+            .map(|text| text.get().to_owned()))
+    }
+}
+
+/// Numbers that come the same whenever the tests run.
+struct Dice(usize);
+
+impl Dice {
+    const fn roll(&mut self, sides: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % sides
+    }
+}
+
+/// What the tables say after each change, and the round each section was last given in.
+struct World {
+    dice: Dice,
+    lands: BTreeMap<&'static str, Vec<String>>,
+    says: BTreeMap<&'static str, BTreeMap<String, (String, bool)>>,
+    built: BTreeMap<(&'static str, &'static str), i64>,
+}
+
+impl World {
+    /// What a section says of the lands of a 시도.
+    fn rows(&self, sido: &str, section: &str) -> Vec<Row> {
+        let says = self.says[section].iter();
+        says.filter(|(land, _)| land.starts_with(sido))
+            .map(|(land, (text, other))| (land.clone(), Some(text.clone()), *other))
+            .collect()
+    }
+
+    /// Takes in what a section says of lands from now on.
+    fn take(&mut self, sido: &'static str, section: &'static str, rows: &[Row], round: i64) {
+        self.built.insert((sido, section), round);
+        for (land, text, other) in rows {
+            if let Some(text) = text {
+                let says = self.says.entry(section).or_default();
+                says.insert(land.clone(), (text.clone(), *other));
+                continue;
+            }
+            for (name, says) in &mut self.says {
+                // A land that is no more takes everything with it.
+                if *name == section || section == PLACE {
+                    says.remove(land);
+                }
+            }
+        }
+    }
+
+    /// Something else that a section says of `count` lands of a 시도, whichever the dice name.
+    fn change(
+        &mut self,
+        sido: &'static str,
+        section: &'static str,
+        count: usize,
+        round: i64,
+    ) -> Vec<Row> {
+        let mut rows = BTreeMap::new();
+        for _ in 0..count {
+            let land = self.dice.roll(self.lands[sido].len());
+            let land = self.lands[sido][land].clone();
+            let stands = section == PLACE || self.says[PLACE].contains_key(&land);
+            let text = format!(r#"{{"at":{round}}}"#);
+            let text = (stands && self.dice.roll(8) > 0).then_some(text);
+            let other = text.is_some() && self.dice.roll(2) == 0;
+            rows.insert(land.clone(), (land, text, other));
+        }
+        let rows: Vec<Row> = rows.into_values().collect();
+        self.take(sido, section, &rows, round);
+        rows
+    }
+
+    /// What one run is to say: of each section nothing, what changed, or all.
+    fn round(&mut self, lane: &Lane, sido: &'static str, round: i64) -> anyhow::Result<Vec<Part>> {
+        let mut parts = Vec::new();
+        for section in [PLACE, ENERGY, OWNERSHIP] {
+            let how = self.dice.roll(4);
+            if how == 0 {
+                continue;
+            }
+            let count = [0, 1, 40][self.dice.roll(3)];
+            let changed = self.change(sido, section, count, round);
+            let whole = how == 1;
+            let rows = if whole {
+                self.rows(sido, section)
+            } else {
+                changed
+            };
+            parts.push(lane.part(section, whole, &rows, round)?);
+        }
+        Ok(parts)
+    }
+
+    /// Everything, as one run of `sido` would say it.
+    fn all(&self, lane: &Lane, sido: &'static str) -> anyhow::Result<Vec<Part>> {
+        let part = |section| {
+            let rows = self.rows(sido, section);
+            lane.part(section, true, &rows, self.built[&(sido, section)])
+        };
+        [PLACE, ENERGY, OWNERSHIP].into_iter().map(part).collect()
+    }
+
+    /// Every document, as it is to be read.
+    fn documents(&self) -> BTreeMap<String, String> {
+        let document = |land: &String| {
+            let said: Vec<_> = self
+                .says
+                .iter()
+                .filter_map(|(section, says)| Some((section, says.get(land)?)))
+                .collect();
+            let sections: Vec<_> = said
+                .iter()
+                .map(|(section, (text, _))| format!(r#""{section}":{text}"#))
+                .collect();
+            let others: Vec<_> = said
+                .iter()
+                .filter(|(_, (_, other))| *other)
+                .map(|(section, _)| format!(r#""{section}""#))
+                .collect();
+            let others = if others.is_empty() {
+                String::new()
+            } else {
+                format!(r#","other_source":[{}]"#, others.join(","))
+            };
+            let text = format!(r#"{{"sections":{{{}}}{others}}}"#, sections.join(","));
+            (land.clone(), text)
+        };
+        self.says[PLACE].keys().map(document).collect()
+    }
+}
+
+#[tokio::test]
+async fn a_dataset_changed_many_times_is_the_one_built_at_once() -> anyhow::Result<()> {
+    let large = lands(1, 4_200);
+    let mut world = World {
+        dice: Dice(88_172_645_463_325_252),
+        lands: BTreeMap::from([
+            (HERE, [large.clone(), lands(2, 40)].concat()),
+            (THERE, lands_there(1, 60)),
+        ]),
+        says: BTreeMap::new(),
+        built: BTreeMap::new(),
+    };
+    let lane = Lane::new()?;
+    for (sido, lands) in world.lands.clone() {
+        world.take(sido, PLACE, &say(&lands, "first"), 1);
+        for section in [ENERGY, OWNERSHIP] {
+            world.take(sido, section, &say(&lands[..50], "first"), 1);
+        }
+        lane.run("r", sido, world.all(&lane, sido)?).await?;
+    }
+    lane.writer("r").switch(EDITION, REGISTRY, 7).await?;
+
+    // 4,096 lands of a town are one file and one more are two: these make the town pass that, back and forth.
+    let come_and_go: Vec<String> = large.iter().step_by(21).cloned().collect();
+    let mut files_of_large = BTreeSet::new();
+    for round in 2..40 {
+        let (sido, parts) = if round % 6 == 0 {
+            let rows = if world.says[PLACE].contains_key(&come_and_go[0]) {
+                say_nothing(&come_and_go)
+            } else {
+                say(&come_and_go, "back")
+            };
+            world.take(HERE, PLACE, &rows, round);
+            (HERE, vec![lane.part(PLACE, false, &rows, round)?])
+        } else {
+            let sido = if round % 5 == 0 { THERE } else { HERE };
+            (sido, world.round(&lane, sido, round)?)
+        };
+        lane.run("r", sido, parts).await?;
+        lane.clear(&[LAND], later(1)).await?;
+
+        let held = lane.held().await?;
+        let files = held.list.files().iter();
+        let of_large = files.filter(|line| line.first_key.starts_with(&large[0][..10]));
+        files_of_large.insert(of_large.count());
+        assert!(
+            lane.documents().await? == world.documents(),
+            "round {round}"
+        );
+    }
+    assert!(
+        files_of_large.contains(&1) && files_of_large.len() > 1,
+        "the large town was one file and was several: {files_of_large:?}"
+    );
+
+    let at_once = Lane::new()?;
+    for sido in [HERE, THERE] {
+        at_once.run("r", sido, world.all(&lane, sido)?).await?;
+    }
+    let (changed, at_once) = (lane.held().await?, at_once.held().await?);
+    assert_eq!(changed.list.facts(), at_once.list.facts());
+    assert_eq!(changed.name, at_once.name, "the lists' texts are the same");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_section_that_failed_keeps_its_text_and_its_day_while_the_others_go_out(
+) -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    let lands = lands(1, 20);
+    lane.first(&lands).await?;
+    let before = lane.says(OWNERSHIP, &lands[3]).await?;
+
+    let energy = lane.part(ENERGY, true, &say(&lands, "new"), 2)?;
+    let written = lane.run("second", HERE, vec![energy]).await?;
+
+    let says = lane.says(ENERGY, &lands[3]).await?.context("energy")?;
+    assert!(says.contains("new"), "{says}");
+    assert_eq!(lane.says(OWNERSHIP, &lands[3]).await?, before);
+    let held = lane.held().await?;
+    let of = |section| held.built(section, HERE).cloned().unwrap_or_default();
+    let places = |built| Built {
+        places: 20,
+        ..built
+    };
+    assert_eq!(of(ENERGY), places(built(2)));
+    assert_eq!(of(OWNERSHIP), places(built(1)));
+    assert_eq!(held.built(ENERGY, "97"), None, "a 시도 that was never read");
+    assert_eq!(
+        written.places,
+        [PLACE, ENERGY, OWNERSHIP]
+            .map(|section| (section.to_owned(), 20))
+            .into()
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_same_rows_again_change_nothing_but_the_day_they_were_read() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    let lands = lands(1, 20);
+    lane.first(&lands).await?;
+    let pointer = lane.shelf.pointer().await?;
+
+    let same = lane.part(ENERGY, true, &say(&lands, "first"), 1)?;
+    let written = lane.run("second", HERE, vec![same]).await?;
+    assert_eq!((written.files, written.bytes), (0, 0));
+    assert!(lane.shelf.put_since().await.is_empty());
+    assert_eq!(lane.shelf.pointer().await?, pointer);
+
+    let later = lane.part(ENERGY, false, &[], 2)?;
+    lane.run("third", HERE, vec![later]).await?;
+    let held = lane.held().await?;
+    let name = held.name.clone().context("the list has a name")?;
+    assert_eq!(
+        lane.shelf.put_since().await,
+        [list_key(LAND, &name), EDITION_KEY.to_owned()]
+    );
+    let energy = held.built(ENERGY, HERE).context("energy is built")?;
+    assert_eq!(
+        (energy.as_of["원천"].as_str(), energy.places),
+        ("2026-02", 20)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_change_reads_and_puts_the_files_of_its_own_town_alone() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    let (near, far) = (lands(1, 5_000), lands(2, 20));
+    lane.first(&[near.clone(), far.clone(), lands_there(1, 5)].concat())
+        .await?;
+    let before = lane.held().await?;
+    lane.shelf.read_since().await;
+
+    let change = say(&near[77..78], "new");
+    let change = lane.part(ENERGY, false, &change, 2)?;
+    let written = lane.run("second", HERE, vec![change]).await?;
+
+    let parted = |held: &Held| -> (Vec<String>, Vec<String>) {
+        let files = held.list.files().iter();
+        let (town, others): (Vec<_>, Vec<_>) =
+            files.partition(|line| line.first_key.starts_with(&near[0][..10]));
+        let keys = |lines: Vec<&FileLine>| {
+            let keys = lines.iter().map(|line| file_key(LAND, &line.name));
+            keys.collect()
+        };
+        (keys(town), keys(others))
+    };
+    let (files_before, others_before) = parted(&before);
+    assert!(files_before.len() > 1, "a large town is several files");
+    let read: BTreeSet<String> = lane.shelf.read_since().await.into_iter().collect();
+    let list = |held: &Held| held.name.as_ref().map(|name| list_key(LAND, name));
+    let expected = files_before.iter().cloned();
+    let expected = expected
+        .chain([EDITION_KEY.to_owned()])
+        .chain(list(&before));
+    assert_eq!(read, expected.collect());
+
+    let after = lane.held().await?;
+    let (files_after, others_after) = parted(&after);
+    assert_eq!((others_after.len(), others_after), (2, others_before));
+    let new: Vec<String> = files_after
+        .into_iter()
+        .filter(|file| !files_before.contains(file))
+        .collect();
+    assert_eq!((new.len(), written.files), (1, 1));
+    let put = [new, list(&after).into_iter().collect()].concat();
+    let put = [put, vec![EDITION_KEY.to_owned()]].concat();
+    assert_eq!(lane.shelf.put_since().await, put);
+    Ok(())
+}
+
+#[tokio::test]
+async fn documents_given_whole_are_not_read_first() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    let lands = lands(1, 20);
+    lane.first(&lands).await?;
+
+    let all = [PLACE, ENERGY, OWNERSHIP]
+        .map(|section| lane.part(section, true, &say(&lands, "again"), 2))
+        .into_iter()
+        .collect::<anyhow::Result<_>>()?;
+    lane.run("second", HERE, all).await?;
+
+    let read = lane.shelf.read_since().await;
+    assert!(!read.iter().any(|key| key.contains("/files/")), "{read:?}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn runs_of_two_provinces_or_of_two_sections_at_once_both_go_out() -> anyhow::Result<()> {
+    for (sido, section) in [(THERE, ENERGY), (HERE, OWNERSHIP)] {
+        let lane = Arc::new(Lane::new()?);
+        let (here, there) = (lands(1, 20), lands_there(1, 20));
+        lane.first(&[here.clone(), there.clone()].concat()).await?;
+
+        let lands = if sido == HERE { &here } else { &there };
+        let other = lane.part(section, true, &say(lands, "other"), 3)?;
+        let rival = Arc::clone(&lane);
+        *lane.shelf.rival.lock().await = Some(Box::pin(async move {
+            rival.run("other", sido, vec![other]).await?;
+            Ok(())
+        }));
+        let mine = lane.part(ENERGY, true, &say(&here, "mine"), 2)?;
+        lane.run("mine", HERE, vec![mine]).await?;
+
+        let says = lane.says(ENERGY, &here[3]).await?.context("energy")?;
+        assert!(says.contains("mine"), "{says}");
+        let says = lane.says(section, &lands[3]).await?.context("the other")?;
+        assert!(says.contains("other"), "{says}");
+        let held = lane.held().await?;
+        assert_eq!(held.built(ENERGY, HERE).map(|built| built.places), Some(20));
+        assert_eq!(
+            held.built(section, sido)
+                .map(|built| &built.as_of["원천"][..]),
+            Some("2026-03")
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_run_whose_section_another_wrote_meanwhile_changes_nothing() -> anyhow::Result<()> {
+    let lane = Arc::new(Lane::new()?);
+    let lands = lands(1, 20);
+    lane.first(&lands).await?;
+
+    let other = lane.part(ENERGY, true, &say(&lands, "other"), 3)?;
+    let rival = Arc::clone(&lane);
+    *lane.shelf.rival.lock().await = Some(Box::pin(async move {
+        rival.run("other", HERE, vec![other]).await?;
+        Ok(())
+    }));
+    let mine = lane.part(ENERGY, false, &say(&lands[..1], "mine"), 2)?;
+    assert!(lane.run("mine", HERE, vec![mine]).await.is_err());
+
+    let says = lane.says(ENERGY, &lands[0]).await?.context("energy")?;
+    assert!(says.contains("other"), "{says}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_move_of_the_pointer_whose_answer_was_lost_is_made_once() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    let lands = lands(1, 20);
+    lane.first(&lands).await?;
+
+    lane.shelf.answer_lost.store(true, Ordering::Relaxed);
+    let new = lane.part(ENERGY, true, &say(&lands, "new"), 2)?;
+    lane.run("second", HERE, vec![new]).await?;
+
+    let moves = lane.shelf.put_since().await;
+    let moves = moves.iter().filter(|key| *key == EDITION_KEY).count();
+    assert_eq!(moves, 1);
+    assert_eq!(lane.shelf.pointer().await?.former.len(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn rows_that_cannot_be_right_change_nothing() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    let (lands, unknown) = (lands(1, 20), lands(3, 1));
+    lane.first(&[lands.clone(), lands_there(1, 5)].concat())
+        .await?;
+    let pointer = lane.shelf.pointer().await?;
+
+    let new = say(&lands, "new");
+    let turned = [new[1].clone(), new[0].clone()];
+    let twice = [new[0].clone(), new[0].clone()];
+    let elsewhere = say(&lands_there(2, 1), "new");
+    let broken = [(lands[0].clone(), Some("{".to_owned()), false)];
+    let refused = [
+        ("out of order", ENERGY, &turned[..]),
+        ("a land twice", ENERGY, &twice[..]),
+        ("a land of another 시도", PLACE, &elsewhere[..]),
+        (
+            "a land that has no place",
+            ENERGY,
+            &say(&unknown, "new")[..],
+        ),
+        ("no JSON", ENERGY, &broken[..]),
+        ("a section the code does not name", "colour", &new[..]),
+    ]
+    .map(|(why, section, rows)| (why, lane.part(section, true, rows, 2)));
+    for (why, part) in refused {
+        assert!(
+            lane.run("second", HERE, vec![part?]).await.is_err(),
+            "{why}"
+        );
+        assert_eq!(lane.shelf.pointer().await?, pointer, "{why}");
+    }
+
+    let part = || lane.part(ENERGY, true, &new, 2);
+    let twice = lane.run("second", HERE, vec![part()?, part()?]).await;
+    assert!(twice.is_err(), "a section in two parts");
+    let never_whole = lane.part(ENERGY, false, &[], 2)?;
+    let never_whole = lane.run("second", "97", vec![never_whole]).await;
+    assert!(
+        never_whole.is_err(),
+        "changes of what was never given whole"
+    );
+
+    // Of plain rows a key may have several, so that their order is wrong is all that tells.
+    let torn = numbers(
+        &lane,
+        &[&lands[..10], &unknown[..], &lands[10..]].concat(),
+        2,
+    )?;
+    let writer = lane.writer("second");
+    let held = writer.held(EDITION, NUMBER).await?;
+    let cut = Cut {
+        group: 10,
+        rows_a_block: 256,
+    };
+    let source = Section::default();
+    let torn = writer.rows(&held, HERE, cut, &source, torn).await;
+    assert!(torn.is_err(), "a town in two places");
+    assert_eq!(lane.shelf.pointer().await?, pointer);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_run_is_called_by_letters_and_digits_alone() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    for name in ["", "0a-1", "0a/0b", "하나"] {
+        let held = lane.writer(name).held(EDITION, LAND).await;
+        assert!(held.is_err(), "{name}");
+    }
+    assert!(lane.writer("0a1B").held(EDITION, LAND).await.is_ok());
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_pointer_of_another_shape_is_left_alone() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    lane.first(&lands(1, 5)).await?;
+    let mut pointer = lane.shelf.pointer().await?;
+    pointer.edition.schema_version += 1;
+    let text = serde_json::to_vec(&pointer)?;
+    lane.shelf.put(EDITION_KEY.to_owned(), text).await;
+
+    assert!(lane.held().await.is_err());
+    assert!(lane
+        .writer("second")
+        .switch("202701-8", REGISTRY, 8)
+        .await
+        .is_err());
+    assert_eq!(lane.shelf.pointer().await?, pointer);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_land_without_a_place_or_a_section_has_no_document() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    let lands = lands(1, 20);
+    lane.first(&lands).await?;
+
+    let gone = lane.part(PLACE, false, &say_nothing(&lands[..2]), 2)?;
+    let written = lane.run("second", HERE, vec![gone]).await?;
+    let left: Vec<String> = lane.documents().await?.into_keys().collect();
+    assert_eq!(left, lands[2..]);
+    assert_eq!(written.places[ENERGY], 18, "what it said of them went too");
+
+    // Where the code names no place, a document is what any section says.
+    let writer = lane.writer("third");
+    let held = writer.held(EDITION, "daily").await?;
+    let energy = sections(&[ENERGY]);
+    let first = lane.part(ENERGY, true, &say(&lands[..2], "first"), 1)?;
+    writer.documents(&held, HERE, &energy, vec![first]).await?;
+    let held = writer.held(EDITION, "daily").await?;
+    let gone = lane.part(ENERGY, false, &say_nothing(&lands[..2]), 2)?;
+    writer.documents(&held, HERE, &energy, vec![gone]).await?;
+    let held = writer.held(EDITION, "daily").await?;
+    assert!(held.list.files().is_empty());
+    assert_eq!(held.built(ENERGY, HERE).map(|built| built.places), Some(0));
+    Ok(())
+}
+
+/// A land may have a document of each of its buildings: what is said of the land itself is said of them all.
+#[tokio::test]
+async fn a_row_speaks_for_every_document_under_its_key() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    let of = |land: &String| ["", "11", "111", "12"].map(|building| format!("{land}{building}"));
+    let buildings: Vec<String> = lands(1, 3).iter().flat_map(of).collect();
+    lane.first(&buildings).await?;
+
+    // Of the second land's four, one alone is told of again.
+    let left = &buildings[6..7];
+    let rows = [say_nothing(&buildings[4..5]), say(left, "second")].concat();
+    let changed = lane.part(ENERGY, false, &rows, 2)?;
+    lane.run("second", HERE, vec![changed]).await?;
+
+    let at_once = Lane::new()?;
+    let rest = say(&buildings, "first");
+    let energy = [&rest[..4], &say(left, "second"), &rest[8..]].concat();
+    let parts = vec![
+        at_once.part(PLACE, true, &rest, 1)?,
+        at_once.part(ENERGY, true, &energy, 2)?,
+        at_once.part(OWNERSHIP, true, &rest, 1)?,
+    ];
+    at_once.run("first", HERE, parts).await?;
+    at_once.writer("first").switch(EDITION, REGISTRY, 7).await?;
+    assert_eq!(lane.documents().await?, at_once.documents().await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_section_the_code_names_no_more_leaves_every_document() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    let (here, there) = (lands(1, 20), lands_there(1, 5));
+    lane.first(&[here.clone(), there.clone()].concat()).await?;
+
+    let writer = lane.writer("second");
+    let held = writer.held(EDITION, LAND).await?;
+    let left = sections(&[PLACE, OWNERSHIP]);
+    let written = writer.documents(&held, HERE, &left, Vec::new()).await?;
+
+    assert_eq!(lane.says(ENERGY, &here[3]).await?, None);
+    assert!(lane.says(OWNERSHIP, &here[3]).await?.is_some());
+    assert!(
+        lane.says(ENERGY, &there[3]).await?.is_some(),
+        "until its own run"
+    );
+    let held = lane.held().await?;
+    assert_eq!(held.built(ENERGY, HERE), None);
+    assert!(held.built(ENERGY, THERE).is_some());
+    assert!(!written.places.contains_key(ENERGY));
+
+    writer.documents(&held, THERE, &left, Vec::new()).await?;
+    let held = lane.held().await?;
+    let facts: Vec<&str> = held.list.facts().keys().map(String::as_str).collect();
+    assert_eq!(facts, [OWNERSHIP, PLACE]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_file_that_comes_back_is_named_by_the_run_that_put_it_again() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    let lands = lands(1, 20);
+    lane.first(&lands).await?;
+    let first = lane.held().await?.list.files()[0].name.clone();
+
+    for (run, says) in [("second", "new"), ("third", "first")] {
+        let energy = lane.part(ENERGY, true, &say(&lands, says), 1)?;
+        lane.run(run, HERE, vec![energy]).await?;
+    }
+
+    let again = lane.held().await?.list.files()[0].name.clone();
+    assert_eq!(again.sha256, first.sha256, "it is the same file");
+    assert_eq!((first.run.as_str(), again.run.as_str()), ("first", "third"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn another_edition_is_read_only_once_it_is_there_whole() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    let (here, there) = (lands(1, 20), lands_there(1, 5));
+    lane.first(&[here.clone(), there.clone()].concat()).await?;
+    let before = lane.documents().await?;
+
+    // The next registry: what it changed is given on top of what is in service.
+    let writer = lane.writer("second");
+    let next = "202701-8";
+    let named = sections(&[PLACE, ENERGY, OWNERSHIP]);
+    for (sido, lands) in [(HERE, &here), (THERE, &there)] {
+        if sido == THERE {
+            let early = writer.switch(next, REGISTRY, 8).await;
+            let why = early.err().context("half of it is there")?.to_string();
+            assert!(why.contains("land/place/98"), "{why}");
+            assert!(!why.contains("/99"), "{why}");
+        }
+        let held = writer.held(next, LAND).await?;
+        let parts = [PLACE, ENERGY, OWNERSHIP].map(|section| {
+            let mut part = lane.part(section, false, &say(&lands[..1], "next"), 2)?;
+            part.built.tables.insert(REGISTRY.to_owned(), 8);
+            Ok(part)
+        });
+        let parts = parts.into_iter().collect::<anyhow::Result<_>>()?;
+        writer.documents(&held, sido, &named, parts).await?;
+        assert_eq!(lane.documents().await?, before, "nobody reads it yet");
+    }
+    let overdue = lane.writer("overdue");
+    let running = overdue.held(EDITION, "daily").await?;
+
+    assert!(writer.switch(next, REGISTRY, 8).await?);
+    let after = lane.documents().await?;
+    let changed: Vec<&String> = after
+        .iter()
+        .filter(|(land, document)| before.get(*land) != Some(document))
+        .map(|(land, _)| land)
+        .collect();
+    assert_eq!(changed, [&there[0], &here[0]]);
+    assert!(!writer.switch(next, REGISTRY, 8).await?, "it is in service");
+
+    // A person goes back from it, and later lets it come again.
+    assert_eq!(writer.in_service().await?, next);
+    let back = |pointer: Pointer| pointer.back_to_edition(EDITION, Utc::now());
+    assert!(writer.turn(back).await?);
+    assert_eq!(lane.documents().await?, before);
+    assert!(!writer.turn(back).await?, "it is there");
+    assert!(writer.switch(next, REGISTRY, 8).await.is_err());
+    assert!(writer.turn(|pointer| Ok(pointer.let_go())).await?);
+    assert!(writer.switch(next, REGISTRY, 8).await?);
+    assert_eq!(lane.documents().await?, after);
+
+    // A run of the edition before that is still at work, on what the next one took over as it was.
+    let pointer = lane.shelf.pointer().await?;
+    let energy = lane.part(ENERGY, true, &say(&here, "overdue"), 3)?;
+    let daily = sections(&[ENERGY]);
+    let written = overdue.documents(&running, HERE, &daily, vec![energy]);
+    assert!(written.await.is_err());
+    assert_eq!(lane.shelf.pointer().await?, pointer);
+    Ok(())
+}
+
+#[tokio::test]
+async fn what_a_person_took_back_stays_until_it_is_let_go() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    let here = lands(1, 20);
+    assert_eq!(lane.writer("look").in_service().await?, "");
+    lane.first(&here).await?;
+    assert_eq!(lane.writer("look").in_service().await?, EDITION);
+    let before = lane.documents().await?;
+    let list = lane.shelf.pointer().await?.edition.datasets[LAND]
+        .list
+        .clone();
+    let energy = |text: &str| lane.part(ENERGY, false, &say(&here[..1], text), 2);
+    lane.run("bad", HERE, vec![energy("bad")?]).await?;
+
+    // Another run gets in between.
+    let shelf = Arc::clone(&lane.shelf);
+    let rows = lane.part(ENERGY, true, &say(&here, "daily"), 2)?;
+    *lane.shelf.rival.lock().await = Some(Box::pin(async move {
+        let writer = Writer::new(shelf, "rival");
+        let held = writer.held(EDITION, "daily").await?;
+        let daily = sections(&[ENERGY]);
+        writer.documents(&held, HERE, &daily, vec![rows]).await?;
+        Ok(())
+    }));
+    let person = lane.writer("person");
+    let back = |pointer: Pointer| pointer.back_to_list(LAND, &list, Utc::now());
+    assert!(person.turn(back).await?);
+    assert_eq!(lane.documents().await?, before);
+    let pointer = lane.shelf.pointer().await?;
+    assert!(pointer.edition.datasets.contains_key("daily"));
+
+    let refused = lane.run("again", HERE, vec![energy("again")?]).await;
+    let why = refused.err().context("a run moves it")?.to_string();
+    assert!(why.contains(LAND), "{why}");
+    assert_eq!(lane.shelf.pointer().await?, pointer);
+
+    // What is built for the next edition nobody reads, but it does not come into service either.
+    let next = "202701-8";
+    let held = person.held(next, LAND).await?;
+    let named = sections(&[PLACE, ENERGY, OWNERSHIP]);
+    let parts = vec![energy("next")?];
+    person.documents(&held, HERE, &named, parts).await?;
+    assert!(person.switch(next, REGISTRY, 7).await.is_err());
+    assert_eq!(lane.documents().await?, before);
+
+    assert!(person.turn(|pointer| Ok(pointer.let_go())).await?);
+    assert!(person.switch(next, REGISTRY, 7).await?);
+    assert_ne!(lane.documents().await?, before);
+    Ok(())
+}
+
+/// A file of numbers and their lands, as plain rows have them.
+fn numbers(lane: &Lane, keys: &[String], snapshot: i64) -> anyhow::Result<Part> {
+    let columns: [(&str, ArrayRef); 2] = [
+        (KEY, Arc::new(StringArray::from_iter_values(keys))),
+        (
+            "at",
+            Arc::new(Int64Array::from_iter_values(keys.iter().map(|_| snapshot))),
+        ),
+    ];
+    Ok(Part {
+        section: "numbers".to_owned(),
+        whole: true,
+        rows: lane.file(&RecordBatch::try_from_iter(columns)?)?,
+        built: built(snapshot),
+    })
+}
+
+#[tokio::test]
+async fn plain_rows_take_the_place_of_all_under_the_same_start() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    let writer = lane.writer("first");
+    let cut = Cut {
+        group: 10,
+        rows_a_block: 256,
+    };
+    let source = Section::default();
+    let (one, two, there) = (lands(1, 5_000), lands(2, 20), lands_there(1, 20));
+    let twice = [two.clone(), two[19..].to_vec()].concat();
+    for (under, keys) in [
+        (HERE, [one.clone(), twice].concat()),
+        (THERE, there.clone()),
+    ] {
+        let held = writer.held(EDITION, NUMBER).await?;
+        let rows = numbers(&lane, &keys, 1)?;
+        writer.rows(&held, under, cut, &source, rows).await?;
+    }
+    let held = writer.held(EDITION, NUMBER).await?;
+    assert_eq!(
+        held.built("numbers", HERE).map(|built| built.places),
+        Some(5_021)
+    );
+    let files = held.list.files().to_vec();
+    let starts: BTreeSet<&str> = files.iter().map(|line| &line.first_key[..10]).collect();
+    assert!(files.len() > 3, "a large town is several files");
+    assert_eq!(
+        starts,
+        [&there[0][..10], &one[0][..10], &two[0][..10]].into()
+    );
+
+    lane.shelf.put_since().await;
+    let rows = numbers(&lane, &one, 1)?;
+    let second = lane.writer("second");
+    let written = second.rows(&held, HERE, cut, &source, rows).await?;
+    assert_eq!(written.files, 0, "the large town is as it was");
+    let held = writer.held(EDITION, NUMBER).await?;
+    assert_eq!(held.list.files(), &files[..files.len() - 1]);
+
+    let part = numbers(&lane, &one, 1)?;
+    let part = Part {
+        whole: false,
+        ..part
+    };
+    let changes = second.rows(&held, HERE, cut, &source, part).await;
+    assert!(changes.is_err(), "plain rows are given whole");
+    Ok(())
+}
+
+#[tokio::test]
+async fn rows_that_are_no_places_are_the_whole_nations() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    let writer = lane.writer("first");
+    let ids: Vec<String> = lands(1, 9_000)
+        .iter()
+        .map(|land| land[11..].to_owned())
+        .collect();
+    let cut = Cut {
+        group: 1,
+        rows_a_block: 256,
+    };
+    let held = writer.held(EDITION, "id").await?;
+    let rows = numbers(&lane, &ids, 1)?;
+    writer
+        .rows(&held, "", cut, &Section::default(), rows)
+        .await?;
+
+    let held = writer.held(EDITION, "id").await?;
+    let starts: BTreeSet<&str> = held
+        .list
+        .files()
+        .iter()
+        .map(|line| &line.first_key[..1])
+        .collect();
+    assert_eq!((held.list.files().len(), starts.len()), (16, 16));
+    assert!(held.built("numbers", "00").is_some());
+    Ok(())
+}
+
+const MAP: &str = "map";
+
+/// Whole files of the map: a folder of a run's with a file of each key.
+fn cells(lane: &Lane, whole: bool, files: &[(&str, &str)], snapshot: i64) -> anyhow::Result<Part> {
+    let folder = TempDir::new_in(lane.files.path())?.keep();
+    for (key, text) in files {
+        std::fs::write(folder.join(key), text)?;
+    }
+    Ok(Part {
+        section: MAP.to_owned(),
+        whole,
+        rows: folder,
+        built: built(snapshot),
+    })
+}
+
+/// One run that gives whole files of the map under the keys that begin with `under`.
+async fn give(lane: &Lane, run: &str, under: &str, part: Part) -> anyhow::Result<Written> {
+    let writer = lane.writer(run);
+    let held = writer.held(EDITION, MAP).await?;
+    let source = Section::default();
+    writer.files(&held, under, &source, part).await
+}
+
+/// What the map holds now.
+async fn map(lane: &Lane) -> anyhow::Result<Held> {
+    lane.writer("look").held(EDITION, MAP).await
+}
+
+#[tokio::test]
+async fn whole_files_lie_under_their_keys_as_they_were_given() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    let given = [("870-396", "one"), ("870-397", "another one")];
+    let part = cells(&lane, true, &given, 1)?;
+    let written = give(&lane, "first", "", part).await?;
+
+    assert_eq!((written.files, written.bytes), (2, 14));
+    let held = map(&lane).await?;
+    let lines = held.list.files();
+    assert_eq!(lines.len(), 2);
+    for ((key, text), line) in given.iter().zip(lines) {
+        assert_eq!([&line.first_key, &line.last_key], [key, key]);
+        assert_eq!(line.bytes, u64::try_from(text.len())?);
+        let objects = lane.shelf.objects.lock().await;
+        let object = objects.get(&file_key(MAP, &line.name)).cloned();
+        drop(objects);
+        assert_eq!(object.context("no such file")?, *text);
+    }
+    let built = held.built(MAP, "00").context("nothing was built")?;
+    assert_eq!((built.places, built.tables["silver.rows"]), (2, 1));
+
+    lane.shelf.put_since().await;
+    let part = cells(&lane, true, &given, 1)?;
+    let written = give(&lane, "second", "", part).await?;
+    assert_eq!((written.files, written.bytes), (0, 0));
+    assert!(
+        lane.shelf.put_since().await.is_empty(),
+        "the same files again change nothing"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn whole_files_changed_many_times_are_those_given_at_once() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    let first = [("a", "1"), ("b", "1"), ("c", "1")];
+    give(&lane, "r", "", cells(&lane, true, &first, 1)?).await?;
+    let rounds: [(&[(&str, &str)], usize); 3] = [
+        (&[("b", "2"), ("d", "2")], 2),
+        (&[("a", ""), ("d", "3"), ("never there", "")], 1),
+        (&[("a", "1"), ("b", "2"), ("c", "")], 1),
+    ];
+    for (round, (changed, files)) in (2..).zip(rounds) {
+        let part = cells(&lane, false, changed, round)?;
+        let written = give(&lane, "r", "", part).await?;
+        assert_eq!(written.files, files, "round {round}");
+        lane.clear(&[MAP], later(1)).await?;
+    }
+
+    let at_once = Lane::new()?;
+    let last = [("a", "1"), ("b", "2"), ("d", "3")];
+    let written = give(&at_once, "r", "", cells(&at_once, true, &last, 4)?).await?;
+    assert_eq!(written.places, [(MAP.to_owned(), 3)].into());
+    assert_eq!(
+        map(&lane).await?.name,
+        map(&at_once).await?.name,
+        "the lists' texts are the same"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn whole_files_under_another_start_stay() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    let here = give(&lane, "one", HERE, cells(&lane, true, &[("99", "1")], 1)?);
+    let there = give(
+        &lane,
+        "other",
+        THERE,
+        cells(&lane, true, &[("98", "1")], 1)?,
+    );
+    let (here, there) = tokio::join!(here, there);
+    assert_eq!((here?.files, there?.files), (1, 1));
+
+    let part = cells(&lane, true, &[("99-2", "2")], 2)?;
+    give(&lane, "later", HERE, part).await?;
+
+    let held = map(&lane).await?;
+    let keys: Vec<&str> = held
+        .list
+        .files()
+        .iter()
+        .map(|line| line.first_key.as_str())
+        .collect();
+    assert_eq!(keys, ["98", "99-2"]);
+    let read_at = |sido| Some(held.built(MAP, sido)?.tables["silver.rows"]);
+    assert_eq!((read_at(THERE), read_at(HERE)), (Some(1), Some(2)));
+    Ok(())
+}
+
+#[tokio::test]
+async fn whole_files_that_cannot_be_right_change_nothing() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    give(&lane, "first", HERE, cells(&lane, true, &[("99", "1")], 1)?).await?;
+    let pointer = lane.shelf.pointer().await?;
+
+    let nowhere = Part {
+        rows: lane.files.path().join("nowhere"),
+        ..cells(&lane, true, &[], 2)?
+    };
+    let nested = cells(&lane, true, &[("99", "2")], 2)?;
+    std::fs::create_dir(nested.rows.join("99-2"))?;
+    for (why, under, part) in [
+        (
+            "a key of another start",
+            HERE,
+            cells(&lane, true, &[("98", "2")], 2)?,
+        ),
+        (
+            "changes of what was never given whole",
+            THERE,
+            cells(&lane, false, &[("98", "2")], 2)?,
+        ),
+        ("no folder", HERE, nowhere),
+        ("a folder in the folder", HERE, nested),
+    ] {
+        assert!(give(&lane, "second", under, part).await.is_err(), "{why}");
+        assert_eq!(lane.shelf.pointer().await?, pointer, "{why}");
+    }
+    Ok(())
+}

@@ -3,7 +3,7 @@
 -- registry holds no project (사업지) yet, so `placed.sql` carries the link and places nothing by it.
 --
 -- `resolved` (resolve.sql), `permits` (mgmt_key, pnu, cmplx_nm: the projects' current rows), both under the codes in force
--- (`place_remap`). The keys, in order; the first that names any project decides, and it links only when it names exactly one:
+-- (`crosswalk`). The keys, in order; the first that names any project decides, and it links only when it names exactly one:
 --   lot                the deal's lot is the project's 대표지번;
 --   district_lot_name  the same 시군구, lot and 단지명 (a 택지지구 block lot named under another 법정동);
 --   dong_name          the same 법정동 and 단지명;
@@ -23,7 +23,7 @@ WITH asked AS (
 projects AS (
   SELECT DISTINCT p.mgmt_key, coalesce(x.current_code, substr(p.pnu, 1, 10)) || substr(p.pnu, 11) AS pnu,
          rt_complex_name(p.cmplx_nm) AS name
-  FROM permits p LEFT JOIN place_remap x ON x.old_code = substr(p.pnu, 1, 10) WHERE p.pnu IS NOT NULL
+  FROM permits p LEFT JOIN crosswalk x ON x.old_code = substr(p.pnu, 1, 10) WHERE p.pnu IS NOT NULL
 ),
 one_dong AS (
   SELECT substr(pnu, 1, 5) AS district, name FROM projects WHERE name IS NOT NULL

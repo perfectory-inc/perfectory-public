@@ -1,4 +1,0 @@
-{"place_id":"one","value":{"land_use_situation":"상업용","terrain_height":"평지","terrain_shape":"정방형","road_contact":"중로한면"},"other_source":false}
-{"place_id":"two","value":{"land_use_situation":"상업용","terrain_height":"평지","terrain_shape":null,"road_contact":"중로한면"},"other_source":false}
-{"place_id":"three","value":{"land_use_situation":"상업용","terrain_height":"급경사","terrain_shape":"정방형","road_contact":"중로한면"},"other_source":false}
-{"place_id":"renumbered","value":{"land_use_situation":"전","terrain_height":"평지","terrain_shape":"정방형","road_contact":"중로한면"},"other_source":false}

@@ -365,8 +365,8 @@ pub struct Pins {
     pub served_snapshot_id: String,
 }
 
-/// Reads the codes' resolution and the newest 법정동 snapshot at `pins`, and what an address is read by
-/// (`placement::address_tables`).
+/// Reads the codes' resolution and the newest 법정동 snapshot at `pins`, and builds
+/// the tables the placement reads: `crosswalk`, `ambiguous`, `served_forms` and `address_codes`.
 ///
 /// # Errors
 /// Returns a `DuckDB` failure.
@@ -396,7 +396,11 @@ pub fn load_reference(stage: &DuckDbParquetStage, pins: &Pins) -> anyhow::Result
 /// # Errors
 /// Returns a `DuckDB` failure.
 pub fn reference_from_loaded(stage: &DuckDbParquetStage) -> anyhow::Result<()> {
-    placement::address_tables(stage.connection(), "code_names", "code_current_read")
+    let connection = stage.connection();
+    let (remap, ambiguous) =
+        placement::crosswalk_tables_from(connection, "code_names", "code_current_read")?;
+    placement::address_code_table_from(connection, "code_names", &remap, &ambiguous)?;
+    Ok(())
 }
 
 /// One export read into `rt_parsed_<index>` and `rt_rejected_lines_<index>`.
@@ -731,10 +735,10 @@ pub(crate) fn read_parcels_from(
             "CREATE OR REPLACE TEMP TABLE rt_asked AS
              WITH source AS (SELECT DISTINCT pnu FROM ({sources}) WHERE pnu IS NOT NULL)
              SELECT concat(coalesce(x.current_code, substr(s.pnu, 1, 10)), substr(s.pnu, 11, 9)) AS pnu
-             FROM source s LEFT JOIN place_remap x ON x.old_code = substr(s.pnu, 1, 10)
+             FROM source s LEFT JOIN crosswalk x ON x.old_code = substr(s.pnu, 1, 10)
              UNION
-             SELECT concat(f.form10, substr(s.pnu, 11, 9))
-             FROM source s JOIN place_forms f ON f.code10 = substr(s.pnu, 1, 10);
+             SELECT concat(f._form10, substr(s.pnu, 11, 9))
+             FROM source s JOIN served_forms f ON f._code10 = substr(s.pnu, 1, 10);
              CREATE OR REPLACE TABLE parcels AS
              SELECT DISTINCT pnu FROM {parcels}
              WHERE source_snapshot_id = '{served_snapshot_id}' AND ({predicate})

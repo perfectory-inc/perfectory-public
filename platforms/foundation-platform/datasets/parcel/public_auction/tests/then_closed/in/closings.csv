@@ -1,6 +1,0 @@
-kind,cltr_mng_no,file_hash,revision,row_state,subject
-case,item-closed,,1,closed,item
-case,item-closed,,2,removed,item
-file,,photo-closed,1,closed,file
-file,,photo-closed,2,removed,file
-case,item-1,,3,closed,first

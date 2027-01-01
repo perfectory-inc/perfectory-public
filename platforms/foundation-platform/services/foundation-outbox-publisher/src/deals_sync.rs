@@ -67,7 +67,8 @@ const IN_A_FILE: &str =
     "legal_dong_code IS NOT NULL AND deal_date IS NOT NULL AND deal_amount_10k_krw IS NOT NULL";
 
 /// The deals whose lot number the source gives whole (`placement::LOT_MACROS`, which [`years`] makes).
-const WHOLE_LOT: &str = "rt_lot(jibun_raw, bonbun, bubun).main IS NOT NULL";
+const WHOLE_LOT: &str =
+    "rt_lot_number(jibun_raw, bonbun) <> '' AND NOT contains(rt_lot_number(jibun_raw, bonbun), '*')";
 
 /// What a file says of each deal so that no request works it out, as SQL columns: the place of its zoning's group,
 /// what it sold and its price of a square metre. `land` says whether the deal is of land alone, as SQL.

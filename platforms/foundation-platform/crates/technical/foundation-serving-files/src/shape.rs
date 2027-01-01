@@ -1,19 +1,22 @@
 //! The files' shape: the pointer, the lists and the files, and the one function that makes a file of rows.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
+use std::str::FromStr;
 use std::sync::Arc;
 
 use anyhow::{ensure, Context as _};
 use arrow_array::cast::AsArray as _;
-use arrow_array::{Array as _, ArrayRef, RecordBatch};
+use arrow_array::{Array as _, ArrayRef, RecordBatch, StringArray};
 use arrow_schema::{DataType, Field, FieldRef, Schema};
 use bytes::Bytes;
+use chrono::{DateTime, TimeDelta, Utc};
 use parquet::arrow::arrow_writer::{ArrowWriter, ArrowWriterOptions};
 use parquet::basic::{Compression, ZstdLevel};
 use parquet::file::properties::{EnabledStatistics, WriterProperties};
 use parquet::schema::types::ColumnPath;
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 use sha2::{Digest as _, Sha256};
 
 #[cfg(test)]
@@ -21,6 +24,13 @@ mod tests;
 
 /// The column every file has: its rows lie in the order of it.
 pub const KEY: &str = "key";
+
+/// The column a place's [`Document`] is in.
+pub const DOCUMENT: &str = "document";
+
+/// The section that says where a place is and whether it stands. Where the code names it, a place without it has no
+/// document.
+pub const PLACE: &str = "place";
 
 /// Where the pointer lies.
 pub const EDITION_KEY: &str = "serving/edition.json";
@@ -41,16 +51,32 @@ const KEYS_A_FILE: usize = 4_096;
 /// S3's 26 ms again.
 const FIRST_READ_BYTES: u64 = 128 * 1024;
 
-/// Where a dataset's file lies.
+/// How long a list that stepped down stays named: somebody may still answer from it.
+const READ_ON: TimeDelta = TimeDelta::days(1);
+
+/// Where a dataset's file lies. Its name has no ending that says what is in it: who clears files away knows the lists
+/// alone, and those of rows are not all there may be.
 #[must_use]
 pub fn file_key(dataset: &str, name: &Name) -> String {
-    format!("serving/{dataset}/files/{name}.parquet")
+    format!("serving/{dataset}/files/{name}")
 }
 
 /// Where a dataset's list lies.
 #[must_use]
 pub fn list_key(dataset: &str, name: &Name) -> String {
     format!("serving/{dataset}/lists/{name}.json")
+}
+
+/// The dataset of the file or the list at `key`; none of anything else that lies in the store.
+pub(crate) fn dataset_of(key: &str) -> Option<&str> {
+    let (dataset, within) = key.strip_prefix("serving/")?.split_once('/')?;
+    let (kind, name) = within.split_once('/')?;
+    let name = match kind {
+        "files" => name,
+        "lists" => name.strip_suffix(".json")?,
+        _ => return None,
+    };
+    name.parse::<Name>().ok().map(|_| dataset)
 }
 
 /// What a file or a list is called: what is in it, and which run put it there.
@@ -82,6 +108,28 @@ impl std::fmt::Display for Name {
     }
 }
 
+/// Whether a run may be called so: names are read back out of addresses, and none may lead elsewhere.
+pub(crate) fn is_run(name: &str) -> bool {
+    !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphanumeric())
+}
+
+impl FromStr for Name {
+    type Err = anyhow::Error;
+
+    fn from_str(text: &str) -> anyhow::Result<Self> {
+        let hex = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
+        let (sha256, run) = text
+            .split_once('-')
+            .filter(|(sha256, _)| sha256.len() == 64 && sha256.bytes().all(hex))
+            .filter(|(_, run)| is_run(run))
+            .with_context(|| format!("{text} names no file"))?;
+        Ok(Self {
+            sha256: sha256.to_owned(),
+            run: run.to_owned(),
+        })
+    }
+}
+
 /// The one pointer: the lists customers' answers are read from now.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Edition {
@@ -98,6 +146,259 @@ pub struct Edition {
 pub struct DatasetEdition {
     /// The name of its list.
     pub list: Name,
+}
+
+/// The pointer as those who write see it: beside the edition in service, the one being built and the lists that stepped
+/// down. A reader takes the [`Edition`] out of it and is not told when the others change.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pointer {
+    /// What customers' answers are read from.
+    #[serde(flatten)]
+    pub edition: Edition,
+    /// What is built for another edition. Nobody reads it before it is there whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<Next>,
+    /// The lists that stepped down, in the order they did.
+    #[serde(default)]
+    pub former: Vec<Former>,
+    /// The datasets a person took back to a list of before. No run moves them and no other edition comes into service until
+    /// a person lets them go.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub taken_back: BTreeSet<String>,
+}
+
+/// An edition being built.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Next {
+    /// Its name.
+    pub edition: String,
+    /// The lists built for it. Of a dataset it has none of, it takes over the one in service.
+    pub datasets: BTreeMap<String, DatasetEdition>,
+}
+
+/// A list that was in service before.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Former {
+    /// Its dataset.
+    pub dataset: String,
+    /// Its name.
+    pub list: Name,
+    /// The edition it was read in.
+    pub edition: String,
+    /// When another took its place.
+    pub until: DateTime<Utc>,
+}
+
+impl Default for Pointer {
+    /// The pointer where there is none yet: no edition is in service.
+    fn default() -> Self {
+        Self {
+            edition: Edition {
+                schema_version: SCHEMA_VERSION,
+                edition: String::new(),
+                datasets: BTreeMap::new(),
+            },
+            next: None,
+            former: Vec::new(),
+            taken_back: BTreeSet::new(),
+        }
+    }
+}
+
+impl Pointer {
+    /// The names of the edition in service and of the one being built.
+    #[must_use]
+    pub fn editions(&self) -> (&str, Option<&str>) {
+        let next = self.next.as_ref().map(|next| next.edition.as_str());
+        (&self.edition.edition, next)
+    }
+
+    /// Whether `edition` is in service or being built.
+    #[must_use]
+    pub fn names(&self, edition: &str) -> bool {
+        let (now, next) = self.editions();
+        now == edition || next == Some(edition)
+    }
+
+    /// The name of the list `edition` has of a dataset: its own, and while it is being built and has none, the one in
+    /// service.
+    #[must_use]
+    pub fn list_of(&self, edition: &str, dataset: &str) -> Option<&Name> {
+        let next = self.next.as_ref().filter(|next| next.edition == edition);
+        let own = next.and_then(|next| next.datasets.get(dataset));
+        let named = own.or_else(|| self.edition.datasets.get(dataset))?;
+        Some(&named.list)
+    }
+
+    /// The pointer that names `list` for a dataset of `edition` from `now` on. Is that not the one in service, it is the
+    /// one being built, in the place of any other.
+    #[must_use]
+    pub fn with(mut self, edition: &str, dataset: &str, list: Name, now: DateTime<Utc>) -> Self {
+        let named = DatasetEdition { list };
+        if self.edition.edition == edition {
+            self.step(dataset.to_owned(), named, now);
+            return self.without_unread(now);
+        }
+        let next = self.next.take().filter(|next| next.edition == edition);
+        let mut next = next.unwrap_or_else(|| Next {
+            edition: edition.to_owned(),
+            datasets: BTreeMap::new(),
+        });
+        next.datasets.insert(dataset.to_owned(), named);
+        self.next = Some(next);
+        self
+    }
+
+    /// The pointer with the edition being built in service, all its lists at once.
+    #[must_use]
+    pub fn switched(mut self, now: DateTime<Utc>) -> Self {
+        let Some(next) = self.next.take() else {
+            return self;
+        };
+        for (dataset, named) in next.datasets {
+            self.step(dataset, named, now);
+        }
+        self.edition.edition = next.edition;
+        self.without_unread(now)
+    }
+
+    /// The pointer with `edition` in service again, as it was when the one in service took its place. That one is being
+    /// built then, unless another is, and the datasets that differ are [taken back](Self::taken_back).
+    ///
+    /// # Errors
+    ///
+    /// `edition` is not the one that was in service before.
+    pub fn back_to_edition(mut self, edition: &str, now: DateTime<Utc>) -> anyhow::Result<Self> {
+        if self.edition.edition == edition {
+            return Ok(self);
+        }
+        let since = self.since();
+        let of_before = |former: &&Former| former.edition == edition && Some(former.until) == since;
+        let before: Vec<Former> = self.former.iter().filter(of_before).cloned().collect();
+        ensure!(
+            !before.is_empty(),
+            "{edition} is not the edition that was in service before {}",
+            self.edition.edition
+        );
+        let mut left = BTreeMap::new();
+        for Former { dataset, list, .. } in before {
+            let named = self.edition.datasets.get(&dataset).cloned();
+            left.extend(named.map(|named| (dataset.clone(), named)));
+            self.taken_back.insert(dataset.clone());
+            self.step(dataset, DatasetEdition { list }, now);
+        }
+        let left = Next {
+            edition: std::mem::replace(&mut self.edition.edition, edition.to_owned()),
+            datasets: left,
+        };
+        let next = self.next.take().filter(|next| next.edition != edition);
+        self.next = Some(next.unwrap_or(left));
+        Ok(self.without_unread(now))
+    }
+
+    /// The pointer with `list` in service again, which `dataset` had before in the same edition, and the dataset
+    /// [taken back](Self::taken_back).
+    ///
+    /// # Errors
+    ///
+    /// The dataset had no such list, or in another edition.
+    pub fn back_to_list(
+        mut self,
+        dataset: &str,
+        list: &Name,
+        now: DateTime<Utc>,
+    ) -> anyhow::Result<Self> {
+        let edition = self.edition.edition.as_str();
+        let there = self.list_of(edition, dataset) == Some(list);
+        let had = |former: &Former| {
+            former.dataset == dataset && former.list == *list && former.edition == edition
+        };
+        ensure!(
+            there || self.former.iter().any(had),
+            "{dataset} had no list {list} in {edition}"
+        );
+        let named = DatasetEdition { list: list.clone() };
+        self.step(dataset.to_owned(), named, now);
+        self.taken_back.insert(dataset.to_owned());
+        Ok(self.without_unread(now))
+    }
+
+    /// The pointer with nothing taken back any more.
+    #[must_use]
+    pub fn let_go(mut self) -> Self {
+        self.taken_back.clear();
+        self
+    }
+
+    /// The pointer without the datasets that are `gone`, by their name and their list: no edition has them any more.
+    #[must_use]
+    pub fn without(mut self, gone: impl Fn(&str, &Name) -> bool, now: DateTime<Utc>) -> Self {
+        if let Some(next) = &mut self.next {
+            next.datasets
+                .retain(|dataset, named| !gone(dataset, &named.list));
+        }
+        let in_service = &mut self.edition.datasets;
+        for (dataset, named) in in_service.extract_if(.., |name, named| gone(name, &named.list)) {
+            self.taken_back.remove(&dataset);
+            self.former.push(Former {
+                dataset,
+                list: named.list,
+                edition: self.edition.edition.clone(),
+                until: now,
+            });
+        }
+        self.without_unread(now)
+    }
+
+    /// When the edition in service took the place of another; none while it is the first.
+    fn since(&self) -> Option<DateTime<Utc>> {
+        let now = &self.edition.edition;
+        let other = self.former.iter().rfind(|former| former.edition != *now)?;
+        Some(other.until)
+    }
+
+    /// Puts another list of a dataset in service.
+    fn step(&mut self, dataset: String, named: DatasetEdition, now: DateTime<Utc>) {
+        let list = named.list.clone();
+        self.former
+            .retain(|former| former.dataset != dataset || former.list != list);
+        let before = self.edition.datasets.insert(dataset.clone(), named);
+        if let Some(before) = before.filter(|before| before.list != list) {
+            self.former.push(Former {
+                dataset,
+                list: before.list,
+                edition: self.edition.edition.clone(),
+                until: now,
+            });
+        }
+    }
+
+    /// Lets go of the lists that nobody reads any more: those that stepped down a day ago, but for what a step back would
+    /// name again, the last of each dataset in service and those of the edition before.
+    fn without_unread(mut self, now: DateTime<Utc>) -> Self {
+        let since = self.since();
+        let mut seen = BTreeSet::new();
+        let former = std::mem::take(&mut self.former).into_iter().rev();
+        self.former = former
+            .filter(|former| {
+                let back = seen.insert(former.dataset.clone()) || Some(former.until) == since;
+                (back && self.edition.datasets.contains_key(&former.dataset))
+                    || now - former.until < READ_ON
+            })
+            .collect();
+        self.former.reverse();
+        self
+    }
+
+    /// Every list that is read or may yet be, with its dataset. What these name is not cleared away.
+    pub fn lists(&self) -> impl Iterator<Item = (&str, &Name)> {
+        let next = self.next.iter().flat_map(|next| &next.datasets);
+        let named = self.edition.datasets.iter().chain(next);
+        let former = self.former.iter();
+        named
+            .map(|(dataset, named)| (dataset.as_str(), &named.list))
+            .chain(former.map(|former| (former.dataset.as_str(), &former.list)))
+    }
 }
 
 /// One dataset's files in key order, and what is the same for all their rows.
@@ -159,30 +460,59 @@ impl List {
     }
 }
 
-/// Where a part of an answer comes from. It is told once for an edition and not in each answer: an answer whose rows
-/// have not changed does not change.
+/// A place's document as its file has it: what each section says of it.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct Document<'a> {
+    /// By the sections' names.
+    #[serde(borrow)]
+    pub sections: BTreeMap<&'a str, &'a RawValue>,
+    /// Those that are from their other source ([`Section::other_sources`]).
+    #[serde(borrow, default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub other_source: BTreeSet<&'a str>,
+}
+
+/// A section, or another part of the answers, and what it was built from. It is told once for an edition and not in each
+/// answer: an answer whose rows have not changed does not change.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Fact {
-    /// Its sources.
-    pub sources: Vec<Source>,
+    /// What the code says of it.
+    #[serde(flatten)]
+    pub section: Section,
+    /// What its rows were built from, by the first two digits of their keys: the 시도 a parcel was first registered in.
+    #[serde(default)]
+    pub built: BTreeMap<String, Built>,
+}
+
+/// Where a section comes from.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Section {
+    /// Its official sources, by name.
+    pub sources: Vec<String>,
     /// What a row is read from that those say nothing of.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub other_sources: Vec<Source>,
+    pub other_sources: Vec<String>,
     /// Its sources tell of every parcel: one without it is not read yet.
     #[serde(default)]
     pub every_parcel: bool,
-    /// The newest closing whose cases no file of the list names.
-    #[serde(default)]
-    pub closed_revision: i64,
 }
 
-/// An official source.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Source {
-    /// Its name.
-    pub name: String,
-    /// The day or the month whose state it tells, by the first two digits of the keys. One not read yet has none.
+/// What the rows of one section and one 시도 were built from.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Built {
+    /// The day or the month whose state each source tells, by the source's name. One not read yet has none.
     pub as_of: BTreeMap<String, String>,
+    /// The snapshot of each table they were read from.
+    #[serde(default)]
+    pub tables: BTreeMap<String, i64>,
+    /// The version of what read them.
+    #[serde(default)]
+    pub version: String,
+    /// The newest closing whose cases none of them names.
+    #[serde(default)]
+    pub closed_revision: i64,
+    /// How many places have the section.
+    #[serde(default)]
+    pub places: u64,
 }
 
 /// One file of a list.
@@ -298,6 +628,17 @@ pub fn file_of(
         tail_bytes,
     };
     Ok((bytes.into(), line))
+}
+
+/// The texts of a column.
+///
+/// # Errors
+///
+/// The rows have no such column of texts.
+pub fn texts<'a>(rows: &'a RecordBatch, column: &str) -> anyhow::Result<&'a StringArray> {
+    rows.column_by_name(column)
+        .and_then(|column| column.as_string_opt())
+        .with_context(|| format!("no texts {column}"))
 }
 
 /// The rows with their keys as the last column, so that these lie beside the index at the file's end.

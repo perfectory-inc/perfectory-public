@@ -1,4 +1,0 @@
-{"place_id":"one","value":{"land_category":"공장용지","area_m2":99.0},"other_source":true}
-{"place_id":"two","value":{"land_category":"대","area_m2":5.0},"other_source":false}
-{"place_id":"four","value":{"land_category":"도로","area_m2":null},"other_source":false}
-{"place_id":"renumbered","value":{"land_category":"임야","area_m2":50.0},"other_source":false}

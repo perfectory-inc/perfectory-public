@@ -1,5 +1,0 @@
-kind,court_office_code,case_no,file_hash,revision,row_state,subject
-file,,,photo-closed,1,closed,file
-case,B000003,20990130000001,,1,closed,elsewhere
-case,B000002,20990130000001,,1,closed,opened
-case,B000002,20990130000001,,2,removed,opened

@@ -1,18 +1,19 @@
 -- Each deal's source PNU carried to the CURRENT parcel: the rules of
 -- `place_identity_resolver.resolve(…, keep_candidate=True)` and `held_forms`.
 --
--- `deals` (deals.sql), `place_remap`, `place_ambiguous` and `place_forms` (`place_identity_stage` reference.sql),
--- `parcels` (pnu: the served edition's parcels).
+-- `deals` (deals.sql), `crosswalk` (old_code → current_code, `place_identity_stage` reference.sql `place_remap`),
+-- `ambiguous` (amb_code: old codes whose chain splits), `served_forms` (_code10, _form10, _rank:
+-- `place_identity_stage` reference.sql `place_forms`), `parcels` (pnu: the served edition's parcels).
 --
 -- `pnu` becomes the current parcel or NULL; `pnu_candidate` keeps the current form a deal names when
 -- it is not served (the lineage may place it); `place_identity_grade` and `pnu_unresolved_reason` say how.
 CREATE OR REPLACE TABLE resolved AS
 WITH coded AS (
   SELECT d.*, substr(d.pnu, 1, 10) AS _code10, x.current_code,
-         coalesce(a.code IS NOT NULL, false) AS _amb
+         coalesce(a.amb_code IS NOT NULL, false) AS _amb
   FROM deals d
-  LEFT JOIN place_remap x ON x.old_code = substr(d.pnu, 1, 10)
-  LEFT JOIN place_ambiguous a ON a.code = substr(d.pnu, 1, 10)
+  LEFT JOIN crosswalk x ON x.old_code = substr(d.pnu, 1, 10)
+  LEFT JOIN ambiguous a ON a.amb_code = substr(d.pnu, 1, 10)
 ),
 candidates AS (
   SELECT *,
@@ -29,8 +30,8 @@ asked AS (
   SELECT DISTINCT pnu AS _asked FROM held WHERE NOT _held AND NOT _amb AND pnu IS NOT NULL
 ),
 forms AS (
-  SELECT a._asked, f.rank AS _rank, concat(f.form10, substr(a._asked, 11, 9)) AS _form
-  FROM asked a JOIN place_forms f ON f.code10 = substr(a._asked, 1, 10)
+  SELECT a._asked, f._rank, concat(f._form10, substr(a._asked, 11, 9)) AS _form
+  FROM asked a JOIN served_forms f ON f._code10 = substr(a._asked, 1, 10)
 ),
 found_forms AS (
   SELECT f._asked, f._rank, count(*) AS _n, min(f._form) AS _form

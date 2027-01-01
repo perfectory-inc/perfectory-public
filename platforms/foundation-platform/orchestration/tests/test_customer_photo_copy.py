@@ -39,7 +39,7 @@ class TheCopyHoldsTogether(unittest.TestCase):
         rule = body("aws_s3_bucket_lifecycle_configuration.customer_photos")["rule"][0]
         self.assertEqual(rule["noncurrent_version_expiration"][0]["noncurrent_days"],
                          "${local.contract.customer_photos.noncurrent_days}")
-        self.assertEqual(rule["expiration"], [{"expired_object_delete_marker": True}], "a current copy never expires")
+        self.assertNotIn("expiration", rule, "a current copy never expires")
 
     def test_the_run_role_adds_create_only_and_never_deletes(self) -> None:
         dynamic = body("data.aws_iam_policy_document.lane")["dynamic"]["statement"]

@@ -1,3 +1,0 @@
-{"place_id":"one","value":{"months":[{"use_ym":"2099-01","electricity_usage":100.0,"gas_usage":null}],"gas_last_used_month":null},"other_source":false}
-{"place_id":"three","value":{"months":[{"use_ym":"2099-01","electricity_usage":null,"gas_usage":null}],"gas_last_used_month":null},"other_source":false}
-{"place_id":"renumbered","value":{"months":[{"use_ym":"2099-02","electricity_usage":6.0,"gas_usage":null}],"gas_last_used_month":null},"other_source":false}

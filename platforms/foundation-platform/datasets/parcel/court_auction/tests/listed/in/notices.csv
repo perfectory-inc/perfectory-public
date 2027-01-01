@@ -1,6 +1,0 @@
-court_office_code,list,list_seq,user_case_no,property_seq,change_text,change_date
-B000001,correction,1,2099타경1,1,notices.change_text,2099-01-20
-B000001,cancellation,1,2099타경1,1,,2099-01-20
-B000001,sale,1,2099타경1,1,notices.change_text,2099-07-23
-B000001,correction,2,2099타경1,,notices.change_text,2099-07-25
-B000002,correction,1,2099타경1,1,notices.change_text,2099-07-27

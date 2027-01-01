@@ -6,7 +6,7 @@
 
 use anyhow::Context;
 
-use super::{offers, read_served_from, ParcelsRead, LOT_SQL, PLACE_SQL, TITLE_TABLE};
+use super::{offers, read_served_from, ParcelsRead, PLACE_SQL, TITLE_TABLE};
 use crate::duckdb_parquet_stage::{DuckDbParquetStage, PYTHON_VALUES_SQL};
 
 /// The columns of `silver.juso_road_address` the stage reads.
@@ -19,50 +19,6 @@ fn stage() -> anyhow::Result<(tempfile::TempDir, DuckDbParquetStage)> {
     let stage = DuckDbParquetStage::open(directory.path())?;
     stage.connection().execute_batch(PYTHON_VALUES_SQL)?;
     Ok((directory, stage))
-}
-
-/// Each text a source writes for a lot, with the PNU it names and why it is no lot.
-#[test]
-fn a_lot_is_read_by_one_rule_however_its_source_wrote_it() -> anyhow::Result<()> {
-    let (_directory, stage) = stage()?;
-    let connection = stage.connection();
-    connection.execute_batch(LOT_SQL)?;
-    let cases = [
-        ("12", "9999900000100120000", ""),
-        ("0012-0003", "9999900000100120003", ""),
-        ("산 12-3", "9999900000200120003", ""),
-        ("산12", "9999900000200120000", ""),
-        (" 12 - 3 번지 ", "9999900000100120003", ""),
-        ("１２-３", "9999900000100120003", ""),
-        // Read, and no number a parcel can have.
-        ("0", "", ""),
-        ("12345", "", ""),
-        ("12-12345", "", ""),
-        ("", "", "no_jibun"),
-        ("산 3**", "", "jibun_masked"),
-        ("12-3*", "", "jibun_masked"),
-        ("BL-3", "", "block_lot"),
-        ("3블록 2롯트", "", "block_lot"),
-        ("가-12", "", "provisional_lot"),
-        ("12 3", "", "unparsed"),
-        ("12-3외 2필지", "", "unparsed"),
-        ("산업단지 12", "", "unparsed"),
-    ];
-    for (written, pnu, unread) in cases {
-        let found: (String, String) = connection.query_row(
-            "SELECT coalesce(lot_pnu('9999900000', lot), ''), coalesce(lot.unread, '') FROM (SELECT lot_of(?) AS lot)",
-            [written],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )?;
-        assert_eq!(found, (pnu.to_owned(), unread.to_owned()), "{written:?}");
-    }
-    let masks: String = connection.query_row(
-        "SELECT lot_of('산 3**').masked || coalesce(lot_of('12-3*').masked, ' and none')",
-        [],
-        |row| row.get(0),
-    )?;
-    assert_eq!(masks, "3** and none");
-    Ok(())
 }
 
 #[test]
@@ -403,60 +359,6 @@ fn a_superseded_code_is_carried_and_a_split_or_withdrawn_pair_is_not() -> anyhow
         |row| row.get(0),
     )?;
     assert_eq!(ambiguous, "9999930100");
-    Ok(())
-}
-
-/// A 법정동's whole name finds the code its lots are numbered under, however a source spaces it, and the code it is
-/// carried to.
-#[test]
-fn a_whole_name_finds_its_code_however_it_is_spaced() -> anyhow::Result<()> {
-    let (_directory, stage) = stage()?;
-    let connection = stage.connection();
-    let reference = super::reference_sql()?;
-    connection.execute_batch(&format!(
-        "CREATE TABLE place_code_changes AS SELECT * FROM (VALUES
-           ('pair', '9999910300', '9999920300', 'eupmyeondong', '2099-01-01', 'derived:x'),
-           ('pair', '9999910400', '9999940100', 'eupmyeondong', '2099-01-01', 'derived:x'),
-           ('pair', '9999910400', '9999950100', 'eupmyeondong', '2099-01-01', 'derived:x'))
-           t(kind, old_code, new_code, level, effective_date, source);
-         CREATE TABLE place_dong_names AS SELECT * FROM (VALUES
-           ('9999900000', '합성도 가상시', '존재'),
-           ('9999910100', '합성도 가상시 첫동', '존재'), ('9999910200', '합성도 가상시 첫동', '폐지'),
-           ('9999910300', '합성도 가상시 옮긴동', '폐지'), ('9999910400', '합성도 가상시 나뉜동', '폐지'),
-           ('9999910500', '합성도 가상시 같은동', '존재'), ('9999910600', '합성도 가상시 같은동', '존재'),
-           ('9999925300', '합성도 가상시 가상읍', '존재'),
-           ('9999925331', '합성도 가상시 가상읍 가리(坪沙)', '존재'), ('9999925332', '합성도 가상시 가상읍 가리(平沙)', '존재'))
-           t(region_cd, full_name, status);
-         {reference}"
-    ))?;
-    for (written, codes) in [
-        ("합성도 가상시 첫동", "9999910100 9999910100"),
-        (
-            "  합성도\t가상시\u{a0}첫동\u{3000}",
-            "9999910100 9999910100",
-        ),
-        ("합성도 가상시 옮긴동", "9999910300 9999920300"),
-        ("합성도 가상시 나뉜동", "9999910400 none"),
-        ("합성도 가상시 가상읍 가리 (坪沙)", "9999925331 9999925331"),
-        (
-            "합성도 가상시 가상읍 가리 \u{3000}（ 平沙 ）",
-            "9999925332 9999925332",
-        ),
-        // Two codes in force, a name without its 한자, a 읍 that holds 리, a 시, and no name.
-        ("합성도 가상시 같은동", ""),
-        ("합성도 가상시 가상읍 가리", ""),
-        ("합성도 가상시 가상읍", ""),
-        ("합성도 가상시", ""),
-        ("", ""),
-    ] {
-        let found: String = connection.query_row(
-            "SELECT coalesce(string_agg(code || ' ' || coalesce(current_code, 'none')), '') \
-             FROM place_whole_names WHERE name = place_whole_name(?)",
-            [written],
-            |row| row.get(0),
-        )?;
-        assert_eq!(found, codes, "{written:?}");
-    }
     Ok(())
 }
 

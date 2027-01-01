@@ -20,7 +20,7 @@ use crate::{
 
 const PLACED_SQL: &str = include_str!("placed.sql");
 
-/// Every field the answer shows of a deal, and the kind.
+/// What tells one deal from another: every field the answer shows, and the kind.
 const FIELDS: &str = "kind, deal_date, deal_amount_10k_krw, land_area_m2, building_area_m2, building_type, \
                       building_use, land_use, jimok, build_year, floor, jibun_raw, share_dealing_type";
 
@@ -147,8 +147,6 @@ pub(super) fn write_file(
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{json, Value};
-
     use super::*;
     use crate::{deals_sync::tests::empty_inputs, search_name_index_sync::index_contract};
 
@@ -158,15 +156,14 @@ mod tests {
     fn inputs_with(
         connection: &Connection,
         contract: &IndexContract,
-        deals: &[(&str, Vec<Value>)],
+        deals: &[(&str, &str)],
     ) -> anyhow::Result<()> {
         empty_inputs(connection, contract)?;
         let of = |table: &str| Source::Local.of(table);
         let documents = deals
             .iter()
             .map(|(place, deals)| {
-                let document = json!({"transactions": deals, "transactions_omitted": 0});
-                format!("('{place}', '{document}')")
+                format!("('{place}', '{{\"transactions\":[{deals}],\"transactions_omitted\":0}}')")
             })
             .collect::<Vec<_>>()
             .join(", ");
@@ -200,26 +197,47 @@ mod tests {
         Ok(())
     }
 
-    /// A deal of a document: its key, its price and `more` of its fields, the rest as nothing is said.
-    fn deal(key: &str, price: i64, more: &Value) -> Value {
-        let mut deal = json!({
-            "row_key": key, "dataset_slug": "real_transaction_industrial_trade", "deal_date": "2099-01-01",
-            "deal_amount_10k_krw": price, "land_area_m2": 1.5, "building_area_m2": null, "building_type": null,
-            "building_use": null, "land_use": null, "jimok": null, "build_year": null, "floor": null, "jibun_raw": null,
-            "share_dealing_type": null, "cancelled": false, "place_identity_grade": "code_exact",
-            "place_candidate_count": null, "place_lots": null,
-        });
-        if let (Some(deal), Some(more)) = (deal.as_object_mut(), more.as_object()) {
-            deal.extend(more.clone());
-        }
-        deal
+    /// A deal of a document: its price and `more` of its fields.
+    fn deal(price: i64, more: &str) -> String {
+        format!(
+            "{{\"dataset_slug\":\"real_transaction_industrial_trade\",\"deal_date\":\"2099-01-01\",\
+              \"deal_amount_10k_krw\":{price},\"land_area_m2\":1.5,\"cancelled\":false,{more}}}"
+        )
     }
 
-    /// Writes the file of `deals` and says each row of it in a line.
-    fn written(deals: &[(&str, Vec<Value>)]) -> anyhow::Result<Vec<String>> {
+    #[test]
+    fn a_deal_is_once_with_the_parcels_in_a_complex_it_may_be_on() -> anyhow::Result<()> {
         let contract = index_contract()?;
         let connection = Connection::open_in_memory()?;
-        inputs_with(&connection, &contract, deals)?;
+        let whole = "\"place_identity_grade\":\"code_exact\"";
+        let two = "\"place_identity_grade\":\"inferred_score\",\"place_candidate_count\":2";
+        let before = "\"place_identity_grade\":\"inferred_same_main_lot_group\"";
+        let lots = "\"place_identity_grade\":\"inferred_score\",\"place_candidate_count\":1,\
+                    \"place_lots\":[\"9999910101100010000\",\"9999910101100030000\"]";
+        let cancelled = deal(6, whole).replace("\"cancelled\":false", "\"cancelled\":true");
+        let house = deal(7, whole).replace("industrial", "apartment");
+        inputs_with(
+            &connection,
+            &contract,
+            &[
+                (
+                    "a",
+                    // The first two alike: two parcels of one size, sold on one day for one price.
+                    &[
+                        deal(1, whole),
+                        deal(1, whole),
+                        deal(2, two),
+                        deal(3, before),
+                        deal(4, lots),
+                        cancelled,
+                        house,
+                    ]
+                    .join(","),
+                ),
+                ("b", &deal(2, two)),
+                ("c", &[deal(4, lots), deal(5, whole)].join(",")),
+            ],
+        )?;
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("placed");
         let about = write_file(
@@ -229,78 +247,29 @@ mod tests {
             BTreeMap::new(),
             &path,
         )?;
-        let lines = Connection::open(&path)?
+        assert_eq!(about.deals, 5);
+        let written = Connection::open(&path)?
             .prepare(
-                "SELECT concat_ws(' ', kind, legal_dong_code, deal_amount_10k_krw, candidates, \
+                "SELECT concat_ws(' ', kind, legal_dong_code, deal_amount_10k_krw, coalesce(candidates::VARCHAR, '?'), \
                    list_aggregate(list_transform(spots, lambda s: \
                      concat(s.candidate, '/', s.lots, '@', s.lon, CASE WHEN s.official THEN '' ELSE '!' END)), \
                      'string_agg', ' ')) FROM placed",
             )?
             .query_map([], |row| row.get::<_, String>(0))?
             .collect::<Result<Vec<_>, _>>()?;
-        assert_eq!(about.deals, lines.len());
-        Ok(lines)
-    }
-
-    #[test]
-    fn a_deal_is_once_with_the_parcels_in_a_complex_it_may_be_on() -> anyhow::Result<()> {
-        let whole = json!({});
-        let (one, two) = (
-            json!({"place_identity_grade": "inferred_score", "place_candidate_count": 1}),
-            json!({"place_identity_grade": "inferred_score", "place_candidate_count": 2}),
-        );
-        let lots = json!({
-            "place_identity_grade": "inferred_score", "place_candidate_count": 1,
-            "place_lots": ["9999910101100010000", "9999910101100030000"],
-        });
-        let lines = written(&[
-            (
-                "a",
-                vec![
-                    // Two deals alike in every field: on one parcel, and on a parcel each.
-                    deal("k-1", 1, &whole),
-                    deal("k-2", 1, &whole),
-                    deal("k-3", 2, &two),
-                    deal("k-4", 3, &one),
-                    deal("k-6", 4, &lots),
-                    deal("k-7", 6, &json!({"cancelled": true})),
-                    deal(
-                        "k-8",
-                        7,
-                        &json!({"dataset_slug": "real_transaction_apartment_trade"}),
-                    ),
-                ],
-            ),
-            ("b", vec![deal("k-3", 2, &two), deal("k-5", 3, &one)]),
-            ("c", vec![deal("k-6", 4, &lots), deal("k-9", 5, &whole)]),
-        ])?;
         assert_eq!(
-            lines,
+            written,
             [
                 "factory 9999910101 1 1 1/1@127.1235",
                 "factory 9999910101 1 1 1/1@127.1235",
                 // The second parcel's newest lines say it is only beside a complex.
                 "factory 9999910101 2 2 1/1@127.1235 2/1@127.12351!",
-                "factory 9999910101 3 1 1/1@127.1235",
-                "factory 9999910101 3 1 1/1@127.12351!",
+                "factory 9999910101 3 ? 1/1@127.1235",
                 "factory 9999910101 4 1 1/2@127.1235",
             ],
-            "one deal of two places is one and two deals alike are two, a bundle keeps the parcel outside in its count, and \
-             the parcel outside, the cancelled deal and the house are not here"
+            "one deal of two places is one, a bundle keeps the parcel outside in its count, and the parcel outside, the \
+             cancelled deal and the house are not here"
         );
         Ok(())
-    }
-
-    #[test]
-    fn a_document_that_names_no_deal_is_refused() {
-        let mut nameless = deal("k-1", 1, &json!({}));
-        if let Some(fields) = nameless.as_object_mut() {
-            fields.remove("row_key");
-        }
-        let refused = written(&[("a", vec![nameless])]).map_err(|error| format!("{error:#}"));
-        assert!(
-            matches!(&refused, Err(why) if why.contains("row_key")),
-            "{refused:?}"
-        );
     }
 }

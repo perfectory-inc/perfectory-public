@@ -175,7 +175,6 @@ fn a_spool_is_loaded_one_sido_at_a_time_and_an_absent_sido_loads_empty() -> anyh
         &connection,
         &Source::Local,
         EDITION,
-        None,
         "",
         dir.path(),
     )?;

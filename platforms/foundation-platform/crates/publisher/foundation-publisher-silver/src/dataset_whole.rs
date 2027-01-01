@@ -70,7 +70,6 @@ impl WholeDataset {
             parcel,
             renumbering_reissues,
             documents_of,
-            ..
         } = Definition::read(definition)?;
         let contract = contract(&table)?;
         let own_key = contract.current_row_latest().map(|latest| latest.key);
