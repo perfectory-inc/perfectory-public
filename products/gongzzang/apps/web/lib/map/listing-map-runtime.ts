@@ -29,9 +29,8 @@ export type MapboxGLLike = {
   getLayer?: (id: string) => unknown;
   getCanvas?: () => HTMLCanvasElement | null;
   on?: (event: string, layer: string, handler: (e: unknown) => void) => void;
-  isStyleLoaded?: () => boolean;
-  /** The style the map draws by. Unlike `isStyleLoaded`, its own mark does not wait for the tiles in sight. */
-  readonly style?: { readonly _loaded?: boolean };
+  /** The style the map draws by, once it is read. Unlike `isStyleLoaded`, it does not wait for the tiles in sight. */
+  getStyle?: () => object | undefined;
   once?: (event: string, handler: () => void) => void;
   project?: (at: unknown) => { x: number; y: number };
   setFilter?: (layerId: string, filter: unknown[] | null) => void;
@@ -198,13 +197,13 @@ export function letMapRest(mb: MapboxGLLike): () => void {
 
 /**
  * Layers can be put on a map from the moment its style is read. `isStyleLoaded` comes much later: it waits for Naver's
- * own pictures and every tile in sight, seconds on a phone's line.
+ * own pictures and every tile in sight, seconds on a phone's line. Nor can `style.load` be waited for: Naver gives its map
+ * out when that has passed.
  */
 async function waitForMapboxStyle(mb: MapboxGLLike, isCancelled: () => boolean): Promise<void> {
-  const read = () => mb.style?._loaded ?? mb.isStyleLoaded?.() ?? false;
-  if (await comes(read, isCancelled)) return;
+  if (await comes(() => mb.getStyle?.() !== undefined, isCancelled)) return;
   // Without its style a map throws at whatever is put on it.
-  if (mb.style?._loaded === false) throw new LayersMissing("the map's style did not load");
+  throw new LayersMissing("the map's style did not load");
 }
 
 /**
