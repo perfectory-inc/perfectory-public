@@ -1,5 +1,5 @@
 """A window opened before a release still gets the files it asks for (contract gongzzang_app.kept_static): each release puts
-its web's before an apply follows it, and the front asks the store first and the web after it, whose 404 no one keeps."""
+its web's before an apply follows it. That the front asks the store first and the web after it is infra/cdn/tests'."""
 
 from __future__ import annotations
 
@@ -8,12 +8,10 @@ import unittest
 from pathlib import Path
 
 import aws_stack
-from aws_stack import PLATFORM, ROOT, body
+from aws_stack import ROOT
 
 sys.path.insert(0, str(ROOT / "scripts" / "deploy"))
 import images  # noqa: E402
-
-CDN = PLATFORM / "infra" / "cdn"
 
 
 class EachReleasePutsItsWebsFiles(unittest.TestCase):
@@ -45,34 +43,6 @@ class EachReleasePutsItsWebsFiles(unittest.TestCase):
         for command in (rest, *text):
             # `sync` would leave an unchanged file its first day, and the lifecycle would take the running release's.
             self.assertEqual(command[:3], ["aws", "s3", "cp"])
-
-
-class TheFrontAsksTheStoreThenTheWeb(unittest.TestCase):
-    def setUp(self) -> None:
-        self.front = body("aws_cloudfront_distribution.front", CDN)
-
-    def test_whatever_the_store_refuses_the_web_answers(self) -> None:
-        [group] = self.front["dynamic"]["origin_group"]
-        content = group["content"][0] if isinstance(group["content"], list) else group["content"]
-        members = [member["origin_id"] for member in content["member"]]
-        self.assertEqual(members, ["${local.kept_static_store}", "${each.value.default_door}"])
-        criteria = content["failover_criteria"]
-        criteria = criteria[0] if isinstance(criteria, list) else criteria
-        # A missing file, a store that lets the front read nothing, and a store that is down.
-        self.assertEqual(criteria["status_codes"], [403, 404, 500, 502, 503, 504])
-
-    def test_the_static_path_comes_before_the_web_s_own_and_is_the_store_s_prefix(self) -> None:
-        local = aws_stack.stack(CDN)["locals"]
-        self.assertIn('path = "/${kept.prefix}*", origin = "kept-static", cache = "origin"', str(local["behaviours"]).replace("\\", ""))
-        self.assertEqual(aws_stack.contract()["gongzzang_app"]["kept_static"]["prefix"], "_next/static/")
-
-    def test_no_cookie_and_no_sign_in_goes_with_the_question(self) -> None:
-        kept = body("aws_cloudfront_cache_policy.kept", CDN)["parameters_in_cache_key_and_forwarded_to_origin"]
-        kept = kept[0] if isinstance(kept, list) else kept
-        visitor = body("aws_cloudfront_origin_request_policy.visitor", CDN)
-        for cookies in (kept["cookies_config"], visitor["cookies_config"]):
-            self.assertEqual((cookies[0] if isinstance(cookies, list) else cookies)["cookie_behavior"], "none")
-        self.assertNotIn("Authorization", str(visitor) + str(kept))
 
 
 if __name__ == "__main__":

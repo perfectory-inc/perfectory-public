@@ -172,9 +172,7 @@ class TheConsoleEdgeIsAdoptedByImport(unittest.TestCase):
     def test_gongzzang_s_origin_answers_the_front_as_the_public_hostname(self) -> None:
         origin = body("cloudflare_zero_trust_tunnel_cloudflared_config.gongzzang", EDGE)["config"]["ingress"][1]
         self.assertEqual((origin["hostname"], origin["origin_request"]), ("${local.gongzzang_origin}", {"http_host_header": "${local.gongzzang_hostname}"}))
-        # Nothing but the front reaches the web on it: the zone's custom rules refuse whoever is not Amazon's network.
-        rules = body("cloudflare_ruleset.photo_widths", PLATFORM / "infra" / "cdn")["rules"]
-        self.assertIn("ip.src.asnum ne ${local.r2.visitor_rate_limit.viewer_address_asn}", rules)
+        # Nothing but the front reaches the web on it: the zone's custom rules (infra/cdn/tests).
         web = (PLATFORM / "infra" / "aws" / "gongzzang.tf").read_text(encoding="utf-8")
         self.assertRegex(web, r'"VIEWER_ADDRESS_HEADER", value = .*visitor_rate_limit\.viewer_address_header')
 
