@@ -1,5 +1,7 @@
-//! The rules of what is near a parcel, one place for the lane that writes the facilities' file
-//! (`nearby_facilities_sync`) and the data API that answers from it (`GET /v1/places/{place_id}/nearby`).
+//! The rules of what is near a parcel.
+//!
+//! One place for the lane that writes the facilities' file (`nearby_facilities_sync`) and the data API that answers from
+//! it (`GET /v1/places/{place_id}/nearby`).
 //!
 //! The nearest 공항, 철도역, 도시철도역, 초중등학교 and 대학 by the distance on the WGS84 spheroid, an equal distance to
 //! the smaller `row_key` (owner 2026-11-12); the 상가(상권) stores within each of [`STORE_REACHES_METRES`] of the point; the

@@ -567,13 +567,12 @@ class TheLaneAsDeclared(unittest.TestCase):
         self.assertEqual(collect_lane.disk_environment("b", jobs), {})
         with self.assertRaises(ValueError):
             collect_lane.disk_environment("a", {"aws_jobs": [{"id": "a", "disk_max": "8 GB"}]})
-        # Every lane's job reads, and the one name is the stage's (duckdb_parquet_stage::DISK_MAX_ENV).
+        # Every lane's job reads, and the one name is the engine's (foundation_duckdb_engine::engine::DISK_MAX_ENV).
         for job_id in LANES:
             collect_lane.disk_environment(job_id)
-        stage = (PLATFORM / "crates" / "publisher" / "foundation-publisher-silver" / "src" /
-                 "duckdb_parquet_stage.rs").read_text(encoding="utf-8")
+        engine = (PLATFORM / "crates/technical/foundation-duckdb-engine/src/engine.rs").read_text(encoding="utf-8")
         self.assertIn("pub const DISK_MAX_ENV: &str = foundation_shared_kernel::settings::names::"
-                      f"{collect_lane.DISK_MAX_ENV.removeprefix('FOUNDATION_PLATFORM_')};", stage)
+                      f"{collect_lane.DISK_MAX_ENV.removeprefix('FOUNDATION_PLATFORM_')};", engine)
 
     def test_a_lane_s_hour_is_priced_at_every_size_it_starts(self):
         """The ceilings on a run's time and the approved plan's stop both read this price: each task size the contract

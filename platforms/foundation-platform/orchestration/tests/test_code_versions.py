@@ -14,6 +14,9 @@ AWS = pathlib.Path(__file__).resolve().parents[1] / "foundation_dagster"
 
 from foundation_dagster import code_versions, collect_lane  # noqa: E402
 
+sys.path.insert(0, str(code_versions.PLATFORM_ROOT.parents[1] / "scripts" / "deploy"))
+import images  # noqa: E402
+
 PLATFORM = code_versions.PLATFORM_ROOT
 LANES = code_versions.lanes(PLATFORM)
 
@@ -401,10 +404,14 @@ class TheImageBakesTheVersions(unittest.TestCase):
     def test_the_dockerfile_bakes_it_where_code_versions_reads_it(self):
         dockerfile = (PLATFORM / "orchestration" / "deploy" / "Dockerfile.aws").read_text(encoding="utf-8")
         self.assertIn("-m foundation_dagster.code_versions --write /code-versions.json", dockerfile)
-        # Every file a lane's version reads is under one of the folders the baking stage copies.
+        # Every file a lane's version reads is under one of the folders the baking stage copies, the lanes' Rust build's
+        # among them (docker-bake.json foundation-source).
         stage = dockerfile.split(" AS code-versions", 1)[1].split("\nFROM ", 1)[0]
         sources = [line.split()[1] for line in stage.splitlines() if line.startswith("COPY ")]
         self.assertIn("orchestration/foundation_dagster", sources)
+        self.assertIn("COPY --from=foundation-source:local / /platform/", stage)
+        build = next(each for each in images.BAKE["target"]["code-location"]["contexts"].values() if each in images.LAID_OUT)
+        sources += [path.removeprefix(f"{images.rust_sources.WORKSPACE}/") for path in images.rust_sources.read_by(images.LAID_OUT[build])]
         for name, lane in LANES.items():
             found = code_versions.parts(PLATFORM, lane)
             for path in [*found["entry"], *found["declared"]]:

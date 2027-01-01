@@ -1,5 +1,7 @@
-//! The edition of the parcels in service (`serving_edition` of the R2 connection contract): one file names the list
-//! every door reads, so a number means the same parcel at every door, and all of them change at once.
+//! The edition of the parcels in service (`serving_edition` of the R2 connection contract).
+//!
+//! One file names the list every door reads, so a number means the same parcel at every door, and all of them change at
+//! once.
 //!
 //! A lane reads it to know where what it builds goes. An edition is named by the place registry it is built from, so the
 //! registry's snapshot a lane read says which one that is: the edition in service is replaced in place, another gets
