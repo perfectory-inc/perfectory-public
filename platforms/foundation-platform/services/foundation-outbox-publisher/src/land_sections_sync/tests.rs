@@ -213,7 +213,7 @@ impl Lands {
                 "COPY (SELECT '{}' || place_id AS key, '{{}}' AS value, false AS other_source \
                  FROM gold_place_id_registry_rows WHERE scope = '{sido}' \
                  GROUP BY place_id HAVING arg_max(status, came) = 'current' ORDER BY key) \
-                 TO '{}' (FORMAT parquet);",
+                 TO '{}' (FORMAT parquet, COMPRESSION zstd);",
                 town(sido),
                 rows.display()
             ))?;
