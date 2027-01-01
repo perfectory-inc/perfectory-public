@@ -44,7 +44,7 @@ pub const OWNERSHIP_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_LAND_OWNERSHIP.table_name;
 /// The 토지이동이력: a parcel's 지목 and area over the days each held.
 pub const LAND_HISTORY_SOURCE: lakehouse_domain::TableName =
-    lakehouse_domain::SILVER_LAND_TRANSFER_HISTORY.table_name;
+    lakehouse_domain::SILVER_LAND_TRANSFER.table_name;
 /// The building registers' 부속지번: a register's site is its main parcel and these.
 pub const SUB_PARCEL_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_BUILDING_REGISTER_SUB_PARCEL.table_name;

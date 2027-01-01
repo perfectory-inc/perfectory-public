@@ -205,9 +205,9 @@ fn connection(rows: &[RegistryRow], pairs: &[(&str, &str)]) -> anyhow::Result<Co
          CREATE TABLE silver_parcel_lineage_run AS SELECT 'before' AS from_snapshot_id, \
            'after' AS to_snapshot_id, '99' AS sido, 'run' AS derivation_run_id, 0 AS row_count, \
            TIMESTAMP '2099-06-01' AS derived_at_utc, 'marker' AS marker_id; \
-         CREATE TABLE silver_land_forest_ledger (pnu VARCHAR, data_reference_date VARCHAR, \
+         CREATE TABLE silver_land_forest_register (pnu VARCHAR, data_reference_date VARCHAR, \
            source_snapshot_id VARCHAR, ingested_at_utc TIMESTAMP, row_state VARCHAR); \
-         CREATE TABLE silver_land_transfer_history (pnu VARCHAR, transfer_history_seq VARCHAR, reason_code VARCHAR, \
+         CREATE TABLE silver_land_transfer (pnu VARCHAR, transfer_history_seq VARCHAR, reason_code VARCHAR, \
            moved_at VARCHAR, data_reference_date VARCHAR, source_snapshot_id VARCHAR, ingested_at_utc TIMESTAMP, \
            row_state VARCHAR);",
     )?;
@@ -594,7 +594,7 @@ fn a_number_retired_before_the_first_edition_finds_the_place_official_links_lead
         ))?;
     }
     connection.execute_batch(
-        "INSERT INTO silver_land_forest_ledger VALUES \
+        "INSERT INTO silver_land_forest_register VALUES \
            ('9999910400100080000', '2098-04-01', 's1', TIMESTAMP '2098-04-02', NULL), \
            ('9999910600100070000', '2099-05-01', 's2', TIMESTAMP '2099-05-02', NULL), \
            ('9999910200100050000', '2099-05-01', 's2', TIMESTAMP '2099-05-02', NULL), \
@@ -653,7 +653,7 @@ fn a_former_number_is_followed_only_while_both_ends_stay_one_lot() -> anyhow::Re
         connection.execute_batch(&format!(
             "INSERT INTO silver_parcel_lineage VALUES ('{old}', '{new}', 'registration_conversion', 'official', \
                'registration_conversion', '1998-05-01', 'before', 'after', 'run'); \
-             INSERT INTO silver_land_transfer_history (pnu, transfer_history_seq, reason_code, moved_at) \
+             INSERT INTO silver_land_transfer (pnu, transfer_history_seq, reason_code, moved_at) \
                VALUES ('{pnu}', '1', '{reason}', '{day}');"
         ))?;
         let (_, bridge) = release_of(&connection)?;

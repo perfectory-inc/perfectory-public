@@ -2,8 +2,8 @@
 # pipeline graph. Do not edit: change the source and re-render.
 apiVersion: "v3.1.0"
 kind: "DataContract"
-id: "silver.land_transfer_history"
-name: "필지별 토지이동이력"
+id: "silver.land_forest_register"
+name: "필지별 임야대장"
 version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
@@ -16,8 +16,8 @@ servers:
     type: "custom"
     catalog: "lakehouse"
 schema:
-  - name: "silver.land_transfer_history"
-    physicalName: "silver.land_transfer_history"
+  - name: "silver.land_forest_register"
+    physicalName: "silver.land_forest_register"
     logicalType: "object"
     physicalType: "table"
     properties:
@@ -33,23 +33,15 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
+      - name: "jibun"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
       - name: "ledger_kind_code"
         physicalType: "string"
         logicalType: "string"
         required: false
       - name: "ledger_kind_name"
-        physicalType: "string"
-        logicalType: "string"
-        required: false
-      - name: "jibun"
-        physicalType: "string"
-        logicalType: "string"
-        required: false
-      - name: "transfer_history_seq"
-        physicalType: "long"
-        logicalType: "integer"
-        required: true
-      - name: "closure_seq"
         physicalType: "string"
         logicalType: "string"
         required: false
@@ -65,23 +57,23 @@ schema:
         physicalType: "double"
         logicalType: "number"
         required: false
-      - name: "reason_code"
+      - name: "ownership_kind_code"
         physicalType: "string"
         logicalType: "string"
         required: false
-      - name: "reason"
+      - name: "ownership_kind_name"
         physicalType: "string"
         logicalType: "string"
         required: false
-      - name: "moved_at"
+      - name: "co_owner_count"
+        physicalType: "int"
+        logicalType: "integer"
+        required: false
+      - name: "scale_code"
         physicalType: "string"
         logicalType: "string"
         required: false
-      - name: "erased_at"
-        physicalType: "string"
-        logicalType: "string"
-        required: false
-      - name: "parcel_history_seq"
+      - name: "scale_name"
         physicalType: "string"
         logicalType: "string"
         required: false
@@ -112,8 +104,6 @@ schema:
     quality:
       - type: "text"
         description: "pnu_not_null"
-      - type: "text"
-        description: "transfer_history_seq_not_null"
       - type: "library"
         metric: "duplicateValues"
         arguments:
@@ -121,19 +111,17 @@ schema:
             - "pnu"
             - "legal_dong_code"
             - "legal_dong_name"
+            - "jibun"
             - "ledger_kind_code"
             - "ledger_kind_name"
-            - "jibun"
-            - "transfer_history_seq"
-            - "closure_seq"
             - "land_category_code"
             - "land_category"
             - "area_m2"
-            - "reason_code"
-            - "reason"
-            - "moved_at"
-            - "erased_at"
-            - "parcel_history_seq"
+            - "ownership_kind_code"
+            - "ownership_kind_name"
+            - "co_owner_count"
+            - "scale_code"
+            - "scale_name"
             - "data_reference_date"
             - "source_sigungu_code"
             - "source_record_id"
@@ -156,7 +144,7 @@ schema:
         description: "the rows with a pnu and those placed by an inferred method do not worsen"
 customProperties:
   - property: "pipelineGraphNode"
-    value: "silver-land-transfer-history"
+    value: "silver-land-forest-register"
   - property: "declaredStatus"
     value: "implemented"
   - property: "servingRole"
@@ -166,11 +154,11 @@ customProperties:
   - property: "sortOrder"
     value:
       - "pnu"
-      - "transfer_history_seq"
+      - "data_reference_date"
   - property: "upstreamDatasets"
     value:
       - "silver.legal_dong_code"
       - "silver.legal_dong_code_change"
       - "source-vworld-dataset"
   - property: "currentRowsSql"
-    value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu, parcel_history_seq ORDER BY source_snapshot_id DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')"
+    value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY source_snapshot_id DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')"

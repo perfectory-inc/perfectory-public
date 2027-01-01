@@ -99,8 +99,8 @@ customProperties:
       - "pnu"
   - property: "upstreamDatasets"
     value:
-      - "silver.land_forest_ledger"
-      - "silver.land_transfer_history"
+      - "silver.land_forest_register"
+      - "silver.land_transfer"
       - "silver.legal_dong_code_current"
       - "silver.parcel_boundary"
       - "silver.parcel_lineage"

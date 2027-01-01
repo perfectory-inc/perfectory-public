@@ -148,8 +148,8 @@ class TheFoldLanesStartOnTheirInputs(unittest.TestCase):
         self.assertIn("observed/map_edit_store", self.deps("silver.map_edit_ledger"))
         self.assertNotIn("iceberg/gold/administrative_boundary", self.deps("silver.map_edit_ledger"))
         self.assertLessEqual({"iceberg/gold/administrative_boundary", "iceberg/gold/industrial_complex_boundary"},
-                             self.deps("gold.map_edit_stale"))
-        self.assertNotIn("iceberg/silver/map_edit_ledger", self.deps("gold.map_edit_stale"))
+                             self.deps("gold.stale_map_edit"))
+        self.assertNotIn("iceberg/silver/map_edit_ledger", self.deps("gold.stale_map_edit"))
         self.assertIn("iceberg/silver/map_edit_ledger", self.deps("gold.administrative_boundary"))
 
     def test_the_customer_photo_copy_follows_the_listing_store(self):

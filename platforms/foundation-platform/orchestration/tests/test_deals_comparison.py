@@ -60,7 +60,7 @@ ROWS = {
                                         data_reference_date="2026-01-01") for lot, (shown, _) in LOTS.items()],
     # D and H sold at the area they had then, which the register says under the dong's former code alone. F and G had their
     # other number by then, though a row under today's stands open too. Three lands no place has are 21, 41 and 42.
-    "silver.land_transfer_history": [
+    "silver.land_transfer": [
         land(pnu, area, moved_at=day, transfer_history_seq=at, parcel_history_seq=str(at)) for at, (pnu, area, day) in enumerate([
             (LOTS["C"][0], 420.0, "1990-01-01"), (LOTS["D"][1][0], 660.0, "1990-01-01"), (LOTS["D"][0], 500.0, "2024-01-01"),
             (LOTS["F"][0], 777.0, "1990-01-01"), (LOTS["F"][1][0], 700.0, "2010-01-01"), (LOTS["G"][0], 888.0, "1990-01-01"),
@@ -85,7 +85,7 @@ SIX = {**ROWS,
            {"unit": "parcel", "scope": "99", "place_id": pnu[14], "status": "current", "current_code": pnu, "version_seq": 1}
            for pnu in ALIKE)],
        "silver.real_transaction": [deal("masked, one of six", "새시", "5*", 555.0)],
-       "silver.land_transfer_history": [
+       "silver.land_transfer": [
            land(pnu, 555.0, moved_at="1990-01-01", transfer_history_seq=at, parcel_history_seq=str(at))
            for at, pnu in enumerate([*ALIKE, f"{WAS}100500000", f"{NOW}100500000"])]}
 
@@ -101,7 +101,7 @@ SEVEN = {**ROWS,
          "silver.real_transaction": [deal("masked, both lands of a day", "새시", "6*", 250.0)],
          "silver.land_characteristic": [land(pnu, area, zone_name_1="자연녹지지역", data_reference_date="2026-01-01")
                                         for pnu, area in zip(DAY, (100.0, 150.0, *[900.0] * 5), strict=True)],
-         "silver.land_transfer_history": [],
+         "silver.land_transfer": [],
          "silver.land_ownership": [{"pnu": pnu, "ownership_changed_on": "2020-03-01", "ownership_change_reason": "소유권이전",
                                     "data_reference_date": "2026-01-01", **READ} for pnu in (*DAY[:-1], WAS + DAY[-1][10:])]}
 
@@ -132,7 +132,7 @@ KNOWN = {**ROWS,
                   build_year=str(year) if year else None, building_area_m2=floor) for block, (area, year, floor) in FACTORIES.items()],
          "silver.land_characteristic": [land(number(NOW, lot), 1.0, zone_name_1="자연녹지지역", data_reference_date="2026-01-01")
                                         for lot in (*STANDING, "42")],
-         "silver.land_transfer_history": [
+         "silver.land_transfer": [
              land(number(NOW, lot), FACTORIES[int(lot[0])][0] + (lot == "12"), moved_at="1990-01-01", transfer_history_seq=1, parcel_history_seq="1")
              for lot in (*STANDING, "42")],
          "silver.building_register_title": [

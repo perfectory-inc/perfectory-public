@@ -2,7 +2,7 @@
 # pipeline graph. Do not edit: change the source and re-render.
 apiVersion: "v3.1.0"
 kind: "DataContract"
-id: "silver.land_use_zone_area"
+id: "silver.regulation_zone"
 name: "용도지역지구 구역"
 version: "1.0.0"
 status: "active"
@@ -16,8 +16,8 @@ servers:
     type: "custom"
     catalog: "lakehouse"
 schema:
-  - name: "silver.land_use_zone_area"
-    physicalName: "silver.land_use_zone_area"
+  - name: "silver.regulation_zone"
+    physicalName: "silver.regulation_zone"
     logicalType: "object"
     physicalType: "table"
     properties:
@@ -141,7 +141,7 @@ schema:
         description: "no 시도 loses its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
-    value: "silver-land-use-zone-area"
+    value: "silver-regulation-zone"
   - property: "declaredStatus"
     value: "implemented"
   - property: "servingRole"

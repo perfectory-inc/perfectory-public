@@ -13,7 +13,7 @@ import csv
 import io
 import zipfile
 
-TABLE = "silver.land_forest_ledger"
+TABLE = "silver.land_forest_register"
 CURRENT = f"{TABLE}__current"
 OLDER, FULL, DAY, NEXT, LAST = "20261101", "20261201", "20261203", "20261204", "20261205"
 HEADER = ["고유번호", "법정동코드", "법정동명", "지번", "대장구분코드", "대장구분명", "지목코드", "지목명", "면적", "소유구분코드",
