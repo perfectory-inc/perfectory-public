@@ -5,6 +5,8 @@
 //! point, and the 고속도로 출입시설 of each 시군구 in force; the rules are
 //! `foundation_publisher_silver::nearby_facilities`'. Nothing of a parcel is in it but the points of the few parcels
 //! the 대학 stand on. A run writes it when a table it is written from moved or a code change asks it whole.
+//!
+//! The customers' edition is given the same as three tables of its own (`edition_tables`).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -21,15 +23,19 @@ use foundation_publisher_silver::nearby_facilities::{
     UNIVERSITY, UNIVERSITY_SOURCE,
 };
 use foundation_publisher_silver::place_door::{other_codes_sql, other_numbers_sql, NUMBERS_SOURCE};
+use foundation_serving_files::datasets::{FACILITY, HIGHWAY_ACCESS, STORE};
 use foundation_shared_kernel::settings;
 use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::{
+    edition_tables::{self, Behind, Says, Table, FILE, WHOLE},
+    gold_versions_commit::code_version,
     gold_versions_support::contract as table_contract,
     search_name_index_sync::{
-        beside_the_last, copy_pin, index_contract, serving_store, NearbyCopy, WORK_ENV,
+        beside_the_last, copy_pin, index_contract, serving_store, IndexContract, NearbyCopy,
+        WORK_ENV,
     },
 };
 
@@ -51,7 +57,62 @@ fn sources<'a>() -> impl Iterator<Item = &'a str> {
     ])
 }
 
-/// Writes the file when it is behind its tables.
+/// What the customers' edition is given of the file: nothing of it is a parcel's, so it is of the edition in service.
+fn tables<'a>(contract: &'a IndexContract, edition: &'a str) -> Vec<Table<'a>> {
+    let (copy, codes) = (&contract.nearby, contract.regions.codes.as_str());
+    let table = |dataset, of, query| Table {
+        dataset,
+        edition,
+        of,
+        from: None,
+        says: Says::Rows(WHOLE, query),
+    };
+    let located = POINT_FILES.iter().map(|file| file.table).chain([
+        UNIVERSITY_SOURCE.as_str(),
+        NUMBERS_SOURCE.as_str(),
+        &contract.parcels.markers,
+        codes,
+    ]);
+    // The order an answer tells the kinds in.
+    let kinds = POINT_FILES
+        .iter()
+        .map(|file| file.key)
+        .chain([UNIVERSITY.0]);
+    let kinds: Vec<_> = kinds.map(|kind| format!("'{kind}'")).collect();
+    let [(route, _), (facility, _)] = HIGHWAY_FIELDS;
+    vec![
+        table(
+            FACILITY,
+            located.collect(),
+            format!(
+                "SELECT (list_position([{kinds}], kind) - 1)::VARCHAR AS key, kind, row_key, name, detail, lat, lon \
+                 FROM {FILE}.{table} ORDER BY key, row_key",
+                kinds = kinds.join(", "),
+                table = copy.facilities,
+            ),
+        ),
+        table(
+            HIGHWAY_ACCESS,
+            vec![HIGHWAY_SOURCE.as_str(), codes],
+            format!(
+                "SELECT sigungu AS key, {route} AS route_name, {facility} AS facility_name \
+                 FROM {FILE}.{table} ORDER BY ALL",
+                table = copy.highway_access_points,
+            ),
+        ),
+        table(
+            STORE,
+            vec![STORE_SOURCE.as_str()],
+            format!(
+                "SELECT printf('%04d', floor(lat * 200)::INTEGER) AS key, lat, lon, stores \
+                 FROM {FILE}.{table} ORDER BY key, lon, lat",
+                table = copy.stores,
+            ),
+        ),
+    ]
+}
+
+/// Writes the file, and gives the edition its tables, where they are behind what they are read from.
 ///
 /// # Errors
 /// A setting is missing, the lakehouse or the work store refuses, or the file would hold fewer rows of a kind than the
@@ -73,9 +134,13 @@ pub async fn run() -> anyhow::Result<()> {
     }
     let store = serving_store::<NearbyAbout>(&[], NEARBY_COPY).await?;
     let last = store.record().await?;
-    if !code_change::whole(code_change::rebuild()?.as_deref())
-        && last.as_ref().is_some_and(|last| last.about.heads == heads)
-    {
+    let is_last = !code_change::whole(code_change::rebuild()?.as_deref())
+        && last.as_ref().is_some_and(|last| last.about.heads == heads);
+    let writer = edition_tables::writer().await?;
+    let edition = writer.in_service().await?;
+    let behind = tables(&contract, &edition);
+    let behind = Behind::of(&writer, behind, &heads, &code_version()?).await?;
+    if is_last && behind.is_empty() {
         println!(
             "nearby-facilities {}",
             json!({"heads": heads, "copy": null})
@@ -85,7 +150,7 @@ pub async fn run() -> anyhow::Result<()> {
     }
     let work = settings::one(WORK_ENV)?.map_or_else(std::env::temp_dir, PathBuf::from);
     let path = work.join(&contract.serving_files.nearby);
-    let rows = {
+    let (rows, told) = {
         let duck = DuckDbParquetStage::open_reading_lakehouse(&work, &LakehouseRead::from_env()?)?;
         let connection = duck.connection();
         let pinned = |table: &str| -> anyhow::Result<String> {
@@ -95,23 +160,30 @@ pub async fn run() -> anyhow::Result<()> {
             let at = table_at(table, lakehouse_infrastructure::SnapshotPin::head(*head))?;
             with_contract_columns(connection, table_contract(table)?, &at)
         };
-        FacilityFile {
+        let file = FacilityFile {
             connection,
             copy: &contract.nearby,
             source: &pinned,
             markers,
             codes: &regions.codes,
             moved: &regions.current_status,
-        }
-        .write(&path)?
+        };
+        let rows = file.write(&path)?;
+        (rows, behind.spool_of(connection, &path, &work)?)
     };
     let beside = held_to_the_last(&rows, last.as_ref().map(|last| &last.about))?;
     let about = NearbyAbout {
         rows: rows.clone(),
         heads: heads.clone(),
     };
-    let key = store.publish(&path, about, last.as_ref()).await?;
-    let summary = json!({"heads": heads, "rows": rows, "beside_the_last": beside, "copy": key});
+    let key = match is_last {
+        true => None,
+        false => Some(store.publish(&path, about, last.as_ref()).await?),
+    };
+    let told = told.put(&writer).await?;
+    let summary = json!({
+        "heads": heads, "rows": rows, "beside_the_last": beside, "copy": key, "edition": told,
+    });
     println!("nearby-facilities {summary}");
     foundation_publisher_core::pipes::outcome("changed", Some(&summary));
     Ok(())
@@ -318,7 +390,7 @@ impl FacilityFile<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::search_name_index_sync::IndexContract;
+    use crate::edition_tables::tests::given;
 
     /// A table of a source file: `(row_key, provider_fields_json, code, ingested_at_utc, row_state)` rows, the code its
     /// PNU and its 법정동.
@@ -504,6 +576,54 @@ mod tests {
         assert!(
             write(&connection, &contract, &path).is_err(),
             "a file without an airport"
+        );
+        Ok(())
+    }
+
+    /// By the columns the data API reads, in the order its answers tell them.
+    #[tokio::test]
+    async fn the_edition_is_given_what_the_file_holds() -> anyhow::Result<()> {
+        let contract = index_contract()?;
+        let connection = Connection::open_in_memory()?;
+        all_sources(&connection)?;
+        // One more point of the band of latitude the first stores stand in, north of them and to the west.
+        connection.execute_batch(
+            r#"INSERT INTO silver_commercial_district BY NAME SELECT 'w' AS row_key,
+                 '{"위도": "36.1245", "경도": "127.1230"}' AS provider_fields_json, TIMESTAMP '2099-01-01' AS ingested_at_utc;"#,
+        )?;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("nearby.duckdb");
+        write(&connection, &contract, &path)?;
+        let edition = given(&connection, tables(&contract, ""), Some(&path)).await?;
+        let of_a_point = ["key", "kind", "row_key", "name", "detail", "lat", "lon"];
+        assert_eq!(
+            edition.rows(FACILITY, &of_a_point).await?,
+            [
+                "0 airport a A - 36.5 127.1235",
+                "1 railway_station r R - 36.2 127.1235",
+                "2 subway_station s S 1호선 36.3 127.1235",
+                "3 school k K 초등학교 36.4 127.1235",
+                "4 university u1 U1 대학교 36.6 127.1235",
+                "4 university u2 U2 - 36.7 127.1235",
+                "4 university u4 U4 - 36.75 127.1235",
+                "4 university u6 U6 - 36.6 127.1235",
+            ]
+        );
+        assert_eq!(
+            edition
+                .rows(HIGHWAY_ACCESS, &["key", "route_name", "facility_name"])
+                .await?,
+            ["99999 가상선 가IC", "99999 가상선 나IC"]
+        );
+        assert_eq!(
+            edition
+                .rows(STORE, &["key", "lat", "lon", "stores"])
+                .await?,
+            [
+                "7224 36.1245 127.123 1",
+                "7224 36.1235 127.1235 2",
+                "7380 36.9 127.1235 1",
+            ]
         );
         Ok(())
     }

@@ -14,6 +14,7 @@ fn committed_data_openapi_is_the_exact_generated_document() -> Result<(), Box<dy
         "../../generated/openapi/data.v1.json",
     )?)?;
     let generated = serde_json::to_value(foundation_data_api::openapi_document())?;
+    println!("OPENAPI {generated}");
     assert_eq!(committed, generated);
     Ok(())
 }

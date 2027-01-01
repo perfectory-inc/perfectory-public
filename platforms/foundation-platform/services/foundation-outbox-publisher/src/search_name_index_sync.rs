@@ -16,6 +16,9 @@
 //! service's `DuckDB` copy (`write_parcel_copy`) when the snapshots it is written from moved or a code change asks it
 //! whole: written once here, not by every start of the task (`foundation-data-api init`).
 //!
+//! The customers' edition it gives the small tables the search and the map are answered from ([`tables`]), when it runs for
+//! the whole nation.
+//!
 //! A run on a newer place registry than the edition's in service builds another edition (`edition_place`): a copy at a place
 //! of its own and an index of its own, both beside those in service, which stand as they are until the switch. The one
 //! snapshot holds the index of every edition still read, so a task has the next one's names before it is asked for them.
@@ -1371,6 +1374,16 @@ pub async fn run() -> anyhow::Result<()> {
     // A run under a code change builds both files whole: neither records a code version (code_change::whole).
     let whole = code_change::whole(code_change::rebuild()?.as_deref());
     let work = settings::one(WORK_ENV)?.map_or_else(std::env::temp_dir, PathBuf::from);
+    let mut told = json!({});
+    if scope.is_empty() {
+        told = match tables::give(&catalog, &contract, &work).await? {
+            Ok(told) => told,
+            Err(not_yet) => {
+                not_yet.say();
+                return Ok(());
+            }
+        };
+    }
     let heads = CopyHeads {
         registry: copy_pin(&catalog, &contract.parcels.registry, "parcel codes").await?,
         bridge: copy_pin(&catalog, &contract.places.bridge, "places").await?,
@@ -1510,11 +1523,12 @@ pub async fn run() -> anyhow::Result<()> {
         "table": contract.table, "index": contract.index, "snapshot_id": head, "version_seq": filled.version_seq, "scope": scope,
         "mode": filled.mode, "upserted": filled.upserted, "deleted": filled.deleted, "names": filled.names,
         "parcels": copied.map(|copied| copied.parcels), "beside_the_last": beside, "copy": copy, "snapshot": snapshot,
+        "edition": told,
     });
     println!("search-sync {summary}");
     // Changed names start the data API's new deployment (lane redeploys); a new copy each task takes itself.
     foundation_publisher_core::pipes::outcome(
-        if copy.is_none() && snapshot.is_none() {
+        if copy.is_none() && snapshot.is_none() && told == json!({}) {
             "unchanged"
         } else {
             "changed"
@@ -1525,5 +1539,6 @@ pub async fn run() -> anyhow::Result<()> {
 }
 
 pub mod complexes;
+mod tables;
 #[cfg(test)]
 mod tests;

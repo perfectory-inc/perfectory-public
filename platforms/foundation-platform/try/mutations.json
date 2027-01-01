@@ -1,0 +1,10 @@
+[
+ {
+  "package": "foundation-outbox-publisher",
+  "file": "services/foundation-outbox-publisher/src/search_name_index_sync/tables.rs",
+  "old": "        parcels_have_points(connection, \"standing\")?;\n",
+  "new": "        let _ = parcels_have_points;\n",
+  "test": "search_name_index_sync::tables",
+  "why": "complexes are placed by nothing"
+ }
+]
