@@ -6,8 +6,7 @@
 use std::collections::BTreeMap;
 
 use axum::{
-    extract::State,
-    http::{header, StatusCode},
+    http::header,
     response::{IntoResponse, Response},
     Json,
 };
@@ -15,10 +14,7 @@ use foundation_serving_files::shape::Fact;
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use crate::{
-    refusal::Refusal,
-    serving::{Serving, DATASETS},
-};
+use crate::serving::{Reading, DATASETS};
 
 /// The edition in service.
 #[derive(Debug, Serialize, ToSchema)]
@@ -76,12 +72,8 @@ fn sources<'a>(names: &'a [String], fact: &'a Fact) -> Vec<OfficialSource<'a>> {
         (status = 503, description = "No edition was read yet")
     )
 )]
-pub async fn edition(State(serving): State<Serving>) -> Result<Response, Refusal> {
-    let reading = serving.reading().ok_or_else(Refusal::opening)?;
-    let facts = reading
-        .facts(DATASETS)
-        .map_err(|error| Refusal::unread(&error))?;
-    let sections = facts.into_iter().map(|(name, fact)| {
+pub async fn edition(reading: Reading) -> Response {
+    let sections = reading.facts(DATASETS).into_iter().map(|(name, fact)| {
         let sources = SectionSources {
             sources: sources(&fact.section.sources, fact),
             other_sources: sources(&fact.section.other_sources, fact),
@@ -92,10 +84,6 @@ pub async fn edition(State(serving): State<Serving>) -> Result<Response, Refusal
         edition: reading.edition(),
         sections: sections.collect(),
     };
-    Ok((
-        StatusCode::OK,
-        [(header::CACHE_CONTROL, "private, max-age=60")],
-        Json(edition),
-    )
-        .into_response())
+    let kept = [(header::CACHE_CONTROL, "private, max-age=60")];
+    (kept, Json(edition)).into_response()
 }
