@@ -8,7 +8,7 @@ use std::sync::Arc;
 use anyhow::{bail, ensure, Context as _, Result};
 use arrow_array::{ArrayRef, BooleanArray, RecordBatch, StringArray};
 use axum::body::{to_bytes, Body};
-use axum::http::{header, HeaderMap, Request, StatusCode};
+use axum::http::{HeaderMap, Request, StatusCode};
 use axum::Router;
 use bytes::Bytes;
 use foundation_serving_files::customer::Service;

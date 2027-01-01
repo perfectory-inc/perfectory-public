@@ -73,7 +73,7 @@ pub fn services_in(folder: &Path) -> anyhow::Result<BTreeMap<String, Value>> {
 pub fn joined(services: &BTreeMap<String, Value>, reader: Reader) -> anyhow::Result<Value> {
     let mut document = OpenApi::new(Info::new(reader.title(), "1"), Paths::new());
     let mut schemas = Map::new();
-    let mut schemes = Map::new();
+    let mut doors = Map::new();
     let mut answered = BTreeSet::new();
     let mut taken = |service: &Value| -> anyhow::Result<OpenApi> {
         let part = part(service, reader)?;
@@ -87,10 +87,7 @@ pub fn joined(services: &BTreeMap<String, Value>, reader: Reader) -> anyhow::Res
         }
         let named = reached(&part["paths"], &service["components"]["schemas"])?;
         gather(&mut schemas, &named)?;
-        gather(
-            &mut schemes,
-            entries(&part["components"]["securitySchemes"]),
-        )?;
+        gather(&mut doors, entries(&part["components"]["securitySchemes"]))?;
         read(&part)
     };
     for (name, service) in services {

@@ -116,9 +116,20 @@ jobs:
             document="$(basename "$writer" -openapi)"
             "$writer" "${writer%/target/*}/generated/openapi/${document#export-}.v1.json"
           done
-          # The two that go outside are made of those, so after them.
+      # The two that go outside are made of those, so after them. A step of its own: when they do not join, the next one
+      # still hands over what the services wrote.
+      - &api-documents-joined
+        name: Join the API documents that go outside
+        if: ${{ failure() }}
+        working-directory: .
+        run: |
           joiner=platforms/foundation-platform/target/debug/join-openapi
-          [ ! -x "$joiner" ] || "$joiner" platforms/foundation-platform/generated/openapi || echo "::warning::The documents that go outside do not join"
+          if [ -x "$joiner" ]; then "$joiner" platforms/foundation-platform/generated/openapi; fi
+      - &api-documents-changed
+        name: Gather the API documents that changed
+        if: ${{ failure() }}
+        working-directory: .
+        run: |
           git add --intent-to-add -- '*/generated/openapi/*.json'
           changed="$(git diff --name-only -- '*/generated/openapi/*.json')"
           [ -n "$changed" ] || exit 0
@@ -525,6 +536,8 @@ jobs:
         run: cargo xtask verify identity --affected
         working-directory: .
       - *api-documents
+      - *api-documents-joined
+      - *api-documents-changed
       - *api-documents-upload
       - *cargo-deny
       - name: cargo-deny
