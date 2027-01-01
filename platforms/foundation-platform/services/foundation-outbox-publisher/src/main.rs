@@ -276,7 +276,7 @@ enum Command {
     #[command(name = "export-scoring-pairs")]
     ExportScoringPairs,
     /// `build-<kind>-versions` of a Gold the build registry holds, by its job: the name is said once,
-    /// in `kind_versions_build::KIND_BUILDS` (SSOT item 35).
+    /// in `kind_versions_build::kind_builds` (SSOT item 35).
     #[command(flatten)]
     KindVersions(Table<KindVersions>),
     #[command(name = "build-place-id-versions")]

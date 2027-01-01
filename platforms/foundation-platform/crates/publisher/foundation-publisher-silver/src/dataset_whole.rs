@@ -51,14 +51,20 @@ pub struct WholeDataset {
 }
 
 impl WholeDataset {
-    /// The dataset `definition` (the text of `dataset.yaml`) with the folder's SQL `files`.
+    /// The dataset `definition` (the text of `dataset.yaml`) of the folder at `place` under `datasets/`, with its SQL
+    /// `files`.
     ///
     /// # Errors
     /// Refuses what [`crate::dataset_stage::DatasetStage::of`] does of a definition's names, a key other than the
     /// table's own, and a field only a section has: the SQL shapes its own tables in its `WITH`.
-    pub fn of(definition: &str, files: &[(&str, &'static str)]) -> anyhow::Result<Self> {
+    pub fn of(
+        place: &str,
+        definition: &str,
+        files: &[(&str, &'static str)],
+    ) -> anyhow::Result<Self> {
+        let read = Definition::read(definition)?;
+        let table = read.table_at(place);
         let Definition {
-            table,
             key,
             split,
             reads,
@@ -70,7 +76,7 @@ impl WholeDataset {
             parcel,
             documents_of,
             ..
-        } = Definition::read(definition)?;
+        } = read;
         let contract = contract(&table)?;
         let own_key = contract.current_row_latest().map(|latest| latest.key);
         ensure!(

@@ -48,7 +48,6 @@ mod real_transaction;
 mod real_transaction_rejected;
 mod registered_factory;
 mod regulation_zone;
-mod search_name;
 
 /// Provider-neutral table contracts.
 pub mod lakehouse;
@@ -88,7 +87,7 @@ pub use data_go_kr_file_data::{
 pub use dataset_folders::*;
 pub use errors::LakehouseError;
 pub use factory_industry::GOLD_FACTORY_INDUSTRY;
-pub use folder_lane::{folder_lane_by_export, FolderLane};
+pub use folder_lane::{folder_lane_by_export, FolderBuild, FolderLane};
 pub use gold_versions_table::{
     gold_versions_table, GOLD_VERSIONS_PNU_PARTITION, GOLD_VERSIONS_REMOVAL_COLUMN,
     GOLD_VERSION_SEQ_COLUMN, PLACE_ID_COLUMN, PLACE_UNIT_COLUMN, PLACE_UNIT_DIGITS,
@@ -153,4 +152,3 @@ pub use parcel_marker::GOLD_PARCEL_MARKER;
 pub use parcel_real_transaction::GOLD_PARCEL_REAL_TRANSACTION;
 pub use public_closing::SILVER_PUBLIC_CLOSING;
 pub use real_estate_broker::{SILVER_REAL_ESTATE_BROKER_MEMBER, SILVER_REAL_ESTATE_BROKER_OFFICE};
-pub use search_name::GOLD_SEARCH_NAME;

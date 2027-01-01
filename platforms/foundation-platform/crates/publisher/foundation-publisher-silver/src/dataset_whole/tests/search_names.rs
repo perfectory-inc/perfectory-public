@@ -8,7 +8,7 @@ use duckdb::Connection;
 use super::{empty_inputs, fill, folder, STAMP};
 use crate::{input_source::Source, place_door::test_places, whole_table_stage::content_for_test};
 
-const FOLDER: &str = "national/search-names";
+const FOLDER: &str = "gold/search_name";
 
 /// A square in EPSG:4326 around a point in the reserved synthetic coordinates
 /// (tools/semgrep/rules/public-repository-safety.yml), so its centre is that point.

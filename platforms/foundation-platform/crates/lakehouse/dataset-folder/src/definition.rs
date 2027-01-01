@@ -1,6 +1,9 @@
 //! `dataset.yaml`: every field a dataset folder may have, and the rules that hold of one folder alone.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+};
 
 use anyhow::{ensure, Context};
 use indexmap::IndexMap;
@@ -62,8 +65,11 @@ pub struct Definition {
     pub row: Option<String>,
     /// What a reader may look for in the table and not find, each with the table that has it.
     pub absent: Option<Vec<Absent>>,
-    /// Which days the table tells of.
+    /// Which days the table tells of; of one built from other tables, those do.
     pub covers: Option<Covers>,
+    /// What else holds of the table's current rows, beside what its columns say.
+    #[serde(default)]
+    pub rules: Vec<String>,
     /// The column that holds the day a row is of.
     pub as_of: Option<String>,
     /// The columns we add to the source's, and how the table's rows pile up by them.
@@ -131,12 +137,12 @@ impl Definition {
         ];
         ensure!(
             if read.is_placed() {
-                said == [true; 2] && told == [true; 3]
+                said == [true; 2] && told == [true, true, !built]
             } else {
-                told == [false; 3]
+                told == [false; 3] && read.rules.is_empty()
             },
             "a table named by its folder's place says what it is: its title, what a row is, what is absent ([] when nothing \
-             is) and which days it covers"
+             is) and, of a source's files, which days it covers"
         );
         ensure!(
             read.reads.values().all(|read| !read.every_version),
@@ -312,8 +318,17 @@ pub enum Stamps {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Run {
-    /// Within how many hours its source gives something new: the longest wait seen and the days to take it in.
-    pub changes_within_hours: u32,
+    /// Within how many hours its source gives something new: the longest wait seen and the days to take it in. Of a table
+    /// built from other tables, which change when they do, it is not said.
+    pub changes_within_hours: Option<u32>,
+    /// The task a table built from other tables is made on, where it is not [`Self::SIZE`]: a class of
+    /// `config/aws-platform.contract.json` `collect.size_classes`.
+    pub size: Option<String>,
+}
+
+impl Run {
+    /// The task's size where none is said.
+    pub const SIZE: &'static str = "medium";
 }
 
 /// A column of a table.
@@ -325,8 +340,12 @@ pub struct Column {
     /// What its values are; text where it is not said.
     #[serde(rename = "type")]
     pub kind: Option<Kind>,
-    /// What it is, in the source's words.
+    /// What it is, in the source's words. A column a built table hands on under the name a table it reads has for it means
+    /// what it means there.
     pub meaning: Option<String>,
+    /// Whether every row of a built table holds a value in it.
+    #[serde(default)]
+    pub required: bool,
     /// The unit of its numbers.
     pub unit: Option<String>,
     /// Where the names of its codes are: another column, or the codes with their names.
@@ -351,9 +370,9 @@ pub enum Place {
     Named(String),
 }
 
-/// What a column's values are.
+/// What a column's values are, by the names of the lakehouse's types.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
-#[serde(rename_all = "snake_case")]
+#[serde(try_from = "String")]
 pub enum Kind {
     /// Text, as the source wrote it.
     String,
@@ -361,6 +380,65 @@ pub enum Kind {
     Double,
     /// A whole number.
     Long,
+    /// A whole number of 32 bits.
+    Int,
+    /// Yes or no.
+    Boolean,
+    /// A day.
+    Date,
+    /// An instant.
+    Timestamp,
+    /// Bytes: a shape.
+    Binary,
+    /// A number of this many digits, this many of them after the point.
+    Decimal(u8, u8),
+}
+
+impl Kind {
+    const NAMED: [(&'static str, Self); 8] = [
+        ("string", Self::String),
+        ("double", Self::Double),
+        ("long", Self::Long),
+        ("int", Self::Int),
+        ("boolean", Self::Boolean),
+        ("date", Self::Date),
+        ("timestamp", Self::Timestamp),
+        ("binary", Self::Binary),
+    ];
+}
+
+impl TryFrom<String> for Kind {
+    type Error = String;
+
+    fn try_from(name: String) -> Result<Self, String> {
+        let decimal = || {
+            let (digits, scale) = name
+                .strip_prefix("decimal(")?
+                .strip_suffix(')')?
+                .split_once(',')?;
+            let (digits, scale) = (digits.parse().ok()?, scale.parse().ok()?);
+            (1..=38)
+                .contains(&digits)
+                .then_some(Self::Decimal(digits, scale))
+        };
+        let mut named = Self::NAMED.iter();
+        named
+            .find(|(own, _)| *own == name)
+            .map(|(_, kind)| *kind)
+            .or_else(decimal)
+            .ok_or_else(|| format!("{name} is no type of a column"))
+    }
+}
+
+impl fmt::Display for Kind {
+    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Self::Decimal(digits, scale) = self {
+            return write!(to, "decimal({digits},{scale})");
+        }
+        let mut named = Self::NAMED.iter();
+        let name = named.find(|(_, kind)| kind == self).map(|(name, _)| *name);
+        to.write_str(name.unwrap_or_default())
+    }
 }
 
 /// The files a section goes to: what a day changes lies apart from what seldom does, and what a land may have thousands of

@@ -944,14 +944,55 @@ LAND_LOAD_VIA = ("platforms/foundation-platform/crates/publisher/foundation-publ
                  "silver_refresh/land.rs")
 
 
+# What a built table's SQL reads the place of a number through (folder["lane"]["reads"]).
+PLACE_DOOR_VIA = "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_door.rs"
+
+
+def built_definition(place, folder):
+    """The definition of a table a dataset folder's SQL builds from other tables: the table, its edges and its job."""
+    said, lane = folder["definition"], folder["lane"]
+    node, here = kebab(folder["table"].replace(".", "-")), f"{DATASETS}/{place}/{FOLDER_FILE}"
+    edges = [{"from": kebab(table.replace(".", "-")), "to": node, "relation": "feeds", "status": "implemented",
+              "via": [via], "description": description}
+             for tables, via, description in (
+                 (sorted(tables_read(said)), here, f"{said['title']}: 지금 줄을 읽어 짓는다."),
+                 (lane["reads"], PLACE_DOOR_VIA, f"{said['title']}: 원천이 적은 번호가 지금 어느 장소인지 읽는다."))
+             for table in tables]
+    return {
+        "definition": DEFINITION,
+        "group": lane["job"].replace("_", "-"),
+        "assets": [{"id": node, "type": "gold_table", "title": said["title"], "description": said["row"],
+                    "status": "implemented", "owner": "foundation-platform",
+                    "evidence_refs": [here, f"{DATASETS}/{place}/{said.get('sql', 'document.sql')}"], "catalog": CATALOG_LAKEKEEPER}],
+        "dependencies": edges,
+        "aws_jobs": [{
+            "id": lane["job"],
+            "dagster_group": "gold",
+            "started_by": "inputs",
+            "description": (
+                f"{folder['table']} ({said['title']}), built whole by its folder's SQL ({place}) in DuckDB inside the publisher "
+                f"({lane['build']} through run-gold-versions): each table it reads at its pin, by its contract's current rows. "
+                "The build appends the rows whose content moved and a removal marker for each key that left, in one commit."),
+            "pipeline_graph_edges": [edge_id(edge) for edge in edges],
+            "expected_outcome": {
+                "changes_within_hours": None,
+                "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset "
+                                          "reconciler's lag.",
+            },
+        }],
+    }
+
+
 def folder_definitions(folders):
-    """group -> the definition of each table a dataset folder's lane reads from its source's files: the table, its edges
-    and its job."""
+    """group -> the definition of each table a dataset folder's lane makes: the table, its edges and its job."""
     definitions = {}
     for place, folder in folders.items():
         if "lane" not in folder:
             continue
         said, lane = folder["definition"], folder["lane"]
+        if "build" in lane:
+            definitions[lane["job"].replace("_", "-")] = built_definition(place, folder)
+            continue
         source, pnu = FOLDER_SOURCES[said["stamps"]]
         node = kebab(folder["table"].replace(".", "-"))
         via = CROSSWALK_VIA if said["stamps"] == "hub_release" else LAND_LOAD_VIA
@@ -1170,7 +1211,7 @@ def silver_refresh_sources(root):
     lanes[FAMILY_LANE] = (family, [f"work/{slug}" for slug in family])
     document = dataset_folders(root)
     for place, folder in document["folders"].items():
-        if "lane" not in folder:
+        if "source" not in folder.get("lane", {}):
             continue
         lane = document["lanes"][folder["lane"]["job"]]["environment"]["LANE"]
         if lane in lanes:

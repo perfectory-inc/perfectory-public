@@ -337,7 +337,7 @@ class EveryLaneHasItsVersion(unittest.TestCase):
                                           code_versions._code(PLATFORM, path.relative_to(PLATFORM).as_posix())):
                 named |= {each.strip() for each in (group or name).split(",") if each.strip()}
         self.assertLessEqual({name for name in named if not name.isupper()},
-                             {"KindBuild", "declared", "named", "report", "sido_range"})
+                             {"KindBuild", "declared", "kind_builds", "named", "report", "sido_range"})
 
     def test_a_lane_counts_the_shared_reader_of_every_table_it_reads(self):
         # The tables are the lane's grants (the Lakekeeper declaration) but those only a check reads, which no reading of
