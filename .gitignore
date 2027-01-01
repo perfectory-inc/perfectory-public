@@ -69,3 +69,5 @@ docs/superpowers/
 
 # Written from the services' OpenAPI documents by its generate.mjs.
 /packages/platform/generated/
+# The web's font, cut by packages/ui/fonts/build.mjs.
+/products/gongzzang/apps/web/fonts/

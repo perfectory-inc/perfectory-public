@@ -17,8 +17,6 @@ import { HERE_HEADER, sanitizeReturnTo } from "@/lib/url";
 // foundation-platform manifest 채택 후 — 우리 origin 의 PMTiles/SW prefix
 // 모두 폐기. 클라가 foundation-platform manifest 를 읽고, 표준 mapbox-gl `type:"vector"`
 // source 의 tile URL 은 manifest.tiles_url_template 이 결정한다.
-//
-// `/fonts` — Pretendard variable subset CSS + woff2 정적 자산 (모든 페이지에 필요).
 // The metadata files Next serves (app/robots.ts, sitemap.ts, opengraph-image.png): search engines and link previews
 // read them without a session.
 const PUBLIC_PATHS = [
@@ -36,7 +34,6 @@ const PUBLIC_PATHS = [
   AUTH_PATH_PREFIX,
   // A screen breaks for a guest as well.
   API.faults,
-  "/fonts",
   "/robots.txt",
   "/sitemap.xml",
   "/opengraph-image.png",
@@ -63,7 +60,7 @@ function routed(pathname: string): string {
 
 /** The container's health check reads robots.txt, and the page that says "too many" is not refused in turn. */
 const uncounted = (pathname: string): boolean =>
-  pathname === "/robots.txt" || pathname === ROUTES.busy || pathname.startsWith("/fonts/");
+  pathname === "/robots.txt" || pathname === ROUTES.busy;
 
 /** What `req` is counted against: whose requests, how many a minute, and the 429 it answers past them. */
 function rateOf(req: NextRequest): { key: string; limit: number; type: string } | undefined {

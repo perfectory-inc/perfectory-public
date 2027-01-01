@@ -8,8 +8,7 @@
     "apps/web": { "stylelint": { "config": ["parts/stylelint.config.mjs"] } }
   },
   "ignoreFiles": [
-    "**/*.d.mts", // the types of the .mjs beside it
-    "apps/web/public/**" // served by path
+    "**/*.d.mts" // the types of the .mjs beside it
   ],
   "ignoreDependencies": [
     "@types/navermaps", // the global `naver`

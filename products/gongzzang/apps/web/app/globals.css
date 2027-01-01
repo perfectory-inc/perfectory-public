@@ -8,7 +8,7 @@ a {
 }
 
 html {
-  /* Pretendard 600 이 맥에서 굵어 보이지 않게. */
+  /* 굵은 글이 맥에서 굵어 보이지 않게. */
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
