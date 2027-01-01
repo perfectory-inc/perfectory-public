@@ -435,6 +435,24 @@ impl R2ObjectStorage {
             .map(|answer| answer.bytes)
     }
 
+    /// Writes the object at `key` to the file `path` as it arrives and returns its size: memory holds
+    /// a piece of it, whatever the size, and a body that breaks goes on where it stopped.
+    ///
+    /// # Errors
+    ///
+    /// Returns `PublishError` as [`Self::get_object_bytes`] does, when the object changed between two
+    /// requests, or when the file cannot be written.
+    pub async fn download(&self, key: &str, path: &std::path::Path) -> Result<u64, PublishError> {
+        read_retry::download(
+            &self.client,
+            &self.bucket_name,
+            &self.read_policy,
+            key,
+            path,
+        )
+        .await
+    }
+
     /// Reads a large object from R2 with bounded byte-range retries.
     ///
     /// # Errors

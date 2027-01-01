@@ -623,7 +623,11 @@ fn newest_record_key(
 }
 
 /// The lowercase hexadecimal sha256 of the file at `path`, read as a stream.
-fn file_sha256(path: &Path) -> Result<String, PublishError> {
+///
+/// # Errors
+///
+/// Returns `PublishError` when the file cannot be read.
+pub fn file_sha256(path: &Path) -> Result<String, PublishError> {
     let mut digest = Sha256::new();
     std::fs::File::open(path)
         .and_then(|mut file| std::io::copy(&mut file, &mut digest))

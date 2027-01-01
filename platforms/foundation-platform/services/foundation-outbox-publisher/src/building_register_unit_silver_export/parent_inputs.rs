@@ -1,5 +1,6 @@
 use super::*;
 use crate::hub_provider_release::{ProviderMonth, ProviderRelease};
+use foundation_outbox::object_storage::file_sha256;
 use foundation_publisher_silver::{
     building_register_zip_lines::single_file_entry_index, sigungu_crosswalk::hub_sido_tally,
 };
@@ -11,10 +12,7 @@ use lakehouse_application::{
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use std::{
-    fs::{self, File},
-    io::BufReader,
-};
+use std::fs::{self, File};
 use zip::ZipArchive;
 
 #[derive(Serialize)]
@@ -94,7 +92,7 @@ impl ParentInputs {
                 role,
                 bronze_object_key: bronze_object_key(&config.bronze_local_object_root, &path)?,
                 byte_size: fs::metadata(&path)?.len(),
-                sha256: hash_file(&path)?,
+                sha256: file_sha256(&path)?,
             });
             paths.push(path);
         }
@@ -147,19 +145,13 @@ impl ParentInputs {
 
     pub fn verify_unchanged(&self) -> anyhow::Result<()> {
         for (path, source) in self.paths.iter().zip(&self.evidence) {
-            if fs::metadata(path)?.len() != source.byte_size || hash_file(path)? != source.sha256 {
+            if fs::metadata(path)?.len() != source.byte_size || file_sha256(path)? != source.sha256
+            {
                 bail!("{} Bronze input changed during unit export", source.role);
             }
         }
         Ok(())
     }
-}
-
-fn hash_file(path: &Path) -> anyhow::Result<String> {
-    let mut reader = BufReader::new(File::open(path)?);
-    let mut digest = Sha256::new();
-    std::io::copy(&mut reader, &mut digest)?;
-    Ok(format!("{:x}", digest.finalize()))
 }
 
 fn validate_zip_entry(path: &Path, expected: &str) -> anyhow::Result<()> {
