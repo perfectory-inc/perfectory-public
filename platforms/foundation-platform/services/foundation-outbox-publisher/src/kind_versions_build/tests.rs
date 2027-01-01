@@ -41,7 +41,7 @@ fn a_run_is_asked_for_sido_by_their_two_digits_or_for_none() -> anyhow::Result<(
 
 #[test]
 fn a_partial_run_sees_every_change_of_what_its_lane_reads_by_ranges() {
-    for kind in KIND_BUILDS {
+    for kind in kind_builds() {
         if let Some(stage) = kind.sido_stage() {
             let unseen = unseen_ranged_inputs(stage);
             assert!(unseen.is_empty(), "{}: {unseen:?}", kind.table);
@@ -165,7 +165,7 @@ fn the_gate_list_names_every_kind_table_for_the_gates_its_commit_judges() -> any
     use crate::gold_versions_support::{CHANGED_KEY_SHARE_GATE, ROW_LOSS_GATE};
     use foundation_publisher_core::acceptance_gates::judges;
 
-    for kind in KIND_BUILDS {
+    for kind in kind_builds() {
         for gate in [ROW_LOSS_GATE, CHANGED_KEY_SHARE_GATE] {
             assert!(
                 judges(gate, kind.table)?,

@@ -10,7 +10,7 @@ use std::{
 use anyhow::{ensure, Context};
 use serde_json::{json, Map, Value};
 
-use crate::{Definition, Table};
+use crate::{Built, Definition, Table};
 
 /// A dataset folder.
 #[derive(Debug)]
@@ -21,6 +21,8 @@ pub struct Folder {
     pub text: String,
     /// What that says.
     pub definition: Definition,
+    /// The text of its statement; empty of a folder that has none.
+    pub sql: String,
     /// Its own SQL files and the files it names, each by its path under the platform.
     pub files: BTreeSet<String>,
 }
@@ -59,6 +61,12 @@ fn read_folder(platform: &Path, folder: &Path, file: &Path) -> anyhow::Result<Fo
     for file in &files {
         ensure!(platform.join(file).is_file(), "{file} is not there");
     }
+    let statement = folder.join(&definition.sql);
+    let sql = if statement.is_file() {
+        fs::read_to_string(statement)?
+    } else {
+        String::new()
+    };
     let place = path
         .strip_prefix("datasets/")
         .context("a folder of datasets/")?;
@@ -66,6 +74,7 @@ fn read_folder(platform: &Path, folder: &Path, file: &Path) -> anyhow::Result<Fo
         place: place.to_owned(),
         text,
         definition,
+        sql,
         files,
     })
 }
@@ -105,22 +114,32 @@ fn under(platform: &Path, path: &Path) -> anyhow::Result<String> {
     Ok(parts.collect::<anyhow::Result<Vec<_>>>()?.join("/"))
 }
 
-/// What the folders say as one JSON document (`config/dataset-folders.v1.json`): of each its definition as written and the
-/// files that make it, and of each table named by its place the name, and its lane.
+/// What the folders say as one JSON document (`config/dataset-folders.v1.json`).
+///
+/// Of each folder its definition as written and the files that make it, and of each table named by its place the name, its
+/// lane, and what its build goes by.
 ///
 /// # Errors
-/// A table's folder is refused ([`Table::of`]).
+/// A table's folder is refused ([`Table::of`], [`Built::of`]).
 pub fn document(folders: &[Folder]) -> anyhow::Result<Value> {
     let (mut all, mut lanes) = (Map::new(), Map::new());
     for folder in folders {
         let said: Value = serde_saphyr::from_str(&folder.text)?;
         let mut entry = json!({"definition": said, "files": folder.files});
-        if let Some(table) = table_of(folder)? {
-            entry["table"] = json!(table.name());
-            if let Some((job, lane)) = table.lane() {
-                entry["lane"] = table.runs();
-                lanes.insert(job, lane);
+        let (table, lane, runs) = match made(folder)? {
+            Some(Made::Loaded(table)) => (table.name(), table.lane(), table.runs()),
+            Some(Made::Built(table)) => {
+                entry["build"] = table.shapes(&entry["definition"]);
+                (table.name(), Some(table.lane()), table.runs())
             }
+            None => (String::new(), None, Value::Null),
+        };
+        if !table.is_empty() {
+            entry["table"] = json!(table);
+        }
+        if let Some((job, lane)) = lane {
+            entry["lane"] = runs;
+            lanes.insert(job, lane);
         }
         all.insert(folder.place.clone(), entry);
     }
@@ -138,29 +157,54 @@ pub fn document(folders: &[Folder]) -> anyhow::Result<Value> {
 /// As [`document`].
 pub fn rust(folders: &[Folder]) -> anyhow::Result<String> {
     let (mut constants, mut names, mut lanes) = (String::new(), String::new(), String::new());
+    let (mut shapes, mut builds) = (String::new(), String::new());
     for folder in folders {
-        if let Some(table) = table_of(folder)? {
-            constants += &table.constant();
-            writeln!(names, "    {},", table.constant_name())?;
-            lanes += &table.lane_constant();
+        match made(folder)? {
+            Some(Made::Loaded(table)) => {
+                constants += &table.constant();
+                writeln!(names, "    {},", table.constant_name())?;
+                lanes += &table.lane_constant();
+            }
+            Some(Made::Built(table)) => {
+                constants += &table.constant();
+                writeln!(shapes, "    &{},", table.constant_name())?;
+                builds += &table.build_constant();
+            }
+            None => {}
         }
     }
     Ok(format!(
         "//! The tables the dataset folders make, and their lanes. Written from `datasets/*/*/dataset.yaml` by\n\
          //! `crates/lakehouse/dataset-folder`; never edit.\n\n\
-         use crate::{{\n    folder_lane::{{vworld_release_columns, vworld_release_table, FolderLane}},\n    \
+         use crate::{{\n    folder_lane::{{\n        built_table, column, vworld_release_columns, vworld_release_table, FolderBuild, FolderLane,\n    }},\n    \
          hub_lane_family::{{hub_release_columns, hub_release_table}},\n    \
          lakehouse::LakehouseTableContract,\n    TableName,\n}};\n\n\
          {constants}\
-         /// Every one of them.\npub const FOLDER_TABLES: &[LakehouseTableContract] = &[\n{names}];\n\n\
-         /// The lanes that read a source's file into one.\npub const FOLDER_LANES: &[FolderLane] = &[\n{lanes}];\n"
+         /// Those that take a source's files.\npub const FOLDER_TABLES: &[LakehouseTableContract] = &[\n{names}];\n\n\
+         /// What a current row is of each built from other tables.\n\
+         pub const FOLDER_SHAPES: &[&LakehouseTableContract] = &[\n{shapes}];\n\n\
+         /// The lanes that read a source's file into one.\npub const FOLDER_LANES: &[FolderLane] = &[\n{lanes}];\n\n\
+         /// The builds of those built from other tables.\npub const FOLDER_BUILDS: &[FolderBuild] = &[\n{builds}];\n"
     ))
 }
 
-fn table_of(folder: &Folder) -> anyhow::Result<Option<Table<'_>>> {
-    if !folder.definition.is_placed() {
+/// The table a folder makes, by where its rows are from.
+enum Made<'a> {
+    /// A source's files.
+    Loaded(Table<'a>),
+    /// Other tables.
+    Built(Built<'a>),
+}
+
+fn made(folder: &Folder) -> anyhow::Result<Option<Made<'_>>> {
+    let definition = &folder.definition;
+    if !definition.is_placed() {
         return Ok(None);
     }
-    let table = Table::of(&folder.place, &folder.definition);
-    Ok(Some(table.with_context(|| folder.place.clone())?))
+    let made = if definition.split.is_some() {
+        Built::of(&folder.place, definition, &folder.sql).map(Made::Built)
+    } else {
+        Table::of(&folder.place, definition).map(Made::Loaded)
+    };
+    Ok(Some(made.with_context(|| folder.place.clone())?))
 }

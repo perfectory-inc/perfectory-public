@@ -1,6 +1,245 @@
 {
   "$comment": "Written from datasets/*/*/dataset.yaml by crates/lakehouse/dataset-folder; never edit. `lanes` are entries of config/aws-platform.contract.json collect.lanes.",
   "folders": {
+    "gold/search_name": {
+      "build": {
+        "key": [
+          "name_id"
+        ],
+        "reads": {
+          "complex_shapes": {
+            "columns": [
+              "complex_id",
+              "geometry_wkb",
+              "geometry_srid"
+            ],
+            "table": "gold.industrial_complex_boundary"
+          },
+          "complexes": {
+            "columns": [
+              "complex_id",
+              "official_complex_code",
+              "name",
+              "address_text",
+              "sido_code",
+              "sigungu_code",
+              "lon",
+              "lat"
+            ],
+            "table": "gold.industrial_complex_profile"
+          },
+          "dong_moves": {
+            "columns": [
+              "code",
+              "current_code"
+            ],
+            "table": "silver.legal_dong_code_current"
+          },
+          "dongs": {
+            "columns": [
+              "region_cd",
+              "full_name",
+              "status",
+              "lowest_name"
+            ],
+            "table": "silver.legal_dong_code"
+          },
+          "region_shapes": {
+            "columns": [
+              "scope_kind",
+              "canonical_code",
+              "geometry_wkb",
+              "geometry_srid"
+            ],
+            "table": "gold.administrative_boundary"
+          },
+          "register": {
+            "columns": [
+              "company_name",
+              "complex_name",
+              "products",
+              "factory_address_raw",
+              "pnu"
+            ],
+            "table": "silver.registered_factory"
+          },
+          "roads": {
+            "columns": [
+              "sigungu_code",
+              "road_name"
+            ],
+            "table": "silver.juso_road_address"
+          }
+        },
+        "split": "whole",
+        "sql": "document.sql",
+        "table": "gold.search_name"
+      },
+      "definition": {
+        "absent": [
+          {
+            "table": "silver.juso_road_address",
+            "what": "도로의 건물번호와 그 건물이 선 필지"
+          },
+          {
+            "table": "gold.place_id_registry",
+            "what": "지번. 필지는 이름이 아니라 번호로 찾는다"
+          },
+          {
+            "table": "gold.industrial_complex_boundary",
+            "what": "단지와 법정동의 경계. 여기에는 지도가 갈 점만 있다"
+          }
+        ],
+        "columns": {
+          "aliases_json": {
+            "meaning": "같은 것을 부르는 다른 이름의 목록(JSON). 단지는 공단·산단, 법정동은 옛 이름이다. 없으면 []",
+            "required": true
+          },
+          "chosung": {
+            "meaning": "이름의 초성. 한글이 아닌 글자는 뺀다",
+            "required": true
+          },
+          "complex_id": {},
+          "display_name": {
+            "meaning": "보여 주는 이름. 법정동은 시도부터, 도로는 시군구부터, 공장은 단지나 주소를 붙여 적는다",
+            "required": true
+          },
+          "kind": {
+            "codes": {
+              "complex": "산업단지",
+              "factory": "등록공장",
+              "region": "법정동",
+              "road": "도로"
+            },
+            "meaning": "무엇의 이름인가",
+            "required": true
+          },
+          "lat": {
+            "meaning": "지도가 갈 점의 위도(WGS84). 경도와 같이 읽는다",
+            "type": "double",
+            "unit": "도"
+          },
+          "legal_dong_code": {
+            "meaning": "지금 쓰는 법정동 코드 열 자리. 법정동과 장소를 찾은 공장에만 있다"
+          },
+          "lon": {
+            "meaning": "지도가 갈 점의 경도(WGS84), 소수점 여섯 자리까지. 경계 없는 단지의 점은 어림이라 거리를 재는 데 쓰지 않는다",
+            "type": "double",
+            "unit": "도"
+          },
+          "name": {
+            "meaning": "찾는 이름",
+            "required": true
+          },
+          "name_id": {
+            "meaning": "종류:원천의 번호. 검색 색인의 열쇠도 이 글이다",
+            "required": true
+          },
+          "place_id": {
+            "meaning": "공장이 선 장소의 번호. 다른 종류와 장소를 못 찾은 공장은 비어 있다"
+          },
+          "register_json": {
+            "meaning": "장소를 못 찾은 공장에 등록부가 적은 주소, 단지, 생산품(JSON). 다른 이름은 비어 있다"
+          },
+          "sido": {
+            "meaning": "시도 코드 두 자리. 장소를 못 찾은 공장은 비어 있다"
+          },
+          "sigungu": {
+            "meaning": "시군구 코드 다섯 자리. 시도의 줄과 장소를 못 찾은 공장은 비어 있다"
+          }
+        },
+        "key": [
+          "name_id"
+        ],
+        "reads": {
+          "complex_shapes": {
+            "columns": [
+              "complex_id",
+              "geometry_wkb",
+              "geometry_srid"
+            ],
+            "table": "gold.industrial_complex_boundary"
+          },
+          "complexes": {
+            "columns": [
+              "complex_id",
+              "official_complex_code",
+              "name",
+              "address_text",
+              "sido_code",
+              "sigungu_code",
+              "lon",
+              "lat"
+            ],
+            "table": "gold.industrial_complex_profile"
+          },
+          "dong_moves": {
+            "columns": [
+              "code",
+              "current_code"
+            ],
+            "table": "silver.legal_dong_code_current"
+          },
+          "dongs": {
+            "columns": [
+              "region_cd",
+              "full_name",
+              "status",
+              "lowest_name"
+            ],
+            "table": "silver.legal_dong_code"
+          },
+          "region_shapes": {
+            "columns": [
+              "scope_kind",
+              "canonical_code",
+              "geometry_wkb",
+              "geometry_srid"
+            ],
+            "table": "gold.administrative_boundary"
+          },
+          "register": {
+            "columns": [
+              "company_name",
+              "complex_name",
+              "products",
+              "factory_address_raw",
+              "pnu"
+            ],
+            "table": "silver.registered_factory"
+          },
+          "roads": {
+            "columns": [
+              "sigungu_code",
+              "road_name"
+            ],
+            "table": "silver.juso_road_address"
+          }
+        },
+        "row": "이름 하나. 산업단지, 법정동(시도부터 리까지), 등록공장의 회사, 도로마다 한 줄이다",
+        "rules": [
+          "name_id is kind:<source key>",
+          "kind is complex, region, factory or road",
+          "name is not empty"
+        ],
+        "run": {},
+        "split": "whole",
+        "sql": "document.sql",
+        "title": "검색이 찾는 이름"
+      },
+      "files": [
+        "datasets/gold/search_name/document.sql"
+      ],
+      "lane": {
+        "build": "build-search-name-versions",
+        "job": "gold_search_name_versions_build",
+        "reads": [
+          "gold.place_id_registry",
+          "gold.place_number"
+        ]
+      },
+      "table": "gold.search_name"
+    },
     "national/factory-industries": {
       "definition": {
         "key": [
@@ -126,84 +365,6 @@
       },
       "files": [
         "datasets/national/industrial-complexes/document.sql"
-      ]
-    },
-    "national/search-names": {
-      "definition": {
-        "key": [
-          "name_id"
-        ],
-        "reads": {
-          "complex_shapes": {
-            "columns": [
-              "complex_id",
-              "geometry_wkb",
-              "geometry_srid"
-            ],
-            "table": "gold.industrial_complex_boundary"
-          },
-          "complexes": {
-            "columns": [
-              "complex_id",
-              "official_complex_code",
-              "name",
-              "address_text",
-              "sido_code",
-              "sigungu_code",
-              "lon",
-              "lat"
-            ],
-            "table": "gold.industrial_complex_profile"
-          },
-          "dong_moves": {
-            "columns": [
-              "code",
-              "current_code"
-            ],
-            "table": "silver.legal_dong_code_current"
-          },
-          "dongs": {
-            "columns": [
-              "region_cd",
-              "full_name",
-              "status",
-              "lowest_name"
-            ],
-            "table": "silver.legal_dong_code"
-          },
-          "region_shapes": {
-            "columns": [
-              "scope_kind",
-              "canonical_code",
-              "geometry_wkb",
-              "geometry_srid"
-            ],
-            "table": "gold.administrative_boundary"
-          },
-          "register": {
-            "columns": [
-              "company_name",
-              "complex_name",
-              "products",
-              "factory_address_raw",
-              "pnu"
-            ],
-            "table": "silver.registered_factory"
-          },
-          "roads": {
-            "columns": [
-              "sigungu_code",
-              "road_name"
-            ],
-            "table": "silver.juso_road_address"
-          }
-        },
-        "split": "whole",
-        "sql": "document.sql",
-        "table": "gold.search_name"
-      },
-      "files": [
-        "datasets/national/search-names/document.sql"
       ]
     },
     "parcel/building_permits": {
@@ -8782,6 +8943,18 @@
     }
   },
   "lanes": {
+    "gold_search_name_versions_build": {
+      "command": "run-gold-versions",
+      "environment": {
+        "BUILD": "build-search-name-versions"
+      },
+      "handover": "none",
+      "role": "gold-search-name-versions",
+      "secrets": [],
+      "size": "medium",
+      "state": "table",
+      "work_dirs": []
+    },
     "silver_refresh_building_permit_parking": {
       "command": "run-silver-refresh",
       "environment": {

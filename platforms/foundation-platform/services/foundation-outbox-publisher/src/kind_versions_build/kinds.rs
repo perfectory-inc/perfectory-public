@@ -1,4 +1,7 @@
-//! The lanes the driver builds (`KindBuild`), one constant each, and their list (`KIND_BUILDS`).
+//! The lanes the driver builds (`KindBuild`): one constant each of those written here, their list (`KIND_BUILDS`), and
+//! those the dataset folders make (`kind_builds` holds both).
+
+use std::sync::LazyLock;
 
 #[allow(clippy::wildcard_imports)]
 use super::*;
@@ -51,14 +54,6 @@ pub(crate) const COMPLEX_BOUNDARY_BUILD: KindBuild = KindBuild {
     ),
 };
 
-/// The names text search serves: one partition, keyed by the name. The search
-/// index's sync reads its appended rows.
-pub(crate) const SEARCH_NAME_BUILD: KindBuild = KindBuild {
-    table: "gold.search_name",
-    job: "build-search-name-versions",
-    partitioning: Partitioning::Folder("national/search-names"),
-};
-
 /// The industry each registered factory reports: one partition, keyed by the factory. The factories' map file reads
 /// its current rows.
 pub(crate) const FACTORY_INDUSTRY_BUILD: KindBuild = KindBuild {
@@ -75,14 +70,28 @@ pub(crate) const PARCEL_MARKER_BUILD: KindBuild = KindBuild {
     partitioning: Partitioning::Sido(&parcel_marker_stage::PARCEL_MARKERS),
 };
 
-/// Every lane the driver builds, by its command (`describe-checks` answers for them).
-pub(crate) const KIND_BUILDS: [&KindBuild; 8] = [
+/// The lanes written here.
+const KIND_BUILDS: [&KindBuild; 7] = [
     &REAL_TRANSACTION_BUILD,
     &BOUNDARY_SERVED_BUILD,
     &COMPLEX_CATALOG_BUILD,
     &ADMINISTRATIVE_BOUNDARY_BUILD,
     &COMPLEX_BOUNDARY_BUILD,
-    &SEARCH_NAME_BUILD,
     &FACTORY_INDUSTRY_BUILD,
     &PARCEL_MARKER_BUILD,
 ];
+
+/// The lanes the dataset folders make: a folder whose SQL builds its table from other tables is one.
+static OF_FOLDERS: LazyLock<Vec<KindBuild>> = LazyLock::new(|| {
+    let of = |build: &lakehouse_domain::FolderBuild| KindBuild {
+        table: build.table,
+        job: build.job,
+        partitioning: Partitioning::Folder(build.folder),
+    };
+    lakehouse_domain::FOLDER_BUILDS.iter().map(of).collect()
+});
+
+/// Every lane the driver builds, by its command (`describe-checks` answers for them).
+pub(crate) fn kind_builds() -> impl Iterator<Item = &'static KindBuild> {
+    KIND_BUILDS.into_iter().chain(OF_FOLDERS.iter())
+}

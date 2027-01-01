@@ -36,17 +36,15 @@ pub const PLACE_UNIT_COLUMN: &str = "place_unit";
 pub const PLACE_UNIT_DIGITS: usize = 10;
 /// The partition column a shape may name per commit, which its table drops.
 const PER_COMMIT_PARTITION: &str = "source_snapshot_id";
-/// The Golds with no partition: not keyed by PNU, partitioned per
-/// commit only, and small enough that every reader reads them whole and a build commits them in one
+/// The Golds with no partition beside those a dataset folder builds whole ([`crate::FOLDER_SHAPES`]): not keyed by PNU,
+/// partitioned per commit only, and small enough that every reader reads them whole and a build commits them in one
 /// pass. The industrial-complex profiles: 1,442 rows, about 0.6 MB (2026-11-22). The
 /// administrative boundaries: one row per 읍면동, about 3,600. The
-/// complex boundaries: one row per complex, about 1,300. The names text search serves:
-/// a few hundred thousand, built whole. The factories' industries: one row a factory, about 220,000.
+/// complex boundaries: one row per complex, about 1,300. The factories' industries: one row a factory, about 220,000.
 const UNPARTITIONED: &[&str] = &[
     "gold.industrial_complex_profile",
     "gold.administrative_boundary",
     "gold.industrial_complex_boundary",
-    "gold.search_name",
     "gold.factory_industry",
 ];
 
@@ -56,6 +54,14 @@ fn leak_str(text: String) -> &'static str {
 
 fn leak_slice<T>(values: Vec<T>) -> &'static [T] {
     Box::leak(values.into_boxed_slice())
+}
+
+/// Whether a table may have no partition: a folder builds it in one pass, or it is declared small enough.
+fn stands_unpartitioned(name: crate::TableName) -> bool {
+    let built_in_one_pass = crate::FOLDER_SHAPES
+        .iter()
+        .any(|built| built.table_name == name);
+    built_in_one_pass || UNPARTITIONED.contains(&name.as_str())
 }
 
 /// The table of `shape`, under the same name.
@@ -114,7 +120,7 @@ pub fn gold_versions_table(
             .filter(|column| *column != PER_COMMIT_PARTITION)
             .collect()
     };
-    if partition_spec.is_empty() && !UNPARTITIONED.contains(&name.as_str()) {
+    if partition_spec.is_empty() && !stands_unpartitioned(name) {
         return Err(format!(
             "{name} is partitioned by commit only and its key does not start with pnu: its table has \
              no partition"
@@ -172,14 +178,13 @@ pub fn gold_versions_table(
     })
 }
 
-/// The shapes of the Golds. The parcel boundaries are
+/// The shapes of the Golds no dataset folder builds. The parcel boundaries are
 /// read by the parcel tile bake through its handoff (with the geometry handoff). The deals of a place are read by its
 /// document and by the filters over them. The place-id release's registry and bridge are keyed by (unit, scope,
 /// id); its numbers are the door of the place, read by every
 /// table of the parcels. The industrial-complex profile is read whole by the edge export. The
 /// administrative and complex boundaries are read by their tile bakes and the map-edit fold lane.
-/// The search names are read by the search index's sync alone, the parcels' marker points by the
-/// listings' map, and the factories' industries by their file's sync.
+/// The parcels' marker points are read by the listings' map, and the factories' industries by their file's sync.
 const VERSIONED: &[&LakehouseTableContract] = &[
     &crate::lakehouse::GOLD_PARCEL_BOUNDARY,
     &crate::parcel_real_transaction::GOLD_PARCEL_REAL_TRANSACTION,
@@ -189,7 +194,6 @@ const VERSIONED: &[&LakehouseTableContract] = &[
     &crate::lakehouse::GOLD_INDUSTRIAL_COMPLEX_PROFILE,
     &crate::lakehouse::GOLD_ADMINISTRATIVE_BOUNDARY,
     &crate::lakehouse::GOLD_INDUSTRIAL_COMPLEX_BOUNDARY,
-    &crate::search_name::GOLD_SEARCH_NAME,
     &crate::factory_industry::GOLD_FACTORY_INDUSTRY,
     &crate::parcel_marker::GOLD_PARCEL_MARKER,
 ];
@@ -202,6 +206,7 @@ pub fn gold_versions_tables() -> &'static [LakehouseTableContract] {
     TABLES.get_or_init(|| {
         VERSIONED
             .iter()
+            .chain(crate::FOLDER_SHAPES)
             .map(|shape| gold_versions_table(shape))
             .collect::<Result<_, _>>()
             .unwrap_or_default()
@@ -337,7 +342,10 @@ mod tests {
 
     #[test]
     fn every_shape_has_its_table() {
-        assert_eq!(gold_versions_tables().len(), VERSIONED.len());
+        assert_eq!(
+            gold_versions_tables().len(),
+            VERSIONED.len() + crate::FOLDER_SHAPES.len()
+        );
     }
 
     #[test]

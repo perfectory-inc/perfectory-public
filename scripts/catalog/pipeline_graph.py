@@ -264,7 +264,7 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
         commands |= {f"export-{lane}-silver-handoff" for lane in lanes}
     # Nor is the export of a lane its dataset's folder declares: the folders say it (command_line::FolderExport).
     folders = load_json(root / FOLDERS)["folders"]
-    commands |= {folder["lane"]["export"] for folder in folders.values() if "lane" in folder}
+    commands |= {folder["lane"]["export"] for folder in folders.values() if "export" in folder.get("lane", {})}
     bindings = []
     for node in nodes:
         kind = node["type"]

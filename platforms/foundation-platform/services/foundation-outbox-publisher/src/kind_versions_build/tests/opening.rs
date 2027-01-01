@@ -26,8 +26,7 @@ impl TableMetadataSource for AnyTable {
         &self,
         table: lakehouse_domain::TableName,
     ) -> Result<Option<Value>, LakehouseError> {
-        let pins: BTreeMap<&str, &str> = KIND_BUILDS
-            .iter()
+        let pins: BTreeMap<&str, &str> = kind_builds()
             .filter(|kind| kind.table == table.as_str())
             .filter_map(|kind| kind.inputs().ok())
             .flatten()
@@ -121,12 +120,13 @@ fn read(path: &str) -> anyhow::Result<Value> {
 
 /// The lane that runs `kind`, and the tables its job names.
 fn job_of(kind: &KindBuild) -> anyhow::Result<(String, Vec<String>)> {
-    let lanes = read("config/aws-platform.contract.json")?["collect"]["lanes"].clone();
+    let platform = read("config/aws-platform.contract.json")?["collect"]["lanes"].clone();
+    let folders = read("config/dataset-folders.v1.json")?["lanes"].clone();
     let jobs = read("orchestration/job-tables.v1.json")?["jobs"].clone();
-    let lane = lanes
-        .as_object()
-        .context("the AWS lanes")?
-        .iter()
+    let lane = [&platform, &folders]
+        .into_iter()
+        .filter_map(Value::as_object)
+        .flatten()
         .find(|(_, lane)| lane["environment"]["BUILD"] == kind.job)
         .map(|(id, _)| id.clone())
         .with_context(|| format!("no AWS lane runs {}", kind.job))?;
@@ -142,7 +142,7 @@ fn job_of(kind: &KindBuild) -> anyhow::Result<(String, Vec<String>)> {
 #[tokio::test]
 async fn every_lane_opens_only_the_tables_its_job_names() -> anyhow::Result<()> {
     let mut refused = Vec::new();
-    for kind in KIND_BUILDS {
+    for kind in kind_builds() {
         let (lane, tables) = job_of(kind)?;
         if let Err(why) = open(&catalog(AnyTable, &tables.join(","))?, kind, false).await {
             refused.push(format!("{lane}: {why:#}"));

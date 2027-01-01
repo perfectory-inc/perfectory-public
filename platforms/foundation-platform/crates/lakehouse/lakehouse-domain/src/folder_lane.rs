@@ -1,11 +1,12 @@
-//! The lanes the dataset folders make, and the shape of a table that takes V-World's files.
+//! The lanes the dataset folders make, and the shapes of a table that takes V-World's files and of one built from other
+//! tables.
 //!
 //! What a folder says is written out as Rust in [`crate::dataset_folders`].
 
 use crate::lakehouse::{
     LakehouseColumn, LakehouseCurrentRowLatest, LakehouseLayer, LakehouseLoadUnit,
-    LakehousePhysicalFormat, LakehouseRowVersions, LakehouseServingRole, LakehouseTableContract,
-    LakehouseWriteDistribution,
+    LakehousePhysicalFormat, LakehouseRowKey, LakehouseRowVersions, LakehouseServingRole,
+    LakehouseTableContract, LakehouseWriteDistribution,
 };
 
 /// A lane that reads a source's file into the table of its folder.
@@ -27,6 +28,17 @@ pub struct FolderLane {
     pub columns: &'static [Option<&'static str>],
     /// Its source contract, as the exports and the Silver refresh read one.
     pub source_document: &'static str,
+}
+
+/// The build of a folder whose SQL makes its table from other tables, in one pass.
+#[derive(Debug)]
+pub struct FolderBuild {
+    /// The table.
+    pub table: &'static str,
+    /// The publisher command that builds it.
+    pub job: &'static str,
+    /// The folder under `datasets/`.
+    pub folder: &'static str,
 }
 
 /// The folder's lane that `export` runs, if any.
@@ -70,7 +82,7 @@ pub const fn vworld_release_columns<const NAMED: usize, const ALL: usize>(
     columns
 }
 
-const fn column(
+pub const fn column(
     (name, logical_type, required): (&'static str, &'static str, bool),
 ) -> LakehouseColumn {
     LakehouseColumn {
@@ -83,6 +95,33 @@ const fn column(
 /// Every row has its lot; what else it has is the source's.
 const fn is_pnu(name: &str) -> bool {
     matches!(name.as_bytes(), b"pnu")
+}
+
+/// What one current row is of a Gold built from other tables in one pass. The table that keeps its versions is made from
+/// it ([`crate::gold_versions_table`]); it has no partition, for a build commits it whole.
+#[must_use]
+pub const fn built_table(
+    table_name: crate::TableName,
+    key: &'static [&'static str],
+    rules: &'static [&'static str],
+    columns: &'static [LakehouseColumn],
+) -> LakehouseTableContract {
+    LakehouseTableContract {
+        table_name,
+        layer: LakehouseLayer::Gold,
+        physical_format: LakehousePhysicalFormat::Parquet,
+        serving_role: LakehouseServingRole::Projection,
+        current_row_predicate: None,
+        row_versions: LakehouseRowVersions::Replaced {
+            key: LakehouseRowKey::Columns(key),
+        },
+        columns,
+        partition_spec: &[],
+        sort_order: key,
+        write_distribution: LakehouseWriteDistribution::Hash,
+        quality_gates: rules,
+        load: LakehouseLoadUnit::Derived,
+    }
 }
 
 /// The Silver table of a V-World dataset, a file a 시도 of each edition. A release appends only the rows of its changed

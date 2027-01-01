@@ -54,7 +54,7 @@ def refresh_units():
                                        else "buckets" if refresh.get("compare", {}).get("bucket_prefix_length") else None)
     # A dataset folder's lane compares by buckets too, and a file a region of its source is staged as a land release's is.
     for folder in json.loads((PLATFORM / "config" / "dataset-folders.v1.json").read_text(encoding="utf-8"))["folders"].values():
-        if "lane" in folder:
+        if "export" in folder.get("lane", {}):
             units[folder["table"]] = "batches" if "{region}" in folder["definition"]["reads"]["file"]["member"] else "buckets"
     for path in sorted(CONTRACTS.glob("hub-lane-family-*.v1.json")):
         # A family entry's table is silver.<id> unless it names one (the file's $comment, lakehouse-domain hub_lane_family). The family's

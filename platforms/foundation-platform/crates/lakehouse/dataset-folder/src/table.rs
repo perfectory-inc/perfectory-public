@@ -103,6 +103,13 @@ impl<'a> Table<'a> {
             source,
             member,
         };
+        ensure!(
+            definition
+                .run
+                .as_ref()
+                .is_none_or(|run| run.changes_within_hours.is_some() && run.size.is_none()),
+            "its lane says within how many hours its source changes, and no size"
+        );
         table.says_every_cell()?;
         table.is_keyed_by_its_columns()?;
         Ok(table)
@@ -139,6 +146,10 @@ impl<'a> Table<'a> {
             };
             ensure!(own, "{name} is read from where another is");
             ensure!(kind, "{name} is text, as every cell of such a file");
+            ensure!(
+                !column.required,
+                "{name}: the load says which columns a row must have"
+            );
         }
         ensure!(
             unused + self.definition.columns.len() == self.width()
@@ -210,11 +221,11 @@ impl<'a> Table<'a> {
         };
         let mut columns = String::new();
         for (name, column) in self.columns() {
-            let text = match (more.is_empty(), column.kind) {
-                (true, _) => format!("{name:?}"),
-                (false, None | Some(Kind::String)) => format!("({name:?}, \"string\")"),
-                (false, Some(Kind::Double)) => format!("({name:?}, \"double\")"),
-                (false, Some(Kind::Long)) => format!("({name:?}, \"long\")"),
+            let text = if more.is_empty() {
+                format!("{name:?}")
+            } else {
+                let kind = column.kind.unwrap_or(Kind::String).to_string();
+                format!("({name:?}, {kind:?})")
             };
             writeln!(columns, "        {text},").unwrap_or_default();
         }
@@ -378,7 +389,8 @@ impl<'a> Table<'a> {
     }
 }
 
-fn is_plain(name: &str) -> bool {
+/// Whether `name` is words of small letters joined by `_`, as a table's and a column's.
+pub fn is_plain(name: &str) -> bool {
     let allowed = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_';
     name.starts_with(|first: char| first.is_ascii_lowercase()) && name.bytes().all(allowed)
 }

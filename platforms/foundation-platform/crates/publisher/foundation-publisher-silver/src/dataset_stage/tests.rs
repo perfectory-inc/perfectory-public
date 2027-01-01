@@ -204,7 +204,7 @@ fn a_column_that_may_name_a_person_is_read_only_where_it_is_emptied() -> anyhow:
             "{of}{rule}reads:\n  registers:\n    table: {title}\n    columns: [mgm_bldrgst_pk, dong_name_raw]\n{more}"
         );
         let document = ("document.sql", "SELECT * FROM registers");
-        Dataset::of(&definition, &[document, NAME_RULE[0], NAME_RULE[1]])
+        Dataset::of("a/b", &definition, &[document, NAME_RULE[0], NAME_RULE[1]])
     };
     let rule = "contracts:\n  person_name_words: config/person-name-words.contract.json\n\
                 functions:\n  names_a_person: datasets/functions/names_a_person.sql\n";
@@ -318,7 +318,7 @@ fn a_column_with_a_range_is_read_to_show_only_where_it_is_held_to_it() {
             None,
         ),
     ] {
-        let said = Dataset::of(&definition, &files).err();
+        let said = Dataset::of("a/b", &definition, &files).err();
         let said = said.map(|error| format!("{error:#}"));
         assert_eq!(said.is_some(), refused.is_some(), "{definition}: {said:?}");
         let said = said.unwrap_or_default();

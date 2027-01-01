@@ -368,9 +368,12 @@ def _defining_module(platform: pathlib.Path, name: str) -> tuple | None:
 
 @functools.cache
 def _kind_folders(platform: pathlib.Path) -> dict[str, str]:
-    """{build command: the path under datasets/ of the folder it is built from} from the same registry."""
-    return dict(re.findall(r'\bjob:\s*"([^"]+)"[^}]*?\bPartitioning::Folder\(\s*"([^"]+)"\s*\)',
-                           _code(platform, KIND_REGISTRY), flags=re.S))
+    """{build command: the path under datasets/ of the folder it is built from}, from the same registry and from the
+    folders that are lanes themselves."""
+    registered = dict(re.findall(r'\bjob:\s*"([^"]+)"[^}]*?\bPartitioning::Folder\(\s*"([^"]+)"\s*\)',
+                                 _code(platform, KIND_REGISTRY), flags=re.S))
+    return registered | {folder["lane"]["build"]: place for place, folder in _said(platform)["folders"].items()
+                         if "build" in folder.get("lane", {})}
 
 
 @functools.cache
@@ -389,6 +392,13 @@ def _said(platform: pathlib.Path) -> dict:
 def _definition(folder: str) -> str:
     """Where FOLDERS has the definition of the folder at `folder` (job_code_version.split)."""
     return f"{FOLDERS}#/folders/{folder.replace('/', '~1')}/definition"
+
+
+def _shapes(platform: pathlib.Path, folder: str) -> str:
+    """Where FOLDERS has what makes the rows of the folder at `folder`: its `build`, of a table built from others, else
+    its whole definition."""
+    part = "build" if "build" in _said(platform)["folders"][folder] else "definition"
+    return f"{_definition(folder).removesuffix('definition')}{part}"
 
 
 def _folders(platform: pathlib.Path, lane: dict) -> list[str]:
@@ -419,7 +429,7 @@ def _folder_files(platform: pathlib.Path, lane: dict) -> set[str]:
     files = set()
     for folder in _folders(platform, lane):
         said = _said(platform)["folders"][folder]
-        files |= {_definition(folder), *said["files"]}
+        files |= {_shapes(platform, folder), *said["files"]}
         definition = said["definition"]
         for part in (definition, *definition.get("steps", {}).values()):
             for read in part.get("reads", {}).values():

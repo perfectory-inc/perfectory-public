@@ -1352,21 +1352,6 @@
         "write_prefixes": [],
         "read_prefixes": []
       },
-      "gold_search_name_versions_build": {
-        "$comment": "the names text search serves (gold.search_name), built whole from the complexes, the 법정동 code list, the served boundaries' centres and the factories' Gold, appended as the names that moved. medium: a few hundred thousand rows and about 5,000 polygons, not measured.",
-        "role": "gold-search-name-versions",
-        "command": "run-gold-versions",
-        "size": "medium",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "BUILD": "build-search-name-versions"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": []
-      },
       "gold_factory_industry_versions_build": {
         "$comment": "the industry each registered factory reports (gold.factory_industry), built whole from the factory register and the insurance workplaces by company name and place, appended as the factories that moved. medium: 2.6 million and 0.22 million rows in 7 s and 400 MB on a laptop (2026-12-26).",
         "role": "gold-factory-industry-versions",

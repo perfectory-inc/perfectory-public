@@ -34,12 +34,17 @@ pub enum Dataset {
 }
 
 impl Dataset {
-    /// The dataset `definition` (the text of `dataset.yaml`) with the folder's SQL `files`.
+    /// The dataset `definition` (the text of `dataset.yaml`) of the folder at `place` under `datasets/`, with its SQL
+    /// `files`.
     ///
     /// # Errors
     /// Its stage refuses it, it reads a column that may name a person or has a range and nothing empties it there, or it
     /// only says what its table's columns mean.
-    pub(crate) fn of(definition: &str, files: &[(&str, &'static str)]) -> anyhow::Result<Self> {
+    pub(crate) fn of(
+        place: &str,
+        definition: &str,
+        files: &[(&str, &'static str)],
+    ) -> anyhow::Result<Self> {
         let read = Definition::read(definition)?;
         let named = read.name_columns(PERSON_NAME_WORDS)?;
         ensure!(
@@ -59,7 +64,7 @@ impl Dataset {
                 bail!("the folder says what its table's columns are, and no stage is built of it")
             }
             None => Self::Section(DatasetStage::of(definition, files)?),
-            Some(Split::Whole) => Self::Whole(WholeDataset::of(definition, files)?),
+            Some(Split::Whole) => Self::Whole(WholeDataset::of(place, definition, files)?),
             Some(Split::Object) => Self::Object(ObjectDataset::of(definition, files)?),
         })
     }
@@ -148,8 +153,8 @@ pub fn dataset(path: &str) -> anyhow::Result<&'static Dataset> {
     if let Some(read) = folder.read.get() {
         return Ok(read);
     }
-    let read =
-        Dataset::of(folder.definition, folder.sql).with_context(|| format!("datasets/{path}"))?;
+    let read = Dataset::of(path, folder.definition, folder.sql)
+        .with_context(|| format!("datasets/{path}"))?;
     Ok(folder.read.get_or_init(|| read))
 }
 

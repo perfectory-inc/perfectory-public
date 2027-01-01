@@ -110,8 +110,7 @@ pub struct KindVersions(pub &'static str);
 
 impl Spelled for KindVersions {
     fn table() -> Vec<(String, Self)> {
-        crate::kind_versions_build::KIND_BUILDS
-            .iter()
+        crate::kind_versions_build::kind_builds()
             .map(|kind| (kind.job.to_owned(), Self(kind.job)))
             .collect()
     }

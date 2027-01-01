@@ -5,10 +5,12 @@
 //! lakehouse contracts hold [`rust`], the tables the folders make. The program of this crate writes both
 //! (`scripts/ci/verify_change.py`), and both are committed, so a folder changed without them is refused.
 
+mod built;
 mod definition;
 mod folder;
 mod table;
 
+pub use built::Built;
 pub use definition::{
     Absent, Column, Covers, Definition, DocumentFile, FileCovers, Kind, LookupDefinition, Place,
     Read, Run, Split, Stamps, StepDefinition, NAMES_A_PERSON, PERSON_NAME_WORDS,

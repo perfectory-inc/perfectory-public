@@ -49,7 +49,7 @@ fn a_whole_table_names_its_key_its_reads_and_its_sql() {
     let definition =
         include_str!("../../../../../datasets/national/industrial-complexes/dataset.yaml");
     let files = [("document.sql", "SELECT * FROM complexes")];
-    assert!(WholeDataset::of(definition, &files).is_ok());
+    assert!(WholeDataset::of("a/b", definition, &files).is_ok());
     for (from, to) in [
         ("split: whole", "split: sido"),
         ("split: whole", "split: whole\ndocuments_of: [complexes]"),
@@ -64,7 +64,7 @@ fn a_whole_table_names_its_key_its_reads_and_its_sql() {
     ] {
         assert!(definition.contains(from), "{from}");
         let changed = definition.replacen(from, to, 1);
-        assert!(WholeDataset::of(&changed, &files).is_err(), "{to}");
+        assert!(WholeDataset::of("a/b", &changed, &files).is_err(), "{to}");
     }
 }
 
@@ -87,7 +87,7 @@ fn a_number_a_source_wrote_becomes_its_place_through_the_door() -> anyhow::Resul
          left(d.shown_pnu, 10) AS legal_dong_code, d.place_id, NULL AS complex_id, NULL AS lon, NULL AS lat, \
          d.shown_pnu AS register_json FROM lots LEFT JOIN door d USING (pnu)",
     )];
-    let dataset = WholeDataset::of(&definition("company_name, pnu"), &files)?;
+    let dataset = WholeDataset::of("a/b", &definition("company_name, pnu"), &files)?;
     assert_eq!(
         dataset.inputs(),
         [
@@ -99,7 +99,7 @@ fn a_number_a_source_wrote_becomes_its_place_through_the_door() -> anyhow::Resul
         "the door's tables are read once each"
     );
     assert!(
-        WholeDataset::of(&definition("company_name"), &files).is_err(),
+        WholeDataset::of("a/b", &definition("company_name"), &files).is_err(),
         "no read has a number to look up"
     );
     let connection = Connection::open_in_memory()?;
@@ -172,7 +172,7 @@ fn a_column_the_table_does_not_take_or_a_required_one_left_empty_is_refused() ->
     let definition =
         "table: gold.search_name\nkey: [name_id]\nsplit: whole\nreads:\n  codes:\n    \
          table: silver.legal_dong_code_current\n    columns: [code]\nsql: document.sql";
-    let names = |sql: &'static str| WholeDataset::of(definition, &[("document.sql", sql)]);
+    let names = |sql: &'static str| WholeDataset::of("a/b", definition, &[("document.sql", sql)]);
     let connection = Connection::open_in_memory()?;
     fill(
         &connection,

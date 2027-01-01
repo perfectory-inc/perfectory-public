@@ -1,5 +1,5 @@
 //! The publisher's one build of a Gold as a table of appended row versions: one `build-*-versions`
-//! command per `kinds::KIND_BUILDS` entry. `DuckDB` inside the publisher computes the kind
+//! command per `kinds::kind_builds` entry. `DuckDB` inside the publisher computes the kind
 //! (`foundation_publisher_silver::kind_versions_stage`, one stage per kind) and the publisher appends the keys that
 //! changed (`gold_versions_commit`). A new lane is a stage, a [`KindBuild`], a table contract and a job.
 //!
@@ -128,7 +128,7 @@ impl KindBuild {
 
 /// The registry's build whose `job` is `job`.
 pub(crate) fn named(job: &str) -> Option<&'static KindBuild> {
-    KIND_BUILDS.iter().copied().find(|kind| kind.job == job)
+    kind_builds().find(|kind| kind.job == job)
 }
 
 /// The registry's build `job`, the command of that name.

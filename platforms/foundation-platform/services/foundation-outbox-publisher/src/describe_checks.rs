@@ -54,7 +54,7 @@ pub(crate) fn answer(commands: &[String], known: impl Fn(&str) -> bool) -> anyho
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::kind_versions_build::KIND_BUILDS;
+    use crate::kind_versions_build::kind_builds;
 
     fn asked(commands: &[&str]) -> anyhow::Result<Value> {
         let commands: Vec<String> = commands.iter().map(|word| (*word).to_owned()).collect();
@@ -73,9 +73,9 @@ mod tests {
     /// A check no one is told of refuses nothing: every lane says its checks, on its table.
     #[test]
     fn every_lane_says_the_counts_and_its_own_checks_on_its_versions_table() -> anyhow::Result<()> {
-        let jobs: Vec<&str> = KIND_BUILDS.iter().map(|kind| kind.job).collect();
+        let jobs: Vec<&str> = kind_builds().map(|kind| kind.job).collect();
         let found = asked(&jobs)?;
-        for kind in KIND_BUILDS {
+        for kind in kind_builds() {
             let one = &found[kind.job];
             assert_eq!(one["status"], "described", "{}", kind.job);
             assert_eq!(

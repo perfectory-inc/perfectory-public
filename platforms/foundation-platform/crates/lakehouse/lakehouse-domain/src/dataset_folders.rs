@@ -2,11 +2,42 @@
 //! `crates/lakehouse/dataset-folder`; never edit.
 
 use crate::{
-    folder_lane::{vworld_release_columns, vworld_release_table, FolderLane},
+    folder_lane::{
+        built_table, column, vworld_release_columns, vworld_release_table, FolderBuild, FolderLane,
+    },
     hub_lane_family::{hub_release_columns, hub_release_table},
     lakehouse::LakehouseTableContract,
     TableName,
 };
+
+/// 검색이 찾는 이름.
+pub const GOLD_SEARCH_NAME: LakehouseTableContract = built_table(
+    TableName::new("gold.search_name"),
+    &["name_id"],
+    &[
+        "name_id is kind:<source key>",
+        "kind is complex, region, factory or road",
+        "name is not empty",
+    ],
+    &[
+        column(("name_id", "string", true)),
+        column(("kind", "string", true)),
+        column(("name", "string", true)),
+        column(("display_name", "string", true)),
+        column(("aliases_json", "string", true)),
+        column(("chosung", "string", true)),
+        column(("sido", "string", false)),
+        column(("sigungu", "string", false)),
+        column(("legal_dong_code", "string", false)),
+        column(("place_id", "string", false)),
+        column(("complex_id", "string", false)),
+        column(("lon", "double", false)),
+        column(("lat", "double", false)),
+        column(("register_json", "string", false)),
+        column(("source_snapshot_id", "string", true)),
+        column(("published_at_utc", "timestamp", true)),
+    ],
+);
 
 /// 건축인허가 주차장.
 pub const SILVER_BUILDING_PERMIT_PARKING: LakehouseTableContract = hub_release_table(
@@ -63,9 +94,12 @@ pub const SILVER_LAND_CHARACTERISTIC: LakehouseTableContract = vworld_release_ta
     ]),
 );
 
-/// Every one of them.
+/// Those that take a source's files.
 pub const FOLDER_TABLES: &[LakehouseTableContract] =
     &[SILVER_BUILDING_PERMIT_PARKING, SILVER_LAND_CHARACTERISTIC];
+
+/// What a current row is of each built from other tables.
+pub const FOLDER_SHAPES: &[&LakehouseTableContract] = &[&GOLD_SEARCH_NAME];
 
 /// The lanes that read a source's file into one.
 pub const FOLDER_LANES: &[FolderLane] = &[
@@ -142,3 +176,10 @@ pub const FOLDER_LANES: &[FolderLane] = &[
         source_document: "{\"handoff_prefix\":\"work/vworldkr__land_characteristic\",\"handoff_suffix\":\".parquet\",\"schema_version\":1,\"silver_refresh\":{\"compare\":{\"bucket_prefix_length\":2},\"completeness\":{\"load_granularity\":\"sido\",\"regions_from\":\"silver.legal_dong_code\"},\"export\":\"export-land-characteristic-silver-handoff\",\"lane\":\"land-characteristic\",\"member_name\":\"^AL_D195_(?P<region>[0-9]{2})_(?P<vintage>[0-9]{8})\\\\.csv$\",\"source\":\"vworldkr__land_characteristic\",\"table\":\"silver.land_characteristic\"},\"source\":\"bronze/source=vworldkr__land_characteristic\"}",
     },
 ];
+
+/// The builds of those built from other tables.
+pub const FOLDER_BUILDS: &[FolderBuild] = &[FolderBuild {
+    table: "gold.search_name",
+    job: "build-search-name-versions",
+    folder: "gold/search_name",
+}];

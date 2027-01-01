@@ -1,0 +1,61 @@
+title: 검색이 찾는 이름
+row: 이름 하나. 산업단지, 법정동(시도부터 리까지), 등록공장의 회사, 도로마다 한 줄이다
+absent:
+  - what: 도로의 건물번호와 그 건물이 선 필지
+    table: silver.juso_road_address
+  - what: 지번. 필지는 이름이 아니라 번호로 찾는다
+    table: gold.place_id_registry
+  - what: 단지와 법정동의 경계. 여기에는 지도가 갈 점만 있다
+    table: gold.industrial_complex_boundary
+key: [name_id]
+split: whole
+reads:
+  complexes:
+    table: gold.industrial_complex_profile
+    columns: [complex_id, official_complex_code, name, address_text, sido_code, sigungu_code, lon, lat]
+  # 자기 점이 없는 단지를 찾았을 때 지도가 갈 자리.
+  complex_shapes:
+    table: gold.industrial_complex_boundary
+    columns: [complex_id, geometry_wkb, geometry_srid]
+  # 법정동의 점. 시도와 시군구의 점도 속한 읍면동에서 고른다.
+  region_shapes:
+    table: gold.administrative_boundary
+    columns: [scope_kind, canonical_code, geometry_wkb, geometry_srid]
+  dongs:
+    table: silver.legal_dong_code
+    columns: [region_cd, full_name, status, lowest_name]
+  # 옛 코드마다 지금 쓰는 코드 하나. 옛 주소로 찾아도 지금 법정동이 나온다.
+  dong_moves:
+    table: silver.legal_dong_code_current
+    columns: [code, current_code]
+  register:
+    table: silver.registered_factory
+    columns: [company_name, complex_name, products, factory_address_raw, pnu]
+  roads:
+    table: silver.juso_road_address
+    columns: [sigungu_code, road_name]
+sql: document.sql
+columns:
+  name_id: {meaning: "종류:원천의 번호. 검색 색인의 열쇠도 이 글이다", required: true}
+  kind:
+    meaning: 무엇의 이름인가
+    codes: {complex: 산업단지, region: 법정동, factory: 등록공장, road: 도로}
+    required: true
+  name: {meaning: 찾는 이름, required: true}
+  display_name: {meaning: "보여 주는 이름. 법정동은 시도부터, 도로는 시군구부터, 공장은 단지나 주소를 붙여 적는다", required: true}
+  aliases_json: {meaning: "같은 것을 부르는 다른 이름의 목록(JSON). 단지는 공단·산단, 법정동은 옛 이름이다. 없으면 []", required: true}
+  chosung: {meaning: 이름의 초성. 한글이 아닌 글자는 뺀다, required: true}
+  sido: {meaning: 시도 코드 두 자리. 장소를 못 찾은 공장은 비어 있다}
+  sigungu: {meaning: 시군구 코드 다섯 자리. 시도의 줄과 장소를 못 찾은 공장은 비어 있다}
+  legal_dong_code: {meaning: 지금 쓰는 법정동 코드 열 자리. 법정동과 장소를 찾은 공장에만 있다}
+  place_id: {meaning: 공장이 선 장소의 번호. 다른 종류와 장소를 못 찾은 공장은 비어 있다}
+  complex_id: {}
+  lon: {type: double, meaning: "지도가 갈 점의 경도(WGS84), 소수점 여섯 자리까지. 경계 없는 단지의 점은 어림이라 거리를 재는 데 쓰지 않는다", unit: 도}
+  lat: {type: double, meaning: 지도가 갈 점의 위도(WGS84). 경도와 같이 읽는다, unit: 도}
+  register_json: {meaning: "장소를 못 찾은 공장에 등록부가 적은 주소, 단지, 생산품(JSON). 다른 이름은 비어 있다"}
+rules:
+  - name_id is kind:<source key>
+  - kind is complex, region, factory or road
+  - name is not empty
+# 몇십만 줄과 도형 5천 개다. 크기는 재지 않았다.
+run: {}
