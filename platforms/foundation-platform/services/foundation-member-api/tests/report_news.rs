@@ -556,13 +556,13 @@ async fn a_lister_hears_that_a_listing_is_asked_of_and_an_office_how_many() -> T
             .bind(its)
             .execute(&admin)
             .await?;
-        for (name, said) in [("direct", "asked"), ("one", "asked"), ("two", "asked"), ("direct", "lapsed")] {
-            sqlx::query("INSERT INTO listing.validity_notice (listing_id, said) VALUES ($1, $2)")
-                .bind(id(name))
-                .bind(said)
-                .execute(&admin)
-                .await?;
-        }
+        // In one write, as the daily run's: a look between two writes would tell the office twice.
+        sqlx::query("INSERT INTO listing.validity_notice (listing_id, said) VALUES ($1, 'asked'), ($2, 'asked'), ($3, 'asked'), ($1, 'lapsed')")
+            .bind(id("direct"))
+            .bind(id("one"))
+            .bind(id("two"))
+            .execute(&admin)
+            .await?;
         assert_eq!(told_now(&pool).await?, 4);
         assert_eq!(told_now(&pool).await?, 0, "a second look adds none");
         let told: Vec<(Uuid, String, String, String, serde_json::Value)> = sqlx::query_as(
