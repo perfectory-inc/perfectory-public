@@ -1,0 +1,48 @@
+# 도로명주소의 공식 원천은 도로명주소 한글이다. 건축물대장의 표제부에는 대장에 없는 건물과 지하 구분이 빠지고,
+# 주소정보 전자지도에는 건물 도형이 없는 주소가 빠진다.
+# 판의 날은 파일 제목에 적힌 달의 끝날이다. 받은 날로 두면 달 끝부터 그날까지의 변동이 빠진다.
+title: 도로명주소
+row: 도로명주소 하나와 그 대표지번의 땅
+absent:
+  - {what: 대표지번 말고 그 주소에 딸린 땅, table: silver.juso_related_lot}
+  - {what: 건물의 도형과 출입구. 전자지도의 다른 자료에 있다}
+  - {what: 바뀌기 전의 값}
+covers: {since: 2026년 10월 치, file: day, every: 달마다. 그 뒤의 변동은 날마다}
+key: [road_address_management_no]
+sort: [pnu, road_address_management_no]
+command: export-juso-road-address-silver-handoff
+versions:
+  latest:
+    newest_first: [source_snapshot_id, ingested_at_utc]
+    removal: row_state
+    one_row: true
+# `#` 뒤는 그 주소를 처음 말한 변동의 이동사유다.
+loads: {object: source_record_id, after: "#"}
+pnu_from: 줄의 법정동코드·산 여부·지번을 내보내기가 잇는다. 그 뒤에 합치거나 나뉘거나 번호가 바뀐 필지는 장소 번호의 다리가 잇는다
+rules:
+  - "pnu_not_null"
+  - "road_address_management_no_not_null"
+  - "road_name_not_null"
+reads:
+  # 달마다의 전국 ZIP 하나에 시도마다 파일이 하나씩 있다. 관련지번의 파일은 silver.juso_related_lot 이 읽는다.
+  full: {bronze: jusogokr__road_address_korean_full, member: "rnaddrkor_{sido}.txt"}
+  # 전체본보다 앞선 날에서는 폐지 줄만 읽는다. 전체본에는 폐지된 주소가 없다.
+  changes: {bronze: jusogokr__road_address_korean}
+  # 파일에 든 시도가 그날 있던 시도와 같은지 본다.
+  codes: {table: silver.legal_dong_code}
+  code_changes: {table: silver.legal_dong_code_change}
+columns:
+  pnu: {meaning: 대표지번의 필지고유번호. 원천이 적은 그대로다, required: true}
+  road_address_management_no: {meaning: "도로명관리번호 26자리: 시군구 5, 읍면동 3, 도로명 7, 지하 1, 건물 본번 5, 부번 5", required: true}
+  sigungu_code: {meaning: 시군구코드, required: true}
+  road_code: {meaning: 시군구 안의 도로명코드 7자리, required: true}
+  road_name: {meaning: 도로명, required: true}
+  underground: {type: boolean, meaning: 지하 주소인지, required: true}
+  building_main_no: {type: int, meaning: 건물 본번, required: true}
+  building_sub_no: {type: int, meaning: 건물 부번, required: true}
+  source_record_id: {required: true}
+  source_snapshot_id: {required: true}
+  ingested_at_utc: {type: timestamp, required: true}
+  row_state: {}
+# 달마다 한 번 1,104시간에 싣는 하루를 더한다. 날마다의 변동은 아직 전체본과 대 보지 않아 달 하나만 약속한다.
+run: {changes_within_hours: 1128}

@@ -195,7 +195,7 @@ fn a_national_zip_of_a_file_a_sido_is_one_object_of_the_month_it_is_titled_by() 
         "jibun_rnaddrkor_na.txt".to_owned(),
     ];
     for (lane, handoff) in [
-        ("juso-road-address", "address"),
+        ("juso-road-address", "juso_road_address"),
         ("juso-related-lot", "related_lot"),
     ] {
         let contract = Lane::named(lane).contract()?;

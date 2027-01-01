@@ -9357,6 +9357,158 @@
         "datasets/silver/court-auction-survey-tenant/rows.sql"
       ]
     },
+    "silver/juso_road_address": {
+      "definition": {
+        "absent": [
+          {
+            "table": "silver.juso_related_lot",
+            "what": "대표지번 말고 그 주소에 딸린 땅"
+          },
+          {
+            "what": "건물의 도형과 출입구. 전자지도의 다른 자료에 있다"
+          },
+          {
+            "what": "바뀌기 전의 값"
+          }
+        ],
+        "columns": {
+          "building_main_no": {
+            "meaning": "건물 본번",
+            "required": true,
+            "type": "int"
+          },
+          "building_sub_no": {
+            "meaning": "건물 부번",
+            "required": true,
+            "type": "int"
+          },
+          "ingested_at_utc": {
+            "required": true,
+            "type": "timestamp"
+          },
+          "pnu": {
+            "meaning": "대표지번의 필지고유번호. 원천이 적은 그대로다",
+            "required": true
+          },
+          "road_address_management_no": {
+            "meaning": "도로명관리번호 26자리: 시군구 5, 읍면동 3, 도로명 7, 지하 1, 건물 본번 5, 부번 5",
+            "required": true
+          },
+          "road_code": {
+            "meaning": "시군구 안의 도로명코드 7자리",
+            "required": true
+          },
+          "road_name": {
+            "meaning": "도로명",
+            "required": true
+          },
+          "row_state": {},
+          "sigungu_code": {
+            "meaning": "시군구코드",
+            "required": true
+          },
+          "source_record_id": {
+            "required": true
+          },
+          "source_snapshot_id": {
+            "required": true
+          },
+          "underground": {
+            "meaning": "지하 주소인지",
+            "required": true,
+            "type": "boolean"
+          }
+        },
+        "command": "export-juso-road-address-silver-handoff",
+        "covers": {
+          "every": "달마다. 그 뒤의 변동은 날마다",
+          "file": "day",
+          "since": "2026년 10월 치"
+        },
+        "key": [
+          "road_address_management_no"
+        ],
+        "loads": {
+          "after": "#",
+          "object": "source_record_id"
+        },
+        "pnu_from": "줄의 법정동코드·산 여부·지번을 내보내기가 잇는다. 그 뒤에 합치거나 나뉘거나 번호가 바뀐 필지는 장소 번호의 다리가 잇는다",
+        "reads": {
+          "changes": {
+            "bronze": "jusogokr__road_address_korean"
+          },
+          "code_changes": {
+            "table": "silver.legal_dong_code_change"
+          },
+          "codes": {
+            "table": "silver.legal_dong_code"
+          },
+          "full": {
+            "bronze": "jusogokr__road_address_korean_full",
+            "member": "rnaddrkor_{sido}.txt"
+          }
+        },
+        "row": "도로명주소 하나와 그 대표지번의 땅",
+        "rules": [
+          "pnu_not_null",
+          "road_address_management_no_not_null",
+          "road_name_not_null"
+        ],
+        "run": {
+          "changes_within_hours": 1128
+        },
+        "sort": [
+          "pnu",
+          "road_address_management_no"
+        ],
+        "title": "도로명주소",
+        "versions": {
+          "latest": {
+            "newest_first": [
+              "source_snapshot_id",
+              "ingested_at_utc"
+            ],
+            "one_row": true,
+            "removal": "row_state"
+          }
+        }
+      },
+      "files": [],
+      "lane": {
+        "command": "export-juso-road-address-silver-handoff",
+        "handoff": "work/jusogokr__road_address_korean_full_juso_road_address",
+        "job": "silver_refresh_juso_road_address",
+        "refreshes": true,
+        "sources": [
+          "jusogokr__road_address_korean",
+          "jusogokr__road_address_korean_full"
+        ]
+      },
+      "source": {
+        "document": {
+          "handoff_prefix": "work/jusogokr__road_address_korean_full_juso_road_address",
+          "handoff_suffix": ".parquet",
+          "schema_version": 1,
+          "silver_refresh": {
+            "changes_source": "jusogokr__road_address_korean",
+            "compare": {
+              "bucket_prefix_length": 2
+            },
+            "completeness": {
+              "count": 1,
+              "load_granularity": "national",
+              "regions_from": "silver.legal_dong_code"
+            },
+            "export": "export-juso-road-address-silver-handoff",
+            "lane": "juso-road-address",
+            "member_name": "^rnaddrkor_[a-z]+\\.txt$",
+            "source": "jusogokr__road_address_korean_full",
+            "table": "silver.juso_road_address"
+          }
+        }
+      },
+      "table": "silver.juso_road_address"
+    },
     "silver/land_characteristic": {
       "definition": {
         "absent": [
@@ -12449,6 +12601,21 @@
       },
       "handover": "none",
       "role": "silver-building-register-titles",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
+    "silver_refresh_juso_road_address": {
+      "command": "run-silver-refresh",
+      "editions": true,
+      "environment": {
+        "LANE": "juso-road-address"
+      },
+      "handover": "none",
+      "role": "silver-juso-road-address",
       "secrets": [],
       "size": "xlarge",
       "state": "table",

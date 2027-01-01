@@ -103,7 +103,7 @@ pub use industrial_complex_jsonl_transport::{
     INDUSTRIAL_COMPLEX_SILVER_JOB_DERIVED_COLUMNS, INDUSTRIAL_COMPLEX_STATUS_WIRE_VALUES,
 };
 pub use intelligence_document::GOLD_COMPLEX_DOCUMENT_FACTS;
-pub use juso_road_address::{SILVER_JUSO_RELATED_LOT, SILVER_JUSO_ROAD_ADDRESS};
+pub use juso_road_address::SILVER_JUSO_RELATED_LOT;
 pub use lakehouse::{
     current_tables, industrial_complex_lakehouse_contract_by_table_name,
     industrial_complex_lakehouse_contracts, ComputedCurrentTable, CurrentRowsError,

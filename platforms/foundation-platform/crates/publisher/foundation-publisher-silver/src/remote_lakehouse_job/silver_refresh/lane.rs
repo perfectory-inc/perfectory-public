@@ -99,10 +99,6 @@ const HAND_FILES: &[(&str, &str)] = &[
         include_str!("../../../../../../datasets/silver/land-use-zone-area/vworld-land-use-zone-area-source-objects.json"),
     ),
     (
-        "juso-road-address-source-objects.json",
-        include_str!("../../../../../../datasets/silver/juso-road-address/juso-road-address-source-objects.json"),
-    ),
-    (
         "juso-related-lot-source-objects.json",
         include_str!("../../../../../../datasets/silver/juso-related-lot/juso-related-lot-source-objects.json"),
     ),

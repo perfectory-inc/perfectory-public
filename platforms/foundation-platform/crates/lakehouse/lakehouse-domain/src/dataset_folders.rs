@@ -258,6 +258,46 @@ pub const SILVER_BUILDING_REGISTER_TITLE: LakehouseTableContract = loaded_table(
     ],
 );
 
+/// 도로명주소.
+pub const SILVER_JUSO_ROAD_ADDRESS: LakehouseTableContract = loaded_table(
+    TableName::new("silver.juso_road_address"),
+    None,
+    LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
+        key: &["road_address_management_no"],
+        newest_first: &["source_snapshot_id", "ingested_at_utc"],
+        removal_column: Some("row_state"),
+        not_content: &[],
+        keep_ties: false,
+    }),
+    &[],
+    &["pnu", "road_address_management_no"],
+    LakehouseWriteDistribution::Hash,
+    &[
+        "pnu_not_null",
+        "road_address_management_no_not_null",
+        "road_name_not_null",
+    ],
+    LakehouseLoadUnit::Object {
+        column: "source_record_id",
+        object_prefix: None,
+        object_suffix_separator: Some("#"),
+    },
+    &[
+        column(("pnu", "string", true)),
+        column(("road_address_management_no", "string", true)),
+        column(("sigungu_code", "string", true)),
+        column(("road_code", "string", true)),
+        column(("road_name", "string", true)),
+        column(("underground", "boolean", true)),
+        column(("building_main_no", "int", true)),
+        column(("building_sub_no", "int", true)),
+        column(("source_record_id", "string", true)),
+        column(("source_snapshot_id", "string", true)),
+        column(("ingested_at_utc", "timestamp", true)),
+        column(("row_state", "string", false)),
+    ],
+);
+
 /// 필지별 토지특성.
 pub const SILVER_LAND_CHARACTERISTIC: LakehouseTableContract = vworld_release_table(
     TableName::new("silver.land_characteristic"),
@@ -776,6 +816,7 @@ pub const SILVER_REAL_TRANSACTION_REJECTED: LakehouseTableContract = loaded_tabl
 pub const FOLDER_TABLES: &[LakehouseTableContract] = &[
     SILVER_BUILDING_PERMIT_PARKING,
     SILVER_BUILDING_REGISTER_TITLE,
+    SILVER_JUSO_ROAD_ADDRESS,
     SILVER_LAND_CHARACTERISTIC,
     SILVER_LAND_FOREST_REGISTER,
     SILVER_LAND_INDIVIDUAL_PRICE,
@@ -1311,6 +1352,10 @@ pub const FOLDER_REFRESHES: &[FolderRefresh] = &[
     FolderRefresh {
         table: "silver.building_register_title",
         source_document: "{\"schema_version\":1,\"silver_refresh\":{\"compare\":{\"bucket_prefix_length\":2},\"export\":\"export-building-register-title-silver-handoff\",\"lane\":\"building-register-titles\",\"roles\":{\"title\":\"hubgokr__building_register_main\"},\"table\":\"silver.building_register_title\"}}",
+    },
+    FolderRefresh {
+        table: "silver.juso_road_address",
+        source_document: "{\"handoff_prefix\":\"work/jusogokr__road_address_korean_full_juso_road_address\",\"handoff_suffix\":\".parquet\",\"schema_version\":1,\"silver_refresh\":{\"changes_source\":\"jusogokr__road_address_korean\",\"compare\":{\"bucket_prefix_length\":2},\"completeness\":{\"count\":1,\"load_granularity\":\"national\",\"regions_from\":\"silver.legal_dong_code\"},\"export\":\"export-juso-road-address-silver-handoff\",\"lane\":\"juso-road-address\",\"member_name\":\"^rnaddrkor_[a-z]+\\\\.txt$\",\"source\":\"jusogokr__road_address_korean_full\",\"table\":\"silver.juso_road_address\"}}",
     },
 ];
 
