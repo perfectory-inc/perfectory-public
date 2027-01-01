@@ -13,6 +13,8 @@ run's own `bronze` is what is under a key from it on: bytes in the place of thos
 has it; its `arrived` are rows of tables no run here writes, put before it. A run that names another `lane` is that lane's,
 on what the runs before it left: what several lanes make one after another is looked at whole. One that `dies_after` a text
 is killed once its log has it, as its host would go. `SIDOS` are the 시도 its rows are of, in the place of the contract's.
+A lane with `CURRENTS` reads the current tables of what it is given: each is filled by the contract's rule and marked with
+the rows it stands at, as its writer leaves it. One with `LAST` comes after the others, whose tables its rows are put into.
 All of it is made up.
 """
 
@@ -118,6 +120,8 @@ def main(argv: list[str]) -> int:
     platform = load(PLATFORM / CONTRACT)
     region, bucket, secret = platform["region"], os.environ["R2_BUCKET"], os.environ["SECRET"]
     said = {lane: module(HERE / lane / "lane.py") for lane in lanes}
+    lanes.sort(key=lambda lane: getattr(said[lane], "LAST", False))
+    rules = load(PLATFORM / "contracts" / "lakehouse" / "industrial_complex_lakehouse_contracts.json")["contracts"]
     every = sorted({run.get("lane", lane) for lane in lanes for run in said[lane].RUNS})
     work = directory / "lanes"
     work.mkdir()
@@ -169,12 +173,14 @@ for path in root.rglob("*"):
     extensions = canary.docker("create", "--volume", EXTENSIONS, images["code-location"]).strip()
     operator = c["identity"]["operator"]
 
-    def fill(rows: dict) -> None:
+    def fill(lane: str, rows: dict) -> None:
+        currents = {table: [rules[table]["current_table"], rules[table]["current_rows_sql"]] for table in rows
+                    if getattr(said[lane], "CURRENTS", False) and "current_table" in rules[table]}
         canary.docker(
             "run", "--rm", "--interactive", "--network", NETWORK, *trust, "--volume", f"{HERE / 'put.py'}:/put.py:ro",
             "--volumes-from", f"{extensions}:ro", images["matching"], "python", "/put.py", EXTENSIONS,
             stdin=json.dumps({**catalog, "client_id": canary.client_id(operator), "client_secret": secrets["clients"][operator],
-                              "rows": rows}))
+                              "rows": rows, "currents": currents}))
 
     # The contract the images carry, with this run's settings of the lanes over it.
     for lane in lanes:
@@ -194,7 +200,7 @@ for path in root.rglob("*"):
     failed = []
     for lane in lanes:
         # Not before the runs of another, which may write the same tables.
-        fill(said[lane].rows())
+        fill(lane, said[lane].rows())
         print(f"lanes: {lane}'s inputs are in the catalog", flush=True)
         if not through(lane, said[lane].RUNS, images, platform, work, trust, environment, place, fill):
             failed.append(lane)
@@ -224,7 +230,7 @@ def through(lane: str, runs: list[dict], images: dict, platform: dict, work: pat
         if "bronze" in run:
             place(run["bronze"])
         if "arrived" in run:
-            fill(run["arrived"])
+            fill(lane, run["arrived"])
         job = subprocess.Popen(
             ["docker", "run", "--rm", "--name", host, *given, "--volume", f"{HERE / 'job.py'}:/job.py:ro",
              *canary.env_args(environment), images["code-location"], "python", "/job.py", named, str(number)],
