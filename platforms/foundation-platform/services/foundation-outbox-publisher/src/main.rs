@@ -85,6 +85,7 @@ mod handoff_object_support;
 mod industrial_complex_silver_load;
 mod kind_versions_build;
 mod land_documents;
+mod land_sections_sync;
 mod lineage_review_items_load;
 mod lineage_review_queue_lane;
 mod lineage_steward_fold;
@@ -300,6 +301,8 @@ enum Command {
     InitSearchServing,
     #[command(name = "sync-parcel-places")]
     SyncParcelPlaces,
+    #[command(name = "sync-land-sections")]
+    SyncLandSections,
     #[command(name = "build-unit-official-price-versions")]
     BuildUnitOfficialPriceVersions,
     #[command(name = "export-legal-dong-steward-decisions")]
@@ -673,6 +676,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::SyncFactoryPoints => Box::pin(factory_points_sync::run()),
         Command::InitSearchServing => Box::pin(search_serving_init::run()),
         Command::SyncParcelPlaces => Box::pin(parcel_places_sync::run()),
+        Command::SyncLandSections => Box::pin(land_sections_sync::run()),
         Command::BuildUnitOfficialPriceVersions => {
             Box::pin(unit_official_price_versions_build::run())
         }

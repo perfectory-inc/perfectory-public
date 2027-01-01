@@ -1,6 +1,6 @@
 # 땅에 놓이는 호실. 땅 하나의 호실이 모두 한 문서에 담기고, 저마다 어느 건물의 것인지 말한다.
 title: 호실
-file: slow
+file: unit
 contracts:
   building_unit_handoff: contracts/lakehouse/building-unit-handoff.json
 steps:
