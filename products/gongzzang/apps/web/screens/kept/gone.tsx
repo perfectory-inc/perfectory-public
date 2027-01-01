@@ -1,9 +1,8 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { List, ListRow, toast } from "@perfectory/ui";
+import { List, ListRow } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
-import { notDone } from "@/lib/api/not-done";
 import { useInterest } from "@/lib/data/interests";
 import { TARGETS } from "../find/heart";
 
@@ -17,14 +16,16 @@ export function Gone({
 }): React.ReactElement {
   const t = useTranslations("kept.gone");
   const failed = useTranslations(`find.heart.${of}`)("failed");
-  const { toggle } = useInterest({ target_kind: TARGETS[of], target_id: id });
-  const drop = () =>
-    toggle.mutate(false, {
-      onError: (error) => toast(notDone(error, failed), { done: false }),
-    });
+  const { toggle } = useInterest({ target_kind: TARGETS[of], target_id: id }, failed);
   return (
     <List>
-      <ListRow icon="lock" title={t(of)} note={t("what")} side={t("drop")} onPress={drop} />
+      <ListRow
+        icon="lock"
+        title={t(of)}
+        note={t("what")}
+        side={t("drop")}
+        onPress={() => toggle.send(false)}
+      />
     </List>
   );
 }

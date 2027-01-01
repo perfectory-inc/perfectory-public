@@ -4,12 +4,12 @@
 import type { CertificateReading, MyDocument } from "@perfectory/platform/member";
 import { Alert, Button, List, ListRow } from "@perfectory/ui";
 import { type Lost, useRead } from "@perfectory/ui/read";
-import { useMutation } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { refusalOf } from "@/lib/api/refusal";
 import { isBeingRead, paperOptions, uploadPaper } from "@/lib/data/business";
 import { useRefusal } from "@/lib/members/use-refusal";
+import { useSend } from "@/lib/send";
 import { useMembership } from "../frame/member";
 import { Failed } from "../frame/read-panel";
 import { Inquiry } from "../inquiry";
@@ -27,13 +27,15 @@ export type Certificate = ReturnType<typeof useCertificate>;
 /** 올린 사업자등록증 한 장과 거기서 읽은 값. */
 export function useCertificate() {
   const [id, setId] = useState(() => sessionStorage.getItem(UPLOADED_KEY));
-  const upload = useMutation({
-    mutationFn: (file: File) => uploadPaper("business_certificate", file),
-    onSuccess: ({ document_id }) => {
-      sessionStorage.setItem(UPLOADED_KEY, document_id);
-      setId(document_id);
-    },
+  const upload = useSend({
+    shows: "after",
+    tells: "apart",
+    send: (file: File) => uploadPaper("business_certificate", file),
   });
+  const took = ({ document_id }: { readonly document_id: string }) => {
+    sessionStorage.setItem(UPLOADED_KEY, document_id);
+    setId(document_id);
+  };
   const uploaded = useRead(id === null ? null : paperOptions(id)).match<{
     readonly paper?: MyDocument | null | undefined;
     readonly busy?: true;
@@ -50,10 +52,11 @@ export function useCertificate() {
     /** 올린 등록증을 불러오지 못했어요. */
     lost,
     /** 새로 고르는 동안과 고른 파일이 열리지 않은 뒤에는 `undefined`: 앞서 올리지 못한 이유를 지워요. */
-    upload: (file: File | undefined) => (file ? upload.mutate(file) : upload.reset()),
+    upload: (file: File | undefined) =>
+      file ? upload.send(file, { done: took }) : upload.forget(),
     uploadError: upload.error,
     /** 올리거나 읽는 중. */
-    busy: upload.isPending || uploaded.busy || (!!paper && isBeingRead(paper)),
+    busy: upload.busy || uploaded.busy || (!!paper && isBeingRead(paper)),
     reading: paper?.certificate ?? null,
     /** 다 읽었지만 값을 얻지 못했어요. */
     unread:

@@ -11,7 +11,7 @@ import {
   type PanelSectionProps,
   Stack,
 } from "@perfectory/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useNow, useTranslations } from "next-intl";
@@ -21,6 +21,7 @@ import { type BusinessValues, businessChanged, formatBusinessNo } from "@/lib/da
 import { wordOf } from "@/lib/i18n/word-of";
 import { useInquiryAddress } from "@/lib/inquiry";
 import { ROUTES } from "@/lib/routes";
+import { useSend } from "@/lib/send";
 import { Failure } from "../gate/pieces";
 import { useIdentityAgain } from "../me/identity-again";
 import { useWayOut } from "../me/way-out";
@@ -94,7 +95,7 @@ export function Answer(props: AnswerProps): React.ReactElement {
       />
     );
   }
-  const send = () => again.mutate(() => businessClaim(values, certificate.id, delegated, files));
+  const send = () => again.send(() => businessClaim(values, certificate.id, delegated, files));
   if (step === "check_values" && props.fresh && claim.kind === "business") {
     return (
       <Differs
@@ -124,13 +125,15 @@ function Silent({
   const queryClient = useQueryClient();
   const [asking, setAsking] = useState(false);
   const close = () => router.push(ROUTES.me.index as Route);
-  const withdraw = useMutation({
-    mutationFn: () => withdrawClaim({ path: { claim_id: claim.claim_id } }),
-    onSuccess: async () => {
+  const withdraw = useSend({
+    shows: "after",
+    tells: "apart",
+    send: () => withdrawClaim({ path: { claim_id: claim.claim_id } }),
+    done: async () => {
       await businessChanged(queryClient);
       close();
     },
-    onError: async (error) => {
+    refused: async (error) => {
       setAsking(false);
       // 그 사이 정해졌으면 그 답을 보여요.
       if (refusalOf(error).code === "already_decided") await businessChanged(queryClient);
@@ -153,8 +156,8 @@ function Silent({
                     block
                     size="l"
                     color="danger"
-                    loading={withdraw.isPending}
-                    onPress={() => withdraw.mutate()}
+                    loading={withdraw.busy}
+                    onPress={() => withdraw.send()}
                   >
                     {t("askWithdraw.yes")}
                   </Button>
@@ -278,7 +281,7 @@ function Next({
       ask={identity.ask}
       note={failed ? <Failure of={failed} fallback={t("failed")} /> : undefined}
       footer={
-        <Button block size="l" loading={identity.busy || again.isPending} onPress={ways[way]}>
+        <Button block size="l" loading={identity.busy || again.busy} onPress={ways[way]}>
           {t(`to.${way === "office" && brokerage ? "number" : way}`)}
         </Button>
       }

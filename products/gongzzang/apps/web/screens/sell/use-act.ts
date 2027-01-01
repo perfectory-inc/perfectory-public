@@ -2,10 +2,10 @@
 
 import { toast } from "@perfectory/ui";
 import { photoSrc, storedPhoto } from "@perfectory/ui/photo-src";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useCallback } from "react";
-import { refusalDetail } from "@/lib/api/not-done";
+import { detailOf } from "@/lib/api/refusal";
 import {
   actOnListing,
   editListing,
@@ -15,6 +15,7 @@ import {
 } from "@/lib/listings/mutations";
 import { answersOf, type Photo, type SaidAnswers } from "@/lib/listings/schema";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
+import { useSend } from "@/lib/send";
 import { isMoved } from "./not-saved";
 import { undoOf } from "./standing";
 
@@ -36,13 +37,17 @@ export function useAct(held: MyListing) {
   const t = useTranslations("sell");
   const { listing, state } = held;
   const reread = useReread();
-  return useMutation({
-    mutationFn: async ({ to, again = false }: { to: MemberAction; again?: boolean }) => {
+  return useSend({
+    shows: "after",
+    tells: "toast",
+    failed: t("notSaved.act"),
+    why: (error) => (isMoved(error) ? t("notSaved.moved") : detailOf(error)),
+    send: async ({ to, again = false }: { to: MemberAction; again?: boolean }) => {
       const answers = answersOf(listing, photosOf(held)) as SaidAnswers;
       const now = again ? (await editListing(listing, answers)).listing : listing;
       return actOnListing(now, to);
     },
-    onSuccess: (_, { to }) => {
+    done: (_, { to }) => {
       const done =
         to.step === "close" && to.reason === "sold"
           ? "sold"
@@ -51,10 +56,6 @@ export function useAct(held: MyListing) {
             : to.step;
       toast(t(`done.${done}`));
     },
-    onError: (error) =>
-      toast(isMoved(error) ? t("notSaved.moved") : refusalDetail(error, t("notSaved.act")), {
-        done: false,
-      }),
-    onSettled: reread,
+    reread,
   });
 }

@@ -16,7 +16,6 @@ import {
 import { useRead } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { notDone } from "@/lib/api/not-done";
 import { useAside } from "@/lib/aside";
 import { activityAreasQuery, useSetAreas } from "@/lib/data/leads";
 import { areasQuery, isNamed } from "@/lib/data/regions";
@@ -58,16 +57,14 @@ function Saved(around: Around) {
 }
 
 function Change({
-  now: { areas: saved, version },
+  now: { areas },
   office: { organization, can },
   title,
   way,
 }: Around & { readonly now: ActivityAreas }) {
   const t = useTranslations("leads.area");
   const acts = can.includes("offer");
-  const set = useSetAreas(organization.organization_id);
-  // 누른 대로 바로 보여요. 저장하지 못하면 저장된 것으로 돌아가요.
-  const areas = set.isPending ? set.variables.areas : saved;
+  const set = useSetAreas(organization.organization_id, { tells: "toast", failed: t("failed") });
   const labelOf = useAreaLabel();
   const on = useAreaLabels(areas)(areas);
   const [text, setText] = useState("");
@@ -79,16 +76,7 @@ function Change({
           .filter((area) => !areas.includes(area.code) && isNamed(area, asked))
           .slice(0, FOUND)
       : [];
-  const save = (to: string[], said: string) => {
-    if (set.isPending) return;
-    set.mutate(
-      { areas: to, version },
-      {
-        onSuccess: () => toast(said),
-        onError: (error) => toast(notDone(error, t("failed")), { done: false }),
-      },
-    );
-  };
+  const save = (to: string[], said: string) => set.send(to, { done: () => toast(said) });
   return (
     <Panel title={title} {...way}>
       <PanelSection look="question" title={t("ask")} description={t("what")}>
@@ -112,7 +100,7 @@ function Change({
                   title={name}
                   onPress={() => {
                     save([...areas, area.code], t("added", { name }));
-                    if (!set.isPending) setText("");
+                    setText("");
                   }}
                 />
               );

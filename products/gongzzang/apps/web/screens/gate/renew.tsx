@@ -2,14 +2,13 @@
 "use client";
 
 import type { ConsentAction } from "@perfectory/platform/member";
-import { Alert, Button, Form } from "@perfectory/ui";
-import { useMutation } from "@tanstack/react-query";
+import { Button, Form } from "@perfectory/ui";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { notDone } from "@/lib/api/not-done";
 import { answerTerms, chosenOf, type ReturnDays } from "@/lib/data/membership";
+import { useSend } from "@/lib/send";
 import { Agree } from "./agree";
 import { Leave } from "./leave";
 import { Head, LogOut } from "./pieces";
@@ -27,26 +26,23 @@ export function Renew({
   const t = useTranslations("gate.renew");
   const router = useRouter();
   const [on, setOn] = useState<ReadonlySet<string>>(new Set());
-  const answer = useMutation({
-    mutationFn: () =>
-      answerTerms(chosenOf(terms, on).map((terms_id) => ({ terms_id, given: true }))),
-    onSuccess: () => {
+  const answer = useSend({
+    shows: "after",
+    leaves: true,
+    tells: "here",
+    failed: t("failed"),
+    send: () => answerTerms(chosenOf(terms, on).map((terms_id) => ({ terms_id, given: true }))),
+    done: () => {
       router.replace(next as Route);
       router.refresh();
     },
   });
   return (
-    <Form onSubmit={() => answer.mutate()}>
+    <Form onSubmit={() => answer.send()}>
       <Head title={t("title")} description={t("what")} />
       <Agree terms={terms} on={on} onChange={setOn} />
-      {answer.isError && (
-        <div role="alert">
-          <Alert color="red" icon="warning">
-            {notDone(answer.error, t("failed"))}
-          </Alert>
-        </div>
-      )}
-      <Button block size="l" type="submit" loading={answer.isPending || answer.isSuccess}>
+      {answer.alert}
+      <Button block size="l" type="submit" loading={answer.busy}>
         {t("submit")}
       </Button>
       <LogOut>{t("logOut")}</LogOut>

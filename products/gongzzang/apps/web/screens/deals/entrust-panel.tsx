@@ -127,17 +127,14 @@ function Ask({
   const add = useNewDeal();
   const { agree, unverified, refused, submit, busy, ask } = useDealing(
     notice,
-    (notice_version) => {
+    listing_id,
+    (listing_id, notice_version, key) => {
       const region = listing.parcels[0]?.pnu.slice(0, REGION_LENGTH);
-      return add.mutateAsync({
-        listing_id,
-        notice_version,
-        purpose: "undecided",
-        conditions: {
-          regions: region ? [region] : [],
-          categories: category ? [category] : [],
-        },
-      });
+      const conditions = {
+        regions: region ? [region] : [],
+        categories: category ? [category] : [],
+      };
+      return add({ listing_id, notice_version, purpose: "undecided", conditions }, key);
     },
     ({ request }) => router.push(ROUTES.me.deal(request.request_id) as Route),
   );

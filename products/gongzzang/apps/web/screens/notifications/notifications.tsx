@@ -12,13 +12,11 @@ import {
   Stack,
   Text,
   TextButton,
-  toast,
 } from "@perfectory/ui";
 import { useRead } from "@perfectory/ui/read";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { notDone } from "@/lib/api/not-done";
 import { useReadNotifications } from "@/lib/data/notifications";
 import { ROUTES } from "@/lib/routes";
 import { Slot } from "@/parts/board";
@@ -47,11 +45,7 @@ function NotificationsPanel() {
   const t = useTranslations("notifications");
   const wayOut = useWayOut(undefined, ROUTES.listings.index);
   const news = useRead(notificationsOptions({ query: { limit: MOST } }));
-  const read = useReadNotifications();
-  const readAll = () =>
-    read.mutate(null, {
-      onError: (error) => toast(notDone(error, t("readFailed")), { done: false }),
-    });
+  const read = useReadNotifications({ tells: "toast", failed: t("readFailed") });
   const now = Date.now();
   const { fresh, ...cards } = news.match<{
     fresh: boolean;
@@ -80,7 +74,7 @@ function NotificationsPanel() {
       {...wayOut}
       actions={
         fresh && (
-          <TextButton size="body-small" color="neutral" onPress={readAll}>
+          <TextButton size="body-small" color="neutral" onPress={() => read.send(null)}>
             {t("readAll")}
           </TextButton>
         )
@@ -103,7 +97,7 @@ function Group({
   const saidOf = useSaid();
   const whenOf = useWhen();
   // 못 적었으면 다음에 또 새 소식으로 보일 뿐이에요.
-  const read = useReadNotifications();
+  const read = useReadNotifications({ tells: "nothing" });
   return (
     <Stack gap="4">
       <Text as="h3" typography="caption" color="tertiary" strong>
@@ -114,7 +108,7 @@ function Group({
           const fresh = one.read_at === null;
           const place = placeOf(one);
           const press = () => {
-            if (fresh) read.mutate(one.notification_id);
+            if (fresh) read.send(one.notification_id);
             if (place) router.push(place as Route);
           };
           const { note, ...said } = saidOf(one);

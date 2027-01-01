@@ -3,7 +3,6 @@
 
 import { IconButton, toast } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
-import { notDone } from "@/lib/api/not-done";
 import { isNotMember } from "@/lib/api/refusal";
 import { useInterest } from "@/lib/data/interests";
 import { usePostPage } from "@/lib/http/post-page";
@@ -37,16 +36,15 @@ export function Heart({
   const signedIn = useSignedIn();
   const { post } = usePostPage();
   const askToJoin = useAskToJoin();
-  const { on: kept, toggle } = useInterest({ target_kind: TARGETS[of], target_id: id });
+  const { on: kept, toggle } = useInterest(
+    { target_kind: TARGETS[of], target_id: id },
+    t("failed"),
+  );
   const login = () => {
     const { pathname, search } = window.location;
     post(API.auth.login, { returnTo: `${pathname}${search}` });
   };
-  const turn = (on: boolean) =>
-    toggle.mutate(!on, {
-      onSuccess: () => toast(t(on ? "removed" : "kept")),
-      onError: (error) => toast(notDone(error, t("failed")), { done: false }),
-    });
+  const turn = (on: boolean) => toggle.send(!on, { done: () => toast(t(on ? "removed" : "kept")) });
   const heart = (on: boolean, onPress: () => void): Shown => ({
     icon: "heart",
     label: t("keep"),

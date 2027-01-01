@@ -2,7 +2,6 @@
 "use client";
 
 import { Alert, Button, toast, useNarrow } from "@perfectory/ui";
-import { useMutation } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -11,6 +10,7 @@ import { editListing, type MyListing } from "@/lib/listings/mutations";
 import { type Answers, answersOf } from "@/lib/listings/schema";
 import { withMoveIn } from "@/lib/listings/terms";
 import { ROUTES } from "@/lib/routes";
+import { useSend } from "@/lib/send";
 import { Asking } from "./asking";
 import { lacksAdvertised } from "./missing";
 import { isMoved, NotSaved } from "./not-saved";
@@ -63,17 +63,20 @@ export function EditStep({
     router.push(to as Route);
   };
   const out = () => leave(ROUTES.me.listing(id));
-  const save = useMutation({
-    mutationFn: async () => {
+  const save = useSend({
+    shows: "after",
+    leaves: true,
+    tells: "apart",
+    send: async () => {
       if (!isSaid(answers)) throw new Error("unsaid");
       await editListing(listing, answers);
     },
-    onSuccess: async () => {
+    done: async () => {
       toast(t(answersIt ? "manage.still.done" : "done.edit"));
       leave(answers.advertises === "owner" ? ROUTES.me.agentFor(id) : ROUTES.me.listing(id));
       await reread();
     },
-    onError: (error) => {
+    refused: (error) => {
       if (!isMoved(error)) return;
       toast(t("notSaved.moved"), { done: false });
       void reread();
@@ -82,7 +85,7 @@ export function EditStep({
   const next = () => {
     const to = stepAfter(step, answers, true);
     if (to !== "check") return go(to, true);
-    if (isSaid(answers)) save.mutate();
+    if (isSaid(answers)) save.send();
   };
   const back = { onBack: out };
   // 서명된 주소는 잠깐만 열려요: 남겨 둔 사진은 지금 것으로 보여요.
@@ -122,9 +125,7 @@ export function EditStep({
           block
           size="l"
           type="submit"
-          loading={
-            save.isPending || save.isSuccess || register.loading || uploads.waiting.length > 0
-          }
+          loading={save.busy || register.loading || uploads.waiting.length > 0}
         >
           {t(answersIt ? "manage.still.yes" : "go.fixed")}
         </Button>

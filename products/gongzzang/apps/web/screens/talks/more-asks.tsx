@@ -4,7 +4,6 @@
 import type { ConversationListing } from "@perfectory/platform/member";
 import { meOptions } from "@perfectory/platform/member/query";
 import {
-  Alert,
   Button,
   Form,
   IconButton,
@@ -20,7 +19,6 @@ import { usePages, useRead } from "@perfectory/ui/read";
 import { TALK_LIMITS } from "@perfectory/ui/talk";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { notDone } from "@/lib/api/not-done";
 import { useSavedReplies } from "@/lib/data/saved-replies";
 import { type MyListing, type MyListingsScope, myListingsQuery } from "@/lib/listings/mutations";
 import { useDealPrice } from "@/lib/listings/price";
@@ -130,16 +128,14 @@ interface Saved {
 
 /** 적어 둔 말들. 누르면 적는 칸에 들어가요. */
 export function Replies(picking: Picking): React.ReactElement {
-  const { texts, save } = useSavedReplies();
+  const { texts, save } = useSavedReplies(useTranslations("talks.replies")("failed"));
   return <ReadPart read={texts}>{(had) => <Had texts={had} save={save} {...picking} />}</ReadPart>;
 }
 
 function Had({ texts, save, onPick, onWrite }: Saved & Picking) {
   const t = useTranslations("talks.replies");
   const remove = (at: number) =>
-    save.mutate(texts.toSpliced(at, 1), {
-      onSuccess: () => toast(t("removed")),
-    });
+    save.send(texts.toSpliced(at, 1), { done: () => toast(t("removed")) });
   return (
     <Stack gap="16">
       {texts.length === 0 && (
@@ -164,18 +160,14 @@ function Had({ texts, save, onPick, onWrite }: Saved & Picking) {
                   label: t("remove"),
                   icon: "trash",
                   danger: true,
-                  onPress: () => save.isPending || remove(at),
+                  onPress: () => remove(at),
                 },
               ]}
             />
           </Stack>
         ))}
       </Stack>
-      {save.isError && (
-        <Alert color="red" icon="warning">
-          {notDone(save.error, t("failed"))}
-        </Alert>
-      )}
+      {save.alert}
       {texts.length < TALK_LIMITS.replies ? (
         <Button block size="l" color="neutral" variant="weak" onPress={() => onWrite()}>
           {t("add")}
@@ -197,7 +189,7 @@ interface Writing {
 
 /** 자주 쓰는 말 하나를 적어요. 통째로 다시 적으니, 적어 둔 것을 읽기 전에는 적지 않아요. */
 export function Reply(writing: Writing): React.ReactElement {
-  const { texts, save } = useSavedReplies();
+  const { texts, save } = useSavedReplies(useTranslations("talks.replies")("failed"));
   return <ReadPart read={texts}>{(had) => <One texts={had} save={save} {...writing} />}</ReadPart>;
 }
 
@@ -206,9 +198,7 @@ function One({ texts, save, at, onDone }: Saved & Writing) {
   const [text, setText] = useState(at === undefined ? "" : (texts[at] ?? ""));
   const send = () => {
     const said = text.trim();
-    save.mutate(at === undefined ? [...texts, said] : texts.with(at, said), {
-      onSuccess: onDone,
-    });
+    save.send(at === undefined ? [...texts, said] : texts.with(at, said), { done: onDone });
   };
   return (
     <Form onSubmit={send}>
@@ -220,12 +210,8 @@ function One({ texts, save, at, onDone }: Saved & Writing) {
           onChange={setText}
           maxLength={TALK_LIMITS.reply}
         />
-        {save.isError && (
-          <Alert color="red" icon="warning">
-            {notDone(save.error, t("failed"))}
-          </Alert>
-        )}
-        <Button block size="l" type="submit" loading={save.isPending}>
+        {save.alert}
+        <Button block size="l" type="submit" loading={save.busy}>
           {t("save")}
         </Button>
       </Stack>

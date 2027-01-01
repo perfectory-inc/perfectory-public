@@ -28,7 +28,7 @@ import { useState } from "react";
 import type { Line } from "@/lib/data/talks";
 import { useVisiting } from "@/lib/data/visits";
 import type { Draft } from "./meet";
-import { useAhead, useVisitRefusal, useVisitWhen } from "./who";
+import { useAhead, useVisitFailed, useVisitWhen } from "./who";
 
 // 약속을 잡지 않는 동안에는 달력이 없어도 돼요.
 const Meet = dynamic(() => import("./meet").then((loaded) => loaded.Meet), {
@@ -47,20 +47,21 @@ export function useVisits(
 ) {
   const t = useTranslations("talks.visit");
   const whenOf = useVisitWhen();
-  const refusedOf = useVisitRefusal();
   const [asked, setAsked] = useState<Asked>();
-  const visiting = useVisiting(talk.conversation_id);
+  const visiting = useVisiting(talk.conversation_id, { tells: "toast", ...useVisitFailed() });
   const onClose = () => setAsked(undefined);
   const now = Date.now();
   const coming = useAhead(talk.visit);
 
   const answer = (to: "agree" | "cancel", number: number, done?: string) =>
-    visiting.mutate(
+    visiting.send(
       { to, number },
       {
-        onSuccess: () => done && toast(done),
-        onError: (error) => toast(refusedOf(error), { done: false }),
-        onSettled: onClose,
+        done: () => {
+          if (done) toast(done);
+          onClose();
+        },
+        refused: onClose,
       },
     );
 
@@ -95,7 +96,7 @@ export function useVisits(
               <TextButton
                 size="caption"
                 color="neutral"
-                onPress={() => visiting.isPending || answer("cancel", number, t("cancelled"))}
+                onPress={() => answer("cancel", number, t("cancelled"))}
               >
                 {t("cancel")}
               </TextButton>
@@ -106,7 +107,7 @@ export function useVisits(
           <Stack row gap="8">
             <Button
               size="s"
-              loading={visiting.isPending}
+              loading={visiting.busy}
               onPress={() => answer("agree", number, t("agreed"))}
             >
               {t("agree")}
@@ -123,7 +124,7 @@ export function useVisits(
               size="s"
               color="neutral"
               variant="weak"
-              onPress={() => visiting.isPending || answer("cancel", number)}
+              onPress={() => answer("cancel", number)}
             >
               {t("refuse")}
             </Button>
@@ -159,7 +160,7 @@ export function useVisits(
             block
             size="l"
             color="danger"
-            loading={visiting.isPending}
+            loading={visiting.busy}
             onPress={() => answer("cancel", asked.cancel, t("cancelled"))}
           >
             {t("stop.do")}

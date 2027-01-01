@@ -20,7 +20,7 @@ import {
 } from "@/lib/data/membership";
 import { notificationsRead, unreadOptions } from "@/lib/data/notifications";
 import { verifyIdentity } from "@/lib/members/identity";
-import { said } from "../../show";
+import { framed, said } from "../../show";
 
 vi.mock("@/lib/members/identity", () => ({ verifyIdentity: vi.fn() }));
 vi.mock("@/lib/session/signed-in", () => ({ useSignedIn: () => true }));
@@ -172,10 +172,9 @@ describe("a heart", () => {
 
   function heart() {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const hook = renderHook(() => useInterest(target), {
-      wrapper: ({ children }) => (
-        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-      ),
+    const hook = renderHook(() => useInterest(target, "저장하지 못했어요"), {
+      wrapper: ({ children }) =>
+        framed(<QueryClientProvider client={queryClient}>{children}</QueryClientProvider>),
     });
     return {
       ...hook,
@@ -198,10 +197,10 @@ describe("a heart", () => {
           })
         : Promise.resolve(Response.json([])),
     );
-    act(() => result.current.toggle.mutate(true));
+    act(() => result.current.toggle.send(true));
     await waitFor(() => expect(on()).toBe(true));
     act(() => refused?.());
-    await waitFor(() => expect(result.current.toggle.isError).toBe(true));
+    await waitFor(() => expect(result.current.toggle.error).not.toBeNull());
     expect(kept()).toBe(0);
   });
 

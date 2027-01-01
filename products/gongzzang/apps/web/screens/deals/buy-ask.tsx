@@ -208,10 +208,9 @@ function Questions({
   const change = useChangeDeal();
   const dealing = useDealing(
     notice,
-    (notice_version) =>
-      editing
-        ? change.mutateAsync({ of: editing, body })
-        : add.mutateAsync({ ...body, notice_version }),
+    body,
+    (body, notice_version, key) =>
+      editing ? change(editing, body) : add({ ...body, notice_version }, key),
     ({ request: { request_id } }) => {
       forget();
       if (editing) return router.push(ROUTES.me.deal(request_id) as Route);

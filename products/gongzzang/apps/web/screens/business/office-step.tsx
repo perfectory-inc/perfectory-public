@@ -24,7 +24,7 @@ export function OfficeStep({
       question={t("title")}
       description={t("what")}
       onSubmit={() =>
-        claim.mutate(async () => ({
+        claim.send(async () => ({
           kind: "brokerage",
           registration_number: number.trim(),
           representative_name: name.trim(),
@@ -36,7 +36,7 @@ export function OfficeStep({
           <Button size="l" color="neutral" variant="weak" onPress={onBack}>
             {t("back")}
           </Button>
-          <Button block size="l" type="submit" loading={claim.isPending}>
+          <Button block size="l" type="submit" loading={claim.busy}>
             {t("submit")}
           </Button>
         </>

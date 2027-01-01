@@ -294,13 +294,15 @@ function shutOf(
 /** 대화를 닫고 여는 것과 차단: 머리의 메뉴와, 닫힌 대화를 되돌리는 큰 단추. */
 function useTurning(talk: Conversation, state: Conversation["state"], mine: boolean) {
   const t = useTranslations("talks.talk");
-  const turn = useTurn(talk.conversation_id);
+  const turn = useTurn(talk.conversation_id, { tells: "toast", failed: t("turnFailed") });
   const [asking, setAsking] = useState(false);
   const act = (to: Turn) =>
-    turn.mutate(to, {
-      onSuccess: () => toast(t(`did.${to}`)),
-      onError: (error) => toast(notDone(error, t("turnFailed")), { done: false }),
-      onSettled: () => setAsking(false),
+    turn.send(to, {
+      done: () => {
+        toast(t(`did.${to}`));
+        setAsking(false);
+      },
+      refused: () => setAsking(false),
     });
   // 의뢰의 담당자는 차단하지 않고, 의뢰를 그만둬요.
   const block = talk.listing &&
@@ -327,7 +329,7 @@ function useTurning(talk: Conversation, state: Conversation["state"], mine: bool
         size="l"
         color="neutral"
         variant="weak"
-        loading={turn.isPending}
+        loading={turn.busy}
         onPress={() => act(undo)}
       >
         {t(`act.${undo}`)}
@@ -340,7 +342,7 @@ function useTurning(talk: Conversation, state: Conversation["state"], mine: bool
           onClose: () => setAsking(false),
           children: (
             <Stack gap="8">
-              <Button block size="l" loading={turn.isPending} onPress={() => act("block")}>
+              <Button block size="l" loading={turn.busy} onPress={() => act("block")}>
                 {t("stopAsk.stop")}
               </Button>
               <Button

@@ -3,15 +3,21 @@
 
 import type { DealRequest } from "@perfectory/platform/member";
 import { Alert, Button, List, ListRow, PanelSection, Stack, Switch, toast } from "@perfectory/ui";
-import { useMutation } from "@tanstack/react-query";
+import { shownIn } from "@perfectory/ui/send";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { refusalDetail } from "@/lib/api/not-done";
+import { detailOf } from "@/lib/api/refusal";
 import { useAside } from "@/lib/aside";
 import { useMyDeal } from "@/lib/data/deals";
-import { agreeToShare, type MyListing, sayStillOffered } from "@/lib/listings/mutations";
+import {
+  agreeToShare,
+  type MyListing,
+  newestListingQuery,
+  sayStillOffered,
+} from "@/lib/listings/mutations";
 import { ROUTES } from "@/lib/routes";
+import { useSend } from "@/lib/send";
 import { isEntrustable } from "../deals/entrustable";
 import { useFirmName } from "../deals/terms";
 import { useMemberships } from "../me/use-business";
@@ -34,11 +40,19 @@ export function CoBrokerage({ held }: { readonly held: MyListing }) {
   const { listing, state } = held;
   const reread = useReread();
   const memberships = useAside(useMemberships(), "memberships");
-  const share = useMutation({
-    mutationFn: (agreed: boolean) => agreeToShare(listing.listing_id, agreed),
-    onSuccess: (_, agreed) => toast(t(agreed ? "on" : "off")),
-    onError: (error) => toast(refusalDetail(error, t("failed")), { done: false }),
-    onSettled: reread,
+  const share = useSend({
+    send: (agreed: boolean) => agreeToShare(listing.listing_id, agreed),
+    shows: (co_brokerage) => [
+      shownIn(
+        newestListingQuery(listing.listing_id).queryKey,
+        (now) => now && { ...now, state: { ...now.state, co_brokerage } },
+      ),
+    ],
+    tells: "toast",
+    failed: t("failed"),
+    why: detailOf,
+    done: (_, agreed) => toast(t(agreed ? "on" : "off")),
+    reread,
   });
   const offered =
     listing.transaction_method === "brokerage" &&
@@ -46,7 +60,7 @@ export function CoBrokerage({ held }: { readonly held: MyListing }) {
     listing.visibility !== "private" &&
     standingOf(state) === "shown";
   if (!offered && !state.co_brokerage) return null;
-  const on = share.isPending ? share.variables : state.co_brokerage;
+  const on = state.co_brokerage;
   const may = memberships && mayShare(memberships, state.organization_id);
   return (
     <PanelSection title={t("title")}>
@@ -55,8 +69,7 @@ export function CoBrokerage({ held }: { readonly held: MyListing }) {
         help={t(may === false ? "others" : on ? "helpOn" : "helpOff")}
         on={on}
         disabled={!may}
-        // 막아 두면 누른 스위치가 초점을 잃어요.
-        onChange={(to) => share.isPending || share.mutate(to)}
+        onChange={(to) => share.send(to)}
       />
     </PanelSection>
   );
@@ -77,13 +90,16 @@ export function StillOffered({
   const { listing, state } = held;
   const id = listing.listing_id;
   const reread = useReread();
-  const say = useMutation({
-    mutationFn: () => sayStillOffered(id),
-    onSuccess: reread,
-    onError: (error) => toast(refusalDetail(error, t("failed")), { done: false }),
+  const say = useSend({
+    shows: "after",
+    tells: "toast",
+    failed: t("failed"),
+    why: detailOf,
+    send: () => sayStillOffered(id),
+    done: reread,
   });
-  if (say.data) {
-    const next = say.data.buyer_matched
+  if (say.answer) {
+    const next = say.answer.buyer_matched
       ? "matched"
       : isEntrustable({ listing, state })
         ? "entrust"
@@ -112,7 +128,7 @@ export function StillOffered({
               {t("fill")}
             </Button>
           ) : (
-            <Button loading={say.isPending} onPress={() => say.mutate()}>
+            <Button loading={say.busy} onPress={() => say.send()}>
               {t("yes")}
             </Button>
           )}

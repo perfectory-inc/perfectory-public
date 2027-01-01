@@ -3,16 +3,16 @@
 
 import { formatClock, koreaClock, koreaToday } from "@perfectory/korean";
 import type { Conversation } from "@perfectory/platform/member";
-import { Alert, Button, DatePicker, Form, Select, Stack, TextField } from "@perfectory/ui";
+import { Button, DatePicker, Form, Select, Stack, TextField } from "@perfectory/ui";
 import { useRead } from "@perfectory/ui/read";
 import { TALK_LIMITS } from "@perfectory/ui/talk";
 import { useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useAside } from "@/lib/aside";
 import { useVisiting } from "@/lib/data/visits";
 import { listingQuery } from "@/lib/listings/platform";
 import { isMine } from "./about";
-import { useVisitRefusal } from "./who";
+import { useVisitFailed } from "./who";
 
 const DAY_MS = 24 * 60 * 60_000;
 const FARTHEST_MS = TALK_LIMITS.visitYears * 365 * DAY_MS;
@@ -58,8 +58,7 @@ export function Meet({
   readonly onDone: () => void;
 }) {
   const t = useTranslations("talks.visit");
-  const visiting = useVisiting(talk.conversation_id);
-  const refusedOf = useVisitRefusal();
+  const visiting = useVisiting(talk.conversation_id, { tells: "here", ...useVisitFailed() });
   const address = useOpenAddress(talk);
   const [day, setDay] = useState<string | undefined>(() =>
     koreaToday(from.at ? new Date(from.at) : new Date(Date.now() + DAY_MS)),
@@ -68,8 +67,6 @@ export function Meet({
     from.at ? koreaClock(from.at) : FIRST_TIME,
   );
   const [written, setWritten] = useState(from.place);
-  // 답을 못 받아 다시 보내도 약속은 하나예요.
-  const key = useRef({ of: "", key: "" });
   const now = new Date();
   const [today, last] = [koreaToday(now), koreaToday(new Date(now.getTime() + FARTHEST_MS))];
   // 오늘의 지난 시각은 고를 수 없어요.
@@ -80,13 +77,9 @@ export function Meet({
   const dayCheck = lack && t(`ask.${lack}`, { years: TALK_LIMITS.visitYears });
   const send = () => {
     if (!day || !time || dayCheck) return;
-    const visit = {
-      starts_at: timeOf(day, time).toISOString(),
-      place: place.trim() || t("ask.placeLater"),
-    };
-    const of = JSON.stringify(visit);
-    if (key.current.of !== of) key.current = { of, key: crypto.randomUUID() };
-    visiting.mutate({ to: "propose", key: key.current.key, ...visit }, { onSuccess: onDone });
+    const starts_at = timeOf(day, time).toISOString();
+    const at = place.trim() || t("ask.placeLater");
+    visiting.send({ to: "propose", starts_at, place: at }, { done: onDone });
   };
   return (
     <Form onSubmit={send}>
@@ -118,12 +111,8 @@ export function Meet({
           maxLength={TALK_LIMITS.place}
           {...(!address && !from.place && { help: t("ask.placeHelp") })}
         />
-        {visiting.error && (
-          <Alert color="red" icon="warning">
-            {refusedOf(visiting.error)}
-          </Alert>
-        )}
-        <Button block size="l" type="submit" loading={visiting.isPending}>
+        {visiting.alert}
+        <Button block size="l" type="submit" loading={visiting.busy}>
           {t("ask.do")}
         </Button>
       </Stack>

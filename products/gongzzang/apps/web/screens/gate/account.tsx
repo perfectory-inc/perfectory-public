@@ -3,7 +3,6 @@
 
 import type { Account, ConsentAction } from "@perfectory/platform/member";
 import { Alert, Button, Form, Stack, TextButton, TextField } from "@perfectory/ui";
-import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
@@ -14,6 +13,7 @@ import { usePostPage } from "@/lib/http/post-page";
 import { identityToken, verifyIdentity } from "@/lib/members/identity";
 import { useWhy } from "@/lib/members/use-refusal";
 import { API, ROUTES } from "@/lib/routes";
+import { useSend } from "@/lib/send";
 import { Inquiry } from "../inquiry";
 import { Agree } from "./agree";
 import { withReturn } from "./login";
@@ -39,24 +39,25 @@ export function AccountScreen({
   const router = useRouter();
   const [on, setOn] = useState<ReadonlySet<string>>(new Set());
   const [expired, setExpired] = useState<unknown>(null);
-  const find = useMutation({
-    mutationFn: async (verification: Promise<string | null>) =>
+  const find = useSend({
+    shows: "after",
+    tells: "apart",
+    send: async (verification: Promise<string | null>) =>
       findAccount(await identityToken(verification), joining ? chosenOf(terms, on) : undefined),
-    onMutate: () => setExpired(null),
-    onError: (error) => {
+    refused: (error) => {
       // 그사이 판이 바뀌었으면 지금의 판을 다시 읽어 물어요.
       if (codeOf(error).startsWith("consent_")) router.refresh();
     },
   });
 
-  if (find.data) {
+  if (find.answer) {
     return (
       <SignInFields
-        account={find.data}
+        account={find.answer}
         returnTo={returnTo}
         onExpired={(error) => {
           setExpired(error);
-          find.reset();
+          find.forget();
         }}
       />
     );
@@ -65,7 +66,10 @@ export function AccountScreen({
   if (joining && !terms.published) return <Unpublished />;
   const failure = <Failure of={find.error ?? expired} fallback={t("failed")} />;
   // 본인인증 창은 누른 그 자리에서 열어야 브라우저가 막지 않아요.
-  const verify = () => find.mutate(verifyIdentity(startAccountIdentity));
+  const verify = () => {
+    setExpired(null);
+    find.send(verifyIdentity(startAccountIdentity));
+  };
   const toLogin = (
     <TextButton size="body-small" color="neutral" href={withReturn(ROUTES.login, returnTo)}>
       {t("toLogin")}
@@ -76,7 +80,7 @@ export function AccountScreen({
       <>
         <Head title={t("find.title")} description={t("find.what")} asset={{ icon: "phone" }} />
         {failure}
-        <Button block size="l" loading={find.isPending} onPress={verify}>
+        <Button block size="l" loading={find.busy} onPress={verify}>
           {t("verify")}
         </Button>
         <Stack row between>
@@ -93,7 +97,7 @@ export function AccountScreen({
       <Head title={t("join.title")} description={t("join.what")} />
       <Agree terms={terms} on={on} onChange={setOn} />
       {failure}
-      <Button block size="l" type="submit" loading={find.isPending}>
+      <Button block size="l" type="submit" loading={find.busy}>
         {t("join.submit")}
       </Button>
       {toLogin}
@@ -116,9 +120,14 @@ function SignInFields({
   const { sending, post } = usePostPage();
   const [email, setEmail] = useState(account.email ?? "");
   const [password, setPassword] = useState("");
-  const set = useMutation({
-    mutationFn: () => setSignIn(account.proof, email.trim(), password),
-    onError: (error) => {
+  const set = useSend({
+    shows: "after",
+    tells: "apart",
+    send: async () => {
+      await setSignIn(account.proof, email.trim(), password);
+      return true;
+    },
+    refused: (error) => {
       if (codeOf(error) === "identity_refused") onExpired(error);
     },
   });
@@ -129,7 +138,7 @@ function SignInFields({
   const taken = codeOf(set.error) === "email_taken";
   const logIn = () => post(API.auth.login, { returnTo });
 
-  if (set.isSuccess) {
+  if (set.answer) {
     return (
       <>
         <Head title={t("done.title")} description={t("done.what")} asset={{ icon: "check" }} />
@@ -140,7 +149,7 @@ function SignInFields({
     );
   }
   return (
-    <Form onSubmit={() => set.mutate()} {...(errors && { errors })}>
+    <Form onSubmit={() => set.send()} {...(errors && { errors })}>
       <Alert icon="check" color="blue">
         {t("verified")}
       </Alert>
@@ -175,7 +184,7 @@ function SignInFields({
         />
       </Stack>
       {!field && <Failure of={set.error} fallback={t("failed")} />}
-      <Button block size="l" type="submit" loading={set.isPending}>
+      <Button block size="l" type="submit" loading={set.busy}>
         {t("submit")}
       </Button>
       {(taken || account.email) && (

@@ -2,7 +2,6 @@
 "use client";
 
 import {
-  Alert,
   Button,
   Checkbox,
   Form,
@@ -13,18 +12,17 @@ import {
   TextButton,
   toast,
 } from "@perfectory/ui";
-import { useMutation } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
-import { refusalDetail } from "@/lib/api/not-done";
-import { PaperRefused, refusalOf } from "@/lib/api/refusal";
+import { detailOf, PaperRefused, refusalOf } from "@/lib/api/refusal";
 import { uploadPaper } from "@/lib/data/business";
 import { firstLacking, isSaid } from "@/lib/listings/answers";
 import { actOnListing, editListing, type MyListing } from "@/lib/listings/mutations";
 import { answersOf } from "@/lib/listings/schema";
 import { ROUTES } from "@/lib/routes";
+import { useSend } from "@/lib/send";
 import { PaperUpload } from "../business/paper-upload";
 import { NotSent, Statement } from "../business/person-step";
 import { useWayOut } from "../me/way-out";
@@ -73,8 +71,10 @@ export function Papers({ held }: { readonly held: MyListing }): React.ReactEleme
     await uploadTo(id, kind, file);
     sent.current.add(file);
   };
-  const papers = useMutation({
-    mutationFn: async () => {
+  const papers = useSend({
+    shows: "after",
+    tells: "apart",
+    send: async () => {
       await upload("title_deed", deed);
       for (const owner of others) {
         await upload("power_of_attorney", owner.power_of_attorney);
@@ -82,16 +82,21 @@ export function Papers({ held }: { readonly held: MyListing }): React.ReactEleme
       }
     },
   });
-  const review = useMutation({
-    mutationFn: async () => {
+  const review = useSend({
+    shows: "after",
+    leaves: true,
+    tells: "here",
+    failed: t("failed"),
+    why: detailOf,
+    send: async () => {
       if (!isSaid(answers)) throw new Error("unsaid");
       // 돌려보낸 판은 그대로 다시 보낼 수 없어, 같은 내용의 새 판으로 보내요.
       const again = state.revision !== "draft";
       const now = again ? (await editListing(listing, answers)).listing : listing;
       await actOnListing(now, { step: "submit" });
     },
-    onSuccess: reread,
-    onError: (error) => {
+    done: reread,
+    refused: (error) => {
       if (!isMoved(error)) return;
       toast(t("moved"), { done: false });
       void reread();
@@ -174,8 +179,8 @@ export function Papers({ held }: { readonly held: MyListing }): React.ReactEleme
   return (
     <Form
       onSubmit={() => {
-        review.reset();
-        papers.mutate(undefined, { onSuccess: () => review.mutate() });
+        review.forget();
+        papers.send(undefined, { done: () => review.send() });
       }}
     >
       <Panel
@@ -187,24 +192,12 @@ export function Papers({ held }: { readonly held: MyListing }): React.ReactEleme
             ? !(papers.error instanceof PaperRefused) && (
                 <NotSent of={papers.error} failed={said("notSent")} />
               )
-            : review.error &&
-              !isMoved(review.error) && (
-                <div role="alert">
-                  <Alert color="red" icon="warning">
-                    {refusalDetail(review.error, t("failed"))}
-                  </Alert>
-                </div>
-              )
+            : !isMoved(review.error) && review.alert
         }
         footer={
           <>
             {later}
-            <Button
-              block
-              size="l"
-              type="submit"
-              loading={papers.isPending || review.isPending || review.isSuccess}
-            >
+            <Button block size="l" type="submit" loading={papers.busy || review.busy}>
               {t("submit")}
             </Button>
           </>

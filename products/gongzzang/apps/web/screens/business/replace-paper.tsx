@@ -3,11 +3,12 @@
 
 import { replaceClaimPapers } from "@perfectory/platform/member";
 import { Button, Form, Panel, PanelSection } from "@perfectory/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { PaperRefused } from "@/lib/api/refusal";
 import { businessChanged } from "@/lib/data/business";
+import { useSend } from "@/lib/send";
 import { useWayOut } from "../me/way-out";
 import { type AgentPaper, AgentPaperField, useMonthsOf } from "./agent-paper";
 import { NotSent, paperIdOf, Statement } from "./person-step";
@@ -27,16 +28,19 @@ export function ReplacePaper({
   const months = useMonthsOf(kind);
   const [file, setFile] = useState<File>();
   const [stated, setStated] = useState(false);
-  const replace = useMutation({
-    mutationFn: async (paper: File) =>
+  const replace = useSend({
+    shows: "after",
+    leaves: true,
+    tells: "apart",
+    send: async (paper: File) =>
       replaceClaimPapers({
         path: { claim_id: claimId },
         body: { [`${kind}_id`]: await paperIdOf(kind, paper) },
       }),
-    onSuccess: () => businessChanged(queryClient),
+    done: () => businessChanged(queryClient),
   });
   return (
-    <Form onSubmit={() => file && replace.mutate(file)}>
+    <Form onSubmit={() => file && replace.send(file)}>
       <Panel
         title={t("title")}
         {...wayOut}
@@ -47,7 +51,7 @@ export function ReplacePaper({
           )
         }
         footer={
-          <Button block size="l" type="submit" loading={replace.isPending || replace.isSuccess}>
+          <Button block size="l" type="submit" loading={replace.busy}>
             {t("answer.sendPaper")}
           </Button>
         }
