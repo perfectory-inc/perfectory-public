@@ -439,6 +439,7 @@ value:
                       sale_date: {title: 매각기일, type: string}
                       sale_time_raw: {title: 매각 시각, type: [string, "null"]}
                       sale_place: {title: 매각장소, type: [string, "null"]}
+                      sale_decision_date: {title: 매각결정기일, type: [string, "null"]}
                       building_name: {title: 건물 이름, type: [string, "null"]}
                       print_address_raw: {title: 소재지, type: [string, "null"]}
                       appraisal_amount_krw: {title: 감정평가액, type: [integer, "null"], x-unit: 원}
