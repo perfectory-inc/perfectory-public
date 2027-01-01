@@ -7,7 +7,7 @@
 # `dg check defs`, and what the change does to its definitions against its base (scripts/ci/dagster_defs_diff.py, a
 # review aid printed and added to the job summary). The default CI runner has no Dagster,
 # so those tests skip there ("requires dagster ..."); here the repository is mounted read-only and a test that still
-# skips for want of Dagster fails the run. pytest-xdist spreads the tests over the runner's cores: one process took
+# skips for want of Dagster, or of the Postgres started beside it, fails the run. pytest-xdist spreads the tests over the runner's cores: one process took
 # 776 s of the job's 15 minutes (2026-12-20), each test building the location's definitions afresh; over four cores
 # 482 s, its slowest tests (35 to 75 s) left to the end, so an idle worker takes queued ones (worksteal).
 #
@@ -48,9 +48,16 @@ docker build --quiet --tag foundation-dagster-aws-tests:local --file "$work/Dock
 echo "foundation-dagster-aws: image ready in ${SECONDS}s"
 (cd platforms/foundation-platform && python3 "$ROOT/scripts/ci/dagster_only_tests.py" orchestration/tests) >"$work/tests"
 mapfile -t tests <"$work/tests"
+# The instance's database, for the tests that ask a real one (DAGSTER_TEST_POSTGRES). They run in its network, which
+# holds the two of them and nothing else.
+postgres="$(docker run --detach --rm --network none --env POSTGRES_HOST_AUTH_METHOD=trust "postgres:17-alpine@$(python3 -c '
+import json
+print(json.load(open("tools/technology-versions.contract.json", encoding="utf-8"))["container_images"]["postgres:17-alpine"])')")"
+trap 'docker rm --force --volumes "$postgres" >/dev/null 2>&1 || true; rm -rf "$work" 2>/dev/null || true' EXIT
+timeout 60 bash -c "until docker exec $postgres pg_isready --quiet --host localhost; do sleep 0.5; done"
 status=0
-docker run --pull=never --rm --network none -v "$ROOT:/repo:ro" -w /repo/platforms/foundation-platform \
-  -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=orchestration -e HOME=/tmp foundation-dagster-aws-tests:local \
+docker run --pull=never --rm --network "container:$postgres" -v "$ROOT:/repo:ro" -w /repo/platforms/foundation-platform \
+  -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=orchestration -e HOME=/tmp -e DAGSTER_TEST_POSTGRES=localhost:5432 foundation-dagster-aws-tests:local \
   python -m pytest -n auto --dist worksteal -p no:cacheprovider -q -rs --durations=10 "${tests[@]}" \
   >"$log" 2>&1 || status=$?
 grep -v -E ' - dagster - (INFO|DEBUG) - ' "$log" | grep -v -E '^\s*$' || true

@@ -1,0 +1,28 @@
+name: try
+on:
+  push:
+    branches: ["w/t1-daemon-try"]
+permissions:
+  contents: read
+jobs:
+  daemon:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mode: four-half, way: "4", paused: "false", cpus: "0.5", memory: "1g" }
+          - { mode: four-quarter, way: "4", paused: "false", cpus: "0.25", memory: "1g" }
+          - { mode: four-quarter-512, way: "4", paused: "false", cpus: "0.25", memory: "512m" }
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - run: bash scripts/ci/generate-declared.sh
+      - run: bash platforms/foundation-platform/try/measure.sh "$WAY" "$PAUSED" "$CPUS" "$MEMORY"
+        env:
+          WAY: ${{ matrix.way }}
+          PAUSED: ${{ matrix.paused }}
+          CPUS: ${{ matrix.cpus }}
+          MEMORY: ${{ matrix.memory }}

@@ -59,7 +59,11 @@ class EveryLoginInOneBudget(unittest.TestCase):
         worst = sorted(costs.values(), reverse=True)
         limit = aws_concurrency()["runs"]["max_concurrent_runs"]
         self.assertLessEqual(sum(worst[:limit]), budget, "the limit's worst case fits")
-        self.assertEqual((limit, budget, sum(worst[:limit])), (8, 66, 53))
+        self.assertEqual((limit, budget, sum(worst[:limit])), (8, 64, 53))
+        # What Dagster holds at once while that many runs go: theirs, the daemon's, which it keeps, and the code server's.
+        clients = load()[1].contract()["database"]["connection_budget"]["clients"]
+        held = sum(worst[:limit]) + sum(clients[name]["per_task"] for name in ("dagster_daemon", "dagster_code_server"))
+        self.assertLessEqual(held, 60)
 
     def test_each_pool_in_the_budget_is_where_its_code_or_task_sets_it(self):
         # A pool grown where it is set, without its share here, would pass the budget unseen.
@@ -82,7 +86,8 @@ class EveryLoginInOneBudget(unittest.TestCase):
         for name, (pattern, area, path) in pinned.items():
             self.assertEqual(re.findall(pattern, text(area, path)), [str(clients[name]["per_task"])], name)
         # The services whose pool their task sets read the budget itself.
-        for name, variable, stack in (("zitadel", "ZITADEL_DATABASE_POSTGRES_MAXOPENCONNS", "identity.tf"),
+        for name, variable, stack in (("dagster_daemon", "DAGSTER_DAEMON_PG_CONNECTIONS", "dagster.tf"),
+                                      ("zitadel", "ZITADEL_DATABASE_POSTGRES_MAXOPENCONNS", "identity.tf"),
                                       ("staff_foundation_api", "FOUNDATION_PLATFORM_DB_MAX_CONNECTIONS", "staff.tf"),
                                       ("gongzzang_web", "DB_POOL_MAX", "gongzzang.tf"),
                                       ("listing_api", "FOUNDATION_PLATFORM_LISTING_API_DB_MAX_CONNECTIONS", "listing-api.tf")):
