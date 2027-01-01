@@ -12,6 +12,7 @@ import { Section } from "./Section";
 import { staffConversationReportOptions, staffConversationReportQueryKey, staffConversationReportsInfiniteOptions } from "@perfectory/platform/member/query";
 import { usePages, useRead } from "@perfectory/ui/read";
 import { paged, readAgain, rowsOf } from "../lib/asks";
+import { act } from "../lib/send";
 import { photoIn } from "../lib/talk";
 import { Screen } from "../parts/Screen";
 import { Listed, Shown } from "../parts/Shown";
@@ -92,18 +93,20 @@ function Opened({ view, reread }: { view: ConversationReportCase; reread: () => 
   const { report, memo } = view;
   const { report_id, decision } = report;
   const name = useStaffNames([report.writer_staff_id, decision?.decided_by]);
-  const decide = async (verdict: ConversationReportVerdict) => {
-    try {
-      const { data: decided } = await staffDecideConversationReport({ path: { report_id }, body: { decision: verdict } });
-      queries.setQueryData(staffConversationReportQueryKey({ path: { report_id } }), { ...view, report: decided });
-      void readAgain(queries, "staffConversationReports");
-    } catch (error) {
-      // Someone else may have decided it: how it stands is read again under the refusal.
-      void reread();
-      throw error;
-    }
-  };
-  const act = {
+  const decide = (verdict: ConversationReportVerdict) =>
+    act(
+      staffDecideConversationReport,
+      { path: { report_id }, body: { decision: verdict } },
+      {
+        done: (decided) => {
+          queries.setQueryData(staffConversationReportQueryKey({ path: { report_id } }), { ...view, report: decided });
+          void readAgain(queries, "staffConversationReports");
+        },
+        // Someone else may have decided it: how it stands is read again under the refusal.
+        refused: () => void reread(),
+      },
+    );
+  const shared = {
     now: [
       ["신고 이유", REPORT_REASON[report.reason]],
       ["신고된 글", reportedText(view)],
@@ -154,7 +157,7 @@ function Opened({ view, reread }: { view: ConversationReportCase; reread: () => 
                 </Text>
                 <Stack row wrap gap="8">
                   <ConfirmAction
-                    {...act}
+                    {...shared}
                     label="조치함"
                     title="조치했다고 적을까요?"
                     effects={[
@@ -165,7 +168,7 @@ function Opened({ view, reread }: { view: ConversationReportCase; reread: () => 
                     onConfirm={() => decide("acted")}
                   />
                   <ConfirmAction
-                    {...act}
+                    {...shared}
                     label="문제 없음"
                     title="문제가 없다고 적을까요?"
                     effects={[

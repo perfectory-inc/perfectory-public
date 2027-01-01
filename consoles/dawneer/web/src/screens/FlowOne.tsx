@@ -14,6 +14,7 @@ import { type Dataset, laneWork } from "../lib/dataFlow";
 import { type FlowFocus, flowHref, type FlowTab } from "../lib/routes";
 import { runNowProblem, runNowRefusal, runsOf } from "../lib/runNow";
 import { refusal } from "../lib/refusal";
+import { act } from "../lib/send";
 import { One } from "../parts/ListAndOne";
 import { Shown } from "../parts/Shown";
 import type { Flow } from "./FlowPage";
@@ -165,11 +166,18 @@ function LaneRun({ lane, makes }: { lane: AwsLane; makes: Dataset[] }) {
             "누를 때마다 새로 돌고 그만큼 돈이 듭니다.",
             "지금 도는 중인지는 Dagster 화면에서 먼저 확인하세요.",
           ]}
-          onConfirm={async () => {
-            const { data } = await runLaneNow({ path: { lane_id: lane.lane_id }, body: { reason: reason.trim() } });
-            setUntil(data.expires_at);
-            setReason("");
-          }}
+          onConfirm={() =>
+            act(
+              runLaneNow,
+              { path: { lane_id: lane.lane_id }, body: { reason: reason.trim() } },
+              {
+                done: ({ expires_at }) => {
+                  setUntil(expires_at);
+                  setReason("");
+                },
+              },
+            )
+          }
           refusal={runNowRefusal}
         >
           <TextField label="이유" help="내 이름과 함께 감사 기록에 남습니다." value={reason} onChange={setReason} required check={runNowProblem(reason)} />

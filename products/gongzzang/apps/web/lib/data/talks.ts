@@ -33,8 +33,8 @@ import {
   type Line as TalkLine,
   type TalkWays,
   talkKey,
-  useTakesBack,
   useTalk,
+  useTookBack,
   withNew,
 } from "@perfectory/ui/talk";
 import { type Typed, useTyped } from "@perfectory/ui/typing";
@@ -214,7 +214,6 @@ const WAYS: TalkWays<ConversationMessage, ConversationMessages, With> = {
   lostPhotos: (error) => refusalOf(error).code === "photo_not_ready",
   tellRead: (id, number) => readConversation({ ...at(id), body: { number } }),
   tellTyping: (id) => sayTyping(at(id)),
-  takeBack: (id, number) => unsendMessage({ path: { conversation_id: id, number } }),
   // 듣는 동안에는 목록과 메뉴의 숫자도 신호에 실려 와요.
   shownIn: (act, comes) => {
     if (comes) return [];
@@ -229,7 +228,16 @@ export function useSaid(id: string) {
 }
 
 /** 보낸 글을 지워요. 상대에게서도 사라져요. */
-export const useUnsay = (id: string) => useTakesBack(WAYS, id);
+export function useUnsay(id: string, telling: Telling) {
+  const { done, reread } = useTookBack(WAYS, id);
+  return useSend({
+    send: (number: number) => unsendMessage({ path: { conversation_id: id, number } }),
+    shows: "after",
+    done: (_, number) => done(number),
+    reread,
+    ...telling,
+  });
+}
 
 const TURNS = {
   close: closeConversation,

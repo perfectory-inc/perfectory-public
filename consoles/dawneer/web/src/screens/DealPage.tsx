@@ -1,7 +1,6 @@
 /** @jsxImportSource @perfectory/ui */
 import { formatDay, formatTime, koreaToday } from "@perfectory/korean";
 import { Alert, Badge, Button, DatePicker, Grid, InfoList, List, ListRow, MultilineTextField, Stack, Table, Text, TextButton, toast } from "@perfectory/ui";
-import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -15,7 +14,7 @@ import {
 } from "@perfectory/platform/member";
 import type { SessionInfo } from "../api/session";
 import { ConfirmAction } from "../components/ConfirmAction";
-import { once, readNow } from "../lib/asks";
+import { readNow } from "../lib/asks";
 import {
   ANSWER,
   asked,
@@ -37,6 +36,7 @@ import {
   stepText,
 } from "../lib/deals";
 import { useRegionNames } from "../lib/regions";
+import { act, useAct, useAsk } from "../lib/send";
 import { type StaffNameOf, useStaffNames } from "../lib/staffNames";
 import { type RecordWork, useDeal } from "../lib/useDeal";
 import { Screen } from "../parts/Screen";
@@ -282,19 +282,15 @@ function Seller({
   acts: boolean;
 }) {
   const router = useRouter();
-  // Kept by this screen alone: gone when it closes.
   const path = { request_id: requestId };
-  const contact = useMutation({
-    mutationFn: async () => (await staffSellerContact({ path, body: { listing_id: listingId } })).data,
-    gcTime: 0,
-  });
+  const contact = useAsk(staffSellerContact, dealRefusal);
   const refused = contact.error instanceof PlatformError ? contact.error.code : undefined;
-  if (contact.data)
+  if (contact.answer)
     return (
       <InfoList
         rows={[
-          ["매도자", contact.data.name],
-          ["휴대폰", contact.data.phone],
+          ["매도자", contact.answer.name],
+          ["휴대폰", contact.answer.phone],
         ]}
       />
     );
@@ -321,13 +317,13 @@ function Seller({
             ]}
             memo="보낼 글"
             memoMax={5000}
-            onConfirm={async (text) => {
-              const ask = { path, body: { listing_id: listingId, text } };
-              const { conversation_id } = await once(["seller", ask], (key) =>
-                staffStartSellerConversation({ ...ask, headers: { "Idempotency-Key": key } }),
-              );
-              router.push(`/talks/${conversation_id}`);
-            }}
+            onConfirm={(text) =>
+              act(
+                staffStartSellerConversation,
+                { path, body: { listing_id: listingId, text } },
+                { done: ({ conversation_id }) => router.push(`/talks/${conversation_id}`) },
+              )
+            }
             refusal={dealRefusal}
           />
         )}
@@ -336,18 +332,14 @@ function Seller({
   return (
     <Stack gap="8" align="start">
       <Stack row gap="12" align="center" wrap>
-        <Button size="s" color="neutral" variant="weak" loading={contact.isPending} onPress={() => contact.mutate()}>
+        <Button size="s" color="neutral" variant="weak" loading={contact.busy} onPress={() => contact.send({ path, body: { listing_id: listingId } })}>
           매도자 연락처 보기
         </Button>
         <Text typography="caption" color="tertiary">
           매수자가 중개를 맡긴 매물입니다. 볼 때마다 누가 보았는지 기록이 남습니다.
         </Text>
       </Stack>
-      {contact.error && (
-        <Text role="alert" typography="body-small" color="danger">
-          {dealRefusal(contact.error)}
-        </Text>
-      )}
+      {contact.line}
     </Stack>
   );
 }
@@ -373,17 +365,20 @@ function Steps({ deal, staffName }: { deal: StaffDealRequest; staffName: StaffNa
   );
 }
 
+/** The buttons that write at once, with no dialog. */
+type Quick = "reached" | "missed" | "plan" | "memo";
+
 function Contact({ deal, acts, record, me, staffName }: Part & { staffName: StaffNameOf }) {
   const open = deal.status !== "ended";
-  // Kept by this screen alone: gone when it closes.
-  const contact = useMutation({ mutationFn: async () => (await staffDealContact({ path: { request_id: deal.request_id } })).data, gcTime: 0 });
-  const quick = useMutation({
-    mutationFn: ({ what, said, words }: { what: DealWork; said: string; words?: string }) => record(deal, what, said, words),
-  });
-  const doing = (kind: DealWork["kind"], reached?: boolean) =>
-    quick.isPending &&
-    quick.variables.what.kind === kind &&
-    (quick.variables.what.kind !== "called" || quick.variables.what.reached === reached);
+  const contact = useAsk(staffDealContact, dealRefusal);
+  const quick = useAct(dealRefusal);
+  const [pressed, setPressed] = useState<Quick>();
+  const write = (button: Quick, what: DealWork, said: string, words?: string, done?: () => void) => {
+    if (quick.busy) return;
+    setPressed(button);
+    quick.act(record(deal, what, said, words), done);
+  };
+  const doing = (button: Quick) => quick.busy && pressed === button;
   const [day, setDay] = useState<string | undefined>(deal.next_contact_on ?? undefined);
   const [memo, setMemo] = useState("");
   const planned = deal.next_contact_on ?? undefined;
@@ -392,15 +387,12 @@ function Contact({ deal, acts, record, me, staffName }: Part & { staffName: Staf
 
   const plan = () => {
     if (day && day <= koreaToday()) return toast("내일부터의 날을 골라 주세요", { done: false });
-    quick.mutate({
-      what: { kind: "next_contact", on: day ?? null },
-      said: day ? "다음에 연락할 날을 정했습니다" : "다음에 연락할 날을 지웠습니다",
-    });
+    write("plan", { kind: "next_contact", on: day ?? null }, day ? "다음에 연락할 날을 정했습니다" : "다음에 연락할 날을 지웠습니다");
   };
   const note = () => {
     const words = memo.trim();
     if (!words) return toast("메모를 적어 주세요", { done: false });
-    quick.mutate({ what: { kind: "memo" }, said: "메모를 남겼습니다", words }, { onSuccess: () => setMemo("") });
+    write("memo", { kind: "memo" }, "메모를 남겼습니다", words, () => setMemo(""));
   };
 
   return (
@@ -408,8 +400,8 @@ function Contact({ deal, acts, record, me, staffName }: Part & { staffName: Staf
       <InfoList
         rows={[
           ["맡은 사람", who],
-          open && contact.data && ["의뢰한 회원", contact.data.name],
-          open && contact.data && ["휴대폰", contact.data.phone],
+          open && contact.answer && ["의뢰한 회원", contact.answer.name],
+          open && contact.answer && ["휴대폰", contact.answer.phone],
           open && !acts && ["다음에 연락할 날", planned ? formatDay(planned) : "정하지 않음"],
         ]}
       />
@@ -430,8 +422,13 @@ function Contact({ deal, acts, record, me, staffName }: Part & { staffName: Staf
               refusal={dealRefusal}
             />
           )}
-          {!contact.data && !deal.must_agree_again && !deal.resting && (
-            <Button color="neutral" variant="weak" loading={contact.isPending} onPress={() => contact.mutate()}>
+          {!contact.answer && !deal.must_agree_again && !deal.resting && (
+            <Button
+              color="neutral"
+              variant="weak"
+              loading={contact.busy}
+              onPress={() => contact.send({ path: { request_id: deal.request_id } })}
+            >
               연락처 보기
             </Button>
           )}
@@ -440,16 +437,16 @@ function Contact({ deal, acts, record, me, staffName }: Part & { staffName: Staf
               <Button
                 color="neutral"
                 variant="weak"
-                loading={doing("called", true)}
-                onPress={() => quick.mutate({ what: { kind: "called", reached: true }, said: "통화한 것을 적었습니다" })}
+                loading={doing("reached")}
+                onPress={() => write("reached", { kind: "called", reached: true }, "통화한 것을 적었습니다")}
               >
                 통화함
               </Button>
               <Button
                 color="neutral"
                 variant="weak"
-                loading={doing("called", false)}
-                onPress={() => quick.mutate({ what: { kind: "called", reached: false }, said: "받지 않은 것을 적었습니다" })}
+                loading={doing("missed")}
+                onPress={() => write("missed", { kind: "called", reached: false }, "받지 않은 것을 적었습니다")}
               >
                 안 받음
               </Button>
@@ -457,11 +454,7 @@ function Contact({ deal, acts, record, me, staffName }: Part & { staffName: Staf
           )}
         </Stack>
       )}
-      {contact.error && (
-        <Text role="alert" typography="body-small" color="danger">
-          {dealRefusal(contact.error)}
-        </Text>
-      )}
+      {contact.line}
       {open && !deal.must_agree_again && !deal.resting && (
         <Text typography="caption" color="tertiary">
           연락처는 볼 때마다 누가 보았는지 기록이 남습니다.
@@ -472,7 +465,7 @@ function Contact({ deal, acts, record, me, staffName }: Part & { staffName: Staf
           <Stack row gap="8" wrap align="center">
             <DatePicker label="다음에 연락할 날" value={day} onChange={setDay} />
             {day !== planned && (
-              <Button size="s" color="neutral" variant="weak" loading={doing("next_contact")} onPress={plan}>
+              <Button size="s" color="neutral" variant="weak" loading={doing("plan")} onPress={plan}>
                 {day ? "이 날로 정하기" : "날 지우기"}
               </Button>
             )}
@@ -485,11 +478,7 @@ function Contact({ deal, acts, record, me, staffName }: Part & { staffName: Staf
           </Stack>
         </>
       )}
-      {quick.error && (
-        <Text role="alert" typography="body-small" color="danger">
-          {dealRefusal(quick.error)}
-        </Text>
-      )}
+      {quick.line}
     </Section>
   );
 }

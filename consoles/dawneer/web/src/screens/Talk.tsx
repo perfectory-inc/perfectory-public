@@ -9,6 +9,7 @@ import { bubbles, photoIn, type Quoted, quoted, SHUT, talkRefusal, talkUnread, t
 import { useTalk } from "../lib/useTalk";
 import { Failed } from "../parts/Failed";
 import { TalkBox } from "../parts/TalkBox";
+import { Told } from "../parts/Told";
 import { Section } from "./Section";
 import { TalkFound } from "./TalkFound";
 import { useSaved } from "./TalkSaved";
@@ -104,7 +105,7 @@ export function Talk({
               `지운 글도 ${TALK_LIMITS.unsentKeptDays}일 동안은 상대가 신고하면 직원이 볼 수 있습니다.`,
               messages.find(({ number }) => number === asked)?.visit && "이 글로 제안한 방문 약속도 취소됩니다.",
             ].filter(Boolean)}
-            onConfirm={async () => asked !== undefined && takeBack(asked)}
+            onConfirm={() => (asked === undefined ? undefined : takeBack(asked))}
             refusal={talkRefusal}
           />
           {talk.isError && (
@@ -133,7 +134,7 @@ export function Talk({
           )}
         </>
       ) : talk.isError ? (
-        <Failed title="대화를 불러오지 못했습니다" why={talkUnread(talk.error)} again={() => void talk.refetch()} />
+        <Failed title="대화를 불러오지 못했습니다" why={<Told error={talk.error} why={talkUnread(talk.error)} />} again={() => void talk.refetch()} />
       ) : (
         <Result title="불러오는 중입니다" />
       )}

@@ -86,7 +86,7 @@ function Opened({ view, report, onDecide }: { view: ListingCase; report: Listing
   const status = state ? listingStatus(state) : [];
   const restricted = facts.restricted_until ? `${formatTime(facts.restricted_until)}까지` : "";
   const until = restrictsUntil(report.decision);
-  const decide = async (decision: ListingDecision, said: (next: ListingCase) => string) => setOutcome(said(await onDecide(decision)));
+  const decide = (decision: ListingDecision, said: (next: ListingCase) => string) => onDecide(decision, (next) => setOutcome(said(next)));
 
   return (
     <Grid min="480">

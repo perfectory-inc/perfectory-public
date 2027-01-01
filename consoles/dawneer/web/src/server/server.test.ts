@@ -299,7 +299,7 @@ describe("the relay", () => {
     expect([refused.status, await refused.json(), Object.fromEntries(refused.headers)]).toEqual([
       409,
       { code: "taken" },
-      { "cache-control": "no-store", "content-type": "application/problem+json" },
+      { "cache-control": "no-store", "content-type": "application/problem+json", "x-request-id": services.asked[0]?.headers["x-request-id"] },
     ]);
     services.answer = (response) => response.destroy();
     expect((await relay(LIST, { cookie })).status).toBe(502);
@@ -341,8 +341,11 @@ describe("the relay", () => {
       ["k", '{"text":"x"}'],
       ["k", '{"text":"x"}'],
     ]);
-    expect((await say({})).status).toBe(502);
+    const lost = await say({});
+    expect(lost.status).toBe(502);
     expect(services.asked).toHaveLength(1);
+    // The number a person is shown is the one the service was asked under.
+    expect(lost.headers.get("x-request-id")).toBe(services.asked[0]?.headers["x-request-id"]);
   });
 
   it("passes a stream as it comes", async () => {

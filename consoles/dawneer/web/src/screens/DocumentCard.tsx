@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 import { formatClock, formatTime } from "@perfectory/korean";
 import { Badge, Button, Card, Grid, Stack, Table, Text, TextButton } from "@perfectory/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 
 import { type FieldRead, type StaffDocument, type StaffDocumentRow, staffReadDocumentAgain } from "@perfectory/platform/member";
 import {
@@ -17,6 +17,7 @@ import {
   WHY_LABEL,
   WITH_LABEL,
 } from "../lib/documents";
+import { useAsk } from "../lib/send";
 import { useStaffNames } from "../lib/staffNames";
 import { FieldNumber } from "../parts/Paper";
 import { PaperPages } from "./PaperPages";
@@ -164,10 +165,7 @@ function Readings({
   document: StaffDocument;
   onAgain: () => void;
 }) {
-  const again = useMutation({
-    mutationFn: () => staffReadDocumentAgain({ path: { document_id: document.document_id } }),
-    onSuccess: onAgain,
-  });
+  const again = useAsk(staffReadDocumentAgain, documentRefusal, { done: onAgain });
   const staffName = useStaffNames(
     document.history.map((reading) => reading.made_by_staff_id),
   );
@@ -213,8 +211,8 @@ function Readings({
             color="neutral"
             variant="weak"
             disabled={busy || left === 0}
-            loading={again.isPending}
-            onPress={() => again.mutate()}
+            loading={again.busy}
+            onPress={() => again.send({ path: { document_id: document.document_id } })}
           >
             다시 읽기
           </Button>
@@ -227,11 +225,7 @@ function Readings({
           </Text>
         </Stack>
       )}
-      {again.isError && (
-        <Text as="p" typography="body-small" color="danger" role="alert">
-          {documentRefusal(again.error)}
-        </Text>
-      )}
+      {again.line}
     </Card>
   );
 }

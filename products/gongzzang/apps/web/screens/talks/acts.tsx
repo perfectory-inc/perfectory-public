@@ -19,7 +19,6 @@ import {
 import { mayUnsend, TALK_LIMITS } from "@perfectory/ui/talk";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { notDone } from "@/lib/api/not-done";
 import { refusalOf } from "@/lib/api/refusal";
 import { useReport, useUnsay } from "@/lib/data/talks";
 import { wordOf } from "@/lib/i18n/word-of";
@@ -41,12 +40,12 @@ export function useActs(talk: Conversation, block: Block) {
   const t = useTranslations("talks.acts");
   const [asked, setAsked] = useState<Asked>();
   const onClose = () => setAsked(undefined);
-  const unsay = useUnsay(talk.conversation_id);
-  const unsayFailed = (error: unknown) => {
-    const why = `unsay.refused.${refusalOf(error).code}`;
-    const known = wordOf(t, why, { hours: TALK_LIMITS.unsendHours });
-    toast(notDone(error, t("unsay.failed"), known), { done: false });
-  };
+  const unsay = useUnsay(talk.conversation_id, {
+    tells: "toast",
+    failed: t("unsay.failed"),
+    why: (error) =>
+      wordOf(t, `unsay.refused.${refusalOf(error).code}`, { hours: TALK_LIMITS.unsendHours }),
+  });
 
   const actsOf = (said: ConversationMessage): NonNullable<ChatBubble["acts"]> => {
     const ask = (to: Asked["to"]) => () => setAsked({ to, number: said.number });
@@ -110,12 +109,14 @@ export function useActs(talk: Conversation, block: Block) {
           block
           size="l"
           color="danger"
-          loading={unsay.isPending}
+          loading={unsay.busy}
           onPress={() =>
-            unsay.mutate(number, {
-              onSuccess: () => toast(t("unsay.done")),
-              onError: unsayFailed,
-              onSettled: onClose,
+            unsay.send(number, {
+              done: () => {
+                toast(t("unsay.done"));
+                onClose();
+              },
+              refused: onClose,
             })
           }
         >

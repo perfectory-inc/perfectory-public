@@ -98,8 +98,8 @@ function show(page: ReactElement, answers: Answers) {
 const one = (answers: Answers, me = ME) => show(<DealPage requestId={id(1)} me={me} />, answers);
 const path = { request_id: id(1) };
 /** What an act on the request as it was at this version is asked with. */
-const onVersion = (version: number, body: object) => ({ path, headers: { "if-match": `"${version}"`, "idempotency-key": expect.any(String) }, body });
-const sends = (listing_id: string) => ({ path, headers: { "idempotency-key": expect.any(String) }, body: { listing_id } });
+const onVersion = (version: number, body: object) => ({ path, headers: { "if-match": `"${version}"` }, body });
+const sends = (listing_id: string) => ({ path, body: { listing_id } });
 const press = (name: string) => screen.getByRole("button", { name });
 const dialog = () => within(screen.getByRole("alertdialog"));
 
@@ -193,7 +193,7 @@ it("reaches who offers a listing left to us by number, or by a message when they
   expect(staffStartSellerConversation).not.toHaveBeenCalled();
   await user.type(dialog().getByRole("textbox", { name: /보낼 글/ }), "보고 싶어 하는 분이 있습니다");
   await user.click(dialog().getByRole("button", { name: "보내기" }));
-  expect(staffStartSellerConversation).toHaveBeenCalledExactlyOnceWith({ path, headers: { "idempotency-key": expect.any(String) }, body: { listing_id: id(2), text: "보고 싶어 하는 분이 있습니다" } });
+  expect(staffStartSellerConversation).toHaveBeenCalledExactlyOnceWith({ path, body: { listing_id: id(2), text: "보고 싶어 하는 분이 있습니다" } });
   await waitFor(() => expect(useRouter().push).toHaveBeenLastCalledWith(`/talks/${id(71)}`));
   cleanup();
   const admin = one({ staffDealRequest: entrusted, staffSellerContact }, ADMIN);

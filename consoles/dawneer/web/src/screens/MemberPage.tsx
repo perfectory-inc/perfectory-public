@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 import { formatTime, koreaToday } from "@perfectory/korean";
 import { Badge, Button, Card, Checkbox, DatePicker, Form, RadioCards, SegmentedControl, Select, Stack, Table, Text, TextField } from "@perfectory/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -35,6 +35,7 @@ import {
 } from "../lib/claims";
 import { shortId, TONE_COLOR } from "../lib/documents";
 import { type NameOf, useRegionNames } from "../lib/regions";
+import { type Act, act, useAsk, useSend } from "../lib/send";
 import { Screen } from "../parts/Screen";
 import { Shown } from "../parts/Shown";
 import { DocumentCard, MemberLink } from "./DocumentCard";
@@ -56,9 +57,8 @@ export function MemberPage({
   const suspends = me.can.includes("staffSuspendMember");
   const [contact, setContact] = useState("");
   const router = useRouter();
-  const lookup = useMutation({
-    mutationFn: async () => (await staffMemberLookup({ body: { contact: contact.trim() } })).data,
-    onSuccess: (found) => {
+  const lookup = useAsk(staffMemberLookup, staffRefusal, {
+    done: (found) => {
       const [only, ...others] = found;
       if (only && others.length === 0) router.push(`/members/${only.member_id}`);
     },
@@ -67,7 +67,7 @@ export function MemberPage({
     <Screen title={!verifies && "회원"}>
       {verifies && <MemberTabs current="members" />}
       <Card>
-        <Form onSubmit={lookup.mutate}>
+        <Form onSubmit={() => lookup.send({ body: { contact: contact.trim() } })}>
           <Stack row>
             <TextField
               label="회원의 이메일이나 휴대폰 번호"
@@ -76,27 +76,23 @@ export function MemberPage({
               value={contact}
               onChange={setContact}
               action={
-                <Button type="submit" loading={lookup.isPending}>
+                <Button type="submit" loading={lookup.busy}>
                   회원 찾기
                 </Button>
               }
             />
           </Stack>
         </Form>
-        {lookup.isError && (
-          <Text as="p" typography="body-small" color="danger" role="alert">
-            {staffRefusal(lookup.error)}
-          </Text>
-        )}
-        {lookup.data?.length === 0 && (
+        {lookup.line}
+        {lookup.answer?.length === 0 && (
           <Text as="p" typography="body-small" color="tertiary" role="status">
             그 이메일이나 번호를 쓰는 회원이 없습니다.
           </Text>
         )}
-        {lookup.data && lookup.data.length > 1 && (
+        {lookup.answer && lookup.answer.length > 1 && (
           <Text typography="body-small">
             <Stack as="ul" row wrap gap="12">
-              {lookup.data.map((found) => (
+              {lookup.answer.map((found) => (
                 <li key={found.member_id}>
                   <MemberLink of={found} />
                 </li>
@@ -127,19 +123,15 @@ function OneMember({
   const read = useRead({ ...asked, refetchOnReconnect: false, gcTime: 0 });
   const found = readNow(read);
   const nameOf = useRegionNames(found?.memberships.flatMap(({ organization }) => organization.sigungu_code ?? []) ?? []);
-  /** Does the act and reads the places again, whether it was taken or refused: a refusal says they moved. */
-  const act = async (moved: Promise<unknown>, said: string) => {
-    setDone(null);
-    try {
-      await moved;
-      setDone(said);
-    } finally {
-      void queries.invalidateQueries({ queryKey: asked.queryKey });
-    }
-  };
-  const place = (placement: StaffPlacement) => act(staffPlace({ path, body: placement }), "소속으로 넣었습니다.");
+  /** The places are read again whether the act was taken or refused: a refusal says they moved. */
+  const then = (said: string) => ({
+    done: () => setDone(said),
+    refused: () => setDone(null),
+    reread: () => void queries.invalidateQueries({ queryKey: asked.queryKey }),
+  });
+  const place = (placement: StaffPlacement) => act(staffPlace, { path, body: placement }, then("소속으로 넣었습니다."));
   const end = (organizationId: string, note: string) =>
-    act(staffEndMembership({ path: { ...path, organization_id: organizationId }, body: { note } }), "소속을 끝냈습니다.");
+    act(staffEndMembership, { path: { ...path, organization_id: organizationId }, body: { note } }, then("소속을 끝냈습니다."));
   return (
     <Shown read={read} waiting="회원을 불러오는 중" lost={{ title: "회원을 불러오지 못했습니다", why: staffRefusal }}>
       {(member) => (
@@ -162,8 +154,8 @@ function OneMember({
             <Suspension
               of={member}
               acts={suspends}
-              onSuspend={(suspension) => act(staffSuspendMember({ path, body: suspension }), "회원을 정지했습니다.")}
-              onLift={(note) => act(staffEndSuspension({ path, body: { note } }), "정지를 풀었습니다.")}
+              onSuspend={(suspension) => act(staffSuspendMember, { path, body: suspension }, then("회원을 정지했습니다."))}
+              onLift={(note) => act(staffEndSuspension, { path, body: { note } }, then("정지를 풀었습니다."))}
             />
             {member.memberships.length === 0 ? (
               <Text as="p" typography="body-small" color="tertiary">
@@ -219,8 +211,8 @@ function Suspension({
 }: {
   of: StaffMemberships;
   acts: boolean;
-  onSuspend: (suspension: NewSuspension) => Promise<void>;
-  onLift: (note: string) => Promise<void>;
+  onSuspend: (suspension: NewSuspension) => Act;
+  onLift: (note: string) => Act;
 }) {
   const [rule, setRule] = useState<NewSuspension["rule"]>();
   const [day, setDay] = useState<string>();
@@ -263,10 +255,10 @@ function Suspension({
           "끝나는 날이 지나면 저절로 풀립니다.",
         ]}
         memo="정지하는 근거"
-        onConfirm={async (note) =>
+        onConfirm={(note) =>
           rule &&
           // The whole of that day here.
-          (await onSuspend({ rule, until: endless ? null : new Date(`${day}T23:59:59+09:00`).toISOString(), note }))
+          onSuspend({ rule, until: endless ? null : new Date(`${day}T23:59:59+09:00`).toISOString(), note })
         }
       >
         <Select
@@ -324,8 +316,8 @@ function EndOrReturn({
   onReturn,
 }: {
   of: StaffMembership;
-  onEnd: (organizationId: string, note: string) => Promise<void>;
-  onReturn: (placement: StaffPlacement) => Promise<void>;
+  onEnd: (organizationId: string, note: string) => Act;
+  onReturn: (placement: StaffPlacement) => Act;
 }) {
   const { kind, sigungu_code } = organization;
   // A business is found by any of its workplaces.
@@ -374,23 +366,22 @@ const choices = <Value extends string>(labels: Record<Value, string>) =>
 function NewPlace({
   onPlace,
 }: {
-  onPlace: (placement: StaffPlacement) => Promise<void>;
+  onPlace: (placement: StaffPlacement) => Act;
 }) {
   const [kind, setKind] = useState<StaffPlacement["kind"]>("brokerage");
   const [number, setNumber] = useState("");
   const [role, setRole] = useState<StaffPlacement["role"]>("broker");
   const [picked, setPicked] = useState<string>();
-  const find = useMutation({
-    mutationFn: async () => (await staffBrokerOffices({ query: { registration_number: number.trim() } })).data,
-    onSuccess: ([only, ...others]) => setPicked(only && others.length === 0 ? only.sigungu_code : undefined),
+  const find = useAsk(staffBrokerOffices, staffRefusal, {
+    done: ([only, ...others]) => setPicked(only && others.length === 0 ? only.sigungu_code : undefined),
   });
   const office = kind === "brokerage";
   const digits = number.replace(DIGITS, "");
-  const chosen = find.data?.find((one) => one.sigungu_code === picked);
+  const chosen = find.answer?.find((one) => one.sigungu_code === picked);
   const write = (text: string) => {
     setNumber(text);
     // What was found is another number's.
-    find.reset();
+    find.forget();
     setPicked(undefined);
   };
   return (
@@ -404,17 +395,10 @@ function NewPlace({
         "회원이 바로 이곳의 매물과 문의를 다룰 수 있습니다.",
       ]}
       refusal={staffRefusal}
-      onConfirm={async (note) => {
-        if (!office)
-          await onPlace({ kind, sigungu_code: null, registration_number: digits, role: "representative", note });
-        else if (chosen)
-          await onPlace({
-            kind,
-            sigungu_code: chosen.sigungu_code,
-            registration_number: chosen.registration_number,
-            role,
-            note,
-          });
+      onConfirm={(note) => {
+        if (!office) return onPlace({ kind, sigungu_code: null, registration_number: digits, role: "representative", note });
+        const { sigungu_code, registration_number } = chosen ?? {};
+        return sigungu_code && registration_number ? onPlace({ kind, sigungu_code, registration_number, role, note }) : undefined;
       }}
     >
       <Stack row>
@@ -430,30 +414,26 @@ function NewPlace({
             required
             maxLength={64}
             value={number}
-            check={officeCheck(number, find)}
+            check={officeCheck(number, find.answer)}
             onChange={write}
             action={
-              <Button color="neutral" variant="weak" disabled={!number.trim()} loading={find.isPending} onPress={() => find.mutate()}>
+              <Button color="neutral" variant="weak" disabled={!number.trim()} loading={find.busy} onPress={() => find.send({ query: { registration_number: number.trim() } })}>
                 찾기
               </Button>
             }
           />
-          {find.isError && (
-            <Text as="p" typography="body-small" color="danger" role="alert">
-              {staffRefusal(find.error)}
-            </Text>
-          )}
-          {find.data?.length === 0 && (
+          {find.line}
+          {find.answer?.length === 0 && (
             <Text as="p" typography="body-small" color="tertiary" role="status">
               명부에 없는 번호입니다. 새로 연 사무소는 명부에 오른 뒤에 넣을 수 있습니다. 그 사무소의 대표가 공짱에서 중개사 인증을 신청하면
               먼저 접수되고, 명부에 오르는 대로 저절로 이어집니다.
             </Text>
           )}
-          {find.data && find.data.length > 0 && (
+          {find.answer && find.answer.length > 0 && (
             <RadioCards
               label="찾은 사무소"
               value={picked}
-              items={find.data.map((one) => ({
+              items={find.answer.map((one) => ({
                 value: one.sigungu_code,
                 label: one.name ?? "이름 모름",
                 note: [one.address, one.registration_number, one.status_name].filter(Boolean).join(" · "),
@@ -479,15 +459,19 @@ function NewPlace({
 }
 
 /** What the office's number still lacks. */
-function officeCheck(number: string, { data }: { data: unknown[] | undefined }) {
+function officeCheck(number: string, found: unknown[] | undefined) {
   if (!number.trim()) return "등록번호를 적어 주세요.";
-  if (!data) return "찾기를 눌러 사무소를 확인해 주세요.";
-  return data.length > 0 ? undefined : "명부에 있는 등록번호를 적어 주세요.";
+  if (!found) return "찾기를 눌러 사무소를 확인해 주세요.";
+  return found.length > 0 ? undefined : "명부에 있는 등록번호를 적어 주세요.";
 }
 
 /** The member's documents, asked for only when staff open them: each look is audited and its links last minutes. */
 function MemberDocuments({ memberId }: { memberId: string }) {
-  const documents = useMutation({ mutationFn: () => whole((page_token) => staffMemberDocuments({ path: { member_id: memberId }, query: { ...(page_token && { page_token }) } })) });
+  const documents = useSend({
+    shows: "after",
+    refusal: staffRefusal,
+    send: () => whole((page_token) => staffMemberDocuments({ path: { member_id: memberId }, query: { ...(page_token && { page_token }) } })),
+  });
   return (
     <>
       <Card>
@@ -495,24 +479,20 @@ function MemberDocuments({ memberId }: { memberId: string }) {
           올린 서류
         </Text>
         <Stack row wrap gap="8">
-          <Button size="s" color="neutral" variant="weak" loading={documents.isPending} onPress={() => documents.mutate()}>
-            {documents.data ? "다시 보기" : "서류 보기"}
+          <Button size="s" color="neutral" variant="weak" loading={documents.busy} onPress={() => documents.send()}>
+            {documents.answer ? "다시 보기" : "서류 보기"}
           </Button>
           <Text typography="caption" color="tertiary">
-            {documents.data?.length === 0 ? "올린 서류가 없습니다." : "열 때마다 누가 보았는지 기록이 남습니다."}
+            {documents.answer?.length === 0 ? "올린 서류가 없습니다." : "열 때마다 누가 보았는지 기록이 남습니다."}
           </Text>
         </Stack>
-        {documents.isError && (
-          <Text as="p" typography="body-small" color="danger" role="alert">
-            {staffRefusal(documents.error)}
-          </Text>
-        )}
+        {documents.line}
       </Card>
-      {documents.data?.map((document) => (
+      {documents.answer?.map((document) => (
         <DocumentCard
           key={document.document_id}
           document={document}
-          onAgain={() => documents.mutate()}
+          onAgain={() => documents.send()}
         />
       ))}
     </>

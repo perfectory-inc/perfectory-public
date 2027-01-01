@@ -35,6 +35,7 @@ import { listStaffAccountsOptions } from "@perfectory/platform/staff-accounts/qu
 import { useRead } from "@perfectory/ui/read";
 import { ActDialog, ConfirmAction } from "../components/ConfirmAction";
 import { readAgain, readNow } from "../lib/asks";
+import { type Act, act } from "../lib/send";
 import { accountRefusal, oneLined, undone } from "../lib/staffAccounts";
 import { Screen } from "../parts/Screen";
 import { Shown } from "../parts/Shown";
@@ -66,30 +67,18 @@ export function StaffPage() {
   const [shown, setShown] = useState<Link>();
   const [showing, setShowing] = useState(false);
 
-  /** Does an act and reads the accounts again, whether it was done, refused or only partly done. */
-  const act = async <T,>(doing: Promise<{ data: T }>): Promise<T> => {
-    try {
-      return (await doing).data;
-    } finally {
-      await readAgain(queries, "listStaffAccounts");
-    }
-  };
-  /** Leaves the person's requests to no one, for another agent to take. */
-  const release = async (account: StaffAccount) => {
-    try {
-      return (await releaseDealAssignee({ path: { staff_id: account.user_id } })).data;
-    } finally {
-      await readAgain(queries, "staffDealAssignees");
-    }
-  };
+  /** The accounts are read again whether an act was done, refused or only partly done. */
+  const reread = () => readAgain(queries, "listStaffAccounts");
+  const rereadDeals = () => readAgain(queries, "staffDealAssignees");
   /** After the person's right is gone. Should it not go through, the table still shows the requests with a button for them. */
   const releaseAfter = async (account: StaffAccount, done: string) => {
     try {
-      const { released } = await release(account);
+      const { released } = (await releaseDealAssignee({ path: { staff_id: account.user_id } })).data;
       toast(released > 0 ? `${done}. 의뢰 ${released}건이 「맡은 사람 없음」으로 돌아갔습니다` : done);
     } catch {
       toast(`${done}. 맡은 의뢰는 아직 돌려놓지 못했습니다`, { done: false });
     }
+    await rereadDeals();
   };
   const invite = (again: StaffAccount | null) => {
     setInvited(({ at }) => ({ again, at: at + 1 }));
@@ -132,11 +121,19 @@ export function StaffPage() {
                         <Rename
                           key={account.name}
                           account={account}
-                          onRename={async (name, reason) => {
-                            await act(renameStaff({ path: { user_id: account.user_id }, body: oneLined({ name, reason }) }));
-                            queries.removeQueries({ queryKey: ["staff-names"] });
-                            toast("이름을 저장했습니다");
-                          }}
+                          onRename={(name, reason) =>
+                            act(
+                              renameStaff,
+                              { path: { user_id: account.user_id }, body: oneLined({ name, reason }) },
+                              {
+                                done: () => {
+                                  queries.removeQueries({ queryKey: ["staff-names"] });
+                                  toast("이름을 저장했습니다");
+                                },
+                                reread,
+                              },
+                            )
+                          }
                         />
                       </Stack>
                       <Text typography="caption" color="tertiary">
@@ -193,10 +190,13 @@ export function StaffPage() {
                               `의뢰 ${open}건이 「맡은 사람 없음」으로 돌아갑니다. 다른 담당자가 맡아야 합니다.`,
                               "지금 의뢰 담당이 아니라서 이 의뢰들을 이어서 볼 사람이 없습니다.",
                             ]}
-                            onConfirm={async () => {
-                              const { released } = await release(account);
-                              toast(`의뢰 ${released}건을 돌려놓았습니다`);
-                            }}
+                            onConfirm={() =>
+                              act(
+                                releaseDealAssignee,
+                                { path: { staff_id: account.user_id } },
+                                { done: ({ released }) => toast(`의뢰 ${released}건을 돌려놓았습니다`), reread: rereadDeals },
+                              )
+                            }
                             refusal={(error) => accountRefusal(error, { unanswered: "다시 눌러도 됩니다. 남은 것만 돌려놓습니다." })}
                           />
                         )}
@@ -230,10 +230,16 @@ export function StaffPage() {
                             "이 직원은 모든 브라우저에서 로그아웃됩니다.",
                           ]}
                           {...REASON}
-                          onConfirm={async (reason) => {
-                            const { link, expires_at } = await act(makeStaffPasswordLink({ path: { user_id: account.user_id }, body: oneLined({ reason }) }));
-                            show({ for: "password", who: person(account), link, until: expires_at });
-                          }}
+                          onConfirm={(reason) =>
+                            act(
+                              makeStaffPasswordLink,
+                              { path: { user_id: account.user_id }, body: oneLined({ reason }) },
+                              {
+                                done: ({ link, expires_at }) => show({ for: "password", who: person(account), link, until: expires_at }),
+                                reread,
+                              },
+                            )
+                          }
                           refusal={accountRefusal}
                         />
                       )}
@@ -255,10 +261,13 @@ export function StaffPage() {
                           ].filter(Boolean)}
                           {...REASON}
                           seen={account.revision}
-                          onConfirm={async (reason) => {
-                            await act(deactivateStaff({ path: { user_id: account.user_id }, body: oneLined({ reason }) }));
-                            await releaseAfter(account, `${person(account)}을 내보냈습니다`);
-                          }}
+                          onConfirm={(reason) =>
+                            act(
+                              deactivateStaff,
+                              { path: { user_id: account.user_id }, body: oneLined({ reason }) },
+                              { done: () => releaseAfter(account, `${person(account)}을 내보냈습니다`), reread },
+                            )
+                          }
                           refusal={(error) =>
                             accountRefusal(error, { unanswered: "일부만 됐을 수 있습니다. 다시 누르면 남은 것만 합니다." })
                           }
@@ -292,18 +301,18 @@ export function StaffPage() {
           confirm={turn.on ? "권한 주기" : "권한 빼기"}
           {...REASON}
           seen={accounts?.items.find(({ user_id }) => user_id === turn.account.user_id)?.revision}
-          onConfirm={async (reason) => {
+          onConfirm={(reason) => {
             const { account, role, on } = turn;
             const kept = account.roles.filter((key) => key !== role.key);
-            await act(
-              changeStaffRoles({
+            const done = on ? `${person(account)}에게 ${role.display} 권한을 줬습니다` : `${person(account)}의 ${role.display} 권한을 뺐습니다`;
+            return act(
+              changeStaffRoles,
+              {
                 path: { user_id: account.user_id },
                 body: oneLined({ roles: on ? [...kept, role.key] : kept, revision: account.revision, reason }),
-              }),
+              },
+              { done: () => (!on && role.key === AGENT ? releaseAfter(account, done) : toast(done)), reread },
             );
-            const done = on ? `${person(account)}에게 ${role.display} 권한을 줬습니다` : `${person(account)}의 ${role.display} 권한을 뺐습니다`;
-            if (!on && role.key === AGENT) await releaseAfter(account, done);
-            else toast(done);
           }}
           refusal={(error) => accountRefusal(error, { unanswered: "바뀐 것은 없습니다. 잠시 뒤 다시 하세요." })}
         >
@@ -323,7 +332,7 @@ export function StaffPage() {
         again={invited.again}
         open={inviting}
         onClose={() => setInviting(false)}
-        act={act}
+        reread={reread}
         onDone={({ account, invite_link, invite_expires_at }) =>
           show({ for: "invite", who: person(account), link: invite_link ?? null, until: invite_expires_at ?? null })
         }
@@ -350,7 +359,7 @@ function State({ state }: { state: StaffAccount["state"] }) {
 }
 
 /** Gives the person a name, or another: what the console and the broker's roll are held against. */
-function Rename({ account, onRename }: { account: StaffAccount; onRename: (name: string, reason: string) => Promise<void> }) {
+function Rename({ account, onRename }: { account: StaffAccount; onRename: (name: string, reason: string) => Act }) {
   const [name, setName] = useState(account.name ?? "");
   const [open, setOpen] = useState(false);
   return (
@@ -385,15 +394,12 @@ function Rename({ account, onRename }: { account: StaffAccount; onRename: (name:
   );
 }
 
-/** Thrown when an invitation is partly done: the dialog stays, and says what is left. */
-class PartlyDone extends Error {}
-
 function Invite({
   roles,
   again,
   open,
   onClose,
-  act,
+  reread,
   onDone,
 }: {
   roles: StaffRole[];
@@ -401,7 +407,7 @@ function Invite({
   again: StaffAccount | null;
   open: boolean;
   onClose: () => void;
-  act: <T>(doing: Promise<{ data: T }>) => Promise<T>;
+  reread: () => unknown;
   onDone: (invited: InviteStaffResponse) => void;
 }) {
   const [name, setName] = useState(again?.name ?? "");
@@ -409,13 +415,20 @@ function Invite({
   const [chosen, setChosen] = useState(again?.state === "invited" ? again.roles : []);
   const [left, setLeft] = useState<ReturnType<typeof undone>>(null);
   const writesName = !again?.name && !left;
-  const invite = async (reason: string) => {
-    const invited = await act(inviteStaff({ body: oneLined({ email: email.trim(), name: name.trim(), roles: chosen, reason }) }));
-    const rest = undone(invited);
-    setLeft(rest);
-    if (rest) throw new PartlyDone();
-    onDone(invited);
-  };
+  const invite = (reason: string) =>
+    act(
+      inviteStaff,
+      { body: oneLined({ email: email.trim(), name: name.trim(), roles: chosen, reason }) },
+      {
+        done: (invited) => {
+          const rest = undone(invited);
+          setLeft(rest);
+          if (!rest) onDone(invited);
+        },
+        partly: (invited) => undone(invited) !== null,
+        reread,
+      },
+    );
   return (
     <ActDialog
       open={open}
@@ -424,7 +437,7 @@ function Invite({
       confirm={left ? "안 된 것만 다시 하기" : again ? "다시 초대하기" : "초대하기"}
       {...REASON}
       onConfirm={invite}
-      refusal={(error) => (error instanceof PartlyDone ? undefined : accountRefusal(error))}
+      refusal={accountRefusal}
     >
       {again || left ? (
         <InfoList rows={[!writesName && ["이름", name], ["이메일", email]]} />

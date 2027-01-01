@@ -61,7 +61,7 @@ const talk = (answers: Answers, acts = true) => {
 };
 const path = { conversation_id: id(70) };
 /** What a message is sent with. */
-const sending = (body: object) => ({ path, headers: { "idempotency-key": expect.any(String) }, body });
+const sending = (body: object) => ({ path, body });
 /** The news the screen hears, and how the test says it. */
 function news() {
   const stream = new TransformStream<string, string>();

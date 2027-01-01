@@ -15,6 +15,7 @@ import { releaseListing } from "@perfectory/platform/listing";
 import { staffListingsUnderContractInfiniteOptions } from "@perfectory/platform/member/query";
 import { usePages } from "@perfectory/ui/read";
 import { paged, readAgain, rowsOf } from "../lib/asks";
+import { act } from "../lib/send";
 import { Screen } from "../parts/Screen";
 import { Listed } from "../parts/Shown";
 
@@ -25,14 +26,15 @@ export function HeldPage({ me }: { me: SessionInfo }) {
   const rows = rowsOf(read);
   const staffName = useStaffNames(rows?.map((row) => row.assigned_to) ?? []);
 
-  const release = async ({ listing_id, listing_version }: ListingUnderContract) => {
-    try {
-      await releaseListing({ path: { listing_id }, headers: { "If-Match": `"${listing_version}"` } });
-      toast("매물을 돌려줬습니다");
-    } finally {
-      await readAgain(queries, "staffListingsUnderContract", "staffDealRequest", "staffDealRequests");
-    }
-  };
+  const release = ({ listing_id, listing_version }: ListingUnderContract) =>
+    act(
+      releaseListing,
+      { path: { listing_id }, headers: { "If-Match": `"${listing_version}"` } },
+      {
+        done: () => toast("매물을 돌려줬습니다"),
+        reread: () => readAgain(queries, "staffListingsUnderContract", "staffDealRequest", "staffDealRequests"),
+      },
+    );
 
   return (
     <Screen

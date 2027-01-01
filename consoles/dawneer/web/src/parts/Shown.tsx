@@ -3,9 +3,14 @@ import { Button, Result, Skeleton, Stack, Table, type TableProps, Text } from "@
 import type { Pages, Read } from "@perfectory/ui/read";
 import { type ReactNode, useState } from "react";
 import { Failed } from "./Failed";
+import { Told } from "./Told";
 
 /** 못 읽었을 때의 말: 무엇을, 왜. */
 export type Lost = { title: string; why: (error: Error) => string };
+
+const Unread = ({ of: { title, why }, error, again }: { of: Lost; error: unknown; again: () => void }) => (
+  <Failed title={title} why={<Told error={error} why={why(error as Error)} />} again={again} />
+);
 
 /** 읽은 것 하나. 기다리는 동안은 자리가, 못 읽었으면 까닭과 다시 시도가 보인다. */
 export function Shown<T>({
@@ -26,7 +31,7 @@ export function Shown<T>({
         <Skeleton size="block" />
       </div>
     ),
-    lost: ({ error, again }) => <Failed title={lost.title} why={lost.why(error as Error)} again={again} />,
+    lost: ({ error, again }) => <Unread of={lost} error={error} again={again} />,
     read: children,
   });
 }
@@ -47,7 +52,7 @@ export function Listed<Row>({
 }) {
   return read.match<ReactNode>({
     waiting: () => <Table {...table} rows={undefined} />,
-    lost: ({ error, again }) => <Failed title={lost.title} why={lost.why(error as Error)} again={again} />,
+    lost: ({ error, again }) => <Unread of={lost} error={error} again={again} />,
     read: (pages) => (
       <>
         {table.rows?.length === 0 ? <Result title={none} {...(hint && { description: hint })} /> : <Table {...table} />}

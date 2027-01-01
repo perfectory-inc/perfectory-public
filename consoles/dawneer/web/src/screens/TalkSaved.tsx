@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 import { Button, Dialog, List, ListRow, type MenuProps, MultilineTextField, Result, Stack, Text, TextButton } from "@perfectory/ui";
 import { TALK_LIMITS } from "@perfectory/ui/talk";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 
 import { talkRefusal, talkUnread } from "../lib/talk";
@@ -9,6 +9,7 @@ import { staffChangeSavedReplies } from "@perfectory/platform/member";
 import { staffSavedRepliesOptions } from "@perfectory/platform/member/query";
 import { useRead } from "@perfectory/ui/read";
 import { readNow } from "../lib/asks";
+import { useAsk } from "../lib/send";
 import { Shown } from "../parts/Shown";
 
 /** What the asker often writes: the menu item that opens the list, and the window to pick from it or change it whole. */
@@ -21,9 +22,8 @@ export function useSaved(
   const [draft, setDraft] = useState<string[]>();
   const asked = staffSavedRepliesOptions();
   const read = useRead(open ? asked : null);
-  const save = useMutation({
-    mutationFn: async (texts: string[]) => (await staffChangeSavedReplies({ body: { texts } })).data,
-    onSuccess: (now) => {
+  const save = useAsk(staffChangeSavedReplies, talkRefusal, {
+    done: (now) => {
       queries.setQueryData(asked.queryKey, now);
       setDraft(undefined);
     },
@@ -32,7 +32,7 @@ export function useSaved(
   const onClose = () => setOpen(false);
 
   const footer = draft ? (
-    <Button block size="l" loading={save.isPending} onPress={() => save.mutate(draft.map((text) => text.trim()).filter(Boolean))}>
+    <Button block size="l" loading={save.busy} onPress={() => save.send({ body: { texts: draft.map((text) => text.trim()).filter(Boolean) } })}>
       저장
     </Button>
   ) : (
@@ -76,11 +76,7 @@ export function useSaved(
                 고치지 않기
               </Button>
             </Stack>
-            {save.isError && (
-              <Text role="alert" typography="body-small" color="danger">
-                {talkRefusal(save.error)}
-              </Text>
-            )}
+            {save.line}
           </Stack>
         ) : (
           <Shown read={read} waiting="자주 쓰는 말을 불러오는 중" lost={{ title: "자주 쓰는 말을 불러오지 못했습니다", why: talkUnread }}>

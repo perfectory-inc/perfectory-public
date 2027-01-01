@@ -1,7 +1,6 @@
 /** @jsxImportSource @perfectory/ui */
 import { descriptionText, formatTime } from "@perfectory/korean";
 import { Badge, Button, Card, Checkbox, Grid, InfoList, Stack, Text } from "@perfectory/ui";
-import { useMutation } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 
 import type { ListingCase, ListingState, NewDecision as ListingDecision, Owner as OwnerAgreed, ToMend } from "@perfectory/platform/listing";
@@ -12,6 +11,7 @@ import { documentRefusal } from "../lib/documents";
 import { leftOutText, listingRefusal, listingStatus, listingTitle, offeredText, PLACE_UNRESOLVED_LABEL, TO_MEND, VISIBILITY, whereText } from "../lib/listingReview";
 import { staffOnly, toldLister } from "../lib/listingReport";
 import { needsReason, ownersRead } from "../lib/ownership";
+import { useSend } from "../lib/send";
 import { type DecideCase, useCase } from "../lib/useCase";
 import { Screen } from "../parts/Screen";
 import { Shown } from "../parts/Shown";
@@ -82,9 +82,11 @@ function Opened({
   const { listing, state } = seen;
   // Asked for only when staff open them: each look is audited, and opening the title deed here is what lets the
   // listing be published.
-  const deeds = useMutation({
-    mutationFn: () => whole((page_token) => staffListingOwnership({ path: { listing_id: listing.listing_id }, query: { ...(page_token && { page_token }) } })),
-    onSuccess: (papers) => {
+  const deeds = useSend({
+    shows: "after",
+    refusal: (error) => `등기부를 열지 못했습니다: ${documentRefusal(error)}`,
+    send: () => whole((page_token) => staffListingOwnership({ path: { listing_id: listing.listing_id }, query: { ...(page_token && { page_token }) } })),
+    done: (papers) => {
       // A look at the papers again keeps what was picked.
       setAgreed((now) => now ?? Array(Math.max(1, ownersRead(papers).length)).fill(undefined));
       // What was opened decides what may be done now.
@@ -94,17 +96,17 @@ function Opened({
   const [toMend, setToMend] = useState<readonly ToMend[]>([]);
   const [outcome, setOutcome] = useState<string | null>(null);
   const direct = listing.transaction_method === "direct";
-  const asksWhy = direct && agreed !== undefined && needsReason(deeds.data ?? [], agreed.length);
+  const asksWhy = direct && agreed !== undefined && needsReason(deeds.answer ?? [], agreed.length);
   const approve = actions.find(({ action }) => action === "approve");
   const reject = actions.find(({ action }) => action === "reject");
   const close = actions.find(({ action }) => action === "close");
   const refused = [...new Set([approve?.refused?.detail, reject?.refused?.detail])].filter(Boolean).join(" ");
   const unplaced = listing.parcels.find((parcel) => parcel.place_unresolved_reason)?.place_unresolved_reason;
-  const decide = async (decision: ListingDecision["decision"], said: string, note = "") => {
-    await onDecide({ fingerprint, decision, ...(note && { note }) });
-    setOutcome(said);
-    setToMend([]);
-  };
+  const decide = (decision: ListingDecision["decision"], said: string, note = "") =>
+    onDecide({ fingerprint, decision, ...(note && { note }) }, () => {
+      setOutcome(said);
+      setToMend([]);
+    });
 
   return (
     <>
@@ -151,16 +153,12 @@ function Opened({
                 공개하기 전에 이 매물에 올린 등기부를 열어 소유자가 모두 동의했는지 확인하세요. 열어야 공개할 수 있습니다. 열 때마다 누가 보았는지 기록이 남습니다.
               </Text>
               <Stack row>
-                <Button size="s" color="neutral" variant="weak" loading={deeds.isPending} onPress={() => deeds.mutate()}>
-                  {deeds.data ? "등기부 다시 보기" : "등기부 보기"}
+                <Button size="s" color="neutral" variant="weak" loading={deeds.busy} onPress={() => deeds.send()}>
+                  {deeds.answer ? "등기부 다시 보기" : "등기부 보기"}
                 </Button>
               </Stack>
-              {deeds.isError && (
-                <Text as="p" typography="body-small" color="danger" role="alert">
-                  등기부를 열지 못했습니다: {documentRefusal(deeds.error)}
-                </Text>
-              )}
-              {deeds.data?.length === 0 && (
+              {deeds.line}
+              {deeds.answer?.length === 0 && (
                 <Text as="p" typography="body-small" color="warning" role="status">
                   올린 등기부가 없습니다.
                 </Text>
@@ -211,7 +209,7 @@ function Opened({
                   }
                   refusal={listingRefusal}
                 >
-                  {direct && agreed && <OwnersAgreed documents={deeds.data ?? []} agreed={agreed} onAgreed={setAgreed} />}
+                  {direct && agreed && <OwnersAgreed documents={deeds.answer ?? []} agreed={agreed} onAgreed={setAgreed} />}
                 </ConfirmAction>
                 <ConfirmAction
                   disabled={reject.refused !== null}
@@ -286,8 +284,8 @@ function Opened({
         </Stack>
       </Grid>
       <ListingPhotos photos={seen.photos?.items ?? []} origin={photos} />
-      {deeds.data?.map((document) => (
-        <DocumentCard key={document.document_id} document={document} onAgain={() => deeds.mutate()} />
+      {deeds.answer?.map((document) => (
+        <DocumentCard key={document.document_id} document={document} onAgain={() => deeds.send()} />
       ))}
     </>
   );

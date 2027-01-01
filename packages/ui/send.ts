@@ -135,6 +135,8 @@ export function useSend<Value = void, Answer = unknown>(
   const mutation = useMutation({
     // 바로 보이는 것은 누른 차례대로 하나씩 보낸다.
     scope: { id },
+    // 답에는 연락처처럼 그 화면에서만 볼 것이 있어, 화면이 닫히면 남기지 않는다.
+    gcTime: 0,
     mutationFn: ({ value, key }: Turn<Value>) => how.send(value, { "Idempotency-Key": key }),
     onMutate: ({ shown }) => (shown.length > 0 ? show(client, shown) : []),
     onSuccess: (answer, turn) => {

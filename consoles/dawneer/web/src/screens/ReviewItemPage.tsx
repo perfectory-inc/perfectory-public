@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 import { formatClock, formatNumber, formatTime } from "@perfectory/korean";
 import { Badge, Button, Card, Grid, InfoList, Select, Stack, Table, Text, TextField } from "@perfectory/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 
 import {
@@ -18,7 +18,7 @@ import {
 import { getItemOptions } from "@perfectory/platform/lineage-review/query";
 import { useRead } from "@perfectory/ui/read";
 import { ConfirmAction } from "../components/ConfirmAction";
-import { once, readAgain, readNow } from "../lib/asks";
+import { readAgain, readNow } from "../lib/asks";
 import {
   codeTableDay,
   evidenceLabel,
@@ -42,9 +42,11 @@ import {
   waitsFor,
 } from "../lib/labels";
 import { type NameOf, useRegionNames } from "../lib/regions";
+import { type Act, act, useAct } from "../lib/send";
 import { useStaffNames } from "../lib/staffNames";
 import { Screen } from "../parts/Screen";
 import { Shown } from "../parts/Shown";
+import { Told } from "../parts/Told";
 
 const REASONS = (Object.keys(REASON_LABEL) as LineageReasonCode[]).map((value) => ({ value, label: REASON_LABEL[value] }));
 const outcomeLabels = (item: LineageReviewItem) => (item.kind === "legal_dong" ? LEGAL_DONG_OUTCOME_LABEL : OUTCOME_LABEL);
@@ -111,20 +113,9 @@ function Opened({ item, nameOf, me }: { item: LineageReviewItem; nameOf: NameOf;
   const queries = useQueryClient();
   const path = { id: item.item_id };
   const [outcome, setOutcome] = useState<string | null>(null);
-  const refresh = () => void readAgain(queries, "getItem", "listItems");
-  const hold = useMutation({
-    mutationFn: async (take: boolean) => void (await (take ? claimItem({ path }) : releaseItem({ path }))),
-    onSettled: refresh,
-  });
+  const reread = () => void readAgain(queries, "getItem", "listItems");
+  const hold = useAct(lineageRefusal);
   const heldByOther = Boolean(item.claim && item.claim.claimed_by !== me);
-  const record = async (act: () => Promise<{ requires_approval: boolean }>) => {
-    try {
-      const { requires_approval } = await act();
-      setOutcome(requires_approval ? "적었습니다. 다른 직원이 승인하면 반영됩니다." : "적었습니다.");
-    } finally {
-      refresh();
-    }
-  };
   const decide: Decide = (code, chosen, label) => (
     <DecideAction
       key={`${code}/${chosen}`}
@@ -134,7 +125,16 @@ function Opened({ item, nameOf, me }: { item: LineageReviewItem; nameOf: NameOf;
       chosen={chosen}
       label={label ?? outcomeLabels(item)[code]}
       disabled={heldByOther}
-      onDecide={(body) => record(() => once(["decide", path, body], (key) => decideItem({ path, body, headers: { "Idempotency-Key": key } })))}
+      onDecide={(body) =>
+        act(
+          decideItem,
+          { path, body },
+          {
+            done: ({ requires_approval }) => setOutcome(requires_approval ? "적었습니다. 다른 직원이 승인하면 반영됩니다." : "적었습니다."),
+            reread,
+          },
+        )
+      }
     />
   );
 
@@ -163,21 +163,17 @@ function Opened({ item, nameOf, me }: { item: LineageReviewItem; nameOf: NameOf;
             </Text>
             {!heldByOther && (
               <Stack row gap="8">
-                <Button size="s" color="neutral" variant="weak" loading={hold.isPending} onPress={() => hold.mutate(true)}>
+                <Button size="s" color="neutral" variant="weak" loading={hold.busy} onPress={() => hold.act(act(claimItem, { path }, { reread }))}>
                   {item.claim ? "30분 더 맡기" : "맡기"}
                 </Button>
                 {item.claim && (
-                  <Button size="s" color="neutral" variant="weak" disabled={hold.isPending} onPress={() => hold.mutate(false)}>
+                  <Button size="s" color="neutral" variant="weak" disabled={hold.busy} onPress={() => hold.act(act(releaseItem, { path }, { reread }))}>
                     그만 맡기
                   </Button>
                 )}
               </Stack>
             )}
-            {hold.error && (
-              <Text as="p" role="alert" typography="body-small" color="danger">
-                {lineageRefusal(hold.error)}
-              </Text>
-            )}
+            {hold.line}
           </Card>
           <Card>
             <CardTitle>{staffMayPair(item) ? "고를 후보가 없을 때" : "결정"}</CardTitle>
@@ -201,10 +197,7 @@ function Opened({ item, nameOf, me }: { item: LineageReviewItem; nameOf: NameOf;
               item={item}
               me={me}
               onRule={(decision, verdict) =>
-                record(async () => {
-                  await ruleOnDecision({ path: { id: decision.decision_id }, body: { verdict } });
-                  return { requires_approval: false };
-                })
+                act(ruleOnDecision, { path: { id: decision.decision_id }, body: { verdict } }, { done: () => setOutcome("적었습니다."), reread })
               }
             />
           </Card>
@@ -238,7 +231,7 @@ function DecideAction({
   chosen: string;
   label: string;
   disabled: boolean;
-  onDecide: (body: LineageDecisionRequest) => Promise<void>;
+  onDecide: (body: LineageDecisionRequest) => Act;
 }) {
   const [reason, setReason] = useState<LineageReasonCode | undefined>();
   const asksReason = item.kind === "parcel" && (outcome === "link" || outcome === "not_a_link");
@@ -284,9 +277,9 @@ function Approval({ item, body }: { item: LineageReviewItem; body: LineageDecisi
     gcTime: 0,
     retry: false,
   });
-  return check.match({
+  return check.match<ReactNode>({
     waiting: () => "승인이 필요한지 확인하는 중입니다.",
-    lost: ({ error }) => lineageRefusal(error as Error),
+    lost: ({ error }) => <Told error={error} why={lineageRefusal(error as Error)} />,
     read: ({ requires_approval }) => (requires_approval ? "다른 직원이 승인해야 반영됩니다." : "다른 직원의 승인 없이 반영됩니다."),
   });
 }
@@ -430,7 +423,7 @@ export function DecisionTrail({
 }: {
   item: LineageReviewItem;
   me: string;
-  onRule: (decision: LineageStewardDecision, verdict: "approved" | "rejected") => Promise<void>;
+  onRule: (decision: LineageStewardDecision, verdict: "approved" | "rejected") => Act;
 }) {
   const staffName = useStaffNames(item.decisions.map((one) => one.decided_by));
   if (item.decisions.length === 0)

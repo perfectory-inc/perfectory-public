@@ -1,12 +1,13 @@
 /** @jsxImportSource @perfectory/ui */
 import { Button, ConfirmDialog, Result, Stack, Text } from "@perfectory/ui";
-import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { type PageRegion, type StaffDocument, staffMaskDocument } from "@perfectory/platform/member";
 import { Turn } from "../components/Turn";
 import { documentRefusal, KIND_LABEL } from "../lib/documents";
+import { useAsk } from "../lib/send";
 import { Paper, PaperToMask } from "../parts/Paper";
+import { Told } from "../parts/Told";
 
 /** A member's paper one page at a time, the last six digits of each resident registration number painted over, with a
  * numbered box where each field was read. Each link opens its page for five minutes. Staff paint over what the machine
@@ -21,9 +22,8 @@ export function PaperPages({
   const [boxes, setBoxes] = useState<PageRegion[] | null>(null);
   const [asking, setAsking] = useState(false);
   const [turned, setPage] = useState(1);
-  const paint = useMutation({
-    mutationFn: (drawn: PageRegion[]) => staffMaskDocument({ path: { document_id: document.document_id }, body: { regions: drawn } }),
-    onSuccess: () => {
+  const paint = useAsk(staffMaskDocument, documentRefusal, {
+    done: () => {
       setAsking(false);
       setBoxes(null);
       onPainted();
@@ -77,15 +77,15 @@ export function PaperPages({
             open={asking}
             onClose={() => {
               setAsking(false);
-              paint.reset();
+              paint.forget();
             }}
             title={boxes.length === 0 ? "가릴 번호가 없나요?" : `${boxes.length}곳을 가릴까요?`}
             description="저장하면 가리기 전 그림은 지워지고, 되돌릴 수 없습니다."
             confirm="저장"
             danger
-            loading={paint.isPending}
-            error={paint.isError ? documentRefusal(paint.error) : undefined}
-            onConfirm={() => paint.mutate(boxes)}
+            loading={paint.busy}
+            error={paint.error && <Told error={paint.error} why={documentRefusal(paint.error)} />}
+            onConfirm={() => paint.send({ path: { document_id: document.document_id }, body: { regions: boxes } })}
           />
         </>
       ) : (

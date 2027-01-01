@@ -10,6 +10,7 @@ import {
 import { useEffect, useEffectEvent, useRef } from "react";
 import limits from "./generated/talk-limits.json";
 import { forgetUploads, type ReadyPhoto, uploadOnce } from "./photo";
+import { useSend } from "./send";
 import { type Typed, useSaysTyping, useTyping } from "./typing";
 
 /** How often an open conversation is asked for what is new, and how often while its news is heard: a stream may be cut unseen. */
@@ -74,7 +75,6 @@ export interface TalkWays<Message extends Said, Page extends SaidPage<Message>, 
   lostPhotos: (error: Error) => boolean;
   tellRead: (id: string, number: number) => Promise<unknown>;
   tellTyping: (id: string) => Promise<unknown>;
-  takeBack: (id: string, number: number) => Promise<unknown>;
   /** What else shows the conversation, to read again after the act; `heard`: its news brings that change by itself. */
   shownIn: (act: "said" | "read" | "unsaid", heard: boolean) => readonly QueryKey[];
 }
@@ -224,10 +224,12 @@ export function useTalk<Message extends Said, Page extends SaidPage<Message>, Wi
     refetchInterval: heard ? HEARD_MS : ASK_MS,
     ...(gcTime !== undefined && { gcTime }),
   });
-  const earlier = useMutation({ mutationFn: () => readEarlier(client, ways, id) });
-  const reach = useMutation({
-    mutationFn: (number: number) => readBackTo(client, ways, id, number),
+  const earlier = useSend({ shows: "after", send: () => readEarlier(client, ways, id) });
+  const reach = useSend({
+    shows: "after",
+    send: (number: number) => readBackTo(client, ways, id, number),
   });
+  // Not `useSend`: what was written outlives the screen, several at a time, each with the key it was written with.
   const say = useMutation({
     mutationKey: sayKey(id),
     // One after another, as they were written.
@@ -286,8 +288,8 @@ export function useTalk<Message extends Said, Page extends SaidPage<Message>, Wi
     typing: typing && read.data?.state === "open",
     onTyping: useSaysTyping(() => ways.tellTyping(id)),
     earlier: {
-      failed: earlier.isError,
-      load: () => earlier.isPending || earlier.mutate(),
+      failed: earlier.error !== null,
+      load: () => earlier.send(),
     },
     reach,
     say: (text: string, photos: readonly ReadyPhoto[] = [], also?: With) =>
@@ -328,19 +330,19 @@ function useTellsRead<Message extends Said, Page extends SaidPage<Message>, With
   }, [id, last]);
 }
 
-/** Takes one of one's own messages back, from the other side too. */
-export function useTakesBack<Message extends Said, Page extends SaidPage<Message>, With>(
+/** What follows once a message of one's own is taken back, from the other side too: `done` shows it gone by its number. */
+export function useTookBack<Message extends Said, Page extends SaidPage<Message>, With>(
   ways: TalkWays<Message, Page, With>,
   id: string,
 ) {
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: (number: number) => ways.takeBack(id, number),
-    onSuccess: (_, number) =>
+  return {
+    done: (number: number) => {
       client.setQueryData<Page>(
         saidKey(id),
         (now) => now && withoutUnsent<Message, Page>({ ...now, unsent: [...now.unsent, number] }),
-      ),
-    onSettled: () => again(client, [...ways.shownIn("unsaid", false), saidKey(id)]),
-  });
+      );
+    },
+    reread: () => again(client, [...ways.shownIn("unsaid", false), saidKey(id)]),
+  };
 }

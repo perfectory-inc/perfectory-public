@@ -6,7 +6,7 @@ import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { lotsSeen, PLACE_SOURCE_LABEL, waitsFor } from "../lib/labels";
-import { type Asked, refused, serves, shows } from "../testing/serves";
+import { type Asked, keys, refused, serves, shows } from "../testing/serves";
 import { decisionRequest, LegalDongPanel, PlaceReferencePanel, ReviewItemPage } from "./ReviewItemPage";
 import { ReviewListPage } from "./ReviewListPage";
 
@@ -173,10 +173,12 @@ describe("a parcel item's page", () => {
     await dialog().findByText(/적지 않았습니다/);
     await press();
     expect((await screen.findByRole("status")).textContent).toBe("적었습니다. 다른 직원이 승인하면 반영됩니다.");
-    const [lost, again, next] = decide.mock.calls;
+    const [lost, again] = decide.mock.calls;
     expect(lost?.[0].body).toMatchObject({ outcome: "link", candidate_code: old, evidence_etag: parcel.evidence_etag });
     expect(again).toEqual(lost);
-    expect(next?.[0].headers).not.toEqual(lost?.[0].headers);
+    // The one before them only asked what the decision would need.
+    expect(new Set(keys.slice(-3)).size).toBe(1);
+    expect(keys.at(-4)).not.toBe(keys.at(-1));
   });
 
   it("asks what was seen when the reason is none of the listed", async () => {

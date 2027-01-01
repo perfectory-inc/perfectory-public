@@ -1,5 +1,4 @@
 // What every screen asks the services with, around the calls made from their own documents.
-import { PlatformError } from "@perfectory/platform";
 import type { Pages, Read } from "@perfectory/ui/read";
 import type { QueryClient, QueryFunction, QueryKey } from "@tanstack/react-query";
 
@@ -58,21 +57,3 @@ type Asked = Named<
 /** Reads these again, whatever they were asked with: a write may have changed them. */
 export const readAgain = (queries: QueryClient, ...asked: Asked[]): Promise<unknown> =>
   Promise.all(asked.map((_id) => queries.invalidateQueries({ queryKey: [{ _id }] })));
-
-/** The key of each write whose answer never came. */
-const unanswered = new Map<string, string>();
-
-/** A write that asking again, while no answer came, does once: `ask` sends the key given, and `write` tells it from another. */
-export async function once<T>(write: unknown, ask: (key: string) => Promise<{ data: T }>): Promise<T> {
-  const which = JSON.stringify(write);
-  const key = unanswered.get(which) ?? crypto.randomUUID();
-  unanswered.set(which, key);
-  try {
-    const { data } = await ask(key);
-    unanswered.delete(which);
-    return data;
-  } catch (error) {
-    if (error instanceof PlatformError && error.status < 500) unanswered.delete(which);
-    throw error;
-  }
-}
