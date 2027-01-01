@@ -11,6 +11,8 @@ media:
   # 원본 사진 가운데 63MB 까지 있었다. 50MB 로 두었을 때 여덟 장이 빠졌다.
   max_file_bytes: 134217728
   at_once: 6
+# 목록을 나누어 묻는 짝(재산 구분, 수의계약 여부) 하나는 빌 수 있다. 목록이 통째로 비면 원천이 답을 못 준 것이다.
+may_be_empty: part
 datasets:
   onbid_real_estate_item:
     name_ko: 온비드 부동산 물건목록
@@ -73,6 +75,8 @@ datasets:
     name_ko: 온비드 공고 입찰결과목록
     institution_ko: 한국자산관리공사
     published: continuously
+    # 나흘 치만 묻는다: 긴 연휴에는 개찰이 하나도 없다.
+    may_be_empty: whole
     mode:
       answers:
         path: /OnbidPbancBidRsltListSrvc2/getPbancBidRsltList2

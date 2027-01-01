@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{bail, Context as _};
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
+use collection_domain::CollectionError;
 use foundation_shared_kernel::{settings, ObjectKeyPrefix};
 use serde::Deserialize;
 use serde_json::Value as JsonValue;
@@ -192,18 +193,32 @@ impl Source for Api {
     async fn fetch(&self, task: &Task, http: &Http, out: &mut Bronze<'_>) -> anyhow::Result<()> {
         let mut lines = Vec::new();
         if let Some(rows) = self.page_rows {
-            let mut whole = None;
+            let mut parts = Vec::new();
             for ask in &self.asks {
-                whole = Some(self.api.pages(ask, rows, out.at, http, &mut lines).await?);
+                parts.push(self.api.pages(ask, rows, out.at, http, &mut lines).await?);
             }
-            let whole = whole.context("there is nothing to list")?;
+            let whole = Whole::of(out.dataset, parts)?;
             return out.answers(&lines, whole).await;
         }
         let asks = self.asks.chunks(ANSWERS_PER_OBJECT).nth(task.0.parse()?);
         let mut failed = Vec::new();
+        // The lines up to the last answer the provider did not refuse the files of.
+        let mut served = 0;
         for ask in asks.context("there is no such object")? {
             match self.one(ask, http, out).await {
-                Ok(line) => lines.push(line),
+                Ok(line) => {
+                    lines.push(line);
+                    match self.media.as_ref().map(Media::refused) {
+                        Some((FAILURES_PER_OBJECT.., why)) => {
+                            // What follows is asked again: its files were not looked for.
+                            lines.truncate(served);
+                            failed.push(CollectionError::ProviderAcquisitionBlocked(why).into());
+                            break;
+                        }
+                        Some((1.., _)) => {}
+                        _ => served = lines.len(),
+                    }
+                }
                 Err(error) => {
                     let stop = foundation_publisher_core::provider_outcome::is_stop(&error);
                     failed.push(error);
@@ -550,22 +565,26 @@ fn told_results(seen: &Seen, lines: Lines<'_>) -> anyhow::Result<BTreeMap<String
     Ok(results)
 }
 
-fn told_bid_infos(_seen: &Seen, lines: Lines<'_>) -> anyhow::Result<BTreeMap<String, String>> {
+/// The items by the number they were asked with. The list shows them, so one answered with nothing is asked again.
+fn told_bid_infos(seen: &Seen, lines: Lines<'_>) -> anyhow::Result<BTreeMap<String, String>> {
     let contract = Contract::compiled()?;
     let mut items = BTreeMap::new();
     for line in lines {
         let line = line?;
-        let answer = contract.answered(&line);
-        if let (Some(Answer::Rows { .. } | Answer::NoData), Some(item)) =
-            (answer, line["request"]["cltrMngNo"].as_str())
-        {
-            items.insert(item.to_owned(), WHOLE.to_owned());
+        let whole = match contract.answered(&line) {
+            Some(Answer::Rows { .. }) => true,
+            Some(Answer::NoData) => false,
+            Some(Answer::QuotaRefused) | None => continue,
+        };
+        if let Some(item) = line["request"]["cltrMngNo"].as_str() {
+            items.insert(item.to_owned(), said(seen, item, whole));
         }
     }
     Ok(items)
 }
 
-/// The details by the number they were asked with, whole once every file they name is stored; and those files.
+/// The details by the number they were asked with, whole once every file they name is stored; and those files. The list
+/// shows them, so one answered with nothing is not whole.
 fn told_details(
     seen: &Seen,
     lines: Lines<'_>,
@@ -576,15 +595,16 @@ fn told_details(
     for line in lines {
         let line = line?;
         details.extend(media::told_files(&line));
-        let whole = match contract.answered(&line) {
+        let (whole, is_ask) = match contract.answered(&line) {
             Some(Answer::Rows { items, .. }) => {
-                items.iter().all(|item| contract.media.all_stored(item))
+                let whole = items.iter().all(|item| contract.media.all_stored(item));
+                (whole, whole || media::kept_every_kind(&line))
             }
-            Some(Answer::NoData) => true,
+            Some(Answer::NoData) => (false, true),
             Some(Answer::QuotaRefused) | None => continue,
         };
         if let Some(name) = line["request"][number].as_str() {
-            let said = if whole || media::kept_every_kind(&line) {
+            let said = if is_ask {
                 said(seen, name, whole)
             } else {
                 // No ask: what it lacks is what that collector did not store.

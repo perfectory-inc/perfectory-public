@@ -24,8 +24,6 @@ const DATE: &str = "%Y%m%d";
 /// The code of a file, and of a day the provider made none: a weekend, a holiday, or nothing changed.
 const FILE: &str = "P0000";
 const NO_FILE: &str = "E1001";
-/// The key or the code asked is not ours.
-const REFUSED: [&str; 5] = ["E0001", "E0002", "E0003", "E0004", "E1008"];
 
 /// The provider, asked with our key.
 ///
@@ -40,6 +38,7 @@ pub(crate) struct Changes {
     path: String,
     /// It is asked in the address: no error may show one.
     key: String,
+    refused_by: Vec<String>,
 }
 
 impl Changes {
@@ -47,6 +46,7 @@ impl Changes {
         Self {
             path: rules.path.clone(),
             key: key.trim().to_owned(),
+            refused_by: rules.refused_by.clone(),
         }
     }
 }
@@ -72,7 +72,8 @@ impl Feed for Changes {
             ("req_dt", from.as_str()),
             ("req_dt2", to.as_str()),
         ]);
-        files(&asked.code, &http.answer("the changes", request).await?)
+        let answer = http.answer("the changes", request).await?;
+        files(&asked.code, &self.refused_by, &answer)
     }
 
     /// `<the file's name>-<daily|retry>-<the day it was made>`, the name ending in the day it stands for.
@@ -85,7 +86,7 @@ impl Feed for Changes {
 
 /// The files of an answer. Its days answer one by one, a file one day and [`NO_FILE`] the next; an answer refused as a
 /// whole has an empty body and the code in a header.
-fn files(asked: &str, answer: &Answer<Bytes>) -> anyhow::Result<Vec<Given>> {
+fn files(asked: &str, refused_by: &[String], answer: &Answer<Bytes>) -> anyhow::Result<Vec<Given>> {
     let said = |name: &str| {
         let value = answer.headers.get(name)?.to_str().ok()?.trim();
         (!value.is_empty()).then(|| value.to_owned())
@@ -103,7 +104,7 @@ fn files(asked: &str, answer: &Answer<Bytes>) -> anyhow::Result<Vec<Given>> {
         let each = records.iter().map(|record| record.result_code.as_str());
         whole.as_deref().into_iter().chain(each)
     };
-    if let Some(code) = codes().find(|code| REFUSED.contains(code)) {
+    if let Some(code) = codes().find(|code| refused_by.iter().any(|refused| refused == code)) {
         let refused = format!("the provider refuses the key or the code {asked}: {code}");
         return Err(CollectionError::ProviderAcquisitionBlocked(refused).into());
     }

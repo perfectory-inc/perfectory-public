@@ -30,7 +30,9 @@ use crate::{
         live_write_bronze_streaming_object_storage_from_env,
     },
     content_spool::SpoolDir,
-    mode::releases::{distinct, newest_first, receive, within, Body, Catalogue, Listed, Spool},
+    mode::releases::{
+        distinct, listed, newest_first, receive, within, Body, Catalogue, Listed, Spool,
+    },
     seen::Seen,
     sources,
     spec::{Dataset, Limits, Spec},
@@ -81,8 +83,8 @@ impl Brought {
 #[async_trait]
 impl Catalogue for Brought {
     /// It lists nothing of its own: the provider's list names what it holds.
-    async fn list(&self, _dataset: &Dataset) -> anyhow::Result<Vec<Listed>> {
-        Ok(Vec::new())
+    async fn list(&self, _dataset: &Dataset) -> anyhow::Result<(usize, Vec<Listed>)> {
+        Ok((0, Vec::new()))
     }
 
     async fn open(&self, file: &Listed) -> anyhow::Result<Body> {
@@ -179,7 +181,7 @@ impl Lane {
         for dataset in datasets {
             shelves.push(Shelf {
                 dataset,
-                files: self.from.list(dataset).await?,
+                files: listed(self.from.as_ref(), dataset).await?,
                 seen: Seen::load(&self.pool, &self.spec.bronze_source(dataset)?).await?,
             });
         }

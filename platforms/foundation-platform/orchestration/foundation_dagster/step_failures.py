@@ -14,8 +14,8 @@ def step_retry(platform):
             "jitter": retry["jitter"]}
 
 
-# A rule ended the run (a provider's block or refusal, or every planned API parked until its quota's reset;
-# foundation_publisher_core::provider_outcome::STOPPED).
+# A rule ended the run (a provider's block or refusal, its answer of nothing where it always has something, or every planned
+# API parked until its quota's reset; foundation_publisher_core::provider_outcome::STOPPED).
 STOPPED = "stopped"
 BLOCKED_TAG = "perfectory-platform/blocked"  # a failed run whose provider refused the collector: its alarm says so
 # A refusal of the inputs, which a retry refuses again: sysexits' EX_DATAERR, foundation_publisher_core::refusal's code.

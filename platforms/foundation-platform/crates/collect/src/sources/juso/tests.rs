@@ -1,4 +1,4 @@
-use foundation_publisher_core::provider_outcome::is_stop;
+use foundation_publisher_core::provider_outcome::{is_blocked, is_stop};
 use reqwest::header::HeaderMap;
 
 use super::*;
@@ -33,8 +33,14 @@ fn answer(headers: &[(&'static str, &str)], body: Vec<u8>) -> anyhow::Result<Ans
     })
 }
 
+/// The codes the source's text says refuse the key.
+fn refused_by() -> anyhow::Result<Vec<String>> {
+    let (spec, _) = sources::named("juso-electronic-map-bulk")?;
+    Ok(spec.windows()?.refused_by.clone())
+}
+
 fn refusal(headers: &[(&'static str, &str)], body: Vec<u8>) -> anyhow::Result<anyhow::Error> {
-    let given = files("300001", &answer(headers, body)?);
+    let given = files("300001", &refused_by()?, &answer(headers, body)?);
     given.err().context("the answer is refused")
 }
 
@@ -68,7 +74,7 @@ fn a_file_is_read_at_the_guide_s_offsets_and_a_day_without_one_takes_no_bytes() 
 {
     let mut body = record("20990101", "", 7, "E1001", "300001");
     body.extend(file("20990102", "300001", b"PK\x03\x04two"));
-    let given = files("300001", &answer(&[("total_count", "2")], body)?)?;
+    let given = files("300001", &[], &answer(&[("total_count", "2")], body)?)?;
     let [file] = given.as_slice() else {
         bail!("{} files", given.len())
     };
@@ -91,6 +97,7 @@ fn a_file_is_read_at_the_guide_s_offsets_and_a_day_without_one_takes_no_bytes() 
     let changes = Changes {
         path: String::new(),
         key: String::new(),
+        refused_by: Vec::new(),
     };
     assert_eq!(changes.day_of(&file.id), file.day);
     assert_eq!(
@@ -105,17 +112,19 @@ fn a_file_is_read_at_the_guide_s_offsets_and_a_day_without_one_takes_no_bytes() 
 fn a_file_made_again_the_same_day_is_another() -> anyhow::Result<()> {
     let mut body = file("20990102", "300001", b"PK\x03\x04two");
     body[81] = b'Y';
-    let given = files("300001", &answer(&[], body)?)?;
+    let given = files("300001", &[], &answer(&[], body)?)?;
     assert_eq!(given[0].id, "alterd-jusurb-20990102-retry-20990102");
     Ok(())
 }
 
 #[test]
 fn a_refusal_of_the_key_or_the_code_stops_the_source_wherever_it_is_said() -> anyhow::Result<()> {
-    assert!(is_stop(&refusal(&[("err_code", "E0001")], Vec::new())?));
-    let mut body = file("20990101", "300001", b"PK\x03\x04one");
-    body.extend(record("20990102", "", 0, "E1008", "300001"));
-    assert!(is_stop(&refusal(&[], body)?));
+    for code in ["E0001", "E0002", "E0003", "E0004", "E1008"] {
+        assert!(is_blocked(&refusal(&[("err_code", code)], Vec::new())?));
+        let mut body = file("20990101", "300001", b"PK\x03\x04one");
+        body.extend(record("20990102", "", 0, code, "300001"));
+        assert!(is_blocked(&refusal(&[], body)?), "{code}");
+    }
     Ok(())
 }
 

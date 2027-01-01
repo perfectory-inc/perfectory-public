@@ -172,7 +172,10 @@ async fn one(
                         photos,
                     }));
                 }
-                _ => (format!("nothing at {}", detail.result_pointer), Some(text)),
+                _ => {
+                    asking.said_nothing(&detail.path);
+                    (format!("nothing at {}", detail.result_pointer), Some(text))
+                }
             }
         }
         Err(why) => why,

@@ -94,7 +94,7 @@ impl Site {
 
 #[async_trait]
 impl Catalogue for Site {
-    async fn list(&self, dataset: &Dataset) -> anyhow::Result<Vec<Listed>> {
+    async fn list(&self, dataset: &Dataset) -> anyhow::Result<(usize, Vec<Listed>)> {
         let page = dataset.releases()?;
         let names = self.names.get(dataset.slug.as_str());
         let files = self
@@ -107,7 +107,8 @@ impl Catalogue for Site {
             .await
             .with_context(|| format!("failed to list {}/{}", page.service, page.pk))?;
         let past = page.past.as_ref().map(PastFiles::of).transpose()?;
-        files
+        let rows = files.len();
+        let files: anyhow::Result<Vec<_>> = files
             .into_iter()
             .filter(|file| {
                 let format = page.format.as_deref();
@@ -124,7 +125,8 @@ impl Catalogue for Site {
                 );
                 listed(file)
             })
-            .collect()
+            .collect();
+        Ok((rows, files?))
     }
 
     async fn sign_in(&self) -> anyhow::Result<()> {

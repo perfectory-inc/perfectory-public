@@ -5,6 +5,7 @@ use collection_application::{
     SessionRecord, SessionTicket, SiteReply, SiteRequest, TransportError,
 };
 use foundation_outbox::{FileObjectStorage, ObjectStorageService as _};
+use foundation_publisher_core::provider_outcome::{is_blocked, is_stop};
 use wiremock::{matchers::path, Mock, MockServer, ResponseTemplate};
 
 use super::{due::Listed, *};
@@ -172,6 +173,25 @@ impl Rig {
         Ok(outs)
     }
 
+    /// The datasets as the next run opens them: knowing what the landed details say.
+    async fn next_outs(&self) -> anyhow::Result<Outs<'_>> {
+        let mut outs = self.outs(&[]).await?;
+        for slug in ["item_detail", "case_detail"] {
+            let of = format!("source=courtauctiongokr__{slug}/");
+            for object in self.ledger.objects()? {
+                let key = object.object_key.as_str();
+                if !key.contains(&of) {
+                    continue;
+                }
+                let bytes = self.storage.read_object_bytes(key).await?;
+                let out = outs.all.get_mut(slug).context("a dataset")?;
+                let rule = rule(&self.spec.datasets[slug]).context("it is told")?;
+                out.seen.count(&bytes, rule.told, night())?;
+            }
+        }
+        Ok(outs)
+    }
+
     /// The names of the landed objects, without the bytes' hash.
     fn landed(&self) -> anyhow::Result<Vec<String>> {
         let mut names: Vec<_> = self
@@ -254,20 +274,7 @@ async fn a_run_lands_every_screen() -> anyhow::Result<()> {
     assert_eq!(site.asked(CASE).len(), 51);
 
     // The next night owes none of it again, but the lists.
-    let object = |slug: &str| {
-        let objects = rig.ledger.objects().ok()?;
-        let of = format!("source=courtauctiongokr__{slug}/");
-        let object = objects.iter().find(|o| o.object_key.as_str().contains(&of));
-        object.map(|object| object.object_key.as_str().to_owned())
-    };
-    let mut outs = rig.outs(&[]).await?;
-    for slug in ["item_detail", "case_detail"] {
-        let key = object(slug).context("it landed")?;
-        let bytes = rig.storage.read_object_bytes(&key).await?;
-        let out = outs.all.get_mut(slug).context("a dataset")?;
-        let rule = rule(&rig.spec.datasets[slug]).context("it is told")?;
-        out.seen.count(&bytes, rule.told, night())?;
-    }
+    let mut outs = rig.next_outs().await?;
     let again = Screens::new(ordinary);
     let failed = collect(&rig.spec, &again, &mut outs, night(), night).await;
     assert!(failed.is_empty(), "{failed:?}");
@@ -327,7 +334,7 @@ async fn an_empty_country_is_no_list_and_the_rest_lands() -> anyhow::Result<()> 
 }
 
 #[tokio::test]
-async fn a_page_that_keeps_failing_leaves_a_warning_and_no_property_is_taken_as_gone(
+async fn a_page_that_keeps_failing_fails_the_run_and_the_next_asks_only_what_it_did_not_get(
 ) -> anyhow::Result<()> {
     let rig = Rig::new()?;
     let site = Screens::new(|path: &str, body: &JsonValue| {
@@ -342,12 +349,51 @@ async fn a_page_that_keeps_failing_leaves_a_warning_and_no_property_is_taken_as_
     let failed = collect(&rig.spec, &site, &mut outs, night(), night).await;
     let names: Vec<_> = failed.iter().map(|(what, _)| what.as_str()).collect();
     assert_eq!(names, ["item_search"]);
-    assert!(failed[0].1.is::<Stopped>(), "the next run asks it again");
+    assert!(is_stop(&failed[0].1), "no retry asks the whole list again");
     assert_eq!(
         site.asked(CASE).len(),
         50,
         "those listed, and not the one that is not"
     );
+
+    // What came is not asked again: only the property of the page that did not come, and its case.
+    let mut outs = rig.next_outs().await?;
+    let whole = Screens::new(ordinary);
+    let failed = collect(&rig.spec, &whole, &mut outs, night(), night).await;
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!((whole.asked(CASE).len(), whole.asked(DETAIL).len()), (1, 1));
+    Ok(())
+}
+
+/// A screen the site answers no question of is no day without news: the run fails, and the rest lands.
+#[tokio::test]
+async fn a_screen_that_answers_none_of_its_questions_fails_the_run() -> anyhow::Result<()> {
+    let empty = json!({"ipcheck": true, "dma_result": {}});
+    for (screen, answer) in [(CASE, None), (DETAIL, None), (DETAIL, Some(empty))] {
+        let rig = Rig::new()?;
+        let site = Screens::new(move |path: &str, body: &JsonValue| {
+            if path == screen {
+                return answer.clone();
+            }
+            ordinary(path, body)
+        });
+        let mut outs = rig.outs(&[]).await?;
+        let failed = collect(&rig.spec, &site, &mut outs, night(), night).await;
+        let [(_, error)] = failed.as_slice() else {
+            anyhow::bail!("{screen}: {failed:?}");
+        };
+        let why = "none of its 51 questions was answered";
+        assert!(error.to_string().contains(why) && is_stop(error), "{error}");
+        assert!(rig.landed()?.contains(&"item".to_owned()), "{screen}");
+
+        // None of them is taken as read: the next day asks them all.
+        let mut outs = rig.next_outs().await?;
+        let again = Screens::new(ordinary);
+        let next = night() + chrono::Duration::days(1);
+        let failed = collect(&rig.spec, &again, &mut outs, next, night).await;
+        assert!(failed.is_empty(), "{screen}: {failed:?}");
+        assert_eq!(again.asked(screen).len(), 51, "{screen}");
+    }
     Ok(())
 }
 
@@ -774,7 +820,7 @@ async fn a_viewer_that_refuses_ends_the_specifications_of_the_run() -> anyhow::R
     let failed = collect(&rig.spec, &site, &mut outs, night(), night).await;
     let names: Vec<_> = failed.iter().map(|(what, _)| what.as_str()).collect();
     assert_eq!(names, ["sale_specifications"]);
-    assert!(failed[0].1.is::<Stopped>());
+    assert!(is_blocked(&failed[0].1));
     let asked = viewer.received_requests().await.unwrap_or_default().len();
     assert!((1..=4).contains(&asked), "{asked} of 51 versions");
     let landed = rig.landed()?;

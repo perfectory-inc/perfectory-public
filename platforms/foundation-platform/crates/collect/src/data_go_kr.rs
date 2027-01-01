@@ -8,6 +8,7 @@ use std::{
 
 use anyhow::{bail, ensure, Context as _};
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
+use collection_domain::CollectionError;
 use foundation_publisher_core::provider_outcome::Stopped;
 use outbound_http_infrastructure::{
     classify_response, execute_paced, quota_fields, slow_down_of_transport, AttemptError, Backoff,
@@ -62,6 +63,9 @@ const GATEWAY_QUOTA_NAME: &str = "LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERR
 const GATEWAY_PER_SECOND_CODE: &str = "23";
 const GATEWAY_PER_SECOND_NAME: &str = "LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR";
 const GATEWAY_TIMEOUT_CODE: &str = "05";
+/// Its answers to one it does not serve, from the same table: 20 no access to the API, 21 the key is stopped, 29 an address
+/// it blocks, 30 a key not registered, 31 expired, 32 an address not registered, 33 an unsigned call.
+const GATEWAY_REFUSALS: [&str; 7] = ["20", "21", "29", "30", "31", "32", "33"];
 
 /// The gateway's code for an answer, read from its envelope only, never from the data: the
 /// `resultCode` of a JSON answer (`header`, `result` or a `response` wrapper), or for the gateway's
@@ -127,6 +131,14 @@ pub fn gateway_throttle(status: u16, body: &str) -> Option<SlowDown> {
 pub fn read_answer(codes: &ResultCodes, status: u16, body: &str) -> anyhow::Result<Answer> {
     if is_quota_answer(status, body) {
         return Ok(Answer::QuotaRefused);
+    }
+    let refusal = result_code(body).filter(|code| GATEWAY_REFUSALS.contains(&code.as_str()));
+    if refusal.is_some() || matches!(status, 401 | 403 | 407) {
+        return Err(CollectionError::ProviderAcquisitionBlocked(format!(
+            "the provider refuses the key: HTTP {status}, code {}",
+            refusal.as_deref().unwrap_or("none")
+        ))
+        .into());
     }
     if !(200..300).contains(&status) {
         // The gateway's refusal names itself (SERVICE_KEY_IS_NOT_REGISTERED_ERROR, say); it never

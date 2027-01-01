@@ -8,7 +8,7 @@ use super::*;
 use crate::{
     bronze::Bronze,
     content_spool::SpoolDir,
-    mode::releases::{receive, Spool},
+    mode::releases::{listed, receive, Spool},
     recording_ledger::RecordingLedger,
     seen::Seen,
     sources,
@@ -84,13 +84,13 @@ async fn a_file_lands_under_its_number_and_is_known_by_it() -> anyhow::Result<()
         at,
     );
     let from = Site::of(&spec)?;
-    let files = from.list(titles).await?;
+    let files = listed(&from, titles).await?;
     assert_eq!(
         files.iter().map(Listed::release).collect::<Vec<_>>(),
         ["OPN9001", "OPN9002"]
     );
     assert_eq!(
-        from.list(&spec.datasets["building_permit_basis_outline"])
+        listed(&from, &spec.datasets["building_permit_basis_outline"])
             .await?
             .len(),
         1
@@ -170,7 +170,7 @@ async fn a_file_bronze_already_holds_is_recorded_from_there() -> anyhow::Result<
         at,
     );
     let from = Site::of(&spec)?;
-    let files = from.list(titles).await?;
+    let files = listed(&from, titles).await?;
     let failed = receive(&files, &from, &spool, &mut out).await?;
 
     let [(release, why)] = failed.as_slice() else {
@@ -202,9 +202,9 @@ async fn a_task_nobody_takes_and_a_dataset_without_a_file_stop_the_list() -> any
             .map(|error| error.to_string())
             .unwrap_or_default()
     };
-    let gone = why(from.list(&spec.datasets["building_register_master"]).await);
+    let gone = why(listed(&from, &spec.datasets["building_register_master"]).await);
     assert!(
-        gone.contains("no file of building_register_master"),
+        gone.contains("building_register_master: the provider answers nothing"),
         "{gone}"
     );
 
@@ -214,7 +214,7 @@ async fn a_task_nobody_takes_and_a_dataset_without_a_file_stop_the_list() -> any
     ])
     .await?;
     let from = Site::of(&spec)?;
-    let new = why(from.list(&spec.datasets["building_register_main"]).await);
+    let new = why(listed(&from, &spec.datasets["building_register_main"]).await);
     assert!(new.contains("99-9901"), "{new}");
     Ok(())
 }

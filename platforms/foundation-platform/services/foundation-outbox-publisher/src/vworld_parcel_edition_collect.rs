@@ -13,7 +13,7 @@
 //!    create-only object under `accepted_editions.prefix`, which every reader lays after the
 //!    contract's editions.
 //!
-//! A provider that refuses the account ends the run as one that waits for the owner.
+//! A provider that refuses the account, or lists nothing, fails the run.
 
 use std::path::{Path, PathBuf};
 
@@ -24,7 +24,7 @@ use collect::{
     bronze::{objects_of, Object},
     bronze_object_members::{self, ObjectRanges},
     lane::release_files,
-    mode::releases::{Catalogue, Listed},
+    mode::releases::{listed, Catalogue, Listed},
     run::as_one,
     seen::Seen,
     sources,
@@ -238,7 +238,7 @@ impl Engine {
 impl Provider for Engine {
     async fn list(&self) -> anyhow::Result<Vec<Listed>> {
         let dataset = self.dataset()?;
-        self.from.list(dataset).await
+        listed(self.from.as_ref(), dataset).await
     }
 
     async fn collect(&self, files: &[&Listed]) -> anyhow::Result<Vec<Object>> {

@@ -2,6 +2,7 @@ use std::io::Read as _;
 
 use flate2::read::MultiGzDecoder;
 use foundation_outbox::{FileObjectStorage, ObjectStorageService as _};
+use foundation_publisher_core::provider_outcome::is_blocked;
 use wiremock::{
     matchers::{method, path, query_param},
     Mock, MockServer, ResponseTemplate,
@@ -115,6 +116,9 @@ impl Rig {
 fn day(day: u32) -> anyhow::Result<DateTime<Utc>> {
     Ok(DateTime::parse_from_rfc3339(&format!("2099-01-{day:02}T03:00:00Z"))?.to_utc())
 }
+
+/// What a site answers to one that is not signed in.
+const LOGIN: &str = "\r\n<!DOCTYPE html><html><body><input type=\"password\"></body></html>";
 
 /// A provider in memory: its pages, and the ids of the posts that do not come.
 #[derive(Default)]
@@ -336,19 +340,19 @@ async fn a_page_in_place_of_a_file_is_not_kept_and_its_post_is_asked_again() -> 
         .mount(&rig.site)
         .await;
     let file = |name: &str| json!({"real_file_name": name, "file_path": "/up/1", "use_yn": "Y"});
-    let post = json!({"result": {"saveFiles": [file("f-login"), file("f-table")]}});
+    let post = json!({"result": {"saveFiles": [file("f-error"), file("f-table")]}});
     let answer = ResponseTemplate::new(200).set_body_json(&post);
     rig.serve("/il/danref/det.do/99001", answer).await;
-    let login = "\r\n<!DOCTYPE html><html><body><input type=\"password\"></body></html>";
-    let login = ResponseTemplate::new(200).set_body_string(login);
+    let error = "\r\n<!DOCTYPE html><html><body>잠시 뒤 다시 이용해 주세요</body></html>";
+    let error = ResponseTemplate::new(200).set_body_string(error);
     // A table of a spreadsheet program is a page by its bytes and a file by what the provider says of it.
     let table = ResponseTemplate::new(200)
         .insert_header("content-disposition", "attachment; filename=\"a.xls\"")
         .set_body_string("<html><table><tr><td>99</td></tr></table></html>");
     let whole = ResponseTemplate::new(200).set_body_bytes(b"%PDF-1.7 synthetic".to_vec());
     for (name, answer, times) in [
-        ("f-login", login, 1),
-        ("f-login", whole, 1),
+        ("f-error", error, 1),
+        ("f-error", whole, 1),
         ("f-table", table, 2),
     ] {
         Mock::given(method("GET"))
@@ -465,6 +469,63 @@ async fn a_site_that_refuses_the_collector_is_asked_nothing_more() -> anyhow::Re
     Ok(())
 }
 
+/// A board keeps its posts, so a list without one is the site not answering us: it is no "nothing new", and no post is told.
+#[tokio::test]
+async fn a_list_that_is_empty_or_asks_to_sign_in_fails_the_run_and_lands_nothing(
+) -> anyhow::Result<()> {
+    let (sales, notices) = (
+        "industrial_land_sale_notice_detail",
+        "industrial_complex_notice_detail",
+    );
+    let kicox = r#"<table class="board"><tbody></tbody></table>"#;
+    let factoryon = r#"<table class="cellType_b"><tbody></tbody></table>"#;
+    let ilis = r#"{"code": 200, "result": {"cnt": 0, "dataList": []}}"#;
+    for (source, slug, empty) in [
+        ("kicox", sales, kicox),
+        ("factoryon", sales, factoryon),
+        ("ilis", sales, ilis),
+        ("ilis", notices, ilis),
+    ] {
+        for (answer, refuses) in [(LOGIN, true), (empty, false)] {
+            let mut rig = Rig::new(source, slug).await?;
+            Mock::given(path(&rig.spec.datasets[slug].posts()?.list))
+                .respond_with(ResponseTemplate::new(200).set_body_string(answer))
+                .expect(1)
+                .mount(&rig.site)
+                .await;
+            let (walked, lines) = rig.run("2099-01-01T03:00:00Z").await?;
+            let error = walked.err().context("it is no list")?;
+            assert!(is_stop(&error), "{source}: {error:#}");
+            assert_eq!(is_blocked(&error), refuses, "{source}: {error:#}");
+            assert!(lines.is_empty() && rig.keys.is_empty(), "{source} {slug}");
+        }
+    }
+    Ok(())
+}
+
+/// A post that answers a login page is not read, nor what follows it.
+#[tokio::test]
+async fn a_post_that_asks_to_sign_in_ends_the_run_and_what_was_read_lands() -> anyhow::Result<()> {
+    let mut rig = Rig::new("kicox", "industrial_land_sale_notice_detail").await?;
+    let list = include_str!("../../sources/kicox/list.html");
+    let post = include_str!("../../sources/kicox/post.html");
+    let page = |text: &str| ResponseTemplate::new(200).set_body_string(text);
+    rig.serve("/boardList/1003", page(list)).await;
+    for (id, answer) in [("99902", page(post)), ("99901", page(LOGIN))] {
+        Mock::given(path("/boardDetail/1003"))
+            .and(query_param("bbsSeq", id))
+            .respond_with(answer)
+            .expect(1)
+            .mount(&rig.site)
+            .await;
+    }
+    let (walked, lines) = rig.run("2099-01-01T03:00:00Z").await?;
+    let error = walked.err().context("the site refused")?;
+    assert!(is_blocked(&error), "{error:#}");
+    assert_eq!(ids(&lines), ["99902"]);
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_post_or_a_file_refused_to_the_collector_is_the_last_thing_any_site_is_asked(
 ) -> anyhow::Result<()> {
@@ -472,7 +533,13 @@ async fn a_post_or_a_file_refused_to_the_collector_is_the_last_thing_any_site_is
     let post = json!({"result": {"saveFiles": [of_file]}});
     let post = ResponseTemplate::new(200).set_body_json(&post);
     let no = ResponseTemplate::new(403);
-    for (post, file, files_asked) in [(no.clone(), no.clone(), 0), (post, no, 1)] {
+    let login = ResponseTemplate::new(200).set_body_string(LOGIN);
+    for (post, file, files_asked) in [
+        (no.clone(), no.clone(), 0),
+        (login.clone(), no.clone(), 0),
+        (post.clone(), no, 1),
+        (post, login, 1),
+    ] {
         let mut rig = Rig::new("ilis", "industrial_complex_notice_detail").await?;
         let list = json!({"result": {"dataList": [{"ref_seq": 99_002}, {"ref_seq": 99_001}]}});
         let list = ResponseTemplate::new(200).set_body_json(&list);
@@ -489,7 +556,7 @@ async fn a_post_or_a_file_refused_to_the_collector_is_the_last_thing_any_site_is
         asked("GET", "/cmm/file/download", file, files_asked).await;
         let (walked, _) = rig.run("2099-01-01T03:00:00Z").await?;
         let error = walked.err().context("the site refused")?;
-        assert!(is_stop(&error), "{error:#}");
+        assert!(is_blocked(&error), "{error:#}");
     }
     Ok(())
 }

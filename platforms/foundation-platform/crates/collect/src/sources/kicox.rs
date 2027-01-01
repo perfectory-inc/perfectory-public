@@ -41,7 +41,7 @@ impl Board for Kicox {
         let request = http.get(&self.0.list).query(&[MENU]);
         let request = request.query(&[("pageIndex", number)]);
         let html = http.text("the list", request).await?.body;
-        page(&html, number, self.0.page_rows)
+        http.read_of("the list", &html, page(&html, number, self.0.page_rows))
     }
 
     async fn post(&self, listed: &Listed, http: &Http) -> anyhow::Result<Post> {
@@ -52,7 +52,7 @@ impl Board for Kicox {
             Ok(answer) => answer.body,
             Err(status) => return Ok(Post::Gone(status.as_u16())),
         };
-        let files = files(&html, http)?;
+        let files = http.read_of("a post", &html, files(&html, http))?;
         Ok(Post::Found {
             body: json!({ "html": html }),
             files,

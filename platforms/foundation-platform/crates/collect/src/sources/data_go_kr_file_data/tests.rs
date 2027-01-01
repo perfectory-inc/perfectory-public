@@ -537,7 +537,7 @@ async fn a_short_pass_or_a_table_past_its_cap_lands_nothing() -> anyhow::Result<
     for (total, pages, why) in [
         (3, 1, "received 1 rows of the 3"),
         (30_001, 0, "the per-run cap"),
-        (0, 0, "announces no rows"),
+        (0, 0, "answers nothing where it always has something"),
     ] {
         let bench = Bench::new().await?;
         let pages = vec![vec![school("S9999000001")]; pages];

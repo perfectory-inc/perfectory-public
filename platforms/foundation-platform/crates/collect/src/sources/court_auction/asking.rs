@@ -1,6 +1,10 @@
 //! One question to the site until it answers, and the line Bronze keeps of it.
 
-use std::{collections::BTreeMap, time::Duration};
+use std::{
+    collections::BTreeMap,
+    sync::{Mutex, PoisonError},
+    time::Duration,
+};
 
 use anyhow::Context as _;
 use chrono::{DateTime, Utc};
@@ -20,6 +24,8 @@ pub struct Asking<'a> {
     gates: BTreeMap<String, PaceGate>,
     rules: AskRules,
     pub tally: AskTally,
+    /// By a screen's path, the questions put to it and how many of them it answered.
+    screens: Mutex<BTreeMap<String, (usize, usize)>>,
     now: fn() -> DateTime<Utc>,
 }
 
@@ -114,8 +120,28 @@ impl<'a> Asking<'a> {
                 failure_wait: Duration::from_secs(session.failure_wait_seconds),
             },
             tally: AskTally::default(),
+            screens: Mutex::default(),
             now,
         })
+    }
+
+    fn told(&self, path: &str, tell: impl FnOnce(&mut (usize, usize))) {
+        let mut screens = self.screens.lock().unwrap_or_else(PoisonError::into_inner);
+        tell(screens.entry(path.to_owned()).or_default());
+    }
+
+    /// An answer of the screen at `path` holds nothing, so it is none.
+    pub fn said_nothing(&self, path: &str) {
+        self.told(path, |(_, answered)| *answered = answered.saturating_sub(1));
+    }
+
+    /// The paths of the screens that answered none of their questions, and how many those were.
+    #[must_use]
+    pub fn unanswered(&self) -> Vec<(String, usize)> {
+        let screens = self.screens.lock().unwrap_or_else(PoisonError::into_inner);
+        let none = screens.iter().filter(|(_, (_, answered))| *answered == 0);
+        none.map(|(path, (asked, _))| (path.clone(), *asked))
+            .collect()
     }
 
     /// Whether `status` is one the site blocks with.
@@ -182,6 +208,10 @@ impl<'a> Asking<'a> {
             until,
         )
         .await;
+        self.told(question.path, |(put, answered)| {
+            *put += 1;
+            *answered += usize::from(matches!(asked, Asked::Data { .. }));
+        });
         let (status, read) = match asked {
             Asked::Unfinished => return Ok(None),
             Asked::Data { data, reply } => (Some(reply.status), Ok((data, reply.body))),

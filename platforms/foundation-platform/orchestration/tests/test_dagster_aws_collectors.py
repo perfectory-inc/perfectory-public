@@ -920,7 +920,7 @@ class TheConditionStartsIt(unittest.TestCase):
         # New tables start at once; then only what the run did not reach; then nothing; a waiting or failed run: nothing.
         self.assertEqual(asked, [set(keys), set(rest), set(), set()])
 
-    def test_what_a_failed_collection_landed_starts_the_load_at_the_next_that_ends_well(self):
+    def test_what_a_failed_collection_landed_starts_the_load_at_once_or_at_the_next_that_ends_well(self):
         module, collect_lane = load()
         job, key = "pension_workplace_collect", dagster.AssetKey(["iceberg", "silver", "x_table"])
         collection = next(each for each in module.defs.assets if getattr(each, "op", None) and each.op.name == job)
@@ -936,6 +936,9 @@ class TheConditionStartsIt(unittest.TestCase):
             def collect(*args, **kwargs):
                 if outcome == "failed":
                     raise collect_lane.RunFailed("one of two files failed", collect_lane.Report(outcome=None, summary=None))
+                if outcome == collect_lane.STOPPED:
+                    raise collect_lane.RunFailed("the provider refused the second of two files", collect_lane.Report(
+                        outcome=outcome, summary={"last_landed_at": landed_at, "blocked": True}))
                 return {"outcome": outcome, "state_read": None, "state_written": None, "seconds": 1.0,
                         "report": collect_lane.Report(outcome=outcome, summary={"last_landed_at": landed_at})}
 
@@ -961,6 +964,13 @@ class TheConditionStartsIt(unittest.TestCase):
         self.assertEqual(asked(), 0, "a failed run gives no version")
         self.assertTrue(collects("unchanged", second), "the next lands nothing: Bronze holds what the failed one landed")
         self.assertEqual([asked(), asked()], [1, 0])
+        third = "2099-01-03T00:00:00.000000Z"
+        self.assertFalse(collects(collect_lane.STOPPED, third))
+        self.assertEqual([asked(), asked()], [1, 0], "a provider that refuses day after day must not hold back what it gave")
+        self.assertFalse(collects(collect_lane.STOPPED, third))
+        self.assertEqual(asked(), 0, "nothing landed since")
+        self.assertFalse(collects(collect_lane.STOPPED))
+        self.assertEqual(asked(), 0, "it never landed anything")
 
     def test_a_code_change_while_a_run_of_the_old_code_is_in_progress_starts_the_load_once_that_run_ends(self):
         # W129, 2026-12-10 (coordinator, W134): the ownership load's run of 15:35-15:56Z was in progress when its code

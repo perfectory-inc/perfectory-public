@@ -8,7 +8,7 @@ use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_outbox::ObjectStorageService;
 use foundation_publisher_core::{
     ledger_pool, pipes,
-    provider_outcome::{self, Stopped},
+    provider_outcome::{self, Landed, Stopped},
     public_data_control_support::bronze_force_refetch_enabled,
 };
 use foundation_shared_kernel::settings;
@@ -27,7 +27,7 @@ use crate::{
     media_store::MediaStore,
     mode::{
         posts::{self, walk},
-        releases::{distinct, newest_first, receive, Catalogue, Spool},
+        releases::{distinct, listed, newest_first, receive, Catalogue, Spool},
         windows,
     },
     seen::{Rule, Seen},
@@ -254,9 +254,9 @@ impl Held {
         self.last = self.last.max(out.last_landed_at());
     }
 
-    /// The report the lane's data version is read from (`foundation_dagster/lanes.py`): what landed in a run that then
-    /// failed is new to the loads at the next run that ends well, whether or not that one lands anything. To the
-    /// microsecond, as the ledger keeps it.
+    /// The report the lane's data version is read from (`foundation_dagster/lanes.py`), of a run that a rule ended too. What
+    /// landed in one that failed otherwise is new to the loads at the next run that says it, whether or not that one lands
+    /// anything. To the microsecond, as the ledger keeps it.
     fn summary(&self) -> Option<serde_json::Value> {
         self.last
             .map(|at| json!({"last_landed_at": at.to_rfc3339_opts(SecondsFormat::Micros, true)}))
@@ -265,7 +265,10 @@ impl Held {
 
 /// Ends the run: with what Bronze holds after it, or as failed.
 fn end(held: &Held, failed: Failed) -> anyhow::Result<()> {
-    let left = ended(failed)?;
+    let left = ended(failed).map_err(|error| match held.summary() {
+        Some(landed) => error.context(Landed(landed)),
+        None => error,
+    })?;
     let word = if held.landed == 0 {
         "unchanged"
     } else {
@@ -330,6 +333,11 @@ pub fn as_one(mut failed: Failed) -> Option<anyhow::Error> {
         .position(|(_, error)| {
             !provider_outcome::is_unavailable(error) && !provider_outcome::is_stop(error)
         })
+        // A refusal needs a person's look, so it speaks for the other stops.
+        .or_else(|| {
+            let mut errors = failed.iter();
+            errors.position(|(_, error)| provider_outcome::is_blocked(error))
+        })
         .unwrap_or(0);
     Some(failed.swap_remove(ours).1.context(names))
 }
@@ -340,7 +348,7 @@ async fn every_release(
     dataset: &Dataset,
     out: &mut Bronze<'_>,
 ) -> anyhow::Result<Failed> {
-    let mut files = from.list(dataset).await?;
+    let mut files = listed(from, dataset).await?;
     distinct(&files)?;
     // The provider may change a file's bytes under the same number and day; a person then asks for all of them again.
     let again = bronze_force_refetch_enabled()?;

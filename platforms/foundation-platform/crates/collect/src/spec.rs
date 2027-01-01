@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, NaiveDate, Utc};
 use collection_domain::{source_slug, SourceAuthKind, SourceCatalogEntry, SourcePayloadFormat};
+use foundation_publisher_core::provider_outcome::Unanswered;
 use foundation_shared_kernel::ids::SourceCatalogId;
 use serde::Deserialize;
 use serde_json::Value as JsonValue;
@@ -34,6 +35,8 @@ pub struct Spec {
     pub media: Option<MediaRules>,
     /// How the site is asked, for one asked as its own screens ask it.
     pub site: Option<Site>,
+    /// [`Dataset::may_be_empty`] of every dataset that does not say its own.
+    pub may_be_empty: Option<Extent>,
     pub datasets: BTreeMap<String, Dataset>,
 }
 
@@ -87,6 +90,8 @@ pub struct WindowRules {
     pub first_day: NaiveDate,
     /// How many days one ask may name.
     pub days: u64,
+    /// The codes that say the key, or the code asked, is not ours.
+    pub refused_by: Vec<String>,
 }
 
 /// How often a month is asked again while it is young enough.
@@ -108,7 +113,20 @@ pub struct Dataset {
     pub institution_ko: String,
     /// How often the provider publishes it, when nothing else says so.
     pub published: Option<String>,
+    /// How much of one reading may hold nothing and still be an answer; absent, none of it: an empty answer is then the
+    /// provider not answering us, and nothing is told by it.
+    pub may_be_empty: Option<Extent>,
     pub mode: Mode,
+}
+
+/// How much of one reading of a dataset.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
+#[serde(rename_all = "snake_case")]
+pub enum Extent {
+    /// One of the parts it is asked in: a 시군구 of a month, a division of a list.
+    Part,
+    /// All of it.
+    Whole,
 }
 
 /// The shape a dataset is received in.
@@ -337,6 +355,7 @@ impl Spec {
         let mut files = BTreeSet::new();
         for (slug, dataset) in &mut spec.datasets {
             dataset.slug.clone_from(slug);
+            dataset.may_be_empty = dataset.may_be_empty.or(spec.may_be_empty);
             if let Mode::Windows(asked) = &dataset.mode {
                 let file = (asked.code.clone(), asked.change.clone());
                 ensure!(files.insert(file), "{slug} is the file of another dataset");
@@ -450,6 +469,19 @@ impl Spec {
 }
 
 impl Dataset {
+    /// Refuses a reading's `extent` of no `rows`, unless it may be empty.
+    ///
+    /// # Errors
+    /// It holds none, and may not.
+    pub fn check_rows(&self, extent: Extent, rows: u64) -> anyhow::Result<()> {
+        if rows > 0 || self.may_be_empty >= Some(extent) {
+            return Ok(());
+        }
+        let slug = &self.slug;
+        let why = format!("{slug}: the provider answers nothing where it always has something");
+        Err(Unanswered(why).into())
+    }
+
     /// The dataset in a Bronze key: `<slug>` in the key's alphabet, or the name of its one file.
     #[must_use]
     pub fn leaf(&self) -> String {

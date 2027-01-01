@@ -1095,6 +1095,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             again = collect_lane.met_again(error.report)
             spent = load and not stopped and (again or count > collect_lane.step_retry(platform)["max_retries"])
             retried = collect_lane.retried_in_run(load, error.report)
+            # What a collector that a rule ended had landed starts the loads all the same (crates/collect run.rs).
+            landed = (error.report.summary or {}).get("last_landed_at") if stopped and not load else None
             if stopped:
                 # A rule ended the run (contract collect.step_retry_reason): a retry would only meet it again.
                 context.log.info(f"{job_id}: stopped by a rule; this step is not retried")
@@ -1113,7 +1115,10 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                 AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.ERROR,
                                  metadata={"failed": str(error)}),
                 *not_checked({"not run": str(error)}), *reached(None, {"failed": str(error)}),
-                *unstopped(not (stopped or spent), {"failed": str(error), FAILED_RUNS: count}, seen, spent)],
+                *unstopped(not (stopped or spent), {"failed": str(error), FAILED_RUNS: count}, seen, spent),
+                *(MaterializeResult(asset_key=each, data_version=DataVersion(landed),
+                                    metadata={"outcome": collect_lane.STOPPED, "failed": str(error)})
+                  for each in keys if landed)],
                 collect_lane.memory_facts(platform, lane, error.report, context.log.warning, job_id),
                 decided=True))
             # Dagster's RetryPolicy passes over a Failure that allows no retry (1.13.27 plan/utils.py).
