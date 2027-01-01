@@ -19,7 +19,6 @@ only by one EventBridge rule, after ALARM.
 """
 
 import json
-import re
 import unittest
 
 import aws_stack
@@ -198,52 +197,12 @@ class EveryAlarmTakesOneWayToTheChannel(unittest.TestCase):
             for address, value in alarms:
                 self.assertEqual({"alarm_actions", "ok_actions", "insufficient_data_actions"} & set(value), set(), address)
 
-    def test_the_rule_tells_every_alarm_of_the_account_and_its_ok_after_it(self):
-        pattern = body("aws_cloudwatch_event_rule.alarm_state")["event_pattern"]
-        for word in ('"aws.cloudwatch"', '"CloudWatch Alarm State Change"', '"$or"', '["ALARM"]', '["OK"]', '"anything-but"'):
-            self.assertIn(word, pattern)
-        # Into ALARM from any state, INSUFFICIENT_DATA too; into OK from ALARM alone. No name or prefix of a stack.
-        self.assertEqual(pattern.count("previousState"), 1)
-        self.assertNotIn("INSUFFICIENT_DATA", pattern)
-        self.assertEqual(references(pattern), [], "it names no alarm: a new one is told from the day it is made")
-        # An alarm of us-east-1 (CloudFront's) reaches this rule through the bus, whole and under no rule of its own.
-        relay, target = body("aws_cloudwatch_event_rule.alarm_state_global"), body("aws_cloudwatch_event_target.alarm_state_global")
-        self.assertEqual((relay["region"], target["region"], references(relay["event_pattern"])), ("us-east-1", "us-east-1", []))
-        self.assertNotIn("alarmName", relay["event_pattern"])
-        self.assertEqual(target["arn"], "arn:aws:events:${local.contract.region}:${local.contract.account.id}:event-bus/default")
-        # Left out by name: Application Auto Scaling's own, and going into ALARM the near-limit ones (told by service).
-        self.assertEqual(sorted(set(re.findall(r'"([^"]*\*[^"]*)"', pattern))), ["*-near-limit", "TargetTracking-*"])
+
+    def test_the_rule_leaves_out_by_name_what_is_told_by_service(self):
+        # What the rule says is infra/aws-base/tests'; the name it leaves out is this stack's.
         for address, value in aws_stack.blocks():
             if address.startswith("aws_cloudwatch_metric_alarm."):
                 self.assertEqual(value["alarm_name"].endswith("-near-limit"), address.endswith(".near_limit"), address)
-
-    def test_the_target_publishes_a_custom_notification_through_its_own_role(self):
-        target = body("aws_cloudwatch_event_target.alarm_state")
-        self.assertEqual(target["arn"], "${aws_sns_topic.alarms.arn}")
-        self.assertEqual(target["role_arn"], "${aws_iam_role.alarm_ok.arn}")
-        transformer = target["input_transformer"][0] if isinstance(target["input_transformer"], list) else target["input_transformer"]
-        template, paths = transformer["input_template"], transformer["input_paths"]
-        self.assertEqual(set(paths), {"alarm", "was", "state", "time"}, "metadata only on this topic")
-        for name in paths:
-            self.assertIn(f"<{name}>", template, "a placeholder EventBridge substitutes, not an escaped one")
-            template = template.replace(f"<{name}>", name)
-        notification = json.loads(template)
-        self.assertEqual((notification["version"], notification["source"]), ("1.0", "custom"))
-        self.assertEqual(notification["content"]["title"], "state: alarm")
-        publish = aws_stack.statements("data.aws_iam_policy_document.alarm_ok")
-        self.assertEqual([statement["actions"] for statement in publish.values()], [["sns:Publish"]])
-        # The topic's policy is AWS's default owner statement, kept, and the contract's AWS services on this account's
-        # behalf only (alarms.service_publishers: the front door's budget, W123; Cost Anomaly Detection).
-        self.assertEqual(body("aws_sns_topic_policy.alarms")["policy"], "${data.aws_iam_policy_document.alarms_topic.json}")
-        owner, services = body("data.aws_iam_policy_document.alarms_topic")["statement"]
-        self.assertEqual(owner["condition"], [{"test": "StringEquals", "variable": "AWS:SourceOwner",
-                                               "values": ["${local.contract.account.id}"]}])
-        self.assertEqual((services["actions"], services["principals"]),
-                         (["sns:Publish"], [{"type": "Service", "identifiers": "${local.contract.alarms.service_publishers}"}]))
-        self.assertEqual(services["condition"], [{"test": "StringEquals", "variable": "aws:SourceAccount",
-                                                  "values": ["${local.contract.account.id}"]}])
-        self.assertEqual(json.loads((aws_stack.PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
-                         ["alarms"]["service_publishers"], ["budgets.amazonaws.com", "costalerts.amazonaws.com"])
 
 
 class EveryAlwaysOnServiceIsNamedNearItsLimit(unittest.TestCase):

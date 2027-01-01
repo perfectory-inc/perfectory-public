@@ -70,19 +70,6 @@ class TheNatInstance(unittest.TestCase):
         self.assertNotIn("route", body("aws_route_table.private", BASE))
         self.assertEqual(aws_stack.stack(BASE)["output"]["nat_public_ip"]["value"], "${aws_eip.nat.public_ip}")
 
-    def test_a_saturated_way_out_alarms_at_a_share_of_its_type_s_own_baseline(self) -> None:
-        # coordinator 2026-12-08: the first size sat at its baseline for an hour before a load failed, unseen.
-        alarm = body("aws_cloudwatch_metric_alarm.nat_saturated", BASE)
-        self.assertEqual((alarm["namespace"], alarm["metric_name"], alarm["statistic"], alarm["period"]),
-                         ("AWS/EC2", "NetworkOut", "Sum", 300))
-        # By the group: the module's group is named by the module (ha_mode), so a replaced instance keeps the alarm.
-        self.assertEqual(alarm["dimensions"], {"AutoScalingGroupName": "${module.nat.name}"})
-        self.assertEqual(alarm["threshold"], "${local.nat_baseline_bytes_per_period * local.nat_saturated.percent / 100}")
-        self.assertEqual(body("data.aws_ec2_instance_type.nat", BASE)["instance_type"], "${local.egress.nat.instance_type}")
-        saturated = aws_stack.contract()["alarms"]["nat_saturated"]
-        self.assertEqual(saturated["window_minutes"] % 5, 0, "whole 5-minute periods")
-        self.assertTrue(0 < saturated["percent"] < 100)
-
 
 class TheWayOutOverIpv6(unittest.TestCase):
     """infra/aws-base ipv6.tf: what has an IPv6 address is reached past the NAT, and nothing comes in."""
@@ -197,7 +184,6 @@ class NoTaskHoldsAPublicAddress(unittest.TestCase):
         for name in ("catalog", "authz"):
             [network] = lakekeeper["resource"]["aws_ecs_service"][name]["network_configuration"]
             self.assertEqual(network["subnets"], "${local.service_subnets}", name)
-
 
     def test_every_task_that_is_no_service_goes_out_in_the_nat_s_zone(self) -> None:
         # W136 (2026-12-17): the checks and the rollout's one-off tasks sat in every private subnet, so half of them read

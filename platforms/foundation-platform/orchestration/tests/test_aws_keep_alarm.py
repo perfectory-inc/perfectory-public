@@ -1,5 +1,5 @@
-"""What cannot be taken back is told (infra/aws keep-alarm.tf), and the two databases carry the tag the fixed layer holds
-them by (infra/aws-ci-root keep.tf)."""
+"""What cannot be taken back is told (infra/aws keep-alarm.tf), and the catalog's database carries the tag the fixed layer
+holds it by (infra/aws-ci-root keep.tf); the platform's is infra/aws-base/tests'."""
 
 from __future__ import annotations
 
@@ -8,9 +8,8 @@ import re
 import unittest
 
 import aws_stack
-from aws_stack import body, statements
+from aws_stack import body
 
-CI_STACK = aws_stack.STACK.parent / "aws-ci"
 LAKEKEEPER = aws_stack.STACK.parent / "aws-lakekeeper"
 
 
@@ -48,16 +47,11 @@ class WhatCannotBeTakenBackIsTold(unittest.TestCase):
         rule, target = body("aws_cloudwatch_event_rule.root_sign_in"), body("aws_cloudwatch_event_target.root_sign_in")
         self.assertEqual((rule["for_each"], rule["region"], target["region"]), ("${local.root_sign_in_regions}", "${each.key}", "${each.key}"))
         self.assertEqual(target["arn"], "arn:aws:events:${local.contract.region}:${local.contract.account.id}:event-bus/default")
-        [allowed] = [statement for sid, statement in statements("data.aws_iam_policy_document.apply_serving", CI_STACK).items() if sid == "RelayTheRootSignIn"] or [None]
-        self.assertIsNotNone(allowed, "the apply role may make the rules")
-        for region in regions:
-            self.assertIn(region, json.dumps(allowed["resources"]))
 
-    def test_both_databases_carry_the_keep_tag_and_so_do_their_snapshots(self) -> None:
-        for address, stack, contract in (("aws_db_instance.platform", aws_stack.BASE, "local.contract"), ("aws_db_instance.catalog", LAKEKEEPER, "local.platform")):
-            instance = body(address, stack)
-            self.assertIn(f"{contract}.ci.root.keep_tag", json.dumps(instance["tags"]), address)
-            self.assertIs(instance["copy_tags_to_snapshot"], True, address)
+    def test_the_catalog_s_database_carries_the_keep_tag_and_so_do_its_snapshots(self) -> None:
+        instance = body("aws_db_instance.catalog", LAKEKEEPER)
+        self.assertIn("local.platform.ci.root.keep_tag", json.dumps(instance["tags"]))
+        self.assertIs(instance["copy_tags_to_snapshot"], True)
 
 
 if __name__ == "__main__":

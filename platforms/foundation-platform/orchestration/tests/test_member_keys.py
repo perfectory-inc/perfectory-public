@@ -51,8 +51,8 @@ class TheKeys(unittest.TestCase):
 
 
 class ThePapers(unittest.TestCase):
-    """A page painted over or deleted is nowhere: no version of it, in the bucket's setting or in what the CI role may
-    set, and no upload left as it was past its day. What a PDF without its own Korean font is drawn with is in the image."""
+    """A page painted over or deleted is nowhere: no version of it, in the bucket's setting (or in what the CI role may
+    set: infra/aws-ci/tests), and no upload left as it was past its day. What a PDF without its own Korean font is drawn with is in the image."""
 
     def test_the_bucket_keeps_no_version_and_no_upload_past_its_day(self):
         papers = text(AWS / "member-papers.tf")
@@ -60,10 +60,6 @@ class ThePapers(unittest.TestCase):
         self.assertIn('prefix = "${local.papers.prefix}arriving/"', papers)
         self.assertIn("days = local.papers.arriving_days", papers)
         self.assertEqual(CONTRACT["member_api"]["papers"]["arriving_days"], 1)
-        allowed = re.findall(r"statement \{[^{}]*?resources = \[[^\]]*local\.member_papers_bucket[^\]]*\]",
-                             text(PLATFORM / "infra" / "aws-ci" / "apply.tf"))
-        self.assertEqual(len(allowed), 1)
-        self.assertNotIn("Versioning", allowed[0])
 
     def test_the_member_task_alone_reads_a_page(self):
         """S3 opens a page to whoever may read the object and open the key it is kept under."""

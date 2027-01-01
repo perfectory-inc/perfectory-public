@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import unittest
 
-from aws_stack import body, statements
+from aws_stack import body
 from test_aws_ci_identity import CI_STACK, ROOT_STACK
 
 
@@ -23,16 +23,6 @@ class TheAiNode(unittest.TestCase):
         for source in sorted(CI_STACK.parent.glob("*/*.tf")):
             if source.parent != ROOT_STACK:
                 self.assertNotRegex(source.read_text(encoding="utf-8"), "aws_ssm_parameters_by_path|ssm:GetParametersByPath", str(source))
-
-    def test_the_apply_role_only_registers_the_node_and_associates_its_document(self) -> None:
-        node = statements("data.aws_iam_policy_document.apply_node", CI_STACK)
-        self.assertEqual(set(node), {"AssociateOnlyTheAiNodesDocument", "RegisterTheAiNode", "HandTheNodeRoleToSystemsManager",
-                                     "TagTheAiNodesActivationAndAssociation", "UntagTheAiNodesAssociation"})
-        tag = node["TagTheAiNodesActivationAndAssociation"]
-        self.assertEqual((tag["actions"], tag["condition"][0]["variable"]), (["ssm:AddTagsToResource"], "aws:RequestTag/project"))
-        self.assertEqual(node["AssociateOnlyTheAiNodesDocument"]["resources"][0], "${local.ai_node_document}")
-        self.assertEqual(node["HandTheNodeRoleToSystemsManager"]["condition"],
-                         [{"test": "StringEquals", "variable": "iam:PassedToService", "values": ["ssm.amazonaws.com"]}])
 
 
 if __name__ == "__main__":

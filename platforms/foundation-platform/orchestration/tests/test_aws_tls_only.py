@@ -1,5 +1,5 @@
 """No bucket of the platform is left without the policy that refuses a request without TLS. What those policies say is the
-fixed layer's own test's (infra/aws-ci-root/tests, tls-only.tf); the state bucket's is infra/aws-base's.
+fixed layer's own test's (infra/aws-ci-root/tests, tls-only.tf); the state bucket's is infra/aws-base/tests'.
 And one that keeps old versions says for how long."""
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 import aws_stack
-from aws_stack import BASE, STACK, body, contract, statements
+from aws_stack import BASE, STACK, body, contract
 
 ROOT_STACK = Path(STACK).parent / "aws-ci-root"
 LEDGER = json.loads((Path(STACK).parents[1] / "config" / "privacy-retention.contract.json").read_text(encoding="utf-8"))["ledger"]
@@ -38,12 +38,6 @@ class TlsOnly(unittest.TestCase):
                 for bucket in aws_stack.stack(directory)["resource"].get("aws_s3_bucket", {}).values()}
         listed = re.findall(r"local\.[\w.]+", aws_stack.stack(ROOT_STACK)["locals"]["tls_only_buckets"])
         self.assertEqual(made, {value(name, ROOT_STACK) for name in listed} | OWN_POLICY)
-
-    def test_the_state_bucket_denies_every_call_without_tls(self) -> None:
-        [statement] = [each for each in statements("data.aws_iam_policy_document.state", BASE).values()
-                       if {"test": "Bool", "variable": "aws:SecureTransport", "values": ["false"]} in each.get("condition", [])]
-        self.assertEqual((statement["effect"], statement["actions"], len(statement["resources"])), ("Deny", ["s3:*"], 2))
-        self.assertEqual(statement["principals"], [{"type": "*", "identifiers": ["*"]}])
 
     def test_a_bucket_that_keeps_old_versions_ends_them(self) -> None:
         # Without a deadline a deleted file stays, unseen and paid for.
