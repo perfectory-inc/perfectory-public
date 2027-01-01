@@ -66,14 +66,18 @@ describe("proxy", () => {
     expect(await numbered(made)).toMatch(/^[0-9a-f-]{36}$/);
   });
 
-  it.each(["/invite/K7QM2XRD", "/identity-return?web_transaction_id=a"])(
-    "opens %s to one who is not signed in",
-    async (path) => {
-      const res = await proxy(new NextRequest(`http://localhost:3000${path}`));
-      expect(res.status).toBe(200);
-      expect(res.headers.get("x-middleware-rewrite")).toBeNull();
-    },
-  );
+  it.each([
+    "/invite/K7QM2XRD",
+    "/identity-return?web_transaction_id=a",
+    "/terms?of=a",
+    "/privacy",
+    "/company",
+    "/sources",
+  ])("opens %s to one who is not signed in", async (path) => {
+    const res = await proxy(new NextRequest(`http://localhost:3000${path}`));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-middleware-rewrite")).toBeNull();
+  });
 
   it("rate limits one address", async () => {
     const post = () =>

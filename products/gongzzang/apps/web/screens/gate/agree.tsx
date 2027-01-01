@@ -7,6 +7,13 @@ import { Button, Checkbox, Dialog, Divider, Stack, Text, TextButton } from "@per
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 
+/** 약관 하나의 글. */
+export const TermsBody = ({ of: { body } }: { readonly of: ConsentTerms }): React.ReactElement => (
+  <Text as="p" typography="body-small" color="secondary" lines>
+    {body}
+  </Text>
+);
+
 /** 약관의 전문. 글이 길면 창 안에서 움직여요. */
 export function TermsText({
   of: terms,
@@ -32,9 +39,7 @@ export function TermsText({
           <Text typography="caption" color="tertiary">
             {t("from", { day: formatDay(terms.effective_from) })}
           </Text>
-          <Text as="p" typography="body-small" color="secondary" lines>
-            {terms.body}
-          </Text>
+          <TermsBody of={terms} />
         </Stack>
       )}
     </Dialog>

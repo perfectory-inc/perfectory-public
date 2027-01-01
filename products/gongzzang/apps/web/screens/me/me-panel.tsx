@@ -32,6 +32,7 @@ import { HeldNote } from "../frame/held";
 import { useMembership } from "../frame/member";
 import { ReadPart } from "../frame/read-panel";
 import { Failure } from "../gate/pieces";
+import { LegalLinks } from "../legal/links";
 import { BusinessCards } from "./business-cards";
 import { useIdentityAgain } from "./identity-again";
 import { useAlias } from "./use-alias";
@@ -89,6 +90,11 @@ export function MePanel(): React.ReactElement {
       <PanelSection>
         <Ways />
       </PanelSection>
+      {narrow && (
+        <PanelSection>
+          <LegalLinks />
+        </PanelSection>
+      )}
     </Panel>
   );
 }

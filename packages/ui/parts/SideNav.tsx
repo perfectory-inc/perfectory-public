@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 import { Link } from "react-aria-components/Link";
 import { cls } from "../cls";
 import { Count } from "./Count";
@@ -28,10 +28,12 @@ export type SideNavProps = {
   label: string;
   /** 줄이 없는 묶음은 제목도 없다. */
   groups: { title: string; items: SideNavItem[] }[];
+  /** 메뉴를 굴려도 맨 아래에 남는다: 약관과 회사 정보. */
+  foot?: ReactNode;
 };
 
 /** 화면 왼쪽의 메뉴. 높이는 놓인 자리를 채운다. */
-export function SideNav({ label, groups }: SideNavProps) {
+export function SideNav({ label, groups, foot }: SideNavProps) {
   const id = useId();
   return (
     <nav className="side-nav" aria-label={label}>
@@ -56,6 +58,7 @@ export function SideNav({ label, groups }: SideNavProps) {
         </div>
       </Scroll>
       <LostNote />
+      {foot ? <div className="side-nav__foot">{foot}</div> : null}
     </nav>
   );
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the human-readable Foundation public-data catalog from JSON SSOT files."""
+"""Render what is read by people from the declared sources: the public-data catalog, and the site's list of sources."""
 
 from __future__ import annotations
 
@@ -15,9 +15,12 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 ENDPOINT_CATALOG = ROOT / "platforms/foundation-platform/contracts/public-source-endpoint-catalog.v1.json"
+SOURCES = ROOT / "platforms/foundation-platform/datasets/sources"
 # The task group and task of each building HUB dataset that is received.
-HUB_SOURCE = ROOT / "platforms/foundation-platform/datasets/sources/building-hub/source.yaml"
+HUB_SOURCE = SOURCES / "building-hub/source.yaml"
 OUTPUT = ROOT / "platforms/foundation-platform/docs/catalog/public-data-collection-catalog.md"
+# The site's page of sources reads this and nothing else.
+SITE_SOURCES = ROOT / "products/gongzzang/apps/web/lib/data-sources.json"
 
 
 def load_json(path: Path) -> dict[str, Any]:
@@ -227,21 +230,39 @@ def render(endpoint_doc: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def site_sources() -> str:
+    """Each institution whose data is received, the sites it is received from and what it is called there."""
+    names: dict[str, dict[str, list[str]]] = {}
+    for path in sorted(SOURCES.glob("*/source.yaml")):
+        source = yaml.safe_load(path.read_text(encoding="utf-8"))
+        for dataset in source["datasets"].values():
+            there = names.setdefault(dataset["institution_ko"], {}).setdefault(source["provider"], [])
+            if dataset["name_ko"] not in there:
+                there.append(dataset["name_ko"])
+    listed = [
+        {"institution": institution, "sites": [{"site": site, "datasets": sites[site]} for site in sorted(sites)]}
+        for institution, sites in sorted(names.items())
+    ]
+    return json.dumps(listed, ensure_ascii=False, indent=2) + "\n"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--check", action="store_true", help="fail if the generated file is stale")
+    parser.add_argument("--check", action="store_true", help="fail if a generated file is stale")
     args = parser.parse_args()
 
-    rendered = render(load_json(ENDPOINT_CATALOG))
+    rendered = {OUTPUT: render(load_json(ENDPOINT_CATALOG)), SITE_SOURCES: site_sources()}
     if args.check:
-        if not OUTPUT.exists() or OUTPUT.read_text(encoding="utf-8") != rendered:
-            print(f"stale generated catalog: {OUTPUT}", file=sys.stderr)
-            return 1
-        return 0
+        stale = [path for path, text in rendered.items()
+                 if not path.exists() or path.read_text(encoding="utf-8") != text]
+        for path in stale:
+            print(f"stale generated file: {path}", file=sys.stderr)
+        return 1 if stale else 0
 
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT.write_text(rendered, encoding="utf-8", newline="\n")
-    print(OUTPUT.relative_to(ROOT))
+    for path, text in rendered.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8", newline="\n")
+        print(path.relative_to(ROOT))
     return 0
 
 

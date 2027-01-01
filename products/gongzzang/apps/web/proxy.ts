@@ -27,6 +27,10 @@ const PUBLIC_PATHS = [
   INVITE_PATH_PREFIX,
   // Who joins or has lost their password verifies who they are before they can sign in.
   ROUTES.identityReturn,
+  ROUTES.terms,
+  ROUTES.privacy,
+  ROUTES.company,
+  ROUTES.sources,
   AUTH_PATH_PREFIX,
   // A screen breaks for a guest as well.
   API.faults,
