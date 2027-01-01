@@ -157,6 +157,22 @@ def plant_faults() -> None:
         write_json(root / CONTRACTS, contracts)
         check("(b) new contract owner table", "lakehouse tables")
         shutil.copyfile(ROOT / CONTRACTS, root / CONTRACTS)
+        # Code that names a table no contract declares, once a language; a comment or a test may.
+        gone = "silver.gone_table"
+        for name, code, aside in [
+            ("crates/self-test/src/lib.rs", f'const READS: &str = "{gone}";\n',
+             f'// "{gone}"\n#[cfg(test)]\nmod tests {{\n    const READS: &str = "{gone}";\n}}\n'),
+            ("orchestration/foundation_dagster/self_test.py", f'READS = "{gone}"\n', f'# "{gone}"\n'),
+            ("datasets/self-test/document.sql", f"SELECT * FROM {gone}__current\n", f"-- {gone}\n"),
+            ("datasets/self-test/dataset.yaml", f"reads:\n  rows:\n    table: {gone}\n", f"# table: {gone}\n"),
+        ]:
+            path = root / FOUNDATION / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(aside, encoding="utf-8", newline="")
+            check(f"an aside of {path.name} names a table that is gone")
+            path.write_text(code, encoding="utf-8", newline="")
+            check(f"{path.name} names a table that is gone", f"{name} names {gone}")
+            path.unlink()
         migration = root / FOUNDATION / "migrations/99990101000000_graph_self_test.sql"
         migration.write_text('CREATE\nUNLOGGED TABLE IF NOT EXISTS catalog.new_owner_table (id integer);\n', encoding="utf-8", newline="")
         check("(c) new migration owner table", "serving tables")
