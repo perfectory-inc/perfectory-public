@@ -1,6 +1,6 @@
-//! `read-source-delivery`: when each source last delivered something new, read from the Bronze ledger, and the objects
-//! Bronze holds that the ledger does not name, which no lane reads: a load takes what the ledger lists. What the ledger is
-//! made of lies in Bronze beside them: what it lacks of that is read in first, all of it when the database was lost.
+//! `read-source-delivery`: when each source last delivered something new, read from the Bronze ledger. What the ledger is
+//! made of lies in Bronze beside the files: what it lacks of that is read in first, all of it when the database was lost. A
+//! load takes what the ledger lists, so a file that was left without a record is given one here.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -8,7 +8,7 @@ use anyhow::Context as _;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use collect::{
     bronze_object_storage::live_write_bronze_object_storage_from_env,
-    received::{self, before},
+    received::{self, before, Untold},
 };
 use collection_domain::{
     bronze_content_object_key_checksum, renamed_source_slugs, BRONZE_CONTENT_KEY_SEPARATOR,
@@ -17,6 +17,7 @@ use foundation_outbox::object_storage::{
     R2InventoryObject, R2InventoryRequest, R2ObjectStorageConfig,
 };
 use foundation_outbox::R2ObjectStorage;
+use foundation_publisher_silver::hub_provider_release::ProviderMonth;
 use foundation_shared_kernel::settings;
 use serde::Serialize;
 use sqlx::PgPool;
@@ -24,8 +25,6 @@ use sqlx::PgPool;
 const BRONZE: &str = "bronze/";
 /// A collector stores an object before the row that names it: a younger one's row may still be on its way.
 const ROW_WITHIN_HOURS: i64 = 24;
-/// How many unnamed keys the summary gives of each source (the counts are whole).
-const SAMPLE: usize = 3;
 
 pub(super) async fn run() -> anyhow::Result<()> {
     let bronze = R2ObjectStorage::from_config(
@@ -44,6 +43,15 @@ pub(super) async fn run() -> anyhow::Result<()> {
     let read_in = received::index(&pool, &bronze, listed()).await?;
     let writer = live_write_bronze_object_storage_from_env().await?;
     let before = before::write(&pool, writer.as_ref(), &listed().collect()).await?;
+    let cutoff = Utc::now() - Duration::hours(ROW_WITHIN_HOURS);
+    let left = untold(listing.objects(), &ledgered(&pool).await?, cutoff)?;
+    for (source, files) in &left {
+        received::tell(&pool, writer.as_ref(), &bronze, source, files).await?;
+    }
+    let told: BTreeMap<&str, usize> = left
+        .iter()
+        .map(|(source, files)| (source.as_str(), files.len()))
+        .collect();
     let delivered = deliveries(&pool).await?;
     let days: BTreeMap<&str, i64> = delivered
         .iter()
@@ -52,11 +60,7 @@ pub(super) async fn run() -> anyhow::Result<()> {
     let summary = serde_json::json!({
         "days_since_delivery": days,
         "newest": delivered,
-        "unledgered": unledgered(
-            listing.objects(),
-            &ledgered(&pool).await?,
-            Utc::now() - Duration::hours(ROW_WITHIN_HOURS),
-        )?,
+        "told": told,
         "ledger": ledger(&pool).await?,
         "read_in": read_in,
         "before": before,
@@ -137,92 +141,96 @@ const LEDGERED_SQL: &str = "SELECT object_key, bytes FROM collect.received WHERE
      UNION
      SELECT said ->> 'replaced_key', (said ->> 'replaced_bytes')::bigint FROM collect.received WHERE said ? 'replaced_key'";
 
-/// A source's objects the ledger does not name.
-#[derive(Debug, Default, PartialEq, Eq, Serialize)]
-struct Unledgered {
-    objects: usize,
-    sample: Vec<String>,
-}
-
-/// The listed objects older than `cutoff` that `ledgered` does not name, by source. A copy of a named file under the
-/// key it had before is named too: before its source was renamed, or before its key carried its checksum.
-fn unledgered(
+/// The listed objects older than `cutoff` that `ledgered` does not name, by the source's id of today. A copy of a named file
+/// under the key it had before is named too: before its source was renamed, or before its key carried its checksum.
+fn untold(
     listed: &[R2InventoryObject],
     ledgered: &[(String, i64)],
     cutoff: DateTime<Utc>,
-) -> anyhow::Result<BTreeMap<String, Unledgered>> {
+) -> anyhow::Result<BTreeMap<String, Vec<Untold>>> {
     let named: HashSet<&str> = ledgered.iter().map(|(key, _)| key.as_str()).collect();
     let mut files: HashMap<(String, i64), Vec<Option<&str>>> = HashMap::new();
     for (key, size) in ledgered {
         files
-            .entry((file_of(key), *size))
+            .entry((file_of(key)?, *size))
             .or_default()
             .push(bronze_content_object_key_checksum(key));
     }
-    let mut found = BTreeMap::<String, Unledgered>::new();
+    let mut found = BTreeMap::<String, Vec<Untold>>::new();
     for object in listed {
-        if received::record_at(&object.key).is_some() {
-            // What it says is what the ledger holds.
+        let (key, bytes) = (&object.key, object.size_bytes);
+        if named.contains(key.as_str()) || received::record_at(key).is_some() {
+            // What a record says is what the ledger holds.
             continue;
         }
-        let checksum = bronze_content_object_key_checksum(&object.key);
-        let copy = files
-            .get(&(file_of(&object.key), object.size_bytes))
-            .is_some_and(|checksums| {
-                checksums
-                    .iter()
-                    .any(|other| checksum.is_none() || other.is_none() || *other == checksum)
-            });
-        if copy || named.contains(object.key.as_str()) {
+        let checksum = bronze_content_object_key_checksum(key);
+        let copy = files.get(&(file_of(key)?, bytes)).is_some_and(|checksums| {
+            checksums
+                .iter()
+                .any(|other| checksum.is_none() || other.is_none() || *other == checksum)
+        });
+        if copy {
             continue;
         }
-        let modified = object
+        let since = object
             .last_modified
             .as_deref()
-            .map(DateTime::parse_from_rfc3339)
-            .transpose()
-            .with_context(|| format!("R2 gave {} a time that is not RFC 3339", object.key))?;
-        if modified.is_some_and(|modified| modified > cutoff) {
-            continue;
-        }
-        let source = found.entry(source_of(&object.key).to_owned()).or_default();
-        source.objects += 1;
-        if source.sample.len() < SAMPLE {
-            source.sample.push(object.key.clone());
+            .with_context(|| format!("R2 does not say since when it has {key}"))?;
+        let since = DateTime::parse_from_rfc3339(since)
+            .with_context(|| format!("R2 gave {key} a time that is not RFC 3339"))?
+            .with_timezone(&Utc);
+        if since <= cutoff {
+            let source = source_of(key)?;
+            let today = renamed_source_slugs()
+                .get(source)
+                .map_or(source, |today| today);
+            found.entry(today.to_owned()).or_default().push(Untold {
+                key: key.clone(),
+                bytes,
+                since,
+                // A lane takes a file of hub.go.kr by the month it is of, and its name says that.
+                day: key
+                    .rsplit('/')
+                    .next()
+                    .and_then(|name| ProviderMonth::of_file(name).ok())
+                    .map(ProviderMonth::first_day),
+            });
         }
     }
     Ok(found)
 }
 
-/// The source a Bronze key lies under, or its first folder when it is no source's.
-fn source_of(key: &str) -> &str {
-    let rest = key.strip_prefix(BRONZE).unwrap_or(key);
-    let folder = rest.split_once('/').map_or(rest, |(folder, _)| folder);
-    folder.strip_prefix("source=").unwrap_or(folder)
+/// The source a Bronze key lies under.
+fn source_of(key: &str) -> anyhow::Result<&str> {
+    let (source, _) = key
+        .strip_prefix(BRONZE)
+        .and_then(|rest| rest.strip_prefix("source=")?.split_once('/'))
+        .with_context(|| format!("{key} lies under no source"))?;
+    Ok(source)
 }
 
 /// The key without its checksum, under its source's id of today.
-fn file_of(key: &str) -> String {
+fn file_of(key: &str) -> anyhow::Result<String> {
     let mut file = key.to_owned();
     if let Some(checksum) = bronze_content_object_key_checksum(key) {
         file = file.replacen(&format!("{BRONZE_CONTENT_KEY_SEPARATOR}{checksum}"), "", 1);
     }
-    let source = source_of(key);
-    match renamed_source_slugs().get(source) {
+    let source = source_of(key)?;
+    Ok(match renamed_source_slugs().get(source) {
         Some(today) => file.replacen(source, today, 1),
         None => file,
-    }
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        deliveries, ledger, ledgered, unledgered, BTreeMap, DateTime, Delivery, NaiveDate,
-        R2InventoryObject, Unledgered, Utc,
+        deliveries, ledger, ledgered, untold, BTreeMap, DateTime, Delivery, NaiveDate,
+        R2InventoryObject, Untold, Utc,
     };
 
     #[test]
-    fn a_file_the_ledger_never_named_is_counted_under_its_source() -> anyhow::Result<()> {
+    fn a_file_the_ledger_never_named_is_found_under_its_source() -> anyhow::Result<()> {
         let [one, two] = ["1", "2"].map(|digit| digit.repeat(64));
         let object = |key: &str, size_bytes, day: &str| R2InventoryObject {
             key: format!("bronze/source={key}"),
@@ -246,8 +254,9 @@ mod tests {
             // Other bytes under the same provider number, an unnamed file, and one that has just landed.
             object(&format!("hubgokr__synthetic/A--sha256-{two}.zip"), 10, old),
             object("hubgokr__synthetic/A.zip", 11, old),
-            object("hubgokr__synthetic/C.zip", 10, old),
+            object("hubgokr__synthetic/OPN209901010000000001.zip", 10, old),
             object("hubgokr__synthetic/D.zip", 10, "2099-01-03"),
+            object("courtauctiongokr__auction_item/E.json", 10, old),
             object(
                 "hubgokr__synthetic/received/20990101T000000000000Z-run.json",
                 10,
@@ -255,14 +264,33 @@ mod tests {
             ),
         ];
         let cutoff = DateTime::parse_from_rfc3339("2099-01-02T00:00:00Z")?.with_timezone(&Utc);
-        let sample = [3, 4, 5].map(|at: usize| listed[at].key.clone()).to_vec();
+        let since = DateTime::parse_from_rfc3339("2099-01-01T00:00:00Z")?.with_timezone(&Utc);
+        let left = |at: usize| Untold {
+            key: listed[at].key.clone(),
+            bytes: listed[at].size_bytes,
+            since,
+            day: if at == 5 {
+                NaiveDate::from_ymd_opt(2099, 1, 1)
+            } else {
+                None
+            },
+        };
         assert_eq!(
-            unledgered(&listed, &ledger, cutoff)?,
-            BTreeMap::from([(
-                "hubgokr__synthetic".to_owned(),
-                Unledgered { objects: 3, sample }
-            )])
+            untold(&listed, &ledger, cutoff)?,
+            BTreeMap::from([
+                // A file of a source that was renamed is its source's of today.
+                ("courtauctiongokr__item".to_owned(), vec![left(7)]),
+                (
+                    "hubgokr__synthetic".to_owned(),
+                    [3, 4, 5].map(left).to_vec()
+                ),
+            ])
         );
+        let nowhere = R2InventoryObject {
+            key: "bronze/elsewhere.zip".to_owned(),
+            ..listed[5].clone()
+        };
+        assert!(untold(&[nowhere], &ledger, cutoff).is_err());
         Ok(())
     }
 

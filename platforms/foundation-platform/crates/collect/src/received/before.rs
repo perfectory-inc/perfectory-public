@@ -9,11 +9,11 @@ use foundation_outbox::ObjectStorageService;
 use serde_json::{json, Value as JsonValue};
 use sqlx::PgPool;
 
-use super::{put, LINES};
+use super::{put, text_of, FORM, LINES};
 
-/// The record `$2` of the source `$1`, as its lines say it.
+/// The record `$2` of the source `$1`, of the form `$3`, as its lines say it.
 const BODY: &str = "
-    SELECT jsonb_build_object('received', jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+    SELECT jsonb_build_object('form', $3::bigint, 'received', jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
                'item', item, 'now', now, 'day', day, 'said', said, 'run', run, 'collected_at', collected_at, 'at', landed_at,
                'object', CASE WHEN object_key IS NOT NULL THEN
                    jsonb_build_object('key', object_key, 'sha256', sha256, 'bytes', bytes, 'type', content_type) END))
@@ -102,6 +102,7 @@ pub async fn write(
             let body: String = sqlx::query_scalar(BODY)
                 .bind(&source)
                 .bind(&record)
+                .bind(FORM)
                 .fetch_one(tables)
                 .await
                 .with_context(|| format!("failed to read {record} of {source}"))?;
@@ -110,7 +111,7 @@ pub async fn write(
                 .with_context(|| format!("failed to write {key}"))?;
             written += 1;
         }
-        let back = String::from_utf8(storage.read_object_bytes(&key).await?)?;
+        let back = text_of(&key, storage.read_object_bytes(&key).await?)?;
         let differs: i64 = sqlx::query_scalar(&format!(
             "WITH told AS ({LINES}), held AS (
                  SELECT source, record, line, item, now, object_key, sha256, bytes, content_type, day, said, run, collected_at,

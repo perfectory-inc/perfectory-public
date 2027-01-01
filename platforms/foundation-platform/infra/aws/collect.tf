@@ -45,8 +45,8 @@ locals {
       write_prefixes = []
       read_prefixes  = local.check_r2_list_prefixes
     }
-    # The sources' delivery read (source-delivery.tf): lists Bronze against the ledger, and writes there what the ledgers
-    # before it held, until those go (crates/collect received/before.rs).
+    # The sources' delivery read (source-delivery.tf): lists Bronze against the ledger, and writes there the record of a
+    # file that was left without one (crates/collect received.rs).
     (local.contract.source_delivery.vend_alias) = {
       write_prefixes = [jsondecode(file("${path.module}/../../config/naming.contract.json")).areas.bronze.prefix]
       read_prefixes  = [jsondecode(file("${path.module}/../../config/naming.contract.json")).areas.bronze.prefix]
