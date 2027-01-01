@@ -10,6 +10,8 @@
   "compaction": {
     "target_file_bytes": 536870912,
     "target_file_bytes_reason": "512 MB: the Iceberg default and the size Netflix targets. Below roughly 128 MB the per-file cost of finding, opening and reading a footer starts to outweigh the rows inside; above about 1 GB a file stops splitting across workers.",
+    "row_group_bytes": 16777216,
+    "row_group_bytes_reason": "16 MB, written on every table as Iceberg's own property, which both writers obey (the publisher's DuckDB by a row's size in memory, Spark by its size in the file). A reader skips a row group whose numbers it does not want, so a group is the least that reading one 시도 takes. Measured on a made-up table of a tenth of the nation's lots, sizes scaled with it: in groups of 128 MB, the default of both, the smallest 시도 read 10 percent of a table written in the order of its lots and 35 percent after a year of monthly merges; in groups of 16 MB, 3 and 14. Smaller groups skip more and ask the store more often when everything is read.",
     "trigger_small_file_count": 10,
     "trigger_small_file_fraction": 0.01,
     "partial_progress_max_commits": 10,
@@ -74,6 +76,7 @@
     "table_properties": {
       "history.expire.max-snapshot-age-ms": "2592000000",
       "history.expire.min-snapshots-to-keep": "1",
+      "write.parquet.row-group-size-bytes": "16777216",
       "write.target-file-size-bytes": "536870912"
     },
     "reason": "the Lakekeeper catalog's tables are maintained by Iceberg's own procedures (1.12 for Spark 4.1, iceberg_version: the release T11b measured on Lakekeeper, 2026-11-27) in stock Spark on the platform's Python image (orchestration/deploy/Dockerfile.maintenance), which the AWS code location's maintenance assets start as one ECS task per run through Dagster Pipes (aws-platform.contract.json maintenance), one asset per table, started by Dagster's on_cron at `beat`: once the table changed since it, the day's quiet hour the host's maintenance kept. `steps` is the order above with the manifests rewritten after compaction (a commit per load pass leaves a manifest each) and the month-end tag made before expiry. The values of each step are this contract's (compaction, snapshot_expiry, orphan_cleanup, tables.<t>.skip). Retention and the target file size are the table properties `table_properties`, which the catalog's reconciler writes on every declared table: snapshot_expiry.retain_days in milliseconds, snapshot_expiry.retain_last and compaction.target_file_bytes, held equal to them by orchestration/tests/test_aws_maintenance.py, so expire_snapshots runs with no age of its own and refuses a table that does not hold them. `run` is the Spark task's size, 2 vCPU and 8 GB on Fargate ARM: T11b's runner was 1 vCPU and 4 GB on a smoke table; the driver gets 5 GB of the 8, the rest the JVM's own and the OS. Measure the first runs and size it here."
