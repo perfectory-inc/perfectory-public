@@ -155,6 +155,11 @@ class TheVersionIsTheLogicNotEveryByte(unittest.TestCase):
         self.assertEqual(*(version("a.json", json.dumps({"columns": {"area": {"index": 3, "meaning": meaning}}}))
                            for meaning in ("면적", "연면적(㎡)")))
         self.assertNotEqual(*(version("a.json", json.dumps({"columns": {"unit": {"index": index}}})) for index in (3, 4)))
+        # And what a field of a document is called, on its line of the section's `value`.
+        value = "title: 에너지\nvalue:\n  properties:\n    title: {%s}\n"
+        base = version("dataset.yaml", value % "title: 쓴 양, x-unit: kWh, type: number")
+        self.assertEqual(version("dataset.yaml", value % "title: 사용량, type: number"), base)
+        self.assertNotEqual(version("dataset.yaml", value % "title: 쓴 양, type: string"), base)
 
     def test_a_range_moves_who_is_given_its_column_and_not_the_lane_that_writes_the_table(self):
         from foundation_dagster import job_code_version
@@ -184,6 +189,36 @@ class TheVersionIsTheLogicNotEveryByte(unittest.TestCase):
         self.assertEqual(self.version(table={"column": "pnu", "reason": "reworded", "$comment": "new"}), base,
                          "a reason is not a row")
         self.assertNotEqual(self.version(table={"column": "legal_dong_code", "reason": "why"}), base)
+
+    def test_a_section_of_a_document_has_its_own_version_and_its_lane_one_of_them_all(self):
+        def versions(energy="SELECT 1", door="1"):
+            with tempfile.TemporaryDirectory() as directory:
+                root = tree(synthetic(pathlib.Path(directory)), {
+                    "crates/publisher/foundation-publisher-silver/src/lib.rs": "pub mod dataset_stage;\n",
+                    "crates/publisher/foundation-publisher-silver/src/dataset_stage.rs":
+                        f'pub mod section;\npub const CODE_VERSION: &str = "{door}";\n',
+                    "crates/publisher/foundation-publisher-silver/src/dataset_stage/section.rs":
+                        "use super::CODE_VERSION;\npub fn rows() {}\n",
+                    "datasets/x/energy/dataset.yaml": "title: 에너지\n", "datasets/x/energy/document.sql": energy,
+                    "datasets/x/energy/tests/one/expect.jsonl": "{}",
+                    "datasets/x/deals/dataset.yaml": "title: 실거래\n", "datasets/x/deals/document.sql": "SELECT 2",
+                    "config/aws-platform.contract.json": json.dumps({"collect": {"lanes": {
+                        "sync": {"command": "run-thing", "sections": "x"}}}})})
+                found = code_versions.computed(root)
+                record = code_versions.fixture_record(root)
+                return {name: each["rust_version"] for name, each in found["lanes"].items()}, found["by_spec"], record
+
+        base, by_spec, record = versions()
+        self.assertEqual(set(base), {"sync", "sync/energy", "sync/deals"})
+        self.assertEqual(set(by_spec.values()), set(base.values()), "the release image bakes each")
+        self.assertEqual({name: list(each["fixtures"]) for name, each in record.items()},
+                         {"sync/energy": ["datasets/x/energy/tests/one/expect.jsonl"]}, "its own cases hold its rows")
+
+        def moved(now):
+            return {name for name, version in now.items() if version != base[name]}
+
+        self.assertEqual(moved(versions(energy="SELECT 3")[0]), {"sync", "sync/energy"})
+        self.assertEqual(moved(versions(door="2")[0]), set(base), "their engine's declaration is all of theirs")
 
     def test_the_parts_name_what_it_digests(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -301,8 +336,8 @@ class EveryLaneHasItsVersion(unittest.TestCase):
             "silver.legal_dong_code_current": {"legal_dong_code_change_stage"},
             "silver.parcel_lineage": {"parcel_lineage_stage"},
             "gold.place_id_bridge": {"place_id_join"},
-            # The search names' folder reads the road addresses by its own SQL, its entry.
-            "silver.juso_road_address": {"place_identity_stage", "search_name_index_sync", "dataset_whole"},
+            # The search names' folder reads the road addresses by its own SQL, its entry, as a section's does.
+            "silver.juso_road_address": {"place_identity_stage", "search_name_index_sync", "dataset_whole", "dataset_stage"},
         }
         granted = json.loads((PLATFORM / "config/lakekeeper-declaration.v1.json").read_text(encoding="utf-8"))["lanes"]
         seen = set()
