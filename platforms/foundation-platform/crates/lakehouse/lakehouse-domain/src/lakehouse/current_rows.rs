@@ -8,7 +8,7 @@
 //!   `DuckDB` and Trino run alike. The contract artifact carries it, so the Python readers (the Dagster
 //!   checks) substitute into the same characters instead of rendering
 //!   their own.
-//! - [`LakehouseTableContract::current_rows`]: the same rule over rows a snapshot scan decoded.
+//! - [`LakehouseTableContract::current_rows`]: the same rule over rows already read.
 //!
 //! The rows as they stood at an earlier version ([`LakehouseTableContract::rows_as_of_sql`]) are
 //! the same rule over the versions at or before it: a reader that cuts the versions itself reads a
@@ -233,7 +233,7 @@ impl LakehouseTableContract {
         ))
     }
 
-    /// The current rows among `rows` (every version a scan decoded, of whole keys): the newest
+    /// The current rows among `rows` (every version of whole keys): the newest
     /// row per key by `newest_first`, compared in turn with a missing value oldest, and no row for
     /// a key whose newest is a removal marker. The row twin of
     /// [`Self::current_rows_sql_template`].
@@ -241,7 +241,7 @@ impl LakehouseTableContract {
     /// # Errors
     ///
     /// The table keeps no versions per key; it selects by a predicate, which is SQL and cannot be
-    /// applied to decoded rows; two rows of a key tie on every order column and the contract does
+    /// applied to rows already read; two rows of a key tie on every order column and the contract does
     /// not keep ties; or an order column holds values that have no order (two types, or neither
     /// text nor a number).
     pub fn current_rows<'a>(

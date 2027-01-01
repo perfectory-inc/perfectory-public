@@ -35,7 +35,6 @@ pub mod lakehouse_catalog;
 pub mod lakehouse_data_commit;
 pub mod lakehouse_rest_catalog;
 pub mod lakehouse_role;
-pub mod lakehouse_snapshot_scan;
 pub mod ledger_pool;
 pub mod legal_dong_table;
 pub mod partition_states;
