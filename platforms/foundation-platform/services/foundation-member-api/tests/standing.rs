@@ -4,7 +4,7 @@
 //! counted; a business joined under a broker office's trade name in an open roster office's building ends. A second run
 //! changes nothing, and an empty roster ends nothing. A number merged into its head office's ends nothing and is told
 //! once; a preview says what the run then does, and keeps nothing.
-//! What the listing service shows and ends by (`member.organization_open`, `member.organization_standing`): an office the
+//! What the listing service shows and ends by (`member.organization_open`, `member.organization`): an office the
 //! roster holds open with a member and a business with a representative and no suspended or closed standing are open.
 
 mod shared;
@@ -22,7 +22,8 @@ use foundation_member_api::{
     Queries,
 };
 use shared::rows::{
-    end, load, one_place, organization, place, roster_office, tax_office_says, SIGUNGU,
+    end, load, not_the_newest, one_place, organization, place, read_again, roster_office,
+    tax_office_says, SIGUNGU,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -83,7 +84,7 @@ async fn retire(pool: &PgPool, table: &str, registration_no: &str, by: i64) -> T
     .bind(registration_no)
     .execute(pool)
     .await?;
-    Ok(())
+    Ok(read_again(pool).await?)
 }
 
 /// `member_id` in the office `number` as `role`, proved by the roster row `row` or put there by staff.
@@ -308,6 +309,8 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
             }
         );
 
+        assert_eq!(not_the_newest(&admin).await?, 0);
+
         // A tax office that does not answer fails the run: no standing is kept and no place ends.
         let kept = "SELECT (SELECT count(*) FROM member.workplace_standing) + (SELECT count(*) FROM member.membership_current)";
         let before = count(&admin, kept).await?;
@@ -448,6 +451,7 @@ async fn a_business_stands_while_one_of_its_workplaces_does() -> TestResult {
         ] {
             assert_eq!(standing[&id], said);
         }
+        assert_eq!(not_the_newest(&admin).await?, 0);
         let told: Vec<String> = sqlx::query_scalar(
             "SELECT target_id FROM member.notification WHERE kind = 'business_number_merged'",
         )
@@ -508,7 +512,7 @@ async fn a_batch_the_tax_office_does_not_answer_holds_back_no_other_and_fails_th
 async fn stands(pool: &PgPool, asked: &[Uuid]) -> sqlx::Result<HashMap<Uuid, String>> {
     let said: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT id, CASE WHEN EXISTS (SELECT FROM member.organization_open o WHERE o.organization_id = id) THEN 'open' \
-                         WHEN EXISTS (SELECT FROM member.organization_standing s WHERE s.organization_id = id \
+                         WHEN EXISTS (SELECT FROM member.organization s WHERE s.organization_id = id \
                                       AND s.standing = 'closed') THEN 'closed' ELSE 'stopped' END \
          FROM unnest($1::uuid[]) AS id",
     )
@@ -600,6 +604,7 @@ async fn a_lister_is_open_only_while_the_roster_or_the_tax_office_and_its_member
             .bind(third)
             .execute(&admin)
             .await?;
+            read_again(&admin).await?;
             assert_eq!(of(offices[0]).await?, said);
         }
         // Closed under that district too, it is closed.
@@ -613,7 +618,9 @@ async fn a_lister_is_open_only_while_the_roster_or_the_tax_office_and_its_member
         .bind(fourth)
         .execute(&admin)
         .await?;
+        read_again(&admin).await?;
         assert_eq!(of(offices[0]).await?, "closed");
+        assert_eq!(not_the_newest(&admin).await?, 0);
         Ok(())
     })
     .await

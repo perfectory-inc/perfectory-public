@@ -263,6 +263,7 @@ impl Stage {
         .bind(self.roster)
         .execute(&self.admin)
         .await?;
+        roster_read_again(&self.admin).await?;
         Ok(office)
     }
 
@@ -369,7 +370,7 @@ impl Stage {
         .bind(standing)
         .execute(&self.admin)
         .await?;
-        Ok(())
+        Ok(roster_read_again(&self.admin).await?)
     }
 
     /// One request, with `headers` beside the caller's token.
@@ -718,6 +719,19 @@ async fn roster_load(admin: &PgPool) -> sqlx::Result<i64> {
     )
     .fetch_one(admin)
     .await
+}
+
+/// Reads the newest file again, whole: what a load says of each office once its rows are written.
+async fn roster_read_again(admin: &PgPool) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO member.real_estate_broker_lookup_load (office_snapshot_id, member_snapshot_id, office_watermark, \
+             member_watermark, changed_offices, inserted_rows, retired_rows, completes_load, office_file) \
+         SELECT office_snapshot_id, member_snapshot_id, office_watermark, member_watermark, 0, 0, 0, true, office_file \
+           FROM member.real_estate_broker_lookup_load ORDER BY id DESC LIMIT 1",
+    )
+    .execute(admin)
+    .await?;
+    Ok(())
 }
 
 /// Who calls, by the stand-in issuer.

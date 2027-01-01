@@ -370,10 +370,14 @@ mod tests {
     async fn a_query_that_takes_much_memory_to_plan_fails_the_test_that_made_it() {
         let made = run_in_production_database("wide_plan", |admin| async move {
             let service = login(&admin, "foundation_member").await?;
-            sqlx::query(
-                "SELECT FROM listing.contactable a JOIN listing.contactable b USING (listing_id, member_id) WHERE a.member_id = $1",
-            )
-            .bind(Uuid::nil())
+            // Of the server's own table, so that no view of ours made lighter takes the weight away.
+            let wide = [2, 3, 4, 5, 6, 7, 8]
+                .map(|n| format!(" JOIN pg_attribute a{n} USING (attrelid, attnum, attname)"))
+                .concat();
+            sqlx::query(&format!(
+                "SELECT FROM pg_attribute a{wide} WHERE a.attlen = $1"
+            ))
+            .bind(-7_i16)
             .execute(&service)
             .await?;
             Ok(())

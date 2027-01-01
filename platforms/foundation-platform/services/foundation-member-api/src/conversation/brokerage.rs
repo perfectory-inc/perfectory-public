@@ -101,7 +101,7 @@ async fn standing(
     business: Option<Uuid>,
 ) -> sqlx::Result<(Option<Uuid>, BrokerageContact)> {
     let now: Option<(Uuid, Option<String>, bool)> = sqlx::query_as(
-        "SELECT b.organization_id, (SELECT g.name FROM member.organization_standing g WHERE g.organization_id = b.organization_id), \
+        "SELECT b.organization_id, (SELECT g.name FROM member.organization g WHERE g.organization_id = b.organization_id), \
                 EXISTS (SELECT FROM member.refused_brokerage r WHERE r.organization_id = $1 AND r.brokerage_id = b.organization_id) \
          FROM member.deal_brokerage b",
     )

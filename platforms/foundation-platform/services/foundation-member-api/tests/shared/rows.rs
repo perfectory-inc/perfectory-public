@@ -25,7 +25,8 @@ pub async fn acting(pool: &PgPool, subject: &str) -> sqlx::Result<Option<(Uuid, 
         .map(|known| (known.member_id, matches!(known.standing, Standing::Acting))))
 }
 
-/// How many contacts and members are now something else than the newest version of their history says.
+/// How many contacts and members are now something else than the newest version of their history says, and how many
+/// organizations stand otherwise than they are counted.
 pub async fn not_the_newest(pool: &PgPool) -> sqlx::Result<i64> {
     const CONTACT: &str = "contact_id, version, member_id, name, email, phone, phone_lookup, email_lookup, by_import, recorded_at";
     const MEMBER: &str = "member_id, version, kind, contact_id, left_at";
@@ -43,8 +44,11 @@ pub async fn not_the_newest(pool: &PgPool) -> sqlx::Result<i64> {
     let emails =
         "SELECT count(*) AS n FROM member.member m LEFT JOIN member.contact c USING (contact_id) \
                   WHERE m.sign_in_email IS DISTINCT FROM c.email_lookup";
+    let organizations = "SELECT count(*) AS n FROM member.organization o JOIN member.organization_standing s USING (organization_id) \
+                         JOIN member.organization_acting a USING (organization_id) \
+                         WHERE (o.standing, o.said, o.name, o.acting_from) IS DISTINCT FROM (s.standing, s.said, s.name, a.acting_from)";
     sqlx::query_scalar(&format!(
-        "SELECT sum(n)::bigint FROM ({contacts} UNION ALL {members} UNION ALL {emails}) counted"
+        "SELECT sum(n)::bigint FROM ({contacts} UNION ALL {members} UNION ALL {emails} UNION ALL {organizations}) counted"
     ))
     .fetch_one(pool)
     .await
@@ -157,6 +161,19 @@ pub async fn load(pool: &PgPool) -> TestResult<i64> {
     .await?)
 }
 
+/// Reads the newest file again, whole: what a load says of each office once its rows are written.
+pub async fn read_again(pool: &PgPool) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO member.real_estate_broker_lookup_load (office_snapshot_id, member_snapshot_id, office_watermark, \
+             member_watermark, changed_offices, inserted_rows, retired_rows, completes_load, office_file) \
+         SELECT office_snapshot_id, member_snapshot_id, office_watermark, member_watermark, 0, 0, 0, true, office_file \
+           FROM member.real_estate_broker_lookup_load ORDER BY id DESC LIMIT 1",
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 /// The office `number` on the roster as `load` holds it, doing business as `status` says.
 pub async fn roster_office(pool: &PgPool, load: i64, number: &str, status: &str) -> TestResult {
     sqlx::query(
@@ -170,7 +187,7 @@ pub async fn roster_office(pool: &PgPool, load: i64, number: &str, status: &str)
     .bind(load)
     .execute(pool)
     .await?;
-    Ok(())
+    Ok(read_again(pool).await?)
 }
 
 /// `name` at the office `number` on the roster, at `position`: the row's id.

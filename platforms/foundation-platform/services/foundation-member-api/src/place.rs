@@ -13,8 +13,9 @@ pub fn now(place: &str) -> String {
 #[must_use]
 pub fn same(column: &str, place: &str) -> String {
     let now = now(place);
+    // One array, not an OR of two: the column's index finds it.
     format!(
-        "({column} = {now} OR {column} IN (SELECT other.place_id FROM member.place_redirect other \
+        "{column} = ANY (ARRAY(SELECT {now} UNION ALL SELECT other.place_id FROM member.place_redirect other \
           WHERE other.redirect_to = {now}))"
     )
 }

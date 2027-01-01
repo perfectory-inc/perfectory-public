@@ -811,7 +811,7 @@ pub async fn told(
                 c.recorded_at AS claimed_at, \
                 CASE WHEN c.state IN ('joined', 'refused') THEN (SELECT max(d.recorded_at) \
                      FROM member.claim_decision d WHERE d.claim_id = c.claim_id) END AS decided_at \
-         FROM member.claim c LEFT JOIN member.organization_standing s USING (organization_id) \
+         FROM member.claim c LEFT JOIN member.organization s USING (organization_id) \
          WHERE c.member_id = $1 AND ($2::uuid IS NULL OR c.claim_id = $2) \
            AND NOT (c.state = 'refused' AND c.state_reason = 'withdrawn') \
          ORDER BY c.recorded_at DESC, c.claim_id DESC LIMIT 20",
@@ -985,8 +985,7 @@ pub async fn named_offices(
         "SELECT sigungu_code || ':' || registration_no AS key, \
                 coalesce(left(pnu, 5), sigungu_code) AS sigungu_code, {office} AS place_id \
          FROM member.real_estate_broker_office o \
-         WHERE retired_by_load_id IS NULL AND $1 = ANY (regexp_split_to_array( \
-               regexp_replace(coalesce(representative_name, ''), '\\s', '', 'g'), '[,·/]'))"
+         WHERE retired_by_load_id IS NULL AND member.names_in(representative_name) @> ARRAY[$1]"
     ))
     .bind(compact)
     .fetch_all(&mut *reads)

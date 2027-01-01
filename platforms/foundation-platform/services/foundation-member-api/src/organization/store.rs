@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use super::Organization;
 
-/// What an [`Organization`] is read of, `s` being its `member.organization_standing`.
+/// What an [`Organization`] is read of, `s` being its `member.organization`.
 pub(crate) const COLUMNS: &str = "s.organization_id, s.kind, s.name, s.sigungu_code, \
     CASE WHEN s.kind = 'brokerage' THEN s.registration_number END AS registration_number, \
     s.corporate_registration_number, \
@@ -142,7 +142,7 @@ pub async fn one(
     organization_id: Uuid,
 ) -> sqlx::Result<Option<Organization>> {
     sqlx::query_as(&format!(
-        "SELECT {COLUMNS} FROM member.organization_standing s WHERE s.organization_id = $1"
+        "SELECT {COLUMNS} FROM member.organization s WHERE s.organization_id = $1"
     ))
     .bind(organization_id)
     .fetch_optional(&mut *reads)

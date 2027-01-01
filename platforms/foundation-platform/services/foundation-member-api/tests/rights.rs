@@ -44,6 +44,7 @@ async fn a_members_rows_are_read_by_their_own_service_and_rewritten_by_few() -> 
                 "foundation_listing member(member_id suspended_until)",
                 "foundation_listing membership_current(joined_at kind member_id organization_id role)",
                 "foundation_listing office_lead(lead_id open organization_id)",
+                "foundation_listing organization(organization_id standing)",
                 "foundation_listing organization_open(organization_id)",
                 "foundation_listing organization_standing(organization_id standing)",
                 "foundation_listing shown_listing(listing_id member_id)",

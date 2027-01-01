@@ -165,7 +165,7 @@ fn row(reader: Reader<'_>) -> String {
              CASE s.side WHEN 'seeker' THEN (SELECT a.member_id FROM listing.put_in_charge a \
                      WHERE a.listing_id = c.listing_id AND a.organization_id = c.holder_organization_id) \
                   ELSE c.seeker_member_id END AS answers) o \
-         LEFT JOIN member.organization_standing g ON g.organization_id = o.organization_id \
+         LEFT JOIN member.organization g ON g.organization_id = o.organization_id \
          CROSS JOIN LATERAL (SELECT greatest((SELECT p.left_at FROM ( \
                 SELECT coalesce(w.left_at, CASE WHEN NOT v.active THEN v.recorded_at END) AS left_at, v.role \
                   FROM member.membership_version v JOIN member.member w USING (member_id) \

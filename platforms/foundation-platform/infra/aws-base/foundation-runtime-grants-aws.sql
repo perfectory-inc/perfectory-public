@@ -72,6 +72,8 @@ GRANT SELECT (member_id, suspended_until) ON TABLE member.member TO foundation_l
 GRANT SELECT (member_id) ON TABLE member.acting_member TO foundation_listing;
 GRANT SELECT (organization_id, member_id, kind, role, joined_at) ON TABLE member.membership_current TO foundation_listing;
 GRANT SELECT (organization_id) ON TABLE member.organization_open TO foundation_listing;
+GRANT SELECT (organization_id, standing) ON TABLE member.organization TO foundation_listing;
+-- The release before this one reads the count itself; the next takes this away.
 GRANT SELECT (organization_id, standing) ON TABLE member.organization_standing TO foundation_listing;
 -- Whom a listing was sent to for their request, or whose brokerage may send it.
 GRANT SELECT (member_id, listing_id) ON TABLE member.shown_listing TO foundation_listing;
@@ -92,8 +94,8 @@ GRANT UPDATE (photo) ON TABLE listing.photo_upload TO foundation_listing;
 -- What it held in the catalog goes.
 REVOKE USAGE ON SCHEMA catalog FROM foundation_listing, foundation_listing_eraser;
 
--- The member service reads a member, an office and a membership, and an office's name and standing from its copy of
--- the broker roster (its _office and _member), which the roster lane loads into the schema member.
+-- The member service reads a member, an office and a membership, and what the broker roster (its _office and _member,
+-- which the roster lane loads into the schema member) says of an office.
 -- It signs a member up, records a membership, keeps an interest and a notification
 -- by adding rows and versions, keeps a terms draft's revisions and decisions, publishes an approved version and records
 -- a consent or a withdrawal the same way, and never rewrites one (the terms tables' triggers refuse it besides). What it
@@ -234,7 +236,7 @@ GRANT SELECT, INSERT ON TABLE member.organization, member.workplace, member.memb
 GRANT UPDATE (corporate_registration_number) ON TABLE member.organization TO foundation_member_import;
 -- With them, their old document photos (owner 2026-12-21), kept beside their key; the same trigger holds it to them.
 GRANT SELECT, INSERT ON TABLE member.document, member.document_reading TO foundation_member_import;
--- With them, the old listings' owners: whether an office or business stopped is asked of the member schema's own views, and
+-- With them, the old listings' owners: whether an office or business stopped is asked of the member schema's own view, and
 -- the one function writes the owner of a listing no one holds. It reads and writes no listing table.
 GRANT SELECT ON TABLE member.organization_standing, member.organization_open TO foundation_member_import;
 GRANT USAGE ON SCHEMA listing TO foundation_member_import;

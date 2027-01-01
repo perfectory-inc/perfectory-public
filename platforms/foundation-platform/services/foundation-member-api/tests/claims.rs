@@ -44,7 +44,7 @@ async fn roster_office(pool: &PgPool) -> TestResult {
     .bind(load)
     .execute(pool)
     .await?;
-    Ok(())
+    Ok(rows::read_again(pool).await?)
 }
 
 /// What `member_id` was told of a business taken over: by whom each was proved.

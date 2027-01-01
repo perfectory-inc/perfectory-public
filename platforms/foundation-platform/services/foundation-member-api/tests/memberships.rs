@@ -74,7 +74,7 @@ async fn roster_gives(
     .bind(phone_number)
     .execute(pool)
     .await?;
-    Ok(())
+    Ok(rows::read_again(pool).await?)
 }
 
 /// A claim to the office `number` by the 대표's `name`.
@@ -618,6 +618,7 @@ async fn anyone_reads_what_an_advertisement_says_of_a_brokerage_and_nothing_of_a
         .bind(load)
         .execute(&rig.admin)
         .await?;
+        rows::read_again(&rig.admin).await?;
         assert_eq!(rig.get("", &brokerage).await?.1["address"], notice["address"]);
         let business = rows::organization(&rig.admin, Kind::Business, "9999900001").await?;
         for nobody in [business, Uuid::now_v7()] {

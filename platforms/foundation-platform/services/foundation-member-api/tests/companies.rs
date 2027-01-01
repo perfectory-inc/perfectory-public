@@ -76,12 +76,12 @@ async fn businesses(pool: &PgPool) -> TestResult<Vec<(Uuid, Vec<String>)>> {
 
 /// How a business stands.
 async fn stands(pool: &PgPool, organization: Uuid) -> TestResult<String> {
-    Ok(sqlx::query_scalar(
-        "SELECT standing FROM member.organization_standing WHERE organization_id = $1",
+    Ok(
+        sqlx::query_scalar("SELECT standing FROM member.organization WHERE organization_id = $1")
+            .bind(organization)
+            .fetch_one(pool)
+            .await?,
     )
-    .bind(organization)
-    .fetch_one(pool)
-    .await?)
 }
 
 #[tokio::test]

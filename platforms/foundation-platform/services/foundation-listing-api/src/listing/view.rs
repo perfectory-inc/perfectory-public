@@ -308,7 +308,7 @@ pub enum Hidden {
 
 /// Why a published listing `l` is not out, as [`Hidden`].
 const HIDDEN: &str = "CASE WHEN l.publication = 'published' THEN coalesce( \
-     (SELECT 'organization_' || s.standing FROM member.organization_standing s \
+     (SELECT 'organization_' || s.standing FROM member.organization s \
        WHERE s.organization_id = l.organization_id AND s.standing <> 'open'), 'nobody_acting') END";
 
 /// The latest rejection of `l` while it has not gone back to a reviewer since.

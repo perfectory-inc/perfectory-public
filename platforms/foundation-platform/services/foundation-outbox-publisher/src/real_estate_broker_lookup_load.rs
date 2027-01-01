@@ -33,8 +33,11 @@
 //!
 //! A file cut short says that offices are gone which are not. A district that loses more than [`MISSING_OVER`] of its
 //! offices and more than [`MISSING_OVER_PERCENT`] percent of them in one load is written down with that load
-//! (`member.roster_gap`): its missing offices keep what the roster last said (`member.organization_standing`), and each
-//! run names it for a person (`findings.to_see`) until they are back.
+//! (`member.roster_gap`): its missing offices keep what the roster last said, and each run names it for a person
+//! (`findings.to_see`) until they are back.
+//!
+//! What the roster says of an office we hold is in the office's own row (`member.organization`): the database counts it
+//! (`member.organization_standing`) as the transaction that completes a load commits, after that load's gaps are noted.
 //!
 //! It runs as the AWS lane `real_estate_broker_lookup_load` and writes
 //! the roster in the AWS ledger, which it fills from Silver by its own first load: the roster is not the
@@ -1164,6 +1167,38 @@ mod tests {
                 Some(&BTreeSet::from([(None, None, Some("unresolved".to_owned()))]))
             );
             assert!(moved_offices(&[office("예시")], &places).is_empty());
+
+            // A file leaves twelve of 99005's thirty offices out, and one of another district: an office of the first
+            // stands as it did, for its district is noted in the load that leaves it out, the other one is stopped.
+            sqlx::raw_sql(
+                "INSERT INTO member.real_estate_broker_office
+                     (sigungu_code, registration_no, registration_key, office_name, status_name, loaded_by_load_id)
+                 SELECT '99005', '99005-' || n, '99005' || n, '합성 5-' || n, '영업중', 4 FROM generate_series(1, 30) n;
+                 INSERT INTO member.organization (organization_id, kind, sigungu_code, registration_number)
+                 VALUES (gen_random_uuid(), 'brokerage', '99001', '99001-20'),
+                        (gen_random_uuid(), 'brokerage', '99005', '99005-1');",
+            )
+            .execute(&admin)
+            .await?;
+            let mut left: Vec<OfficeKey> = (1..=12)
+                .map(|n| ("99005".to_owned(), format!("99005-{n}")))
+                .collect();
+            left.push(("99001".to_owned(), "99001-20".to_owned()));
+            let load = Load {
+                office_file: "SYNTHETIC-3",
+                changed: &left.iter().collect::<Vec<_>>(),
+                office_lines: &[],
+                after: 4,
+                ..load
+            };
+            assert_eq!(write_load(&mut conn, &load).await?.1, 13);
+            let stand: Vec<(String, String)> = sqlx::query_as(
+                "SELECT registration_number, standing FROM member.organization ORDER BY 1",
+            )
+            .fetch_all(&admin)
+            .await?;
+            let stand: Vec<(&str, &str)> = stand.iter().map(|(n, s)| (n.as_str(), s.as_str())).collect();
+            assert_eq!(stand, [("99001-20", "paused"), ("99005-1", "open")]);
             Ok(())
         })
         .await
