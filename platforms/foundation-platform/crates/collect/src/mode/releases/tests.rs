@@ -61,12 +61,12 @@ fn a_run_takes_the_newest_files_up_to_its_cap_and_always_one() {
     assert_eq!(within(&files[..0], 10, |file| file).len(), 0);
 }
 
-#[tokio::test]
-async fn a_number_used_again_is_a_new_release() -> anyhow::Result<()> {
-    let mut seen = Seen::nothing("source");
+#[test]
+fn a_number_used_again_is_a_new_release() -> anyhow::Result<()> {
+    let mut seen = Seen::default();
     let at = chrono::DateTime::UNIX_EPOCH;
-    seen.note("A-1-20990103", "sha-3", at).await?;
-    seen.note("A-11-20990105", "sha-5", at).await?;
+    seen.give("A-1-20990103", "sha-3", at);
+    seen.give("A-11-20990105", "sha-5", at);
     assert_eq!(listed("A-1", Some(3), 1).held(&seen), Some("sha-3"));
     assert_eq!(listed("A-1", Some(4), 1).held(&seen), None);
     // An undated file is known by its number alone.

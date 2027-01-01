@@ -101,6 +101,7 @@ fn planned(
     gzip.finish()?;
     Ok(PlannedFile {
         object_key: object_key.to_owned(),
+        landing: String::new(),
         slug: slug.to_owned(),
         path,
         ledger: json!({"object_key": object_key, "collected_at": collected_at}),
@@ -390,7 +391,7 @@ fn a_plan_s_objects_go_to_the_entry_of_their_source() -> anyhow::Result<()> {
                 .is_ok_and(|table| table.current_row_latest().is_some())));
     }
     let directory = tempfile::tempdir()?;
-    let item = |slug: &str| json!({"object_key": format!("bronze/source={slug}/a.gz"), "source_slug": slug, "local_path": "objects/a.gz", "collected_at": "2099-01-02T00:00:00Z"});
+    let item = |slug: &str| json!({"object_key": format!("bronze/source={slug}/a.gz"), "landing": "a", "source_slug": slug, "local_path": "objects/a.gz", "collected_at": "2099-01-02T00:00:00Z"});
     let write = |objects: Value| -> anyhow::Result<()> {
         std::fs::write(
             directory.path().join("plan.json"),

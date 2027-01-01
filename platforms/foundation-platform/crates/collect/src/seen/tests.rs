@@ -1,147 +1,112 @@
 use chrono::Duration;
-use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_disposable_database::{shared_login, TestResult};
 use foundation_outbox::FileObjectStorage;
+use uuid::Uuid;
 
 use super::*;
 use crate::{
     bronze::Bronze,
     content_spool::{SpoolDir, SPOOL_MIN_FREE_BYTES},
     mode::releases::{Body, Listed, Spool},
+    received::Rule,
     source::Whole,
     spec::Spec,
 };
 
-type Landing = (String, String, Uuid, DateTime<Utc>);
-
-/// `landed` rows of `source`: what the ledger says, and what Bronze says.
-async fn landed(pool: &PgPool, source: &str) -> TestResult<[Vec<Landing>; 2]> {
-    let rows = |from: &str| {
-        format!("SELECT item, fingerprint, run_id, seen_at FROM {from} source = $1 ORDER BY seen_at, item")
-    };
-    Ok([
-        sqlx::query_as(&rows("collect.seen WHERE state = 'landed' AND"))
-            .bind(source)
-            .fetch_all(pool)
-            .await?,
-        sqlx::query_as(&rows("collect.seen_in_bronze WHERE"))
-            .bind(source)
-            .fetch_all(pool)
-            .await?,
-    ])
+/// One synthetic dataset, named so that nothing else in the database is its.
+struct Rig {
+    spec: Spec,
+    slug: String,
+    storage: FileObjectStorage,
+    tables: PgPool,
+    root: tempfile::TempDir,
 }
 
-/// Two files, the first one's bytes again under another id, and a pass, an hour apart.
-async fn land_some(spec: &Spec, slug: &str, seen: Seen, pool: &PgPool) -> anyhow::Result<Seen> {
-    let root = tempfile::tempdir()?;
-    let storage = FileObjectStorage::new(root.path())?;
-    let ledger = PgBronzeIngestUnitOfWork::new(pool.clone());
-    // The ledger ends a run now, and a run ends after it starts.
-    let at = DateTime::parse_from_rfc3339("2020-01-02T03:04:05Z")?.to_utc();
-    let mut out = Bronze::new(spec, &spec.datasets[slug], seen, &ledger, &storage, at);
-    for (id, bytes) in [
-        ("FILE_1", b"a,b\n"),
-        ("FILE_2", b"a,b\n"),
-        ("FILE_3", b"c,d\n"),
-    ] {
-        out.file(id, bytes.to_vec(), Whole::body()).await?;
-        out.at += Duration::hours(1);
+impl Rig {
+    async fn of(mode: &str) -> TestResult<Self> {
+        let slug = format!("of_{}", Uuid::now_v7().simple());
+        let root = tempfile::tempdir()?;
+        Ok(Self {
+            spec: Spec::of(&format!(
+                "provider: data.go.kr\nbase_url: https://example.invalid\nuser_agent: test\nrequest_timeout_seconds: 1\ndatasets:\n  {slug}:\n    name_ko: 합성\n    institution_ko: 합성기관\n    published: yearly\n    mode:\n      {mode}\n"
+            ))?,
+            slug,
+            storage: FileObjectStorage::new(root.path().join("store"))?,
+            tables: shared_login("foundation_api").await?,
+            root,
+        })
     }
-    out.pass("rows_1", &["{}".to_owned()], Whole::counted(1, 1)?)
-        .await?;
-    anyhow::ensure!(out.landed() == 3, "{} landed", out.landed());
-    Ok(out.seen)
+
+    /// The run that starts `hours` after the first.
+    async fn run(&self, hours: i64, rule: Option<Rule>) -> anyhow::Result<Bronze<'_>> {
+        let dataset = &self.spec.datasets[&self.slug];
+        let at = at(hours)?;
+        Bronze::open(&self.spec, dataset, rule, &self.storage, &self.tables, at).await
+    }
+
+    fn item(&self, id: &str) -> String {
+        format!("{}-{id}", self.slug.replace('_', "-"))
+    }
 }
 
+fn at(hours: i64) -> anyhow::Result<DateTime<Utc>> {
+    let first: DateTime<Utc> = "2020-01-02T03:04:05Z".parse()?;
+    Ok(first + Duration::hours(hours))
+}
+
+/// A file is new when it is another than the last one, whatever the provider calls it.
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create databases and roles, and psql"]
-async fn a_ledger_filled_from_bronze_is_the_one_the_runs_wrote() -> TestResult {
-    let pool = shared_login("foundation_api").await?;
-    let unique = Uuid::now_v7().simple().to_string();
-    let (written, lost) = (format!("written_{unique}"), format!("lost_{unique}"));
-    let dataset = |slug: &str| {
-        format!(
-            "  {slug}:\n    name_ko: 합성\n    institution_ko: 합성기관\n    published: yearly\n    mode:\n      files:\n        pk: \"1\"\n        format: csv\n"
-        )
-    };
-    let spec = Spec::of(&format!(
-        "provider: data.go.kr\nbase_url: https://example.invalid\nuser_agent: test\nrequest_timeout_seconds: 1\ndatasets:\n{}{}",
-        dataset(&written),
-        dataset(&lost)
-    ))?;
-    let sources = [&written, &lost].map(|slug| format!("datagokr__{slug}"));
-
-    let seen = Seen::load(&pool, &sources[0]).await?;
-    assert!(seen.last_landed().is_none());
-    let seen = land_some(&spec, &written, seen, &pool).await?;
-    let [ledger, bronze] = landed(&pool, &sources[0]).await?;
-    assert_eq!(ledger.len(), 3);
-    assert_eq!(ledger, bronze);
-
-    // The same landings, none of them recorded here.
-    land_some(&spec, &lost, Seen::nothing(&sources[1]), &pool).await?;
-    assert!(landed(&pool, &sources[1]).await?[0].is_empty());
-    let filled = Seen::load(&pool, &sources[1]).await?;
-    let [ledger, bronze] = landed(&pool, &sources[1]).await?;
-    assert_eq!(ledger.len(), 3);
-    assert_eq!(ledger, bronze);
-    let plain = |seen: &Seen, slug: &str| {
-        let leaf = slug.replace('_', "-");
-        let mut items = seen.items.clone();
-        // What the provider said of the second id is not Bronze's to tell.
-        items.remove(&format!("{leaf}-file-2"));
-        items
-            .into_iter()
-            .map(|(item, given)| (item.replace(&leaf, ""), given.fingerprint))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(plain(&filled, &lost), plain(&seen, &written));
-    assert_eq!(
-        filled
-            .last_landed()
-            .map(|item| item.replace(&lost.replace('_', "-"), "")),
-        Some("-rows-1".to_owned())
-    );
-
-    // A second load adds nothing, and what was noted is read back.
-    let again = Seen::load(&pool, &sources[0]).await?;
-    assert_eq!(landed(&pool, &sources[0]).await?[0].len(), 3);
-    assert_eq!(again.items, seen.items);
-    assert_eq!(again.last_landed(), seen.last_landed());
-    assert_eq!(again.last_landed_at(), seen.last_landed_at());
+async fn a_run_knows_what_every_run_before_it_was_given() -> TestResult {
+    let rig = Rig::of("files: {pk: \"1\", format: csv}").await?;
+    let (mut known, mut landed) = (Seen::default(), Vec::new());
+    for (hours, (id, bytes)) in (0..).zip([
+        ("FILE_1", "a,b\n"),
+        ("FILE_2", "a,b\n"),
+        ("FILE_3", "c,d\n"),
+        ("FILE_4", "a,b\n"),
+        ("FILE_4", "a,b\n"),
+    ]) {
+        let mut out = rig.run(hours, None).await?;
+        assert_eq!(out.seen, known, "before {id}");
+        out.file(id, bytes.into(), Whole::body()).await?;
+        out.note("page", id).await?;
+        landed.push(out.landed());
+        known = out.seen;
+    }
+    assert_eq!(landed, [1, 0, 1, 1, 0]);
+    let mut out = rig.run(5, None).await?;
+    out.pass("rows_1", &["{}".to_owned()], Whole::counted(1, 1)?)
+        .await?;
+    let next = rig.run(6, None).await?;
+    assert_eq!(next.seen, out.seen);
+    assert_eq!(next.seen.get("page"), Some("FILE_4"));
+    assert_eq!(next.seen.when(&rig.item("file-4")), Some(at(3)?));
+    assert_eq!(next.seen.last_landed(), Some(rig.item("rows-1").as_str()));
+    assert_eq!(next.last_landed_at(), Some(at(5)?));
     Ok(())
 }
 
-/// A provider uses a number again for its next upload: each upload is seen as its own, by its run and by Bronze alike.
+/// A provider uses a number again for its next upload: each upload is known as its own.
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create databases and roles, and psql"]
 async fn uploads_under_one_number_are_told_apart() -> TestResult {
-    let pool = shared_login("foundation_api").await?;
-    let slug = format!("releases_{}", Uuid::now_v7().simple());
-    let spec = Spec::of(&format!(
-        "provider: vworld.kr\nbase_url: https://example.invalid\nuser_agent: test\nrequest_timeout_seconds: 1\ndatasets:\n  {slug}:\n    name_ko: 합성\n    institution_ko: 합성기관\n    mode:\n      releases:\n        service: MK\n        pk: \"1\"\n"
-    ))?;
-    let source = format!("vworldkr__{slug}");
-    let root = tempfile::tempdir()?;
-    let storage = FileObjectStorage::new(root.path().join("store"))?;
+    let rig = Rig::of("releases: {service: MK, pk: \"1\"}").await?;
     let spool = Spool {
-        dir: SpoolDir::with_free_bytes(&root.path().join("spool"), |_| {
+        dir: SpoolDir::with_free_bytes(&rig.root.path().join("spool"), |_| {
             Ok(SPOOL_MIN_FREE_BYTES * 2)
         })?,
-        storage: &storage,
+        storage: &rig.storage,
     };
-    let ledger = PgBronzeIngestUnitOfWork::new(pool.clone());
-    let at = DateTime::parse_from_rfc3339("2020-03-02T03:04:05Z")?.to_utc();
-    let seen = Seen::load(&pool, &source).await?;
-    let mut out = Bronze::new(&spec, &spec.datasets[&slug], seen, &ledger, &storage, at);
     // The third upload is the second one's bytes again.
     let uploads: [(&str, &'static [u8]); 3] = [
         ("2020-01-10", b"PK\x03\x04first"),
         ("2020-02-01", b"PK\x03\x04second"),
         ("2020-03-01", b"PK\x03\x04second"),
     ];
-    let mut releases = Vec::new();
-    for (day, bytes) in uploads {
+    let (mut releases, mut landed) = (Vec::new(), 0);
+    for (hours, (day, bytes)) in (0..).zip(uploads) {
+        let mut out = rig.run(hours, None).await?;
         let length = u64::try_from(bytes.len())?;
         let file = Listed {
             id: "30001-9001".to_owned(),
@@ -153,79 +118,60 @@ async fn uploads_under_one_number_are_told_apart() -> TestResult {
             once: false,
         };
         assert!(file.held(&out.seen).is_none(), "{day}");
+        let given = futures_util::stream::iter([Ok(bytes::Bytes::from_static(bytes))]);
         let body = Body {
             name: file.name.clone(),
             content_type: "application/zip".to_owned(),
             bytes: length,
-            stream: Box::pin(futures_util::stream::iter([Ok(bytes::Bytes::from_static(
-                bytes,
-            ))])),
+            stream: Box::pin(given),
         };
-        let landed = out.stream(&file, body, &spool).await?;
-        out.received(&file.item(), &landed).await?;
-        out.at += Duration::hours(1);
+        let came = out.stream(&file, body, &spool).await?;
+        out.received(&file.item(), &came);
+        landed += out.landed();
+        assert_eq!(rig.run(hours + 1, None).await?.seen, out.seen);
         releases.push(file);
     }
-    assert_eq!(out.landed(), 2);
-    let [ledger, bronze] = landed(&pool, &source).await?;
-    assert_eq!(ledger, bronze);
-    let items: Vec<_> = ledger.iter().map(|row| row.0.as_str()).collect();
-    assert_eq!(items, ["30001-9001-20200110", "30001-9001-20200201"]);
-    let again = Seen::load(&pool, &source).await?;
-    assert_eq!(again.items, out.seen.items);
-    assert!(releases.iter().all(|file| file.held(&again).is_some()));
+    assert_eq!(landed, 2);
+    let known = rig.run(3, None).await?.seen;
+    assert!(releases.iter().all(|file| file.held(&known).is_some()));
+    assert_eq!(known.last_landed(), Some("30001-9001-20200201"));
+    let items: Vec<_> = known.items().map(|(item, ..)| item).collect();
+    assert_eq!(
+        items,
+        [
+            "30001-9001-20200110",
+            "30001-9001-20200201",
+            "30001-9001-20200301"
+        ]
+    );
     Ok(())
 }
 
-/// A month read again is the same item, last seen at its last reading, by its run and by Bronze alike.
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create databases and roles, and psql"]
-async fn a_month_is_seen_by_the_name_in_its_key() -> TestResult {
-    let pool = shared_login("foundation_api").await?;
-    let slug = format!("months_{}", Uuid::now_v7().simple());
-    let spec = Spec::of(&format!(
-        "provider: data.go.kr\nbase_url: https://example.invalid\nuser_agent: test\nrequest_timeout_seconds: 1\ndatasets:\n  {slug}:\n    name_ko: 합성\n    institution_ko: 합성기관\n    mode:\n      months:\n        path: /SyntheticSvc/getSynthetic\n"
-    ))?;
-    let source = format!("datagokr__{slug}");
-    let root = tempfile::tempdir()?;
-    let storage = FileObjectStorage::new(root.path())?;
-    let ledger = PgBronzeIngestUnitOfWork::new(pool.clone());
-    let at = DateTime::parse_from_rfc3339("2020-04-02T03:04:05Z")?.to_utc();
-    let mut out = Bronze::new(
-        &spec,
-        &spec.datasets[&slug],
-        Seen::nothing(&source),
-        &ledger,
-        &storage,
-        at,
-    );
-    for line in ["{\"read\": 1}", "{\"read\": 2}"] {
+async fn a_month_read_again_is_as_of_its_last_reading() -> TestResult {
+    let rig = Rig::of("months: {path: /SyntheticSvc/getSynthetic}").await?;
+    for (hours, line) in (0..).zip(["{\"read\": 1}", "{\"read\": 2}"]) {
+        let mut out = rig.run(hours, None).await?;
         out.month("202003", &[line.to_owned()], Whole::counted(1, 1)?)
             .await?;
-        out.at += Duration::hours(1);
+        assert_eq!(out.landed(), 1);
+        let next = rig.run(hours + 1, None).await?;
+        assert_eq!(next.seen, out.seen);
+        assert_eq!(next.received_at("202003"), Some(at(hours)?));
+        assert_eq!(
+            next.month_lines("202003").await?,
+            Some(vec![line.to_owned()])
+        );
     }
-    assert_eq!(out.landed(), 2);
-    let again = Seen::load(&pool, &source).await?;
-    assert_eq!(again.items, out.seen.items);
-    let item = format!("{}-202003", slug.replace('_', "-"));
-    assert_eq!(again.when(&item), Some(at + Duration::hours(1)));
     Ok(())
 }
 
-/// An object of answers is counted once, by the load after the run that landed it, and what it tells is as of its run.
+/// What the answers of a file tell is as of the run that asked them, and no run counts them again.
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create databases and roles, and psql"]
-async fn what_the_answers_of_bronze_tell_is_counted_once() -> TestResult {
-    let pool = shared_login("foundation_api").await?;
-    let slug = format!("answers_{}", Uuid::now_v7().simple());
-    let spec = Spec::of(&format!(
-        "provider: data.go.kr\nbase_url: https://example.invalid\nuser_agent: test\nrequest_timeout_seconds: 1\ndatasets:\n  {slug}:\n    name_ko: 합성\n    institution_ko: 합성기관\n    mode:\n      answers:\n        path: /SyntheticSvc/getSynthetic\n        file: synthetic\n"
-    ))?;
-    let source = format!("datagokr__{slug}");
-    let root = tempfile::tempdir()?;
-    let storage = FileObjectStorage::new(root.path())?;
-    let ledger = PgBronzeIngestUnitOfWork::new(pool.clone());
-    let at = DateTime::parse_from_rfc3339("2020-05-02T03:04:05Z")?.to_utc();
+async fn what_the_answers_tell_is_known_to_the_next_run() -> TestResult {
+    let rig = Rig::of("answers: {path: /SyntheticSvc/getSynthetic, file: synthetic}").await?;
     // How many answers named each item, over the ones before.
     let told: Told = |seen, lines| {
         let mut told = BTreeMap::new();
@@ -237,78 +183,43 @@ async fn what_the_answers_of_bronze_tell_is_counted_once() -> TestResult {
         }
         Ok(told)
     };
-    let rule = Rule::first(told);
-    let seen = Seen::load_answers(&pool, &source, &storage, rule).await?;
-    let mut out = Bronze::new(&spec, &spec.datasets[&slug], seen, &ledger, &storage, at);
-    for lines in [["A", "B"], ["B", "C"]] {
+    let rule = Some(Rule { told, version: 1 });
+    for (hours, lines) in (0..).zip([["A", "B"], ["B", "C"]]) {
+        let mut out = rig.run(hours, rule).await?;
         let lines = lines.map(|item| format!("{{\"item\": \"{item}\"}}"));
         out.answers(&lines, Whole::body()).await?;
-        out.at += Duration::hours(1);
+        assert_eq!(out.landed(), 1);
     }
-    assert_eq!(out.landed(), 2);
-    assert!(landed(&pool, &source).await?[0].is_empty());
-
-    let seen = Seen::load_answers(&pool, &source, &storage, rule).await?;
-    let [ledger, bronze] = landed(&pool, &source).await?;
-    assert_eq!(ledger.len(), 2);
-    assert_eq!(ledger, bronze);
-    let later = at + Duration::hours(1);
-    for (item, answers, when) in [("A", "1", at), ("B", "2", later), ("C", "1", later)] {
-        assert_eq!(
-            (seen.get(item), seen.when(item)),
-            (Some(answers), Some(when))
-        );
-    }
-
-    let again = Seen::load_answers(&pool, &source, &storage, rule).await?;
-    assert_eq!(landed(&pool, &source).await?[0].len(), 2);
-    assert_eq!(again.items, seen.items);
-    assert_eq!(again.last_landed(), seen.last_landed());
-    assert_eq!(again.last_landed_at(), Some(later));
-
-    // Another way of reading the same lines counts every object again, from nothing, and once.
-    let last: Told = |_, lines| {
-        let items = lines.map(|line| Ok(line?["item"].as_str().context("item")?.to_owned()));
-        items
-            .map(|item: anyhow::Result<_>| Ok((item?, "read".to_owned())))
-            .collect()
-    };
-    let rule = Rule {
-        told: last,
-        version: 2,
-    };
     for _ in 0..2 {
-        let seen = Seen::load_answers(&pool, &source, &storage, rule).await?;
-        for (item, when) in [("A", at), ("B", later), ("C", later)] {
-            assert_eq!(
-                (seen.get(item), seen.when(item)),
-                (Some("read"), Some(when))
-            );
-        }
-        assert_eq!(landed(&pool, &source).await?[0].len(), 2);
-        let noted: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM collect.seen WHERE source = $1 AND fingerprint = 'read'",
-        )
-        .bind(&source)
-        .fetch_one(&pool)
-        .await?;
-        assert_eq!(noted, 4);
+        let known = rig.run(2, rule).await?.seen;
+        let items: Vec<_> = known.items().collect();
+        let (first, second) = (at(0)?, at(1)?);
+        assert_eq!(
+            items,
+            [("A", "1", first), ("B", "2", second), ("C", "1", second)]
+        );
+        assert_eq!(
+            (known.last_landed(), known.last_landed_at()),
+            (None, Some(second))
+        );
     }
     Ok(())
 }
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create databases and roles, and psql"]
-async fn nothing_seen_is_changed_or_removed() -> TestResult {
-    let pool = shared_login("foundation_api").await?;
+async fn a_run_cannot_change_or_remove_what_came() -> TestResult {
+    let tables = shared_login("foundation_api").await?;
     for statement in [
-        "UPDATE collect.seen SET fingerprint = 'x'",
-        "DELETE FROM collect.seen",
+        "UPDATE collect.received SET now = 'x'",
+        "DELETE FROM collect.received",
+        "TRUNCATE collect.received",
+        "UPDATE collect.zip SET outcome = 'zip'",
+        "DELETE FROM collect.zip",
     ] {
-        assert!(
-            sqlx::query(statement).execute(&pool).await.is_err(),
-            "{statement}"
-        );
+        let mut table = tables.begin().await?;
+        let refused = sqlx::query(statement).execute(&mut *table).await;
+        assert!(refused.is_err(), "{statement}");
     }
     Ok(())
 }

@@ -68,11 +68,10 @@ pub trait ObjectStorageService: Send + Sync {
 
     /// Reads back the stored SHA-256 checksum of an existing object, when present.
     ///
-    /// Backs the recoverable Bronze commit protocol: when a `CreateOnly` write collides
-    /// and no `bronze_object` row exists yet, the committer compares this stored checksum against the
-    /// payload it just computed to decide RECOVER vs quarantine. R2 reads it from the
-    /// `x-amz-meta-sha256` user metadata via `head_object`; the local adapter rehashes the existing
-    /// file bytes. Returns `Ok(None)` when the object exists but carries no checksum metadata.
+    /// When a `CreateOnly` write finds its key taken, this tells whether the same bytes lie there. R2
+    /// reads it from the `x-amz-meta-sha256` user metadata via `head_object`; the local adapter
+    /// rehashes the existing file bytes. Returns `Ok(None)` when the object exists but carries no
+    /// checksum metadata.
     ///
     /// Not an existence probe: an object another tool wrote or copied without the metadata answers
     /// `None` too. A decision that depends on presence asks a HEAD (`R2ObjectStorage::object_exists`);
@@ -95,6 +94,22 @@ pub trait ObjectStorageService: Send + Sync {
     async fn read_object_bytes(&self, key: &str) -> Result<Vec<u8>, PublishError> {
         Err(PublishError::Infrastructure(format!(
             "object storage adapter does not read objects back ({key})"
+        )))
+    }
+
+    /// The keys under `prefix` that sort after `after`, in that order. The default fails closed for adapters that do not
+    /// list.
+    ///
+    /// # Errors
+    ///
+    /// Returns `PublishError` when the provider rejects a page of the listing, or the adapter does not list.
+    async fn list_keys_after(
+        &self,
+        prefix: &str,
+        after: &str,
+    ) -> Result<Vec<String>, PublishError> {
+        Err(PublishError::Infrastructure(format!(
+            "object storage adapter does not list objects ({prefix} after {after})"
         )))
     }
 }
@@ -144,12 +159,10 @@ pub trait ObjectStorageStreamingService: Send + Sync {
 
     /// Reads an existing object's bytes back and rehashes them to obtain its checksum + size.
     ///
-    /// Backs the *streaming* recoverable Bronze commit protocol: a streaming write never
-    /// stamps `x-amz-meta-sha256` (the checksum is known only post-stream), so a `CreateOnly`
-    /// collision with no `bronze_object` row cannot be reconciled by HEAD metadata like the
-    /// in-memory page path — the committer must read the existing object back and rehash it. R2
-    /// reads it with bounded byte-range retries; the local adapter reads the file. Returns
-    /// `Ok(None)` only when the object is absent at read time (a TOCTOU race after the `412`).
+    /// A streaming write never stamps `x-amz-meta-sha256` (the checksum is known only post-stream),
+    /// so what lies at a key it finds taken is told by reading it alone. R2 reads it with bounded
+    /// byte-range retries; the local adapter reads the file. Returns `Ok(None)` only when the object
+    /// is absent at read time (a TOCTOU race after the `412`).
     ///
     /// # Errors
     ///

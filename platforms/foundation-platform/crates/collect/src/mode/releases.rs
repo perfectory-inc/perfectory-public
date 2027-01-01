@@ -15,8 +15,8 @@ use futures_util::{
 use crate::{
     body_retry::asking_again_for_a_broken_body,
     bronze::Bronze,
-    bronze_file_landing::Landed,
     content_spool::SpoolDir,
+    received::Landed,
     seen::Seen,
     spec::{Dataset, Extent},
 };
@@ -61,6 +61,23 @@ impl Listed {
     pub fn item(&self) -> String {
         self.uploaded
             .map_or_else(|| self.id.clone(), |_| self.release())
+    }
+
+    /// The day it is of: the one its edition says, the first of the month its edition says, or that of its upload.
+    ///
+    /// # Errors
+    /// Its edition says something else.
+    pub fn day(&self) -> anyhow::Result<Option<NaiveDate>> {
+        let day_of = |edition: &str| NaiveDate::parse_from_str(edition, "%Y-%m-%d");
+        match self.edition.trim() {
+            "" | "-" => Ok(self.uploaded),
+            edition => day_of(edition)
+                .or_else(|_| day_of(&format!("{edition}-01")))
+                .map(Some)
+                .with_context(|| {
+                    format!("the file {} is of {edition:?}, no day or month", self.id)
+                }),
+        }
     }
 
     /// The SHA-256 of the bytes held of this release. An undated file is held when any release of its number is: the
@@ -180,13 +197,12 @@ pub async fn receive(
         .await;
     let mut failed = Vec::new();
     for (file, outcome) in received {
-        let kept = match outcome {
-            Ok(landed) => out.received(&file.item(), &landed).await,
-            Err(error) => Err(error),
-        };
-        if let Err(error) = kept {
-            tracing::error!(release = file.release(), error = %format!("{error:#}"), "the file did not land");
-            failed.push((file.release(), error));
+        match outcome {
+            Ok(landed) => out.received(&file.item(), &landed),
+            Err(error) => {
+                tracing::error!(release = file.release(), error = %format!("{error:#}"), "the file did not land");
+                failed.push((file.release(), error));
+            }
         }
     }
     Ok(failed)

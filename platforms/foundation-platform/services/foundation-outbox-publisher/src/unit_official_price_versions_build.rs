@@ -309,6 +309,7 @@ async fn build(one: bool) -> anyhow::Result<()> {
             &CompareRelease {
                 identity: &batch,
                 objects: &objects,
+                received: &[],
                 handoffs: &parts,
                 expected_rows: None,
                 work_store: None,

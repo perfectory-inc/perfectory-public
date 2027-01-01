@@ -52,8 +52,10 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
-use crate::bronze_object_storage::live_write_bronze_object_storage_from_env;
-use collect::media_store::{put_once, shown_master};
+use collect::{
+    bronze_object_storage::live_write_bronze_object_storage_from_env,
+    media_store::{put_once, shown_master},
+};
 
 const IMPORT: &str = include_str!("../../../config/gongzzang-listing-import.contract.json");
 const NAMING: &str = include_str!("../../../config/naming.contract.json");

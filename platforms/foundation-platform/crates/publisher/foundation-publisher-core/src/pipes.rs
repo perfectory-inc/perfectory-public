@@ -400,11 +400,12 @@ pub fn materialization(
     )
 }
 
-/// A Pipes session: the messages file, and the run's asset keys and extras.
+/// A Pipes session: the messages file, and the run's id, asset keys and extras.
 #[derive(Debug)]
 struct Session {
     /// The messages file, whether `opened` was written, and whether the command reported itself not ready.
     messages: Mutex<(File, bool, bool)>,
+    run_id: Option<String>,
     asset_keys: Vec<String>,
     extras: Map<String, Value>,
     /// The acceptance gates' verdicts ([`gate_verdict`]).
@@ -457,6 +458,7 @@ impl Session {
         Some(Self {
             messages: Mutex::new((file, false, false)),
             gates: Mutex::default(),
+            run_id: context["run_id"].as_str().map(str::to_owned),
             asset_keys: context["asset_keys"]
                 .as_array()
                 .map(|keys| {
@@ -530,6 +532,12 @@ impl Session {
 #[must_use]
 pub fn under_session() -> bool {
     session().is_some()
+}
+
+/// The Dagster run the command is part of; none outside a session.
+#[must_use]
+pub fn run_id() -> Option<&'static str> {
+    session()?.run_id.as_deref()
 }
 
 fn session() -> Option<&'static Session> {

@@ -44,6 +44,7 @@ pub mod profile_gateway_contract;
 pub mod provider_outcome;
 pub mod public_data_control_support;
 pub mod r2_layout;
+pub mod received_through;
 pub mod refusal;
 pub mod runtime_environment;
 pub mod schema_registry;

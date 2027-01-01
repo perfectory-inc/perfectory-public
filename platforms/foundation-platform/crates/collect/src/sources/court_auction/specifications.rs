@@ -25,7 +25,8 @@ use super::{
     text, PARTS,
 };
 use crate::{
-    bronze::{Bronze, LineWriter},
+    bronze::Bronze,
+    bronze_line_objects::JsonLinesWriter,
     media_store::{spool_response, store_spooled_document, MediaStore, Stored},
     seen::Seen,
     sources::onbid,
@@ -230,7 +231,7 @@ async fn into(
     viewing: &Viewing<'_>,
     asking: &Asking<'_>,
     wanted: &[Offered],
-    lines: &mut LineWriter<'_>,
+    lines: &mut JsonLinesWriter<'_>,
     until: Instant,
 ) -> anyhow::Result<Specifications> {
     // Built here, run only as the stream polls them: a closure held by the stream is not general enough to be sent.
@@ -562,8 +563,8 @@ mod tests {
         assert!(offered(&specs, &other).is_none());
     }
 
-    #[tokio::test]
-    async fn a_version_is_asked_once_and_a_new_document_is_a_new_version() -> anyhow::Result<()> {
+    #[test]
+    fn a_version_is_asked_once_and_a_new_document_is_a_new_version() -> anyhow::Result<()> {
         let specs = Court::compiled()?.sale_specifications;
         let offer = |sale, document| offered(&specs, &row("000331", sale, document));
         let offers = [
@@ -573,9 +574,9 @@ mod tests {
             offer("20991230", "DOC3"),
         ];
         let offers: Vec<_> = offers.into_iter().flatten().collect();
-        let mut seen = Seen::nothing("a");
+        let mut seen = Seen::default();
         let at = "2099-11-12T00:00:00Z".parse()?;
-        seen.note(&offers[0].version(), "stored", at).await?;
+        seen.give(&offers[0].version(), "stored", at);
         // DOC3 is not open yet.
         let owed = owed(offers, &seen, day("2099-11-13"));
         let owed: Vec<_> = owed.iter().map(|spec| spec.document_id.as_str()).collect();
