@@ -203,7 +203,6 @@ fn explicit_bad_relationships_never_fall_back_to_the_matching_name() -> anyhow::
         assert_eq!(row["building_link_reason"], reason);
         assert!(row["building_main_or_annex"].is_null());
         assert_eq!(row["unit_name_raw"], "101");
-        assert_eq!(row["unit_number"], 101);
         fs::remove_dir_all(config.bronze_local_object_root)?;
     }
     Ok(())
@@ -439,8 +438,7 @@ fn jsonl_and_parquet_preserve_parent_provenance_and_rejection_nulls() -> anyhow:
         let batch = read_first_parquet_batch(&config.output_path)?;
         for key in [
             "unit_row_id",
-            "unit_designation",
-            "unit_designation_normalized",
+            "unit_name_raw",
             "building_mgm_bldrgst_pk",
             "building_link_method",
             "building_link_source_record_id",
@@ -458,48 +456,6 @@ fn jsonl_and_parquet_preserve_parent_provenance_and_rejection_nulls() -> anyhow:
                 );
             }
         }
-        fs::remove_dir_all(config.bronze_local_object_root)?;
-    }
-    Ok(())
-}
-
-#[test]
-fn parent_linking_preserves_current_main_unit_normalization() -> anyhow::Result<()> {
-    for (name, reason) in [
-        ("D07-01호", "accepted_numeric_unit"),
-        ("1층", "accepted_floor_space"),
-        ("401,2", "merged_unit_name"),
-    ] {
-        let config = fixture("foundation-parent-key-current-unit-contract", valid_basis())?;
-        let path = config.bronze_local_object_root.join(format!(
-            "bronze/source={DEFAULT_SOURCE_SLUG}/OPN209912310000000003.zip"
-        ));
-        let line = unit_line("unit-opaque", "A", name, "20", "지상", "1");
-        write_zip_file(&path, "mart_djy_09.txt", line.as_bytes())?;
-        let row = exported_row(&config)?;
-        let normalized = foundation_normalization_domain::normalize_building_register_unit(
-            foundation_normalization_domain::RawBuildingRegisterUnit {
-                dong_name: "A",
-                unit_name: name,
-                floor: foundation_normalization_domain::RawBuildingRegisterFloor {
-                    floor_type_code: "20",
-                    floor_type_name: "지상",
-                    floor_number: "1",
-                    floor_label: None,
-                },
-            },
-        );
-        assert_eq!(row["normalization_reason"], reason);
-        assert_eq!(
-            row["unit_number"],
-            serde_json::json!(normalized.unit_number)
-        );
-        assert_eq!(
-            row["unit_designation_normalized"],
-            serde_json::json!(normalized.unit_designation_normalized)
-        );
-        assert_eq!(row["building_link_method"], "parent_key");
-        assert_eq!(row["building_mgm_bldrgst_pk"], "building-b");
         fs::remove_dir_all(config.bronze_local_object_root)?;
     }
     Ok(())

@@ -1,27 +1,27 @@
-mgm_bldrgst_pk,pnu,building_mgm_bldrgst_pk,dong_name_raw,unit_label_ko,unit_name_raw,unit_number,floor_kind,floor_number,floor_index,unit_row_id,building_link_method,building_link_source_record_id,building_link_input_sha256,building_link_reason,normalization_application_id,row_state
-u10,9999910100100010000,o1,가동,,10호,10,above_ground,2,2,row u10,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
-u1,9999910100100010000,o1,가동,,101,101,above_ground,1,1,row u1,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
-ub,9999910100100010000,o1,가동,비101호,B101,,basement,1,-1,row ub,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
-ur,9999910100100010000,o1,가동,,옥탑,,rooftop,,,row ur,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
-uw,9999910100100010000,o1,나동,,전체,,all_floors,,,row uw,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
-um,9999910100100010000,o1,나동,,201,201,multi_floor_lower,2,,row um,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
-ux,9999910100100010000,o1,나동,,301,301,unknown,,,row ux,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
-uo,9999910100100010000,o2, ,, ,,above_ground,1,1,row uo,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
-t101b,9999910100100030000,,,,101,101,above_ground,1,1,row t101b,,,,,,active
-t102,9999910100100030000,t1,,,102,102,above_ground,1,1,row t102,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
-t102b,9999910100100030000,,,,102,102,above_ground,1,1,row t102b,,,,,,active
-t103,9999910100100030000,t1,,,103,103,above_ground,1,1,row t103,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
-t103b,9999910100100030000,,,,103,103,above_ground,2,2,row t103b,,,,,,active
-t0,9999910100100030000,t1,,,,,above_ground,3,3,row t0,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
-t0b,9999910100100030000,,,,,,above_ground,3,3,row t0b,,,,,,active
-t201,9999910100100030000,,,,201,201,above_ground,2,2,row t201,,,,,,active
-t201b,9999910100100030000,,,,201,201,above_ground,2,2,row t201b,,,,,,active
-l2,9999910100100040000,o1,,,2,2,above_ground,1,1,row l2,parent_key,record,short,,,active
-l3,9999910100100040000,o1,,,3,3,above_ground,1,1,row l3,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,application,active
-l4,9999910100100040000,missing,,,4,4,above_ground,1,1,row l4,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
-n1,9999910900100010000,nowhere,,,1,1,above_ground,1,1,row n1,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
-n2,,o1,,,1,1,above_ground,1,1,row n2,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
-u2,9999910100100010000,o1,가동,,3호,3,above_ground,2,2,row u2,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
-ue,9999910100100020000,o1,가동,,103,103,above_ground,1,1,row ue,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,refused,,active
-t101,9999910100100030000,t1,,,101,101,above_ground,1,1,row t101,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,removed
-l1,9999910100100040000,o1,,,1,1,above_ground,1,1,row l1,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+mgm_bldrgst_pk,pnu,building_mgm_bldrgst_pk,dong_name_raw,unit_name_raw,floor_kind,floor_number,floor_index,unit_row_id,building_link_method,building_link_source_record_id,building_link_input_sha256,building_link_reason,normalization_application_id,row_state
+u10,9999910100100010000,o1,가동,10호,above_ground,2,2,row u10,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+u1,9999910100100010000,o1,가동,101,above_ground,1,1,row u1,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+ub,9999910100100010000,o1,가동,B101,basement,1,-1,row ub,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+ur,9999910100100010000,o1,가동,옥탑,rooftop,,,row ur,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+uw,9999910100100010000,o1,나동,전체,all_floors,,,row uw,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+um,9999910100100010000,o1,나동,201,multi_floor_lower,2,,row um,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+ux,9999910100100010000,o1,나동,301,unknown,,,row ux,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+uo,9999910100100010000,o2, , ,above_ground,1,1,row uo,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+t101b,9999910100100030000,,,101,above_ground,1,1,row t101b,,,,,,active
+t102,9999910100100030000,t1,,102,above_ground,1,1,row t102,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+t102b,9999910100100030000,,,102,above_ground,1,1,row t102b,,,,,,active
+t103,9999910100100030000,t1,,103,above_ground,1,1,row t103,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+t103b,9999910100100030000,,,103,above_ground,2,2,row t103b,,,,,,active
+t0,9999910100100030000,t1,,,above_ground,3,3,row t0,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+t0b,9999910100100030000,,,,above_ground,3,3,row t0b,,,,,,active
+t201,9999910100100030000,,,201,above_ground,2,2,row t201,,,,,,active
+t201b,9999910100100030000,,,201,above_ground,2,2,row t201b,,,,,,active
+l2,9999910100100040000,o1,,2,above_ground,1,1,row l2,parent_key,record,short,,,active
+l3,9999910100100040000,o1,,3,above_ground,1,1,row l3,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,application,active
+l4,9999910100100040000,missing,,4,above_ground,,,row l4,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+n1,9999910900100010000,nowhere,,1,above_ground,1,1,row n1,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+n2,,o1,,1,above_ground,1,1,row n2,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+u2,9999910100100010000,o1,가동,3호,above_ground,2,2,row u2,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+ue,9999910100100020000,o1,가동,103,above_ground,1,1,row ue,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,refused,,active
+t101,9999910100100030000,t1,,101,above_ground,1,1,row t101,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,removed
+l1,9999910100100040000,o1,,1,above_ground,1,1,row l1,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active

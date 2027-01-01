@@ -807,22 +807,4 @@ mod tests {
             "the management key is the natural key downstream: {result:?}"
         );
     }
-
-    #[test]
-    fn the_witness_reader_and_this_plan_agree_on_the_shared_indexes() {
-        // `building_register_title.rs` reads floor counts as a witness off the same file. The
-        // two modules hold the indexes by value; this test is what keeps them one measurement.
-        let line = line_with(&[]);
-        let Some(counts) =
-            crate::building_register_title::parse_building_title_floor_counts_from_hub_bulk_text_line(
-                &line,
-            )
-        else {
-            unreachable!("the witness reader must parse the measured sample line");
-        };
-
-        assert_eq!(counts.1.above_ground, Some(2));
-        assert_eq!(counts.1.below_ground, None, "0 은 witness 쪽에선 None");
-        assert_eq!(counts.0, "1002121184");
-    }
 }

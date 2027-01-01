@@ -14,7 +14,6 @@ use std::{
 };
 
 use anyhow::{bail, Context};
-use chrono::{DateTime, Utc};
 use foundation_outbox::{
     object_storage::{R2MultipartUploadWriter, R2ObjectStorageConfig, R2SeekableObjectReader},
     R2ObjectStorage,
@@ -423,15 +422,4 @@ impl Drop for PendingOutput {
             let _ = fs::remove_file(&self.path);
         }
     }
-}
-
-/// A required RFC3339 timestamp setting, as `given` read it.
-///
-/// # Errors
-/// Returns an error when the setting is not set or not RFC3339.
-pub fn utc_setting(given: &Given, name: &str) -> anyhow::Result<DateTime<Utc>> {
-    let raw = given.required(name)?;
-    Ok(DateTime::parse_from_rfc3339(&raw)
-        .with_context(|| format!("{name} must be an RFC3339 timestamp"))?
-        .with_timezone(&Utc))
 }

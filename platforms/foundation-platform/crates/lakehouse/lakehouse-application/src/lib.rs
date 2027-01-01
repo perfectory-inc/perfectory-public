@@ -7,7 +7,6 @@ pub mod building_register_floor_silver_plan;
 
 pub mod building_register_basis;
 mod building_register_line;
-/// Building-register main title parsing for floor-count and building-link witnesses.
 pub mod building_register_row_identity;
 pub mod building_register_title;
 
@@ -42,16 +41,14 @@ pub mod vworld_cadastral_silver_plan;
 
 pub use building_register_basis::{BuildingRegisterBasisIndex, BuildingRegisterUnitParent};
 pub use building_register_floor_silver_plan::{
-    build_building_register_floor_silver_handoff, normalize_building_register_floor_silver_rows,
-    normalize_building_register_floor_silver_rows_with_title_counts,
+    building_register_floor_silver_row_to_jsonl, floor_key_rank,
+    normalize_building_register_floor_silver_rows,
     parse_building_register_floor_source_row_from_hub_bulk_text_line, BuildingRegisterFloorFacts,
-    BuildingRegisterFloorSilverHandoff, BuildingRegisterFloorSilverPlanError,
-    BuildingRegisterFloorSilverRow, BuildingRegisterFloorSilverRowsInput,
-    BuildingRegisterFloorSourceRow,
+    BuildingRegisterFloorSilverPlanError, BuildingRegisterFloorSilverRow,
+    BuildingRegisterFloorSilverRowsInput, BuildingRegisterFloorSourceRow,
 };
 pub use building_register_title::{
-    parse_building_title_building_link_from_hub_bulk_text_line,
-    parse_building_title_floor_counts_from_hub_bulk_text_line, BuildingLink, BuildingTitleKeyIndex,
+    parse_building_title_building_link_from_hub_bulk_text_line, BuildingLink, BuildingTitleKeyIndex,
 };
 pub use building_register_unit_area_silver_plan::{
     building_register_unit_area_silver_part_row_to_jsonl,

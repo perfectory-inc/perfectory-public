@@ -1,833 +1,313 @@
-//! Building-register floor Bronze-to-Silver handoff export command.
+//! 층별개요 Bronze-to-Silver normalization export: one national release, its ZIP read twice.
 
-use std::{
-    fs::{self, File},
-    io::Write as _,
-    path::{Path, PathBuf},
-};
+use std::path::PathBuf;
 
-mod blocking;
-mod completed_handoff;
-mod floor_scratch;
-#[cfg(test)]
-mod hub_bulk_decoder;
-mod input_evidence;
-mod output_layout;
-#[cfg(test)]
-mod output_layout_tests;
-mod ready_summary;
-mod scratch_blob;
-mod source_inputs;
-#[cfg(test)]
-mod title_counts_loader;
-
-use crate::{
-    register_handoff::{bronze_object_key, HandoffWriter, OutputFormat},
-    silver_handoff_io::utc_setting,
-};
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
-use floor_scratch::FloorScratch;
-use foundation_shared_kernel::settings::{self, setting, Given};
+use foundation_shared_kernel::{
+    pnu::SigunguCrosswalk,
+    settings::{self, prefixes::BUILDING_REGISTER_FLOOR_SILVER_HANDOFF as ENV_PREFIX},
+};
 use lakehouse_application::{
-    build_building_register_floor_silver_handoff, BuildingRegisterFloorSilverRow,
+    building_register_floor_silver_row_to_jsonl,
+    building_register_row_identity::natural_key_occurrences, floor_key_rank,
+    normalize_building_register_floor_silver_rows,
+    parse_building_register_floor_source_row_from_hub_bulk_text_line,
+    BuildingRegisterFloorSilverRowsInput, BuildingRegisterFloorSourceRow,
 };
 use lakehouse_domain::SILVER_BUILDING_REGISTER_FLOORS;
 
-/// Default 표제부 Bronze source slug used as the building-title floor-count witness.
-const DEFAULT_TITLE_SOURCE_SLUG: &str =
-    crate::building_register_source_role::SourceRole::Title.slug();
+use crate::{
+    building_register_zip_lines::decode_zip_lines,
+    hub_provider_release::{ProviderMonth, ProviderRelease},
+    register_handoff::{
+        bronze_object_key, locate_zip_object, utc_from_env, write_file, HandoffWriter, OutputFormat,
+    },
+    sigungu_crosswalk::hub_placeholders,
+};
 
-/// Runs the local Bronze-to-Silver handoff export.
+struct FloorExportConfig {
+    bronze_local_object_root: PathBuf,
+    source_slug: String,
+    /// Exact Bronze zip to export; required when monthly zips accumulate.
+    source_object: Option<String>,
+    output_path: PathBuf,
+    summary_path: Option<PathBuf>,
+    source_snapshot_id: String,
+    valid_from_utc: DateTime<Utc>,
+    chunk_rows: Option<usize>,
+    output_format: OutputFormat,
+}
+
+impl FloorExportConfig {
+    fn from_env() -> anyhow::Result<Self> {
+        let name = |suffix: &str| format!("{ENV_PREFIX}_{suffix}");
+        Ok(Self {
+            bronze_local_object_root: PathBuf::from(settings::required(&name("BRONZE_ROOT"))?),
+            source_slug: settings::required(&name("SOURCE_SLUG"))?,
+            source_object: settings::one(&name("SOURCE_OBJECT"))?,
+            output_path: PathBuf::from(settings::required(&name("OUTPUT_PATH"))?),
+            summary_path: settings::one(&name("SUMMARY_PATH"))?.map(PathBuf::from),
+            source_snapshot_id: settings::required(&name("SOURCE_SNAPSHOT_ID"))?,
+            valid_from_utc: utc_from_env(&name("VALID_FROM_UTC"))?,
+            chunk_rows: settings::one_parsed::<usize>(&name("CHUNK_ROWS"))?,
+            output_format: OutputFormat::from_env(&name("OUTPUT_FORMAT"))?,
+        })
+    }
+}
+
+/// Runs the local 층별개요 Bronze-to-Silver normalization export.
+///
 /// # Errors
-/// 입력·정규화·출력·정리 또는 완료 증거 검증이 실패하면 오류를 반환한다.
+/// Returns an error when configuration, source decoding, normalization, or output writing fails.
 pub async fn run() -> anyhow::Result<()> {
-    let config = ExportConfig::from_env()?;
-    let report = export_handoff(&config).await?;
+    let config = FloorExportConfig::from_env()?;
+    let row_count = tokio::task::spawn_blocking(move || export_handoff(&config))
+        .await
+        .context("failed to join the floor export")??;
     tracing::info!(
-        input_object_count = report.input_object_count,
-        row_count = report.row_count,
-        proposal_required_count = report.proposal_required_count,
-        output_path = %config.output_path.display(),
+        row_count,
         "building-register floor Silver handoff export succeeded"
     );
     Ok(())
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct ExportConfig {
-    bronze_local_object_root: PathBuf,
-    source_selector: SourceSelector,
-    exact_inputs: Option<source_inputs::ExactInputs>,
-    output_path: PathBuf,
-    summary_path: Option<PathBuf>,
-    source_snapshot_id: String,
-    valid_from_utc: DateTime<Utc>,
-    ingested_at_utc: DateTime<Utc>,
-    max_rows: Option<usize>,
-    chunk_rows: Option<usize>,
-    output_format: OutputFormat,
-    /// 표제부 Bronze source slug providing the building-title floor-count witness,
-    /// or `None` to resolve floors from the two internal witnesses only.
-    title_source_slug: Option<String>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-enum SourceSelector {
-    Exact(String),
-    Prefix(String),
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
-#[allow(clippy::struct_field_names)] // Each field is a distinct observed count.
-struct ExportReport {
-    input_object_count: usize,
-    row_count: usize,
-    proposal_required_count: u64,
-}
-
-impl ExportConfig {
-    fn from_env() -> anyhow::Result<Self> {
-        let given = settings::load_args(
-            [
-                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_BRONZE_ROOT",
-                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_OUTPUT_PATH",
-                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_SUMMARY_PATH",
-                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_SOURCE_SNAPSHOT_ID",
-                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_VALID_FROM_UTC",
-                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_MAX_ROWS",
-                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_CHUNK_ROWS",
-            ]
-            .map(setting),
-        )?;
-        Ok(Self {
-            ingested_at_utc: crate::building_register_snapshot::ingested_at_utc()?,
-            bronze_local_object_root: PathBuf::from(given.required(
-                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_BRONZE_ROOT",
-            )?),
-            source_selector: SourceSelector::from_env()?,
-            exact_inputs: source_inputs::ExactInputs::from_env()?,
-            output_path: PathBuf::from(given.required(
-                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_OUTPUT_PATH",
-            )?),
-            summary_path: given
-                .optional("FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_SUMMARY_PATH")
-                .map(PathBuf::from),
-            source_snapshot_id: given.required(
-                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_SOURCE_SNAPSHOT_ID",
-            )?,
-            valid_from_utc: utc_setting(
-                &given,
-                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_VALID_FROM_UTC",
-            )?,
-            max_rows: positive_usize(
-                &given,
-                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_MAX_ROWS",
-            )?,
-            chunk_rows: positive_usize(
-                &given,
-                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_CHUNK_ROWS",
-            )?,
-            output_format: OutputFormat::from_env(
-                "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_OUTPUT_FORMAT",
-            )?,
-            title_source_slug: source_inputs::title_source_slug_from_env()?,
-        })
-    }
-}
-
-struct PreparedExport {
-    report: ExportReport,
-    summary: Option<(PathBuf, Vec<u8>)>,
-    /// Keep the stable lock held until the parent publishes the ready summary.
-    _lock: Option<File>,
-}
-
-async fn export_handoff(config: &ExportConfig) -> anyhow::Result<ExportReport> {
-    let config = config.clone();
-    let runtime = tokio::runtime::Handle::current();
-    blocking::run(move |cancellation| runtime.block_on(prepare_handoff(&config, &cancellation)))
-        .await
-}
-
-async fn prepare_handoff(
-    config: &ExportConfig,
-    cancellation: &blocking::Cancellation,
-) -> anyhow::Result<PreparedExport> {
-    cancellation.check()?;
-    let (object_paths, title_paths) = prepare_inputs(config)?;
-    let input_evidence_before =
-        input_evidence::capture_selected_cancellable(&object_paths, &title_paths, cancellation)
-            .await?;
-    let lock = config
-        .summary_path
-        .as_ref()
-        .map(|path| completed_handoff::lock(path))
-        .transpose()?;
-    if let Some(summary_path) = &config.summary_path {
-        ensure!(
-            !completed_handoff::summary_exists(summary_path)?,
-            "floor ready summary already exists: {}",
-            summary_path.display()
-        );
-    }
-    let mut scratch = FloorScratch::with_cancellation(&config.output_path, cancellation.clone())?;
-
-    let exported = write_handoff_objects(
-        config,
-        &object_paths,
-        &title_paths,
-        &mut scratch,
-        cancellation,
-    );
-    let closed = scratch.close();
-    // Finish cleanup even when parsing, SQL, serialization, or output writing failed.
-    let (row_count, proposal_required_count, source_snapshot_ids) = match (exported, closed) {
-        (Ok(result), Ok(())) => result,
-        (Err(error), Ok(())) | (Ok(_), Err(error)) => return Err(error),
-        (Err(error), Err(cleanup)) => {
-            return Err(error.context(format!("floor scratch cleanup also failed: {cleanup:#}")))
-        }
-    };
-    let input_evidence_after =
-        input_evidence::capture_selected_cancellable(&object_paths, &title_paths, cancellation)
-            .await?;
-    input_evidence::unchanged(&input_evidence_before, &input_evidence_after)?;
-    cancellation.check()?;
-    let report = ExportReport {
-        input_object_count: object_paths.len(),
-        row_count,
-        proposal_required_count,
-    };
-    let summary = ready_summary::prepare(
-        config,
-        &input_evidence_after,
-        &report,
-        &source_snapshot_ids,
-        cancellation,
+/// Writes the release's rows and returns their number.
+fn export_handoff(config: &FloorExportConfig) -> anyhow::Result<usize> {
+    let object_path = locate_zip_object(
+        &config.bronze_local_object_root,
+        &config.source_slug,
+        config.source_object.as_deref(),
+        "층별개요",
     )?;
-    Ok(PreparedExport {
-        summary,
-        _lock: lock,
-        report,
-    })
-}
+    // The rows are valid from the first of the provider month; the file must be
+    // one that month exported (`hub_provider_release`).
+    ProviderRelease::of_paths_in(
+        ProviderMonth::from_valid_from(config.valid_from_utc)?,
+        [object_path.as_path()],
+    )?;
+    let bronze_object_key = bronze_object_key(&config.bronze_local_object_root, &object_path)?;
+    let placeholders = hub_placeholders()?;
 
-fn prepare_inputs(config: &ExportConfig) -> anyhow::Result<(Vec<PathBuf>, Vec<PathBuf>)> {
-    let object_paths = if let Some(exact) = &config.exact_inputs {
-        vec![exact.paths(config)?.0]
-    } else {
-        collect_bronze_object_paths(&config.bronze_local_object_root, &config.source_selector)?
-    };
-    if object_paths.is_empty() {
-        bail!("no building-register floor Bronze objects found for source selector");
+    // A floor holds one row per use and the provider names no row, so a row's occurrence among the
+    // rows sharing its identity needs the whole file: the first read ranks them, 20 bytes a row.
+    let mut ranks = Vec::new();
+    decode_zip_lines(&object_path, None, |line, line_number| {
+        let record = parse_line(&placeholders, line, &bronze_object_key, line_number)?;
+        let index = u32::try_from(ranks.len()).context("층별개요 release exceeds u32 rows")?;
+        ranks.push(floor_key_rank(&record, index));
+        Ok(())
+    })?;
+    if ranks.is_empty() {
+        bail!("the floor release yielded no rows, which is not a state this dataset has");
     }
+    let occurrences = natural_key_occurrences(ranks);
 
-    let title_paths = title_object_paths(config)?;
-    output_layout::validate(config, &object_paths, &title_paths)?;
-    Ok((object_paths, title_paths))
-}
-
-fn write_handoff_objects(
-    config: &ExportConfig,
-    object_paths: &[PathBuf],
-    title_paths: &[PathBuf],
-    scratch: &mut FloorScratch,
-    cancellation: &blocking::Cancellation,
-) -> anyhow::Result<(usize, u64, Vec<String>)> {
-    scratch.load_titles(title_paths)?;
-    let mut output_writer =
-        handoff_writer(&config.output_path, config.chunk_rows, config.output_format)?;
+    let mut writer = HandoffWriter::new(
+        &SILVER_BUILDING_REGISTER_FLOORS,
+        &config.output_path,
+        config.chunk_rows,
+        config.output_format,
+    )?;
+    let ingested_at_utc = Utc::now();
     let mut row_count = 0usize;
-    let mut proposal_required_count = 0u64;
-    let mut source_snapshot_ids = Vec::<String>::new();
-    let mut remaining_rows = config.max_rows;
-    for object_path in object_paths {
-        cancellation.check()?;
-        if matches!(remaining_rows, Some(0)) {
-            break;
+    decode_zip_lines(&object_path, None, |line, line_number| {
+        let mut record = parse_line(&placeholders, line, &bronze_object_key, line_number)?;
+        record.key_occurrence = Some(
+            *occurrences
+                .get(row_count)
+                .context("층별개요 Bronze object changed between its two reads")?,
+        );
+        row_count += 1;
+        let rows =
+            normalize_building_register_floor_silver_rows(&BuildingRegisterFloorSilverRowsInput {
+                records: std::slice::from_ref(&record),
+                source_snapshot_id: config.source_snapshot_id.as_str(),
+                bronze_object_key: &bronze_object_key,
+                valid_from_utc: config.valid_from_utc,
+                ingested_at_utc,
+            })
+            .with_context(|| {
+                format!("failed to build 층별개요 Silver row at line {line_number}")
+            })?;
+        for row in &rows {
+            writer.write_line(&building_register_floor_silver_row_to_jsonl(row)?)?;
         }
-        let bronze_object_key = bronze_object_key(&config.bronze_local_object_root, object_path)?;
-        let object_report = scratch.export_object(
-            config,
-            object_path,
-            bronze_object_key.as_str(),
-            &mut output_writer,
-            remaining_rows,
-        )?;
-        row_count += object_report.row_count;
-        if let Some(remaining) = remaining_rows.as_mut() {
-            *remaining = remaining.saturating_sub(object_report.row_count);
-        }
-        proposal_required_count += object_report.proposal_required_count;
-        for source_snapshot_id in object_report.source_snapshot_ids {
-            if !source_snapshot_ids.contains(&source_snapshot_id) {
-                source_snapshot_ids.push(source_snapshot_id);
-            }
-        }
-    }
-    source_snapshot_ids.sort();
-    output_writer
+        Ok(())
+    })?;
+    ensure!(
+        row_count == occurrences.len(),
+        "층별개요 Bronze object changed between its two reads"
+    );
+    writer
         .flush()
         .context("failed to flush building-register floor Silver handoff")?;
-    Ok::<_, anyhow::Error>((row_count, proposal_required_count, source_snapshot_ids))
+
+    if let Some(summary_path) = &config.summary_path {
+        let summary = serde_json::json!({
+            "schema_version": "foundation-platform.building_register_floor_silver_handoff_export.v2",
+            "bronze_object_key": bronze_object_key,
+            "source_snapshot_id": config.source_snapshot_id,
+            "row_count": row_count,
+        });
+        write_file(summary_path, &serde_json::to_vec(&summary)?)?;
+    }
+    Ok(row_count)
 }
 
-/// The floor handoff's files at `path`.
-fn handoff_writer(
-    path: &Path,
-    chunk_rows: Option<usize>,
-    output_format: OutputFormat,
-) -> anyhow::Result<HandoffWriter> {
-    HandoffWriter::new(
-        &SILVER_BUILDING_REGISTER_FLOORS,
-        path,
-        chunk_rows,
-        output_format,
+fn parse_line(
+    placeholders: &SigunguCrosswalk,
+    line: &str,
+    bronze_object_key: &str,
+    line_number: u64,
+) -> anyhow::Result<BuildingRegisterFloorSourceRow> {
+    parse_building_register_floor_source_row_from_hub_bulk_text_line(
+        placeholders,
+        line,
+        bronze_object_key,
+        line_number,
     )
+    .with_context(|| format!("failed to parse 층별개요 line {line_number}"))
 }
-
-fn write_rows(
-    writer: &mut HandoffWriter,
-    rows: &[BuildingRegisterFloorSilverRow],
-) -> anyhow::Result<()> {
-    build_building_register_floor_silver_handoff(rows)?
-        .jsonl
-        .lines()
-        .try_for_each(|line| writer.write_line(line))
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct ObjectExportReport {
-    row_count: usize,
-    proposal_required_count: u64,
-    source_snapshot_ids: Vec<String>,
-}
-
-fn title_object_paths(config: &ExportConfig) -> anyhow::Result<Vec<PathBuf>> {
-    if let Some(exact) = &config.exact_inputs {
-        return Ok(vec![exact.paths(config)?.1]);
-    }
-    let Some(slug) = config.title_source_slug.as_deref() else {
-        return Ok(Vec::new());
-    };
-    let source_root = config
-        .bronze_local_object_root
-        .join("bronze")
-        .join(format!("source={slug}"));
-    if !source_root.is_dir() {
-        tracing::warn!(
-            source_root = %source_root.display(),
-            "표제부 floor-count witness source not found; resolving floors without the building-title witness"
-        );
-        return Ok(Vec::new());
-    }
-    let mut object_paths = Vec::new();
-    collect_zip_files(&source_root, &mut object_paths)?;
-    Ok(object_paths)
-}
-
-fn collect_bronze_object_paths(
-    root: &Path,
-    selector: &SourceSelector,
-) -> anyhow::Result<Vec<PathBuf>> {
-    let bronze_root = root.join("bronze");
-    if !bronze_root.is_dir() {
-        bail!("Bronze root directory not found: {}", bronze_root.display());
-    }
-    let mut paths = Vec::new();
-    for source_root in collect_source_roots(&bronze_root, selector)? {
-        collect_zip_files(&source_root, &mut paths)?;
-    }
-    paths.sort();
-    Ok(paths)
-}
-
-fn collect_source_roots(
-    bronze_root: &Path,
-    selector: &SourceSelector,
-) -> anyhow::Result<Vec<PathBuf>> {
-    match selector {
-        SourceSelector::Exact(source_slug) => {
-            let source_root = bronze_root.join(format!("source={source_slug}"));
-            if !source_root.is_dir() {
-                bail!(
-                    "Bronze source directory not found: {}",
-                    source_root.display()
-                );
-            }
-            Ok(vec![source_root])
-        }
-        SourceSelector::Prefix(source_slug_prefix) => {
-            let expected_prefix = format!("source={source_slug_prefix}");
-            let mut roots = Vec::new();
-            for entry in fs::read_dir(bronze_root)
-                .with_context(|| format!("failed to read Bronze root {}", bronze_root.display()))?
-            {
-                let entry = entry.with_context(|| {
-                    format!("failed to read entry in {}", bronze_root.display())
-                })?;
-                let path = entry.path();
-                if path.is_dir()
-                    && path
-                        .file_name()
-                        .and_then(|name| name.to_str())
-                        .is_some_and(|name| name.starts_with(&expected_prefix))
-                {
-                    roots.push(path);
-                }
-            }
-            roots.sort();
-            Ok(roots)
-        }
-    }
-}
-
-fn collect_zip_files(dir: &Path, paths: &mut Vec<PathBuf>) -> anyhow::Result<()> {
-    for entry in
-        fs::read_dir(dir).with_context(|| format!("failed to read directory {}", dir.display()))?
-    {
-        let entry = entry.with_context(|| format!("failed to read entry in {}", dir.display()))?;
-        let path = entry.path();
-        if path.is_dir() {
-            collect_zip_files(&path, paths)?;
-        } else if path
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
-        {
-            paths.push(path);
-        }
-    }
-    Ok(())
-}
-
-fn write_file_create_new(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
-    let parent = path
-        .parent()
-        .context("summary path must have a parent directory")?;
-    fs::create_dir_all(parent)?;
-    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
-    temporary.write_all(bytes)?;
-    temporary.flush()?;
-    temporary.as_file().sync_all()?;
-    temporary.persist_noclobber(path).map_err(|error| {
-        anyhow::anyhow!(
-            "floor ready summary already exists or cannot be published at {}: {error}",
-            path.display()
-        )
-    })?;
-    Ok(())
-}
-
-/// A positive count setting, when it is set.
-fn positive_usize(given: &Given, name: &str) -> anyhow::Result<Option<usize>> {
-    let Some(raw) = given.optional(name) else {
-        return Ok(None);
-    };
-    let value = raw
-        .parse::<usize>()
-        .with_context(|| format!("{name} must be a positive integer"))?;
-    if value == 0 {
-        bail!("{name} must be greater than zero");
-    }
-    Ok(Some(value))
-}
-
-#[cfg(test)]
-#[path = "building_register_floor_silver_export/interleaved_group_tests.rs"]
-mod interleaved_group_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::hub_bulk_decoder::HubBuildingRegisterFloorBulkDecoder;
-    use super::{export_handoff, ExportConfig, OutputFormat, SourceSelector};
-    use chrono::{DateTime, Utc};
+    use super::*;
     use std::{
-        fs,
-        io::{Cursor, Write as _},
-        path::PathBuf,
+        fs::{self, File},
+        io::Write as _,
+        path::Path,
     };
-    use uuid::Uuid;
-    use zip::{write::SimpleFileOptions, ZipWriter};
 
-    #[tokio::test]
-    async fn exports_prefix_matched_building_register_floor_sources() -> anyhow::Result<()> {
-        let root = temp_root("foundation-platform-building-register-floor-silver-export-prefix");
-        for month in ["209911", "209912"] {
-            write_zip_file(
-                &root.join(format!(
-                    "bronze/source=hubgokr__building_register_floor_overview_{month}/OPN.zip"
-                )),
-                "mart_djy_04.txt",
-                hub_bulk_payload().as_bytes(),
-            )?;
-        }
-        let output_path = root
-            .join("silver-handoff")
-            .join("building_register_floors-prefix.jsonl");
+    const SLUG: &str = "hubgokr__building_register_floor_overview";
 
-        let report = export_handoff(&ExportConfig {
-            exact_inputs: None,
-            ingested_at_utc: Utc::now(),
-            bronze_local_object_root: root.clone(),
-            source_selector: SourceSelector::Prefix(
-                "hubgokr__building_register_floor_overview".to_owned(),
-            ),
-            output_path: output_path.clone(),
-            summary_path: None,
-            source_snapshot_id: "hubgokr-building-register-floor-overview-prefix-smoke".to_owned(),
-            valid_from_utc: parse_utc("2026-06-20T00:00:00Z")?,
-            max_rows: None,
+    /// A 33-field line: 층구분 code and name, 층번호, its written name, and the area of one use.
+    fn floor_line(pk: &str, [code, name, number, label]: [&str; 4], area_m2: &str) -> String {
+        let mut fields = vec![""; 33];
+        fields[0] = pk;
+        fields[4] = "99999";
+        fields[5] = "00001";
+        fields[6] = "0";
+        fields[7] = "0001";
+        fields[8] = "0000";
+        fields[18] = code;
+        fields[19] = name;
+        fields[20] = number;
+        fields[21] = label;
+        fields[28] = area_m2;
+        fields.join("|")
+    }
+
+    fn write_zip(root: &Path, name: &str, lines: &[String]) -> anyhow::Result<()> {
+        let directory = root.join("bronze").join(format!("source={SLUG}"));
+        fs::create_dir_all(&directory)?;
+        let mut zip = zip::ZipWriter::new(File::create(directory.join(name))?);
+        zip.start_file("mart_djy_04.txt", zip::write::SimpleFileOptions::default())?;
+        zip.write_all(lines.join("\n").as_bytes())?;
+        zip.finish()?;
+        Ok(())
+    }
+
+    fn config(root: &Path, output: &Path) -> anyhow::Result<FloorExportConfig> {
+        Ok(FloorExportConfig {
+            bronze_local_object_root: root.to_path_buf(),
+            source_slug: SLUG.to_owned(),
+            source_object: None,
+            output_path: output.to_path_buf(),
+            summary_path: Some(root.join("summary.json")),
+            source_snapshot_id: "synthetic-building-register-floor-209912".to_owned(),
+            valid_from_utc: DateTime::parse_from_rfc3339("2099-12-01T00:00:00Z")?.to_utc(),
             chunk_rows: None,
             output_format: OutputFormat::Jsonl,
-            title_source_slug: None,
         })
-        .await?;
-
-        assert_eq!(report.input_object_count, 2);
-        assert_eq!(report.row_count, 4);
-        let handoff = fs::read_to_string(&output_path)?;
-        assert_eq!(handoff.lines().count(), 4);
-
-        fs::remove_dir_all(root)?;
-        Ok(())
     }
 
-    #[tokio::test]
-    async fn exports_hub_bulk_zip_to_silver_handoff_with_its_summary() -> anyhow::Result<()> {
-        let root = temp_root("foundation-platform-building-register-floor-hub-zip-export");
-        let object_key =
-            "bronze/source=hubgokr__building_register_floor_overview/OPN209912310000000013.zip";
-        write_zip_file(
-            &root.join(object_key),
-            "mart_djy_04.txt",
-            hub_bulk_payload().as_bytes(),
+    fn rows(path: &Path) -> anyhow::Result<Vec<serde_json::Value>> {
+        fs::read_to_string(path)?
+            .lines()
+            .map(|line| Ok(serde_json::from_str(line)?))
+            .collect()
+    }
+
+    /// The two rooms of one floor stand apart in the file with another building between them: each
+    /// keeps its own id, and a floor is what its code and number say, whatever its name says.
+    #[test]
+    fn a_floor_s_rows_are_told_apart_over_the_whole_file() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        write_zip(
+            root.path(),
+            "OPN209912310000000001.zip",
+            &[
+                floor_line("SYNTHETIC-1", ["20", "지상", "1", "1층"], "10.5"),
+                floor_line("SYNTHETIC-2", ["10", "지하", "1", "지2층"], "3"),
+                floor_line("SYNTHETIC-1", ["20", "지상", "1", "1층"], "7"),
+            ],
         )?;
-        let output_path = root
-            .join("silver-handoff")
-            .join("building_register_floors-hub.jsonl");
-        let summary_path = root
-            .join("audit")
-            .join("building_register_floors-summary.json");
+        let output = root.path().join("floors.jsonl");
+        let config = config(root.path(), &output)?;
+        assert_eq!(export_handoff(&config)?, 3);
 
-        let report = export_handoff(&ExportConfig {
-            exact_inputs: None,
-            ingested_at_utc: Utc::now(),
-            bronze_local_object_root: root.clone(),
-            source_selector: SourceSelector::Exact(
-                "hubgokr__building_register_floor_overview".to_owned(),
-            ),
-            output_path: output_path.clone(),
-            summary_path: Some(summary_path.clone()),
-            source_snapshot_id: "hubgokr-building-register-floor-overview-20260620".to_owned(),
-            valid_from_utc: parse_utc("2026-06-20T00:00:00Z")?,
-            max_rows: None,
-            chunk_rows: None,
-            output_format: OutputFormat::Jsonl,
-            title_source_slug: None,
-        })
-        .await?;
-
-        assert_eq!(report.input_object_count, 1);
-        assert_eq!(report.row_count, 2);
-        assert_eq!(report.proposal_required_count, 1);
-        let handoff = fs::read_to_string(&output_path)?;
-        assert_eq!(handoff.lines().count(), 2);
-        assert!(handoff.contains("\"floor_display_ko\":\"지하 1층\""));
-        assert!(handoff.contains("\"normalization_status\":\"proposal_required\""));
-        assert!(handoff.contains(&format!("\"bronze_object_key\":\"{object_key}\"")));
-        // The first line's 시군구 is the hub's word for none, the second's is one.
-        assert!(handoff.contains("\"pnu\":null"));
-        assert!(handoff.contains(&format!("\"pnu\":\"{}{}\"", "99998", "00000100020000")));
-
-        let summary = fs::read_to_string(&summary_path)?;
-        assert!(summary.contains(
-            "\"schema_version\": \"foundation-platform.building_register_floor_silver_handoff_export.v1\""
-        ));
-        assert!(summary.contains("\"row_count\": 2"));
-        assert!(summary.contains("\"proposal_required_count\": 1"));
-
-        fs::remove_dir_all(root)?;
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn exports_hub_bulk_zip_respects_max_rows_for_smoke() -> anyhow::Result<()> {
-        let root = temp_root("foundation-platform-building-register-floor-hub-zip-export-limit");
-        let object_key =
-            "bronze/source=hubgokr__building_register_floor_overview/OPN209912310000000013.zip";
-        write_zip_file(
-            &root.join(object_key),
-            "mart_djy_04.txt",
-            hub_bulk_payload().as_bytes(),
-        )?;
-        let output_path = root
-            .join("silver-handoff")
-            .join("building_register_floors-hub-limited.jsonl");
-
-        let report = export_handoff(&ExportConfig {
-            exact_inputs: None,
-            ingested_at_utc: Utc::now(),
-            bronze_local_object_root: root.clone(),
-            source_selector: SourceSelector::Exact(
-                "hubgokr__building_register_floor_overview".to_owned(),
-            ),
-            output_path: output_path.clone(),
-            summary_path: None,
-            source_snapshot_id: "hubgokr-building-register-floor-overview-20260620".to_owned(),
-            valid_from_utc: parse_utc("2026-06-20T00:00:00Z")?,
-            max_rows: Some(1),
-            chunk_rows: None,
-            output_format: OutputFormat::Jsonl,
-            title_source_slug: None,
-        })
-        .await?;
-
-        assert_eq!(report.input_object_count, 1);
-        assert_eq!(report.row_count, 1);
-        let handoff = fs::read_to_string(&output_path)?;
-        assert_eq!(handoff.lines().count(), 1);
-
-        fs::remove_dir_all(root)?;
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn exports_hub_bulk_zip_to_chunked_handoff_parts() -> anyhow::Result<()> {
-        let root = temp_root("foundation-platform-building-register-floor-hub-zip-export-chunked");
-        let object_key =
-            "bronze/source=hubgokr__building_register_floor_overview/OPN209912310000000013.zip";
-        write_zip_file(
-            &root.join(object_key),
-            "mart_djy_04.txt",
-            hub_bulk_payload().as_bytes(),
-        )?;
-        let output_dir = root.join("silver-handoff").join("building_register_floors");
-
-        let report = export_handoff(&ExportConfig {
-            exact_inputs: None,
-            ingested_at_utc: Utc::now(),
-            bronze_local_object_root: root.clone(),
-            source_selector: SourceSelector::Exact(
-                "hubgokr__building_register_floor_overview".to_owned(),
-            ),
-            output_path: output_dir.clone(),
-            summary_path: None,
-            source_snapshot_id: "hubgokr-building-register-floor-overview-20260620".to_owned(),
-            valid_from_utc: parse_utc("2026-06-20T00:00:00Z")?,
-            max_rows: None,
-            chunk_rows: Some(1),
-            output_format: OutputFormat::Jsonl,
-            title_source_slug: None,
-        })
-        .await?;
-
-        assert_eq!(report.input_object_count, 1);
-        assert_eq!(report.row_count, 2);
-        assert_eq!(
-            fs::read_to_string(output_dir.join("part-000001.jsonl"))?
-                .lines()
-                .count(),
-            1
-        );
-        assert_eq!(
-            fs::read_to_string(output_dir.join("part-000002.jsonl"))?
-                .lines()
-                .count(),
-            1
-        );
-        assert!(!output_dir.join("part-000003.jsonl").exists());
-
-        fs::remove_dir_all(root)?;
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn exports_hub_bulk_zip_to_chunked_parquet_parts_without_jsonl_bloat(
-    ) -> anyhow::Result<()> {
-        let root = temp_root("foundation-platform-building-register-floor-hub-zip-parquet-export");
-        let object_key =
-            "bronze/source=hubgokr__building_register_floor_overview/OPN209912310000000013.zip";
-        write_zip_file(
-            &root.join(object_key),
-            "mart_djy_04.txt",
-            hub_bulk_payload().as_bytes(),
-        )?;
-        let output_dir = root
-            .join("silver-handoff")
-            .join("building_register_floors_parquet");
-
-        let report = export_handoff(&ExportConfig {
-            exact_inputs: None,
-            ingested_at_utc: Utc::now(),
-            bronze_local_object_root: root.clone(),
-            source_selector: SourceSelector::Exact(
-                "hubgokr__building_register_floor_overview".to_owned(),
-            ),
-            output_path: output_dir.clone(),
-            summary_path: None,
-            source_snapshot_id: "hubgokr-building-register-floor-overview-20260620".to_owned(),
-            valid_from_utc: parse_utc("2026-06-20T00:00:00Z")?,
-            max_rows: None,
-            chunk_rows: Some(1),
-            output_format: OutputFormat::Parquet,
-            title_source_slug: None,
-        })
-        .await?;
-
-        assert_eq!(report.input_object_count, 1);
-        assert_eq!(report.row_count, 2);
-        assert!(output_dir.join("part-000001.parquet").is_file());
-        assert!(output_dir.join("part-000002.parquet").is_file());
-        assert!(!output_dir.join("part-000001.jsonl").exists());
-
-        let first_batch = read_first_parquet_batch(&output_dir.join("part-000001.parquet"))?;
-        assert_eq!(first_batch.num_rows(), 1);
-        assert_eq!(first_batch.schema().field(0).name(), "floor_row_id");
-        assert_eq!(string_value(&first_batch, "floor_kind", 0)?, "basement");
-        assert_eq!(
-            string_value(&first_batch, "normalization_status", 0)?,
-            "accepted"
-        );
-
-        fs::remove_dir_all(root)?;
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn chunked_parquet_export_removes_stale_part_files() -> anyhow::Result<()> {
-        let root =
-            temp_root("foundation-platform-building-register-floor-hub-zip-parquet-stale-export");
-        let object_key =
-            "bronze/source=hubgokr__building_register_floor_overview/OPN209912310000000013.zip";
-        write_zip_file(
-            &root.join(object_key),
-            "mart_djy_04.txt",
-            hub_bulk_payload().as_bytes(),
-        )?;
-        let output_dir = root
-            .join("silver-handoff")
-            .join("building_register_floors_parquet");
-        fs::create_dir_all(&output_dir)?;
-        fs::write(output_dir.join("part-000003.parquet"), b"stale parquet")?;
-
-        export_handoff(&ExportConfig {
-            exact_inputs: None,
-            ingested_at_utc: Utc::now(),
-            bronze_local_object_root: root.clone(),
-            source_selector: SourceSelector::Exact(
-                "hubgokr__building_register_floor_overview".to_owned(),
-            ),
-            output_path: output_dir.clone(),
-            summary_path: None,
-            source_snapshot_id: "hubgokr-building-register-floor-overview-20260620".to_owned(),
-            valid_from_utc: parse_utc("2026-06-20T00:00:00Z")?,
-            max_rows: None,
-            chunk_rows: Some(1),
-            output_format: OutputFormat::Parquet,
-            title_source_slug: None,
-        })
-        .await?;
-
-        assert!(output_dir.join("part-000001.parquet").is_file());
-        assert!(output_dir.join("part-000002.parquet").is_file());
-        assert!(!output_dir.join("part-000003.parquet").exists());
-
-        fs::remove_dir_all(root)?;
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn hub_bulk_decoder_reads_zip_rows_with_lineage_and_limit() -> anyhow::Result<()> {
-        let root = temp_root("foundation-platform-building-register-floor-hub-decoder-limit");
-        let object_key =
-            "bronze/source=hubgokr__building_register_floor_overview/OPN209912310000000013.zip";
-        let object_path = root.join(object_key);
-        write_zip_file(
-            &object_path,
-            "mart_djy_04.txt",
-            hub_bulk_payload().as_bytes(),
-        )?;
-
-        let mut rows = Vec::new();
-        let decoded_count = HubBuildingRegisterFloorBulkDecoder::decode_zip_rows(
-            &object_path,
-            object_key,
-            Some(1),
-            |row| {
-                rows.push(row);
-                Ok(())
-            },
-        )?;
-
-        assert_eq!(decoded_count, 1);
-        assert_eq!(rows.len(), 1);
-        // The object, and only the object. The line used to be spelled into this value as
-        // well, which made the same column mean something different here than it does on the
-        // five tables that name a source object with it — and left the line stored twice.
-        assert_eq!(rows[0].source_record_id, object_key);
-        assert_eq!(rows[0].source_line_number, Some(1));
-
-        fs::remove_dir_all(root)?;
-        Ok(())
-    }
-
-    fn parse_utc(raw: &str) -> Result<DateTime<Utc>, chrono::ParseError> {
-        Ok(DateTime::parse_from_rfc3339(raw)?.with_timezone(&Utc))
-    }
-
-    fn temp_root(prefix: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("{prefix}-{}", Uuid::new_v4()))
-    }
-
-    fn write_zip_file(path: &PathBuf, entry_name: &str, content: &[u8]) -> anyhow::Result<()> {
-        let parent = path.parent().ok_or_else(|| anyhow::anyhow!("parent"))?;
-        fs::create_dir_all(parent)?;
-        let mut buffer = Cursor::new(Vec::new());
-        {
-            let mut writer = ZipWriter::new(&mut buffer);
-            writer.start_file(entry_name, SimpleFileOptions::default())?;
-            writer.write_all(content)?;
-            writer.finish()?;
-        }
-        fs::write(path, buffer.into_inner())?;
-        Ok(())
-    }
-
-    fn read_first_parquet_batch(path: &PathBuf) -> anyhow::Result<arrow_array::RecordBatch> {
-        let file = fs::File::open(path)?;
-        let builder = parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder::try_new(file)?;
-        let mut reader = builder.build()?;
-        reader
-            .next()
-            .transpose()?
-            .ok_or_else(|| anyhow::anyhow!("expected at least one parquet batch"))
-    }
-
-    fn string_value(
-        batch: &arrow_array::RecordBatch,
-        column_name: &str,
-        row_index: usize,
-    ) -> anyhow::Result<String> {
-        let column_index = batch
-            .schema()
-            .fields()
+        let rows = rows(&output)?;
+        let ids = rows
             .iter()
-            .position(|field| field.name() == column_name)
-            .ok_or_else(|| anyhow::anyhow!("missing column {column_name}"))?;
-        let array = batch
-            .column(column_index)
-            .as_any()
-            .downcast_ref::<arrow_array::StringArray>()
-            .ok_or_else(|| anyhow::anyhow!("column {column_name} is not StringArray"))?;
-        Ok(array.value(row_index).to_owned())
+            .map(|row| row["floor_row_id"].to_string())
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(ids.len(), 3);
+        // 99999 is what the hub writes for a district it does not know: no lot is made of it.
+        assert!(rows[0]["pnu"].is_null());
+        assert_eq!(rows[0]["area_m2"], 10.5);
+        assert_eq!(rows[1]["floor_kind"], "basement");
+        assert_eq!(rows[1]["floor_index"], -1);
+        assert_eq!(rows[1]["floor_label_raw"], "지2층");
+        let summary: serde_json::Value =
+            serde_json::from_slice(&fs::read(root.path().join("summary.json"))?)?;
+        assert_eq!(summary["row_count"], 3);
+        Ok(())
     }
 
-    fn hub_bulk_payload() -> String {
-        [
-            "SYNTHETIC-FLOOR-0001|SYNTHETIC LOT ADDRESS 0001|SYNTHETIC ROAD ADDRESS 0001||00000|00000|0|0001|0000||||SYNTHETIC-ROAD-CODE-0001|00001|0|1|0||10|지하|1|지하층|11|벽돌구조|합성구조|01001|단독주택|주택|1.00|0|주건축물||20991231",
-            "SYNTHETIC-FLOOR-0002|SYNTHETIC LOT ADDRESS 0002|SYNTHETIC ROAD ADDRESS 0002||99998|00000|0|0002|0000||||SYNTHETIC-ROAD-CODE-0002|00002|0|2|0||10|지하|1|1층|11|벽돌구조|합성구조|01001|단독주택|주택|2.00|0|주건축물||20991231",
-        ]
-        .join("\n")
+    /// The lane's own form: the table's Parquet in parts of a number of rows.
+    #[test]
+    fn the_parts_hold_the_table_s_columns() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        write_zip(
+            root.path(),
+            "OPN209912310000000001.zip",
+            &[
+                floor_line("SYNTHETIC-1", ["20", "지상", "1", "1층"], "10.5"),
+                floor_line("SYNTHETIC-1", ["20", "지상", "2", "2층"], "10.5"),
+            ],
+        )?;
+        let output = root.path().join("handoff");
+        let mut config = config(root.path(), &output)?;
+        config.chunk_rows = Some(1);
+        config.output_format = OutputFormat::Parquet;
+        assert_eq!(export_handoff(&config)?, 2);
+        let columns = SILVER_BUILDING_REGISTER_FLOORS.columns.len();
+        for part in ["part-000001.parquet", "part-000002.parquet"] {
+            let reader = parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder::try_new(
+                File::open(output.join(part))?,
+            )?;
+            assert_eq!(reader.metadata().file_metadata().num_rows(), 1);
+            assert_eq!(reader.schema().fields().len(), columns);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_file_of_another_month_is_refused_before_output() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        write_zip(
+            root.path(),
+            "OPN209911300000000001.zip",
+            &[floor_line(
+                "SYNTHETIC-1",
+                ["20", "지상", "1", "1층"],
+                "10.5",
+            )],
+        )?;
+        let output = root.path().join("floors.jsonl");
+        assert!(export_handoff(&config(root.path(), &output)?).is_err());
+        assert!(!output.exists());
+        Ok(())
     }
 }

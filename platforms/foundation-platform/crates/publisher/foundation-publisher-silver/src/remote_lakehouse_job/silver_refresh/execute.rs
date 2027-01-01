@@ -78,10 +78,8 @@ pub(in crate::remote_lakehouse_job) fn export_environment(
                     "unit",
                     HANDOFF.to_owned(),
                 ),
-                // The export the host's floor cycle ran in its control container, here given the
-                // ledger's two ZIPs by name: no host ledger read, no history witness.
                 ExportKind::Floor => (
-                    "FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF",
+                    foundation_shared_kernel::settings::prefixes::BUILDING_REGISTER_FLOOR_SILVER_HANDOFF,
                     "floor",
                     HANDOFF.to_owned(),
                 ),
@@ -123,8 +121,7 @@ pub(in crate::remote_lakehouse_job) fn export_environment(
                     set(prefix, "CHUNK_ROWS", rows.to_string());
                 }
             }
-            // The ZIPs the export reads beside its own, by role: the unit's title and basis, the
-            // floor's title.
+            // The ZIPs the export reads beside its own, by role: the unit's title and basis.
             for role in contract
                 .kind
                 .roles()
