@@ -31,6 +31,7 @@ changes output anyway is caught in CI by the lanes' fixture outputs: the digest 
 (the files under its entry modules' fixtures/ directories, not the test code) and its version are taken at the change's
 base (tree_at, from git) and at its head, and a lane whose expected rows moved under an unchanged version fails, naming
 the declarations to raise (fixture_verdicts). Nothing is recorded in the tree. Comments and doc comments are not code: editing one moves no version.
+Nor is where a name of ours lies (place_free): a crate renamed, split or merged re-runs no lane.
 """
 
 from __future__ import annotations
@@ -101,16 +102,41 @@ def code_text(text: str) -> str:
     return "\n".join(line.rstrip() for line in kept.splitlines() if line.strip())
 
 
-def layout_free(code: str) -> str:
-    """`code` (a code_text) without the whitespace between its tokens, strings and characters kept as written: what a
-    version digests, so rustfmt laying a line out again (a longer include path wraps its call) moves no version."""
+USE = re.compile(r'\buse\s[^;]*;', re.S)
+# Who may name an item says nothing of what it does: one that another crate comes to use is made `pub`.
+VISIBILITY = re.compile(r'\bpub(?:\s*\([^)]*\))?\s+')
+# The modules before a name (`foundation_base::catalog::` of `foundation_base::catalog::Settings::read`).
+MODULES_OF_A_PATH = re.compile(r'(?<![\w:])([a-z_][a-z0-9_]*)\s*::\s*(?:[a-z_][a-z0-9_]*\s*::\s*)*(?=[A-Za-z_])')
+# rustfmt's comma after the last argument of a call it wraps.
+LAST_COMMA = re.compile(r',(?=[)\]}])')
+
+
+def place_free(code: str, ours: frozenset[str] = frozenset()) -> str:
+    """What a version digests of `code` (a code_text): what it does, not where what it names lies. Left out are the
+    whitespace between its tokens, who may name an item (`pub`), the modules before a name of our own (`ours`: the
+    workspace's crates and modules) and the use lines that bring one in, so rustfmt laying a line out again, a crate
+    renamed, split or merged and a module moved move no version. A name given to an item (`f as g`) and every name of
+    another's crate count. What this does not see: a use line that brings in another function of the same name; the
+    lanes' expected rows do (fixture_verdicts)."""
+    ours = ours | {"crate", "super", "self"}
+
+    def unplaced(text: str) -> str:
+        return MODULES_OF_A_PATH.sub(lambda path: "" if path[1] in ours else path[0], text)
+
+    def used(line: re.Match) -> str:
+        brought = line[0][3:-1]
+        if re.match(r'\s*(?:::)?\s*(\w+)', brought)[1] not in ours:
+            return line[0]
+        return " ".join(f"use {name};" for name in re.findall(r'\w+\s+as\s+\w+', brought))
+
+    def plain(text: str) -> str:
+        return LAST_COMMA.sub("", re.sub(r"\s+", "", VISIBILITY.sub("", unplaced(USE.sub(used, text)))))
+
     out, at = [], 0
     for match in TOKEN.finditer(code):
-        out.append(re.sub(r"\s+", "", code[at:match.start()]))
-        out.append(match.group(0))
+        out += [plain(code[at:match.start()]), match.group(0)]
         at = match.end()
-    out.append(re.sub(r"\s+", "", code[at:]))
-    return "".join(out)
+    return "".join([*out, plain(code[at:])])
 
 
 @functools.cache
@@ -135,6 +161,15 @@ def _crate_names(platform: pathlib.Path) -> dict[str, str]:
         manifest = tomllib.loads(_read(platform, f"{directory}/Cargo.toml"))
         names[manifest.get("lib", {}).get("name") or manifest["package"]["name"].replace("-", "_")] = directory
     return names
+
+
+@functools.cache
+def _our_names(platform: pathlib.Path) -> frozenset[str]:
+    """The names of the workspace's crates and of their modules."""
+    crates = _crate_names(platform)
+    modules = {name for directory in set(crates.values()) for source in (platform / directory / "src").rglob("*.rs")
+               for _, name in MOD_DECL.findall(_code(platform, source.relative_to(platform).as_posix()))}
+    return frozenset(crates) | modules
 
 
 def _root(platform: pathlib.Path, crate: str) -> str | None:
@@ -481,8 +516,9 @@ def _parts(platform: pathlib.Path, spec: str) -> dict:
 def rust_version(platform: pathlib.Path, lane: dict) -> str:
     """The digest of the Rust half of `parts`: each entry file's code (comments out) and each declared version. The
     data half is the lane's own files, digested where the lane runs (collect_lane.code_version), as the image has
-    them. No folder is in it: an entry file counts by its content alone and a declaration by its module's Rust name
-    (_rust_name), so moving a file or a crate moves no lane's version (job_code_version, module docstring)."""
+    them. No place is in it: an entry file counts by its content alone (place_free) and a declaration by its module's
+    Rust name within its crate (_rust_name), so moving a file, or a module to another crate, moves no lane's version
+    (job_code_version, module docstring)."""
     found = parts(platform, lane)
     digest = hashlib.sha256()
     entries = []
@@ -490,7 +526,7 @@ def rust_version(platform: pathlib.Path, lane: dict) -> str:
         if not (platform / job_code_version.split(each)[0]).is_file():
             raise FileNotFoundError(f"{each}, an entry of a lane, is not in {platform}")
         # A contract it include_str!s counts without its row-neutral fields, as a lane's platform_files do.
-        entries.append(hashlib.sha256(layout_free(_code(platform, each)).encode()).hexdigest() if each.endswith(".rs")
+        entries.append(hashlib.sha256(place_free(_code(platform, each), _our_names(platform)).encode()).hexdigest() if each.endswith(".rs")
                        else job_code_version._lane_digest(platform, each))
     for part in sorted(entries):
         digest.update(f"entry {part}\n".encode())
@@ -500,15 +536,15 @@ def rust_version(platform: pathlib.Path, lane: dict) -> str:
 
 
 def _rust_name(platform: pathlib.Path, path: str) -> str:
-    """The Rust name of module file `path` (`<crate>::a::b`), which names its declaration in a version in place of
-    its folder; the path itself for a file of no workspace crate."""
-    for name, directory in _crate_names(platform).items():
+    """The Rust name of module file `path` within its crate (`crate::a::b`), which names its declaration in a version in
+    place of its folder; the path itself for a file of no workspace crate."""
+    for directory in _crate_names(platform).values():
         source = f"{directory}/src/"
         if path.startswith(source):
             segments = list(pathlib.PurePosixPath(path.removeprefix(source)).with_suffix("").parts)
             if segments and segments[-1] in ("lib", "main", "mod"):
                 segments.pop()
-            return "::".join([name, *segments])
+            return "::".join(["crate", *segments])
     return path
 
 

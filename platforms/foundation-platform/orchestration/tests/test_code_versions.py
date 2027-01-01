@@ -240,8 +240,26 @@ class TheVersionIsTheLogicNotEveryByte(unittest.TestCase):
     def test_a_layout_moves_no_version_and_a_string_does(self):
         wrapped = code_versions.code_text('const C: &str =\n    include_str!("a.json");\nlet s = "a  b";')
         joined = code_versions.code_text('const C: &str = include_str!(\n    "datasets/a.json"\n);\nlet s = "a  b";')
-        self.assertEqual(code_versions.layout_free(wrapped), code_versions.layout_free(joined))
-        self.assertNotEqual(code_versions.layout_free('let s = "a  b";'), code_versions.layout_free('let s = "a b";'))
+        self.assertEqual(code_versions.place_free(wrapped), code_versions.place_free(joined))
+        self.assertNotEqual(code_versions.place_free('let s = "a  b";'), code_versions.place_free('let s = "a b";'))
+
+    def test_where_a_name_of_ours_lies_moves_no_version(self):
+        ours = frozenset({"outbox", "base", "catalog", "lakehouse_catalog", "lane"})
+        here = code_versions.place_free(
+            'use crate::lakehouse_catalog::{Settings, open};\nuse outbox::lane;\nuse std::fs;\n'
+            'pub(crate) fn run() { lane::measured(open(crate::lakehouse_catalog::Settings::read(\n    "a::b",\n))) }', ours)
+        moved = code_versions.place_free(
+            'use base::catalog::open;\nuse base::catalog::Settings;\nuse base::measured;\nuse std::fs;\n'
+            'pub fn run() { measured(open(Settings::read("a::b"))) }', ours)
+        self.assertEqual(here, moved)
+        for other in ('use base::catalog::{Settings, close as open};\nuse std::fs;\n'  # another item by its name
+                      'pub fn run() { measured(open(Settings::read("a::b"))) }',
+                      'use base::catalog::{Settings, open};\nuse tokio::fs;\n'  # another's crate
+                      'pub fn run() { measured(open(Settings::read("a::b"))) }',
+                      'use base::catalog::{Settings, open};\nuse std::fs;\n'  # another function
+                      'pub fn run() { lane::counted(open(Settings::read("a::b"))) }'):
+            with self.subTest(other):
+                self.assertNotEqual(here, code_versions.place_free(other, ours))
 
 
 class EveryLaneHasItsVersion(unittest.TestCase):
