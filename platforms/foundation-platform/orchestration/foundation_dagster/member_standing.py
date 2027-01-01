@@ -102,7 +102,7 @@ def stand(platform, log, preview=False):
 
 
 def definitions(platform=None):
-    """The standing asset, its automation sensor and its jobs by hand, or nothing while the member service does not run."""
+    """The standing asset, its automation sensor and its jobs by hand."""
     from dagster import (AssetKey, AutomationCondition, AutomationConditionSensorDefinition, Definitions,
                          MaterializeResult, asset, define_asset_job, job, op)
 
@@ -112,8 +112,6 @@ def definitions(platform=None):
     from foundation_dagster import lanes
 
     platform = platform or collect_lane.contract()
-    if not privacy.enabled(platform):
-        return Definitions()
     key = AssetKey(["members", "standing"])
     standing = platform["member_api"]["standing"]
     # Once the roster's load changed it (its data version, as a load's inputs), and at the day's beat for the tax office,

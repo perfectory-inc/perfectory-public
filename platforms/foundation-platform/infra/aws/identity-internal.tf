@@ -6,7 +6,7 @@ locals {
   # Each caller the contract may name, by its task's own group; a name the contract lists without one here fails
   # the plan, so no group is opened by hand.
   identity_caller_groups = {
-    member_api = aws_security_group.member_api.id
+    member_api = module.member_api.security_group
     # Dawneer asks what each relayed request's token still stands for.
     staff = aws_security_group.staff.id
   }
@@ -64,7 +64,7 @@ data "aws_iam_policy_document" "identity_member_link" {
     condition {
       test     = "ArnNotEquals"
       variable = "aws:PrincipalArn"
-      values   = ["arn:aws:iam::${local.contract.account.id}:role/${local.contract.member_api.task.execution_role}"]
+      values   = [module.member_api.execution_role.arn]
     }
   }
 }

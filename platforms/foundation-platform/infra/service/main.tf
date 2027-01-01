@@ -393,7 +393,7 @@ output "service" {
 
 output "role" {
   description = "The program's own."
-  value       = { id = aws_iam_role.task.id, arn = aws_iam_role.task.arn }
+  value       = { id = aws_iam_role.task.id, name = aws_iam_role.task.name, arn = aws_iam_role.task.arn }
 }
 
 output "execution_role" {

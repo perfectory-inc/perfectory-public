@@ -8,7 +8,7 @@
 
 locals {
   member_api        = local.platform.member_api
-  member_api_origin = "http://127.0.0.1:${local.member_api.service.api_port}"
+  member_api_origin = "http://127.0.0.1:${jsondecode(file("${path.module}/../../services/foundation-member-api/service.json")).port}"
   # The routes are the OpenAPI document's (one definition, generated from the service): each path's
   # first segment after /v1/. Every other path is 404.
   member_api_routes = distinct([for path in keys(jsondecode(file("${path.module}/../../generated/openapi/member.v1.json")).paths) : regex("^/v1/([a-z-]+)", path)[0]])

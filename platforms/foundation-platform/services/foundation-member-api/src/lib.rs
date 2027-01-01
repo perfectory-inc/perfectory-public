@@ -800,6 +800,10 @@ pub struct MemberApiSettings {
     /// The `foundation` database, whose `member` schema is the store.
     #[arg(long = "database-url", env = foundation_shared_kernel::settings::names::MEMBER_API_DATABASE_URL, value_parser = non_blank)]
     pub database_url: String,
+    /// The store pool's most connections; the task sets it from this service's `service.json`, which the platform's one
+    /// connection budget counts at its `max_tasks` (aws-platform.contract.json `database.connection_budget`).
+    #[arg(long = "db-max-connections", env = "FOUNDATION_PLATFORM_MEMBER_API_DB_MAX_CONNECTIONS", value_parser = clap::value_parser!(u32).range(1..))]
+    pub db_max_connections: u32,
     /// The identity provider that signs members' tokens.
     #[arg(long = "oidc-issuer", env = "FOUNDATION_PLATFORM_MEMBER_API_OIDC_ISSUER", value_parser = non_blank)]
     pub oidc_issuer: String,
@@ -1022,7 +1026,7 @@ fn identities(settings: &MemberApiSettings, pool: &PgPool) -> anyhow::Result<Ide
 /// parse or bind, or the server fails.
 pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
     // The platform instance's one connection budget (aws-platform.contract.json database.connection_budget).
-    let pool = service_shell::store(&settings.database_url, 5).await?;
+    let pool = service_shell::store(&settings.database_url, settings.db_max_connections).await?;
     let queries = Arc::new(Queries::from_contract(&schema()?)?);
     let confidence_floor = queries.certificate_confidence_floor;
     let identities = identities(settings, &pool)?;

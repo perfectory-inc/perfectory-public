@@ -8,7 +8,7 @@ locals {
   our_services = {
     gongzzang-web = { key = "gongzzang_app", calls = local.gongzzang_calls, role = module.gongzzang.role }
     listing-api   = { key = "listing_api", calls = local.listing_api_calls, role = module.listing_api.role }
-    member-api    = { key = "member_api", calls = jsondecode(file("${path.module}/../../services/foundation-member-api/calls.json")), role = aws_iam_role.member_api }
+    member-api    = { key = "member_api", calls = local.member_api_calls, role = module.member_api.role }
   }
   # The member API's routes for one service alone (services/foundation-member-api src/routes.rs).
   member_callers = { for name, service in local.our_services : name => service.role if contains(service.calls, "member-api") }

@@ -18,6 +18,7 @@ locals {
     { (module.gongzzang.service.name) = local.gongzzang_service.scaling },
     { (module.data_api.service.name) = local.data_api_service.scaling },
     { (module.listing_api.service.name) = local.listing_api_service.scaling },
+    { (module.member_api.service.name) = local.member_api_service.scaling },
   )
   # Those whose load fills memory before CPU (contract scaling.reason).
   memory_scaled_services = { for name, scaling in local.scaled_services : name => scaling if can(scaling.memory_target_percent) }
@@ -32,7 +33,7 @@ resource "aws_appautoscaling_target" "service" {
   resource_id        = "service/${aws_ecs_cluster.platform.name}/${each.key}"
   min_capacity       = each.value.min_tasks
   max_capacity       = each.value.max_tasks
-  depends_on         = [aws_ecs_service.dagster, aws_ecs_service.identity, module.gongzzang, module.data_api, module.listing_api]
+  depends_on         = [aws_ecs_service.dagster, aws_ecs_service.identity, module.gongzzang, module.data_api, module.listing_api, module.member_api]
   # A replaced Dagster service (a new capacity provider, dagster.tf) is registered again.
   lifecycle {
     replace_triggered_by = [terraform_data.service_capacity]

@@ -78,7 +78,7 @@ data "aws_iam_policy_document" "member_api_inquiries" {
 
 resource "aws_iam_role_policy" "member_api_inquiries" {
   name   = "inquiries"
-  role   = aws_iam_role.member_api.id
+  role   = module.member_api.role.id
   policy = data.aws_iam_policy_document.member_api_inquiries.json
 }
 

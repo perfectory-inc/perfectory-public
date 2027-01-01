@@ -208,6 +208,7 @@ services:
     environment:
       <<: [*trust, *aws]
       FOUNDATION_PLATFORM_MEMBER_API_LISTEN: 0.0.0.0:8080
+      FOUNDATION_PLATFORM_MEMBER_API_DB_MAX_CONNECTIONS: "4"
       FOUNDATION_PLATFORM_MEMBER_API_DATABASE_URL: postgres://foundation_member@db:5432/foundation?sslmode=verify-full
       PGPASSWORD: ${SECRET:?run.sh sets it}
       FOUNDATION_PLATFORM_MEMBER_API_OIDC_ISSUER: https://${ISSUER_HOST}

@@ -277,7 +277,7 @@ resource "terraform_data" "gongzzang_migrate" {
 resource "terraform_data" "gongzzang_sign_in_proof" {
   triggers_replace = [
     module.gongzzang.service.task_definition, module.listing_api.service.task_definition,
-    aws_ecs_service.member_api.task_definition, aws_ecs_service.identity.task_definition, terraform_data.identity_config.id,
+    module.member_api.service.task_definition, aws_ecs_service.identity.task_definition, terraform_data.identity_config.id,
   ]
   provisioner "local-exec" {
     interpreter = ["bash"]

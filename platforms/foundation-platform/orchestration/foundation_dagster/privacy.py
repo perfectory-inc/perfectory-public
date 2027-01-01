@@ -1,5 +1,5 @@
 """The erasure run (owner 2026-12-19, items 13 and 16; config/privacy-retention.contract.json), in this code location:
-one daily asset, defined once the member service runs (member_api.service.desired_count > 0).
+one daily asset.
 
 `privacy/erasure` reads which members the erasure ledger (the audit bucket, outside every database backup) holds and each
 day makes the stores say again what it says of them, so a restored database or Zitadel loses what a leaving erased the
@@ -66,10 +66,6 @@ ORDERED_BY = re.compile(r"^github:[0-9]+$")
 
 def retention():
     return json.loads(RETENTION.read_text(encoding="utf-8"))
-
-
-def enabled(platform):
-    return platform["member_api"]["service"]["desired_count"] > 0
 
 
 # ---------------------------------------------------------------- the ledger
@@ -377,15 +373,13 @@ def run_tags(platform):
 
 
 def definitions(platform=None, terms=None):
-    """The erasure asset and its automation sensor, or nothing while the member service does not run."""
+    """The erasure asset and its automation sensor."""
     from dagster import (AssetKey, AutomationCondition, AutomationConditionSensorDefinition, Definitions, Field,
                          MaterializeResult, asset, define_asset_job)
 
     from foundation_dagster import instigators
 
     platform = platform or collect_lane.contract()
-    if not enabled(platform):
-        return Definitions()
     terms = terms or retention()
     bucket, entries = platform["audit"]["bucket"], terms["ledger"]
     key = AssetKey(["privacy", "erasure"])

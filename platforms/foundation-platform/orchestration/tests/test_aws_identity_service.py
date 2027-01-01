@@ -255,7 +255,7 @@ class IdentityOnAws(unittest.TestCase):
         # The token: written by the configuration, read by the member API's execution role and refused to the rest.
         only = statements("data.aws_iam_policy_document.identity_member_link")["OnlyTheMemberApiReads"]
         self.assertEqual((only["effect"], only["actions"]), ("Deny", ["secretsmanager:GetSecretValue"]))
-        self.assertIn("${local.contract.member_api.task.execution_role}", json.dumps(only["condition"]))
+        self.assertIn("${aws_iam_role.member_api_execution.arn}", json.dumps(only["condition"]))
         self.assertIs(body("aws_secretsmanager_secret_policy.identity_member_link")["block_public_policy"], True)
         readers = sorted(address for address, value in blocks() if address.startswith("data.aws_iam_policy_document.")
                          and "aws_secretsmanager_secret.identity_member_link.arn" in json.dumps(value))
@@ -266,8 +266,8 @@ class IdentityOnAws(unittest.TestCase):
         # Renewal: a new period is the configuration's input, and a new configuration redeploys the member API.
         self.assertRegex(json.dumps(body("local.identity_config_inputs")), r"TF_VAR_tokens.*identity_token_period")
         service = body("aws_ecs_service.member_api")
-        self.assertIs(service["force_new_deployment"], True)
-        self.assertEqual(service["triggers"], {"configuration": "${local.identity_configuration}"})
+        self.assertIn(json.dumps({"configuration": "${local.identity_configuration}"}) + " != null ? true", service["force_new_deployment"])
+        self.assertIn('"configuration": "${local.identity_configuration}"', service["triggers"])
         api = body("aws_ecs_task_definition.member_api")["container_definitions"]
         self.assertIn("identity_member_link.arn}:token::", api)
         self.assertIn("FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_URL", api)
@@ -298,12 +298,11 @@ class IdentityOnAws(unittest.TestCase):
             # which it counts none of without.
             self.assertEqual([value["referenced_security_group_id"] for address, value in blocks() if address.startswith("aws_vpc_security_group_ingress_rule.")
                               and value["security_group_id"] == f"${{aws_security_group.{api}.id}}"],
-                             ["${local.service_door.security_group}"] if api != "member_api" else [])
+                             ["${local.service_door.security_group}"])
             service = body(f"aws_ecs_service.{api}")
             named = service.get("service_registries") or service["dynamic"]["service_registries"]  # the module's
             self.assertIn(f'aws_service_discovery_service.internal["{api}"].arn', json.dumps(named).replace('\\"', '"'))
-            port = "api_port" if api == "member_api" else "port"  # a service's own folder says it without the prefix
-            self.assertIn(f"0.0.0.0:${{local.{api}_service.{port}}}", body(f"aws_ecs_task_definition.{api}")["container_definitions"])
+            self.assertIn(f"0.0.0.0:${{local.{api}_service.port}}", body(f"aws_ecs_task_definition.{api}")["container_definitions"])
         # Each caller asks by the private name, never through the public edge, which counts a task as one visitor.
         for caller, task in (("gongzzang_app", "gongzzang"), ("listing_api", "listing_api")):
             definitions = body(f"aws_ecs_task_definition.{task}")["container_definitions"]
@@ -347,7 +346,7 @@ class IdentityOnAws(unittest.TestCase):
         api = body("aws_ecs_task_definition.member_api")["container_definitions"]
         self.assertIn("for name, role in local.member_callers : name => role.arn", api)
         self.assertIn("data.aws_iam_outbound_web_identity_federation.account.issuer_identifier", api)
-        for name, role in (("gongzzang", "gongzzang_task"), ("listing_api", "listing_api_task")):
+        for name, role in (("gongzzang", "gongzzang_task"), ("listing_api", "listing_api_task"), ("member_api", "member_api_task")):
             self.assertEqual(body(f"aws_ecs_task_definition.{name}")["task_role_arn"], f"${{aws_iam_role.{role}.arn}}")
 
     def test_the_listing_api_s_old_secret_is_the_two_s_alone(self) -> None:
@@ -394,8 +393,8 @@ class IdentityOnAws(unittest.TestCase):
         self.assertEqual(only["effect"], "Deny")
         self.assertIs(body("aws_secretsmanager_secret_policy.member_sign_in_caller")["block_public_policy"], True)
         readers = json.dumps(only["condition"])
-        self.assertIn("local.member_api.task.execution_role", readers)
-        self.assertIn("aws_iam_role.gongzzang_execution.name", readers)
+        self.assertIn("aws_iam_role.member_api_execution.arn", readers)
+        self.assertIn("aws_iam_role.gongzzang_execution.arn", readers)
         member_api = body("aws_ecs_task_definition.member_api")["container_definitions"]
         self.assertIn("FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CALLER", member_api)
         gongzzang = body("aws_ecs_task_definition.gongzzang")["container_definitions"]

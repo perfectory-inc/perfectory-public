@@ -72,7 +72,7 @@ class ThePapers(unittest.TestCase):
                    if not {"s3:GetObject", "s3:GetObject*", "s3:Get*", "s3:*", "*"}.isdisjoint(each["actions"])}
         self.assertEqual(readers, {"data.aws_iam_policy_document.member_papers_use"})
         self.assertEqual(naming("data.aws_iam_policy_document.member_papers_use"), ["aws_iam_role_policy.member_api_papers"])
-        self.assertEqual(body("aws_iam_role_policy.member_api_papers")["role"], "${aws_iam_role.member_api.id}")
+        self.assertEqual(body("aws_iam_role_policy.member_api_papers")["role"], "${aws_iam_role.member_api_task.id}")
 
         key = body("data.aws_iam_policy_document.member_contact_key")
         opens = {}
@@ -81,7 +81,7 @@ class ThePapers(unittest.TestCase):
                 opens[each["sid"]] = {one["variable"]: one["values"] for one in each["condition"]}
         role = "arn:aws:iam::${local.contract.account.id}:role/"
         self.assertEqual(opens, {
-            "TheMemberTaskSealsAndOpens": {"aws:PrincipalArn": [role + "${local.member_api.task.task_role}"]},
+            "TheMemberTaskSealsAndOpens": {"aws:PrincipalArn": ["arn:aws:iam::${local.contract.account.id}:role/${aws_iam_role.member_api_task.name}"]},
             # While the old members come over, and it reads no paper.
             "TheMemberImportSealsAndOpens": {"aws:PrincipalArn": [role + "${local.contract.member_import.task_role}"]},
             # The canary member's own key, and the bucket of the keys: neither is a paper.

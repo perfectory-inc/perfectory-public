@@ -193,7 +193,7 @@ data "aws_iam_policy_document" "source_secret" {
         each.value.data_api ? [module.data_api.execution_role.arn] : [],
         # The members' import task asks an old business's standing with the same key, and the daily standing run every
         # business's.
-        each.value.member_api ? [aws_iam_role.member_api_execution.arn, "arn:aws:iam::${local.contract.account.id}:role/${local.project}-identity-member_import-execution", aws_iam_role.member_standing.arn] : [],
+        each.value.member_api ? [module.member_api.execution_role.arn, "arn:aws:iam::${local.contract.account.id}:role/${local.project}-identity-member_import-execution", aws_iam_role.member_standing.arn] : [],
         each.value.gongzzang ? [module.gongzzang.execution_role.arn] : [],
       )
     }

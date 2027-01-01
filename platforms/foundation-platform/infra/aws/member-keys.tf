@@ -100,7 +100,7 @@ data "aws_iam_policy_document" "member_keys_use" {
 
 resource "aws_iam_role_policy" "member_api_keys" {
   name   = "member-keys"
-  role   = aws_iam_role.member_api.id
+  role   = module.member_api.role.id
   policy = data.aws_iam_policy_document.member_keys_use.json
 }
 
