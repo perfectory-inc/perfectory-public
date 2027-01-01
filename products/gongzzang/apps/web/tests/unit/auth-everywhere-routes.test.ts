@@ -14,6 +14,9 @@ const { POST } = await import("@/app/api/auth/withdraw/route");
 const { POST: signOut } = await import("@/app/api/auth/logout/everywhere/route");
 const { GET: browsers, DELETE: signOutOne } = await import("@/app/api/auth/browsers/route");
 const { POST: start } = await import("@/app/api/auth/sign-in/identity/route");
+const { POST: find } = await import("@/app/api/auth/sign-in/identity/finish/route");
+const { POST: startSignUp } = await import("@/app/api/auth/sign-up/identity/route");
+const { POST: join } = await import("@/app/api/auth/sign-up/identity/finish/route");
 const { POST: set } = await import("@/app/api/auth/sign-in/password/new/route");
 
 function signedInRequest() {
@@ -174,6 +177,28 @@ describe("withdraw route", () => {
       expect((response.headers.get("set-cookie") ?? "").includes("Max-Age=0")).toBe(status === 200);
     },
   );
+
+  it("lets a person join at the address of joining alone", async () => {
+    const passed: Record<string, unknown>[] = [];
+    fetchMock.mockImplementation(async (_: string, init: RequestInit) => {
+      passed.push(JSON.parse(String(init.body)));
+      return Response.json({ auth_url: "https://window.test/", handle: "sealed" }, { status: 201 });
+    });
+    const started = await startSignUp(
+      sending({ return_url: "http://localhost:3000/identity-return" }),
+    );
+    const cookie = (started.headers.get("set-cookie") ?? "").split(";")[0];
+    const sent = { identity_token: "a-verification", consents: ["tos-1"] };
+
+    await join(sending(sent, cookie));
+    await find(sending(sent, cookie));
+
+    expect(passed[1]).toMatchObject(sent);
+    expect(passed[2]).toEqual({
+      identity_token: "a-verification",
+      browser: passed[1]?.browser,
+    });
+  });
 
   it("sets nothing for a browser that verified no one", async () => {
     const response = await set(sending({ proof: "a-proof", email: "", password: "" }));

@@ -17,10 +17,12 @@ export function useRefusal(): (error: unknown, fallback: string) => string {
       const error = refused instanceof PaperRefused ? refused.cause : refused;
       const { code, title } = refusalOf(error);
       if (isTooLarge(error)) return t("too_large");
-      const known = typeof code === "string" && wordOf(t, code);
+      const word = typeof code === "string" ? code : "";
+      const known = word && wordOf(t, word);
       if (known) return known;
-      // The relay's own refusal is in our words (`title`), which no platform service's answer has.
-      if (typeof code === "string" && !(error instanceof PlatformError)) return fallback;
+      // The relay's own refusal is in our words (`title`), which no platform service's answer has; so is why and until
+      // when a person closed something (`infra/cdn` front.js).
+      if (word && word !== "closed" && !(error instanceof PlatformError)) return fallback;
       return typeof title === "string" && title !== "" ? title : fallback;
     },
     [t],

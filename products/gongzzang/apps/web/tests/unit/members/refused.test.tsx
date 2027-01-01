@@ -10,6 +10,7 @@ it.each([
   [413, { code: "body-too-large", title: "x" }, messages.organization.refused.too_large],
   [408, { code: "body-too-slow", title: "너무 느려요" }, "너무 느려요"],
   [503, { code: "unavailable", detail: "x" }, "다시 해 주세요"],
+  [503, { code: "closed", title: "고치고 있어요." }, "고치고 있어요."],
   [502, undefined, "다시 해 주세요"],
 ])("words a platform refusal %i for the member", (status, body, words) => {
   const { result } = renderHook(() => useRefusal(), {

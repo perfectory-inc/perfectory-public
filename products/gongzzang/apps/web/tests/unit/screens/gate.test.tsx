@@ -14,7 +14,11 @@ import { answerPlatform, press, refusal, show, words } from "../../show";
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }));
 const account = vi.hoisted(() => ({ findAccount: vi.fn(), setSignIn: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/login" }));
-vi.mock("@/lib/auth/account", () => ({ ...account, startAccountIdentity: vi.fn() }));
+vi.mock("@/lib/auth/account", () => ({
+  ...account,
+  startAccountIdentity: vi.fn(),
+  startSignUpIdentity: vi.fn(),
+}));
 vi.mock("@/lib/members/identity", async (original) => ({
   ...(await original<object>()),
   verifyIdentity: () => Promise.resolve("a-verification"),

@@ -8,7 +8,12 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import { refusalOf } from "@/lib/api/refusal";
-import { findAccount, setSignIn, startAccountIdentity } from "@/lib/auth/account";
+import {
+  findAccount,
+  setSignIn,
+  startAccountIdentity,
+  startSignUpIdentity,
+} from "@/lib/auth/account";
 import { chosenOf } from "@/lib/data/membership";
 import { usePostPage } from "@/lib/http/post-page";
 import { identityToken, verifyIdentity } from "@/lib/members/identity";
@@ -65,7 +70,8 @@ export function AccountScreen({
   if (joining && !terms.published) return <Unpublished />;
   const failure = <Failure of={find.error ?? expired} fallback={t("failed")} />;
   // 본인인증 창은 누른 그 자리에서 열어야 브라우저가 막지 않아요.
-  const verify = () => find.mutate(verifyIdentity(startAccountIdentity));
+  const verify = () =>
+    find.mutate(verifyIdentity(joining ? startSignUpIdentity : startAccountIdentity));
   const toLogin = (
     <TextButton size="body-small" color="neutral" href={withReturn(ROUTES.login, returnTo)}>
       {t("toLogin")}

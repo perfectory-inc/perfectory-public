@@ -13,12 +13,20 @@ const web = ky.extend({ timeout: false });
 export const startAccountIdentity = (return_url: string): Promise<Started> =>
   web.post(API.auth.identity, { json: { return_url } }).json<Started>();
 
+/** 가입하는 사람의 본인인증을 시작해요. */
+export const startSignUpIdentity = (return_url: string): Promise<Started> =>
+  web.post(API.auth.signUpIdentity, { json: { return_url } }).json<Started>();
+
 /** 본인인증한 사람의 계정을 찾아요. `consents` 를 내면 회원이 아닌 사람은 가입해요. */
 export const findAccount = (
   identity_token: string,
   consents?: readonly string[],
 ): Promise<Account> =>
-  web.post(API.auth.identityFinish, { json: { identity_token, consents } }).json<Account>();
+  web
+    .post(consents ? API.auth.signUpIdentityFinish : API.auth.identityFinish, {
+      json: { identity_token, consents },
+    })
+    .json<Account>();
 
 /** 로그인할 이메일과 비밀번호를 정해요. 앞서 들어와 있던 기기는 모두 로그아웃돼요. */
 export async function setSignIn(proof: string, email: string, password: string): Promise<void> {

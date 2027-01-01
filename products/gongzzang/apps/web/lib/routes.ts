@@ -120,8 +120,11 @@ export const API = {
     signInIdpDone: "/api/auth/sign-in/idp/done",
     /** 로그인하지 않은 사람의 본인인증 시작. */
     identity: "/api/auth/sign-in/identity",
-    /** 본인인증을 끝내고 계정 찾기(가입). */
+    /** 본인인증을 끝내고 계정 찾기. */
     identityFinish: "/api/auth/sign-in/identity/finish",
+    /** 가입하는 사람의 본인인증 시작과 끝. 앞문이 가입만 닫을 수 있게 제 주소예요 (`infra/cdn` 의 `closing.acts`). */
+    signUpIdentity: "/api/auth/sign-up/identity",
+    signUpIdentityFinish: "/api/auth/sign-up/identity/finish",
     /** 로그인할 이메일과 비밀번호 정하기. */
     passwordNew: "/api/auth/sign-in/password/new",
   },
