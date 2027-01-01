@@ -664,6 +664,25 @@ def task_tags(platform, size, kind, role=None):
     return tags
 
 
+# dagster-aws's per-run RunTask kwargs, laid over the launcher's own (0.29.27 ecs/launcher.py run_task_kwargs.update).
+RUN_TASK_KWARGS_TAG = "ecs/run_task_kwargs"
+
+
+def with_run_task(tags, **kwargs):
+    """`tags` with RunTask's `kwargs` beside those they give already."""
+    return {**tags, RUN_TASK_KWARGS_TAG: json.dumps({**json.loads(tags.get(RUN_TASK_KWARGS_TAG, "{}")), **kwargs})}
+
+
+def with_server_programs(platform, tags):
+    """`tags` of a run that starts a server's own command (server_program): its task brings the servers' programs."""
+    return with_run_task(tags, taskDefinition=platform["dagster"]["server_programs"]["family"])
+
+
+def server_program(name):
+    """The program of the server `name` (member-api, listing-api) in a task that brings them (infra/aws server-programs.tf)."""
+    return f"{contract()['dagster']['server_programs']['directory']}/foundation-{name}"
+
+
 def on_run_capacity(platform, kwargs, provider=None):
     """RunTask's `kwargs` on the capacity of the run that starts the task: its capacity provider when the run knows it
     (a file run of a task lane is on demand, contract ecs.long_run_capacity_reason), else the runs' strategy (contract
@@ -691,8 +710,6 @@ def kind(job_id, lane, job_list=None):
     return job(job_id, job_list)["dagster_group"]
 
 
-# dagster-aws's per-run RunTask kwargs, laid over the launcher's own (0.29.27 ecs/launcher.py run_task_kwargs.update).
-RUN_TASK_KWARGS_TAG = "ecs/run_task_kwargs"
 # A job whose run commits as it goes (jobs/platform.definition.json commits_means): a run cut midway loses at
 # most the unit in progress, so its load runs on Spot (run_tags; orchestration/tests/test_aws_run_capacity.py shows it).
 AS_IT_GOES = "as_it_goes"

@@ -6,6 +6,7 @@ use std::{
 };
 
 use anyhow::{ensure, Context};
+use foundation_duckdb_engine::engine::reported_memory_limit;
 
 use super::DuckDbParquetStage;
 
@@ -50,45 +51,6 @@ impl DuckDbParquetStage {
     }
 }
 
-/// The memory the `DuckDB` of `connection` may hold before it spills, as it reports it.
-///
-/// # Errors
-/// Returns an error when `DuckDB` reports it in a form this does not read.
-pub(super) fn reported_memory_limit(connection: &duckdb::Connection) -> anyhow::Result<u64> {
-    let text: String =
-        connection.query_row("SELECT current_setting('memory_limit')", [], |row| {
-            row.get(0)
-        })?;
-    human_bytes(&text).with_context(|| format!("DuckDB reports its memory limit as {text:?}"))
-}
-
-/// `DuckDB`'s human form of a byte count (`StringUtil::BytesToHumanReadableString`): a number and
-/// a unit of 1000 or 1024.
-fn human_bytes(text: &str) -> Option<u64> {
-    let (number, unit) = text.trim().split_once(' ')?;
-    let number: f64 = number.parse().ok()?;
-    let scale: u64 = match unit {
-        "bytes" | "byte" => 1,
-        "KB" => 1_000,
-        "MB" => 1_000_000,
-        "GB" => 1_000_000_000,
-        "TB" => 1_000_000_000_000,
-        "KiB" => 1 << 10,
-        "MiB" => 1 << 20,
-        "GiB" => 1 << 30,
-        "TiB" => 1 << 40,
-        _ => return None,
-    };
-    // A memory limit is far below 2^53 bytes, where an f64 holds every integer.
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        clippy::cast_precision_loss
-    )]
-    let bytes = (number * scale as f64) as u64;
-    (number >= 0.0).then_some(bytes)
-}
-
 /// The text of a gzip (by its magic bytes) or plain file, and whether it is gzip.
 fn open_text(path: &Path) -> anyhow::Result<(Box<dyn BufRead>, bool)> {
     let mut opened =
@@ -130,19 +92,5 @@ fn for_each_line(
         }
         number += 1;
         line(number, read)?;
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::human_bytes;
-
-    #[test]
-    fn duckdb_s_human_limit_is_read_as_bytes() {
-        assert_eq!(human_bytes("2.0 GiB"), Some(2 << 30));
-        assert_eq!(human_bytes("512.0 MiB"), Some(512 << 20));
-        assert_eq!(human_bytes("1.5 GB"), Some(1_500_000_000));
-        assert_eq!(human_bytes("900 bytes"), Some(900));
-        assert_eq!(human_bytes("lots"), None);
     }
 }

@@ -1,0 +1,31 @@
+[package]
+name = "foundation-duckdb-engine"
+version = "0.1.0"
+description = "The DuckDB the lanes and the data API open: its memory, threads and spill follow what runs the process."
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["bundled-duckdb"]
+# DuckDB from source, with the Parquet and JSON functions every engine reads and writes files with: none is loaded at run time.
+bundled-duckdb = ["duckdb/bundled", "duckdb/parquet", "duckdb/json"]
+
+[dependencies]
+anyhow = { workspace = true }
+duckdb = { workspace = true }
+foundation-shared-kernel = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+foundation-workspace-hack.workspace = true
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true }

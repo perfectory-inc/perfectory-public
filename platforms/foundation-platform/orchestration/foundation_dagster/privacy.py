@@ -57,8 +57,6 @@ from foundation_dagster import collect_lane
 KIND = "privacy"
 JOB = "privacy_erasure_job"
 RETENTION = collect_lane.PLATFORM_ROOT / "config" / "privacy-retention.contract.json"
-MEMBER_API = "/opt/foundation-platform/release/foundation-member-api"
-LISTING_API = "/opt/foundation-platform/release/foundation-listing-api"
 # The op of the asset privacy/erasure, whose config a run by hand gives.
 OP = "privacy__erasure"
 # Who ordered an erasure before its days, as the audit chain names a GitHub account: perfectory-ops' prod-check workflow
@@ -162,7 +160,7 @@ def erase_members(members, url, platform, terms, order, run=subprocess.run):
            collect_lane.env_name("MEMBER_API_CONTACT_KEYS"): contact_keys(platform),
            collect_lane.env_name("MEMBER_API_PAPERS"): member_papers(platform),
            collect_lane.env_name("MEMBER_API_ERASURE_LEDGER"): ledger_url(platform, terms)}
-    done = run([os.environ.get("FOUNDATION_PLATFORM_MEMBER_API_BIN", MEMBER_API), "erase",
+    done = run([collect_lane.server_program("member-api"), "erase",
                 *keep_arguments(kept(terms, "member")), "--after-leave-days", str(terms["after_leave_days"]),
                 *(argument for paper in at_once(terms) for argument in ("--at-once", paper)), *order_arguments(order),
                 *members],
@@ -179,7 +177,7 @@ def erase_members(members, url, platform, terms, order, run=subprocess.run):
 def erase_owner(arguments, url, run, told=None):
     """The listing API's `erase-owner <arguments>` as the listing eraser role, given `told` to read: its one JSON line."""
     env = {**os.environ, collect_lane.env_name("LISTING_ERASE_DATABASE_URL"): url}
-    done = run([LISTING_API, "erase-owner", *arguments], env=env, input=told, capture_output=True, text=True, check=False)
+    done = run([collect_lane.server_program("listing-api"), "erase-owner", *arguments], env=env, input=told, capture_output=True, text=True, check=False)
     if done.returncode != 0:
         raise RuntimeError(f"erase-owner exited {done.returncode}: {collect_lane.redact(done.stderr[-2000:])}")
     [answer] = [json.loads(line) for line in done.stdout.splitlines() if line.strip()]
@@ -381,7 +379,7 @@ def delete_subjects(zitadel_url, issuer_host, token, subjects, urlopen=urllib.re
 
 def run_tags(platform):
     erase = platform["privacy"]["erase"]
-    return collect_lane.task_tags(platform, erase["size"], KIND, erase["role"])
+    return collect_lane.with_server_programs(platform, collect_lane.task_tags(platform, erase["size"], KIND, erase["role"]))
 
 
 def definitions(platform=None, terms=None):

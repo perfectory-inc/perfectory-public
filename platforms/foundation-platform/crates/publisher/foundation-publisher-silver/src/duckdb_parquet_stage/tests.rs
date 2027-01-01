@@ -36,7 +36,6 @@ use first_load::{empty_table, first_append, short_name, synthetic_row};
 mod admin_boundary_first_load;
 mod checkpoint;
 mod complex_boundary_first_load;
-mod engine_config;
 mod first_load;
 mod kept_records;
 mod legal_dong_first_load;
@@ -658,24 +657,6 @@ async fn rows_of_a_hash_partitioned_table_are_staged_one_bucket_a_file() -> anyh
     let (_, _, added) = appended(append(files, "release").await?)?;
     assert_eq!(added, 2000);
     Ok(())
-}
-
-#[test]
-fn a_task_that_owns_its_disk_never_spills_by_the_share_of_a_shared_one() {
-    const GIB: u64 = 1 << 30;
-    // Run b7130359 (2026-12-10): a 50 GiB task disk, a third the ceiling, the national stage full at
-    // it. The task's own disk, its job declaring 8 GiB: the rest is the spill's, and the declared
-    // files still fit.
-    assert_eq!(super::ceiling_of(48 * GIB, true, Some(8 * GIB)), 40 * GIB);
-    // A job that declares nothing takes DuckDB's own share: one bucket of the apartment prices' compare (118 million
-    // rows) spills 19.5 GiB, past a third of the disk.
-    assert_eq!(super::ceiling_of(40 * GIB, true, None), 36 * GIB);
-    // A shared disk: a third, whatever the job declares.
-    assert_eq!(super::ceiling_of(48 * GIB, false, Some(8 * GIB)), 16 * GIB);
-    assert_eq!(super::ceiling_of(48 * GIB, false, None), 16 * GIB);
-    // A task disk smaller than the declared files: no spill (the contract's test keeps every
-    // lane's disk above what its job declares).
-    assert_eq!(super::ceiling_of(4 * GIB, true, Some(8 * GIB)), 0);
 }
 
 /// The 차세대 온비드 Silver load's first object into each of its eight empty tables, as

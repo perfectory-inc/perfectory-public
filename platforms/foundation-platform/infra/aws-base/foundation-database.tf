@@ -408,7 +408,7 @@ resource "aws_secretsmanager_secret_version" "foundation_operator_requests" {
 #   `dependsOn` SUCCESS; no start timeout, so a long migration is waited for): open (the master lets the
 #   migrator create, as the data host's bootstrap does on every deploy), migrate (foundation-migrate from the
 #   release's runtime image), grants (as the migrator), finalize (the master takes CREATE back and checks the
-#   roles). It runs when its definition changes, which a new runtime image does. Every step is idempotent.
+#   roles). It runs when what it would do changes (local.migrate_digest), which a new runtime image alone does not. Every step is idempotent.
 #
 # psql comes from the version contract's postgres image, mirrored by digest into the private registry
 # (scripts/deploy/images.py mirrors), never from Docker Hub. Passwords reach psql as
@@ -689,9 +689,20 @@ resource "terraform_data" "database_bootstrap" {
   }
 }
 
+# What the migrate task would do to the database: the migrations, its steps, the database, and the bootstrap before it. The
+# task definition itself moves with every release of the servers' image, which changes nothing here, and is no reason to run it.
+locals {
+  migrate_digest = sha256(jsonencode({
+    migrations = { for name in fileset("${path.module}/../../migrations", "*") : name => filesha256("${path.module}/../../migrations/${name}") }
+    steps      = [for step in local.migrate_steps : { name = step.name, user = step.user, sql = step.sql }]
+    database   = [local.database_address, local.foundation.name]
+  }))
+}
+
 resource "terraform_data" "database_migrate" {
   triggers_replace = {
-    definition = aws_ecs_task_definition.database_migrate.revision
+    digest    = local.migrate_digest
+    bootstrap = terraform_data.database_bootstrap.id
   }
   provisioner "local-exec" {
     interpreter = ["bash"]

@@ -12,20 +12,28 @@ parsers), never from the files' text layout.
   lane's role gives it. Every role Dagster may pass is under the contract's run path, and none of its own is.
   2026-11-26 (W107 review of origin/main d4816f74d): every run task copied the service's task definition and
   with it Dagster's role, which may register and start tasks, pass roles and use ECS Exec.
-- Dagster may start only the family its launcher registers runs in, and that prefix is one dagster-aws
+- Dagster may start only the family its launcher registers runs in and the one definition of ours beside them, the launcher's
+  own with the servers' programs in it (server-programs.tf), and that prefix is one dagster-aws
   accepts. 2026-11-26: the live prefix `perfectory-platform-run` (23 characters) made dagster-aws 0.29.27
   refuse to build the launcher ("no more than 16 characters"), so the first run on AWS could not have started.
 - The rollout migrates before the service moves, and an apply waits for the service's new task. The
   bootstrap runs as the master only when its own definition or a password changes; the migrate task runs
-  when its definition (with the runtime image) does; a new code-location image runs neither (2026-11-26:
+  when a migration, a step's SQL or the database does, or the bootstrap ran; a new image runs neither (2026-11-26:
   every image change, a rollback too, ran the bootstrap as the master). Its steps run in order.
 - No task pulls from Docker Hub: psql's postgres is the contract's mirror in the release package.
 """
 
+import json
+import pathlib
+import re
+import sys
 import unittest
 
 import aws_stack
 from aws_stack import body, naming, reaching, references, statements
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+from foundation_dagster import member_standing, privacy  # noqa: E402
 
 MASTER = "aws_db_instance.platform.master_user_secret"
 APP = "aws_secretsmanager_secret.dagster_database"
@@ -118,7 +126,44 @@ class RunsCarryNoneOfDagstersRights(unittest.TestCase):
         self.assertIsNone(self.launcher["secrets_tag"])
 
     def test_the_default_run_role_has_no_policy(self) -> None:
-        self.assertEqual([address for address in naming("aws_iam_role.run_default") if address != "local.dagster_environment"], [])
+        self.assertEqual(sorted(naming("aws_iam_role.run_default")),
+                         ["aws_ecs_task_definition.server_programs", "local.dagster_environment"])
+
+    def test_the_task_that_brings_the_servers_programs_is_the_launchers_own_beside_them(self) -> None:
+        task, asked = body("aws_ecs_task_definition.server_programs"), self.launcher["task_definition"]
+        self.assertEqual((task["task_role_arn"], task["execution_role_arn"]),
+                         ("${aws_iam_role.run_default.arn}", "${aws_iam_role.run_execution.arn}"))
+        self.assertEqual(task["requires_compatibilities"], asked["requires_compatibilities"])
+        [platform] = task["runtime_platform"]
+        self.assertEqual((platform["cpu_architecture"], platform["operating_system_family"]),
+                         (asked["runtime_platform"]["cpuArchitecture"], asked["runtime_platform"]["operatingSystemFamily"]))
+        self.assertEqual([entry["name"] for entry in body("local.dagster_database_environment")], self.launcher["env_vars"])
+        self.assertEqual([secret["name"] for secret in body("local.dagster_secrets")],
+                         [secret["name"] for secret in self.launcher["secrets"]])
+        # The container the launcher overrides, and what only the servers' programs add to it.
+        self.assertIn('name = "run"', re.sub(" +", " ", task["container_definitions"]))
+        for given in ("image = var.dagster_image", "environment = local.dagster_database_environment", "secrets = local.dagster_secrets",
+                      'condition = "SUCCESS"', "mountPoints = [local.server_programs_mount]"):
+            self.assertIn(given, re.sub(" +", " ", task["container_definitions"]))
+        self.assertNotIn(MASTER, references(task))
+
+    def test_the_programs_come_from_the_servers_own_images_for_the_runs_that_start_them(self) -> None:
+        platform = aws_stack.contract()
+        servers = platform["dagster"]["server_programs"]
+        self.assertEqual(references(body("aws_ecs_task_definition.server_programs")["family"]), ["local.dagster.server_programs.family"])
+        self.assertIn("var.service_images", references(body("local.server_program_containers")))
+        self.assertIn("${aws_ecs_task_definition.server_programs}", body("aws_ecs_service.code_server")["depends_on"],
+                      "a run may ask for the task as soon as its code is there")
+        for lane in (privacy, member_standing):
+            tags = lane.run_tags(platform)
+            self.assertEqual(json.loads(tags["ecs/run_task_kwargs"]), {"taskDefinition": servers["family"]})
+            self.assertIn("taskRoleArn", json.loads(tags["ecs/task_overrides"]))
+        for program in re.findall(r'server_program\("([\w-]+)"\)', "".join(
+                path.read_text(encoding="utf-8") for path in (aws_stack.PLATFORM / "orchestration/foundation_dagster").glob("*.py"))):
+            self.assertIn(program, servers["programs"])
+        image = (aws_stack.PLATFORM / "orchestration/deploy/Dockerfile.aws").read_text(encoding="utf-8")
+        for name in servers["programs"]:
+            self.assertNotIn(f"foundation-{name}", image, "the lanes' image holds no server")
 
     def test_the_run_execution_role_injects_only_the_role_password(self) -> None:
         run = statements("data.aws_iam_policy_document.run_execution")
@@ -132,6 +177,7 @@ class RunsCarryNoneOfDagstersRights(unittest.TestCase):
                                                "${local.dagster.run_task_definition_prefix}_*"])
         prefix = aws_stack.contract()["dagster"]["run_task_definition_prefix"]
         self.assertLessEqual(len(prefix), LAUNCHER_PREFIX_LIMIT)
+        self.assertTrue(aws_stack.contract()["dagster"]["server_programs"]["family"].startswith(f"{prefix}_"))
         for name, task in aws_stack.stack()["resource"]["aws_ecs_task_definition"].items():
             self.assertFalse(task["family"].startswith(f"{prefix}_"), f"the run family pattern would match {name}")
         self.assertEqual(self.launcher["task_definition_prefix"], {"env": "DAGSTER_RUN_TASK_DEFINITION_PREFIX"})
@@ -170,8 +216,13 @@ class TheRolloutMovesTheServiceLast(unittest.TestCase):
             "aws_secretsmanager_secret_version.foundation_staff.secret_string_wo_version",
             "aws_secretsmanager_secret_version.identity_database.secret_string_wo_version",
             "aws_secretsmanager_secret_version.identity_config.secret_string_wo_version"]))
-        self.assertEqual(references(body("terraform_data.database_migrate")["triggers_replace"]),
-                         ["aws_ecs_task_definition.database_migrate.revision"])
+        self.assertEqual(sorted(references(body("terraform_data.database_migrate")["triggers_replace"])),
+                         ["local.migrate_digest", "terraform_data.database_bootstrap.id"])
+        # Each file of migrations/ and each step's SQL, and no image: a release of unchanged migrations runs nothing.
+        digest = " ".join(aws_stack.expressions(body("local.migrate_digest")))
+        self.assertIn('filesha256("${path.module}/../../migrations/${name}")', digest)
+        self.assertIn("sql = step.sql", re.sub(" +", " ", digest))
+        self.assertNotIn("image", digest)
         self.assertNotIn("var.runtime_image", references(body("aws_ecs_task_definition.database_bootstrap")))
         self.assertIn("aws_ecs_task_definition.database_migrate", reaching("var.runtime_image"))
         # A code-location image moves the service and the run tasks, and no one-off step but the one that reads it back after them.

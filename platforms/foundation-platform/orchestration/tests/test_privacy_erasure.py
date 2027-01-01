@@ -105,7 +105,7 @@ class TheStores(unittest.TestCase):
         self.assertEqual(days, {"dispute_record": 1095, "listing_advertisement": 183})
 
         def run(command, env, **_):
-            self.assertEqual(command[:6], [privacy.LISTING_API, "erase-owner", "--keep", "dispute_record=1095",
+            self.assertEqual(command[:6], [privacy.collect_lane.server_program("listing-api"), "erase-owner", "--keep", "dispute_record=1095",
                                            "--keep", "listing_advertisement=183"])
             self.assertIn("FOUNDATION_PLATFORM_LISTING_ERASE_DATABASE_URL", env)
             out = json.dumps({"owners": len(command) - 6, "listings_closed": 3, "already_closed": 1, "listings_expired": 2})

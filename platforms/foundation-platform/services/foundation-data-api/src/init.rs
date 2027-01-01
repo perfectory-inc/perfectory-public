@@ -20,7 +20,7 @@ use anyhow::{ensure, Context as _};
 use foundation_outbox::object_storage::{
     names_index, names_snapshot, search_only_key, write_record, NamesAbout, ServingFileStore,
 };
-use foundation_publisher_core::serving_edition;
+use foundation_outbox::serving_edition;
 use foundation_shared_kernel::settings::non_blank;
 
 use crate::{copy, DataApiSettings, IndexContract, Places};

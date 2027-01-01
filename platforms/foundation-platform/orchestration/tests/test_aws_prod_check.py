@@ -34,7 +34,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import aws_stack  # noqa: E402
 
 PLATFORM = aws_stack.PLATFORM
-from foundation_dagster import alarm_checks, prod_check  # noqa: E402
+from foundation_dagster import alarm_checks, privacy, prod_check  # noqa: E402
 
 CONTRACT = prod_check.contract()
 CHECKS = CONTRACT["checks"]
@@ -1358,6 +1358,12 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                                      answer={"__typename": "PythonError", "message": "boom"})
         self.assertEqual(code, prod_check.FAILED)
         self.assertIn("PythonError boom", lines[-1]["unfinished"])
+
+    def test_a_run_held_to_its_cost_keeps_the_task_its_job_asks_for(self):
+        contract = prod_check.collect_lane.contract()
+        tags = prod_check.held_to_its_cost(privacy.run_tags(contract), "privacy_erasure", contract["checks"]["launch"]["jobs"]["privacy_erasure"],
+                                           contract)
+        self.assertEqual(sorted(json.loads(tags["ecs/run_task_kwargs"])), ["capacityProviderStrategy", "taskDefinition"])
 
     def test_launch_run_runs_an_approved_whole_lane_once_a_day_within_its_cost(self):
         code, lines, sent = self.launch({"lane": "legal_dong_code_current", "reason": "first fill", "approved": True})

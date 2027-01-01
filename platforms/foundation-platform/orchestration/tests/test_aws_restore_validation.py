@@ -190,7 +190,7 @@ class TheCanaryOpensInThePlatformsCopy(unittest.TestCase):
         self.assertEqual((code, result["ValidationStatus"]), (0, "SUCCESSFUL"))
         self.assertIn("canary opened", result["ValidationStatusMessage"])
         for command, env in opens.calls:
-            self.assertEqual(command, ["/opt/foundation-platform/release/foundation-member-api", "check-canary"])
+            self.assertEqual(command, ["/opt/foundation-platform/servers/foundation-member-api", "check-canary"])
             url = env["FOUNDATION_PLATFORM_MEMBER_API_DATABASE_URL"]
             self.assertTrue(url.startswith("postgres://admin@copy.invalid:5432/beta?"), url)
             self.assertNotIn(env["PGPASSWORD"], url)

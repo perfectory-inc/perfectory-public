@@ -31,7 +31,7 @@ KIND = "member_standing"
 
 def run_tags(platform):
     standing = platform["member_api"]["standing"]
-    return collect_lane.task_tags(platform, standing["size"], KIND, standing["role"])
+    return collect_lane.with_server_programs(platform, collect_lane.task_tags(platform, standing["size"], KIND, standing["role"]))
 
 
 def service_key(client, platform):
@@ -47,7 +47,7 @@ def service_key(client, platform):
 def check_standing(url, key, preview=False, run=subprocess.run):
     """The member API's `check-standing`: its one JSON line of counts, a preview's with the organizations it would change."""
     env = {**os.environ, collect_lane.env_name("MEMBER_API_DATABASE_URL"): url, "DATA_GO_KR_SERVICE_KEY": key}
-    command = [os.environ.get("FOUNDATION_PLATFORM_MEMBER_API_BIN", privacy.MEMBER_API), "check-standing"]
+    command = [collect_lane.server_program("member-api"), "check-standing"]
     done = run([*command, *(["--preview"] if preview else [])],
                env=env, capture_output=True, text=True, check=False)
     if done.returncode != 0:
@@ -69,7 +69,7 @@ def wind_up(listing_url, changed=None, run=subprocess.run):
     """The listing API's `wind-up`: how many listings went back to their owners, how many of the offices and businesses
     that are over it ended, how many it asked of whether they are offered still and how many are shown no more. With what
     the member API's preview `changed`, its preview over them, with how many listings of each organization that touches."""
-    command = [privacy.LISTING_API, "wind-up", "--after-leave-days", str(privacy.retention()["after_leave_days"])]
+    command = [collect_lane.server_program("listing-api"), "wind-up", "--after-leave-days", str(privacy.retention()["after_leave_days"])]
     if changed is not None:
         command.append("--preview")
         closing = [each["organization_id"] for each in changed if each["why"] == "closed"]

@@ -318,7 +318,7 @@ fn ensure_room(dir: &Path, history_bytes: Option<u64>) -> anyhow::Result<()> {
     let Some(bytes) = history_bytes.filter(|_| cfg!(unix)) else {
         return Ok(());
     };
-    let free = foundation_publisher_core::free_space::free_bytes(dir)?;
+    let free = foundation_duckdb_engine::free_space::free_bytes(dir)?;
     let needed = bytes.saturating_mul(ROOM_FACTOR);
     ensure!(
         free >= needed,

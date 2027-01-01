@@ -40,6 +40,15 @@ for name in "${outside[@]}"; do
   reference="$(pinned "$mirrored")"
   name_image "$name" "$reference"
 done
+# What a run that starts a server's own command gets from its task's first containers (infra/aws server-programs.tf).
+mkdir -m 755 "$RUN/servers"
+for name in $(contract '.dagster.server_programs.programs[]'); do
+  [[ "$walk" == members ]] || break
+  held="$(docker create "e2e-$name:local")"
+  docker cp "$held:/usr/local/bin/foundation-$name" "$RUN/servers/"
+  docker rm --volumes "$held" >/dev/null
+done
+SERVERS="$(contract .dagster.server_programs.directory)"; export SERVERS
 # Each service's access key at AWS's stand-in is its name (role-tokens.mjs).
 export LISTING_ACCESS_KEY=listing-api WEB_ACCESS_KEY=gongzzang-web
 # What only the sign-in's configuration makes, until it has.

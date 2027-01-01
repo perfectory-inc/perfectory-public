@@ -1008,14 +1008,13 @@ def relaunch(args, context):
     yield {"run": run["runId"], "job": run["jobName"], "status": run["status"], "retry_of": again, "tags": tags}
 
 
-def held_to_its_cost(lane, entry, platform):
-    """The run tags that hold a run of `lane` to the approved cost of its launch `entry` (every whole lane's, a partition
+def held_to_its_cost(tags, lane, entry, platform):
+    """`tags` with what holds a run of `lane` to the approved cost of its launch `entry` (every whole lane's, a partition
     lane's when given): a ceiling on its time, and no retry, which would spend it again."""
-    return {"dagster/max_runtime": str(whole_run_seconds(lane, entry, platform)), "dagster/max_retries": "0",
-            # Nor may Spot take it back: what it wrote stands on its own candidate, so a run nothing retries loses it all.
-            # Its ceiling is priced on demand already (collect_lane.hourly_usd).
-            collect_lane.RUN_TASK_KWARGS_TAG: json.dumps(
-                {"capacityProviderStrategy": platform["ecs"]["long_run_capacity_provider_strategy"]})}
+    # Nor may Spot take it back: what it wrote stands on its own candidate, so a run nothing retries loses it all.
+    # Its ceiling is priced on demand already (collect_lane.hourly_usd).
+    return {**collect_lane.with_run_task(tags, capacityProviderStrategy=platform["ecs"]["long_run_capacity_provider_strategy"]),
+            "dagster/max_runtime": str(whole_run_seconds(lane, entry, platform)), "dagster/max_retries": "0"}
 
 
 def start(context, holder, job, config, tags, url, **selected):
@@ -1042,8 +1041,8 @@ def table_edition(args, context):
         if going:
             raise Refused(f"{job} already has run {going[0]['runId']} {going[0]['status']}")
     holder, tags = job_now(context, lanes_own, url)
-    tags |= {OPERATOR_REASON_TAG: reason, LAUNCHED_BY["key"]: LAUNCHED_BY["value"]} \
-        | held_to_its_cost(lane, context.contract["checks"]["launch"][table_release.RELEASE], context.contract)
+    tags |= {OPERATOR_REASON_TAG: reason, LAUNCHED_BY["key"]: LAUNCHED_BY["value"]}
+    tags = held_to_its_cost(tags, lane, context.contract["checks"]["launch"][table_release.RELEASE], context.contract)
     run = start(context, holder, table_release.JOB, config, tags, url)
     yield {"run": run["runId"], "job": run["jobName"], "status": run["status"], "tags": tags, "config": config}
 
@@ -1182,7 +1181,7 @@ def launch_now(args, context):
     if whole_bake:  # a new generation, never a patch of the packs served now
         tags[collect_lane.FULL_BAKE_REASON_TAG] = reason
     if "max_cost_usd" in entry:
-        tags |= held_to_its_cost(lane, entry, context.contract)
+        tags = held_to_its_cost(tags, lane, entry, context.contract)
     if approved or lane == public_closing.NAME:  # what must close waits for no code version's approval
         tags[collect_lane.APPROVED_TAG] = reason
     if verify is not None:

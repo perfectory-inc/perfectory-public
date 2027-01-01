@@ -38,7 +38,8 @@
       "evidence_refs": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/nearby_facilities_sync.rs",
         "platforms/foundation-platform/services/foundation-data-api/src/nearby.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/nearby_facilities.rs"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/nearby_facilities.rs",
+        "platforms/foundation-platform/crates/technical/foundation-serving-files/src/nearby_facilities.rs"
       ],
       "surface_kind": "api"
     }

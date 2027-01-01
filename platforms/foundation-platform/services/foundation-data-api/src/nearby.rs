@@ -1,6 +1,6 @@
 //! `GET /v1/places/{place_id}/nearby`: the nearest facilities to a parcel, the stores around it and the highway access
 //! points of its 시군구. Computed from the facilities' file when asked, by the rules of
-//! `foundation_publisher_silver::nearby_facilities`.
+//! `foundation_serving_files::nearby_facilities`.
 
 use std::collections::BTreeMap;
 
@@ -9,7 +9,7 @@ use axum::{
     http::StatusCode,
     Json,
 };
-use foundation_publisher_silver::nearby_facilities::{
+use foundation_serving_files::nearby_facilities::{
     POINT_FILES, RECORD_BOUND, STORE_REACHES_METRES, UNIVERSITY,
 };
 use geo::{Distance as _, Geodesic, Point};

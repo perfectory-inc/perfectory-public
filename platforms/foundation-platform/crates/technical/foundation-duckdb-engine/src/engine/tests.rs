@@ -2,12 +2,19 @@
 //! spills at most the one share of what its disk has free, and counts its threads itself, no more
 //! than its memory holds at `DuckDB`'s own sizing.
 
-use super::super::{
-    clone_engine, disk_share, held_threads, in_any_order, memory_limit, open_engine,
-    DuckDbParquetStage, DISK_SHARE, MEMORY_PER_THREAD, MEMORY_SHARE,
+use std::path::Path;
+
+use super::{
+    ceiling_of, clone_engine, disk_share, held_threads, human_bytes, in_any_order, memory_limit,
+    open_engine, reported_memory_limit, sql_path, DISK_SHARE, MEMORY_PER_THREAD, MEMORY_SHARE,
 };
 
 const GIB: u64 = 1024 * 1024 * 1024;
+
+/// An engine as a stage of `directory` opens it.
+fn engine_in(directory: &Path) -> anyhow::Result<duckdb::Connection> {
+    open_engine(None, Some(&directory.join("spill")))
+}
 
 #[test]
 fn the_limit_is_the_share_of_what_the_process_may_still_take() {
@@ -18,7 +25,7 @@ fn the_limit_is_the_share_of_what_the_process_may_still_take() {
 }
 
 #[test]
-fn a_stage_runs_at_most_one_thread_per_gigabyte_of_its_limit() {
+fn an_engine_runs_at_most_one_thread_per_gigabyte_of_its_limit() {
     assert_eq!(MEMORY_PER_THREAD, 1_000_000_000);
     // 2026-11-26 21:35Z: 1.4 GiB under a unit with no CPU quota on a host of 20 threads.
     assert_eq!(held_threads(1_503_238_553, 20), 1);
@@ -31,12 +38,12 @@ fn a_stage_runs_at_most_one_thread_per_gigabyte_of_its_limit() {
 }
 
 #[test]
-fn a_stage_holds_the_share_and_takes_duckdbs_own_thread_count_within_it() -> anyhow::Result<()> {
+fn an_engine_holds_the_share_and_takes_duckdbs_own_thread_count_within_it() -> anyhow::Result<()> {
     let before = crate::process_memory::available_bytes();
     let directory = tempfile::tempdir()?;
-    let stage = DuckDbParquetStage::open(directory.path())?;
+    let engine = engine_in(directory.path())?;
     let after = crate::process_memory::available_bytes();
-    let limit = stage.memory_limit_bytes()?;
+    let limit = reported_memory_limit(&engine)?;
     if let (Some(before), Some(after)) = (before, after) {
         // What the process may still take moves while other processes run; the limit lies within
         // the share of the two readings, give or take DuckDB's rounding of the figure it reports.
@@ -44,7 +51,7 @@ fn a_stage_holds_the_share_and_takes_duckdbs_own_thread_count_within_it() -> any
         let high = memory_limit(Some(before.max(after))).unwrap_or(0) / 10 * 11;
         assert!(
             (low..=high).contains(&limit),
-            "the stage holds {limit} bytes, not the share of {before}..{after}"
+            "the engine holds {limit} bytes, not the share of {before}..{after}"
         );
     }
     let threads = |connection: &duckdb::Connection| -> anyhow::Result<i64> {
@@ -55,9 +62,9 @@ fn a_stage_holds_the_share_and_takes_duckdbs_own_thread_count_within_it() -> any
         )
     };
     assert_eq!(
-        threads(stage.connection())?,
+        threads(&engine)?,
         held_threads(limit, threads(&duckdb::Connection::open_in_memory()?)?),
-        "a stage takes the thread count DuckDB reads from the cgroup, at most one per gigabyte"
+        "an engine takes the thread count DuckDB reads from the cgroup, at most one per gigabyte"
     );
     Ok(())
 }
@@ -70,45 +77,23 @@ fn the_spill_cap_is_the_share_of_what_the_disk_has_free() -> anyhow::Result<()> 
         return Ok(());
     }
     let directory = tempfile::tempdir()?;
-    let before = foundation_publisher_core::free_space::free_bytes(directory.path())?;
-    let stage = DuckDbParquetStage::open(directory.path())?;
-    let after = foundation_publisher_core::free_space::free_bytes(directory.path())?;
-    let text: String = stage.connection().query_row(
+    let before = crate::free_space::free_bytes(directory.path())?;
+    let engine = engine_in(directory.path())?;
+    let after = crate::free_space::free_bytes(directory.path())?;
+    let text: String = engine.query_row(
         "SELECT current_setting('max_temp_directory_size')",
         [],
         |row| row.get(0),
     )?;
-    let cap = reported_bytes(&text)?;
+    let cap = human_bytes(&text).ok_or_else(|| anyhow::anyhow!("{text:?} is no byte count"))?;
     // What the disk has free moves while other processes write; DuckDB reports the cap rounded.
     let low = disk_share(before.min(after)) / 10 * 9;
     let high = disk_share(before.max(after)) / 10 * 11;
     assert!(
         (low..=high).contains(&cap),
-        "the stage may spill {text}, not the share of {before}..{after} bytes free"
+        "the engine may spill {text}, not the share of {before}..{after} bytes free"
     );
     Ok(())
-}
-
-/// A byte count as `DuckDB` reports a setting (`'12.3 GiB'`, `'512.0 MiB'`, `'1.2 GB'`).
-fn reported_bytes(text: &str) -> anyhow::Result<u64> {
-    let (number, unit) = text
-        .trim()
-        .split_once(' ')
-        .ok_or_else(|| anyhow::anyhow!("{text:?} is no byte count"))?;
-    let scale: f64 = match unit {
-        "bytes" | "B" => 1.0,
-        "KiB" => 1024.0,
-        "MiB" => 1024.0 * 1024.0,
-        "GiB" => 1024.0 * 1024.0 * 1024.0,
-        "TiB" => 1024.0 * 1024.0 * 1024.0 * 1024.0,
-        "KB" | "kB" => 1e3,
-        "MB" => 1e6,
-        "GB" => 1e9,
-        "TB" => 1e12,
-        other => anyhow::bail!("{other:?} is no unit of {text:?}"),
-    };
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    Ok((number.parse::<f64>()? * scale) as u64)
 }
 
 /// W143: a national read runs in any order and hands the session back as it found it, also when it
@@ -143,7 +128,7 @@ fn a_read_in_any_order_gives_back_the_order_it_found() -> anyhow::Result<()> {
 fn a_million_rows_written_in_any_order_are_whole_and_read_back_sorted() -> anyhow::Result<()> {
     const ROWS: u64 = 1_000_000;
     let root = tempfile::tempdir()?;
-    let dir = super::super::sql_path(root.path())?;
+    let dir = sql_path(root.path())?;
     let connection = duckdb::Connection::open_in_memory()?;
     connection.execute_batch("SET threads = 4")?;
     in_any_order(&connection, || {
@@ -235,4 +220,30 @@ fn every_statement_is_measured_by_duckdb_without_its_text() -> anyhow::Result<()
         );
     }
     Ok(())
+}
+
+#[test]
+fn a_task_that_owns_its_disk_never_spills_by_the_share_of_a_shared_one() {
+    // Run b7130359 (2026-12-10): a 50 GiB task disk, a third the ceiling, the national stage full at
+    // it. The task's own disk, its job declaring 8 GiB: the rest is the spill's, and the declared
+    // files still fit.
+    assert_eq!(ceiling_of(48 * GIB, true, Some(8 * GIB)), 40 * GIB);
+    // A job that declares nothing takes DuckDB's own share: one bucket of the apartment prices' compare (118 million
+    // rows) spills 19.5 GiB, past a third of the disk.
+    assert_eq!(ceiling_of(40 * GIB, true, None), 36 * GIB);
+    // A shared disk: a third, whatever the job declares.
+    assert_eq!(ceiling_of(48 * GIB, false, Some(8 * GIB)), 16 * GIB);
+    assert_eq!(ceiling_of(48 * GIB, false, None), 16 * GIB);
+    // A task disk smaller than the declared files: no spill (the contract's test keeps every
+    // lane's disk above what its job declares).
+    assert_eq!(ceiling_of(4 * GIB, true, Some(8 * GIB)), 0);
+}
+
+#[test]
+fn duckdb_s_human_limit_is_read_as_bytes() {
+    assert_eq!(human_bytes("2.0 GiB"), Some(2 << 30));
+    assert_eq!(human_bytes("512.0 MiB"), Some(512 << 20));
+    assert_eq!(human_bytes("1.5 GB"), Some(1_500_000_000));
+    assert_eq!(human_bytes("900 bytes"), Some(900));
+    assert_eq!(human_bytes("lots"), None);
 }

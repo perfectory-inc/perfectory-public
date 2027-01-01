@@ -4,9 +4,9 @@
 # the same commit for its own platform, with the DuckDB extension files beside it (the directory the
 # publisher loads them from, duckdb_extensions::release_directory), and the part of the platform tree
 # the definitions and the publisher read. Only AWS runs it, so the release workflow builds it for
-# linux/arm64 only; two named build contexts, local builds of the same run (*:local),
-# carry what it does not build:
+# linux/arm64 only; named build contexts carry what it does not build:
 #   foundation-outbox-publisher:local  the publisher image of this commit for the target platform
+#   source                             the files that publisher is built from (scripts/deploy/rust_sources.py)
 #   foundation-engine-extensions:local the extension files duckdb-extensions.contract.json pins for that
 #                                      platform, fetched by scripts/ci/fetch_pinned.py
 #   foundation-cosign:local            the cosign tools/cosign.env pins for that platform, which the audit digest
@@ -27,9 +27,7 @@ RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requ
 # (foundation_dagster/code_versions.py). It copies whole folders (test_code_versions holds every lane's parts under
 # them): a file at a time, each new one a version read failed main's image (12-20, 12-21).
 FROM packages AS code-versions
-COPY Cargo.toml /platform/Cargo.toml
-COPY crates /platform/crates
-COPY services /platform/services
+COPY --from=foundation-source:local / /platform/
 COPY contracts /platform/contracts
 COPY datasets /platform/datasets
 COPY config /platform/config
@@ -49,10 +47,6 @@ RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin dagster \
 
 COPY --from=foundation-outbox-publisher:local /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-outbox-publisher /opt/foundation-platform/release/foundation-outbox-publisher
-# The two APIs' own one-off commands, which the privacy and the restore checks' runs start (privacy.py, restore_validation.py);
-# their services have images of their own (Dockerfile.aws-services).
-COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-listing-api /opt/foundation-platform/release/foundation-listing-api
-COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-member-api /opt/foundation-platform/release/foundation-member-api
 COPY --from=foundation-engine-extensions:local / /opt/foundation-platform/release/duckdb-extensions/
 COPY --from=foundation-cosign:local --chmod=0755 /cosign /usr/local/bin/cosign
 # What a code server's container asks whether it is up with (contract dagster.code_server_health_check).

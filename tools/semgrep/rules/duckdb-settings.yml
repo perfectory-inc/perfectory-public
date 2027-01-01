@@ -1,5 +1,5 @@
 # A DuckDB of the foundation publisher takes its memory, threads and spill ceiling from one
-# function, `duckdb_parquet_stage::open_engine`: one share (`MEMORY_SHARE`) of what the process
+# function, `foundation_duckdb_engine::engine::open_engine`: one share (`MEMORY_SHARE`) of what the process
 # may still take, read from the cgroup of whatever runs it (a unit, a container, an AWS task),
 # DuckDB's own thread count, which follows the cgroup's CPU quota (DuckDB v2.0.0
 # `GetSystemMaxThreads`), held to one thread per `MEMORY_PER_THREAD` of that memory (DuckDB's
@@ -20,7 +20,7 @@
 #
 # The order setting has the same shape (W143, 2026-12-15): the two place lanes each wrote
 # `SET preserve_insertion_order = false` of their own while the national kind reads held the default;
-# it is written by `duckdb_parquet_stage::in_any_order` only, for the work it is given and never a whole
+# it is written by `foundation_duckdb_engine::engine::in_any_order` only, for the work it is given and never a whole
 # session (2026-12-26: a session left in any order read its key cuts out of order,
 # duckdb/duckdb#30665).
 #
@@ -33,8 +33,8 @@ rules:
     severity: ERROR
     message: >-
       This sets a DuckDB memory limit, thread count, spill ceiling, order setting or configuration of
-      its own (the order: duckdb_parquet_stage::in_any_order).
-      Open the DuckDB with duckdb_parquet_stage::open_engine (or a DuckDbParquetStage): its memory
+      its own (the order: foundation_duckdb_engine::engine::in_any_order).
+      Open the DuckDB with foundation_duckdb_engine::engine::open_engine (or a DuckDbParquetStage): its memory
       is the one share of what the task may still take, DuckDB counts the task's CPUs itself (at
       most one thread per gigabyte of that memory) and caps the spill at a share of the task disk.
     paths:
@@ -43,7 +43,7 @@ rules:
         - /platforms/foundation-platform/**/*.sql
         - /tools/semgrep/rules/duckdb-settings.rs
       exclude:
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage.rs
+        - /platforms/foundation-platform/crates/technical/foundation-duckdb-engine/src/engine.rs
         - "**/tests.rs"
         - "**/tests/**"
         - "**/*_tests.rs"

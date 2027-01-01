@@ -16,11 +16,11 @@ use axum::{
     response::Response,
     Router,
 };
+use foundation_duckdb_engine::process_memory::ecs_task_headroom;
 use foundation_outbox::object_storage::{
     keep_editions_in, write_record, DEAL_YEARS, FACTORY_POINTS, PARCEL_COPY,
 };
-use foundation_publisher_core::serving_edition::{self, Edition, ServingEdition};
-use foundation_publisher_silver::process_memory::ecs_task_headroom;
+use foundation_outbox::serving_edition::{self, Edition, ServingEdition};
 use foundation_shared_kernel::panics::in_background;
 use tokio::{sync::watch, task::AbortHandle};
 use tower::ServiceExt as _;

@@ -30,6 +30,7 @@ collection-infrastructure = { workspace = true }
 encoding_rs = { workspace = true }
 flate2 = { workspace = true }
 foundation-media-originals = { workspace = true }
+foundation-duckdb-engine = { workspace = true }
 foundation-outbox = { workspace = true }
 foundation-publisher-core = { workspace = true }
 foundation-shared-kernel = { workspace = true }

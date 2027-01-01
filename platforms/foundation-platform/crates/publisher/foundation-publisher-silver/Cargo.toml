@@ -13,9 +13,7 @@ workspace = true
 
 [features]
 default = ["bundled-duckdb"]
-# `parquet`: the stage writes its rows with DuckDB's own Parquet writer (`COPY … FIELD_IDS`).
-# `json`: the ILIS notice load reads its Bronze lines with DuckDB's JSON functions.
-bundled-duckdb = ["duckdb/bundled", "duckdb/parquet", "duckdb/json"]
+bundled-duckdb = ["foundation-duckdb-engine/bundled-duckdb"]
 
 [dependencies]
 anyhow = { workspace = true }
@@ -26,9 +24,11 @@ collection-domain = { workspace = true }
 duckdb = { workspace = true }
 encoding_rs = { workspace = true }
 flate2 = { workspace = true }
+foundation-duckdb-engine = { workspace = true }
 foundation-normalization-domain = { workspace = true }
 foundation-outbox = { workspace = true }
 foundation-publisher-core = { workspace = true }
+foundation-serving-files = { workspace = true }
 foundation-shapefile = { workspace = true }
 foundation-shared-kernel = { workspace = true }
 jsonschema = { workspace = true }

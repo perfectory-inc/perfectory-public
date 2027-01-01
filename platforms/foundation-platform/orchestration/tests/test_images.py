@@ -16,6 +16,7 @@ sys.path.insert(0, str(aws_stack.ROOT / "scripts" / "deploy"))
 import image_checks  # noqa: E402
 import images  # noqa: E402
 import inputs  # noqa: E402
+import rust_sources  # noqa: E402
 
 
 class ATagIsWhatTheImageIsMadeOf(unittest.TestCase):
@@ -231,6 +232,68 @@ class AServiceStartsAgainWhenItsOwnImageIsAnother(unittest.TestCase):
         for name in images.SERVICES:
             build = images.BAKE["target"][name]
             self.assertEqual((build["args"]["SOURCE_DATE_EPOCH"], build["output"]), ("0", ["type=image,rewrite-timestamp=true"]))
+
+
+class AProgramIsBuiltForItsOwnChangesAlone(unittest.TestCase):
+    """The servers are one build and the lanes another (docker-bake.json), and each reads its own programs' crates."""
+    SERVERS, LANES = ("data-api", "listing-api", "member-api", "runtime"), ("code-location",)
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        targets = {target: set().union(*images.sources(target)) for name in cls.SERVERS + cls.LANES for target in images.under(name)}
+        cls.read = {name: set().union(*map(targets.get, images.under(name))) for name in cls.SERVERS + cls.LANES}
+
+    def setUp(self) -> None:
+        self.addCleanup(ATagIsWhatTheImageIsMadeOf.forget)
+
+    def moved_by(self, path: str) -> set[str]:
+        """The servers and the lanes a change to `path` bakes."""
+        return {name for name, paths in self.read.items() if any(path == each or path.startswith(f"{each}/") for each in paths)}
+
+    def test_a_lanes_own_code_bakes_no_server_and_a_servers_own_no_lane(self) -> None:
+        platform = "platforms/foundation-platform"
+        for path in ("crates/publisher/foundation-publisher-silver/src/lib.rs", "crates/collect/src/lib.rs",
+                     "services/foundation-outbox-publisher/src/main.rs", "orchestration/foundation_dagster/collect_lane.py"):
+            with self.subTest(path=path):
+                self.assertEqual(self.moved_by(f"{platform}/{path}"), {*self.LANES})
+        [migration, *_] = sorted(path.name for path in (aws_stack.PLATFORM / "migrations").iterdir())
+        for path in ("services/foundation-api/src/lib.rs", "services/foundation-data-api/src/lib.rs",
+                     "services/foundation-member-api/src/lib.rs", f"migrations/{migration}"):
+            with self.subTest(path=path):
+                self.assertEqual(self.moved_by(f"{platform}/{path}"), {*self.SERVERS})
+
+    def test_the_lanes_build_one_servers_library_alone(self) -> None:
+        # The one-time import of the old site's listings keeps them by the listing server's own rules, so that server's code
+        # bakes the lanes too until the import is done and gone.
+        [build] = [images.BAKE["target"]["publisher"]["args"]["PACKAGES"]]
+        services = {path.rsplit("/", 1)[1] for path in rust_sources.needed(build.split()) if "/services/" in path}
+        self.assertEqual(services, {"foundation-outbox-publisher", "foundation-listing-api"})
+
+    def test_the_compiler_is_given_what_the_name_reads(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root, out = pathlib.Path(folder), pathlib.Path(folder) / "out"
+            for name, text in {
+                "Cargo.toml": '[workspace]\nmembers = ["a", "b", "c"]\n[workspace.dependencies]\nb = { path = "b" }\nserde = "1"\n',
+                "Cargo.lock": "", "rows/one.sql": "select 1", "rows/two.sql": "select 2",
+                "a/Cargo.toml": '[package]\nname = "a"\n[dependencies]\nb = { workspace = true }\nserde = { workspace = true }\n'
+                                '[dev-dependencies]\nc = { path = "../c" }\n',
+                "a/src/main.rs": "fn main() {}", "b/Cargo.toml": '[package]\nname = "b"\n',
+                "b/src/lib.rs": 'const ROWS: &str = include_str!("../../rows/one.sql");\n#[cfg(test)]\nmod tests {\n'
+                                '    const TWO: &str = include_str!("../../rows/two.sql");\n}\n',
+                "c/Cargo.toml": '[package]\nname = "c"\n', "c/src/lib.rs": "pub fn c() {}",
+            }.items():
+                path = root / rust_sources.WORKSPACE / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding="utf-8")
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            subprocess.run(["git", "-C", str(root), "add", "--all"], check=True, capture_output=True)
+            with mock.patch.object(inputs, "ROOT", root):
+                ATagIsWhatTheImageIsMadeOf.forget()
+                rust_sources.lay_out(["a"], out, lambda _: False)
+            laid = {path.relative_to(out).as_posix(): path.read_text(encoding="utf-8") for path in out.rglob("*") if path.is_file()}
+        self.assertEqual(sorted(laid), ["Cargo.lock", "Cargo.toml", "a/Cargo.toml", "a/src/main.rs", "b/Cargo.toml", "b/src/lib.rs",
+                                        "c/Cargo.toml", "c/src/lib.rs", "rows/one.sql"])
+        self.assertEqual(laid["c/src/lib.rs"], "", "a crate the program does not need is there by name alone")
 
 
 if __name__ == "__main__":

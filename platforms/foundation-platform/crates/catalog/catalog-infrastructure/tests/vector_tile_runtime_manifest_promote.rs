@@ -6,14 +6,14 @@
 
 #![allow(clippy::expect_used, clippy::too_many_lines, clippy::unwrap_used)]
 
+use std::path::Path;
+
 use catalog_application::ports::CatalogUnitOfWork;
 use catalog_domain::CatalogError;
 use catalog_infrastructure::PgCatalogUnitOfWork;
 use foundation_disposable_database::{disposable_database_url, DisposableDatabaseUrl};
-use sqlx::{PgPool, Row};
+use sqlx::{migrate::Migrator, PgPool, Row};
 use uuid::Uuid;
-
-static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../../migrations");
 
 struct TestDatabase {
     guard: DisposableDatabaseUrl,
@@ -26,7 +26,10 @@ impl TestDatabase {
             .await
             .expect("create disposable runtime-manifest database");
         let pool = guard.pool().await.expect("connect disposable database");
-        MIGRATOR
+        // Read as they are, not compiled in: the lanes' image holds this crate and no migration.
+        Migrator::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../migrations"))
+            .await
+            .expect("read the migrations")
             .run(&pool)
             .await
             .expect("migrate disposable database");

@@ -39,6 +39,7 @@ from typing import Callable
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import image_checks  # noqa: E402
 import inputs  # noqa: E402
+import rust_sources  # noqa: E402
 from redact import redact  # noqa: E402
 
 ROOT = inputs.ROOT
@@ -81,6 +82,10 @@ AGENT = "platforms/foundation-platform/config/provider-agent-packages.contract.j
 # cache changes no image.
 FETCHED = {".build/extensions": {EXTENSIONS}, ".build/cosign": {"tools/cosign.env", "tools/pinned-artifacts.json"}, ".build/sccache": set()}
 
+# The folder each Rust build starts from -> the packages it builds: the files those are built from, laid out below.
+LAID_OUT = {build["contexts"]["foundation-source:local"]: build["args"]["PACKAGES"].split() for build in BAKE["target"].values()
+            if "PACKAGES" in build.get("args", {})}
+
 # --- names ----------------------------------------------------------------------------------------------
 
 
@@ -99,7 +104,7 @@ def under(target: str) -> list[str]:
 def sources(target: str) -> tuple[set[str], set[str]]:
     """The repository paths and globs one target reads: what its Dockerfile copies from the context, never another
     stage's or image's files; and beside those the Dockerfile, what says which files the context leaves out, and the
-    pins it fetches by."""
+    pins it fetches by. What a Rust build starts from counts as copied."""
     build = BAKE["target"][target]
     context, dockerfile = build["context"], posixpath.join(build["context"], build.get("dockerfile", "Dockerfile"))
     copied, found = set(), {dockerfile, f"{dockerfile}.dockerignore", posixpath.normpath(f"{context}/.dockerignore")}
@@ -109,6 +114,7 @@ def sources(target: str) -> tuple[set[str], set[str]]:
             copied |= {posixpath.normpath(f"{context}/{word}") for word in words[1:-1] if not word.startswith("--") and "://" not in word}
     for each in build.get("contexts", {}).values():
         found |= FETCHED.get(each, set())
+        copied |= rust_sources.read_by(LAID_OUT[each]) if each in LAID_OUT else set()
     return copied, found | ({AGENT} if target == "raon" else set())
 
 
@@ -280,7 +286,10 @@ def static() -> None:
 
 
 def fetch(targets: list[str]) -> None:
-    """The directories the targets take as contexts, filled by the one pinned fetcher."""
+    """The directories the targets take as contexts: each Rust build's files, and what the one pinned fetcher fills."""
+    taken = {context: target for target in targets for context in BAKE["target"][target].get("contexts", {}).values()}
+    for context in sorted(taken.keys() & LAID_OUT.keys()):
+        rust_sources.lay_out(LAID_OUT[context], ROOT / context, left_out(taken[context]))
     pinned = [sys.executable, "-I", "-B", "scripts/ci/fetch_pinned.py"]
     for context in sorted({each for target in targets for each in BAKE["target"][target].get("contexts", {}).values() if each in FETCHED}):
         out = ROOT / context

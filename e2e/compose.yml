@@ -328,6 +328,7 @@ services:
     <<: *service
     profiles: [once]
     image: e2e-code-location:local
+    volumes: ["${RUN}/ca.pem:/e2e/ca.pem:ro", "${RUN}/servers:${SERVERS}:ro"]
     # Compute logs as deployed (orchestration/deploy/dagster.yaml): captured, a step's own lines never reach the output.
     entrypoint:
       - sh

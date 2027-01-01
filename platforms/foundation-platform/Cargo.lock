@@ -1803,6 +1803,7 @@ dependencies = [
  "encoding_rs",
  "flate2",
  "foundation-disposable-database",
+ "foundation-duckdb-engine",
  "foundation-media-originals",
  "foundation-outbox",
  "foundation-publisher-core",
@@ -2894,10 +2895,9 @@ dependencies = [
  "clap",
  "duckdb",
  "foundation-contracts",
+ "foundation-duckdb-engine",
  "foundation-http-validators",
  "foundation-outbox",
- "foundation-publisher-core",
- "foundation-publisher-silver",
  "foundation-serving-files",
  "foundation-shared-kernel",
  "foundation-workspace-hack",
@@ -2932,6 +2932,20 @@ dependencies = [
  "tokio",
  "uuid",
  "wiremock",
+]
+
+[[package]]
+name = "foundation-duckdb-engine"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "duckdb",
+ "foundation-shared-kernel",
+ "foundation-workspace-hack",
+ "rustix",
+ "serde_json",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]
@@ -3066,6 +3080,7 @@ dependencies = [
 name = "foundation-outbox"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "async-trait",
  "aws-config",
  "aws-credential-types",
@@ -3079,6 +3094,7 @@ dependencies = [
  "foundation-shared-kernel",
  "foundation-workspace-hack",
  "hmac 0.12.1",
+ "reqwest 0.12.28",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -3214,7 +3230,6 @@ dependencies = [
  "regex",
  "reqsign-core",
  "reqwest 0.12.28",
- "rustix",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -3239,9 +3254,11 @@ dependencies = [
  "duckdb",
  "encoding_rs",
  "flate2",
+ "foundation-duckdb-engine",
  "foundation-normalization-domain",
  "foundation-outbox",
  "foundation-publisher-core",
+ "foundation-serving-files",
  "foundation-shapefile",
  "foundation-shared-kernel",
  "foundation-workspace-hack",
@@ -3397,6 +3414,7 @@ dependencies = [
  "getrandom 0.2.17",
  "getrandom 0.4.4",
  "half",
+ "hashbrown 0.15.5",
  "hashbrown 0.17.2",
  "indexmap 2.15.0",
  "itertools 0.13.0",
@@ -3406,6 +3424,7 @@ dependencies = [
  "memchr",
  "miniz_oxide 0.8.9",
  "moxcms",
+ "nom 8.0.0",
  "num-bigint 0.4.8",
  "num-integer",
  "num-traits",

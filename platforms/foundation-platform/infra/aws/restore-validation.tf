@@ -149,7 +149,12 @@ resource "aws_ecs_task_definition" "restore_validation" {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
   }
-  container_definitions = jsonencode([{
+  volume {
+    name = local.server_programs_volume
+  }
+  container_definitions = jsonencode(concat([for program in local.server_program_containers : merge(program, {
+    logConfiguration = local.restore_validation_logs
+    }) if program.name == "member-api"], [{
     name       = "restore-validation"
     image      = var.dagster_image
     essential  = true
@@ -165,15 +170,21 @@ resource "aws_ecs_task_definition" "restore_validation" {
       { name = "FOUNDATION_PLATFORM_MEMBER_API_LOOKUP_KEY", value = aws_kms_alias.member_lookup.arn },
       { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEYS", value = local.contact_keys_url },
     ]
-    logConfiguration = {
-      logDriver = "awslogs"
-      options = {
-        awslogs-group         = aws_cloudwatch_log_group.restore_validation.name
-        awslogs-region        = local.contract.region
-        awslogs-stream-prefix = "restore-validation"
-      }
+    dependsOn        = [{ containerName = "member-api", condition = "SUCCESS" }]
+    mountPoints      = [local.server_programs_mount]
+    logConfiguration = local.restore_validation_logs
+  }]))
+}
+
+locals {
+  restore_validation_logs = {
+    logDriver = "awslogs"
+    options = {
+      awslogs-group         = aws_cloudwatch_log_group.restore_validation.name
+      awslogs-region        = local.contract.region
+      awslogs-stream-prefix = "restore-validation"
     }
-  }])
+  }
 }
 
 resource "aws_iam_role" "restore_validation_launcher" {

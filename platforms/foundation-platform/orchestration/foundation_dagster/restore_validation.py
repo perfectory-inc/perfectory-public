@@ -26,12 +26,12 @@ import subprocess
 import sys
 from urllib.parse import quote
 
-from foundation_dagster.collect_lane import env_name
+from foundation_dagster.collect_lane import env_name, server_program
 
 # The secret's versions a snapshot's password can be: rotated at most once since the monthly snapshot it restores.
 SECRET_STAGES = ("AWSCURRENT", "AWSPREVIOUS")
-# The image's member API (orchestration/deploy/Dockerfile.aws); its keys are the task's environment (restore-validation.tf).
-CHECK_CANARY = ("/opt/foundation-platform/release/foundation-member-api", "check-canary")
+# The member API's own command; its keys are the task's environment (restore-validation.tf).
+CHECK_CANARY = (server_program("member-api"), "check-canary")
 CANARY_OPENED = {"canary": "opened"}
 # Zitadel's newest token signing key, encrypted with one of its own keys, which the master key encrypts (v4.23.2
 # internal/crypto aes.go and database/database.go: AES-256-CFB, the IV first).

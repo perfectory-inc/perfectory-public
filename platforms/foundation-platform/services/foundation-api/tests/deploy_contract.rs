@@ -20,12 +20,13 @@ const FOUNDATION_BASELINE_MIGRATIONS: [&str; 4] = [
 
 #[test]
 fn images_build_from_the_lock_and_run_as_no_root() -> TestResult {
+    let build = read_area_file("orchestration/deploy/Dockerfile.programs")?;
+    assert!(build.contains("--locked"));
     for dockerfile in [
         "services/foundation-api/Dockerfile",
-        "services/foundation-outbox-publisher/Dockerfile.lakehouse-control",
+        "orchestration/deploy/Dockerfile.aws-services",
     ] {
         let contents = read_area_file(dockerfile)?;
-        assert!(contents.contains("--locked"), "{dockerfile}");
         assert!(contents.contains("USER 10001:10001"), "{dockerfile}");
     }
     Ok(())
