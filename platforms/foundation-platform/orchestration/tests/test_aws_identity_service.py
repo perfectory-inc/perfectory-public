@@ -2,6 +2,7 @@
 first tokens are written by the setup task alone, the owner's first password and the admin token never reach the
 service, and nothing runs before the release's console image (whose record mirrored Zitadel's images)."""
 
+import ipaddress
 import json
 import re
 import shutil
@@ -291,7 +292,7 @@ class IdentityOnAws(unittest.TestCase):
                          ("${local.internal_calls}", "${local.internal_groups[each.value.api]}", "${local.internal_groups[each.value.caller]}"))
         self.assertEqual((rule["from_port"], rule["to_port"]), ("${local.internal_apis[each.value.api].port}",) * 2)
         self.assertEqual(body("local.internal_groups"), {name: f"${{aws_security_group.{name.removesuffix('_app')}.id}}" for name in ("data_api", "gongzzang_app", "listing_api", "member_api")}
-                         | {"runs": "${aws_security_group.tasks.id}"})
+                         | {"runs": "${aws_security_group.tasks.id}", "identity": "${aws_security_group.identity.id}"})
         for api in ("data_api", "listing_api", "member_api"):
             # Nothing else comes in.
             self.assertFalse([address for address, value in blocks() if address.startswith("aws_vpc_security_group_ingress_rule.")
@@ -378,6 +379,10 @@ class IdentityOnAws(unittest.TestCase):
         api = body("aws_ecs_task_definition.member_api")["container_definitions"]
         self.assertIn("identity_member_link.arn}:sign_in_token::", api)
         self.assertIn("identity_member_link.arn}:sign_in_clients::", api)
+        # The key Zitadel signs its word of its own pages by goes the same way, and nowhere else.
+        self.assertIn("zitadel_action_target.hosted_sign_in.signing_key", output)
+        self.assertEqual([name for name, value in aws_stack.stack(zitadel)["output"].items() if "signing_key" in json.dumps(value)], ["member_link"])
+        self.assertIn("identity_member_link.arn}:hosted_sign_in_key::", api)
 
     def test_the_sign_in_routes_answer_gongzzang_s_web_alone(self) -> None:
         # The API edge is public: the member API's sign-in routes answer only the bearer the two tasks share, a secret
@@ -447,13 +452,37 @@ class IdentityOnAws(unittest.TestCase):
         # reach Cloudflare's edge. Every essential container is checked; the apply waits for the service's steady state.
         definitions = body("aws_ecs_task_definition.identity")["container_definitions"]
         names = re.findall(r'^      name\s+= "([a-z-]+)"', definitions, re.MULTILINE)
-        self.assertEqual(names, ["zitadel", "login", "sign-in-proof", "cloudflared"])
+        self.assertEqual(names, ["hosted-sign-in", "zitadel", "login", "sign-in-proof", "cloudflared"])
         for index, name in enumerate(names):
             start = definitions.index(f'"{name}"')
             end = definitions.index(f'"{names[index + 1]}"', start) if index + 1 < len(names) else len(definitions)
             # The sign-in proof runs once and exits (the next test); every container that keeps running is checked, Zitadel by
             # the login's question, which is asked of both.
-            self.assertEqual("healthCheck" in definitions[start:end], name in ("login", "cloudflared"), name)
+            self.assertEqual("healthCheck" in definitions[start:end], name in ("hosted-sign-in", "login", "cloudflared"), name)
+
+    def test_zitadel_calls_no_private_address_but_the_one_beside_it(self) -> None:
+        # Zitadel's own default list (v4.23.2 cmd/defaults.yaml HTTPClient.DenyList), less one address of the task itself.
+        default = ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16",
+                   "198.18.0.0/15", "::/128", "::1/128", "fc00::/7", "fe80::/10"]
+        hosted = aws_stack.contract()["identity"]["hosted_sign_in"]
+        name, *denied = hosted["denied"]
+        self.assertEqual(name, "localhost")
+        networks = {version: [network for network in map(ipaddress.ip_network, [*denied, hosted["address"]] if version == "ours" else default)]
+                    for version in ("ours", "default")}
+        for family in (4, 6):
+            ours, all_of_them = (list(ipaddress.collapse_addresses(network for network in networks[which] if network.version == family))
+                                 for which in ("ours", "default"))
+            self.assertEqual(ours, all_of_them)
+        beside = ipaddress.ip_address(hosted["address"])
+        self.assertFalse([network for network in map(ipaddress.ip_network, denied) if network.version == 4 and beside in network])
+        self.assertIn('join(\\",\\", local.identity.hosted_sign_in.denied)', json.dumps(body("local.zitadel_environment")))
+        # It listens there alone, passes one path to the member service's private name, and that port alone is open to it.
+        config = (aws_stack.STACK / "hosted-sign-in.caddy").read_text(encoding="utf-8")
+        self.assertIn("bind {$ADDRESS}", config)
+        self.assertEqual(re.findall(r"^\thandle (\S+) \{", config, re.MULTILINE), ["/internal/hosted-sign-in", "/healthz"])
+        self.assertEqual(config.count("\treverse_proxy "), 1)
+        self.assertIn('"MEMBER_API", value = local.internal_urls["member_api"]', body("aws_ecs_task_definition.identity")["container_definitions"])
+        self.assertIn('key = "identity", calls = ["member-api"]', (aws_stack.STACK / "internal-apis.tf").read_text(encoding="utf-8"))
 
     def test_only_the_service_takes_its_small_size(self) -> None:
         # A one-off starts a Zitadel of its own inside its health check's patience, so it does not shrink with the service.

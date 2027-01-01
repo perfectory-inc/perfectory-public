@@ -61,6 +61,8 @@ locals {
     { name = "ZITADEL_TLS_ENABLED", value = "false" },
     # On by default, it sends zitadel.com our instance's domains and its counts of users and organizations every day.
     { name = "ZITADEL_SERVICEPING_ENABLED", value = "false" },
+    # The addresses it may not call: every private one but the one beside it (contract identity.hosted_sign_in).
+    { name = "ZITADEL_HTTPCLIENT_DENYLIST", value = join(",", local.identity.hosted_sign_in.denied) },
     { name = "ZITADEL_DATABASE_POSTGRES_HOST", value = data.aws_db_instance.platform.address },
     { name = "ZITADEL_DATABASE_POSTGRES_PORT", value = tostring(data.aws_db_instance.platform.port) },
     # Its pool, from the instance's one connection budget (contract database.connection_budget).
@@ -523,8 +525,8 @@ locals {
   EOT
 }
 
-# The service's task: Zitadel, Login V2 (which calls Zitadel in the task under the issuer's name), the sign-in proof and
-# cloudflared.
+# The service's task: Zitadel, what passes its word to the member service, Login V2 (which calls Zitadel in the task under
+# the issuer's name), the sign-in proof and cloudflared.
 resource "aws_ecs_task_definition" "identity" {
   family                   = local.identity_service.name
   skip_destroy             = true # scripts/deploy/service_back.py runs it again
@@ -544,6 +546,26 @@ resource "aws_ecs_task_definition" "identity" {
   container_definitions = jsonencode([
     merge(module.database_trust.container, { logConfiguration = local.identity_logs }),
     {
+      # Passes what Zitadel tells of its sign-in pages to the member service (contract identity.hosted_sign_in). Stopped after
+      # Zitadel, which looks at nothing typed there without it.
+      name       = "hosted-sign-in"
+      image      = local.identity_images.caddy
+      essential  = true
+      entryPoint = ["/bin/sh", "-c"]
+      command    = ["printf '%s' \"$CADDYFILE\" > /tmp/Caddyfile && exec caddy run --config /tmp/Caddyfile --adapter caddyfile"]
+      environment = [
+        { name = "CADDYFILE", value = file("${path.module}/hosted-sign-in.caddy") },
+        { name = "ADDRESS", value = local.identity.hosted_sign_in.address },
+        { name = "PORT", value = tostring(local.identity.hosted_sign_in.port) },
+        { name = "WITHIN", value = "${local.identity.hosted_sign_in.within_seconds}s" },
+        { name = "MEMBER_API", value = local.internal_urls["member_api"] },
+      ]
+      linuxParameters = { initProcessEnabled = true }
+      # Itself alone: a member service that is away for a moment does not take the sign-in along.
+      healthCheck      = merge(local.health_check, { command = ["CMD", "wget", "-q", "-O", "/dev/null", "http://${local.identity.hosted_sign_in.address}:${local.identity.hosted_sign_in.port}/healthz"] })
+      logConfiguration = local.identity_logs
+    },
+    {
       # Listens on every interface at ZITADEL_PORT: v4 has no listen address setting (`zitadel start --help`: --port
       # only), so the port is what is named.
       name            = "zitadel"
@@ -552,7 +574,7 @@ resource "aws_ecs_task_definition" "identity" {
       command         = ["start", "--masterkeyFromEnv", "--tlsMode", "external"]
       environment     = local.zitadel_environment
       secrets         = local.zitadel_secrets
-      dependsOn       = [module.database_trust.after]
+      dependsOn       = [module.database_trust.after, { containerName = "hosted-sign-in", condition = "START" }]
       mountPoints     = [module.database_trust.mount]
       linuxParameters = { initProcessEnabled = true }
       # The login's health check asks it: its image holds the one program, and starting that to ask took 0.33 seconds of CPU

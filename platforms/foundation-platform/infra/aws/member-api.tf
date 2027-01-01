@@ -480,6 +480,9 @@ resource "aws_ecs_task_definition" "member_api" {
         # The members' sign-in pages: the login client's token and the member apps it finishes requests of (sign_in.rs).
         { name = "FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_TOKEN", valueFrom = "${aws_secretsmanager_secret.identity_member_link.arn}:sign_in_token::" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CLIENTS", valueFrom = "${aws_secretsmanager_secret.identity_member_link.arn}:sign_in_clients::" },
+        # Who that client is, and what Zitadel signs its word of its own pages by (hosted_sign_in.rs).
+        { name = "FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_USER", valueFrom = "${aws_secretsmanager_secret.identity_member_link.arn}:sign_in_user::" },
+        { name = "FOUNDATION_PLATFORM_MEMBER_API_HOSTED_SIGN_IN_KEY", valueFrom = "${aws_secretsmanager_secret.identity_member_link.arn}:hosted_sign_in_key::" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CALLER", valueFrom = aws_secretsmanager_secret.member_sign_in_caller.arn },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_LISTING_CALLER", valueFrom = aws_ssm_parameter.member_listing_caller.arn },
         # The synthetic members' ids and kinds (contract identity.synthetic_members), written by the same configuration.

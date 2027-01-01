@@ -199,6 +199,7 @@ pub fn parts(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<(AppState,
             Vec::new(),
             Vec::new(),
         ))),
+        hosted_sign_in: None,
         mailbox: None,
         live: Bell::default(),
     };
