@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { fetchListingCount, fetchListingPage } from "@/lib/listings/platform";
 import { Find } from "@/screens/find/find";
@@ -49,6 +49,16 @@ it("shows at once what it showed before the visitor left, whatever panel the add
   await waitFor(() => expect(fetchListingPage).toHaveBeenCalled());
   const { box } = useMapStore.getState();
   expect(vi.mocked(fetchListingPage).mock.lastCall?.[0]).toMatchObject({ box });
+});
+
+it("closes the panel beside the list together with the list", async () => {
+  params.set("p", "parcel:9999900000100120003.summary");
+  window.history.replaceState(null, "", `/listings?${params}`);
+  show(<Find />);
+  expect(await screen.findByText("열린 판")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "닫기" }));
+  const now = new URLSearchParams(window.location.search);
+  expect([now.get("p"), now.get("map")]).toEqual([null, "36.123,127.123,15"]);
 });
 
 it("goes on with everywhere's listings where no map can be drawn", async () => {
