@@ -7,12 +7,9 @@ WITH details AS (
   FROM (SELECT *, court_data(read_outcome, body) AS data FROM answers, court
         WHERE json_extract_string(operation, '$') = json_extract_string(document, '$.sale_notices.detail_operation'))
   WHERE data IS NOT NULL
-), latest AS (
-  SELECT * FROM details
-  QUALIFY row_number() OVER (PARTITION BY court_office_code, department_code, sale_date, bid_kind_code ORDER BY line_number DESC) = 1
 ), items AS (
   SELECT court_office_code, department_code, sale_date, bid_kind_code, line_number, list, unnest(court_items(json_extract(result, path)), max_depth := 2)
-  FROM latest, (VALUES ('sale', '$.dspslPbanc.pbancInfo.lst'), ('correction', '$.crrctPbancLst'), ('cancellation', '$.rtrcnPbancLst')) lists(list, path)
+  FROM details, (VALUES ('sale', '$.dspslPbanc.pbancInfo.lst'), ('correction', '$.crrctPbancLst'), ('cancellation', '$.rtrcnPbancLst')) lists(list, path)
 )
 SELECT court_office_code, department_code, sale_date, bid_kind_code, list, n AS list_seq,
   -- 중복 사건은 다음 줄에 적는다.

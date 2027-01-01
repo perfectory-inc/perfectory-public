@@ -17,4 +17,3 @@ SELECT
   line_number AS source_line_number
 FROM (SELECT line_number, unnest(court_items(json_extract(court_data(read_outcome, body), '$.dlt_lstprdPbancCorOfc')), max_depth := 2) FROM answers)
 WHERE court_office_code IS NOT NULL AND case_no IS NOT NULL
-QUALIFY row_number() OVER (PARTITION BY court_office_code, case_no ORDER BY line_number DESC, n DESC) = 1

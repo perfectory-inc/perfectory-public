@@ -74,6 +74,7 @@ fn staged(
     )
 }
 
+/// Every one of its rows, and the list an object told before it told it again with nothing in it.
 #[test]
 fn the_rows_are_those_the_spark_job_built() -> anyhow::Result<()> {
     for (name, source) in FOLDERS {
@@ -207,7 +208,7 @@ fn the_items_are_whole_when_every_condition_was_read_to_its_end() -> anyhow::Res
     Ok(())
 }
 
-/// A folder over the table of a case's related cases, a list per case, of lines that hold the columns themselves.
+/// A folder over the table of a case's related cases, a list per case, of lines that hold the case and its places.
 fn lists(key: &str, functions: &[(&str, &'static str)]) -> anyhow::Result<ObjectDataset> {
     let table = contract("silver.court_auction_related_case")?;
     let columns: Vec<_> = table
@@ -225,7 +226,10 @@ fn lists(key: &str, functions: &[(&str, &'static str)]) -> anyhow::Result<Object
     let called = functions.first().map_or_else(String::new, |(name, _)| {
         format!(" WHERE {name}(a_case) IS NOT NULL")
     });
-    let sql = format!("SELECT {} FROM lines{called}", columns.join(", "));
+    let sql = format!(
+        "SELECT {} FROM (SELECT line_number, a_case, unnest(json_extract(places, '$[*]')) AS place FROM lines){called}",
+        columns.join(", ")
+    );
     let mut files = vec![("rows.sql", &*String::leak(sql))];
     files.extend(functions);
     let named: Vec<_> = functions
@@ -240,7 +244,7 @@ fn lists(key: &str, functions: &[(&str, &'static str)]) -> anyhow::Result<Object
     ObjectDataset::of(
         &format!(
             "table: silver.court_auction_related_case\nkey: {key}\nsplit: object\nreads:\n  lines:\n    \
-             bronze: synthetic\n    columns: [a_case, place]\n{named}sql: rows.sql\n"
+             bronze: synthetic\n    columns: [a_case, places]\n{named}sql: rows.sql\n"
         ),
         &files,
     )
@@ -248,35 +252,48 @@ fn lists(key: &str, functions: &[(&str, &'static str)]) -> anyhow::Result<Object
 
 const LIST_KEY: &str = "[court_office_code, case_no, related_seq]";
 
+/// The lines of `told`, each a case and the places of its list.
+fn places(told: &[(&str, Value)]) -> String {
+    let lines = told
+        .iter()
+        .map(|(case, places)| json!({"a_case": case, "places": places}).to_string());
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+/// A later line's list stands for an earlier one's as a whole, and a line that tells none leaves it.
 #[test]
-fn a_list_is_one_lines_and_its_key_holds_what_the_list_is_of() -> anyhow::Result<()> {
+fn a_list_is_the_last_lines_and_its_key_holds_what_the_list_is_of() -> anyhow::Result<()> {
     let folder = lists(LIST_KEY, &[])?;
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
-    for (rows, why) in [
-        ([("a", Some(1)), ("b", Some(1))], None),
+    for (told, expected) in [
         (
-            [("a", Some(1)), ("a", Some(2))],
-            Some("rows of more than one line"),
+            [
+                ("a", json!([1, 2, 3])),
+                ("b", json!([1, 2])),
+                ("a", json!([1, 4])),
+                ("b", json!([])),
+            ]
+            .as_slice(),
+            Ok(["a|1|3", "a|4|3", "b|1|2", "b|2|2"].as_slice()),
         ),
-        ([("a", Some(1)), ("a", Some(1))], Some("1 repeat one")),
+        (&[("a", json!([1, 1]))], Err("1 repeat one")),
         (
-            [("a", Some(1)), ("b", None)],
-            Some("1 lack a part of the key"),
+            &[("a", json!([1])), ("b", json!([null]))],
+            Err("1 lack a part of the key"),
         ),
     ] {
-        let lines = rows.map(|(case, place)| json!({"a_case": case, "place": place}).to_string());
-        let path = landed(stage.directory(), &lines.join("\n"))?;
-        let refused = read(&stage, &folder, &path)
-            .err()
-            .map(|error| format!("{error:#}"));
-        assert!(
-            match (&refused, why) {
-                (Some(error), Some(why)) => error.contains(why),
-                (refused, why) => refused.is_none() && why.is_none(),
-            },
-            "{rows:?}: {refused:?}"
-        );
+        let path = landed(stage.directory(), &places(told))?;
+        match (read(&stage, &folder, &path), expected) {
+            (Ok(_), Ok(rows)) => assert_eq!(
+                texts(&stage, ["case_no", "related_seq", "source_line_number"])?,
+                rows
+            ),
+            (Err(refused), Err(why)) => {
+                assert!(format!("{refused:#}").contains(why), "{refused:#}");
+            }
+            (read, _) => anyhow::bail!("{told:?}: {read:?}"),
+        }
     }
     for key in [
         "[court_office_code, related_seq]",
@@ -295,15 +312,16 @@ fn a_table_of_lists_takes_the_lists_that_changed() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
     let pass = PassRows::open(&stage, folder.contract(), None)?;
-    // A line gives one row, so a list here is one place long: what changes of it is its place.
     for (run, rows, expected) in [
         ("20990101T000000Z", [("a", 1), ("b", 1)], vec!["a|1", "b|1"]),
         ("20990102T000000Z", [("a", 1), ("b", 1)], vec![]),
         ("20990103T000000Z", [("a", 1), ("b", 2)], vec!["b|2"]),
         ("20990104T000000Z", [("a", 1), ("b", 1)], vec!["b|1"]),
     ] {
-        let lines = rows.map(|(case, place)| json!({"a_case": case, "place": place}).to_string());
-        let path = landed(stage.directory(), &lines.join("\n"))?;
+        let path = landed(
+            stage.directory(),
+            &places(&rows.map(|(case, place)| (case, json!([place])))),
+        )?;
         let object = LandedObject {
             path: &path,
             object_key: run,
