@@ -56,6 +56,12 @@ fn file(directory: &Path, slug: &str, leaf: &str, text: &str) -> anyhow::Result<
 
 async fn run(warehouse: &Path) -> anyhow::Result<(LocalTables, Run)> {
     let tables = LocalTables::with(warehouse, contract(HOUSEHOLDS)?).await?;
+    // The reconciler makes every current table ahead of its table's first load.
+    for table in [HOUSEHOLDS, POPULATION, LINKAGE] {
+        let current = contract(table)?.current_table();
+        let current = current.ok_or_else(|| anyhow::anyhow!("{table} keeps no current table"))?;
+        tables.committer().create_table_if_absent(current).await?;
+    }
     let run = Run {
         source: FileDataSource::compiled()?,
         committer: tables.committer(),
