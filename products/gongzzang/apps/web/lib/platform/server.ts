@@ -6,8 +6,14 @@ import { asked } from "@perfectory/web-session/again";
 import { REQUEST_ID } from "@perfectory/web-session/request-id";
 import { headers as askedWith } from "next/headers";
 import { env } from "@/lib/env";
-import { optionalSession } from "@/lib/session/current-session";
-import { currentMember, type Member, members, renewed } from "@/lib/session/members";
+import {
+  type Caller,
+  currentMember,
+  type Member,
+  members,
+  renewed,
+  SessionUnavailable,
+} from "@/lib/session/members";
 import { streamOf } from "./body";
 import { numberOf } from "./request-number";
 import { roleToken } from "./role-token";
@@ -64,14 +70,25 @@ export async function sendAs(member: Member, address: string, call: Call): Promi
   const first = await send(address, call, member.session.accessToken);
   if (first.status !== 401) return first;
   const again = await renewed(member);
-  if (!again) return first;
+  if (again === null) return first;
   await first.body?.cancel();
+  if (!again) throw new SessionUnavailable("the service refused a token that could not be renewed");
   const second = await send(address, call, again.session.accessToken);
   if (second.status === 401) await members.end(member.cookie);
   return second;
 }
 
-export const sendAsNobody = (address: string, call: Call) => send(address, call);
+/**
+ * Calls a service as whoever asks. One nobody can name just now is answered as anyone is; what the service refuses them
+ * it may not refuse the member, so that is no answer.
+ */
+export async function sendFor(who: Caller, address: string, call: Call): Promise<Response> {
+  if (who) return sendAs(who, address, call);
+  const answer = await send(address, call);
+  if (who === null || answer.ok) return answer;
+  await answer.body?.cancel();
+  throw new SessionUnavailable(`the service answered nobody ${answer.status}`);
+}
 
 /** Whether the service let no one in: it refused the caller, or could not tell who it is. No handler of it ran. */
 async function notLetIn(answer: Response): Promise<boolean> {
@@ -98,19 +115,20 @@ export async function sendAsWeb(address: string, call: Call): Promise<Response> 
 
 /** A page's client for what the member service answers anyone. */
 export const openClient = () =>
-  clientFor(SERVICE_ORIGIN.member, (address, init) => sendAsNobody(String(address), init as Call));
+  clientFor(SERVICE_ORIGIN.member, (address, init) => sendFor(null, String(address), init as Call));
 
 /** A page's client for the listing service as the person who asked for the page, or as nobody when none is signed in. */
 export async function listingClient() {
-  const who = await optionalSession();
+  const who = await currentMember();
   return clientFor(SERVICE_ORIGIN.listing, (address, init) =>
-    who ? sendAs(who, String(address), init as Call) : sendAsNobody(String(address), init as Call),
+    sendFor(who, String(address), init as Call),
   );
 }
 
 /** A page's client for the member service as the person who asked for the page, or null when nobody is signed in. */
 export async function memberClient() {
   const who = await currentMember();
+  if (who === undefined) throw new SessionUnavailable("who asked for the page is not known");
   if (!who) return null;
   return clientFor(SERVICE_ORIGIN.member, (address, init) =>
     sendAs(who, String(address), init as Call),

@@ -261,6 +261,19 @@ describe("a session", () => {
     expect((await staff.open(cookie)).state).toBe("open");
   });
 
+  it("stays when the database cannot answer", async () => {
+    const { cookie } = await signIn(web());
+    let down = true;
+    const query = async (text: string, values?: unknown[]) => {
+      if (down) throw new Error("connect ECONNREFUSED");
+      return db.query(text, values);
+    };
+    const staff = web({ db: { query } });
+    expect((await staff.open(cookie)).state).toBe("unavailable");
+    down = false;
+    expect((await staff.open(cookie)).state).toBe("open");
+  });
+
   it("keeps its refresh token while the issuer's keys cannot be read", async () => {
     issuer.lifetime = 0;
     const { cookie } = await signIn(web());

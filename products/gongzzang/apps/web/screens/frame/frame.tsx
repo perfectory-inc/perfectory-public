@@ -9,7 +9,7 @@ import { env } from "@/lib/env";
 import { firstRead } from "@/lib/panel/first-read";
 import { memberClient } from "@/lib/platform/server";
 import { ROUTES } from "@/lib/routes";
-import type { Member } from "@/lib/session/members";
+import type { Caller } from "@/lib/session/members";
 import { SignedInProvider } from "@/lib/session/signed-in";
 import { HERE_HEADER, toAnswer } from "@/lib/url";
 import { FirstReadProvider } from "../find/opened";
@@ -20,13 +20,13 @@ import { MemberProvider } from "./member";
 
 /**
  * 앱의 틀. 로그인한 사람(`session`)은 먼저 답할 것이 있으면 그 화면으로 가고, 답하면 열려던 이 주소로 돌아와요. 막는 것은 서비스가 부를 때마다 하는 일이라,
- * 서비스가 답하지 않으면 끝낼 수도 없는 가입 화면 대신 하던 화면이 스스로 오류를 말해요.
+ * 서비스가 답하지 않거나 지금은 누구인지 모르면 끝낼 수도 없는 가입 화면 대신 하던 화면이 스스로 오류를 말해요.
  */
 export async function Frame({
   session,
   children,
 }: {
-  readonly session: Member | null;
+  readonly session: Caller;
   readonly children: ReactNode;
 }): Promise<React.ReactElement> {
   const asked = await headers();

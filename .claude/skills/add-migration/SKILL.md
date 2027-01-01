@@ -19,8 +19,8 @@ Each area owns one `migrations/` directory:
 - `platforms/foundation-platform/migrations/`
 - `platforms/identity-platform/migrations/`
 
-Gongzzang has none: its web's own tables are two files, applied whole before each deployment
-(`packages/web-session/session.sql`, `products/gongzzang/apps/web/db/limits.sql`).
+Gongzzang has none: its web's own tables are one file, applied whole before each deployment
+(`packages/web-session/session.sql`).
 
 ## Command
 

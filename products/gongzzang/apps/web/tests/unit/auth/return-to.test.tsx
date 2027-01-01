@@ -55,6 +55,11 @@ it("sends one who signed in with a social account to join, and says where to go 
   await expect(page).rejects.toThrow("to /sign-up?returnTo=%2Flistings%3Fp%3Dlisting.l1");
 });
 
+it("opens the page of one nobody can name just now as of one signed in, and asks them nothing first", async () => {
+  const page = (await Frame({ session: undefined, children: null })) as ReactElement;
+  expect(page.props).toMatchObject({ signedIn: true });
+});
+
 it.each([
   ["with an email account just made", "member"],
   ["with a social account, before joining", "none"],

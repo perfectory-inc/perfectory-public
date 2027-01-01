@@ -59,8 +59,7 @@ function routed(pathname: string): string {
   }
 }
 
-/** Counting asks the database: the container's health check reads robots.txt, which stays up without it, and the page
- *  that says "too many" is not refused in turn. */
+/** The container's health check reads robots.txt, and the page that says "too many" is not refused in turn. */
 const uncounted = (pathname: string): boolean =>
   pathname === "/robots.txt" || pathname === ROUTES.busy || pathname.startsWith("/fonts/");
 
@@ -204,6 +203,7 @@ function redirectToLogin(req: NextRequest): NextResponse {
  *
  * Next.js 16 부터 `middleware.ts` → `proxy.ts` 로 rename (deprecated).
  * runtime = `nodejs` (configurable 안 됨) — `node:crypto` / Postgres 직접 사용 가능.
+ * 데이터베이스는 세션을 읽을 때만 묻고, 답하지 않아도 화면을 연다.
  * 본 file 이 `apps/web/proxy.ts` + `proxy` 이름 export 일 때만 Next.js 가 자동 invoke.
  */
 export async function proxy(req: NextRequest) {
@@ -211,9 +211,7 @@ export async function proxy(req: NextRequest) {
 
   // 1. Rate limit
   const rate = rateOf(req);
-  if (rate && !(await checkRate(rate.key, rate.limit, 60, req.headers)).allowed) {
-    return rateLimited(req, rate.type);
-  }
+  if (rate && !checkRate(rate.key, rate.limit, req.headers)) return rateLimited(req, rate.type);
 
   // 2. CSP nonce 주입
   const nonce = randomBytes(16).toString("base64");
@@ -233,7 +231,11 @@ export async function proxy(req: NextRequest) {
     return nextWithSecurityHeaders(reqHeaders, cspHeader);
   }
 
-  if (!(await members.read(req.cookies.get(members.cookieName)?.value))) {
+  // Whose session cannot be read is let by: the page reads it too, and says what it could not show.
+  const session = await members
+    .read(req.cookies.get(members.cookieName)?.value)
+    .catch(() => undefined);
+  if (session === null) {
     const res = withoutSession(req, reqHeaders, cspHeader);
     res.headers.append("Set-Cookie", members.signedOutCookie);
     return res;

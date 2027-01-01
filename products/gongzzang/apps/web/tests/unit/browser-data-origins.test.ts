@@ -3,7 +3,7 @@
 import { NextRequest } from "next/server";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/ratelimit", () => ({ checkRate: async () => ({ allowed: true }) }));
+vi.mock("@/lib/ratelimit", () => ({ checkRate: () => true }));
 vi.mock("@perfectory/web-session", async (original) =>
   (await import("../web-session")).mocked(original),
 );

@@ -1,4 +1,4 @@
-import { optionalSession } from "@/lib/session/current-session";
+import { currentMember } from "@/lib/session/members";
 import { Find } from "@/screens/find/find";
 import { Frame } from "@/screens/frame/frame";
 
@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
  */
 export default async function BrowseLayout({ children }: { children: React.ReactNode }) {
   return (
-    <Frame session={await optionalSession()}>
+    <Frame session={await currentMember()}>
       {children}
       <Find />
     </Frame>

@@ -5,7 +5,7 @@ import { clientAddress } from "@/lib/http/client-address";
 import { tStatic } from "@/lib/i18n/static";
 import { BodyRefused, inPlace, readWhole } from "@/lib/platform/body";
 import { numberOf } from "@/lib/platform/request-number";
-import { SERVICE_ORIGIN, sendAs, sendAsNobody } from "@/lib/platform/server";
+import { SERVICE_ORIGIN, sendFor } from "@/lib/platform/server";
 import { checkRate } from "@/lib/ratelimit";
 import { memberOf, members, SessionUnavailable } from "@/lib/session/members";
 import { fromOurSite } from "@/lib/site-origin";
@@ -102,11 +102,11 @@ async function admit(req: NextRequest, pathname: string) {
   if (!operation) throw new Refused("not-relayed");
   if (!reads(req) && !fromOurSite(req)) throw new Refused("other-origin");
   const who = await memberOf(req.cookies.get(members.cookieName)?.value);
-  if (!who && operation.signedIn) throw new Refused("session-required");
+  if (!who && operation.signedIn)
+    throw who === null ? new Refused("session-required") : new SessionUnavailable();
   const { key, limit } = rateOf(req, operation.operationId);
   const subject = who?.session.person ?? clientAddress(req.headers);
-  const { allowed } = await checkRate(`${key}:${subject}`, limit, 60, req.headers);
-  if (!allowed) throw new Refused("too-many-requests");
+  if (!checkRate(`${key}:${subject}`, limit, req.headers)) throw new Refused("too-many-requests");
   return { operation, who, subject };
 }
 
@@ -153,8 +153,7 @@ async function relay(req: NextRequest): Promise<Response> {
     const address = SERVICE_ORIGIN[operation.service] + pathname.slice(RELAY_BASE.length) + search;
     const headers = copied(req.headers, PASSED_IN, { "x-request-id": requestId });
     return await withBody(req, subject, async (body) => {
-      const call = { method: req.method, headers, body };
-      const answer = who ? await sendAs(who, address, call) : await sendAsNobody(address, call);
+      const answer = await sendFor(who, address, { method: req.method, headers, body });
       return new Response(answer.body, {
         status: answer.status,
         headers: copied(answer.headers, PASSED_BACK, { ...GUARD, "x-request-id": requestId }),
