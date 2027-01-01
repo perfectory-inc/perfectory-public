@@ -67,11 +67,11 @@ export function opened(roles: readonly string[]): string[] {
 export async function signedIn(): Promise<SessionInfo | null> {
   const session = await staff().read((await cookies()).get(staff().cookieName)?.value);
   if (!session) return null;
-  const { staff_name } = session.claims;
+  const given = session.claims["urn:zitadel:iam:user:metadata"] as { staff_name?: string } | undefined;
   const roles = rolesOf(session.claims);
   return {
     sub: session.person,
-    name: typeof staff_name === "string" ? staff_name : "",
+    name: Buffer.from(given?.staff_name ?? "", "base64url").toString(),
     email: session.email ?? "",
     roles,
     can: opened(roles),

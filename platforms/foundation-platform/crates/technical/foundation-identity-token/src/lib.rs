@@ -1,10 +1,11 @@
 //! The platform's one verifier of the identity platform's JWTs:
-//! local Zitadel JWT verification with a bounded JWKS cache, shared by foundation-api (staff and
-//! service tokens) and the member API (a member's sign-in token).
+//! local Zitadel JWT verification with a bounded JWKS cache, shared by every service, for staff and
+//! members alike.
 
 use std::sync::Arc;
 use std::time::Duration;
 
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use chrono::{DateTime, Utc};
 use jsonwebtoken::errors::ErrorKind;
 use jsonwebtoken::jwk::JwkSet;
@@ -35,16 +36,6 @@ pub enum IdentityTokenVerificationError {
     Unauthorized,
     /// The issuer's keys could not be read, or the verifier was configured wrong.
     Infrastructure,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
-#[serde(rename_all = "snake_case")]
-/// The `principal_kind` claim of a staff or service token.
-pub enum VerifiedPrincipalKind {
-    /// A staff member signed in to the console.
-    Staff,
-    /// A service calling as itself.
-    Service,
 }
 
 impl std::fmt::Display for IdentityTokenVerificationError {
@@ -99,12 +90,6 @@ struct AccessToken<C> {
 }
 
 #[derive(Deserialize)]
-struct ZitadelClaims {
-    sub: String,
-    principal_kind: VerifiedPrincipalKind,
-}
-
-#[derive(Deserialize)]
 struct SubjectClaims {
     sub: String,
 }
@@ -123,10 +108,28 @@ pub struct VerifiedMember {
         deserialize_with = "role_keys"
     )]
     pub roles: std::collections::BTreeSet<String>,
-    /// A staff member's name as an administrator gave it (identity-platform `infra/zitadel/actions/principal-kind.js`);
-    /// a member's token has none.
-    #[serde(default)]
+    /// A staff member's name as an administrator gave it (foundation-api `staff_accounts`), which Zitadel keeps as the
+    /// user's metadata and the console asks for; a member's token has none.
+    #[serde(
+        rename = "urn:zitadel:iam:user:metadata",
+        default,
+        deserialize_with = "given_name"
+    )]
     pub staff_name: Option<String>,
+}
+
+/// The name among the metadata, whose values Zitadel writes in base64; none when it is no text.
+fn given_name<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    #[derive(Deserialize)]
+    struct Metadata {
+        staff_name: Option<String>,
+    }
+    let name = Metadata::deserialize(deserializer)?.staff_name;
+    Ok(name
+        .and_then(|name| URL_SAFE_NO_PAD.decode(name).ok())
+        .and_then(|name| String::from_utf8(name).ok()))
 }
 
 // The claim's values (the orgs a role is granted in) are not read, only its keys.
@@ -215,28 +218,11 @@ impl IdentityTokenVerifier {
         })
     }
 
-    /// The principal kind of a staff or service token.
+    /// The subject (`sub`) of a token.
     ///
     /// # Errors
-    /// [`IdentityTokenVerificationError::Unauthorized`] for any token that does not verify or has no
-    /// `principal_kind`; [`IdentityTokenVerificationError::Infrastructure`] when the keys cannot be read.
-    pub async fn verify(
-        &self,
-        bearer: &str,
-    ) -> Result<VerifiedPrincipalKind, IdentityTokenVerificationError> {
-        let claims: ZitadelClaims = self
-            .claims(bearer, &["exp", "iss", "sub", "aud", "principal_kind"])
-            .await?;
-        if claims.sub.trim().is_empty() {
-            return Err(refused("no subject"));
-        }
-        Ok(claims.principal_kind)
-    }
-
-    /// The subject (`sub`) of a member's sign-in token, which carries no `principal_kind`.
-    ///
-    /// # Errors
-    /// As [`Self::verify`], without its `principal_kind` requirement.
+    /// [`IdentityTokenVerificationError::Unauthorized`] for any token that does not verify;
+    /// [`IdentityTokenVerificationError::Infrastructure`] when the keys cannot be read.
     pub async fn verify_subject(
         &self,
         bearer: &str,
@@ -488,7 +474,9 @@ mod tests {
         let with: VerifiedMember = serde_json::from_value(serde_json::json!({
             "sub": "member",
             "urn:zitadel:iam:org:project:roles": { "Operator": { "1": "d" }, "Broker": { "1": "d" } },
+            "urn:zitadel:iam:user:metadata": { "staff_name": "7ZWp7ISxIOyngeybkA" },
         }))?;
+        assert_eq!(with.staff_name.as_deref(), Some("합성 직원"));
         assert_eq!(with.subject, "member");
         assert_eq!(
             with.roles.into_iter().collect::<Vec<_>>(),
@@ -496,7 +484,7 @@ mod tests {
         );
         let without: VerifiedMember =
             serde_json::from_value(serde_json::json!({ "sub": "member" }))?;
-        assert!(without.roles.is_empty());
+        assert!(without.roles.is_empty() && without.staff_name.is_none());
         Ok(())
     }
 }

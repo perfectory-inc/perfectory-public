@@ -44,7 +44,6 @@ locals {
     # A new period is a new configuration, which makes the new tokens; the services that hold one redeploy on it.
     { name = "TF_VAR_tokens", value = jsonencode({ period = local.identity_token_period, months = local.zitadel.token_months }) },
     { name = "TF_VAR_administrators", value = jsonencode({ org = local.zitadel.admin_org, configuration = local.zitadel.configuration_username, login_pages = local.zitadel.login_pages_username, setup_users = local.zitadel.setup_users_gone ? { admin = local.zitadel.machine_username, login = local.zitadel.login_client_username } : {} }) },
-    { name = "TF_VAR_principal_kind_action", value = file("${local.identity_platform}/infra/zitadel/actions/principal-kind.js") },
     { name = "TF_VAR_access", value = jsonencode(local.contract.staff.access) },
     { name = "TF_VAR_smtp", value = jsonencode(local.contract.identity.smtp) },
     { name = "TF_VAR_load_test", value = jsonencode(local.contract.identity.load_test) },

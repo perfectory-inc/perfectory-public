@@ -15,35 +15,34 @@ mock_provider "zitadel" {
 }
 
 variables {
-  state_passphrase      = "a synthetic test passphrase"
-  zitadel_host          = "localhost"
-  zitadel_port          = "8080"
-  issuer_host           = "id.example.test"
-  admin_token           = "synthetic"
-  org_name              = "Perfectory"
-  project_name          = "platform"
-  owner_username        = "owner"
-  console_applications  = file("../../../identity-platform/config/staff-console-applications.v1.json")
-  member_applications   = file("../../../identity-platform/config/member-applications.v1.json")
-  login_policy          = file("../../../identity-platform/config/staff-login-policy.v1.json")
-  staff_grants          = file("../../../identity-platform/config/staff-grants.v1.json")
-  principal_kind_action = file("../../../identity-platform/infra/zitadel/actions/principal-kind.js")
-  access                = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).staff.access)
-  smtp                  = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).identity.smtp)
-  load_test             = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).identity.load_test)
-  member_import         = { active = jsondecode(file("../../config/aws-platform.contract.json")).member_import.active, ends = jsondecode(file("../../config/aws-platform.contract.json")).secrets.declared["perfectory-platform/identity-member-import"].ends }
-  member_link           = { username = jsondecode(file("../../config/aws-platform.contract.json")).identity.zitadel.member_link_username }
-  hosted_sign_in        = { address = "127.0.0.2", port = 8090, within_seconds = 3 }
-  tokens                = { period = 12162, months = 2 }
-  administrators        = { org = "Administrators", configuration = "configuration", login_pages = "login-pages" }
-  recoveries            = []
-  sign_outs             = []
-  smtp_user             = "synthetic"
-  smtp_password         = "synthetic" # gitleaks:allow (a synthetic test value, not a credential)
-  member_org_name       = "Members"
-  member_project_name   = "members"
-  audiences             = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).identity.audiences)
-  member_login_policy   = file("../../../identity-platform/config/member-login-policy.v1.json")
+  state_passphrase     = "a synthetic test passphrase"
+  zitadel_host         = "localhost"
+  zitadel_port         = "8080"
+  issuer_host          = "id.example.test"
+  admin_token          = "synthetic"
+  org_name             = "Perfectory"
+  project_name         = "platform"
+  owner_username       = "owner"
+  console_applications = file("../../../identity-platform/config/staff-console-applications.v1.json")
+  member_applications  = file("../../../identity-platform/config/member-applications.v1.json")
+  login_policy         = file("../../../identity-platform/config/staff-login-policy.v1.json")
+  staff_grants         = file("../../../identity-platform/config/staff-grants.v1.json")
+  access               = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).staff.access)
+  smtp                 = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).identity.smtp)
+  load_test            = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).identity.load_test)
+  member_import        = { active = jsondecode(file("../../config/aws-platform.contract.json")).member_import.active, ends = jsondecode(file("../../config/aws-platform.contract.json")).secrets.declared["perfectory-platform/identity-member-import"].ends }
+  member_link          = { username = jsondecode(file("../../config/aws-platform.contract.json")).identity.zitadel.member_link_username }
+  hosted_sign_in       = { address = "127.0.0.2", port = 8090, within_seconds = 3 }
+  tokens               = { period = 12162, months = 2 }
+  administrators       = { org = "Administrators", configuration = "configuration", login_pages = "login-pages" }
+  recoveries           = []
+  sign_outs            = []
+  smtp_user            = "synthetic"
+  smtp_password        = "synthetic" # gitleaks:allow (a synthetic test value, not a credential)
+  member_org_name      = "Members"
+  member_project_name  = "members"
+  audiences            = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).identity.audiences)
+  member_login_policy  = file("../../../identity-platform/config/member-login-policy.v1.json")
   # Google's client put, Kakao's half put, Naver's not: only Google is made.
   member_idps = jsonencode({ google_client_id = "synthetic", google_client_secret = "synthetic", kakao_client_id = "synthetic" }) # gitleaks:allow (synthetic)
   # The owner's address slot as this stack first writes it: empty.

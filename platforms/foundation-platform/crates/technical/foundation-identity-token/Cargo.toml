@@ -10,9 +10,9 @@ publish.workspace = true
 [lints]
 workspace = true
 
-# The platform's one JWT verifier: foundation-api's staff and
-# service tokens and the member API's sign-in tokens.
+# The platform's one JWT verifier.
 [dependencies]
+base64 = { workspace = true }
 chrono = { workspace = true }
 jsonwebtoken = { workspace = true }
 reqwest = { workspace = true }

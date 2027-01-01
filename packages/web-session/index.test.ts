@@ -102,7 +102,9 @@ describe("signing in", () => {
     const { session, returnTo, cookies, cookie } = await signIn(web());
     expect(returnTo).toBe("/home");
     expect(session).toMatchObject({ person: PERSON, email: "steward@example.test" });
-    expect(session.claims.staff_name).toBe("Synthetic Steward");
+    expect(session.claims["urn:zitadel:iam:user:metadata"]).toEqual({
+      staff_name: "U3ludGhldGljIFN0ZXdhcmQ",
+    });
     expect(cookies[0]).toMatch(/^__Host-sign-in=; Path=\/; .*Max-Age=0$/);
     expect(cookies[1]?.split("; ").slice(1)).toEqual([
       "Path=/",

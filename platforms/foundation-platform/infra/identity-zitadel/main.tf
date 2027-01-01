@@ -1,6 +1,5 @@
 # Zitadel's own configuration on AWS (W130, owner D2 2026-12-08: a fresh Zitadel v4 configured with the Terraform
-# zitadel provider). What configure-zitadel.sh does to the data host's Zitadel, as resources: the project, the
-# principal_kind claim action on the access token, the staff consoles'
+# zitadel provider). What configure-zitadel.sh does to the data host's Zitadel, as resources: the project, the staff consoles'
 # OIDC applications and the organization's login policy.
 #
 # It does not run from a laptop or a GitHub runner: Zitadel's management API is not on the edge (infra/identity-edge
@@ -224,11 +223,6 @@ variable "sign_outs" {
   }
 }
 
-variable "principal_kind_action" {
-  description = "platforms/identity-platform/infra/zitadel/actions/principal-kind.js, as read."
-  type        = string
-}
-
 provider "zitadel" {
   domain            = var.zitadel_host
   port              = var.zitadel_port
@@ -344,21 +338,6 @@ resource "zitadel_project_role" "member" {
   project_id   = zitadel_project.platform.id
   role_key     = each.key
   display_name = each.value.display
-}
-
-resource "zitadel_action" "principal_kind" {
-  org_id          = local.org_id
-  name            = "principalKind"
-  script          = var.principal_kind_action
-  timeout         = "10s"
-  allowed_to_fail = false
-}
-
-resource "zitadel_trigger_actions" "principal_kind" {
-  org_id       = local.org_id
-  flow_type    = "FLOW_TYPE_CUSTOMISE_TOKEN"
-  trigger_type = "TRIGGER_TYPE_PRE_ACCESS_TOKEN_CREATION"
-  action_ids   = [zitadel_action.principal_kind.id]
 }
 
 # A console's access token carries the staff member's platform roles: the listing API reads its reviewers (Operator,
