@@ -309,6 +309,10 @@ class IdentityOnAws(unittest.TestCase):
             asked = {api for api in ("data_api", "listing_api", "member_api") if re.search(rf'local\.internal_urls\[\\*"{api}', definitions)}
             self.assertEqual(asked, {api for api in ("data_api", "listing_api", "member_api") if api in calls[caller]})
             self.assertNotIn("api_edge.hostname", definitions)
+        # A Dagster run asks as `runs`, by the name its lane's environment carries.
+        lanes = json.dumps([lane["environment"] for lane in aws_stack.contract()["collect"]["lanes"].values()])
+        self.assertEqual({api for api in calls.keys() | {"data_api"} if f"#/{api}/internal/name" in lanes}, {"data_api"})
+        self.assertIn('{ key = "runs", calls = ["data-api"] }', body("local.internal_calls"))
 
     def test_each_service_says_which_hosts_outside_the_vpc_it_asks(self) -> None:
         # The sign-in's keys, the public edge, and the providers its code names.

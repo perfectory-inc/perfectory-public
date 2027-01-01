@@ -110,6 +110,7 @@ LAKEKEEPER = PLATFORM_ROOT / "config" / "lakekeeper-declaration.v1.json"
 LANE_PREFIXES = PLATFORM_ROOT / "config" / "collect-lane-prefixes.v1.json"  # each lane's R2 prefixes (generated)
 LAKEKEEPER_CONTRACT = PLATFORM_ROOT / "config" / "lakekeeper-prod.contract.json"
 CONTRACTS = PLATFORM_ROOT / "generated" / "data-contracts"
+SERVING_EDITION = "serving/edition.json"  # names the files of every dataset an edition has (foundation-serving-files)
 PUBLISHER = "foundation-outbox-publisher"
 MATERIALIZES = "changed"
 # WAITING: an input is not there yet (pipes::not_ready); HELD: a current table a build reads is not built
@@ -421,7 +422,8 @@ def producers(job_id, platform=None, job_list=None, declaration=None):
     only where the Bronze slugs their edges name meet (feeds_through), or that write a Bronze prefix it reads
     (contract `write_prefixes` and `read_prefixes`: the graph draws a source's Bronze and its Silver as one node, so a
     load and its own collector carry the same edge and the graph alone named no producer of
-    legal_dong_code_snapshot_silver, nor the own collector of three more loads; W147, 2026-12-16); and the loads here
+    legal_dong_code_snapshot_silver, nor the own collector of three more loads; W147, 2026-12-16); the loads here that
+    write files of an edition (SERVING_EDITION) it reads, as the lane that puts one in service does; and the loads here
     that write a table it reads as an input (input_tables; the declaration's write grants are each table's one owner),
     so a load starts after the load it reads, not beside it (W135, coordinator 2026-12-09)."""
     platform = platform or contract()
@@ -440,18 +442,19 @@ def producers(job_id, platform=None, job_list=None, declaration=None):
     reads = platform["collect"]["lanes"].get(job_id, {}).get("read_prefixes", [])
 
     def writes_what_it_reads(other):
-        return any(read.startswith(write) or write.startswith(read)
-                   for read in reads for write in here[other].get("write_prefixes", []))
+        writes = here[other].get("write_prefixes", [])
+        return (not started_by_inputs(here[other]) or SERVING_EDITION in writes) and any(
+            read.startswith(write) or write.startswith(read) for read in reads for write in writes)
 
-    collectors = {other for other in here if other != job_id and other in by_id and not started_by_inputs(here[other])
-                  and (feeds(other) or writes_what_it_reads(other))}
+    before = {other for other in here if other != job_id and other in by_id
+              and (writes_what_it_reads(other) or not started_by_inputs(here[other]) and feeds(other))}
     if job_id not in here:
-        return sorted(collectors)
+        return sorted(before)
     declaration = declaration or lakekeeper_declaration()
     owners = table_owners(here, declaration)
     loads = {owners[table] for table in input_tables(job_id, here[job_id], declaration, job_list)
              if owners.get(table, job_id) != job_id}
-    return sorted(collectors | loads)
+    return sorted(before | loads)
 
 
 def bronze_read(job_id, other, platform=None):

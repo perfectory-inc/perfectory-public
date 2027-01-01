@@ -3098,6 +3098,7 @@ dependencies = [
  "arrow-schema 60.2.0",
  "async-trait",
  "base64 0.22.1",
+ "bytes",
  "catalog-domain",
  "chrono",
  "clap",
