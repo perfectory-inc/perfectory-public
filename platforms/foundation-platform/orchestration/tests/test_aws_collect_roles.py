@@ -48,7 +48,7 @@ def handoff_prefixes():
             snake = lane.replace("-", "_")
             found[entry.get("table", f"silver.{snake}")] = f"work/hubgokr__{snake}/"
     for folder in json.loads(collect_lane.FOLDERS.read_text(encoding="utf-8"))["folders"].values():
-        if "handoff" in folder.get("lane", {}):
+        if folder.get("lane", {}).get("handoff"):
             found[folder["table"]] = folder["lane"]["handoff"] + "/"
     return found
 
