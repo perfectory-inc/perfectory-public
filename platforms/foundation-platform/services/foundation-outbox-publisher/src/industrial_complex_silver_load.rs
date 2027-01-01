@@ -204,12 +204,7 @@ async fn plan_in(work: &Path) -> anyhow::Result<()> {
                 std::fs::create_dir_all(parent)
                     .with_context(|| format!("failed to create {}", parent.display()))?;
             }
-            let bytes = storage
-                .get_object_bytes(key)
-                .await
-                .with_context(|| format!("failed to read {key}"))?;
-            std::fs::write(&path, &bytes)
-                .with_context(|| format!("failed to write {}", path.display()))?;
+            storage.download(key, &path).await?;
         }
         objects.push(json!({"source_slug": slug, "object_key": key}));
     }

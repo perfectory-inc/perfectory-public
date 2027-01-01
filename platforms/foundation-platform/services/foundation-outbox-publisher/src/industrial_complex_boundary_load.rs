@@ -105,12 +105,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             .filter(|name| !name.is_empty() && !name.contains(".."))
             .with_context(|| format!("{} names no file", object.key))?;
         let path = files.join(name);
-        let bytes = storage
-            .get_object_bytes(&object.key)
-            .await
-            .with_context(|| format!("failed to read {}", object.key))?;
-        std::fs::write(&path, bytes)
-            .with_context(|| format!("failed to write {}", path.display()))?;
+        storage.download(&object.key, &path).await?;
         let snapshot = default_source_snapshot_id(&path);
         let (key, collected_at, read_path) =
             (object.key.clone(), object.collected_at, path.clone());

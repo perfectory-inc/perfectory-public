@@ -5,9 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-
-use super::body_retry_tests::{fast_policy, serve, storage};
+use super::body_retry_tests::{fast_policy, serve, serve_with, storage};
 use super::read_retry::{self, R2ReadPolicy, ReadRequest};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -30,39 +28,18 @@ async fn serve_status(
     status: &'static str,
     first: usize,
 ) -> TestResult<(String, Arc<AtomicUsize>)> {
-    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
-    let endpoint = format!("http://{}", listener.local_addr()?);
-    let requests = Arc::new(AtomicUsize::new(0));
-    let counted = Arc::clone(&requests);
-    tokio::spawn(async move {
-        while let Ok((mut socket, _)) = listener.accept().await {
-            let mut request = Vec::new();
-            while !request.windows(4).any(|window| window == b"\r\n\r\n") {
-                let mut buffer = [0; 4096];
-                match socket.read(&mut buffer).await {
-                    Ok(0) | Err(_) => break,
-                    Ok(count) => request.extend_from_slice(&buffer[..count]),
-                }
-            }
-            let seen = counted.fetch_add(1, Ordering::SeqCst);
-            let (line, body): (&str, &[u8]) = if seen < first {
-                (
-                    status,
-                    b"<Error><Code>Fixture</Code><Message>fixture</Message></Error>",
-                )
-            } else {
-                ("200 OK", b"whole")
-            };
-            let head = format!(
-                "HTTP/1.1 {line}\r\nConnection: close\r\nContent-Type: application/xml\r\nETag: \"v{seen}\"\r\nContent-Length: {}\r\n\r\n",
-                body.len()
-            );
-            let _ = socket.write_all(head.as_bytes()).await;
-            let _ = socket.write_all(body).await;
-            let _ = socket.shutdown().await;
-        }
-    });
-    Ok((endpoint, requests))
+    serve_with(move |seen, _| {
+        let (status, body): (_, &[u8]) = if seen < first {
+            (
+                status,
+                b"<Error><Code>Fixture</Code><Message>fixture</Message></Error>",
+            )
+        } else {
+            ("200 OK", b"whole")
+        };
+        (status, format!("v{seen}"), body.len(), body.to_vec())
+    })
+    .await
 }
 
 #[tokio::test]

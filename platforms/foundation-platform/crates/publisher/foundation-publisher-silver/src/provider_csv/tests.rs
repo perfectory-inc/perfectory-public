@@ -3,13 +3,17 @@
 
 use std::path::Path;
 
-use super::{for_each_record, read_csv, stage_text, transcode_lossy};
+use anyhow::Context as _;
+
+use super::{for_each_record, read_csv, stage_text, transcode_lossy, transcode_strict};
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
 fn records(text: &str, delimiter: u8, width: usize) -> anyhow::Result<Vec<(u64, Vec<String>)>> {
     let parent = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(parent.path())?;
-    let path = stage_text(stage.directory(), text)?;
+    let utf8 = encoding_rs::UTF_8.new_decoder_without_bom_handling();
+    let path =
+        stage_text(stage.directory(), text.as_bytes(), utf8)?.context("the text is UTF-8")?;
     let mut all = Vec::new();
     for_each_record(
         stage.connection(),
@@ -91,6 +95,12 @@ fn a_sequence_the_code_page_does_not_hold_becomes_u_fffd_and_the_structure_stays
         String::from_utf8(out)?,
         "가,\"나\"\n\u{fffd},\u{fffd},x\r\n"
     );
+    let strict = encoding_rs::EUC_KR.new_decoder_without_bom_handling();
+    assert!(!transcode_strict(
+        bytes.as_slice(),
+        strict,
+        &mut Vec::new()
+    )?);
     Ok(())
 }
 
@@ -102,5 +112,18 @@ fn a_pair_split_across_two_reads_decodes_whole() -> anyhow::Result<()> {
     let mut out = Vec::new();
     transcode_lossy(&bytes[..], encoding_rs::EUC_KR, &mut out)?;
     assert_eq!(String::from_utf8(out)?, text);
+    let (strict, mut out) = (
+        encoding_rs::EUC_KR.new_decoder_without_bom_handling(),
+        Vec::new(),
+    );
+    assert!(transcode_strict(&bytes[..], strict, &mut out)?);
+    assert_eq!(String::from_utf8(out)?, text);
+    // The file that ends inside a pair is not text.
+    let strict = encoding_rs::EUC_KR.new_decoder_without_bom_handling();
+    assert!(!transcode_strict(
+        &bytes[..bytes.len() - 1],
+        strict,
+        &mut Vec::new()
+    )?);
     Ok(())
 }

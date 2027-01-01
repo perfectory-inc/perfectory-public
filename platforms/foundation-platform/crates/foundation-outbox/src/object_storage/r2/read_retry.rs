@@ -10,14 +10,16 @@
 //! A real answer that will not change on asking again (`404`, `412` from an `If-Match`, `403`) is
 //! returned at once; `5xx` and `429` that outlived the SDK's adaptive retry are asked again.
 //!
-//! Every byte read of `R2ObjectStorage` goes through [`read`] (async) or [`read_blocking`] (the
-//! seekable reader's blocking thread): whole objects, ranges, versioned reads.
+//! Every byte read of `R2ObjectStorage` goes through [`read`] (async), [`read_blocking`] (the
+//! seekable reader's blocking thread) or [`download`] (an object written to a file as it arrives):
+//! whole objects, ranges, versioned reads.
 
-use std::time::Duration;
+use std::{path::Path, time::Duration};
 
 use aws_sdk_s3::config::http::HttpResponse;
 use aws_sdk_s3::error::SdkError;
-use tokio::runtime::Handle;
+use aws_sdk_s3::operation::get_object::GetObjectOutput;
+use tokio::{io::AsyncWriteExt as _, runtime::Handle};
 
 use crate::errors::PublishError;
 
@@ -113,7 +115,12 @@ where
     }
 }
 
-async fn attempt(client: &aws_sdk_s3::Client, bucket: &str, request: ReadRequest<'_>) -> Attempt {
+/// The answer to one request, its body still to come; without one, what became of the attempt.
+async fn ask(
+    client: &aws_sdk_s3::Client,
+    bucket: &str,
+    request: ReadRequest<'_>,
+) -> Result<GetObjectOutput, Attempt> {
     let mut get = client.get_object().bucket(bucket).key(request.key);
     if let Some(range) = request.range {
         get = get.range(range);
@@ -121,16 +128,27 @@ async fn attempt(client: &aws_sdk_s3::Client, bucket: &str, request: ReadRequest
     if let Some(e_tag) = request.if_match {
         get = get.if_match(e_tag);
     }
-    let output = match get.send().await {
-        Ok(output) => output,
-        Err(error) => {
-            let message = format!("failed to read R2 object {}: {error}", target(request));
-            return if request_error_is_transient(&error) {
-                Attempt::Again(message)
-            } else {
-                Attempt::Final(message)
-            };
+    get.send().await.map_err(|error| {
+        let message = format!("failed to read R2 object {}: {error}", target(request));
+        if request_error_is_transient(&error) {
+            Attempt::Again(message)
+        } else {
+            Attempt::Final(message)
         }
+    })
+}
+
+fn broken_body(request: ReadRequest<'_>, error: &dyn std::error::Error) -> Attempt {
+    Attempt::Again(format!(
+        "failed to read R2 object body {}: {error}",
+        target(request)
+    ))
+}
+
+async fn attempt(client: &aws_sdk_s3::Client, bucket: &str, request: ReadRequest<'_>) -> Attempt {
+    let output = match ask(client, bucket, request).await {
+        Ok(output) => output,
+        Err(ended) => return ended,
     };
     let e_tag = output.e_tag().map(ToOwned::to_owned);
     match output.body.collect().await {
@@ -138,10 +156,7 @@ async fn attempt(client: &aws_sdk_s3::Client, bucket: &str, request: ReadRequest
             bytes: body.into_bytes().to_vec(),
             e_tag,
         }),
-        Err(error) => Attempt::Again(format!(
-            "failed to read R2 object body {}: {error}",
-            target(request)
-        )),
+        Err(error) => broken_body(request, &error),
     }
 }
 
@@ -224,4 +239,56 @@ pub fn read_blocking(
         "R2 read policy allows no attempt for {}",
         target(request)
     )))
+}
+
+/// Writes one object to the file `path` as its body arrives and returns its size: one request and no
+/// more memory than a piece of the body, whatever the size. A body that breaks goes on from the byte
+/// after the last one written, of the same version (`If-Match`); bytes that came start the count of
+/// attempts again.
+pub async fn download(
+    client: &aws_sdk_s3::Client,
+    bucket: &str,
+    policy: &R2ReadPolicy,
+    key: &str,
+    path: &Path,
+) -> Result<u64, PublishError> {
+    let unwritten = |error: std::io::Error| {
+        PublishError::Infrastructure(format!("failed to write {}: {error}", path.display()))
+    };
+    let mut file = tokio::fs::File::create(path).await.map_err(unwritten)?;
+    let (mut written, mut version, mut number) = (0_u64, None::<String>, 1);
+    loop {
+        let (range, asked) = (
+            (written > 0).then(|| format!("bytes={written}-")),
+            version.clone(),
+        );
+        let request = ReadRequest {
+            key,
+            range: range.as_deref(),
+            if_match: asked.as_deref(),
+        };
+        let ended = match ask(client, bucket, request).await {
+            Ok(mut output) => {
+                version = output.e_tag.take();
+                loop {
+                    match output.body.try_next().await {
+                        Ok(Some(bytes)) => {
+                            file.write_all(&bytes).await.map_err(unwritten)?;
+                            written += bytes.len() as u64;
+                            number = 1;
+                        }
+                        Ok(None) => {
+                            file.flush().await.map_err(unwritten)?;
+                            return Ok(written);
+                        }
+                        Err(error) => break broken_body(request, &error),
+                    }
+                }
+            }
+            Err(ended) => ended,
+        };
+        outcome(policy, request, number, ended)?;
+        tokio::time::sleep(policy.delay(number, jitter_unit())).await;
+        number += 1;
+    }
 }
