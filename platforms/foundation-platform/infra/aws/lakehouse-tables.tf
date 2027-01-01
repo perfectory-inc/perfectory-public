@@ -38,18 +38,23 @@ locals {
     alltrue([for table, folder in local.table_folders : contains(tables, table) if startswith(folder, base)]) ? ["${base}*"] :
     flatten([for table in tables : ["${local.table_folders[table]}-*", "${local.table_folders[table]}/*"] if trimsuffix(local.table_folders[table], "__current") == base])
   ]) }
+  # What each lane's policies let it read, fifty tables in one: one has no room for the names of more.
+  lane_reads = merge([for id, lane in local.lakekeeper_lanes : {
+    for part, tables in coalescelist(chunklist(tolist(setsubtract(concat(try(lane.select, []), try(lane.mark, [])), local.lane_changes[id])), 50), [[]]) :
+    part == 0 ? id : "${id}-${part + 1}" => { lane = id, tables = tables, suffix = part == 0 ? "" : "-${part + 1}", changes = part == 0 ? local.lane_changes_named[id] : [] }
+  }]...)
 }
 
 # Of each lane the declaration grants a table (config/lakekeeper-declaration.v1.json). It reads what it selects, and the
 # tables whose release mark says where to (their grant is `mark`), and moves what it writes; no lane makes, drops or
 # deletes one.
 data "aws_iam_policy_document" "lane_tables" {
-  for_each = local.lakekeeper_lanes
+  for_each = local.lane_reads
   statement {
     sid     = "ReadWhatItSelects"
     actions = ["glue:GetCatalog", "glue:GetDatabase", "glue:GetTable"]
     resources = concat(local.glue_over_tables, [
-      for table in setsubtract(concat(try(each.value.select, []), try(each.value.mark, [])), local.lane_changes[each.key]) : "${local.glue_arn}:table/${replace(table, ".", "/")}"
+      for table in each.value.tables : "${local.glue_arn}:table/${replace(table, ".", "/")}"
     ])
   }
   # Which file a table is made of is what its metadata says, and a policy has no room to name every folder: a lane reads
@@ -60,7 +65,7 @@ data "aws_iam_policy_document" "lane_tables" {
     resources = ["${local.tables_files}/*"]
   }
   dynamic "statement" {
-    for_each = length(local.lane_changes[each.key]) > 0 ? [local.lane_changes_named[each.key]] : []
+    for_each = length(each.value.changes) > 0 ? [each.value.changes] : []
     content {
       sid       = "MoveWhatItWrites"
       actions   = ["glue:GetTable", "glue:UpdateTable"]
@@ -69,23 +74,23 @@ data "aws_iam_policy_document" "lane_tables" {
   }
 }
 
-# A policy of its own, for a role's own policies have no room for it beside the rest (contract ci.size_limits). Both roles
-# a lane has take it: its run's, and its task's where its command runs in one (task-lanes.tf).
+# Policies of its own, for a role's own policies have no room for them beside the rest (contract ci.size_limits). Both roles
+# a lane has take them: its run's, and its task's where its command runs in one (task-lanes.tf).
 resource "aws_iam_policy" "lane_tables" {
   for_each = data.aws_iam_policy_document.lane_tables
-  name     = "${local.project}-${local.lane_role_suffix[each.key]}-tables"
+  name     = "${local.project}-${local.lane_role_suffix[local.lane_reads[each.key].lane]}-tables${local.lane_reads[each.key].suffix}"
   policy   = each.value.json
 }
 
 resource "aws_iam_role_policy_attachment" "lane_tables" {
   for_each   = aws_iam_policy.lane_tables
-  role       = aws_iam_role.lane[each.key].name
+  role       = aws_iam_role.lane[local.lane_reads[each.key].lane].name
   policy_arn = each.value.arn
 }
 
 resource "aws_iam_role_policy_attachment" "task_lane_tables" {
-  for_each   = { for id, role in aws_iam_role.task_lane : id => role.name if contains(keys(local.lakekeeper_lanes), id) }
-  role       = each.value
+  for_each   = { for id, part in local.lane_reads : id => part.lane if contains(keys(aws_iam_role.task_lane), part.lane) }
+  role       = aws_iam_role.task_lane[each.value].name
   policy_arn = aws_iam_policy.lane_tables[each.key].arn
 }
 
