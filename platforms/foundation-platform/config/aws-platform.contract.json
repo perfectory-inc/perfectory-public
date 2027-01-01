@@ -4035,7 +4035,7 @@
         "minutes": 15
       },
       "close": {
-        "does": "Closes one service or one act at the front without a deployment: whoever asks for it is told `told` and when it opens again. It stays closed, past `until` and through any deployment, until `open`.",
+        "does": "Closes one service or one act at the front without a deployment: whoever asks for it is told `told` and when it opens again. It stays closed, past `until` and through any deployment, until `open`. While it is closed the front's error alarm may ring: each such answer is a 503.",
         "takes": {
           "what": "data-api|gongzzang|listing-api|member-api|new-listing|sign-up",
           "told": "[^\\n]{2,150}",
