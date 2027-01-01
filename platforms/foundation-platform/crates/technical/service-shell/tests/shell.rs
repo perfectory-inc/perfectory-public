@@ -33,7 +33,6 @@ use tower::ServiceExt as _;
 use uuid::Uuid;
 
 const MEMBER: Uuid = Uuid::from_u128(7);
-const SECRET: &str = "synthetic-secret-of-32-characters";
 /// The role the calling service runs as.
 const ROLE: &str = "arn:aws:iam::000000000000:role/the-web";
 
@@ -257,10 +256,10 @@ impl Kept for NoAnswers {
 }
 
 fn identities() -> Identities {
-    identities_of("web", SECRET)
+    identities_of("web")
 }
 
-fn identities_of(service: &str, secret: &str) -> Identities {
+fn identities_of(service: &str) -> Identities {
     Identities {
         member_tokens: Some(Arc::new(TestTokens)),
         staff_tokens: Some(Arc::new(TestTokens)),
@@ -269,7 +268,6 @@ fn identities_of(service: &str, secret: &str) -> Identities {
         services: Some(Arc::new(Services {
             tokens: Arc::new(TestTokens),
             roles: [(service.to_owned(), ROLE.to_owned())].into(),
-            secrets: [(service.to_owned(), secret.to_owned())].into(),
         })),
         looks: Some(Arc::new(TestLooks(Some(Arc::default())))),
         answers: Some(Answers {
@@ -341,7 +339,6 @@ async fn each_door_lets_in_its_own_callers_alone() -> anyhow::Result<()> {
         ("/v1/goods", "stranger", "guest"),
         ("/v1/reviews", "reviewer", "reviewer"),
         ("/v1/inside", ROLE, "web"),
-        ("/v1/inside", SECRET, "web"),
     ] {
         let response = get(&service, path, Some(token)).await?;
         assert_eq!(response.status(), StatusCode::OK, "{path} {token}");
@@ -408,8 +405,7 @@ async fn a_service_does_not_start_without_what_its_doors_ask() -> anyhow::Result
     assert!(without(|known| known.services = None));
     assert!(without(|known| known.looks = None));
     assert!(without(|known| known.answers = None));
-    assert!(without(|known| *known = identities_of("another", SECRET)));
-    assert!(without(|known| *known = identities_of("web", "short")));
+    assert!(without(|known| *known = identities_of("another")));
     // A door that keeps no look says why.
     let mut silent = identities();
     silent.looks = None;
@@ -679,7 +675,7 @@ fn the_document_says_who_may_call_and_what_a_refusal_is() -> anyhow::Result<()> 
     );
     assert_eq!(
         operation("/v1/inside")["security"],
-        json!([{"serviceSecret": ["web"]}])
+        json!([{"serviceToken": ["web"]}])
     );
     assert_eq!(
         operation("/v1/me")["responses"]["default"]["content"]["application/problem+json"]

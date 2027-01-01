@@ -829,12 +829,6 @@ pub struct MemberApiSettings {
     /// The issuer of the tokens AWS signs for this account's roles.
     #[arg(long = "callers-issuer", env = "FOUNDATION_PLATFORM_MEMBER_API_CALLERS_ISSUER", value_parser = non_blank)]
     pub callers_issuer: String,
-    /// The secret the product's web sends as its bearer on the sign-in routes when it has no role token.
-    #[arg(long = "sign-in-caller", env = "FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CALLER", hide_env_values = true, value_parser = non_blank)]
-    pub sign_in_caller: String,
-    /// The secret the listing service sends as its bearer on the routes it asks when it has no role token.
-    #[arg(long = "listing-caller", env = "FOUNDATION_PLATFORM_MEMBER_API_LISTING_CALLER", hide_env_values = true, value_parser = non_blank)]
-    pub listing_caller: String,
     /// Where SES keeps customers' mail (`s3://<bucket>/<prefix>/`).
     #[arg(long = "inquiries", env = "FOUNDATION_PLATFORM_MEMBER_API_INQUIRIES", value_parser = non_blank)]
     pub inquiries: Option<String>,
@@ -997,11 +991,6 @@ fn identities(
             tokens: Arc::new(verifier(&settings.callers_issuer, AUDIENCE)?),
             roles: serde_json::from_str(&settings.callers)
                 .context("the calling services' roles do not read")?,
-            secrets: [
-                (GONGZZANG.to_owned(), settings.sign_in_caller.clone()),
-                (LISTING.to_owned(), settings.listing_caller.clone()),
-            ]
-            .into(),
         })),
         looks: Some(Arc::new(StaffLooks::of(pool.clone()))),
         answers: Some(Answers {

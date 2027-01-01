@@ -16,7 +16,6 @@ use axum::{
 use foundation_identity_token::{
     IdentityTokenVerificationError, IdentityTokenVerifier, VerifiedMember,
 };
-use subtle::ConstantTimeEq as _;
 use uuid::Uuid;
 
 use crate::{audit::Looks, once::Answers, Behind, Problem};
@@ -106,15 +105,12 @@ pub struct Identities {
     pub answers: Option<Answers>,
 }
 
-/// Our services that call this one, and how each shows it is the one it says.
+/// Our services that call this one, each known by the token AWS signs for the role it runs as.
 pub struct Services {
     /// Verifies the tokens AWS signs for our roles, those made for this service alone.
     pub tokens: Arc<dyn Tokens>,
     /// The role each runs as, its ARN, by the service's name: who its token says it is.
     pub roles: BTreeMap<String, String>,
-    /// The secret each still sends when it has no token, by the service's name.
-    // shortcut: two ways in, until every caller has come by its token for a day; then this field goes.
-    pub secrets: BTreeMap<String, String>,
 }
 
 mod sealed {
@@ -643,15 +639,6 @@ impl Door for Service {
     ) -> Result<CallingService, Problem> {
         let services = identities.services.as_deref().ok_or_else(unready)?;
         let role = services.roles.get(self.0).ok_or_else(unready)?;
-        let sent = bearer(&request.headers).ok_or_else(signed_out)?;
-        if services
-            .secrets
-            .get(self.0)
-            .is_some_and(|secret| bool::from(sent.as_bytes().ct_eq(secret.as_bytes())))
-        {
-            tracing::info!(service = self.0, "a service came by its secret");
-            return Ok(CallingService(self.0));
-        }
         let caller = verified(request, Some(&*services.tokens)).await?;
         if caller.subject == *role {
             Ok(CallingService(self.0))
@@ -671,19 +658,11 @@ impl Door for Service {
             "a route is for the service {}, which does not say it calls this one (its service.json)",
             self.0
         );
-        ensure!(
-            services
-                .secrets
-                .get(self.0)
-                .is_none_or(|secret| secret.len() >= 32),
-            "the secret of the service {} is shorter than 32 characters",
-            self.0
-        );
         Ok(())
     }
 
     fn security(&self) -> Option<(&'static str, Vec<String>)> {
-        Some(("serviceSecret", vec![self.0.to_owned()]))
+        Some(("serviceToken", vec![self.0.to_owned()]))
     }
 
     fn needs_key(&self) -> bool {

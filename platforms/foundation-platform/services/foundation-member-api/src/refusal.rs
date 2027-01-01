@@ -676,7 +676,7 @@ impl Refused for Turned {
         match self {
             Self::Gone => StatusCode::NOT_FOUND,
             Self::Refused => StatusCode::FORBIDDEN,
-            // Not 401: that is the caller's own secret.
+            // Not 401: that is the caller's own token.
             Self::Wrong => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Locked => StatusCode::LOCKED,
             Self::Resting | Self::RestingToday => StatusCode::TOO_MANY_REQUESTS,

@@ -66,11 +66,8 @@ resource "aws_secretsmanager_secret_policy" "member_api_identity_agency" {
   block_public_policy = true
 }
 
-# shortcut: this secret and the listing API's below are the way in of a caller whose role's token is not taken
-# (service-callers.tf); both go once the log has said for a day that no service came by its secret.
-# The member sign-in routes' caller (contract member_api.sign_in_caller_secret): Gongzzang's web sends it as its
-# bearer, the member API answers no one else on those routes. Minted here; a new version only needs both tasks to start
-# again. Only the two tasks' execution roles read it.
+# shortcut: nothing reads this secret or the listing API's below any longer; both, and the right to read them, go with
+# the next deploy, so that this one can be taken back.
 resource "aws_secretsmanager_secret" "member_sign_in_caller" {
   name        = local.member_api.sign_in_caller_secret
   description = "The secret Gongzzang's web sends on the member API's sign-in routes; minted by the stack."
@@ -483,8 +480,6 @@ resource "aws_ecs_task_definition" "member_api" {
         # Who that client is, and what Zitadel signs its word of its own pages by (hosted_sign_in.rs).
         { name = "FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_USER", valueFrom = "${aws_secretsmanager_secret.identity_member_link.arn}:sign_in_user::" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_HOSTED_SIGN_IN_KEY", valueFrom = "${aws_secretsmanager_secret.identity_member_link.arn}:hosted_sign_in_key::" },
-        { name = "FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CALLER", valueFrom = aws_secretsmanager_secret.member_sign_in_caller.arn },
-        { name = "FOUNDATION_PLATFORM_MEMBER_API_LISTING_CALLER", valueFrom = aws_ssm_parameter.member_listing_caller.arn },
         # The synthetic members' ids and kinds (contract identity.synthetic_members), written by the same configuration.
         { name = "FOUNDATION_PLATFORM_MEMBER_API_SYNTHETIC", valueFrom = "${aws_secretsmanager_secret.identity_member_link.arn}:synthetic::" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_IDENTITY_AGENCY", valueFrom = aws_secretsmanager_secret.member_api_identity_agency.arn },

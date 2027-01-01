@@ -19,7 +19,7 @@ use foundation_member_api::{
 use serde_json::{json, Value};
 use shared::{
     photo, photo_held_upright, rows, says_where,
-    service::{ask, code, left, member, send, written, Rig, Screen, GONGZZANG_SECRET},
+    service::{ask, code, left, member, send, written, Rig, Screen},
     stands_upright,
 };
 use sqlx::PgPool;
@@ -1402,7 +1402,7 @@ async fn a_pass_opens_a_members_news_once_and_signing_out_ends_what_they_have_op
         assert_eq!(kept, 1, "the one that was over is gone");
         let out = json!({ "sub": "sub-buyer" });
         assert_eq!(
-            rig.post(GONGZZANG_SECRET, "/v1/sign-out", out).await?.0,
+            rig.post(&rig.web()?, "/v1/sign-out", out).await?.0,
             204
         );
         assert_eq!(

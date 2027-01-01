@@ -99,7 +99,7 @@ pub fn document(mut document: Value, contract: &Value) -> anyhow::Result<Value> 
         .context("the routes' document has no paths")?;
     for operations in paths.values_mut().filter_map(Value::as_object_mut) {
         operations.retain(|_, operation| {
-            operation["security"] != json!([{ "serviceSecret": [crate::LISTING] }])
+            operation["security"] != json!([{ "serviceToken": [crate::LISTING] }])
         });
     }
     paths.retain(|_, operations| {

@@ -144,7 +144,6 @@ impl Stage {
                 members: Arc::new(MemberService::new(
                     &others.uri(),
                     RoleToken::new(role_tokens(&others, ROLE_TOKEN, 300).await, "member-api"),
-                    "synthetic-secret-of-the-listing-service".to_owned(),
                 )?),
                 places: Some(Arc::new(Places::new(&others.uri(), Some(&others.uri()))?)),
                 photos: photos.map(Arc::new),

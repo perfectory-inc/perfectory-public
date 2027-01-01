@@ -7,9 +7,9 @@ const LASTS_S = 300;
 const SPARE_MS = 60_000;
 
 let held: { token: string; until: number } | undefined;
-let asking: Promise<string | undefined> | undefined;
+let asking: Promise<string> | undefined;
 
-async function ask(region: string): Promise<string | undefined> {
+async function ask(region: string): Promise<string> {
   try {
     const aws = new STSClient({
       region,
@@ -23,20 +23,22 @@ async function ask(region: string): Promise<string | undefined> {
         DurationSeconds: LASTS_S,
       }),
     );
-    if (token && until) held = { token, until: until.getTime() };
+    if (!token || !until) throw new TypeError("an answer without a token");
+    held = { token, until: until.getTime() };
     return token;
   } catch (error) {
-    console.warn("[role-token]", error instanceof Error ? error.name : typeof error);
-    return undefined;
+    // Its kind alone: what AWS says of a refusal names the account and the role.
+    const kind = error instanceof Error ? error.name : typeof error;
+    throw new Error(`AWS gave this web's role no token: ${kind}`);
   }
 }
 
 /**
  * What this web shows the member service: a token AWS signs for the role its task runs as, good for that service alone.
- * Undefined outside AWS and when AWS gave none. Whoever has it is this web until it ends, so nothing prints it.
+ * Throws outside AWS and when AWS gives none. Whoever has it is this web until it ends, so nothing prints it.
  */
-export async function roleToken(): Promise<string | undefined> {
-  if (!env.AWS_REGION) return undefined;
+export async function roleToken(): Promise<string> {
+  if (!env.AWS_REGION) throw new Error("this web runs as no role outside AWS");
   if (held && Date.now() + SPARE_MS < held.until) return held.token;
   asking ??= ask(env.AWS_REGION).finally(() => {
     asking = undefined;

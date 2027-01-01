@@ -14,7 +14,7 @@ use foundation_member_api::{
 use serde_json::{json, Value};
 use shared::{
     rows::{self, told_in_other_words, told_of_places, SIGUNGU},
-    service::{ask, left, marked, member, verified, Rig, TaxOffice, LISTING_SECRET},
+    service::{ask, left, marked, member, verified, Rig, TaxOffice},
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -559,7 +559,7 @@ async fn the_listing_service_hears_a_members_place_and_how_the_organization_stan
             (Some(Registered::Open), "open"),
         ] {
             office.says(number, said);
-            let (status, place) = rig.get(LISTING_SECRET, &of(second, business)).await?;
+            let (status, place) = rig.get(&rig.listing_service()?, &of(second, business)).await?;
             assert_eq!(status, 200);
             assert_eq!(
                 place,
@@ -580,12 +580,12 @@ async fn the_listing_service_hears_a_members_place_and_how_the_organization_stan
         rows::place(&rig.admin, brokerage, assistant, Role::Assistant, "invite").await?;
         for (status, standing) in [("영업중", "open"), ("휴업", "paused"), ("폐업", "closed")] {
             roster_says(&rig.admin, status).await?;
-            let (_, place) = rig.get(LISTING_SECRET, &of(assistant, brokerage)).await?;
+            let (_, place) = rig.get(&rig.listing_service()?, &of(assistant, brokerage)).await?;
             assert_eq!((&place["standing"], &place["role"]), (&json!(standing), &json!("assistant")));
         }
-        assert_eq!(rig.get(LISTING_SECRET, &of(first, brokerage)).await?.0, 404);
+        assert_eq!(rig.get(&rig.listing_service()?, &of(first, brokerage)).await?.0, 404);
         rows::end(&rig.admin, brokerage, assistant).await?;
-        assert_eq!(rig.get(LISTING_SECRET, &of(assistant, brokerage)).await?.0, 404);
+        assert_eq!(rig.get(&rig.listing_service()?, &of(assistant, brokerage)).await?.0, 404);
         Ok(())
     })
     .await

@@ -250,7 +250,6 @@ services:
       FOUNDATION_PLATFORM_MEMBER_API_PAPERS: s3://${MEMBER_PAPERS_BUCKET}/papers/
       FOUNDATION_PLATFORM_MEMBER_API_CALLERS: ${MEMBER_CALLERS:?run.sh sets it}
       FOUNDATION_PLATFORM_MEMBER_API_CALLERS_ISSUER: https://roles.${REGION}.amazonaws.com
-      FOUNDATION_PLATFORM_MEMBER_API_LISTING_CALLER: ${SECRET:?run.sh sets it}
       FOUNDATION_PLATFORM_MEMBER_API_ERASURE_LEDGER: s3://${LEDGER_BUCKET}/${LEDGER_PREFIX}
       FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_URL: http://zitadel.e2e.internal:8080
       FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_TOKEN: ${MEMBER_LINK_TOKEN:?run.sh sets it}
@@ -259,7 +258,6 @@ services:
       FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CLIENTS: ${SIGN_IN_CLIENTS:-}
       FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_USER: ${SIGN_IN_USER:-}
       FOUNDATION_PLATFORM_MEMBER_API_HOSTED_SIGN_IN_KEY: ${HOSTED_SIGN_IN_KEY:?run.sh sets it}
-      FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CALLER: ${SECRET}
       FOUNDATION_PLATFORM_MEMBER_API_SYNTHETIC: ${SYNTHETIC:-}
       DATA_GO_KR_SERVICE_KEY: ${SECRET:?run.sh sets it}
   # The old members' import (infra/aws/member-import.tf), over the old databases run.sh makes.
@@ -300,9 +298,8 @@ services:
       FOUNDATION_PLATFORM_LISTING_API_OIDC_AUDIENCE: ${LISTING_API_AUDIENCE:-}
       FOUNDATION_PLATFORM_LISTING_API_STAFF_AUDIENCE: ${PROJECT_ID:-}
       FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_URL: http://member-api.e2e.internal:8080
-      # The member service knows it by its role's token (Caddyfile's STS), found by this key, and not by this secret.
+      # The member service knows it by its role's token (Caddyfile's STS), found by this key.
       AWS_ACCESS_KEY_ID: ${LISTING_ACCESS_KEY:?run.sh sets it}
-      FOUNDATION_PLATFORM_LISTING_API_MEMBER_CALLER: not-the-one-the-member-service-has
       FOUNDATION_PLATFORM_LISTING_API_DATA_API_URL: http://data-api:8080
       FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR: r2-vend
       FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR_ALIAS: listing_photos
@@ -357,7 +354,6 @@ services:
       <<: [*trust, *aws]
       # As the listing service's.
       AWS_ACCESS_KEY_ID: ${WEB_ACCESS_KEY:?run.sh sets it}
-      FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER: not-the-one-the-member-service-has
       HOSTNAME: 0.0.0.0
       PORT: "3000"
       FOUNDATION_PLATFORM_LISTING_API_URL: http://listing-api.e2e.internal:8080

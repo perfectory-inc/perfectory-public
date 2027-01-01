@@ -12,6 +12,7 @@ import { NextRequest } from "next/server";
 import { afterAll, beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("@/lib/platform/role-token", () => ({ roleToken: async () => "the-web-itself" }));
 
 const issuer = await fakeIssuer();
 // Before the imports: lib/env.ts reads the environment once, when it is first imported.

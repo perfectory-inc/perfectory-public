@@ -23,8 +23,8 @@ use foundation_member_api::{
 use serde_json::{json, Value};
 use shared::{
     service::{
-        ask, member, parts, person, unverified, verified, NoLogins, GONGZZANG_ROLE,
-        GONGZZANG_SECRET, ITSELF, LISTING_ROLE, MEMBERS, STAFF,
+        ask, member, parts, person, unverified, verified, NoLogins, GONGZZANG_ROLE, ITSELF,
+        LISTING_ROLE, MEMBERS, STAFF,
     },
     MemoryLedger,
 };
@@ -219,7 +219,6 @@ async fn every_route_but_the_few_public_ones_refuses_a_caller_who_names_no_one()
             (None, false),
             (Some(&*member), false),
             (Some(&*staff), false),
-            (Some(GONGZZANG_SECRET), false),
             (Some(&*web), false),
             (Some(&*listing), true),
         ] {
