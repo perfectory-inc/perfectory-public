@@ -156,7 +156,7 @@ fn staged(rows: &[HistoryRow]) -> anyhow::Result<(tempfile::TempDir, DuckDbParqu
     let stage = DuckDbParquetStage::open(directory.path())?;
     contract_table(
         stage.connection(),
-        &SILVER_LAND_TRANSFER_HISTORY,
+        &SILVER_LAND_TRANSFER,
         "history_rows",
         &history(rows),
     )?;
@@ -286,7 +286,7 @@ fn a_later_build_appends_only_the_lines_that_moved_and_a_marker_per_line_gone() 
     ));
     contract_table(
         stage.connection(),
-        &SILVER_LAND_TRANSFER_HISTORY,
+        &SILVER_LAND_TRANSFER,
         "history_rows",
         &history(&next),
     )?;

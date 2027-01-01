@@ -548,13 +548,10 @@ pub use crate::industrial_land_sale_notice::{
     SILVER_INDUSTRIAL_LAND_SALE_NOTICE_ATTACHMENT, SILVER_INDUSTRIAL_LAND_SALE_NOTICE_FETCH_ATTEMPT,
 };
 pub use crate::land_characteristic::SILVER_LAND_CHARACTERISTIC;
-pub use crate::land_forest_ledger::SILVER_LAND_FOREST_LEDGER;
+pub use crate::land_forest_register::SILVER_LAND_FOREST_REGISTER;
 pub use crate::land_ownership::SILVER_LAND_OWNERSHIP;
 pub use crate::land_right_registration::SILVER_LAND_RIGHT_REGISTRATION;
-pub use crate::land_transfer_history::{
-    SILVER_LAND_TRANSFER_HISTORY, SILVER_LAND_TRANSFER_RELATION,
-};
-pub use crate::land_use_zone_area::SILVER_LAND_USE_ZONE_AREA;
+pub use crate::land_transfer::{SILVER_LAND_TRANSFER, SILVER_LAND_TRANSFER_RELATION};
 pub use crate::onbid_public_auction::{
     SILVER_ONBID_ANNOUNCEMENT, SILVER_ONBID_ANNOUNCEMENT_BID_RESULT,
     SILVER_ONBID_ANNOUNCEMENT_DETAIL, SILVER_ONBID_ITEM_BID_INFO, SILVER_ONBID_ITEM_BID_RESULT,
@@ -565,6 +562,7 @@ pub use crate::parcel_number_change_history::SILVER_PARCEL_NUMBER_CHANGE_HISTORY
 pub use crate::real_transaction::SILVER_REAL_TRANSACTION;
 pub use crate::real_transaction_rejected::SILVER_REAL_TRANSACTION_REJECTED;
 pub use crate::registered_factory::SILVER_REGISTERED_FACTORY;
+pub use crate::regulation_zone::SILVER_REGULATION_ZONE;
 
 // D151 필지별 개별공시지가 CSV 의 열 순서 그대로. 값은 원천 표기
 // 그대로 문자열로 나른다 — 형 변환은 소비 투영의 몫이고, 원천이 준 것을 바꾸지 않는다.

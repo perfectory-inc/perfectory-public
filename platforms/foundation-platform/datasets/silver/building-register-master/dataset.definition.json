@@ -4,7 +4,7 @@
   "group": "silver-refresh-building-register-master",
   "assets": [
     {
-      "id": "silver-building-register-master",
+      "id": "silver-building-register-recap-title",
       "type": "silver_table",
       "title": "건축물대장 총괄표제부",
       "description": "여러 동이 선 대지마다 한 행: 대지·건축·연면적 합계, 주·부속 건축물 수, 주차 수, 허가·착공·사용승인일. 공장 단지형 대지의 규모를 말한다. 원문 64칸 보존. 필지 by-PNU 종류 parcel-register-masters 가 현재 행을 읽는다.",
@@ -19,7 +19,7 @@
   "dependencies": [
     {
       "from": "source-building-hub-bulk",
-      "to": "silver-building-register-master",
+      "to": "silver-building-register-recap-title",
       "relation": "feeds",
       "status": "partial",
       "via": [
@@ -34,7 +34,7 @@
     },
     {
       "from": "silver-legal-dong-code-change",
-      "to": "silver-building-register-master",
+      "to": "silver-building-register-recap-title",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -44,7 +44,7 @@
     },
     {
       "from": "silver-sigungu-crosswalk",
-      "to": "silver-building-register-master",
+      "to": "silver-building-register-recap-title",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -54,7 +54,7 @@
     },
     {
       "from": "silver-legal-dong-code",
-      "to": "silver-building-register-master",
+      "to": "silver-building-register-recap-title",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -69,12 +69,12 @@
       "dagster_group": "silver",
       "started_by": "inputs",
       "commits": "as_it_goes",
-      "description": "Silver refresh of the 총괄표제부 lane `building-register-master` : take each complete hub.go.kr release in the Bronze ledger newer than the newest silver.building_register_master records, oldest first and one commit each (`unchanged` when there is none), export it, compare it, in the publisher's DuckDB, with the table's current rows key bucket by key bucket and append to main only the changed sites' rows and a removal marker per vanished site (lane contract compare.content_columns), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback. Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit.",
+      "description": "Silver refresh of the 총괄표제부 lane `building-register-master` : take each complete hub.go.kr release in the Bronze ledger newer than the newest silver.building_register_recap_title records, oldest first and one commit each (`unchanged` when there is none), export it, compare it, in the publisher's DuckDB, with the table's current rows key bucket by key bucket and append to main only the changed sites' rows and a removal marker per vanished site (lane contract compare.content_columns), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback. Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit.",
       "pipeline_graph_edges": [
-        "source-building-hub-bulk-to-silver-building-register-master",
-        "silver-legal-dong-code-change-to-silver-building-register-master",
-        "silver-sigungu-crosswalk-to-silver-building-register-master",
-        "silver-legal-dong-code-to-silver-building-register-master"
+        "source-building-hub-bulk-to-silver-building-register-recap-title",
+        "silver-legal-dong-code-change-to-silver-building-register-recap-title",
+        "silver-sigungu-crosswalk-to-silver-building-register-recap-title",
+        "silver-legal-dong-code-to-silver-building-register-recap-title"
       ],
       "expected_outcome": {
         "changes_within_hours": 912,

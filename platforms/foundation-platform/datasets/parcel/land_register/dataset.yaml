@@ -4,7 +4,7 @@ file: slow
 every_parcel: true
 reads:
   ledgers:
-    table: silver.land_forest_ledger
+    table: silver.land_forest_register
     source: 토지(임야)대장
     columns: [land_category, area_m2]
   characteristics:

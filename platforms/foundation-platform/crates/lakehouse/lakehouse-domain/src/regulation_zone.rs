@@ -16,7 +16,7 @@ const fn column(name: &'static str, logical_type: &'static str, required: bool) 
     }
 }
 
-const SILVER_LAND_USE_ZONE_AREA_COLUMNS: &[LakehouseColumn] = &[
+const SILVER_REGULATION_ZONE_COLUMNS: &[LakehouseColumn] = &[
     // `D032`: the layer the member name says (AL_D032_00_20260609.shp).
     column("layer_code", "string", true),
     // DBF `A1`: the 33-character area number the provider writes (issuing office, 시군구, notice,
@@ -46,8 +46,8 @@ const SILVER_LAND_USE_ZONE_AREA_COLUMNS: &[LakehouseColumn] = &[
 ];
 
 /// Regulation areas of the served 용도지역지구 layers.
-pub const SILVER_LAND_USE_ZONE_AREA: LakehouseTableContract = LakehouseTableContract {
-    table_name: crate::TableName::new("silver.land_use_zone_area"),
+pub const SILVER_REGULATION_ZONE: LakehouseTableContract = LakehouseTableContract {
+    table_name: crate::TableName::new("silver.regulation_zone"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::GeoParquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -64,7 +64,7 @@ pub const SILVER_LAND_USE_ZONE_AREA: LakehouseTableContract = LakehouseTableCont
         not_content: &[],
         keep_ties: true,
     }),
-    columns: SILVER_LAND_USE_ZONE_AREA_COLUMNS,
+    columns: SILVER_REGULATION_ZONE_COLUMNS,
     partition_spec: &[],
     sort_order: &["layer_code", "zone_feature_id", "sigungu_code"],
     write_distribution: LakehouseWriteDistribution::Hash,

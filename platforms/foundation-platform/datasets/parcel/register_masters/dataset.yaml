@@ -3,7 +3,7 @@ title: 총괄표제부
 file: slow
 reads:
   registers:
-    table: silver.building_register_master
+    table: silver.building_register_recap_title
     source: 총괄표제부
     columns:
       - mgmt_key

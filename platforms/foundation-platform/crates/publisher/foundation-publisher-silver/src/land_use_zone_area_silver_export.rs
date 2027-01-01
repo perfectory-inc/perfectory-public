@@ -25,7 +25,7 @@ use foundation_shapefile::{SequentialShapefileReader, ShapefileFeature};
 use lakehouse_application::{
     geometry_bounding_box, geometry_to_wkb, parse_geojson_polygonal_geometry,
 };
-use lakehouse_domain::SILVER_LAND_USE_ZONE_AREA;
+use lakehouse_domain::SILVER_REGULATION_ZONE;
 use regex::Regex;
 use serde_json::json;
 
@@ -395,7 +395,7 @@ fn write_summary(config: &ExportConfig, report: Option<&ExportReport>) -> anyhow
             },
             "output": {
                 "destination": config.output.describe(),
-                "contract": SILVER_LAND_USE_ZONE_AREA.table_name,
+                "contract": SILVER_REGULATION_ZONE.table_name,
                 "row_count": report.output_row_count,
                 "bytes": report.output_bytes,
             },
@@ -414,7 +414,7 @@ fn write_summary(config: &ExportConfig, report: Option<&ExportReport>) -> anyhow
             },
             "output": {
                 "destination": config.output.describe(),
-                "contract": SILVER_LAND_USE_ZONE_AREA.table_name,
+                "contract": SILVER_REGULATION_ZONE.table_name,
             },
             "measurements_absent_because": "the handoff already exists and this run did not rebuild it",
         }),
@@ -633,12 +633,12 @@ mod tests {
         assert_eq!(text("geometry_checksum_sha256"), Some(expected));
         let columns: std::collections::BTreeSet<&str> =
             rows[0].keys().map(String::as_str).collect();
-        let contract: std::collections::BTreeSet<&str> = SILVER_LAND_USE_ZONE_AREA
+        let contract: std::collections::BTreeSet<&str> = SILVER_REGULATION_ZONE
             .columns
             .iter()
             .map(|column| column.name)
             .filter(|name| {
-                crate::silver_changes::removal_column(&SILVER_LAND_USE_ZONE_AREA) != Some(*name)
+                crate::silver_changes::removal_column(&SILVER_REGULATION_ZONE) != Some(*name)
             })
             .collect();
         assert_eq!(columns, contract);

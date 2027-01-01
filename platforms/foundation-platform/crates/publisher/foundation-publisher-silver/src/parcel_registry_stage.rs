@@ -23,9 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
 use foundation_publisher_core::acceptance_gates;
-use lakehouse_domain::{
-    LakehouseTableContract, SILVER_LAND_FOREST_LEDGER, SILVER_LAND_TRANSFER_HISTORY,
-};
+use lakehouse_domain::{LakehouseTableContract, SILVER_LAND_FOREST_REGISTER, SILVER_LAND_TRANSFER};
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -411,7 +409,7 @@ pub struct Pins {
     pub boundaries: i64,
     /// `silver.parcel_lineage`; none while the table has no snapshot.
     pub lineage: Option<i64>,
-    /// `silver.land_forest_ledger`, which an advance reads for the parcels the edition lacks; none
+    /// `silver.land_forest_register`, which an advance reads for the parcels the edition lacks; none
     /// while the table has no snapshot.
     pub ledger: Option<i64>,
     /// `silver.parcel_lineage_run`; none while the table has no snapshot.
@@ -483,7 +481,7 @@ pub struct UnknownDong {
 /// The 동 of `edition` nothing says the origin of, the one of most parcels first.
 ///
 /// The registry has held no number under such a code, and of its parcels no more than half have an origin: a link
-/// from a number the registry holds, or a movement line (`history`, the head of `silver.land_transfer_history`) that
+/// from a number the registry holds, or a movement line (`history`, the head of `silver.land_transfer`) that
 /// says the parcel was made. Registered so, each of the others would take a new id, and an id is issued for good:
 /// the lane leaves the edition out until a record says where the 동 came from. Half, not the share that links a 동
 /// by its lots (`parcel-lineage.contract.json`): a 동 linked by just that share would wait for the few lots an
@@ -513,7 +511,7 @@ pub fn unknown_dongs(
         |filter| {
             current_rows(
                 stage,
-                &SILVER_LAND_TRANSFER_HISTORY,
+                &SILVER_LAND_TRANSFER,
                 history,
                 &[
                     "pnu",
@@ -1302,7 +1300,7 @@ pub fn ledger_unready(
     to_date: &str,
     to_sido: &[String],
 ) -> anyhow::Result<Option<String>> {
-    let table = SILVER_LAND_FOREST_LEDGER.table_name.as_str();
+    let table = SILVER_LAND_FOREST_REGISTER.table_name.as_str();
     let Some(pin) = pins.ledger else {
         return Ok(Some(format!("{table} has no snapshot")));
     };
@@ -1339,11 +1337,11 @@ fn on_ledger(stage: &DuckDbParquetStage, pins: Pins, request: &StepRequest) -> a
         bail!("an advance cannot tell a closed parcel from a missing one: {why}");
     }
     let Some(pin) = pins.ledger else {
-        bail!("{} has no snapshot", SILVER_LAND_FOREST_LEDGER.table_name);
+        bail!("{} has no snapshot", SILVER_LAND_FOREST_REGISTER.table_name);
     };
     let current = current_rows(
         stage,
-        &SILVER_LAND_FOREST_LEDGER,
+        &SILVER_LAND_FOREST_REGISTER,
         pin,
         &["pnu"],
         "pnu IN (SELECT pnu FROM registry_current WHERE pnu NOT IN (SELECT pnu FROM registry_after))",

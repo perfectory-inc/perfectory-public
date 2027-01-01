@@ -2,13 +2,13 @@
 # pipeline graph. Do not edit: change the source and re-render.
 apiVersion: "v3.1.0"
 kind: "DataContract"
-id: "silver.building_permit_structure_ledger"
-name: "건축인허가 공작물관리대장"
+id: "silver.building_permit_road_register"
+name: "건축인허가 도로명대장"
 version: "1.0.0"
-status: "active"
+status: "draft"
 domain: "foundation-platform"
 description:
-  purpose: "공작물 신고마다 한 행: 공작물종류(옹벽·담장·굴뚝·고가수조 등)·구조·길이·높이·면적과 지목·용도지역·지구·구역. 공장 부지의 부대시설이다. 한 허가에 여러 행이라 행 글자의 SHA-256 이 키다. 원문 28칸 보존. 필지 by-PNU 종류 parcel-building-permits 가 행의 PNU 로 필지 문서의 목록 하나로 싣는다."
+  purpose: "건축인허가 도로명대장: 원문 24칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 19개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다."
 team:
   name: "foundation-platform"
 servers:
@@ -16,8 +16,8 @@ servers:
     type: "custom"
     catalog: "lakehouse"
 schema:
-  - name: "silver.building_permit_structure_ledger"
-    physicalName: "silver.building_permit_structure_ledger"
+  - name: "silver.building_permit_road_register"
+    physicalName: "silver.building_permit_road_register"
     logicalType: "object"
     physicalType: "table"
     properties:
@@ -25,7 +25,7 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
-      - name: "permit_mgmt_key"
+      - name: "mgm_pmsrgst_pk"
         physicalType: "string"
         logicalType: "string"
         required: false
@@ -49,67 +49,55 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
-      - name: "land_category_code"
+      - name: "rano_year"
         physicalType: "string"
         logicalType: "string"
         required: false
-      - name: "land_category_name"
+      - name: "rano_seqno"
         physicalType: "string"
         logicalType: "string"
         required: false
-      - name: "zone_code"
+      - name: "rdasn_gb_cd"
         physicalType: "string"
         logicalType: "string"
         required: false
-      - name: "district_code"
+      - name: "rdasn_gb_cd_nm"
         physicalType: "string"
         logicalType: "string"
         required: false
-      - name: "precinct_code"
+      - name: "rdasn_day"
         physicalType: "string"
         logicalType: "string"
         required: false
-      - name: "zone_name"
+      - name: "road_chang_day"
         physicalType: "string"
         logicalType: "string"
         required: false
-      - name: "district_name"
+      - name: "road_chang_odr"
         physicalType: "string"
         logicalType: "string"
         required: false
-      - name: "precinct_name"
+      - name: "road_close_day"
         physicalType: "string"
         logicalType: "string"
         required: false
-      - name: "facility_kind_code"
+      - name: "mgm_sigungu_cd"
         physicalType: "string"
         logicalType: "string"
         required: false
-      - name: "facility_kind_name"
+      - name: "rdasn_chang_day"
         physicalType: "string"
         logicalType: "string"
         required: false
-      - name: "structure_code"
+      - name: "road_len_total"
         physicalType: "string"
         logicalType: "string"
         required: false
-      - name: "structure_name"
+      - name: "road_width_total"
         physicalType: "string"
         logicalType: "string"
         required: false
-      - name: "length"
-        physicalType: "string"
-        logicalType: "string"
-        required: false
-      - name: "height"
-        physicalType: "string"
-        logicalType: "string"
-        required: false
-      - name: "area_m2"
-        physicalType: "string"
-        logicalType: "string"
-        required: false
-      - name: "building_coverage_ratio"
+      - name: "road_area_total"
         physicalType: "string"
         logicalType: "string"
         required: false
@@ -159,28 +147,25 @@ schema:
         arguments:
           properties:
             - "mgmt_key"
-            - "permit_mgmt_key"
+            - "mgm_pmsrgst_pk"
             - "sigungu_cd"
             - "bjdong_cd"
             - "san_gubun"
             - "bonbeon"
             - "bubeon"
-            - "land_category_code"
-            - "land_category_name"
-            - "zone_code"
-            - "district_code"
-            - "precinct_code"
-            - "zone_name"
-            - "district_name"
-            - "precinct_name"
-            - "facility_kind_code"
-            - "facility_kind_name"
-            - "structure_code"
-            - "structure_name"
-            - "length"
-            - "height"
-            - "area_m2"
-            - "building_coverage_ratio"
+            - "rano_year"
+            - "rano_seqno"
+            - "rdasn_gb_cd"
+            - "rdasn_gb_cd_nm"
+            - "rdasn_day"
+            - "road_chang_day"
+            - "road_chang_odr"
+            - "road_close_day"
+            - "mgm_sigungu_cd"
+            - "rdasn_chang_day"
+            - "road_len_total"
+            - "road_width_total"
+            - "road_area_total"
             - "pnu"
             - "vintage"
             - "source_record_id"
@@ -205,9 +190,9 @@ schema:
         description: "the rows with a pnu and those placed by an inferred method do not worsen"
 customProperties:
   - property: "pipelineGraphNode"
-    value: "silver-building-permit-structure-ledger"
+    value: "silver-building-permit-road-register"
   - property: "declaredStatus"
-    value: "implemented"
+    value: "contract_only"
   - property: "servingRole"
     value: "Canonical"
   - property: "physicalFormat"

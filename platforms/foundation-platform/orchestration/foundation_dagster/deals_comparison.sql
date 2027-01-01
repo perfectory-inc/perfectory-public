@@ -63,7 +63,7 @@ CREATE TABLE titles AS SELECT pnu, approval_year, approval_date_raw, floor_area_
   WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed'))
   WHERE main_or_annex_kind = 'main';
 CREATE TABLE land_history AS SELECT pnu, land_category, area_m2, moved_at, erased_at FROM (SELECT *, rank() OVER (PARTITION BY pnu, transfer_history_seq ORDER BY source_snapshot_id DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank
-  FROM lakehouse.silver.land_transfer_history WHERE @pnu@)
+  FROM lakehouse.silver.land_transfer WHERE @pnu@)
   WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed');
 CREATE TABLE sub_parcels AS SELECT mgmt_key, pnu, sub_pnu FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank
   FROM lakehouse.silver.building_register_sub_parcel WHERE @pnu@)

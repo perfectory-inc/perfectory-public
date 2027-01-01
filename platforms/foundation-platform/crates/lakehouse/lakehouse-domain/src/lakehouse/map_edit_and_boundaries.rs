@@ -134,7 +134,7 @@ pub const BORN_EMPTY_TABLES: [&str; 2] = [
     crate::SILVER_PUBLIC_CLOSING.table_name.as_str(),
 ];
 
-pub(super) const GOLD_MAP_EDIT_STALE_COLUMNS: &[LakehouseColumn] = &[
+pub(super) const GOLD_STALE_MAP_EDIT_COLUMNS: &[LakehouseColumn] = &[
     LakehouseColumn {
         name: "unit",
         logical_type: "string",
@@ -187,8 +187,8 @@ pub(super) const GOLD_MAP_EDIT_STALE_COLUMNS: &[LakehouseColumn] = &[
 /// The source changed under them. A row is appended each time an edit's outcome changes, so the
 /// current list is, per unit and feature, the newest edit whose newest row is `stale`. Customers
 /// see the official polygon for those; staff redraw them through the edit API.
-pub const GOLD_MAP_EDIT_STALE: LakehouseTableContract = LakehouseTableContract {
-    table_name: crate::TableName::new("gold.map_edit_stale"),
+pub const GOLD_STALE_MAP_EDIT: LakehouseTableContract = LakehouseTableContract {
+    table_name: crate::TableName::new("gold.stale_map_edit"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Projection,
@@ -196,7 +196,7 @@ pub const GOLD_MAP_EDIT_STALE: LakehouseTableContract = LakehouseTableContract {
     row_versions: LakehouseRowVersions::Events {
         canonical_reader: None,
     },
-    columns: GOLD_MAP_EDIT_STALE_COLUMNS,
+    columns: GOLD_STALE_MAP_EDIT_COLUMNS,
     partition_spec: &[],
     sort_order: &["unit", "change_seq"],
     write_distribution: LakehouseWriteDistribution::Hash,

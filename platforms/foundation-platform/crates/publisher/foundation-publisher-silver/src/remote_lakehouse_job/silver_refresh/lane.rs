@@ -208,11 +208,11 @@ impl Lane {
             })
     }
 
-    /// The Silver table this lane writes, the one its contract must name: a family lane's is
-    /// `silver.<id>`, a hand lane's is its contract's.
+    /// The Silver table this lane writes, the one its contract must name: a family lane's is its
+    /// entry's, a hand lane's is its contract's.
     pub(in crate::remote_lakehouse_job) fn table(self) -> String {
         match self {
-            Self::Family(lane) => format!("silver.{}", lane.0.id.replace('-', "_")),
+            Self::Family(lane) => lane.0.table.table_name.to_string(),
             Self::Hand(lane) => lane.table.to_owned(),
         }
     }
