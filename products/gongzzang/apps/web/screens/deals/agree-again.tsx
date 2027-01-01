@@ -25,7 +25,7 @@ export function Again({
   const { agree, submit, busy, refused } = useDealing(
     notice,
     null,
-    (_, notice_version) => agreeAgain(notice_version),
+    (_, notice_version, once) => agreeAgain(notice_version, once),
     () => {},
   );
   return (

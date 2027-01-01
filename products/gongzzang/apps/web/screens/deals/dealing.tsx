@@ -5,6 +5,7 @@ import type { ConsentAction, DealNotice } from "@perfectory/platform/member";
 import { myActionConsentTermsOptions } from "@perfectory/platform/member/query";
 import type { PanelProps } from "@perfectory/ui";
 import { isWaiting, useRead } from "@perfectory/ui/read";
+import type { Once } from "@perfectory/ui/send";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { refusalOf } from "@/lib/api/refusal";
@@ -35,8 +36,8 @@ type Dealing = {
 export function useDealing<What, Sent>(
   { version }: DealNotice,
   what: What,
-  /** `key` 는 `what` 과 요율이 같은 동안 같아서, 답을 못 받아 다시 보내도 의뢰는 하나예요. */
-  send: (what: What, notice_version: number, key: string) => Promise<Sent>,
+  /** `once` 는 `what` 과 요율이 같은 동안 같아서, 답을 못 받아 다시 보내도 의뢰는 하나예요. */
+  send: (what: What, notice_version: number, once: Once) => Promise<Sent>,
   onSent: (sent: Sent) => void,
 ): Dealing {
   const client = useQueryClient();
@@ -49,13 +50,13 @@ export function useDealing<What, Sent>(
     tells: "apart",
     send: async (
       { asked, what, version }: { asked: ConsentAction; what: What; version: number },
-      key,
+      once,
     ) => {
       const agreed = chosenOf({ ...asked, offered: [] }, on);
       if (agreed.length > 0) {
         await answerTerms(agreed.map((terms_id) => ({ terms_id, given: true })));
       }
-      return send(what, version, key);
+      return send(what, version, once);
     },
     done: (sent) => {
       void client.invalidateQueries({ queryKey: DEAL_TERMS.queryKey });

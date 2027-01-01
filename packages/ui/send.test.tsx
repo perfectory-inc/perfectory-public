@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider, queryOptions } from "@tanstack/react-
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { type How, shownIn, useSend } from "./send";
+import { type How, type Once, shownIn, useSend } from "./send";
 
 /** 답할 때까지 가고 있는 청들. */
 let asked: { value: unknown; key: string; ok: (answer?: unknown) => void; no: () => void }[];
@@ -17,7 +17,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const send = (value: unknown, key: string) =>
+const send = (value: unknown, { "Idempotency-Key": key }: Once) =>
   new Promise<unknown>((ok, no) => asked.push({ value, key, ok, no: () => no(new Error("끊김")) }));
 const use = (how: Omit<How<string, unknown>, "send">) =>
   renderHook(() => useSend<string>({ send, ...how }), {

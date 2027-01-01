@@ -22,7 +22,7 @@ import {
 } from "@perfectory/platform/member";
 import { unreadNotificationsQueryKey } from "@perfectory/platform/member/query";
 import { type Read, useWhole } from "@perfectory/ui/read";
-import { shownIn } from "@perfectory/ui/send";
+import { type Once, shownIn } from "@perfectory/ui/send";
 import {
   infiniteQueryOptions,
   type QueryClient,
@@ -91,11 +91,11 @@ function changed(client: QueryClient, detail: DealRequestDetail): void {
   }
 }
 
-/** 새로 의뢰하는 일. 답을 못 받아 같은 `key` 로 다시 보내도 의뢰는 하나예요. */
+/** 새로 의뢰하는 일. 답을 못 받아 같은 `headers` 로 다시 보내도 의뢰는 하나예요. */
 export function useNewDeal() {
   const client = useQueryClient();
-  return async (body: NewDealRequest, key: string): Promise<DealRequestDetail> => {
-    const { data } = await newDealRequest({ body, headers: { "Idempotency-Key": key } });
+  return async (body: NewDealRequest, headers: Once): Promise<DealRequestDetail> => {
+    const { data } = await newDealRequest({ body, headers });
     changed(client, data);
     return data;
   };
@@ -131,15 +131,16 @@ export function useChangeDeal() {
 /** 바뀐 약관이나 요율에 다시 동의하는 일. */
 export function useAgreeAgain(id: string) {
   const client = useQueryClient();
-  return (notice_version: number) =>
-    change(client, id, agreeToDealBrokerage({ ...at(id), body: { notice_version } }));
+  return (notice_version: number, headers: Once) =>
+    change(client, id, agreeToDealBrokerage({ ...at(id), body: { notice_version }, headers }));
 }
 
 /** 받은 매물에 답해요. `broker` 는 회원이 본 요율의 판(`notice_version`)과 함께예요. */
 export function useAnswerDeal(id: string) {
   const client = useQueryClient();
   return useSend({
-    send: async (body: NewDealAnswer) => (await answerDealListing({ ...at(id), body })).data,
+    send: async (body: NewDealAnswer, headers) =>
+      (await answerDealListing({ ...at(id), body, headers })).data,
     done: (detail) => changed(client, detail),
     shows: ({ listing_id, answer }) => [
       shownIn(
@@ -161,8 +162,8 @@ export function useAnswerDeal(id: string) {
 export function useDealAct(id: string) {
   const client = useQueryClient();
   return useSend({
-    send: (act: "still" | "end") =>
-      change(client, id, (act === "still" ? stillLooking : endDealRequest)(at(id))),
+    send: (act: "still" | "end", headers) =>
+      change(client, id, (act === "still" ? stillLooking : endDealRequest)({ ...at(id), headers })),
     shows: "after",
     tells: "apart",
   });

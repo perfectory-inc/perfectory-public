@@ -21,15 +21,14 @@ type Visiting =
 export function useVisiting(conversation_id: string, telling: Telling) {
   const client = useQueryClient();
   return useSend({
-    send: async (visiting: Visiting, key): Promise<Conversation | undefined> => {
+    send: async (visiting: Visiting, headers): Promise<Conversation | undefined> => {
       if (visiting.to === "propose") {
         const { place, starts_at } = visiting;
-        const headers = { "Idempotency-Key": key };
         await proposeVisit({ path: { conversation_id }, body: { place, starts_at }, headers });
         return undefined;
       }
       const path = { conversation_id, number: visiting.number };
-      return (await (visiting.to === "agree" ? agreeVisit : cancelVisit)({ path })).data;
+      return (await (visiting.to === "agree" ? agreeVisit : cancelVisit)({ path, headers })).data;
     },
     shows: "after",
     done: (talk) => talk && client.setQueryData(talkKey(conversation_id), talk),

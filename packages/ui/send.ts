@@ -23,10 +23,15 @@ export const shownIn = <Value, Key extends QueryKey>(
   as: (read: Key extends DataTag<unknown, infer Tagged, unknown> ? Tagged : Value) => Value,
 ): Shown => ({ key, as: as as Shown["as"] });
 
+/** 누름 하나의 머리. 같은 것을 단 물음은 몇 번을 보내도 서비스가 한 번만 한다. */
+export type Once = Readonly<Record<"Idempotency-Key", string>>;
+
 export interface How<Value, Answer> {
-  /** 서비스에 보낸다. `key` 는 `Idempotency-Key` 의 값이다: 답을 못 받아 같은 것을 다시 보내면 같은 열쇠가 온다.
-   * 같은지는 `value` 로 가르니, `key` 를 쓰면 보내는 것이 모두 `value` 에 있어야 한다. */
-  readonly send: (value: Value, key: string) => Promise<Answer>;
+  /**
+   * 서비스에 보낸다. 새로 만드는 물음(POST)에는 `once` 를 `headers` 로 단다: 답을 못 받아 같은 것을 다시 보내면 같은 `once` 가
+   * 온다. 같은지는 `value` 로 가르니, 보내는 것은 모두 `value` 에 있어야 한다.
+   */
+  readonly send: (value: Value, once: Once) => Promise<Answer>;
   /**
    * 누른 값을 답보다 먼저 보이는 자리들. 거절되면 전의 것으로 돌아간다. 되돌릴 수 없는 일이나 읽어 둔 것을 바꾸지 않는 일은
    * `"after"`: 답이 올 때까지 누른 단추가 돌고(`busy`), 그동안 또 누른 것은 보내지 않는다.
@@ -130,7 +135,7 @@ export function useSend<Value = void, Answer = unknown>(
   const mutation = useMutation({
     // 바로 보이는 것은 누른 차례대로 하나씩 보낸다.
     scope: { id },
-    mutationFn: ({ value, key }: Turn<Value>) => how.send(value, key),
+    mutationFn: ({ value, key }: Turn<Value>) => how.send(value, { "Idempotency-Key": key }),
     onMutate: ({ shown }) => (shown.length > 0 ? show(client, shown) : []),
     onSuccess: (answer, turn) => {
       lost.current = undefined;

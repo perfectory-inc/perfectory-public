@@ -54,7 +54,8 @@ function One({
     shows: "after",
     tells: "here",
     failed: t("ask.failed"),
-    send: async () => (await remakeInvite({ path })).data,
+    send: async (path: { organization_id: string }, headers) =>
+      (await remakeInvite({ path, headers })).data,
     done: (made) => {
       queryClient.setQueryData(inviteQueryKey({ path }), made);
       setAsking(false);
@@ -100,7 +101,7 @@ function One({
               children: (
                 <Stack gap="8">
                   {remake.line}
-                  <Button block size="l" loading={remake.busy} onPress={() => remake.send()}>
+                  <Button block size="l" loading={remake.busy} onPress={() => remake.send(path)}>
                     {t("remake")}
                   </Button>
                   <Button

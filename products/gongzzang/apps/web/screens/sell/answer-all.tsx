@@ -79,8 +79,9 @@ function Answering({
     tells: "here",
     failed: t("failed"),
     why: detailOf,
-    send: async () =>
-      (await listingsStillOffered({ path: { organization_id }, body: { listing_ids: ids } })).data,
+    send: async (listing_ids: string[], headers) =>
+      (await listingsStillOffered({ path: { organization_id }, body: { listing_ids }, headers }))
+        .data,
     done: async ({ answered, unfinished }) => {
       if (answered > 0) toast(t("done", { count: answered }));
       if (unfinished.length === 0) router.push(ROUTES.me.listings as Route);
@@ -95,7 +96,7 @@ function Answering({
     <Form
       onSubmit={() => {
         setPressed(true);
-        if (ids.length > 0) say.send();
+        if (ids.length > 0) say.send(ids);
       }}
     >
       <Panel

@@ -94,10 +94,8 @@ function First({
     shows: "after",
     tells: "apart",
     // 답을 못 받아 다시 보내도 대화와 글은 하나예요.
-    send: async (said: string, key) => {
-      const headers = { "Idempotency-Key": key };
-      return (await startConversation({ body: { listing_id, text: said }, headers })).data;
-    },
+    send: async (text: string, headers) =>
+      (await startConversation({ body: { listing_id, text }, headers })).data,
     done: ({ conversation_id }) => {
       sessionStorage.removeItem(kept);
       void client.invalidateQueries({ queryKey: TALKS_KEY });
