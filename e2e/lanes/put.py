@@ -18,3 +18,12 @@ for table, rows in given["rows"].items():
         json.dump(rows, file)
         file.flush()
         db.execute(f"INSERT INTO lake.{table} BY NAME SELECT * FROM read_json('{file.name}', format = 'array')")
+for table, (current, rule) in given["currents"].items():
+    held = rule.format(columns="* EXCLUDE (foundation_current_rank)", source=f"lake.{table}", filter="true")
+    [(gone,)] = db.execute(f"SELECT count(*) FROM (FROM lake.{current} EXCEPT ALL ({held}))").fetchall()
+    assert not gone, f"{gone} rows of {current} are others now: only rows of new keys are put beside those of a run"
+    db.execute(f"INSERT INTO lake.{current} BY NAME FROM ({held}) EXCEPT ALL FROM lake.{current}")
+    [(head,), (stands,)] = [db.execute(f"SELECT snapshot_id FROM iceberg_snapshots(lake.{each}) ORDER BY sequence_number DESC LIMIT 1"
+                                       ).fetchone() for each in (table, current)]
+    db.execute(f"CALL set_iceberg_table_properties(lake.{current}, {{'foundation.current-of-snapshot': '{head}', "
+               f"'foundation.current-snapshot': '{stands}'}})")

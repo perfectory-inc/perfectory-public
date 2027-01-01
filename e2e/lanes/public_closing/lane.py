@@ -30,6 +30,8 @@ def shut(before, newly, opened, *cases):
 
 
 ENVIRONMENT = {}
+# Lanes after it read the current tables of what it is given.
+CURRENTS = True
 BRONZE = {
     **decided(1, "closed", court_office_code="B999999", case_no=FIRST),
     **decided(2, "closed", cltr_mng_no=SALE),
