@@ -78,7 +78,7 @@
     },
     {
       "from": "gold-industrial-complex-boundary",
-      "to": "gold-map-edit-stale",
+      "to": "gold-stale-map-edit",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -88,7 +88,7 @@
     },
     {
       "from": "silver-industrial-complex-boundary",
-      "to": "gold-map-edit-stale",
+      "to": "gold-stale-map-edit",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -99,7 +99,7 @@
     },
     {
       "from": "silver-industrial-complex",
-      "to": "gold-map-edit-stale",
+      "to": "gold-stale-map-edit",
       "relation": "feeds",
       "status": "implemented",
       "via": [

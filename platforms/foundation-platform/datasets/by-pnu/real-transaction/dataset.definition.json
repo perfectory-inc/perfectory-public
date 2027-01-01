@@ -15,7 +15,7 @@
         "silver-land-characteristic-to-gold-parcel-real-transaction",
         "silver-building-register-title-to-gold-parcel-real-transaction",
         "silver-land-ownership-to-gold-parcel-real-transaction",
-        "silver-land-transfer-history-to-gold-parcel-real-transaction",
+        "silver-land-transfer-to-gold-parcel-real-transaction",
         "silver-building-register-sub-parcel-to-gold-parcel-real-transaction",
         "silver-housing-permit-act-outline-to-gold-parcel-real-transaction",
         "silver-legal-dong-code-current-to-gold-parcel-real-transaction",
@@ -112,7 +112,7 @@
       "description": "the ownership changes the masked-lot inference reads"
     },
     {
-      "from": "silver-land-transfer-history",
+      "from": "silver-land-transfer",
       "to": "gold-parcel-real-transaction",
       "relation": "feeds",
       "status": "implemented",

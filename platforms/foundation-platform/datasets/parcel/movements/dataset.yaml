@@ -5,7 +5,7 @@ reads:
   parcels:
     table: gold.place_id_registry
   transfers:
-    table: silver.land_transfer_history
+    table: silver.land_transfer
     source: 토지이동이력
     columns: [pnu, transfer_history_seq, parcel_history_seq, reason, moved_at]
 functions:

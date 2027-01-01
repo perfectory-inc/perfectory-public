@@ -9,7 +9,7 @@ reads:
     source: 개별공시지가
     columns: [pnu, base_year, base_month, price_per_m2, announced_date]
   ledgers:
-    table: silver.land_forest_ledger
+    table: silver.land_forest_register
     columns: [area_m2]
   characteristics:
     table: silver.land_characteristic

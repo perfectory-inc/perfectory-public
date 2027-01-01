@@ -4,7 +4,7 @@
   "group": "silver-refresh-land-forest-ledger",
   "assets": [
     {
-      "id": "silver-land-forest-ledger",
+      "id": "silver-land-forest-register",
       "type": "silver_table",
       "title": "필지별 임야대장",
       "description": "저장소에 변환 실행 경로가 있다. 운영 적재량·최신 성공 여부는 실행 원장에서 확인한다.",
@@ -19,7 +19,7 @@
   "dependencies": [
     {
       "from": "source-vworld-dataset",
-      "to": "silver-land-forest-ledger",
+      "to": "silver-land-forest-register",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -34,7 +34,7 @@
     },
     {
       "from": "silver-legal-dong-code",
-      "to": "silver-land-forest-ledger",
+      "to": "silver-land-forest-register",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -44,7 +44,7 @@
     },
     {
       "from": "silver-legal-dong-code-change",
-      "to": "silver-land-forest-ledger",
+      "to": "silver-land-forest-register",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -59,11 +59,11 @@
       "dagster_group": "silver",
       "started_by": "inputs",
       "commits": "as_it_goes",
-      "description": "Silver refresh of the 임야대장 lane `land-forest-ledger` : pick the newest vintage whose objects cover every 시도 the lane contract requires, read from the ZIP members measured beside the Bronze ledger, and, unless silver.land_forest_ledger already records it or a newer one (`unchanged`), export each object, compare it, in the publisher's DuckDB, with the table's current rows key bucket by key bucket and append to main only the changed keys' rows and a removal marker per vanished key (lane contract compare.content_columns), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback. Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit. The provider's daily national change files (CH_D003, the same source) are laid on the vintage as one more release, compared for the keys they name alone; the next vintage outranks them, and the days after it are laid again.",
+      "description": "Silver refresh of the 임야대장 lane `land-forest-ledger` : pick the newest vintage whose objects cover every 시도 the lane contract requires, read from the ZIP members measured beside the Bronze ledger, and, unless silver.land_forest_register already records it or a newer one (`unchanged`), export each object, compare it, in the publisher's DuckDB, with the table's current rows key bucket by key bucket and append to main only the changed keys' rows and a removal marker per vanished key (lane contract compare.content_columns), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback. Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit. The provider's daily national change files (CH_D003, the same source) are laid on the vintage as one more release, compared for the keys they name alone; the next vintage outranks them, and the days after it are laid again.",
       "pipeline_graph_edges": [
-        "source-vworld-dataset-to-silver-land-forest-ledger",
-        "silver-legal-dong-code-to-silver-land-forest-ledger",
-        "silver-legal-dong-code-change-to-silver-land-forest-ledger"
+        "source-vworld-dataset-to-silver-land-forest-register",
+        "silver-legal-dong-code-to-silver-land-forest-register",
+        "silver-legal-dong-code-change-to-silver-land-forest-register"
       ],
       "expected_outcome": {
         "changes_within_hours": 1752,

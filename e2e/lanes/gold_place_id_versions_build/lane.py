@@ -91,7 +91,7 @@ def boundaries(*editions):
 def ledger(edition, on, before=()):
     """The land ledger as of a day in `edition`: its lots, and those of `before` that left it."""
     held = numbers(edition)
-    return {"silver.land_forest_ledger": [{
+    return {"silver.land_forest_register": [{
         "pnu": number, "area_m2": 1.0, "data_reference_date": on, "row_state": None if number in held else "removed",
         "source_record_id": number, "source_snapshot_id": on, "ingested_at_utc": AT} for number in {**held, **dict(before)}]}
 
@@ -128,7 +128,7 @@ def rows():
             "effective_date": "1995-05-05", "grade": "official", "evidence_kind": METHOD}],
         "silver.parcel_lineage_run": [{**BEFORE, "sido": sido, "row_count": count, "marker_id": f"e2e-before-{sido}"}
                                       for sido, count in (("99", 1), ("96", 0))],
-        "silver.land_transfer_history": [
+        "silver.land_transfer": [
             moved(FORMER[0], "11", "9번으로 등록전환되어 말소", "1995-05-05"), moved(FORMER[1], "10", "산 9번에서 등록전환", "1995-05-05"),
             moved(lot(STANDS, 104), "43", "4에서 지번변경", "2026-08-03"),
             moved(WOODLAND, "11", "5번으로 등록전환되어 말소", "2026-09-10"), moved(lot(STANDS, 5), "10", "산 5번에서 등록전환", "2026-09-10"),

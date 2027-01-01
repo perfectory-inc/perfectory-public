@@ -527,7 +527,7 @@ fn a_contract_that_would_misload_its_lane_is_refused() -> anyhow::Result<()> {
 }
 
 /// Every lane compares its release with the table and appends only what changed: no lane appends or
-/// overwrites a release whole, and no reason excuses one. `silver.land_forest_ledger` rewrote 39.9M
+/// overwrites a release whole, and no reason excuses one. `silver.land_forest_register` rewrote 39.9M
 /// rows a week for about 5K changes, and the prices appended a whole national file
 /// of about 202M rows each month until 2026-12.
 #[test]

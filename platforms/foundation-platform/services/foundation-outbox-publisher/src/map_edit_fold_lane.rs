@@ -5,7 +5,7 @@
 //!
 //! 1. Outcomes (`stale`): the edits of the unit's served versions table at its head, judged as that head was built
 //!    (the pins its commit records, [`map_edit_fold_stage::judge`]); an edit whose outcome changed since
-//!    `gold.map_edit_stale` last recorded it gets one row there; while the lane's code
+//!    `gold.stale_map_edit` last recorded it gets one row there; while the lane's code
 //!    moved (`code_change::whole`), every edit does, its outcome judged by the new code. The newly stale ones
 //!    are the run's `newly_stale`, which the lane's check reports.
 //!
@@ -271,7 +271,7 @@ fn stage_ledger_rows(
     Ok(())
 }
 
-/// The edits of the unit whose outcome at the served head differs from what `gold.map_edit_stale`
+/// The edits of the unit whose outcome at the served head differs from what `gold.stale_map_edit`
 /// last recorded at `stale` (`served_gold_common.outcome_changes`), every edit when `whole`, as
 /// `outcome_changes`, in the stale contract's columns. [`map_edit_fold_stage::judge`] left
 /// `edit_outcomes`. Returns the rows and the newly stale edits among them.
@@ -377,7 +377,7 @@ enum Step {
     /// The store's new edits into `silver.map_edit_ledger` (lane `map_edit_ledger`, started when the store's head
     /// moves).
     Ledger,
-    /// The served heads' outcomes into `gold.map_edit_stale` (lane `map_edit_stale`, started when a served versions
+    /// The served heads' outcomes into `gold.stale_map_edit` (lane `map_edit_stale`, started when a served versions
     /// table moves).
     Stale,
 }
