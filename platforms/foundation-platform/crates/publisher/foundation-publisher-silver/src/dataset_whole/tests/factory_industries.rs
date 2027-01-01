@@ -10,7 +10,7 @@ use crate::{
     place_door::{test_codes, test_places},
 };
 
-const FOLDER: &str = "national/factory-industries";
+const FOLDER: &str = "gold/factory_industry";
 
 fn loaded() -> anyhow::Result<Connection> {
     let connection = Connection::open_in_memory()?;

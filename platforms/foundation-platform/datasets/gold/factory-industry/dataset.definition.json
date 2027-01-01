@@ -4,24 +4,6 @@
   "group": "factory-industry",
   "aws_jobs": [
     {
-      "id": "gold_factory_industry_versions_build",
-      "dagster_group": "gold",
-      "started_by": "inputs",
-      "description": "The industry each registered factory reports (publisher build-factory-industry-versions through run-gold-versions): gold.factory_industry, one row a company at a place. The register names no industry, so a factory takes the one its company reports to the employment and accident insurance at the same place (each register's number becomes its place at the one door, gold.place_number) or road number, or in the same 시군구 when the name there is one business's and is one business's in the country or shares the 읍면동 or road; industry_basis says which, and a factory no workplace is found for has none. DuckDB inside the publisher builds the whole table in one pass and appends the factories whose digest moved and a removal marker for one that left, one commit.",
-      "pipeline_graph_edges": [
-        "silver-registered-factory-to-gold-factory-industry",
-        "gold-place-id-registry-to-gold-factory-industry",
-        "gold-place-number-to-gold-factory-industry",
-        "silver-employment-insurance-workplace-to-gold-factory-industry",
-        "silver-legal-dong-code-to-gold-factory-industry",
-        "silver-legal-dong-code-current-to-gold-factory-industry"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag."
-      }
-    },
-    {
       "id": "factory_points_sync",
       "dagster_group": "gold",
       "started_by": "inputs",
@@ -40,19 +22,6 @@
   ],
   "assets": [
     {
-      "id": "gold-factory-industry",
-      "type": "gold_table",
-      "title": "공장의 신고된 업종(판을 쌓는 표)",
-      "description": "등록공장(한 자리의 한 회사)마다 고용·산재보험에 신고된 표준산업분류 11차 업종과 상시근로자수 한 줄. 이름이 같은 남남을 붙이지 않도록 같은 자리이거나, 그 시군구에 사업자가 하나뿐인 이름만 붙이고 무엇으로 붙였는지 함께 적는다. 생산품으로 짐작하지 않는다. 필지를 못 찾은 공장도 시군구까지 적어, 지도에 놓지 못한 수를 셀 수 있다.",
-      "status": "implemented",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/datasets/national/factory-industries/document.sql",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
-      ],
-      "catalog": "lakekeeper"
-    },
-    {
       "id": "factory-point-file",
       "type": "serving_surface",
       "status": "implemented",
@@ -67,66 +36,6 @@
     }
   ],
   "dependencies": [
-    {
-      "from": "silver-registered-factory",
-      "to": "gold-factory-industry",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/datasets/national/factory-industries/document.sql"
-      ],
-      "description": "공장의 이름, 주소, 필지, 단지 이름. 가장 새 판의 줄만 읽는다."
-    },
-    {
-      "from": "gold-place-id-registry",
-      "to": "gold-factory-industry",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_door.rs"
-      ],
-      "description": "지금 있는 장소와 그 지금 번호. 공장의 법정동을 그 번호에서 읽는다."
-    },
-    {
-      "from": "gold-place-number",
-      "to": "gold-factory-industry",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_door.rs"
-      ],
-      "description": "등록부와 보험이 적은 번호가 장소가 되는 문. 둘이 한 장소를 옛 번호와 지금 번호로 달리 적어도 같은 자리다."
-    },
-    {
-      "from": "silver-employment-insurance-workplace",
-      "to": "gold-factory-industry",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/datasets/national/factory-industries/document.sql"
-      ],
-      "description": "신고된 업종과 상시근로자수. 가장 새 판의 줄만 읽는다."
-    },
-    {
-      "from": "silver-legal-dong-code",
-      "to": "gold-factory-industry",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/datasets/national/factory-industries/document.sql"
-      ],
-      "description": "필지를 못 찾은 줄의 주소에서 시군구를 읽는다."
-    },
-    {
-      "from": "silver-legal-dong-code-current",
-      "to": "gold-factory-industry",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/datasets/national/factory-industries/document.sql"
-      ],
-      "description": "옛 법정동 코드를 지금 쓰는 코드로 바꾼다."
-    },
     {
       "from": "gold-factory-industry",
       "to": "factory-point-file",

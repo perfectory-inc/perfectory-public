@@ -3,12 +3,12 @@
 apiVersion: "v3.1.0"
 kind: "DataContract"
 id: "gold.factory_industry"
-name: "공장의 신고된 업종(판을 쌓는 표)"
+name: "공장의 신고된 업종"
 version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "등록공장(한 자리의 한 회사)마다 고용·산재보험에 신고된 표준산업분류 11차 업종과 상시근로자수 한 줄. 이름이 같은 남남을 붙이지 않도록 같은 자리이거나, 그 시군구에 사업자가 하나뿐인 이름만 붙이고 무엇으로 붙였는지 함께 적는다. 생산품으로 짐작하지 않는다. 필지를 못 찾은 공장도 시군구까지 적어, 지도에 놓지 못한 수를 셀 수 있다."
+  purpose: "등록공장 하나(한 장소의 한 회사)와 그 회사가 고용·산재보험에 신고한 업종. 장소를 못 찾은 공장은 등록부의 주소가 자리다"
 team:
   name: "foundation-platform"
 servers:
