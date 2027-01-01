@@ -38,8 +38,7 @@ use lakehouse_domain::TableName;
 use serde_json::{json, Value};
 
 use crate::{
-    gold_versions_change_set::version_at,
-    gold_versions_commit::code_version,
+    gold_versions_commit::{code_version, version_at},
     gold_versions_support::served_edition,
     land_documents::{self, MAP},
     search_name_index_sync::{beside_the_last, points_are_held, scope_from},
@@ -162,7 +161,7 @@ pub async fn run() -> anyhow::Result<()> {
         };
         let held_at = |table: &str, snapshot| -> anyhow::Result<Option<i64>> {
             let history = histories.get(table).context("no source of the lands")?;
-            Ok(version_at(history, snapshot)?.map(|(version, ..)| version))
+            version_at(history, snapshot)
         };
         let connection = duck.connection();
         let made = make(
