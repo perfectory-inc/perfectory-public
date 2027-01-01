@@ -14,7 +14,7 @@ use crate::{
     TableName,
 };
 
-/// 공장의 신고된 업종.
+/// 공장의 신고된 업종(판을 쌓는 표).
 pub const GOLD_FACTORY_INDUSTRY: LakehouseTableContract = built_table(
     TableName::new("gold.factory_industry"),
     &["factory_id"],
@@ -36,7 +36,7 @@ pub const GOLD_FACTORY_INDUSTRY: LakehouseTableContract = built_table(
     ],
 );
 
-/// 산업단지 목록.
+/// 산업단지 목록(판을 쌓는 표).
 pub const GOLD_INDUSTRIAL_COMPLEX_PROFILE: LakehouseTableContract = built_table(
     TableName::new("gold.industrial_complex_profile"),
     &["complex_id"],
@@ -113,7 +113,7 @@ pub const GOLD_PARCEL_MARKER: LakehouseTableContract = built_table(
     ],
 );
 
-/// 필지의 실거래.
+/// 필지 실거래 표(판을 쌓는 표).
 pub const GOLD_PARCEL_REAL_TRANSACTION: LakehouseTableContract = built_table(
     TableName::new("gold.parcel_real_transaction"),
     &["pnu"],

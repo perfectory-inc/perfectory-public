@@ -157,7 +157,7 @@
         "run": {},
         "split": "whole",
         "sql": "document.sql",
-        "title": "공장의 신고된 업종"
+        "title": "공장의 신고된 업종(판을 쌓는 표)"
       },
       "files": [
         "datasets/gold/factory_industry/document.sql"
@@ -473,7 +473,7 @@
         ],
         "split": "whole",
         "sql": "document.sql",
-        "title": "산업단지 목록"
+        "title": "산업단지 목록(판을 쌓는 표)"
       },
       "files": [
         "datasets/gold/industrial_complex_profile/document.sql"
@@ -633,7 +633,7 @@
         },
         "split": "sido",
         "stage": "real_transaction_versions",
-        "title": "필지의 실거래"
+        "title": "필지 실거래 표(판을 쌓는 표)"
       },
       "files": [
         "crates/publisher/foundation-publisher-silver/src/real_transaction_versions_stage.rs"
