@@ -30,6 +30,8 @@ from foundation_dagster import collect_lane
 MAX_TASK_FILES_TAG = "perfectory-platform/max-task-files"
 # What an attended plan run that gave its task a backlog set its lane's pool to (`<pool>=<slots>`, W123n).
 BACKLOG_WIDTH_TAG = "perfectory-platform/backlog-width"
+# The size of the task a run started and waited for, as `ecs/cpu` and its like tell the run's own.
+TASK_SIZE_TAG = "perfectory-platform/task-size"
 PROGRAM = pathlib.Path(__file__).resolve()
 # The Pipes bootstrap variables (dagster-pipes 1.13.27 DAGSTER_PIPES_CONTEXT_ENV_VAR, DAGSTER_PIPES_MESSAGES_ENV_VAR).
 CONTEXT_ENV = "DAGSTER_PIPES_CONTEXT"
@@ -87,6 +89,12 @@ def bring_params(platform, lane, network, releases):
                 "environment": [{"name": name, "value": value}
                                 for name, value in collect_lane.work_environment(platform, lane).items()]}
     return {**network, "taskDefinition": task["family"], "overrides": {"containerOverrides": [override]}}
+
+
+def told_size(context, task):
+    """Leaves the size that `task`, the lane's, gives the run's task on the run (TASK_SIZE_TAG)."""
+    size = {"cpu": task["cpu"], "memory": task["memory"], "ephemeral_storage_gib": task.get("ephemeral_storage_gib", 21)}
+    context.instance.add_run_tags(context.run.run_id, {TASK_SIZE_TAG: json.dumps(size)})
 
 
 def lane_task_params(lane, job_id, run_id, network, environment):
@@ -147,6 +155,7 @@ def started(context, platform, task, params, extras=None):
     network = collect_lane.child_task_kwargs(platform, ecs, boto3.resource("ec2", region_name=region))
     client = PipesECSClient(client=ecs, message_reader=PipesCloudWatchMessageReader(
         client=boto3.client("logs", region_name=region)))
+    told_size(context, task)
     return client.run(context=context, extras=extras or {}, pipes_container_name=task["container"],
                       run_task_params=params(network))
 
