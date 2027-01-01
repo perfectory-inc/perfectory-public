@@ -29,7 +29,7 @@ use sha2::{Digest, Sha256};
 mod appended;
 pub(crate) use appended::appended_sql;
 mod head;
-pub(crate) use head::Head;
+pub(crate) use head::{version_at, Head};
 mod together;
 /// The table's commit number and its 시도 states: one part with their readers.
 pub(crate) use foundation_publisher_core::partition_states::{

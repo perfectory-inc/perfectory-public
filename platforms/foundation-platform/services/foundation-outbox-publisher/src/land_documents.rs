@@ -33,9 +33,9 @@ pub fn sections(file: DocumentFile) -> anyhow::Result<BTreeMap<String, Section>>
             .with_context(|| format!("{name} is no section"))?;
         if section.file == file {
             let section = Section {
-                other_sources: section.other_sources.clone(),
+                sources: section.sources.keys().cloned().collect(),
+                other_sources: section.other_sources.keys().cloned().collect(),
                 every_parcel: section.every_parcel,
-                ..Section::default()
             };
             sections.insert(name.to_owned(), section);
         }
