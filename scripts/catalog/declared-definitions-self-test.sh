@@ -56,8 +56,10 @@ elif edit == "undeclared-bucket":
                     if '"bucket_name": "' in p.read_text(encoding="utf-8"))
     wrangler.write_text(wrangler.read_text(encoding="utf-8").replace('"bucket_name": "', '"bucket_name": "undeclared-', 1),
                         encoding="utf-8")
-elif edit == "deleted-section":
+elif edit == "older":
     rewrite(with_jobs[0], lambda doc: doc.update(a_section_deleted_since=[]))
+    rewrite(root / "platforms/foundation-platform/generated/openapi/listing.v1.json",
+            lambda doc: doc["components"].update(schemas={}))
 elif edit == "hand-edit":
     path = root / "platforms/foundation-platform/orchestration/jobs.v1.json"
     path.write_text(path.read_text(encoding="utf-8").replace('"aws_jobs": [', '"aws_jobs": [{"id": "written_by_hand"},', 1), encoding="utf-8")
@@ -72,13 +74,15 @@ if ! refusal="$(py "$checker" check --root "$root" 2>&1)"; then
   fail "the real definitions are refused: $refusal"
 fi
 # A commit gives back what a renderer makes of it: `show` lays out every file the renderers read, or no reader of an
-# older commit gets an answer.
-rendered=platforms/foundation-platform/orchestration/job-tables.v1.json
-py "$checker" show --root "$root" --rev HEAD --path "$rendered" | cmp -s - "$root/$rendered" || fail "show does not give $rendered back"
-# So does one that writes a section deleted since.
-edit_fixture deleted-section
+# older commit gets an answer. One is made of the definitions, the other of a service's document.
+for rendered in packages/ui/generated/listing-report.json platforms/foundation-platform/orchestration/job-tables.v1.json; do
+  py "$checker" show --root "$root" --rev HEAD --path "$rendered" | cmp -s - "$root/$rendered" || fail "show does not give $rendered back"
+done
+# So does an older one, which writes a section deleted since and whose listing document says nothing yet of what other
+# artifacts are made of: only the one asked for is made.
+edit_fixture older
 git -C "$root" -c user.name=t -c user.email=t@example.invalid commit -qam older
-py "$checker" show --root "$root" --rev HEAD --path "$rendered" | cmp -s - "$root/$rendered" || fail "show refuses a commit with a deleted section"
+py "$checker" show --root "$root" --rev HEAD --path "$rendered" | cmp -s - "$root/$rendered" || fail "show does not give an older commit's $rendered back"
 git -C "$root" reset -q --hard HEAD~1
 # Each edit, and what its refusal has to say: a refusal for another reason proves nothing.
 while IFS='|' read -r edit says; do

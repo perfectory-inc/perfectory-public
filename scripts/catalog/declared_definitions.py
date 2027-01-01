@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import functools
 import importlib.util
 import json
 import pathlib
@@ -70,10 +71,11 @@ PLATFORM_HOSTS = "products/gongzzang/apps/web/lib/platform-hosts.json"
 # one with no health declaration fails generating.
 PUBLIC_SERVICES = "platforms/foundation-platform/config/public-services.v1.json"
 DEPLOYS = "platforms/foundation-platform/config/worker-deploys.contract.json"
-# The listing filters Gongzzang's web draws (SSOT item 4): the listing contract's properties
-# that carry x-listing.filter, then the filter catalog's place attributes, the same ones the
-# platform's list takes in a CQL2 filter (/v1/listings/queryables).
-LISTING = "platforms/foundation-platform/config/listing.contract.json"
+# The listing API's document: what it says of a listing (its fields, codes, rules and limits) is all the webs read of
+# one, and the files below are made of it.
+LISTING_API = "platforms/foundation-platform/generated/openapi/listing.v1.json"
+# The listing filters Gongzzang's web draws (SSOT item 4): the listing's (ListingQueryables), then the filter
+# catalog's place attributes, the same ones the platform's list takes in a CQL2 filter.
 FILTER_CATALOG = "platforms/foundation-platform/config/filter-catalog.contract.json"
 LISTING_FILTERS = "products/gongzzang/apps/web/lib/listings/listing-filters.json"
 # The filters of the map's deals (the filter catalog's deals), which the web applies to what /v1/deals/cells answers.
@@ -81,11 +83,9 @@ DEAL_FILTERS = "products/gongzzang/apps/web/lib/deals/deal-filters.json"
 # Deals and their price of a square metre, for the web's test of the price it works out itself (deal-price.sql's rule).
 DEAL_PRICE_CASES = "products/gongzzang/apps/web/lib/deals/deal-price-cases.json"
 DEAL_PRICE = "platforms/foundation-platform/config/deal-price-cases.json"
-# The report vocabulary the report screens show (SSOT: the listing contract's x-listing.report, its codes and words,
-# once): Gongzzang's report form and Dawneer's queue read it; the OpenAPI publishes the codes alone.
-LISTING_REPORT_WEB = "products/gongzzang/apps/web/lib/listings/listing-report.json"
-LISTING_REPORT_CONSOLE = "consoles/dawneer/web/src/lib/listing-report.json"
-# The Korean name of each listing property and code Gongzzang shows (SSOT: the titles of the listing contract).
+# What a report of a listing says, for Gongzzang's report form and Dawneer's queue.
+LISTING_REPORT = "packages/ui/generated/listing-report.json"
+# The Korean name of each listing property and code Gongzzang shows (their titles).
 LISTING_WORDS = "products/gongzzang/apps/web/lib/listings/listing-words.json"
 # The limits of a conversation both webs hold a member and staff to and say in words: the member service's OpenAPI, its
 # lengths and counts and what it says of taking a message back and of a visit.
@@ -132,7 +132,7 @@ SOURCE_ARTIFACTS = tuple(dict.fromkeys(slot[0] for slot in SLOTS.values()))
 # Artifacts that were generated before this ADR: rendered from the generated sources by their own
 # renderers, never a second implementation, and held to the committed bytes.
 DERIVED_ARTIFACTS = (EXAMPLE, MAP, LANE_INDEX, LAKEKEEPER, TABLE_RELEASES, JOB_TABLES, PLATFORM_HOSTS, PUBLIC_SERVICES, LISTING_FILTERS,
-                     DEAL_FILTERS, DEAL_PRICE_CASES, LISTING_REPORT_WEB, LISTING_REPORT_CONSOLE, LISTING_WORDS, TALK_LIMITS,
+                     DEAL_FILTERS, DEAL_PRICE_CASES, LISTING_REPORT, LISTING_WORDS, TALK_LIMITS,
                      SIDO_LANES_CONSOLE, COLLECT_PREFIXES, READER_LOG_GROUPS)
 # Artifacts no definition section fills: the platform definition holds them whole. The naming registry
 # is the one home of every kind of data name.
@@ -697,77 +697,92 @@ def load_module(name, path, search):
 
 
 def derived(root, documents, renderers_root=None):
-    """The artifacts generated from the generated sources, by their own renderers
-    (those under `renderers_root`; the tree's own when None)."""
+    """Path -> what makes each artifact generated from the generated sources, by its own renderer (those under
+    `renderers_root`; the tree's own when None). Nothing is made until it is asked for: an older commit (`show`) may not
+    say yet what another artifact is made of."""
     renderers_root = renderers_root or root
     catalog = renderers_root / "scripts/catalog"
-    pipeline_map = load_module("render_pipeline_map", catalog / "render-pipeline-map.py", catalog)
     aws = aws_contract(root)
-    aws_jobs_checked(root, documents, aws)
-    front_door = read_json(root / CDN) if (root / CDN).is_file() else {"doors": {}}
-    hosts = platform_hosts(documents, front_door, aws)
-    declaration = lakekeeper_declaration(documents, aws)
-    releases = table_releases(declaration["lanes"])
+
+    def hosts():
+        front_door = read_json(root / CDN) if (root / CDN).is_file() else {"doors": {}}
+        return platform_hosts(documents, front_door, aws)
+
+    @functools.cache
+    def declaration():
+        return lakekeeper_declaration(documents, aws)
+
+    def releases():
+        return table_releases(declaration()["lanes"])
+
+    def listing():
+        return read_json(root / LISTING_API)["components"]["schemas"]
+
     return {
         # The API example is the graph itself (render-pipeline-map.py `EXAMPLE`).
-        EXAMPLE: dump(documents[GRAPH]),
-        MAP: pipeline_map.render(documents[GRAPH], read_json(root / ENDPOINTS)),
-        LANE_INDEX: dump(lane_index(documents)),
-        LAKEKEEPER: dump(declaration),
-        TABLE_RELEASES: dump({"schema_version": TABLE_RELEASES_SCHEMA, "generated_by": declaration["generated_by"],
-                              "releases": releases}),
-        JOB_TABLES: dump(job_tables(documents, releases)),
-        PLATFORM_HOSTS: dump(hosts),
-        PUBLIC_SERVICES: dump(public_services(hosts, read_json(root / DEPLOYS), aws)),
-        LISTING_FILTERS: dump(listing_filters(read_json(root / LISTING), read_json(root / FILTER_CATALOG),
-                                              root / "platforms" / "foundation-platform")),
-        DEAL_FILTERS: dump({"$comment": f"Generated by scripts/catalog/declared_definitions.py from {FILTER_CATALOG} "
-                                        "(deals); never edit.",
-                            "filters": catalog_filters(read_json(root / FILTER_CATALOG)["deals"],
-                                                       root / "platforms" / "foundation-platform")}),
-        DEAL_PRICE_CASES: dump(read_json(root / DEAL_PRICE)),
-        LISTING_REPORT_WEB: dump(listing_report(read_json(root / LISTING))),
-        LISTING_WORDS: dump(listing_words(read_json(root / LISTING))),
-        LISTING_REPORT_CONSOLE: dump(listing_report(read_json(root / LISTING))),
-        SIDO_LANES_CONSOLE: dump(sido_lanes(aws, documents[JOBS])),
-        COLLECT_PREFIXES: dump(collect_prefixes(aws)),
-        READER_LOG_GROUPS: dump(reader_log_groups(aws, read_json(root / LAKEKEEPER_PROD)["name"])),
+        EXAMPLE: lambda: dump(documents[GRAPH]),
+        MAP: lambda: load_module("render_pipeline_map", catalog / "render-pipeline-map.py", catalog).render(
+            documents[GRAPH], read_json(root / ENDPOINTS)),
+        LANE_INDEX: lambda: dump(lane_index(documents)),
+        LAKEKEEPER: lambda: dump(declaration()),
+        TABLE_RELEASES: lambda: dump({"schema_version": TABLE_RELEASES_SCHEMA, "generated_by": declaration()["generated_by"],
+                                      "releases": releases()}),
+        JOB_TABLES: lambda: dump(job_tables(documents, releases())),
+        PLATFORM_HOSTS: lambda: dump(hosts()),
+        PUBLIC_SERVICES: lambda: dump(public_services(hosts(), read_json(root / DEPLOYS), aws)),
+        LISTING_FILTERS: lambda: dump(listing_filters(listing(), read_json(root / FILTER_CATALOG),
+                                                      root / "platforms" / "foundation-platform")),
+        LISTING_REPORT: lambda: dump(listing_report(listing())),
+        LISTING_WORDS: lambda: dump(listing_words(listing())),
+        TALK_LIMITS: lambda: dump(talk_limits(read_json(root / MEMBER_API))),
+        DEAL_FILTERS: lambda: dump({
+            "$comment": f"Generated by scripts/catalog/declared_definitions.py from {FILTER_CATALOG} (deals); never edit.",
+            "filters": catalog_filters(read_json(root / FILTER_CATALOG)["deals"],
+                                       root / "platforms" / "foundation-platform")}),
+        DEAL_PRICE_CASES: lambda: dump(read_json(root / DEAL_PRICE)),
+        SIDO_LANES_CONSOLE: lambda: dump(sido_lanes(aws, documents[JOBS])),
+        COLLECT_PREFIXES: lambda: dump(collect_prefixes(aws)),
+        READER_LOG_GROUPS: lambda: dump(reader_log_groups(aws, read_json(root / LAKEKEEPER_PROD)["name"])),
     }
 
 
-def listing_report(contract):
-    """The report vocabulary (LISTING_REPORT_WEB, LISTING_REPORT_CONSOLE): the listing contract's x-listing.report as
-    it stands, its reasons and decisions in its order with their words, its memo limit and daily limit."""
-    return {"$comment": f"Generated by scripts/catalog/declared_definitions.py from {LISTING} (x-listing.report); "
-                        "never edit.", **contract["x-listing"]["report"]}
+def listing_report(schemas):
+    """What a report of a listing says (LISTING_REPORT): why it is reported and what staff decide on it, in the document's
+    order with their words, how many days a decision may restrict, and the longest memo."""
+    def named(schema):
+        return [{"code": code["const"], "label": code["title"]} for code in schemas[schema]["oneOf"]]
+
+    return {"$comment": f"Generated by scripts/catalog/declared_definitions.py from {LISTING_API}; never edit.",
+            "reasons": named("ReportReason"), "decisions": named("ReportDecision"),
+            "restrict_days": schemas["RestrictDays"]["enum"],
+            "memo_max": schemas["NewReport"]["properties"]["memo"]["maxLength"]}
 
 
-def listing_words(contract):
+def listing_words(schemas):
     """The names of a listing (LISTING_WORDS): `fields`, the title of each property that has one, and `values`, the
-    title of each code under its property's name. A facility or a utility without a title is refused, and so is a name
-    two properties say differently: a screen leaves out what it has no word for, and nobody would see it missing."""
-    defs = contract["$defs"]
+    title of each code under its property's name, of the listing, of all it holds and of what it is filtered by. A
+    facility or a utility without a title is refused, and so is a name two properties say differently: a screen leaves
+    out what it has no word for, and nobody would see it missing."""
+    prefix = "#/components/schemas/"
+    holders = ["Listing", "ListingQueryables"]
+    for name in holders:  # it grows by what each holds
+        held = re.findall(f'"{prefix}([^"]+)"', json.dumps(schemas[name], ensure_ascii=False))
+        holders += sorted(set(held) - set(holders))
     fields, values = {}, {}
-    for holder in [contract, *defs.values(), {"properties": contract["x-listing"]["computed"]}]:
-        for name, schema in holder.get("properties", {}).items():
+    for holder in holders:
+        for name, schema in schemas[holder].get("properties", {}).items():
             listed = schema.get("items", schema)
-            listed = defs[listed["$ref"].removeprefix("#/$defs/")] if "$ref" in listed else listed
+            listed = schemas[listed["$ref"].removeprefix(prefix)] if "$ref" in listed else listed
             codes = {code["const"]: code["title"] for code in listed.get("oneOf", [])}
             for said, word in ((fields, schema.get("title")), (values, codes)):
                 if word and said.setdefault(name, word) != word:
-                    raise DefinitionError(f"{LISTING}: two properties named {name} have different titles")
-    asked = [*defs["Facilities"]["properties"], *(n for n in defs["Parcel"]["properties"]
-                                                  if n.endswith(("_available", "_connected")))]
+                    raise DefinitionError(f"{LISTING_API}: two properties named {name} have different titles")
+    asked = [*schemas["Facilities"]["properties"], *(n for n in schemas["Parcel"]["properties"]
+                                                     if n.endswith(("_available", "_connected")))]
     if untitled := [name for name in asked if name not in fields]:
-        raise DefinitionError(f"{LISTING}: no title: {', '.join(untitled)}")
-    return {"$comment": f"Generated by scripts/catalog/declared_definitions.py from {LISTING} (title); never edit.",
+        raise DefinitionError(f"{LISTING_API}: no title: {', '.join(untitled)}")
+    return {"$comment": f"Generated by scripts/catalog/declared_definitions.py from {LISTING_API} (title); never edit.",
             "fields": fields, "values": values}
-
-
-def web_files(root):
-    """The files the webs read of what a service's OpenAPI document says. They are apart from `derived`: an older
-    commit's document (`show`) may not say yet what they are made of, and that commit still gives the others."""
-    return {TALK_LIMITS: dump(talk_limits(read_json(root / MEMBER_API)))}
 
 
 def talk_limits(api):
@@ -804,16 +819,13 @@ def sido_lanes(aws, jobs):
                                 *lanes[job["id"]]["write_prefixes"], *lanes[job["id"]].get("read_prefixes", [])]))}
 
 
-def listing_filters(contract, catalog, platform_root):
-    """The listing filters (LISTING_FILTERS): the listing contract's, in its order (each property with x-listing.filter,
-    then what the service computes, x-listing.computed: its op, its value type, its values (its codes; a boolean's two)
-    and its slider), then the filter catalog's place attributes (catalog_filters). A name in both is refused: each filter has
-    one owner."""
+def listing_filters(schemas, catalog, platform_root):
+    """The listing filters (LISTING_FILTERS): the listing's (ListingQueryables: each one's op, its value type, its values
+    (its codes; a boolean's two) and its slider), then the filter catalog's place attributes (catalog_filters). A name in
+    both is refused: each filter has one owner."""
     filters = []
-    for name, schema in [*contract["properties"].items(), *contract["x-listing"].get("computed", {}).items()]:
-        rule = schema.get("x-listing", {}).get("filter")
-        if rule is None:
-            continue
+    for name, schema in schemas["ListingQueryables"]["properties"].items():
+        rule = schema["x-filter"]
         codes = [code["const"] for code in schema.get("oneOf", [])]
         kind = "string" if codes else schema["type"]
         values = [True, False] if kind == "boolean" else codes
@@ -822,8 +834,8 @@ def listing_filters(contract, catalog, platform_root):
                         **({"slider": rule["slider"]} if "slider" in rule else {})})
     places = catalog_filters(catalog["places"], platform_root)
     for name in {place["name"] for place in places} & {listing["name"] for listing in filters}:
-        raise DefinitionError(f"{name} is both a listing filter ({LISTING}) and a place attribute ({FILTER_CATALOG})")
-    return {"$comment": f"Generated by scripts/catalog/declared_definitions.py from {LISTING} (x-listing.filter) and "
+        raise DefinitionError(f"{name} is both a listing filter ({LISTING_API}) and a place attribute ({FILTER_CATALOG})")
+    return {"$comment": f"Generated by scripts/catalog/declared_definitions.py from {LISTING_API} (ListingQueryables) and "
                         f"{FILTER_CATALOG} (places); never edit.", "filters": filters + places}
 
 
@@ -1142,9 +1154,9 @@ GENERATED = (*SOURCE_ARTIFACTS, *PLATFORM_ARTIFACTS, *DERIVED_ARTIFACTS)
 def artifacts(root):
     """Path -> text of every generated artifact, from the definitions under `root`."""
     documents = generate(*read_definitions(root))
+    aws_jobs_checked(root, documents, aws_contract(root))
     files = {path: dump(document) for path, document in documents.items()}
-    files.update(derived(root, documents))
-    files.update(web_files(root))
+    files.update({path: made() for path, made in derived(root, documents).items()})
     return {path: files[path] for path in GENERATED}
 
 
@@ -1161,7 +1173,7 @@ def with_generated(paths):
     contracts are inputs too: the HUB family files and every Silver refresh source contract (COLLECT_PREFIXES)."""
     paths = set(paths)
     generator = ("scripts/catalog/declared_definitions.py", "scripts/catalog/definition.v1.schema.json", AWS,
-                 LISTING)
+                 LISTING_API)
     if any(path.startswith((JOB_DEFINITIONS + "/", DATASETS + "/", FAMILY_CONTRACTS + "/")) or path in generator for path in paths):
         paths |= set(GENERATED)
     return paths
@@ -1260,14 +1272,13 @@ def show(root, rev, path):
             return dump(documents[path])
         (tree / ENDPOINTS).parent.mkdir(parents=True, exist_ok=True)
         (tree / ENDPOINTS).write_bytes(_git(root, "show", f"{rev}:{ENDPOINTS}"))
-        # Every contract of the platform's config the derived artifacts read (aws, the front door, the listing, the
-        # Worker deploys, the filters, the land categories, ...) and every service's document, as that commit holds them.
-        for directory in (pathlib.PurePosixPath(held).parent.as_posix() for held in (AWS, MEMBER_API)):
+        # Every contract of the platform's config the derived artifacts read (aws, the front door, the Worker deploys,
+        # the filters, the land categories, ...) and every service's document, as that commit holds them.
+        for directory in (pathlib.PurePosixPath(held).parent.as_posix() for held in (AWS, LISTING_API)):
             (tree / directory).mkdir(parents=True, exist_ok=True)
             for name, data in _files(root, rev, directory, "*.json").items():
                 (tree / directory / name).write_bytes(data)
-        made = derived(tree, documents, renderers_root=root)
-        return made[path] if path in made else web_files(tree)[path]
+        return derived(tree, documents, renderers_root=root)[path]()
 
 
 def main(argv=None):

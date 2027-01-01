@@ -26,7 +26,6 @@ describe("routes", () => {
     const read = (path: string) => JSON.parse(readFileSync(`../../../platforms/${path}`, "utf8"));
     const opens = (document: string, path: string) =>
       read(`foundation-platform/generated/openapi/${document}.v1.json`).paths[path].get.security[0].staffToken.toSorted();
-    const { reviewers } = read("foundation-platform/config/listing.contract.json")["x-listing"];
     const roles = Object.fromEntries(MENU.map((item) => [item.href, item.roles.toSorted()]));
     for (const [href, document, path] of [
       ["/deals", "member", "/v1/staff/deal-requests"],
@@ -40,10 +39,11 @@ describe("routes", () => {
       ["/members", "member", "/v1/staff/members/{member_id}/memberships"],
       ["/documents", "member", "/v1/staff/documents"],
       ["/inquiries", "member", "/v1/staff/inquiries"],
+      ["/listings", "listing", "/v1/staff/listings"],
+      ["/reports", "listing", "/v1/staff/reports"],
       ["/audit", "data-catalog", "/data-catalog/v1/audit/events"],
     ] as const)
       expect(roles[href], href).toEqual(opens(document, path));
-    for (const href of ["/listings", "/reports"]) expect(roles[href], href).toEqual(reviewers.toSorted());
   });
 
   it("gives each person their own menus", () => {

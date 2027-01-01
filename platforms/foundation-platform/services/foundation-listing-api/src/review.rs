@@ -147,7 +147,8 @@ pub struct Report {
     /// 그때 매물을 올린 사무소나 사업자.
     #[schema(required = true)]
     pub organization_id: Option<Uuid>,
-    /// 까닭의 코드(매물 계약의 `x-listing.report.reasons`).
+    /// 까닭.
+    #[schema(value_type = openapi::ReportReason)]
     pub reason: String,
     /// 덧붙인 말.
     #[schema(required = true)]
@@ -165,7 +166,8 @@ pub struct Report {
 #[allow(clippy::struct_field_names)] // The answer's names, as the screens read them.
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct Decided {
-    /// 결정(매물 계약의 `x-listing.report.decisions`).
+    /// 결정.
+    #[schema(value_type = openapi::ReportDecision)]
     pub decision: String,
     /// 직원끼리의 메모.
     #[schema(required = true)]
@@ -174,7 +176,7 @@ pub struct Decided {
     #[schema(required = true)]
     pub restrict_until: Option<DateTime<Utc>>,
     /// 올리기를 막으며 직원이 고른, 회원에게 보이는 까닭의 코드. 막지 않았거나 직원이 고르기 전의 결정이면 null.
-    #[schema(required = true)]
+    #[schema(required = true, value_type = Option<Vec<openapi::ReportReason>>)]
     pub reasons: Option<Vec<String>>,
     /// 올리기를 막으며 직원이 회원에게 적은 이유, 적은 그대로. 적지 않았으면 null.
     #[schema(required = true)]
@@ -662,12 +664,15 @@ pub enum Decision {
     DecideReport {
         /// 신고.
         report_id: Uuid,
-        /// 결정(매물 계약의 `x-listing.report.decisions`).
+        /// 결정.
+        #[schema(value_type = openapi::ReportDecision)]
         decision: String,
         /// 올리기를 막는 날수. 막는 결정에만.
+        #[schema(value_type = Option<openapi::RestrictDays>)]
         days: Option<i64>,
-        /// 회원에게 보이는 까닭의 코드(매물 계약의 `x-listing.report.reasons`). 막는 결정에만, 하나 이상. 신고한 사람이 고른 것이 아니라 직원이 확인한 것을 적는다.
+        /// 회원에게 보이는 까닭. 막는 결정에만, 하나 이상. 신고한 사람이 고른 것이 아니라 직원이 확인한 것을 적는다.
         #[serde(default)]
+        #[schema(value_type = BTreeSet<openapi::ReportReason>)]
         reasons: BTreeSet<String>,
         /// 회원에게 보일 이유. 알림과 막힌 화면에 그대로 실린다. 까닭에 `other` 가 있으면 꼭, 그때만 적는다.
         #[schema(max_length = 2000)]

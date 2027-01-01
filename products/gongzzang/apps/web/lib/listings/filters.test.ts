@@ -24,8 +24,8 @@ describe("toCql2", () => {
       op: "and",
       args: [
         { op: "in", args: [{ property: "category" }, ["factory"]] },
-        { op: "<=", args: [{ property: "sale_price_krw" }, 500_000_000] },
         { op: "=", args: [{ property: "price_negotiable" }, true] },
+        { op: "<=", args: [{ property: "sale_price_krw" }, 500_000_000] },
       ],
     });
   });

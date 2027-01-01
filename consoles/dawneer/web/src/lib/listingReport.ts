@@ -1,27 +1,28 @@
-// What the report screens say: the listing contract's reasons and decisions (x-listing.report) in its words, as
-// scripts/catalog/declared_definitions.py writes them into listing-report.json.
-import type { ListingDecision, ListingReport, ListingState } from "../api/client";
-import vocabulary from "./listing-report.json";
+// What the report screens say: the listing service's reasons and decisions in its words, as its document gives them.
+import vocabulary from "@perfectory/ui/listing-report";
 
-/** A decision's name, as the contract lists them. */
-export type ReportDecision = "dismiss" | "take_down" | "warn" | "restrict";
-type Restrict = (typeof vocabulary.decisions)[number] & { days?: number[] };
+import type { ListingDecision, ListingReport, ListingState } from "../api/client";
+import type { components } from "../api/listing";
+
+export type ReportDecision = components["schemas"]["ReportDecision"];
+export type ReportReason = components["schemas"]["ReportReason"];
+export type RestrictDays = components["schemas"]["RestrictDays"];
 
 /** The reason that names nothing its lister could put right: who restricts for it writes them why. */
-export const OTHER = "other";
+export const OTHER = "other" satisfies ReportReason;
 
-/** What a report may be for, and staff may restrict for, in the contract's order. */
-export const REPORT_REASONS = vocabulary.reasons;
+/** What a report may be for, and staff may restrict for, in the document's order. */
+export const REPORT_REASONS = vocabulary.reasons as { code: ReportReason; label: string }[];
 
-/** A report's reason, in the contract's words. */
+/** A report's reason, in the document's words. */
 export const reasonText = (code: string): string =>
   vocabulary.reasons.find((reason) => reason.code === code)?.label ?? code;
 
 export const DECISION_LABEL = Object.fromEntries(
-  vocabulary.decisions.map((decision) => [decision.decision, decision.label]),
+  vocabulary.decisions.map(({ code, label }) => [code, label]),
 ) as Record<ReportDecision, string>;
 
-/** A decision that was made, in the contract's words. */
+/** A decision that was made, in the document's words. */
 export const decisionText = (name: string): string => DECISION_LABEL[name as ReportDecision] ?? name;
 
 /** What was decided on a report, and whether staff took it back since. */
@@ -42,9 +43,8 @@ export const staffOnly = (field: string) => `${field} (직원끼리만 봐요)`;
 export const removedText = ({ reason, report_reason }: Pick<NonNullable<ListingState["removed"]>, "reason" | "report_reason">): string =>
   reason ?? (report_reason ? `신고: ${reasonText(report_reason)}` : "적힌 이유가 없습니다.");
 
-/** How long a restriction may last, the contract's days. */
-export const RESTRICT_DAYS = ((vocabulary.decisions as Restrict[]).find((decision) => decision.decision === "restrict")
-  ?.days ?? []) as readonly number[];
+/** How many days a restriction may last. */
+export const RESTRICT_DAYS = vocabulary.restrict_days as RestrictDays[];
 
 /** A decision's request on the case seen as `fingerprint`: a note unless it dismisses, and days, and what for,
  * only when it restricts; what its lister reads, only for `other`. */
@@ -53,8 +53,8 @@ export function decisionRequest(
   reportId: string,
   decision: ReportDecision,
   note: string,
-  days: number,
-  reasons: string[],
+  days: RestrictDays,
+  reasons: ReportReason[],
   told: string,
 ): ListingDecision {
   return {
