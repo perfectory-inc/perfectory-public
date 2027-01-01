@@ -762,6 +762,47 @@ fn the_official_pnu_change_record_reads_folds_and_quarantines_as_its_reader_did(
     Ok(())
 }
 
+/// A member with no quoting, in the second encoding its contract names: a line ends where Python's `str.splitlines`
+/// ends it, and a row is numbered by its line.
+#[test]
+fn a_member_with_no_quoting_ends_its_lines_where_python_does() -> anyhow::Result<()> {
+    let (directory, stage) = stage()?;
+    let file = entry(
+        "split",
+        json!({
+            "format": "zip",
+            "member": {
+                "name_pattern": "\\.txt$", "encoding": ["utf-8", "cp949"], "quoting": "none",
+                "delimiter": "|", "header": ["번호", "이름"],
+            },
+        }),
+    );
+    let (text, _, unmappable) =
+        encoding_rs::EUC_KR.encode("번호|이름\r\n1|\"가\r2|나\u{b}\u{1c}3|다\n\n4|라");
+    anyhow::ensure!(!unmappable, "the fixture is not cp949 text");
+    let path = directory.path().join("edition.zip");
+    let mut archive = zip::ZipWriter::new(std::fs::File::create(&path)?);
+    archive.start_file("split.txt", zip::write::SimpleFileOptions::default())?;
+    archive.write_all(&text)?;
+    archive.finish()?;
+    assert_eq!(read_file(&stage, &file, &path)?.rows, 4);
+    let rows = stage
+        .connection()
+        .prepare("SELECT source_line_number || ' ' || cells FROM file_rows ORDER BY _row")?
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(
+        rows,
+        [
+            r#"2 ["1","\"가"]"#,
+            r#"3 ["2","나"]"#,
+            r#"5 ["3","다"]"#,
+            r#"7 ["4","라"]"#,
+        ]
+    );
+    Ok(())
+}
+
 /// The two layouts of the 표준지 known: this year's, and 1996's with another encoding and no lot code. Each row is
 /// keyed by its year, which only the ledger says.
 #[test]

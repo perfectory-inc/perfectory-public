@@ -3,8 +3,8 @@
 //! had its own reader: a byte-at-a-time state machine (the land lanes), a port of Python's
 //! `csv.reader` (the data.go.kr files) and this one (실거래, `rt_molit_silver_stage`).
 //!
-//! The provider's bytes are made UTF-8 by `encoding_rs` first ([`transcode_lossy`], or a lane's
-//! strict decode). `DuckDB`'s `encodings` extension is not used: it passes a byte its table does
+//! The provider's bytes are made UTF-8 by `encoding_rs` first ([`transcode_lossy`], or
+//! [`transcode_strict`] for a lane that refuses the file). `DuckDB`'s `encodings` extension is not used: it passes a byte its table does
 //! not map through unchanged (duckdb-encodings 2d1447a, the build `DuckDB` v2.0.0 names in
 //! `.github/config/extensions/encodings.cmake`; `src/generated_encoded_functions.cpp`, "No mapping for
 //! this byte: pass it through unchanged"), so a pair the provider's code page does not hold could
@@ -147,20 +147,23 @@ pub fn for_each_record(
     Ok(())
 }
 
-/// Writes `text` to a new file in `directory` (a stage's, the one place it reads) for `DuckDB` to
-/// read; the file goes when the returned path drops.
+/// Writes `source`, text `decoder` reads strictly, to a new UTF-8 file in `directory` (a stage's, the
+/// one place it reads) for `DuckDB` to read; the file goes when the returned path drops. `None` when
+/// `source` is not text in that encoding.
 ///
 /// # Errors
-/// The file cannot be made or written.
-pub fn stage_text(directory: &Path, text: &str) -> anyhow::Result<tempfile::TempPath> {
+/// As [`transcode_strict`], or the file cannot be made.
+pub fn stage_text(
+    directory: &Path,
+    source: impl Read,
+    decoder: encoding_rs::Decoder,
+) -> anyhow::Result<Option<tempfile::TempPath>> {
     let mut file = tempfile::Builder::new()
         .prefix("provider-")
         .suffix(".csv")
         .tempfile_in(directory)
         .context("cannot make the UTF-8 CSV file")?;
-    file.write_all(text.as_bytes())
-        .context("cannot write the UTF-8 CSV file")?;
-    Ok(file.into_temp_path())
+    Ok(transcode_strict(source, decoder, &mut file)?.then(|| file.into_temp_path()))
 }
 
 /// Writes `source`, text in `encoding`, to `out` as UTF-8, a byte sequence the encoding does not
@@ -172,11 +175,44 @@ pub fn stage_text(directory: &Path, text: &str) -> anyhow::Result<tempfile::Temp
 /// # Errors
 /// `source` cannot be read or `out` cannot be written.
 pub fn transcode_lossy(
-    mut source: impl Read,
+    source: impl Read,
     encoding: &'static encoding_rs::Encoding,
     out: &mut impl Write,
 ) -> anyhow::Result<()> {
     let mut decoder = encoding.new_decoder_without_bom_handling();
+    transcode(source, out, |bytes, text, last| {
+        let (result, taken, _) = decoder.decode_to_string(bytes, text, last);
+        Some((result == encoding_rs::CoderResult::InputEmpty, taken))
+    })
+    .map(|_| ())
+}
+
+/// Writes `source` to `out` as UTF-8 as `decoder` reads it; `false` at the first byte sequence its
+/// encoding does not hold, and `out` then ends before it.
+///
+/// # Errors
+/// `source` cannot be read or `out` cannot be written.
+pub fn transcode_strict(
+    source: impl Read,
+    mut decoder: encoding_rs::Decoder,
+    out: &mut impl Write,
+) -> anyhow::Result<bool> {
+    transcode(source, out, |bytes, text, last| {
+        match decoder.decode_to_string_without_replacement(bytes, text, last) {
+            (encoding_rs::DecoderResult::Malformed(..), _) => None,
+            (result, taken) => Some((result == encoding_rs::DecoderResult::InputEmpty, taken)),
+        }
+    })
+}
+
+/// Writes `source` to `out`, 64 KiB at a time. `decode` puts what it reads of its bytes in the text
+/// and answers whether that was all of them and how many it took, or `None` to stop: the answer is
+/// then `false`.
+fn transcode(
+    mut source: impl Read,
+    out: &mut impl Write,
+    mut decode: impl FnMut(&[u8], &mut String, bool) -> Option<(bool, usize)>,
+) -> anyhow::Result<bool> {
     let mut input = vec![0_u8; 1 << 16];
     let mut text = String::with_capacity(1 << 17);
     loop {
@@ -187,16 +223,18 @@ pub fn transcode_lossy(
         let mut pending = &input[..read];
         loop {
             text.clear();
-            let (result, consumed, _) = decoder.decode_to_string(pending, &mut text, last);
+            let Some((all, taken)) = decode(pending, &mut text, last) else {
+                return Ok(false);
+            };
             out.write_all(text.as_bytes())
                 .context("cannot write the UTF-8 CSV")?;
-            pending = &pending[consumed..];
-            if result == encoding_rs::CoderResult::InputEmpty {
+            pending = &pending[taken..];
+            if all {
                 break;
             }
         }
         if last {
-            return Ok(());
+            return Ok(true);
         }
     }
 }

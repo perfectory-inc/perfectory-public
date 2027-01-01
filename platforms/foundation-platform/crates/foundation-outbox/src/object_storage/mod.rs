@@ -40,7 +40,7 @@ pub use requests::{
 };
 
 pub use serving_file::{
-    keep_editions_in, names_index, names_snapshot, part_path, search_only_key, settle_parts,
+    file_sha256, keep_editions_in, names_index, names_snapshot, part_path, search_only_key, settle_parts,
     settled_parts, write_record, NamesAbout, SaidNames, ServingFile, ServingFileKind,
     ServingFileStore, ServingParts, DEAL_YEARS, FACTORY_POINTS, NEARBY_COPY, PARCEL_COPY,
 };

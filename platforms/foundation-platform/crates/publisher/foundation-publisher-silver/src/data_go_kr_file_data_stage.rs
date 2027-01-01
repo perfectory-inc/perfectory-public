@@ -27,10 +27,10 @@ use std::{collections::BTreeMap, path::PathBuf};
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
+use foundation_outbox::object_storage::file_sha256;
 use foundation_publisher_core::{acceptance_gates, lakehouse_data_commit::Cells, pipes};
 use lakehouse_domain::{LakehouseRowVersions, LakehouseTableContract};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use crate::{
     duckdb_parquet_stage::{column_names, count, epoch, literal, DuckDbParquetStage},
@@ -545,17 +545,8 @@ impl FileEntry {
                     planned.object_key, self.slug
                 )
             })?;
-        let digest = Sha256::digest(std::fs::read(&planned.path)?).iter().fold(
-            String::new(),
-            |mut hex, byte| {
-                use std::fmt::Write as _;
-                // Writing to a String cannot fail.
-                let _ = write!(hex, "{byte:02x}");
-                hex
-            },
-        );
         ensure!(
-            digest == named,
+            file_sha256(&planned.path)? == named,
             "{} does not name the bytes the plan fetched",
             planned.object_key
         );
