@@ -10,6 +10,6 @@ datasets:
   road_address_korean_full:
     name_ko: 도로명주소 한글 전체분
     institution_ko: 행정안전부
-    published: monthly
+    published: monthly  # 제공처의 목록이 달마다 한 판이다(2026-12-26 실측: 2026-01~2026-11, 12월 판은 아직 없음)
     mode:
       files: { pk: "1", format: zip }

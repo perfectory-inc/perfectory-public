@@ -10,11 +10,7 @@
       "description": "The 주소정보 전자지도 daily changes from the official 데이터 연계 of 주소기반산업지원서비스. For each request code of datasets/sources/juso-electronic-map-bulk/source.yaml the engine asks update.juso.go.kr/updateInfo.do with the approval key for the days from the last one asked to yesterday in KST, ten at a time and oldest first, always naming the days so an ask can be repeated: each day's changes, or each month's of 300006, from the first day source.yaml states. Every file of an answer (a 100-byte header and a zip) lands byte for byte, once, in the Bronze of its code's dataset (jusogokr__<dataset>), named by the file, whether it was made again and its making date. The last day asked is collect.seen's, noted once a window's files are all in Bronze; without it the newest file Bronze holds tells where to go on. A refusal (the key or a code not ours) stops every ask and fails the run; the next scheduled run asks again by itself. The one full set the changes start from is in Bronze (jusogokr__electronic_map_base) and is not asked.",
       "pipeline_graph_edges": [
         "juso-electronic-map-collection-to-source-juso-electronic-map-bulk"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": 54,
-        "basis": "the juso electronic map's daily change linkage publishes every day; two daily turns. Until the approval key is placed the job waits, and the done bound reports that wait."
-      }
+      ]
     }
   ],
   "assets": [

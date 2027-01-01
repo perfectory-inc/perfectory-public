@@ -10,8 +10,8 @@
   it lacks;
 - its summary names each source's newest file and the newest day its provider said its data is of: the console's data
   status shows those (alerts.data_facts), and nothing else counts the ledger for them;
-- the check `sources_delivered` warns, naming them, when a source the endpoint catalog says is collected never
-  delivered or has delivered nothing new for longer than its published release allows. A collector whose provider keeps
+- the check `sources_delivered` warns, naming them, when a source never delivered or has delivered nothing new
+  for longer than how often its provider publishes allows (`published` of the source's own file, source.yaml). A collector whose provider keeps
   answering "no file" or the same old file ends well every day (2026-12-22: five juso areas never came, four data.go.kr
   files stood still), so neither its run nor its freshness says it. Its age is counted in days on which some
   source delivered, so a paused platform ages nothing;
@@ -19,8 +19,11 @@
   what the ledger lists, so no lane reads that file.
 """
 
-import json
+import functools
 import os
+import re
+
+import yaml
 
 from foundation_dagster import collect_lane
 
@@ -30,25 +33,30 @@ JOB = f"{KIND}_job"
 ASSET = ("sources", "delivery")
 CHECK = "sources_delivered"
 LEDGER_CHECK = "bronze_ledgered"
-ENDPOINTS = collect_lane.PLATFORM_ROOT / "contracts" / "public-source-endpoint-catalog.v1.json"
-# How many collecting days a source may deliver nothing new, by its catalog release (expected_cadence): the release's
+SOURCES = collect_lane.PLATFORM_ROOT / "datasets" / "sources"
+# How many collecting days a source may deliver nothing new, by how often it is published: the release's
 # own length and a provider's late publication; an irregular one is only asked whether it ever delivered.
 SILENT_DAYS = {"continuous": 10, "daily": 10, "monthly": 45, "bimonthly": 75, "quarterly": 120, "yearly": 400,
                "irregular": None}
 
 
-def silent_sources(days_since, endpoints=None):
-    """The collected sources that never delivered or are past their release's bound, sorted. `days_since`: the
-    command's {source slug: collecting days since its newest Bronze object}."""
-    endpoints = endpoints or json.loads(ENDPOINTS.read_text(encoding="utf-8"))["endpoints"]
-    silent = set()
-    for endpoint in endpoints:
-        cadence, slug = endpoint.get("expected_cadence"), endpoint["bronze"]["source_slug"]
-        if cadence is None:
-            continue
-        bound, since = SILENT_DAYS[cadence["release"]], days_since.get(slug)
+@functools.cache
+def published():
+    """{Bronze source slug: how often its provider publishes it} of every dataset we receive."""
+    return {re.sub(r"[^a-z0-9]", "", source["provider"]) + "__" + dataset: each["published"]
+            for path in SOURCES.glob("*/source.yaml")
+            for source in [yaml.safe_load(path.read_text(encoding="utf-8"))]
+            for dataset, each in source["datasets"].items()}
+
+
+def silent_sources(days_since, releases=None):
+    """The sources that never delivered or are past their release's bound, sorted. `days_since`: the command's
+    {source slug: collecting days since its newest Bronze object}."""
+    silent = []
+    for slug, release in (published() if releases is None else releases).items():
+        bound, since = SILENT_DAYS[release], days_since.get(slug)
         if since is None or (bound is not None and since > bound):
-            silent.add(slug)
+            silent.append(slug)
     return sorted(silent)
 
 

@@ -1,20 +1,19 @@
 {
-  "$comment": "산업용지 분양·처분·공급 공고의 Silver 적재(작업 industrial_land_sale_notice_silver) 계약. 받는 일은 datasets/sources/{factoryon,ilis,kicox,lh}/source.yaml 이 적는다. 글 꺼내기·추출은 여기 없다.",
+  "$comment": "산업용지 분양·처분·공급 공고의 Silver 적재(작업 industrial_land_sale_notice_silver) 계약. 받는 일은 datasets/sources/{factoryon,ilis,kicox}/source.yaml 이 적는다. 글 꺼내기·추출은 여기 없다.",
   "silver_load": {
     "$comment": "plan-silver-load-objects 가 읽은 기록 표가 아직 기록하지 않은 세 원천의 상세 Bronze 객체를 오래된 것부터 max_objects 개 받는다. 객체 하나 = 한 원천의 한 run 에서 close_after_seconds(bronze-line-objects.contract.json) 동안 읽은 공고. window_days 보다 오래 안 실린 객체가 있으면 적재가 실패해 알린다.",
     "window_days": 3,
     "max_objects": 60
   },
   "silver_files": {
-    "$comment": "Silver 적재: 공용 파일 부품(run-data-go-kr-file-data-silver, 작업의 JOB=own_job)이 이 항목을 돌린다. 레인 고유 Rust 는 없다: sql 이 원천 넷의 상세 객체 줄(object_lines, 모든 원천이 같은 줄 봉투를 쓴다)에서 relations 의 관계마다 행을 만들고, 관계마다 그 표 계약의 키별 판 규칙으로 비교해 새 키·바뀐 행만 붙인다(사라진 키 표지는 없다). 읽은 기록(table)은 다른 표 뒤에 커밋한다.",
+    "$comment": "Silver 적재: 공용 파일 부품(run-data-go-kr-file-data-silver, 작업의 JOB=own_job)이 이 항목을 돌린다. 레인 고유 Rust 는 없다: sql 이 원천 셋의 상세 객체 줄(object_lines, 모든 원천이 같은 줄 봉투를 쓴다)에서 relations 의 관계마다 행을 만들고, 관계마다 그 표 계약의 키별 판 규칙으로 비교해 새 키·바뀐 행만 붙인다(사라진 키 표지는 없다). 읽은 기록(table)은 다른 표 뒤에 커밋한다.",
     "industrial_land_sale_notice": {
       "own_job": "industrial_land_sale_notice",
       "format": "json_lines",
       "bronze_sources": [
         "factoryongokr__industrial_land_sale_notice_detail",
         "industrylandorkr__industrial_land_sale_notice_detail",
-        "kicoxorkr__industrial_land_sale_notice_detail",
-        "datagokr__korea_land_housing_land_notice_detail"
+        "kicoxorkr__industrial_land_sale_notice_detail"
       ],
       "table": "silver.industrial_land_sale_notice_fetch_attempt",
       "relations": {

@@ -149,11 +149,7 @@
         "silver-industrial-complex-boundary-to-gold-industrial-complex-boundary",
         "silver-industrial-complex-to-gold-industrial-complex-boundary",
         "silver-map-edit-ledger-to-gold-industrial-complex-boundary"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved (a new boundary edition, a complex, an edit). That it is not behind them is the asset reconciler's lag."
-      }
+      ]
     },
     {
       "id": "complex_tile_bake",
@@ -163,11 +159,7 @@
       "pipeline_graph_edges": [
         "gold-industrial-complex-boundary-to-complex-tiles"
       ],
-      "commits": "at_end",
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when gold.industrial_complex_boundary moved; its lane's behind-inputs bound measures the lag."
-      }
+      "commits": "at_end"
     }
   ]
 }

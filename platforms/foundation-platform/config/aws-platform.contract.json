@@ -2863,7 +2863,6 @@
         "work_dirs": [],
         "write_prefixes": [],
         "read_prefixes": [
-          "bronze/source=datagokr__korea_land_housing_land_notice_detail/",
           "bronze/source=factoryongokr__industrial_land_sale_notice_detail/",
           "bronze/source=industrylandorkr__industrial_land_sale_notice_detail/",
           "bronze/source=kicoxorkr__industrial_land_sale_notice_detail/"

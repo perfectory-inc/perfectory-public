@@ -77,11 +77,7 @@
       "pipeline_graph_edges": [
         "source-ilis-address-to-silver-industrial-complex",
         "source-vworld-dataset-to-silver-industrial-complex"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when an input changed what a complex says: the profile workbook (last new 2026-04-20 by the provider), or an ILIS answer that moves an address; that it is not behind its inputs is the asset reconciler's lag."
-      }
+      ]
     },
     {
       "id": "industrial_complex_address_source_collect",
@@ -90,11 +86,7 @@
       "description": "The address source of silver.industrial_complex from 산업입지정보시스템 (ILIS): the complex list and the notice list in one request each, then the detail of each complex of the newest V-World profile that the list does not carry (four of 1,442 measured 2026-08-16); more than fifty of those is a list that came cut, and the run refuses it. A list lands when its rows, whatever their order, are not the landed one's; the same detail is the same object. A new object starts the Silver load of the industrial complexes.",
       "pipeline_graph_edges": [
         "ilis-address-source-collection-to-source-ilis-address"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "The provider changes its complex list and notices on no fixed day (endpoint catalog expected_cadence irregular for ILIS); that the job runs and finishes is its done expectation."
-      }
+      ]
     }
   ]
 }

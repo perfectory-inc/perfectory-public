@@ -10,11 +10,7 @@
       "description": "The collection of the HUB building register titles (건축물대장 표제부, endpoint hub-building-building_register_main, Bronze hubgokr__building_register_main) as its own job (W109g root switch PR-A G1(a), coordinator 2026-12-02): at its beat the publisher's collect-plan lists this dataset of datasets/sources/building-hub/source.yaml, checked against the provider's whole list first, and adds the files Bronze lacks as Dagster partitions of collect/<job>/files; one run of the new partitions (collect-files) puts each file under its number, then measures the members of the new ZIPs. The daily source sweep collects the other HUB datasets. Its AWS lane (config/aws-platform.contract.json collect.lanes, same id) runs beside it in overlap, Bronze only; it keeps no state of its own beyond the Bronze ledger (state: ledger).",
       "pipeline_graph_edges": [
         "daily-source-sweep-to-source-building-hub-bulk"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": 1104,
-        "basis": "the HUB titles files are released monthly (expected_cadence monthly in the endpoint catalog, 1,080 h) plus one daily turn."
-      }
+      ]
     }
   ]
 }

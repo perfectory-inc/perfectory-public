@@ -10,11 +10,7 @@
       "description": "The customers' listing photos' second copy (publisher copy-customer-photos, contract customer_photos): after the listing store's head moved (it observes listing_store) it lists the photo form's sha256/ head in R2 with the lane's read pair and the copy bucket in S3 with its task role, and copies every photo the bucket lacks, create-only, after checking its bytes hash to its name. A damaged original is never copied (summary check mismatched); a photo it could not read or write is tried again by the next run (summary check failed).",
       "pipeline_graph_edges": [
         "listing-store-to-customer-photo-copy"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Copies only photos its copy lacks: `unchanged` when the versions that moved added none."
-      }
+      ]
     }
   ],
   "assets": [
