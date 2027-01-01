@@ -15,7 +15,7 @@ const written = (value) => Buffer.from(JSON.stringify(value)).toString("base64ur
 const until = Math.floor(Date.now() / 1000) + 6 * 3600;
 const callers = {};
 for (const [name, path] of Object.entries(services)) {
-  const { calls } = JSON.parse(readFileSync(new URL(`${path}/service.json`, root), "utf8"));
+  const calls = JSON.parse(readFileSync(new URL(`${path}/calls.json`, root), "utf8"));
   if (!calls.includes("member-api")) continue;
   callers[name] = `arn:aws:iam::000000000000:role/${name}`;
   const said = `${written({ alg: "ES384", kid: "e2e", typ: "JWT" })}.${written({ iss: issuer, sub: callers[name], aud: "member-api", jti: name, iat: until - 6 * 3600, exp: until })}`;
