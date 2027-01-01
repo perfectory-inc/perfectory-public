@@ -67,16 +67,7 @@ register AS (
     (sum(floor_area_m2::DECIMAL(18, 3)) FILTER (WHERE main_or_annex_kind IS DISTINCT FROM 'annex'))::DOUBLE AS main_area_m2,
     count(floor_area_m2) = count(*) AS whole,
     CASE WHEN bool_or(coalesce(approval_year, 0) < 2000) THEN 2000 END AS records_missing_before
-  FROM (
-    SELECT
-      place_id,
-      main_or_annex_kind,
-      stated_floor_area(
-        floor_area_m2, building_area_m2, coalesce(ground_floor_count, 0) + coalesce(basement_floor_count, 0)
-      ) AS floor_area_m2,
-      approval_year
-    FROM titles
-  )
+  FROM (SELECT * REPLACE (nullif(floor_area_m2, 0) AS floor_area_m2) FROM titles)
   GROUP BY place_id
 ),
 last_finished AS (

@@ -7,7 +7,8 @@
 //!
 //! A field the sources say two things of, or give a text that is no number or date, stays empty, and the row names it in
 //! its column `disagrees` or `unread`. The names are counted here ([`SectionRows::empty`]) and written nowhere: a customer
-//! reads "not known" either way. A value all of whose fields are empty is no value: its row is dropped here, so no SQL
+//! reads "not known" either way. So are those of the columns the SQL is given empty, their values out of range
+//! ([`crate::dataset_columns`]). A value all of whose fields are empty is no value: its row is dropped here, so no SQL
 //! has to remember that either.
 
 use std::{collections::BTreeMap, path::Path};
@@ -20,9 +21,10 @@ use serde_json::{json, Value};
 
 use super::{parsed, DatasetStage, Definition};
 use crate::{
+    dataset_columns::ODD,
     duckdb_parquet_stage::{each_json_row, open_engine},
     kind_versions_parts::build_in_parts,
-    kind_versions_stage::{fill, sql_dir, KindVersionsStage},
+    kind_versions_stage::{fill, sql_dir, KindVersionsStage, RowSet},
 };
 
 /// The column of the value: the JSON text a document's file holds for the place.
@@ -191,7 +193,8 @@ pub struct SectionRows {
     /// How many rows its file has.
     pub rows: u64,
     /// How many places leave each field empty, by why: `disagrees` when the sources say two things of it, `unread` when
-    /// they say what is no number or date.
+    /// they say what is no number or date. Of `odd`, a value out of its range, it is the column of an input,
+    /// `<input>.<column>`.
     pub empty: BTreeMap<&'static str, BTreeMap<String, u64>>,
 }
 
@@ -348,6 +351,29 @@ impl DatasetStage {
         &self.section
     }
 
+    /// How many places have each column of an input empty, its value out of range: of all, or of the `targets`.
+    fn odd(&self, connection: &Connection, all: bool) -> anyhow::Result<BTreeMap<String, u64>> {
+        let of = if all {
+            ""
+        } else {
+            "SEMI JOIN targets USING (place_id)"
+        };
+        let mut found = BTreeMap::new();
+        let told = |set: &&RowSet| set.columns.iter().any(|(_, column)| *column == ODD);
+        for input in self.reads.iter().filter(told) {
+            let input = input.name;
+            let mut statement = connection.prepare(&format!(
+                "SELECT '{input}.' || field, count(DISTINCT place_id)::UBIGINT \
+                 FROM (SELECT place_id, unnest({ODD}) AS field FROM {input} {of}) GROUP BY field"
+            ))?;
+            let fields = statement
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect::<Result<BTreeMap<String, u64>, _>>()?;
+            found.extend(fields);
+        }
+        Ok(found)
+    }
+
     /// Builds the section of the places born in `sido`, as `load_region` left them, and writes its rows to the Parquet
     /// file `file`: `key` (the 동 the place was born in, the place, then its `member`), in whose order they lie, `value`
     /// and `other_source`.
@@ -378,10 +404,11 @@ impl DatasetStage {
             twice == 0,
             "{title}: 시도 {sido} has {twice} values more than places"
         );
-        let empty = EMPTY_FOR
+        let mut empty = EMPTY_FOR
             .into_iter()
             .map(|why| Ok((why, section.empty_for(connection, why)?)))
-            .collect::<anyhow::Result<_>>()?;
+            .collect::<anyhow::Result<BTreeMap<_, _>>>()?;
+        empty.insert(ODD, self.odd(connection, whole)?);
         connection.execute_batch(&format!("DELETE FROM built WHERE {NOTHING};"))?;
         section.hold(connection)?;
         for check in self.result_checks() {

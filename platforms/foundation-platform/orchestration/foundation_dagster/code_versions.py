@@ -12,10 +12,11 @@ binary whose crate graph is the whole workspace, so a digest of that graph chang
 - its ENTRY: the Rust modules its command resolves to, with their child modules and the files they include_str!. A
   lane that names a build in its BUILD setting (run-gold-versions) resolves to the build's stage in the build
   registry (kind_versions_build/kinds.rs: the KindBuild whose job is the build, its stage's module); a build the
-  registry gives a dataset folder has that folder's dataset.yaml and SQL files for its entry, and no Rust, as has a
-  lane that loads folders from Bronze (dataset_object_load.rs) and one that makes the sections of a document (contract
-  `sections`), each of them with a version of its own (specs); another command resolves to the modules its dispatch
-  arm in main.rs calls, and reaches the arm of every other command it names (a step it starts as its child);
+  registry gives a dataset folder has that folder's dataset.yaml and SQL files for its entry, with the ranges its
+  tables' folders give the columns it reads, and no Rust, as has a lane that loads folders from Bronze
+  (dataset_object_load.rs) and one that makes the sections of a document (contract `sections`), each of them with a
+  version of its own (specs); another command resolves to the modules its dispatch arm in main.rs calls, and reaches
+  the arm of every other command it names (a step it starts as its child);
 - the declared CODE_VERSION of every module its entry reaches (`pub const CODE_VERSION: &str = "<n>";`): a shared
   module that can change rows (the legal-dong code change views, place-id rules, shared SQL) declares one and its
   author raises it, as a Gold's author declares its version; the SQL and data files such a module
@@ -66,7 +67,8 @@ SECTION_ENGINE = ("crates/publisher/foundation-publisher-silver", ("dataset_stag
 # The lanes that load dataset folders from Bronze: each its command and its folders.
 OBJECT_LANES = "services/foundation-outbox-publisher/src/dataset_object_load.rs"
 SPLIT = re.compile(r"^split: (\w+)$", re.M)
-NAMED_FILES = re.compile(r"^(?:contracts|functions):\n((?:  .+\n)+)", re.M)
+# A file a dataset.yaml names by its path under the platform: the last word of its line, as build.rs finds it.
+NAMED_FILE = re.compile(r"^(?! *#).*?(\S+/\S+\.(?:sql|json))$", re.M)
 # The list of every folder: what names it (the build registry, and all that reaches it) runs none of them by that.
 DATASET_LIST = ("crates/publisher/foundation-publisher-silver", ("dataset_folders",))
 # Where the release image bakes every lane's version (the image carries no Rust sources to compute it from).
@@ -369,14 +371,33 @@ def _folders(platform: pathlib.Path, lane: dict) -> list[str]:
     return [built] if built else _object_folders(platform).get(lane.get("command"), [])
 
 
+@functools.cache
+def _ranges(platform: pathlib.Path) -> dict[str, dict[str, str]]:
+    """{table: {each column its folder gives a range: the range, by its place there (job_code_version.split)}}."""
+    found = {}
+    for path in sorted((platform / DATASETS).glob("*/*/dataset.yaml")):
+        relative = path.relative_to(platform).as_posix()
+        folder = job_code_version._said(relative, _read(platform, relative))
+        for column, said in folder.get("columns", {}).items():
+            if "range" in said:
+                found.setdefault(folder["table"], {})[column] = f"{relative}#/columns/{column}/range"
+    return found
+
+
 def _folder_files(platform: pathlib.Path, lane: dict) -> set[str]:
-    """The definition and SQL files of `lane`'s dataset folders and the contract and function files they name."""
+    """The definition and SQL files of `lane`'s dataset folders, the files they name, and the ranges of the columns they
+    are given: who reads one as written counts none."""
     files = set()
     for folder in _folders(platform, lane):
         directory = f"{DATASETS}/{folder}"
-        named = "".join(NAMED_FILES.findall(_read(platform, f"{directory}/dataset.yaml")))
-        files |= {f"{directory}/dataset.yaml", *re.findall(r": (\S+)", named),
+        text = _read(platform, f"{directory}/dataset.yaml")
+        files |= {f"{directory}/dataset.yaml", *NAMED_FILE.findall(text),
                   *(path.relative_to(platform).as_posix() for path in (platform / directory).glob("*.sql"))}
+        definition = job_code_version._said("dataset.yaml", text)
+        for part in (definition, *definition.get("steps", {}).values()):
+            for read in part.get("reads", {}).values():
+                ranges = _ranges(platform).get(read.get("table"), {})
+                files |= {ranges[column] for column in read.get("columns", ()) if column in ranges}
     return files
 
 
@@ -466,7 +487,7 @@ def rust_version(platform: pathlib.Path, lane: dict) -> str:
     digest = hashlib.sha256()
     entries = []
     for each in found["entry"]:
-        if not (platform / each).is_file():
+        if not (platform / job_code_version.split(each)[0]).is_file():
             raise FileNotFoundError(f"{each}, an entry of a lane, is not in {platform}")
         # A contract it include_str!s counts without its row-neutral fields, as a lane's platform_files do.
         entries.append(hashlib.sha256(layout_free(_code(platform, each)).encode()).hexdigest() if each.endswith(".rs")

@@ -118,6 +118,8 @@ class TheReconcilersStep(unittest.TestCase):
         said = {
             "folder.yaml": "reads:\n  prices: {table: silver.synthetic_prices, columns: [key, mark]}\n",
             "step.yaml": "steps:\n  one: {reads: {prices: {table: silver.synthetic_prices, columns: [mark]}}}\n",
+            "written.yaml": "reads:\n  prices: {table: silver.synthetic_prices, columns: [key], as_written: [mark]}\n",
+            "table.yaml": "table: silver.synthetic_prices\ncolumns:\n  mark: {range: [0, null]}\n",
             "query.sql": "SELECT mark\nFROM silver.synthetic_prices\n",
             "lane.json": '{"gold_table": "silver.synthetic_prices", "columns": ["mark"]}',
             "row.rs": 'fn of(row: &Row) -> Text {\n    text(row, "mark").context("a silver.synthetic_prices row")\n}\n',
@@ -128,6 +130,8 @@ class TheReconcilersStep(unittest.TestCase):
             "folder.yaml": "reads:\n  prices: {table: silver.synthetic_prices, columns: [key]}\n"
                            "  others: {table: silver.others, columns: [mark]}\n"
                            "  files: {bronze: synthetic__answers, columns: [mark]}\n",
+            "table.yaml": "table: silver.synthetic_prices\ncolumns:\n  key: {range: [0, null]}\n"
+                          "reads:\n  others: {table: silver.others, columns: [mark]}\n",
             "query.sql": "-- the mark of silver.synthetic_prices\nSELECT mark FROM silver.others\n",
             "lane.json": '{"mark": 1, "gold_table": "silver.synthetic_prices", "purpose": "a mark of it"}',
             "comment.rs": 'fn of(row: &Row) -> Text {\n    // its "mark"\n    row.mark(\'"\', "silver.synthetic_prices")\n}\n',

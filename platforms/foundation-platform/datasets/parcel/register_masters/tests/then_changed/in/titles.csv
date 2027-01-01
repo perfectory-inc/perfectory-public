@@ -1,0 +1,5 @@
+mgm_bldrgst_pk,pnu,main_or_annex_kind,floor_area_m2,row_state
+t2,9999910100100050000,main,800.25,active
+t3,9999910100100050000,annex,100,active
+t4,9999910100100060000,main,800,active
+t5,9999910100100060000,annex,100,active
