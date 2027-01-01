@@ -53,10 +53,6 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
-      - name: "unit_designation"
-        physicalType: "string"
-        logicalType: "string"
-        required: false
       - name: "floor_kind"
         physicalType: "string"
         logicalType: "string"
@@ -178,7 +174,6 @@ schema:
             - "register_parcel_key"
             - "dong_name_raw"
             - "unit_name_raw"
-            - "unit_designation"
             - "floor_kind"
             - "floor_index"
             - "floor_number"

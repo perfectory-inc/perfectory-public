@@ -107,10 +107,6 @@ pub struct BuildingRegisterUnitSilverRow {
     pub building_link_reason: Option<String>,
     /// Raw 주부속구분명 of the linked building (`주건축물` / `부속건축물`).
     pub building_main_or_annex: Option<String>,
-    /// `accepted`, as is its reason: the table requires both until the next deployment drops them.
-    pub normalization_status: &'static str,
-    /// As `normalization_status`.
-    pub normalization_reason: &'static str,
     /// Always null: the staff override that filled it is gone, the table's column is not.
     pub normalization_application_id: Option<String>,
     /// Stable row-level source lineage id.
@@ -304,8 +300,6 @@ fn build_silver_row(
         building_link_input_sha256: None,
         building_link_reason: Some("source_parent_key_required".to_owned()),
         building_main_or_annex: None,
-        normalization_status: "accepted",
-        normalization_reason: "accepted",
         normalization_application_id: None,
         source_record_id: record.source_record_id.clone(),
         source_snapshot_id: input.source_snapshot_id.to_owned(),
@@ -471,18 +465,8 @@ mod tests {
             .columns
             .iter()
             .map(|column| column.name)
-            // the removal column is the release compare's, never a source row's; the others
-            // nothing writes any more, and the table drops them in the next deployment
-            .filter(|name| {
-                ![
-                    "row_state",
-                    "dong_join_name",
-                    "unit_label_ko",
-                    "unit_designation",
-                    "unit_designation_normalized",
-                ]
-                .contains(name)
-            })
+            // the removal column is the release compare's, never a source row's
+            .filter(|name| *name != "row_state")
             .collect::<std::collections::BTreeSet<_>>();
         assert_eq!(
             record

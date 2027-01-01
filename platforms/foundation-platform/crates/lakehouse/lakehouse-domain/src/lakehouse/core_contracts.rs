@@ -271,11 +271,7 @@ pub const SILVER_BUILDING_REGISTER_FLOORS: LakehouseTableContract = LakehouseTab
     partition_spec: &["bucket(16, mgm_bldrgst_pk)"],
     sort_order: &["pnu", "mgm_bldrgst_pk", "floor_index", "floor_row_id"],
     write_distribution: LakehouseWriteDistribution::Hash,
-    quality_gates: &[
-        "floor_row_id_not_null",
-        "normalization_status_in_allowed_values",
-        "proposal_required_rows_preserved",
-    ],
+    quality_gates: &["floor_row_id_not_null"],
     // 2026-09-01 실측: 표가 아직 없어 실물로 확인하지 못했다. 형제 두 표와 같은 생산자를 쓴다.
     load: LakehouseLoadUnit::Run {
         column: "source_snapshot_id",
@@ -372,8 +368,6 @@ pub const SILVER_BUILDING_REGISTER_UNITS: LakehouseTableContract = LakehouseTabl
         "building_link_evidence_valid",
         "unit_row_id_not_null",
         "register_parcel_key_not_null",
-        "normalization_status_in_allowed_values",
-        "proposal_required_rows_preserved",
         "building_link_method_in_allowed_values",
         ORDINARY_LAND_PNU_NULL_SHARE_GATE,
     ],

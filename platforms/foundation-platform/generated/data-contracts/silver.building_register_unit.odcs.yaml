@@ -37,10 +37,6 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: true
-      - name: "dong_join_name"
-        physicalType: "string"
-        logicalType: "string"
-        required: false
       - name: "dong_name_raw"
         physicalType: "string"
         logicalType: "string"
@@ -52,18 +48,6 @@ schema:
       - name: "unit_number"
         physicalType: "int"
         logicalType: "integer"
-        required: false
-      - name: "unit_label_ko"
-        physicalType: "string"
-        logicalType: "string"
-        required: false
-      - name: "unit_designation"
-        physicalType: "string"
-        logicalType: "string"
-        required: false
-      - name: "unit_designation_normalized"
-        physicalType: "string"
-        logicalType: "string"
         required: false
       - name: "floor_kind"
         physicalType: "string"
@@ -101,14 +85,6 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
-      - name: "normalization_status"
-        physicalType: "string"
-        logicalType: "string"
-        required: true
-      - name: "normalization_reason"
-        physicalType: "string"
-        logicalType: "string"
-        required: true
       - name: "normalization_application_id"
         physicalType: "string"
         logicalType: "string"
@@ -149,10 +125,6 @@ schema:
       - type: "text"
         description: "register_parcel_key_not_null"
       - type: "text"
-        description: "normalization_status_in_allowed_values"
-      - type: "text"
-        description: "proposal_required_rows_preserved"
-      - type: "text"
         description: "building_link_method_in_allowed_values"
       - type: "text"
         description: "ordinary_land_pnu_null_share <= 0.0005 and increase <= 0.001"
@@ -164,13 +136,9 @@ schema:
             - "mgm_bldrgst_pk"
             - "pnu"
             - "register_parcel_key"
-            - "dong_join_name"
             - "dong_name_raw"
             - "unit_name_raw"
             - "unit_number"
-            - "unit_label_ko"
-            - "unit_designation"
-            - "unit_designation_normalized"
             - "floor_kind"
             - "floor_index"
             - "floor_number"
@@ -180,8 +148,6 @@ schema:
             - "building_link_input_sha256"
             - "building_link_reason"
             - "building_main_or_annex"
-            - "normalization_status"
-            - "normalization_reason"
             - "normalization_application_id"
             - "source_record_id"
             - "source_snapshot_id"

@@ -94,9 +94,8 @@ fn a_floor_is_what_its_code_and_number_say() -> TestResult {
             .columns
             .iter()
             .map(|column| column.name)
-            // the removal column is the release compare's, never a source row's; nothing writes
-            // the display name any more, and the table drops it in the next deployment
-            .filter(|name| !matches!(*name, "row_state" | "floor_display_ko"))
+            // the removal column is the release compare's, never a source row's
+            .filter(|name| *name != "row_state")
             .collect::<BTreeSet<_>>()
     );
     Ok(())
