@@ -855,6 +855,7 @@
           "forms": {
             "display": "media/display/sha256/{sha256}.{extension}",
             "received": "media/received/sha256/{sha256}.{extension}",
+            "words": "media/received/words/{sha256}/{tools}/{words_sha256}.json",
             "document": "media/document/sha256/{sha256}.pdf",
             "rendition": "media/rendition/ladder={ladder}/{sha256}/{width}.{format}",
             "listing_photo": "media/listing-photo/sha256/{sha256}.{extension}",
@@ -862,7 +863,7 @@
             "listing_photo_public": "media/listing-photo/public/{sha256}.{extension}",
             "listing_photo_pass_key": "media/listing-photo/pass-key"
           },
-          "reason": "one content-addressed store for every source; served by the parcel edge except received/ and listing-photo/. listing-photo/ is the customers' own listing photos (coordinator 2026-12-20, item 12), private: a customer's upload is put at listing_photo_upload (a presigned PUT that signs its sha256), the platform listing service at its confirm copies it to listing_photo, the key of its bytes, and deletes nothing; the bucket's lifecycle rule expires listing_photo_upload after a day, and only the erasure run deletes a listing_photo. listing_photo_public is an empty marker beside a listing_photo that a published listing names: the listing service puts it at a publish and deletes it when no shown version names the photo any more (and the erasure run with the photos it deletes), and the parcel edge serves display sizes of a listing_photo, never the file itself, and only while its marker is there or to a short pass the listing service signs with listing_photo_pass_key, one private object it makes where there is none (r2-connections parcel_media.marked). The customer photo copy (aws-platform.contract.json customer_photos) keeps listing_photo on S3."
+          "reason": "one content-addressed store for every source; served by the parcel edge except received/ and listing-photo/. words is what was read of a received file (its text among it) with one version of the reading tools, beside the file and as closed as it: a reading adds an object and changes none (foundation-shared-kernel kept_of tells every place of a file). listing-photo/ is the customers' own listing photos (coordinator 2026-12-20, item 12), private: a customer's upload is put at listing_photo_upload (a presigned PUT that signs its sha256), the platform listing service at its confirm copies it to listing_photo, the key of its bytes, and deletes nothing; the bucket's lifecycle rule expires listing_photo_upload after a day, and only the erasure run deletes a listing_photo. listing_photo_public is an empty marker beside a listing_photo that a published listing names: the listing service puts it at a publish and deletes it when no shown version names the photo any more (and the erasure run with the photos it deletes), and the parcel edge serves display sizes of a listing_photo, never the file itself, and only while its marker is there or to a short pass the listing service signs with listing_photo_pass_key, one private object it makes where there is none (r2-connections parcel_media.marked). The customer photo copy (aws-platform.contract.json customer_photos) keeps listing_photo on S3."
         },
         "serving": {
           "bucket": "foundation-platform-lakehouse-prod",

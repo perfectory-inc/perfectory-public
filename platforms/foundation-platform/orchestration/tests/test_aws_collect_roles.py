@@ -29,6 +29,9 @@ MEDIA_FORMS = json.loads((PLATFORM / "config" / "naming.contract.json").read_tex
 # A customer's listing photos are the listing service's, never a collector's.
 MEDIA = tuple(sorted(form.split("sha256/")[0] for name, form in MEDIA_FORMS.items()
                      if "/sha256/" in form and name != "listing_photo"))
+# What was read of a received file, added by the two lanes that run the document reader and by no other.
+WORDS = MEDIA_FORMS["words"].split("{sha256}")[0]
+READERS = ("complex_document_facts", "media_paper_check")
 LISTING_PHOTOS = MEDIA_FORMS["listing_photo"].split("{sha256}")[0]
 
 
@@ -268,15 +271,15 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
                 self.assertEqual(set(lane["write_prefixes"]), owned | {"bronze/source=perfectory__public_closing/"})
             for prefix in lane["write_prefixes"]:
                 self.assertTrue(BRONZE.match(prefix) or prefix in MEDIA or prefix in accepts
-                                or prefix in owned, f"{name}: {prefix}")
+                                or prefix in owned or (prefix == WORDS and name in READERS), f"{name}: {prefix}")
             self.assertNotIn("read_tables", lane, f"{name}: a lane's tables are its catalog grants")
             # Every reader of the parcel source contract lays the accepted editions over it (W121).
             for prefix in lane.get("read_prefixes", []):
                 # The customer photo copy reads the confirmed listing photos.
                 self.assertTrue(BRONZE.match(prefix) or prefix == parcel["prefix"] or prefix in owned
                                 # The notices' reader and the check of the sales' papers open the stored files.
-                                or (prefix == MEDIA_FORMS["received"].split("{sha256}")[0]
-                                    and name in ("complex_document_facts", "media_paper_check"))
+                                or (prefix in (MEDIA_FORMS["received"].split("{sha256}")[0], WORDS)
+                                    and name in READERS)
                                 or (prefix == MEDIA_FORMS["display"].split("{sha256}")[0] and name == "media_paper_check")
                                 or (prefix == LISTING_PHOTOS
                                     and name == aws_stack.contract()["customer_photos"]["lane"]),
@@ -295,7 +298,7 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
         for name, lane in lanes().items():
             for prefix in lane["write_prefixes"]:
                 # A photo is keyed by its content: two that store one store the same bytes.
-                if prefix in (*MEDIA, LISTING_PHOTOS, EDITION, LAND_DOCUMENTS):
+                if prefix in (*MEDIA, WORDS, LISTING_PHOTOS, EDITION, LAND_DOCUMENTS):
                     continue
                 self.assertNotIn(prefix, seen, f"{name} and {seen.get(prefix)}")
                 seen[prefix] = name

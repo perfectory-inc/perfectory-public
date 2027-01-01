@@ -4,7 +4,8 @@
 //! shared by every parcel source (court auction and public
 //! auction). This module is the pure part — magic-byte format detection and the key scheme under the
 //! one media store `media/`: `<prefix>/display/sha256/<hash>.<ext>` for what the edge serves,
-//! `<prefix>/received/sha256/…` for a received file no screen reads, `<prefix>/document/sha256/…` for
+//! `<prefix>/received/sha256/…` for a received file no screen reads, `<prefix>/received/words/…` for what was read of
+//! one, `<prefix>/document/sha256/…` for
 //! a court document, `<prefix>/rendition/ladder=<n>/…` for a display ladder — with no I/O. The
 //! capture side differs per source (base64 decode for court auction, file-URL download for public
 //! auction). The write is a content-addressed write-once object (`put_object` CreateOnly + sha256
@@ -345,9 +346,64 @@ pub fn source_key(
     ))
 }
 
+/// Everywhere a received file and what was read of it may be kept. Whoever takes a file away on purpose takes these
+/// away, and whoever keeps something new of one names its place here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeptOf {
+    /// The file as it was received ([`source_key`]).
+    pub received: ObjectKey,
+    /// Among what the screens read ([`content_addressed_key`]), where a file received before the two were kept apart
+    /// may stand alone.
+    pub display: ObjectKey,
+    /// What every object holding what was read of it starts with: its text is in them ([`words_key`]).
+    pub words: String,
+}
+
+/// Everywhere the file `hash` names, and what was read of it, may be kept.
+///
+/// # Errors
+/// Returns [`ObjectKeyError`] when a composed key is not a valid object key.
+pub fn kept_of(
+    prefix: &ObjectKeyPrefix,
+    hash: &Sha256Hex,
+    format: MediaFormat,
+) -> Result<KeptOf, ObjectKeyError> {
+    Ok(KeptOf {
+        received: source_key(prefix, hash, format)?,
+        display: content_addressed_key(prefix, hash, format)?,
+        words: words_prefix(prefix, hash),
+    })
+}
+
+fn words_prefix(prefix: &ObjectKeyPrefix, hash: &Sha256Hex) -> String {
+    let prefix = prefix.as_str().trim_end_matches('/');
+    format!("{prefix}/received/words/{}/", hash.as_str())
+}
+
+/// The key of what was read of the file `hash` names with the version `tools` of the reading tools:
+/// `<prefix>/received/words/<hash>/<tools>/<said>.json`, `said` the hash of what it holds.
+///
+/// Beside the files as received, for it says what they do: the edge serves neither. A later reading adds an object and
+/// changes none.
+///
+/// # Errors
+/// Returns [`ObjectKeyError`] when the composed key is not a valid object key.
+pub fn words_key(
+    prefix: &ObjectKeyPrefix,
+    hash: &Sha256Hex,
+    tools: &str,
+    said: &Sha256Hex,
+) -> Result<ObjectKey, ObjectKeyError> {
+    ObjectKey::parse(&format!(
+        "{}{tools}/{}.json",
+        words_prefix(prefix, hash),
+        said.as_str()
+    ))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{contains, content_addressed_key, MediaFormat, Sha256Hex};
+    use super::{contains, content_addressed_key, kept_of, words_key, MediaFormat, Sha256Hex};
     use crate::object_key::ObjectKeyPrefix;
 
     #[test]
@@ -393,6 +449,45 @@ mod tests {
             MediaFormat::sniff(b"BMW is a word, not a bitmap header"),
             None
         );
+    }
+
+    #[test]
+    fn everywhere_a_received_file_is_kept_is_told() -> Result<(), Box<dyn std::error::Error>> {
+        let (hash, said) = (Sha256Hex::of(b"paper"), Sha256Hex::of(b"what it says"));
+        let prefix = ObjectKeyPrefix::parse("media")?;
+        let kept = kept_of(&prefix, &hash, MediaFormat::Pdf)?;
+        let told = [kept.received.as_str(), kept.display.as_str(), &kept.words];
+        assert!(words_key(&prefix, &hash, "words.v9", &said)?
+            .as_str()
+            .starts_with(told[2]));
+        // The naming registry's forms of a file received, and of what is made of it under the same name.
+        let naming: serde_json::Value =
+            serde_json::from_str(include_str!("../../../jobs/platform.definition.json"))?;
+        let forms = naming["artifacts"]
+            ["platforms/foundation-platform/config/naming.contract.json"]["areas"]["media"]
+            ["forms"]
+            .as_object()
+            .ok_or("the registry names no form of media")?;
+        let received: Vec<String> = forms
+            .iter()
+            .filter(|(form, _)| ["display", "received", "words"].contains(&form.as_str()))
+            .filter_map(|(_, form)| form.as_str())
+            .map(|form| {
+                form.replace("{sha256}", hash.as_str())
+                    .replace("{extension}", "pdf")
+            })
+            .collect();
+        assert_eq!(received.len(), told.len());
+        let under_received = forms
+            .values()
+            .filter_map(serde_json::Value::as_str)
+            .filter(|form| form.starts_with("media/received/"))
+            .count();
+        assert_eq!(under_received, 2, "a new place of what was received");
+        for key in received {
+            assert!(told.iter().any(|told| key.starts_with(told)), "{key}");
+        }
+        Ok(())
     }
 
     #[test]

@@ -16,7 +16,6 @@ from __future__ import annotations
 import contextlib
 import os
 import subprocess
-from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 DRAWN_DPI = 200
@@ -33,20 +32,15 @@ def pages_needing_ocr(texts: list[str], below: int) -> list[int]:
     return [number for number, text in enumerate(texts, start=1) if visible_chars(text) < below]
 
 
-def pdf_page_texts(path: Path, only: set[int] | None = None) -> list[str]:
-    """Each page's text in lines as they are seen; of the pages numbered in `only`, others empty."""
-    import pdfplumber  # the image's pinned dependency; unit tests never reach here
-
-    with pdfplumber.open(path) as pdf:
-        texts = []
-        for number, page in enumerate(pdf.pages, start=1):
-            texts.append((page.extract_text() or "") if only is None or number in only else "")
-            page.flush_cache()  # keeps one page's objects in memory, not the document's
-        return texts
+def page_lines(page) -> str:
+    """A pdfplumber page's text in lines as they are seen."""
+    lines = page.extract_text() or ""
+    page.flush_cache()  # keeps one page's objects in memory, not the document's
+    return lines
 
 
 def pdf_page_words(path: Path) -> list[str]:
-    """Each page's words in the order the file holds them, some seventy times sooner than `pdf_page_texts`:
+    """Each page's words in the order the file holds them, some seventy times sooner than `page_lines`:
     enough to say what a page speaks of, not to read its lines."""
     import pypdfium2  # pdfplumber's own dependency
 
@@ -77,17 +71,6 @@ def read_image(image: Path, languages: str, layout: int, *output: str) -> str:
         env={**os.environ, "OMP_THREAD_LIMIT": "1"},
     )
     return done.stdout.decode("utf-8", "replace")
-
-
-def drawn(pdf: Path, pages: Iterable[int], to: Path) -> Iterator[Path]:
-    """Each of `pages` drawn into `to` by PDFium, which is what a browser shows of it."""
-    import pypdfium2  # pdfplumber's own dependency; unit tests never reach here
-
-    with pypdfium2.PdfDocument(pdf) as document:
-        for number in pages:
-            with contextlib.closing(document[number - 1]) as page:
-                draw_page(page).save(to)
-            yield to
 
 
 def read_scan(image: Path) -> str:

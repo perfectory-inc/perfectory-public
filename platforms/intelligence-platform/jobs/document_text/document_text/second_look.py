@@ -1,5 +1,5 @@
 """Whether a page tells how someone lives, as a second reader sees it beside the rules: a small model that marks the names in
-Korean text (korean-pii-e5-base, MIT).
+Korean text (`model.py`).
 
 A name alone may be shown: the office that holds the sale or makes the complex publishes it. What closes a page is a name on
 it together with what the person pays for the place, their home or their family. A page it closes no one looks at again.
@@ -7,18 +7,11 @@ it together with what the person pays for the place, their home or their family.
 
 from __future__ import annotations
 
-import functools
 import re
-from collections.abc import Callable, Iterable
-from pathlib import Path
+from collections.abc import Callable
 
 from .person import ALMOST_A_NAME, in_a_register, is_a_company, is_a_place, lists_homes_of_the_half_named, lives_at, lives_beside_land, may_have_an_address, may_be_called
 
-# The image's own copy (`Dockerfile`): the model, in whole numbers, and its table of words.
-MODEL = Path("/opt/intelligence/models/korean-pii-e5")
-# The model reads this many pieces of a word at once, and each stretch again with the end of the one before.
-STRETCH, AGAIN = 256, 48
-PAD = 1
 # How sure it has to be of a word that a Korean name may be, and of any other: a foreigner's, or no name at all.
 SURE, SURE_OF_ANY = 0.5, 0.95
 # An appraiser signs what they wrote.
@@ -53,7 +46,11 @@ _OF_ANOTHER = re.compile(r"(?<!문)의[ \t]+(?:자|처|모|부)[ \t]+[가-힣]{2
 _LIVES = re.compile("전입(?!니|시)|(?<!주)거주(?!환경|된|여건|지역|부속|용|성|편의|밀도|인구|자의직업|수준|택|무)")
 
 
-def tells_of_a_life(text: str, is_told_everyone: bool = False) -> bool:
+# What the model takes for names in a text, and how sure it is of each.
+People = Callable[[str], list[tuple[str, float]]]
+
+
+def tells_of_a_life(text: str, people_in: People, is_told_everyone: bool = False) -> bool:
     """Whether a page names a person and what they pay for the place, their home or their family."""
     # What stands beside a tenant's name in a sale's papers is the sold place's own address.
     if in_a_register(text) or _is_let_to_one_unknown(text) or is_told_everyone and lists_homes_of_the_half_named(text):
@@ -68,7 +65,7 @@ def tells_of_a_life(text: str, is_told_everyone: bool = False) -> bool:
         return False
     people = {
         name
-        for name in names(text)
+        for name in names(text, people_in)
         if not _NO_PERSON.search(name) and not (is_told_everyone and (_heads_a_company(name, text) or _is_in_charge(name, text)))
     }
     return bool(people) and (is_of_a_life or any(name in line for name in people for line in pays) or lives_at(people, text) or is_told_everyone and lives_beside_land(people, text))
@@ -115,10 +112,10 @@ def _heads_a_company(name: str, text: str) -> bool:
     return bool(said) and all(said)
 
 
-def names(text: str) -> set[str]:
+def names(text: str, people_in: People) -> set[str]:
     if not text.strip():
         return set()
-    return {re.sub(r"\s+", "", word) for word, sure in _reader()(text) if sure >= (SURE if may_be_called(word) else SURE_OF_ANY) and is_a_person(word, text)}
+    return {re.sub(r"\s+", "", word) for word, sure in people_in(text) if sure >= (SURE if may_be_called(word) else SURE_OF_ANY) and is_a_person(word, text)}
 
 
 def is_a_person(word: str, text: str) -> bool:
@@ -130,51 +127,3 @@ def is_a_person(word: str, text: str) -> bool:
     # On another line it is theirs only where a form has the office alone over the name alone.
     form = rf"^{_OFFICE}[:()]*\n+{signer}(?:\(?인\)?)?$"
     return name not in lines or name in re.sub(rf"{form}|{_OFFICE}[:()]*{signer}|{signer}(?:씨|님)?{_OFFICE}", " ", lines, flags=re.MULTILINE)
-
-
-def words(text: str, pieces: Iterable[tuple[tuple[int, int], float]], least: float = 0.02) -> list[tuple[str, float]]:
-    """The stretches of `text` whose pieces may each be part of a name, with how sure the surest of them is."""
-    found: list[tuple[int, int, float]] = []
-    is_going_on = False
-    for (start, end), sure in pieces:
-        may_be = sure >= least and start < end
-        # The name on the next line of a table is another's.
-        if may_be and is_going_on and "\n" not in text[found[-1][1] - 1 : start + 1]:
-            first, _, surest = found[-1]
-            found[-1] = (first, end, max(surest, sure))
-        elif may_be:
-            found.append((start, end, sure))
-        is_going_on = may_be
-    return [(word, sure) for start, end, sure in found if (word := text[start:end].strip())]
-
-
-@functools.cache
-def _reader() -> Callable[[str], list[tuple[str, float]]]:
-    import json
-    import os
-
-    os.environ["ORT_DISABLE_TELEMETRY"] = "1"  # it reads this as it is loaded, and otherwise sends its maker what it runs
-    import numpy  # the image's; unit tests never reach here
-    import onnxruntime
-    from tokenizers import Tokenizer
-
-    options = onnxruntime.SessionOptions()
-    options.intra_op_num_threads = 1  # a file is read by a process of its own, one for each core
-    model = onnxruntime.InferenceSession(MODEL / "model.onnx", options, providers=["CPUExecutionProvider"])
-    of_a_person = [int(at) for at, label in json.loads((MODEL / "config.json").read_text(encoding="utf-8"))["id2label"].items() if label.endswith("private_person")]
-    tokenizer = Tokenizer.from_file(str(MODEL / "tokenizer.json"))
-    tokenizer.enable_truncation(STRETCH, stride=AGAIN)
-    tokenizer.enable_padding(pad_id=PAD, pad_token="<pad>")
-
-    def read(text: str) -> list[tuple[str, float]]:
-        first = tokenizer.encode(text)
-        found: list[tuple[str, float]] = []
-        for stretch in (first, *first.overflowing):
-            asked = {"input_ids": numpy.array([stretch.ids]), "attention_mask": numpy.array([stretch.attention_mask])}
-            (logits,) = model.run(None, asked)[0]
-            shares = numpy.exp(logits - logits.max(-1, keepdims=True))
-            sures = shares[:, of_a_person].sum(-1) / shares.sum(-1)
-            found += words(text, zip(stretch.offsets, sures.tolist(), strict=True))
-        return found
-
-    return read

@@ -1705,7 +1705,7 @@
         }
       },
       "complex_document_facts": {
-        "$comment": "The 용지별 면적 of each industrial complex as its newest notices print it, and the pages of it and of the 유치업종 cut out of the same documents into the media store (complex_document_facts_lane.rs): it reads the notices' attachments of the complexes whose newest notice, register area or reading rules moved, and appends a row a complex to gold.industrial_complex_document_fact, a batch at a time. Its run is a task of its own, because no lane image may carry the reader (Python's PDF reader and LibreOffice with the HWP filter, Dockerfile.aws-documents).",
+        "$comment": "The 용지별 면적 of each industrial complex as its newest notices print it, and the pages of it and of the 유치업종 cut out of the same documents into the media store (complex_document_facts_lane.rs): it reads the notices' attachments of the complexes whose newest notice, register area or reading rules moved, and appends a row a complex to gold.industrial_complex_document_fact, a batch at a time. What was read of a file is kept under media/received/words/ (document_words.rs), so changed rules read none again. Its run is a task of its own, because no lane image may carry the reader (Python's PDF reader and LibreOffice with the HWP filter, Dockerfile.aws-documents).",
         "role": "complex-document-facts",
         "command": "run-complex-document-facts",
         "size": "small",
@@ -1720,8 +1720,8 @@
           "MAX_COMPLEXES": "360"
         },
         "work_dirs": ["WORK_ROOT"],
-        "write_prefixes": ["media/document/"],
-        "read_prefixes": ["media/received/sha256/"],
+        "write_prefixes": ["media/document/", "media/received/words/"],
+        "read_prefixes": ["media/received/sha256/", "media/received/words/"],
         "task": {
           "family": "perfectory-platform-complex-document-facts",
           "container": "documents",
@@ -1735,7 +1735,7 @@
         }
       },
       "media_paper_check": {
-        "$comment": "Which papers of the sales still open may be shown (media_paper_check_lane.rs): the appraisals and the attachments of Onbid's open rounds and the appraisal reports of the court auctions still to be held, each read once to its end by the same reader's image, and a row a paper appended to silver.media_paper_check. A paper it lets through is cut out as a file of its own under media/document/, where the edge serves from. The two sale bakes read the table.",
+        "$comment": "Which papers of the sales still open may be shown (media_paper_check_lane.rs): the appraisals and the attachments of Onbid's open rounds and the appraisal reports of the court auctions still to be held, each read once to its end by the same reader's image, and a row a paper appended to silver.media_paper_check. A paper it lets through is cut out as a file of its own under media/document/, where the edge serves from. What was read of a paper is kept under media/received/words/ (document_words.rs), so changed rules read none again. The two sale bakes read the table.",
         "role": "media-paper-check",
         "command": "check-media-papers",
         "size": "small",
@@ -1750,8 +1750,8 @@
           "MAX_PAPERS": "450"
         },
         "work_dirs": ["WORK_ROOT"],
-        "write_prefixes": ["media/document/"],
-        "read_prefixes": ["media/display/sha256/", "media/received/sha256/"],
+        "write_prefixes": ["media/document/", "media/received/words/"],
+        "read_prefixes": ["media/display/sha256/", "media/received/sha256/", "media/received/words/"],
         "task": {
           "family": "perfectory-platform-media-paper-check",
           "container": "documents",

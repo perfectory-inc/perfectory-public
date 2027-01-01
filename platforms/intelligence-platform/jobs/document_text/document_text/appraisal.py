@@ -10,19 +10,17 @@ picture, is left out, and so is one whose text says letters that are not to be s
 
 from __future__ import annotations
 
-import contextlib
-import ctypes
 import re
-import tempfile
-import unicodedata
 from collections import Counter
-from collections.abc import Iterator
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 from . import personal
-from .extract import draw_page, read_image
+from .drawn import is_a_letter_read
 from .page_kind import NOTICE, TITLES, is_a_drawing, is_photographs, kinds, solid
 from .person import at_home, beside_a_name, named
+
+if TYPE_CHECKING:
+    from .reading import Reading
 
 # Who lives or holds a place, in letters read off a picture: whether they are named there is not known. What a
 # neighbourhood is like to live in, and what is taken by a thing, is said in the same words.
@@ -64,12 +62,6 @@ PAPERS = re.compile(r"게시|우편|공고|경고|안내문|독촉|고지서|통
 ADDRESS = re.compile(r"소재지|[시군구]\s*\S+[읍면동리가로길]\s*\S*\d")
 # How sure Tesseract is of a word it read, of 100.
 SURE = 60
-# The greys of a letter and what it stands on are further apart than this, of 255.
-SEEN = 40
-# What is darker than this, of 255, is ink.
-INK = 110
-# A drawing's own picture is wider than this share of the page, each of its strips too; what is drawn beside it is not.
-WIDE = 0.3
 
 
 def tells_of_a_person(text: str, is_told_everyone: bool = False, of_the_paper: frozenset[str] = frozenset()) -> bool:
@@ -105,103 +97,6 @@ def numbers_of_the_paper(texts: list[str]) -> frozenset[str]:
         pages.update({personal.digits(piece) for piece in pieces})
         a_persons |= {personal.digits(piece) for piece in pieces if MOBILE.search(piece) or personal.NEVER.search(piece)}
     return frozenset(number for number, count in pages.items() if count > 1) - a_persons
-
-
-def pictures_on(page) -> list[tuple[float, float, float, float]]:
-    """Where on the page its pictures are."""
-    import pypdfium2.raw as pdfium  # pdfplumber's own dependency; unit tests never reach here
-
-    width, height = page.get_size()
-    boxes = []
-    for picture in page.get_objects(filter=(pdfium.FPDF_PAGEOBJ_IMAGE,)):
-        left, bottom, right, top = picture.get_bounds()
-        box = (max(left, 0.0), max(bottom, 0.0), min(right, width), min(top, height))
-        if box[0] < box[2] and box[1] < box[3]:
-            boxes.append(box)
-    return boxes
-
-
-def picture_share(page) -> float:
-    """The share of the page its pictures cover."""
-    width, height = page.get_size()
-    return sum(
-        (right - left) * (top - bottom)
-        for left, bottom, right, top in pictures_on(page)
-    ) / (width * height)
-
-
-def is_a_letter_read(letter: str) -> bool:
-    """Whether the text says the letter that is drawn: a font without its table of letters comes out as other scripts, and
-    one with a wrong table as syllables Korean is not written with (it is with the 2,350 that EUC-KR has in two bytes)."""
-    if re.match("[가-힣]", letter):
-        return len(letter.encode("euc_kr")) == 2
-    return (
-        letter.isascii()
-        or unicodedata.category(letter)[0] in "PSNZ"
-        or re.match(r"[ㄱ-ㆎ一-鿿豈-\ufaffＡ-ｚ]", letter) is not None
-    )
-
-
-def unsaid(page, is_a_drawn_page: bool, to: Path) -> tuple[str, bool]:
-    """What Tesseract reads on the page once the letters its text says, and a drawing's picture, are painted over into `to`,
-    and whether its text says a word that is not to be seen: a name under a black box can still be copied."""
-    import pypdfium2.raw as pdfium  # pdfplumber's own dependency; unit tests never reach here
-    from PIL import ImageDraw
-
-    image = draw_page(page)
-    as_drawn = image.copy()
-    paint = ImageDraw.Draw(image)
-
-    def corners(box: tuple[float, float, float, float]) -> tuple[int, int, int, int]:
-        """Where a box of the page is on the image, with a pixel around it."""
-        ends = []
-        for x, y in (box[:2], box[2:]):
-            across, down = ctypes.c_int(), ctypes.c_int()
-            pdfium.FPDF_PageToDevice(page, 0, 0, *image.size, 0, x, y, across, down)
-            ends.append((across.value, down.value))
-        (left, bottom), (right, top) = ends
-        return (
-            min(left, right) - 1,
-            min(top, bottom) - 1,
-            max(left, right) + 1,
-            max(top, bottom) + 1,
-        )
-
-    # H for a letter not to be seen, one mark for each letter of the text.
-    seen = []
-    with contextlib.closing(page.get_textpage()) as text:
-        for at in range(text.count_chars()):
-            letter = chr(pdfium.FPDFText_GetUnicode(text, at))
-            if is_a_letter_read(letter) and letter != "\0":
-                box = corners(text.get_charbox(at, loose=True))
-                if re.match("[가-힣]", letter):
-                    low, high = as_drawn.crop(box).getextrema()
-                    seen.append("H" if high - low < SEEN else "s")
-                elif not letter.isspace():
-                    seen.append("s")
-                paint.rectangle(box, fill=255)
-    if is_a_drawn_page:
-        for box in pictures_on(page):
-            if box[2] - box[0] > page.get_width() * WIDE:
-                paint.rectangle(corners(box), fill=255)
-    image.save(to)
-    return read_image(to, "kor", 11), "HH" in "".join(seen)
-
-
-def turned(image: Path) -> Iterator[list[str]]:
-    """The words Tesseract is sure of on a drawn page, as it stands and on either side: a paper may be photographed lying."""
-    from PIL import Image
-
-    with Image.open(image) as page:
-        for turn in (0, 90, 270):
-            page.rotate(turn, expand=True).save(image)
-            yield [
-                cells[11]
-                for cells in (line.split("\t") for line in read_image(image, "kor", 11, "tsv").splitlines()[1:])
-                if len(cells) > 11
-                and float(cells[10]) >= SURE
-                and len(re.findall("[가-힣]", cells[11])) >= 2
-            ]
 
 
 def says_more(drawn: str) -> bool:
@@ -261,45 +156,28 @@ def pages_to_show(texts: list[str], pictures: list[float]) -> list[int]:
     ]
 
 
-def words_of_a_drawing(page, to: Path) -> str:
-    """What Tesseract reads on a drawing as it stands, and once what is fainter than ink is gone: the squares a plan is
-    drawn on run through the letters of the table under it."""
-    image = draw_page(page)
-    image.save(to)
-    as_it_stands = read_image(to, "kor", 11)
-    image.point(lambda grey: 0 if grey < INK else 255).save(to)
-    return as_it_stands + "\n" + read_image(to, "kor", 11)
+def surely_read(words: list[tuple[str, float]]) -> list[str]:
+    return [word for word, sure in words if sure >= SURE and len(re.findall("[가-힣]", word)) >= 2]
 
 
-def shown_pages(pdf: Path, texts: list[str]) -> list[int]:
-    """The numbers of the pages that may be shown of a paper whose pages say `texts`."""
-    import pypdfium2  # pdfplumber's own dependency; unit tests never reach here
+def shown_pages(reading: Reading) -> list[int]:
+    """The numbers of the pages that may be shown of a paper."""
+    texts = reading.texts()
+    of, own = kinds(texts), numbers_of_the_paper(texts)
 
-    with pypdfium2.PdfDocument(pdf) as document:
-        pictures = [picture_share(page) for page in document]
-        of, own = kinds(texts), numbers_of_the_paper(texts)
-        with tempfile.TemporaryDirectory(prefix="unsaid-") as scratch:
-            image = Path(scratch) / "page.png"
+    def may_be_shown(number: int) -> bool:
+        text = texts[number - 1]
+        drawn, is_hiding = reading.unsaid(number, is_a_drawing(text))
+        if is_hiding or may_tell_of_a_person(drawn, of[number - 1] == NOTICE, own):
+            return False
+        if is_a_drawing(text):
+            return not says_more(drawn) and not tells_of_a_lease(reading.drawing(number), own)
+        if not is_photographs(text):
+            return not says_more(drawn)
+        # The words in a photograph of a place are those on signs.
+        return not any(
+            len(words) >= WORDS_OF_A_PAPER or may_tell_of_a_person(" ".join(words), of_the_paper=own)
+            for words in map(surely_read, reading.turned(number))
+        )
 
-            def may_be_shown(number: int) -> bool:
-                text = texts[number - 1]
-                drawn, is_hiding = unsaid(document[number - 1], is_a_drawing(text), image)
-                if is_hiding or may_tell_of_a_person(drawn, of[number - 1] == NOTICE, own):
-                    return False
-                if is_a_drawing(text):
-                    return not says_more(drawn) and not tells_of_a_lease(
-                        words_of_a_drawing(document[number - 1], image), own
-                    )
-                if not is_photographs(text):
-                    return not says_more(drawn)
-                # The words in a photograph of a place are those on signs.
-                return not any(
-                    len(words) >= WORDS_OF_A_PAPER or may_tell_of_a_person(" ".join(words), of_the_paper=own)
-                    for words in turned(image)
-                )
-
-            return [
-                number
-                for number in pages_to_show(texts, pictures)
-                if may_be_shown(number)
-            ]
+    return [number for number in pages_to_show(texts, reading.pictures()) if may_be_shown(number)]

@@ -1,15 +1,13 @@
 """What is made of the second reader's answer. Every name is made up; the model itself is asked in the image's own check."""
 
 import unittest
-from unittest import mock
 
-from document_text import second_look
+from document_text import model, second_look
 
 
 def told(text, *names, of_a_notice=False):
     """What is said of a text whose model is sure of `names`."""
-    with mock.patch.object(second_look, "_reader", return_value=lambda _: [(name, 0.99) for name in names]):
-        return second_look.tells_of_a_life(text, of_a_notice)
+    return second_look.tells_of_a_life(text, lambda _: [(name, 0.99) for name in names], of_a_notice)
 
 
 class SecondLookTest(unittest.TestCase):
@@ -120,8 +118,7 @@ class SecondLookTest(unittest.TestCase):
 
     def test_what_the_model_is_not_sure_of_or_is_no_word_is_no_name(self):
         for word, sure in (("홍길동", 0.4), ("가", 0.99), ("1 -", 0.99), ("가상건설", 0.99), ("버스정류장", 0.9)):
-            with mock.patch.object(second_look, "_reader", return_value=lambda _, word=word, sure=sure: [(word, sure)]):
-                self.assertFalse(second_look.tells_of_a_life(f"월세 {word}"), word)
+            self.assertFalse(second_look.tells_of_a_life(f"월세 {word}", lambda _, word=word, sure=sure: [(word, sure)]), word)
 
     def test_a_place_or_a_word_the_model_takes_for_a_name_is_none(self):
         for text, taken in (
@@ -142,17 +139,16 @@ class SecondLookTest(unittest.TestCase):
             self.assertTrue(told(text, "홍길동"), text)
 
     def test_a_page_that_says_nothing_of_a_life_is_not_asked_of(self):
-        with mock.patch.object(second_look, "_reader", side_effect=AssertionError):
-            for text in (" \n", "본건은 북측으로 도로에 접함. 소유자 홍길동"):
-                self.assertFalse(second_look.tells_of_a_life(text))
+        for text in (" \n", "본건은 북측으로 도로에 접함. 소유자 홍길동"):
+            self.assertFalse(second_look.tells_of_a_life(text, lambda _: self.fail("asked")))
 
     def test_the_pieces_of_a_name_are_one_word(self):
         text = "101호 홍길동 45.20 임꺽정"
         pieces = [((0, 0), 0.9), ((0, 4), 0.0), ((5, 6), 0.9), ((6, 8), 0.5), ((9, 14), 0.01), ((15, 18), 0.3), ((0, 0), 0.9)]
-        self.assertEqual(second_look.words(text, pieces), [("홍길동", 0.9), ("임꺽정", 0.3)])
-        self.assertEqual(second_look.words("홍길동\n임꺽정", [((0, 3), 0.9), ((4, 7), 0.8)]), [("홍길동", 0.9), ("임꺽정", 0.8)])
+        self.assertEqual(model.words(text, pieces), [("홍길동", 0.9), ("임꺽정", 0.3)])
+        self.assertEqual(model.words("홍길동\n임꺽정", [((0, 3), 0.9), ((4, 7), 0.8)]), [("홍길동", 0.9), ("임꺽정", 0.8)])
         # The end of one stretch and the start of the next are not one.
-        self.assertEqual(second_look.words(text, [((5, 6), 0.9), ((0, 0), 0.0), ((15, 18), 0.9)]), [("홍", 0.9), ("임꺽정", 0.9)])
+        self.assertEqual(model.words(text, [((5, 6), 0.9), ((0, 0), 0.0), ((15, 18), 0.9)]), [("홍", 0.9), ("임꺽정", 0.9)])
 
 
 if __name__ == "__main__":

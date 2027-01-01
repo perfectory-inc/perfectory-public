@@ -103,6 +103,7 @@ mod audit_digest;
 mod audit_import;
 mod audit_import_file;
 mod complex_document_facts_lane;
+mod document_words;
 mod gongzzang_listing_import;
 mod gongzzang_member_import;
 mod intelligence_documents_load;

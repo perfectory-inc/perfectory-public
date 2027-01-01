@@ -552,6 +552,17 @@ pub async fn put_once(
     format: MediaFormat,
     hash: &Sha256Hex,
 ) -> anyhow::Result<bool> {
+    put_once_as(storage, key, body, format.content_type(), hash).await
+}
+
+/// [`put_once`] of what is made from a file and is none of the media formats, told as `content_type`.
+pub async fn put_once_as(
+    storage: &dyn ObjectStorageService,
+    key: &ObjectKey,
+    body: Vec<u8>,
+    content_type: &str,
+    hash: &Sha256Hex,
+) -> anyhow::Result<bool> {
     // The key is the content hash: if it exists, the stored bytes are identical, so skip the write.
     if storage
         .read_object_sha256(key.as_str())
@@ -565,7 +576,7 @@ pub async fn put_once(
         .put_object(PutObjectRequest {
             key: key.as_str().to_owned(),
             body,
-            content_type: format.content_type().to_owned(),
+            content_type: content_type.to_owned(),
             // Never changes once stored (the key is its content hash): the edge's one cache policy.
             cache_control: parcel_media()?.cache_control.as_str().to_owned(),
             write_mode: ObjectWriteMode::CreateOnly,

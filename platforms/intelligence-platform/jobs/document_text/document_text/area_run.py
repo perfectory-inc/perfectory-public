@@ -1,7 +1,7 @@
 """Each complex's 용지별 면적 from its notices: newest first, stopping at the first proven table; and the
 pages of the newest notice that prints the 유치업종.
 
-    python -m document_text.area_run --plan plan.jsonl --out area.jsonl --excerpts DIR [--jobs N]
+    python -m document_text.area_run --plan plan.jsonl --out area.jsonl --excerpts DIR --words DIR [--jobs N]
 
 A plan line is one complex: its code, its name, its official area and its attachments, newest notice first,
 each with the address its bytes are fetched from and the `others` whose notices hold it too, by name and area
@@ -31,12 +31,11 @@ before the 토지이용계획 was found. An older one's is not looked for. `plan
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import re
 import signal
-import tempfile
 import time
-import urllib.request
 from collections import Counter
 from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -44,14 +43,13 @@ from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
 
-from .area_table import LAND_USE, ZONES, ZONES_TITLE, AreaTable, Grid, compact, page_grids, says_the_whole, standing_tables, upright, whole_complex
+from .area_table import LAND_USE, ZONES, ZONES_TITLE, AreaTable, Grid, captioned, compact, says_the_whole, standing_tables, upright, whole_complex
 from .excerpt import excerpt, excerpt_of, of_table
-from .extract import convert_to_pdf, pdf_page_texts, pdf_page_words, visible_chars
+from .extract import visible_chars
 from .industry_page import NEARLY, industry_pages, own_pages, sections, silent_of_industries
+from .reading import Reading, Unreachable, download
 
 DOCUMENT_SECONDS = 240
-# A page of a drawing holds tens of thousands of lines and no table worth their search.
-DRAWING_OBJECTS = 20_000
 # A plan of nearly the complex's area is its newer plan; one further off is a 단계's, or that of
 # another code of the same complex (their notices are shared), and says nothing of this one: `NEARLY`.
 NEWER_PLAN = ("newer_plan_unread", "newer_plan_other_area")
@@ -70,29 +68,18 @@ class TooSlow(Exception):
     pass
 
 
-class Unreachable(Exception):
-    pass
-
-
 def _expired(*_: object) -> None:
     raise TooSlow
 
 
-def page_tables(pdf: Path, texts: list[str], rows: re.Pattern[str] = LAND_USE) -> list[list[tuple[int, list[Grid]]]]:
+def page_tables(reading: Reading, rows: re.Pattern[str] = LAND_USE) -> list[list[tuple[int, list[Grid]]]]:
     """The grids of the pages that speak of the plan (and of the page after each), by each reading of
     the rules."""
-    import pdfplumber  # the image's pinned dependency; unit tests never reach here
-
-    speaks = [SPEAKS_OF[rows].search(text) is not None and sum(char.isdigit() for char in text) > 40 for text in (re.sub(r"\s", "", text) for text in texts)]
-    read: list[tuple[int, tuple[list[Grid], ...]]] = []
-    with pdfplumber.open(pdf) as document:
-        for number, page in enumerate(document.pages, start=1):
-            if not (speaks[number - 1] or (number > 1 and speaks[number - 2])):
-                continue
-            if len(page.objects.get("line", [])) + len(page.rects) + len(page.curves) <= DRAWING_OBJECTS:
-                read.append((number, page_grids(page, rows)))
-            page.flush_cache()
-    return [[(number, grids[way]) for number, grids in read] for way in range(3)]
+    said = [re.sub(r"\s", "", text) for text in reading.texts()]
+    speaks = [SPEAKS_OF[rows].search(text) is not None and sum(char.isdigit() for char in text) > 40 for text in said]
+    pages = [number for number in range(1, len(said) + 1) if speaks[number - 1] or (number > 1 and speaks[number - 2])]
+    read = [(number, tables) for number in pages if (tables := reading.tables(number))]
+    return [[(number, [captioned(grid, lines, rows) for grid, lines in tables[way]]) for number, tables in read] for way in range(3)]
 
 
 def changes(table: AreaTable, official: float) -> bool:
@@ -129,13 +116,13 @@ def plan_of(texts: list[str], table: AreaTable, rows: re.Pattern[str]) -> str:
     return PLAN[rows if not titles else LAND_USE if titles[-1].startswith("토지이용계획") else ZONES]
 
 
-def read_table(pdf: Path, texts: list[str], official: float, others: list[dict], rows: re.Pattern[str] = LAND_USE) -> dict:
+def read_table(reading: Reading, official: float, others: list[dict], rows: re.Pattern[str] = LAND_USE) -> dict:
     """What one document's tables say of the complex: `read`, one of NEWER_PLAN, or why neither."""
-    readings = page_tables(pdf, texts, rows)
+    texts, readings = reading.texts(), page_tables(reading, rows)
     if rows is ZONES:
-        readings = [[(page, list(map(upright, grids))) for page, grids in reading] for reading in readings]
+        readings = [[(page, list(map(upright, grids))) for page, grids in way] for way in readings]
     found, fallen = standing_tables(readings, rows)
-    printed = any(says_the_whole(reading, official, rows) for reading in readings) or any(abs(table.total - official) <= 1.0 for table in fallen)
+    printed = any(says_the_whole(way, official, rows) for way in readings) or any(abs(table.total - official) <= 1.0 for table in fallen)
     own = [entry for entry in found if not anothers(entry[1], official, others)]
     own.sort(key=lambda entry: (not changes(entry[1], official), abs(entry[1].total - official)))
     nearest = own[0][1].total if own else 0.0
@@ -147,8 +134,8 @@ def read_table(pdf: Path, texts: list[str], official: float, others: list[dict],
             # The titles in the order they stand over the table, which the file's own order is not. A bold one may be
             # printed twice over, each letter doubled in its line.
             titled = {number for number, text in enumerate(texts[:page], start=1) if TITLE.search(compact(text))}
-            lined = zip(pdf_page_texts(pdf, titled | {page}), texts[:page], strict=False)
-            lines = [line if TITLE.search(compact(line)) else text for line, text in lined]
+            seen = [reading.lines(number) if number in titled | {page} else "" for number in range(1, page + 1)]
+            lines = [line if TITLE.search(compact(line)) else text for line, text in zip(seen, texts[:page], strict=True)]
             stands = {"plan": plan_of(lines, table, rows), "page_number": page, "total_m2": table.total, "replaced_m2": table.replaced}
             return {"outcome": outcome, **stands, "rows": listed}
     if printed:
@@ -158,27 +145,11 @@ def read_table(pdf: Path, texts: list[str], official: float, others: list[dict],
     return {"outcome": "scan" if wordless(texts) else "no_table"}
 
 
-def with_excerpt(found: dict, pdf: Path, texts: list[str], excerpts: Path) -> dict:
+def with_excerpt(found: dict, reading: Reading, excerpts: Path) -> dict:
     if "rows" not in found:
         return found
     page = found["page_number"]
-    return {**found, "excerpt": excerpt(pdf, texts, page, of_table(texts, page, found["rows"][-1]["area_m2"]), excerpts)}
-
-
-def download(url: str, to: Path) -> None:
-    for attempt in range(3):
-        try:
-            with urllib.request.urlopen(url, timeout=60) as reply:
-                to.write_bytes(reply.read())
-            return
-        except OSError as error:
-            # Its status or its name, not its text: that may hold the address.
-            status = getattr(error, "code", None)
-            refused = status is not None and 400 <= status < 500 and status not in (408, 429)
-            if attempt == 2 or refused:
-                inner = getattr(error, "reason", None)
-                raise Unreachable(f"HTTP {status}" if status else type(inner if isinstance(inner, OSError) else error).__name__) from None
-            time.sleep(2**attempt)
+    return {**found, "excerpt": excerpt(reading, page, of_table(reading.texts(), page, found["rows"][-1]["area_m2"]), excerpts)}
 
 
 @contextmanager
@@ -190,11 +161,11 @@ def clocked(what: str) -> Iterator[None]:
         SECONDS[what] += time.monotonic() - began
 
 
-def read_clocked(plan: dict, excerpts: Path) -> tuple[dict, Counter]:
+def read_clocked(plan: dict, excerpts: Path, words: Path) -> tuple[dict, Counter]:
     """A complex's line, and the seconds it took: `complex`, of which `download` waited for its attachments."""
     SECONDS.clear()
     with clocked("complex"):
-        line = read_complex(plan, excerpts)
+        line = read_complex(plan, excerpts, words)
     return line, Counter(SECONDS)
 
 
@@ -206,7 +177,15 @@ def newer_unread(than: int, worded: dict[int, bool], seen: list[dict]) -> dict:
     return {"newer_unread": newer} if newer else {}
 
 
-def read_complex(plan: dict, excerpts: Path) -> dict:
+def fetch(url: str, to: Path) -> None:
+    """The download does not take of the document's own seconds."""
+    left = signal.alarm(0)
+    with clocked("download"):
+        download(url, to)
+    signal.alarm(left)
+
+
+def read_complex(plan: dict, excerpts: Path, words: Path) -> dict:
     line = {"official_complex_code": plan["official_complex_code"], "official_area_m2": plan["official_area_m2"], "outcome": "unread"}
     seen: list[dict] = []
     industries: dict | None = None
@@ -226,14 +205,10 @@ def read_complex(plan: dict, excerpts: Path) -> dict:
         note = {key: attachment[key] for key in ("sha256", "media_format", "notice_sequence")}
         found: dict = {}
         worded.setdefault(note["notice_sequence"], False)
-        with tempfile.TemporaryDirectory(prefix="area-") as scratch:
-            source = Path(scratch) / f"document.{attachment['media_format']}"
+        with Reading(attachment["sha256"], attachment["media_format"], functools.partial(fetch, attachment["url"]), words) as reading:
             try:
-                with clocked("download"):
-                    download(attachment["url"], source)
                 signal.alarm(DOCUMENT_SECONDS)
-                pdf = source if attachment["media_format"] == "pdf" else convert_to_pdf(source, Path(scratch), DOCUMENT_SECONDS // 2)
-                texts = pdf_page_words(pdf)
+                texts = reading.texts()
                 if not wordless(texts):
                     worded[note["notice_sequence"]] = True
                     if not silent_of_industries(texts):
@@ -243,17 +218,17 @@ def read_complex(plan: dict, excerpts: Path) -> dict:
                     pages = industry_pages(texts, found_in, own_pages(texts, plan, attachment["others"]))
                     if pages or industries is None:
                         listed = bool(pages)
-                        industries = {**note, "excerpt": excerpt_of(pdf, texts, pages, excerpts)}
+                        industries = {**note, "excerpt": excerpt_of(reading, pages, excerpts)}
                 if settled is None:
-                    found = read_table(pdf, texts, plan["official_area_m2"], attachment["others"])
+                    found = read_table(reading, plan["official_area_m2"], attachment["others"])
                     of_zones = {"outcome": "no_table"}
                     if found.get("plan") == PLAN[ZONES] and found["outcome"] == "read":  # its 구역 are named as 용지
                         found, of_zones = of_zones, found
                     elif zones is None and found["outcome"] not in ("read", *NEWER_PLAN):
-                        of_zones = read_table(pdf, texts, plan["official_area_m2"], attachment["others"], ZONES)
+                        of_zones = read_table(reading, plan["official_area_m2"], attachment["others"], ZONES)
                     if zones is None and of_zones["outcome"] in ("read", *NEWER_PLAN):
-                        zones = {**note, **with_excerpt(of_zones, pdf, texts, excerpts)}
-                    found = with_excerpt(found, pdf, texts, excerpts)
+                        zones = {**note, **with_excerpt(of_zones, reading, excerpts)}
+                    found = with_excerpt(found, reading, excerpts)
             except TooSlow:
                 found = {"outcome": "too_slow"}
             except Unreachable as error:
@@ -287,6 +262,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--excerpts", type=Path, required=True)
+    parser.add_argument("--words", type=Path, required=True)
     parser.add_argument("--jobs", type=int, default=8)
     args = parser.parse_args(argv)
     args.excerpts.mkdir(parents=True, exist_ok=True)
@@ -299,7 +275,7 @@ def main(argv: list[str] | None = None) -> int:
     counts: Counter = Counter()
     seconds: Counter = Counter()
     with ProcessPoolExecutor(args.jobs, max_tasks_per_child=20) as pool, args.out.open("a", encoding="utf-8") as out:
-        for finished in as_completed([pool.submit(read_clocked, plan, args.excerpts) for plan in plans]):
+        for finished in as_completed([pool.submit(read_clocked, plan, args.excerpts, args.words) for plan in plans]):
             line, took = finished.result()
             seconds += took
             out.write(json.dumps(line, ensure_ascii=False) + "\n")

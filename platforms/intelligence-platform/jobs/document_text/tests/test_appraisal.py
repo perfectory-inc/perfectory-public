@@ -3,7 +3,6 @@
 import unittest
 
 from document_text.appraisal import (
-    is_a_letter_read,
     pages_of_doors,
     pages_to_show,
     says_more,
@@ -11,6 +10,7 @@ from document_text.appraisal import (
     may_tell_of_a_person,
     tells_of_a_person,
 )
+from document_text.drawn import is_a_letter_read
 
 COVER = "감 정 평 가 서\n건명 산업단지 안의 공장\n의뢰인 한국자산관리공사"
 TABLE = "(토지) 감정평가표\n의 뢰 인 한국자산관리공사 제 출 처 한국자산관리공사\n소 유 자 홍길동\n(대상업체명) (2099-99999-A01)"

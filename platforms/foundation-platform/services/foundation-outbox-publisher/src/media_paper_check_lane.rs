@@ -6,7 +6,8 @@
 //! by these rules, the soonest sale first. The intelligence platform's reader (`document_text.paper_check`, a child
 //! process of this image) reads every page. What it lets through is put where the edge serves documents from before the row says so:
 //! the pages known to be ones that may be shown, cut out as a file of their own (`shown_sha256`).
-//! The paper itself stays where it was received. Each batch is one append, so a run that was stopped goes on where it
+//! The paper itself stays where it was received, and what was read of it is kept beside it (`document_words.rs`), so
+//! changed rules tell of a paper again without reading it. Each batch is one append, so a run that was stopped goes on where it
 //! was. A paper that did not come keeps no row and is named to a person (`findings.to_see`).
 
 use std::{
@@ -15,12 +16,12 @@ use std::{
 };
 
 use anyhow::{ensure, Context};
-use collect::{data_go_kr::kst_date, media_store::store_document};
+use collect::data_go_kr::kst_date;
 use foundation_outbox::object_storage::R2ObjectStorageConfig;
 use foundation_outbox::{ObjectStorageService, R2ObjectStorage};
 use foundation_publisher_core::code_change;
 use foundation_shared_kernel::{
-    content_addressed_key, settings, source_key, MediaFormat, ObjectKeyPrefix, Sha256Hex,
+    kept_of, settings, KeptOf, MediaFormat, ObjectKeyPrefix, Sha256Hex,
 };
 use lakehouse_domain::{
     LakehouseTableContract, SILVER_COURT_AUCTION_APPRAISAL_REPORT, SILVER_COURT_AUCTION_ITEM,
@@ -31,11 +32,14 @@ use lakehouse_domain::{
 use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 
-use crate::intelligence_documents_load::{media_prefix, Lakehouse};
+use crate::{
+    document_words::{rules_and_tools, store_cut, Words},
+    intelligence_documents_load::{media_prefix, Lakehouse},
+};
 
 /// The version of the reader's rules (`document_text/paper_check.py` with `appraisal.py`, `second_look.py`, `page_kind.py`
-/// and `person.py`): raised with them, it checks every paper of an open sale again.
-const CODE_VERSION: &str = "paper-check.v9";
+/// and `person.py`) with that of what they ask: raised with them, it checks every paper of an open sale again.
+const CODE_VERSION: &str = rules_and_tools!("paper-check.v9");
 /// The lane's environment prefix (contract `collect.command_env_prefixes`).
 const PREFIX: &str = "FOUNDATION_PLATFORM_MEDIA_PAPER_CHECK";
 /// An address outlives the batch it is read in.
@@ -61,25 +65,12 @@ struct Paper {
     media_format: String,
 }
 
-/// Where a paper may stand.
-struct Keys {
-    /// As it was received, which no address serves.
-    received: String,
-    /// Among the photos, where a paper received before the two were kept apart may stand alone.
-    photos: String,
-}
-
 impl Paper {
-    fn keys(&self, prefix: &ObjectKeyPrefix) -> anyhow::Result<Keys> {
+    fn kept(&self, prefix: &ObjectKeyPrefix) -> anyhow::Result<KeptOf> {
         let hash = Sha256Hex::parse(&self.sha256)?;
         let format = MediaFormat::from_extension(&self.media_format)
             .with_context(|| format!("not a media format: {:?}", self.media_format))?;
-        Ok(Keys {
-            received: source_key(prefix, &hash, format)?.as_str().to_owned(),
-            photos: content_addressed_key(prefix, &hash, format)?
-                .as_str()
-                .to_owned(),
-        })
+        Ok(kept_of(prefix, &hash, format)?)
     }
 }
 
@@ -170,8 +161,14 @@ fn owed_sql(
     ))
 }
 
-/// Runs the reader over a plan and returns its lines by paper; the pages it cuts out are files of `cut`.
-async fn check(plan: &Path, out: &Path, cut: &Path) -> anyhow::Result<HashMap<String, JsonValue>> {
+/// Runs the reader over a plan and returns its lines by paper; the pages it cuts out are files of `cut`, and `words` is
+/// what was read before and now.
+async fn check(
+    plan: &Path,
+    out: &Path,
+    cut: &Path,
+    words: &Path,
+) -> anyhow::Result<HashMap<String, JsonValue>> {
     let jobs = std::thread::available_parallelism()?;
     let status = tokio::process::Command::new(settings::required(&format!("{PREFIX}_PYTHON"))?)
         .args(["-m", "document_text.paper_check", "--plan"])
@@ -180,6 +177,8 @@ async fn check(plan: &Path, out: &Path, cut: &Path) -> anyhow::Result<HashMap<St
         .arg(out)
         .arg("--cut")
         .arg(cut)
+        .arg("--words")
+        .arg(words)
         .args(["--jobs", &jobs.to_string()])
         .env(
             "PYTHONPATH",
@@ -223,8 +222,7 @@ async fn store_shown(
         shown != paper.sha256,
         "the paper {shown} is shown whole, not as the pages cut of it"
     );
-    let bytes = std::fs::read(cut.join(format!("{shown}.pdf")))?;
-    store_document(shown, bytes, prefix, storage).await
+    store_cut(shown, cut, prefix, storage).await
 }
 
 /// The row of `silver.media_paper_check` a reader's line becomes.
@@ -275,14 +273,14 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             R2ObjectStorage::from_config(R2ObjectStorageConfig::lakehouse_reader_from_env()?);
         let mut plan = String::new();
         for paper in batch {
-            let keys = paper.keys(&prefix)?;
-            let key = if reader.object_exists(&keys.photos).await? {
-                keys.photos
+            let kept = paper.kept(&prefix)?;
+            let key = if reader.object_exists(kept.display.as_str()).await? {
+                kept.display
             } else {
-                keys.received
+                kept.received
             };
             let address = reader
-                .signed_get_address(&key, ADDRESS_SECONDS)
+                .signed_get_address(key.as_str(), ADDRESS_SECONDS)
                 .await
                 .context("a paper's address could not be signed")?;
             let line = json!({
@@ -295,14 +293,24 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         std::fs::write(&plan_at, plan)?;
         let cut = directory.join(format!("cut-{number}"));
         std::fs::create_dir(&cut)?;
+        let words = Words::bring(
+            directory.join(format!("words-{number}")),
+            &prefix,
+            batch.iter().map(|paper| paper.sha256.clone()).collect(),
+            &reader,
+            &R2ObjectStorage::from_env()?,
+        )
+        .await?;
         let lines = check(
             &plan_at,
             &directory.join(format!("checked-{number}.jsonl")),
             &cut,
+            words.folder(),
         )
         .await?;
         // Its key pair is made anew within the hour, so each batch asks for it.
         let storage = R2ObjectStorage::from_env()?;
+        words.keep(&storage).await?;
         let now = chrono::Utc::now();
         let at = now.format("%Y-%m-%dT%H:%M:%SZ").to_string();
         let mut rows = String::new();
@@ -558,16 +566,20 @@ mod tests {
             media_format: "pdf".to_owned(),
         };
         let another = b"%PDF-1.7 another";
-        assert!(
-            store_document(&paper.sha256, another.to_vec(), &prefix, &storage)
-                .await
-                .is_err()
-        );
+        assert!(collect::media_store::store_document(
+            &paper.sha256,
+            another.to_vec(),
+            &prefix,
+            &storage
+        )
+        .await
+        .is_err());
         let shown = document_key(&prefix, &Sha256Hex::of(bytes))?;
         assert!(storage.read_object_sha256(shown.as_str()).await?.is_none());
-        store_document(&paper.sha256, bytes.to_vec(), &prefix, &storage).await?;
+        collect::media_store::store_document(&paper.sha256, bytes.to_vec(), &prefix, &storage)
+            .await?;
         assert!(storage.read_object_sha256(shown.as_str()).await?.is_some());
-        let keys = paper.keys(&prefix)?;
+        let kept = paper.kept(&prefix)?;
 
         let platform = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let contract: JsonValue = serde_json::from_slice(&std::fs::read(
@@ -575,8 +587,8 @@ mod tests {
         )?)?;
         let lane = &contract["collect"]["lanes"]["media_paper_check"];
         for (may, key) in [
-            ("read_prefixes", keys.received.as_str()),
-            ("read_prefixes", keys.photos.as_str()),
+            ("read_prefixes", kept.received.as_str()),
+            ("read_prefixes", kept.display.as_str()),
             ("write_prefixes", shown.as_str()),
         ] {
             assert!(

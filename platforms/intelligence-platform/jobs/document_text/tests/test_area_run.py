@@ -11,7 +11,7 @@ import urllib.error
 from email.message import Message
 from pathlib import Path
 
-from document_text import area_run, excerpt
+from document_text import area_run, cut, extract, reading
 
 TABLE = [["구분", "면적"], ["합계", "1,000"], ["산업시설용지", "600"], ["공공시설용지", "400"]]
 MISPRINTED = [*TABLE[:3], ["공공시설용지", "40"]]
@@ -37,7 +37,7 @@ class AreaRunTest(unittest.TestCase):
             left = {area_run.LAND_USE: list(grids), area_run.ZONES: [*zones, *[None] * (len(grids) - len(zones))]}
             opened: list[int] = []
 
-            def pages(_pdf, _texts, rows=area_run.LAND_USE):
+            def pages(_reading, rows=area_run.LAND_USE):
                 if rows is area_run.LAND_USE:
                     opened.append(len(opened))
                 grid = left[rows][opened[-1]]
@@ -48,15 +48,15 @@ class AreaRunTest(unittest.TestCase):
             words = [*texts, *["고시문의 글자는 스무 자가 넘는다. 그림으로 된 쪽이 아니다."] * (len(grids) - len(texts))]
             with (
                 unittest.mock.patch.object(area_run, "page_tables", pages),
-                unittest.mock.patch.object(area_run, "pdf_page_texts", lambda _pdf, _only: [""]),
-                unittest.mock.patch.object(area_run, "pdf_page_words", side_effect=[text if isinstance(text, Exception) else [text] for text in words]),
-                unittest.mock.patch.object(area_run.urllib.request, "urlopen", side_effect=lambda *_, **__: source.open("rb")),
+                unittest.mock.patch.object(reading.Reading, "lines", lambda _reading, _page: ""),
+                unittest.mock.patch.object(extract, "pdf_page_words", side_effect=[text if isinstance(text, Exception) else [text] for text in words]),
+                unittest.mock.patch.object(reading.urllib.request, "urlopen", side_effect=lambda *_, **__: source.open("rb")),
                 unittest.mock.patch.object(area_run, "signal"),
-                unittest.mock.patch.object(excerpt, "cut", lambda _pdf, pages, to, *way, **_: to.write_text(f"{pages}{way}")),
-                unittest.mock.patch.object(excerpt, "come_out", lambda _pdf, pages, *_: pages),
-                unittest.mock.patch.multiple(excerpt, drawn=lambda _pdf, pages, _to: iter(pages), read_scan=lambda _page: "", tells_of_a_life=lambda _text, _is_told_everyone: False),
+                unittest.mock.patch.object(cut, "cut", lambda _pdf, pages, to, *way, **_: to.write_text(f"{pages}{way}")),
+                unittest.mock.patch.object(cut, "come_out", lambda _pdf, pages, *_: pages),
+                unittest.mock.patch.multiple(reading.Reading, scan=lambda _reading, _page: "", people=lambda _reading, _text: []),
             ):
-                return json.loads(json.dumps(area_run.read_complex(plan, Path(folder))))
+                return json.loads(json.dumps(area_run.read_complex(plan, Path(folder), Path(folder))))
 
     def test_the_newest_proven_table_is_read_and_the_search_stops(self) -> None:
         line = self.said(None, PART, TABLE, TABLE)
@@ -194,7 +194,7 @@ class AreaRunTest(unittest.TestCase):
                 unittest.mock.patch.object(area_run.time, "monotonic", lambda clock=clock: next(clock)),
                 unittest.mock.patch.object(area_run, "signal"),
             ):
-                line, seconds = area_run.read_clocked(plan, Path())
+                line, seconds = area_run.read_clocked(plan, Path(), Path())
             self.assertEqual(seconds, {"complex": 10.0, "download": 7.0})
             self.assertEqual(line["outcome"], "unreachable")
             self.assertNotIn("seconds", line)
@@ -204,11 +204,11 @@ class AreaRunTest(unittest.TestCase):
         plan = {"official_complex_code": "999990", "official_area_m2": 1.0,
                 "attachments": [{"sha256": "a", "media_format": "pdf", "notice_sequence": 1, "url": "x"}]}
         with (
-            unittest.mock.patch.object(area_run.urllib.request, "urlopen", side_effect=error) as asked,
-            unittest.mock.patch.object(area_run.time, "sleep"),
+            unittest.mock.patch.object(reading.urllib.request, "urlopen", side_effect=error) as asked,
+            unittest.mock.patch.object(reading.time, "sleep"),
             unittest.mock.patch.object(area_run, "signal"),
         ):
-            line = area_run.read_complex(plan, Path())
+            line = area_run.read_complex(plan, Path(), Path())
         self.assertEqual(line["outcome"], "unreachable")
         self.assertNotIn("address", json.dumps(line))
         return line, asked.call_count

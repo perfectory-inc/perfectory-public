@@ -78,6 +78,19 @@ describe("the parcel edge serves content-addressed media", () => {
 		expect((await get(`media/display/sha256/${HASH}.bmp`)).status).toBe(404);
 	});
 
+	// What was read of a received file says what the file says (its text, a person's among it).
+	it("never serves what was read of a received file, even when it is stored", async () => {
+		if (runtime === undefined) throw new Error("Miniflare did not start");
+		const bucket = await runtime.getR2Bucket(BINDING);
+		const words = `media/received/words/${HASH}/words.v1/${HASH}.json`;
+		await bucket.put(words, "{}", {
+			httpMetadata: { contentType: "application/json" },
+		});
+		for (const method of ["GET", "HEAD"]) {
+			expect((await get(words, { method })).status).toBe(404);
+		}
+	});
+
 	// The court's sale-specification PDFs are public (the owner, 2026-11-28).
 	it("serves a court document by its hash path", async () => {
 		if (runtime === undefined) throw new Error("Miniflare did not start");

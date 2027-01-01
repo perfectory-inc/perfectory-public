@@ -556,8 +556,8 @@ def closed_sides(page) -> dict:
     return {"explicit_vertical_lines": [min(e["x0"] for e in level), max(e["x1"] for e in level)]} if level else {}
 
 
-def page_grids(page, rows: re.Pattern[str] = LAND_USE) -> tuple[list[Grid], ...]:
-    """A pdfplumber page's ruled tables: as ruled, and with their outer sides closed.
+def ruled_tables(page) -> list[list[tuple[Grid, list[str]]]]:
+    """A pdfplumber page's ruled tables, each with the lines over it: as ruled, and with their outer sides closed.
 
     Notices often leave a table's sides open, which drops its first and last columns, or only the
     cells that name a group. The sides are closed where the page's rules end and, for tables of
@@ -571,7 +571,7 @@ def page_grids(page, rows: re.Pattern[str] = LAND_USE) -> tuple[list[Grid], ...]
         _, top, _, bottom = table.bbox
         band = page.crop((page.bbox[0], max(top - 1, page.bbox[1]), page.bbox[2], min(bottom + 1, page.bbox[3])))
         alone += band.find_tables(closed_sides(band))
-    return tuple(
-        [captioned(named(page, table, mixed), caption(page, table, found), rows) for table in in_reading_order(found) if not cut_short(page, table)]
+    return [
+        [(named(page, table, mixed), caption(page, table, found)) for table in in_reading_order(found) if not cut_short(page, table)]
         for found in (ruled, page.find_tables(closed_sides(page)), alone)
-    )
+    ]

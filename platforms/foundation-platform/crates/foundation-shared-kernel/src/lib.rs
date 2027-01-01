@@ -41,7 +41,8 @@ pub use ids::{
     VectorTileReleaseId, VectorTileRuntimeManifestId,
 };
 pub use media::{
-    content_addressed_key, document_key, source_key, MediaFormat, Sha256Hex, Sha256HexError,
+    content_addressed_key, document_key, kept_of, source_key, words_key, KeptOf, MediaFormat,
+    Sha256Hex, Sha256HexError,
 };
 pub use object_key::{ObjectKey, ObjectKeyError, ObjectKeyPrefix};
 pub use pnu::Pnu;

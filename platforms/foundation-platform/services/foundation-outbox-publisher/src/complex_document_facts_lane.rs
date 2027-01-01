@@ -20,7 +20,6 @@ use std::{
 };
 
 use anyhow::{ensure, Context};
-use collect::media_store::store_document;
 use foundation_outbox::object_storage::R2ObjectStorageConfig;
 use foundation_outbox::{ObjectStorageService, R2ObjectStorage};
 use foundation_publisher_core::code_change;
@@ -33,13 +32,15 @@ use lakehouse_infrastructure::{IcebergRestCatalog, SnapshotPin};
 use serde_json::{json, Map as JsonMap, Value as JsonValue};
 
 use crate::complex_catalog_current;
+use crate::document_words::{rules_and_tools, store_cut, Words};
 use crate::intelligence_documents_load::{media_prefix, Lakehouse};
 use crate::silver_load_lane::{contract, head};
 
 /// The versions of the reader's rules (`document_text/area_table.py` with `area_run.py`,
-/// `industry_page.py`, and `excerpt.py` with where its files are stored): raised with them, it reads every complex again. Those of [`KINDS`] come first,
-/// and are stated once the intelligence contract's hand check names them (`stated_kinds`).
-pub(crate) const CODE_VERSION: &str = "land-use-area.v3+industry-page.v5+excerpt.v5";
+/// `industry_page.py`, and `excerpt.py`) with that of what they ask (`document_words.rs`): raised with them, it goes
+/// through every complex again. Those of [`KINDS`] come first, and are stated once the intelligence contract's hand check names them (`stated_kinds`).
+pub(crate) const CODE_VERSION: &str =
+    rules_and_tools!("land-use-area.v3+industry-page.v5+excerpt.v6");
 /// The values read of a complex, by their name in the contract and in the document.
 const KINDS: [&str; 1] = ["land_use_area"];
 /// The 구역 of its 관리기본계획, read by the rules of [`KINDS`] and admitted with them. It counts something
@@ -299,13 +300,11 @@ async fn store_excerpts<'a>(
             "the reader's excerpt {sha256} is the notice's own file"
         );
         let path = folder.join(format!("{sha256}.{}", EXCERPT_FORMAT.extension()));
-        let bytes =
-            std::fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
         ensure!(
-            bytes.len() as u64 <= EXCERPT_MAX_BYTES,
+            std::fs::metadata(&path).map_or(0, |file| file.len()) <= EXCERPT_MAX_BYTES,
             "the reader's excerpt {sha256} is larger than an excerpt is"
         );
-        store_document(sha256, bytes, prefix, storage).await?;
+        store_cut(sha256, folder, prefix, storage).await?;
     }
     Ok(())
 }
@@ -547,8 +546,12 @@ async fn current(
 }
 
 /// The reader's plan of a batch, each attachment with an address its bytes are fetched from.
-async fn write_plan(prefix: &str, batch: &[Owed], path: &Path) -> anyhow::Result<()> {
-    let media = R2ObjectStorage::from_config(R2ObjectStorageConfig::lakehouse_reader_from_env()?);
+async fn write_plan(
+    media: &R2ObjectStorage,
+    prefix: &str,
+    batch: &[Owed],
+    path: &Path,
+) -> anyhow::Result<()> {
     let mut lines = String::new();
     for complex in batch {
         let mut attachments = Vec::with_capacity(complex.attachments.len());
@@ -582,6 +585,7 @@ async fn read(
     plan: &Path,
     out: &Path,
     excerpts: &Path,
+    words: &Path,
 ) -> anyhow::Result<HashMap<String, JsonValue>> {
     let jobs = std::thread::available_parallelism()?;
     let status = tokio::process::Command::new(settings::required(&format!("{PREFIX}_PYTHON"))?)
@@ -591,6 +595,8 @@ async fn read(
         .arg(out)
         .arg("--excerpts")
         .arg(excerpts)
+        .arg("--words")
+        .arg(words)
         .args(["--jobs", &jobs.to_string()])
         .env(
             "PYTHONPATH",
@@ -630,7 +636,6 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let prefix = media_prefix(Path::new(&setting("PLATFORM_DIR")?), &extraction)?;
     let directory = PathBuf::from(setting("WORK_ROOT")?);
     let excerpts = directory.join("excerpts");
-    let media = R2ObjectStorage::from_env()?;
     let media_root = ObjectKeyPrefix::parse(&prefix)?;
     let lakehouse = Lakehouse::open(&directory, &[COMPLEX_FACTS.as_str()]).await?;
 
@@ -670,10 +675,27 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let mut unreachable: BTreeMap<&str, String> = BTreeMap::new();
     for (number, batch) in owed.chunks(COMPLEXES_PER_BATCH).enumerate() {
         let plan = directory.join(format!("plan-{number}.jsonl"));
-        write_plan(&prefix, batch, &plan).await?;
+        // An address dies with the key pair that signed it, which lives an hour: each batch asks for its own.
+        let reader =
+            R2ObjectStorage::from_config(R2ObjectStorageConfig::lakehouse_reader_from_env()?);
+        write_plan(&reader, &prefix, batch, &plan).await?;
+        let words = Words::bring(
+            directory.join(format!("words-{number}")),
+            &media_root,
+            batch
+                .iter()
+                .flat_map(|complex| &complex.attachments)
+                .map(|file| file.sha256.clone())
+                .collect(),
+            &reader,
+            &R2ObjectStorage::from_env()?,
+        )
+        .await?;
         let read_to = directory.join(format!("read-{number}.jsonl"));
-        let lines = read(&plan, &read_to, &excerpts).await?;
+        let lines = read(&plan, &read_to, &excerpts, words.folder()).await?;
+        let media = R2ObjectStorage::from_env()?;
         store_excerpts(lines.values(), &excerpts, &media_root, &media).await?;
+        words.keep(&media).await?;
         std::fs::remove_dir_all(&excerpts)?;
         let now = chrono::Utc::now();
         let mut rows = String::new();
