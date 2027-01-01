@@ -1,0 +1,1 @@
+[{"package": "foundation-outbox-publisher", "file": "services/foundation-outbox-publisher/src/serving_edition_lane.rs", "old": "const LATER: &str = COMPLEX_DEAL;", "new": "const LATER: &str = { let _ = COMPLEX_DEAL; DEAL };", "test": "the_deals_inside_the_complexes_come_later", "why": "단지 안 거래를 묻지 않는 것에서 뺀다"}]
