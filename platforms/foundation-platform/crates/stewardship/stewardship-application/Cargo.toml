@@ -13,6 +13,6 @@ workspace = true
 [dependencies]
 async-trait = { workspace = true }
 chrono = { workspace = true }
+foundation-shared-kernel = { workspace = true }
 stewardship-domain = { workspace = true }
-uuid = { workspace = true }
 foundation-workspace-hack.workspace = true

@@ -6,18 +6,18 @@
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use foundation_shared_kernel::{ReviewDecisionId, ReviewItemId};
 use stewardship_domain::{
     Claim, DecisionDraft, ItemKind, Outcome, ReasonCode, ReviewItem, ReviewStatus, StewardshipError,
 };
-use uuid::Uuid;
 
 /// A decision as stored.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DecisionRecord {
     /// Decision id.
-    pub decision_id: Uuid,
+    pub decision_id: ReviewDecisionId,
     /// The item it decides.
-    pub item_id: Uuid,
+    pub item_id: ReviewItemId,
     /// The parcel or 법정동 code it decides.
     pub subject_code: String,
     /// What was decided.
@@ -37,7 +37,7 @@ pub struct DecisionRecord {
     /// The approval verdict, once given (`approved` or `rejected`).
     pub approval: Option<String>,
     /// The decision this one replaces.
-    pub supersedes_decision_id: Option<Uuid>,
+    pub supersedes_decision_id: Option<ReviewDecisionId>,
 }
 
 /// A queue row with who holds it and its latest decision.
@@ -75,7 +75,7 @@ pub struct ReviewItemFilter {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DecideCommand {
     /// The item.
-    pub item_id: Uuid,
+    pub item_id: ReviewItemId,
     /// The draft as submitted.
     pub draft: DecisionDraft,
     /// The steward, by the number they sign in as.
@@ -121,7 +121,7 @@ pub trait LineageStewardshipStore: Send + Sync {
     /// Returns [`StewardshipError::ItemNotFound`] when it does not exist.
     async fn get_item(
         &self,
-        item_id: Uuid,
+        item_id: ReviewItemId,
         now: DateTime<Utc>,
     ) -> Result<ReviewItemView, StewardshipError>;
 
@@ -131,7 +131,7 @@ pub trait LineageStewardshipStore: Send + Sync {
     /// Returns [`StewardshipError::ClaimedByAnother`] or [`StewardshipError::ItemNotFound`].
     async fn claim(
         &self,
-        item_id: Uuid,
+        item_id: ReviewItemId,
         steward: &str,
         now: DateTime<Utc>,
     ) -> Result<Claim, StewardshipError>;
@@ -140,7 +140,7 @@ pub trait LineageStewardshipStore: Send + Sync {
     ///
     /// # Errors
     /// Returns [`StewardshipError`] when persistence fails.
-    async fn release(&self, item_id: Uuid, steward: &str) -> Result<(), StewardshipError>;
+    async fn release(&self, item_id: ReviewItemId, steward: &str) -> Result<(), StewardshipError>;
 
     /// Checks and, unless it is a dry run, records a decision atomically.
     ///
@@ -155,7 +155,7 @@ pub trait LineageStewardshipStore: Send + Sync {
     /// persistence failure.
     async fn approve(
         &self,
-        decision_id: Uuid,
+        decision_id: ReviewDecisionId,
         approver: &str,
         accept: bool,
         note: String,

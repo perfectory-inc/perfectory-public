@@ -5,8 +5,8 @@
 //! the rows as given and the Python readers (`lineage_review_queue.steward_resolved`) read them back.
 
 use chrono::{DateTime, Utc};
+use foundation_shared_kernel::ReviewDecisionId;
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 
 use crate::{Candidate, Outcome, ReasonCode, StewardshipError};
 
@@ -21,7 +21,7 @@ pub const LEGAL_DONG_DECISIONS_SCHEMA_VERSION: &str =
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct LegalDongDecision {
     /// Decision id; the run reports it back so the fold is recorded.
-    pub decision_id: Uuid,
+    pub decision_id: ReviewDecisionId,
     /// The abolished code.
     pub old_code: String,
     /// The code the steward paired it with.
@@ -59,7 +59,7 @@ pub const STEWARD_EVIDENCE_KIND: &str = "steward";
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FoldableDecision {
     /// Decision id.
-    pub decision_id: Uuid,
+    pub decision_id: ReviewDecisionId,
     /// The parcel.
     pub subject_code: String,
     /// `Link` or `NotALink`; nothing else folds.

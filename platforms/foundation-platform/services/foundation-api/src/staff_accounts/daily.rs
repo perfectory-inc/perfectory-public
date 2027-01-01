@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use chrono::{DateTime, TimeDelta, Utc};
+use foundation_shared_kernel::AuditChangeId;
 use serde_json::json;
-use uuid::Uuid;
 
 use super::account::{last_admin, Account, Rights};
 use super::ledger::{Entry, Outcome, Recorded};
@@ -255,7 +255,7 @@ impl StaffAccounts {
         reason: &str,
     ) -> Result<(), Refusal> {
         let entry = Entry {
-            change_id: Uuid::now_v7(),
+            change_id: AuditChangeId::now_v7(),
             actor: None,
             action,
             operation,

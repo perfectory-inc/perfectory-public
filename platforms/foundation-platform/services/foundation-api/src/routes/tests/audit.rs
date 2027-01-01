@@ -6,6 +6,7 @@ use catalog_application::ports::{
     AuditAppend, AuditDigest, AuditEvent, AuditEventFilter, AuditEventStore, AuditExport,
     AuditImportStatus, AuditStoreError,
 };
+use foundation_shared_kernel::AuditEventId;
 
 /// The number the reader signs in by.
 const READER: &str = "900000000000000001";
@@ -13,7 +14,9 @@ const READER: &str = "900000000000000001";
 fn event(seq: i64) -> AuditEvent {
     AuditEvent {
         seq,
-        event_id: uuid::Uuid::from_u128(u128::try_from(seq).unwrap_or_default()),
+        event_id: AuditEventId::new(uuid::Uuid::from_u128(
+            u128::try_from(seq).unwrap_or_default(),
+        )),
         occurred_at: chrono::DateTime::from_timestamp(1_763_510_400 + seq, 0).unwrap_or_default(),
         recorded_at: chrono::DateTime::from_timestamp(1_763_510_400 + seq, 0).unwrap_or_default(),
         source: "dawneer".to_owned(),

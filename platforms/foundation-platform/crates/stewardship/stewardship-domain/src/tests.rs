@@ -1,4 +1,5 @@
 use chrono::{DateTime, Duration, TimeZone, Utc};
+use foundation_shared_kernel::{ReviewDecisionId, ReviewItemId};
 use uuid::Uuid;
 
 use super::{
@@ -19,7 +20,7 @@ fn now() -> DateTime<Utc> {
 
 fn item(status: ReviewStatus, in_effect: bool) -> ReviewItem {
     ReviewItem {
-        item_id: Uuid::nil(),
+        item_id: ReviewItemId::new(Uuid::nil()),
         kind: ItemKind::Parcel,
         subject_code: NEW.to_owned(),
         status,
@@ -249,7 +250,7 @@ fn a_whole_consistent_handoff_parses_and_anything_else_is_refused() {
 fn foldable(outcome: Outcome, predecessor: Option<&str>) -> super::fold::FoldableDecision {
     let item = item(ReviewStatus::NeedsReview, false);
     super::fold::FoldableDecision {
-        decision_id: Uuid::from_u128(7),
+        decision_id: ReviewDecisionId::new(Uuid::from_u128(7)),
         subject_code: NEW.to_owned(),
         outcome,
         predecessor_code: predecessor.map(ToOwned::to_owned),
@@ -315,7 +316,7 @@ fn dong_item(status: ReviewStatus, offered: &[&str]) -> ReviewItem {
         .collect::<Vec<_>>()
         .join(", ");
     ReviewItem {
-        item_id: Uuid::nil(),
+        item_id: ReviewItemId::new(Uuid::nil()),
         kind: ItemKind::LegalDong,
         subject_code: OLD_DONG.to_owned(),
         status,
@@ -483,7 +484,7 @@ fn reference_evidence(subject: &str) -> String {
 
 fn reference_item(status: ReviewStatus) -> ReviewItem {
     ReviewItem {
-        item_id: Uuid::nil(),
+        item_id: ReviewItemId::new(Uuid::nil()),
         kind: ItemKind::PlaceReference,
         subject_code: REFERENCE.to_owned(),
         status,

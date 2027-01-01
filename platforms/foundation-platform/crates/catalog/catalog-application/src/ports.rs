@@ -9,7 +9,10 @@ use catalog_domain::{
     RequestFingerprint, RequestFingerprintBuilder, RuntimeTileLayer, ServingGeneration,
     ValidatedPmtilesArtifact, VectorTileBuildOutcome, VectorTileRuntimeManifest,
 };
-use foundation_shared_kernel::ids::{StaffId, VectorTileBuildJobId, VectorTileReleaseId};
+use foundation_shared_kernel::ids::{
+    AuditChangeId, AuditEventId, OperatorActionId, StaffId, VectorTileBuildJobId,
+    VectorTileReleaseId,
+};
 use uuid::Uuid;
 
 /// Starts an address-only publication from the currently active validated static release.
@@ -389,7 +392,7 @@ pub trait ServedReleases: Send + Sync {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct OperatorActionRecord {
     /// The request's id; the sensor's run is keyed by it.
-    pub id: uuid::Uuid,
+    pub id: OperatorActionId,
     /// The lane's id in the AWS lanes of `orchestration/jobs.v1.json`.
     pub lane_id: String,
     /// The staff member who asked, by the number they sign in as.
@@ -427,7 +430,7 @@ pub struct AuditEvent {
     /// Its place in the record's order; a rolled-back write leaves a gap.
     pub seq: i64,
     /// The event's id.
-    pub event_id: Uuid,
+    pub event_id: AuditEventId,
     /// When it happened.
     pub occurred_at: chrono::DateTime<chrono::Utc>,
     /// When the chain took it; later than `occurred_at` for an imported event.
@@ -443,7 +446,7 @@ pub struct AuditEvent {
     /// One of config/audit-events.contract.json `actor_kinds`.
     pub actor_kind: String,
     /// The account of a staff actor, in an event of before staff were named by the number they sign in as.
-    pub actor_staff_id: Option<Uuid>,
+    pub actor_staff_id: Option<StaffId>,
     /// The number the actor signs in as, or the name of the program that acted.
     pub actor_subject: Option<String>,
     /// The source's own immutable id of the actor: `github:<id>`, `unix:<uid>@<host>`.
@@ -471,7 +474,7 @@ pub struct AuditEvent {
     /// Why it failed or was refused.
     pub error: Option<String>,
     /// The id every event of one change shares.
-    pub change_id: Option<Uuid>,
+    pub change_id: Option<AuditChangeId>,
     /// The request it was written in, by the number of the service's log line.
     pub request_id: Option<String>,
     /// The transaction that wrote it (`xid8` as text): which digest covers it.
@@ -496,7 +499,7 @@ pub struct AuditEventFilter {
     /// The result, exactly.
     pub result: Option<String>,
     /// The change, exactly.
-    pub change_id: Option<Uuid>,
+    pub change_id: Option<AuditChangeId>,
     /// Happened at or after.
     pub occurred_from: Option<chrono::DateTime<chrono::Utc>>,
     /// Happened before.
@@ -515,7 +518,7 @@ pub struct AuditEventFilter {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AuditAppend {
     /// The event's id.
-    pub event_id: Uuid,
+    pub event_id: AuditEventId,
     /// When it happened.
     pub occurred_at: chrono::DateTime<chrono::Utc>,
     /// The source.
@@ -547,7 +550,7 @@ pub struct AuditAppend {
     /// Why it failed.
     pub error: Option<String>,
     /// The change it belongs to.
-    pub change_id: Option<Uuid>,
+    pub change_id: Option<AuditChangeId>,
     /// The request it is written in.
     pub request_id: Option<String>,
 }

@@ -477,7 +477,7 @@ async fn staff_are_found_by_their_number() -> Result<(), Box<dyn std::error::Err
             .page(&filter)
             .await?
             .iter()
-            .map(|e| e.change_id)
+            .map(|e| e.change_id.map(|id| id.as_uuid()))
             .collect();
         assert_eq!(found, [Some(theirs)]);
     }
@@ -494,7 +494,7 @@ async fn export_after(
     let export = store
         .export(
             &AuditEventFilter {
-                change_id: Some(change),
+                change_id: Some(foundation_shared_kernel::AuditChangeId::new(change)),
                 after_snapshot: cursor,
                 limit: 1,
                 ..AuditEventFilter::default()
@@ -502,7 +502,12 @@ async fn export_after(
             10,
         )
         .await?;
-    let rows = export.events.iter().filter_map(|e| e.change_id).collect();
+    let rows = export
+        .events
+        .iter()
+        .filter_map(|e| e.change_id)
+        .map(|id| id.as_uuid())
+        .collect();
     Ok((rows, export.cursor))
 }
 
