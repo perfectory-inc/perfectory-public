@@ -150,7 +150,7 @@ const SPOOL_SQL: &str = "SELECT * EXCLUDE (node) FROM ( \
        UNION ALL \
        SELECT t.*, r.part FROM (@query@) t JOIN rt_part_readers r ON r.node = t.node)";
 
-/// The group of lots (`placement::LOT_MACROS`) of the number `pnu` of a relation joined with the crosswalk as `x`:
+/// The group of lots (`placement::LOT_MACROS`) of the number `pnu` of a relation joined with `place_remap` as `x`:
 /// what [`RealTransactionKind::deals_query`] gives a deal.
 const LOT_OF_NUMBER: &str =
     "rt_pnu_lot_group(coalesce(x.current_code, substr(n.pnu, 1, 10)), n.pnu)";
@@ -193,14 +193,14 @@ const DEALS_READ: &str = "rt_deals_all";
 const NUMBERS_READ: &str = "rt_numbers_all";
 
 impl RealTransactionKind {
-    /// Leaves [`READERS`]: the parts the crosswalk and the numbers ([`NUMBERS_READ`]) link, each reading the rows of
+    /// Leaves [`READERS`]: the parts the changed codes and the numbers ([`NUMBERS_READ`]) link, each reading the rows of
     /// every other part of its group.
     fn links(self, connection: &Connection) -> anyhow::Result<()> {
         let digits = self.part_digits;
         let edges = connection
             .prepare(&format!(
                 "SELECT DISTINCT a, b FROM ( \
-                   SELECT substr(old_code, 1, {digits}) AS a, substr(current_code, 1, {digits}) AS b FROM crosswalk \
+                   SELECT substr(old_code, 1, {digits}) AS a, substr(current_code, 1, {digits}) AS b FROM place_remap \
                    UNION ALL SELECT DISTINCT substr(pnu, 1, {digits}), substr(place_unit, 1, {digits}) \
                              FROM {NUMBERS_READ}) \
                  WHERE a <> b ORDER BY 1, 2"
@@ -243,11 +243,11 @@ impl RealTransactionKind {
     /// or, of a code that became several, under it.
     fn deals_query(self) -> String {
         format!(
-            "SELECT d.* EXCLUDE (own), substr(c.source_legal_dong, 1, {}) AS node, \
-               rt_lot_group(coalesce(c.legal_dong, c.source_legal_dong), CASE WHEN own.mountain THEN '2' ELSE '1' END, \
+            "SELECT d.* EXCLUDE (own), substr(c.code, 1, {}) AS node, \
+               rt_lot_group(coalesce(c.current_code, c.code), CASE WHEN own.mountain THEN '2' ELSE '1' END, \
                             coalesce(own.masked, own.main::VARCHAR)) AS lot \
              FROM (SELECT *, rt_lot(jibun_raw, bonbun, bubun) AS own FROM {DEALS_READ}) d \
-             LEFT JOIN address_codes c ON c._address = rt_address_key(d.address_raw)",
+             LEFT JOIN place_whole_names c ON c.name = place_whole_name(d.address_raw)",
             self.part_digits
         )
     }
@@ -258,7 +258,7 @@ impl RealTransactionKind {
         format!(
             "lot IN (SELECT {LOT_OF_NUMBER} FROM {NUMBERS} n \
                SEMI JOIN {SERVED} s ON s.place_id = n.place_id SEMI JOIN targets t ON t.place_id = n.place_id \
-               LEFT JOIN crosswalk x ON x.old_code = substr(n.pnu, 1, 10))"
+               LEFT JOIN place_remap x ON x.old_code = substr(n.pnu, 1, 10))"
         )
     }
 
@@ -430,7 +430,7 @@ impl KindVersionsStage for RealTransactionKind {
         Some(format!(
             "SELECT n.pnu \
              FROM read_parquet('@dir@/{numbers}/*/*.parquet', hive_partitioning = false) n \
-             LEFT JOIN crosswalk x ON x.old_code = substr(n.pnu, 1, 10) \
+             LEFT JOIN place_remap x ON x.old_code = substr(n.pnu, 1, 10) \
              WHERE substr(n.place_unit, 1, {digits}) IN ({parts}) OR {LOT_OF_NUMBER} IN ({lots})",
             numbers = place_door::NUMBERS,
             lots = changed(DEALS, "lot"),
