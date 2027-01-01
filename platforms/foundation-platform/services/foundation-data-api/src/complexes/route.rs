@@ -1,11 +1,6 @@
 //! `GET /v1/complexes` and `/v1/complexes/{complex_id}`: the industrial complexes, read from the serving files.
 
-use axum::{
-    extract::{Path, State},
-    http::StatusCode,
-    response::Response,
-    Extension,
-};
+use axum::{extract::Path, http::StatusCode, response::Response, Extension};
 use serde::Serialize;
 use serde_json::value::RawValue;
 use utoipa::ToSchema;
@@ -13,7 +8,7 @@ use utoipa::ToSchema;
 use crate::{
     refusal::Refusal,
     routes::{told, Named},
-    serving::{Serving, COMPLEX},
+    serving::{Reading, COMPLEX},
 };
 
 /// Every industrial complex.
@@ -37,13 +32,9 @@ pub struct ComplexList<'a> {
         (status = 503, description = "The files cannot be read now")
     )
 )]
-pub async fn complexes(
-    State(serving): State<Serving>,
-    Extension(named): Extension<Named>,
-) -> Result<Response, Refusal> {
-    let reading = serving.reading().ok_or_else(Refusal::opening)?;
+pub async fn complexes(reading: Reading, Extension(named): Extension<Named>) -> Response {
     let complexes = &reading.open().listed_complexes;
-    Ok(told(&reading, named, ComplexList { complexes }))
+    told(&reading, named, ComplexList { complexes })
 }
 
 /// One industrial complex, with all that is known of it.
@@ -62,11 +53,10 @@ pub async fn complexes(
     )
 )]
 pub async fn complex(
-    State(serving): State<Serving>,
+    reading: Reading,
     Extension(named): Extension<Named>,
     Path(complex_id): Path<String>,
 ) -> Result<Response, Refusal> {
-    let reading = serving.reading().ok_or_else(Refusal::opening)?;
     let document = reading
         .json(COMPLEX, &complex_id, "document")
         .await

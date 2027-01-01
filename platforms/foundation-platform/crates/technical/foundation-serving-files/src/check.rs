@@ -55,7 +55,7 @@ pub enum Became {
 }
 
 /// Holds the edition that is to come to itself, to the one in service `now` and to how many parcels stand in the
-/// registry, by the first two digits of their numbers.
+/// registry, by the first two digits of their numbers. In a `rehearsal` a 시도 of which nothing is there is not missed.
 ///
 /// # Errors
 ///
@@ -65,9 +65,10 @@ pub(crate) async fn check<S: Store>(
     coming: &Edition,
     now: &Edition,
     standing: &BTreeMap<String, u64>,
+    rehearsal: bool,
 ) -> anyhow::Result<Checked> {
-    let coming = files.open_edition(coming.clone(), None).await?;
-    let now = files.open_edition(now.clone(), Some(&coming)).await?;
+    let coming = files.open_edition(coming.clone(), &[]).await?;
+    let now = files.open_edition(now.clone(), &[&coming]).await?;
 
     let documents = parcels(files, &coming, PARCEL, &[KEY], documented);
     let ids = parcels(
@@ -86,7 +87,8 @@ pub(crate) async fn check<S: Store>(
     let (mut stand, mut wrong) = (BTreeMap::new(), Wrong::new());
     let both = [&coming, &now].into_iter();
     let both = both.flat_map(|of| lines(of, PARCEL_NUMBER));
-    let towns: BTreeSet<&str> = both.map(|line| start(&line.first_key, TOWN)).collect();
+    let towns = both.map(|line| start(&line.first_key, TOWN).to_owned());
+    let towns: BTreeSet<String> = towns.collect();
     let followed = towns
         .into_iter()
         .map(|town| follow(files, &coming, &now, town));
@@ -113,6 +115,7 @@ pub(crate) async fn check<S: Store>(
         });
     let standing = apart(standing, &stand)
         .into_iter()
+        .filter(|(sido, ..)| !rehearsal || documents.contains_key(sido) || stand.contains_key(sido))
         .map(|(sido, there, told)| {
             format!("{there} parcels stand in {sido}, and {told} of its numbers are of one")
         });
@@ -140,9 +143,9 @@ async fn parcels<S: Store>(
     columns: &[&str],
     named: fn(&RecordBatch) -> anyhow::Result<Vec<String>>,
 ) -> anyhow::Result<BTreeMap<String, Sum>> {
-    let read = lines(of, dataset)
-        .iter()
-        .map(|line| files.rows_of(dataset, line, vec![Keys::All], columns));
+    let lines = lines(of, dataset);
+    let read =
+        (0..lines.len()).map(|at| files.rows_of(dataset, &lines[at], vec![Keys::All], columns));
     let mut read = stream::iter(read).buffer_unordered(FILES_AT_ONCE);
     let mut parcels: BTreeMap<String, Sum> = BTreeMap::new();
     while let Some(rows) = read.try_next().await? {
@@ -223,12 +226,12 @@ async fn follow<S: Store>(
     files: &Files<S>,
     coming: &Served,
     now: &Served,
-    town: &str,
+    town: String,
 ) -> anyhow::Result<Town> {
     const COLUMNS: [&str; 6] = ["born_in", "place_id", "pnu", "status", "now_at", KEY];
     let under = |town: &str| Keys::Under(town.to_owned());
-    let after = rows(files, coming, PARCEL_NUMBER, vec![under(town)], &COLUMNS).await?;
-    let before = rows(files, now, PARCEL_NUMBER, vec![under(town)], &COLUMNS).await?;
+    let after = rows(files, coming, PARCEL_NUMBER, vec![under(&town)], &COLUMNS).await?;
+    let before = rows(files, now, PARCEL_NUMBER, vec![under(&town)], &COLUMNS).await?;
     let (after, before) = (ways(&after)?, ways(&before)?);
 
     let born: BTreeSet<&str> = after.values().map(|way| way.born_in).collect();
@@ -239,7 +242,7 @@ async fn follow<S: Store>(
     let there: HashSet<&str> = there.into_iter().flatten().flatten().collect();
 
     let mut found = Town {
-        sido: start(town, SIDO).to_owned(),
+        sido: start(&town, SIDO).to_owned(),
         numbers: BTreeMap::new(),
         standing: 0,
         wrong: Wrong::new(),

@@ -1,0 +1,706 @@
+[
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "                if !behind.is_empty() {\n",
+  "new": "                if !behind.is_empty() && release.edition.is_empty() {\n",
+  "test": "write::tests",
+  "why": "an edition half of which is of another registry comes into service"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "            if in_service {\n                return",
+  "new": "            if in_service && release.edition.is_empty() {\n                return",
+  "test": "write::tests",
+  "why": "an edition in service is put in service"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "if !in_service && !now.taken_back.is_empty() {\n",
+  "new": "if !in_service && !now.taken_back.is_empty() && release.edition.is_empty() {\n",
+  "test": "write::tests",
+  "why": "an edition comes into service over what a person took back"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "now.coming().filter(|of| of.edition == release.edition)",
+  "new": "now.coming()",
+  "test": "write::tests",
+  "why": "another edition than the one that was asked for comes into service"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "missing.map(|dataset| (*dataset).to_owned())",
+  "new": "missing.take(0).map(|dataset| (*dataset).to_owned())",
+  "test": "write::tests",
+  "why": "a dataset that is not there is not missed"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": ".is_none_or(|(of, _)| *of != read)",
+  "new": ".is_none_or(|(of, _)| *of != read && release.edition.is_empty())",
+  "test": "check::tests",
+  "why": "what was written since it was read comes into service"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "                    list(&now.edition, PARCEL_NUMBER),\n",
+  "new": "                    list(&now.edition, PARCEL_NUMBER).filter(|_| false),\n",
+  "test": "check::tests",
+  "why": "a number the edition in service got meanwhile is lost"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "let state = then.state();",
+  "new": "let state = now.edition.state();",
+  "test": "write::tests",
+  "why": "the service is asked for another state than the one to come"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "if !service.opens(&state).await? {",
+  "new": "if !service.opens(&state).await? && state.is_empty() {",
+  "test": "write::tests",
+  "why": "a service that has not opened the edition is asked"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "let (mut counted, mut checked) = (None, None);",
+  "new": "let (mut counted, mut checked) = (Some(standing.as_mut().await?), None);",
+  "test": "check::tests",
+  "why": "the registry is counted before that is what is left to know"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "counted.insert(standing.as_mut().await?)",
+  "new": "counted.insert(BTreeMap::new())",
+  "test": "check::tests",
+  "why": "the registry is not counted"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "&lists, release.unasked).await;",
+  "new": "&lists, &[]).await;",
+  "test": "write::tests",
+  "why": "a dataset nobody can ask for keeps an edition back"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "if asked.is_err() && self.pointer()",
+  "new": "if asked.is_err() && release.edition.is_empty() && self.pointer()",
+  "test": "write::tests",
+  "why": "what another run wrote meanwhile fails the switch"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "let lists = self.lists(&then).await?;\n",
+  "new": "let lists = if in_service { BTreeMap::new() } else { self.lists(&then).await? };\n",
+  "test": "write::tests",
+  "why": "nobody looks at what the edition in service tells"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "            if release.rehearsal {\n",
+  "new": "            if release.rehearsal && release.edition.is_empty() {\n",
+  "test": "write::tests",
+  "why": "a rehearsal comes into service"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/shape.rs",
+  "old": "Sha256::new_with_prefix(&self.edition)",
+  "new": "Sha256::new()",
+  "test": "shape::tests",
+  "why": "two editions of the same lists have one state"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/shape.rs",
+  "old": "        coming.edition = next.edition;\n",
+  "new": "",
+  "test": "shape::tests",
+  "why": "the edition to come is called as the one in service"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/shape.rs",
+  "old": "        coming.datasets.extend(next.datasets);\n",
+  "new": "        coming.datasets = next.datasets;\n",
+  "test": "shape::tests",
+  "why": "what nobody wrote anew is not in the edition to come"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/customer.rs",
+  "old": "                !rows.is_empty() || places == 0,\n",
+  "new": "                !rows.is_empty() || places == 0 || !section.is_empty(),\n",
+  "test": "customer::tests",
+  "why": "a section none of whose rows is kept passes unseen"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/customer.rs",
+  "old": "if unasked.contains(&dataset.as_str()) {",
+  "new": "if unasked.contains(&dataset.as_str()) && dataset.is_empty() {",
+  "test": "customer::tests",
+  "why": "a dataset nobody can ask for is asked for"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/customer.rs",
+  "old": "buffer_unordered(AT_ONCE)",
+  "new": "buffer_unordered(AT_ONCE * 2)",
+  "test": "customer::tests",
+  "why": "more questions wait at once"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/customer.rs",
+  "old": "Told::Not => *asked.untold.entry(name).or_default() += 1,",
+  "new": "Told::Not => (),",
+  "test": "customer::tests",
+  "why": "a row nobody is told of is not counted"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/customer.rs",
+  "old": "            if row.dataset != COMPLEX {\n",
+  "new": "            if !row.dataset.is_empty() {\n",
+  "test": "customer::tests",
+  "why": "a complex is counted among the parcels"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/customer.rs",
+  "old": "otherwise.truncate(NAMED);",
+  "new": "otherwise.truncate(count.max(NAMED));",
+  "test": "customer::tests",
+  "why": "every fault is named"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/customer.rs",
+  "old": "|| self.section == PLACE",
+  "new": "|| (self.section == PLACE && self.dataset.is_empty())",
+  "test": "customer::tests",
+  "why": "a place is looked for among the sections"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/customer.rs",
+  "old": "            if value == \"\" {\n",
+  "new": "            if value == \"-\" {\n",
+  "test": "customer::tests",
+  "why": "what a file leaves blank is taken for what it says"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/customer.rs",
+  "old": "                (\"now_at\", self.place_id.into()),\n",
+  "new": "                (\"now_at\", Value::Null),\n",
+  "test": "customer::tests",
+  "why": "what stands in an ended parcel's place is not looked at"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/customer.rs",
+  "old": "                (\"status\", ENDED.into()),\n",
+  "new": "                (\"status\", self.status.into()),\n",
+  "test": "customer::tests",
+  "why": "an ended parcel is taken for the one that stands there"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/customer.rs",
+  "old": "                (\"numbers\", self.numbers.clone()),\n",
+  "new": "",
+  "test": "customer::tests",
+  "why": "the numbers a parcel had are not looked at"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/customer.rs",
+  "old": "                (\"lon\", self.lon.clone()),\n",
+  "new": "",
+  "test": "customer::tests",
+  "why": "where a parcel lies is not looked at"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/customer.rs",
+  "old": "row.says.value.as_ref().map(|_| NOT_FOUND.to_owned())",
+  "new": "row.says.value.as_ref().map(|_| NOT_FOUND.to_owned()).filter(|_| by.is_empty())",
+  "test": "customer::tests",
+  "why": "a parcel that is not found passes unseen"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/customer.rs",
+  "old": "} else if place[\"place_id\"] != by {",
+  "new": "} else if place[\"place_id\"] != by && by.is_empty() {",
+  "test": "customer::tests",
+  "why": "the answer of another parcel passes as one of an ended parcel"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/customer.rs",
+  "old": "} else if place[\"status\"] != STANDING {",
+  "new": "} else if place[\"status\"] != STANDING && by.is_empty() {",
+  "test": "customer::tests",
+  "why": "the sections of an ended parcel are missed"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/customer.rs",
+  "old": "|| Ok(Told::Otherwise(\"it is not told\".to_owned())),",
+  "new": "|| Ok(Told::Not),",
+  "test": "customer::tests",
+  "why": "a section that is not told passes unseen"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/customer.rs",
+  "old": "value.map(|value| format!(\"[{value}]\"))",
+  "new": "value",
+  "test": "customer::tests",
+  "why": "the prices of one building are not taken for a list of buildings"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/customer.rs",
+  "old": "still.then(",
+  "new": "(still && place.is_empty()).then(",
+  "test": "customer::tests",
+  "why": "a parcel that is no more is told still"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/customer.rs",
+  "old": "    Ok(Some(\n        within.unwrap_or_else(|| \"it is written otherwise\".to_owned()),\n    ))\n",
+  "new": "    Ok(within)\n",
+  "test": "customer::tests",
+  "why": "the same value in other letters passes unseen"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/customer.rs",
+  "old": "given.then(",
+  "new": "(given && value.is_some()).then(",
+  "test": "customer::tests",
+  "why": "a section a parcel has no more is told still"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/customer.rs",
+  "old": "if self.state == WITHHELD {",
+  "new": "if self.state == WITHHELD && value.is_none() {",
+  "test": "customer::tests",
+  "why": "a closed section is missed"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/customer.rs",
+  "old": "Ok(Told::by(if !given {",
+  "new": "Ok(Told::by(if !given && self.value.is_some() {",
+  "test": "customer::tests",
+  "why": "a section told as none is not named as that"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/customer.rs",
+  "old": "} else if self.source.is_some() != row.says.other_source {",
+  "new": "} else if self.source.is_some() && !row.says.other_source {",
+  "test": "customer::tests",
+  "why": "that a section is from its other source goes untold"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/customer.rs",
+  "old": "} else if self.source.is_some() != row.says.other_source {",
+  "new": "} else if self.source.is_none() && row.says.other_source {",
+  "test": "customer::tests",
+  "why": "a section is told to be from its other source"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/customer.rs",
+  "old": "if !lines.contains(says.summary.as_str()) {",
+  "new": "if !lines.contains(says.summary.as_str()) && lines.is_empty() {",
+  "test": "customer::tests",
+  "why": "a complex is not in the list"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/customer.rs",
+  "old": "one.keys().chain(other.keys())",
+  "new": "one.keys().chain(other.keys().take(0))",
+  "test": "customer::tests",
+  "why": "what is told beyond what was given is not named"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/customer.rs",
+  "old": "(0..one.len().max(other.len()))",
+  "new": "(0..one.len())",
+  "test": "customer::tests",
+  "why": "an element beyond those given is not named"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/check.rs",
+  "old": "filter(|at| place_id.value(*at).is_empty())",
+  "new": "filter(|at| place_id.value(*at) != \"-\")",
+  "test": "check::tests",
+  "why": "an id that was merged is taken for a parcel"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/check.rs",
+  "old": "sum.wrapping_add(fingerprint)",
+  "new": "sum.wrapping_add(fingerprint >> 63 >> 1)",
+  "test": "check::tests",
+  "why": "as many parcels are taken for the same ones"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/check.rs",
+  "old": "(*count, *sum) = (*count + 1,",
+  "new": "(*count, *sum) = (*count + u64::from(*sum > 0),",
+  "test": "check::tests",
+  "why": "a parcel is not counted"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/check.rs",
+  "old": "let both = [&coming, &now].into_iter();",
+  "new": "let both = [&coming, &coming].into_iter();",
+  "test": "check::tests",
+  "why": "a town that lost its last number is not looked at"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/check.rs",
+  "old": ".filter(|(number, _)| !after.contains_key(*number))",
+  "new": ".filter(|(number, _)| !after.contains_key(*number) && number.is_empty())",
+  "test": "check::tests",
+  "why": "a number that is lost goes unseen"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/check.rs",
+  "old": "} else if before.says.status == STANDING && self.says.status != STANDING {",
+  "new": "} else if before.says.status != self.says.status && self.says.status == STANDING {",
+  "test": "check::tests",
+  "why": "a parcel that ended is said to have changed"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/check.rs",
+  "old": "        if self == before {\n",
+  "new": "        if self.parcel() == before.parcel() {\n",
+  "test": "check::tests",
+  "why": "another number of a parcel is said to be the same"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/check.rs",
+  "old": "if !there.contains(parcel.as_str()) {",
+  "new": "if there.is_empty() {",
+  "test": "check::tests",
+  "why": "a number that leads to no document is let through"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/check.rs",
+  "old": "} else if became != Became::Same {",
+  "new": "} else if became == Became::Added {",
+  "test": "check::tests",
+  "why": "a number that changed is not held against its document"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/check.rs",
+  "old": "said(pnu.value(at)).unwrap_or(number)",
+  "new": "said(pnu.value(at)).unwrap_or_default()",
+  "test": "check::tests",
+  "why": "a number that is the parcel's own says none"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/check.rs",
+  "old": "now_at: said(now_at.value(at)),",
+  "new": "now_at: said(now_at.value(at)).filter(|_| false),",
+  "test": "check::tests",
+  "why": "the parcel that stands in another's place is not read"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/check.rs",
+  "old": "if documents.get(parcel.as_str()) != Some(says) {",
+  "new": "if documents.get(parcel.as_str()).map(|says| says.status) != Some(says.status) {",
+  "test": "check::tests",
+  "why": "a document's number is not looked at"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/check.rs",
+  "old": "if documents.get(parcel.as_str()) != Some(says) {",
+  "new": "if documents.get(parcel.as_str()).map(|says| (says.pnu, says.now_at)) != Some((says.pnu, says.now_at)) && says.pnu.is_empty() {",
+  "test": "check::tests",
+  "why": "a document is not looked at"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/check.rs",
+  "old": "u64::from(way.says.status == STANDING && way.says.pnu == *number)",
+  "new": "u64::from(way.says.pnu == *number)",
+  "test": "check::tests",
+  "why": "a parcel that ended is counted as standing"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/check.rs",
+  "old": "u64::from(way.says.status == STANDING && way.says.pnu == *number)",
+  "new": "u64::from(way.says.status == STANDING)",
+  "test": "check::tests",
+  "why": "a parcel is counted by each of its numbers"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/check.rs",
+  "old": "one.keys().chain(other.keys())",
+  "new": "one.keys().chain(other.keys().take(0))",
+  "test": "check::tests",
+  "why": "a region the registry does not have is let through"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/check.rs",
+  "old": "one.keys().chain(other.keys())",
+  "new": "one.keys().take(0).chain(other.keys())",
+  "test": "check::tests",
+  "why": "a region without a number is let through"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "let all_places = work.parts.iter().any(places);",
+  "new": "let all_places = work.parts.iter().any(places) && run.is_empty();",
+  "test": "write::tests",
+  "why": "a land missing among places given whole keeps its rows"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "rows.filter(|_| work.keeps(section))",
+  "new": "rows.filter(|_| work.keeps(section) || !run.is_empty())",
+  "test": "write::tests",
+  "why": "a section given whole keeps rows of before"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "                before.says.remove(section);\n",
+  "new": "                if section.is_empty() {\n                    before.says.remove(section);\n                }\n",
+  "test": "write::tests",
+  "why": "a row stays though something else was said since"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "before.placed = value.is_some();",
+  "new": "before.placed = value.is_some() || section == PLACE;",
+  "test": "write::tests",
+  "why": "a land that is no more keeps its rows"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "in under.take_while(|(other, _)| other.starts_with(key)) {\n                before.says",
+  "new": "in under.take_while(|(other, _)| other.as_str() == key) {\n                before.says",
+  "test": "write::tests",
+  "why": "a row that speaks for several documents leaves the rows of the others"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "if last.is_none_or(|(last, _)| lot < *last) {",
+  "new": "if last.is_none() {",
+  "test": "write::tests",
+  "why": "the first hundred rows stay, not a hundred of all"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "(run, key).hash(&mut lot);",
+  "new": "(run.is_empty(), key).hash(&mut lot);",
+  "test": "write::tests",
+  "why": "every run draws the same rows"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "rows.truncate(share);",
+  "new": "rows.truncate(share.max(SAMPLES));",
+  "test": "write::tests",
+  "why": "every region keeps a hundred rows"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "SAMPLES.div_ceil(fact.samples.len() + 1)",
+  "new": "SAMPLES.div_ceil(fact.built.len())",
+  "test": "write::tests",
+  "why": "a region without rows takes a share"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "let two = [one.next(), other.next()];",
+  "new": "let two = [one.next(), other.next().filter(|_| false)];",
+  "test": "write::tests",
+  "why": "only what this run gives is kept"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "if list.says_as(&now.list) {",
+  "new": "if list == *now.list {",
+  "test": "write::tests",
+  "why": "the same rows again are written for the sake of other samples"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "value: value.is_valid(at).then(|| value.value(at).to_owned()),",
+  "new": "value: Some(value.value(at).to_owned()),",
+  "test": "write::tests",
+  "why": "a section a land has no more is kept as an empty text"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "other_source: truths(rows, \"other_source\")?.value(at),",
+  "new": "other_source: truths(rows, \"other_source\")?.value(at) && at > rows.num_rows(),",
+  "test": "write::tests",
+  "why": "a row does not say it is from the other source"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "columns.filter(|(field, _)| field.name() != KEY)",
+  "new": "columns.filter(|(field, _)| !field.name().is_empty())",
+  "test": "write::tests",
+  "why": "a plain row says its key twice"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "drawn.extend(kept.into_iter().map(|(section, kept)| {",
+  "new": "drawn.extend(kept.into_iter().take(0).map(|(section, kept)| {",
+  "test": "write::tests",
+  "why": "a section that was not given loses its rows"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/shape.rs",
+  "old": "&& self.facts.len() == other.facts.len()\n",
+  "new": "",
+  "test": "write::tests",
+  "why": "a section no land has is not written"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/shape.rs",
+  "old": " && fact.built == other.built",
+  "new": "",
+  "test": "write::tests",
+  "why": "a later day of the same rows is not written"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/shape.rs",
+  "old": "fact.section == other.section && ",
+  "new": "",
+  "test": "write::tests",
+  "why": "another source of the same rows is not written"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/check.rs",
+  "old": ".filter(|(sido, ..)| !rehearsal || documents",
+  "new": ".filter(|(sido, ..)| documents",
+  "test": "check::tests",
+  "why": "a region that is not there is let through for good"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/check.rs",
+  "old": "!rehearsal || documents.contains_key(sido) || stand",
+  "new": "!rehearsal || stand",
+  "test": "check::tests",
+  "why": "a region whose documents no number leads to is not seen"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/check.rs",
+  "old": "documents.contains_key(sido) || stand.contains_key(sido)",
+  "new": "documents.contains_key(sido)",
+  "test": "check::tests",
+  "why": "a region whose lands were born elsewhere is not counted"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/write.rs",
+  "old": "standing, release.rehearsal);",
+  "new": "standing, !release.rehearsal);",
+  "test": "check::tests",
+  "why": "a look is held to more than what comes into service"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/read.rs",
+  "old": "version == SCHEMA_VERSION",
+  "new": "version >= SCHEMA_VERSION",
+  "test": "read::tests",
+  "why": "a pointer of another shape is taken for one of this"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/read.rs",
+  "old": "held.iter().find(same)",
+  "new": "held.iter().skip(1).find(same)",
+  "test": "read::tests",
+  "why": "a list that is held is read again"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/read.rs",
+  "old": "held.iter().find(same)",
+  "new": "held.iter().take(1).find(same)",
+  "test": "read::tests",
+  "why": "the lists of one edition alone are not read again"
+ },
+ {
+  "package": "foundation-serving-files",
+  "file": "crates/technical/foundation-serving-files/src/read.rs",
+  "old": "        self.patience = WHOLE_OBJECT;\n",
+  "new": "        self.patience = 1;\n",
+  "test": "read::tests",
+  "why": "a run gives up on a file as soon as a customer does"
+ }
+]

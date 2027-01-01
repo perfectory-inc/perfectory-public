@@ -44,4 +44,5 @@ foundation-shared-kernel = { workspace = true }
 foundation-workspace-hack.workspace = true
 
 [dev-dependencies]
+foundation-serving-files = { workspace = true, features = ["test-fixtures"] }
 tempfile = { workspace = true }

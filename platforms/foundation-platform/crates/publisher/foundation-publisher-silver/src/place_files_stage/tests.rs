@@ -515,3 +515,17 @@ fn a_standing_land_of_a_town_without_a_name_is_counted() -> anyhow::Result<()> {
     assert_eq!(found, BTreeMap::from([(town("98"), 1)]));
     Ok(())
 }
+
+/// A land goes by the number it has today, which may begin with another 시도 than the one that keeps it.
+#[test]
+fn standing_lands_are_counted_by_the_numbers_they_go_by_today() -> anyhow::Result<()> {
+    let release = Release::new()?;
+    release.stands(1, A, 1)?;
+    release.stands(1, D, 4)?;
+    release.registry(1, C, "current", [Some(&pnu("97", 3)), None, None])?;
+    release.registry(1, B, "historic", [Some(&pnu("98", 2)), None, None])?;
+    let found = standing(&release.connection, &Source::Local)?;
+    let one = ["97", "98", "99"].map(|sido| (sido.to_owned(), 1));
+    assert_eq!(found, BTreeMap::from(one));
+    Ok(())
+}

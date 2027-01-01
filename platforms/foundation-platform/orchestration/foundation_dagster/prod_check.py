@@ -71,7 +71,8 @@ artifact, where a worker reads them with gh.
   Silver lane by release sets under them, changing no current row (collect_lane.PAST_EDITIONS_TAG): months (YYYYMM), or
   days (YYYYMMDD) of a lane whose source comes in editions, given to its jobs `editions` and `job` alike. `tables` names what contract_check judges as it stands, writing no row
   (contract_check.py), or what table_move takes to AWS Glue's catalog (table_move.py). `close` or `open` names the one thing the closing lane hides from the public or shows again, by the
-  columns of silver.public_closing (public_closing.py), and waits for no approval. A lane whose source comes in editions is launched as the approved plan asks for it: its jobs
+  columns of silver.public_closing (public_closing.py), and waits for no approval. `rehearse`, `back_to_edition`,
+  `back_to_list` or `let_go` is what a person asks of the lane that puts an edition in service (serving_edition.py). A lane whose source comes in editions is launched as the approved plan asks for it: its jobs
   `editions`, `exports` once for each edition the first one listed (`edition`), then `job` (edition_stage), each under the
   entry's cost and counted for the day on its own. Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY; a lane already queued
   or going is refused. `retry` (a run's id), with its reason alone, runs a failed run of the owner's approved plan once more
@@ -165,7 +166,7 @@ from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import current_tables  # noqa: E402
 from foundation_dagster import january_preview  # noqa: E402
 from foundation_dagster import matching  # noqa: E402
-from foundation_dagster import alarm_checks, by_pnu_rollback, contract_check, database_load, lanes_unproven, log_groups, privacy, public_closing, refetch, release_read, run_usage, secret_reads, table_move, token_requests  # noqa: E402
+from foundation_dagster import alarm_checks, by_pnu_rollback, contract_check, database_load, lanes_unproven, log_groups, privacy, public_closing, refetch, release_read, run_usage, secret_reads, serving_edition, table_move, token_requests  # noqa: E402
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CONTRACT = PLATFORM_ROOT / "config" / "aws-platform.contract.json"
@@ -1039,7 +1040,7 @@ def launch_run(args, context):
     try:
         back_config = by_pnu_rollback.run_config(lane, args, back is not None) | privacy.run_config(lane, args) \
             | (table_move.run_config(args) if lane == table_move.NAME else contract_check.run_config(lane, args)) \
-            | public_closing.run_config(lane, args)
+            | public_closing.run_config(lane, args) | serving_edition.run_config(lane, args)
     except ValueError as error:
         raise Refused(str(error)) from None
     stages, edition = edition_stage(lane, args, collector)
@@ -1788,7 +1789,7 @@ CHECKS = {
     "code-changed-lanes": (code_changed_lanes, ()),
     "launch-run": (launch_run, ("lane", "job", "sido", "last_sido", "reason", "approved", "verify_sido", "refetch", "count_only", "to", "dry_run",
                                 "prefix", "release", "last_release", "edition", "past_editions", "erase_now", "ordered_by", "rows", "tables",
-                                "retry", *public_closing.WORDS)),
+                                "retry", *public_closing.WORDS, *serving_edition.WORDS)),
     "launch-training": (launch_training, ("reason", "retry")),
     "instigators": (instigators, ("action", "name")),
     "lanes-unproven": (lambda args, context: lanes_unproven.rows(context, asset_nodes, webserver, runnable_instigators, has_built), ()),

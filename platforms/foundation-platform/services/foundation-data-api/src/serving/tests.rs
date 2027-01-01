@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
 use foundation_serving_files::read::{Keys, Store as _};
-use foundation_serving_files::shape::EDITION_KEY;
+use foundation_serving_files::shape::{list_key, EDITION_KEY};
 use serde_json::json;
 
 use super::shelf::{dataset, edges, Shelf, CLOSED_KEY};
@@ -104,6 +104,14 @@ async fn what_cannot_be_read_leaves_what_was_read_last() -> Result<()> {
     );
     assert!(reading.closed().holds("court_auction", "a", 0));
 
+    shelf.publish("third", vec![parcel("three")?]).await?;
+    let third = shelf.lanes.pointer().await?.edition;
+    let list = list_key(PARCEL, &third.datasets[PARCEL].list);
+    shelf.take(&list).await.context("it was there")?;
+    keeper.look().await;
+    let reading = serving.reading().context("still answered")?;
+    assert_eq!(reading.edition(), "second");
+
     shelf.put(EDITION_KEY, "{}").await;
     shelf.close(&json!({})).await;
     keeper.look().await;
@@ -152,10 +160,9 @@ async fn an_edition_opens_with_its_small_tables_and_every_lists_facts() -> Resul
     assert_eq!(open.other_codes("9999920100"), ["9999910100", "9999930100"]);
     assert!(open.other_codes("9999910100").is_empty());
     assert_eq!(open.complexes.around(1.5, 1.5), Some(("c1", "가상단지")));
-    let named =
-        |datasets: &[&str]| anyhow::Ok(reading.facts(datasets)?.into_keys().collect::<Vec<_>>());
-    assert_eq!(named(DATASETS)?, ["deals", "energy"]);
-    assert_eq!(named(&[PARCEL_DAILY])?, ["deals"]);
+    let named = |datasets: &[&str]| reading.facts(datasets).into_keys().collect::<Vec<_>>();
+    assert_eq!(named(DATASETS), ["deals", "energy"]);
+    assert_eq!(named(&[PARCEL_DAILY]), ["deals"]);
     Ok(())
 }
 

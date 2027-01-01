@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { answer } from "./api-edge.mjs";
 
@@ -37,6 +38,17 @@ test("a declared route goes to its service with the token, and the cookie stays 
   assert.equal(upstream.headers.get("cf-access-client-secret"), "secret");
   assert.equal(upstream.headers.get("accept"), "application/json");
   assert.equal(upstream.headers.get("cookie"), null);
+});
+
+test("nobody outside can ask for the edition that is not in service yet", async () => {
+  const definition = new URL("../../jobs/platform.definition.json", import.meta.url);
+  const { artifacts } = JSON.parse(readFileSync(definition, "utf8"));
+  const connections = artifacts["platforms/foundation-platform/config/r2-connections.contract.json"];
+  const coming = connections.serving_edition.next_header;
+  asked.length = 0;
+  await answer(new Request("https://api.example.test/v1/listings", { headers: { [coming]: "any" } }), env(), send);
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].headers.get(coming), null);
 });
 
 test("an undeclared path, method or an exhausted allowance never reaches a service", async () => {

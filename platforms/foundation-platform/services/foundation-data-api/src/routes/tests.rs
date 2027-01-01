@@ -7,12 +7,14 @@ use axum::Router;
 use serde_json::{json, Value};
 use tower::ServiceExt as _;
 
-use super::router;
+use super::{router, Named};
 use crate::serving::shelf::{dataset, edges, Dataset, Shelf, CLOSED_KEY};
 use crate::serving::{
     Keeper, COMPLEX, OTHER_CODE, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, REGION, UNIT,
     UNIT_PRICE,
 };
+
+mod coming;
 
 /// A standing parcel, the 동 it was born in, its number today and one it had.
 const LAND: &str = "00000000-0000-5000-8000-000000000001";
@@ -158,16 +160,20 @@ fn edition(category: &str, day: &str) -> Result<Vec<Dataset>> {
     ])
 }
 
+const fn names() -> Named {
+    Named {
+        served: HeaderName::from_static("foundation-parcel-edition"),
+        coming: HeaderName::from_static("foundation-parcel-edition-next"),
+    }
+}
+
 /// The service on the edition `first`, and what changes its files.
 async fn service() -> Result<(Arc<Shelf>, Keeper, Router)> {
     let (shelf, bucket) = Shelf::open().await?;
     shelf.close(&json!({})).await;
     shelf.publish("first", edition("대", "2026-12-30")?).await?;
     let (keeper, serving) = Keeper::new(bucket, CLOSED_KEY.to_owned());
-    let app = router(
-        serving,
-        HeaderName::from_static("foundation-parcel-edition"),
-    );
+    let app = router(serving, names());
     let (status, headers, _) = ask(&app, PNU, None).await?;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(headers[header::CACHE_CONTROL], "no-store");
