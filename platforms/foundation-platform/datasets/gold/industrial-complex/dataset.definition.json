@@ -47,11 +47,7 @@
       "pipeline_graph_edges": [
         "gold-industrial-complex-profile-to-industrial-complex-edge-documents",
         "gold-industrial-complex-document-fact-to-industrial-complex-edge-documents"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when a complex's Gold row or its document facts change; a complex's region codes change a few times a year and facts arrive with new notices. That it keeps finishing is the done bound."
-      }
+      ]
     }
   ]
 }

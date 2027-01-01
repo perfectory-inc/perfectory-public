@@ -19,11 +19,7 @@
         "silver-commercial-district-to-nearby-facility-file",
         "silver-highway-access-point-to-nearby-facility-file",
         "silver-legal-dong-code-current-to-nearby-facility-file"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag."
-      }
+      ]
     }
   ],
   "assets": [

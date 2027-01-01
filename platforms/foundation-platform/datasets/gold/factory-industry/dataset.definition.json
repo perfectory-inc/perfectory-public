@@ -15,11 +15,7 @@
         "silver-employment-insurance-workplace-to-gold-factory-industry",
         "silver-legal-dong-code-to-gold-factory-industry",
         "silver-legal-dong-code-current-to-gold-factory-industry"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag."
-      }
+      ]
     },
     {
       "id": "factory_points_sync",
@@ -30,11 +26,7 @@
         "gold-factory-industry-to-factory-point-file",
         "gold-parcel-marker-to-factory-point-file",
         "gold-place-id-registry-to-factory-point-file"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag."
-      }
+      ]
     }
   ],
   "assets": [

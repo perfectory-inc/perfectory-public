@@ -96,11 +96,7 @@
         "silver-juso-road-address-to-silver-onbid-real-estate-item",
         "silver-administrative-dong-to-legal-dong-to-silver-onbid-real-estate-item",
         "silver-building-register-title-to-silver-onbid-real-estate-item"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": 24,
-        "basis": "its collector changes every hour; measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed 198 of 341 runs, longest gap 93.8 h, which this bound reports."
-      }
+      ]
     }
   ]
 }

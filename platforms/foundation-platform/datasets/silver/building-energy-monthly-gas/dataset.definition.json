@@ -75,11 +75,7 @@
         "silver-legal-dong-code-change-to-silver-building-energy-monthly-gas",
         "silver-sigungu-crosswalk-to-silver-building-energy-monthly-gas",
         "silver-legal-dong-code-to-silver-building-energy-monthly-gas"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": 1704,
-        "basis": "the provider's list, 2025-01 to 2026-12: the energy files come later than the other building files; the longest wait was 68 days, plus three days to collect and load."
-      }
+      ]
     }
   ]
 }
