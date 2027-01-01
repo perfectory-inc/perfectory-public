@@ -509,7 +509,7 @@ fn a_scope_is_sorted_two_digit_sido() -> anyhow::Result<()> {
 
 #[test]
 fn the_contract_reads() -> anyhow::Result<()> {
-    let contract: IndexContract = serde_json::from_str(INDEX_CONTRACT)?;
+    let contract = index_contract()?;
     assert_eq!(contract.table, "gold.search_name");
     assert_eq!(contract.roads.addresses, "silver.juso_road_address");
     assert_ne!(contract.index, contract.next_index);

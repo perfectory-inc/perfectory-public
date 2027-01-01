@@ -52,6 +52,7 @@ mod industrial_complex_boundary_silver_export;
 mod industrial_complex_bronze_raw_jsonl_export;
 mod industrial_complex_gold_profile_export;
 mod search_engine;
+mod search_index_contract;
 mod search_name_index_sync;
 mod search_said_names;
 mod silver_load_lane;
