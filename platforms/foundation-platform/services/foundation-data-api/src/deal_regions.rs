@@ -32,7 +32,7 @@ pub struct DealRegion {
 pub enum RegionChoice {
     /// A complex's boundary, or one of its parts', takes in its parcels.
     Boundary,
-    /// The complex has no boundary: its official address, or the registered factories, name it.
+    /// The complex has no boundary: its official address, or its parts', names it.
     OfficialSource,
     /// Neither names it, and deals inside the complexes are in it: `GET /v1/deals` alone says so.
     InsideDeals,
