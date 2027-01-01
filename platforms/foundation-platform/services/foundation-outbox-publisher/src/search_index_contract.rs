@@ -97,14 +97,13 @@ pub struct RoadCopy {
     pub table: String,
 }
 
-/// The complexes' boundary table, the tables that say where each is (its address, the names of the 법정동, the factories
-/// registered in it), and the copy's tables of its edges and of its 법정동.
+/// The complexes' boundary table, the tables that say where each is (its address, the names of the 법정동), and the copy's
+/// tables of its edges and of its 법정동.
 #[derive(Debug, Deserialize)]
 pub struct ComplexCopy {
     pub shapes: String,
     pub profiles: String,
     pub dongs: String,
-    pub factories: String,
     pub table: String,
     pub regions_table: String,
 }

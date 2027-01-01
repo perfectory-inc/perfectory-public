@@ -73,8 +73,8 @@ const SIDO_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_SIDO";
 const TASK_TIMEOUT: Duration = Duration::from_secs(600);
 
 /// The snapshots the copy is written from: the registry's, the bridge's, the code-current table's,
-/// the road addresses', the parcels' marker points', the complexes' boundaries', their addresses', the 법정동 names' and
-/// the registered factories' (0 in a record from before the copy held them).
+/// the road addresses', the parcels' marker points', the complexes' boundaries', their addresses' and the 법정동 names'
+/// (0 in a record from before the copy held them).
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct CopyHeads {
     registry: i64,
@@ -89,8 +89,6 @@ pub struct CopyHeads {
     profiles: i64,
     #[serde(default)]
     dongs: i64,
-    #[serde(default)]
-    factories: i64,
     /// [`COPY_RULE`] when it was written.
     #[serde(default)]
     rule: i64,
@@ -113,7 +111,6 @@ impl CopyHeads {
             (&complexes.shapes, self.complexes),
             (&complexes.profiles, self.profiles),
             (&complexes.dongs, self.dongs),
-            (&complexes.factories, self.factories),
         ]
         .into_iter()
         .find_map(|(name, head)| (name == table).then_some(head))
@@ -480,14 +477,8 @@ fn write_parcel_copy(
         connection,
         &contract.complexes,
         source,
-        &format!("SELECT code, current_code FROM {codes}"),
-        [
-            &format!("parcel_copy.{}", copy.table),
-            &format!(
-                "SELECT DISTINCT road_name, main_no, left(pnu, 10) AS code FROM parcel_copy.{}",
-                contract.roads.table
-            ),
-        ],
+        &codes,
+        &format!("parcel_copy.{}", copy.table),
         "parcel_copy",
     )?;
     connection.execute_batch(&format!(
@@ -1137,7 +1128,6 @@ pub async fn run() -> anyhow::Result<()> {
         complexes: copy_pin(&catalog, &contract.complexes.shapes, "complex boundaries").await?,
         profiles: copy_pin(&catalog, &contract.complexes.profiles, "complex addresses").await?,
         dongs: copy_pin(&catalog, &contract.complexes.dongs, "region names").await?,
-        factories: copy_pin(&catalog, &contract.complexes.factories, "complex factories").await?,
         rule: COPY_RULE,
     };
     let place = if scope.is_empty() {

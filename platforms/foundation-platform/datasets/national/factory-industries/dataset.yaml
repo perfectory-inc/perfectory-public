@@ -17,9 +17,6 @@ reads:
       - business_first_line
       - source_line_number
       - pnu
-  dongs:
-    table: silver.legal_dong_code
-    columns: [region_cd, full_name, status]
   # 옛 코드마다 지금 쓰는 코드 하나.
   dong_moves:
     table: silver.legal_dong_code_current

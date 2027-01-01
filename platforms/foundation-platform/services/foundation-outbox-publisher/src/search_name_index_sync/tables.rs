@@ -80,7 +80,7 @@ pub(super) async fn give(
 
 /// What a run reads. The names of the 법정동 (`complexes.dongs`) put none of the tables behind: that table is taken whole
 /// every day, and a 법정동 that changed is in the codes.
-fn inputs(contract: &IndexContract) -> [&str; 10] {
+fn inputs(contract: &IndexContract) -> [&str; 9] {
     let (parcels, complexes) = (&contract.parcels, &contract.complexes);
     [
         &contract.table,
@@ -92,7 +92,6 @@ fn inputs(contract: &IndexContract) -> [&str; 10] {
         &complexes.shapes,
         &complexes.profiles,
         &complexes.dongs,
-        &complexes.factories,
     ]
 }
 
@@ -103,8 +102,7 @@ fn tables<'a>(
     in_service: &'a str,
     registry: &'a str,
 ) -> Vec<Table<'a>> {
-    let [names, codes, bridge, addresses, places, markers, shapes, profiles, _, factories] =
-        inputs(contract);
+    let [names, codes, bridge, addresses, places, markers, shapes, profiles, _] = inputs(contract);
     let table = |dataset, of: &[&'a str], query: &str| Table {
         dataset,
         edition: in_service,
@@ -140,9 +138,7 @@ fn tables<'a>(
         // The place of a 법정동 among its complex's is the order they are told in.
         table(
             COMPLEX_REGION,
-            &[
-                places, markers, shapes, profiles, codes, factories, addresses,
-            ],
+            &[places, markers, shapes, profiles, codes],
             "SELECT complex_id AS key, code, partial, drawn FROM complex_regions ORDER BY rowid",
         ),
         Table {
@@ -228,6 +224,8 @@ fn prepare(
     }
     if behind(&[COMPLEX_REGION, ROAD_ADDRESS]) {
         standing_into(connection, source, contract)?;
+    }
+    if behind(&[ROAD_ADDRESS]) {
         let parts = code_parts(connection, "standing", "pnu", PLACE_PART_DIGITS)?;
         road_addresses(connection, addresses, &at(addresses)?, &parts)?;
         write_roads(connection, "roads", "standing", &parts)?;
@@ -238,11 +236,8 @@ fn prepare(
             connection,
             complexes,
             &at,
-            &format!("SELECT code, current_code FROM {codes}"),
-            [
-                "standing",
-                "SELECT DISTINCT road_name, main_no, left(pnu, 10) AS code FROM roads",
-            ],
+            &codes,
+            "standing",
             "complex_regions",
         )?;
     }

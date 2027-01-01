@@ -1,5 +1,6 @@
 use foundation_outbox::object_storage::{DEAL_YEARS, FACTORY_POINTS, NEARBY_COPY};
 use foundation_publisher_silver::duckdb_parquet_stage::create_contract_table;
+use foundation_publisher_silver::place_named;
 
 use super::*;
 
@@ -285,86 +286,42 @@ fn a_boundary_is_copied_as_its_rising_edges_from_south_to_north() -> anyhow::Res
     Ok(())
 }
 
-/// The 법정동 of each complex by its boundary (`*`), its address, or its factories, as `complex code code ...`.
+/// The 법정동 of each complex by its boundary (`*`), its parts' or its address, as `complex code code ...`.
 #[test]
-fn a_complex_is_in_the_dongs_its_boundary_or_its_address_or_its_factories_say() -> anyhow::Result<()>
-{
+fn a_complex_is_in_the_dongs_its_boundary_its_parts_or_its_address_say() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
-    connection.execute_batch(
-        "CREATE TABLE complexes AS SELECT * FROM (VALUES \
-           ('a_list', '가단지', '가상도 가상시 하나, 두울, 세동 일원'), \
-           ('b_two', '나단지', '가상도 가상군 갑읍 별리 및 을면 달리, 별리'), \
-           ('c_whole', '다단지', '가상도 가상군 갑읍 일원'), \
-           ('d_renamed', '라단지', '가상도 가상군 정면 해리 산1번지'), \
-           ('e_streets', '마단지', '가상도 가상시 네동 일원'), \
-           ('f_twice', '바단지', '가상도 가상군 별리 일원'), \
-           ('g_registered', '사단지[구:옛단지]', '가상도 가상시 일원'), \
-           ('h_city', '아단지', '가상도 가상시, 가상군 일원'), \
-           ('i_slip', '자단지', '가상도 가싱군 을면 달리 일원'), \
-           ('j_renamed_that_day', '차단지', '가상도 가상군 무면 물리, 기면 불리 일원'), \
-           ('k_numbered', '카단지', '가상도 가상시 다섯동 일원'), \
-           ('l_road', '타단지', '가상도 가상시 가상대학로7, 가상대학교'), \
-           ('m_two_dongs_road', '파단지', '가상도 가상시 두동로 일원'), \
-           ('n_whole', '하단지', '가상도 가상시 일원'), ('n_whole_1', '하(1지구)', '가상도 가상시 세동 일원'), \
-           ('n_whole_2', '하(2지구)', '가상도 가상시 일부지역'), \
-           ('o_two_towns', '거단지', '가상도 가상시 및 가상군 갑읍 일원'), \
-           ('p_exact', '너단지', '가상도 가상군 갑읍 별리 일원'), ('p_exact_1', '너(1지구)', '가상도 가상군 갑읍, 을면 일원'), \
-           ('q_drawn', '더단지', '가상도 가상시 하나동, 가상군 일원'), \
-           ('r_by_parts', '러단지', '가상도 가상시 하나동 일원'), ('r_by_parts_1', '러(1지구)', '가상도 가상시 하나동 일원'), \
-           ('r_by_parts_2', '러(2지구)', '가상도 가상군 갑읍 별리 일원')) \
-           t(complex_id, name, address_text); \
-         ALTER TABLE complexes ADD COLUMN sigungu_code VARCHAR; \
-         ALTER TABLE complexes ADD COLUMN official_complex_code VARCHAR; \
-         ALTER TABLE complexes ADD COLUMN parent_official_complex_code VARCHAR; \
-         UPDATE complexes SET official_complex_code = complex_id, \
-           parent_official_complex_code = nullif(regexp_extract(complex_id, '^(.*)_[0-9]$', 1), ''); \
-         CREATE TABLE dongs AS SELECT * FROM (VALUES \
-           ('9900000000', '가상도', '존재'), ('9911000000', '가상도 가상시', '존재'), \
-           ('9911010100', '가상도 가상시 하나동', '존재'), ('9911010200', '가상도 가상시 두울동', '존재'), \
-           ('9911010300', '가상도 가상시 세동', '존재'), ('9911010400', '가상도 가상시 네동1가', '존재'), \
-           ('9911010500', '가상도 가상시 네동2가', '존재'), ('9912000000', '가상도 가상군', '존재'), \
-           ('9912025000', '가상도 가상군 갑읍', '존재'), ('9912025021', '가상도 가상군 갑읍 별리', '존재'), \
-           ('9912031000', '가상도 가상군 을면', '존재'), ('9912031021', '가상도 가상군 을면 달리', '존재'), \
-           ('9912031022', '가상도 가상군 을면 별리', '존재'), ('9912025600', '가상도 가상군 정읍', '존재'), \
-           ('9912025621', '가상도 가상군 정읍 해리', '존재'), ('9912032021', '가상도 가상군 정면 해리', '폐지'), \
-           ('9811010100', '옆도 옆시 하나동', '존재')) t(region_cd, full_name, status); \
-         ALTER TABLE dongs ADD COLUMN created_date VARCHAR; ALTER TABLE dongs ADD COLUMN abolished_date VARCHAR; \
-         INSERT INTO dongs VALUES \
-           ('9912033000', '가상도 가상군 무면', '폐지', NULL, '20030501'), \
-           ('9912033021', '가상도 가상군 무면 물리', '폐지', NULL, '20030501'), \
-           ('9912025900', '가상도 가상군 무읍', '존재', '20030501', NULL), \
-           ('9912025921', '가상도 가상군 무읍 물리', '존재', '20030501', NULL), \
-           ('9912034021', '가상도 가상군 기면 불리', '폐지', NULL, '20150102'), \
-           ('9912010100', '가상도 가상군 불동', '존재', '20150102', NULL), \
-           ('9912010200', '가상도 가상군 물동', '존재', '20150102', NULL), \
-           ('9911010600', '가상도 가상시 다섯1동', '존재', NULL, NULL), \
-           ('9911010700', '가상도 가상시 다섯이동', '존재', NULL, NULL); \
-         CREATE TABLE roads AS SELECT * FROM (VALUES ('가상대학로', 7, '9911010200'), ('가상대학로', 8, '9911010300'), \
-           ('두동로', 1, '9911010100'), ('두동로', 2, '9911010200'), ('가상대학로', 7, '9811010100')) \
-           t(road_name, main_no, code); \
-         CREATE TABLE inside AS SELECT * FROM (VALUES ('q_drawn', '9911010200', 97, 100), ('q_drawn', '9911010300', 1, 100), \
-           ('q_drawn', '9911010400', 1, 4), ('q_drawn', '9911010500', 3, 100), ('r_by_parts_1', '9911010300', 5, 100)) \
-           t(complex_id, code, parcels, dong_parcels); \
-         CREATE TABLE codes AS SELECT '9912032021' AS code, '9912025621' AS current_code; \
-         CREATE TABLE factories AS \
-           SELECT '가상 사단지' AS complex_name, '9911010300' AS legal_dong_code FROM range(11) \
-           UNION ALL SELECT '가상사단지', '9911010100' UNION ALL SELECT '가상 아단지 2', '9911010100' \
-           UNION ALL SELECT '가단지', '9912025021';",
+    place_named::load(
+        &connection,
+        "(SELECT *, '존재' AS status, NULL::VARCHAR AS created_date, NULL::VARCHAR AS abolished_date FROM (VALUES \
+           ('9900000000', '가상도'), ('9911000000', '가상도 가상시'), ('9911010100', '가상도 가상시 하나동'), \
+           ('9911010200', '가상도 가상시 두울동'), ('9911010300', '가상도 가상시 세동'), ('9911010400', '가상도 가상시 네동'), \
+           ('9912000000', '가상도 가상군'), ('9912025000', '가상도 가상군 갑읍'), ('9912025021', '가상도 가상군 갑읍 별리'), \
+           ('9912031000', '가상도 가상군 을면'), ('9912031021', '가상도 가상군 을면 달리')) t(region_cd, full_name))",
+        "(SELECT '9912032021' AS code, NULL::VARCHAR AS level, '9912025021' AS current_code, 'current' AS status, \
+           1 AS hops, NULL::VARCHAR AS last_hop_effective)",
     )?;
-    let of = |name: &str| format!("SELECT * FROM {name}");
-    let [inside, complexes, dongs, codes, factories, roads] = [
-        "inside",
-        "complexes",
-        "dongs",
-        "codes",
-        "factories",
-        "roads",
-    ]
-    .map(of);
+    connection.execute_batch(
+        "CREATE TABLE complexes AS SELECT complex_id, address_text, complex_id AS official_complex_code, \
+             nullif(regexp_extract(complex_id, '^(.*)_[0-9]$', 1), '') AS parent_official_complex_code FROM (VALUES \
+           ('a_lists', '가상도 가상시 두울, 하나동 일원'), \
+           ('b_whole', '가상도 가상군 갑읍 일원'), \
+           ('c_lot', '가상도 가상군 갑읍 별리 산1번지'), \
+           ('d_city', '가상도 가상시, 가상군 일원'), \
+           ('e_whole', '가상도 가상시 일원'), ('e_whole_1', '가상도 가상시 세동 일원'), ('e_whole_2', '가상도 가상시 일부지역'), \
+           ('f_two_towns', '가상도 가상시 및 가상군 갑읍 일원'), \
+           ('g_exact', '가상도 가상군 갑읍 별리 일원'), ('g_exact_1', '가상도 가상군 갑읍, 을면 일원'), \
+           ('h_drawn', '가상도 가상시 하나동, 가상군 일원'), \
+           ('i_by_parts', '가상도 가상시 하나동 일원'), ('i_by_parts_1', '가상도 가상시 하나동 일원'), \
+           ('i_by_parts_2', '가상도 가상군 갑읍 별리 일원')) t(complex_id, address_text); \
+         CREATE TABLE inside AS SELECT * FROM (VALUES ('h_drawn', '9911010200', 97, 100), ('h_drawn', '9911010300', 1, 100), \
+           ('h_drawn', '9911010400', 1, 4), ('h_drawn', '9911010100', 3, 100), ('i_by_parts_1', '9911010300', 5, 100)) \
+           t(complex_id, code, parcels, dong_parcels);",
+    )?;
     complexes::write_regions(
         &connection,
         "regions",
-        [&inside, &complexes, &dongs, &codes, &factories, &roads],
+        "SELECT * FROM inside",
+        "SELECT * FROM complexes",
     )?;
     let regions = connection
         .prepare(
@@ -376,32 +333,23 @@ fn a_complex_is_in_the_dongs_its_boundary_or_its_address_or_its_factories_say() 
     assert_eq!(
         regions,
         [
-            // The ending they share.
-            "a_list 9911010100 9911010200 9911010300",
-            "b_two 9912025021 9912031021 9912031022",
-            "c_whole 9912025000",
-            "d_renamed 9912025621",
-            "e_streets 9911010400 9911010500",
-            // Its factories but the one elsewhere; what `h_city` stands in and which 별리 is `f_twice`'s, nobody says.
-            "g_registered 9911010300",
-            // 가싱군 is no town, and one 을면 has a 달리.
-            "i_slip 9912031021",
-            "j_renamed_that_day 9912025921 9912010100",
-            "k_numbered 9911010600 9911010700",
-            "l_road 9911010200",
-            // Nobody says where its other part is, nor where in 가상시 the next complex is.
-            "n_whole 9911010300 ...",
-            "n_whole_1 9911010300",
-            "o_two_towns 9912025000 ...",
+            "a_lists 9911010200 9911010100",
+            "b_whole 9912025000",
+            "c_lot 9912025021",
+            // Nobody says where in them `d_city` stands.
+            // Nor where the other part of `e_whole` is, nor where in 가상시 the complex after it is.
+            "e_whole 9911010300 ...",
+            "e_whole_1 9911010300",
+            "f_two_towns 9912025000 ...",
             // Its own words say which 리 of 갑읍; its part adds the 을면 it leaves out.
-            "p_exact 9912025021 9912031000",
-            "p_exact_1 9912025000 9912031000",
-            // Its boundary only brushes 세동, takes a quarter of 네동1가, and its address is not read.
-            "q_drawn 9911010200* 9911010500* 9911010400*",
+            "g_exact 9912025021 9912031000",
+            "g_exact_1 9912025000 9912031000",
+            // Its boundary only brushes 세동, takes a quarter of 네동, and its address is not read.
+            "h_drawn 9911010200* 9911010100* 9911010400*",
             // Of its parts one has a boundary: the other's words are read, not its own.
-            "r_by_parts 9911010300* 9912025021",
-            "r_by_parts_1 9911010300*",
-            "r_by_parts_2 9912025021",
+            "i_by_parts 9911010300* 9912025021",
+            "i_by_parts_1 9911010300*",
+            "i_by_parts_2 9912025021",
         ]
     );
     Ok(())
