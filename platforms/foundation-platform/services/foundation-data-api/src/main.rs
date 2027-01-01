@@ -21,7 +21,7 @@ enum Instead {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt().json().init();
+    service_shell::log();
     let Cli { settings, instead } = Cli::parse();
     match instead {
         None => serve(&settings).await,

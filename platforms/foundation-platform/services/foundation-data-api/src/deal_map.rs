@@ -5,23 +5,16 @@
 //! A deal whose parcel is not known counts in its region and is on no parcel: `placed_deal_count` tells how many are.
 //! The addresses are few and name no filter: the screen filters.
 
-use axum::{
-    extract::{
-        rejection::{PathRejection, QueryRejection},
-        Path, Query,
-    },
-    http::StatusCode,
-    response::{Redirect, Response},
-};
+use axum::response::{Redirect, Response};
 use foundation_contracts::deals::{
     regions_key, DealCell, DealKind, DealRegionLevel, DealRegionsResponse,
 };
 use serde::Deserialize;
+use service_shell::{Path, Problem, Query};
 use utoipa::IntoParams;
 
 use crate::{
     answers::lies_at,
-    refusal::Refusal,
     routes::told,
     serving::{Reading, DEAL_CELL, DEAL_REGIONS},
 };
@@ -43,7 +36,6 @@ pub struct DealRegionsParams {
 #[utoipa::path(
     get,
     path = "/v1/deals/regions",
-    security(()),
     params(DealRegionsParams),
     responses(
         (status = 200, description = "Every region with a deal of the kind; the same answer to everyone until the deals change", body = DealRegionsResponse),
@@ -54,10 +46,8 @@ pub struct DealRegionsParams {
 )]
 pub async fn deal_regions(
     reading: Reading,
-    params: Result<Query<DealRegionsParams>, QueryRejection>,
-) -> Result<Redirect, Refusal> {
-    let Query(DealRegionsParams { kind, level }) =
-        params.map_err(|refused| Refusal(StatusCode::BAD_REQUEST, refused.body_text()))?;
+    Query(DealRegionsParams { kind, level }): Query<DealRegionsParams>,
+) -> Result<Redirect, Problem> {
     lies_at(&reading, DEAL_REGIONS, &regions_key(kind, level))
 }
 
@@ -68,7 +58,6 @@ pub async fn deal_regions(
 #[utoipa::path(
     get,
     path = "/v1/deals/cells/14/{x}/{y}",
-    security(()),
     params(
         ("x" = u16, Path, description = "The tile's column, from the west"),
         ("y" = u16, Path, description = "The tile's row, from the north")
@@ -81,13 +70,11 @@ pub async fn deal_regions(
 )]
 pub async fn deal_cell(
     reading: Reading,
-    square: Result<Path<(u16, u16)>, PathRejection>,
-) -> Result<Response, Refusal> {
-    let Path((x, y)) =
-        square.map_err(|refused| Refusal(StatusCode::BAD_REQUEST, refused.body_text()))?;
+    Path((x, y)): Path<(u16, u16)>,
+) -> Result<Response, Problem> {
     let answer = reading
         .json(DEAL_CELL, &format!("{x:05}{y:05}"), "answer")
         .await
-        .map_err(|error| Refusal::unread(&error))?;
+        .map_err(Problem::unavailable)?;
     Ok(answer.map_or_else(|| told(DealCell::default()), told))
 }

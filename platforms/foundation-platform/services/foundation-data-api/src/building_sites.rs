@@ -13,11 +13,7 @@ use std::{
 };
 
 use anyhow::Context as _;
-use axum::{
-    extract::{Path, State},
-    http::StatusCode,
-    Json,
-};
+use axum::extract::State;
 use foundation_serving_files::{
     read::Keys,
     shape::{texts, KEY},
@@ -25,11 +21,13 @@ use foundation_serving_files::{
 use foundation_shared_kernel::pnu::is_pnu;
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use service_shell::{Json, Path, Problem};
 use utoipa::ToSchema;
 
 use crate::{
     parcel::route::{other_numbers, standing, Asked},
-    refusal::Refusal,
+    refusal::Reason,
+    routes::App,
     serving::{Reading, PARCEL_NUMBER},
 };
 
@@ -108,7 +106,6 @@ pub struct SiteLot {
 #[utoipa::path(
     get,
     path = "/v1/places/{place_id}/building-sites",
-    security(()),
     params(("place_id" = String, Path, description = "A parcel's place id")),
     responses(
         (status = 200, description = "The buildings that stand on this parcel and others, with their land; none is an empty list", body = BuildingSites),
@@ -117,25 +114,24 @@ pub struct SiteLot {
     )
 )]
 pub async fn building_sites(
-    State(from): State<Sites>,
+    State(App { sites: from, .. }): State<App>,
     reading: Reading,
     Path(place_id): Path<String>,
-) -> Result<Json<BuildingSites>, Refusal> {
+) -> Result<Json<BuildingSites>, Problem> {
     let found = match Asked::read(&place_id) {
         Ok(asked @ Asked::Id(_)) => standing(&reading, &asked)
             .await
-            .map_err(|error| Refusal::unread(&error))?,
+            .map_err(Problem::unavailable)?,
         Ok(Asked::Number(_)) | Err(_) => None,
     };
-    let (pnu, _) =
-        found.ok_or_else(|| Refusal(StatusCode::NOT_FOUND, "no such parcel".to_owned()))?;
+    let (pnu, _) = found.ok_or(Reason::NoSuchParcel)?;
 
     let mut facts = links_of(&from.documents, &pnu)
         .await
-        .map_err(|error| unread(&error))?;
+        .map_err(Problem::unavailable)?;
     let today = today_of(&reading, &facts.numbers(&pnu))
         .await
-        .map_err(|error| Refusal::unread(&error))?;
+        .map_err(Problem::unavailable)?;
     facts.renumber(&today);
     let places: BTreeMap<String, String> = today
         .into_values()
@@ -149,7 +145,7 @@ pub async fn building_sites(
     facts
         .read_lots(&from.documents, &pnu)
         .await
-        .map_err(|error| unread(&error))?;
+        .map_err(Problem::unavailable)?;
 
     let area_m2 = facts.lots.get(&pnu).and_then(ParcelDocument::area_m2);
     let place_id = places.get(&pnu).cloned().unwrap_or(place_id);
@@ -170,17 +166,6 @@ pub struct Sites {
     pub documents: Documents,
     /// The engine.
     pub engine: Engine,
-}
-
-fn unread(error: &anyhow::Error) -> Refusal {
-    tracing::warn!(
-        error = format!("{error:#}"),
-        "a served document did not answer"
-    );
-    Refusal(
-        StatusCode::SERVICE_UNAVAILABLE,
-        "a parcel document is unavailable".to_owned(),
-    )
 }
 
 /// The parcel lanes' served documents, read as any visitor reads them.

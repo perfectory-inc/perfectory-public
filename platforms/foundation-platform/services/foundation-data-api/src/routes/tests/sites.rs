@@ -3,12 +3,11 @@
 use anyhow::{Context as _, Result};
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use axum::routing::get as got;
 use axum::Router;
 use serde_json::{json, Value};
 
-use super::{alone, get, opening_beside};
-use crate::building_sites::{building_sites, engine::Engine, Documents, Sites};
+use super::{alone, get, opening_with};
+use crate::building_sites::Documents;
 use crate::serving::shelf::dataset;
 use crate::serving::{OTHER_CODE, PARCEL, PARCEL_ID, PARCEL_NUMBER};
 
@@ -62,14 +61,9 @@ async fn service(url: String, more: &[(&str, &str, &str)]) -> Result<Router> {
         dataset(PARCEL_NUMBER, &numbers)?,
         dataset(OTHER_CODE, &codes)?,
     ];
-    let sites = Sites {
-        documents: Documents::open(&url, "/v1/parcels/by-pnu/")?,
-        engine: Engine::open()?,
-    };
-    let beside = Router::new()
-        .route("/v1/places/{place_id}/building-sites", got(building_sites))
-        .with_state(sites);
-    let (_shelf, keeper, app) = opening_beside(datasets, beside).await?;
+    let documents = Documents::open(&url, "/v1/parcels/by-pnu/")?;
+    let (_shelf, keeper, app) =
+        opening_with(datasets, |app| app.sites.documents = documents).await?;
     keeper.look().await;
     Ok(app)
 }

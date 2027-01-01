@@ -66,7 +66,6 @@ fn sources<'a>(names: &'a [String], fact: &'a Fact) -> Vec<OfficialSource<'a>> {
 #[utoipa::path(
     get,
     path = "/v1/edition",
-    security(()),
     responses(
         (status = 200, description = "The edition in service and its sources", body = ServedEdition<'static>),
         (status = 503, description = "No edition was read yet")

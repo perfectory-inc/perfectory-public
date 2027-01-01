@@ -36,6 +36,7 @@ tracing = { workspace = true }
 utoipa = { workspace = true }
 uuid = { workspace = true }
 
+foundation-contracts = { workspace = true }
 foundation-http-validators = { workspace = true }
 foundation-identity-token = { workspace = true }
 foundation-outbox = { workspace = true }

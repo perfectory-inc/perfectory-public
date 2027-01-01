@@ -1,17 +1,12 @@
 //! What a question costs the processor, on tables as large as the country's.
 
-use std::sync::Arc;
-
 use anyhow::{Context as _, Result};
 use axum::http::StatusCode;
-use axum::routing::get as got;
-use axum::Router;
 use chrono::{Days, NaiveDate};
 use serde_json::{json, Value};
 
 use super::deals::{land, sold};
-use super::{edition, get, opening_beside, BORN_IN, LAND, MERGED, PNU};
-use crate::deals::{deals, DealZones};
+use super::{edition, get, opening, BORN_IN, LAND, MERGED, PNU};
 use crate::serving::shelf::dataset;
 use crate::serving::{DEAL_CELL, FACILITY, PARCEL, PARCEL_ID, PARCEL_NUMBER, REGION, STORE};
 
@@ -113,10 +108,7 @@ async fn a_question_costs_no_more_than_its_answer() -> Result<()> {
         sold(&(0..20_000).map(sale).collect::<Vec<_>>())?,
         dataset(DEAL_CELL, &[cell])?,
     ]);
-    let beside = Router::new()
-        .route("/v1/deals", got(deals))
-        .with_state(Arc::new(DealZones::open()?));
-    let (_shelf, keeper, app) = opening_beside(datasets, beside).await?;
+    let (_shelf, keeper, app) = opening(datasets).await?;
     keeper.look().await;
     let mut over = Vec::new();
     for (path, limit) in LIMITS {

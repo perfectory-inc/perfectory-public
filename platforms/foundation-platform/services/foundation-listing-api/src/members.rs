@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use crate::{listing::rules::Facts, refusal::Reason, Answer};
 
-/// 매물을 올린 조직의 갈래.
+/// 조직의 갈래.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, ToSchema, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "text", rename_all = "snake_case")]

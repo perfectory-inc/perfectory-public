@@ -34,6 +34,7 @@ pub mod api;
 pub mod duty;
 pub mod page;
 pub mod problem;
+pub mod publish;
 pub mod request;
 pub mod role_token;
 pub mod run;

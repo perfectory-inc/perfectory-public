@@ -6,11 +6,9 @@ use std::{
 };
 
 use anyhow::Context as _;
-use axum::http::StatusCode;
 use foundation_publisher_silver::duckdb_parquet_stage::open_engine;
+use service_shell::Problem;
 use tokio::{runtime::Handle, sync::Semaphore, task::AbortHandle};
-
-use crate::refusal::Refusal;
 
 /// Reckonings at once. Few: they share the engine and the task's CPU with every other question.
 const AT_ONCE: usize = 2;
@@ -41,15 +39,13 @@ impl Engine {
     pub async fn reckon<T: Send + 'static>(
         &self,
         read: impl FnOnce(&duckdb::Connection) -> anyhow::Result<T> + Send + 'static,
-    ) -> Result<T, Refusal> {
+    ) -> Result<T, Problem> {
         let answer = async {
             let turn = Arc::clone(&self.turns).acquire_owned().await?;
             run(self.connect()?, turn, read).await
         };
         answer.await.map_err(|error: anyhow::Error| {
-            tracing::warn!(error = format!("{error:#}"), "the engine did not answer");
-            let why = "the engine did not answer".to_owned();
-            Refusal(StatusCode::SERVICE_UNAVAILABLE, why)
+            Problem::unavailable(error.context("the engine did not answer"))
         })
     }
 

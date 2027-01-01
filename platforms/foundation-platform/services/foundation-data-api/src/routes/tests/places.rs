@@ -77,7 +77,7 @@ async fn a_number_leads_to_the_place_that_has_or_had_it() -> Result<()> {
         get(&app, "/v1/places:lookup?pnu=9999910100100990003", None).await?;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(headers["Foundation-Parcel-Edition"], "first");
-    assert_eq!(answer, json!({ "error": "no_place_id" }));
+    assert_eq!(answer["code"], "no_place_id");
     let (status, _, _) = get(&app, &format!("/v1/places:lookup?pnu={LAND}"), None).await?;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     Ok(())

@@ -18,7 +18,6 @@ mod edition;
 mod factory_points;
 mod industries;
 mod init;
-mod limits;
 pub mod lot;
 mod nearby;
 mod parcel;
@@ -29,33 +28,22 @@ mod routes;
 mod search;
 mod serving;
 
-use std::{net::SocketAddr, path::Path, sync::Arc};
+use std::{path::Path, sync::Arc};
 
 use anyhow::Context;
-use axum::{
-    http::{header, HeaderName, HeaderValue},
-    middleware::map_response,
-    response::Response,
-    routing::get,
-    Router,
-};
+use axum::http::HeaderName;
 use foundation_outbox::object_storage::{SaidNames, WorkStoreSettings};
 use foundation_publisher_core::serving_edition;
-use foundation_shared_kernel::{panics::in_background, settings::non_blank, stop};
+use foundation_shared_kernel::{panics::in_background, settings::non_blank};
 use meilisearch_sdk::client::Client;
 use serde::Deserialize;
-use utoipa::OpenApi;
 
 pub use building_sites::{BuildingSite, BuildingSites, SiteLot};
 pub use complex_deals::InsideDeals;
 pub use deal_regions::{DealRegion, RegionChoice};
 pub use deals::{Deal, DealsResponse};
-pub use foundation_contracts::deals::{
-    AreaPrice, CellDeals, DealCell, DealKind, DealParcels, DealRegionLevel, DealRegionsResponse,
-    PriceBasis, RegionDeals, SoldPart, YearDeals, ZoneDeals, ZoneGroup, ZoneGroupDeals,
-};
-pub use foundation_contracts::factories::FactoryPoints;
 pub use init::{init, InitSettings};
+pub use routes::openapi_document;
 pub use search::{LotHit, NameHit, SearchGroup, SearchParams, SearchResponse};
 
 /// The index's one declaration, shared with the sync that fills it.
@@ -193,124 +181,33 @@ fn documents(settings: &DataApiSettings) -> anyhow::Result<building_sites::Docum
     )
 }
 
-/// The routes that ask something else beside an edition.
-fn beside(engine: search::Engine, documents: building_sites::Documents) -> anyhow::Result<Router> {
-    let sites = building_sites::Sites {
-        documents,
-        engine: building_sites::engine::Engine::open()?,
-    };
-    Ok(Router::new()
-        .route("/v1/search", get(search::search))
-        .with_state(engine)
-        .route(
-            "/v1/places/{place_id}/building-sites",
-            get(building_sites::building_sites),
-        )
-        .with_state(sites)
-        .route("/v1/deals", get(deals::deals))
-        .with_state(Arc::new(deals::DealZones::open()?)))
-}
-
-/// The `OpenAPI` document of the routes (`generated/openapi/data.v1.json`).
-#[derive(OpenApi)]
-#[openapi(
-    info(title = "Perfectory data API", version = "1"),
-    paths(
-        search::search,
-        parcel::route::parcel,
-        parcel::route::units,
-        parcel::route::unit_prices,
-        complexes::route::complexes,
-        complexes::route::complex,
-        edition::edition,
-        parcel::by_place::place,
-        parcel::by_place::lookup,
-        parcel::by_place::place_nearby,
-        building_sites::building_sites,
-        nearby::nearby,
-        deals::deals,
-        deal_map::deal_regions,
-        deal_map::deal_cell,
-        factory_points::factory_points,
-        answers::answer,
-        industries::industries,
-        industries::industry_regions,
-        queryables::queryables,
-        regions::regions,
-        regions::region_lookup
-    ),
-    components(schemas(
-        SearchResponse,
-        SearchGroup,
-        NameHit,
-        LotHit,
-        BuildingSites,
-        BuildingSite,
-        SiteLot,
-        DealsResponse,
-        InsideDeals,
-        DealKind,
-        YearDeals,
-        AreaPrice,
-        ZoneDeals,
-        ZoneGroupDeals,
-        ZoneGroup,
-        Deal,
-        DealRegionsResponse,
-        DealRegionLevel,
-        RegionDeals,
-        DealCell,
-        DealParcels,
-        CellDeals,
-        PriceBasis,
-        SoldPart,
-        DealRegion,
-        RegionChoice,
-        FactoryPoints
-    ))
-)]
-struct DataApiDocument;
-
-/// The `OpenAPI` document the routes declare.
-#[must_use]
-pub fn openapi_document() -> utoipa::openapi::OpenApi {
-    DataApiDocument::openapi()
-}
-
 /// Serves until a stop signal.
 ///
 /// # Errors
 /// What the init leaves is missing or unusable, the address does not parse or bind, or the server fails.
 pub async fn serve(settings: &DataApiSettings) -> anyhow::Result<()> {
     let contract = IndexContract::read()?;
-    let beside = beside(engine(&contract, settings)?, documents(settings)?)?;
-
-    let bucket = serving::Bucket::open(&settings.store()).await?;
-    let (keeper, serving) = serving::Keeper::new(bucket, closed::object_key()?);
-    in_background(keeper.keep());
+    let engine = engine(&contract, settings)?;
+    let sites = building_sites::Sites {
+        documents: documents(settings)?,
+        engine: building_sites::engine::Engine::open()?,
+    };
     let policy = serving_edition::policy()?;
     let named = routes::Named {
         served: HeaderName::from_bytes(policy.header.as_bytes())?,
         coming: HeaderName::from_bytes(policy.next_header.as_bytes())?,
     };
-    let app = routes::router(serving, beside, named);
-
-    let address: SocketAddr = settings
-        .listen
-        .parse()
-        .with_context(|| format!("{} is not an address to listen on", settings.listen))?;
-    let listener = tokio::net::TcpListener::bind(address).await?;
-    tracing::info!(%address, "the data API listens");
-    // As the services' shell ends each connection of a copy that was asked to stop.
-    let app = app.layer(map_response(|mut response: Response| async move {
-        if stop::leaving() {
-            let headers = response.headers_mut();
-            headers.insert(header::CONNECTION, HeaderValue::from_static("close"));
-        }
-        response
-    }));
-    axum::serve(listener, app)
-        .with_graceful_shutdown(stop::unasked()?)
-        .await?;
-    Ok(())
+    let bucket = serving::Bucket::open(&settings.store()).await?;
+    let (keeper, serving) = serving::Keeper::new(bucket, closed::object_key()?);
+    let router = routes::router(&routes::App {
+        serving,
+        named,
+        engine,
+        sites,
+        zones: Arc::new(deals::DealZones::open()?),
+    })?;
+    // Before it listens: the task's health check asks for an answer of an edition, and each refusal is an ERROR line.
+    keeper.look().await;
+    in_background(keeper.keep());
+    service_shell::serve(&settings.listen, router).await
 }

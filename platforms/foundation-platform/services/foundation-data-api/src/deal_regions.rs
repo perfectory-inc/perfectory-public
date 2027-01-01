@@ -2,7 +2,6 @@
 
 use std::collections::BTreeSet;
 
-use axum::http::StatusCode;
 use foundation_contracts::deals::DealKind;
 use foundation_serving_files::{
     read::Keys,
@@ -12,7 +11,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::{
-    refusal::Refusal,
+    refusal::Reason,
     regions::Regions,
     serving::{truths, Reading, COMPLEX_REGION},
 };
@@ -62,25 +61,27 @@ pub enum Asked {
 pub fn asked_for(
     complex_ids: Option<String>,
     legal_dong_code: Option<String>,
-) -> Result<Asked, Refusal> {
-    let refused = |why: String| Err(Refusal(StatusCode::BAD_REQUEST, why));
+) -> Result<Asked, Reason> {
     match (complex_ids, legal_dong_code) {
         (Some(ids), None) => {
             if ids.split(',').count() > COMPLEXES || ids.split(',').any(str::is_empty) {
-                return refused(format!(
-                    "complex_ids must be 1 to {COMPLEXES} complex ids separated by commas"
-                ));
+                let says = format!("쉼표로 가른 단지 번호 1개부터 {COMPLEXES}개까지여야 합니다.");
+                return Err(Reason::Unfit("complex_ids", says.into()));
             }
             let ids = ids.split(',').map(str::to_owned);
             Ok(Asked::Complexes(ids.collect()))
         }
         (None, Some(code)) => {
             if code.len() != 10 || !code.bytes().all(|byte| byte.is_ascii_digit()) {
-                return refused("legal_dong_code must be 10 digits".to_owned());
+                let says = "10자리 숫자여야 합니다.";
+                return Err(Reason::Unfit("legal_dong_code", says.into()));
             }
             Ok(Asked::Dong(code))
         }
-        _ => refused("one of complex_ids and legal_dong_code".to_owned()),
+        _ => {
+            let says = "`complex_ids` 와 `legal_dong_code` 가운데 하나를 적습니다.";
+            Err(Reason::Unfit("complex_ids", says.into()))
+        }
     }
 }
 

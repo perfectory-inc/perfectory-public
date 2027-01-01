@@ -6,22 +6,19 @@
 use std::collections::BTreeSet;
 
 use anyhow::Context as _;
-use axum::{
-    extract::{Path, Query},
-    http::StatusCode,
-    response::Response,
-};
+use axum::response::Response;
 use foundation_serving_files::read::Keys;
 use foundation_serving_files::shape::{texts, Document, DOCUMENT, KEY};
 use foundation_shared_kernel::{pnu::is_pnu, PlaceId};
 use geo::Point;
 use serde::Deserialize;
 use serde_json::value::RawValue;
+use service_shell::{Path, Problem, Query};
 use utoipa::IntoParams;
 
 use super::{Around, Parcel, Place, Section, Standing};
 use crate::{
-    refusal::Refusal,
+    refusal::Reason,
     routes::told,
     serving::{
         column, listed, Reading, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, UNIT, UNIT_PRICE,
@@ -41,7 +38,6 @@ pub const DONG_DIGITS: usize = 10;
 #[utoipa::path(
     get,
     path = "/v1/parcels/{asked}",
-    security(()),
     params(("asked" = String, Path, description = "The parcel's number (PNU, 19 digits), today's or an earlier one, or its id")),
     responses(
         (status = 200, description = "The parcel", body = Parcel<'static>),
@@ -50,12 +46,12 @@ pub const DONG_DIGITS: usize = 10;
         (status = 503, description = "The files cannot be read now")
     )
 )]
-pub async fn parcel(reading: Reading, Path(asked): Path<String>) -> Result<Response, Refusal> {
+pub async fn parcel(reading: Reading, Path(asked): Path<String>) -> Result<Response, Problem> {
     let asked = Asked::read(&asked)?;
     let answer = answer_of(&reading, &asked).await;
     answer
-        .map_err(|error| Refusal::unread(&error))?
-        .ok_or_else(no_such_parcel)
+        .map_err(Problem::unavailable)?
+        .ok_or_else(|| Reason::NoSuchParcel.into())
 }
 
 /// The units (호실) of the buildings on a parcel, which may be longer than all else said of it.
@@ -65,7 +61,6 @@ pub async fn parcel(reading: Reading, Path(asked): Path<String>) -> Result<Respo
 #[utoipa::path(
     get,
     path = "/v1/parcels/{asked}/units",
-    security(()),
     params(("asked" = String, Path, description = "The parcel's number (PNU, 19 digits), today's or an earlier one, or its id")),
     responses(
         (status = 200, description = "The section `units` of the parcel", body = Section<'static>),
@@ -74,12 +69,12 @@ pub async fn parcel(reading: Reading, Path(asked): Path<String>) -> Result<Respo
         (status = 503, description = "The files cannot be read now")
     )
 )]
-pub async fn units(reading: Reading, Path(asked): Path<String>) -> Result<Response, Refusal> {
+pub async fn units(reading: Reading, Path(asked): Path<String>) -> Result<Response, Problem> {
     let asked = Asked::read(&asked)?;
     let answer = units_of(&reading, &asked).await;
     answer
-        .map_err(|error| Refusal::unread(&error))?
-        .ok_or_else(no_such_parcel)
+        .map_err(Problem::unavailable)?
+        .ok_or_else(|| Reason::NoSuchParcel.into())
 }
 
 /// Which of the unit prices on a parcel are asked for.
@@ -98,7 +93,6 @@ pub struct PricedBuilding {
 #[utoipa::path(
     get,
     path = "/v1/parcels/{asked}/unit-prices",
-    security(()),
     params(
         ("asked" = String, Path, description = "The parcel's number (PNU, 19 digits), today's or an earlier one, or its id"),
         PricedBuilding
@@ -114,18 +108,12 @@ pub async fn unit_prices(
     reading: Reading,
     Path(asked): Path<String>,
     Query(building): Query<PricedBuilding>,
-) -> Result<Response, Refusal> {
+) -> Result<Response, Problem> {
     let asked = Asked::read(&asked)?;
     let answer = prices_of(&reading, &asked, building.register_pk.as_deref()).await;
     answer
-        .map_err(|error| Refusal::unread(&error))?
-        .ok_or_else(no_such_parcel)
-}
-
-/// The answer when no parcel has the name.
-#[must_use]
-pub fn no_such_parcel() -> Refusal {
-    Refusal(StatusCode::NOT_FOUND, "no such parcel".to_owned())
+        .map_err(Problem::unavailable)?
+        .ok_or_else(|| Reason::NoSuchParcel.into())
 }
 
 /// What a parcel is asked for by.
@@ -143,17 +131,14 @@ impl Asked {
     /// # Errors
     ///
     /// It is neither a number nor an id.
-    pub fn read(text: &str) -> Result<Self, Refusal> {
+    pub fn read(text: &str) -> Result<Self, Reason> {
         let text = text.trim().to_owned();
         if is_pnu(&text) {
             Ok(Self::Number(text))
         } else if PlaceId::parse(&text).is_some() {
             Ok(Self::Id(text))
         } else {
-            Err(Refusal(
-                StatusCode::BAD_REQUEST,
-                "a parcel is asked for by its number (19 digits) or its id".to_owned(),
-            ))
+            Err(Reason::NotAParcel)
         }
     }
 }

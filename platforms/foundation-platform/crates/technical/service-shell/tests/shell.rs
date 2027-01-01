@@ -308,6 +308,10 @@ async fn each_door_lets_in_its_own_callers_alone() -> anyhow::Result<()> {
             status == 401
         );
         assert_eq!(
+            response.headers().contains_key("retry-after"),
+            status == 503
+        );
+        assert_eq!(
             problem(response, status).await?["code"],
             code,
             "{path} {token:?}"

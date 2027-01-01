@@ -7,13 +7,14 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use arrow_array::{Array as _, Float64Array, RecordBatch};
-use axum::{extract::Query, http::StatusCode, response::Response};
+use axum::response::Response;
 use foundation_serving_files::shape::{texts, KEY};
 use serde::{Deserialize, Serialize};
+use service_shell::{Problem, Query};
 use utoipa::{IntoParams, ToSchema};
 
 use crate::{
-    refusal::Refusal,
+    refusal::Reason,
     routes::told,
     serving::{numbers, Of, Reading, Table, OTHER_CODE, REGION, REGION_MOVE},
 };
@@ -365,7 +366,6 @@ impl Regions {
 #[utoipa::path(
     get,
     path = "/v1/regions",
-    security(()),
     params(RegionParams),
     responses(
         (status = 200, description = "The children of the parent, by code", body = RegionsResponse),
@@ -377,7 +377,7 @@ impl Regions {
 pub async fn regions(
     reading: Reading,
     Query(params): Query<RegionParams>,
-) -> Result<Response, Refusal> {
+) -> Result<Response, Problem> {
     let parent = params
         .parent
         .map(|parent| parent.trim().to_owned())
@@ -387,12 +387,7 @@ pub async fn regions(
         .open()
         .regions
         .children(parent.as_deref().zip(level))
-        .ok_or_else(|| {
-            Refusal(
-                StatusCode::NOT_FOUND,
-                "no such region, or it split into several".to_owned(),
-            )
-        })?;
+        .ok_or(Reason::NoSuchRegion)?;
     let answer = RegionsResponse {
         parent,
         resolved_parent,
@@ -402,7 +397,7 @@ pub async fn regions(
 }
 
 /// The level of a parent asked for.
-fn level_of(parent: &str) -> Result<Level, Refusal> {
+fn level_of(parent: &str) -> Result<Level, Reason> {
     parent
         .bytes()
         .all(|byte| byte.is_ascii_digit())
@@ -410,10 +405,8 @@ fn level_of(parent: &str) -> Result<Level, Refusal> {
         .flatten()
         .filter(|level| level.child().is_some())
         .ok_or_else(|| {
-            Refusal(
-                StatusCode::BAD_REQUEST,
-                "parent must be a 시도 (2 digits), 시군구 (5) or 읍면동 (8) code".to_owned(),
-            )
+            let says = "시도(2자리), 시군구(5자리)나 읍면동(8자리)의 코드여야 합니다.";
+            Reason::Unfit("parent", says.into())
         })
 }
 
@@ -424,7 +417,6 @@ fn level_of(parent: &str) -> Result<Level, Refusal> {
 #[utoipa::path(
     get,
     path = "/v1/regions:lookup",
-    security(()),
     params(RegionLookupParams),
     responses(
         (status = 200, description = "The region in force each code stands for, if one does", body = RegionLookupResponse),
@@ -435,7 +427,7 @@ fn level_of(parent: &str) -> Result<Level, Refusal> {
 pub async fn region_lookup(
     reading: Reading,
     Query(params): Query<RegionLookupParams>,
-) -> Result<Response, Refusal> {
+) -> Result<Response, Problem> {
     let mut codes: Vec<String> = Vec::new();
     for code in params.codes.split(',') {
         if !codes.iter().any(|seen| seen == code) {
@@ -444,10 +436,9 @@ pub async fn region_lookup(
     }
     let legal_dong = |code: &String| code.len() == 10 && code.bytes().all(|b| b.is_ascii_digit());
     if codes.len() > LOOKUP_CODES || !codes.iter().all(legal_dong) {
-        return Err(Refusal(
-            StatusCode::BAD_REQUEST,
-            format!("codes must be 1 to {LOOKUP_CODES} legal-dong codes of 10 digits, separated by commas"),
-        ));
+        let says =
+            format!("쉼표로 가른 10자리 법정동 코드 1개부터 {LOOKUP_CODES}개까지여야 합니다.");
+        return Err(Reason::Unfit("codes", says.into()).into());
     }
     let regions = &reading.open().regions;
     let found = codes.into_iter().map(|code| regions.found(code)).collect();

@@ -4,14 +4,18 @@ use anyhow::{Context as _, Result};
 use axum::body::{to_bytes, Body};
 use axum::http::{header, HeaderMap, HeaderName, Request, StatusCode};
 use axum::Router;
+use meilisearch_sdk::client::Client;
 use serde_json::{json, Value};
 use tower::ServiceExt as _;
 
-use super::{router, Named};
+use super::{router, App, Named};
+use crate::building_sites::{engine::Engine, Documents, Sites};
+use crate::deals::DealZones;
+use crate::search::Engine as SearchEngine;
 use crate::serving::shelf::{dataset, edge, empty, Dataset, Shelf, CLOSED_KEY};
 use crate::serving::{
-    Keeper, COMPLEX, COMPLEX_EDGE, OTHER_CODE, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER,
-    REGION, REGION_MOVE, UNIT, UNIT_PRICE,
+    Keeper, Serving, COMPLEX, COMPLEX_EDGE, OTHER_CODE, PARCEL, PARCEL_DAILY, PARCEL_ID,
+    PARCEL_NUMBER, REGION, REGION_MOVE, UNIT, UNIT_PRICE,
 };
 
 mod answers;
@@ -178,20 +182,42 @@ async fn service_on(datasets: Vec<Dataset>) -> Result<(Arc<Shelf>, Keeper, Route
 
 /// [`service_on`] before it has read anything.
 async fn opening(datasets: Vec<Dataset>) -> Result<(Arc<Shelf>, Keeper, Router)> {
-    opening_beside(datasets, Router::new()).await
+    opening_with(datasets, |_| {}).await
 }
 
-/// [`opening`] with these routes `beside`.
-async fn opening_beside(
+/// What the handlers answer from, with nothing behind the addresses it asks.
+fn over(serving: Serving) -> Result<App> {
+    let nowhere = "http://127.0.0.1:9";
+    Ok(App {
+        serving,
+        named: names(),
+        engine: SearchEngine {
+            client: Client::new(nowhere, Some("key"))?,
+            index: "names".into(),
+            kinds: Arc::from(["region".to_owned()]),
+            road_kind: "road".into(),
+            synonyms: Arc::default(),
+        },
+        sites: Sites {
+            documents: Documents::open(nowhere, "/v1/parcels/by-pnu/")?,
+            engine: Engine::open()?,
+        },
+        zones: Arc::new(DealZones::open()?),
+    })
+}
+
+/// [`opening`] with what the handlers answer from as `change` leaves it.
+async fn opening_with(
     datasets: Vec<Dataset>,
-    beside: Router,
+    change: impl FnOnce(&mut App),
 ) -> Result<(Arc<Shelf>, Keeper, Router)> {
     let (shelf, bucket) = Shelf::open().await?;
     shelf.close(&json!({})).await;
     shelf.publish("first", datasets).await?;
     let (keeper, serving) = Keeper::new(bucket, CLOSED_KEY.to_owned());
-    let app = router(serving, beside, names());
-    Ok((shelf, keeper, app))
+    let mut app = over(serving)?;
+    change(&mut app);
+    Ok((shelf, keeper, router(&app)?))
 }
 
 /// The answer for `/v1/parcels/{asked}`: its status, its headers and its body.
@@ -227,30 +253,19 @@ fn tag(headers: &HeaderMap) -> Result<&str> {
     Ok(headers.get(header::ETAG).context("no tag")?.to_str()?)
 }
 
-/// It says whether the task may be asked at all.
-#[tokio::test]
-async fn the_service_is_ready_once_an_edition_is_open() -> Result<()> {
-    let (_shelf, keeper, app) = opening(edition("대", "2026-12-30")?).await?;
-    let (status, ..) = get(&app, "/v1/queryables", None).await?;
-    assert_eq!(status, StatusCode::OK, "the release's own");
-    let ready = async || {
-        let asked = Request::get("/healthz").body(Body::empty())?;
-        anyhow::Ok(app.clone().oneshot(asked).await?.status())
-    };
-    assert_eq!(ready().await?, StatusCode::SERVICE_UNAVAILABLE);
-    keeper.look().await;
-    assert_eq!(ready().await?, StatusCode::OK);
-    Ok(())
-}
-
 #[tokio::test]
 async fn nothing_is_answered_before_the_first_edition_was_read() -> Result<()> {
-    let (_shelf, _keeper, app) = opening(edition("대", "2026-12-30")?).await?;
+    let (_shelf, keeper, app) = opening(edition("대", "2026-12-30")?).await?;
+    let (status, headers, _) = get(&app, "/v1/queryables", None).await?;
+    assert_eq!(status, StatusCode::OK, "the release's own");
+    assert!(!headers.contains_key("Foundation-Parcel-Edition"));
     let (status, headers, _) = ask(&app, PNU, None).await?;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(headers[header::CACHE_CONTROL], "no-store");
     assert!(headers.contains_key(header::RETRY_AFTER));
     assert!(!headers.contains_key("Foundation-Parcel-Edition"));
+    keeper.look().await;
+    assert_eq!(ask(&app, PNU, None).await?.0, StatusCode::OK);
     Ok(())
 }
 

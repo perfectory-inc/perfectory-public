@@ -3,28 +3,25 @@
 
 use anyhow::Context as _;
 use axum::{
-    extract::{Path, Query},
     http::{header, StatusCode},
     response::{IntoResponse, Response},
 };
 use foundation_serving_files::shape::{Document, DOCUMENT};
 use foundation_shared_kernel::PlaceId;
 use serde::{Deserialize, Serialize};
+use service_shell::{Path, Problem, Query};
 use utoipa::{IntoParams, ToSchema};
 
 use super::{
-    route::{born_in, key_of, no_such_parcel, Asked, DONG_DIGITS},
+    route::{born_in, key_of, Asked, DONG_DIGITS},
     Number, Place as Where, Standing,
 };
 use crate::{
     nearby::{nearby, Nearby, NearbyParams},
-    refusal::Refusal,
+    refusal::Reason,
     routes::told,
     serving::{Reading, PARCEL},
 };
-
-/// Why a lookup found no place: the one reason every reader of the rule records.
-const NO_PLACE_ID: &str = "no_place_id";
 
 /// A parcel as a place: what it is now and the numbers it has had.
 #[derive(Debug, Serialize, ToSchema)]
@@ -92,7 +89,6 @@ pub struct LookupParams {
 #[utoipa::path(
     get,
     path = "/v1/places/{place_id}",
-    security(()),
     params(("place_id" = String, Path, description = "The place's id")),
     responses(
         (status = 200, description = "The place now and every number it has had", body = Place),
@@ -100,16 +96,12 @@ pub struct LookupParams {
         (status = 503, description = "The files cannot be read now")
     )
 )]
-pub async fn place(reading: Reading, Path(place_id): Path<String>) -> Result<Response, Refusal> {
+pub async fn place(reading: Reading, Path(place_id): Path<String>) -> Result<Response, Problem> {
     let found = match Asked::read(&place_id) {
-        Ok(Asked::Id(id)) => place_of(&reading, id)
-            .await
-            .map_err(|error| Refusal::unread(&error))?,
+        Ok(Asked::Id(id)) => place_of(&reading, id).await.map_err(Problem::unavailable)?,
         Ok(Asked::Number(_)) | Err(_) => None,
     };
-    found
-        .map(told)
-        .ok_or_else(|| Refusal(StatusCode::NOT_FOUND, "no such place".to_owned()))
+    found.map(told).ok_or_else(|| Reason::NoSuchPlace.into())
 }
 
 /// The place a PNU names, today's or an earlier one: `303` to it (a split parcel's old PNU, its closed place).
@@ -119,7 +111,6 @@ pub async fn place(reading: Reading, Path(place_id): Path<String>) -> Result<Res
 #[utoipa::path(
     get,
     path = "/v1/places:lookup",
-    security(()),
     params(LookupParams),
     responses(
         (status = 303, description = "The place whose code the PNU is or was (Location)"),
@@ -131,19 +122,15 @@ pub async fn place(reading: Reading, Path(place_id): Path<String>) -> Result<Res
 pub async fn lookup(
     reading: Reading,
     Query(params): Query<LookupParams>,
-) -> Result<Response, Refusal> {
+) -> Result<Response, Problem> {
     let Ok(asked @ Asked::Number(_)) = Asked::read(&params.pnu) else {
-        return Err(Refusal(
-            StatusCode::BAD_REQUEST,
-            "pnu must be a PNU (19 digits)".to_owned(),
-        ));
+        return Err(Reason::Unfit("pnu", "19자리 PNU 여야 합니다.".into()).into());
     };
     let key = key_of(&reading, &asked)
         .await
-        .map_err(|error| Refusal::unread(&error))?;
+        .map_err(Problem::unavailable)?;
     let place_id = key.as_ref().and_then(|key| key.get(DONG_DIGITS..));
-    let place_id =
-        place_id.ok_or_else(|| Refusal(StatusCode::NOT_FOUND, NO_PLACE_ID.to_owned()))?;
+    let place_id = place_id.ok_or(Reason::NoPlaceId)?;
     let there = [(header::LOCATION, format!("/v1/places/{place_id}"))];
     Ok((StatusCode::SEE_OTHER, there).into_response())
 }
@@ -155,7 +142,6 @@ pub async fn lookup(
 #[utoipa::path(
     get,
     path = "/v1/places/{place_id}/nearby",
-    security(()),
     params(("place_id" = String, Path, description = "The place's id"), NearbyParams),
     responses(
         (status = 200, description = "The nearest facilities, the stores around and the highway access points; `located` false when the parcel's point is not known yet", body = Nearby),
@@ -168,9 +154,9 @@ pub async fn place_nearby(
     reading: Reading,
     place_id: Path<String>,
     params: Query<NearbyParams>,
-) -> Result<Response, Refusal> {
-    if PlaceId::parse(&place_id).is_none() {
-        return Err(no_such_parcel());
+) -> Result<Response, Problem> {
+    if PlaceId::parse(&place_id.0).is_none() {
+        return Err(Reason::NoSuchParcel.into());
     }
     nearby(reading, place_id, params).await
 }

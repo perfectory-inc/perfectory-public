@@ -9,11 +9,7 @@ use std::{
 
 use anyhow::Context as _;
 use arrow_array::{cast::AsArray as _, types::Int64Type};
-use axum::{
-    extract::{Query, State},
-    http::StatusCode,
-    response::Response,
-};
+use axum::{extract::State, response::Response};
 use foundation_outbox::object_storage::SaidNames;
 use foundation_serving_files::{
     read::Keys,
@@ -24,14 +20,15 @@ use meilisearch_sdk::{
     search::{MatchingStrategies, SearchQuery, SearchResult, SearchResults},
 };
 use serde::{Deserialize, Serialize};
+use service_shell::{Problem, Query};
 use utoipa::{IntoParams, ToSchema};
 
 use crate::{
     lot,
     parcel::route::DONG_DIGITS,
-    refusal::Refusal,
+    refusal::Reason,
     regions::{Region, Regions},
-    routes::told,
+    routes::{told, App},
     serving::{numbers, Reading, PARCEL_NUMBER, ROAD_ADDRESS},
 };
 
@@ -255,7 +252,6 @@ impl NameDocument {
 #[utoipa::path(
     get,
     path = "/v1/search",
-    security(()),
     params(SearchParams),
     responses(
         (status = 200, description = "Names by kind and the parcels of a lot number", body = SearchResponse),
@@ -264,10 +260,10 @@ impl NameDocument {
     )
 )]
 pub async fn search(
-    State(engine): State<Engine>,
+    State(App { engine, .. }): State<App>,
     reading: Reading,
     Query(params): Query<SearchParams>,
-) -> Result<Response, Refusal> {
+) -> Result<Response, Problem> {
     let Read { query, near, limit } = read(&params)?;
     let typed_lot = lot::parse(&query);
 
@@ -314,13 +310,11 @@ pub async fn search(
             true,
         ));
     }
-    let mut answered = multi.execute::<NameDocument>().await.map_err(|error| {
-        tracing::warn!(%error, "the search engine did not answer");
-        Refusal(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "search is unavailable".to_owned(),
-        )
-    })?;
+    let mut answered = multi
+        .execute::<NameDocument>()
+        .await
+        .context("the search engine did not answer")
+        .map_err(Problem::unavailable)?;
     leave_out_lesser_typos(&mut answered.results);
     let mut results = answered.results.into_iter();
     let groups: Vec<SearchGroup> = engine
@@ -349,7 +343,7 @@ pub async fn search(
     let lots = match &typed_lot {
         Some(typed) => lots(&reading, typed, &dongs, road, roads, limit)
             .await
-            .map_err(|error| Refusal::unread(&error))?,
+            .map_err(Problem::unavailable)?,
         None => Lots::default(),
     };
     Ok(told(SearchResponse {
@@ -527,13 +521,11 @@ struct Read {
 }
 
 /// The query as read, or why it is refused.
-fn read(params: &SearchParams) -> Result<Read, Refusal> {
+fn read(params: &SearchParams) -> Result<Read, Reason> {
     let query = params.q.trim().to_owned();
     if query.is_empty() || query.chars().count() > MAX_QUERY_CHARS {
-        return Err(Refusal(
-            StatusCode::BAD_REQUEST,
-            format!("q must be 1 to {MAX_QUERY_CHARS} characters"),
-        ));
+        let says = format!("1자부터 {MAX_QUERY_CHARS}자까지여야 합니다.");
+        return Err(Reason::Unfit("q", says.into()));
     }
     let near = match (params.lat, params.lon) {
         (Some(lat), Some(lon))
@@ -543,10 +535,8 @@ fn read(params: &SearchParams) -> Result<Read, Refusal> {
         }
         (None, None) => None,
         _ => {
-            return Err(Refusal(
-                StatusCode::BAD_REQUEST,
-                "lat and lon come together, as degrees".to_owned(),
-            ))
+            let says = "`lat` 과 `lon` 은 도로 적고, 둘을 같이 적습니다.";
+            return Err(Reason::Unfit("lat", says.into()));
         }
     };
     let limit = params.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);

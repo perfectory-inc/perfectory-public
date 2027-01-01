@@ -5,19 +5,16 @@ use std::collections::BTreeMap;
 
 use anyhow::ensure;
 use arrow_array::{Array as _, Float64Array, Int64Array, RecordBatch, StringArray};
-use axum::{
-    extract::{Path, Query},
-    http::StatusCode,
-    response::Response,
-};
+use axum::response::Response;
 use foundation_serving_files::shape::{texts, KEY};
 use geo::{Distance as _, Geodesic, Point};
 use serde::{Deserialize, Serialize};
+use service_shell::{Path, Problem, Query};
 use utoipa::{IntoParams, ToSchema};
 
 use crate::{
-    parcel::route::{no_such_parcel, standing, Asked},
-    refusal::Refusal,
+    parcel::route::{standing, Asked},
+    refusal::Reason,
     routes::told,
     serving::{numbers, Of, Reading, Table, FACILITY, HIGHWAY_ACCESS, STORE},
 };
@@ -371,7 +368,6 @@ impl Surroundings {
 #[utoipa::path(
     get,
     path = "/v1/parcels/{asked}/nearby",
-    security(()),
     params(
         ("asked" = String, Path, description = "The parcel's number (PNU, 19 digits), today's or an earlier one, or its id"),
         NearbyParams
@@ -387,7 +383,7 @@ pub async fn nearby(
     reading: Reading,
     Path(asked): Path<String>,
     Query(params): Query<NearbyParams>,
-) -> Result<Response, Refusal> {
+) -> Result<Response, Problem> {
     let reaches = params
         .store_reach_m
         .as_deref()
@@ -395,15 +391,15 @@ pub async fn nearby(
     let asked = Asked::read(&asked)?;
     let parcel = standing(&reading, &asked).await;
     let (pnu, here) = parcel
-        .map_err(|error| Refusal::unread(&error))?
-        .ok_or_else(no_such_parcel)?;
+        .map_err(Problem::unavailable)?
+        .ok_or(Reason::NoSuchParcel)?;
     let near = reading.open().surroundings.near(&pnu, here, &reaches);
     Ok(told(near))
 }
 
 /// The one reach asked for. Written one way only (no sign, no leading zero), as each spelling is an address of its own
 /// to a cache.
-fn reach_of(asked: &str) -> Result<Vec<u32>, Refusal> {
+fn reach_of(asked: &str) -> Result<Vec<u32>, Reason> {
     let farthest = STORE_REACHES_METRES.into_iter().fold(0, u32::max);
     asked
         .parse()
@@ -411,9 +407,7 @@ fn reach_of(asked: &str) -> Result<Vec<u32>, Refusal> {
         .filter(|reach: &u32| (1..=farthest).contains(reach) && reach.to_string() == asked)
         .map(|reach| vec![reach])
         .ok_or_else(|| {
-            Refusal(
-                StatusCode::BAD_REQUEST,
-                format!("store_reach_m must be a whole number of metres from 1 to {farthest}"),
-            )
+            let says = format!("1부터 {farthest}까지의 미터 정수여야 합니다.");
+            Reason::Unfit("store_reach_m", says.into())
         })
 }

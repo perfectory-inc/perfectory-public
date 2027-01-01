@@ -1,13 +1,14 @@
 //! `GET /v1/complexes` and `/v1/complexes/{complex_id}`: the industrial complexes, read from the serving files.
 
-use axum::{extract::Path, http::StatusCode, response::Response};
+use axum::response::Response;
 use foundation_contracts::complexes::{Complex, ComplexLine};
 use serde::Serialize;
 use serde_json::value::RawValue;
+use service_shell::{Path, Problem};
 use utoipa::ToSchema;
 
 use crate::{
-    refusal::Refusal,
+    refusal::Reason,
     routes::told,
     serving::{Reading, COMPLEX},
 };
@@ -27,7 +28,6 @@ pub struct ComplexList<'a> {
 #[utoipa::path(
     get,
     path = "/v1/complexes",
-    security(()),
     responses(
         (status = 200, description = "Every industrial complex", body = ComplexList<'static>),
         (status = 503, description = "The files cannot be read now")
@@ -45,7 +45,6 @@ pub async fn complexes(reading: Reading) -> Response {
 #[utoipa::path(
     get,
     path = "/v1/complexes/{complex_id}",
-    security(()),
     params(("complex_id" = String, Path, description = "The complex's id, as the list and a parcel's answer have it")),
     responses(
         (status = 200, description = "The industrial complex", body = Complex),
@@ -56,18 +55,12 @@ pub async fn complexes(reading: Reading) -> Response {
 pub async fn complex(
     reading: Reading,
     Path(complex_id): Path<String>,
-) -> Result<Response, Refusal> {
+) -> Result<Response, Problem> {
     let document = reading
         .json(COMPLEX, &complex_id, "document")
         .await
-        .map_err(|error| Refusal::unread(&error))?;
-    document.map_or_else(
-        || {
-            Err(Refusal(
-                StatusCode::NOT_FOUND,
-                "no such industrial complex".to_owned(),
-            ))
-        },
-        |document| Ok(told(document)),
-    )
+        .map_err(Problem::unavailable)?;
+    document
+        .map(told)
+        .ok_or_else(|| Reason::NoSuchComplex.into())
 }

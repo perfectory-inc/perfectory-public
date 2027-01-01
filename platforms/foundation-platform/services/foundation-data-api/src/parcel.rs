@@ -47,6 +47,7 @@ pub struct Around<'a> {
 
 /// A parcel, and what every official source says of it.
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(as = ParcelDocument)]
 pub struct Parcel<'a> {
     /// The parcel's own id, which never changes.
     place_id: &'a str,

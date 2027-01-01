@@ -2,10 +2,10 @@
 //! answer the map's industry layer filters by itself. Its lane finishes it (`sync-factory-points`).
 
 use axum::response::Redirect;
+use service_shell::Problem;
 
 use crate::{
     answers::lies_at,
-    refusal::Refusal,
     serving::{Reading, FACTORY_POINTS},
 };
 
@@ -16,13 +16,12 @@ use crate::{
 #[utoipa::path(
     get,
     path = "/v1/factories/points",
-    security(()),
     responses(
         (status = 200, description = "Every registered factory that stands at a point, column by column; the same answer to everyone until the factories change", body = foundation_contracts::factories::FactoryPoints),
         (status = 307, description = "Where that answer lies"),
         (status = 503, description = "The factory points are not there yet")
     )
 )]
-pub async fn factory_points(reading: Reading) -> Result<Redirect, Refusal> {
+pub async fn factory_points(reading: Reading) -> Result<Redirect, Problem> {
     lies_at(&reading, FACTORY_POINTS, "all")
 }

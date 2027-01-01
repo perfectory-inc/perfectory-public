@@ -4,15 +4,17 @@
 //! fingerprint, so what was given once is kept for good, by the reader and by the caches on the way.
 
 use axum::{
-    extract::{Path, State},
-    http::{header, StatusCode},
+    extract::State,
+    http::header,
     response::{IntoResponse, Redirect, Response},
 };
 use foundation_serving_files::shape::Name;
+use service_shell::{Path, Problem};
 
 use crate::{
-    refusal::Refusal,
-    serving::{Reading, Serving, DEAL_REGIONS, FACTORY_POINTS},
+    refusal::Reason,
+    routes::App,
+    serving::{Reading, DEAL_REGIONS, FACTORY_POINTS},
 };
 
 /// The datasets of such answers. The files of the others are the service's own to read.
@@ -22,10 +24,8 @@ const FINISHED: [&str; 2] = [FACTORY_POINTS, DEAL_REGIONS];
 ///
 /// # Errors
 /// It has no such answer (503).
-pub fn lies_at(reading: &Reading, dataset: &str, key: &str) -> Result<Redirect, Refusal> {
-    let name = reading
-        .file(dataset, key)
-        .map_err(|error| Refusal::unread(&error))?;
+pub fn lies_at(reading: &Reading, dataset: &str, key: &str) -> Result<Redirect, Problem> {
+    let name = reading.file(dataset, key).map_err(Problem::unavailable)?;
     Ok(Redirect::temporary(&format!(
         "/v1/answers/{dataset}/{name}"
     )))
@@ -38,7 +38,6 @@ pub fn lies_at(reading: &Reading, dataset: &str, key: &str) -> Result<Redirect, 
 #[utoipa::path(
     get,
     path = "/v1/answers/{dataset}/{name}",
-    security(()),
     params(
         ("dataset" = String, Path, description = "What it answers"),
         ("name" = String, Path, description = "Its fingerprint and the run that wrote it")
@@ -50,19 +49,19 @@ pub fn lies_at(reading: &Reading, dataset: &str, key: &str) -> Result<Redirect, 
     )
 )]
 pub async fn answer(
-    State(serving): State<Serving>,
+    State(app): State<App>,
     Path((dataset, name)): Path<(String, String)>,
-) -> Result<Response, Refusal> {
-    let nowhere = || Refusal(StatusCode::NOT_FOUND, "no such answer".to_owned());
-    let name: Name = name.parse().map_err(|_| nowhere())?;
+) -> Result<Response, Problem> {
+    let name: Name = name.parse().map_err(|_| Reason::NoSuchAnswer)?;
     if !FINISHED.contains(&dataset.as_str()) {
-        return Err(nowhere());
+        return Err(Reason::NoSuchAnswer.into());
     }
-    let body = serving
+    let body = app
+        .serving
         .file(&dataset, &name)
         .await
-        .map_err(|error| Refusal::unread(&error))?
-        .ok_or_else(nowhere)?;
+        .map_err(Problem::unavailable)?
+        .ok_or(Reason::NoSuchAnswer)?;
     let headers = [
         (header::CONTENT_TYPE, "application/json".to_owned()),
         (header::CONTENT_ENCODING, "gzip".to_owned()),

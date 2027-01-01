@@ -10,8 +10,7 @@ use axum::{
     http::header,
     response::{IntoResponse, Response},
 };
-
-use crate::refusal::Refusal;
+use service_shell::Problem;
 
 /// The one filter catalog.
 const FILTER_CATALOG: &str = include_str!("../../../config/filter-catalog.contract.json");
@@ -53,13 +52,12 @@ fn document() -> anyhow::Result<Vec<u8>> {
 #[utoipa::path(
     get,
     path = "/v1/queryables",
-    security(()),
     responses(
         (status = 200, description = "A JSON Schema object, one property per CQL2 attribute", content_type = "application/schema+json", body = Object)
     )
 )]
-pub async fn queryables() -> Result<Response, Refusal> {
-    let document = document().map_err(|error| Refusal::unread(&error))?;
+pub async fn queryables() -> Result<Response, Problem> {
+    let document = document()?;
     Ok(([(header::CONTENT_TYPE, SCHEMA_MEDIA_TYPE)], document).into_response())
 }
 

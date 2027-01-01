@@ -6,27 +6,22 @@
 //! and a screen of the parcels' own deals leaves those out. What was sold inside the complexes themselves is told beside
 //! it (`complex_deals`).
 
-use std::sync::Arc;
-
 use anyhow::Context as _;
-use axum::{
-    extract::{rejection::QueryRejection, Query, State},
-    http::StatusCode,
-    response::Response,
-};
+use axum::{extract::State, response::Response};
 use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use foundation_contracts::deals::{
     by_year, by_zone, DealKind, PriceBasis, SoldPart, YearDeals, ZoneDeals, ZoneGroup,
 };
 use serde::{Deserialize, Serialize};
+use service_shell::{Problem, Query};
 use utoipa::{IntoParams, ToSchema};
 
 use crate::{
     complex_deals::{inside, InsideDeals},
     deal_regions::{asked_for, with_dongs, Asked, DealRegion},
     deal_rows::{listed, shown, Row, FIGURES},
-    refusal::Refusal,
-    routes::told,
+    refusal::Reason,
+    routes::{told, App},
     serving::{Reading, DEAL},
 };
 
@@ -161,7 +156,6 @@ pub struct Deal {
 #[utoipa::path(
     get,
     path = "/v1/deals",
-    security(()),
     params(DealsParams),
     responses(
         (status = 200, description = "The deals of the 법정동; no `regions` when it is not known, no `years` when no deal was reported", body = DealsResponse),
@@ -170,25 +164,21 @@ pub struct Deal {
     )
 )]
 pub async fn deals(
-    State(zones): State<Arc<DealZones>>,
+    State(app): State<App>,
     reading: Reading,
-    params: Result<Query<DealsParams>, QueryRejection>,
-) -> Result<Response, Refusal> {
-    let Query(params) =
-        params.map_err(|refused| Refusal(StatusCode::BAD_REQUEST, refused.body_text()))?;
+    Query(params): Query<DealsParams>,
+) -> Result<Response, Problem> {
     let zone = match (params.zone, params.land_use) {
         (Some(_), Some(_)) => {
-            return Err(Refusal(
-                StatusCode::BAD_REQUEST,
-                "ask by zone or by land_use, not both".to_owned(),
-            ))
+            let says = "`zone` 과 `land_use` 가운데 하나만 적습니다.";
+            return Err(Reason::Unfit("zone", says.into()).into());
         }
-        (zone, land_use) => zone.or_else(|| land_use.as_deref().map(|words| zones.of(words))),
+        (zone, land_use) => zone.or_else(|| land_use.as_deref().map(|words| app.zones.of(words))),
     };
     let asked = asked_for(params.complex_ids, params.legal_dong_code)?;
     let wanted = (params.year, zone);
     let answer = found(&reading, &asked, params.kind, wanted, day(Utc::now())).await;
-    Ok(told(answer.map_err(|error| Refusal::unread(&error))?))
+    Ok(told(answer.map_err(Problem::unavailable)?))
 }
 
 /// The day of `at` in Korea.

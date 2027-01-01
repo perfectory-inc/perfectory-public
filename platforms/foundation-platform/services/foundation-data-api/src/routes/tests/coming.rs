@@ -24,7 +24,7 @@ use tempfile::TempDir;
 use tower::ServiceExt as _;
 
 use super::{
-    ask, edition, get, key, names, service, BORN_IN, ENDED, FORMER_PNU, GONE, LAND, MERGED, PNU,
+    ask, edition, get, key, over, service, BORN_IN, ENDED, FORMER_PNU, GONE, LAND, MERGED, PNU,
 };
 use crate::routes::router;
 use crate::serving::shelf::{dataset, edge, empty, Dataset, Shelf, CLOSED_KEY};
@@ -44,8 +44,7 @@ async fn in_state(app: &Router, path: &str, state: &str) -> Result<(StatusCode, 
 /// What [`LAND`] is said to be used as, and the edition that says it; none while that edition is not open.
 async fn used_as(app: &Router, state: &str) -> Result<Option<(String, String)>> {
     let (status, headers, answer) = in_state(app, &format!("/v1/parcels/{LAND}"), state).await?;
-    if status == StatusCode::SERVICE_UNAVAILABLE {
-        ensure!(headers.contains_key(header::RETRY_AFTER), "ask again later");
+    if status == StatusCode::CONFLICT {
         return Ok(None);
     }
     let answer: Value = serde_json::from_slice(&answer)?;
@@ -155,7 +154,7 @@ async fn the_first_edition_can_be_asked_for_before_any_is_in_service() -> Result
     };
     shelf.point(before).await?;
     let (keeper, serving) = Keeper::new(bucket, CLOSED_KEY.to_owned());
-    let app = router(serving, Router::new(), names());
+    let app = router(&over(serving)?)?;
     let state = coming(&shelf).await?;
 
     used_as(&app, &state).await?;
@@ -507,7 +506,7 @@ async fn an_edition_comes_into_service_when_this_service_tells_what_lanes_gave()
     let (shelf, bucket) = Shelf::open().await?;
     shelf.close(&json!({})).await;
     let (keeper, serving) = Keeper::new(bucket, CLOSED_KEY.to_owned());
-    let app = router(serving, Router::new(), names());
+    let app = router(&over(serving)?)?;
     let service = Asked {
         app: app.clone(),
         keeper,

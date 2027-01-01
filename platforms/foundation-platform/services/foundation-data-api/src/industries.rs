@@ -5,8 +5,7 @@ use std::{collections::BTreeMap, sync::LazyLock};
 
 use arrow_array::{types::Int64Type, RecordBatch};
 use axum::{
-    extract::Query,
-    http::{header, StatusCode},
+    http::header,
     response::{IntoResponse, Response},
     Json,
 };
@@ -15,10 +14,11 @@ use foundation_serving_files::shape::{texts, KEY};
 use foundation_shared_kernel::industry_codes::{industry_codes, IndustryCodes};
 use serde::{Deserialize, Serialize};
 use serde_json::value::{to_raw_value, RawValue};
+use service_shell::{Problem, Query};
 use utoipa::{IntoParams, ToSchema};
 
 use crate::{
-    refusal::Refusal,
+    refusal::Reason,
     regions::{padded, Level, Regions},
     routes::{told, KEPT},
     serving::{numbers, Of, Reading, Table, FACTORY_REGION},
@@ -143,7 +143,6 @@ impl FactoryRegions {
 #[utoipa::path(
     get,
     path = "/v1/industries/regions",
-    security(()),
     params(IndustryRegionParams),
     responses(
         (status = 200, description = "The regions of the level, by code", body = IndustryRegionsResponse),
@@ -154,17 +153,16 @@ impl FactoryRegions {
 pub async fn industry_regions(
     reading: Reading,
     Query(params): Query<IndustryRegionParams>,
-) -> Result<Response, Refusal> {
+) -> Result<Response, Problem> {
     let (level, under) = match (params.level.as_str(), params.under) {
         ("sigungu", None) => (Level::Sigungu, String::new()),
         ("dong", Some(code)) if code.len() == 5 && code.bytes().all(|b| b.is_ascii_digit()) => {
             (Level::LegalDong, code)
         }
         _ => {
-            return Err(Refusal(
-                StatusCode::BAD_REQUEST,
-                "ask level=sigungu, or level=dong with under= a 5-digit 시군구 code".to_owned(),
-            ))
+            let says =
+                "`sigungu` 이거나, `under` 에 5자리 시군구 코드를 적은 `dong` 이어야 합니다.";
+            return Err(Reason::Unfit("level", says.into()).into());
         }
     };
     let open = reading.open();
@@ -214,13 +212,12 @@ static INDUSTRIES: LazyLock<serde_json::Result<Box<RawValue>>> =
 #[utoipa::path(
     get,
     path = "/v1/industries",
-    security(()),
     responses((status = 200, description = "The words said for an industry, and every industry by division", body = IndustriesResponse))
 )]
-pub async fn industries() -> Result<Response, Refusal> {
+pub async fn industries() -> Result<Response, Problem> {
     let industries = INDUSTRIES
         .as_ref()
-        .map_err(|error| Refusal(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+        .map_err(|error| Problem::internal(error.to_string()))?;
     Ok(([(header::CACHE_CONTROL, KEPT)], Json(industries)).into_response())
 }
 

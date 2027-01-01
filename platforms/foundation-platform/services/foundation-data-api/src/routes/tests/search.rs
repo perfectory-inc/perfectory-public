@@ -1,29 +1,17 @@
 //! The search: names from the engine, the parcels of a number from the files.
 
-use std::sync::Arc;
-
 use anyhow::Result;
 use axum::http::{header, StatusCode};
-use axum::routing::{get as got, post};
+use axum::routing::post;
 use axum::{Json, Router};
 use meilisearch_sdk::client::Client;
 use serde_json::{json, Value};
 
-use super::{edition, get, opening_beside, BORN_IN, LAND, PNU};
-use crate::search::{search, Engine};
+use super::{edition, get, opening_with, BORN_IN, LAND, PNU};
 
 /// The service beside an engine at `url`.
 async fn service(url: &str) -> Result<Router> {
-    let engine = Engine {
-        client: Client::new(url, Some("key"))?,
-        index: "names".into(),
-        kinds: Arc::from(["region".to_owned()]),
-        road_kind: "road".into(),
-        synonyms: Arc::default(),
-    };
-    let beside = Router::new()
-        .route("/v1/search", got(search))
-        .with_state(engine);
+    let client = Client::new(url, Some("key"))?;
     let mut datasets = edition("대", "2026-12-30")?;
     for dataset in &mut datasets {
         if dataset.name == crate::serving::PARCEL_NUMBER {
@@ -33,7 +21,7 @@ async fn service(url: &str) -> Result<Router> {
             *dataset = crate::serving::shelf::dataset(dataset.name, &[numbered])?;
         }
     }
-    let (_shelf, keeper, app) = opening_beside(datasets, beside).await?;
+    let (_shelf, keeper, app) = opening_with(datasets, |app| app.engine.client = client).await?;
     keeper.look().await;
     Ok(app)
 }
@@ -79,7 +67,7 @@ async fn a_dead_engine_takes_the_search_with_it_and_nothing_else() -> Result<()>
     let (status, headers, answer) = get(&app, "/v1/search?q=a", None).await?;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert!(headers.contains_key(header::RETRY_AFTER));
-    assert_eq!(answer, json!({ "error": "search is unavailable" }));
+    assert_eq!(answer["code"], "unavailable");
     for path in [
         format!("/v1/parcels/{PNU}"),
         format!("/v1/places/{LAND}"),

@@ -116,6 +116,9 @@ jobs:
             document="$(basename "$writer" -openapi)"
             "$writer" "${writer%/target/*}/generated/openapi/${document#export-}.v1.json"
           done
+          # The two that go outside are made of those, so after them.
+          joiner=platforms/foundation-platform/target/debug/join-openapi
+          [ ! -x "$joiner" ] || "$joiner" platforms/foundation-platform/generated/openapi || echo "::warning::The documents that go outside do not join"
           git add --intent-to-add -- '*/generated/openapi/*.json'
           changed="$(git diff --name-only -- '*/generated/openapi/*.json')"
           [ -n "$changed" ] || exit 0

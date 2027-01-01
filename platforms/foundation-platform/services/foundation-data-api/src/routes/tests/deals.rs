@@ -5,14 +5,12 @@ use std::sync::Arc;
 use anyhow::Result;
 use arrow_array::{ArrayRef, BooleanArray, Float64Array, Int64Array, RecordBatch, StringArray};
 use axum::http::{header, StatusCode};
-use axum::routing::get as got;
 use axum::Router;
 use chrono::{Days, NaiveDate, Utc};
 use foundation_contracts::deals::{DealKind, ZoneGroup};
 use serde_json::{json, Value};
 
-use super::{get, opening_beside, tag};
-use crate::deals::{deals, DealZones};
+use super::{get, service_on, tag};
 use crate::serving::shelf::{dataset, dataset_of, edge, whole, Dataset, Shelf};
 use crate::serving::{
     Keeper, COMPLEX_DEAL, COMPLEX_EDGE, COMPLEX_REGION, DEAL, DEAL_CELL, DEAL_REGIONS, REGION,
@@ -244,13 +242,7 @@ async fn service(
     known: &[Value],
     more: impl IntoIterator<Item = Dataset>,
 ) -> Result<(Arc<Shelf>, Keeper, Router)> {
-    let beside = Router::new()
-        .route("/v1/deals", got(deals))
-        .with_state(Arc::new(DealZones::open()?));
-    let datasets = edition(known)?.into_iter().chain(more).collect();
-    let (shelf, keeper, app) = opening_beside(datasets, beside).await?;
-    keeper.look().await;
-    Ok((shelf, keeper, app))
+    service_on(edition(known)?.into_iter().chain(more).collect()).await
 }
 
 /// The answer to `asked` of the deals.

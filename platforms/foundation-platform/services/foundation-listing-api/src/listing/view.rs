@@ -11,6 +11,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use chrono::{DateTime, Duration, NaiveDate, Utc};
+use foundation_contracts::factories::Industry;
 use foundation_shared_kernel::industry_codes::IndustryCodes;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -111,15 +112,6 @@ pub struct Building {
     /// 호실의 층, 대장의 말로(`7층`, `지하1층`). 호실마다 다르면 null.
     #[schema(required = true)]
     pub floor: Option<String>,
-}
-
-/// 한국표준산업분류의 업종 하나.
-#[derive(Clone, Debug, Serialize, ToSchema)]
-pub struct Industry {
-    /// 코드, 두 자리부터 다섯 자리.
-    pub code: String,
-    /// 이름.
-    pub name: String,
 }
 
 /// The industries `fields` say by code, each once, as `codes` name them.
