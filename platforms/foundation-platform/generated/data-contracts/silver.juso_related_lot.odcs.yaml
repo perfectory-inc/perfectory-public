@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "한 도로명주소에 걸린 필지 가운데 대표지번 말고 나머지: 도로명관리번호와 관련지번으로 만든 PNU 마다 한 행. 도로명주소 한글 전체분(달마다)에 날마다의 변동을 얹는다. 대지에 딸린 부속필지는 건축물대장(silver.building_register_sub_parcel)이 정본이고 이 표와 서로 덮지 않는다."
+  purpose: "도로명주소 하나에 걸린, 대표지번 말고 다른 땅 하나"
 team:
   name: "foundation-platform"
 servers:

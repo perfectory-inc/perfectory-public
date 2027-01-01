@@ -98,10 +98,6 @@ const HAND_FILES: &[(&str, &str)] = &[
         "vworld-land-use-zone-area-source-objects.json",
         include_str!("../../../../../../datasets/silver/land-use-zone-area/vworld-land-use-zone-area-source-objects.json"),
     ),
-    (
-        "juso-related-lot-source-objects.json",
-        include_str!("../../../../../../datasets/silver/juso-related-lot/juso-related-lot-source-objects.json"),
-    ),
 ];
 
 /// One Silver table the refresh keeps current from its Bronze sources: hub.go.kr registers and

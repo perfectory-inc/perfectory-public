@@ -2156,21 +2156,6 @@
           "DUCKDB_ROOT"
         ]
       },
-      "silver_refresh_juso_related_lot": {
-        "role": "silver-juso-related-lot",
-        "command": "run-silver-refresh",
-        "editions": true,
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "LANE": "juso-related-lot"
-        },
-        "work_dirs": [
-          "DUCKDB_ROOT"
-        ]
-      },
       "silver_refresh_land_use_zone_area": {
         "role": "silver-land-use-zone-area",
         "command": "run-silver-refresh",

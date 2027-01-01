@@ -1,0 +1,40 @@
+# 대지에 딸린 부속필지의 정본은 건축물대장(silver.building_register_sub_parcel)이다. 두 표는 서로 덮지 않는다.
+# 판의 날은 파일 제목에 적힌 달의 끝날이다. 받은 날로 두면 달 끝부터 그날까지의 변동이 빠진다.
+title: 도로명주소의 관련지번
+row: 도로명주소 하나에 걸린, 대표지번 말고 다른 땅 하나
+absent:
+  - {what: 대표지번과 도로명, table: silver.juso_road_address}
+  - {what: 대장이 적은 부속필지, table: silver.building_register_sub_parcel}
+  - {what: 바뀌기 전의 값}
+covers: {since: 2026년 10월 치, file: day, every: 달마다. 그 뒤의 변동은 날마다}
+key: [road_address_management_no, pnu]
+sort: [pnu, road_address_management_no]
+command: export-juso-related-lot-silver-handoff
+versions:
+  latest:
+    newest_first: [source_snapshot_id, ingested_at_utc]
+    removal: row_state
+    one_row: true
+# `#` 뒤는 그 땅을 처음 말한 변동의 이동사유다.
+loads: {object: source_record_id, after: "#"}
+pnu_from: 줄의 법정동코드·산 여부·지번을 내보내기가 잇는다. 그 뒤에 합치거나 나뉘거나 번호가 바뀐 필지는 장소 번호의 다리가 잇는다
+rules:
+  - "pnu_not_null"
+  - "road_address_management_no_not_null"
+reads:
+  # 도로명주소와 같은 ZIP 의 다른 파일이다.
+  full: {bronze: jusogokr__road_address_korean_full, member: "jibun_rnaddrkor_{sido}.txt"}
+  changes: {bronze: jusogokr__road_address_korean}
+  # 파일에 든 시도가 그날 있던 시도와 같은지 본다.
+  codes: {table: silver.legal_dong_code}
+  code_changes: {table: silver.legal_dong_code_change}
+columns:
+  pnu: {meaning: 관련지번의 필지고유번호. 원천이 적은 그대로다, required: true}
+  road_address_management_no: {meaning: "도로명관리번호 26자리. silver.juso_road_address 의 열쇠다", required: true}
+  sigungu_code: {meaning: 시군구코드, required: true}
+  source_record_id: {required: true}
+  source_snapshot_id: {required: true}
+  ingested_at_utc: {type: timestamp, required: true}
+  row_state: {}
+# 달마다 한 번 1,104시간에 싣는 하루를 더한다. 날마다의 변동은 아직 전체본과 대 보지 않아 달 하나만 약속한다.
+run: {changes_within_hours: 1128}

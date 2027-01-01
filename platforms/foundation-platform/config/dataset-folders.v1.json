@@ -9357,6 +9357,136 @@
         "datasets/silver/court-auction-survey-tenant/rows.sql"
       ]
     },
+    "silver/juso_related_lot": {
+      "definition": {
+        "absent": [
+          {
+            "table": "silver.juso_road_address",
+            "what": "대표지번과 도로명"
+          },
+          {
+            "table": "silver.building_register_sub_parcel",
+            "what": "대장이 적은 부속필지"
+          },
+          {
+            "what": "바뀌기 전의 값"
+          }
+        ],
+        "columns": {
+          "ingested_at_utc": {
+            "required": true,
+            "type": "timestamp"
+          },
+          "pnu": {
+            "meaning": "관련지번의 필지고유번호. 원천이 적은 그대로다",
+            "required": true
+          },
+          "road_address_management_no": {
+            "meaning": "도로명관리번호 26자리. silver.juso_road_address 의 열쇠다",
+            "required": true
+          },
+          "row_state": {},
+          "sigungu_code": {
+            "meaning": "시군구코드",
+            "required": true
+          },
+          "source_record_id": {
+            "required": true
+          },
+          "source_snapshot_id": {
+            "required": true
+          }
+        },
+        "command": "export-juso-related-lot-silver-handoff",
+        "covers": {
+          "every": "달마다. 그 뒤의 변동은 날마다",
+          "file": "day",
+          "since": "2026년 10월 치"
+        },
+        "key": [
+          "road_address_management_no",
+          "pnu"
+        ],
+        "loads": {
+          "after": "#",
+          "object": "source_record_id"
+        },
+        "pnu_from": "줄의 법정동코드·산 여부·지번을 내보내기가 잇는다. 그 뒤에 합치거나 나뉘거나 번호가 바뀐 필지는 장소 번호의 다리가 잇는다",
+        "reads": {
+          "changes": {
+            "bronze": "jusogokr__road_address_korean"
+          },
+          "code_changes": {
+            "table": "silver.legal_dong_code_change"
+          },
+          "codes": {
+            "table": "silver.legal_dong_code"
+          },
+          "full": {
+            "bronze": "jusogokr__road_address_korean_full",
+            "member": "jibun_rnaddrkor_{sido}.txt"
+          }
+        },
+        "row": "도로명주소 하나에 걸린, 대표지번 말고 다른 땅 하나",
+        "rules": [
+          "pnu_not_null",
+          "road_address_management_no_not_null"
+        ],
+        "run": {
+          "changes_within_hours": 1128
+        },
+        "sort": [
+          "pnu",
+          "road_address_management_no"
+        ],
+        "title": "도로명주소의 관련지번",
+        "versions": {
+          "latest": {
+            "newest_first": [
+              "source_snapshot_id",
+              "ingested_at_utc"
+            ],
+            "one_row": true,
+            "removal": "row_state"
+          }
+        }
+      },
+      "files": [],
+      "lane": {
+        "command": "export-juso-related-lot-silver-handoff",
+        "handoff": "work/jusogokr__road_address_korean_full_juso_related_lot",
+        "job": "silver_refresh_juso_related_lot",
+        "refreshes": true,
+        "sources": [
+          "jusogokr__road_address_korean",
+          "jusogokr__road_address_korean_full"
+        ]
+      },
+      "source": {
+        "document": {
+          "handoff_prefix": "work/jusogokr__road_address_korean_full_juso_related_lot",
+          "handoff_suffix": ".parquet",
+          "schema_version": 1,
+          "silver_refresh": {
+            "changes_source": "jusogokr__road_address_korean",
+            "compare": {
+              "bucket_prefix_length": 2
+            },
+            "completeness": {
+              "count": 1,
+              "load_granularity": "national",
+              "regions_from": "silver.legal_dong_code"
+            },
+            "export": "export-juso-related-lot-silver-handoff",
+            "lane": "juso-related-lot",
+            "member_name": "^jibun_rnaddrkor_[a-z]+\\.txt$",
+            "source": "jusogokr__road_address_korean_full",
+            "table": "silver.juso_related_lot"
+          }
+        }
+      },
+      "table": "silver.juso_related_lot"
+    },
     "silver/juso_road_address": {
       "definition": {
         "absent": [
@@ -12601,6 +12731,21 @@
       },
       "handover": "none",
       "role": "silver-building-register-titles",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
+    "silver_refresh_juso_related_lot": {
+      "command": "run-silver-refresh",
+      "editions": true,
+      "environment": {
+        "LANE": "juso-related-lot"
+      },
+      "handover": "none",
+      "role": "silver-juso-related-lot",
       "secrets": [],
       "size": "xlarge",
       "state": "table",

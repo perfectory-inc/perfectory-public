@@ -194,10 +194,7 @@ fn a_national_zip_of_a_file_a_sido_is_one_object_of_the_month_it_is_titled_by() 
         "jibun_rnaddrkor_ga.txt".to_owned(),
         "jibun_rnaddrkor_na.txt".to_owned(),
     ];
-    for (lane, handoff) in [
-        ("juso-road-address", "juso_road_address"),
-        ("juso-related-lot", "related_lot"),
-    ] {
+    for lane in ["juso-road-address", "juso-related-lot"] {
         let contract = Lane::named(lane).contract()?;
         let rule = contract.land.as_ref().context("a land rule")?;
         let export = crate::land_use_silver_export::export_command(&contract.export)
@@ -219,7 +216,10 @@ fn a_national_zip_of_a_file_a_sido_is_one_object_of_the_month_it_is_titled_by() 
         assert_eq!(release.vintage, "20991130");
         assert_eq!(
             rule.handoff_key(&release.vintage, &release.objects[0].1)?,
-            format!("work/{JUSO}_{handoff}/20991130/full.parquet")
+            format!(
+                "work/{JUSO}_{}/20991130/full.parquet",
+                lane.replace('-', "_")
+            )
         );
         // An export that reads the one member there may be refuses two still.
         let one = LandRule {
