@@ -317,8 +317,7 @@ pub(in crate::remote_lakehouse_job) enum ExportKind {
     Title,
     /// 전유부: local Parquet parts from the unit, title and basis ZIPs of one export day.
     Unit,
-    /// 층별개요: local Parquet parts from the floor and title ZIPs of one release (the title's floor
-    /// counts judge the floor numbers), compared like the units.
+    /// 층별개요: local Parquet parts from one staged ZIP, compared like the units.
     Floor,
     /// 전유공용면적: Parquet parts under a manifest from one staged ZIP, loaded part by part like the
     /// hub part lanes.
@@ -414,7 +413,7 @@ impl ExportKind {
             Self::Title => &["title"],
             Self::Unit => &["basis", "title", "unit"],
             Self::UnitArea => &["unit_area"],
-            Self::Floor => &["floor", "title"],
+            Self::Floor => &["floor"],
             Self::HubParts { .. } => &["source"],
             Self::Land { .. } => &[],
         }

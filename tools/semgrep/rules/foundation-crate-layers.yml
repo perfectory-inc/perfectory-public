@@ -1,8 +1,8 @@
 # Which Foundation capability may stand on which: lakehouse stands on catalog and collection, never the
 # other way.
 #
-# Prevents: a catalog or collection crate reaching up to the lakehouse or normalization crates (Cargo refuses
-# only the cycles).
+# Prevents: a catalog or collection crate reaching up to the lakehouse crates (Cargo refuses only the
+# cycles).
 # A direct dependency is enough to read: catalog and collection stand on nothing but themselves and the
 # shared kernel, which every capability stands on, so there is no crate in between to go through.
 rules:
@@ -16,7 +16,7 @@ rules:
       include:
         - /platforms/foundation-platform/crates/catalog/**/Cargo.toml
         - /platforms/foundation-platform/crates/collection/**/Cargo.toml
-    pattern-regex: (?m)^(?:lakehouse|foundation-normalization)-[a-z-]+\s*[.=]
+    pattern-regex: (?m)^lakehouse-[a-z-]+\s*[.=]
 
   - id: collection-does-not-stand-on-the-catalog
     languages: [generic]

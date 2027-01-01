@@ -1923,7 +1923,7 @@
         ]
       },
       "building_register_floor": {
-        "$comment": "The floor Silver's load: run-silver-refresh for the lane building-register-floor, the floor and title ZIPs of one ledger release exported in the run and compared like the units; the host's floor cycle is off.",
+        "$comment": "The floor Silver's load: run-silver-refresh for the lane building-register-floor, the floor ZIP of one ledger release exported in the run and compared like the units.",
         "role": "silver-building-register-floor",
         "command": "run-silver-refresh",
         "size": "xlarge",

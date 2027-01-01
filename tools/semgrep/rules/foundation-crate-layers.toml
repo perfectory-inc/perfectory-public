@@ -8,5 +8,3 @@ lakehouse-domain = { path = "../../lakehouse/lakehouse-domain" }
 lakehouse-maintenance.workspace = true
 # ruleid: collection-does-not-stand-on-the-catalog
 catalog-domain = { path = "../../catalog/catalog-domain" }
-# ruleid: catalog-and-collection-stand-below-the-lakehouse
-foundation-normalization-domain = { path = "../../normalization/foundation-normalization-domain" }

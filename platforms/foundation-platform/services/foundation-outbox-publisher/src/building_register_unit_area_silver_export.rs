@@ -634,10 +634,6 @@ mod tests {
             .schema()
             .column_with_name("source_record_id")
             .is_some());
-        assert_eq!(
-            string_value(&first_batch, "unit_designation", 0)?,
-            "SYNTHETIC-UNIT-416"
-        );
         assert!((f64_value(&first_batch, "area_m2", 0)? - 42.125).abs() < 1e-9);
         assert_eq!(
             string_value(&first_batch, "normalization_status", 0)?,

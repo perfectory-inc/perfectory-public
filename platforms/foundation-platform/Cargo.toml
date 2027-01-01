@@ -10,7 +10,6 @@ members = [
     "crates/lakehouse/lakehouse-domain",
     "crates/lakehouse/lakehouse-application",
     "crates/lakehouse/lakehouse-infrastructure",
-    "crates/normalization/foundation-normalization-domain",
     "crates/stewardship/stewardship-domain",
     "crates/stewardship/stewardship-application",
     "crates/stewardship/stewardship-infrastructure",
@@ -232,7 +231,6 @@ collection-infrastructure = { path = "crates/collection/collection-infrastructur
 lakehouse-domain         = { path = "crates/lakehouse/lakehouse-domain" }
 lakehouse-application    = { path = "crates/lakehouse/lakehouse-application" }
 lakehouse-infrastructure = { path = "crates/lakehouse/lakehouse-infrastructure" }
-foundation-normalization-domain     = { path = "crates/normalization/foundation-normalization-domain" }
 stewardship-domain = { path = "crates/stewardship/stewardship-domain" }
 stewardship-application = { path = "crates/stewardship/stewardship-application" }
 stewardship-infrastructure = { path = "crates/stewardship/stewardship-infrastructure" }
