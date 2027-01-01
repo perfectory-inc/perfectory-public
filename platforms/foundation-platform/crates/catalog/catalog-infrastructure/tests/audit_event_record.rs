@@ -438,8 +438,6 @@ async fn the_record_is_never_rewritten_and_a_role_writes_only_its_own_sources(
         "TRUNCATE audit.event",
         "UPDATE audit.digest SET row_count = 0",
         "DELETE FROM audit.digest",
-        "UPDATE audit.digest_witness SET rekor_log_index = 0",
-        "DELETE FROM audit.digest_witness",
         "UPDATE audit.source SET writer_role = 'postgres'",
         "DELETE FROM audit.import_cursor",
         // The harness role is no source's writer: it may not claim the console's events.

@@ -1,7 +1,6 @@
 //! Disposable-Postgres proof of the hourly audit digest: the next
-//! digest is kept before its witness and covers the new rows, a witness must be for its digest's
-//! hash, a row is in one digest only, a row rewritten behind the triggers is found, and the chain goes
-//! on across a database move as a new epoch.
+//! digest covers the new rows and holds the hash of its own text, a row is in one digest only, a row
+//! rewritten behind the triggers is found, and the chain goes on across a database move as a new epoch.
 //! Each test commits one request row (a digest only covers committed rows) and makes its digests in
 //! a rolled-back transaction (`cargo xtask integration foundation postgres`).
 
@@ -39,25 +38,14 @@ async fn refused(tx: &mut Transaction<'_, Postgres>, sql: &str) -> Result<bool, 
     Ok(outcome.is_err())
 }
 
-/// A sigstore bundle v0.3 as cosign 3 writes it, cut to the fields the database reads.
-fn bundle(digest_sha256_base64: &str, log_index: &str) -> String {
-    format!(
-        "{{\"mediaType\": \"application/vnd.dev.sigstore.bundle.v0.3+json\",
-           \"messageSignature\": {{\"messageDigest\": {{\"algorithm\": \"SHA2_256\",
-                                                     \"digest\": \"{digest_sha256_base64}\"}}}},
-           \"verificationMaterial\": {{\"tlogEntries\": [{{\"logIndex\": \"{log_index}\"}}]}}}}"
-    )
-}
-
 #[tokio::test]
 #[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
-async fn a_digest_is_kept_before_its_witness_and_the_witness_must_be_for_its_hash(
-) -> Result<(), sqlx::Error> {
+async fn a_digest_covers_the_new_rows_and_holds_the_hash_of_its_text() -> Result<(), sqlx::Error> {
     let pool = pool().await?;
     let change = committed_pause(&pool).await?;
     let mut tx = pool.begin().await?;
-    let (no, rows, hashed, covers): (i64, i64, bool, bool) = sqlx::query_as(
-        "SELECT d.digest_no, d.row_count,
+    let (rows, hashed, covers): (i64, bool, bool) = sqlx::query_as(
+        "SELECT d.row_count,
                 d.digest_sha256 = sha256(convert_to(audit.digest_text(d.digest_no, d.from_snapshot,
                     d.to_snapshot, d.row_count, d.rows_sha256, d.previous_digest_sha256), 'UTF8')),
                 EXISTS (SELECT FROM audit.rows_between(d.from_snapshot, d.to_snapshot) r
@@ -71,46 +59,6 @@ async fn a_digest_is_kept_before_its_witness_and_the_witness_must_be_for_its_has
     assert!(hashed, "the digest's hash is not the hash of its text");
     assert!(covers, "the new digest does not cover the committed row");
 
-    let wrong = bundle("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "7");
-    assert!(
-        refused(
-            &mut tx,
-            &format!("SELECT audit.witness_digest({no}, '{wrong}'::jsonb)")
-        )
-        .await?,
-        "a bundle for another hash was kept"
-    );
-    assert!(
-        refused(
-            &mut tx,
-            &format!("SELECT audit.witness_digest({no}, '{{}}'::jsonb)")
-        )
-        .await?,
-        "an empty bundle was kept"
-    );
-    let right: String = sqlx::query_scalar(
-        "SELECT encode(digest_sha256, 'base64') FROM audit.digest WHERE digest_no = $1",
-    )
-    .bind(no)
-    .fetch_one(&mut *tx)
-    .await?;
-    let index: i64 = sqlx::query_scalar("SELECT audit.witness_digest($1, $2::jsonb)")
-        .bind(no)
-        .bind(bundle(&right, "123456789"))
-        .fetch_one(&mut *tx)
-        .await?;
-    assert_eq!(index, 123_456_789, "the log index is read from the bundle");
-    assert!(
-        refused(
-            &mut tx,
-            &format!(
-                "SELECT audit.witness_digest({no}, '{}'::jsonb)",
-                bundle(&right, "123456790")
-            )
-        )
-        .await?,
-        "a digest was witnessed twice"
-    );
     let problems: Vec<String> = sqlx::query_scalar("SELECT * FROM audit.verify_all()")
         .fetch_all(&mut *tx)
         .await?;
