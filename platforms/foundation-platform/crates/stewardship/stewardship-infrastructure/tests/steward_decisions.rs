@@ -56,7 +56,7 @@ async fn item(
     Ok((id, etag))
 }
 
-fn decide(item_id: Uuid, etag: &str, decider: Uuid, key: &str, outcome: Outcome) -> DecideCommand {
+fn decide(item_id: Uuid, etag: &str, decider: &str, key: &str, outcome: Outcome) -> DecideCommand {
     DecideCommand {
         item_id,
         draft: DecisionDraft {
@@ -69,7 +69,7 @@ fn decide(item_id: Uuid, etag: &str, decider: Uuid, key: &str, outcome: Outcome)
             evidence_etag: etag.to_owned(),
             supersedes_decision_id: None,
         },
-        decider,
+        decider: decider.to_owned(),
         idempotency_key: key.to_owned(),
         dry_run: false,
         now: now(),
@@ -83,7 +83,7 @@ async fn a_claimed_item_is_decided_once_and_a_retry_replays() -> TestResult {
         let pool = login(&admin, "foundation_staff").await?;
         let store = PgLineageStewardshipStore::new(pool.clone());
         let (id, etag) = item(&pool, NEW_A, ReviewStatus::NeedsReview, false).await?;
-        let (alice, bob) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let (alice, bob) = ("1", "2");
 
         store.claim(id, alice, now()).await?;
         let blocked = store
@@ -170,7 +170,7 @@ async fn stale_evidence_and_a_taken_predecessor_are_refused() -> TestResult {
         let store = PgLineageStewardshipStore::new(pool.clone());
         let (a, etag_a) = item(&pool, NEW_A, ReviewStatus::NeedsReview, false).await?;
         let (b, etag_b) = item(&pool, NEW_B, ReviewStatus::NeedsReview, false).await?;
-        let alice = Uuid::from_u128(1);
+        let alice = "1";
 
         let stale = store
             .decide(decide(
@@ -208,7 +208,7 @@ async fn overturning_a_link_in_effect_waits_for_a_second_person() -> TestResult 
         let pool = login(&admin, "foundation_staff").await?;
         let store = PgLineageStewardshipStore::new(pool.clone());
         let (id, etag) = item(&pool, NEW_A, ReviewStatus::Sample, true).await?;
-        let (alice, bob) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let (alice, bob) = ("1", "2");
 
         let DecideOutcome::Recorded(decision) =
             store.decide(decide(id, &etag, alice, "overturn-sample-01", Outcome::NotALink)).await?
@@ -245,7 +245,7 @@ async fn decisions_cannot_be_rewritten_and_claims_expire() -> TestResult {
         let pool = login(&admin, "foundation_staff").await?;
         let store = PgLineageStewardshipStore::new(pool.clone());
         let (id, etag) = item(&pool, NEW_A, ReviewStatus::Pending, false).await?;
-        let (alice, bob) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let (alice, bob) = ("1", "2");
 
         store.claim(id, alice, now()).await?;
         let later = now() + Duration::minutes(31);
@@ -312,9 +312,7 @@ async fn a_handoff_replaces_the_queue_whole_and_never_goes_back() -> TestResult 
             (first.previous, first.loaded, first.added, first.removed),
             (0, 2, 2, 0)
         );
-        store
-            .claim(Uuid::from_u128(102), Uuid::from_u128(1), now())
-            .await?;
+        store.claim(Uuid::from_u128(102), "1", now()).await?;
         let second = store
             .replace_review_items(&parse_handoff(&handoff_text(
                 "2099-09-02T00:00:00Z",
@@ -376,7 +374,7 @@ async fn only_standing_decisions_in_effect_fold_and_each_folds_once() -> TestRes
         }
         let items = store.list_items(ReviewItemFilter { limit: 10, ..ReviewItemFilter::default() }, now()).await?;
         let (a, b) = (&items[0].item, &items[1].item);
-        let alice = Uuid::from_u128(1);
+        let alice = "1";
         store.decide(decide(a.item_id, &a.evidence_etag(), alice, "fold-link-a-0001", Outcome::Link)).await?;
         // Overturning the sample's link waits for a second person, so it does not fold yet.
         store.decide(decide(b.item_id, &b.evidence_etag(), alice, "fold-overturn-b-01", Outcome::NotALink)).await?;
@@ -435,7 +433,7 @@ fn legal_dong_handoff(at: &str) -> String {
 
 fn pair(
     item: &stewardship_domain::ReviewItem,
-    decider: Uuid,
+    decider: &str,
     key: &str,
     code: Option<&str>,
 ) -> DecideCommand {
@@ -454,7 +452,7 @@ fn pair(
             evidence_etag: item.evidence_etag(),
             supersedes_decision_id: None,
         },
-        decider,
+        decider: decider.to_owned(),
         idempotency_key: key.to_owned(),
         dry_run: false,
         now: now(),
@@ -490,7 +488,7 @@ async fn legal_dong_pairs_are_decided_on_the_same_tables_and_exported_for_the_pa
         );
         assert!(a.evidence_json.is_some());
 
-        let alice = Uuid::from_u128(1);
+        let alice = "1";
         assert!(
             matches!(store.decide(pair(a, alice, "dong-not-offered-01", Some(OTHER_DONG))).await, Err(StewardshipError::NotACandidate(_))),
             "a code the run did not offer is refused"
@@ -512,7 +510,7 @@ async fn legal_dong_pairs_are_decided_on_the_same_tables_and_exported_for_the_pa
         let decision = &export.decisions[0];
         assert_eq!((decision.decision_id, decision.old_code.as_str(), decision.new_code.as_str(), decision.note.as_str()),
                    (first.decision_id, OLD_DONG_A, NEW_DONG, ""));
-        assert_eq!((decision.decided_by, decision.decided_at, decision.reason_code), (alice, now(), None), "who and when are recorded");
+        assert_eq!((decision.decided_by.as_str(), decision.decided_at, decision.reason_code), (alice, now(), None), "who and when are recorded");
 
         // A parcel decision may omit its reason too; the table no longer refuses it.
         let mut bare = decide(parcel, &parcel_etag, alice, "parcel-bare-00001", Outcome::NotALink);
@@ -520,7 +518,7 @@ async fn legal_dong_pairs_are_decided_on_the_same_tables_and_exported_for_the_pa
         let DecideOutcome::Recorded(parcel_decision) = store.decide(bare).await? else {
             return Err("the parcel decision was not recorded".into());
         };
-        assert_eq!((parcel_decision.reason_code, parcel_decision.decided_by), (None, alice));
+        assert_eq!((parcel_decision.reason_code, parcel_decision.decided_by.as_str()), (None, alice));
         assert!(store.foldable_decisions().await?.is_empty(), "a 법정동 decision never folds into parcel lineage");
 
         assert_eq!(store.record_folds(&[decision.decision_id], "legal-dong-pairing-test").await?, 1);
@@ -602,7 +600,7 @@ async fn place_references_load_beside_the_other_kinds_and_take_only_notes() -> T
         let factory = &listed[1].item;
         assert_eq!(factory.place_reference()?.map(|e| e.rows), Some(7));
 
-        let alice = Uuid::from_u128(1);
+        let alice = "1";
         let mut link = decide(factory.item_id, &factory.evidence_etag(), alice, "reference-link-0001", Outcome::Link);
         link.draft.candidate_code = Some(NEW_A.to_owned());
         assert!(matches!(store.decide(link).await, Err(StewardshipError::InvalidInput(_))), "a place reference takes no link");

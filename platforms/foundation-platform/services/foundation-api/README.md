@@ -7,10 +7,10 @@ last_reviewed: 2026-11-05
 
 # foundation-api
 
-Foundation 카탈로그·원장·상태를 외부 플랫폼에 공개하는 Axum HTTP 서비스입니다.
-공개 경로와 응답 형식은 OpenAPI 계약을 정본으로 사용합니다.
+직원 콘솔의 서버입니다. 데이터 카탈로그, 감사 기록, 지도 고침, 계보 검토, 레인 실행을 역할마다 엽니다.
+경로와 답의 모양은 OpenAPI 계약이 정본입니다.
 
-- 계약: [`generated/openapi/catalog.v1.json`](../../generated/openapi/catalog.v1.json)
+- 계약: [`catalog.v1.json`](../../generated/openapi/catalog.v1.json) · [`data-catalog.v1.json`](../../generated/openapi/data-catalog.v1.json) · [`lineage-review.v1.json`](../../generated/openapi/lineage-review.v1.json)
 - 실행: `cargo run -p foundation-api`
 - 검증: `cargo test -p foundation-api`
-- 헬스: `/healthz` · `/readyz`
+- 헬스: `/healthz`

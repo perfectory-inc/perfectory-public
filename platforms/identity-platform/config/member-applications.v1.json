@@ -5,7 +5,13 @@
     { "key": "Admin", "display": "관리자" },
     { "key": "Operator", "display": "운영" },
     { "key": "BrokerVerifier", "display": "사무소 확인" },
-    { "key": "DealAgent", "display": "의뢰 담당" }
+    { "key": "DealAgent", "display": "의뢰 담당" },
+    { "key": "DataReader", "display": "데이터 보기" },
+    { "key": "MapEditor", "display": "지도 고침" },
+    { "key": "LineageSteward", "display": "계보 검토" },
+    { "key": "LineageAdjudicator", "display": "계보 승인" },
+    { "key": "LaneOperator", "display": "레인 실행" },
+    { "key": "AuditReader", "display": "감사 보기" }
   ],
   "applications": [
     {

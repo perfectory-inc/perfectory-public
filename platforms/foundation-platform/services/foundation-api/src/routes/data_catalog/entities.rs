@@ -7,24 +7,18 @@
 //! contract declares (`lakehouse_domain`), which every writer creates the table from. Both come
 //! with the release, so this service needs no access to the lakehouse catalog.
 
-use std::sync::Arc;
-
-use axum::{
-    extract::{Query, State},
-    Json,
-};
+use axum::{extract::State, http::StatusCode};
 use foundation_contracts::data_catalog::{
     DataCatalogEntity, DataCatalogEntityKind, DataCatalogField, DataCatalogNeighbourhood,
     DataCatalogSearchPage,
 };
-use foundation_contracts::error::ApiErrorResponse;
 use lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name;
 use serde::Deserialize;
 use serde_json::Value as JsonValue;
+use service_shell::{Json, Problem, Query};
 use utoipa::IntoParams;
 
-use super::ApiError;
-use crate::routes::pipeline_graph;
+use super::super::{bad_query, Answer};
 use crate::state::AppState;
 
 const MAX_PAGE: u32 = 50;
@@ -58,24 +52,18 @@ pub(super) struct EntityQuery {
     params(SearchQuery),
     responses(
         (status = 200, body = DataCatalogSearchPage),
-        (status = 400, description = "A page size outside 1..=50", body = ApiErrorResponse),
-        (status = 401, description = "No staff identity"),
-        (status = 403, description = "Principal may not read the data catalog"),
-        (status = 503, description = "The pipeline graph could not be read", body = ApiErrorResponse),
     )
 )]
 pub(super) async fn search(
-    State(_state): State<Arc<AppState>>,
+    State(state): State<AppState>,
     Query(query): Query<SearchQuery>,
-) -> Result<Json<DataCatalogSearchPage>, ApiError> {
+) -> Answer<Json<DataCatalogSearchPage>> {
     let count = query.count.unwrap_or(20);
     if count == 0 || count > MAX_PAGE {
-        return Err(ApiError::BadRequest(format!(
-            "count must be between 1 and {MAX_PAGE}"
-        )));
+        return Err(bad_query("count", "1에서 50까지입니다."));
     }
     Ok(Json(search_page(
-        graph()?,
+        &state.release.graph,
         query.q.as_deref().unwrap_or(""),
         query.start.unwrap_or(0),
         count,
@@ -90,24 +78,23 @@ pub(super) async fn search(
     params(EntityQuery),
     responses(
         (status = 200, body = DataCatalogNeighbourhood),
-        (status = 401, description = "No staff identity"),
-        (status = 403, description = "Principal may not read the data catalog"),
-        (status = 404, description = "No such entity", body = ApiErrorResponse),
-        (status = 503, description = "The pipeline graph could not be read", body = ApiErrorResponse),
     )
 )]
 pub(super) async fn entity(
-    State(_state): State<Arc<AppState>>,
+    State(state): State<AppState>,
     Query(query): Query<EntityQuery>,
-) -> Result<Json<DataCatalogNeighbourhood>, ApiError> {
-    let graph = graph()?;
-    let Some(node) = nodes(graph).find(|node| node["id"].as_str() == Some(query.urn.as_str()))
-    else {
-        return Err(ApiError::NotFound("no such data catalog entity".to_owned()));
-    };
-    let Some(entity) = entity_of(node) else {
-        return Err(ApiError::NotFound("no such data catalog entity".to_owned()));
-    };
+) -> Answer<Json<DataCatalogNeighbourhood>> {
+    let graph = &state.release.graph;
+    let (node, entity) = nodes(graph)
+        .find(|node| node["id"].as_str() == Some(query.urn.as_str()))
+        .and_then(|node| Some((node, entity_of(node)?)))
+        .ok_or_else(|| {
+            Problem::new(
+                StatusCode::NOT_FOUND,
+                "no_such_dataset",
+                "그런 데이터가 없습니다.",
+            )
+        })?;
     let fields = text(&node["table_name"]).map_or_else(Vec::new, |table| columns_of(&table));
     let (upstream, downstream) = neighbours(graph, &query.urn);
     Ok(Json(DataCatalogNeighbourhood {
@@ -116,13 +103,6 @@ pub(super) async fn entity(
         upstream,
         downstream,
     }))
-}
-
-fn graph() -> Result<&'static JsonValue, ApiError> {
-    pipeline_graph::registry().map_err(|error| {
-        tracing::warn!(%error, "pipeline graph unreadable");
-        ApiError::Unavailable("the pipeline graph could not be read".to_owned())
-    })
 }
 
 fn nodes(graph: &JsonValue) -> impl Iterator<Item = &JsonValue> {
@@ -324,10 +304,9 @@ mod tests {
 
     /// The staff screen opens every table of the graph, so each one must have its columns.
     #[test]
-    fn every_table_of_the_released_graph_has_its_contract_s_columns() {
-        let tables: Vec<String> = pipeline_graph::registry()
-            .into_iter()
-            .flat_map(nodes)
+    fn every_table_of_the_released_graph_has_its_contract_s_columns() -> anyhow::Result<()> {
+        let released = crate::release::Release::read(None, None)?;
+        let tables: Vec<String> = nodes(&released.graph)
             .filter_map(|node| text(&node["table_name"]))
             .collect();
         assert!(!tables.is_empty());
@@ -337,5 +316,6 @@ mod tests {
             .collect();
         assert!(without_columns.is_empty(), "{without_columns:?}");
         assert!(columns_of("silver.synthetic").is_empty());
+        Ok(())
     }
 }

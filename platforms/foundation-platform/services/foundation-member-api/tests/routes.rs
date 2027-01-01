@@ -205,7 +205,10 @@ async fn every_route_but_the_few_public_ones_refuses_a_caller_who_names_no_one()
     assert!(wrong.is_empty(), "{wrong:#?}");
 
     // The routes only the listing service asks are in no public document. They take its role and nobody else's.
-    let ours: Vec<&String> = served.difference(&described).collect();
+    // What Zitadel tells comes in by its signature instead (`hosted_sign_in.rs`).
+    let ours: Vec<&String> = (served.difference(&described))
+        .filter(|path| *path != "/internal/hosted-sign-in")
+        .collect();
     assert!(!ours.is_empty(), "the listing service's routes are served");
     let member = token(&issuer.uri(), MEMBERS, "member-sub", &[])?;
     let staff = token(&issuer.uri(), STAFF, "staff-sub", &["Admin"])?;
@@ -263,7 +266,11 @@ async fn every_route_refuses_whoever_it_is_not_for() -> TestResult {
                     let named = roles.as_array().map_or(0, Vec::len);
                     assert_eq!(others.len() + named, ROLES.len(), "{roles}");
                     let without = token(&issuer.uri(), STAFF, "staff-sub", &others)?;
-                    vec![(member.clone(), unknown), (without, forbidden)]
+                    // A door that names no role is any staff member's: it refuses only who is none.
+                    let refused = (named > 0).then_some((without, forbidden));
+                    std::iter::once((member.clone(), unknown))
+                        .chain(refused)
+                        .collect()
                 }
                 Some(_) => vec![(member.clone(), unknown), (administrator.clone(), unknown)],
             };
@@ -282,6 +289,9 @@ async fn every_route_refuses_whoever_it_is_not_for() -> TestResult {
             }
         }
     }
+    // With the keys held no request above waits, and the stand-in issuer's end blocks for good in a task that has used up
+    // its turn (tokio's cooperative budget).
+    tokio::task::yield_now().await;
     assert!(wrong.is_empty(), "{wrong:#?}");
     Ok(())
 }
@@ -398,7 +408,7 @@ async fn a_member_is_suspended_from_the_next_request_until_the_day_and_sees_why(
         .fetch_all(&admin)
         .await?;
         assert_eq!(audited.len(), 3);
-        assert!(audited.iter().all(|(actor, after)| actor == "staff:staff-sub" && !after.contains("합성")));
+        assert!(audited.iter().all(|(actor, after)| actor == "staff-sub" && !after.contains("합성")));
         Ok(())
     })
     .await

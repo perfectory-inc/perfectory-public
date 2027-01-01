@@ -51,6 +51,7 @@ SCAN_DAYS = 3
 CONTRACT = Path(__file__).resolve().parents[2] / "tools" / "technology-versions.contract.json"
 # The project behind each image AWS runs that is not ours nor an operating system's.
 IMAGE_PROJECTS = {
+    "caddy": "caddyserver/caddy",
     "cloudflare/cloudflared": "cloudflare/cloudflared",
     "getmeili/meilisearch": "meilisearch/meilisearch",
     "ghcr.io/openfga/openfga": "openfga/openfga",

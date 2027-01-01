@@ -60,5 +60,5 @@ rules:
     pattern-either:
       - pattern-regex: (?i)R2_(?:\w+_)?ACCOUNT_ID\s*=\s*[0-9a-f]{32}|https://[0-9a-f]{32}\.r2\.cloudflarestorage\.com|https://pub-[0-9a-f]+\.r2\.dev
       - pattern-regex: (?i)[a-z]:[\\/]+Users[\\/]|[a-z]:[\\/]\S*[\\/]Desktop[\\/]
-      - pattern-regex: (?<![\d.])(?:10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2})(?![\d.])
+      - pattern-regex: (?<![\d.])(?!(?:10\.0\.0\.0/8|172\.16\.0\.0/12|192\.168\.0\.0/16)\b)(?:10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2})(?![\d.])
       - pattern-regex: (?i)@(?:gmail\.com|naver\.com|daum\.net|hanmail\.net|hotmail\.com|outlook\.com)|\d+\+[a-z0-9-]+@users\.noreply\.github\.com

@@ -328,8 +328,8 @@ pub struct MapEditRecord {
     /// The unit's public properties for an upsert; `None` for a delete. The store checks them
     /// against its contract.
     pub properties: Option<serde_json::Value>,
-    /// The staff member who made the edit.
-    pub editor: foundation_shared_kernel::ids::StaffId,
+    /// The staff member who made the edit, by the number they sign in as.
+    pub editor: String,
     /// The caller's retry identity; the same key with the same edit is answered, not repeated.
     pub idempotency_key: String,
     /// The release the unit served when the edit was saved: the Gold build resolves it to the
@@ -392,8 +392,8 @@ pub struct OperatorActionRecord {
     pub id: uuid::Uuid,
     /// The lane's id in the AWS lanes of `orchestration/jobs.v1.json`.
     pub lane_id: String,
-    /// The authorized staff member.
-    pub actor: StaffId,
+    /// The staff member who asked, by the number they sign in as.
+    pub actor: String,
     /// Why, in one line.
     pub reason: String,
     /// When it was asked.
@@ -442,9 +442,9 @@ pub struct AuditEvent {
     pub operation: String,
     /// One of config/audit-events.contract.json `actor_kinds`.
     pub actor_kind: String,
-    /// The staff account, for a staff actor.
+    /// The account of a staff actor, in an event of before staff were named by the number they sign in as.
     pub actor_staff_id: Option<Uuid>,
-    /// The staff account's Zitadel subject, when the source knew it.
+    /// The number the actor signs in as, or the name of the program that acted.
     pub actor_subject: Option<String>,
     /// The source's own immutable id of the actor: `github:<id>`, `unix:<uid>@<host>`.
     pub actor_external: Option<String>,
@@ -472,6 +472,8 @@ pub struct AuditEvent {
     pub error: Option<String>,
     /// The id every event of one change shares.
     pub change_id: Option<Uuid>,
+    /// The request it was written in, by the number of the service's log line.
+    pub request_id: Option<String>,
     /// The transaction that wrote it (`xid8` as text): which digest covers it.
     pub txid: String,
 }
@@ -479,8 +481,8 @@ pub struct AuditEvent {
 /// Which events to read: every filter given must hold. Newest first, by `seq`.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct AuditEventFilter {
-    /// The staff account that acted.
-    pub actor_staff_id: Option<Uuid>,
+    /// The person who acted: the number they sign in as, or the account an event of before names.
+    pub actor: Option<String>,
     /// The source's id of the actor, exactly.
     pub actor_external: Option<String>,
     /// The kind of what was changed, exactly.
@@ -548,6 +550,8 @@ pub struct AuditAppend {
     pub error: Option<String>,
     /// The change it belongs to.
     pub change_id: Option<Uuid>,
+    /// The request it is written in.
+    pub request_id: Option<String>,
 }
 
 /// Where an importer has read its source to.
