@@ -407,7 +407,7 @@ pub async fn commit_in(
              price_per_m2 = CASE WHEN $23 THEN price_per_m2 END, \
              last_trade_month = CASE WHEN $23 THEN last_trade_month END, \
              has_building = CASE WHEN $23 THEN has_building END, \
-             place_read_at = CASE WHEN $20 THEN place_read_at END \
+             place_read_at = CASE WHEN $20 THEN place_read_at END, place_taken_at = NULL \
          WHERE listing_id = $1 AND version = $2 - 1"
     })
     .bind(now.listing_id)

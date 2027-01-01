@@ -1,6 +1,6 @@
 //! Who sees which listings: one by one, in a list and on the map, each by the same rule.
 
-use std::fmt::Write as _;
+use std::{fmt::Write as _, time::Duration};
 
 use axum::http::{header, StatusCode};
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 use wiremock::{
     matchers::{method, path, query_param},
-    Mock, ResponseTemplate,
+    Mock, MockServer, ResponseTemplate,
 };
 
 use crate::stage::{land, land_but, As, Stage, ERASER, OTHER_PNU, PNU};
@@ -900,6 +900,10 @@ async fn a_listing_is_read_again_in_the_edition_that_came_out_and_in_one_alone()
                     .mount(&stage.others)
                     .await;
             }
+            // The reading before this one failed, or is over.
+            sqlx::query("UPDATE listing.listing SET place_taken_at = NULL")
+                .execute(&stage.admin)
+                .await?;
             values::read_again(&places, &stage.pool).await;
             let read: Option<String> = sqlx::query_scalar(
                 "SELECT place_edition FROM listing.listing WHERE listing_id = $1",
@@ -912,6 +916,90 @@ async fn a_listing_is_read_again_in_the_edition_that_came_out_and_in_one_alone()
                 .get(As::Guest, &format!("/v1/listings?pnu={merged}"))
                 .await?;
             assert_eq!(there.listed().len(), usize::from(read_in == "2"));
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// Two servers that read what is due at once read each listing's land once, and one a server took is its alone for a while.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn of_two_servers_one_reads_a_listings_land() -> TestResult {
+    run_in_production_database("listing_land_taken", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        let doors = MockServer::start().await;
+        let edition = json!({ "edition": "2" });
+        let mut answers = vec![("/v1/parcels/edition".to_owned(), edition)];
+        for (pnu, place) in [(PNU, "p1"), (OTHER_PNU, "p2")] {
+            stage.placed(pnu, place).await;
+            let stands = json!({ "status": "current", "current_code": pnu });
+            // Read as they are written too, and these tell that apart from what is asked below.
+            Mock::given(method("GET"))
+                .and(path(format!("/v1/places/{place}")))
+                .respond_with(ResponseTemplate::new(200).set_body_json(&stands))
+                .mount(&stage.others)
+                .await;
+            answers.push((format!("/v1/places/{place}"), stands));
+            answers.push((format!("/v1/parcels/by-pnu/{pnu}"), json!({})));
+        }
+        for (at, body) in answers {
+            let answer = ResponseTemplate::new(200)
+                .insert_header("Foundation-Parcel-Edition", "2")
+                .set_body_json(body)
+                .set_delay(Duration::from_millis(100));
+            Mock::given(method("GET"))
+                .and(path(at))
+                .respond_with(answer)
+                .mount(&doors)
+                .await;
+        }
+        let broker = stage.member().await?;
+        let office = stage.office(&[(broker, "broker")]).await?;
+        for pnu in [PNU, OTHER_PNU] {
+            let there = json!({ "parcels": [{ "pnu": pnu }] });
+            stage.shown(broker, office, &land_but(&there)).await?;
+        }
+        let read_in = |edition: Option<&'static str>| {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM listing.listing \
+                 WHERE place_read_at IS NOT NULL AND place_edition IS NOT DISTINCT FROM $1",
+            )
+            .bind(edition)
+            .fetch_one(&stage.admin)
+        };
+        let written = async {
+            while read_in(None).await? < 2 {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            sqlx::Result::<()>::Ok(())
+        };
+        tokio::time::timeout(Duration::from_secs(10), written).await??;
+
+        let servers = [(); 2].map(|()| Places::new(&doors.uri(), Some(&doors.uri())));
+        let [one, other] = servers;
+        let (one, other) = (one?, other?);
+        tokio::join!(
+            values::read_again(&one, &stage.pool),
+            values::read_again(&other, &stage.pool)
+        );
+        assert_eq!(read_in(Some("2")).await?, 2);
+        let asked = doors.received_requests().await.ok_or("no requests kept")?;
+        for pnu in [PNU, OTHER_PNU] {
+            let at = format!("/v1/parcels/by-pnu/{pnu}");
+            let times = asked.iter().filter(|asked| asked.url.path() == at).count();
+            assert_eq!(times, 1, "{at}");
+        }
+
+        for (ago, read) in [("1 minute", 0), ("3 minutes", 2)] {
+            sqlx::query(
+                "UPDATE listing.listing SET place_edition = '1', place_taken_at = now() - $1::text::interval",
+            )
+            .bind(ago)
+            .execute(&stage.admin)
+            .await?;
+            values::read_again(&one, &stage.pool).await;
+            assert_eq!(read_in(Some("2")).await?, read, "taken {ago} ago");
         }
         Ok(())
     })
