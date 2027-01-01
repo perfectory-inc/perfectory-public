@@ -1,4 +1,4 @@
-# Strata serving Qwen4 on 127.0.0.1:11437 for Open WebUI and Hindsight, as a user unit so it comes back
+# Strata serving Qwen4 on 127.0.0.1:11437 for Open WebUI, as a user unit so it comes back
 # after a reboot (the perfectory login lingers). `strata launch --no-tui` starts its runtime host and
 # returns once it serves; the host stays in this unit's cgroup until --stop.
 [Unit]
