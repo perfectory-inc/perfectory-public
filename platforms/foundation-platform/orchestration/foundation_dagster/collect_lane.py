@@ -373,9 +373,11 @@ def by_edition(lane):
 
 
 def asset_code_version(lane, key):
-    """The code version of the lane's asset `key` (its path: the catalog, then the table): the lane's and, for a table, its declared rebuild's (code_version). The asset's spec and the judgment of a rebuild
+    """The code version of the lane's asset `key` (its path: the catalog, then the table): the lane's and, for a table, its declared rebuild's (code_version); of a document's section, that of its own folder (code_versions.specs). The asset's spec and the judgment of a rebuild
     (code_change.environment) both take it from here, so the version a run materializes under is the one the next run
     compares with: one version of a rebuilt table, not two that differ on every run (W121g)."""
+    if "sections" in lane:
+        return code_version({**lane, "section": key.path[-1]})
     rebuild = rebuilds().get(".".join(key.path[1:])) if key.path[0] == "iceberg" else None
     return code_version(lane, rebuild)
 
@@ -480,6 +482,24 @@ def carried_edges(job, edges):
     """The edges `job` carries that run: those the graph has, but not one it switched off (DISABLED_EDGE)."""
     return [edges[edge] for edge in job["pipeline_graph_edges"]
             if edge in edges and edges[edge].get("status") != DISABLED_EDGE]
+
+
+# What the pipeline graph calls a section of the land document, before its name (declared_definitions section_definitions).
+SECTION_NODE = "parcel-section-"
+
+
+def sections(job_id, lane, job_list=None):
+    """{section: the tables it reads} of a lane that makes the sections of a document (contract `sections`, their folder
+    under datasets/), each an asset of its own, from the edges its job carries into it; {} of any other lane."""
+    if "sections" not in lane:
+        return {}
+    graph, found = pipeline_graph(), {}
+    tables = {node["id"]: node.get("table_name") for node in graph["nodes"]}
+    for edge in carried_edges(job(job_id, job_list), {edge["id"]: edge for edge in graph["edges"]}):
+        if edge["to"].startswith(SECTION_NODE):
+            name = edge["to"].removeprefix(SECTION_NODE).replace("-", "_")
+            found.setdefault(name, set()).add(tables[edge["from"]])
+    return dict(sorted(found.items()))
 
 
 def table_owners(here, declaration):
@@ -700,9 +720,10 @@ PARTITION_RANGE_TAGS = ("dagster/asset_partition_range_start", "dagster/asset_pa
 
 
 def cut_into_sido(job_id, lane, job_list=None):
-    """Whether lane `job_id`'s tables are partitioned by 시도 (sido_partitions.py): a versions build whose job commits as
-    it goes."""
-    return lane["command"] == VERSIONS_COMMAND and job(job_id, job_list).get("commits") == AS_IT_GOES
+    """Whether lane `job_id`'s assets are partitioned by 시도 (sido_partitions.py): the tables of a versions build, or the
+    sections of a document, whose job commits as it goes."""
+    return ((lane["command"] == VERSIONS_COMMAND or "sections" in lane)
+            and job(job_id, job_list).get("commits") == AS_IT_GOES)
 
 
 def every_sido(platform):
@@ -715,10 +736,12 @@ def in_one_run(platform, lanes, job_list=None):
     """{lane: the tags of its run of every 시도 (every_sido)} of each of `lanes` cut into 시도 that builds them all in one
     run, for whoever asks for them all (approved_rebuilds.py, operator_requests.py, prod_check.py): its command reads the
     nation once and commits each 시도 after it, where a run a 시도 reads the nation again each time (2026-12-28: minutes of
-    reading for seconds of building). A lane that keeps what it read in the work store for its next run
-    (work_environment: the real transactions, whose every 시도 is long) runs once a 시도."""
+    reading for seconds of building). A lane that keeps what it read for its next run (a place under the work store's
+    expiring prefix: the real transactions, whose every 시도 is long) runs once a 시도."""
+    kept = platform["collect"]["work_store"]["expiring_prefix"]
     return {job_id: every_sido(platform) for job_id, lane in lanes.items()
-            if cut_into_sido(job_id, lane, job_list) and not work_environment(platform, lane)}
+            if cut_into_sido(job_id, lane, job_list)
+            and not any(prefix.startswith(kept) for prefix in lane["write_prefixes"])}
 # Dagster's run priority (QueuedRunCoordinator: the higher dequeues first; default 0).
 PRIORITY_TAG = "dagster/priority"
 # What makes a source key a login: its slot holds an account's name and password (collect.source_secret_fields).

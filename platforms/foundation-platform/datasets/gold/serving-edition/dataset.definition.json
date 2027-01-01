@@ -11,7 +11,11 @@
       "description": "Which edition every answer is from: the publisher's switch-serving-edition puts the edition the lanes built beside the one in service into service at once, when every part of it is there, every number leads to the document of its land, and the data API tells of it what the lanes gave. Where none is built beside it, what customers are told of the edition in service is looked at again.",
       "pipeline_graph_edges": [
         "gold-place-id-registry-to-serving-edition",
-        "parcel-place-files-to-serving-edition"
+        "parcel-place-files-to-serving-edition",
+        "parcel-document-to-serving-edition",
+        "parcel-daily-document-to-serving-edition",
+        "parcel-units-to-serving-edition",
+        "parcel-unit-prices-to-serving-edition"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -54,6 +58,46 @@
         "platforms/foundation-platform/crates/technical/foundation-serving-files/src/check.rs"
       ],
       "description": "번호마다 문서가 있는지, 없어진 번호와 끝난 땅이 몇인지 견준다."
+    },
+    {
+      "from": "parcel-document",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/technical/foundation-serving-files/src/customer.rs"
+      ],
+      "description": "갈래마다 지은 줄 백 개를 손님의 길로 묻고, 받은 답이 그 줄과 같은지 견준다."
+    },
+    {
+      "from": "parcel-daily-document",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/technical/foundation-serving-files/src/customer.rs"
+      ],
+      "description": "갈래마다 지은 줄 백 개를 손님의 길로 묻고, 받은 답이 그 줄과 같은지 견준다."
+    },
+    {
+      "from": "parcel-units",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/technical/foundation-serving-files/src/customer.rs"
+      ],
+      "description": "갈래마다 지은 줄 백 개를 손님의 길로 묻고, 받은 답이 그 줄과 같은지 견준다."
+    },
+    {
+      "from": "parcel-unit-prices",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/technical/foundation-serving-files/src/customer.rs"
+      ],
+      "description": "갈래마다 지은 줄 백 개를 손님의 길로 묻고, 받은 답이 그 줄과 같은지 견준다."
     }
   ]
 }

@@ -48,6 +48,15 @@ def awaited(versions):
     return changed(versions) or next(iter(sorted({now for now, before in versions if now is not None and before is None})), None)
 
 
+def together(lane, versions):
+    """`versions` of a document's sections (collect_lane.sections) as of one thing: what the owner approves, and the
+    command is told, is the lane's version of them all, however many moved. One that settled under its own stands at it."""
+    if "sections" not in lane:
+        return versions
+    whole = collect_lane.code_version(lane)
+    return [(whole, whole if before == now else before) for now, before in versions]
+
+
 def approval(platform, job_id, tags, versions):
     """The owner's approval of a run's rebuild, its reason or "": the run's APPROVED_TAG (a run a person starts), or the
     contract's approval of the very code version the lane moved to (checks.code_changed.approved: the owner's national
