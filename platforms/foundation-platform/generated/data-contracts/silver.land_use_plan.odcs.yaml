@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "저장소에 변환 실행 경로가 있다. 운영 적재량·최신 성공 여부는 실행 원장에서 확인한다."
+  purpose: "필지에 걸린 용도지역·지구·구역 하나. 포함인지 저촉인지 접하기만 하는지도 원천이 적은 그대로다"
 team:
   name: "foundation-platform"
 servers:

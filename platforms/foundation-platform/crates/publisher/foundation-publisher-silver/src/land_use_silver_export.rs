@@ -28,7 +28,7 @@ use foundation_publisher_core::lakehouse_data_commit::{row_account::UNREAD_VALUE
 use lakehouse_domain::{
     FolderLane, LakehouseColumn, LakehouseTableContract, FOLDER_LANES, SILVER_LAND_FOREST_REGISTER,
     SILVER_LAND_INDIVIDUAL_PRICE, SILVER_LAND_RIGHT_REGISTRATION, SILVER_LAND_TRANSFER,
-    SILVER_LAND_USE_PLAN, SILVER_LAND_USE_ZONE_CODES,
+    SILVER_LAND_USE_ZONE_CODES,
 };
 use serde_json::json;
 
@@ -104,49 +104,6 @@ struct Lane {
     /// The provider's daily change files, for a lane that lays them on its full ones.
     changes: Option<land_changes::Changes>,
 }
-
-const PLAN_LANE: Lane = Lane {
-    env_prefix: "FOUNDATION_PLATFORM_LAND_USE_PLAN",
-    contract: &SILVER_LAND_USE_PLAN,
-    expected_header: &[
-        "고유번호",
-        "법정동코드",
-        "법정동명",
-        "대장구분코드",
-        "대장구분명",
-        "지번",
-        "도면번호",
-        "저촉여부코드",
-        "저촉여부",
-        "용도지역지구코드",
-        "용도지역지구명",
-        "등록일자",
-        "데이터기준일자",
-        "원천시도시군구코드",
-        "비고내용",
-    ],
-    csv_columns: &[
-        Some("pnu"),
-        Some("legal_dong_code"),
-        Some("legal_dong_name"),
-        Some("ledger_kind_code"),
-        Some("ledger_kind_name"),
-        Some("jibun"),
-        Some("drawing_number"),
-        Some("inclusion_code"),
-        Some("inclusion_name"),
-        Some("zone_code"),
-        Some("zone_name"),
-        Some("registered_date"),
-        Some("data_reference_date"),
-        Some("source_sigungu_code"),
-        Some("remark"),
-    ],
-    member: Member::Named("AL_D155_{region}_{vintage}.csv"),
-    pnu_position: Some(0),
-    delimiter: None,
-    changes: None,
-};
 
 const ZONE_CODE_LANE: Lane = Lane {
     env_prefix: "FOUNDATION_PLATFORM_LAND_USE_ZONE_CODE",
@@ -419,14 +376,6 @@ pub async fn run_land_forest() -> anyhow::Result<()> {
     run_lane(&LAND_FOREST_LANE).await
 }
 
-/// Runs the D155 per-parcel land-use plan export.
-///
-/// # Errors
-/// Returns an error when configuration, the source layout, decoding, or publishing fails.
-pub async fn run_plan() -> anyhow::Result<()> {
-    run_lane(&PLAN_LANE).await
-}
-
 /// Runs the LMIS zone code table export.
 ///
 /// # Errors
@@ -507,7 +456,6 @@ impl ExportCommand {
 /// The export behind a publisher command name, when it is one of this module's lanes.
 pub fn export_command(command: &str) -> Option<ExportCommand> {
     let lane: &'static Lane = match command {
-        "export-land-use-plan-silver-handoff" => &PLAN_LANE,
         "export-land-use-zone-code-silver-handoff" => &ZONE_CODE_LANE,
         "export-land-individual-price-silver-handoff" => &PRICE_LANE,
         "export-land-forest-silver-handoff" => &LAND_FOREST_LANE,
@@ -1362,7 +1310,6 @@ mod tests {
             &REAL_ESTATE_BROKER_OFFICE_LANE,
             &REAL_ESTATE_BROKER_MEMBER_LANE,
             &LAND_RIGHT_LANE,
-            &PLAN_LANE,
             &ZONE_CODE_LANE,
             &PRICE_LANE,
             &LAND_FOREST_LANE,
@@ -1402,6 +1349,10 @@ mod tests {
         }
     }
 
+    fn plan_lane() -> &'static Lane {
+        folder_lane("export-land-use-plan-silver-handoff").unwrap()
+    }
+
     fn euc_kr(text: &str) -> Vec<u8> {
         let (bytes, _, malformed) = encoding_rs::EUC_KR.encode(text);
         assert!(!malformed);
@@ -1413,7 +1364,7 @@ mod tests {
     }
 
     fn plan_zip_bytes(rows: &[Vec<u8>]) -> Vec<u8> {
-        let mut csv = euc_kr(&PLAN_LANE.expected_header.join(","));
+        let mut csv = euc_kr(&plan_lane().expected_header.join(","));
         csv.push(b'\n');
         for row in rows {
             csv.extend_from_slice(row);
@@ -1461,7 +1412,7 @@ mod tests {
             .build()
             .expect("runtime");
         let report = runtime
-            .block_on(export_handoff(&config, &PLAN_LANE, None))
+            .block_on(export_handoff(&config, plan_lane(), None))
             .expect("export");
 
         assert_eq!(report.input_row_count, 2);
@@ -1518,7 +1469,7 @@ mod tests {
             .build()
             .expect("runtime");
         let error = runtime
-            .block_on(export_handoff(&config, &PLAN_LANE, None))
+            .block_on(export_handoff(&config, plan_lane(), None))
             .expect_err("a drifted header must refuse");
         assert!(error.to_string().contains("layout"), "{error}");
 
@@ -1600,7 +1551,7 @@ mod tests {
             .build()
             .expect("runtime");
         let report = runtime
-            .block_on(export_handoff(&config, &PLAN_LANE, None))
+            .block_on(export_handoff(&config, plan_lane(), None))
             .expect("export");
         assert_eq!((report.input_row_count, report.output_row_count), (3, 1));
         assert_eq!(report.rejected_row_reasons.get("field_count_16"), Some(&1));
@@ -1646,7 +1597,7 @@ mod tests {
             .build()
             .expect("runtime");
         let report = runtime
-            .block_on(export_handoff(&config, &PLAN_LANE, None))
+            .block_on(export_handoff(&config, plan_lane(), None))
             .expect("export");
 
         assert_eq!(report.input_row_count, 3);

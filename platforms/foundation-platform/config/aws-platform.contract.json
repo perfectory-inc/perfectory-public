@@ -2216,21 +2216,6 @@
           "DUCKDB_ROOT"
         ]
       },
-      "silver_refresh_land_use_plan": {
-        "role": "silver-land-use-plan",
-        "command": "run-silver-refresh",
-        "editions": true,
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "LANE": "land-use-plan"
-        },
-        "work_dirs": [
-          "DUCKDB_ROOT"
-        ]
-      },
       "silver_refresh_juso_related_lot": {
         "role": "silver-juso-related-lot",
         "command": "run-silver-refresh",

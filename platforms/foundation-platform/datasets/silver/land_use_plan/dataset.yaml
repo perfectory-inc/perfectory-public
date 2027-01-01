@@ -1,0 +1,37 @@
+title: 필지별 토지이용계획
+row: 필지에 걸린 용도지역·지구·구역 하나. 포함인지 저촉인지 접하기만 하는지도 원천이 적은 그대로다
+absent:
+  - {what: 규제가 생기고 풀린 날. 등록일자는 원천이 줄을 다시 적은 날이다}
+  - {what: 구역의 경계, table: silver.regulation_zone}
+  - {what: 용도지역 코드의 계층, table: silver.land_use_zone_code}
+covers: {since: 2025년 7월 판, file: day, every: 달마다}
+# 한 필지의 규제 모두가 한 판이다.
+key: [pnu]
+sort: [pnu, zone_code]
+rules: [pnu_not_null, zone_code_not_null, inclusion_code_not_null]
+as_of: data_reference_date
+stamps: vworld_release
+reads:
+  file:
+    bronze: vworldkr__land_use_plan
+    delimited: ","
+    # 같은 자리에 도형(AL_D154)도 온다. 읽지 않는다.
+    member: AL_D155_{region}_{vintage}.csv
+columns:
+  pnu: {from: 고유번호, meaning: 필지고유번호}
+  legal_dong_code: {from: 법정동코드, meaning: 법정동코드}
+  legal_dong_name: {from: 법정동명, meaning: 법정동 이름}
+  ledger_kind_code: {from: 대장구분코드, meaning: 대장구분코드, codes: ledger_kind_name}
+  ledger_kind_name: {from: 대장구분명, meaning: 대장구분}
+  jibun: {from: 지번, meaning: 지번}
+  drawing_number: {from: 도면번호, meaning: 도면번호}
+  inclusion_code: {from: 저촉여부코드, meaning: 저촉여부코드, codes: inclusion_name, required: true}
+  inclusion_name: {from: 저촉여부, meaning: 저촉여부}
+  zone_code: {from: 용도지역지구코드, meaning: 용도지역지구코드, codes: zone_name, required: true}
+  zone_name: {from: 용도지역지구명, meaning: 용도지역지구 이름}
+  registered_date: {from: 등록일자, meaning: 원천이 줄을 적은 날. 규제가 생긴 날이 아니다}
+  data_reference_date: {from: 데이터기준일자, meaning: 데이터기준일자}
+  source_sigungu_code: {from: 원천시도시군구코드, meaning: 원천 시군구코드}
+  remark: {from: 비고내용, meaning: 비고}
+# 원천의 목록에서 가장 길게 비운 것이 75일(2025-01~2026-12), 받아 싣는 데 사흘.
+run: {changes_within_hours: 1872}

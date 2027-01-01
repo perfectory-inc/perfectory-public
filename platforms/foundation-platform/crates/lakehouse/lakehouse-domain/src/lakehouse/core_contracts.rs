@@ -10,7 +10,7 @@ use super::{
     LakehousePhysicalFormat, LakehouseRowVersions, LakehouseServingRole, LakehouseTableContract,
     LakehouseWriteDistribution, SILVER_INDUSTRIAL_COMPLEXES_COLUMNS,
     SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES_COLUMNS, SILVER_LAND_INDIVIDUAL_PRICE_COLUMNS,
-    SILVER_LAND_USE_PLAN_COLUMNS, SILVER_LAND_USE_ZONE_CODES_COLUMNS,
+    SILVER_LAND_USE_ZONE_CODES_COLUMNS,
 };
 
 /// Canonical Silver table for industrial complex facts.
@@ -89,46 +89,6 @@ pub const SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES: LakehouseTableContract = Lakehou
         "geometry_checksum_sha256 is 64 lowercase hex",
     ],
     // 2026-09-01 실측: 값 1개, 이미 객체키 그대로다.
-    load: LakehouseLoadUnit::Object {
-        column: "source_record_id",
-        object_prefix: None,
-        object_suffix_separator: None,
-    },
-};
-
-/// Canonical Silver table for per-parcel land-use plan designations.
-///
-/// One row is one (필지, 용도지역지구, 저촉여부) designation from the D155 attribute CSV.
-/// 접함(3) rows are preserved here and excluded only by the zoning projection — the source
-/// is carried whole, the judgment happens downstream.
-pub const SILVER_LAND_USE_PLAN: LakehouseTableContract = LakehouseTableContract {
-    table_name: crate::TableName::new("silver.land_use_plan"),
-    layer: LakehouseLayer::Silver,
-    physical_format: LakehousePhysicalFormat::Parquet,
-    serving_role: LakehouseServingRole::Canonical,
-    current_row_predicate: None,
-    // A release appends only the rows of its changed keys and a removal marker per vanished
-    // key; a parcel's designations are every row of its newest release.
-    row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
-        key: &["pnu"],
-        // Then the commit instant: a vintage loaded again outranks its earlier load.
-        newest_first: &["source_snapshot_id", "ingested_at_utc"],
-        removal_column: Some("row_state"),
-        not_content: &[],
-        keep_ties: true,
-    }),
-    columns: SILVER_LAND_USE_PLAN_COLUMNS,
-    // 무분할: 필지 경계 40M 이 무분할로 파일 15개였다. 2.6억이라도
-    // pnu 정렬이 파일 min/max 로 범위 읽기를 건너뛰게 한다. 시도 분할은 열이 접두사(pnu 앞
-    // 두 자리)로 이미 존재한다.
-    partition_spec: &[],
-    sort_order: &["pnu", "zone_code"],
-    write_distribution: LakehouseWriteDistribution::Hash,
-    quality_gates: &[
-        "pnu_not_null",
-        "zone_code_not_null",
-        "inclusion_code_not_null",
-    ],
     load: LakehouseLoadUnit::Object {
         column: "source_record_id",
         object_prefix: None,

@@ -9803,6 +9803,174 @@
       },
       "table": "silver.land_ownership"
     },
+    "silver/land_use_plan": {
+      "definition": {
+        "absent": [
+          {
+            "what": "규제가 생기고 풀린 날. 등록일자는 원천이 줄을 다시 적은 날이다"
+          },
+          {
+            "table": "silver.regulation_zone",
+            "what": "구역의 경계"
+          },
+          {
+            "table": "silver.land_use_zone_code",
+            "what": "용도지역 코드의 계층"
+          }
+        ],
+        "as_of": "data_reference_date",
+        "columns": {
+          "data_reference_date": {
+            "from": "데이터기준일자",
+            "meaning": "데이터기준일자"
+          },
+          "drawing_number": {
+            "from": "도면번호",
+            "meaning": "도면번호"
+          },
+          "inclusion_code": {
+            "codes": "inclusion_name",
+            "from": "저촉여부코드",
+            "meaning": "저촉여부코드",
+            "required": true
+          },
+          "inclusion_name": {
+            "from": "저촉여부",
+            "meaning": "저촉여부"
+          },
+          "jibun": {
+            "from": "지번",
+            "meaning": "지번"
+          },
+          "ledger_kind_code": {
+            "codes": "ledger_kind_name",
+            "from": "대장구분코드",
+            "meaning": "대장구분코드"
+          },
+          "ledger_kind_name": {
+            "from": "대장구분명",
+            "meaning": "대장구분"
+          },
+          "legal_dong_code": {
+            "from": "법정동코드",
+            "meaning": "법정동코드"
+          },
+          "legal_dong_name": {
+            "from": "법정동명",
+            "meaning": "법정동 이름"
+          },
+          "pnu": {
+            "from": "고유번호",
+            "meaning": "필지고유번호"
+          },
+          "registered_date": {
+            "from": "등록일자",
+            "meaning": "원천이 줄을 적은 날. 규제가 생긴 날이 아니다"
+          },
+          "remark": {
+            "from": "비고내용",
+            "meaning": "비고"
+          },
+          "source_sigungu_code": {
+            "from": "원천시도시군구코드",
+            "meaning": "원천 시군구코드"
+          },
+          "zone_code": {
+            "codes": "zone_name",
+            "from": "용도지역지구코드",
+            "meaning": "용도지역지구코드",
+            "required": true
+          },
+          "zone_name": {
+            "from": "용도지역지구명",
+            "meaning": "용도지역지구 이름"
+          }
+        },
+        "covers": {
+          "every": "달마다",
+          "file": "day",
+          "since": "2025년 7월 판"
+        },
+        "key": [
+          "pnu"
+        ],
+        "reads": {
+          "file": {
+            "bronze": "vworldkr__land_use_plan",
+            "delimited": ",",
+            "member": "AL_D155_{region}_{vintage}.csv"
+          }
+        },
+        "row": "필지에 걸린 용도지역·지구·구역 하나. 포함인지 저촉인지 접하기만 하는지도 원천이 적은 그대로다",
+        "rules": [
+          "pnu_not_null",
+          "zone_code_not_null",
+          "inclusion_code_not_null"
+        ],
+        "run": {
+          "changes_within_hours": 1872
+        },
+        "sort": [
+          "pnu",
+          "zone_code"
+        ],
+        "stamps": "vworld_release",
+        "title": "필지별 토지이용계획"
+      },
+      "files": [],
+      "lane": {
+        "export": "export-land-use-plan-silver-handoff",
+        "handoff": "work/vworldkr__land_use_plan",
+        "job": "silver_refresh_land_use_plan",
+        "reads": [
+          "silver.legal_dong_code",
+          "silver.legal_dong_code_change"
+        ],
+        "sources": [
+          "vworldkr__land_use_plan"
+        ]
+      },
+      "source": {
+        "document": {
+          "handoff_prefix": "work/vworldkr__land_use_plan",
+          "handoff_suffix": ".parquet",
+          "schema_version": 1,
+          "silver_refresh": {
+            "compare": {
+              "bucket_prefix_length": 2
+            },
+            "completeness": {
+              "load_granularity": "sido",
+              "regions_from": "silver.legal_dong_code"
+            },
+            "export": "export-land-use-plan-silver-handoff",
+            "lane": "land-use-plan",
+            "member_name": "^AL_D155_(?P<region>[0-9]{2})_(?P<vintage>[0-9]{8})\\.csv$",
+            "source": "vworldkr__land_use_plan",
+            "table": "silver.land_use_plan"
+          },
+          "source": "bronze/source=vworldkr__land_use_plan"
+        },
+        "header": {
+          "고유번호": "pnu",
+          "대장구분명": "ledger_kind_name",
+          "대장구분코드": "ledger_kind_code",
+          "데이터기준일자": "data_reference_date",
+          "도면번호": "drawing_number",
+          "등록일자": "registered_date",
+          "법정동명": "legal_dong_name",
+          "법정동코드": "legal_dong_code",
+          "비고내용": "remark",
+          "용도지역지구명": "zone_name",
+          "용도지역지구코드": "zone_code",
+          "원천시도시군구코드": "source_sigungu_code",
+          "저촉여부": "inclusion_name",
+          "저촉여부코드": "inclusion_code",
+          "지번": "jibun"
+        }
+      },
+      "table": "silver.land_use_plan"
+    },
     "silver/legal_dong_code": {
       "definition": {
         "absent": [
@@ -11059,6 +11227,21 @@
       },
       "handover": "none",
       "role": "silver-land-ownership",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
+    "silver_refresh_land_use_plan": {
+      "command": "run-silver-refresh",
+      "editions": true,
+      "environment": {
+        "LANE": "land-use-plan"
+      },
+      "handover": "none",
+      "role": "silver-land-use-plan",
       "secrets": [],
       "size": "xlarge",
       "state": "table",
