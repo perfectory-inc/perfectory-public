@@ -501,9 +501,8 @@ mod tests {
             .columns
             .iter()
             .map(|column| column.name)
-            // the removal column is the release compare's, never a source row's; the other one
-            // nothing writes any more, and the table drops it in the next deployment
-            .filter(|name| !["row_state", "building_title_unit_count"].contains(name))
+            // the removal column is the release compare's, never a source row's
+            .filter(|name| *name != "row_state")
             .collect::<std::collections::BTreeSet<_>>();
         assert_eq!(
             record
