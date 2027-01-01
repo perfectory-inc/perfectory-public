@@ -235,9 +235,14 @@ function requiredTerms() {
 }
 
 // One setup request of the sign-in, its body read: a redirect is an answer here.
+// Every write names itself, as a browser's does: the services refuse a person's that does not. This file's `crypto` is k6's own.
+function named(headers) {
+  return Object.assign({ "Idempotency-Key": globalThis.crypto.randomUUID() }, headers);
+}
+
 function signInStep(method, url, body, headers, jar, what) {
   const answer = http.request(method, url, body, {
-    headers, jar, redirects: 0, responseType: "text", tags: { kind: "setup", name: what },
+    headers: method === "POST" ? named(headers) : headers, jar, redirects: 0, responseType: "text", tags: { kind: "setup", name: what },
     responseCallback: http.expectedStatuses(200, 201, 204, 302, 303, 307),
   });
   if (answer.status >= 400 || answer.status === 0) throw new Error(what + " answered " + answer.status);
@@ -381,7 +386,7 @@ function listAsMember(cookies) {
   const photo = JSON.parse(signInStep("POST", photos + "/" + upload.upload_id, null, headers, jar, "setup photo confirm").body);
   if (!photo.key) throw new Error("the confirmed photo has no key");
   const refused = http.post(gongzzang.site + flow.member_new_listing + NO_BUSINESS, "{}", {
-    headers, jar, redirects: 0, responseType: "text", tags: { kind: "setup", name: "setup new listing" }, responseCallback: http.expectedStatuses(403),
+    headers: named(headers), jar, redirects: 0, responseType: "text", tags: { kind: "setup", name: "setup new listing" }, responseCallback: http.expectedStatuses(403),
   });
   if (refused.status !== 403 || JSON.parse(refused.body).code !== flow.new_listing_refusal) throw new Error("a new listing answered " + refused.status + ", not that its member has no seat in the business");
 }
@@ -429,7 +434,7 @@ function asMember(data) {
 // The site gives a signed-in screen a pass, and the screen opens its stream with it at the API's edge.
 function openStream(headers, timeout, heardTo) {
   const asked = Object.assign({ Origin: gongzzang.site }, headers);
-  const [given] = http.batch([request(gongzzang.site + flow.member_pass, asked, "stream pass", true, false, "POST")]);
+  const [given] = http.batch([request(gongzzang.site + flow.member_pass, named(asked), "stream pass", true, false, "POST")]);
   const { pass } = json(given) || {};
   return ["GET", api + flow.stream + (heardTo ? "?last_event_id=" + heardTo : ""), null, {
     headers: Object.assign({}, apiHeaders, { Accept: "text/event-stream", Authorization: "Bearer " + pass }),
