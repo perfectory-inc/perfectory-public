@@ -1,7 +1,9 @@
 //! A stage that runs a question a person sent reads the folders it was held to and nothing else, and no
 //! statement of the question can widen it.
 
-use super::super::{keep, lock_connection, name_kept, only_selects, open_engine, sql_path};
+use super::super::{
+    keep, lock_connection, name_kept, name_served, only_selects, open_engine, sql_path,
+};
 
 #[test]
 fn a_locked_stage_reads_its_folders_and_nothing_else() -> anyhow::Result<()> {
@@ -20,7 +22,13 @@ fn a_locked_stage_reads_its_folders_and_nothing_else() -> anyhow::Result<()> {
     }
     let (named, other) = (sql_path(&named)?, sql_path(&other)?);
     name_kept(&connection, &format!("{named}/"))?;
-    lock_connection(&connection, &[&named], &[])?;
+    // What customers read is two files of a folder that is not named.
+    let served = [1, 2].map(|n| format!("{other}/served-{n}"));
+    for file in &served {
+        keep(&connection, "SELECT 7 AS n", file)?;
+    }
+    name_served(&connection, "parcel/36", &served)?;
+    lock_connection(&connection, &[&named], &[&served[0], &served[1]])?;
 
     let read: i64 = connection.query_row(
         &format!("SELECT n FROM read_csv('{named}/rows.csv')"),
@@ -38,6 +46,10 @@ fn a_locked_stage_reads_its_folders_and_nothing_else() -> anyhow::Result<()> {
     only_selects(&connection, question)?;
     let read: i64 = connection.query_row(question, [], |row| row.get(0))?;
     assert_eq!(read, 21);
+    let question = "SELECT CAST(sum(n) AS BIGINT) FROM served.\"parcel/36\"";
+    only_selects(&connection, question)?;
+    let read: i64 = connection.query_row(question, [], |row| row.get(0))?;
+    assert_eq!(read, 14);
     let elsewhere = format!("{other}/before-1.parquet");
     assert!(keep(&connection, "SELECT 7 AS n", &elsewhere).is_err());
     for refused in [
