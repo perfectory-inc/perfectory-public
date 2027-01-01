@@ -1,18 +1,21 @@
 //! A few parcels in two editions: what is told of them, and what keeps the second out of service.
 
 use std::collections::BTreeMap;
+use std::future::ready;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use anyhow::Context as _;
+use anyhow::{anyhow, Context as _};
 use arrow_array::{ArrayRef, RecordBatch, StringArray};
 use serde_json::json;
 
 use super::{Became, Checked, DATASETS, STANDING};
+use crate::customer::Asked;
 use crate::datasets::{PARCEL, PARCEL_ID, PARCEL_NUMBER};
 use crate::shape::{
     files_of, texts, DatasetEdition, Next, Pointer, DOCUMENT, EDITION_KEY, KEY, PLACE,
 };
-use crate::shelf::Shelf;
+use crate::shelf::{Answers, Shelf};
 use crate::write::{Release, Switched, Writer};
 
 /// What the files of an edition say, and how many parcels stand in the registry.
@@ -160,17 +163,22 @@ async fn point(shelf: &Shelf, pointer: &Pointer) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Asks for `edition` to come into service, where the registry has the parcels `said`.
-async fn switch(shelf: &Arc<Shelf>, edition: &str, said: &Edition) -> anyhow::Result<Switched> {
-    let release = Release {
+const fn release(edition: &str) -> Release<'_> {
+    Release {
         edition,
         table: "gold.registry",
         snapshot: 1,
-        standing: &said.standing,
         datasets: &DATASETS,
-    };
+        unasked: &[],
+        rehearsal: false,
+    }
+}
+
+/// Asks for `edition` to come into service, where the registry has the parcels `said`.
+async fn switch(shelf: &Arc<Shelf>, edition: &str, said: &Edition) -> anyhow::Result<Switched> {
+    let standing = ready(Ok(said.standing.clone()));
     Writer::new(Arc::clone(shelf), "0a1b")
-        .switch(&release)
+        .switch(&release(edition), standing, &Answers::default())
         .await
 }
 
@@ -187,7 +195,7 @@ async fn served() -> anyhow::Result<Arc<Shelf>> {
         parcels: 5,
         numbers: numbers.into(),
     };
-    assert_eq!(told, Switched::Now(first));
+    assert_eq!(told, Switched::Now(first, Asked::default()));
     Ok(shelf)
 }
 
@@ -213,7 +221,7 @@ async fn what_became_of_the_numbers_is_told() -> anyhow::Result<()> {
         parcels: 5,
         numbers: numbers.into(),
     };
-    assert_eq!(told, Switched::Now(second));
+    assert_eq!(told, Switched::Now(second, Asked::default()));
     Ok(())
 }
 
@@ -315,6 +323,75 @@ async fn an_edition_that_is_not_of_one_set_of_parcels_stays_out() -> anyhow::Res
         assert!(!refused.contains("; "), "nothing else is wrong: {refused}");
         assert_eq!(shelf.pointer().await?, before, "{why}");
     }
+    Ok(())
+}
+
+/// Some 시도 are looked at before the others are written, and are held then as they will be with them.
+#[tokio::test]
+async fn a_rehearsal_asks_for_no_region_of_which_nothing_is_there() -> anyhow::Result<()> {
+    let shelf: Arc<Shelf> = Arc::default();
+    let writer = Writer::new(Arc::clone(&shelf), "0a1b");
+    let look = async |said: &Edition, rehearsal: bool| {
+        let release = Release {
+            rehearsal,
+            ..release("1")
+        };
+        let standing = ready(Ok(said.standing.clone()));
+        let service = Answers::default();
+        writer.switch(&release, standing, &service).await
+    };
+    let refused = async |said: &Edition, rehearsal: bool| -> anyhow::Result<String> {
+        let refused = look(said, rehearsal).await.err();
+        Ok(refused.context("it was found right")?.to_string())
+    };
+    let mut said = Edition::default()
+        .with('a', "99", &[pnu("99", 1, 1)], None)
+        // Its 시도 took another code.
+        .with('b', "99", &[pnu("98", 1, 1)], None);
+    said.standing.insert("97".to_owned(), 1);
+    build(&shelf, "1", &said).await?;
+    let found = look(&said, true).await?;
+    assert!(
+        matches!(&found, Switched::Rehearsed(found, _) if found.parcels == 2),
+        "{found:?}"
+    );
+    let why = "1 parcels stand in 97, and 0 of its numbers are of one";
+    let alone = refused(&said, false).await?;
+    assert!(alone.ends_with(why), "{alone}");
+
+    let mut more = said.clone();
+    more.standing.insert("98".to_owned(), 2);
+    let why = "2 parcels stand in 98, and 1 of its numbers are of one";
+    let fewer = refused(&more, true).await?;
+    assert!(fewer.ends_with(why), "{fewer}");
+    said.numbers.clear();
+    build(&shelf, "1", &said).await?;
+    let why = "1 parcels stand in 99, and 0 of its numbers are of one";
+    let none = refused(&said, true).await?;
+    assert!(none.ends_with(why), "{none}");
+    Ok(())
+}
+
+/// To read what a nation's files hold takes minutes and money, so it waits for the service that is to tell it.
+#[tokio::test]
+async fn nothing_is_compared_before_the_service_has_opened_it() -> anyhow::Result<()> {
+    let shelf = Arc::default();
+    build(&shelf, "1", &first()).await?;
+    let writer = Writer::new(Arc::clone(&shelf), "0a1b");
+    let service = Answers::default();
+    service.shut.store(true, Ordering::Relaxed);
+    let uncounted = || ready(Err(anyhow!("the registry was counted")));
+    let early = writer.switch(&release("1"), uncounted(), &service).await?;
+    let why = "the service has not opened edition 1";
+    assert_eq!(early, Switched::Waits(why.to_owned()));
+
+    switch(&shelf, "1", &first()).await?;
+    shelf.read_since().await;
+    service.shut.store(false, Ordering::Relaxed);
+    let again = writer.switch(&release("1"), uncounted(), &service).await?;
+    assert_eq!(again, Switched::Already(Asked::default()));
+    let read = shelf.read_since().await;
+    assert!(!read.iter().any(|key| key.contains("/files/")), "{read:?}");
     Ok(())
 }
 

@@ -298,6 +298,10 @@ class IdentityOnAws(unittest.TestCase):
             asked = {api for api in ("data_api", "listing_api", "member_api") if re.search(rf'local\.internal_urls\[\\*"{api}', definitions)}
             self.assertEqual(asked, {api for api in ("data_api", "listing_api", "member_api") if caller in contract[api]["internal"]["callers"]})
             self.assertNotIn("api_edge.hostname", definitions)
+        # A Dagster run asks as `runs`, by the name its lane's environment carries.
+        lanes = json.dumps([lane["environment"] for lane in contract["collect"]["lanes"].values()])
+        self.assertEqual({api for api in ("data_api", "listing_api", "member_api") if f"#/{api}/internal/name" in lanes},
+                         {api for api in ("data_api", "listing_api", "member_api") if "runs" in contract[api]["internal"]["callers"]})
 
     def test_the_listing_api_asks_the_member_api_with_a_secret_the_two_alone_hold(self) -> None:
         api = body("aws_ecs_task_definition.member_api")["container_definitions"]

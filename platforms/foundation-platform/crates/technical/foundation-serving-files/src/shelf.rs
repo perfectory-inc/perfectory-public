@@ -1,7 +1,7 @@
 //! The bucket for tests, of this crate and of who reads or writes through it: what lies there, and what was asked of it.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::future::Future;
+use std::future::{ready, Future};
 use std::ops::Range;
 use std::path::Path;
 use std::pin::Pin;
@@ -15,6 +15,7 @@ use bytes::Bytes;
 use serde_json::{json, Map};
 use tokio::sync::Mutex;
 
+use crate::customer::Service;
 use crate::shape::{file_key, file_of, list_key, FileLine, List, Name, Pointer, EDITION_KEY};
 use crate::{read, write};
 
@@ -83,10 +84,6 @@ fn version(bytes: &Bytes) -> String {
 }
 
 impl write::Store for Arc<Shelf> {
-    async fn get(&self, key: &str) -> anyhow::Result<Bytes> {
-        read::Store::read(self, key, None).await
-    }
-
     async fn put(&self, key: &str, bytes: Bytes) -> anyhow::Result<()> {
         self.puts.lock().await.push(key.to_owned());
         self.objects.lock().await.insert(key.to_owned(), bytes);
@@ -214,5 +211,45 @@ impl Shelf {
         objects.retain(|key, _| named.contains(key));
         drop(objects);
         Ok(())
+    }
+}
+
+/// The service customers are answered by, for tests: what it answers, by the paths.
+#[derive(Default)]
+pub struct Answers {
+    /// Its answers. Of a path that is not among them there is no such thing.
+    pub bodies: Mutex<BTreeMap<String, String>>,
+    /// The states of an edition it was asked in.
+    pub states: Mutex<BTreeSet<String>>,
+    /// It has not opened what it is asked for.
+    pub shut: AtomicBool,
+    /// What happens right before it answers next.
+    pub rival: Mutex<Option<Rival>>,
+}
+
+impl Answers {
+    /// One that answers so.
+    #[must_use]
+    pub fn of(bodies: BTreeMap<String, String>) -> Self {
+        Self {
+            bodies: Mutex::new(bodies),
+            ..Self::default()
+        }
+    }
+}
+
+impl Service for Answers {
+    fn opens(&self, _: &str) -> impl Future<Output = anyhow::Result<bool>> + Send {
+        ready(Ok(!self.shut.load(Ordering::Relaxed)))
+    }
+
+    async fn ask(&self, path: &str, state: &str) -> anyhow::Result<Option<Bytes>> {
+        let rival = self.rival.lock().await.take();
+        if let Some(rival) = rival {
+            rival.await?;
+        }
+        self.states.lock().await.insert(state.to_owned());
+        let body = self.bodies.lock().await.get(path).cloned();
+        Ok(body.map(Bytes::from))
     }
 }

@@ -9,6 +9,7 @@
 //! lists of the same kind, each under a key of its own.
 
 pub mod check;
+pub mod customer;
 pub mod datasets;
 pub mod read;
 pub mod shape;
