@@ -858,11 +858,11 @@ export interface components {
              */
             structure_type?: "single" | "double";
         };
-        /** @description 한국표준산업분류의 업종 하나. */
+        /** @description An industry. */
         Industry: {
-            /** @description 코드, 두 자리부터 다섯 자리. */
+            /** @description Its code of 한국표준산업분류 11차. */
             code: string;
-            /** @description 이름. */
+            /** @description Its name. */
             name: string;
         };
         /** @description 판 사람이 팔고 나서도 계속 빌려 쓴다. 매매만. */
@@ -1289,7 +1289,7 @@ export interface components {
             monthly_rent_krw?: number;
         };
         /**
-         * @description 매물을 올린 조직의 갈래.
+         * @description 조직의 갈래.
          * @enum {string}
          */
         OrganizationKind: "brokerage" | "business";
