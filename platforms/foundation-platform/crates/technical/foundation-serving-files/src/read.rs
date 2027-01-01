@@ -26,7 +26,8 @@ use parquet::DecodeResult;
 use tokio::time::timeout;
 
 use crate::shape::{
-    file_key, list_key, DatasetEdition, Edition, FileLine, List, EDITION_KEY, KEY, SCHEMA_VERSION,
+    file_key, list_key, DatasetEdition, Edition, FileLine, List, Pointer, EDITION_KEY, KEY,
+    SCHEMA_VERSION,
 };
 
 #[cfg(test)]
@@ -51,7 +52,7 @@ pub(crate) const FILES_AT_ONCE: usize = 32;
 /// Two blocks this near each other are one read. A request costs the CPU of 62 KB more in the one before it.
 const NEAR_BYTES: u64 = 64 * 1024;
 
-/// Where the files lie: S3 for a service, memory for a test.
+/// Where the files lie: S3 for a service and a lane, memory for a test.
 pub trait Store: Send + Sync {
     /// The bytes of an object, or of one range of it. An object that is not there is an error: only what an edition
     /// names is asked for.
@@ -102,7 +103,7 @@ impl Keys {
 /// One edition, opened. A question holds it from its start to its end, so no answer is made of two.
 #[derive(Debug)]
 pub struct Served {
-    /// The pointer it was opened from.
+    /// Its name, and its lists by theirs.
     pub edition: Edition,
     lists: BTreeMap<&'static str, Arc<List>>,
 }
@@ -166,31 +167,28 @@ impl<S: Store> Files<S> {
         self
     }
 
-    /// The edition in service, opened whole, unless it is the one `held`. One that has not all of the reader's datasets
-    /// answers of those it has: a dataset and the reader that asks for it need not be put in service in one order.
+    /// Which edition is in service, and which is being built.
     ///
     /// # Errors
     ///
-    /// The pointer or a list cannot be read. What is held then goes on answering.
-    pub async fn edition_after(&self, held: Option<&Served>) -> anyhow::Result<Option<Served>> {
-        let edition: Edition = serde_json::from_slice(&self.read(EDITION_KEY, None).await?)?;
+    /// The pointer cannot be read, or its shape is another.
+    pub async fn pointer(&self) -> anyhow::Result<Pointer> {
+        let pointer: Pointer = serde_json::from_slice(&self.read(EDITION_KEY, None).await?)?;
+        let version = pointer.edition.schema_version;
         ensure!(
-            edition.schema_version == SCHEMA_VERSION,
-            "the edition's shape is {}",
-            edition.schema_version
+            version == SCHEMA_VERSION,
+            "the edition's shape is {version}"
         );
-        if held.is_some_and(|held| held.edition == edition) {
-            return Ok(None);
-        }
-        Ok(Some(self.open_edition(edition, held).await?))
+        Ok(pointer)
     }
 
-    /// `edition`, opened whole.
-    pub(crate) async fn open_edition(
-        &self,
-        edition: Edition,
-        held: Option<&Served>,
-    ) -> anyhow::Result<Served> {
+    /// `edition`, opened whole; a list that one of those `held` has is not read again. One that has not all of the reader's
+    /// datasets answers of those it has: a dataset and the reader that asks for it need not be put in service in one order.
+    ///
+    /// # Errors
+    ///
+    /// A list of it cannot be read. What is held goes on answering.
+    pub async fn open_edition(&self, edition: Edition, held: &[&Served]) -> anyhow::Result<Served> {
         let named = self.datasets.iter().filter_map(|dataset| {
             let named = edition.datasets.get(*dataset)?;
             Some(self.list(dataset, named, held))
@@ -199,17 +197,17 @@ impl<S: Store> Files<S> {
         Ok(Served { edition, lists })
     }
 
-    /// The list `named` for a dataset: the one held when it is the same.
+    /// The list `named` for a dataset: as it is held when one of those has it.
     async fn list(
         &self,
         dataset: &'static str,
         named: &DatasetEdition,
-        held: Option<&Served>,
+        held: &[&Served],
     ) -> anyhow::Result<(&'static str, Arc<List>)> {
-        if let Some(held) = held.filter(|held| held.edition.datasets.get(dataset) == Some(named)) {
-            if let Some(list) = held.lists.get(dataset) {
-                return Ok((dataset, Arc::clone(list)));
-            }
+        let same = |held: &&&Served| held.edition.datasets.get(dataset) == Some(named);
+        let same = held.iter().find(same);
+        if let Some(list) = same.and_then(|held| held.lists.get(dataset)) {
+            return Ok((dataset, Arc::clone(list)));
         }
         let key = list_key(dataset, &named.list);
         let list = serde_json::from_slice(&self.read(&key, None).await?)

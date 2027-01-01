@@ -118,7 +118,7 @@ impl FromStr for Name {
     }
 }
 
-/// The one pointer: the lists customers' answers are read from now.
+/// An edition: the lists customers' answers are read from together.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Edition {
     /// [`SCHEMA_VERSION`].
@@ -129,6 +129,18 @@ pub struct Edition {
     pub datasets: BTreeMap<String, DatasetEdition>,
 }
 
+impl Edition {
+    /// What tells the edition as it is from every other: from itself too, once a run has written more of it.
+    #[must_use]
+    pub fn state(&self) -> String {
+        let mut said = Sha256::new_with_prefix(&self.edition);
+        for (dataset, of) in &self.datasets {
+            said.update(format!("\n{dataset} {}", of.list));
+        }
+        format!("{:x}", said.finalize())
+    }
+}
+
 /// One dataset in an edition.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DatasetEdition {
@@ -136,14 +148,13 @@ pub struct DatasetEdition {
     pub list: Name,
 }
 
-/// The pointer as those who write see it: beside the edition in service, the one being built and the lists that stepped
-/// down. A reader takes the [`Edition`] out of it and is not told when the others change.
+/// The one pointer: the edition in service, and beside it the one being built and the lists that stepped down.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pointer {
     /// What customers' answers are read from.
     #[serde(flatten)]
     pub edition: Edition,
-    /// What is built for another edition. Nobody reads it before it is there whole.
+    /// What is built for another edition. No customer is answered from it before it is there whole.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next: Option<Next>,
     /// The lists that stepped down, in the order they did.
@@ -216,6 +227,16 @@ impl Pointer {
         let own = next.and_then(|next| next.datasets.get(dataset));
         let named = own.or_else(|| self.edition.datasets.get(dataset))?;
         Some(&named.list)
+    }
+
+    /// The edition as it is once the one being built comes into service; none while none is being built.
+    #[must_use]
+    pub fn coming(&self) -> Option<Edition> {
+        let next = self.next.clone()?;
+        let mut coming = self.edition.clone();
+        coming.edition = next.edition;
+        coming.datasets.extend(next.datasets);
+        Some(coming)
     }
 
     /// The pointer that names `list` for a dataset of `edition` from `now` on. Is that not the one in service, it is the

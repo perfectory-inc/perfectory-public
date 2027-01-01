@@ -24,12 +24,15 @@ async fn served(files: &[RecordBatch]) -> anyhow::Result<(Arc<Shelf>, Files<Arc<
     let list = shelf.dataset(LAND, files).await?;
     shelf.publish("first", &[(LAND, &list)]).await;
     let reader = Files::new(Arc::clone(&shelf), &[LAND], 1 << 20);
-    let edition = reader
-        .edition_after(None)
-        .await?
-        .context("the first look opens an edition")?;
+    let edition = opened(&reader, &[]).await?;
     shelf.read_since().await;
     Ok((shelf, reader, edition))
+}
+
+/// The edition in service, opened beside those held.
+async fn opened(files: &Files<Arc<Shelf>>, held: &[&Served]) -> anyhow::Result<Served> {
+    let pointer = files.pointer().await?;
+    files.open_edition(pointer.edition, held).await
 }
 
 /// The documents of the rows, in their order.
@@ -284,10 +287,7 @@ async fn an_answer_ends_on_the_edition_it_began_with() -> anyhow::Result<()> {
     // The next edition has one land fewer, so every row of the file has moved.
     let list = shelf.dataset(LAND, &[rows(&lands[1..])?]).await?;
     shelf.publish("second", &[(LAND, &list)]).await;
-    let after = files
-        .edition_after(Some(&before))
-        .await?
-        .context("a new edition")?;
+    let after = opened(&files, &[&before]).await?;
     assert_eq!(
         (
             before.edition.edition.as_str(),
@@ -318,26 +318,30 @@ async fn a_look_opens_only_what_changed() -> anyhow::Result<()> {
         .publish("first", &[(LAND, &land), (UNIT, &unit)])
         .await;
     let files = Files::new(Arc::clone(&shelf), &[LAND, UNIT], 1 << 20);
-    let first = files.edition_after(None).await?.context("the first look")?;
+    let first = opened(&files, &[]).await?;
     shelf.read_since().await;
 
-    assert!(files.edition_after(Some(&first)).await?.is_none());
+    opened(&files, &[&first]).await?;
     assert_eq!(shelf.read_since().await, [EDITION_KEY]);
 
     let changed = shelf.dataset(UNIT, &[rows(&lands(1, 31))?]).await?;
     shelf
         .publish("first", &[(LAND, &land), (UNIT, &changed)])
         .await;
-    let second = files
-        .edition_after(Some(&first))
-        .await?
-        .context("a dataset changed")?;
+    let second = opened(&files, &[&first]).await?;
     assert_eq!(
         shelf.read_since().await,
         [EDITION_KEY.to_owned(), list_key(UNIT, &changed)]
     );
     assert_eq!(second.list(LAND)?, first.list(LAND)?);
     assert_ne!(second.list(UNIT)?, first.list(UNIT)?);
+
+    shelf
+        .publish("third", &[(LAND, &land), (UNIT, &unit)])
+        .await;
+    let third = opened(&files, &[&second, &first]).await?;
+    assert_eq!(shelf.read_since().await, [EDITION_KEY]);
+    assert_eq!(third.list(UNIT)?, first.list(UNIT)?);
     Ok(())
 }
 
@@ -350,13 +354,13 @@ async fn an_edition_that_cannot_be_opened_whole_changes_nothing() -> anyhow::Res
     shelf
         .publish("its list is missing", &[(LAND, &Name::of(b"", RUN))])
         .await;
-    assert!(files.edition_after(Some(&held)).await.is_err());
+    assert!(opened(&files, &[&held]).await.is_err());
     let newer =
         json!({ "schema_version": 2, "edition": "newer", "datasets": { LAND: { "list": list } } });
     shelf.put(EDITION_KEY.to_owned(), newer.to_string()).await;
-    assert!(files.edition_after(Some(&held)).await.is_err());
+    assert!(opened(&files, &[&held]).await.is_err());
     shelf.put(EDITION_KEY.to_owned(), "{").await;
-    assert!(files.edition_after(Some(&held)).await.is_err());
+    assert!(opened(&files, &[&held]).await.is_err());
 
     let found = files
         .rows(&held, LAND, one(&lands[5]), &["document"])
@@ -373,7 +377,7 @@ async fn an_edition_without_a_dataset_answers_of_the_others() -> anyhow::Result<
     let land = shelf.dataset(LAND, &[rows(&lands)?]).await?;
     shelf.publish("first", &[(LAND, &land)]).await;
     let files = Files::new(Arc::clone(&shelf), &[LAND, UNIT], 1 << 20);
-    let first = files.edition_after(None).await?.context("the first look")?;
+    let first = opened(&files, &[]).await?;
 
     let wanted = || one(&lands[5]);
     let found = files.rows(&first, LAND, wanted(), &["document"]).await?;
@@ -387,8 +391,8 @@ async fn an_edition_without_a_dataset_answers_of_the_others() -> anyhow::Result<
     shelf
         .publish("first", &[(LAND, &land), (UNIT, &unit)])
         .await;
-    let then = files.edition_after(Some(&first)).await?;
-    assert!(then.context("a dataset more")?.list(UNIT).is_ok());
+    let then = opened(&files, &[&first]).await?;
+    assert!(then.list(UNIT).is_ok());
     Ok(())
 }
 
@@ -434,7 +438,7 @@ async fn a_file_whose_keys_have_no_index_is_refused() -> anyhow::Result<()> {
         let land = line.first_key.clone();
         let list = shelf.list(LAND, vec![line]).await?;
         shelf.publish("second", &[(LAND, &list)]).await;
-        let edition = files.edition_after(None).await?.context("a new edition")?;
+        let edition = opened(&files, &[]).await?;
 
         assert!(files
             .rows(&edition, LAND, one(&land), &["document"])
@@ -561,7 +565,7 @@ async fn the_whole_file_of_a_key_is_named_without_a_read() -> anyhow::Result<()>
     let list = shelf.list("map", lines.to_vec()).await?;
     shelf.publish("first", &[("map", &list)]).await;
     let reader = Files::new(Arc::clone(&shelf), &["map"], 1 << 20);
-    let edition = reader.edition_after(None).await?.context("no edition")?;
+    let edition = opened(&reader, &[]).await?;
     shelf.read_since().await;
 
     assert_eq!(edition.file("map", "870-397")?, Some(&lines[1]));
