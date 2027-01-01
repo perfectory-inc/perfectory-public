@@ -36,6 +36,15 @@ pub fn answering() -> Option<String> {
         .ok()
 }
 
+/// What `answer` comes to, as it does while the request `number` is answered.
+#[cfg(test)]
+pub(crate) fn as_if_answering<A: std::future::Future>(
+    number: &'static str,
+    answer: A,
+) -> impl std::future::Future<Output = A::Output> {
+    ANSWERING.scope(RequestId(HeaderValue::from_static(number)), answer)
+}
+
 /// Notes that the request being answered opened something of `member`'s, or found them by their contact: whom staff saw is
 /// told by it. Where a member's values are opened says it, once for every route.
 pub fn met(member: Uuid) {
@@ -53,7 +62,7 @@ pub(crate) fn those_met() -> BTreeSet<Uuid> {
         .unwrap_or_default()
 }
 
-/// The request's number: a handler passes it on, in [`HEADER`], to the services it asks.
+/// The request's number: what asks our services passes it on, in [`HEADER`] ([`crate::inward`]).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RequestId(HeaderValue);
 

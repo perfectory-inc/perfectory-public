@@ -524,7 +524,7 @@ impl Places {
         };
         let url = format!("{}{pnu}", self.parcels);
         let document = self
-            .read::<ParcelDocument>(&self.documents, &url, edition)
+            .read::<ParcelDocument>(self.documents.get(url), edition)
             .await?;
         Ok(Some((
             pnu,
@@ -576,7 +576,7 @@ impl Places {
             }
             let url = format!("{}/v1/places/{place_id}/building-sites", self.data_api);
             let Some(sites) = self
-                .read::<BuildingSites>(&self.registry, &url, edition)
+                .read::<BuildingSites>(self.registry.get(url), edition)
                 .await?
             else {
                 land.whole = false;
@@ -608,7 +608,7 @@ impl Places {
     pub async fn named(&self, pnu: &str) -> anyhow::Result<BTreeSet<String>> {
         let (url, edition) = (format!("{}{pnu}", self.buildings), Edition::new());
         let Some(first) = self
-            .read::<BuildingDocument>(&self.documents, &url, &edition)
+            .read::<BuildingDocument>(self.documents.get(&url), &edition)
             .await?
         else {
             return Ok(BTreeSet::new());
@@ -657,7 +657,7 @@ impl Places {
         add(first, &mut told);
         for at in 2..=pages {
             let page = self
-                .read::<BuildingDocument>(&self.documents, &format!("{url}/{at}"), edition)
+                .read::<BuildingDocument>(self.documents.get(format!("{url}/{at}")), edition)
                 .await?;
             let page = page
                 .filter(|page| page.source == source)
@@ -674,7 +674,9 @@ impl Places {
             return Ok(None);
         };
         let url = format!("{}/v1/regions:lookup?codes={dong}", self.data_api);
-        let named = self.read::<Regions>(&self.registry, &url, edition).await?;
+        let named = self
+            .read::<Regions>(self.registry.get(url), edition)
+            .await?;
         Ok(named
             .and_then(|named| named.found.into_iter().next()?.region)
             .and_then(|region| address(&region.full_name, pnu)))
@@ -688,9 +690,9 @@ impl Places {
         let [document, buildings, trades] =
             [&self.parcels, &self.buildings, &trades].map(|under| format!("{under}{pnu}"));
         let (document, building, trades) = tokio::try_join!(
-            self.read::<ParcelDocument>(&self.documents, &document, edition),
-            self.read::<BuildingDocument>(&self.documents, &buildings, edition),
-            self.read::<TradesDocument>(&self.documents, &trades, edition),
+            self.read::<ParcelDocument>(self.documents.get(document), edition),
+            self.read::<BuildingDocument>(self.documents.get(&buildings), edition),
+            self.read::<TradesDocument>(self.documents.get(trades), edition),
         )?;
         let has_building = building
             .as_ref()

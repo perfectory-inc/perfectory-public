@@ -6,9 +6,11 @@ use anyhow::Context as _;
 use reqwest::{
     dns::{Addrs, Name, Resolve, Resolving},
     redirect::Policy,
-    retry, ClientBuilder, Method,
+    retry, Client, ClientBuilder, IntoUrl, Method, RequestBuilder,
 };
 use serde::Deserialize;
+
+use crate::request;
 
 /// How long a connection may take to open. A copy that has gone answers nothing at all, and its address is still told
 /// for a few seconds after it.
@@ -21,7 +23,7 @@ struct Service {
     calls: BTreeMap<String, Option<u64>>,
 }
 
-/// The way to `call`, one of the hosts the service of `service_json` says it calls.
+/// The way to `call`, one of the hosts outside that the service of `service_json` says it calls.
 ///
 /// Its answer is waited for as long as its line says; a question may say less of itself, as someone waits on it. No
 /// other public host is reached, and an answer that sends it elsewhere is not followed: an address is only ever the
@@ -29,8 +31,44 @@ struct Service {
 /// reads also when its answer was cut off. What a service asks through an AWS SDK does not come this way.
 ///
 /// # Errors
-/// `service_json` does not say how long `call` may take.
+/// `service_json` does not say how long `call` may take, or `call` is a service of ours ([`inward`]).
 pub fn outward(service_json: &str, call: &str) -> anyhow::Result<ClientBuilder> {
+    anyhow::ensure!(
+        call.contains('.'),
+        "{call} is a service of ours: ask it through `inward`"
+    );
+    way(service_json, call)
+}
+
+/// The way to `call`, a service of ours that the service of `service_json` says it calls. As [`outward`], and each question
+/// carries the number of the request it is asked for.
+///
+/// # Errors
+/// `service_json` does not say how long `call` may take, `call` is a host outside, or the client cannot be built.
+pub fn inward(service_json: &str, call: &str) -> anyhow::Result<Inward> {
+    anyhow::ensure!(
+        !call.contains('.'),
+        "{call} is not a service of ours: it is not told a request's number"
+    );
+    Ok(Inward(way(service_json, call)?.build()?))
+}
+
+/// What asks one of our own services.
+#[derive(Clone, Debug)]
+pub struct Inward(Client);
+
+impl Inward {
+    /// A question to read `url`.
+    pub fn get(&self, url: impl IntoUrl) -> RequestBuilder {
+        let asked = self.0.get(url);
+        match request::answering() {
+            Some(number) => asked.header(request::HEADER, number),
+            None => asked,
+        }
+    }
+}
+
+fn way(service_json: &str, call: &str) -> anyhow::Result<ClientBuilder> {
     let Service { calls } =
         serde_json::from_str(service_json).context("service.json names no calls")?;
     let seconds = calls.get(call).copied().flatten();
@@ -109,11 +147,11 @@ mod tests {
     use reqwest::dns::{Addrs, Name, Resolve, Resolving};
     use tokio::{io::AsyncReadExt as _, net::TcpListener};
     use wiremock::{
-        matchers::{method, path},
+        matchers::{header, method, path},
         Mock, MockServer, ResponseTemplate,
     };
 
-    use super::{asked_again, outward, Named};
+    use super::{asked_again, inward, outward, Named};
 
     #[test]
     fn a_host_is_asked_by_its_whole_name() {
@@ -137,10 +175,34 @@ mod tests {
 
     #[test]
     fn a_call_says_how_long_it_may_take() {
-        let says = r#"{ "calls": { "data-api": 3, "login.example.com": null } }"#;
-        assert!(outward(says, "data-api").is_ok());
+        let says =
+            r#"{ "calls": { "data-api": 3, "a.example.com": 3, "login.example.com": null } }"#;
+        assert!(inward(says, "data-api").is_ok());
+        assert!(outward(says, "a.example.com").is_ok());
         assert!(outward(says, "login.example.com").is_err());
-        assert!(outward(says, "member-api").is_err());
+        assert!(inward(says, "member-api").is_err());
+        // One of ours is told the request's number, and no one else is.
+        assert!(outward(says, "data-api").is_err());
+        assert!(inward(says, "a.example.com").is_err());
+    }
+
+    #[tokio::test]
+    async fn a_service_of_ours_is_told_the_number_of_the_request_it_is_asked_for(
+    ) -> anyhow::Result<()> {
+        let there = MockServer::start().await;
+        Mock::given(header("x-request-id", "the-number"))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&there)
+            .await;
+        let client = inward(r#"{ "calls": { "data-api": 3 } }"#, "data-api")?;
+        let url = format!("http://localhost:{}/", there.address().port());
+        let asked = crate::request::as_if_answering("the-number", client.get(&url).send());
+        // The question is made outside the request: it has no number.
+        assert_eq!(asked.await?.status(), 404);
+        let asked =
+            crate::request::as_if_answering("the-number", async { client.get(&url).send().await });
+        assert_eq!(asked.await?.status(), 200);
+        Ok(())
     }
 
     #[tokio::test]
@@ -150,7 +212,7 @@ mod tests {
             .respond_with(ResponseTemplate::new(302).insert_header("location", "/elsewhere"))
             .mount(&there)
             .await;
-        let client = outward(r#"{ "calls": { "data-api": 3 } }"#, "data-api")?.build()?;
+        let client = outward(r#"{ "calls": { "a.example.com": 3 } }"#, "a.example.com")?.build()?;
         let port = there.address().port();
         let moved = client
             .get(format!("http://localhost:{port}/moved"))

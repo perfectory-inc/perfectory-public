@@ -208,7 +208,7 @@ fn not_let_in(answer: &reqwest::Response) -> bool {
 
 /// The member service's routes for this service alone.
 pub struct MemberService {
-    client: reqwest::Client,
+    client: service_shell::Inward,
     origin: reqwest::Url,
     role: RoleToken,
     // shortcut: what it sends when its role is not taken, until the member service has taken it for a day.
@@ -222,7 +222,7 @@ impl MemberService {
     /// `origin` is not a URL, or the client cannot be built.
     pub fn new(origin: &str, role: RoleToken, secret: String) -> anyhow::Result<Self> {
         Ok(Self {
-            client: service_shell::outward(crate::SERVICE, "member-api")?.build()?,
+            client: service_shell::inward(crate::SERVICE, "member-api")?,
             origin: reqwest::Url::parse(origin)
                 .with_context(|| format!("{origin} is not the member service's URL"))?,
             role,

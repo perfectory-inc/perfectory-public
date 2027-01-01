@@ -50,7 +50,7 @@ pub use access::{
 pub use api::{Api, At, Behind};
 pub use duty::Duty;
 pub use once::{commit, commit_so_far, Answers};
-pub use outward::outward;
+pub use outward::{inward, outward, Inward};
 pub use page::{Page, PageQuery};
 pub use problem::{Bytes, Json, Path, Problem, Query, Refused, Violation};
 pub use request::RequestId;
