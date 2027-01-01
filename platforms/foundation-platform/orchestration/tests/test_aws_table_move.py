@@ -26,10 +26,12 @@ LATER = f"{HOME}/metadata/00008-two.metadata.json"
 def metadata(**other):
     """A table of one snapshot, whose last column is a list."""
     return {
-        "format-version": 2, "table-uuid": "u", "location": HOME, "last-updated-ms": 1, "last-column-id": 4,
+        "format-version": 2, "table-uuid": "u", "location": HOME, "last-updated-ms": 1, "last-column-id": 5,
         "current-schema-id": 1, "default-spec-id": 0, "default-sort-order-id": 0, "last-partition-id": 999,
         "schemas": [
-            {"schema-id": 0, "type": "struct", "fields": [{"id": 1, "name": "pnu", "required": True, "type": "string"}]},
+            {"schema-id": 0, "type": "struct", "fields": [
+                {"id": 1, "name": "pnu", "required": True, "type": "string"},
+                {"id": 5, "name": "dropped", "required": False, "type": "string"}]},
             {"schema-id": 1, "type": "struct", "fields": [
                 {"id": 1, "name": "pnu", "required": True, "type": "string"},
                 {"id": 2, "name": "area", "required": False, "type": "decimal(18, 2)"},
@@ -170,7 +172,16 @@ class Compared(unittest.TestCase):
         answer = metadata()
         answer |= {"schemas": answer["schemas"][1:], "properties": answer["properties"] | {"table_type": "ICEBERG"}}
         line, wrong, _ = self.moved(answer=answer)
-        self.assertEqual((wrong, sorted(line["answered"])), ([], ["properties.table_type", "schemas.0", "schemas.0.pnu"]))
+        self.assertEqual((wrong, sorted(line["answered"])),
+                         ([], ["properties.table_type", "schemas.0", "schemas.0.dropped", "schemas.0.pnu"]))
+        answer = metadata()
+        del answer["schemas"][0]["fields"][1]
+        line, wrong, _ = self.moved(answer=answer)
+        self.assertEqual((wrong, line["answered"]["schemas.0"]), ([], [["pnu", "dropped"], ["pnu"]]))
+        # What it says of an earlier schema is still what the file says.
+        answer = metadata()
+        answer["schemas"][0]["fields"].reverse()
+        self.assertEqual(self.moved(answer=answer)[1], ["Glue answers schemas.0 otherwise"])
 
     def test_a_column_glue_answers_otherwise_is_refused_by_its_name(self):
         for change in ({"id": 9}, {"required": True}, {"type": "string"}):
