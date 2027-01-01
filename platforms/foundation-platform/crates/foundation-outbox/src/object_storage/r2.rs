@@ -453,58 +453,8 @@ impl R2ObjectStorage {
         .await
     }
 
-    /// Reads a large object from R2 with bounded byte-range retries.
-    ///
-    /// # Errors
-    ///
-    /// Returns `PublishError` when the provider rejects the read, the object length is invalid,
-    /// or any byte range cannot be read exactly after retrying.
-    pub async fn get_object_bytes_range_retried(&self, key: &str) -> Result<Vec<u8>, PublishError> {
-        let output = self
-            .client
-            .head_object()
-            .bucket(&self.bucket_name)
-            .key(key)
-            .send()
-            .await
-            .map_err(|error| {
-                PublishError::Broadcaster(format!("failed to head R2 object {key}: {error}"))
-            })?;
-        let content_length = output.content_length().ok_or_else(|| {
-            PublishError::Broadcaster(format!("R2 object {key} did not report content length"))
-        })?;
-        if content_length < 0 {
-            return Err(PublishError::Broadcaster(format!(
-                "R2 object {key} reported negative content length {content_length}"
-            )));
-        }
-
-        let capacity = usize::try_from(content_length).map_err(|_| {
-            PublishError::Infrastructure(format!(
-                "R2 object {key} content length does not fit in memory on this platform"
-            ))
-        })?;
-        let mut body = Vec::with_capacity(capacity);
-        for (start, end) in r2_range_windows(content_length, R2_RANGE_READ_CHUNK_BYTES)? {
-            let chunk = self.get_object_range_with_retries(key, start, end).await?;
-            let expected_len = usize::try_from(end - start + 1).map_err(|_| {
-                PublishError::Infrastructure(format!(
-                    "R2 object {key} byte range {start}-{end} is too large"
-                ))
-            })?;
-            if chunk.len() != expected_len {
-                return Err(PublishError::Broadcaster(format!(
-                    "R2 object {key} byte range {start}-{end} returned {} bytes, expected {expected_len}",
-                    chunk.len()
-                )));
-            }
-            body.extend_from_slice(&chunk);
-        }
-        Ok(body)
-    }
-
-    /// Reads bytes `start..=end` of an object with the same bounded retries as a whole-object
-    /// ranged read, as one request when nothing fails.
+    /// Reads bytes `start..=end` of an object with the same bounded retries as a whole-object read, as
+    /// one request when nothing fails.
     ///
     /// For a caller that knows the object's length already (the Bronze ledger records it) and
     /// wants a few exact ranges, such as a ZIP's end records and central directory, without the

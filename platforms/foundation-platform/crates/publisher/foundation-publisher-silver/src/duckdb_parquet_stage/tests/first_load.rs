@@ -57,8 +57,7 @@ pub(super) async fn first_append(
             )
             .await?,
     )?;
-    // The table's own record of the commit: the publisher's snapshot scan reads no `double`
-    // column, and some of these tables hold one.
+    // The table's own record of the commit.
     let loaded = catalog
         .load_table(&TableIdent::from_strs(["silver", short])?)
         .await?;

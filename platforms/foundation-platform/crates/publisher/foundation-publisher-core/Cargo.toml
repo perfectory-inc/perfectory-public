@@ -1,7 +1,7 @@
 [package]
 name = "foundation-publisher-core"
 version = "0.1.0"
-description = "What every outbox-publisher lane shares: control support, R2 key layout, gateway contracts, handoff manifests, lakehouse snapshot scans."
+description = "What every outbox-publisher lane shares: control support, R2 key layout, gateway contracts, handoff manifests, the lakehouse data commit."
 edition.workspace = true
 rust-version.workspace = true
 license-file.workspace = true
@@ -18,9 +18,6 @@ test-fixtures = []
 
 [dependencies]
 anyhow = { workspace = true }
-apache-avro = { workspace = true }
-arrow-array = { workspace = true }
-arrow-schema = { workspace = true }
 async-trait = { workspace = true }
 aws-credential-types = { workspace = true }
 aws-sigv4 = { workspace = true }
