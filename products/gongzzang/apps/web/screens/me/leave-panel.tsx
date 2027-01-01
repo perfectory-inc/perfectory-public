@@ -1,16 +1,15 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { Alert, Button, List, ListRow, Panel, PanelSection, Stack, Text } from "@perfectory/ui";
-import { useMutation } from "@tanstack/react-query";
+import { Alert, Button, List, ListRow, Panel, PanelSection, Stack } from "@perfectory/ui";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { notDone } from "@/lib/api/not-done";
 import { leave } from "@/lib/auth/account";
 import { returnDaysOf } from "@/lib/data/membership";
 import { ROUTES } from "@/lib/routes";
+import { useSend } from "@/lib/send";
 import { useMembership } from "../frame/member";
 import { useWayOut } from "./way-out";
 
@@ -22,11 +21,14 @@ export function LeavePanel(): React.ReactElement {
   const member = useMembership();
   const days = member && returnDaysOf(member);
   const [asking, setAsking] = useState(false);
-  const leaving = useMutation({
-    mutationFn: leave,
-    onSuccess: (signedOutAt) => window.location.assign(signedOutAt),
+  const leaving = useSend({
+    shows: "after",
+    leaves: true,
+    tells: "here",
+    failed: t("failed"),
+    send: leave,
+    done: (signedOutAt) => window.location.assign(signedOutAt),
   });
-  const going = leaving.isPending || leaving.isSuccess;
   return (
     <Panel
       title={t("title")}
@@ -46,20 +48,16 @@ export function LeavePanel(): React.ReactElement {
           ? {
               title: t("ask.title"),
               description: t("ask.what"),
-              onClose: () => going || setAsking(false),
+              onClose: () => leaving.busy || setAsking(false),
               children: (
                 <Stack gap="8">
-                  {leaving.isError && (
-                    <Text as="p" typography="body-small" color="danger" role="alert">
-                      {notDone(leaving.error, t("failed"))}
-                    </Text>
-                  )}
+                  {leaving.line}
                   <Button
                     block
                     size="l"
                     color="danger"
-                    loading={going}
-                    onPress={() => leaving.mutate()}
+                    loading={leaving.busy}
+                    onPress={() => leaving.send()}
                   >
                     {t("title")}
                   </Button>
@@ -68,7 +66,7 @@ export function LeavePanel(): React.ReactElement {
                     size="l"
                     color="neutral"
                     variant="weak"
-                    onPress={() => going || setAsking(false)}
+                    onPress={() => leaving.busy || setAsking(false)}
                   >
                     {t("stay")}
                   </Button>

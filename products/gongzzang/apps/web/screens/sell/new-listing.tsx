@@ -5,7 +5,7 @@ import type { Membership, Organization } from "@perfectory/platform/member";
 import { myActionConsentTermsOptions } from "@perfectory/platform/member/query";
 import { Alert, Button, Checkbox, Skeleton, toast } from "@perfectory/ui";
 import { isWaiting, Read, useRead, useReads } from "@perfectory/ui/read";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -36,6 +36,7 @@ import type { Listing } from "@/lib/listings/platform";
 import { type Answers, createListingBody } from "@/lib/listings/schema";
 import { withMoveIn } from "@/lib/listings/terms";
 import { ROUTES } from "@/lib/routes";
+import { useSend } from "@/lib/send";
 import { useFirmName } from "../deals/terms";
 import { ComingPanel, ReadPanel } from "../frame/read-panel";
 import { useMemberships } from "../me/use-business";
@@ -123,7 +124,7 @@ function useListers() {
  * 적은 답을 `lister` 의 매물로 만들어요. 사무소의 것은 바로 올리고(`share` 면 공동중개도 켜요), 직거래는 회원이 고른
  * 약관(`agreed`)을 남긴 뒤 소유 확인으로 가요.
  */
-function useSend(
+function useCreate(
   writing: Writing,
   lister: Organization,
   { agreed, share }: { readonly agreed: readonly string[]; readonly share: boolean },
@@ -149,8 +150,11 @@ function useSend(
       return ROUTES.me.listing(listing.listing_id);
     }
   };
-  return useMutation({
-    mutationFn: async () => {
+  return useSend({
+    shows: "after",
+    leaves: true,
+    tells: "apart",
+    send: async () => {
       if (!isSaid(answers)) throw new Error("unsaid");
       const { organization_id } = lister;
       const what = JSON.stringify([organization_id, createListingBody(answers)]);
@@ -158,7 +162,7 @@ function useSend(
       writing.remember({ what, key });
       return (await createListing(answers, organization_id, key)).listing;
     },
-    onSuccess: async (listing) => {
+    done: async (listing) => {
       writing.forget();
       await answerTerms(agreed.map((terms_id) => ({ terms_id, given: true }))).catch((error) =>
         toast(notDone(error, t("check.agreeFailed")), { done: false }),
@@ -272,12 +276,12 @@ function Steps({ start, ...lists }: Lists & { readonly start: Draft }) {
     mayShare(lists.memberships, lister.organization_id) &&
     answers.deal_type === "sale" &&
     answers.visibility !== "private";
-  const send = useSend(writing, lister, { agreed, share: shares && co });
+  const send = useCreate(writing, lister, { agreed, share: shares && co });
   const steps = stepsOf(answers);
   const at = steps.indexOf(step);
   const before = fixing ? undefined : steps[at - 1];
   const move = (to: Step, back = false) => {
-    send.reset();
+    send.forget();
     go(to, back);
   };
   const onLister = (id: string) => {
@@ -286,14 +290,14 @@ function Steps({ start, ...lists }: Lists & { readonly start: Draft }) {
   };
   const next = () => {
     if (lacking) return move(lacking, true);
-    if (last) return isSaid(answers) ? send.mutate() : undefined;
+    if (last) return isSaid(answers) ? send.send() : undefined;
     const to = stepAfter(step, answers, fixing);
     move(to, fixing && to !== "check");
   };
   const uploading = uploads.waiting.length > 0;
   const spare = isSpare(step, answers) && !uploading;
   const waits = last
-    ? [send.isPending, send.isSuccess, register.loading, uploading].includes(true)
+    ? [send.busy, register.loading, uploading].includes(true)
     : needsRegister(step) && register.loading;
   return (
     <AskingBoard onMap={step === "address"} reset={String(answers.places.length)}>

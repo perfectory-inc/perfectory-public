@@ -3,7 +3,6 @@
 
 import { PlatformError } from "@perfectory/platform";
 import {
-  Alert,
   Button,
   Form,
   List,
@@ -14,10 +13,8 @@ import {
   Result,
 } from "@perfectory/ui";
 import { useRead } from "@perfectory/ui/read";
-import { useMutation } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { notDone } from "@/lib/api/not-done";
 import { useAside } from "@/lib/aside";
 import { usePostPage } from "@/lib/http/post-page";
 import { listingQuery } from "@/lib/listings/platform";
@@ -31,6 +28,7 @@ import {
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import { API } from "@/lib/routes";
+import { useSend } from "@/lib/send";
 import { useSignedIn } from "@/lib/session/signed-in";
 
 const UUID_LENGTH = 36;
@@ -99,8 +97,15 @@ function Tell({
   const { signedIn, login } = useLogin();
   const which = useWhich(listing);
   const [memo, setMemo] = useState("");
-  const send = useMutation({
-    mutationFn: () => reportListing(listing, { reason: reason.code, memo: memo.trim() || null }),
+  const send = useSend({
+    shows: "after",
+    tells: "here",
+    title: t("failed"),
+    failed: t("failedWhat"),
+    send: async () => {
+      await reportListing(listing, { reason: reason.code, memo: memo.trim() || null });
+      return true;
+    },
   });
   const code = send.error instanceof PlatformError ? send.error.code : undefined;
   const refused = FINAL.find((one) => one === code);
@@ -109,7 +114,7 @@ function Tell({
     if (depth > 0) truncate(depth);
     else open({ kind: "listing", id: listing, view: "summary" });
   };
-  if (send.isSuccess || refused) {
+  if (send.answer || refused) {
     const said = refused ? (`no.${refused}` as const) : "sent";
     return (
       <Panel
@@ -134,19 +139,13 @@ function Tell({
   }
   const other = reason.code === "other";
   return (
-    <Form onSubmit={() => (signedIn ? send.mutate() : login())}>
+    <Form onSubmit={() => (signedIn ? send.send() : login())}>
       <Panel
         title={t("title")}
         {...way}
-        note={
-          send.isError && (
-            <Alert color="red" icon="warning" title={t("failed")}>
-              {notDone(send.error, t("failedWhat"))}
-            </Alert>
-          )
-        }
+        note={send.alert}
         footer={
-          <Button block size="l" type="submit" loading={send.isPending}>
+          <Button block size="l" type="submit" loading={send.busy}>
             {t("title")}
           </Button>
         }

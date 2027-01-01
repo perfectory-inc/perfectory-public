@@ -3,8 +3,7 @@
 import { formatClock } from "@perfectory/korean";
 import type { ComingVisit, Conversation } from "@perfectory/platform/member";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useEffect, useReducer } from "react";
-import { notDone } from "@/lib/api/not-done";
+import { useEffect, useReducer } from "react";
 import { refusalOf } from "@/lib/api/refusal";
 import { wordOf } from "@/lib/i18n/word-of";
 import { lotOf } from "@/lib/listings/said";
@@ -52,10 +51,11 @@ export function useAhead(visit: ComingVisit | null): ComingVisit | undefined {
   return visit && at > Date.now() ? visit : undefined;
 }
 
-/** 약속에 한 일이 거절된 까닭. */
-export function useVisitRefusal(): (error: unknown) => ReactNode {
+/** 약속에 한 일을 못 했다는 말. */
+export function useVisitFailed() {
   const t = useTranslations("talks.visit");
-  return (error) => notDone(error, t("failed"), wordOf(t, `refused.${refusalOf(error).code}`));
+  const why = (error: unknown) => wordOf(t, `refused.${refusalOf(error).code}`);
+  return { failed: t("failed"), why };
 }
 
 /** 목록의 때: 오늘은 「오후 2:14」, 어제는 「어제」, 그 앞은 「12월 23일」. */

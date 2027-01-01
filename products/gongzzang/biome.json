@@ -19,6 +19,7 @@
       "!**/reference",
       "!**/.mcp-local",
       "!crates/foundation-platform-client/openapi/*.json",
+      "!apps/web/fonts",
       "!apps/web/**/*.generated.ts",
       "!apps/web/lib/data-sources.json",
       "!apps/web/lib/deals/deal-filters.json",

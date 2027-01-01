@@ -15,12 +15,12 @@ import {
   toast,
 } from "@perfectory/ui";
 import { useRead } from "@perfectory/ui/read";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { shownIn } from "@perfectory/ui/send";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { notDone } from "@/lib/api/not-done";
 import { answerTerms, type MyTerms, myTermsOptions } from "@/lib/data/membership";
 import { ROUTES } from "@/lib/routes";
+import { useSend } from "@/lib/send";
 import { ReadSections } from "../frame/read-panel";
 import { TermsText } from "../gate/agree";
 import { useWayOut } from "./way-out";
@@ -95,27 +95,26 @@ function Free({
   readonly onRead: (version: ConsentTerms) => void;
 }): React.ReactElement {
   const t = useTranslations("me.terms");
-  const queryClient = useQueryClient();
   const { title } = version;
-  const answer = useMutation({
-    mutationFn: (on: boolean) => answerTerms([{ terms_id: version.terms_id, given: on }]),
-    onSuccess: (_, on) => toast(t(on ? "turnedOn" : "turnedOff", { title })),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: myTermsOptions().queryKey }),
+  const answer = useSend({
+    send: (on: boolean) => answerTerms([{ terms_id: version.terms_id, given: on }]),
+    shows: (given) => [
+      shownIn(myTermsOptions().queryKey, (now) =>
+        now.map((mine) => (mine.version.terms_id === version.terms_id ? { ...mine, given } : mine)),
+      ),
+    ],
+    tells: "toast",
+    failed: t("saveFailed"),
+    done: (_, on) => toast(t(on ? "turnedOn" : "turnedOff", { title })),
   });
   return (
     <Stack gap="8">
       <Switch
         label={title}
         help={version.refusal_consequence}
-        // 답이 남는 동안에는 누른 대로 보여요.
-        on={answer.isPending ? answer.variables : given}
-        onChange={(on) => answer.isPending || answer.mutate(on)}
+        on={given}
+        onChange={(on) => answer.send(on)}
       />
-      {answer.isError && (
-        <Text as="p" typography="body-small" color="danger" role="alert">
-          {notDone(answer.error, t("saveFailed"))}
-        </Text>
-      )}
       <TextButton size="caption" color="neutral" underline onPress={() => onRead(version)}>
         {t("body")}
       </TextButton>

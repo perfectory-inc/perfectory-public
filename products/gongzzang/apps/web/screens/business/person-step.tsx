@@ -3,7 +3,7 @@
 
 import type { Claim, NewClaim } from "@perfectory/platform/member";
 import { Alert, Button, Checkbox, RadioCards, Stack, Text } from "@perfectory/ui";
-import type { UseMutationResult } from "@tanstack/react-query";
+import type { Sending } from "@perfectory/ui/send";
 import { useTranslations } from "next-intl";
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { PaperRefused, refusalOf } from "@/lib/api/refusal";
@@ -17,7 +17,7 @@ import { StepPanel } from "./step-panel";
 
 export type AgentFiles = Readonly<Partial<Record<AgentPaper, File | undefined>>>;
 export const NO_FILES: AgentFiles = {};
-export type ClaimCall = UseMutationResult<Claim, Error, () => Promise<NewClaim>>;
+export type ClaimCall = Sending<() => Promise<NewClaim>, Claim>;
 
 /** 이미 올린 서류의 번호. 다시 낼 때 같은 파일을 또 올리지 않아요. */
 const sent = new WeakMap<File, string>();
@@ -85,7 +85,7 @@ export function PersonStep({
       at={4}
       question={t("title")}
       onSubmit={() =>
-        claim.mutate(() => businessClaim(values, certificate.id, delegated ?? false, files))
+        claim.send(() => businessClaim(values, certificate.id, delegated ?? false, files))
       }
       note={claim.error && !(claim.error instanceof PaperRefused) && <NotSent of={claim.error} />}
       footer={
@@ -93,7 +93,7 @@ export function PersonStep({
           <Button size="l" color="neutral" variant="weak" onPress={onBack}>
             {t("back")}
           </Button>
-          <Button block size="l" type="submit" loading={claim.isPending}>
+          <Button block size="l" type="submit" loading={claim.busy}>
             {t("submit")}
           </Button>
         </>

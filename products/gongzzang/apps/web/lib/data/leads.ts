@@ -2,7 +2,6 @@
 
 import { proposeListing } from "@perfectory/platform/listing";
 import {
-  type ActivityAreas,
   activityAreas,
   type DealConditions,
   type DealLead,
@@ -11,14 +10,11 @@ import {
   readNotification,
   setActivityAreas,
 } from "@perfectory/platform/member";
-import {
-  infiniteQueryOptions,
-  queryOptions,
-  useMutation,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { shownIn } from "@perfectory/ui/send";
+import { infiniteQueryOptions, queryOptions, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import type { ListingView } from "@/lib/listings/platform";
+import { type Telling, useSend } from "@/lib/send";
 import { notificationsRead } from "./notifications";
 
 const leadsKey = (office: string) => ["deal-leads", office] as const;
@@ -62,13 +58,15 @@ export function useSeeLead(office: string, { lead_id, new: fresh }: DealLead): v
 }
 
 /** 우리 매물을 그 의뢰에 제안해요. 그 매물의 공동중개 동의도 함께 켜져요. */
-export function usePropose(office: string) {
+export function usePropose(office: string, telling: Telling) {
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ lead_id, listing_id }: { lead_id: string; listing_id: string }) => {
+  return useSend({
+    send: async ({ lead_id, listing_id }: { lead_id: string; listing_id: string }) => {
       await proposeListing({ path: { listing_id }, body: { lead_id } });
     },
-    onSettled: () => client.invalidateQueries({ queryKey: leadsKey(office) }),
+    shows: "after",
+    reread: () => client.invalidateQueries({ queryKey: leadsKey(office) }),
+    ...telling,
   });
 }
 
@@ -98,23 +96,25 @@ export const activityAreasQuery = (office: string) =>
       (await activityAreas({ signal, path: { organization_id: office } })).data,
   });
 
-export function useSetAreas(office: string) {
+/** 의뢰를 받을 지역을 통째로 다시 적어요. */
+export function useSetAreas(office: string, telling: Telling) {
   const client = useQueryClient();
-  const queryKey = areasKey(office);
-  return useMutation({
-    mutationFn: async ({ areas, version }: ActivityAreas) =>
+  const { queryKey } = activityAreasQuery(office);
+  return useSend({
+    send: async (areas: string[]) =>
       (
         await setActivityAreas({
           path: { organization_id: office },
           body: { areas },
-          headers: { "If-Match": `"${version}"` },
+          // 이어서 누른 것은 앞의 것이 저장된 판 위에 적어요.
+          headers: { "If-Match": `"${client.getQueryData(queryKey)?.version}"` },
         })
       ).data,
-    onSuccess: (now) => {
+    shows: (areas) => [shownIn(queryKey, (now) => ({ ...now, areas }))],
+    done: (now) => {
       client.setQueryData(queryKey, now);
       void client.invalidateQueries({ queryKey: leadsKey(office) });
     },
-    // 함께하는 분이 먼저 바꿨으면 지금 것을 다시 읽어요.
-    onError: () => void client.invalidateQueries({ queryKey }),
+    ...telling,
   });
 }

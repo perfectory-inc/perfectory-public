@@ -1,28 +1,15 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import type { Alias } from "@perfectory/platform/member";
-import {
-  changeAliasMutation,
-  myAliasOptions,
-  myAliasQueryKey,
-} from "@perfectory/platform/member/query";
-import {
-  Button,
-  Form,
-  ListRow,
-  type PanelProps,
-  Stack,
-  Text,
-  TextField,
-  toast,
-} from "@perfectory/ui";
+import { type Alias, changeAlias } from "@perfectory/platform/member";
+import { myAliasOptions, myAliasQueryKey } from "@perfectory/platform/member/query";
+import { Button, Form, ListRow, type PanelProps, Stack, TextField, toast } from "@perfectory/ui";
 import { useRead } from "@perfectory/ui/read";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { useAside } from "@/lib/aside";
-import { useRefusal } from "@/lib/members/use-refusal";
+import { useSend } from "@/lib/send";
 import { useMembership } from "../frame/member";
 
 /** 회원 서비스가 받는 가장 긴 별명. */
@@ -66,18 +53,20 @@ export function useAlias(
 function Change({ now, onDone }: { readonly now: Alias; readonly onDone: () => void }) {
   const t = useTranslations("me.alias");
   const client = useQueryClient();
-  const refusal = useRefusal();
   const [name, setName] = useState(now.name ?? "");
-  const change = useMutation({
-    ...changeAliasMutation(),
-    onSuccess: (alias) => {
+  const change = useSend({
+    shows: "after",
+    tells: "here",
+    failed: t("failed"),
+    send: async () => (await changeAlias({ body: { name: name.trim() } })).data,
+    done: (alias) => {
       client.setQueryData(myAliasQueryKey(), alias);
       toast(t("done"));
       onDone();
     },
   });
   return (
-    <Form onSubmit={() => name.trim() && change.mutate({ body: { name: name.trim() } })}>
+    <Form onSubmit={() => name.trim() && change.send()}>
       <Stack gap="16">
         <TextField
           label={t("label")}
@@ -88,12 +77,8 @@ function Change({ now, onDone }: { readonly now: Alias; readonly onDone: () => v
           required
           size="l"
         />
-        {change.isError && (
-          <Text as="p" typography="body-small" color="danger" role="alert">
-            {refusal(change.error, t("failed"))}
-          </Text>
-        )}
-        <Button block size="l" type="submit" loading={change.isPending}>
+        {change.line}
+        <Button block size="l" type="submit" loading={change.busy}>
           {t("save")}
         </Button>
       </Stack>

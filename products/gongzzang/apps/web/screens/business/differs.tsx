@@ -124,7 +124,7 @@ export function Differs({
       footer={
         <>
           {how === "differs" ? null : retake}
-          <Button block size="l" type="submit" loading={again.isPending}>
+          <Button block size="l" type="submit" loading={again.busy}>
             {t("submit")}
           </Button>
         </>

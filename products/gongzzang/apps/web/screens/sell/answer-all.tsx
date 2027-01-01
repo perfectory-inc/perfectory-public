@@ -1,29 +1,19 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import type { AllAnswered } from "@perfectory/platform/listing";
-import { listingsStillOfferedMutation } from "@perfectory/platform/listing/query";
+import { type AllAnswered, listingsStillOffered } from "@perfectory/platform/listing";
 import type { Membership } from "@perfectory/platform/member";
-import {
-  Alert,
-  Button,
-  Form,
-  List,
-  ListRow,
-  Panel,
-  PanelSection,
-  Text,
-  toast,
-} from "@perfectory/ui";
+import { Button, Form, List, ListRow, Panel, PanelSection, Text, toast } from "@perfectory/ui";
 import { Read } from "@perfectory/ui/read";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { refusalDetail } from "@/lib/api/not-done";
+import { detailOf } from "@/lib/api/refusal";
 import { type MyListing, rereadListings } from "@/lib/listings/mutations";
 import { ROUTES } from "@/lib/routes";
+import { useSend } from "@/lib/send";
 import { ReadPanel } from "../frame/read-panel";
 import { useOffice } from "../me/use-business";
 import { useWayOut } from "../me/way-out";
@@ -83,40 +73,38 @@ function Answering({
   const [pressed, setPressed] = useState(false);
   const every = listings.map(({ listing }) => listing.listing_id);
   const ids = every.filter((id) => !out.has(id));
-  const say = useMutation({
-    ...listingsStillOfferedMutation(),
-    onSuccess: async ({ answered, unfinished }) => {
+  const say = useSend({
+    shows: "after",
+    leaves: true,
+    tells: "here",
+    failed: t("failed"),
+    why: detailOf,
+    send: async () =>
+      (await listingsStillOffered({ path: { organization_id }, body: { listing_ids: ids } })).data,
+    done: async ({ answered, unfinished }) => {
       if (answered > 0) toast(t("done", { count: answered }));
       if (unfinished.length === 0) router.push(ROUTES.me.listings as Route);
       await rereadListings(client);
     },
   });
-  if (say.data && say.data.unfinished.length > 0) {
-    return <Unfinished of={say.data.unfinished} listings={asked} way={way} />;
+  if (say.answer && say.answer.unfinished.length > 0) {
+    return <Unfinished of={say.answer.unfinished} listings={asked} way={way} />;
   }
   const none = every.length === 0;
   return (
     <Form
       onSubmit={() => {
         setPressed(true);
-        if (ids.length > 0) say.mutate({ path: { organization_id }, body: { listing_ids: ids } });
+        if (ids.length > 0) say.send();
       }}
     >
       <Panel
         title={t("title")}
         {...way}
-        note={
-          say.isError && (
-            <div role="alert">
-              <Alert color="red" icon="warning">
-                {refusalDetail(say.error, t("failed"))}
-              </Alert>
-            </div>
-          )
-        }
+        note={say.alert}
         footer={
           !none && (
-            <Button block size="l" type="submit" loading={say.isPending || say.isSuccess}>
+            <Button block size="l" type="submit" loading={say.busy}>
               {t("yes")}
             </Button>
           )

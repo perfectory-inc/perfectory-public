@@ -44,7 +44,6 @@ import {
   keepPreviousData,
   type QueryClient,
   queryOptions,
-  useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
@@ -52,6 +51,7 @@ import { refusalOf } from "@/lib/api/refusal";
 import { whenLoggedOut } from "@/lib/auth/log-out";
 import { env } from "@/lib/public-env";
 import { KEPT_MS } from "@/lib/query";
+import { type Telling, useSend } from "@/lib/send";
 import { uploadPhoto } from "./talk-photos";
 import { TALKS_KEY } from "./talks-key";
 
@@ -240,22 +240,26 @@ const TURNS = {
 export type Turn = keyof typeof TURNS;
 
 /** 대화를 닫고, 다시 열고, 차단하고, 풀어요. */
-export function useTurn(id: string) {
+export function useTurn(id: string, telling: Telling) {
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: async (turn: Turn) => {
+  return useSend({
+    send: async (turn: Turn) => {
       await TURNS[turn](at(id));
     },
+    shows: "after",
     // 중개법인의 연락을 그만 받으면 그곳의 다른 대화도 함께 막혀요.
-    onSettled: () =>
+    reread: () =>
       Promise.all([TALKS_KEY, ["talk"]].map((queryKey) => client.invalidateQueries({ queryKey }))),
+    ...telling,
   });
 }
 
 /** 받은 글을 신고해요. 상대에게는 알리지 않아요. */
-export const useReport = (id: string) =>
-  useMutation({
-    mutationFn: async ({ number, ...body }: NewConversationReport & { number: number }) => {
+export const useReport = (id: string, telling: Telling) =>
+  useSend({
+    send: async ({ number, ...body }: NewConversationReport & { number: number }) => {
       await reportMessage({ path: { conversation_id: id, number }, body });
     },
+    shows: "after",
+    ...telling,
   });

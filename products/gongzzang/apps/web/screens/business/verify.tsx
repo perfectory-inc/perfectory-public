@@ -4,13 +4,14 @@
 import { type Claim, claimOrganization, type NewClaim } from "@perfectory/platform/member";
 import { toast } from "@perfectory/ui";
 import { Read } from "@perfectory/ui/read";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { type BusinessValues, businessChanged, valuesOf } from "@/lib/data/business";
 import { ROUTES } from "@/lib/routes";
+import { useSend } from "@/lib/send";
 import { Slot } from "@/parts/board";
 import { MapBoard } from "../frame/map-board";
 import { ReadPanel } from "../me/read-panel";
@@ -85,15 +86,17 @@ function Steps({
         : ROUTES.me.index) as Route,
     );
   };
-  const claim = useMutation({
-    mutationFn: async (made: () => Promise<NewClaim>) => {
+  const claim = useSend({
+    shows: "after",
+    tells: "apart",
+    send: async (made: () => Promise<NewClaim>) => {
       const body = await made();
       // 국세청이 답하지 않아 받아 둔 인증을 보던 중이면 그것을 고친 것이에요: 번호를 바꿨어도 앞의 것은 거둬요.
       const before = now?.tax_office_silent && body.kind === "business" && now.claim_id;
       return (await claimOrganization({ body: before ? { ...body, instead_of: before } : body }))
         .data;
     },
-    onSuccess: async (made) => {
+    done: async (made) => {
       setFresh(true);
       setWatching(made);
       if (made.state !== "joined") setStep("answer");
@@ -111,7 +114,7 @@ function Steps({
   }, [joined]);
 
   const go = (to: Step) => {
-    claim.reset();
+    claim.forget();
     setStep(to);
   };
   const reading = certificate.reading;
