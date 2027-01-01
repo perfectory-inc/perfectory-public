@@ -1,27 +1,32 @@
-import { useRead } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
-import { parcelBuildingsQuery } from "@/features/parcel";
-import { useAside } from "@/lib/aside";
+import { useAsides } from "@/lib/aside";
 import type { Listing } from "@/lib/listings/platform";
 import { isPart, isUnit, type Space } from "@/lib/listings/schema";
 import { type UnitWords, useUnitWords } from "@/lib/listings/units";
 import { linesOf, unitGroups } from "@/lib/listings/where";
+import { nameOf } from "@/lib/parcels/parcel";
+import { useRegisters } from "@/lib/parcels/use-parcel";
 
 /** A unit, a whole floor of them, or a part of a building that a listing offers, in words. */
 export interface Offered extends UnitWords {
   readonly spaces: readonly Space[];
 }
 
+/** What the parcel a space of a listing is on is asked for by. */
+export const parcelOf = (parcels: Listing["parcels"], { pnu }: Pick<Space, "pnu">): string =>
+  nameOf(parcels.find((lot) => lot.pnu === pnu) ?? { pnu });
+
 /**
  * Says what some of `spaces` offer short of whole buildings: each part of a building, each unit, and as one a floor
  * all of whose units are offered.
  */
-export function useOfferedParts(
-  spaces: readonly Space[],
-): (of: readonly Space[]) => readonly Offered[] {
+export function useOfferedParts({
+  parcels,
+  spaces,
+}: Pick<Listing, "parcels" | "spaces">): (of: readonly Space[]) => readonly Offered[] {
   const words = useUnitWords();
   const named = spaces.find(isUnit);
-  const register = useAside(useRead(named ? parcelBuildingsQuery(named.pnu) : null), "register");
+  const [register] = useAsides(useRegisters(named ? [parcelOf(parcels, named)] : []), "register");
   const lines = register ? linesOf(register, words.floorText) : [];
   return (of) => {
     const units = of.filter(isUnit);
@@ -45,9 +50,10 @@ export function useOfferedParts(
  * What a listing offers short of all of it, as its badges: "호실 · 7층", "2층 전부(12호)", "건물만 · 땅 제외". `named` says
  * which unit it is, for its owner to tell one of theirs from another: "701호 · 7층", "701호 외 2곳".
  */
-export function useOfferedBadges({ scope, spaces }: Listing, named = false): string[] {
+export function useOfferedBadges(listing: Listing, named = false): string[] {
+  const { scope, spaces } = listing;
   const t = useTranslations("listings.offered");
-  const offered = useOfferedParts(spaces)(spaces);
+  const offered = useOfferedParts(listing)(spaces);
   if (scope === "building_only") return [t("buildingOnly")];
   const [part, ...others] = offered;
   if (!part) return scope === "part" ? [t("part")] : [];

@@ -21,10 +21,9 @@ const hit = (over: Partial<NameHit>): NameHit => ({
 });
 
 describe("search result targets", () => {
-  it("opens a lot's parcel by its place, and tells the number it has", () => {
+  it("opens a lot's parcel by its place, that of the land now on its spot for one that ended", () => {
     const panel = { kind: "parcel", id: PLACE, view: "summary" };
-    expect(lotTarget(lot())).toEqual({ panel, pnu: PNU });
-    // The number of one that ended is not the number of the land now on its spot.
+    expect(lotTarget(lot())).toEqual({ panel });
     expect(lotTarget(lot({ now_at: COMPLEX_ID }))).toEqual({ panel });
     expect(lotTarget(lot({ pnu: "123", place_id: "p1" }))).toBeNull();
   });

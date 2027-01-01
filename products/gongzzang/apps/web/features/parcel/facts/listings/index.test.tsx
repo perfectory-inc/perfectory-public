@@ -1,28 +1,24 @@
 import { screen, within } from "@testing-library/react";
 import { expect, it } from "vitest";
-import { opened, PNU, parcel, renderParcel } from "@/tests/parcel-panel";
+import { opened, renderParcel } from "@/tests/parcel-panel";
+import { PLACE, PNU, parcel, unitsOf } from "@/tests/parcels";
 
 const unitId = (ho: number) => `00000000-0000-8000-8000-000000000${ho}`;
 const unit = (ho: number, floor_number: number) => ({
   id: unitId(ho),
-  parcel_id: "00000000-0000-8000-8000-000000000009",
-  building_id: null,
-  building_name: "가상센터",
-  dong_name: "",
   ho_name: String(ho),
-  ho_number: ho,
-  floor_kind: "above_ground",
+  floor_kind: "above_ground" as const,
   floor_number,
+  floor_index: floor_number,
   exclusive_area_m2: 84,
   usage_name: "공장",
-  structure_name: "",
 });
 const listing = (n: number, spaces: object[]) => ({
   listing_id: `00000000-0000-7000-8000-00000000000${n}`,
   category: "factory",
   deal_type: "sale",
   sale_price_krw: 480_000_000,
-  parcels: [{ pnu: PNU }],
+  parcels: [{ pnu: PNU, place_id: PLACE }],
   spaces: spaces.map((space) => ({ pnu: PNU, ...space })),
 });
 const units = (...hos: number[]) => hos.map((ho) => ({ unit_id: unitId(ho) }));
@@ -51,14 +47,11 @@ it("lists a building's listings by unit, in its order, and opens the one pressed
       ],
       next_page_token: null,
     },
-    buildings: {
-      buildings: [],
-      unlinked_units: [
-        ...[203, 204, 205].map((ho) => unit(ho, 2)),
-        ...[301, 302].map((ho) => unit(ho, 3)),
-        unit(711, 7),
-      ],
-    },
+    units: unitsOf([
+      ...[203, 204, 205].map((ho) => unit(ho, 2)),
+      ...[301, 302].map((ho) => unit(ho, 3)),
+      unit(711, 7),
+    ]),
   });
   const heading = await screen.findByText("이 땅의 매물 4개");
   await screen.findByText(/711호/);

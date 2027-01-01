@@ -15,11 +15,9 @@ import {
   TextButton,
   toast,
 } from "@perfectory/ui";
-import { useRead } from "@perfectory/ui/read";
+import { Read } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
-import { courtAuction } from "@/features/parcel/facts/court-auction";
 import { useCourtDetails } from "@/features/parcel/facts/court-auction/details";
-import { publicAuction } from "@/features/parcel/facts/public-auction";
 import { useOnbidDetails } from "@/features/parcel/facts/public-auction/details";
 import type { SaleDetails } from "@/features/parcel/sale-parts";
 import { useReceivedWords, useWaitWords } from "@/features/parcel/sale-words";
@@ -31,59 +29,40 @@ import {
   onbidSales,
   type Sale,
 } from "@/features/parcel/sales";
-import { useAddresses } from "@/lib/api/use-addresses";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
-import { foundAt, type OfParcel } from "@/lib/parcels/place";
+import { addressOf } from "@/lib/parcels/address";
+import type { Parcel } from "@/lib/parcels/parcel";
+import type { OfParcel } from "@/lib/parcels/use-parcel";
 import { Photos } from "@/parts/photos";
 import { ReadPanel } from "../frame/read-panel";
 import { ShareButton } from "./share";
 
-const PNU_LENGTH = 19;
-
 /** 경매나 공매로 나온 것 하나. */
-export default function SalePanel(of: OfParcel): React.ReactElement {
-  return of.id.slice(PNU_LENGTH).startsWith("-court-") ? <Court {...of} /> : <Onbid {...of} />;
-}
-
-function Court({ id, place }: OfParcel) {
+export default function SalePanel({ parcel, of = "" }: OfParcel): React.ReactElement {
   const t = useTranslations("find.sale");
-  const pnu = id.slice(0, PNU_LENGTH);
-  const read = useRead(courtAuction.query(pnu)).map((all) => {
-    const sale = courtSales(pnu, all).find((one) => one.id === id);
-    return sale ? { sale, receivedOn: all?.receivedOn } : null;
-  });
+  const way = of.startsWith("court-") ? "court" : "onbid";
+  const sales = way === "court" ? courtSales(parcel) : onbidSales(parcel);
+  const sale = sales.find((one: Sale) => one.of === of);
   return (
-    <ReadPanel title={t("way.court")} way={usePanelWay()} read={foundAt(read, place)}>
-      {(found) => <CourtSheet {...found} pnu={place?.current_code ?? pnu} />}
+    <ReadPanel title={t(`way.${way}`)} way={usePanelWay()} read={Read.of(sale ?? null)}>
+      {(found) =>
+        found.way === "court" ? (
+          <CourtSheet sale={found} parcel={parcel} />
+        ) : (
+          <OnbidSheet sale={found} parcel={parcel} />
+        )
+      }
     </ReadPanel>
   );
 }
 
-type SheetProps<Of extends Sale> = {
-  readonly sale: Of;
-  readonly pnu: string;
-  readonly receivedOn: string | undefined;
-};
+type SheetProps<Of extends Sale> = { readonly sale: Of; readonly parcel: Parcel };
 
 function CourtSheet({ sale, ...rest }: SheetProps<CourtSale>) {
   // 법원 누리집은 주소로 물건을 열 수 없어요. 법원과 사건번호로 찾아요.
-  const number = [sale.rounds[0].court_name, sale.number].filter(Boolean).join(" ");
+  const number = [sale.about.court_name, sale.number].filter(Boolean).join(" ");
   return <Sheet sale={sale} number={number} details={useCourtDetails(sale)} {...rest} />;
-}
-
-function Onbid({ id, place }: OfParcel) {
-  const t = useTranslations("find.sale");
-  const pnu = id.slice(0, PNU_LENGTH);
-  const read = useRead(publicAuction.query(pnu)).map((all) => {
-    const sale = onbidSales(pnu, all).find((one) => one.id === id);
-    return sale ? { sale, receivedOn: all?.receivedOn } : null;
-  });
-  return (
-    <ReadPanel title={t("way.onbid")} way={usePanelWay()} read={foundAt(read, place)}>
-      {(found) => <OnbidSheet {...found} pnu={place?.current_code ?? pnu} />}
-    </ReadPanel>
-  );
 }
 
 function OnbidSheet({ sale, ...rest }: SheetProps<OnbidSale>) {
@@ -99,17 +78,15 @@ function Sheet({
   sale,
   number,
   details,
-  pnu,
-  receivedOn,
+  parcel,
 }: SheetProps<Sale> & {
   /** 원래 누리집에서 찾을 때 쓰는 번호. */
   readonly number: string;
   readonly details: SaleDetails;
 }) {
   const t = useTranslations("find.sale");
-  const [address] = useAddresses([pnu]);
   const waits = useWaitWords();
-  const received = useReceivedWords();
+  const received = useReceivedWords(parcel);
   const { way } = sale;
   const copy = () =>
     navigator.clipboard
@@ -140,7 +117,7 @@ function Sheet({
         <Stack gap="16">
           <Stack gap="4">
             <Text typography="body-small" color="secondary">
-              {details.address ?? address}
+              {details.address ?? addressOf(parcel)}
             </Text>
             <Text as="h2" typography="title">
               {sale.minimum === null
@@ -206,7 +183,7 @@ function Sheet({
       )}
       <PanelSection>
         <Text as="p" typography="caption" color="tertiary">
-          {received(way, receivedOn)}
+          {received(way)}
         </Text>
       </PanelSection>
     </Panel>

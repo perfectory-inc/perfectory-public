@@ -99,7 +99,7 @@ describe("a listing's own page", () => {
     vi.useRealTimers();
   });
 
-  it("is read for the panel on top, wherever it is open, and for no other kind", () => {
+  it("is read for the panel on top, wherever it is open, as a parcel's is, and for no other kind", () => {
     const listing = `listing:${ID}.summary`;
     const parcel = "parcel:9999900000100120003.summary";
     const of = (here: string) => firstRead(here)?.of;
@@ -108,7 +108,8 @@ describe("a listing's own page", () => {
       id: ID,
       view: "summary",
     });
-    expect(of(`/listings?p=${listing}>${parcel}`)).toBeUndefined();
+    expect(of(`/listings?p=${listing}>${parcel}`)).toMatchObject({ kind: "parcel" });
+    expect(of(`/listings?p=${listing}>report:${ID}.summary`)).toBeUndefined();
   });
 
   it("is the capital area's list where no panel is open and the address says no place", async () => {

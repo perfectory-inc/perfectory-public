@@ -3,6 +3,7 @@ import { cache } from "react";
 import { readFind } from "@/lib/listings/address";
 import { CAPITAL, listingCountQuery, listingsQuery, saysNoPlace } from "@/lib/listings/asks";
 import { fetchListing, listingPanelKey } from "@/lib/listings/platform";
+import { parcelQuery } from "@/lib/parcels/parcel";
 import { listingClient } from "@/lib/platform/server";
 import { ROUTES } from "@/lib/routes";
 import { stackAt } from "./codec";
@@ -31,6 +32,7 @@ function reads(of: FirstReadOf, asked: URLSearchParams) {
     };
   }
   const { kind, id, view } = of;
+  if (kind === "parcel") return (client: QueryClient) => client.prefetchQuery(parcelQuery(id));
   if (kind !== "listing" || view !== "summary") return undefined;
   return (client: QueryClient) =>
     client.prefetchQuery({ queryKey: listingPanelKey(id), queryFn: () => listingOf(id) });

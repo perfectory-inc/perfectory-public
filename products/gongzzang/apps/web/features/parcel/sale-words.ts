@@ -1,4 +1,6 @@
+import { useExtra, useRead } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
+import { asOf, editionQuery, type Parcel } from "@/lib/parcels/parcel";
 import type { Sale, Wait } from "./sales";
 
 /** What an auction or a public sale waits for, in words. */
@@ -10,12 +12,22 @@ export function useWaitWords(): (wait: Wait | null) => string {
   };
 }
 
-/** The day the list was received, and to check at its source before bidding. */
-export function useReceivedWords(): (way: Sale["way"], receivedOn: string | undefined) => string {
+const LISTS = { court: "court_auction", onbid: "public_auction" } as const;
+
+/** The day the list was received, and to check at its source before bidding; nothing while that day is not read: the panel names what it failed to read. */
+export function useReceivedWords(parcel: Parcel): (way: Sale["way"]) => string {
   const t = useTranslations("find.sale.received");
-  return (way, receivedOn) => {
-    if (!receivedOn) return t("unknown");
-    const [, month, day] = receivedOn.split("-").map(Number);
-    return t(way, { month: month ?? 0, day: day ?? 0 });
-  };
+  const read = useRead(editionQuery);
+  useExtra(read, useTranslations("frame.lost")("edition"));
+  return (way) =>
+    read.match({
+      waiting: () => "",
+      lost: () => "",
+      read: (edition) => {
+        const day = asOf(edition, parcel, LISTS[way]);
+        if (!day) return t("unknown");
+        const [, month = 0, date = 0] = day.split("-").map(Number);
+        return t(way, { month, day: date });
+      },
+    });
 }

@@ -5,9 +5,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { bringToSight } from "@/lib/map/bring-to-sight";
 import { useOpenedParcel, useOpenedRegion, usePressInSight } from "@/lib/map/use-opened-parcel";
 import type { PanelStackEntry } from "@/lib/panel/types";
-import { parcelPlaceQuery } from "@/lib/parcels/place";
+import { parcelQuery } from "@/lib/parcels/parcel";
 import { complexPointKey } from "@/lib/search/data-api";
 import { useMapStore } from "@/stores/map";
+import { parcel, placeOf } from "@/tests/parcels";
 
 const NOW = "9999900501107370000";
 const BEFORE = "9999900502107370000";
@@ -55,7 +56,7 @@ afterEach(() => {
 });
 
 /**
- * Opens `pnu` on a map at `zoom`, its place answering `answer`; `press` is a press on the map before it, and `built` says
+ * Opens `pnu` on a map at `zoom`, asked for with `answer`; `press` is a press on the map before it, and `built` says
  * whether the map is there already.
  */
 function open(
@@ -82,8 +83,8 @@ function open(
   };
   const { result, rerender } = renderHook(
     ({ opened }: { opened: string | undefined }) => {
-      // Its panel asks for the place too, and does not wait for the map.
-      useQuery({ ...parcelPlaceQuery(opened ?? ""), enabled: opened !== undefined });
+      // Its panel asks for the parcel too, and does not wait for the map.
+      useQuery({ ...parcelQuery(opened ?? ""), enabled: opened !== undefined });
       return useOpenedParcel(opened ? [opened] : [], there ? mapbox : null, bring);
     },
     { wrapper, initialProps: { opened: undefined as string | undefined } },
@@ -96,42 +97,39 @@ function open(
   rerender({ opened: pnu });
   return { told, marked, client, rerender, build };
 }
-const place = (at: object) => () =>
-  Response.json({
-    place_id: "p_1",
-    current_code: NOW,
-    history: [{ code: BEFORE }, { code: NOW }],
-    ...at,
-  });
+const land = (of: Parameters<typeof parcel>[1]) => () =>
+  Response.json(parcel({}, { pnu: NOW, numbers: [{ pnu: BEFORE }, { pnu: NOW }], ...of }));
 const at = { lat: 400, lon: 300 };
-const TODAY = { place_id: "p_2", current_code: null };
+/** The one on the spot of one that ended. */
+const TODAY = "9999900501107370002";
+const ENDED = { place_id: placeOf(NOW), pnu: BEFORE };
 
 it("comes to a parcel opened by the number it had before, in the part no panel covers, and marks it", async () => {
-  const { told, marked } = open(BEFORE, place(at));
+  const { told, marked } = open(BEFORE, land(at));
   // Marked at once by the number it was opened with, the map's own when that is known.
   expect(marked.at(-1)).toEqual([BEFORE]);
   await waitFor(() => expect(told).toEqual([["morph", [300 - 200 / 2 ** 10, 400], 18]]));
   expect(marked.at(-1)).toContain(NOW);
 });
 
-it("comes to one opened by a link, whose place is read before the map is there", async () => {
-  const { told, client, build } = open(NOW, place(at), { built: false });
-  await waitFor(() => expect(client.getQueryData(parcelPlaceQuery(NOW).queryKey)).toBeTruthy());
+it("comes to one opened by a link, which is read before the map is there", async () => {
+  const { told, client, build } = open(NOW, land(at), { built: false });
+  await waitFor(() => expect(client.getQueryData(parcelQuery(NOW).queryKey)).toBeTruthy());
   expect(told).toEqual([]);
   build();
   await waitFor(() => expect(told).toHaveLength(1));
 });
 
 it("keeps the zoom of a map that is close already, and stays where the parcel is seen", async () => {
-  const hidden = open(NOW, place(at), { zoom: 19 });
+  const hidden = open(NOW, land(at), { zoom: 19 });
   await waitFor(() => expect(hidden.told).toEqual([["pan", [100, 400]]]));
-  const seen = open(NOW, place({ lat: 400, lon: 700 }), { zoom: 19 });
+  const seen = open(NOW, land({ lat: 400, lon: 700 }), { zoom: 19 });
   await waitFor(() => expect(seen.marked.at(-1)).toContain(BEFORE));
   expect(seen.told).toEqual([]);
 });
 
 it("only marks one pressed on the map, and comes to it when it is opened again from elsewhere", async () => {
-  const { told, marked, rerender } = open(NOW, place(at), { press: true });
+  const { told, marked, rerender } = open(NOW, land(at), { press: true });
   await waitFor(() => expect(marked.at(-1)).toContain(BEFORE));
   expect(told).toEqual([]);
   rerender({ opened: undefined });
@@ -142,10 +140,11 @@ it("only marks one pressed on the map, and comes to it when it is opened again f
 
 it.each([
   ["by the number it has today", NOW, {}],
-  ["as the land on its spot today, for one that ended", "p_2", { now_at: "p_2" }],
+  ["as the land on its spot today, for one that ended", placeOf(TODAY), { instead_of: ENDED }],
 ])("stays where the visitor pressed when what was pressed opens %s", async (_, name, over) => {
   // The map draws the number it had before.
-  const answer = (url: string) => place({ ...at, ...(url.endsWith("p_2") ? TODAY : over) })();
+  const today = "instead_of" in over && { pnu: TODAY, numbers: [{ pnu: TODAY }] };
+  const answer = land({ ...at, ...today, ...over });
   const { told, rerender, client } = open(BEFORE, answer, { press: true });
   await waitFor(() => expect(client.isFetching()).toBe(0));
   rerender({ opened: name });
@@ -158,9 +157,9 @@ it.each([
 });
 
 it.each([
-  ["has no point", place({ lat: null, lon: null })],
+  ["has no point", land({ lat: null, lon: null })],
   ["cannot be read", () => new Response(null, { status: 503 })],
-])("leaves the map as it is when the place %s", async (_, answer) => {
+])("leaves the map as it is when the parcel %s", async (_, answer) => {
   const { told, marked, client } = open(NOW, answer);
   await waitFor(() => expect(client.isFetching()).toBe(0));
   expect(told).toEqual([]);

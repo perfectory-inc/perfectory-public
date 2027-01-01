@@ -15,26 +15,17 @@ const servedAt = (given: string | undefined, gateway: keyof typeof platformHosts
 export const env = {
   // The runtime manifest the map reads; absent, the tile gateway's (lib/map/vector-tile-manifest.ts).
   NEXT_PUBLIC_TILES_MANIFEST_URL: process.env.NEXT_PUBLIC_TILES_MANIFEST_URL?.trim() || undefined,
-  // The R2 edge that serves pre-baked parcel-by-PNU JSON, which the browser reads with no server hop.
+  // The R2 edge that serves the photos and papers of a parcel's sales and listings.
   NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: servedAt(
     process.env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL,
     "parcel_by_pnu_gateway",
-  ),
-  NEXT_PUBLIC_BUILDING_EDGE_BASE_URL: servedAt(
-    process.env.NEXT_PUBLIC_BUILDING_EDGE_BASE_URL,
-    "building_by_pnu_gateway",
   ),
   // The industrial-complex index and profiles.
   NEXT_PUBLIC_PROFILE_EDGE_BASE_URL: servedAt(
     process.env.NEXT_PUBLIC_PROFILE_EDGE_BASE_URL,
     "profile_gateway",
   ),
-  // The unit price lane's gateway.
-  NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL: servedAt(
-    process.env.NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL,
-    "by_pnu_lanes.unit-price",
-  ),
-  // The API platform's edge Worker: the listings.
+  // The API platform's edge Worker: the listings, and what is known of the parcels.
   NEXT_PUBLIC_PLATFORM_API_BASE_URL: servedAt(
     process.env.NEXT_PUBLIC_PLATFORM_API_BASE_URL,
     "api_edge",

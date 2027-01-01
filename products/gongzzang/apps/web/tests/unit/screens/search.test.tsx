@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 // The box loads it once a lot is likely. Here it is loaded first, so that no test waits for code.
-import "@/lib/api/parcels";
+import "@/lib/parcels/parcel";
 import { Search } from "@/screens/frame/search";
 import { useMapStore } from "@/stores/map";
 import { show, words } from "../../show";
@@ -86,10 +86,13 @@ it("적은 주소의 땅이 맨 위에 있고, 문서는 미리 받아 두고, �
     "가상시 가상동",
     "가상시 나상동 1-2",
   ]);
-  const documents = () =>
-    asked.mock.calls.flat().filter((address) => /by-pnu|parcel/.test(address));
-  await waitFor(() => expect(documents()).toHaveLength(1));
-  expect(documents()[0]).toContain("9999900001100010002");
+  const lands = () =>
+    asked.mock.calls
+      .map(([address]) => String(address))
+      .filter((at) => at.includes("/v1/parcels/"));
+  await waitFor(() => expect(lands()).toHaveLength(1));
+  // By the name its panel will ask by.
+  expect(lands()[0]).toMatch(/\/00000000-0000-5000-8000-000000000001$/);
   expect(open).not.toHaveBeenCalled();
   fireEvent.keyDown(box, { key: "Enter" });
   expect(open).toHaveBeenCalledWith({

@@ -239,7 +239,7 @@ const SCREENS: readonly Shown[] = [
 const OPENED: Record<keyof typeof PANELS, readonly string[]> = {
   "parcel.summary": [PNU],
   "parcel.trades": [PNU],
-  "building.summary": [`${PNU}-${BUILDING.id}`],
+  "building.summary": [`${PNU}-${BUILDING.register_pk}`],
   "sale.summary": [`${PNU}-court-${COURT}-1`, `${PNU}-onbid-${ONBID}`],
   "complex.summary": [COMPLEX],
   "town.summary": [PNU.slice(0, 8)],
@@ -322,11 +322,6 @@ const QUIET: readonly { readonly on: RegExp; readonly lost: RegExp; readonly why
     on: /^\/listings\/new/,
     lost: /\/posting-restriction$/,
     why: "매물을 못 올리는 사무소면 올릴 때 서버가 까닭과 함께 거절해요",
-  },
-  {
-    on: /^\/listings(\/0|\?p=(listing|parcel):)/,
-    lost: /^\/v1\/places\/p_\d+$/,
-    why: "같은 땅을 번호로 물은 답이 대신해요",
   },
   {
     on: /^\/me\/bookmarks/,

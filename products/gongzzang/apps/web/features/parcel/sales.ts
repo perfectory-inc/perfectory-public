@@ -1,18 +1,22 @@
 import { koreaToday } from "@perfectory/korean";
 import { groupBy } from "es-toolkit";
-import {
-  type CourtAuction,
-  type CourtAuctionRound,
-  itemOf,
-} from "./facts/court-auction/court-auction";
-import type { PublicAuctionRound, PublicAuctions } from "./facts/public-auction/public-auction";
+import { type Parcel, type SectionOf, saidOf } from "@/lib/parcels/parcel";
+
+type CourtAuction = SectionOf<"court_auction">;
+export type CourtCase = CourtAuction["cases"][number];
+export type CourtItem = CourtCase["items"][number];
+export type CourtRound = CourtItem["rounds"][number];
+export type CourtResult = CourtAuction["sale_results"][number];
+export type OnbidAnnouncement = SectionOf<"public_auction">["announcements"][number];
+export type OnbidItem = OnbidAnnouncement["items"][number];
+export type OnbidRound = OnbidItem["rounds"][number];
 
 /** How long until the next thing happens: the court's sale day, or the day bidding begins or ends. */
 export type Wait = { until: "sale" | "begins" | "ends"; days: number };
 
 interface Sold {
-  /** The panel's address: the parcel, whose sale it is, and its number there. */
-  id: string;
+  /** What follows the parcel's name in the panel's address: whose sale it is, and its number there. */
+  of: string;
   /** The number the site finds it by. */
   number: string | null;
   minimum: number | null;
@@ -26,13 +30,19 @@ interface Sold {
 }
 export type CourtSale = Sold & {
   way: "court";
-  rounds: [CourtAuctionRound, ...CourtAuctionRound[]];
+  /** The case it is sold in. */
+  about: CourtCase;
+  item: CourtItem;
+  /** Its 목록 on this parcel. */
+  rounds: [CourtRound, ...CourtRound[]];
 };
-/** `rounds` in the order their bidding ends; `at` is the one bid on now, or next. */
+/** `rounds` in the order their bidding ends; `at` is the one bid on now, or next, and `item` and `announcement` are its. */
 export type OnbidSale = Sold & {
   way: "onbid";
-  rounds: PublicAuctionRound[];
-  at: PublicAuctionRound;
+  rounds: OnbidRound[];
+  at: OnbidRound;
+  item: OnbidItem;
+  announcement: OnbidAnnouncement;
 };
 export type Sale = CourtSale | OnbidSale;
 
@@ -40,28 +50,33 @@ const DAY_MS = 86_400_000;
 const daysTo = (day: string, now: Date) =>
   Math.round((Date.parse(day) - Date.parse(koreaToday(now))) / DAY_MS);
 
+/**
+ * What its result has come of is over, though the source still lists it. What passed without one stays: nobody knows how
+ * it went.
+ */
+const unsettled = ({ settled }: { settled: boolean }) => !settled;
+
 /** Each item the court sells on the parcel, the nearest sale day first; its several 목록 here are one. */
-export function courtSales(
-  pnu: string,
-  auction: CourtAuction | null,
-  now = new Date(),
-): CourtSale[] {
-  const items = Object.values(groupBy(auction?.rounds ?? [], itemOf));
-  return items
-    .flatMap((rounds): CourtSale[] => {
-      const [first, ...others] = rounds;
+export function courtSales(parcel: Parcel, now = new Date()): CourtSale[] {
+  const cases = saidOf(parcel, "court_auction")?.cases ?? [];
+  return cases
+    .flatMap((about) => about.items.map((item) => ({ about, item })))
+    .flatMap(({ about, item }): CourtSale[] => {
+      const [first, ...others] = item.rounds.filter(unsettled);
       if (!first) return [];
       const days = daysTo(first.sale_date, now);
       return [
         {
           way: "court",
-          id: `${pnu}-court-${itemOf(first)}`,
-          number: first.user_case_no ?? first.case_no,
-          minimum: first.minimum_bid_price_krw ?? null,
-          appraisal: first.appraisal_amount_krw ?? null,
-          failed: first.failed_bid_count ?? null,
+          of: `court-${about.case_no}-${item.property_seq}`,
+          number: about.user_case_no ?? about.case_no,
+          minimum: first.minimum_bid_price_krw,
+          appraisal: first.appraisal_amount_krw,
+          failed: first.failed_bid_count,
           day: first.sale_date,
           wait: days < 0 ? null : { until: "sale", days },
+          about,
+          item,
           rounds: [first, ...others],
         },
       ];
@@ -69,40 +84,42 @@ export function courtSales(
     .sort(nearestFirst);
 }
 
-/** Each item Onbid sells on the parcel, one for all of its rounds. */
-export function onbidSales(
-  pnu: string,
-  auctions: PublicAuctions | undefined,
-  now = new Date(),
-): OnbidSale[] {
-  const items = Object.entries(groupBy(auctions?.rounds ?? [], ({ cltr_mng_no }) => cltr_mng_no));
-  return items
+/** Each item Onbid sells on the parcel, one for all of its rounds: a later announcement may sell it again. */
+export function onbidSales(parcel: Parcel, now = new Date()): OnbidSale[] {
+  const announced = saidOf(parcel, "public_auction")?.announcements ?? [];
+  const every = announced.flatMap((announcement) =>
+    announcement.items.flatMap((item) =>
+      item.rounds.filter(unsettled).map((at) => ({ at, item, announcement })),
+    ),
+  );
+  return Object.entries(groupBy(every, ({ item }) => item.cltr_mng_no))
     .flatMap(([number, all]): OnbidSale[] => {
-      const rounds = all.toSorted((a, b) => Date.parse(a.bid_ends_at) - Date.parse(b.bid_ends_at));
-      const at =
-        rounds.find((round) => Date.parse(round.bid_ends_at) > now.getTime()) ?? rounds.at(-1);
-      if (!at) return [];
-      const waits = waitOf(at, now);
+      const inOrder = all.toSorted((a, b) => endOf(a.at) - endOf(b.at));
+      const one = inOrder.find(({ at }) => endOf(at) > now.getTime()) ?? inOrder.at(-1);
+      if (!one) return [];
+      const { at } = one;
       return [
         {
           way: "onbid",
-          id: `${pnu}-onbid-${number}`,
+          of: `onbid-${number}`,
           number,
-          minimum: at.lowest_bid_price_krw ?? null,
-          appraisal: at.appraisal_amount_krw ?? null,
-          failed: at.usbd_nft ?? null,
-          ...waits,
-          rounds,
-          at,
+          minimum: at.lowest_bid_price_krw,
+          appraisal: at.appraisal_amount_krw,
+          failed: at.usbd_nft,
+          ...waitOf(at, now),
+          rounds: inOrder.map((each) => each.at),
+          ...one,
         },
       ];
     })
     .sort(nearestFirst);
 }
 
+const endOf = ({ bid_ends_at }: OnbidRound) => Date.parse(bid_ends_at);
+
 /** What a round of Onbid's bidding is waiting for. */
 export function waitOf(
-  { bid_begins_at, bid_ends_at }: PublicAuctionRound,
+  { bid_begins_at, bid_ends_at }: OnbidRound,
   now = new Date(),
 ): { day: string; wait: Wait | null } {
   const ends = koreaToday(new Date(bid_ends_at));

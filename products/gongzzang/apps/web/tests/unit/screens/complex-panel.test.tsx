@@ -414,6 +414,9 @@ describe("what factories near a complex sold for", () => {
           land_use: null,
           building_type: "일반",
           share_dealing_type: "지분",
+          sold: "share",
+          price_basis: "land",
+          price_10k_krw_per_m2: 250,
         },
         {
           legal_dong_code: "9999900501",
@@ -422,6 +425,9 @@ describe("what factories near a complex sold for", () => {
           land_area_m2: 1040,
           building_area_m2: 2080,
           building_type: "일반",
+          sold: "whole",
+          price_basis: "land",
+          price_10k_krw_per_m2: 250,
         },
       ],
     });
@@ -470,6 +476,9 @@ describe("what factories near a complex sold for", () => {
     land_area_m2: 1000,
     building_type: "일반",
     share_dealing_type: null,
+    sold: "whole",
+    price_basis: "land",
+    price_10k_krw_per_m2: 100,
   });
   const inside = {
     deal_count: 36,
@@ -545,7 +554,14 @@ describe("what factories near a complex sold for", () => {
       whole_price_by_building: { deal_count: 0 },
       unit_price: { deal_count: 40, median_10k_krw_per_m2: 300 },
     }));
-    const unit = { ...deal("2099-03-02"), land_area_m2: null, building_type: "집합" };
+    const unit = {
+      ...deal("2099-03-02"),
+      land_area_m2: null,
+      building_type: "집합",
+      sold: "unit",
+      price_basis: "building",
+      price_10k_krw_per_m2: null,
+    };
     answer({ ...both, inside: { ...inside, years, deals: [unit] } });
     show(complexInfo());
     expect(

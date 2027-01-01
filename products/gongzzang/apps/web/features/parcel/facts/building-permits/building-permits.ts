@@ -1,46 +1,42 @@
-import * as z from "zod/mini";
-import { PnuSchema } from "@/lib/api/building-edge";
-import { parcelLaneDocument } from "@/lib/api/edge-document";
-import { ParcelBuildingPermitsByPnuSchema as Generated } from "./building-permits.generated";
+import type { SectionOf } from "@/lib/parcels/parcel";
 import type text from "./ko.json";
 
-// A parcel's 건축인허가 기본개요 (one per permit) is its own by-PNU document on the parcel edge
-// (`parcel-building-permits` lane): each permit in the provider's words (건축구분명,
-// 주용도명, 대지·건축·연면적, 건축허가·착공예정·착공연기·실제착공·사용승인일), and one list per other
-// file of the permit family and for the 주택인허가 기본개요. The document's shape is the schema registry's.
-export const DocumentSchema = z.extend(Generated, { pnu: PnuSchema });
+export type BuildingPermits = SectionOf<"building_permits">;
+type Files = ReturnType<typeof filesOf>;
 
-export type BuildingPermits = z.infer<typeof DocumentSchema>["building_permits"] & {
-  total: number;
-};
+const all = <Row>(records: readonly Row[], total: number) => ({ records, total });
 
-/** A parcel the lane has no document for (not published yet, or no permit): null, not a failure. */
-export async function fetchBuildingPermits(
-  pnu: string,
-  signal?: AbortSignal,
-): Promise<BuildingPermits | null> {
-  const document = await parcelLaneDocument("building-permits", DocumentSchema, pnu, signal);
-  if (document === null) return null;
+/**
+ * The permit family's files other than the permits themselves, each `{total, records}`, null when the parcel has none: a
+ * permit holds its buildings, and a building its floors, which the panel lists as the files they came in.
+ */
+function filesOf({ records, ...files }: BuildingPermits) {
+  const buildings = records.flatMap((permit) => permit.buildings);
+  const sum = (of: readonly number[]) => of.reduce((whole, one) => whole + one, 0);
   return {
-    ...document.building_permits,
-    total: document.building_permit_total ?? document.building_permits.records.length,
+    ...files,
+    building_outlines: all(buildings, sum(records.map(({ building_total }) => building_total))),
+    floor_overviews: all(
+      buildings.flatMap(({ floors }) => floors),
+      sum(buildings.map(({ floor_total }) => floor_total)),
+    ),
   };
 }
 
 type Words = typeof text;
 type Detail = {
-  [Key in keyof BuildingPermits & keyof Words]: {
+  [Key in keyof Files & keyof Words]: {
     key: Key;
     head: readonly string[];
     /** Each has its word under the file's own. */
     fields: readonly (keyof Words[Key])[];
   };
-}[keyof BuildingPermits & keyof Words];
+}[keyof Files & keyof Words];
 
 /**
  * The permit family's other files, in the order the panel lists them: each a list of the
  * parcel's rows `{total, records}`, null when it has none. `head` are the record's unlabelled heading
- * fields, `fields` its labelled ones, each in the provider's order; `dates` are YYYYMMDD.
+ * fields, `fields` its labelled ones, each in the provider's order.
  */
 export const PERMIT_DETAILS = [
   {
@@ -74,7 +70,7 @@ export const PERMIT_DETAILS = [
   },
   {
     key: "floor_overviews",
-    head: ["floor_kind_name", "floor_no", "main_purpose_name"],
+    head: ["floor_kind_name", "floor_number", "main_purpose_name"],
     fields: ["floor_area_m2", "structure_name", "arch_kind_name"],
   },
   {
@@ -109,7 +105,7 @@ export const PERMIT_DETAILS = [
   {
     key: "site_locations",
     head: ["main_building_name", "land_category_name"],
-    fields: ["representative_flag"],
+    fields: ["representative"],
   },
   { key: "annex_parkings", head: ["land_category_name"], fields: ["related_jibun_name"] },
   {
@@ -131,14 +127,14 @@ export const PERMIT_DETAIL_DATES: ReadonlySet<string> = new Set([
 ]);
 
 export type PermitDetailKey = (typeof PERMIT_DETAILS)[number]["key"];
-export type PermitDetailRecord = Record<string, string | null | undefined>;
+export type PermitDetailRecord = Readonly<Record<string, unknown>>;
 
 /** A file's list on the parcel, or null when the parcel has none of its rows. */
 export function permitDetail(
   permits: BuildingPermits,
   key: PermitDetailKey,
-): { total: number; records: PermitDetailRecord[] } | null {
-  const listed = permits[key];
+): { readonly total: number; readonly records: readonly PermitDetailRecord[] } | null {
+  const listed = filesOf(permits)[key];
   return listed && listed.records.length > 0 ? listed : null;
 }
 

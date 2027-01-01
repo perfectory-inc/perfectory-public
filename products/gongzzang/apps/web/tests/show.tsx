@@ -9,6 +9,7 @@ import type { Membership } from "@/lib/data/membership";
 import { words } from "@/lib/i18n/words";
 import { InquiryAddress } from "@/lib/inquiry";
 import { MemberProvider } from "@/screens/frame/member";
+import { regionsAt } from "./regions";
 
 export { words };
 
@@ -63,7 +64,10 @@ export function answerPlatform(
     const call = `${method} ${String(address).replace("/api/platform/v1", "")}`;
     const said = typeof body === "string" ? JSON.parse(body) : body;
     sent.push([call, said]);
-    return answer(call, said) ?? new Response(null, { status: 204 });
+    const answered = answer(call, said);
+    if (answered) return answered;
+    const regions = regionsAt(address);
+    return regions ? Response.json(regions) : new Response(null, { status: 204 });
   });
   return (call) => sent.filter(([made]) => made === call).map(([, body]) => body);
 }

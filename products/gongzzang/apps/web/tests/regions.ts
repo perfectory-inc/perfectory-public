@@ -9,8 +9,10 @@ const short = (region: (typeof REGIONS)[number]) => ({
   code: region.code.slice(0, region.level === "sido" ? 2 : 5),
 });
 
-export async function edgeRegions(_name: string, url: string): Promise<unknown> {
+/** 지역을 묻는 주소의 답. 다른 것을 물으면 없어요. */
+export function regionsAt(url: string): unknown {
   const { pathname, searchParams } = new URL(url, "http://x");
+  if (!/^(\/v1)?\/regions(:lookup)?$/.test(pathname)) return undefined;
   if (pathname.endsWith(":lookup")) {
     const codes = searchParams.get("codes")?.split(",") ?? [];
     return {

@@ -13,7 +13,7 @@ import {
 } from "@perfectory/ui";
 import { useRead } from "@perfectory/ui/read";
 import { useMessages, useTranslations } from "next-intl";
-import { parcelBuildingsQuery, useBuildingWords } from "@/features/parcel";
+import { useBuildingWords } from "@/features/parcel";
 import { useAddresses } from "@/lib/api/use-addresses";
 import { useAside } from "@/lib/aside";
 import { isAdvertised } from "@/lib/listings/answers";
@@ -29,6 +29,7 @@ import {
 } from "@/lib/listings/facilities";
 import { useOfferedParts } from "@/lib/listings/offered";
 import { isUnit, type Place, type Space } from "@/lib/listings/schema";
+import { parcelQuery, saidOf } from "@/lib/parcels/parcel";
 import { Named } from "./named";
 import { NumberField, unitOf } from "./number-field";
 import type { Asked } from "./steps";
@@ -166,14 +167,11 @@ export function useSpaceLines(
   const t = useTranslations("sell.facility");
   const buildingWords = useBuildingWords();
   const spaces = place.spaces ?? [];
-  const register = useAside(
-    useRead(spaces.length > 0 ? parcelBuildingsQuery(place.pnu) : null),
-    "register",
-  );
+  const parcel = useAside(useRead(spaces.length > 0 ? parcelQuery(place.pnu) : null), "register");
   const units = spaces.filter(isUnit);
-  const partsOf = useOfferedParts(units);
+  const partsOf = useOfferedParts({ parcels: [], spaces: units });
   const nameOf = (space: Space, at: number) => {
-    const building = register?.buildings.find(
+    const building = saidOf(parcel, "buildings")?.buildings.find(
       ({ register_pk }) => register_pk === space.building_register_key,
     );
     if (!building) return t("building", { n: at + 1 });

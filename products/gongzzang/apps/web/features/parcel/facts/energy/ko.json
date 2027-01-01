@@ -2,9 +2,8 @@
   "name": "에너지",
   "title": "건물 에너지 사용량",
   "source": "건축HUB 건물에너지 · {month} 사용분까지",
-  "sourceUndated": "건축HUB 건물에너지",
   "month": "사용년월",
-  "electricity": "전기 사용량({unit})",
+  "electricity": "전기 사용량(kWh)",
   "gas": "가스 사용량",
   "exclusions": "산업·수송·발전·열병합·충전용으로 쓴 양과 단독주택·200세대 미만 공동주택은 원래 집계에서 빠져 있어요.",
   "utility": {

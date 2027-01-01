@@ -1,6 +1,7 @@
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { PNU, renderFound } from "@/tests/parcel-panel";
+import { renderFound } from "@/tests/parcel-panel";
+import { parcel, type Said } from "@/tests/parcels";
 
 // Made-up counts of a 시·도 there is none of.
 vi.mock("./measured-accuracy.json", () => ({
@@ -18,23 +19,24 @@ vi.mock("./measured-accuracy.json", () => ({
   },
 }));
 
+type Deals = Exclude<Said["deals"], string | undefined>;
+type Deal = NonNullable<Deals["records"]>[number];
+/** The parcel's own, of which `omitted` older ones are left out. */
+const trades = (records: readonly Deal[], omitted = 0) =>
+  renderFound("trades", parcel({ deals: { records, total: records.length + omitted } }));
+
 describe("a parcel's deals", () => {
   it("counts the parcel's own", () => {
     const deal = {
-      dataset_slug: "real_transaction_industrial_trade",
+      dataset_slug: "real_transaction_industrial_trade" as const,
       deal_date: "2098-02-01",
       deal_amount_10k_krw: 52300,
       cancelled: false,
-      place_identity_grade: "code_exact",
+      placed: "exact" as const,
       building_area_m2: 84.97,
-      building_area_kind: "exclusive",
+      building_area_kind: "exclusive" as const,
     };
-    renderFound("trades", PNU, {
-      realTransaction: {
-        transactions: [deal],
-        transactions_omitted: 0,
-      },
-    });
+    trades([deal]);
     expect(screen.getByText("이 땅의 거래 1건")).toBeTruthy();
     expect(screen.getByText("5억 2,300만")).toBeTruthy();
     expect(screen.queryByText(/실거래가 공개시스템/)).toBeNull();
@@ -42,65 +44,56 @@ describe("a parcel's deals", () => {
 
   it("says what was sold and how big in the words the deals of the 법정동 use", () => {
     const deal = {
-      dataset_slug: "real_transaction_industrial_trade",
+      dataset_slug: "real_transaction_industrial_trade" as const,
       deal_amount_10k_krw: 52300,
       cancelled: false,
-      place_identity_grade: "code_exact",
+      placed: "exact" as const,
       building_area_m2: 330.5,
       floor: "4",
       build_year: 2090,
     };
-    renderFound("trades", PNU, {
-      realTransaction: {
-        transactions: [
-          { ...deal, deal_date: "2098-02-01", building_area_kind: "exclusive_or_total_floor" },
-          {
-            ...deal,
-            deal_date: "2098-01-05",
-            building_area_kind: "exclusive",
-            land_area_m2: 90,
-            land_area_kind: "plottage",
-          },
-        ],
-        transactions_omitted: 0,
+    trades([
+      { ...deal, deal_date: "2098-02-01", building_area_kind: "exclusive_or_total_floor" as const },
+      {
+        ...deal,
+        deal_date: "2098-01-05",
+        building_area_kind: "exclusive" as const,
+        land_area_m2: 90,
+        land_area_kind: "plottage",
       },
-    });
+    ]);
     expect(screen.getByText("공장·창고 · 건물 330.5㎡ · 4층 · 2090년")).toBeTruthy();
     expect(screen.getByText("공장·창고 · 땅 90㎡ · 전용 330.5㎡ · 4층 · 2090년")).toBeTruthy();
     expect(screen.queryByText(/위치 추정/)).toBeNull();
   });
 
   it("calls a deposit with a rent of 0 전세", () => {
-    const rent = { dataset_slug: "real_transaction_officetel_rent", cancelled: false };
-    renderFound("trades", PNU, {
-      realTransaction: {
-        transactions: [
-          { ...rent, deal_date: "2098-02-01", deposit_10k_krw: 6500, monthly_rent_10k_krw: 0 },
-          { ...rent, deal_date: "2098-01-05", deposit_10k_krw: 500, monthly_rent_10k_krw: 45 },
-        ],
-        transactions_omitted: 0,
-      },
-    });
+    const rent = {
+      dataset_slug: "real_transaction_officetel_rent" as const,
+      placed: "exact" as const,
+      cancelled: false,
+    };
+    trades([
+      { ...rent, deal_date: "2098-02-01", deposit_10k_krw: 6500, monthly_rent_10k_krw: 0 },
+      { ...rent, deal_date: "2098-01-05", deposit_10k_krw: 500, monthly_rent_10k_krw: 45 },
+    ]);
     expect(screen.getByText("전세 6,500만")).toBeTruthy();
     expect(screen.getByText("보증금 500만 · 월세 45만")).toBeTruthy();
   });
 
   const masked = {
-    dataset_slug: "real_transaction_industrial_trade",
+    dataset_slug: "real_transaction_industrial_trade" as const,
     deal_date: "2098-02-01",
     deal_amount_10k_krw: 52300,
-    jibun_raw: "3**",
+
     cancelled: false,
   };
-  const trades = (transactions: Record<string, unknown>[], transactions_omitted = 0) =>
-    renderFound("trades", PNU, { realTransaction: { transactions, transactions_omitted } });
 
   it("says a masked lot settled on the parcel is placed by inference, and names its bundle's parcels", () => {
     trades([
       {
         ...masked,
-        place_identity_grade: "inferred_score",
-        place_tier: "linked",
+        placed: "linked" as const,
         place_lots: ["9999900000103000001", "9999900000103000002"],
       },
     ]);
@@ -116,13 +109,12 @@ describe("a parcel's deals", () => {
     ["never says it is always right", "commercial", "linked", "위치 추정 · 정확도 99%"],
     ["says no rate of a few", "industrial", "sole", "위치 추정"],
     ["says no rate of a kind not measured there", "detached_house", "linked", "위치 추정"],
-  ])("%s", (_what, kind, place_tier, says) => {
+  ] as const)("%s", (_what, kind, placed, says) => {
     trades([
       {
         ...masked,
-        dataset_slug: `real_transaction_${kind}_trade`,
-        place_identity_grade: "inferred_score",
-        place_tier,
+        dataset_slug: `real_transaction_${kind}_trade` as const,
+        placed,
       },
     ]);
     expect(screen.getByText(says)).toBeVisible();
@@ -133,9 +125,8 @@ describe("a parcel's deals", () => {
     trades([
       {
         ...masked,
-        dataset_slug: "real_transaction_land_trade",
-        place_identity_grade: "inferred_score",
-        place_tier: "sole",
+        dataset_slug: "real_transaction_land_trade" as const,
+        placed: "sole" as const,
       },
     ]);
     expect(screen.getByText("이 땅의 거래 1건 (위치 추정 1건)")).toBeVisible();
@@ -146,18 +137,16 @@ describe("a parcel's deals", () => {
 
   it("does not call a masked lot that may be another parcel's this parcel's", () => {
     trades([
-      { ...masked, place_identity_grade: "inferred_same_main_lot_group" },
+      { ...masked, placed: "candidate" as const },
       {
         ...masked,
-        dataset_slug: "real_transaction_land_trade",
-        place_identity_grade: "inferred_score",
-        place_tier: "candidate",
+        dataset_slug: "real_transaction_land_trade" as const,
+        placed: "candidate" as const,
         place_candidate_count: 7,
       },
       {
         ...masked,
-        place_identity_grade: "inferred_score",
-        place_tier: "candidate",
+        placed: "candidate" as const,
         place_candidate_count: 1,
       },
     ]);
@@ -173,11 +162,10 @@ describe("a parcel's deals", () => {
   it("does not count the old deals the document leaves out, which may be another parcel's", () => {
     const candidate = {
       ...masked,
-      place_identity_grade: "inferred_score",
-      place_tier: "candidate",
+      placed: "candidate" as const,
       place_candidate_count: 3,
     };
-    trades([{ ...masked, place_identity_grade: "code_exact" }, candidate], 2100);
+    trades([{ ...masked, placed: "exact" as const }, candidate], 2100);
     expect(screen.getByText("이 땅의 거래 1건 이상")).toBeVisible();
     expect(screen.getByText("오래된 거래 2100건은 싣지 않았어요")).toBeVisible();
   });

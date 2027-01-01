@@ -4,11 +4,11 @@
 import { formatSourceDay } from "@perfectory/korean";
 import { Stack } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
+import { saidOf } from "@/lib/parcels/parcel";
 import { Group, type ParcelFact, Records, UNSAID } from "../../fact";
 import { day, figure, labelled, squareMetres } from "../../provider-values";
 import {
   type BuildingPermits,
-  fetchBuildingPermits,
   hasPermitContent,
   PERMIT_DETAIL_DATES,
   PERMIT_DETAILS,
@@ -18,22 +18,17 @@ import {
 } from "./building-permits";
 import text from "./ko.json";
 
-export const buildingPermits: ParcelFact<BuildingPermits | null, "buildingPermits"> = {
+export const buildingPermits: ParcelFact<"buildingPermits"> = {
   id: "buildingPermits",
   text,
-  query: (pnu) => ({
-    queryKey: ["panel", "parcel", "building-permits", pnu],
-    queryFn: ({ signal }) => fetchBuildingPermits(pnu, signal),
-    // The 건축인허가 기본개요 is a monthly hub.go.kr release.
-    staleTime: 60 * 60_000,
-  }),
   fold: {
     under: "permits",
-    say(answer, _parcel, t) {
-      if (!(answer && hasPermitContent(answer))) return null;
+    say(parcel, t) {
+      const said = saidOf(parcel, "building_permits");
+      if (!(said && hasPermitContent(said))) return null;
       return {
-        summary: answer.total > 0 ? t("title", { count: answer.total }) : text.name,
-        content: <BuildingPermitsSection permits={answer} />,
+        summary: said.total > 0 ? t("title", { count: said.total }) : text.name,
+        content: <BuildingPermitsSection permits={said} />,
       };
     },
   },
@@ -76,8 +71,9 @@ function PermitDetailGroup({
   if (!listed) return null;
   const value = (record: PermitDetailRecord, field: string) => {
     const raw = record[field];
-    if (field.endsWith("_m2")) return squareMetres(raw);
-    return raw && PERMIT_DETAIL_DATES.has(field) ? formatSourceDay(raw) : figure(raw);
+    if (typeof raw === "number") return field.endsWith("_m2") ? squareMetres(raw) : figure(raw);
+    if (typeof raw === "string" && PERMIT_DETAIL_DATES.has(field)) return formatSourceDay(raw);
+    return raw ? String(raw) : null;
   };
   const { records, total } = listed;
   return (

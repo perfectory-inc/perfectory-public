@@ -27,10 +27,8 @@ const inner = ({ source }: RegExp) => source.slice(1, -1);
 /** What an address calls a parcel: its place in the registry, made as a complex's id is, or a number it has or had. */
 const PARCEL = `(?:${inner(LAKEHOUSE_COMPLEX_ID_PATTERN)}|${inner(PNU_PATTERN)})`;
 export const PARCEL_NAME_PATTERN = new RegExp(`^${PARCEL}$`);
-/** One building of a parcel, or `loose`: its units the register ties to no building. */
-export const BUILDING_ID_PATTERN = new RegExp(
-  `^${PARCEL}-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|loose)$`,
-);
+/** One building of a parcel by its number in the 건축물대장, or `loose`: its units the register ties to no building. */
+export const BUILDING_ID_PATTERN = new RegExp(`^${PARCEL}-([0-9-]+|loose)$`);
 /** One thing the court or Onbid sells on a parcel: whose it is, and its number there. */
 export const SALE_ID_PATTERN = new RegExp(`^${PARCEL}-(court|onbid)-[0-9A-Za-z가-힣-]+$`);
 /** The parcel's name a panel's id begins with, and what follows it of a building or a sale. */

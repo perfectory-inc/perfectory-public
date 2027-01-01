@@ -2,22 +2,21 @@
 "use client";
 
 import { Accordion, Button, PanelSection, Skeleton, Stack, Text } from "@perfectory/ui";
-import { isWaiting, Read, useExtras, useReads } from "@perfectory/ui/read";
+import { isWaiting, type Read, useExtras, useReads } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
-import { FOLDS, type Parcel, type ParcelFact } from "@/features/parcel/fact";
+import { FOLDS, type ParcelFact } from "@/features/parcel/fact";
 import { FACTS } from "@/features/parcel/facts";
 import { MaybeDeals, OwnDeals } from "@/features/parcel/facts/real-transaction/deals";
 import {
   INDUSTRIAL_LAND,
   kindOf,
-  type RealTransaction,
+  type Deals as ParcelDeals,
   splitDeals,
 } from "@/features/parcel/facts/real-transaction/real-transaction";
-import { useFloorArea } from "@/features/parcel/site";
-import { mainZoning, type ParcelDocument } from "@/lib/api/parcels";
 import { useAside } from "@/lib/aside";
 import { wordOf } from "@/lib/i18n/word-of";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
+import { nameOf, type Parcel, saidOf } from "@/lib/parcels/parcel";
 import type { DealKind } from "@/lib/search/data-api";
 import type { OwnPrices } from "./deals-chart";
 import { TownChart, TownDealsOf, useTown } from "./town-deals";
@@ -25,88 +24,83 @@ import { TownChart, TownDealsOf, useTown } from "./town-deals";
 /** 공공 기록이 땅 하나를 두고 말하는 것. 필지 판과, 그 땅에 나온 매물의 판이 같이 보여요. */
 
 const FOLDED = FACTS.filter((fact) => fact.fold);
-const NAMES = FOLDED.map(({ text }) => text.name);
+/** 그 가운데 땅의 답에 없어 따로 묻는 것. */
+const ASKING = FOLDED.filter((fact) => fact.query);
+const NAMES = ASKING.map(({ text }) => text.name);
 /** 판에서 바로 보이는 실거래. */
 const DEALS = 3;
 
-type FactRead = { readonly fact: ParcelFact; readonly read: Read<unknown> };
-
-/** 접힌 줄들이 읽는 것 모두, 무엇을 읽은 것인지와 함께. 못 읽은 것은 판이 그 이름을 말해요. */
-export function useFolded(pnu: string): FactRead[] {
-  const reads = useReads(FOLDED.map((fact) => fact.query(pnu)));
-  useExtras(reads, NAMES);
-  return FOLDED.map((fact, at) => ({ fact, read: reads[at] ?? Read.waiting }));
-}
-
 const unread = () => undefined;
 
-/** 그래프에 놓을 이 땅의 것. 이 땅의 거래로 정해진 것만 점으로 찍어요. */
-export const ownPrices = (
-  read: RealTransaction | null | undefined,
-  land: ParcelDocument | null | undefined,
-): OwnPrices => ({ deals: read ? splitDeals(read).own : [], official: land?.price });
+/** 이 땅의 거래로 정해진 것. */
+const ownDeals = (parcel: Parcel | null) => {
+  const deals = saidOf(parcel, "deals");
+  return deals ? splitDeals(deals).own : [];
+};
 
-const soldAs = (read: RealTransaction) =>
-  splitDeals(read).own.flatMap((deal) => kindOf(deal) ?? [])[0];
+/** 그래프에 놓을 이 땅의 것. 이 땅의 거래로 정해진 것만 점으로 찍어요. */
+export const ownPrices = (parcel: Parcel | null): OwnPrices => ({
+  deals: ownDeals(parcel),
+  official: saidOf(parcel, "official_price"),
+});
+
+const soldAs = (parcel: Parcel | null) => ownDeals(parcel).flatMap((deal) => kindOf(deal) ?? [])[0];
 
 /** 이 땅의 동에서 먼저 보일 거래: 이 땅에서 마지막에 팔린 것과 같은 종류, 없으면 지목을 따라 공장이나 토지. */
-export function firstKind(
-  read: RealTransaction | null | undefined,
-  land: ParcelDocument | null | undefined,
-): DealKind {
-  const industrial = INDUSTRIAL_LAND.has(land?.characteristics?.land_category ?? "");
-  return (read && soldAs(read)) ?? (industrial ? "factory" : "land");
+export function firstKind(parcel: Parcel | null): DealKind {
+  const category = saidOf(parcel, "land_register")?.land_category;
+  return soldAs(parcel) ?? (INDUSTRIAL_LAND.has(category ?? "") ? "factory" : "land");
 }
 
 /** 필지에 적힌 용도지역의 이름. */
-export const landUseOf = (land: ParcelDocument | null | undefined): string | undefined =>
-  (land && mainZoning(land))?.zone_name ?? undefined;
+export const landUseOf = (parcel: Parcel | null): string | undefined =>
+  saidOf(parcel, "land_use_plan")?.main_zone?.zone_name ?? undefined;
 
 type DealsProps = {
   /** 판의 위에 붙은 탭이 찾아오는 이름. */
   readonly id?: string;
   readonly pnu: string;
-  readonly read: RealTransaction | null;
-  readonly land: ParcelDocument | null;
+  /** 자료가 없는 땅이면 null 이고, 같은 동의 것은 그래도 보여요. */
+  readonly parcel: Parcel | null;
 };
 
-/** 이 땅의 거래가 먼저이고, 없으면 같은 동의 거래예요. 땅과 그 거래를 다 읽어야 무엇을 먼저 보일지 알아요. */
-export function Deals({
-  read,
-  land,
-  ...of
-}: Pick<DealsProps, "id" | "pnu"> & {
-  readonly [Of in "read" | "land"]: DealsProps[Of] | undefined;
-}) {
-  if (read === undefined || land === undefined) return null;
-  return read && splitDeals(read).own.length > 0 ? (
-    <OwnFirst {...of} read={read} land={land} />
+/** 이 땅의 거래가 먼저이고, 없으면 같은 동의 거래예요. */
+export function Deals({ parcel, ...of }: DealsProps) {
+  const deals = saidOf(parcel, "deals");
+  return parcel && deals && splitDeals(deals).own.length > 0 ? (
+    <OwnFirst {...of} parcel={parcel} deals={deals} />
   ) : (
-    <TownOnly {...of} read={read} land={land} />
+    <TownOnly {...of} parcel={parcel} />
   );
 }
 
-function TownOnly({ id, pnu, read, land }: DealsProps) {
-  const town = useTown({ pnu }, firstKind(read, land), { landUse: landUseOf(land) });
+function TownOnly({ id, pnu, parcel }: DealsProps) {
+  const town = useTown({ pnu }, firstKind(parcel), { landUse: landUseOf(parcel) });
+  const deals = saidOf(parcel, "deals");
   return (
     <>
-      <TownDealsOf id={id} town={town} own={ownPrices(read, land)} />
-      {read && splitDeals(read).maybe.length > 0 && (
+      <TownDealsOf id={id} town={town} own={ownPrices(parcel)} />
+      {deals && splitDeals(deals).maybe.length > 0 && (
         <PanelSection>
-          <MaybeDeals data={read} />
+          <MaybeDeals data={deals} />
         </PanelSection>
       )}
     </>
   );
 }
 
-function OwnFirst({ id, pnu, read, land }: DealsProps & { readonly read: RealTransaction }) {
+function OwnFirst({
+  id,
+  pnu,
+  parcel,
+  deals,
+}: DealsProps & { readonly parcel: Parcel; readonly deals: ParcelDeals }) {
   const t = useTranslations("find.parcel");
   const { push } = usePanelStack();
   // 집이나 전월세만 있는 땅은 견줄 것이 없어요.
-  const kind = soldAs(read);
+  const kind = soldAs(parcel);
   const town = useTown({ pnu }, kind ?? "land", {
-    landUse: landUseOf(land),
+    landUse: landUseOf(parcel),
     asks: kind !== undefined,
   });
   const around = useAside(town.read, "townDeals");
@@ -116,19 +110,19 @@ function OwnFirst({ id, pnu, read, land }: DealsProps & { readonly read: RealTra
       title={t("deals")}
       side={
         <Text typography="caption" color="tertiary">
-          {t("dealsHere", splitDeals(read).counted)}
+          {t("dealsHere", splitDeals(deals).counted)}
         </Text>
       }
     >
       <Stack gap="16">
-        {town.zone !== "all" && <TownChart town={town} own={ownPrices(read, land)} />}
-        <OwnDeals pnu={pnu} data={read} only={DEALS} town={around} />
-        <MaybeDeals data={read} />
+        {town.zone !== "all" && <TownChart town={town} own={ownPrices(parcel)} />}
+        <OwnDeals pnu={pnu} data={deals} only={DEALS} town={around} />
+        <MaybeDeals data={deals} />
         <Button
           block
           color="neutral"
           variant="weak"
-          onPress={() => push({ kind: "parcel", id: pnu, view: "trades" })}
+          onPress={() => push({ kind: "parcel", id: nameOf(parcel), view: "trades" })}
         >
           {t("allDeals")}
         </Button>
@@ -140,33 +134,29 @@ function OwnFirst({ id, pnu, read, land }: DealsProps & { readonly read: RealTra
 /** 접힌 줄 일곱. 줄에 모인 것을 다 읽어야 요점을 말하니, 그때까지는 자리만 보여요. */
 export function Folds({
   parcel,
-  reads,
   shut = false,
 }: {
   readonly parcel: Parcel;
-  readonly reads: readonly FactRead[];
   /** 처음에는 모두 접어 둬요. */
   readonly shut?: boolean;
 }) {
   const t = useTranslations("find.parcel");
   const words = useTranslations("parcel");
-  // 못 읽었으면 이것을 셈하는 건물의 두 기록이 그렇다고 말해요.
-  const floorArea = useFloorArea([parcel.pnu]).match({
-    waiting: unread,
-    lost: unread,
-    read: (area) => area,
-  });
+  const reads = useReads(ASKING.flatMap((fact) => fact.query?.(parcel) ?? []));
+  // 못 읽은 것은 판이 그 이름을 말해요.
+  useExtras(reads, NAMES);
+  const readOf = (fact: ParcelFact): Read<unknown> | undefined => reads[ASKING.indexOf(fact)];
   const items = FOLDS.flatMap((id) => {
-    const here = reads.filter(({ fact }) => fact.fold?.under === id);
+    const here = FOLDED.filter(({ fold }) => fold?.under === id);
     const title = t(`fold.${id}`);
-    if (here.some(({ read }) => isWaiting(read))) {
+    if (here.map(readOf).some((read) => read && isWaiting(read))) {
       return [{ id: `${id}-waiting`, title, summary: t("reading"), children: <Skeleton /> }];
     }
-    const said = here.flatMap(({ fact, read }) => {
+    const said = here.flatMap((fact) => {
       const say = fact.fold?.say(
-        read.match({ waiting: unread, lost: unread, read: (answer) => answer }),
-        { ...parcel, floorArea },
+        parcel,
         (key, values) => wordOf(words, `${fact.id}.${key}`, values) ?? "",
+        readOf(fact)?.match({ waiting: unread, lost: unread, read: (answer) => answer }),
       );
       return say ? [{ id: fact.id, ...say }] : [];
     });

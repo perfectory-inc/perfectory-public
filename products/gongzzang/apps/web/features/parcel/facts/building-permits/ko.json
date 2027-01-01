@@ -64,7 +64,7 @@
   },
   "site_locations": {
     "title": "대지위치 {count}건",
-    "representative_flag": "대표 대지"
+    "representative": "대표 대지"
   },
   "annex_parkings": {
     "title": "부설주차장 {count}건",

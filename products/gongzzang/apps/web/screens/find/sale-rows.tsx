@@ -5,39 +5,50 @@ import { formatPrice, formatSourceDay } from "@perfectory/korean";
 import { Accordion, PanelSection, PressCard, Stack, Text } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import { Dated, UNSAID } from "@/features/parcel/fact";
-import type {
-  CourtAuction,
-  CourtAuctionSaleResult,
-} from "@/features/parcel/facts/court-auction/court-auction";
-import type { PublicAuctions } from "@/features/parcel/facts/public-auction/public-auction";
 import { useReceivedWords, useWaitWords } from "@/features/parcel/sale-words";
-import { courtSales, ofAppraisal, onbidSales, type Sale } from "@/features/parcel/sales";
+import {
+  type CourtResult,
+  courtSales,
+  ofAppraisal,
+  onbidSales,
+  type Sale,
+} from "@/features/parcel/sales";
 import { useSome } from "@/features/parcel/use-some";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
+import { nameOf, type Parcel, saidOf } from "@/lib/parcels/parcel";
 
 /** 이 땅의 경매와 공매, 그리고 지난 경매의 결과. 아무것도 없으면 이 묶음도 없어요. */
-export function Sales({
-  pnu,
-  court,
-  onbid,
-}: {
-  readonly pnu: string;
-  readonly court: CourtAuction | null | undefined;
-  readonly onbid: PublicAuctions | undefined;
-}): React.ReactElement | null {
+export function Sales({ parcel }: { readonly parcel: Parcel }): React.ReactElement | null {
+  const sales: Sale[] = [...courtSales(parcel), ...onbidSales(parcel)];
+  const ended = saidOf(parcel, "court_auction");
+  if (sales.length + (ended?.sale_results.length ?? 0) === 0) return null;
+  return (
+    <Listed
+      parcel={parcel}
+      sales={sales}
+      results={ended?.sale_results ?? []}
+      total={ended?.sale_result_total ?? 0}
+    />
+  );
+}
+
+function Listed({
+  parcel,
+  sales,
+  results,
+  total,
+}: Pick<Parameters<typeof Ended>[0], "results" | "total"> & {
+  readonly parcel: Parcel;
+  readonly sales: readonly Sale[];
+}) {
   const t = useTranslations("find.sale");
-  const received = useReceivedWords();
+  const received = useReceivedWords(parcel);
   const { push } = usePanelStack();
-  const sales: Sale[] = [...courtSales(pnu, court ?? null), ...onbidSales(pnu, onbid)];
   const { some, more } = useSome(sales);
-  const results = court?.sale_results ?? [];
-  if (sales.length + results.length === 0) return null;
-  const days = {
-    court: court?.receivedOn,
-    onbid: onbid?.receivedOn,
-  };
-  // 둘 가운데 하나를 못 읽었으면 나머지만 세지 않아요.
-  const counted = court !== undefined && onbid !== undefined && sales.length > 0;
+  // 둘 가운데 하나를 지금 내지 않으면 나머지만 세지 않아요.
+  const { court_auction: court, public_auction: onbid } = parcel.sections;
+  const known = [court, onbid].every((section) => section?.state !== "withheld");
+  const counted = known && sales.length > 0;
   const ways = (["court", "onbid"] as const).filter((way) => sales.some((one) => one.way === way));
   return (
     <PanelSection title={counted ? t("count", { count: sales.length }) : t("name")}>
@@ -46,9 +57,11 @@ export function Sales({
           <Stack gap="24">
             {some.map((sale) => (
               <SaleRow
-                key={sale.id}
+                key={sale.of}
                 sale={sale}
-                onOpen={() => push({ kind: "sale", id: sale.id, view: "summary" })}
+                onOpen={() =>
+                  push({ kind: "sale", id: `${nameOf(parcel)}-${sale.of}`, view: "summary" })
+                }
               />
             ))}
           </Stack>
@@ -56,10 +69,10 @@ export function Sales({
         {more}
         {ways.map((way) => (
           <Text key={way} as="p" typography="caption" color="tertiary">
-            {received(way, days[way])}
+            {received(way)}
           </Text>
         ))}
-        {results.length > 0 && <Ended results={results} />}
+        {results.length > 0 && <Ended results={results} total={total} />}
       </Stack>
     </PanelSection>
   );
@@ -101,7 +114,14 @@ function SaleRow({ sale, onOpen }: { readonly sale: Sale; readonly onOpen: () =>
   );
 }
 
-function Ended({ results }: { readonly results: readonly CourtAuctionSaleResult[] }) {
+function Ended({
+  results,
+  total,
+}: {
+  readonly results: readonly CourtResult[];
+  /** 오래되어 싣지 않은 것까지 모두 몇 건인지. */
+  readonly total: number;
+}) {
   const t = useTranslations("find.sale");
   const { some, more } = useSome(results);
   const won = (key: "ended.sold" | "appraisal" | "least", price: number | null | undefined) =>
@@ -112,7 +132,7 @@ function Ended({ results }: { readonly results: readonly CourtAuctionSaleResult[
         {
           id: "ended",
           title: t("ended.title"),
-          summary: t("ended.count", { count: results.length }),
+          summary: t("ended.count", { count: total }),
           children: (
             <Stack gap="12">
               <Dated

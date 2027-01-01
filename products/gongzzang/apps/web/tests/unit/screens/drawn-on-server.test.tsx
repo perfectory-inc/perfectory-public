@@ -19,7 +19,7 @@ const AT = "7df3859c-1e0a-51fa-8b7d-9a1c2e3f4a5b";
 /** One of each kind; every pair of kind and view has its panel (`opened.test.tsx`). */
 const NAMES: Record<PanelStackEntry["kind"], string> = {
   parcel: PNU,
-  building: `${PNU}-${AT}`,
+  building: `${PNU}-99999-1`,
   sale: `${PNU}-court-1`,
   complex: AT,
   town: "99999000",

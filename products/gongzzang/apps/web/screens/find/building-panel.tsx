@@ -13,44 +13,53 @@ import {
   Stack,
   Text,
 } from "@perfectory/ui";
-import { useRead } from "@perfectory/ui/read";
+import { Read, useRead } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { parcelBuildingsQuery } from "@/features/parcel";
-import { NO_BUILDING, unitPricesQuery } from "@/features/parcel/facts/buildings/price-query";
-import type { BuildingUnit } from "@/lib/api/building-units";
-import type { Building } from "@/lib/api/buildings";
-import { compareHoName, unitFloorRank, unitFloorText } from "@/lib/api/unit-floor";
-import { useAddresses } from "@/lib/api/use-addresses";
+import { unitFloorText } from "@/lib/api/unit-floor";
 import { useAside } from "@/lib/aside";
 import { useUnitWords } from "@/lib/listings/units";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
-import { foundAt, type OfParcel } from "@/lib/parcels/place";
-import { ReadPanel } from "../frame/read-panel";
+import { addressOf } from "@/lib/parcels/address";
+import {
+  type Building,
+  nameOf,
+  saidOf,
+  type Unit,
+  unitPricesQuery,
+  unitsQuery,
+} from "@/lib/parcels/parcel";
+import type { OfParcel } from "@/lib/parcels/use-parcel";
+import { ReadPanel, ReadSections } from "../frame/read-panel";
 
-const PNU_LENGTH = 19;
 /** 한 번에 보여 주는 호실. */
 const UNITS = 20;
 
 /** 필지의 건물 하나와 그 호실. `…-loose` 는 어느 동인지 모르는 호실들이에요. */
-export default function BuildingPanel({ id, place }: OfParcel): React.ReactElement {
+export default function BuildingPanel({ parcel, of }: OfParcel): React.ReactElement {
   const t = useTranslations("find.building");
-  const pnu = id.slice(0, PNU_LENGTH);
-  const key = id.slice(PNU_LENGTH + 1);
   const way = usePanelWay();
-  const loose = key === "loose";
-  const read = useRead(parcelBuildingsQuery(pnu)).map(({ buildings, unlinked_units }) => {
-    const building = buildings.find((one) => one.id === key);
-    return building || loose ? { building, units: building?.units ?? unlinked_units } : null;
-  });
-  const [address = ""] = useAddresses([place?.current_code ?? pnu]);
+  const loose = of === "loose";
+  const building = saidOf(parcel, "buildings")?.buildings.find((one) => one.register_pk === of);
+  const name = nameOf(parcel);
+  const units = useRead(unitsQuery(name));
+  const address = addressOf(parcel);
   const title = t(loose ? "looseTitle" : "title");
+  const register_pk = building?.register_pk ?? null;
   return (
-    <ReadPanel title={title} way={way} read={foundAt(read, place)}>
-      {({ building, units }) => (
+    <ReadPanel title={title} way={way} read={Read.of(building || loose || null)}>
+      {() => (
         <Panel title={title} {...way}>
           {building ? <About of={building} address={address} /> : <Loose address={address} />}
-          <Units pnu={pnu} building={building?.id ?? NO_BUILDING} units={units} />
+          <ReadSections read={units}>
+            {(all) => (
+              <Units
+                parcel={name}
+                building={register_pk}
+                units={all.filter((unit) => unit.register_pk === register_pk)}
+              />
+            )}
+          </ReadSections>
         </Panel>
       )}
     </ReadPanel>
@@ -82,7 +91,7 @@ function useMoreRows(of: Building): readonly ([string, string] | false)[] {
   ]
     .filter(Boolean)
     .join(" · ");
-  const sewage = (one: NonNullable<Building["sewage_facilities"]>[number]) =>
+  const sewage = (one: Building["sewage_facilities"][number]) =>
     [
       one.method_name,
       one.capacity_persons != null && t("sewagePersons", { count: one.capacity_persons }),
@@ -93,7 +102,7 @@ function useMoreRows(of: Building): readonly ([string, string] | false)[] {
   return [
     of.height_m != null && [t("height"), t("meters", { height: of.height_m })],
     elevators !== "" && [t("elevators"), elevators],
-    !!of.sewage_facilities?.length && [t("sewage"), of.sewage_facilities.map(sewage).join("\n")],
+    of.sewage_facilities.length > 0 && [t("sewage"), of.sewage_facilities.map(sewage).join("\n")],
   ];
 }
 
@@ -101,9 +110,9 @@ function About({ of, address }: { readonly of: Building; readonly address: strin
   const t = useTranslations("find.building");
   const more = useMoreRows(of);
   const unsaid = t("unsaid");
-  const area = of.total_area_m2;
+  const area = of.floor_area_m2;
   const year = of.built_year == null ? unsaid : t("year", { year: of.built_year });
-  const approved = of.approved_at ? formatSourceDay(of.approved_at) : year;
+  const approved = of.approval_date ? formatSourceDay(of.approval_date) : year;
   const above = of.stories != null && t("above", { count: of.stories });
   const below = !!of.below_ground_floors && t("below", { count: of.below_ground_floors });
   const rooftop = of.floors.some(({ floor_kind }) => floor_kind === "rooftop") && t("rooftop");
@@ -116,7 +125,7 @@ function About({ of, address }: { readonly of: Building; readonly address: strin
             <Text typography="body-small" color="secondary">
               {address}
             </Text>
-            <PanelName>{of.name.trim() || of.purpose || t("title")}</PanelName>
+            <PanelName>{of.dong_name || of.purpose_name || t("title")}</PanelName>
           </Stack>
           <InfoList
             look="cells"
@@ -132,9 +141,9 @@ function About({ of, address }: { readonly of: Building; readonly address: strin
         <InfoList
           look="lines"
           rows={[
-            of.is_annex === true && [t("kind"), t("annex")],
-            [t("purpose"), of.purpose || unsaid],
-            [t("structure"), of.structure || unsaid],
+            of.is_annex && [t("kind"), t("annex")],
+            [t("purpose"), of.purpose_name || unsaid],
+            [t("structure"), of.structure_name || unsaid],
             [t("floorArea"), area == null ? unsaid : formatArea(area)],
             [t("floors"), floors(above, below, rooftop)],
             [t("approved"), approved],
@@ -147,26 +156,25 @@ function About({ of, address }: { readonly of: Building; readonly address: strin
 }
 
 function Units({
-  pnu,
+  parcel,
   building,
   units,
 }: {
-  readonly pnu: string;
-  readonly building: string;
-  readonly units: readonly BuildingUnit[];
+  readonly parcel: string;
+  /** 어느 동인지 모르는 호실들이면 없어요. */
+  readonly building: string | null;
+  readonly units: readonly Unit[];
 }) {
   const t = useTranslations("find.building");
   const tFloor = useTranslations("panels.parcel.floors");
   const words = useUnitWords();
   const [floor, setFloor] = useState<string>();
   const [many, setMany] = useState(UNITS);
-  // 공시가격은 건물마다 따로 받는 문서예요. 답이 올 때까지, 그리고 못 받으면 건물 문서에 적힌 것을 보여요.
+  // 공시가격은 건물마다 따로 받아요.
   const prices = useAside(
-    useRead(units.length > 0 ? unitPricesQuery(pnu, building) : null),
+    useRead(units.length > 0 ? unitPricesQuery(parcel, building) : null),
     "unitPrices",
   );
-  const historyOf = (unit: BuildingUnit) =>
-    prices?.get(unit.id) ?? unit.official_price_history ?? [];
   if (units.length === 0) {
     return (
       <PanelSection title={t("units")}>
@@ -176,17 +184,11 @@ function Units({
       </PanelSection>
     );
   }
-  const floorOf = (unit: BuildingUnit) => unitFloorText(unit, tFloor);
-  const inOrder = [...units].sort(
-    (a, b) =>
-      a.dong_name.localeCompare(b.dong_name, "ko", { numeric: true }) ||
-      unitFloorRank(a) - unitFloorRank(b) ||
-      compareHoName(a, b),
-  );
-  const levels = [...new Set(inOrder.map(floorOf))].filter((level) => level !== null);
-  const shown = floor ? inOrder.filter((unit) => floorOf(unit) === floor) : inOrder;
-  const itemOf = (unit: BuildingUnit) => {
-    const history = historyOf(unit);
+  const floorOf = (unit: Unit) => unitFloorText(unit, tFloor);
+  const levels = [...new Set(units.map(floorOf))].filter((level) => level !== null);
+  const shown = floor ? units.filter((unit) => floorOf(unit) === floor) : units;
+  const itemOf = (unit: Unit) => {
+    const history = prices?.get(unit.id) ?? [];
     const [latest] = history;
     const area = unit.exclusive_area_m2;
     const own = area != null && t("own", { area: formatAreaM2(area) });
@@ -195,7 +197,7 @@ function Units({
       title: words.unit(unit).name,
       summary: [
         // 호 번호도 층도 없는 것은 「경비실1」처럼 건물 하나를 통째로 적은 것이라, 모르는 층이 아니에요.
-        floorOf(unit) ?? (unit.ho_name.trim() !== "" && tFloor("unknownFloor")),
+        floorOf(unit) ?? (unit.ho_name !== null && tFloor("unknownFloor")),
         own,
         latest && t("price", { price: formatPrice(latest.price_won) }),
       ]

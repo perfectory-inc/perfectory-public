@@ -2,15 +2,16 @@ import type { DealKind, TownDeals } from "@/lib/search/data-api";
 
 /** 무엇의 넓이로 나눈 값인지. 통째로 판 것은 땅, 호실은 그 호실의 넓이다. */
 export type Basis = TownDeals["years"][number]["whole_price"]["basis"];
-/** 넓이로 나눌 수 있는 거래 하나: 이 땅의 것이든 동의 것이든. */
+/** 거래 하나: 이 땅의 것이든 동의 것이든. 무엇을 판 것이고 1㎡에 얼마였는지는 자료가 말해요. */
 export type Sold = {
   readonly deal_date?: string | null | undefined;
   readonly deal_amount_10k_krw?: number | null | undefined;
   readonly land_area_m2?: number | null | undefined;
   readonly building_area_m2?: number | null | undefined;
-  /** 땅과 건물을 통째로 팔았으면 「일반」, 한 호실이면 「집합」. */
-  readonly building_type?: string | null | undefined;
-  readonly share_dealing_type?: string | null | undefined;
+  readonly sold?: TownDeals["deals"][number]["sold"] | null | undefined;
+  readonly price_basis?: Basis | null | undefined;
+  /** `price_basis` 의 넓이로 나눈 값, 만원. 그 넓이를 모르면 없다. */
+  readonly price_10k_krw_per_m2?: number | null | undefined;
 };
 /** 한 해의 가운데 값. */
 export type YearPrice = {
@@ -72,33 +73,10 @@ export const countsOf = (
     .map((year) => ({ at: year.year, value: year[PRICES[basis]].deal_count }))
     .filter(({ value }) => value > 0);
 
-type Priced = {
-  readonly sold: TownDeals["deals"][number]["sold"];
-  readonly basis?: Basis;
-  /** 1㎡당 만원. 그 넓이를 모르면 없다. */
-  readonly value?: number;
-  /** 땅과 건물을 통째로 판 값을 건물 넓이로 나눈 것. 견주는 값은 늘 `value` 다. */
-  readonly byBuilding?: number;
-};
-
-/**
- * 거래 하나가 무엇을 판 것이고 1㎡에 얼마였는지: 서버의 규칙(`deal-price.sql`)과 같다. 옛 필지 문서에는 값이 실려 있지 않아 여기서
- * 센다. 원천이 구분을 적지 않았으면 짐작하지 않는다.
- */
-export function pricedOf(deal: Sold, kind: DealKind): Priced {
-  const { building_type: type, deal_amount_10k_krw: amount } = deal;
-  const share = deal.share_dealing_type === "지분";
-  if (type !== "집합" && type !== "일반" && kind !== "land")
-    return { sold: share ? "share" : "unknown" };
-  const unit = type === "집합";
-  const area = unit ? deal.building_area_m2 : deal.land_area_m2;
-  const whole = !unit && kind !== "land" && deal.building_area_m2;
-  return {
-    sold: share ? "share" : unit ? "unit" : "whole",
-    basis: unit ? "building" : "land",
-    ...(amount && area && { value: amount / area }),
-    ...(amount && whole && { byBuilding: amount / whole }),
-  };
+/** 땅과 건물을 통째로 판 값을 건물 넓이로 나눈 것, 1㎡당 만원. 견주는 값은 늘 자료가 준 값이다. */
+export function byBuildingOf(deal: Sold, kind: DealKind): number | undefined {
+  const { price_basis: basis, deal_amount_10k_krw: amount, building_area_m2: area } = deal;
+  return basis === "land" && kind !== "land" && amount && area ? amount / area : undefined;
 }
 
 export const yearOf = ({ deal_date }: Sold): number => Number(deal_date?.slice(0, 4));
@@ -107,8 +85,13 @@ export const yearOf = ({ deal_date }: Sold): number => Number(deal_date?.slice(0
 export const percentOver = (value: number, middle: number): number =>
   Math.round((value / middle - 1) * 100);
 
-type Against = Required<Pick<Priced, "basis" | "value">> &
-  Pick<Priced, "byBuilding"> & { readonly percent?: number };
+type Against = {
+  readonly basis: Basis;
+  /** 1㎡당 만원. */
+  readonly value: number;
+  readonly byBuilding?: number;
+  readonly percent?: number;
+};
 
 /**
  * 거래 하나의 넓이 값과, 통째로 판 공장이나 창고면 그해 동의 가운데 값보다 몇 % 높은지. 토지와 상가는 견주지 않는다: 길에 닿았는지나
@@ -120,8 +103,9 @@ export function against(
   kind: DealKind,
   town: Pick<TownDeals, "years"> | undefined,
 ): Against | undefined {
-  const { sold, basis, value, byBuilding } = pricedOf(deal, kind);
-  if (!basis || value === undefined) return undefined;
+  const { sold, price_basis: basis, price_10k_krw_per_m2: value } = deal;
+  if (!basis || value == null) return undefined;
+  const byBuilding = byBuildingOf(deal, kind);
   const priced = { basis, value, ...(byBuilding && { byBuilding }) };
   const tall = (deal.building_area_m2 ?? 0) > TALL * (deal.land_area_m2 ?? 0);
   if (!town || kind !== "factory" || sold !== "whole" || tall) return priced;

@@ -10,7 +10,6 @@ import { useEffect, useState } from "react";
 import { wordOf } from "@/lib/i18n/word-of";
 import { addressOf, isMap } from "@/lib/panel/codec";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
-import { tellNumber } from "@/lib/parcels/place";
 import { ROUTES } from "@/lib/routes";
 import {
   complexPointKey,
@@ -84,7 +83,7 @@ export function Search(): React.ReactElement {
     }),
   });
   const top = groups[0]?.items[0]?.target;
-  const likely = top && "pnu" in top ? top.pnu : undefined;
+  const likely = top && "panel" in top && top.panel.kind === "parcel" ? top.panel.id : undefined;
   useEffect(() => {
     if (likely) parcelAhead(client, likely);
   }, [client, likely]);
@@ -100,7 +99,6 @@ export function Search(): React.ReactElement {
       return;
     }
     if (target.at) client.setQueryData(complexPointKey(target.panel.id), target.at);
-    if (target.pnu) tellNumber(client, target.panel.id, target.pnu);
     if (onMap) return open(target.panel);
     const map = { pathname: ROUTES.listings.index, search: "" };
     router.push(addressOf(map, { v: 1, entries: [target.panel] }) as Route);

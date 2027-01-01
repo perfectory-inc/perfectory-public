@@ -22,9 +22,6 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/screens/frame/map-board", () => ({
   MapBoard: ({ children }: { children: React.ReactNode }) => children,
 }));
-vi.mock("@/lib/api/edge-document", async () => ({
-  edgeDocument: (await import("../../regions")).edgeRegions,
-}));
 
 const T = words.leads;
 const NEWS = [

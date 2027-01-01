@@ -18,7 +18,8 @@ export function ListingRows({ views }: { views: readonly ListingView[] }) {
   const priceOf = useDealPrice();
   const { push } = usePanelStack();
   const spaces = views.flatMap(({ listing }) => listing.spaces);
-  const partsOf = useOfferedParts(spaces);
+  const parcels = views.flatMap(({ listing }) => listing.parcels);
+  const partsOf = useOfferedParts({ parcels, spaces });
   const inOrder = partsOf(spaces).flatMap((part) => part.spaces);
   const placeOf = (listing: Listing) =>
     inOrder.findIndex((space) => listing.spaces.includes(space));

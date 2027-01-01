@@ -1,12 +1,11 @@
 /** @jsxImportSource @perfectory/ui */
 import { formatSourceDay } from "@perfectory/korean";
 import { Badge, InfoList, List, ListRow, Stack, Text } from "@perfectory/ui";
-import type { QueryClient } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import type { DataThrough } from "@/lib/api/edge-document";
-import type { ParcelDocument } from "@/lib/api/parcels";
-import type { Place } from "@/lib/search/data-api";
+import { useAside } from "@/lib/aside";
+import { asOf, editionQuery, type Parcel, type Section } from "@/lib/parcels/parcel";
 import type { ParcelWords } from "./facts/words";
 
 /** The folded rows of 「땅과 건물」, in their order. */
@@ -28,12 +27,6 @@ export type Said = {
   open?: boolean;
 };
 
-/** The parcel the panel is open on: its number, its own document, and the place its number stands for once read, or null. */
-export type Parcel = { pnu: string; data: ParcelDocument; place: Place | null | undefined };
-
-/** The same with what several of its reads say together. */
-export type ReadParcel = Parcel & { floorArea: number | undefined };
-
 /** The names of a fact's words. */
 type WordOf<Id extends keyof ParcelWords> = Parameters<
   ReturnType<typeof useTranslations<`parcel.${Id}`>>["has"]
@@ -44,31 +37,33 @@ type Words<Id extends keyof ParcelWords> = (
 ) => string;
 
 /**
- * One kind of thing the panel says of a parcel: where it is read, what it shows, and its words. A folder of `facts/`
+ * One kind of thing the panel says of a parcel: what it shows of the parcel's answer, and its words. A folder of `facts/`
  * holds one, and `facts/index.ts` lists them.
  */
-export interface ParcelFact<Answer = unknown, Id extends keyof ParcelWords = keyof ParcelWords> {
+export interface ParcelFact<Id extends keyof ParcelWords = keyof ParcelWords, Answer = unknown> {
   id: Id;
   /** Its words, read as `parcel.<id>`; `name` is what the panel calls it when it could not be read. */
   text: ParcelWords[Id];
-  query(pnu: string): {
+  /** What it asks elsewhere, when the parcel's answer does not hold it. */
+  query?(parcel: Parcel): {
     queryKey: readonly string[];
-    queryFn: (context: { client: QueryClient; signal: AbortSignal }) => Promise<Answer>;
+    queryFn: (context: { signal: AbortSignal }) => Promise<Answer>;
     staleTime: number;
   };
   /** Its folded row; without one the panel has a section of its own for it. */
   fold?: {
     under: (typeof FOLDS)[number];
-    /** Null when the parcel has nothing of it. `answer` is undefined when the read failed; `t` reads its own words. */
-    say(answer: Answer | undefined, parcel: ReadParcel, t: Words<Id>): Said | null;
+    /** Null when the parcel has nothing of it. `t` reads its own words; `answer` is undefined when `query` failed. */
+    say(parcel: Parcel, t: Words<Id>, answer: Answer | undefined): Said | null;
   };
 }
 
-/** A source's name with the day its data is reflected through, or alone when no day is known. */
-export function useSource(through: DataThrough): (dataset: string, source?: string) => string {
+/** A source's name with the day it tells `parcel` of, or alone when no day is known. */
+export function useSource(parcel: Parcel): (section: Section, source?: string) => string {
   const t = useTranslations("panels.parcel");
-  return (dataset, source) => {
-    const day = through[dataset];
+  const edition = useAside(useRead(editionQuery), "edition");
+  return (section, source) => {
+    const day = asOf(edition, parcel, section);
     return [source, day && t("through", { day: formatSourceDay(day) })].filter(Boolean).join(" · ");
   };
 }

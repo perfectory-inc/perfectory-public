@@ -1,6 +1,8 @@
 /** 「팔기」 시험이 같이 쓰는, 지어낸 땅과 건축물대장과 매물. */
 
 import type { MyListing } from "@/lib/listings/mutations";
+import { jibunOf } from "@/lib/parcels/address";
+import type { Parcel, Unit } from "@/lib/parcels/parcel";
 // 화면이 나중에 받는 판들: 바쁜 기계에서 받는 시간이 시험의 기다림을 넘지 않게 미리 받아요.
 import "@/screens/sell/address-step";
 import "@/screens/sell/advertised-step";
@@ -12,76 +14,101 @@ import "@/screens/sell/manage";
 import "@/screens/sell/papers";
 import "@/screens/sell/part-step";
 import "@/screens/sell/photo-step";
+import { PNU } from "./documents";
+import { parcel, placeOf, type Said, unitsOf } from "./parcels";
 
-export const PNU = "9999900101100120003";
+export { PNU };
 export const LOT = "9999900101100130000";
 export const ADDRESS = "가상도 가상시 가상동 12-3";
 
-export const unit = (ho: number, floor_number: number) => ({
-  id: `00000000-0000-8000-8000-000000000${ho}`,
-  parcel_id: "00000000-0000-8000-8000-000000000009",
-  building_id: null,
-  building_name: "가상센터",
-  dong_name: "",
-  ho_name: String(ho),
-  ho_number: ho,
-  floor_kind: "above_ground",
+/** 호 하나. `register_pk` 가 없으면 대장이 어느 건물인지 말하지 않은 호예요. */
+export const unit = (ho: number, floor_number: number, register_pk: string | null = null): Unit =>
+  unitsOf([
+    {
+      id: `00000000-0000-8000-8000-000000000${ho}`,
+      register_pk,
+      ho_name: String(ho),
+      floor_kind: "above_ground",
+      floor_number,
+      floor_index: floor_number,
+      exclusive_area_m2: 84,
+      usage_name: "공장",
+    },
+  ])[0] as Unit;
+
+const floor = (floor_kind: "above_ground" | "basement", floor_number: number) => ({
+  floor_kind,
   floor_number,
-  exclusive_area_m2: 84,
-  usage_name: "공장",
-  structure_name: "",
+  floor_index: floor_kind === "basement" ? -floor_number : floor_number,
 });
 
-/** 층 하나의 줄들. 대장은 쓰임마다 한 줄이라 한 층이 여러 줄일 수 있어요. */
-const floor = (floor_kind: string, floor_number: number, uses = 1) =>
-  Array.from({ length: uses }, (_, use) => ({
-    floor_row_id: `${floor_kind}:${floor_number}:${use}`,
-    floor_kind,
-    floor_number,
-    floor_index: floor_number,
-  }));
-
+/** 건물 하나. 대장은 쓰임마다 한 줄이라 1층이 두 줄이에요. */
 export const building = (register_pk: string, floor_area_m2: number) => ({
-  id: `00000000-0000-8000-8000-00000000000${register_pk.at(-1)}`,
-  parcel_id: "00000000-0000-8000-8000-000000000009",
   register_pk,
-  purpose_code: "17000",
-  structure_code: null,
   purpose_name: "공장",
   floor_area_m2,
   stories: 2,
   below_ground_floors: 0,
-  has_rooftop: false,
-  rooftop_usage: [],
   built_year: 2001,
-  floors: [...floor("above_ground", 2), ...floor("above_ground", 1, 2), ...floor("basement", 1)],
-  units: [],
+  unit_count: 0,
+  floors: [
+    floor("basement", 1),
+    floor("above_ground", 1),
+    floor("above_ground", 1),
+    floor("above_ground", 2),
+  ],
 });
 
-export const register = (buildings: unknown[], unlinked_units: unknown[] = []) => ({
-  schema_version: "foundation-platform.building_by_pnu_profile.v4",
-  pnu: PNU,
-  source: { table: "gold.building_panel", iceberg_snapshot_id: "1" },
-  buildings,
-  unlinked_units,
-});
+/** 땅에 선 건물들과 그 호들. */
+export const register = (
+  buildings: readonly ReturnType<typeof building>[],
+  units: readonly Unit[] = [],
+) => ({ buildings, units });
+export type Standing = ReturnType<typeof register>;
+const FACTORY = register([building("99999-1", 100)]);
 
-/** 주소를 찾고 읽는 답들. `buildings` 는 대장의 답, `sites` 는 건물이 함께 서 있는 땅이에요. */
+/** 지번에서 지은 장소 번호의 땅 번호. */
+export const pnuOf = (name: string) =>
+  name.length === 19 ? name : `${PNU.slice(0, 7)}${name.slice(-12)}`;
+
+type Sites = Exclude<Said["building_sites"], string | undefined>;
+
+/** 공장용지 하나. `sites` 는 건물이 함께 서 있는 땅이에요. */
+export const landOf = (
+  name: string = PNU,
+  { buildings, units }: Standing = FACTORY,
+  sites: Sites = [],
+): Parcel => {
+  const pnu = pnuOf(name);
+  return parcel(
+    {
+      land_register: { area_m2: 330.5, land_category: "공장용지" },
+      buildings: {
+        buildings,
+        unlinked_unit_count: units.filter(({ register_pk }) => register_pk === null).length,
+      },
+      building_sites: sites,
+    },
+    { pnu, address: { region: "가상도 가상시 가상동", lot: jibunOf(pnu, "산") } },
+  );
+};
+
+/** 주소를 찾고 읽는 답들. `standing` 이 수이면 그 까닭으로 대장을 못 읽어요. */
 export function landAnswer(
   call: string,
-  buildings: () => Response = () => Response.json(register([building("99999-1", 100)])),
-  sites: readonly object[] = [],
+  standing: Standing | number = FACTORY,
+  sites: Sites = [],
 ): Response | undefined {
-  if (call.includes("/v1/buildings/by-pnu/")) return buildings();
-  if (call.includes("/building-sites")) {
-    return Response.json({ pnu: PNU, place_id: "p_0012", area_m2: 330.5, sites });
+  const [, name, units] = /\/v1\/parcels\/([^/?]+)(\/units)?$/.exec(call) ?? [];
+  if (name) {
+    if (typeof standing === "number") return new Response(null, { status: standing });
+    return Response.json(
+      units ? { state: "given", value: standing.units } : landOf(name, standing, sites),
+    );
   }
-  // 장소 번호는 본번에서 지어요(`p_0012`).
-  const asked = /\/v1\/places:lookup\?pnu=(\d{19})/.exec(call)?.[1];
-  if (asked) return Response.json({ place_id: `p_${asked.slice(11, 15)}`, history: [] });
   if (call.includes("/v1/search")) {
     return Response.json({
-      lots: [{ pnu: PNU, place_id: "p1", label: "가상로 1", matched: "exact" }],
+      lots: [{ pnu: PNU, place_id: placeOf(PNU), label: "가상로 1", matched: "exact" }],
       ended_lots: [],
       groups: [
         {
@@ -96,14 +123,6 @@ export function landAnswer(
   if (call.includes("/v1/regions:lookup")) {
     return Response.json({
       found: [{ asked: "9999900101", region: { full_name: "가상도 가상시 가상동" } }],
-    });
-  }
-  const pnu = /\/v1\/parcels\/by-pnu\/(\d{19})/.exec(call)?.[1];
-  if (pnu) {
-    return Response.json({
-      schema_version: "1",
-      pnu,
-      characteristics: { area_m2: 330.5, land_category: "공장용지" },
     });
   }
   return undefined;

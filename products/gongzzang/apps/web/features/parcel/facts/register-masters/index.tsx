@@ -2,31 +2,31 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { type SectionOf, saidOf } from "@/lib/parcels/parcel";
 import { Group, type ParcelFact, Records, UNSAID } from "../../fact";
 import { day, figure, labelled, squareMetres } from "../../provider-values";
-import { parcelRegisterMastersQuery } from "../../queries";
 import text from "./ko.json";
-import type { RegisterMasters } from "./register-masters";
 
-export const registerMasters: ParcelFact<RegisterMasters | null, "registerMasters"> = {
+export const registerMasters: ParcelFact<"registerMasters"> = {
   id: "registerMasters",
   text,
-  query: parcelRegisterMastersQuery,
   fold: {
     under: "building",
-    say: (answer) =>
-      answer && answer.records.length > 0
-        ? { summary: null, content: <RegisterMastersSection masters={answer} /> }
-        : null,
+    say(parcel) {
+      const said = saidOf(parcel, "register_masters");
+      return said?.records.length
+        ? { summary: null, content: <RegisterMastersSection masters={said} /> }
+        : null;
+    },
   },
 };
 
 /**
- * 총괄표제부 from the register-master lane: each site's totals in the register's own
+ * 총괄표제부: each site's totals in the register's own
  * words (주용도, 대지·건축·연면적, 주·부속건축물수, 총주차수, 허가·착공·사용승인일), newest first.
  * A figure the register leaves empty or 0 is not shown.
  */
-function RegisterMastersSection({ masters }: { masters: RegisterMasters }) {
+function RegisterMastersSection({ masters }: { masters: SectionOf<"register_masters"> }) {
   const t = useTranslations("parcel.registerMasters");
   const { records, total } = masters;
   return (

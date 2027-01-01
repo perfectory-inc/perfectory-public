@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   displayWidths,
@@ -10,23 +10,15 @@ import {
   storedPhoto,
 } from "@perfectory/ui/photo-src";
 import { describe, expect, it } from "vitest";
-import * as z from "zod/mini";
-import { DocumentSchema as UnitPriceDocumentSchema } from "@/features/parcel/facts/buildings/unit-price";
-import { DocumentSchema as CourtAuctionDocumentSchema } from "@/features/parcel/facts/court-auction/court-auction";
-import { DocumentSchema as PublicAuctionDocumentSchema } from "@/features/parcel/facts/public-auction/public-auction";
 import { PNU_PATTERN } from "@/lib/identity/patterns";
 import { env } from "@/lib/public-env";
-import { EdgeBuildingPageSchema, EdgeBuildingProfileSchema } from "./building-edge";
 import { COMPLEX_INDEX_PATH, COMPLEX_KEY_ROOT, COMPLEX_REQUEST_PREFIX } from "./complexes";
-import { ParcelDocumentSchema } from "./parcels";
 
-// The web's copies of what the foundation publishes are checked against their sources: the
-// schema registry for the pack lanes, the Rust constant for the building document.
+// The web's copies of what the foundation publishes are checked against their sources.
 const FOUNDATION = resolve(__dirname, "../../../../../../platforms/foundation-platform");
 const connections = JSON.parse(
   readFileSync(resolve(FOUNDATION, "config/r2-connections.contract.json"), "utf8"),
 );
-const lanes = connections.by_pnu_lanes;
 
 /**
  * The address prefixes a photo's sizes are served at: the zone's WAF rule lets the shared store's through
@@ -53,72 +45,8 @@ function allowedPhotoPrefixes(display: {
     ),
   );
 }
-const lane = lanes["unit-price"];
-const registry = JSON.parse(
-  readFileSync(resolve(FOUNDATION, "contracts/schema-registry/registry.json"), "utf8"),
-) as {
-  subjects: {
-    subject: string;
-    owner: { lane: string };
-    revision: { major: number; schema_version: string; aliases?: string[] };
-  }[];
-};
-const buildingPanel = readFileSync(
-  resolve(FOUNDATION, "crates/foundation-contracts/src/building_panel.rs"),
-  "utf8",
-);
-const buildingVersion = buildingPanel.match(
-  /pub const BUILDING_DOCUMENT_SCHEMA_VERSION: &str = "([^"]+)";/,
-)?.[1];
-const buildingPageVersion = buildingPanel.match(
-  /pub const BUILDING_PAGE_SCHEMA_VERSION: &str = "([^"]+)";/,
-)?.[1];
-
-/** The records of what each published by-PNU document holds, and the schema the web reads it by. */
-const RECORDS = resolve(FOUNDATION, "contracts/by-pnu-documents");
-const READ_BY = {
-  building_by_pnu_page: EdgeBuildingPageSchema,
-  building_by_pnu_profile: EdgeBuildingProfileSchema,
-  parcel_public_auction_by_pnu: PublicAuctionDocumentSchema,
-  unit_price_by_pnu: UnitPriceDocumentSchema,
-};
-/** Any other is a section of the parcel's own document, under the same names, or one the web does not read. */
-const readerOf = (file: string): z.ZodMiniType =>
-  READ_BY[file.split(".")[1] as keyof typeof READ_BY] ?? ParcelDocumentSchema;
-
-type Shape = {
-  properties?: Record<string, Shape>;
-  items?: Shape;
-  required?: string[];
-  anyOf?: Shape[];
-};
-const only = (shape: Shape | undefined): Shape | undefined =>
-  shape?.anyOf?.find(({ properties, items }) => properties ?? items) ?? shape;
-
-/** The object `path` names a member of; undefined where the web does not read that far. */
-const holderOf = (document: Shape, path: string): Shape | undefined =>
-  path
-    .split(".")
-    .slice(0, -1)
-    .reduce<Shape | undefined>((at, step) => {
-      const member = only(at?.properties?.[step.replace("[]", "")]);
-      return step.endsWith("[]") ? only(member?.items) : member;
-    }, document);
 
 describe("the web reads what the foundation publishes", () => {
-  // 2026-12-28: five units without an area hid the 1,024 of an apartment complex, the field being required here alone.
-  it.each(readdirSync(RECORDS))("reads %s without any field it may leave out", (file) => {
-    const fields: { path: string; required: boolean }[] = JSON.parse(
-      readFileSync(resolve(RECORDS, file), "utf8"),
-    );
-    const taken = z.toJSONSchema(readerOf(file), { io: "input", unrepresentable: "any" }) as Shape;
-    const refused = fields
-      .filter(({ required }) => !required)
-      .map(({ path }) => path)
-      .filter((path) => holderOf(taken, path)?.required?.includes(path.split(".").at(-1) ?? ""));
-    expect(refused).toEqual([]);
-  });
-
   it("checks a PNU with the foundation's one pattern", () => {
     const contract = JSON.parse(
       readFileSync(resolve(FOUNDATION, "contracts/lakehouse/pnu.contract.json"), "utf8"),
@@ -137,52 +65,10 @@ describe("the web reads what the foundation publishes", () => {
     );
   });
 
-  it("reads each by-PNU edge on its gateway's host", () => {
+  it("reads the photos on the parcels' gateway", () => {
     expect(new URL(env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL).host).toBe(
       connections.parcel_by_pnu_gateway.public_hostname,
     );
-    expect(new URL(env.NEXT_PUBLIC_BUILDING_EDGE_BASE_URL).host).toBe(
-      connections.building_by_pnu_gateway.public_hostname,
-    );
-    // The by-PNU readers write these prefixes, a kind inserted before by-pnu (by_pnu_lane_rule).
-    expect(connections.parcel_by_pnu_gateway.request_path.prefix).toBe("/v1/parcels/by-pnu/");
-    expect(connections.building_by_pnu_gateway.request_path.prefix).toBe("/v1/buildings/by-pnu/");
-  });
-
-  it("accepts the building document version the publisher writes", () => {
-    expect(buildingVersion).toBeDefined();
-    expect(EdgeBuildingProfileSchema.shape.schema_version.options).toContain(buildingVersion);
-    expect(EdgeBuildingPageSchema.shape.schema_version.options).toContain(buildingPageVersion);
-  });
-
-  it("reads the unit price lane's host from the contract", () => {
-    expect(new URL(env.NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL).host).toBe(lane.public_hostname);
-  });
-
-  // 2026-10-29: a web build that refused the public auction v2 document showed no auction at all.
-  // The lane's versions live in the schema registry, never on its contract line: the
-  // web takes every string of every major the registry lists for the lane's subject.
-  it.each([
-    ["parcel-public-auction", PublicAuctionDocumentSchema],
-    ["parcel-court-auction", CourtAuctionDocumentSchema],
-    ["unit-price", UnitPriceDocumentSchema],
-  ] as const)("accepts every %s document version the lane can serve", (name, schema) => {
-    expect(lanes[name].document_schema_version).toBeUndefined();
-    const entry = registry.subjects.find((subject) => subject.owner.lane === name);
-    expect(entry).toBeDefined();
-    const revision = entry?.revision;
-    const servable = new Set<string>(
-      revision === undefined
-        ? []
-        : [
-            `${entry?.subject}.v${revision.major}`,
-            revision.schema_version,
-            ...(revision.aliases ?? []),
-          ],
-    );
-    for (const version of servable) {
-      expect(schema.shape.schema_version.options).toContain(version);
-    }
   });
 
   // A customer's listing photo is served at its sizes alone; no address the web builds names its file.

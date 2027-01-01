@@ -7,7 +7,6 @@ import { Read, useRead } from "@perfectory/ui/read";
 import { queryOptions } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { placeOf } from "@/lib/parcels/place";
 import { fetchNearby, type Nearby } from "@/lib/search/data-api";
 import { Group, Quiet } from "../../fact";
 
@@ -20,7 +19,7 @@ const reachLabel = (metres: number): string =>
   metres % 1000 === 0 ? formatDistance(metres) : `${formatNumber(metres)}m`;
 
 /** How many 상가 there are around the parcel, within a distance the answer offers or one the visitor writes. */
-export function Stores({ pnu, around }: { pnu: string; around: Nearby["stores"] }) {
+export function Stores({ place, around }: { place: string; around: Nearby["stores"] }) {
   const t = useTranslations("parcel.nearby");
   const [picked, setPicked] = useState(String(around[0]?.reach_m));
   const [written, setWritten] = useState("");
@@ -29,10 +28,9 @@ export function Stores({ pnu, around }: { pnu: string; around: Nearby["stores"] 
   const read = useRead(
     own && asked !== undefined
       ? queryOptions({
-          queryKey: ["panel", "parcel", "nearby", pnu, asked],
-          queryFn: async ({ client, signal }) => {
-            const { place_id } = await placeOf(client, pnu);
-            const { stores } = await fetchNearby(place_id, asked, signal);
+          queryKey: ["panel", "parcel", "nearby", place, asked],
+          queryFn: async ({ signal }) => {
+            const { stores } = await fetchNearby(place, asked, signal);
             const counted = stores.find(({ reach_m }) => reach_m === asked);
             // A server that does not know the question yet answers its own distances.
             if (!counted) throw new Error(`stores were not counted within ${asked}m`);

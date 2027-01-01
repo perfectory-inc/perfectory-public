@@ -1,7 +1,6 @@
 import { formatAreaM2, formatPrice } from "@perfectory/korean";
 import { createTranslator } from "next-intl";
 import { describe, expect, it } from "vitest";
-import { gasConnection } from "@/features/parcel/facts/energy/energy";
 import { developmentStageLabel } from "@/lib/complexes/wire-values";
 import koMessages from "@/lib/i18n/ko.json";
 
@@ -11,19 +10,6 @@ const complexValues = createTranslator({
   namespace: "complexValues",
 });
 const stage = (code: string) => developmentStageLabel(complexValues, code);
-const gas = (usage: number | null) =>
-  gasConnection({
-    electricity_unit: "kWh",
-    months: [
-      {
-        use_ym: "209907",
-        electricity_usage: null,
-        electricity_rows: 0,
-        gas_usage: usage,
-        gas_rows: 1,
-      },
-    ],
-  });
 
 // What the source says → what the screen writes. The screen neither lowers a price nor widens a claim.
 describe.each([
@@ -51,15 +37,6 @@ describe.each([
       [0.4, "0.4㎡"],
       [3960, "3,960㎡"],
       [1234.567, "1,234.57㎡"],
-    ],
-  ],
-  [
-    "가스 사용량",
-    gas,
-    [
-      [12.5, { latestUseYm: "209907" }],
-      [0, null],
-      [null, null],
     ],
   ],
   [

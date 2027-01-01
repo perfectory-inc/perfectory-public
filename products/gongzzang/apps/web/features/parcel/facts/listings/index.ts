@@ -1,14 +1,16 @@
-import type { ListingPage } from "@/lib/listings/platform";
+import { fetchListingPage, type ListingPage } from "@/lib/listings/platform";
+import type { Parcel } from "@/lib/parcels/parcel";
 import type { ParcelFact } from "../../fact";
 import text from "./ko.json";
-import { fetchParcelListings } from "./listings";
 
-export const listings: ParcelFact<ListingPage, "listings"> = {
+export const listings = {
   id: "listings",
   text,
-  query: (pnu) => ({
+  /** The published listings on it, as many as one page holds. */
+  query: ({ pnu }: Pick<Parcel, "pnu">) => ({
     queryKey: ["panel", "parcel", "listings", pnu],
-    queryFn: ({ signal }) => fetchParcelListings(pnu, signal),
+    queryFn: ({ signal }: { signal: AbortSignal }) =>
+      fetchListingPage({}, { pnu, page_size: 50 }, signal),
     staleTime: 60_000,
   }),
-};
+} satisfies ParcelFact<"listings", ListingPage>;

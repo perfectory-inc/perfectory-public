@@ -1,38 +1,36 @@
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { folds, parcel, renderParcel, unfold } from "@/tests/parcel-panel";
+import { folded, folds, renderParcel, unfold } from "@/tests/parcel-panel";
+import { editionOf, parcel } from "@/tests/parcels";
+
+const home = { zone_code: "UQA122", zone_name: "제2종일반주거지역", inclusion: "포함" } as const;
+type Inclusion = "포함" | "저촉" | "접함";
+const line = (zone_name: string, inclusion: Inclusion, remark: string | null = null) => ({
+  zone_code: `Z${zone_name}`,
+  zone_name,
+  inclusion,
+  remark,
+});
 
 describe("a parcel's zones", () => {
-  it("shows the source's zone names with 포함/저촉, and counts what is beside them", () => {
-    renderParcel(
-      parcel({
-        zonings: [
-          { zone_code: "UQA122", zone_name: "제2종일반주거지역", inclusion_code: "1" },
-          { zone_code: "UQA220", zone_name: "일반상업지역", inclusion_code: "2" },
-        ],
-      }),
-    );
+  it("shows the source's zone names with 포함/저촉", () => {
+    const shop = { zone_code: "UQA220", zone_name: "일반상업지역", inclusion: "저촉" } as const;
+    renderParcel(parcel({ land_use_plan: { zones: [home, shop] } }));
     expect(screen.getAllByText("제2종일반주거지역").length).toBeGreaterThan(0);
     expect(screen.getByText("저촉")).toBeTruthy();
-    expect(folds().at(-1)).toEqual(["규제", "나머지 규제는 준비 중이에요"]);
-  });
-
-  const line = (zone_name: string, inclusion_code: string, remark: string | null = null) => ({
-    zone_code: `Z${zone_name}`,
-    zone_name,
-    inclusion_code,
-    remark,
   });
 
   it("shows every official line in the source's words, the ninth on once asked", () => {
     const names = Array.from({ length: 9 }, (_, at) => `시험구역${at}`);
     renderParcel(
       parcel({
-        regulations: [
-          line("가축사육제한구역", "1", "전부제한구역"),
-          line("도로구역", "3"),
-          ...names.map((name) => line(name, "1")),
-        ],
+        land_use_plan: {
+          regulations: [
+            line("가축사육제한구역", "포함", "전부제한구역"),
+            line("도로구역", "접함"),
+            ...names.map((name) => line(name, "포함")),
+          ],
+        },
       }),
     );
     expect(screen.getByText("전부제한구역")).toBeTruthy();
@@ -44,25 +42,25 @@ describe("a parcel's zones", () => {
   });
 
   it("tells a parcel the data has not reached from one it says nothing more of", () => {
-    renderParcel(parcel({ regulations: null }));
-    expect(folds().at(-1)?.[1]).toBe("아직 받은 자료가 없어요");
+    renderParcel(parcel());
+    expect(folds().at(-1)).toEqual(["규제", "아직 받은 자료가 없어요"]);
     cleanup();
-    renderParcel(parcel({ regulations: [] }));
+    renderParcel(parcel({ land_use_plan: { zones: [home] } }));
     expect(screen.getByText("용도지역 말고 다른 규제는 자료에 없어요")).toBeTruthy();
     cleanup();
-    // A document baked before it carried them says neither.
-    renderParcel(parcel({ zonings: [{ zone_code: "UQA122", zone_name: "제2종일반주거지역" }] }));
-    expect(folds().at(-1)?.[1]).toBe("나머지 규제는 준비 중이에요");
-    expect(screen.queryByText("아직 받은 자료가 없어요")).toBeNull();
+    renderParcel(parcel({ land_use_plan: "withheld" }));
+    expect(screen.getByText("지금 볼 수 없는 자료: 토지이용계획")).toBeTruthy();
+    expect(folded()).not.toContain("규제");
   });
 
   it("says the day the data is reflected through once, and none it was not told", () => {
-    const zonings = [{ zone_code: "UQA122", zone_name: "제2종일반주거지역" }];
-    const document = parcel({ zonings, regulations: [line("도로구역", "3")] });
-    renderParcel({ ...document, through: { land_use_plan: "2026-12-09" } });
+    const land = parcel({
+      land_use_plan: { zones: [home], regulations: [line("도로구역", "접함")] },
+    });
+    renderParcel(land, { edition: editionOf({ land_use_plan: "2026-12-09" }) });
     expect(screen.getAllByText(/2026\.12\.09 자료까지 반영/)).toHaveLength(1);
     cleanup();
-    renderParcel(document);
+    renderParcel(land);
     expect(screen.queryByText(/자료까지 반영/)).toBeNull();
   });
 });

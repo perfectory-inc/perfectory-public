@@ -17,14 +17,12 @@ import {
   TextButton,
 } from "@perfectory/ui";
 import { storedPhoto } from "@perfectory/ui/photo-src";
-import { isWaiting, useExtra, useRead } from "@perfectory/ui/read";
-import { queryOptions, useQueryClient } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
+import { queryOptions } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect } from "react";
 import { Group, Records, Rows } from "@/features/parcel/fact";
-import { realTransaction } from "@/features/parcel/facts/real-transaction";
 import { complexQuery } from "@/lib/api/complexes";
-import { parcelQuery } from "@/lib/api/parcels";
 import { useAside } from "@/lib/aside";
 import { formatAreaRound } from "@/lib/listings/format";
 import { useOfferedBadges } from "@/lib/listings/offered";
@@ -41,7 +39,7 @@ import { lineOf, lotOf } from "@/lib/listings/said";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
-import { parcelPlaceQuery, tellNumber } from "@/lib/parcels/place";
+import { nameOf, type Parcel, parcelQuery, saidOf, standing } from "@/lib/parcels/parcel";
 import { ROUTES } from "@/lib/routes";
 import { parcelPanel } from "@/lib/search/data-api";
 import { Split } from "@/parts/card";
@@ -51,7 +49,7 @@ import { sawListing } from "@/stores/recent";
 import { useContacting } from "../deals/contacting";
 import { ReadPanel, ReadPart } from "../frame/read-panel";
 import { Heart } from "./heart";
-import { Deals, Folds, useFolded } from "./land-facts";
+import { Deals, Folds } from "./land-facts";
 import { useListingCard, usePer } from "./listing-card";
 import {
   useDealRows,
@@ -67,8 +65,8 @@ export default function ListingPanel({ id }: { readonly id: string }): React.Rea
   const t = useTranslations("find.listing");
   const way = usePanelWay();
   const read = useRead(listingQuery(id)).map((view) => {
-    const pnu = view?.listing.parcels[0]?.pnu;
-    return view && pnu ? { view, pnu } : null;
+    const lot = view?.listing.parcels[0];
+    return view && lot ? { view, lot } : null;
   });
   return (
     <ReadPanel
@@ -112,12 +110,12 @@ function useTitled(view: ListingView): void {
 
 function Sheet({
   view,
-  pnu,
+  lot,
   way,
 }: {
   readonly view: ListingView;
   /** 지도의 점과 주소가 되는 필지. */
-  readonly pnu: string;
+  readonly lot: Listing["parcels"][number];
   readonly way: ReturnType<typeof usePanelWay>;
 }) {
   const t = useTranslations("find.listing");
@@ -133,11 +131,7 @@ function Sheet({
   const unsaid = () => undefined;
   // 못 읽었으면 아래의 「중개사무소」가 말해요.
   const notice = office.match({ waiting: unsaid, lost: unsaid, read: (of) => of });
-  const parcel = useRead(parcelQuery(pnu));
-  const land = useAside(parcel, "land");
-  const place = useAside(useRead(parcelPlaceQuery(listing.parcels[0]?.place_id ?? pnu)), "complex");
-  const trades = useExtra(useRead(realTransaction.query(pnu)), realTransaction.text.name);
-  const folded = useFolded(pnu);
+  const land = useAside(useRead(parcelQuery(nameOf(lot))).map(standing), "land");
   const deal = useDealRows(listing);
   const units = useOfferedUnits(listing);
   const things = useOfferedThings(view);
@@ -150,7 +144,7 @@ function Sheet({
     "deal" as const,
     things.length > 0 && ("facility" as const),
     "place" as const,
-    trades !== undefined && !isWaiting(parcel) && ("trades" as const),
+    land !== undefined && ("trades" as const),
     land && ("land" as const),
   ].filter((tab) => typeof tab === "string");
   return (
@@ -174,7 +168,7 @@ function Sheet({
     >
       <Pictures view={view} name={kind} />
       <PanelSection>
-        <Head view={view} address={addresses[0]} office={notice?.name} pnu={pnu} />
+        <Head view={view} address={addresses[0]} office={notice?.name} land={land} />
       </PanelSection>
       <SectionTabs
         label={t("tabs")}
@@ -198,16 +192,12 @@ function Sheet({
         </PanelSection>
       )}
       <About of={listing} />
-      <Where listing={listing} addresses={addresses} complex={place?.enclosing_complex_id} />
-      <Deals
-        id="trades"
-        pnu={pnu}
-        read={trades}
-        land={isWaiting(parcel) ? undefined : (land ?? null)}
-      />
+      <Where listing={listing} addresses={addresses} complex={land?.complex?.complex_id} />
+      {/* 이 땅에서 팔린 것이 있는지 모르면(`undefined`) 동의 것을 대신 보이지 않아요. */}
+      {land !== undefined && <Deals id="trades" pnu={lot.pnu} parcel={land} />}
       {land && (
         <PanelSection id="land" title={t("tab.land")} side={<RecordOf view={view} />}>
-          <Folds shut parcel={{ pnu, data: land, place }} reads={folded} />
+          <Folds shut parcel={land} />
         </PanelSection>
       )}
       {organization_id && (
@@ -256,12 +246,12 @@ function Head({
   view,
   address,
   office,
-  pnu,
+  land,
 }: {
   readonly view: ListingView;
   readonly address: string | undefined;
   readonly office: string | null | undefined;
-  readonly pnu: string;
+  readonly land: Parcel | null | undefined;
 }) {
   const t = useTranslations("find.listing");
   const words = useTranslations("listings.values");
@@ -272,8 +262,7 @@ function Head({
   const badges = useOfferedBadges(listing);
   const facilities = useTopFacilities(listing);
   const ofLand = listing.category === "land";
-  const land = useAside(useRead(ofLand ? parcelQuery(pnu) : null), "land");
-  const road = land?.characteristics?.road_contact;
+  const road = ofLand && saidOf(land, "characteristics")?.road_contact;
   const direct = listing.transaction_method === "direct";
   const violates = violatesOn(listing);
   const by = direct ? t("byMember") : office && t("byOffice", { office });
@@ -364,12 +353,9 @@ function Where({
   const t = useTranslations("find.listing");
   const { push } = usePanelStack();
   const around = useAside(useRead(complex ? complexQuery(complex) : null), "complex");
-  const client = useQueryClient();
   const open = (lot: Listing["parcels"][number]) => {
     const panel = parcelPanel(lot);
-    if (!panel) return;
-    tellNumber(client, panel.id, lot.pnu);
-    push(panel);
+    if (panel) push(panel);
   };
   const [only, ...others] = parcels;
   return (

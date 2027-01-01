@@ -6,72 +6,61 @@ import { call, person, setting, signIn, test } from "./people.ts";
 /** Told apart from every other listing by its words alone. */
 const words = `흐름 시험 매물 ${Date.now()}`;
 
-/** The address search, the parcel's record and its register are served outside this stack: a made-up parcel answers for them. */
+/** The address search and the parcel's own answer are served outside this stack: a made-up parcel answers for them. */
 async function standInParcel(page: Page): Promise<void> {
   const pnu = "9999900101100010000";
+  const place_id = "00000000-0000-5000-8000-101100010000";
   const headers = { "access-control-allow-origin": "*" };
   await page.route("**/v1/search?*", (route) =>
     route.fulfill({
       headers,
       json: {
         query: "가상동 1",
-        lots: [{ pnu, place_id: "p1", label: "가상도 가상시 가상동 1", matched: "exact" }],
+        lots: [{ pnu, place_id, label: "가상도 가상시 가상동 1", matched: "exact" }],
         ended_lots: [],
         groups: [],
-      },
-    }),
-  );
-  await page.route(`**/v1/parcels/by-pnu/${pnu}`, (route) =>
-    route.fulfill({
-      headers,
-      json: {
-        schema_version: "1",
-        pnu,
-        characteristics: { area_m2: 330.5, land_category: "공장용지" },
       },
     }),
   );
   await page.route("**/v1/regions:lookup?*", (route) =>
     route.fulfill({ headers, json: { found: [{ asked: "9999900101", region: { full_name: "가상도 가상시 가상동" } }] } }),
   );
-  await page.route("**/v1/places:lookup?*", (route) => route.fulfill({ headers, json: { place_id: "p_1" } }));
-  await page.route("**/v1/places/p_1/building-sites", (route) =>
-    route.fulfill({ headers, json: { pnu, place_id: "p_1", area_m2: 330.5, sites: [] } }),
-  );
   const building = (n: number, floor_area_m2: number) => ({
-    id: `00000000-0000-8000-8000-00000000000${n}`,
-    parcel_id: "00000000-0000-8000-8000-000000000009",
     register_pk: `99999-${n}`,
-    purpose_code: "17000",
     purpose_name: "공장",
-    structure_code: null,
     floor_area_m2,
     stories: 2,
     below_ground_floors: 0,
-    has_rooftop: false,
-    rooftop_usage: [],
     built_year: 2001,
+    unit_count: 0,
     // The second floor has two uses: a line for each.
-    floors: [1, 2, 2].map((floor, at) => ({
-      floor_row_id: `${n}-${at}`,
-      floor_kind: "above_ground",
-      floor_number: floor,
-      floor_index: floor,
-    })),
-    units: [],
+    floors: [1, 2, 2].map((floor) => ({ floor_kind: "above_ground", floor_number: floor, floor_index: floor })),
+    sewage_facilities: [],
   });
-  await page.route(`**/v1/buildings/by-pnu/${pnu}?*`, (route) =>
+  const given = (value: unknown) => ({ state: "given", value });
+  await page.route("**/v1/parcels/*", (route) =>
     route.fulfill({
       headers,
       json: {
-        schema_version: "foundation-platform.building_by_pnu_profile.v4",
+        place_id,
         pnu,
-        source: { table: "gold.building_panel", iceberg_snapshot_id: "1" },
-        buildings: [building(1, 1200), building(2, 350), building(3, 20)],
-        unlinked_units: [],
+        status: "standing",
+        legal_dong_code: pnu.slice(0, 10),
+        as_of_region: pnu.slice(0, 2),
+        address: { region: "가상도 가상시 가상동", lot: "1" },
+        numbers: [{ pnu }],
+        sections: {
+          land_register: given({ area_m2: 330.5, land_category: "공장용지" }),
+          buildings: given({
+            buildings: [building(1, 1200), building(2, 350), building(3, 20)],
+            unlinked_unit_count: 0,
+          }),
+          building_sites: { state: "none" },
+        },
       },
     }),
   );
+  await page.route("**/v1/parcels/*/units", (route) => route.fulfill({ headers, json: { state: "none" } }));
 }
 
 async function picture(page: Page): Promise<{ name: string; mimeType: string; buffer: Buffer }> {

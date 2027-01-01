@@ -2,36 +2,31 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { type SectionOf, saidOf } from "@/lib/parcels/parcel";
 import { type ParcelFact, Records, UNSAID } from "../../fact";
-import { type Factories, fetchFactories } from "./factories";
 import text from "./ko.json";
 
-export const factories: ParcelFact<Factories | null, "factories"> = {
+export const factories: ParcelFact<"factories"> = {
   id: "factories",
   text,
-  query: (pnu) => ({
-    queryKey: ["panel", "parcel", "factories", pnu],
-    queryFn: ({ signal }) => fetchFactories(pnu, signal),
-    // The 등록공장 file is a yearly edition.
-    staleTime: 60 * 60_000,
-  }),
   fold: {
     under: "factories",
-    say(answer, _parcel, t) {
-      if (!(answer && answer.records.length > 0)) return null;
+    say(parcel, t) {
+      const said = saidOf(parcel, "factories");
+      if (!said?.records.length) return null;
       return {
-        summary: t("count", { count: answer.total }),
-        content: <FactoriesSection factories={answer} />,
+        summary: t("count", { count: said.total }),
+        content: <FactoriesSection factories={said} />,
       };
     },
   },
 };
 
 /**
- * 등록공장 from the registered-factory lane: the factories whose 공장주소 is this parcel,
+ * 등록공장: the factories whose 공장주소 is this parcel,
  * each in the provider's words (회사명, 단지명, 생산품). A value the source leaves out is not shown.
  */
-function FactoriesSection({ factories }: { factories: Factories }) {
+function FactoriesSection({ factories }: { factories: SectionOf<"factories"> }) {
   const t = useTranslations("parcel.factories");
   const { records, total } = factories;
   return (

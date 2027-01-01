@@ -169,12 +169,15 @@ function useSaid(answers: Answers): Said {
   const scope = answers.scope === "unsaid" ? null : answers.scope;
   const addresses = useAddresses(places);
   const spaces = places.flatMap((place) => place.spaces ?? [{ pnu: place.pnu }]);
+  const parcels = places.map(({ pnu }) => ({ pnu }));
   const land = useListingLand({
-    parcels: places.map(({ pnu }) => ({ pnu })),
+    parcels,
     spaces: category === "land" ? [] : spaces,
     excluded_place_ids: [...answers.kept],
   });
-  const [part = "", ...parts] = useOfferedParts(spaces)(spaces).map(({ name }) => name);
+  const [part = "", ...parts] = useOfferedParts({ parcels, spaces })(spaces).map(
+    ({ name }) => name,
+  );
   const landToo = category === "land" || keepsLand(answers);
   const price = usePrice(answers);
   const dealOf = useDealWord();

@@ -36,10 +36,23 @@ import type {
   UnreadNotifications,
 } from "@perfectory/platform/member";
 import type { components } from "@/lib/api/foundation-data.generated";
+import type { Parcel } from "@/lib/parcels/parcel";
 import { dealOf, detailOf, leadOf, NOTICE, REGION, sentListing } from "./deals";
-import { documentOf } from "./documents";
-import { edgeRegions } from "./regions";
-import { ADDRESS, building, canOf, LOT, membership, PNU, register, unit } from "./selling";
+import { answerOf, documentOf } from "./documents";
+import { editionOf, placeOf } from "./parcels";
+import { regionsAt } from "./regions";
+import {
+  ADDRESS,
+  building,
+  canOf,
+  LOT,
+  landOf,
+  membership,
+  PNU,
+  pnuOf,
+  register,
+  unit,
+} from "./selling";
 
 type Data = components["schemas"];
 
@@ -50,7 +63,7 @@ export type Who = "guest" | "business" | "office";
 export const listingId = (n: number) => `00000000-0000-7000-8000-${String(n).padStart(12, "0")}`;
 export const COMPLEX = "7df3859c-1e0a-51fa-8b7d-9a1c2e3f4a5b";
 export const BUILDING = building("99999-1", 100);
-const UNIT = unit(101, 1);
+const UNIT = unit(101, 1, BUILDING.register_pk);
 /** 법원과 온비드에서 파는 것 하나씩의 번호. */
 export const COURT = "2026-1";
 export const ONBID = "2026-2";
@@ -75,7 +88,7 @@ const listing = (
     price_negotiable: false,
     transaction_method: "direct",
     visibility: "public",
-    parcels: [{ pnu: PNU, place_id: "p_0012" }],
+    parcels: [{ pnu: PNU, place_id: placeOf(PNU) }],
     spaces: [{ pnu: PNU, building_register_key: "99999-1" }],
     photos: [],
     ...own,
@@ -127,7 +140,7 @@ const mine = (n: number, who: Who): ListingView =>
       )
     : listing(n);
 
-const PARCELS = [PNU, LOT].map((pnu) => ({ pnu, place_id: `p_${pnu.slice(11, 15)}` }));
+const PARCELS = [PNU, LOT].map((pnu) => ({ pnu, place_id: placeOf(pnu) }));
 /** 중개사무소가 올린 공장 말고: 회원이 직접 파는 필지 둘의 토지, 건물을 적지 않은 창고, 호실 하나. */
 const OTHERS: Readonly<Record<number, Partial<Listing>>> = {
   3: { category: "land", transaction_method: "direct", parcels: PARCELS, spaces: [] },
@@ -358,17 +371,35 @@ const LISTING: Readonly<Record<string, Answer>> = {
   }),
 };
 
-const place = (pnu: string): Data["Place"] => ({
-  place_id: `p_${pnu.slice(11, 15)}`,
-  current_code: pnu,
-  enclosing_complex_id: COMPLEX,
-  history: [],
-  lat: 36.123,
-  lon: 127.123,
-  scope: "parcel",
-  status: "active",
-  unit: "parcel",
-});
+/**
+ * 모든 갈래에 하나씩 있는 땅. 끝난 물건과 취소된 거래는 화면이 빼니 아직 남은 것이고, 실거래는 이 땅의 것으로 정해진 공장
+ * 하나예요.
+ */
+const land = (pnu: string): Parcel => {
+  const { instead_of: _, ...whole } = answerOf("Parcel", {
+    place_id: placeOf(pnu),
+    pnu,
+    as_of_region: "99",
+    complex_id: COMPLEX,
+    lat: 36.123,
+    lon: 127.123,
+    case_no: COURT,
+    sale_results: [],
+    cltr_mng_no: ONBID,
+    bid_ends_at: LATER,
+    settled: false,
+    cancelled: false,
+  }) as Parcel;
+  const { buildings, building_sites } = landOf(pnu, register([BUILDING]), [
+    {
+      register_pk: BUILDING.register_pk,
+      lot_total: 2,
+      lots: [{ pnu: LOT, place_id: placeOf(LOT), role: "attached", state: "live", area_m2: 1000 }],
+      land_area_m2: 1330.5,
+    },
+  ]).sections;
+  return { ...whole, sections: { ...whole.sections, buildings, building_sites } } as Parcel;
+};
 const priced = { basis: "land" as const, deal_count: 1, median_10k_krw_per_m2: 100 };
 const TOWN = PNU.slice(0, 10);
 const year = {
@@ -380,19 +411,14 @@ const year = {
 };
 
 const DATA: Readonly<Record<string, Answer>> = {
-  "/places:lookup": ({ query }) => place(query.get("pnu") ?? ""),
-  "/places/*": () => place(PNU),
-  "/places/*/building-sites": (): Data["BuildingSites"] => ({
-    pnu: PNU,
-    place_id: "p_0012",
-    area_m2: 330.5,
-    sites: [
-      {
-        lots: [{ pnu: LOT, place_id: "p_0013", role: "attached", state: "live", area_m2: 1000 }],
-        land_area_m2: 1330.5,
-      },
-    ],
+  "/edition": () => editionOf({ deals: "2026-12-01", court_auction: "2026-12-01" }),
+  "/parcels/*": ({ id }) => land(pnuOf(id)),
+  "/parcels/*/units": () => ({
+    state: "given",
+    value: [UNIT, unit(201, 2, BUILDING.register_pk)],
   }),
+  "/parcels/*/unit-prices": () =>
+    answerOf("UnitPricesSection", { register_pk: BUILDING.register_pk, id: UNIT.id }),
   "/places/*/nearby": (): Data["Nearby"] => ({
     located: true,
     nearest: [{ kind: "subway_station", name: "합성역", detail: "합성선", distance_m: 850 }],
@@ -449,24 +475,6 @@ const DATA: Readonly<Record<string, Answer>> = {
       },
     ],
   }),
-  "/buildings/by-pnu/*": () => register([{ ...BUILDING, units: [UNIT, unit(201, 2)] }]),
-  "/unit-prices/by-pnu/*/*": () =>
-    documentOf("unit_price_by_pnu", { building_id: BUILDING.id, id: UNIT.id }),
-  "/parcels/by-pnu/*": () => documentOf("parcel_by_pnu_profile"),
-  "/parcels/ownership/by-pnu/*": () => documentOf("parcel_ownership_by_pnu"),
-  // 이 땅의 거래로 정해진 공장 하나.
-  "/parcels/real-transaction/by-pnu/*": () =>
-    documentOf("parcel_real_transaction_by_pnu", {
-      dataset_slug: "real_transaction_industrial_trade",
-      cancelled: false,
-      transactions_omitted: 0,
-    }),
-  // 끝난 물건은 화면이 빼요.
-  "/parcels/court-auction/by-pnu/*": () =>
-    documentOf("parcel_court_auction_by_pnu", { case_no: COURT, sale_results: [] }),
-  "/parcels/public-auction/by-pnu/*": () =>
-    documentOf("parcel_public_auction_by_pnu", { cltr_mng_no: ONBID, bid_ends_at: LATER }),
-  "/parcels/*/by-pnu/*": ({ id }) => documentOf(`parcel_${id.replaceAll("-", "_")}_by_pnu`),
   "/industrial-complexes/index/current.json": () =>
     documentOf("industrial_complex_index", {
       complex_id: COMPLEX,
@@ -489,7 +497,8 @@ const ANSWERS = Object.entries({ ...MEMBER, ...LISTING, ...DATA }).map(
 export async function worldAnswer(address: string, who: Who): Promise<Response | null> {
   const { pathname, searchParams: query } = new URL(address, "http://x");
   const at = pathname.replace("/api/platform", "").replace(/^\/v1/, "");
-  if (at.startsWith("/regions")) return Response.json(await edgeRegions("", address));
+  const regions = regionsAt(address);
+  if (regions) return Response.json(regions);
   for (const [is, answer] of ANSWERS) {
     const found = is.exec(at);
     if (found) return Response.json(answer({ query, who, id: found[1] ?? "" }));

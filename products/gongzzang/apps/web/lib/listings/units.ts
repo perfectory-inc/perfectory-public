@@ -1,10 +1,9 @@
 import { formatArea } from "@perfectory/korean";
 import { useTranslations } from "next-intl";
-import type { BuildingUnit } from "@/lib/api/building-units";
-import type { Building, BuildingsResponse } from "@/lib/api/buildings";
-import { compareHoName, unitFloorRank, unitFloorText } from "@/lib/api/unit-floor";
+import { unitFloorText } from "@/lib/api/unit-floor";
 import type { Space } from "@/lib/listings/platform";
 import type { FloorText, UnitGroup } from "@/lib/listings/where";
+import type { Building, Unit } from "@/lib/parcels/parcel";
 
 /** A floor of a building offered in part, in the building document's words. */
 export type OfferedFloor = NonNullable<Space["floors"]>[number];
@@ -19,25 +18,14 @@ export const sameFloor = (a: OfferedFloor, b: OfferedFloor) =>
   a.floor_kind === b.floor_kind && a.floor_number === b.floor_number;
 
 /** A building's floors from the bottom up, each once. */
-export function floorsOf(building: Pick<Building, "floors"> | undefined): OfferedFloor[] {
-  return (building?.floors ?? [])
+export function floorsOf({ floors }: Pick<Building, "floors">): OfferedFloor[] {
+  return floors
     .flatMap((floor): OfferedFloor[] => {
       const floor_kind = OFFERED_KINDS.find((kind) => kind === floor.floor_kind);
       const { floor_number } = floor;
       return floor_kind && floor_number !== null ? [{ floor_kind, floor_number }] : [];
     })
-    .filter((floor, at, all) => all.findIndex((other) => sameFloor(floor, other)) === at)
-    .sort((a, b) => unitFloorRank(a) - unitFloorRank(b));
-}
-
-/** The units the register divides a parcel's buildings into, by building, floor and number. */
-export function unitsOf(profile: BuildingsResponse): BuildingUnit[] {
-  return [...profile.buildings.flatMap(({ units }) => units), ...profile.unlinked_units].sort(
-    (a, b) =>
-      a.dong_name.localeCompare(b.dong_name, "ko", { numeric: true }) ||
-      unitFloorRank(a) - unitFloorRank(b) ||
-      compareHoName(a, b),
-  );
+    .filter((floor, at, all) => all.findIndex((other) => sameFloor(floor, other)) === at);
 }
 
 export interface UnitWords {
@@ -55,7 +43,7 @@ export interface UnitWords {
 
 /** A unit as the register names it, or a part of a building as its seller wrote it. */
 export function useUnitWords(): {
-  unit: (unit: BuildingUnit) => UnitWords;
+  unit: (unit: Unit) => UnitWords;
   part: (part: Space) => UnitWords;
   floorText: FloorText;
   /** One unit, or all of a floor's: "2층 전부(12호)", its units' area together. */
@@ -67,7 +55,7 @@ export function useUnitWords(): {
     ho: string,
     floor: string | null,
     area_m2: number | null,
-    dong = "",
+    dong: string | null = null,
   ): UnitWords => {
     const area = area_m2 === null ? null : formatArea(area_m2);
     const name = [dong, ho].filter(Boolean).join(" ");
@@ -75,10 +63,9 @@ export function useUnitWords(): {
   };
   // A name is its number alone ("711") or already said in full ("711호", "상가").
   const named = (ho: string) => (/\d$/.test(ho) ? t("ho", { ho }) : ho);
-  const unit = (of: BuildingUnit) => {
+  const unit = (of: Unit) => {
     const floor = unitFloorText(of, tFloor);
-    const ho = of.ho_name.trim();
-    const dong = of.dong_name.trim();
+    const { ho_name: ho, dong_name: dong } = of;
     const said = words(ho ? named(ho) : t("unnamed"), floor, of.exclusive_area_m2, dong);
     // One without a number is the whole of what the register calls its building: "경비실1".
     return ho || !dong ? said : { ...said, name: dong };
@@ -91,7 +78,7 @@ export function useUnitWords(): {
       const areas = units.map(({ exclusive_area_m2 }) => exclusive_area_m2);
       const sum = areas.reduce((all, one) => (all === null || one === null ? null : all + one), 0);
       const name = t("wholeFloor", { floor: whole, count: units.length });
-      const said = words(name, null, sum, first.dong_name.trim());
+      const said = words(name, null, sum, first.dong_name);
       return { ...said, facts: said.area ? [t("sum", { area: said.area })] : [] };
     },
     floorText: (floor) => unitFloorText(floor, tFloor),

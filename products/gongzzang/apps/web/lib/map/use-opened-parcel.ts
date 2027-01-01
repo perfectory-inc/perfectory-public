@@ -2,13 +2,13 @@ import { type Read, useRead, useReads } from "@perfectory/ui/read";
 import { queryOptions, useQueryClient } from "@tanstack/react-query";
 import { type RefObject, useEffect, useRef } from "react";
 import { complexQuery } from "@/lib/api/complexes";
-import { dongQuery } from "@/lib/api/parcels";
 import { PARCEL_ZOOM as DEALS_ZOOM } from "@/lib/map/deal-prices";
 import { markOpened } from "@/lib/map/foundation-vector-fill-layers";
 import type { MapboxGLLike } from "@/lib/map/listing-map-runtime";
 import type { PanelStackEntry } from "@/lib/panel/types";
-import { parcelPlaceQuery } from "@/lib/parcels/place";
-import { complexPointKey, fetchSearch, type Place, standingAt } from "@/lib/search/data-api";
+import { dongQuery } from "@/lib/parcels/address";
+import { parcelQuery } from "@/lib/parcels/parcel";
+import { complexPointKey, fetchSearch } from "@/lib/search/data-api";
 import { FOCUS_ZOOM, useMapStore } from "@/stores/map";
 
 /** Where to go, once known. What could not be read moves nothing: the panel over the map reads it too and says so. */
@@ -34,27 +34,25 @@ export function useOpenedParcel(
 ): RefObject<string | null> {
   const client = useQueryClient();
   const pressed = useRef<string | null>(null);
-  const places = useReads((mapbox ? names : []).map(parcelPlaceQuery)).map(known);
+  const parcels = useReads((mapbox ? names : []).map(parcelQuery)).map(known);
   // The tiles may still carry a number the parcel had before.
   const codes = [
     ...names,
-    ...places.flatMap((place) => (place?.history ?? []).map(({ code }) => code)),
-  ]
-    .filter((code) => typeof code === "string")
-    .join();
+    ...parcels.flatMap((parcel) => (parcel?.numbers ?? []).map(({ pnu }) => pnu)),
+  ].join();
   useEffect(() => {
     if (mapbox) markOpened(mapbox, "parcels", codes ? codes.split(",") : []);
   }, [mapbox, codes]);
   const name = names.at(-1);
-  const { place_id, lat, lon } = places.at(-1) ?? {};
+  const { place_id, lat, lon } = parcels.at(-1) ?? {};
   useEffect(() => {
-    // The panel reads the place too, and of a link it has it before there is a map to move.
+    // The panel reads the parcel too, and of a link it has it before there is a map to move.
     if (!mapbox) return;
     const on = pressed.current;
     // Until its place is known, it may be the one pressed under the number it has today.
     if (name && (name === on || !place_id)) return;
-    const seen = on && client.getQueryData<Place | null>(parcelPlaceQuery(on).queryKey);
-    if (place_id && seen && (standingAt(seen) ?? seen.place_id) === place_id) return;
+    const seen = on ? client.getQueryData(parcelQuery(on).queryKey) : undefined;
+    if (place_id && seen?.place_id === place_id) return;
     pressed.current = null;
     if (lat != null && lon != null) bring({ lat, lon }, PARCEL_ZOOM);
   }, [mapbox, client, name, place_id, lat, lon, bring]);

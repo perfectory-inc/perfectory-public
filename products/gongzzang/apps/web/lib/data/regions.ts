@@ -1,20 +1,15 @@
 import { queryOptions } from "@tanstack/react-query";
-import { edgeDocument } from "@/lib/api/edge-document";
 import type { components } from "@/lib/api/foundation-data.generated";
-import { env } from "@/lib/public-env";
+import { readData } from "@/lib/search/data-api";
 
-type Region = components["schemas"]["Region"];
+type Schemas = components["schemas"];
+type Region = Schemas["Region"];
 /** 고를 수 있는 지역 하나: 시·군·구(5자리)나 시·도(2자리). */
 export type Area = Pick<Region, "code" | "name" | "full_name" | "level">;
 
-const regionsAt = (path: string, signal: AbortSignal) =>
-  edgeDocument("region", `${env.NEXT_PUBLIC_PLATFORM_API_BASE_URL}/v1/regions${path}`, signal);
-
 async function under(parent: string | null, signal: AbortSignal): Promise<readonly Area[]> {
-  const body = (await regionsAt(parent ? `?parent=${parent}` : "", signal)) as
-    | components["schemas"]["RegionsResponse"]
-    | undefined;
-  return body?.regions ?? [];
+  const path = parent ? `regions?parent=${parent}` : "regions";
+  return (await readData<Schemas["RegionsResponse"]>(path, signal)).regions;
 }
 
 /** 구로 나뉜 시는 구를 골라요: 매물의 주소가 구까지라, 시의 번호로는 맞는 매물이 없어요. */
@@ -47,10 +42,9 @@ export const areaNamesQuery = (codes: readonly string[]) => {
       const names = new Map<string, Area>();
       for (let at = 0; at < asked.length; at += ASKED) {
         const some = asked.slice(at, at + ASKED).map((code) => code.padEnd(10, "0"));
-        const body = (await regionsAt(`:lookup?codes=${some.join(",")}`, signal)) as
-          | components["schemas"]["RegionLookupResponse"]
-          | undefined;
-        for (const [index, { region }] of (body?.found ?? []).entries()) {
+        const path = `regions:lookup?codes=${some.join(",")}`;
+        const { found } = await readData<Schemas["RegionLookupResponse"]>(path, signal);
+        for (const [index, { region }] of found.entries()) {
           const code = asked[at + index];
           if (region && code) names.set(code, region);
         }

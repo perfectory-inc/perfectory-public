@@ -5,11 +5,9 @@ import { useTranslations } from "next-intl";
 import { Dated, Group, Quiet, Records, UNSAID } from "../../fact";
 import { day as dayOf } from "../../provider-values";
 import { type SaleDetails, SourceTable, Written } from "../../sale-parts";
-import type { CourtSale } from "../../sales";
-import type { CourtAuctionRound } from "./court-auction";
+import type { CourtCase, CourtItem, CourtRound, CourtSale } from "../../sales";
 
 type Translate = ReturnType<typeof useTranslations<"parcel.courtAuction">>;
-type Detail = CourtAuctionRound["detail"];
 
 const money = (won: number | null | undefined) => (won ? formatPrice(won) : null);
 const joined = (...said: (string | number | null | undefined | false)[]) =>
@@ -19,40 +17,36 @@ const joined = (...said: (string | number | null | undefined | false)[]) =>
 const at = (day: string | null | undefined, time: string | null | undefined) =>
   [dayOf(day), time?.replace(/^(\d{2})(\d{2})$/, "$1:$2")].filter(Boolean).join(" ");
 
-/** One item of the court's, in the site's words; a code shows the name the site gives it. Names of people are not in the document. */
-export function useCourtDetails({ rounds, day, failed }: CourtSale): SaleDetails {
+/** One item of the court's, in the site's words; a code shows the name the site gives it. The people it names are not shown. */
+export function useCourtDetails({ about, item, rounds, day, failed }: CourtSale): SaleDetails {
   const t = useTranslations("parcel.courtAuction");
   const [round] = rounds;
-  const detail = round.detail;
-  const spec = detail.spec;
   const here = [
     ...new Set(rounds.flatMap((one) => one.print_address_raw ?? one.building_name ?? [])),
   ];
-  const kept = spec?.deposit_rate_percent;
+  const kept = item.deposit_rate_percent;
   return {
     address: here[0] ?? null,
-    photos: detail.photos ?? [],
-    marks: [spec?.item_usage_name, spec?.bid_kind_name].filter((mark) => mark != null),
+    photos: about.photos,
+    marks: [item.item_usage_name, item.bid_kind_name].filter((mark) => mark != null),
     glance: [
       [t("saleDate"), formatSourceDay(day)],
       [t("failedBids"), failed == null ? UNSAID : t("failedBidsCount", { count: failed })],
       [t("detail.depositRate"), kept ? t("detail.depositRateValue", { rate: kept }) : UNSAID],
     ],
-    days: <Days t={t} round={round} detail={detail} />,
-    rights: rights(t, detail),
-    items: <Items t={t} here={here} round={round} detail={detail} />,
-    record: record(t, detail),
-    papers: detail.appraisal?.report
-      ? [{ name: t("detail.appraisalReport"), appraisal: true }]
-      : [],
+    days: <Days t={t} about={about} item={item} round={round} />,
+    rights: rights(t, about, item),
+    items: <Items t={t} about={about} item={item} here={here} round={round} />,
+    record: record(t, about),
+    papers: about.appraisal?.report ? [{ name: t("detail.appraisalReport"), appraisal: true }] : [],
   };
 }
 
-function Days({ t, round, detail }: { t: Translate; round: CourtAuctionRound; detail: Detail }) {
-  const schedule = detail.schedule ?? [];
-  const changes = detail.notice_changes ?? [];
-  const about = detail.case;
-  const notice = detail.dividend_notice;
+type Part = { t: Translate; about: CourtCase; item: CourtItem; round: CourtRound };
+
+function Days({ t, about, item, round }: Part) {
+  const { schedule, notice_changes: changes } = item;
+  const notice = about.dividend_notice;
   return (
     <Stack gap="24">
       {changes.length > 0 && (
@@ -90,16 +84,15 @@ function Days({ t, round, detail }: { t: Translate; round: CourtAuctionRound; de
           [t("saleDate"), at(round.sale_date, round.sale_time_raw)],
           [t("salePlace"), round.sale_place],
           [t("saleAmount"), money(round.sale_amount_krw)],
-          [t("detail.saleDecisionDate"), dayOf(detail.spec?.sale_decision_date)],
           [
             t("detail.dividendDeadline"),
-            dayOf(about?.dividend_demand_deadline ?? notice?.deadline_date),
+            dayOf(about.dividend_demand_deadline ?? notice?.deadline_date),
           ],
           [t("detail.dividendNoticeDate"), dayOf(notice?.notice_date)],
-          [t("detail.caseName"), about?.case_name],
-          [t("detail.caseReceived"), dayOf(about?.case_received_date)],
-          [t("detail.commencement"), dayOf(about?.commencement_date)],
-          [t("detail.claim"), money(about?.claim_amount_krw)],
+          [t("detail.caseName"), about.case_name],
+          [t("detail.caseReceived"), dayOf(about.case_received_date)],
+          [t("detail.commencement"), dayOf(about.commencement_date)],
+          [t("detail.claim"), money(about.claim_amount_krw)],
         ]}
       />
     </Stack>
@@ -107,9 +100,7 @@ function Days({ t, round, detail }: { t: Translate; round: CourtAuctionRound; de
 }
 
 /** What comes with it when it is bought: the court's 매각물건명세서 and 현황조사서. Null when it holds neither. */
-function rights(t: Translate, detail: Detail) {
-  const spec = detail.spec;
-  const survey = detail.survey;
+function rights(t: Translate, { survey }: CourtCase, { spec }: CourtItem) {
   const written: [string, string | null | undefined][] = [
     [t("detail.firstRank"), spec?.first_rank_setting],
     [t("detail.assumedRights"), spec?.assumed_rights],
@@ -158,7 +149,7 @@ function rights(t: Translate, detail: Detail) {
               t("detail.tenantMoveIn"),
               t("detail.tenantFixed"),
             ]}
-            rows={(survey.tenants ?? []).map((tenant) => [
+            rows={survey.tenants.map((tenant) => [
               tenant.leased_part_raw,
               tenant.usage_raw,
               tenant.deposit_raw,
@@ -175,33 +166,31 @@ function rights(t: Translate, detail: Detail) {
 
 function Items({
   t,
-  here,
+  about,
+  item,
   round,
-  detail,
-}: {
-  t: Translate;
+  here,
+}: Part & {
   /** The addresses of the 목록 on this parcel. */
   here: string[];
-  round: CourtAuctionRound;
-  detail: Detail;
 }) {
-  const appraisal = detail.appraisal;
-  const points = (detail.appraisal_points ?? []).filter(({ content }) => content);
-  const annexes = detail.annexes ?? [];
+  const { appraisal } = about;
+  const points = about.appraisal_points.filter(({ content }) => content);
+  const { annexes, objects } = item;
   return (
     <Stack gap="24">
       <Written
         rows={[
           [t("address"), here.join("\n")],
           [t("buildingName"), round.building_name],
-          [t("court"), [round.court_name, round.department_name].filter(Boolean).join(" ")],
-          [t("detail.itemRemarks"), detail.spec?.item_remarks],
+          [t("court"), [about.court_name, about.department_name].filter(Boolean).join(" ")],
+          [t("detail.itemRemarks"), item.item_remarks],
         ]}
       />
-      {!!detail.objects?.length && (
+      {objects.length > 0 && (
         <Group title={t("detail.objects")}>
           <Written
-            rows={detail.objects.map((one) => [
+            rows={objects.map((one) => [
               t("detail.objectNumber", { n: one.object_seq }),
               [
                 joined(
@@ -251,12 +240,11 @@ function Items({
   );
 }
 
-/** The case's own record, each list folded with its count. The site masks names; the document keeps only roles. */
-function record(t: Translate, detail: Detail): SaleDetails["record"] {
-  const filings = detail.filings ?? [];
-  const deliveries = detail.deliveries ?? [];
-  const related = detail.related_cases ?? [];
-  const parties = detail.parties ?? [];
+/** The case's own record, each list folded with its count. */
+function record(
+  t: Translate,
+  { filings, deliveries, related_cases: related, parties }: CourtCase,
+): SaleDetails["record"] {
   const lists = [
     {
       id: "filings",

@@ -1,36 +1,20 @@
-import { describe, expect, it } from "vitest";
-import { floorAreaOf } from "./site";
+import { expect, it } from "vitest";
+import { parcel } from "@/tests/parcels";
+import { ofSite } from "./site";
 
-const buildings = (...areas: (number | null)[]) =>
-  areas.map((total_area_m2) => ({ total_area_m2 }));
-const masters = (...areas: (string | null)[]) => ({
-  records: areas.map((total_floor_area_m2) => ({ total_floor_area_m2 })),
-});
+const building = { register_pk: "99999-1", floor_area_m2: 700, unit_count: 0 };
+const standing = (site: object | null, buildings = [building]) =>
+  parcel({ buildings: { buildings, site, unlinked_unit_count: 0 } });
 
-describe("the floor area of a parcel", () => {
-  it.each([
-    ["what the site's record says, its annexes counted once", [1200, 300], ["1200"], 1200],
-    ["every site's together", [1200, 300, 500], ["1200", "500.5"], 1700.5],
-    ["the buildings added up where no site has a record", [1200, 300], null, 1500],
-    ["the buildings added up where the record gives no area", [1200, null, 300], [null, "0"], 1500],
-    ["a lone building's own", [700], ["1200"], 700],
-  ] as const)("is %s", (_, areas, sites, said) => {
-    expect(floorAreaOf({ buildings: buildings(...areas) }, sites && masters(...sites))).toBe(said);
-  });
-
-  it.each([
-    ["what the document says of the site", { floor_area_m2: 1250.5 }, [1200, 300], 1250.5],
-    ["left out where the document leaves it out", { parking_count: 3 }, [1200, 300], undefined],
-    ["left out so of a lone building too", {}, [700], undefined],
-    ["none where nothing stands", {}, [], 0],
-  ])("is %s", (_, site, areas, said) => {
-    const standing = { site, buildings: buildings(...areas) };
-    expect(floorAreaOf(standing, masters("9999"))).toBe(said);
-    expect(floorAreaOf(standing, undefined)).toBe(said);
-  });
-
-  it("is not told before both are read", () => {
-    expect(floorAreaOf(undefined, null)).toBeUndefined();
-    expect(floorAreaOf({ buildings: buildings(1200, 300) }, undefined)).toBeUndefined();
-  });
+it.each([
+  ["what the register says of the site", standing({ floor_area_m2: 1250.5 }), 1250.5],
+  ["left out where the register leaves it out", standing({ parking_count: 3 }), undefined],
+  ["left out so of a lone building too", standing(null), undefined],
+  ["none where nothing stands", standing(null, []), 0],
+  ["none where the register has nothing of the land", parcel(), 0],
+  ["not known while its register is not read", parcel({ buildings: "not_yet" }), undefined],
+  ["not known where it is withheld", parcel({ buildings: "withheld" }), undefined],
+  ["not known of no parcel", null, undefined],
+])("the floor area of a parcel is %s", (_, land, said) => {
+  expect(ofSite(land, "floor_area_m2")).toBe(said);
 });

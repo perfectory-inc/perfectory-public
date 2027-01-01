@@ -1,43 +1,37 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { parcel, renderParcel } from "@/tests/parcel-panel";
+import type { Parcel } from "@/lib/parcels/parcel";
+import { renderParcel } from "@/tests/parcel-panel";
+import { editionOf, parcel } from "@/tests/parcels";
+
+const owners = {
+  owner_kinds: [{ name: "법인", count: 2 }],
+  owner_total: 2,
+  latest_change: { changed_on: "2024-01-02", reason: "소유권이전" },
+  unit_owner_total: 0,
+};
 
 describe("a parcel's land", () => {
-  it("never shows a code where the source's name is missing", () => {
-    renderParcel(parcel({ forest_ledger: { ownership_kind: "06", co_owner_count: 2 } }));
-    expect(screen.queryByText("06")).toBeNull();
-    expect(screen.getByText("2인")).toBeTruthy();
-  });
-
-  it("shows the 토지소유 lane's owners in the source's words instead of the forest ledger", async () => {
-    renderParcel(
-      parcel({ forest_ledger: { ownership_kind_name: "임야소유", co_owner_count: 9 } }),
-      {
-        land: {
-          owners: [
-            {
-              co_owner_serial_no: "000001",
-              ownership_kind_name: "법인",
-              ownership_change_reason: "소유권이전",
-              ownership_changed_on: "2019-11-26",
-            },
-            {
-              co_owner_serial_no: "000002",
-              ownership_kind_name: "법인",
-              ownership_change_reason: "소유권이전",
-              ownership_changed_on: "2024-01-02",
-            },
-          ],
-          unit_owner_total: 0,
-          unit_owner_kinds: [],
-          base_year_month: "2024-12",
-          ownerTotal: 2,
-        },
-      },
-    );
-    expect(await screen.findByText("법인 2")).toBeTruthy();
+  it("says the 토지소유 file's owners in the source's words, and the month they are of", () => {
+    renderParcel(parcel({ ownership: owners }), { edition: editionOf({ ownership: "2024-12" }) });
+    expect(screen.getByText("법인 2")).toBeTruthy();
     expect(screen.getByText("2024.01.02 소유권이전")).toBeTruthy();
     expect(screen.getByText("토지소유정보 · 2024.12 기준")).toBeTruthy();
-    expect(screen.queryByText("임야소유")).toBeNull();
+  });
+
+  it("says the register's own where that file has none, and never a code where a name is missing", () => {
+    const land = parcel({
+      ownership: { owner_kinds: [{ name: null, count: 2 }], owner_total: 2, unit_owner_total: 0 },
+    });
+    const ledger: Parcel = {
+      ...land,
+      sections: {
+        ...land.sections,
+        ownership: { ...land.sections.ownership, source: "ledger" },
+      } as Parcel["sections"],
+    };
+    renderParcel(ledger);
+    expect(screen.getByText("2인")).toBeTruthy();
+    expect(screen.queryByText(/토지소유정보/)).toBeNull();
   });
 });

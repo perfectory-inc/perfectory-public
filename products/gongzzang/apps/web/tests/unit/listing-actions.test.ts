@@ -6,7 +6,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { listings } from "@/features/parcel/facts/listings";
-import { parcelQuery } from "@/lib/api/parcels";
 import {
   actOnListing,
   createListing,
@@ -20,6 +19,7 @@ import {
 import { type Listing, listingPanelKey } from "@/lib/listings/platform";
 import { reportListing } from "@/lib/listings/report";
 import type { SaidAnswers } from "@/lib/listings/schema";
+import { parcelQuery } from "@/lib/parcels/parcel";
 
 const ID = "0192f0aa-0000-7000-8000-000000000001";
 const listing = { listing_id: ID, version: 3, parcels: [], spaces: [] } as unknown as Listing;
@@ -66,7 +66,7 @@ it("after a change, all that was read of listings is read again, and nothing els
     myListingsKey("own"),
     newestListingKey(ID),
     listingPanelKey(ID),
-    listings.query(PNU).queryKey,
+    listings.query({ pnu: PNU }).queryKey,
     ["listings", "newest", "", ""],
     ["listing-count", "", ""],
   ];

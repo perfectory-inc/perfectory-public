@@ -7,13 +7,8 @@ import { onbidMediaSrc } from "@/lib/media/parcel-media";
 import { Group, Quiet, UNSAID } from "../../fact";
 import { type SaleDetails, SourceTable, Written } from "../../sale-parts";
 import { useWaitWords } from "../../sale-words";
-import { type OnbidSale, waitOf } from "../../sales";
+import { type OnbidItem, type OnbidSale, waitOf } from "../../sales";
 import type text from "./ko.json";
-import type {
-  PublicAuctionAnnouncement,
-  PublicAuctionItem,
-  PublicAuctionRound,
-} from "./public-auction";
 
 // What a buyer reads about an item beyond its price: its detail, the 공매재산명세서 and rights, the bid conditions and
 // every round's schedule, earlier rounds' results, appraisals, maps and the announcement. Every label is the provider's
@@ -284,7 +279,6 @@ const ROUND_ROWS = [
   "rent_perd_cont",
   "totalamt_unpc_div_nm",
   "bid_prgn_nft",
-  "cltr_mng_no",
 ] as const;
 // The provider's Y/N conditions shown as a tag when they hold.
 const FLAGS = [
@@ -297,16 +291,15 @@ const FLAGS = [
   "twtm_gthr_bid_psbl_yn",
 ] as const;
 
-const some = (list: readonly unknown[] | null | undefined): boolean => (list ?? []).length > 0;
+const some = (list: readonly unknown[]): boolean => list.length > 0;
 
 /** One item of Onbid's, in the provider's words. */
 export function useOnbidDetails(sale: OnbidSale): SaleDetails {
   const t = useTranslations("parcel.publicAuction");
-  const { at: round, day, wait } = sale;
-  const { item, announcement } = round;
-  const appraisals = item?.detail?.apsl_evl_clg_list ?? [];
+  const { at: round, item, announcement, day, wait } = sale;
+  const appraisals = item.detail?.apsl_evl_clg_list ?? [];
   const area = (m2: number | null | undefined) => (m2 ? formatAreaM2(m2) : UNSAID);
-  const number = announcement?.pbanc_mng_no ?? round.onbid_pbanc_no;
+  const number = announcement.pbanc_mng_no ?? announcement.onbid_pbanc_no;
   const appraisalBy = (firm: string | null | undefined): SaleDetails["papers"][number] => ({
     name: [t("appraisalDocument"), firm].filter(Boolean).join(" · "),
     appraisal: true,
@@ -319,9 +312,9 @@ export function useOnbidDetails(sale: OnbidSale): SaleDetails {
     sha256
       ? { name, href: onbidMediaSrc({ sha256, media_format: media_format ?? "pdf" }) }
       : { name, note: [t("seeAnnouncement"), number].filter(Boolean).join(" · ") };
-  const documents = round.photos.filter(({ media_kind }) => media_kind === "appraisal");
+  const documents = item.photos.filter(({ media_kind }) => media_kind === "appraisal");
   const listed = [...documents, ...appraisals].map(({ sha256 }) => sha256);
-  const attached = (announcement?.atch_file_list ?? [])
+  const attached = announcement.atch_file_list
     // A file listed before is left out before the rest are numbered: no number is skipped.
     .filter(
       ({ sha256 }, order, all) =>
@@ -334,8 +327,8 @@ export function useOnbidDetails(sale: OnbidSale): SaleDetails {
     }));
   const usage = round.usg_scls_ctgr_name ?? round.usg_mcls_ctgr_name ?? round.usg_lcls_ctgr_name;
   return {
-    address: item?.detail?.zadr_nm ?? null,
-    photos: photosOf(t, round),
+    address: item.detail?.zadr_nm ?? null,
+    photos: photosOf(t, item),
     marks: [
       usage,
       round.share_item_yn === "Y" && t("share"),
@@ -349,7 +342,7 @@ export function useOnbidDetails(sale: OnbidSale): SaleDetails {
     days: <Days t={t} sale={sale} />,
     rights: rights(t, item),
     items: <Items t={t} item={item} usage={usage} />,
-    record: record(t, item, announcement),
+    record: record(t, sale),
     papers: [
       // The provider titles an appraisal with its firm.
       ...documents.map(({ title }) => appraisalBy(title)),
@@ -370,23 +363,23 @@ export function useOnbidDetails(sale: OnbidSale): SaleDetails {
 }
 
 /** The item's photos in Onbid's order, then its maps. */
-function photosOf(t: Translate, { photos, item }: PublicAuctionRound): SaleDetails["photos"] {
+function photosOf(t: Translate, { photos, media }: OnbidItem): SaleDetails["photos"] {
   return [
     ...photos
       .filter(({ media_kind }) => media_kind === "photo")
       // The display sizes are made from the original when it has landed, else from the provider's thumbnail.
       .map((photo) => ({ ...(photo.original ?? photo), title: photo.title })),
-    ...(item?.media ?? []).flatMap(({ sha256, media_format, media_kind }) =>
-      sha256 && media_format && IMAGE_FORMATS.has(media_format)
+    ...media.flatMap(({ sha256, media_format, media_kind }) =>
+      IMAGE_FORMATS.has(media_format)
         ? [{ sha256, media_format, title: wordOf(t, `mediaKind.${media_kind}`) }]
         : [],
     ),
   ];
 }
 
-function Days({ t, sale: { rounds, at: round } }: { t: Translate; sale: OnbidSale }) {
+function Days({ t, sale: { rounds, at: round, item } }: { t: Translate; sale: OnbidSale }) {
   const waits = useWaitWords();
-  const bid = round.item?.bid_info;
+  const bid = item.bid_info;
   const percent = (value: number | null | undefined) => (value == null ? null : `${value}%`);
   return (
     <Stack gap="24">
@@ -411,6 +404,7 @@ function Days({ t, sale: { rounds, at: round } }: { t: Translate; sale: OnbidSal
             t(`fields.round.${key}`),
             shown(key, round[key]),
           ]),
+          [t("fields.round.cltr_mng_no"), item.cltr_mng_no],
           [
             t("fields.round.apsl_prc_ctrs_lowst_bid_rto"),
             percent(round.apsl_prc_ctrs_lowst_bid_rto),
@@ -440,15 +434,14 @@ function Days({ t, sale: { rounds, at: round } }: { t: Translate; sale: OnbidSal
 }
 
 /** The 공매재산명세서 and what the provider lists of its rights. Null when it holds none. */
-function rights(t: Translate, item: PublicAuctionItem | undefined) {
-  const detail = item?.detail;
+function rights(t: Translate, { detail }: OnbidItem) {
   if (!detail) return null;
   const { paps_inf, leas_inf_list, ocpy_rel_list, rgst_prmr_inf_list, dtbt_rqr_mtrs_list } = detail;
   const lists = [paps_inf, leas_inf_list, ocpy_rel_list, rgst_prmr_inf_list, dtbt_rqr_mtrs_list];
   if (!lists.some(some)) return null;
   return (
     <Stack gap="24">
-      {(paps_inf ?? []).map((statement, at) => (
+      {paps_inf.map((statement, at) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: the provider's 0..1 statement has no id.
         <Fields key={at} t={t} section="paps" values={statement} keys={STATEMENT} />
       ))}
@@ -462,7 +455,7 @@ function rights(t: Translate, item: PublicAuctionItem | undefined) {
 
 /** A provider list under its name, when it has any. */
 function Titled<Of extends Table>(list: Listed<Of>) {
-  if (!some(list.rows)) return null;
+  if (!some(list.rows ?? [])) return null;
   return (
     <Group title={tableName(list.t, list.section)}>
       <ListTable {...list} />
@@ -472,14 +465,13 @@ function Titled<Of extends Table>(list: Listed<Of>) {
 
 function Items({
   t,
-  item,
+  item: { detail },
   usage,
 }: {
   t: Translate;
-  item: PublicAuctionItem | undefined;
-  usage: string | null | undefined;
+  item: OnbidItem;
+  usage: string | null;
 }) {
-  const detail = item?.detail;
   if (!detail) return <Written rows={[[t("usage"), usage]]} />;
   return (
     <Stack gap="24">
@@ -492,14 +484,12 @@ function Items({
   );
 }
 
-function record(
-  t: Translate,
-  item: PublicAuctionItem | undefined,
-  announcement: PublicAuctionAnnouncement | undefined,
-): SaleDetails["record"] {
-  const opened = item?.history ?? [];
-  const earlier = item?.bid_info?.prcn_bid_clg_list ?? [];
-  const corrections = item?.detail?.crtn_lst_clg_list ?? [];
+function record(t: Translate, { at, item, announcement }: OnbidSale): SaleDetails["record"] {
+  const opened = item.history;
+  const earlier = item.bid_info?.prcn_bid_clg_list ?? [];
+  const corrections = item.detail?.crtn_lst_clg_list ?? [];
+  // When it is opened and how far it has come are the round's own.
+  const { cltr_opbd_dt, exct_stat_nm } = at;
   const results = opened.length || earlier.length;
   const folded: SaleDetails["record"] = [];
   if (results > 0) {
@@ -522,25 +512,28 @@ function record(
       children: <ListTable t={t} section="crtn" rows={corrections} keys={CORRECTIONS} />,
     });
   }
-  if (announcement) {
-    folded.push({
-      id: "announcement",
-      title: t("sections.announcement"),
-      summary: announcement.org_nm ?? announcement.onbid_pbanc_nm ?? UNSAID,
-      children: (
-        <Stack gap="16">
-          <Fields t={t} section="announcement" values={announcement} keys={ANNOUNCEMENT} />
-          {announcement.anncm_al_cont && (
-            <Group title={t("fields.announcement.anncm_al_cont")}>
-              <Text as="p" typography="caption" color="secondary" lines>
-                {announcement.anncm_al_cont}
-              </Text>
-            </Group>
-          )}
-          {announcement.anncm_al_cont_omitted && <Quiet>{t("announcementTextOmitted")}</Quiet>}
-        </Stack>
-      ),
-    });
-  }
+  folded.push({
+    id: "announcement",
+    title: t("sections.announcement"),
+    summary: announcement.org_nm ?? announcement.onbid_pbanc_nm ?? UNSAID,
+    children: (
+      <Stack gap="16">
+        <Fields
+          t={t}
+          section="announcement"
+          values={{ ...announcement, cltr_opbd_dt, exct_stat_nm }}
+          keys={ANNOUNCEMENT}
+        />
+        {announcement.anncm_al_cont && (
+          <Group title={t("fields.announcement.anncm_al_cont")}>
+            <Text as="p" typography="caption" color="secondary" lines>
+              {announcement.anncm_al_cont}
+            </Text>
+          </Group>
+        )}
+        {announcement.anncm_al_cont_omitted && <Quiet>{t("announcementTextOmitted")}</Quiet>}
+      </Stack>
+    ),
+  });
   return folded;
 }

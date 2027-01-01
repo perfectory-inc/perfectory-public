@@ -4,12 +4,13 @@ import { prerender } from "react-dom/static";
 import { beforeEach, expect, it, vi } from "vitest";
 // The door loads these two on its own. Here they are loaded first, so that no test waits for code.
 import "@/features/parcel/fact-words";
-import "@/lib/api/parcels";
 import { listingPanelKey } from "@/lib/listings/platform";
 import { KINDS } from "@/lib/panel/codec";
 import type { PanelStackEntry } from "@/lib/panel/types";
+import { parcelQuery } from "@/lib/parcels/parcel";
 import { OpenBoard } from "@/screens/find/open-board";
 import { FirstReadProvider, PANELS } from "@/screens/find/opened";
+import { parcel } from "@/tests/parcels";
 import { framed, show } from "@/tests/show";
 
 const COMPLEX: PanelStackEntry = {
@@ -115,33 +116,43 @@ it("shows what the server read for the panel, which asks for itself only when th
   vi.unstubAllGlobals();
 }, 20_000);
 
-it("keeps the parcel's panel the server drew until its code comes, though its place is told before that", async () => {
-  entries = [{ ...PARCEL, view: "trades" }];
-  const place = Promise.withResolvers<Response>();
-  vi.stubGlobal("fetch", () => place.promise);
+it("keeps the parcel's panel the server drew until its code comes", async () => {
+  const trades = { ...PARCEL, view: "trades" } as const;
+  entries = [trades];
+  const read = new QueryClient();
+  read.setQueryData(parcelQuery(PARCEL.id).queryKey, parcel());
+  const first = { of: trades, state: Promise.resolve(dehydrate(read)) };
   const container = document.body.appendChild(document.createElement("div"));
-  const { prelude } = await prerender(framed(board));
+  const { prelude } = await prerender(
+    framed(<FirstReadProvider value={first}>{board}</FirstReadProvider>),
+  );
   container.innerHTML = await new Response(prelude).text();
   // The browser has none of the code the server had.
   vi.resetModules();
   const coming = Promise.withResolvers<void>();
   code = coming.promise;
   const { OpenBoard: Board } = await import("@/screens/find/open-board");
-  await act(async () => show(<Board behind="지도">{board.props.children}</Board>, { container }));
-  await act(async () => place.resolve(new Response(null, { status: 404 })));
+  const { FirstReadProvider: Provider } = await import("@/screens/find/opened");
+  await act(async () =>
+    show(
+      <Provider value={first}>
+        <Board behind="지도">{board.props.children}</Board>
+      </Provider>,
+      { container },
+    ),
+  );
   expect(screen.getByText("실거래 판")).toBeVisible();
   expect(screen.queryByText("자세히")).toBeNull();
   await act(async () => coming.resolve());
   expect(screen.getByText("실거래 판")).toBeVisible();
-  vi.unstubAllGlobals();
+  expect(asked).not.toHaveBeenCalled();
 });
 
 it("offers to load the page again when a panel breaks, and can still be closed", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   entries = [PARCEL];
+  asked.mockImplementation(async () => Response.json(parcel()));
   show(board);
-  // Asked by the door and not by the panel, which here never gets to ask for anything.
-  await waitFor(() => expect(asked.mock.calls.flat().join()).toContain(PARCEL.id));
   expect(await screen.findByRole("button", { name: "다시 불러오기" })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "닫기" }));
   expect(truncate).toHaveBeenCalledWith(0);

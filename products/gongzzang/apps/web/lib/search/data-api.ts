@@ -1,10 +1,6 @@
 import type { components } from "@/lib/api/foundation-data.generated";
 import { publicRead, ReadError } from "@/lib/http/public-read";
-import {
-  LAKEHOUSE_COMPLEX_ID_PATTERN,
-  PARCEL_NAME_PATTERN,
-  PNU_PATTERN,
-} from "@/lib/identity/patterns";
+import { LAKEHOUSE_COMPLEX_ID_PATTERN, PARCEL_NAME_PATTERN } from "@/lib/identity/patterns";
 import type { PanelStackEntry } from "@/lib/panel/types";
 import platformHosts from "@/lib/platform-hosts.json";
 import { env } from "@/lib/public-env";
@@ -15,8 +11,6 @@ export type SearchResponse = components["schemas"]["SearchResponse"];
 type FactoryRegister = components["schemas"]["FactoryRegister"];
 export type NameHit = components["schemas"]["NameHit"];
 export type LotHit = components["schemas"]["LotHit"];
-export type Place = components["schemas"]["Place"];
-export type BuildingSites = components["schemas"]["BuildingSites"];
 export type Nearby = components["schemas"]["Nearby"];
 export type TownDeals = components["schemas"]["DealsResponse"];
 /** What the 시군구 or the 읍면동 of the country sold for in the last year, and what sold on the parcels of a square of the map. */
@@ -47,33 +41,13 @@ export async function fetchSearch(q: string, signal?: AbortSignal): Promise<Sear
   return (await response.json()) as SearchResponse;
 }
 
-async function readData<T>(path: string, signal: AbortSignal | undefined): Promise<T> {
+/** What the data API answers at `/v1/<path>`, whose shape its OpenAPI document gives. */
+export async function readData<T>(path: string, signal: AbortSignal | undefined): Promise<T> {
   const url = new URL(`${base()}/v1/${path}`);
   const response = await publicRead(url, { signal, headers: { accept: "application/json" } });
   if (!response.ok) throw new ReadError(url.pathname, response.status);
   return response.json();
 }
-
-/** The place a parcel is called by: its own id, or a number it has or had. Null when there is none. */
-export const fetchPlace = (name: string, signal?: AbortSignal): Promise<Place | null> =>
-  readData<Place>(
-    PNU_PATTERN.test(name) ? `places:lookup?pnu=${name}` : `places/${encodeURIComponent(name)}`,
-    signal,
-  ).catch((error: unknown) => {
-    if (error instanceof ReadError && error.status === 404) return null;
-    throw error;
-  });
-
-/** The parcel on the spot today of one that ended: another land, by its place. */
-export const standingAt = ({ place_id, now_at }: Place): string | undefined =>
-  now_at && now_at !== place_id ? now_at : undefined;
-
-/** The land of the buildings on a parcel: their registers' 대지 and 부속지번, each with its area. */
-export const fetchBuildingSites = (
-  place_id: string,
-  signal?: AbortSignal,
-): Promise<BuildingSites> =>
-  readData(`places/${encodeURIComponent(place_id)}/building-sites`, signal);
 
 /** What is near a parcel; with `reach_m`, the stores within that many metres alone. */
 export function fetchNearby(
@@ -129,9 +103,9 @@ export const fetchDealCell = (square: string, signal?: AbortSignal): Promise<Dea
 /** A factory the map cannot show, as its register writes it. */
 export type Unplaced = FactoryRegister & { readonly name: string };
 
-/** What choosing a result does: open a panel, move the map, or say what the register does. `pnu` is the parcel's number, when it stands. */
+/** What choosing a result does: open a panel, move the map, or say what the register does. */
 export type HitTarget =
-  | { panel: PanelStackEntry; at?: { lat: number; lon: number }; pnu?: string }
+  | { panel: PanelStackEntry; at?: { lat: number; lon: number } }
   | { focus: { lat: number; lon: number } }
   | { unplaced: Unplaced }
   | null;
@@ -153,7 +127,7 @@ export const lotsFound = ({ lots, ended_lots }: SearchResponse): LotHit[] => [
 
 export function lotTarget(hit: LotHit): HitTarget {
   const panel = parcelPanel(hit);
-  return panel && { panel, ...(!hit.now_at && { pnu: hit.pnu }) };
+  return panel && { panel };
 }
 
 /** Where a complex stands, told by the search that found it or asked for by the map (`lib/map/use-opened-parcel.ts`). */

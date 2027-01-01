@@ -195,57 +195,6 @@
               "required": true
             }
           ]
-        },
-        {
-          "name": "web",
-          "at": "products/gongzzang/apps/web/features/parcel/facts/energy/energy.generated.ts",
-          "reason": "the parcel panel's 에너지 사용량 group: generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
-          "reads": [
-            {
-              "path": "schema_version",
-              "required": true
-            },
-            {
-              "path": "pnu",
-              "required": true
-            },
-            {
-              "path": "energy",
-              "required": true
-            },
-            {
-              "path": "energy.months",
-              "required": true
-            },
-            {
-              "path": "energy.months[].use_ym",
-              "required": true
-            },
-            {
-              "path": "energy.months[].electricity_usage",
-              "required": false
-            },
-            {
-              "path": "energy.months[].electricity_rows",
-              "required": true
-            },
-            {
-              "path": "energy.months[].gas_usage",
-              "required": false
-            },
-            {
-              "path": "energy.months[].gas_rows",
-              "required": true
-            },
-            {
-              "path": "energy.electricity_unit",
-              "required": true
-            },
-            {
-              "path": "energy.latest_use_ym",
-              "required": false
-            }
-          ]
         }
       ]
     }

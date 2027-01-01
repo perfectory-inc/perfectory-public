@@ -13,12 +13,10 @@ export function browserDataOrigins() {
   return {
     // The manifest's host; tile URLs follow the manifest.
     tiles: resolveVectorTileAllowedOrigins(),
-    // The panels' by-PNU edges, each its own lane; every photo is served beside the parcels (parcelMediaStore).
+    // Every photo is served beside the parcels' files (parcelMediaStore).
     parcels: new URL(env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL).origin,
-    buildings: new URL(env.NEXT_PUBLIC_BUILDING_EDGE_BASE_URL).origin,
-    unitPrices: new URL(env.NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL).origin,
     profiles: new URL(env.NEXT_PUBLIC_PROFILE_EDGE_BASE_URL).origin,
-    // The listing list, from the API platform's edge.
+    // The listings, the parcels and all the rest, from the API platform's edge.
     platformApi: new URL(env.NEXT_PUBLIC_PLATFORM_API_BASE_URL).origin,
   };
 }
@@ -26,18 +24,16 @@ export function browserDataOrigins() {
 /** Every data origin, for `connect-src` and `img-src`, each once: the gateways share one front door. */
 export function readDataOrigins(): string[] {
   const o = browserDataOrigins();
-  return [
-    ...new Set([...o.tiles, o.parcels, o.buildings, o.unitPrices, o.profiles, o.platformApi]),
-  ];
+  return [...new Set([...o.tiles, o.parcels, o.profiles, o.platformApi])];
 }
 
 /**
  * The few origins worth a connection before the first request (web.dev: preconnect only the 2-4
- * critical ones): the runtime manifest the map reads first, and the panel edges a click reads.
+ * critical ones): the runtime manifest the map reads first, and the API a click reads.
  */
 export function preconnectDataOrigins(): string[] {
   const o = browserDataOrigins();
   const manifest = resolveVectorTileRuntimeManifestUrl();
   const first = manifest ? [new URL(manifest).origin] : [];
-  return [...new Set([...first, o.parcels, o.buildings, o.unitPrices])];
+  return [...new Set([...first, o.platformApi])];
 }

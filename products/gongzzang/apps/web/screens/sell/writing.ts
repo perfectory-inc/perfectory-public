@@ -1,13 +1,11 @@
 "use client";
 
-import { isWaiting, Read, useReads } from "@perfectory/ui/read";
+import { isWaiting, Read } from "@perfectory/ui/read";
 import { useCallback } from "react";
-import { parcelBuildingsQuery } from "@/features/parcel";
-import type { BuildingsResponse } from "@/lib/api/buildings";
 import { isUnread, type Step } from "@/lib/listings/answers";
 import { type Draft, useDraft } from "@/lib/listings/draft";
 import { type Answers, offeredAt, type Place, withSpaces } from "@/lib/listings/schema";
-import { unitsOf } from "@/lib/listings/units";
+import { type Register, useRegisters } from "@/lib/parcels/use-parcel";
 
 export type Change = (to: Partial<Answers> | ((now: Answers) => Answers)) => void;
 
@@ -31,14 +29,14 @@ export interface Writing {
   readonly renew: () => void;
 }
 
-export const NO_REGISTER: BuildingsResponse = { buildings: [], unlinked_units: [] };
+export const NO_REGISTER: Register = { buildings: [], units: [] };
 
 /** 대장의 건물 가운데 `scope` 로 내놓는 것을 채운 주소. */
-function filled(place: Place, scope: Answers["scope"], register: BuildingsResponse): Place {
+function filled(place: Place, scope: Answers["scope"], register: Register): Place {
   const { pnu, spaces, before } = place;
   if (spaces !== null || scope === null) return place;
   const keys = register.buildings.map(({ register_pk }) => register_pk);
-  const divided = unitsOf(register).length > 0;
+  const divided = register.units.length > 0;
   return { ...place, spaces: offeredAt(pnu, scope, { keys, divided }, before) };
 }
 
@@ -48,7 +46,7 @@ export function useWriting(name: string, start: () => Draft, lasts = false): Wri
   const { draft, setDraft, forget, renew } = useDraft(name, start, lasts);
   const { places, scope } = draft.answers;
   const blank = isUnread(draft.answers) ? places.filter(({ spaces }) => spaces === null) : [];
-  const registers = useReads(blank.map(({ pnu }) => parcelBuildingsQuery(pnu)));
+  const registers = useRegisters(blank.map(({ pnu }) => pnu));
   const written = (place: Place) =>
     registers[blank.indexOf(place)]?.match({
       waiting: () => place,

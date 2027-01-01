@@ -8,7 +8,18 @@ import { type Answers, isPart, type Place } from "@/lib/listings/schema";
 import { Asking } from "@/screens/sell/asking";
 import { useWriting } from "@/screens/sell/writing";
 import { useMapStore } from "@/stores/map";
-import { ADDRESS, building, LOT, landAnswer, PNU, register, unit } from "../../selling";
+import { placeOf } from "../../parcels";
+import {
+  ADDRESS,
+  building,
+  LOT,
+  landAnswer,
+  landOf,
+  PNU,
+  register,
+  type Standing,
+  unit,
+} from "../../selling";
 import { answerPlatform, press, show, words } from "../../show";
 
 const T = words.sell;
@@ -39,24 +50,31 @@ function Question({ from }: { from: Partial<Answers> }) {
   );
 }
 
-const lot = (pnu: string, role: string, area_m2: number | null, state = "live") => ({
-  pnu,
-  place_id: `p_${pnu.slice(11, 15)}`,
-  role,
-  state,
-  area_m2,
+type Sites = NonNullable<Parameters<typeof landAnswer>[2]>;
+type Site = Sites[number];
+const lot = (
+  pnu: string,
+  role: "site" | "attached",
+  area_m2: number | null,
+  state: "live" | "gone" | "unknown" = "live",
+) => ({ pnu, place_id: placeOf(pnu), role, state, area_m2 });
+const site = (lots: NonNullable<Site["lots"]>, rest: Site): Site => ({
+  register_pk: "99999-1",
+  lot_total: lots.length,
+  lots,
+  ...rest,
 });
-let sites: object[] = [];
-/** 번호로 땅을 찾은 답. 없으면 `landAnswer` 의 것이에요. */
-let numbered: object | undefined;
+let sites: Sites = [];
+/** 그 번호로 물으면 오는 땅. 없으면 `landAnswer` 의 것이에요. */
+let named: Readonly<Record<string, object>>;
+const namedIn = (call: string) => named[call.split("/v1/parcels/")[1] ?? ""];
 
-/** 지어낸 주소를 찾아 고르고 `step` 을 물어요. `buildings` 는 그 땅의 대장이에요. */
-async function ask(step: Step, buildings: () => Response, from: Partial<Answers> = {}) {
-  answerPlatform((call) =>
-    numbered && call.includes("/v1/places:lookup")
-      ? Response.json(numbered)
-      : landAnswer(call, buildings, sites),
-  );
+/** 지어낸 주소를 찾아 고르고 `step` 을 물어요. `standing` 은 그 땅의 대장이에요. */
+async function ask(step: Step, standing: Standing | number, from: Partial<Answers> = {}) {
+  answerPlatform((call) => {
+    const land = namedIn(call);
+    return land ? Response.json(land) : landAnswer(call, standing, sites);
+  });
   show(<Question from={from} />);
   if (!from.places) {
     fireEvent.change(await screen.findByRole("textbox", { name: T.address.find }), {
@@ -69,8 +87,8 @@ async function ask(step: Step, buildings: () => Response, from: Partial<Answers>
   if (step !== "address") act(() => go(step));
 }
 
-const factory = () => Response.json(register([building("99999-1", 100)]));
-const two = () => Response.json(register([building("99999-1", 100), building("99999-2", 200)]));
+const factory = register([building("99999-1", 100)]);
+const two = register([building("99999-1", 100), building("99999-2", 200)]);
 const at = (over: Partial<Place> = {}): Place => ({
   pnu: PNU,
   utilities: {},
@@ -88,7 +106,7 @@ const ABOVE = (floor_number: number) => ({ floor_kind: "above_ground", floor_num
 beforeEach(() => {
   sessionStorage.clear();
   sites = [];
-  numbered = undefined;
+  named = {};
   next = 0;
 });
 afterEach(() => {
@@ -126,11 +144,7 @@ describe("주소", () => {
 
   it("예전 번호로 누른 땅은 지금 번호로, 한 번만 담아요", async () => {
     const before = `9999900102${PNU.slice(10)}`;
-    numbered = {
-      place_id: "p_0012",
-      current_code: PNU,
-      history: [{ code: before }, { code: PNU }],
-    };
+    named = { [before]: { ...landOf(), numbers: [{ pnu: before }, { pnu: PNU }] } };
     await ask("address", factory);
     await screen.findByText(ADDRESS);
     await act(async () => useMapStore.getState().picking?.onPick(before));
@@ -143,15 +157,9 @@ describe("주소", () => {
   it("나뉘거나 합쳐져 없어진 땅을 누르면 지금 그 자리의 땅을 담아요", async () => {
     await ask("address", factory);
     await screen.findByText(ADDRESS);
-    const today = "2a1b2c3d-4e5f-5a6b-8c7d-9e0f1a2b3c4d";
-    answerPlatform((call) => {
-      if (call.endsWith(today))
-        return Response.json({ place_id: today, now_at: today, current_code: LOT, history: [] });
-      return call.includes("/v1/places:lookup")
-        ? Response.json({ place_id: "ended", now_at: today, current_code: null, history: [] })
-        : landAnswer(call, factory, sites);
-    });
-    await act(async () => useMapStore.getState().picking?.onPick("9999900101100990000"));
+    const gone = "9999900101100990000";
+    named = { [gone]: { ...landOf(LOT), instead_of: { place_id: placeOf(gone), pnu: gone } } };
+    await act(async () => useMapStore.getState().picking?.onPick(gone));
     await waitFor(() => expect(answers.places.map(({ pnu }) => pnu)).toEqual([PNU, LOT]));
     // 다른 이름으로 골라도 이미 담은 땅이에요.
     await act(async () => useMapStore.getState().picking?.onPick(LOT));
@@ -160,19 +168,19 @@ describe("주소", () => {
 
   it("건물이 함께 서 있는 필지를 세고, 빼고, 다시 넣어요", async () => {
     sites = [
-      {
-        lots: [
+      site(
+        [
           lot(PNU, "site", 330.5),
           lot(LOT, "attached", 1000),
           lot("9999900101100140000", "attached", null, "gone"),
         ],
-        land_area_m2: 1330.5,
-      },
+        { land_area_m2: 1330.5 },
+      ),
     ];
     await ask("address", factory);
     expect(await screen.findByText(/합계 1,330\.5㎡/)).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "가상도 가상시 가상동 13 빼기" }));
-    expect(answers.kept).toEqual(["p_0013"]);
+    expect(answers.kept).toEqual([placeOf(LOT)]);
     expect(screen.getByText(/1개 뺐어요/)).toBeTruthy();
     press("가상도 가상시 가상동 13 다시 넣기");
     expect(answers.kept).toEqual([]);
@@ -180,18 +188,17 @@ describe("주소", () => {
 
   it("다른 필지의 면적을 모르면 이 주소의 면적만 말해요", async () => {
     sites = [
-      {
-        lots: [lot(PNU, "site", 330.5), lot(LOT, "attached", null, "unknown")],
+      site([lot(PNU, "site", 330.5), lot(LOT, "attached", null, "unknown")], {
         land_area_m2: null,
         land_area_unknown_reason: "lot_unknown",
-      },
+      }),
     ];
     await ask("address", factory);
     expect(await screen.findByText(/이 주소만 330\.5㎡/)).toBeTruthy();
   });
 
   it("건물만 팔면 뺄 땅이 없어요", async () => {
-    sites = [{ lots: [lot(PNU, "site", 330.5), lot(LOT, "attached", 1000)], land_area_m2: 1330.5 }];
+    sites = [site([lot(PNU, "site", 330.5), lot(LOT, "attached", 1000)], { land_area_m2: 1330.5 })];
     await ask("address", factory, { scope: "building_only", places: [at()] });
     expect(await screen.findByText(/합계 1,330\.5㎡/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /가상동 13 빼기/ })).toBeNull();
@@ -222,7 +229,7 @@ describe("무엇을", () => {
     await waitFor(() => expect(keys()).toEqual(["99999-1", "99999-2"]));
     cleanup();
     sessionStorage.clear();
-    await ask("scope", () => Response.json(register([], [unit(701, 7)])), { places: [at()] });
+    await ask("scope", register([], [unit(701, 7)]), { places: [at()] });
     fireEvent.click(await screen.findByRole("radio", { name: /건물만/ }));
     await waitFor(() => expect(spaces()).toEqual([{ pnu: PNU }]));
   });
@@ -304,7 +311,7 @@ describe("어디를", () => {
       ...Array.from({ length: 40 }, (_, nth) => unit(701 + nth, 7)),
       ...[201, 202, 203].map((ho) => unit(ho, 2)),
     ];
-    await ask("part", () => Response.json(register([], many)), part);
+    await ask("part", register([], many), part);
     fireEvent.click(await screen.findByRole("button", { name: /^2층/ }));
     fireEvent.click(box("203호"));
     fireEvent.click(box("201호"));
@@ -329,7 +336,7 @@ describe("어디를", () => {
   });
 
   it("대장에 없는 건물은 층을 적어요", async () => {
-    await ask("part", () => new Response(null, { status: 404 }), part);
+    await ask("part", register([]), part);
     const floor = await screen.findByRole("textbox", { name: T.part.floorNumber });
     fireEvent.click(screen.getByRole("radio", { name: T.part.basement }));
     fireEvent.change(floor, { target: { value: "2" } });
@@ -339,7 +346,7 @@ describe("어디를", () => {
   });
 
   it("대장을 못 읽으면 그렇다고 말하고, 이름 없이 이어 적을 수 있어요", async () => {
-    await ask("part", () => new Response(null, { status: 400 }), part);
+    await ask("part", 400, part);
     expect(await screen.findByText(T.register.failed, {}, { timeout: 4_000 })).toBeTruthy();
     expect(spaces()).toBeNull();
     press("다음");

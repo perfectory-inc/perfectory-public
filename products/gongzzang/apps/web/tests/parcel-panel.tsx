@@ -8,17 +8,19 @@ import { afterEach, vi } from "vitest";
 import { FactWords } from "@/features/parcel/fact-words";
 import { FACTS } from "@/features/parcel/facts";
 import {
-  dongQuery,
-  type ParcelDocument,
+  type Edition,
+  editionQuery,
+  type Parcel,
   parcelQuery,
-  parseParcelDocument,
-} from "@/lib/api/parcels";
-import { useAside } from "@/lib/aside";
-import { useParcel } from "@/lib/parcels/place";
+  type Unit,
+  unitPricesQuery,
+  unitsQuery,
+} from "@/lib/parcels/parcel";
 import BuildingPanel from "@/screens/find/building-panel";
 import ParcelPanel from "@/screens/find/parcel-panel";
 import SalePanel from "@/screens/find/sale-panel";
 import TradesPanel from "@/screens/find/trades-panel";
+import { editionOf } from "./parcels";
 import { words } from "./show";
 
 /** What was opened from a panel, newest last. */
@@ -36,22 +38,10 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/listings" }));
 
 export { opened };
 
-/** Repository-reserved synthetic number (99999 range, public-repository-safety). */
-export const PNU = "9999900000100120003";
-
-export function parcel(extra: Record<string, unknown> = {}): ParcelDocument {
-  return parseParcelDocument({
-    schema_version: "foundation-platform.parcel_by_pnu_profile.v1",
-    pnu: PNU,
-    ...extra,
-  });
-}
-
-/** What each fact answers for a parcel with nothing of it; the rest answer null. */
+/** What is asked beside a parcel's own answer, and answered with nothing of it. */
 const NOTHING: Record<string, unknown> = {
-  buildings: { buildings: [], unlinked_units: [] },
   listings: { items: [], next_page_token: null },
-  publicAuction: { rounds: [] },
+  nearby: null,
 };
 
 // Named here, not by the test: a panel imported before the mock above would have the real address.
@@ -62,30 +52,28 @@ const PANELS = {
   trades: TradesPanel,
 };
 
-/** The panel as its door opens it (`screens/find/opened.tsx`): its place read beside it. */
-function Opened({ panel, id }: { panel: keyof typeof PANELS; id: string }) {
-  const One = PANELS[panel];
-  return <One id={id} place={useAside(useParcel(PNU).place, "place")} />;
-}
-
-type Fetcher = (url: string) => Promise<Response>;
+export type Fetcher = (url: string) => Promise<Response>;
 const MISSING: Fetcher = async () => new Response(null, { status: 404 });
 /** A 법정동 where nothing sold: what a test that says nothing of the deals is answered. */
 const NOTHING_SOLD = { regions: [], years: [], zones: { groups: [] }, deals: [] };
 
-/**
- * One panel, open on `id`, with each fact of the parcel already answered: with `answers[<fact>]`, else with nothing. A fact answered
- * `undefined` is really read, from `fetcher`. `dong` is what the region registry calls its 법정동 today.
- */
+/** What a panel asks beside the parcel. What is left out has nothing; `undefined` is really read, from `fetcher`. */
+interface Beside {
+  readonly listings?: unknown;
+  readonly nearby?: unknown;
+  readonly units?: readonly Unit[] | undefined;
+  /** Each building's, by its number in the register. */
+  readonly prices?: readonly (readonly [string | null, ReadonlyMap<string, unknown>])[];
+  readonly edition?: Edition | undefined;
+  readonly fetcher?: Fetcher;
+}
+
+/** One panel of `land`, as its door opens it (`screens/find/opened.tsx`): `of` is what follows the parcel's name in its address. */
 export function renderFound(
   panel: keyof typeof PANELS,
-  id: string,
-  answers: Record<string, unknown> = {},
-  {
-    data = parcel(),
-    dong,
-    fetcher = MISSING,
-  }: { data?: ParcelDocument; dong?: string; fetcher?: Fetcher } = {},
+  land: Parcel,
+  of?: string,
+  { fetcher = MISSING, prices = [], ...beside }: Beside = {},
 ): void {
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
     const url = String(input instanceof Request ? input.url : input);
@@ -95,20 +83,26 @@ export function renderFound(
       : answer;
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const unknown = Object.keys(answers).filter((id) => !FACTS.some((fact) => fact.id === id));
-  if (unknown.length > 0) throw new Error(`the panel has no fact ${unknown.join(", ")}`);
-  const told = { ...NOTHING, ...answers };
-  client.setQueryData(parcelQuery(PNU).queryKey, data);
-  if (dong) client.setQueryData([...dongQuery(PNU).queryKey], { full_name: dong });
-  for (const { id, query } of FACTS) {
-    client.setQueryData(query(PNU).queryKey, id in told ? told[id] : null);
+  const told = { ...NOTHING, units: [], edition: editionOf({}), ...beside };
+  const tell = (key: readonly unknown[], answer: unknown) => {
+    if (answer !== undefined) client.setQueryData(key, answer);
+  };
+  for (const name of [land.place_id, land.pnu]) tell(parcelQuery(name).queryKey, land);
+  tell(unitsQuery(land.place_id).queryKey, told.units);
+  tell(editionQuery.queryKey, told.edition);
+  for (const [building, each] of prices) {
+    tell(unitPricesQuery(land.place_id, building).queryKey, each);
   }
+  for (const { id, query } of FACTS) {
+    if (query) tell(query(land).queryKey, told[id as "listings" | "nearby"]);
+  }
+  const One = PANELS[panel];
   render(
     <QueryClientProvider client={client}>
       <NextIntlClientProvider locale="ko" timeZone="Asia/Seoul" messages={words}>
         <FactWords>
           <LostReads>
-            <Opened panel={panel} id={id} />
+            <One parcel={land} of={of} />
           </LostReads>
         </FactWords>
       </NextIntlClientProvider>
@@ -116,11 +110,8 @@ export function renderFound(
   );
 }
 
-export const renderParcel = (
-  data: ParcelDocument,
-  answers: Record<string, unknown> = {},
-  fetcher: Fetcher = MISSING,
-): void => renderFound("parcel", PNU, answers, { data, fetcher });
+export const renderParcel = (land: Parcel, beside?: Beside): void =>
+  renderFound("parcel", land, undefined, beside);
 
 afterEach(() => {
   opened.length = 0;

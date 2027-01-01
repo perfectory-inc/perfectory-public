@@ -1,8 +1,8 @@
-import type { BuildingUnit } from "@/lib/api/building-units";
-import type { Building, BuildingsResponse } from "@/lib/api/buildings";
-import { compareHoName, unitFloorRank } from "@/lib/api/unit-floor";
+import { groupBy } from "es-toolkit";
 import { isPart, isUnit, type Space, wholeBuilding } from "@/lib/listings/schema";
 import { floorsOf, type OfferedFloor, sameFloor } from "@/lib/listings/units";
+import type { Building, Unit } from "@/lib/parcels/parcel";
+import type { Register } from "@/lib/parcels/use-parcel";
 
 /**
  * Where in an address a listing's part is, as one list: its buildings, their floors, the floors' units. What is picked
@@ -14,7 +14,7 @@ import { floorsOf, type OfferedFloor, sameFloor } from "@/lib/listings/units";
 export interface FloorLine {
   readonly text: string | null;
   readonly floor: OfferedFloor | null;
-  readonly units: readonly BuildingUnit[];
+  readonly units: readonly Unit[];
 }
 
 export interface BuildingLine {
@@ -25,55 +25,33 @@ export interface BuildingLine {
   readonly floors: readonly FloorLine[];
 }
 
-export type FloorText = (floor: BuildingUnit | OfferedFloor) => string | null;
+export type FloorText = (floor: Unit | OfferedFloor) => string | null;
 
 const keyOf = ({ building }: BuildingLine) => building?.register_pk ?? "";
 
-/** The units by floor, bottom to top. A document that only says a floor in words has it placed by the building's floors. */
-function floorLines(
-  units: readonly BuildingUnit[],
-  registered: readonly OfferedFloor[],
-  textOf: FloorText,
-): FloorLine[] {
-  const byFloor = new Map<string | null, BuildingUnit[]>();
-  for (const unit of [...units].sort(compareHoName)) {
-    const text = textOf(unit);
-    byFloor.set(text, [...(byFloor.get(text) ?? []), unit]);
-  }
-  const rank = ({ text, units: [unit] }: FloorLine) => {
-    const own = unit ? unitFloorRank(unit) : Number.POSITIVE_INFINITY;
-    if (own !== Number.POSITIVE_INFINITY) return own;
-    const said = registered.findIndex((floor) => textOf(floor) === text);
-    return said < 0 ? Number.MAX_VALUE : said;
-  };
-  return [...byFloor]
-    .map(([text, on]): FloorLine => ({ text, floor: null, units: on }))
-    .sort((a, b) => rank(a) - rank(b));
-}
+/** How high a floor is: those without a height, a rooftop or one that is not known, are last. */
+const heightOf = ({ units: [unit] }: FloorLine) => unit?.floor_index ?? Number.MAX_VALUE;
+
+/** The units by floor, bottom to top: of several blocks (동), which the answer lists one after another, too. */
+const floorLines = (units: readonly Unit[], textOf: FloorText): FloorLine[] =>
+  Object.entries(groupBy(units, (unit) => textOf(unit) ?? ""))
+    .map(([text, on]): FloorLine => ({ text: text || null, floor: null, units: on }))
+    .sort((a, b) => heightOf(a) - heightOf(b));
 
 /** What the register names at an address; one unnamed building where it names nothing. */
-export function linesOf(
-  { buildings, unlinked_units }: BuildingsResponse,
-  textOf: FloorText,
-): BuildingLine[] {
+export function linesOf({ buildings, units }: Register, textOf: FloorText): BuildingLine[] {
+  const { "": loose, ...byBuilding } = groupBy(units, ({ register_pk }) => register_pk ?? "");
   const lines = buildings.map((building): BuildingLine => {
-    const floors = floorsOf(building);
-    return building.units.length > 0
-      ? { building, divided: true, floors: floorLines(building.units, floors, textOf) }
+    const own = byBuilding[building.register_pk];
+    return own
+      ? { building, divided: true, floors: floorLines(own, textOf) }
       : {
           building,
           divided: false,
-          floors: floors.map((floor) => ({ text: textOf(floor), floor, units: [] })),
+          floors: floorsOf(building).map((floor) => ({ text: textOf(floor), floor, units: [] })),
         };
   });
-  // The register writes some units twice, once tied to their building and once not.
-  const said = (unit: BuildingUnit) =>
-    [unit.dong_name, textOf(unit), unit.ho_name, unit.exclusive_area_m2].join();
-  const tied = new Set(buildings.flatMap(({ units }) => units.map(said)));
-  const loose = unlinked_units.filter((unit) => !tied.has(said(unit)));
-  if (loose.length > 0) {
-    lines.push({ building: null, divided: true, floors: floorLines(loose, [], textOf) });
-  }
+  if (loose) lines.push({ building: null, divided: true, floors: floorLines(loose, textOf) });
   return lines.length > 0 ? lines : [{ building: null, divided: false, floors: [] }];
 }
 
@@ -120,7 +98,7 @@ export function buildingState(picked: Picked, line: BuildingLine): State {
 }
 
 /** `picked` with these units on, or off once all of them are. */
-export function pressUnits(picked: Picked, units: readonly BuildingUnit[]): Picked {
+export function pressUnits(picked: Picked, units: readonly Unit[]): Picked {
   const off = units.every(({ id }) => picked.units.has(id));
   const to = new Set(picked.units);
   for (const { id } of units) off ? to.delete(id) : to.add(id);
@@ -180,10 +158,12 @@ export function spacesFor(
     const whole = wholeBuilding(pnu, key || undefined, was);
     const isWhole = buildingState(picked, line) === "all" && Object.keys(said).length === 0;
     if (!only && isWhole) return whole;
+    const chosen = picked.floors.get(key) ?? [];
+    const named = registeredOf(line);
+    const isChosen = (floor: OfferedFloor) => chosen.some((other) => sameFloor(floor, other));
+    const isNamed = (floor: OfferedFloor) => named.some((other) => sameFloor(floor, other));
     // One picked before the register changed stays.
-    const floors = [...(picked.floors.get(key) ?? [])].sort(
-      (a, b) => unitFloorRank(a) - unitFloorRank(b),
-    );
+    const floors = [...named.filter(isChosen), ...chosen.filter((floor) => !isNamed(floor))];
     const part = { ...(floors.length > 0 && { floors }), ...said };
     return { ...whole, ...(Object.keys(part).length > 0 ? part : { unsaid: true as const }) };
   };
@@ -205,7 +185,7 @@ export function spacesFor(
 export interface UnitGroup {
   /** The floor all of whose several units these are, as it is said. */
   readonly whole: string | null;
-  readonly units: readonly BuildingUnit[];
+  readonly units: readonly Unit[];
 }
 
 /** The units `ids` name by where they are: a floor with all of its several units is one, any other each its own. */

@@ -5,7 +5,6 @@ import { formatDistance } from "@perfectory/korean";
 import { Stack, Text } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { placeOf } from "@/lib/parcels/place";
 import { fetchNearby, type Nearby } from "@/lib/search/data-api";
 import { Group, type ParcelFact, Quiet, Rows } from "../../fact";
 import text from "./ko.json";
@@ -28,19 +27,18 @@ function byRoute(records: Nearby["highway_access_points"]["records"], unnamed: s
   return [...routes].map(([route, names]): [string, string] => [route, names.join(" · ")]);
 }
 
-export const nearby: ParcelFact<Nearby | null, "nearby"> = {
+export const nearby: ParcelFact<"nearby", Nearby | null> = {
   id: "nearby",
   text,
-  query: (pnu) => ({
-    queryKey: ["panel", "parcel", "nearby", pnu],
-    queryFn: async ({ client, signal }) =>
-      fetchNearby((await placeOf(client, pnu)).place_id, undefined, signal),
+  query: ({ place_id }) => ({
+    queryKey: ["panel", "parcel", "nearby", place_id],
+    queryFn: ({ signal }) => fetchNearby(place_id, undefined, signal),
     // The facility files change monthly at the most.
     staleTime: 60 * 60_000,
   }),
   fold: {
     under: "nearby",
-    say(answer, { pnu }, t) {
+    say({ place_id }, t, answer) {
       if (!answer) return null;
       const [station] = answer.nearest
         .filter(({ kind }) => STATIONS.includes(kind))
@@ -55,7 +53,7 @@ export const nearby: ParcelFact<Nearby | null, "nearby"> = {
         ]
           .filter(Boolean)
           .join(" · "),
-        content: <NearbySection pnu={pnu} nearby={answer} />,
+        content: <NearbySection place={place_id} nearby={answer} />,
       };
     },
   },
@@ -66,7 +64,7 @@ export const nearby: ParcelFact<Nearby | null, "nearby"> = {
  * the 상가 around it. A kind the files have nothing of is not shown; a parcel whose point is not known says so, since nothing
  * shown would read as nothing near.
  */
-function NearbySection({ pnu, nearby }: { pnu: string; nearby: Nearby }) {
+function NearbySection({ place, nearby }: { place: string; nearby: Nearby }) {
   const t = useTranslations("parcel.nearby");
   const rows: [string, ReactNode][] = KINDS.flatMap((kind): [string, ReactNode][] => {
     const point = nearestOf(nearby, kind);
@@ -91,7 +89,7 @@ function NearbySection({ pnu, nearby }: { pnu: string; nearby: Nearby }) {
           )}
         </Group>
       )}
-      {nearby.stores.length > 0 && <Stores pnu={pnu} around={nearby.stores} />}
+      {nearby.stores.length > 0 && <Stores place={place} around={nearby.stores} />}
     </Stack>
   );
 }

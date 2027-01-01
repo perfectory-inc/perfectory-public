@@ -1,6 +1,6 @@
 import { formatArea, formatSourceDay } from "@perfectory/korean";
 import { useTranslations } from "next-intl";
-import type { Building } from "@/lib/api/buildings";
+import type { Building } from "@/lib/parcels/parcel";
 
 /**
  * A building in the register's words, to be told from its neighbours: its name, or its purpose where it has none, and
@@ -12,18 +12,18 @@ export function useBuildingWords(): (building: Building) => {
   approved: string | null;
 } {
   const t = useTranslations("panels.parcel.buildings");
-  const approvedOf = ({ approved_at, built_year }: Building) => {
-    if (approved_at) return t("approvedOn", { day: formatSourceDay(approved_at) });
+  const approvedOf = ({ approval_date, built_year }: Building) => {
+    if (approval_date) return t("approvedOn", { day: formatSourceDay(approval_date) });
     return built_year != null ? t("builtYear", { year: built_year }) : null;
   };
   return (b) => ({
     approved: approvedOf(b),
-    name: b.name || b.purpose || t("fallbackName"),
+    name: b.dong_name || b.purpose_name || t("fallbackName"),
     facts: [
       b.is_annex ? t("annex") : null,
-      (b.name && b.purpose) || null,
-      b.structure || null,
-      b.total_area_m2 != null ? t("floorArea", { area: formatArea(b.total_area_m2) }) : null,
+      (b.dong_name && b.purpose_name) || null,
+      b.structure_name || null,
+      b.floor_area_m2 != null ? t("floorArea", { area: formatArea(b.floor_area_m2) }) : null,
       b.stories != null
         ? b.below_ground_floors
           ? t("stories", { above: b.stories, below: b.below_ground_floors })

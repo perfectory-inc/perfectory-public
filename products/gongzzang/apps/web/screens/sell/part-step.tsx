@@ -11,12 +11,10 @@ import {
   Text,
   TextField,
 } from "@perfectory/ui";
-import { useRead } from "@perfectory/ui/read";
+import { Read } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
-import { parcelBuildingsQuery, useBuildingWords } from "@/features/parcel";
-import type { BuildingUnit } from "@/lib/api/building-units";
-import type { BuildingsResponse } from "@/lib/api/buildings";
+import { useBuildingWords } from "@/features/parcel";
 import { useAddresses } from "@/lib/api/use-addresses";
 import { isUnit, type Place, type Space, writtenAt } from "@/lib/listings/schema";
 import { type OfferedFloor, useUnitWords } from "@/lib/listings/units";
@@ -36,6 +34,8 @@ import {
   unitsIn,
   withFloors,
 } from "@/lib/listings/where";
+import type { Unit } from "@/lib/parcels/parcel";
+import { type Register, useRegisters } from "@/lib/parcels/use-parcel";
 import { Failed } from "../frame/read-panel";
 import { Named } from "./named";
 import { NumberField, unitOf } from "./number-field";
@@ -74,13 +74,14 @@ export function PartStep({ answers, change }: Asked): React.ReactElement {
 type OnSpaces = (spaces: Space[]) => void;
 
 function Where({ place, onChange }: { readonly place: Place; readonly onChange: OnSpaces }) {
-  const buildings = (register: BuildingsResponse) => (
+  const buildings = (register: Register) => (
     <Buildings place={place} register={register} onChange={onChange} />
   );
   const { spaces } = place;
   // 대장의 건물이나 호를 골라 두었으면 대장 없이는 무엇을 골랐는지 보일 수 없어요.
   const named = spaces?.some((space) => space.building_register_key ?? space.unit_id);
-  return useRead(parcelBuildingsQuery(place.pnu)).match<ReactNode>({
+  const [read = Read.waiting] = useRegisters([place.pnu]);
+  return read.match<ReactNode>({
     waiting: () => <Skeleton size="block" />,
     lost: (lost) => {
       if (named) return <Failed lost={lost} />;
@@ -97,7 +98,7 @@ function Buildings({
   onChange,
 }: {
   readonly place: Place;
-  readonly register: BuildingsResponse;
+  readonly register: Register;
   readonly onChange: OnSpaces;
 }) {
   const t = useTranslations("sell.part");
@@ -186,10 +187,11 @@ function useAbout(): (line: BuildingLine) => {
 } {
   const t = useTranslations("sell.part");
   const words = useBuildingWords();
-  return ({ building, divided }) => {
+  return (line) => {
+    const { building } = line;
     if (!building) return { name: t("noBuilding"), facts: [] };
     const about = words(building);
-    const dong = divided && building.units[0]?.dong_name.trim();
+    const dong = unitsIn(line)[0]?.dong_name;
     return dong ? { name: dong, facts: [about.name, ...about.facts] } : about;
   };
 }
@@ -307,7 +309,7 @@ function Found({
   typed,
   picked,
   onChange,
-}: Pick & { readonly units: readonly BuildingUnit[]; readonly typed: string }) {
+}: Pick & { readonly units: readonly Unit[]; readonly typed: string }) {
   const t = useTranslations("sell.part");
   const words = useUnitWords();
   const wanted = typed.replace(/\s/g, "");

@@ -19,20 +19,20 @@ import {
   isInferred,
   kindOf,
 } from "@/features/parcel/facts/real-transaction/real-transaction";
-import type { ParcelDocument } from "@/lib/api/parcels";
 import {
   type Basis,
+  byBuildingOf,
   countsOf,
   OPENED,
   type Place,
   percentOver,
   placeOf,
-  pricedOf,
   pricesOf,
   type YearPrice,
   yearOf,
 } from "@/lib/deals/per-area";
 import { formatPricePerPyeong } from "@/lib/listings/format";
+import type { SectionOf } from "@/lib/parcels/parcel";
 import type { DealKind, TownDeals, ZoneGroup } from "@/lib/search/data-api";
 
 /** 해가 이보다 적으면 선이 말해 주는 것이 없다. */
@@ -40,11 +40,12 @@ const YEARS = 3;
 const PERIODS = ["5", "10", "all"] as const;
 type Period = (typeof PERIODS)[number];
 type T = ReturnType<typeof useTranslations<"find.dealsChart">>;
+type Official = SectionOf<"official_price"> | undefined;
 
 /** 이 땅의 것: 이 땅의 거래와 해마다의 공시지가. */
 export type OwnPrices = {
   readonly deals: readonly Deal[];
-  readonly official: ParcelDocument["price"];
+  readonly official: Official;
 };
 type Point = { readonly at: number; readonly value: number };
 type Dot = Point & {
@@ -63,25 +64,19 @@ const drawnAt = <One extends Point>(of: One[]) =>
   of.map((one) => ({ ...one, value: one.value * PER }));
 const say = (value: number) => formatPricePerPyeong(value * 10_000);
 
-/** 해마다의 공시지가, 1㎡당 만원. 옛 문서는 올해 것만 말한다. */
-function officialOf(price: ParcelDocument["price"]): Point[] {
-  if (!price) return [];
-  const years = new Map([
-    ...(price.history ?? []).map((one) => [one.base_year, one.price_per_m2] as const),
-    [price.base_year, price.price_per_m2] as const,
-  ]);
-  return [...years]
-    .map(([at, won]) => ({ at, value: won / 10_000 }))
+/** 해마다의 공시지가, 1㎡당 만원. */
+const officialOf = (price: Official): Point[] =>
+  (price?.history ?? [])
+    .map(({ base_year, price_per_m2 }) => ({ at: base_year, value: price_per_m2 / 10_000 }))
     .sort((one, other) => one.at - other.at);
-}
 
 /** 같은 날 같은 값에 팔린 것은 한 점이다: 한 건물의 호실 여럿. */
 function dotsOf(deals: readonly Deal[], kind: DealKind, basis: Basis): Dot[] {
   const dots = new Map<string, Dot>();
   for (const deal of deals) {
-    const { sold, basis: own, value, byBuilding } = pricedOf(deal, kind);
+    const { sold, price_basis: own, price_10k_krw_per_m2: value } = deal;
     const [day, amount] = [deal.deal_date, deal.deal_amount_10k_krw];
-    if (own !== basis || value === undefined || !day || amount == null) continue;
+    if (own !== basis || value == null || !day || amount == null) continue;
     const [, month = 1, date = 1] = day.split("-").map(Number);
     const key = `${day} ${say(value)} ${sold}`;
     const same = dots.get(key);
@@ -92,7 +87,7 @@ function dotsOf(deals: readonly Deal[], kind: DealKind, basis: Basis): Dot[] {
       day,
       share: sold === "share",
       inferred: isInferred(deal) || same?.inferred === true,
-      byBuilding,
+      byBuilding: byBuildingOf(deal, kind),
       prices: [...(same?.prices ?? []), amount * 10_000],
     });
   }

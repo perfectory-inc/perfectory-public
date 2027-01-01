@@ -51,53 +51,6 @@
         "products/gongzzang/apps/web/screens/find/parcel-panel.tsx",
         "products/gongzzang/apps/web/screens/find/complex-panel.tsx"
       ]
-    },
-    {
-      "from": "building-by-pnu-section-packs",
-      "to": "gongzzang-panel",
-      "relation": "serves",
-      "status": "implemented",
-      "via": [
-        "products/gongzzang/apps/web/lib/api/building-edge.ts"
-      ]
-    },
-    {
-      "from": "unit-price-by-pnu-section-packs",
-      "to": "gongzzang-panel",
-      "relation": "serves",
-      "status": "implemented",
-      "via": [
-        "products/gongzzang/apps/web/features/parcel/facts/buildings/unit-price.ts"
-      ]
-    },
-    {
-      "from": "parcel-by-pnu-section-packs",
-      "to": "gongzzang-panel",
-      "relation": "serves",
-      "status": "implemented",
-      "via": [
-        "products/gongzzang/apps/web/lib/api/parcels.ts"
-      ]
-    },
-    {
-      "from": "gold-place-id-registry",
-      "to": "gongzzang-panel",
-      "relation": "feeds",
-      "status": "planned",
-      "via": [
-        "products/gongzzang/apps/web/lib/api/parcels.ts"
-      ],
-      "description": "저장해 둔 필지·링크가 옛 코드를 들고 와도 연결표와 넘겨줌을 따라 오늘의 땅을 연다."
-    },
-    {
-      "from": "gold-place-id-bridge",
-      "to": "gongzzang-panel",
-      "relation": "feeds",
-      "status": "planned",
-      "via": [
-        "products/gongzzang/apps/web/lib/api/parcels.ts"
-      ],
-      "description": "저장해 둔 필지·링크가 옛 코드를 들고 와도 연결표와 넘겨줌을 따라 오늘의 땅을 연다."
     }
   ]
 }

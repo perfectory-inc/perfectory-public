@@ -24,21 +24,20 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import * as z from "zod/mini";
-import { parcelBuildingSitesQuery } from "@/features/parcel";
-import { dongQuery, parcelAddress } from "@/lib/api/parcels";
 import { useAddresses } from "@/lib/api/use-addresses";
 import { useAside } from "@/lib/aside";
 import { useChangeDeal, useNewDeal } from "@/lib/data/deals";
 import { leftIn } from "@/lib/kept";
 import { BLANK as NOTHING_SAID } from "@/lib/listings/answers";
 import { keptAnswers } from "@/lib/listings/draft";
-import { landOf } from "@/lib/listings/land";
+import { landOf, sitesOf } from "@/lib/listings/land";
 import type { MyListing } from "@/lib/listings/mutations";
 import { kindOf } from "@/lib/listings/platform";
 import { useDealPrice } from "@/lib/listings/price";
 import { lotOf } from "@/lib/listings/said";
 import { type Answers, CATEGORIES, ofCategory, type Place } from "@/lib/listings/schema";
-import { parcelPlaceQuery, placeOf } from "@/lib/parcels/place";
+import { addressOf } from "@/lib/parcels/address";
+import { parcelQuery } from "@/lib/parcels/parcel";
 import { ROUTES } from "@/lib/routes";
 import { useSellOut, useWayOut } from "../me/way-out";
 import { AddressStep } from "../sell/address-step";
@@ -100,33 +99,35 @@ const startOf = (deal: DealRequestDetail | null | undefined, held: MyListing | u
 /** 한 의뢰에 적는 필지의 수. */
 const PLACES_MAX = 100;
 
+/** 고른 땅 하나의 답. 아무도 모르는 땅은 의뢰에 적을 수 없어요. */
+async function groundAt(client: QueryClient, { pnu }: Place) {
+  const parcel = await client.fetchQuery(parcelQuery(pnu));
+  if (!parcel) throw new Error("no parcel is called so");
+  return parcel;
+}
+
 /** 고른 땅의 장소 번호들과, 산업단지 안인지. 그 땅의 건물이 함께 딛고 선 필지도 들어가요. */
 async function groundOf(client: QueryClient, { places, category }: Answers) {
-  const read = await Promise.all(
-    places.map(async ({ pnu }) => {
-      const place = await placeOf(client, pnu);
-      const sites =
-        category === "land" ? undefined : await client.fetchQuery(parcelBuildingSitesQuery(pnu));
-      return { pnu, place_id: place.place_id, area_m2: undefined, place, sites };
-    }),
-  );
+  const read = await Promise.all(places.map((place) => groundAt(client, place)));
+  const named = read.map((parcel) => ({
+    ...parcel,
+    area_m2: undefined,
+    sites: category === "land" ? undefined : sitesOf(parcel),
+  }));
   const ids = [
     ...read.map(({ place_id }) => place_id),
-    ...landOf(read).others.flatMap(({ place_id }) => place_id ?? []),
+    ...landOf(named).others.flatMap(({ place_id }) => place_id ?? []),
   ];
   return {
     place_ids: [...new Set(ids)].slice(0, PLACES_MAX),
-    inside: read[0]?.place.enclosing_complex_id ? ("yes" as const) : ("no" as const),
+    inside: read[0]?.complex ? ("yes" as const) : ("no" as const),
   };
 }
 
-/** 고른 땅의 지번 주소. 동네 이름을 못 읽으면 보내지 않아요: 지번만으로는 어느 땅인지 몰라요. */
-async function addressOf(client: QueryClient, { pnu, label }: Place, mountain: string) {
-  const dong = await client.fetchQuery(dongQuery(pnu)).catch((error: unknown) => {
-    if (label) return null;
-    throw error;
-  });
-  return (!dong && label) || parcelAddress(pnu, dong?.full_name, mountain);
+/** 고른 땅의 지번 주소. 동네 이름을 모르면 찾을 때의 이름이에요: 지번만으로는 어느 땅인지 몰라요. */
+async function lotAddressOf(client: QueryClient, place: Place) {
+  const parcel = await groundAt(client, place);
+  return (!parcel.address.region && place.label) || addressOf(parcel);
 }
 
 /** 토지는 팔고 나서 빌려 쓰지 않아요. */
@@ -136,7 +137,6 @@ const howOf = ({ answers, how }: Give): How | null => (answers.category === "lan
 async function siteOf(
   client: QueryClient,
   give: Give,
-  mountain: string,
   before: DealConditions | undefined,
 ): Promise<DealConditions> {
   const { answers, leave, deposit, rent } = give;
@@ -150,7 +150,7 @@ async function siteOf(
   const ground = before?.site
     ? { place_ids: before.site.place_ids, inside }
     : await groundOf(client, answers);
-  const address = before?.site?.address ?? (first ? await addressOf(client, first, mountain) : "");
+  const address = before?.site?.address ?? (first ? await lotAddressOf(client, first) : "");
   return {
     site: { address, category, place_ids: ground.place_ids, price_krw: sale_price_krw },
     complex: { ...before?.complex, inside: ground.inside },
@@ -272,7 +272,6 @@ function Questions({
 }) {
   const t = useTranslations("deals.agent");
   const deals = useTranslations("deals");
-  const mountain = useTranslations("panels.parcel.summary")("mountain");
   const router = useRouter();
   const client = useQueryClient();
   // 채워 둔 답이 있으면 확인부터 보여요.
@@ -302,12 +301,12 @@ function Questions({
   const change = useChangeDeal();
   const dealing = useDealing(
     notice,
-    { give, held, mountain },
-    async ({ give, held, mountain }, notice_version, once) => {
+    { give, held },
+    async ({ give, held }, notice_version, once) => {
       const how = held ? held.listing.leaseback && "leaseback" : howOf(give);
       const body = {
         purpose: how || "plain",
-        conditions: held ? {} : await siteOf(client, give, mountain, before?.conditions),
+        conditions: held ? {} : await siteOf(client, give, before?.conditions),
         note: give.note.trim() || null,
       };
       return editing && before
@@ -550,7 +549,7 @@ function Leaseback({ give, set, inComplex }: Asked & { readonly inComplex: boole
   const row = useTranslations("deals.row");
   const { leave, deposit, rent, answers } = give;
   const pnu = answers.places[0]?.pnu ?? "";
-  const place = useAside(useRead(pnu === "" ? null : parcelPlaceQuery(pnu)), "place");
+  const parcel = useAside(useRead(pnu === "" ? null : parcelQuery(pnu)), "complex");
   return (
     <>
       <Named name={t("until")}>
@@ -574,7 +573,7 @@ function Leaseback({ give, set, inComplex }: Asked & { readonly inComplex: boole
         onChange={(to) => set(() => ({ rent: to }))}
         say={formatPriceKrw}
       />
-      {(inComplex || place?.enclosing_complex_id) && <Alert>{t("complex")}</Alert>}
+      {(inComplex || parcel?.complex) && <Alert>{t("complex")}</Alert>}
     </>
   );
 }

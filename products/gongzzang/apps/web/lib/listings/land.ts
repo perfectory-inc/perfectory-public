@@ -1,17 +1,21 @@
 import { isWaiting, useReads } from "@perfectory/ui/read";
-import { parcelBuildingSitesQuery } from "@/features/parcel";
-import { parcelQuery } from "@/lib/api/parcels";
 import { useAsides } from "@/lib/aside";
 import type { Listing } from "@/lib/listings/platform";
-import { parcelPlaceQuery } from "@/lib/parcels/place";
-import type { BuildingSites } from "@/lib/search/data-api";
+import {
+  type BuildingSite,
+  isAnswered,
+  nameOf,
+  type Parcel,
+  parcelQuery,
+  saidOf,
+} from "@/lib/parcels/parcel";
 
 /** A parcel a listing names: its place, its area, and the land of the buildings on it (none of an address offered as land). */
 interface Named {
   readonly pnu: string;
   readonly place_id: string | null | undefined;
   readonly area_m2: number | null | undefined;
-  readonly sites: BuildingSites | undefined;
+  readonly sites: readonly BuildingSite[] | undefined;
 }
 
 export interface Lot {
@@ -32,33 +36,26 @@ export interface Land {
   readonly total_m2: number | null;
 }
 
-const lotsOf = (sites: BuildingSites | undefined): Lot[] =>
-  (sites?.sites ?? [])
+/** One whose number is not known cannot be named; the land it is of is not whole then (`lot_without_pnu`). */
+const lotsOf = (sites: Named["sites"]): Lot[] =>
+  (sites ?? [])
     .flatMap(({ lots }) => lots)
-    .filter(({ state }) => state !== "gone")
-    .map(({ pnu, place_id = null, state, area_m2 = null }) => ({
-      pnu,
-      place_id,
-      area_m2: state === "live" ? area_m2 : null,
-    }));
+    .flatMap(({ pnu, place_id, state, area_m2 }) =>
+      pnu && state !== "gone"
+        ? [{ pnu, place_id, area_m2: state === "live" ? area_m2 : null }]
+        : [],
+    );
 
 const isKept = ({ place_id }: Lot, kept: readonly string[]) =>
   place_id !== null && kept.includes(place_id);
 
-/** What a parcel is told apart by: its place, for its number changes; the number alone when the registry knows no place. */
-export const parcelKey = ({ pnu, place_id }: Pick<Named, "pnu" | "place_id">): string =>
-  place_id ?? pnu;
-
-/** The parcels `sites` counts, by `parcelKey`, but for those the seller keeps. */
-export const countedIn = (sites: BuildingSites | undefined, kept: readonly string[]): string[] =>
-  sites
-    ? [
-        parcelKey(sites),
-        ...lotsOf(sites)
-          .filter((lot) => !isKept(lot, kept))
-          .map(parcelKey),
-      ]
-    : [];
+/** The parcels the land of `named` counts, by `nameOf`, but for those the seller keeps. */
+export const countedIn = (named: Named, kept: readonly string[]): string[] => [
+  nameOf(named),
+  ...lotsOf(named.sites)
+    .filter((lot) => !isKept(lot, kept))
+    .map(nameOf),
+];
 
 /** Why a building's land is not whole when it is one lot's doing, seen on the lot itself. */
 const OF_A_LOT = ["lot_unknown", "lot_without_area"];
@@ -71,17 +68,17 @@ export function landOf(
   named: readonly Named[],
   { counted = [], kept = [] }: { counted?: readonly string[]; kept?: readonly string[] } = {},
 ): Land {
-  const own = new Map(named.map((one) => [parcelKey(one), one.area_m2 ?? null]));
+  const own = new Map(named.map((one) => [nameOf(one), one.area_m2 ?? null]));
   const lots = [
     ...new Map(
-      named.flatMap(({ sites }) => lotsOf(sites)).map((lot) => [parcelKey(lot), lot]),
+      named.flatMap(({ sites }) => lotsOf(sites)).map((lot) => [nameOf(lot), lot]),
     ).values(),
-  ].filter((lot) => !own.has(parcelKey(lot)) && !counted.includes(parcelKey(lot)));
+  ].filter((lot) => !own.has(nameOf(lot)) && !counted.includes(nameOf(lot)));
   const others = lots.filter((lot) => !isKept(lot, kept));
   const cut = named.some(({ sites }) =>
-    sites?.sites.some(
+    sites?.some(
       ({ land_area_m2, land_area_unknown_reason: why }) =>
-        land_area_m2 == null && !OF_A_LOT.includes(why ?? ""),
+        land_area_m2 === null && !OF_A_LOT.includes(why ?? ""),
     ),
   );
   return {
@@ -101,6 +98,11 @@ function sum(areas: readonly (number | null)[]): number | null {
   return total;
 }
 
+/** The land of each building on a parcel; undefined when it is not known. */
+export const sitesOf = (parcel: Parcel | null | undefined): Named["sites"] =>
+  saidOf(parcel, "building_sites") ??
+  (parcel && isAnswered(parcel, "building_sites") ? [] : undefined);
+
 /** The land of a listing's parcels; undefined until all it is made of has answered. What could not be read, the panel says. */
 export function useListingLand({
   parcels,
@@ -109,26 +111,20 @@ export function useListingLand({
 }: Pick<Listing, "parcels" | "spaces" | "excluded_place_ids">): Land | undefined {
   // Land is offered as it is written: only a building or a unit brings the rest of its land.
   const built = parcels.filter(({ pnu: at }) => spaces.some(({ pnu }) => pnu === at));
-  // A listing just written has no place for a few minutes.
-  const unplaced = parcels.filter(({ place_id }) => !place_id);
-  const reads = {
-    parcels: useReads(parcels.map(({ pnu }) => parcelQuery(pnu))),
-    sites: useReads(built.map(({ pnu }) => parcelBuildingSitesQuery(pnu))),
-    places: useReads(unplaced.map(({ pnu }) => parcelPlaceQuery(pnu))),
-  };
-  const read = useAsides(reads.parcels, "landArea");
-  const sites = useAsides(reads.sites, "landArea");
-  const places = useAsides(reads.places, "landArea");
-  if (Object.values(reads).some((some) => some.some(isWaiting))) return undefined;
-  const land = landOf(
-    parcels.map((lot, at) => ({
+  const reads = useReads(parcels.map((lot) => parcelQuery(nameOf(lot))));
+  const read = useAsides(reads, "landArea");
+  if (reads.some(isWaiting)) return undefined;
+  const named = parcels.map((lot, at): Named => {
+    const there = read[at];
+    return {
       pnu: lot.pnu,
-      place_id: lot.place_id ?? places[unplaced.indexOf(lot)]?.place_id,
-      area_m2: read[at]?.characteristics?.area_m2,
-      sites: sites[built.indexOf(lot)],
-    })),
-    { kept },
-  );
+      // A listing just written has no place for a few minutes.
+      place_id: lot.place_id ?? there?.place_id,
+      area_m2: saidOf(there, "land_register")?.area_m2,
+      sites: built.includes(lot) ? sitesOf(there) : [],
+    };
+  });
+  const land = landOf(named, { kept });
   // There may be more of it than what was read.
-  return sites.includes(undefined) ? { ...land, total_m2: null } : land;
+  return named.some(({ sites }) => !sites) ? { ...land, total_m2: null } : land;
 }

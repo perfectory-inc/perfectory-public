@@ -189,49 +189,6 @@
               "required": false
             }
           ]
-        },
-        {
-          "name": "web",
-          "at": "products/gongzzang/apps/web/features/parcel/facts/factories/factories.generated.ts",
-          "reason": "the parcel panel's 등록공장 group: generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
-          "reads": [
-            {
-              "path": "schema_version",
-              "required": true
-            },
-            {
-              "path": "pnu",
-              "required": true
-            },
-            {
-              "path": "factories",
-              "required": true
-            },
-            {
-              "path": "factories.records",
-              "required": true
-            },
-            {
-              "path": "factories.records[].company_name",
-              "required": false
-            },
-            {
-              "path": "factories.records[].complex_name",
-              "required": false
-            },
-            {
-              "path": "factories.records[].products",
-              "required": false
-            },
-            {
-              "path": "factories.records[].representative_lot",
-              "required": false
-            },
-            {
-              "path": "factory_total",
-              "required": false
-            }
-          ]
         }
       ]
     }

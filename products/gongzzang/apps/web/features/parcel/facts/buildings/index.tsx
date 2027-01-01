@@ -4,53 +4,35 @@
 import { formatArea, formatAreaM2, formatNumber } from "@perfectory/korean";
 import { List, ListRow, Stack } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
-import type { BuildingsResponse } from "@/lib/api/buildings";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
+import { type Buildings, isAnswered, nameOf, saidOf } from "@/lib/parcels/parcel";
 import { useBuildingWords } from "../../building-words";
-import { Group, type Parcel, type ParcelFact, Quiet, Rows } from "../../fact";
-import { parcelBuildingsQuery } from "../../queries";
+import { Group, type ParcelFact, Quiet, Rows } from "../../fact";
+import { ofSite } from "../../site";
 import text from "./ko.json";
 
-const NOTHING: BuildingsResponse = { buildings: [], unlinked_units: [] };
-
-/** Answered with none, not failed, of a parcel standing now: one that ended has none either. */
-function hasNoBuilding({ place }: Parcel, answer: BuildingsResponse | undefined): boolean {
-  if (!answer || !place?.current_code) return false;
-  return answer.buildings.length + answer.unlinked_units.length === 0;
-}
-
-export const buildings: ParcelFact<BuildingsResponse, "buildings"> = {
+export const buildings: ParcelFact<"buildings"> = {
   id: "buildings",
   text,
-  query: parcelBuildingsQuery,
   fold: {
     under: "building",
-    say(answer, parcel, t) {
-      const { buildings: all, unlinked_units: loose } = answer ?? NOTHING;
-      const rights = parcel.data.land_right_total ?? 0;
-      if (hasNoBuilding(parcel, answer) && rights === 0) {
-        return { summary: t("list.none"), content: <Quiet>{t("list.noneMore")}</Quiet> };
+    say(parcel, t) {
+      const said = saidOf(parcel, "buildings");
+      const all = said?.buildings ?? [];
+      const loose = said?.unlinked_unit_count ?? 0;
+      const rights = saidOf(parcel, "land_rights")?.total ?? 0;
+      if (all.length + loose + rights === 0) {
+        return isAnswered(parcel, "buildings")
+          ? { summary: t("list.none"), content: <Quiet>{t("list.noneMore")}</Quiet> }
+          : null;
       }
-      if (all.length + loose.length + rights === 0) return null;
-      const [only] = all.length === 1 ? all : [];
       return {
-        summary: only
-          ? [only.purpose, only.built_year && t("builtYear", { year: only.built_year })]
-              .filter(Boolean)
-              .join(" · ") || t("title", { count: 1 })
-          : all.length > 1
-            ? [
-                t("title", { count: all.length }),
-                parcel.floorArea && t("areaSum", { area: formatAreaM2(parcel.floorArea) }),
-              ]
-                .filter(Boolean)
-                .join(" · ")
-            : null,
+        summary: gistOf(all, ofSite(parcel, "floor_area_m2"), t),
         content: (
           <Stack gap="24">
-            {answer?.site && <Site of={answer.site} />}
-            {all.length + loose.length > 0 && (
-              <BuildingRows pnu={parcel.pnu} all={all} loose={loose.length} />
+            {said?.site && <Site of={said.site} />}
+            {all.length + loose > 0 && (
+              <BuildingRows parcel={nameOf(parcel)} all={all} loose={loose} />
             )}
             {rights > 0 && (
               <Group title={t("landRights")} note={t("landRightsSource")}>
@@ -65,10 +47,23 @@ export const buildings: ParcelFact<BuildingsResponse, "buildings"> = {
   },
 };
 
+type Say = Parameters<NonNullable<(typeof buildings)["fold"]>["say"]>[1];
+
+/** The only building by its purpose and year, or how many there are and their area together. */
+function gistOf([only, ...others]: Buildings["buildings"], area: number | undefined, t: Say) {
+  if (!only) return null;
+  const count = others.length + 1;
+  const said =
+    count === 1
+      ? [only.purpose_name, only.built_year && t("builtYear", { year: only.built_year })]
+      : [t("title", { count }), area && t("areaSum", { area: formatAreaM2(area) })];
+  return said.filter(Boolean).join(" · ") || t("title", { count });
+}
+
 const percent = (ratio: number) => `${formatNumber(ratio, { maximumFractionDigits: 2 })}%`;
 
 /** What the register says of all that stands on the parcel together: only what it says. */
-function Site({ of }: { of: NonNullable<BuildingsResponse["site"]> }) {
+function Site({ of }: { of: NonNullable<Buildings["site"]> }) {
   const t = useTranslations("parcel.buildings.site");
   const rows: [string, string | null | undefined | 0][] = [
     [t("floorArea"), of.floor_area_m2 && formatArea(of.floor_area_m2)],
@@ -87,31 +82,31 @@ function Site({ of }: { of: NonNullable<BuildingsResponse["site"]> }) {
 
 /** Each building in the register, and its units that no building holds; one opens its own panel. */
 function BuildingRows({
-  pnu,
+  parcel,
   all,
   loose,
 }: {
-  pnu: string;
-  all: BuildingsResponse["buildings"];
+  parcel: string;
+  all: Buildings["buildings"];
   loose: number;
 }) {
   const t = useTranslations("parcel.buildings");
   const words = useBuildingWords();
   const { push } = usePanelStack();
   const open = (id: string) => () =>
-    push({ kind: "building", id: `${pnu}-${id}`, view: "summary" });
+    push({ kind: "building", id: `${parcel}-${id}`, view: "summary" });
   return (
     <List>
       {all.map((building) => {
         const { name, facts } = words(building);
-        const units = building.units.length;
+        const units = building.unit_count;
         const note = [...facts, units > 0 && t("unitCount", { count: units })];
         return (
           <ListRow
-            key={building.id}
+            key={building.register_pk}
             title={name}
             note={note.filter(Boolean).join(" · ")}
-            onPress={open(building.id)}
+            onPress={open(building.register_pk)}
           />
         );
       })}

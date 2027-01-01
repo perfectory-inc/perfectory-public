@@ -1,4 +1,6 @@
-import type { Regulation } from "@/lib/api/parcels";
+import type { SectionOf } from "./parcel";
+
+export type Regulation = SectionOf<"land_use_plan">["regulations"][number];
 
 /** How many regulations stand before 「N개 더 보기」: nine parcels in ten hold no more. */
 const FIRST = 8;
@@ -21,8 +23,14 @@ const FACTORY_FIRST = [
   "UQQ902", // 성장관리계획구역
 ];
 
-/** 포함, then 저촉, then 접함; a code the source has not told us comes last. */
-const INCLUSIONS = ["1", "2", "3"];
+/** That the parcel lies inside one. */
+const INSIDE = "포함";
+/** A word the source has not told us comes last. */
+const INCLUSIONS = [INSIDE, "저촉", "접함"];
+
+/** How a regulation touches the parcel, in the source's word; that the parcel lies inside it goes unsaid. */
+export const touchOf = ({ inclusion }: Regulation): string | undefined =>
+  inclusion && inclusion !== INSIDE ? inclusion : undefined;
 
 const placeIn = (order: readonly string[], matches: (item: string) => boolean): number => {
   const at = order.findIndex(matches);
@@ -34,7 +42,7 @@ export function regulationsInOrder(regulations: readonly Regulation[]): {
   first: Regulation[];
   more: Regulation[];
 } {
-  const inclusion = (one: Regulation) => placeIn(INCLUSIONS, (code) => code === one.inclusion_code);
+  const inclusion = (one: Regulation) => placeIn(INCLUSIONS, (word) => word === one.inclusion);
   const factory = (one: Regulation) =>
     placeIn(FACTORY_FIRST, (prefix) => one.zone_code.startsWith(prefix));
   const ordered = [...regulations].sort(

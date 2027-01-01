@@ -9,7 +9,16 @@ import { HandOver } from "@/screens/sell/hand-over";
 import { HeldListing } from "@/screens/sell/held-listing";
 import { MyListings } from "@/screens/sell/my-listings";
 import { dealOf, NOTICE } from "../../deals";
-import { canOf, held, landAnswer, membership, PNU, register, unit } from "../../selling";
+import {
+  canOf,
+  held,
+  landAnswer,
+  membership,
+  PNU,
+  register,
+  type Standing,
+  unit,
+} from "../../selling";
 import { answerPlatform, InView, press, refusal, show, words } from "../../show";
 
 const router = vi.hoisted(() => ({ push: vi.fn() }));
@@ -32,7 +41,7 @@ let step: () => Response;
 let handed: () => Response;
 let memberships: unknown[];
 let people: unknown[];
-let buildings: () => Response;
+let standing: Standing;
 let deals: unknown[];
 let sent: ReturnType<typeof answerPlatform>;
 
@@ -49,7 +58,7 @@ beforeEach(() => {
   people = [];
   pages = {};
   deals = [];
-  buildings = () => Response.json(register([]));
+  standing = register([]);
   step = () => Response.json(newest);
   handed = () => Response.json({ count: 1 });
   sent = answerPlatform((call) => {
@@ -65,7 +74,7 @@ beforeEach(() => {
     if (call.startsWith("GET /listings?")) return pages[call.replace("GET /listings?", "")]?.();
     if (call.startsWith("POST /listings/one/") || call.startsWith("PUT /listings/one"))
       return step();
-    return landAnswer(call, buildings);
+    return landAnswer(call, standing);
   });
 });
 afterEach(() => {
@@ -103,7 +112,7 @@ describe("목록", () => {
 
   it("같은 층의 호 둘은 호 번호로 갈라 봐요", async () => {
     const units = [701, 702, 703].map((ho) => unit(ho, 7));
-    buildings = () => Response.json(register([], units));
+    standing = register([], units);
     const of = (id: string, offered: typeof units) =>
       factory(id, {
         scope: "part",

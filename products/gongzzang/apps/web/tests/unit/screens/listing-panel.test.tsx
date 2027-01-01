@@ -1,8 +1,10 @@
 import { cleanup, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FactWords } from "@/features/parcel/fact-words";
+import type { Building } from "@/lib/parcels/parcel";
 import ListingPanel from "@/screens/find/listing-panel";
 import { useRecentListings } from "@/stores/recent";
+import { parcel, placeOf, type Said, type Some } from "@/tests/parcels";
 import { press, show } from "@/tests/show";
 
 const opened = vi.hoisted(() => [] as unknown[]);
@@ -18,14 +20,28 @@ vi.mock("@/lib/panel/use-panel-stack", () => ({
 const ID = "00000000-0000-7000-8000-000000000001";
 const PNU = "9999900101100120003";
 const LOT = "9999900101100130000";
-const lot = (pnu: string, area_m2: number | null, state = "live") => ({
+type Site = Exclude<NonNullable<Said["building_sites"]>, string>[number];
+const lot = (pnu: string, area_m2: number | null, state: "live" | "unknown" = "live") => ({
   pnu,
-  place_id: `p_${pnu.slice(11, 15)}`,
-  role: "attached",
+  place_id: placeOf(pnu),
+  role: "attached" as const,
   state,
   area_m2,
 });
-const WHOLE = { lots: [lot(PNU, 330.5), lot(LOT, 1000)], land_area_m2: 1330.5 };
+const siteOf = (lots: ReturnType<typeof lot>[], rest: Site): Site => ({
+  register_pk: "99999-1",
+  lot_total: lots.length,
+  lots,
+  ...rest,
+});
+const WHOLE = siteOf([lot(PNU, 330.5), lot(LOT, 1000)], { land_area_m2: 1330.5 });
+/** The number whose place `name` is made of, or itself. */
+const pnuOf = (name: string) => (name.length === 19 ? name : PNU.slice(0, 7) + name.slice(-12));
+const landOf = (name: string, said: Said) => {
+  const pnu = pnuOf(name);
+  const area_m2 = pnu.endsWith(LOT.slice(10)) ? 1000 : 330.5;
+  return parcel({ land_register: { area_m2 }, ...said }, { pnu });
+};
 
 /** Opens a made-up factory on two parcels, with `changes`; what is not answered here is not found. */
 function open(
@@ -34,9 +50,15 @@ function open(
     site = WHOLE,
     view = {},
     answers = {},
-  }: { site?: object; view?: object; answers?: Record<string, unknown> } = {},
+    said: ofLand = {},
+  }: {
+    site?: Site;
+    view?: object;
+    answers?: Record<string, unknown>;
+    /** What its parcels say beyond their area; null when they cannot be read. */
+    said?: Said | null;
+  } = {},
 ) {
-  const asked: string[] = [];
   const listing = {
     listing_id: ID,
     category: "factory",
@@ -61,29 +83,24 @@ function open(
       industries: [],
       ...view,
     },
-    "/v1/places:lookup": { place_id: "p_0012" },
-    "/building-sites": { pnu: PNU, place_id: "p_0012", area_m2: 330.5, sites: [site] },
     ...answers,
   };
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
     const url = String(input instanceof Request ? input.url : input);
-    asked.push(url);
     const at = Object.keys(said).find((part) => new URL(url, "http://x").pathname.endsWith(part));
     if (at) return Response.json(said[at]);
-    const pnu = /\/v1\/parcels\/by-pnu\/(\d+)$/.exec(url)?.[1];
-    if (!pnu) return new Response(null, { status: 404 });
-    return Response.json({
-      schema_version: "1",
-      pnu,
-      characteristics: { area_m2: pnu.endsWith(LOT.slice(10)) ? 1000 : 330.5 },
-    });
+    const [, name, more] = /\/v1\/parcels\/([^/?]+)(\/.+)?$/.exec(url) ?? [];
+    if (!name) return new Response(null, { status: 404 });
+    if (!ofLand) return new Response(null, { status: 400 });
+    return Response.json(
+      more ? { state: "none" } : landOf(name, { building_sites: [site], ...ofLand }),
+    );
   });
-  const shown = show(
+  return show(
     <FactWords>
       <ListingPanel id={ID} />
     </FactWords>,
   );
-  return { ...shown, asked };
 }
 const beside = (name: string) => screen.queryByText(name)?.nextElementSibling?.textContent;
 const part = (name: string) =>
@@ -132,82 +149,72 @@ it("is given to others by its own address", async () => {
 
 describe("the land a listing says", () => {
   const together = "1,330.5㎡ (402평), 2필지 합계";
-  const landOf = async (changes: object, site?: object) => {
-    const { asked, unmount } = open(changes, site && { site });
+  const said = async (changes: object, site?: Site) => {
+    const { unmount } = open(changes, site && { site });
     const name = await screen.findByText(/^(토지 면적|건물이 선 땅)$/);
     const land = [name.textContent, name.nextElementSibling?.textContent];
     const [offered, kept] = [beside("내놓는 것"), beside("빠지는 땅")];
     unmount();
-    return { land, offered, kept, sites: asked.some((url) => url.includes("/building-sites")) };
+    return { land, offered, kept };
   };
 
   it("is what its building stands on, each parcel once, and what of it is not offered", async () => {
-    expect((await landOf({})).land).toEqual(["토지 면적", together]);
+    expect((await said({})).land).toEqual(["토지 면적", together]);
     // The other parcel named too is not counted twice, by whichever of its numbers.
-    const other = { pnu: `9999900102${LOT.slice(10)}`, place_id: "p_0013" };
-    expect((await landOf({ parcels: [{ pnu: PNU }, other] })).land[1]).toBe(together);
+    const other = { pnu: `9999900102${LOT.slice(10)}`, place_id: placeOf(LOT) };
+    expect((await said({ parcels: [{ pnu: PNU }, other] })).land[1]).toBe(together);
     // Where the land is not offered its area does not read as what is.
     for (const scope of ["building_only", "part"]) {
-      expect((await landOf({ scope })).land).toEqual(["건물이 선 땅", together]);
+      expect((await said({ scope })).land).toEqual(["건물이 선 땅", together]);
     }
-    const { land, kept } = await landOf({ excluded_place_ids: ["p_0013"] });
+    const { land, kept } = await said({ excluded_place_ids: [placeOf(LOT)] });
     expect(land[1]).toBe("330.5㎡ (100평)");
     // Which land it is, not only how many.
     expect(kept).toBe("13 · 1,000㎡ (303평)");
   });
 
   it("goes too, or was not said to", async () => {
-    expect((await landOf({})).offered).toBe("땅 포함");
-    expect((await landOf({ scope: undefined })).offered).toBe("땅 포함 여부 확인 필요");
+    expect((await said({})).offered).toBe("땅 포함");
+    expect((await said({ scope: undefined })).offered).toBe("땅 포함 여부 확인 필요");
   });
 
-  it("is the named parcel alone when another is not known, and land asks nothing more", async () => {
-    const site = {
-      lots: [lot(PNU, 330.5), lot(LOT, null, "unknown")],
+  it("is the named parcel alone when another is not known, or when it is offered as land", async () => {
+    const site = siteOf([lot(PNU, 330.5), lot(LOT, null, "unknown")], {
       land_area_m2: null,
       land_area_unknown_reason: "lot_unknown",
-    };
-    expect((await landOf({}, site)).land[1]).toBe("적힌 주소만 330.5㎡ (100평) · 외 1필지");
-    expect(await landOf({ category: "land", spaces: [] })).toMatchObject({
+    });
+    expect((await said({}, site)).land[1]).toBe("적힌 주소만 330.5㎡ (100평) · 외 1필지");
+    expect(await said({ category: "land", spaces: [] })).toMatchObject({
       land: ["토지 면적", "330.5㎡ (100평)"],
       offered: "땅 1필지",
-      sites: false,
     });
   });
 });
 
-const building = (total_area_m2: number) => ({
-  register_pk: `합성-${total_area_m2}`,
-  total_area_m2,
-  units: [],
-  floors: [],
+const building = (floor_area_m2: number, register_pk = `99999-${floor_area_m2}`) => ({
+  register_pk,
+  floor_area_m2,
+  unit_count: 0,
 });
+const standing = (
+  buildings: Some<Building>[],
+  site: { floor_area_m2?: number; parking_count?: number } = {},
+): Said => ({ buildings: { buildings, site, unlinked_unit_count: 0 } });
 it.each([
   [
-    { buildings: [building(300), building(94.5)], unlinked_units: [] },
+    standing([building(300), building(94.5)], { floor_area_m2: 394.5 }),
     /대장에 2동 · 394.5㎡ \(119평\)\. 매물에 드는지는/,
   ],
-  [{ buildings: [], unlinked_units: [] }, /대장에도 건물이 없어요/],
-  [undefined, /^올린 분이 적지 않았어요$/],
-])(
-  "says a factory names no building, beside what the register says: %j",
-  async (register, said) => {
-    const { fetchBuildings } = await import("@/lib/api/buildings");
-    vi.mocked(fetchBuildings).mockImplementation(async () => {
-      if (!register) throw new Error("not read");
-      return register as never;
-    });
-    open({ spaces: [] });
-    const deal = await part("거래 조건");
-    await vi.waitFor(() =>
-      expect(deal.getByText("건물").nextElementSibling?.textContent).toMatch(said),
-    );
-  },
-);
-vi.mock("@/lib/api/buildings", async (original) => ({
-  ...(await original<typeof import("@/lib/api/buildings")>()),
-  fetchBuildings: vi.fn(async () => ({ buildings: [], unlinked_units: [] })),
-}));
+  [{}, /대장에도 건물이 없어요/],
+  [{ buildings: "not_yet" } as Said, /^올린 분이 적지 않았어요$/],
+  [null, /^올린 분이 적지 않았어요$/],
+])("says a factory names no building, beside what the register says: %j", async (said, told) => {
+  open({ spaces: [] }, { said });
+  const deal = await part("거래 조건");
+  await vi.waitFor(() =>
+    expect(deal.getByText("건물").nextElementSibling?.textContent).toMatch(told),
+  );
+});
 
 it.each([
   ["2020-01-02", "바로 입주할 수 있어요"],
@@ -242,40 +249,33 @@ it("says its facilities once for units alike, and its description a line a parag
 });
 
 it("says when what it offers was approved, and the parking as all of the land's", async () => {
-  const { fetchBuildings } = await import("@/lib/api/buildings");
-  const one = { ...building(300), id: "b1", register_pk: "99999-1", approved_at: "2001-03-04" };
-  vi.mocked(fetchBuildings).mockImplementation(
-    async () =>
-      ({
-        site: { parking_count: 31 },
-        buildings: [one, { ...one, register_pk: "99999-2", approved_at: null, built_year: 1999 }],
-        unlinked_units: [],
-      }) as never,
+  const said = standing(
+    [
+      { ...building(300, "99999-1"), approval_date: "2001-03-04" },
+      { ...building(300, "99999-2"), built_year: 1999 },
+    ],
+    { parking_count: 31 },
   );
   const whole = { pnu: PNU, building_register_key: "99999-2" };
   const some = { pnu: PNU, building_register_key: "99999-1", area_m2: 50 };
-  open({ scope: "part", spaces: [whole, some] });
+  open({ scope: "part", spaces: [whole, some] }, { said });
   const facility = await part("시설");
   expect(await facility.findByText(/1999년 사용승인/)).toBeTruthy();
   expect(facility.getByText(/2001\.03\.04 사용승인/)).toBeTruthy();
   expect(beside("땅 전체 주차")).toBe("31대 (건축물대장)");
   cleanup();
-  open({ category: "land", spaces: [] });
+  open({ category: "land", spaces: [] }, { said });
   await part("거래 조건");
   expect(beside("땅 전체 주차")).toBeUndefined();
 });
 
 it("says of a land the zoning its listing answers, as its card does", async () => {
   const zoned = (zone_code: string, zone_name: string) => ({ zone_code, zone_name });
-  const answers = {
-    [`/v1/parcels/by-pnu/${PNU}`]: {
-      schema_version: "1",
-      pnu: PNU,
-      characteristics: { area_m2: 330.5, road_contact: "소로한면" },
-      zonings: [zoned("UQA430", "자연녹지지역"), zoned("UQA320", "일반공업지역")],
-    },
+  const said: Said = {
+    characteristics: { road_contact: "소로한면" },
+    land_use_plan: { main_zone: zoned("UQA430", "자연녹지지역") },
   };
-  open({ category: "land", spaces: [] }, { view: { zone_name: "일반공업지역" }, answers });
+  open({ category: "land", spaces: [] }, { view: { zone_name: "일반공업지역" }, said });
   await screen.findAllByText("소로한면");
   const [top] = screen.getAllByText("용도지역");
   expect(top?.nextElementSibling?.textContent).toBe("일반공업지역");

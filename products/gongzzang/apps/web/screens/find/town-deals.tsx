@@ -16,17 +16,9 @@ import { queryOptions } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Dated, Quiet } from "@/features/parcel/fact";
-import { isInferred } from "@/features/parcel/facts/real-transaction/real-transaction";
+import { isMasked } from "@/features/parcel/facts/real-transaction/real-transaction";
 import { DEAL_KINDS } from "@/lib/deals/on-map";
-import {
-  insideOf,
-  type Place,
-  placeOf,
-  pricedOf,
-  pricesOf,
-  townsOf,
-  wholeOf,
-} from "@/lib/deals/per-area";
+import { insideOf, type Place, placeOf, pricesOf, townsOf, wholeOf } from "@/lib/deals/per-area";
 import { useAgainst } from "@/lib/deals/use-against";
 import { formatPricePerPyeong } from "@/lib/listings/format";
 import {
@@ -392,8 +384,8 @@ function Recent({ of }: { readonly of: TownDeals }) {
           against: against(deal, kind),
           marks: [
             // 동 전체의 목록은 어느 자리라고 말하지 않아요.
-            of.inside && isInferred(deal) && placed,
-            pricedOf(deal, kind).sold === "unit" && t("unit"),
+            of.inside && isMasked(deal) && placed,
+            deal.sold === "unit" && t("unit"),
             deal.share_dealing_type,
           ].filter((mark) => typeof mark === "string"),
         }))}

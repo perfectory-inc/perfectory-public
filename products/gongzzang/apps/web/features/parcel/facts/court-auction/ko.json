@@ -13,7 +13,6 @@
     "commencement": "경매개시일",
     "claim": "청구금액",
     "dividendDeadline": "배당요구종기",
-    "saleDecisionDate": "매각결정기일",
     "depositRate": "매수신청보증금",
     "depositRateValue": "최저매각가격의 {rate}%",
     "itemRemarks": "물건비고",

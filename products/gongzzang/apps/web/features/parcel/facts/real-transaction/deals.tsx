@@ -5,24 +5,31 @@ import { formatAreaM2, formatPrice, formatSourceDay } from "@perfectory/korean";
 import { Accordion, Stack } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import type { ComponentProps } from "react";
-import { pricedOf } from "@/lib/deals/per-area";
 import { useAgainst } from "@/lib/deals/use-against";
 import { wordOf } from "@/lib/i18n/word-of";
+import { jibunOf } from "@/lib/parcels/address";
 import type { TownDeals } from "@/lib/search/data-api";
 import { Dated, Quiet, UNSAID } from "../../fact";
 import {
   accuracyOf,
   type Deal,
+  type Deals,
   isInferred,
   isLandSale,
   kindOf,
-  lotOfPnu,
-  type RealTransaction,
   splitDeals,
 } from "./real-transaction";
 
 type T = ReturnType<typeof useTranslations<"parcel.realTransaction">>;
 type Row = ComponentProps<typeof Dated>["of"][number];
+
+/** A deal as a row, in the panel's words. */
+function useDealRow() {
+  const t = useTranslations("parcel.realTransaction");
+  const mountain = useTranslations("panels.parcel.summary")("mountain");
+  return (deal: Deal, placed: string | false) =>
+    dealRow(t, (pnu) => jibunOf(pnu, mountain), deal, placed);
+}
 
 /** The deals settled on the parcel, newest contract first; a cancelled one stays and says so. */
 export function OwnDeals({
@@ -32,7 +39,7 @@ export function OwnDeals({
   town,
 }: {
   pnu: string;
-  data: RealTransaction;
+  data: Deals;
   only?: number;
   /** One kind of deal in its 법정동, once read: what its own of that kind are compared with. */
   town?: Pick<TownDeals, "kind" | "years"> | undefined;
@@ -40,7 +47,8 @@ export function OwnDeals({
   const t = useTranslations("parcel.realTransaction");
   const say = useTranslations("find");
   const compared = useAgainst(town);
-  const { own } = splitDeals(data);
+  const rowOf = useDealRow();
+  const { own, omitted } = splitDeals(data);
   const shown = own.slice(0, only);
   const inferred = own.filter(isInferred);
   const all = only === undefined;
@@ -63,23 +71,22 @@ export function OwnDeals({
         )}
       <Dated
         of={shown.map((deal) => ({
-          ...dealRow(t, deal, placed(deal)),
+          ...rowOf(deal, placed(deal)),
           against: priceIn(deal),
         }))}
       />
       {inferred.length > 0 && <Quiet>{t("inferredNote")}</Quiet>}
       {shown.some((deal) => accuracyOf(deal, pnu)) && <Quiet>{t("accuracyNote")}</Quiet>}
       {inferred.some(isLandSale) && <Quiet>{t("landUnmeasured")}</Quiet>}
-      {all && data.transactions_omitted > 0 && (
-        <Quiet>{t("omitted", { count: data.transactions_omitted })}</Quiet>
-      )}
+      {all && omitted > 0 && <Quiet>{t("omitted", { count: omitted })}</Quiet>}
     </Stack>
   );
 }
 
 /** The deals of a masked lot that may be this parcel's or another's, folded: none is counted as this parcel's. */
-export function MaybeDeals({ data }: { data: RealTransaction }) {
+export function MaybeDeals({ data }: { data: Deals }) {
   const t = useTranslations("parcel.realTransaction");
+  const rowOf = useDealRow();
   const { maybe } = splitDeals(data);
   if (maybe.length === 0) return null;
   return (
@@ -94,7 +101,7 @@ export function MaybeDeals({ data }: { data: RealTransaction }) {
               <Dated
                 of={maybe.map((deal) =>
                   // One candidate alone is still not sure to be the deal's, so its number says nothing.
-                  dealRow(t, deal, t("candidate", { count: deal.place_candidate_count ?? 1 })),
+                  rowOf(deal, t("candidate", { count: deal.place_candidate_count ?? 1 })),
                 )}
               />
               {maybe.some(isLandSale) && <Quiet>{t("landUnmeasured")}</Quiet>}
@@ -124,9 +131,8 @@ function priceOf(t: T, deal: Deal): string {
 }
 
 /** `placed` says how it came to this parcel, when the provider did not write the whole lot. */
-function dealRow(t: T, deal: Deal, placed: string | false): Row {
+function dealRow(t: T, lotOf: (pnu: string) => string, deal: Deal, placed: string | false): Row {
   const lots = deal.place_lots ?? [];
-  const kind = kindOf(deal);
   return {
     day: deal.deal_date ?? UNSAID,
     value: priceOf(t, deal),
@@ -146,10 +152,10 @@ function dealRow(t: T, deal: Deal, placed: string | false): Row {
     marks: marksOf([
       placed,
       deal.cancelled && t("cancelled", { date: formatSourceDay(deal.cancel_date ?? "") }).trim(),
-      kind && pricedOf(deal, kind).sold === "unit" && t("unit"),
+      kindOf(deal) && deal.sold === "unit" && t("unit"),
       // The provider's own word (지분구분): with it the areas are the share's.
       deal.share_dealing_type,
-      lots.length > 1 && t("bundleLots", { lots: lots.map(lotOfPnu).join(", ") }),
+      lots.length > 1 && t("bundleLots", { lots: lots.map(lotOf).join(", ") }),
     ]),
   };
 }

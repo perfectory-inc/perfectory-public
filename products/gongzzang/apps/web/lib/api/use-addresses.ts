@@ -1,7 +1,7 @@
 import { useReads } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
-import { dongQuery, parcelAddress } from "@/lib/api/parcels";
 import { useAsides } from "@/lib/aside";
+import { dongQuery, parcelAddress } from "@/lib/parcels/address";
 
 /** 필지의 PNU, 또는 고를 때의 이름(`label`)이 있는 필지. */
 type Lot = string | { readonly pnu: string; readonly label?: string | undefined };
