@@ -480,13 +480,20 @@ fn exit_if_provider_side(error: anyhow::Error) -> anyhow::Error {
     error
 }
 
-/// A refusal of the inputs exits `REFUSED_EXIT_CODE`, so its lane does not retry it; any other error returns to exit 1,
-/// which it retries (`foundation_publisher_core::refusal`).
+/// A refusal of the inputs exits `REFUSED_EXIT_CODE`, so its lane does not retry it, and a task too small for the run
+/// exits by what it lacks; any other error returns to exit 1, which it retries (`foundation_publisher_core::refusal`).
 fn exit_if_refused(error: anyhow::Error) -> anyhow::Error {
-    use foundation_publisher_core::refusal::{is_refused, REFUSED_EXIT_CODE};
-    if is_refused(&error) || foundation_publisher_silver::engine_refusal::is_one(&error) {
+    use foundation_publisher_core::refusal::{is_refused, Short, REFUSED_EXIT_CODE};
+    use foundation_publisher_silver::engine_refusal;
+    let refused = is_refused(&error) || engine_refusal::is_one(&error);
+    let code = if refused {
+        Some(REFUSED_EXIT_CODE)
+    } else {
+        engine_refusal::short_of(&error).map(Short::exit_code)
+    };
+    if let Some(code) = code {
         eprintln!("Error: {error:?}");
-        std::process::exit(REFUSED_EXIT_CODE);
+        std::process::exit(code);
     }
     error
 }

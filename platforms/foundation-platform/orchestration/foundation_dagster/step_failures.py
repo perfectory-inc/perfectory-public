@@ -16,12 +16,17 @@ def step_retry(platform):
 
 # A refusal of the inputs, which a retry refuses again: sysexits' EX_DATAERR, foundation_publisher_core::refusal's code.
 REFUSED_EXIT = 65
-OOM_KILLED = (-9, 137)  # SIGKILL, as Popen (-9) and as a shell (128 + 9) report it
+# SIGKILL, as Popen (-9) and as a shell (128 + 9) report it; the publisher exits as the shell would when its engine is out of
+# memory, and with EX_CANTCREAT when the engine has no more room on the disk (foundation_publisher_core::refusal).
+OOM_KILLED = (-9, 137)
+NO_ROOM_EXIT = 73
+# The part of its task's size (an ECS task's words for it) that a command which exited so was short of.
+SHORT_OF = {**dict.fromkeys(OOM_KILLED, "memory"), NO_ROOM_EXIT: "ephemeral_storage_gib"}
 
 
 def met_again(report):
-    """Whether the command said, or its kill shows, that the same code and inputs end the same way."""
-    return report is not None and (report.code in OOM_KILLED or report.code == REFUSED_EXIT)
+    """Whether the command said, or its kill shows, that the same code and inputs end the same way in the same size."""
+    return report is not None and (report.code in SHORT_OF or report.code == REFUSED_EXIT)
 
 
 def retried_in_run(load, report):
@@ -30,8 +35,8 @@ def retried_in_run(load, report):
 
     - The platform's: the command did not run (an AWS call before it failed: `report` is None), or a signal other than
       SIGKILL ended it (a lost worker's SIGTERM; a negative code), or it is not known how it exited. Retried.
-    - An OOM kill (SIGKILL: OOM_KILLED): the same command in the same task size meets the same limit (W145, coordinator
-      2026-12-15). Not retried; a larger size class is a contract change.
+    - Out of memory or of disk (SHORT_OF): the same command in the same task size meets the same limit. Not retried; a
+      larger size class is a contract change.
     - A refusal of its inputs (REFUSED_EXIT): the command says a retry refuses again. Not retried.
     - Any other exit of a load: not retried within the run. failed_again asks for the load again at the waiting
       cron's next tick, within the retry budget (FAILED_RUNS), and that is the retry a passing outage needs; within

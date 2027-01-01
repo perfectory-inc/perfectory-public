@@ -36,6 +36,8 @@ from foundation_dagster import collect_lane
 MAX_TASK_FILES_TAG = "perfectory-platform/max-task-files"
 # What an attended plan run that gave its task a backlog set its lane's pool to (`<pool>=<slots>`, W123n).
 BACKLOG_WIDTH_TAG = "perfectory-platform/backlog-width"
+# The size of the task a run started and waited for, as `ecs/cpu` and its like tell the run's own.
+TASK_SIZE_TAG = "perfectory-platform/task-size"
 # The most releases one task takes: RunTask's overrides, the command and the Pipes bootstrap variables with it, are at
 # most 8,192 characters (https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_RunTask.html, `overrides`), and
 # a release is about 30.
@@ -89,6 +91,12 @@ def split(lane, keys):
     prefix = lane["files"].get("task", {}).get("key_prefix")
     tasked = [key for key in keys if prefix and key.startswith(prefix)]
     return [key for key in keys if key not in tasked], [key[len(prefix):] for key in tasked]
+
+
+def told_size(context, task):
+    """Leaves the size that `task`, the lane's, gives the run's task on the run (TASK_SIZE_TAG)."""
+    size = {"cpu": task["cpu"], "memory": task["memory"], "ephemeral_storage_gib": task.get("ephemeral_storage_gib", 21)}
+    context.instance.add_run_tags(context.run.run_id, {TASK_SIZE_TAG: json.dumps(size)})
 
 
 def task_params(platform, lane, job_id, run_id, network, releases, endpoints=None):
@@ -180,6 +188,7 @@ def collect(context, job_id, lane, platform, releases, endpoints=None):
     network = collect_lane.child_task_kwargs(platform, ecs, boto3.resource("ec2", region_name=region))
     client = PipesECSClient(client=ecs, message_reader=PipesCloudWatchMessageReader(
         client=boto3.client("logs", region_name=region)))
+    told_size(context, lane["files"]["task"])
     answers = []
     for start in range(0, len(releases), TASK_RELEASES):
         chunk = releases[start:start + TASK_RELEASES]
@@ -204,6 +213,7 @@ def run(context, job_id, lane, platform, environment, extras=None):
     network = collect_lane.child_task_kwargs(platform, ecs, boto3.resource("ec2", region_name=region))
     client = PipesECSClient(client=ecs, message_reader=PipesCloudWatchMessageReader(
         client=boto3.client("logs", region_name=region)))
+    told_size(context, lane["task"])
     invocation = client.run(context=context, extras=extras or {}, pipes_container_name=lane["task"]["container"],
                             run_task_params=lane_task_params(lane, job_id, context.run.run_id, network, environment))
     return answer(job_id, invocation.get_custom_messages(), lane["task"]["memory"], invocation)

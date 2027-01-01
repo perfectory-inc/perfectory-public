@@ -18,7 +18,8 @@
 //! object per query, in the order asked: `{"table", "snapshot_id", "rows": [{...}]}`;
 //! `"absent": true` and no rows when the catalog has no such table (the SQL is not run); `snapshot_id`
 //! null when the table has no snapshot yet (the SQL reads it as it is). A query `DuckDB` refuses, or a
-//! table the catalog refuses the caller, answers `"error"`, and the run goes on to the next.
+//! table the catalog refuses the caller, answers `"error"`, and the run goes on to the next. One the task is too small for
+//! ends the run (`engine_refusal::short_of`): in a larger task the same query is answered.
 //!
 //! The work directory is `FOUNDATION_PLATFORM_LAKEHOUSE_QUERY_WORK` (the calling job's state):
 //! `DuckDB` spills there past its share of what the calling unit may still hold (`open_engine`).
@@ -28,6 +29,7 @@ use std::path::Path;
 
 use anyhow::{bail, Context};
 use foundation_publisher_core::lakehouse_data_commit::{FirstBuildWaits, LakehouseDataCommitter};
+use foundation_publisher_silver::engine_refusal;
 use foundation_publisher_silver::silver_load_pass::{HeadRows, HeadRowsAt};
 use lakehouse_domain::LakehouseTableContract;
 use serde::{Deserialize, Serialize};
@@ -189,6 +191,14 @@ async fn current_rows(
     Ok(Current::Rows(reader.with_stage(|stage| at.open(stage))?))
 }
 
+/// What the answer says of `error`; the error itself when the task was too small for the query.
+fn told(error: anyhow::Error) -> anyhow::Result<Option<String>> {
+    if engine_refusal::short_of(&error).is_some() {
+        return Err(error);
+    }
+    Ok(Some(format!("{error:#}")))
+}
+
 pub(crate) async fn run(file: AnswersFile) -> anyhow::Result<()> {
     // Every line first: the lock on stdin is not held across a catalog call.
     let mut queries = Vec::new();
@@ -235,7 +245,7 @@ pub(crate) async fn run(file: AnswersFile) -> anyhow::Result<()> {
                 match current_rows(&reader, contract, snapshot).await {
                     Ok(Current::Rows(rows)) => opened = Some((asked.table.clone(), snapshot, rows)),
                     Ok(Current::Held(why)) => answer.held = Some(why),
-                    Err(error) => answer.error = Some(format!("{error:#}")),
+                    Err(error) => answer.error = told(error)?,
                 }
             }
         }
@@ -245,7 +255,7 @@ pub(crate) async fn run(file: AnswersFile) -> anyhow::Result<()> {
                 .and_then(|sql| reader.json_rows(&sql))
             {
                 Ok(rows) => answer.rows = rows,
-                Err(error) => answer.error = Some(format!("{error:#}")),
+                Err(error) => answer.error = told(error)?,
             }
         }
         answers.write(&answer)?;
@@ -256,6 +266,16 @@ pub(crate) async fn run(file: AnswersFile) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{query, statement, Answer, Query};
+
+    #[test]
+    fn a_query_its_task_is_too_small_for_ends_the_run_and_any_other_is_answered() {
+        let full = std::io::Error::from(std::io::ErrorKind::StorageFull);
+        assert!(super::told(anyhow::Error::new(full).context("the spill failed")).is_err());
+        assert_eq!(
+            super::told(anyhow::anyhow!("no such column")).ok(),
+            Some(Some("no such column".to_owned()))
+        );
+    }
 
     #[test]
     fn a_line_is_one_table_and_a_query_that_reads_it() -> anyhow::Result<()> {

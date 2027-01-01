@@ -181,7 +181,7 @@ def contract_check_job(platform, latest_of):
                                                      settings=collect_lane.engine_log_environment(),
                                                      principal=platform["checks"]["catalog_principal"],
                                                      beside=once and partial(once, log=context.log.info))
-            except (contract_judge.NotCounted, subprocess.CalledProcessError) as error:
+            except (contract_judge.NotCounted, collect_lane.RunFailed) as error:
                 # The next table is judged all the same, and the run fails at its end.
                 refused.append(f"{table}: {error}")
                 continue
