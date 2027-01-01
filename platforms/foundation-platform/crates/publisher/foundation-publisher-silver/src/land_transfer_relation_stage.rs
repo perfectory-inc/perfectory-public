@@ -89,6 +89,7 @@ pub fn stage_relations(
     let snapshot = history_snapshot.to_string();
     ensure!(!build_id.contains('\''), "a build id holds a quote");
     let connection = stage.connection();
+    connection.execute_batch(crate::place_identity_stage::LOT_SQL)?;
     let history_removal = silver_changes::removal_column(&SILVER_LAND_TRANSFER)
         .context("the land movement history keeps removal markers")?;
     let removal = silver_changes::removal_column(&SILVER_LAND_TRANSFER_RELATION)
