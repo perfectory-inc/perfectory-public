@@ -71,6 +71,9 @@ READER_FILES = ["*.rs", "*.py", "*.sql", "*.ts", "*.tsx", "*.js", f"{JOB_DEFINIT
 # A quoted text of a code file: a column's name, or SQL.
 QUOTED = r'\bb?r(?P<hashes>#*)".*?"(?P=hashes)|"{3}.*?"{3}|"(?:\\.|[^"\\])*"'
 
+# A statement that makes a table of every column of what it reads.
+WHOLE_COPY = re.compile(r"\bAS\s+(?:SELECT\s+\*\s+)?FROM\b", re.IGNORECASE)
+
 
 def columns(contract: dict) -> list[tuple[str, str, bool]]:
     """A table contract's columns as the reconciler compares them: name, type and required, in order."""
@@ -143,7 +146,7 @@ def publishers(declaration: dict, platform: dict, contracts: set[str]) -> set[st
 
 
 def together(path: str, text: str, names: set[str], column: str) -> bool:
-    """Whether the file `path` says a table (one of `names`) and `column` together: in a SQL file, in a definition (the column a whole value) or in one top-level item of
+    """Whether the file `path` says a table (one of `names`) and `column` together: in one statement of a SQL file, in a definition (the column a whole value) or in one top-level item of
     code that quotes the column."""
     table = re.compile(rf"\b(?:{'|'.join(map(re.escape, names))})\b")
     if not table.search(text):
@@ -152,7 +155,9 @@ def together(path: str, text: str, names: set[str], column: str) -> bool:
     word = re.compile(rf'(?<![\w-]){re.escape(column)}(?![\w-]|\\?"\s*:)')
     if path.endswith(".sql"):
         said = re.sub(r"--[^\n]*", "", text)
-        return bool(table.search(said) and word.search(said))
+        naming = [statement for statement in said.split(";") if table.search(statement)]
+        # A table made of every column of this one hands them on to the statements after it.
+        return any(word.search(said if WHOLE_COPY.search(statement) else statement) for statement in naming)
     if path.endswith(".json"):
         return bool(re.search(rf'"{re.escape(column)}"(?!\s*:)', text))
     # Comments go and each quoted text is put on one line, so a formatted file's next item is at the next margin.
