@@ -1,0 +1,42 @@
+title: 필지별 대지권 등록
+row: 집합건물의 호 하나가 필지에 가진 몫. 대지권비율과 그 호의 동·층·호·실이다
+absent:
+  - {what: 대지권이 닫힌 날과 바뀌기 전의 비율}
+  - {what: 호의 면적, table: silver.building_register_unit_area}
+covers: {since: 2025년 6월 판, file: day, every: 달마다 전체본과 날마다의 변동}
+# 일련번호 하나로는 대지권 하나가 안 갈린다. 동·층·호·실까지, 빈 것도 그대로 열쇠다.
+key: [pnu, right_serial_no, dong_name, floor_name, ho_name, room_name]
+sort: [pnu, right_serial_no]
+rules: [pnu_not_null, right_serial_no_not_null]
+as_of: data_reference_date
+stamps: vworld_release
+reads:
+  full:
+    bronze: vworldkr__land_right_registration
+    delimited: "|"
+    # 같은 자리에 도형도 온다. 읽지 않는다.
+    member: AL_D006_{region}_{vintage}.csv
+  changes: {bronze: vworldkr__land_right_registration, member: "CH_D006_{region}_{vintage}.csv"}
+# 전체본에는 살아 있는 대지권만 있다. 닫혔거나 닫힌 대장의 것이 되는 변동은 그 열쇠가 끝난 것이다.
+gone_when: "closure_kind_code <> '0' OR ledger_kind_code = '8'"
+columns:
+  pnu: {from: 고유번호, meaning: 필지고유번호}
+  right_serial_no: {from: 대지권일련번호, meaning: 대지권일련번호, required: true}
+  legal_dong_code: {from: 법정동코드, meaning: 법정동코드}
+  legal_dong_name: {from: 법정동명, meaning: 법정동 이름}
+  jibun: {from: 지번, meaning: 지번}
+  ledger_kind_code: {from: 대장구분코드, meaning: 대장구분코드, codes: ledger_kind_name}
+  ledger_kind_name: {from: 대장구분명, meaning: 대장구분}
+  building_name: {from: 건축물명, meaning: 건축물 이름}
+  dong_name: {from: 동명, meaning: 건물의 동}
+  floor_name: {from: 층명, meaning: 건물의 층}
+  ho_name: {from: 호명, meaning: 건물의 호}
+  room_name: {from: 실명, meaning: 건물의 실}
+  right_ratio: {from: 대지권비율, meaning: 대지권비율. 원천이 적은 글자 그대로다}
+  closure_kind_code: {from: 폐쇄구분코드, meaning: 폐쇄구분코드, codes: closure_kind_name}
+  closure_kind_name: {from: 폐쇄구분명, meaning: 폐쇄구분}
+  related_parcel_code: {from: 관련토지소재지코드, meaning: 관련토지 소재지코드}
+  data_reference_date: {from: 데이터기준일자, meaning: 데이터기준일자}
+  source_sigungu_code: {from: 원천시도시군구코드, meaning: 원천 시군구코드}
+# 전국 전체본의 목록에서 가장 길게 비운 것이 39일(2025-01~2026-12), 받아 싣는 데 사흘.
+run: {changes_within_hours: 1008}

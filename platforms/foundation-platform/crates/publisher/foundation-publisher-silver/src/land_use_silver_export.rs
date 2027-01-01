@@ -27,7 +27,7 @@ use foundation_outbox::{object_storage::WorkStoreSettings, R2ObjectStorage};
 use foundation_publisher_core::lakehouse_data_commit::{row_account::UNREAD_VALUES, Cells};
 use lakehouse_domain::{
     FolderLane, LakehouseColumn, LakehouseTableContract, FOLDER_LANES, SILVER_LAND_FOREST_REGISTER,
-    SILVER_LAND_RIGHT_REGISTRATION, SILVER_LAND_TRANSFER,
+    SILVER_LAND_TRANSFER,
 };
 use serde_json::json;
 
@@ -209,69 +209,6 @@ const LAND_TRANSFER_LANE: Lane = Lane {
     }),
 };
 
-const LAND_RIGHT_LANE: Lane = Lane {
-    env_prefix: "FOUNDATION_PLATFORM_LAND_RIGHT",
-    contract: &SILVER_LAND_RIGHT_REGISTRATION,
-    expected_header: &[
-        "고유번호",
-        "대지권일련번호",
-        "법정동코드",
-        "법정동명",
-        "지번",
-        "대장구분코드",
-        "대장구분명",
-        "건축물명",
-        "동명",
-        "층명",
-        "호명",
-        "실명",
-        "대지권비율",
-        "폐쇄구분코드",
-        "폐쇄구분명",
-        "관련토지소재지코드",
-        "데이터기준일자",
-        "원천시도시군구코드",
-    ],
-    csv_columns: &[
-        Some("pnu"),
-        Some("right_serial_no"),
-        Some("legal_dong_code"),
-        Some("legal_dong_name"),
-        Some("jibun"),
-        Some("ledger_kind_code"),
-        Some("ledger_kind_name"),
-        Some("building_name"),
-        Some("dong_name"),
-        Some("floor_name"),
-        Some("ho_name"),
-        Some("room_name"),
-        Some("right_ratio"),
-        Some("closure_kind_code"),
-        Some("closure_kind_name"),
-        Some("related_parcel_code"),
-        Some("data_reference_date"),
-        Some("source_sigungu_code"),
-    ],
-    member: Member::Named("AL_D006_{region}_{vintage}.csv"),
-    pnu_position: Some(0),
-    delimiter: Some(b'|'),
-    changes: Some(land_changes::Changes {
-        member_prefix: "CH_D006_",
-        renamed: None,
-        // The full files hold the rights in force: not a closed one, nor one of a closed ledger.
-        ended_when: "closure_kind_code <> '0' OR ledger_kind_code = '8'",
-        named_by: &[],
-    }),
-};
-
-/// Exports every registered land right through the shared handoff transport.
-///
-/// # Errors
-/// Refuses header drift, ambiguous members, and failed IO.
-pub async fn run_land_right_registration() -> anyhow::Result<()> {
-    run_lane(&LAND_RIGHT_LANE).await
-}
-
 /// Exports every cadastral transfer event through the shared handoff transport.
 ///
 /// # Errors
@@ -348,7 +285,6 @@ pub fn export_command(command: &str) -> Option<ExportCommand> {
     let lane: &'static Lane = match command {
         "export-land-forest-silver-handoff" => &LAND_FOREST_LANE,
         "export-land-transfer-history-silver-handoff" => &LAND_TRANSFER_LANE,
-        "export-land-right-registration-silver-handoff" => &LAND_RIGHT_LANE,
         // The 용도지역지구 layers are shapefiles, not CSV: their own export, same environment
         // names and summary, so the Silver refresh runs them as it runs these.
         "export-land-use-zone-area-silver-handoff" => {
@@ -1192,7 +1128,7 @@ mod tests {
     /// column added without a mapping (or the reverse) refuses here rather than at load time.
     #[test]
     fn lane_mappings_cover_their_contracts_exactly() {
-        for lane in [&LAND_RIGHT_LANE, &LAND_FOREST_LANE, &LAND_TRANSFER_LANE]
+        for lane in [&LAND_FOREST_LANE, &LAND_TRANSFER_LANE]
             .into_iter()
             .chain(of_folders().iter().map(|(_, lane)| lane))
         {

@@ -3,7 +3,7 @@
 use std::io::Write as _;
 
 use super::super::{
-    export_changes, handoff_body, InputSource, OutputSink, LAND_FOREST_LANE, LAND_RIGHT_LANE,
+    export_changes, folder_lane, handoff_body, InputSource, OutputSink, LAND_FOREST_LANE,
     LAND_TRANSFER_LANE,
 };
 use super::*;
@@ -183,7 +183,7 @@ async fn a_right_closed_or_of_a_closed_ledger_is_ended_and_units_are_told_apart(
         format!("9999938029100010000|1|9999938029|가상리|1|{ledger}|토지대장|가상아파트||1|{unit}||10/100|{closed}|상태||2099-12-01|{number}|{kind}|99999")
     };
     let (report, rows) = last_changes(
-        &LAND_RIGHT_LANE,
+        folder_lane("export-land-right-registration-silver-handoff").unwrap(),
         ("CH_D006_", RIGHT),
         &[&[
             line("101", "1", "0", 1, "I"),

@@ -9963,6 +9963,200 @@
       },
       "table": "silver.land_ownership"
     },
+    "silver/land_right_registration": {
+      "definition": {
+        "absent": [
+          {
+            "what": "대지권이 닫힌 날과 바뀌기 전의 비율"
+          },
+          {
+            "table": "silver.building_register_unit_area",
+            "what": "호의 면적"
+          }
+        ],
+        "as_of": "data_reference_date",
+        "columns": {
+          "building_name": {
+            "from": "건축물명",
+            "meaning": "건축물 이름"
+          },
+          "closure_kind_code": {
+            "codes": "closure_kind_name",
+            "from": "폐쇄구분코드",
+            "meaning": "폐쇄구분코드"
+          },
+          "closure_kind_name": {
+            "from": "폐쇄구분명",
+            "meaning": "폐쇄구분"
+          },
+          "data_reference_date": {
+            "from": "데이터기준일자",
+            "meaning": "데이터기준일자"
+          },
+          "dong_name": {
+            "from": "동명",
+            "meaning": "건물의 동"
+          },
+          "floor_name": {
+            "from": "층명",
+            "meaning": "건물의 층"
+          },
+          "ho_name": {
+            "from": "호명",
+            "meaning": "건물의 호"
+          },
+          "jibun": {
+            "from": "지번",
+            "meaning": "지번"
+          },
+          "ledger_kind_code": {
+            "codes": "ledger_kind_name",
+            "from": "대장구분코드",
+            "meaning": "대장구분코드"
+          },
+          "ledger_kind_name": {
+            "from": "대장구분명",
+            "meaning": "대장구분"
+          },
+          "legal_dong_code": {
+            "from": "법정동코드",
+            "meaning": "법정동코드"
+          },
+          "legal_dong_name": {
+            "from": "법정동명",
+            "meaning": "법정동 이름"
+          },
+          "pnu": {
+            "from": "고유번호",
+            "meaning": "필지고유번호"
+          },
+          "related_parcel_code": {
+            "from": "관련토지소재지코드",
+            "meaning": "관련토지 소재지코드"
+          },
+          "right_ratio": {
+            "from": "대지권비율",
+            "meaning": "대지권비율. 원천이 적은 글자 그대로다"
+          },
+          "right_serial_no": {
+            "from": "대지권일련번호",
+            "meaning": "대지권일련번호",
+            "required": true
+          },
+          "room_name": {
+            "from": "실명",
+            "meaning": "건물의 실"
+          },
+          "source_sigungu_code": {
+            "from": "원천시도시군구코드",
+            "meaning": "원천 시군구코드"
+          }
+        },
+        "covers": {
+          "every": "달마다 전체본과 날마다의 변동",
+          "file": "day",
+          "since": "2025년 6월 판"
+        },
+        "gone_when": "closure_kind_code <> '0' OR ledger_kind_code = '8'",
+        "key": [
+          "pnu",
+          "right_serial_no",
+          "dong_name",
+          "floor_name",
+          "ho_name",
+          "room_name"
+        ],
+        "reads": {
+          "changes": {
+            "bronze": "vworldkr__land_right_registration",
+            "member": "CH_D006_{region}_{vintage}.csv"
+          },
+          "full": {
+            "bronze": "vworldkr__land_right_registration",
+            "delimited": "|",
+            "member": "AL_D006_{region}_{vintage}.csv"
+          }
+        },
+        "row": "집합건물의 호 하나가 필지에 가진 몫. 대지권비율과 그 호의 동·층·호·실이다",
+        "rules": [
+          "pnu_not_null",
+          "right_serial_no_not_null"
+        ],
+        "run": {
+          "changes_within_hours": 1008
+        },
+        "sort": [
+          "pnu",
+          "right_serial_no"
+        ],
+        "stamps": "vworld_release",
+        "title": "필지별 대지권 등록"
+      },
+      "files": [],
+      "lane": {
+        "export": "export-land-right-registration-silver-handoff",
+        "handoff": "work/vworldkr__land_right_registration",
+        "job": "silver_refresh_land_right_registration",
+        "reads": [
+          "silver.legal_dong_code",
+          "silver.legal_dong_code_change"
+        ],
+        "sources": [
+          "vworldkr__land_right_registration"
+        ]
+      },
+      "source": {
+        "changes": {
+          "ended_when": "closure_kind_code <> '0' OR ledger_kind_code = '8'",
+          "member_prefix": "CH_D006_",
+          "named_by": [],
+          "renamed": {}
+        },
+        "document": {
+          "csv_delimiter": "|",
+          "handoff_prefix": "work/vworldkr__land_right_registration",
+          "handoff_suffix": ".parquet",
+          "schema_version": 1,
+          "silver_refresh": {
+            "changes_source": "vworldkr__land_right_registration",
+            "compare": {
+              "bucket_prefix_length": 2
+            },
+            "completeness": {
+              "load_granularity": "sido",
+              "regions_from": "silver.legal_dong_code"
+            },
+            "export": "export-land-right-registration-silver-handoff",
+            "lane": "land-right-registration",
+            "member_name": "^AL_D006_(?P<region>[0-9]{2})_(?P<vintage>[0-9]{8})\\.csv$",
+            "source": "vworldkr__land_right_registration",
+            "table": "silver.land_right_registration"
+          },
+          "source": "bronze/source=vworldkr__land_right_registration"
+        },
+        "header": {
+          "건축물명": "building_name",
+          "고유번호": "pnu",
+          "관련토지소재지코드": "related_parcel_code",
+          "대장구분명": "ledger_kind_name",
+          "대장구분코드": "ledger_kind_code",
+          "대지권비율": "right_ratio",
+          "대지권일련번호": "right_serial_no",
+          "데이터기준일자": "data_reference_date",
+          "동명": "dong_name",
+          "법정동명": "legal_dong_name",
+          "법정동코드": "legal_dong_code",
+          "실명": "room_name",
+          "원천시도시군구코드": "source_sigungu_code",
+          "지번": "jibun",
+          "층명": "floor_name",
+          "폐쇄구분명": "closure_kind_name",
+          "폐쇄구분코드": "closure_kind_code",
+          "호명": "ho_name"
+        }
+      },
+      "table": "silver.land_right_registration"
+    },
     "silver/land_use_plan": {
       "definition": {
         "absent": [
@@ -11910,6 +12104,21 @@
       },
       "handover": "none",
       "role": "silver-land-ownership",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
+    "silver_refresh_land_right_registration": {
+      "command": "run-silver-refresh",
+      "editions": true,
+      "environment": {
+        "LANE": "land-right-registration"
+      },
+      "handover": "none",
+      "role": "silver-land-right-registration",
       "secrets": [],
       "size": "xlarge",
       "state": "table",

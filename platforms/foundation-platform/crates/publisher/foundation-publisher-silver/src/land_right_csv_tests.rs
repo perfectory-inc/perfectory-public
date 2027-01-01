@@ -40,7 +40,8 @@ async fn export_csv(
             summary_path: None,
             source_snapshot_id: "SYNTHETIC-test".into(),
         };
-        let report = export_handoff(&config, &LAND_RIGHT_LANE, None).await?;
+        let lane = folder_lane("export-land-right-registration-silver-handoff").unwrap();
+        let report = export_handoff(&config, lane, None).await?;
         let body = handoff_body(&output)?;
         Ok((report, body))
     }
@@ -92,7 +93,7 @@ async fn land_right_csv_preserves_every_registration_and_verbatim_registry_field
         .collect();
     assert_eq!(
         keys,
-        SILVER_LAND_RIGHT_REGISTRATION
+        lakehouse_domain::SILVER_LAND_RIGHT_REGISTRATION
             .columns
             .iter()
             .map(|c| c.name)

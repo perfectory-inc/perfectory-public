@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "저장소에 변환 실행 경로가 있다. 운영 적재량·최신 성공 여부는 실행 원장에서 확인한다."
+  purpose: "집합건물의 호 하나가 필지에 가진 몫. 대지권비율과 그 호의 동·층·호·실이다"
 team:
   name: "foundation-platform"
 servers:

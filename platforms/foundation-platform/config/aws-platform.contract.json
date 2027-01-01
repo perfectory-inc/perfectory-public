@@ -2171,21 +2171,6 @@
           "DUCKDB_ROOT"
         ]
       },
-      "silver_refresh_land_right_registration": {
-        "role": "silver-land-right-registration",
-        "command": "run-silver-refresh",
-        "editions": true,
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "LANE": "land-right-registration"
-        },
-        "work_dirs": [
-          "DUCKDB_ROOT"
-        ]
-      },
       "silver_refresh_land_transfer_history": {
         "role": "silver-land-transfer-history",
         "command": "run-silver-refresh",
