@@ -92,7 +92,8 @@ HUB_EXPORT = ("crates/publisher/foundation-publisher-silver", ("hub_register_sil
 HUB_LISTS = {("crates/publisher/foundation-publisher-silver", (module,))
              for module in ("hub_register_lanes", "hub_family_silver_export")}
 # The export of the land files: its lanes say the header of a file and the column each field of it is.
-LAND_EXPORT = "crates/publisher/foundation-publisher-silver/src/land_use_silver_export.rs"
+LAND_MODULE = ("crates/publisher/foundation-publisher-silver", ("land_use_silver_export",))
+LAND_EXPORT = f"{LAND_MODULE[0]}/src/{LAND_MODULE[1][0]}.rs"
 DECLARED = re.compile(r'\bpub(?:\([^)]*\))?\s+const\s+CODE_VERSION\s*:\s*&(?:\'static\s+)?str\s*=\s*"([^"]+)"\s*;')
 MOD_DECL = re.compile(r'^(\s*(?:#\[[^\]]*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?mod\s+([a-z_][a-z0-9_]*)\s*;', re.M)
 PATH = re.compile(r'\b(?:crate|super|self|[a-z_][a-z0-9_]*)(?:::[A-Za-z_][A-Za-z0-9_]*)+')
@@ -492,6 +493,15 @@ def _refreshes(platform: pathlib.Path) -> dict[str, tuple[dict, set]]:
     said = {(refresh["lane"], None): document for path in sorted(platform.glob(SOURCE_CONTRACTS))
             if (refresh := (document := json.loads(path.read_text(encoding="utf-8"))).get("silver_refresh"))}
     said |= {(table, HUB_EXPORT): document for table, document in _families(platform).items()}
+    files = dict(_land_files(platform))
+    for folder in _said(platform)["folders"].values():
+        if source := folder.get("source"):
+            refresh = source["document"]["silver_refresh"]
+            if "header" in source:
+                files[refresh["export"]] = {part: source[part] for part in ("header", "changes") if part in source}
+            # A folder that says each cell has no command of its own: the export of its source's files reads it.
+            own = None if "command" in folder["definition"] else LAND_MODULE if "header" in source else HUB_EXPORT
+            said[refresh["lane"], own] = source["document"]
     found = {}
     for (name, export), document in said.items():
         refresh = document["silver_refresh"]
@@ -500,7 +510,7 @@ def _refreshes(platform: pathlib.Path) -> dict[str, tuple[dict, set]]:
         table = tables[refresh["table"]]
         form["types"] = {column["name"]: column["logical_type"] for column in table["columns"]}
         form["key"] = table["current_row_latest"]["key"]
-        form |= _land_files(platform).get(refresh["export"], {})
+        form |= files.get(refresh["export"], {})
         found[name] = (form, {HUB_EXPORT if each in HUB_LISTS else each for each in modules})
     return found
 

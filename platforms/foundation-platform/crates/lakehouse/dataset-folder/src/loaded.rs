@@ -408,16 +408,21 @@ impl<'a> Loaded<'a> {
         document
     }
 
+    /// What its lane reads its source by, when the Silver refresh runs it: a code version counts it (`code_versions.py`).
+    pub(crate) fn source(&self) -> Option<Value> {
+        (self.refreshes() && self.run.with.is_none())
+            .then(|| json!({"document": self.source_document()}))
+    }
+
     /// Its lane as the Silver refresh has it, when that runs it.
     pub(crate) fn refresh_constant(&self) -> String {
-        if !self.refreshes() || self.run.with.is_some() {
-            return String::new();
-        }
-        format!(
-            "    FolderRefresh {{\n        table: {:?},\n        source_document: {:?},\n    }},\n",
-            self.name(),
-            self.source_document().to_string(),
-        )
+        self.source().map_or_else(String::new, |source| {
+            format!(
+                "    FolderRefresh {{\n        table: {:?},\n        source_document: {:?},\n    }},\n",
+                self.name(),
+                source["document"].to_string(),
+            )
+        })
     }
 
     /// Its lane's job and its entry among the platform's lanes, when it is one.

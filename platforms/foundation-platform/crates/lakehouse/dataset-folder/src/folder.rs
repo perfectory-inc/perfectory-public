@@ -118,7 +118,7 @@ fn under(platform: &Path, path: &Path) -> anyhow::Result<String> {
 /// What the folders say as one JSON document (`config/dataset-folders.v1.json`).
 ///
 /// Of each folder its definition as written and the files that make it, and of each table named by its place the name, its
-/// lane, and what its build goes by.
+/// lane, and what its build or its source's load goes by.
 ///
 /// # Errors
 /// A table's folder is refused ([`Table::of`], [`Built::of`]).
@@ -127,9 +127,16 @@ pub fn document(folders: &[Folder]) -> anyhow::Result<Value> {
     for folder in folders {
         let said: Value = serde_saphyr::from_str(&folder.text)?;
         let mut entry = json!({"definition": said, "files": folder.files});
+        let mut source = None;
         let (table, lane, runs) = match made(folder)? {
-            Some(Made::Read(table)) => (table.name(), table.lane(), table.runs()),
-            Some(Made::Loaded(table)) => (table.name(), table.lane(), table.runs()),
+            Some(Made::Read(table)) => {
+                source = table.source();
+                (table.name(), table.lane(), table.runs())
+            }
+            Some(Made::Loaded(table)) => {
+                source = table.source();
+                (table.name(), table.lane(), table.runs())
+            }
             Some(Made::Built(table)) => {
                 if let Some(shapes) = table.shapes(&entry["definition"]) {
                     entry["build"] = shapes;
@@ -140,6 +147,9 @@ pub fn document(folders: &[Folder]) -> anyhow::Result<Value> {
         };
         if !table.is_empty() {
             entry["table"] = json!(table);
+        }
+        if let Some(source) = source {
+            entry["source"] = source;
         }
         if let Some((job, lane)) = lane {
             entry["lane"] = runs;

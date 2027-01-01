@@ -7642,6 +7642,121 @@
           "hubgokr__building_permit_parking"
         ]
       },
+      "source": {
+        "document": {
+          "column_count": 24,
+          "columns": {
+            "bjdong_cd": {
+              "index": 3
+            },
+            "bonbeon": {
+              "index": 5
+            },
+            "bubeon": {
+              "index": 6
+            },
+            "indoor_mechanical_parking_area_m2": {
+              "index": 15
+            },
+            "indoor_mechanical_parking_count": {
+              "index": 14
+            },
+            "indoor_self_parking_area_m2": {
+              "index": 11
+            },
+            "indoor_self_parking_count": {
+              "index": 10
+            },
+            "mgmt_key": {
+              "index": 0
+            },
+            "outdoor_self_parking_area_m2": {
+              "index": 13
+            },
+            "outdoor_self_parking_count": {
+              "index": 12
+            },
+            "san_gubun": {
+              "index": 4
+            },
+            "sigungu_cd": {
+              "index": 2
+            }
+          },
+          "csv_delimiter": "|",
+          "encoding": "utf-8",
+          "handoff_layout": "manifest_parts",
+          "handoff_prefix": "work/hubgokr__building_permit_parking",
+          "handoff_suffix": ".parquet",
+          "has_header": false,
+          "inner_file": "mart_kcy_10.txt",
+          "max_row_bytes": 1048576,
+          "rows_per_part": 1000000,
+          "schema_version": 1,
+          "silver_refresh": {
+            "compare": {
+              "bucket_prefix_length": 2
+            },
+            "export": "export-building-permit-parking-silver-handoff",
+            "lane": "building-permit-parking",
+            "roles": {
+              "source": "hubgokr__building_permit_parking"
+            },
+            "table": "silver.building_permit_parking"
+          },
+          "source": "bronze/source=hubgokr__building_permit_parking",
+          "unused": [
+            [
+              1,
+              "대지위치"
+            ],
+            [
+              7,
+              "특수지명"
+            ],
+            [
+              8,
+              "블록"
+            ],
+            [
+              9,
+              "로트"
+            ],
+            [
+              16,
+              "뜻 모름(명세로는 옥외기계식대수)"
+            ],
+            [
+              17,
+              "뜻 모름(명세로는 옥외기계식면적)"
+            ],
+            [
+              18,
+              "뜻 모름(명세로는 인근자주식대수)"
+            ],
+            [
+              19,
+              "뜻 모름(명세로는 인근자주식면적)"
+            ],
+            [
+              20,
+              "뜻 모름(명세로는 인근기계식대수)"
+            ],
+            [
+              21,
+              "뜻 모름(명세로는 인근기계식면적)"
+            ],
+            [
+              22,
+              "뜻 모름(명세로는 면제대수)"
+            ],
+            [
+              23,
+              "생성일자"
+            ]
+          ]
+        }
+      },
       "table": "silver.building_permit_parking"
     },
     "silver/building_register_title": {
@@ -7920,6 +8035,22 @@
         "sources": [
           "hubgokr__building_register_main"
         ]
+      },
+      "source": {
+        "document": {
+          "schema_version": 1,
+          "silver_refresh": {
+            "compare": {
+              "bucket_prefix_length": 2
+            },
+            "export": "export-building-register-title-silver-handoff",
+            "lane": "building-register-titles",
+            "roles": {
+              "title": "hubgokr__building_register_main"
+            },
+            "table": "silver.building_register_title"
+          }
+        }
       },
       "table": "silver.building_register_title"
     },
@@ -8941,6 +9072,56 @@
         "sources": [
           "vworldkr__land_characteristic"
         ]
+      },
+      "source": {
+        "document": {
+          "handoff_prefix": "work/vworldkr__land_characteristic",
+          "handoff_suffix": ".parquet",
+          "schema_version": 1,
+          "silver_refresh": {
+            "compare": {
+              "bucket_prefix_length": 2
+            },
+            "completeness": {
+              "load_granularity": "sido",
+              "regions_from": "silver.legal_dong_code"
+            },
+            "export": "export-land-characteristic-silver-handoff",
+            "lane": "land-characteristic",
+            "member_name": "^AL_D195_(?P<region>[0-9]{2})_(?P<vintage>[0-9]{8})\\.csv$",
+            "source": "vworldkr__land_characteristic",
+            "table": "silver.land_characteristic"
+          },
+          "source": "bronze/source=vworldkr__land_characteristic"
+        },
+        "header": {
+          "고유번호": "pnu",
+          "공시지가": null,
+          "기준연도": "base_year",
+          "기준월": "base_month",
+          "대장구분명": "ledger_kind_name",
+          "대장구분코드": "ledger_kind_code",
+          "데이터기준일자": "data_reference_date",
+          "도로접면": "road_contact",
+          "도로접면코드": "road_contact_code",
+          "법정동명": "legal_dong_name",
+          "법정동코드": "legal_dong_code",
+          "용도지역명1": "zone_name_1",
+          "용도지역명2": "zone_name_2",
+          "용도지역코드1": "zone_code_1",
+          "용도지역코드2": "zone_code_2",
+          "지목명": "land_category",
+          "지목코드": "land_category_code",
+          "지번": "jibun",
+          "지형높이": "terrain_height",
+          "지형높이코드": "terrain_height_code",
+          "지형형상": "terrain_shape",
+          "지형형상코드": "terrain_shape_code",
+          "토지면적": "area_m2",
+          "토지이용상황": "land_use_situation",
+          "토지이용상황코드": "land_use_situation_code",
+          "토지일련번호": "land_serial_no"
+        }
       },
       "table": "silver.land_characteristic"
     },

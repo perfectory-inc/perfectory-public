@@ -1,6 +1,10 @@
 //! A folder that reads a source's file into the table its place names.
 
-use std::{collections::BTreeSet, fmt::Write as _, iter};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write as _,
+    iter,
+};
 
 use anyhow::{ensure, Context};
 use serde_json::{json, Map, Value};
@@ -310,6 +314,17 @@ impl<'a> Table<'a> {
             member = self.member,
             document = self.source_document().to_string(),
         )
+    }
+
+    /// What its lane reads its source by, when it is one: a code version counts it (`code_versions.py`).
+    pub(crate) fn source(&self) -> Option<Value> {
+        self.definition.run.as_ref()?;
+        let header = self.header().into_iter().collect::<BTreeMap<_, _>>();
+        let mut source = json!({"document": self.source_document()});
+        if !header.is_empty() {
+            source["header"] = json!(header);
+        }
+        Some(source)
     }
 
     /// What the refresh and the export read of a lane (`silver_refresh/lane.rs`, `hub_register_silver_export`).

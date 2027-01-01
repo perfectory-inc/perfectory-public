@@ -146,9 +146,8 @@ def publishers(declaration: dict, platform: dict, contracts: set[str]) -> set[st
 
 
 def together(path: str, text: str, names: set[str], column: str) -> bool:
-    """Whether the file `path` says a table (one of `names`) and `column` together: in one read of a dataset.yaml or as
-    the table's own column there, in one statement of a SQL file, in a definition (the column a whole value) or in one
-    top-level item of code that quotes the column."""
+    """Whether the file `path` says a table (one of `names`) and `column` together: in one statement of a SQL file, in a
+    definition (the column a whole value) or in one top-level item of code that quotes the column."""
     table = re.compile(rf"\b(?:{'|'.join(map(re.escape, names))})\b")
     if not table.search(text):
         return False
