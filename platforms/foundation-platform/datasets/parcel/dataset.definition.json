@@ -26,6 +26,30 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/dataset_stage/section.rs"
       ],
       "surface_kind": "r2_baked_documents"
+    },
+    {
+      "id": "parcel-units",
+      "type": "serving_surface",
+      "title": "땅의 호실",
+      "description": "그 땅의 건물에 있는 호실. 호실이 많은 땅은 이것만으로 문서보다 커서 따로 두고, 호실을 물을 때만 읽는다.",
+      "status": "partial",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/dataset_stage/section.rs"
+      ],
+      "surface_kind": "r2_baked_documents"
+    },
+    {
+      "id": "parcel-unit-prices",
+      "type": "serving_surface",
+      "title": "호실의 공시가격",
+      "description": "그 땅의 건물마다, 호실의 해마다 공시가격. 한 건물의 호실을 물을 때만 읽는다.",
+      "status": "partial",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/dataset_stage/section.rs"
+      ],
+      "surface_kind": "r2_baked_documents"
     }
   ],
   "dependencies": [
@@ -40,6 +64,24 @@
     },
     {
       "from": "parcel-daily-document",
+      "to": "gongzzang-panel",
+      "relation": "serves",
+      "status": "partial",
+      "via": [
+        "products/gongzzang/apps/web/lib/api/building-edge.ts"
+      ]
+    },
+    {
+      "from": "parcel-units",
+      "to": "gongzzang-panel",
+      "relation": "serves",
+      "status": "partial",
+      "via": [
+        "products/gongzzang/apps/web/lib/api/building-edge.ts"
+      ]
+    },
+    {
+      "from": "parcel-unit-prices",
       "to": "gongzzang-panel",
       "relation": "serves",
       "status": "partial",

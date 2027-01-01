@@ -112,14 +112,24 @@ fn end_orders(node: &mut Value) {
     }
 }
 
-/// The file of a document a section goes to: what a day changes lies apart from what seldom does.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+/// The files a section goes to: what a day changes lies apart from what seldom does, and what a land may have thousands of
+/// from both.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
 #[serde(rename_all = "snake_case")]
 pub enum DocumentFile {
-    /// What a month or a year changes.
+    /// The land's document: what a month or a year changes.
     Slow,
-    /// What a day changes.
+    /// The land's document of what a day changes.
     Daily,
+    /// The land's units.
+    Unit,
+    /// The prices of the units, by building.
+    UnitPrice,
+}
+
+impl DocumentFile {
+    /// Every one.
+    pub const ALL: [Self; 4] = [Self::Slow, Self::Daily, Self::Unit, Self::UnitPrice];
 }
 
 /// What a folder says of its section beside the SQL.
@@ -176,13 +186,25 @@ fn sources_of(
 }
 
 /// What a 시도 of a section came to.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, Default, Eq, PartialEq)]
 pub struct SectionRows {
     /// How many rows its file has.
     pub rows: u64,
     /// How many places leave each field empty, by why: `disagrees` when the sources say two things of it, `unread` when
     /// they say what is no number or date.
     pub empty: BTreeMap<&'static str, BTreeMap<String, u64>>,
+}
+
+/// Writes to `file` what [`DatasetStage::section_rows`] does of a 시도 none of whose places changed: no row.
+///
+/// # Errors
+/// `DuckDB` cannot write it.
+pub fn no_rows(connection: &Connection, file: &Path) -> anyhow::Result<()> {
+    Ok(connection.execute_batch(&format!(
+        "COPY (SELECT NULL::VARCHAR AS key, NULL::VARCHAR AS value, NULL::BOOLEAN AS other_source WHERE false) \
+         TO '{}' (FORMAT parquet);",
+        sql_dir(file)?
+    ))?)
 }
 
 /// Whether the value `schema` tells of has the field `name`.

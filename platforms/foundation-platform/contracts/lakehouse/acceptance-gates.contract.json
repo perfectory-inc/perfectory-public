@@ -236,11 +236,12 @@
       "engine": "foundation",
       "dimension": "coverage",
       "severity": "error",
-      "description": "Every table that carries served sections (the host panel of a by-PNU kind line, and each kind's table): per section and per 시도 (the one its place was born in), and over the whole table, a panel's share of PNUs whose section is non-empty, or a kind table's count of them, may fall by at most this share of what the served snapshot has. A region may lose the larger of this share and noise_sigmas (the parcel_source_resolution gate's) square roots of its own served count, so a small 시도 is held to its own noise and one emptied is refused. The publisher's versions commits (gold_versions_commit) refuse a build past it before it writes. The auctions' tables are not listed: their documents are of the places of the Silver current set, so a round the source took off its list leaves by rule, and they are held to those places themselves (kind_versions_stage input_places_check).",
+      "description": "Every table that carries served sections (the host panel of a by-PNU kind line, and each kind's table): per section and per 시도 (the one its place was born in), and over the whole table, a panel's share of PNUs whose section is non-empty, or a kind table's count of them, may fall by at most this share of what the served snapshot has. A region may lose the larger of this share and noise_sigmas (the parcel_source_resolution gate's) square roots of its own served count, so a small 시도 is held to its own noise and one emptied is refused. The publisher's versions commits (gold_versions_commit) refuse a build past it before it writes. The sections of the land document are held to it by their own names, each 시도 by itself (land_sections_sync): the files and the list a lane would have put in the place of the served ones stay as they were.",
       "businessImpact": "A build that lost a region of a section (every parcel still has its row, so the row bound sees nothing) is refused, and the served Gold stays.",
       "implementation": {
         "evaluatedBy": [
-          "platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_versions_commit.rs"
+          "platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_versions_commit.rs",
+          "platforms/foundation-platform/services/foundation-outbox-publisher/src/land_sections_sync.rs"
         ],
         "tables": [
           "gold.building_profile",
@@ -255,12 +256,26 @@
           "gold.parcel_sub_parcel",
           "gold.unit_official_price"
         ],
+        "keyedBy": "section",
+        "default": "section_share_drop",
         "thresholds": {
           "section_share_drop": {
             "measure": "how far a section's share (a panel) or count (a kind table) of PNUs fell, as a share of the served snapshot's",
             "mustBeLessOrEqualTo": 0.05,
             "unit": "share",
             "reason": "Measured 2026-10-17 on the parcel table (Trino, read-only): between the served snapshots of 10-14 and today no section of any 시도 fell by more than 1.3% (land rights of 시도 28; the transfer history of 시도 41 grew 11% as the 10-14 build had missed it). The 10-16 morning snapshot, rows unchanged at 39,861,511, had the forest ledger, transfer history and land rights of 시도 29 and 46 at 0 and lost 21-22% of 시도 28's forest ledger and land rights; 5% leaves four times the measured drift and refuses every one of those. A small 시도 (land rights of 시도 36: 865) can move by more than 5% in one refresh; there the region's own noise bound is wider than the share and holds instead."
+          },
+          "court_auction": {
+            "measure": "how far the count of the places that have the section fell, as a share of those the served list has",
+            "mustBeLessOrEqualTo": 0.5,
+            "unit": "share",
+            "reason": "The lots with an auction item the courts list in progress or a sale result leave as the site takes them off its list and arrive as cases are listed, so the count swings from day to day, unlike the registers the default is for. The bound catches a catastrophic loss (the item table lost a region, a join broke, a night's pass loaded only in part) rather than daily variation; tighten it once a month of daily counts is measured."
+          },
+          "public_auction": {
+            "measure": "how far the count of the places that have the section fell, as a share of those the served list has",
+            "mustBeLessOrEqualTo": 0.5,
+            "unit": "share",
+            "reason": "The lots with a round Onbid lists come and go every day: a batch of rounds leaving the list drops those lots. The bound catches a catastrophic loss (an input lost a region, a join broke) rather than daily variation; tighten it once the daily volatility is measured against a clean baseline."
           }
         }
       }

@@ -230,7 +230,7 @@ async fn run_by_sido(
             .is_some_and(|base| base.served_edition.as_deref() != Some(edition.as_str()));
     let moved = base
         .as_ref()
-        .map_or_else(BTreeSet::new, |base| versions::moved(base, &pins));
+        .map_or_else(BTreeSet::new, |base| versions::moved(&base.pins, &pins));
     // The head says what each 시도 was built from, a 시도 already at the version this run would build is
     // not built again, and a run is one Dagster partition (a run of every 시도 would give them one data
     // version).
@@ -282,7 +282,10 @@ async fn run_by_sido(
     }
     // A moved input whose base pin its table no longer holds has no base side to read.
     let lost = match &base {
-        Some(base) if !rehearsal => versions::lost_pins(&catalog, base, &moved).await?,
+        Some(base) if !rehearsal => {
+            let read = base_pins(base, &BTreeMap::new());
+            versions::lost_pins(&catalog, &read, &moved).await?
+        }
         _ => BTreeMap::new(),
     };
     if !lost.is_empty() {

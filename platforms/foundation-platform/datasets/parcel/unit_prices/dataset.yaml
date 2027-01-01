@@ -1,6 +1,6 @@
 # 땅에 놓이는 호실의 공시가격. 큰 단지의 이력은 땅 하나에 담기에 커서 건물마다 한 문서로 낸다.
 title: 호별 공시가격
-file: slow
+file: unit_price
 contracts:
   building_unit_handoff: contracts/lakehouse/building-unit-handoff.json
 steps:
