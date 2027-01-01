@@ -79,7 +79,7 @@ data "aws_iam_policy_document" "cloudflare" {
       # The listing API's tunnel token (contract
       # listing_api.edge_secret; infra/identity-edge listing-api-edge.tf makes it, write-only; infra/aws listing-api.tf injects it).
       "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.listing_api.edge_secret}-*",
-      # A secret nothing makes any more: it is kept until the deploy that deletes the secret has run (contract
+      # A secret nothing reads any more: this stays until the deploy that deletes the secret has run (contract
       # gongzzang_app.load_access_secret).
       "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.gongzzang_app.load_access_secret}-*",
     ]
