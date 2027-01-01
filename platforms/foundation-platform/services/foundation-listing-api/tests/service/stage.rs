@@ -32,7 +32,7 @@ use sqlx::{pool::PoolConnection, PgPool, Postgres};
 use tower::ServiceExt as _;
 use uuid::Uuid;
 use wiremock::{
-    matchers::{header as with_header, method, path, path_regex, query_param},
+    matchers::{header as with_header, method, path, path_regex},
     Mock, MockServer, ResponseTemplate,
 };
 
@@ -119,6 +119,57 @@ pub struct Stage {
     numbers: AtomicU32,
 }
 
+/// What the data API answers of the parcel `place`, whose number is `pnu`: each source `says` names gives that, and the
+/// others nothing.
+pub fn stands(pnu: &str, place: &str, says: &Value) -> Value {
+    let mut sections = json!({});
+    for name in [
+        "land_register",
+        "land_use_plan",
+        "official_price",
+        "deals",
+        "buildings",
+        "building_sites",
+    ] {
+        sections[name] = says.get(name).map_or_else(
+            || json!({ "state": "none" }),
+            |value| json!({ "state": "given", "value": value }),
+        );
+    }
+    let lot = pnu[11..15].trim_start_matches('0');
+    json!({
+        "place_id": place, "status": "standing", "pnu": pnu, "legal_dong_code": &pnu[..10],
+        "address": { "region": "가상시 가동", "lot": lot },
+        "numbers": [{ "pnu": pnu, "from": null, "until": null }],
+        "lon": 127.1231, "lat": 36.123, "complex": null, "as_of_region": &pnu[..2], "sections": sections
+    })
+}
+
+/// What it answers of the parcel `place` that ended, `there` standing on its spot now.
+pub fn ended(place: &str, there: Option<Value>) -> Value {
+    let pnu = "9999910100199990000";
+    if let Some(mut there) = there {
+        there["instead_of"] = json!({ "place_id": place, "pnu": pnu, "until": "2026-12-31" });
+        return there;
+    }
+    let mut ended = stands(pnu, place, &json!({}));
+    ended["status"] = json!("ended");
+    ended["sections"] = json!({});
+    ended
+}
+
+/// The land register's and the land use plan's word of a parcel: its area, and the zone it is in.
+pub fn land_says(area_m2: f64, zone_code: &str, zone_name: &str) -> Value {
+    json!({
+        "land_register": { "land_category": "대", "area_m2": area_m2 },
+        "land_use_plan": {
+            "main_zone": { "zone_code": zone_code, "zone_name": zone_name },
+            "regulations": [],
+            "zones": [{ "zone_code": zone_code, "zone_name": zone_name, "inclusion": "포함" }]
+        }
+    })
+}
+
 impl Stage {
     pub async fn new(admin: PgPool) -> TestResult<Self> {
         Self::storing(admin, None).await
@@ -146,7 +197,7 @@ impl Stage {
                     RoleToken::new(role_tokens(&others, ROLE_TOKEN, 300).await, "member-api"),
                     "synthetic-secret-of-the-listing-service".to_owned(),
                 )?),
-                places: Some(Arc::new(Places::new(&others.uri(), Some(&others.uri()))?)),
+                places: Some(Arc::new(Places::new(&others.uri())?)),
                 photos: photos.map(Arc::new),
             },
             identities(&issuer.uri(), &pool)?,
@@ -187,13 +238,14 @@ impl Stage {
 
     /// The data API's answer that `pnu` is `place`'s number.
     pub async fn placed(&self, pnu: &str, place: &str) {
+        self.told(pnu, &stands(pnu, place, &json!({}))).await;
+    }
+
+    /// The data API's answer to who asks for the parcel `asked`, a number or an id.
+    pub async fn told(&self, asked: &str, answer: &Value) {
         Mock::given(method("GET"))
-            .and(path("/v1/places:lookup"))
-            .and(query_param("pnu", pnu))
-            .respond_with(
-                ResponseTemplate::new(303)
-                    .insert_header("location", format!("/v1/places/{place}").as_str()),
-            )
+            .and(path(format!("/v1/parcels/{asked}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(answer))
             .mount(&self.others)
             .await;
     }

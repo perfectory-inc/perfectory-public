@@ -400,7 +400,7 @@ async fn name_units(
     for space in lines_mut(fields, "spaces").filter(is_unit) {
         let text = |name: &str| space.get(name).and_then(Value::as_str);
         let known = match (text("pnu"), text("unit_id")) {
-            (Some(pnu), Some(unit)) => places.named(pnu).await?.contains(unit),
+            (Some(pnu), Some(unit)) => places.unit_ids(pnu).await?.contains(unit),
             _ => false,
         };
         let otherwise: &[&str] = if known {
@@ -1108,14 +1108,14 @@ async fn listings(
     Ok((out, read))
 }
 
-/// What the lands of a listing are now, each said once: `current` alone when all of them are.
-async fn land(places: &place::Places, fields: &Fields) -> BTreeSet<String> {
+/// What the lands of a listing are now, each said once: `standing` alone when all of them are.
+async fn land(places: &place::Places, fields: &Fields) -> BTreeSet<&'static str> {
     let mut found = BTreeSet::new();
     for pnu in lines(fields, "parcels").filter_map(|parcel| parcel.get("pnu")?.as_str()) {
         found.insert(places.standing(pnu).await);
     }
     if found.len() > 1 {
-        found.remove("current");
+        found.remove("standing");
     }
     found
 }
@@ -1143,7 +1143,7 @@ struct Imported {
     photos_missing: u64,
     differing_fields: BTreeMap<String, u64>,
     /// The listings by what their land is now ([`land`]).
-    land: BTreeMap<String, u64>,
+    land: BTreeMap<&'static str, u64>,
     /// The units by how they are named ([`name_units`]).
     units: BTreeMap<&'static str, u64>,
 }
@@ -1169,7 +1169,7 @@ async fn carry_all(
         )
     };
     let form = import.photos.key_form()?;
-    let places = place::Places::new(&import.places_url, None)?;
+    let places = place::Places::new(&import.places_url)?;
     let mut done = Imported::default();
     for mut old in olds {
         let id = old.listing_id;
@@ -1779,9 +1779,9 @@ mod tests {
         let pnu = "9999910100100010000";
         let register = MockServer::start().await;
         let unit = building_unit_id_for_register_pk("702");
-        Mock::given(path(format!("/v1/buildings/by-pnu/{pnu}")))
+        Mock::given(path(format!("/v1/parcels/{pnu}/units")))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "buildings": [{ "register_pk": "7", "units": [{ "id": unit }] }]
+                "state": "given", "value": [{ "id": unit, "register_pk": "7" }]
             })))
             .mount(&register)
             .await;
@@ -1805,7 +1805,7 @@ mod tests {
         let contract = Contract::load()?;
         let mut old = Import::declared()?.to_contract(old)?.context("published")?;
         assert_eq!(contract.violations(&old.fields), []);
-        let places = place::Places::new(&register.uri(), Some(&register.uri()))?;
+        let places = place::Places::new(&register.uri())?;
         assert_eq!(
             name_units(&places, &mut old.fields).await?,
             ["registered", "as_written", "as_written", "as_written"]
@@ -1917,41 +1917,38 @@ mod tests {
 
     #[tokio::test]
     async fn a_listing_on_ended_land_is_told_by_what_became_of_it() -> anyhow::Result<()> {
-        use wiremock::{
-            matchers::{path, query_param},
-            Mock, MockServer, ResponseTemplate,
-        };
+        use wiremock::{matchers::path, Mock, MockServer, ResponseTemplate};
         let registry = MockServer::start().await;
-        for (pnu, place, status) in [
-            ("9999910100100010000", "here", "current"),
-            ("9999910100100020000", "ended", "historic"),
+        for (pnu, ended) in [
+            ("9999910100100010000", None),
+            // Another parcel stands on its spot.
+            (
+                "9999910100100020000",
+                Some(json!({ "place_id": "ended", "pnu": "9999910100100020000" })),
+            ),
         ] {
-            Mock::given(path("/v1/places:lookup"))
-                .and(query_param("pnu", pnu))
-                .respond_with(
-                    ResponseTemplate::new(303)
-                        .insert_header("location", format!("/v1/places/{place}")),
-                )
-                .mount(&registry)
-                .await;
-            Mock::given(path(format!("/v1/places/{place}")))
-                .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "status": status })))
+            Mock::given(path(format!("/v1/parcels/{pnu}")))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "place_id": "here", "status": "standing", "pnu": "9999910100100010000",
+                    "address": { "region": "가상시 가동", "lot": "1" }, "instead_of": ended,
+                    "sections": {}
+                })))
                 .mount(&registry)
                 .await;
         }
-        let places = foundation_listing_api::place::Places::new(&registry.uri(), None)?;
+        let places = place::Places::new(&registry.uri())?;
         for (pnus, said) in [
-            (vec!["9999910100100010000"], vec!["current"]),
+            (vec!["9999910100100010000"], vec!["standing"]),
             (
                 vec!["9999910100100010000", "9999910100100020000"],
-                vec!["historic"],
+                vec!["ended"],
             ),
             // No place ever had it: the registry answers 404.
             (vec!["9999910100100030000"], vec!["no_place_id"]),
         ] {
             let parcels: Vec<Value> = pnus.iter().map(|pnu| json!({ "pnu": pnu })).collect();
             let fields = Fields::from_iter([("parcels".to_owned(), json!(parcels))]);
-            let found: Vec<String> = super::land(&places, &fields).await.into_iter().collect();
+            let found: Vec<_> = super::land(&places, &fields).await.into_iter().collect();
             assert_eq!(found, said);
         }
         Ok(())

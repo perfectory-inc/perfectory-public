@@ -1,5 +1,5 @@
-//! Where a listing is: each parcel it names asked of the data API's `GET /v1/places:lookup`, the one lookup of the place
-//! registry, and written with it as its `place_id`.
+//! Where a listing is: each parcel it names asked of the data API's `GET /v1/parcels/{asked}`, by its number, and written
+//! with the id it answers as its `place_id`.
 //!
 //! A parcel number is turned into its place here, as a listing is written and as one is asked for ([`Places::at`]): past
 //! this door listings are found, told apart and joined by place alone.
@@ -21,7 +21,7 @@ use std::{
 use anyhow::Context as _;
 use foundation_shared_kernel::pnu::is_pnu;
 use futures_util::future::join_all;
-use reqwest::{header::LOCATION, redirect::Policy, StatusCode};
+use reqwest::StatusCode;
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
 use sqlx::PgPool;
@@ -33,7 +33,7 @@ use crate::{
     listing::store::{self, commit_in, Write},
 };
 
-/// How long a write waits: a lookup takes milliseconds, and a save does not wait on a slow one; the background asks again.
+/// How long a write waits: an answer takes milliseconds, and a save does not wait on a slow one; the background asks again.
 pub(crate) const ON_WRITE: Duration = Duration::from_millis(300);
 /// How long one who asks for the listings of a parcel waits for where it is.
 const ON_READ: Duration = Duration::from_secs(2);
@@ -50,24 +50,20 @@ const PENDING: &str = "pending";
 /// No place ever had the number.
 const NO_PLACE: &str = "no_place_id";
 
-/// The hosts and paths of the parcels' served documents, and where the edition they are of is told.
+/// Which header of an answer names the edition it is of.
 const CONNECTIONS: &str = include_str!("../../../config/r2-connections.contract.json");
 
-/// What the data API and the served documents say of a place.
+/// What the data API says of a parcel.
 pub struct Places {
     client: reqwest::Client,
     data_api: String,
-    parcels: String,
-    buildings: String,
-    /// The file that says which edition of the parcels every door answers from, and the header each answer names its in.
-    edition_file: String,
     edition_header: String,
 }
 
 /// The edition of the parcels the answers of one reading are of, from the first that names one.
 type Edition = OnceLock<String>;
 
-/// What the lookup answered for one parcel number.
+/// What the data API answered for one parcel number.
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum Found {
     Place(String),
@@ -75,128 +71,115 @@ pub(crate) enum Found {
     NotNow,
 }
 
-/// What the registry says of a place today.
+/// What the data API answers of a parcel: itself while it stands, or the one standing where it ended.
 #[derive(Debug, Deserialize)]
-struct Place {
-    #[serde(skip)]
-    id: String,
-    status: String,
-    /// The place it became.
-    redirect_to: Option<String>,
-    /// The parcel standing on its spot, itself while it stands: where to look, and not the same land. None when the map
-    /// draws none there.
-    now_at: Option<String>,
-    current_code: Option<String>,
-    lat: Option<f64>,
+struct Answer {
+    /// Its id, which another merged into it is asked by too.
+    place_id: String,
+    status: Standing,
+    pnu: String,
+    address: Address,
     lon: Option<f64>,
-    enclosing_complex_id: Option<String>,
+    lat: Option<f64>,
+    complex: Option<Complex>,
+    /// The parcel asked for, when it ended: the one answered stands there now and is not the same land.
+    instead_of: Option<Ended>,
+    sections: values::Sections,
 }
 
-impl Place {
-    /// The number of a parcel standing today.
-    fn number(&self) -> Option<String> {
-        self.current_code
-            .clone()
-            .filter(|_| self.status == "current")
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum Standing {
+    Standing,
+    Ended,
+}
+
+#[derive(Debug, Deserialize)]
+struct Address {
+    region: Option<String>,
+    lot: String,
+}
+
+/// The industrial complex around the parcel's point.
+#[derive(Debug, Deserialize)]
+struct Complex {
+    complex_id: String,
+    name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct Ended {
+    place_id: String,
+}
+
+impl Answer {
+    /// Whether the parcel asked for stands.
+    fn stands(&self) -> bool {
+        self.instead_of.is_none() && self.status == Standing::Standing
+    }
+
+    /// The id of the parcel asked for.
+    fn of(&self) -> &str {
+        self.instead_of
+            .as_ref()
+            .map_or(&self.place_id, |ended| &ended.place_id)
     }
 }
 
 impl Places {
-    /// The data API at `data_api`, and the served documents at `documents` (the edge contract's hosts when `None`).
+    /// The data API at `data_api`.
     ///
     /// # Errors
-    /// The edge contract names no such gateway, or the HTTP client cannot be built.
-    pub fn new(data_api: &str, documents: Option<&str>) -> anyhow::Result<Self> {
+    /// The contract names no header of the edition, or the HTTP client cannot be built.
+    pub fn new(data_api: &str) -> anyhow::Result<Self> {
         #[derive(Deserialize)]
         struct Connections {
-            parcel_by_pnu_gateway: Gateway,
-            building_by_pnu_gateway: Gateway,
             serving_edition: ServingEdition,
         }
         #[derive(Deserialize)]
-        struct Gateway {
-            public_hostname: String,
-            request_path: RequestPath,
-        }
-        #[derive(Deserialize)]
-        struct RequestPath {
-            prefix: String,
-        }
-        #[derive(Deserialize)]
         struct ServingEdition {
-            request_path: String,
             header: String,
         }
-        let Connections {
-            parcel_by_pnu_gateway: parcels,
-            building_by_pnu_gateway: buildings,
-            serving_edition,
-        } = serde_json::from_str(CONNECTIONS)
-            .context("config/r2-connections.contract.json names no by-PNU gateways or edition")?;
-        let at = |gateway: &Gateway, path: &str| {
-            let host = documents.map_or_else(
-                || format!("https://{}", gateway.public_hostname),
-                |documents| documents.trim_end_matches('/').to_owned(),
-            );
-            format!("{host}{path}")
-        };
+        let Connections { serving_edition } = serde_json::from_str(CONNECTIONS)
+            .context("config/r2-connections.contract.json names no header of the edition")?;
         Ok(Self {
-            // The lookup answers 303 with the place in Location: read, not followed.
             client: reqwest::Client::builder()
-                .redirect(Policy::none())
                 .timeout(IN_BACKGROUND)
                 .user_agent("perfectory-listing-api")
                 .build()
                 .context("the places' client")?,
             data_api: data_api.trim_end_matches('/').to_owned(),
-            edition_file: at(&parcels, &serving_edition.request_path),
             edition_header: serving_edition.header,
-            parcels: at(&parcels, &parcels.request_path.prefix),
-            buildings: at(&buildings, &buildings.request_path.prefix),
         })
     }
 
     async fn look_up(&self, pnu: &str, within: Duration) -> Found {
-        let asked = self
-            .client
-            .get(format!("{}/v1/places:lookup", self.data_api))
-            .query(&[("pnu", pnu)])
-            .timeout(within)
-            .send()
-            .await;
-        let response = match asked {
-            Ok(response) => response,
-            Err(error) => {
-                tracing::info!(%error, "the data API did not answer a place lookup in time");
-                return Found::NotNow;
+        let edition = Edition::new();
+        match tokio::time::timeout(within, self.parcel(pnu, &edition)).await {
+            Ok(Ok(Some(answer))) => Found::Place(answer.of().to_owned()),
+            Ok(Ok(None)) => Found::NoPlace,
+            Ok(Err(error)) => {
+                tracing::info!(
+                    error = format!("{error:#}"),
+                    "the data API did not say where a parcel is"
+                );
+                Found::NotNow
             }
-        };
-        match response.status() {
-            StatusCode::SEE_OTHER => response
-                .headers()
-                .get(LOCATION)
-                .and_then(|location| location.to_str().ok())
-                .and_then(|location| location.strip_prefix("/v1/places/"))
-                .filter(|place| !place.is_empty() && !place.contains('/'))
-                .map_or(Found::NotNow, |place| Found::Place(place.to_owned())),
-            StatusCode::NOT_FOUND => Found::NoPlace,
-            status => {
-                tracing::info!(%status, "the data API refused a place lookup");
+            Err(_) => {
+                tracing::info!("the data API did not say where a parcel is in time");
                 Found::NotNow
             }
         }
     }
 
-    /// What the land `pnu` names is now, as the registry says it (`current`, or `historic`: divided, merged or closed);
-    /// [`NO_PLACE`] when no place ever had the number, [`PENDING`] when the data API did not answer.
-    pub async fn standing(&self, pnu: &str) -> String {
-        match self.look_up(pnu, IN_BACKGROUND).await {
-            Found::Place(id) => match self.today(&id, &Edition::new()).await {
-                Ok(Some(place)) => place.status,
-                Ok(None) | Err(_) => PENDING.to_owned(),
-            },
-            Found::NoPlace => NO_PLACE.to_owned(),
-            Found::NotNow => PENDING.to_owned(),
+    /// What the land `pnu` names is now: `standing`, or `ended` (divided, merged or closed); [`NO_PLACE`] when no parcel
+    /// ever had the number, [`PENDING`] when the data API did not answer.
+    pub async fn standing(&self, pnu: &str) -> &'static str {
+        match self.parcel(pnu, &Edition::new()).await {
+            Ok(Some(answer)) if answer.stands() => "standing",
+            Ok(Some(_)) => "ended",
+            Ok(None) => NO_PLACE,
+            Err(_) => PENDING,
         }
     }
 
@@ -204,32 +187,18 @@ impl Places {
     /// its spot today. A listing keeps the first until its land is read again in a new edition of the parcels. None of a
     /// number no place ever had, and no answer when the data API gives none in time.
     pub(crate) async fn at(&self, pnu: &str) -> Option<Vec<String>> {
-        let asked = async {
-            match self.look_up(pnu, ON_READ).await {
-                Found::Place(id) => {
-                    let place = self.today(&id, &Edition::new()).await.ok()?;
-                    let now_at = place.and_then(|place| place.now_at);
-                    Some(now_at.into_iter().chain([id]).collect())
-                }
-                Found::NoPlace => Some(Vec::new()),
-                Found::NotNow => None,
-            }
+        let edition = Edition::new();
+        let asked = tokio::time::timeout(ON_READ, self.parcel(pnu, &edition)).await;
+        let Some(answer) = asked.ok()?.ok()? else {
+            return Some(Vec::new());
         };
-        tokio::time::timeout(ON_READ, asked).await.ok()?
+        let of = answer.of().to_owned();
+        Some(vec![answer.place_id, of])
     }
 
-    /// The place `id` as it is today, or the one it became: the same land under another id. None when the registry has
-    /// none.
-    async fn today(&self, id: &str, edition: &Edition) -> anyhow::Result<Option<Place>> {
-        let at = |id: &str| format!("{}/v1/places/{id}", self.data_api);
-        let mut id = id.to_owned();
-        let mut place: Option<Place> = self.read(&at(&id), edition).await?;
-        // One that became another leads to a place that stands or ended itself, as the data API follows it.
-        if let Some(same) = place.as_ref().and_then(|place| place.redirect_to.clone()) {
-            place = self.read(&at(&same), edition).await?;
-            id = same;
-        }
-        Ok(place.map(|place| Place { id, ..place }))
+    /// The parcel `asked` names, a number or an id; none when no parcel ever had it.
+    async fn parcel(&self, asked: &str, edition: &Edition) -> anyhow::Result<Option<Answer>> {
+        self.read(&format!("/v1/parcels/{asked}"), edition).await
     }
 
     /// The edition of the parcels every door answers from now; none while there is none, or it is not told.
@@ -238,7 +207,7 @@ impl Places {
         struct Served {
             edition: String,
         }
-        self.read::<Served>(&self.edition_file, &Edition::new())
+        self.read::<Served>("/v1/edition", &Edition::new())
             .await
             .inspect_err(|error| {
                 tracing::info!(
@@ -250,12 +219,13 @@ impl Places {
             .map(|served| served.edition)
     }
 
-    /// The document at `url`, of the same `edition` as those before it; none when there is none (404).
+    /// What the data API answers at `path`, of the same `edition` as those before it; none when there is none (404).
     async fn read<T: DeserializeOwned>(
         &self,
-        url: &str,
+        path: &str,
         edition: &Edition,
     ) -> anyhow::Result<Option<T>> {
+        let url = format!("{}{path}", self.data_api);
         let answer = self.client.get(url).send().await?;
         let named = answer.headers().get(&self.edition_header);
         if let Some(named) = named.and_then(|name| name.to_str().ok()) {
@@ -289,7 +259,7 @@ pub(crate) fn unplaced(fields: &Fields, before: Option<&Fields>) -> BTreeSet<Str
         .collect()
 }
 
-/// What the lookup answers for the first [`MOST_PARCELS`] of `parcels`, each asked `within` that long.
+/// What the data API answers for the first [`MOST_PARCELS`] of `parcels`, each asked `within` that long.
 pub(crate) async fn find(
     places: Option<&Places>,
     within: Duration,

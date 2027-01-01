@@ -397,6 +397,7 @@ pub async fn commit_in(
              lapses_on = CASE WHEN $22::int IS NULL THEN lapses_on END, \
              point = CASE WHEN place_id = $12 THEN point END, address = CASE WHEN place_id = $12 THEN address END, \
              enclosing_complex_id = CASE WHEN place_id = $12 THEN enclosing_complex_id END, \
+             enclosing_complex_name = CASE WHEN place_id = $12 THEN enclosing_complex_name END, \
              zone_name = CASE WHEN place_id = $12 THEN zone_name END, \
              built_year = CASE WHEN $20 THEN built_year END, building_name = CASE WHEN $20 THEN building_name END, \
              floor_label = CASE WHEN $20 THEN floor_label END, unit_name = CASE WHEN $20 THEN unit_name END, \

@@ -4,12 +4,8 @@ use axum::http::StatusCode;
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use serde_json::{json, Value};
 use uuid::Uuid;
-use wiremock::{
-    matchers::{method, path},
-    Mock, ResponseTemplate,
-};
 
-use crate::stage::{approve, land, land_but, As, Stage, ERASER, OTHER_PNU, PNU};
+use crate::stage::{approve, ended, land, land_but, stands, As, Stage, ERASER, OTHER_PNU, PNU};
 
 fn case_of(listing: Uuid) -> String {
     format!("/v1/staff/cases/listing/{listing}")
@@ -92,27 +88,11 @@ async fn a_waiting_listing_is_named_in_the_list_and_told_whole_in_its_case() -> 
         let stage = Stage::new(admin).await?;
         let left_out = "00000000-0000-5000-8000-000000000002";
         let divided = "00000000-0000-5000-8000-000000000003";
-        for (at, document) in [
-            (
-                format!("/v1/places/{left_out}"),
-                json!({ "status": "current", "current_code": OTHER_PNU }),
-            ),
-            (
-                format!("/v1/parcels/by-pnu/{OTHER_PNU}"),
-                json!({ "characteristics": { "area_m2": 330.5 } }),
-            ),
-            // Divided since: no parcel stands there under a number.
-            (
-                format!("/v1/places/{divided}"),
-                json!({ "status": "historic", "now_at": left_out }),
-            ),
-        ] {
-            Mock::given(method("GET"))
-                .and(path(at))
-                .respond_with(ResponseTemplate::new(200).set_body_json(document))
-                .mount(&stage.others)
-                .await;
-        }
+        let there = json!({ "land_register": { "land_category": "대", "area_m2": 330.5 } });
+        let there = stands(OTHER_PNU, left_out, &there);
+        stage.told(left_out, &there).await;
+        // Divided since: another stands on its spot, which is not the one left out.
+        stage.told(divided, &ended(divided, Some(there))).await;
         let (owner, stranger) = (stage.member().await?, stage.member().await?);
         let firm = stage.business(&[owner]).await?;
         let fields = land_but(&json!({

@@ -1031,6 +1031,8 @@ export interface components {
              *     그린 단지면 그 구역의 번호. 없으면 null.
              */
             enclosing_complex_id: string | null;
+            /** @description 그 산업단지의 이름. 구역이면 그 구역의 이름. */
+            enclosing_complex_name: string | null;
             /** @description 설명의 앞 100자, 글만. 설명이 없으면 null. */
             excerpt: string | null;
             offered: null | components["schemas"]["Offered"];

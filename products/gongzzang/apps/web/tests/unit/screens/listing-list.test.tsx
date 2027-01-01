@@ -48,6 +48,7 @@ const page = (ids: string[], next_page_token: string | null, locked_count = 0) =
       area: { land_m2: 1652.4, floor_m2: null, main: "land" },
       building: { built_year: 2016, name: null, floor: null },
       enclosing_complex_id: "id-900010",
+      enclosing_complex_name: "가상산업단지",
       zone_name: "일반공업지역",
       organization_id: null,
       point: null,

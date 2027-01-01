@@ -11,14 +11,10 @@ use foundation_listing_api::{
 };
 use serde_json::{json, Value};
 use uuid::Uuid;
-use wiremock::{
-    matchers::{method, path},
-    Mock, ResponseTemplate,
-};
 
 use crate::{
     lists::in_a_query,
-    stage::{approve, land, land_but, Answer, As, Stage, PNU},
+    stage::{approve, land, land_but, stands, Answer, As, Stage, PNU},
 };
 
 /// The stage, the routes of the service's document, and which of them were asked.
@@ -110,14 +106,10 @@ async fn no_route_tells_or_changes_what_is_anothers() -> TestResult {
     run_in_production_database("listing_anothers", |admin| async move {
         let stage = Stage::new(admin).await?;
         stage.placed(PNU, "p1").await;
-        Mock::given(method("GET"))
-            .and(path("/v1/places/p1"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "status": "current", "current_code": PNU, "now_at": "p1",
-                "lon": 127.1231, "lat": 36.123, "enclosing_complex_id": "99999-1" })))
-            .mount(&stage.others)
-            .await;
-        let places = Places::new(&stage.others.uri(), Some(&stage.others.uri()))?;
+        let mut there = stands(PNU, "p1", &json!({}));
+        there["complex"] = json!({ "complex_id": "99999-1", "name": "가상산업단지" });
+        stage.told("p1", &there).await;
+        let places = Places::new(&stage.others.uri())?;
         let mut members = Vec::new();
         for _ in 0..5 {
             members.push(stage.member().await?);

@@ -112,13 +112,11 @@ pub struct ListingApiSettings {
     /// not taken.
     #[arg(long = "member-caller", env = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_CALLER", hide_env_values = true, value_parser = non_blank)]
     pub member_caller: String,
-    /// The data API's origin inside the VPC (contract `data_api.internal`), which says where a parcel is. Without it every
+    /// The data API's origin inside the VPC (contract `data_api.internal`), which says where a parcel is and all
+    /// that is known of it. Without it every
     /// new parcel waits.
     #[arg(long = "data-api-url", env = "FOUNDATION_PLATFORM_LISTING_API_DATA_API_URL", value_parser = non_blank)]
     pub data_api_url: Option<String>,
-    /// The origin of the parcels' served documents, when it is not the edge contract's.
-    #[arg(long = "documents-url", env = "FOUNDATION_PLATFORM_LISTING_API_DOCUMENTS_URL", value_parser = non_blank)]
-    pub documents_url: Option<String>,
     /// The R2 credential vendor's function name; with the alias, the service takes photo uploads.
     #[arg(long = "photo-vendor", env = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR", value_parser = non_blank)]
     pub photo_vendor: Option<String>,
@@ -235,7 +233,7 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
         places: settings
             .data_api_url
             .as_deref()
-            .map(|data_api| Places::new(data_api, settings.documents_url.as_deref()).map(Arc::new))
+            .map(|data_api| Places::new(data_api).map(Arc::new))
             .transpose()?,
         photos: photos(settings).await,
         pool: pool.clone(),

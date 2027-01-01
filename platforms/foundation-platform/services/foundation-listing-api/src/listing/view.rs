@@ -100,6 +100,9 @@ pub struct ListingFacts {
     /// 그린 단지면 그 구역의 번호. 없으면 null.
     #[schema(required = true)]
     pub enclosing_complex_id: Option<String>,
+    /// 그 산업단지의 이름. 구역이면 그 구역의 이름.
+    #[schema(required = true)]
+    pub enclosing_complex_name: Option<String>,
     /// ㎡당 값. 나눌 면적을 모르거나, 땅을 같이 파는지 말하지 않은 건물 매매이거나, 값이 0원이거나, 공개된 판이 아니면
     /// null.
     #[schema(required = true)]
@@ -262,6 +265,7 @@ pub struct UnitPrice {
 const PLACED: &str = "public.ST_X(l.point) AS lon, public.ST_Y(l.point) AS lat, l.pnu, l.address, l.area_m2 AS land_m2, \
      l.floor_area_m2 AS floor_m2, CASE WHEN l.filterable ? 'form' THEN 'floor' ELSE 'land' END AS main, \
      l.built_year, l.building_name, l.floor_label, l.unit_name, l.zone_name, l.enclosing_complex_id, \
+     l.enclosing_complex_name, \
      l.unit_price_krw, listing.priced_by(l.filterable, l.body) AS priced_by, \
      CASE WHEN l.organization_kind = 'brokerage' THEN l.organization_id END AS office_id";
 
@@ -281,6 +285,7 @@ struct Placed {
     unit_name: Option<String>,
     zone_name: Option<String>,
     enclosing_complex_id: Option<String>,
+    enclosing_complex_name: Option<String>,
     unit_price_krw: Option<f64>,
     priced_by: Option<AreaOf>,
     office_id: Option<Uuid>,
@@ -345,6 +350,7 @@ impl Placed {
             photo: listing["photos"][0].as_str().map(str::to_owned),
             zone_name: self.zone_name,
             enclosing_complex_id: self.enclosing_complex_id,
+            enclosing_complex_name: self.enclosing_complex_name,
             unit_price: self
                 .unit_price_krw
                 .filter(|_| out)

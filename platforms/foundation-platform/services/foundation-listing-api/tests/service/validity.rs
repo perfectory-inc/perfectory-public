@@ -10,12 +10,10 @@ use foundation_listing_api::{
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
-use wiremock::{
-    matchers::{method, path},
-    Mock, ResponseTemplate,
-};
 
-use crate::stage::{approve, land, land_but, Answer, As, Stage, HOLDER, OTHER_PNU, PNU};
+use crate::stage::{
+    approve, land, land_but, land_says, stands, Answer, As, Stage, HOLDER, OTHER_PNU, PNU,
+};
 
 const NONE: Asked = Asked {
     asked: 0,
@@ -373,26 +371,11 @@ async fn an_owner_hears_that_a_buyer_looks_for_what_they_sell_only_when_all_of_i
         let office = stage.office(&[(broker, "representative")]).await?;
         stage.takes_requests(office).await?;
         let firm = stage.business(&[owner]).await?;
-        // Its land's area is its document's: the reading in the background writes over what a test puts in the row.
+        // Its land's area is the register's: the reading in the background writes over what a test puts in the row.
         stage.placed(PNU, "p1").await;
-        for (at, document) in [
-            (
-                "/v1/places/p1".to_owned(),
-                json!({ "status": "current", "current_code": PNU }),
-            ),
-            (
-                format!("/v1/parcels/by-pnu/{PNU}"),
-                json!({ "characteristics": { "area_m2": 500.0 } }),
-            ),
-        ] {
-            Mock::given(method("GET"))
-                .and(path(at))
-                .respond_with(ResponseTemplate::new(200).set_body_json(document))
-                .mount(&stage.others)
-                .await;
-        }
+        stage.told("p1", &stands(PNU, "p1", &land_says(500.0, "UQA110", "가"))).await;
         let listing = stage.shown(owner, firm, &land()).await?;
-        let places = Places::new(&stage.others.uri(), Some(&stage.others.uri()))?;
+        let places = Places::new(&stage.others.uri())?;
         values::read(&places, &stage.pool, listing).await?;
         let (request, _) = stage.told_of(buyer, &[]).await?;
         let looks = |changed: Value| {

@@ -1,13 +1,13 @@
 //! What a published listing is found by and shown with beside its own fields: its point, its address, the complex around
-//! it and what the public documents say of its land and of the building it offers.
+//! it and what the official sources say of its land and of the building it offers.
 //!
-//! The land is the parcels the listing names and, when it names a building, every parcel that building stands on, as the
-//! data API gathers them (`GET /v1/places/{place_id}/building-sites`). Each parcel's values are its served documents'.
-//! They are read when the listing is written, and of a published one again once every door answers from another edition
-//! of the parcels, and once a day. A value one parcel does not tell is left out, never guessed from the others; a document
-//! that did not answer, or was of another edition than the rest, leaves the listing's values as they were, to be read
-//! again. So does a parcel the registry names no land of today for: what was known of the land stays, and the listing is
-//! found at the parcel standing on its spot now (`now_at`), at its own place still when none does.
+//! The land is the parcels the listing names and, when it names a building, every parcel that building stands on. Of each
+//! the data API answers all there is (`GET /v1/parcels/{place_id}`), and the units of its buildings apart (`/units`), which
+//! are asked for when the listing offers one. They are read when the listing is written, and of a published one again once
+//! the data API answers from another edition of the parcels, and once a day. A value one parcel does not tell is left out,
+//! never guessed from the others; an answer that did not come, or was of another edition than the rest, leaves the
+//! listing's values as they were, to be read again. So does a parcel that ended: what was known of the land stays, and the
+//! listing is found at the parcel standing on its spot now, at its own place still when none does.
 
 use std::{
     cmp::Ordering,
@@ -16,7 +16,6 @@ use std::{
     time::Duration,
 };
 
-use anyhow::Context as _;
 use foundation_shared_kernel::ids::PlaceId;
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
 use serde::{Deserialize, Serialize};
@@ -26,7 +25,7 @@ use tokio::time::Instant;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::{Edition, Place, Places, ON_READ};
+use super::{Answer, Complex, Edition, Places, ON_READ};
 use crate::{
     fields::{lines, Fields},
     AppState,
@@ -40,15 +39,15 @@ const LEFT_OUT_AT_ONCE: usize = 16;
 const MOST_A_ROUND: i64 = 1000;
 /// How long a listing a server took to read is left to it: longer than a reading takes. One that failed is read after it.
 const TAKEN: &str = "interval '2 minutes'";
-/// Which reading of the documents this is. One that tells more has a higher number, and what was read before it is read again.
-const READING: i32 = 6;
+/// Which reading of the land this is. One that tells more has a higher number, and what was read before it is read again.
+const READING: i32 = 7;
 /// A listing that is not over: out, or being made or changed.
 const NOT_OVER: &str = "NOT (publication = 'closed' AND revision = 'none')";
 /// The one table of 지목: a category's legal name and its code.
 const LAND_CATEGORIES: &str = include_str!("../../../../config/land-categories.contract.json");
-/// The grades of a deal of a masked lot, which counts only when it has one parcel (`place_tier`).
-const INFERRED: &str = "inferred_";
-const ONE_PARCEL: [&str; 2] = ["linked", "sole"];
+/// How a deal is placed when only one parcel can be its own: by the lot number its source writes, by the link of a masked
+/// one confirmed, or by being the only such lot in its dong.
+const ONE_PARCEL: [&str; 3] = ["exact", "linked", "sole"];
 
 /// The code of each 지목 by its legal name.
 static CATEGORY: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
@@ -69,159 +68,166 @@ static CATEGORY: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
         .unwrap_or_default()
 });
 
-#[derive(Deserialize)]
-struct BuildingSites {
-    sites: Vec<Site>,
+/// What one official source says of a parcel.
+#[derive(Debug, Default, Deserialize)]
+#[serde(tag = "state", content = "value", rename_all = "snake_case")]
+enum Said<T> {
+    Given(T),
+    /// It was read, and says nothing of the parcel.
+    None,
+    /// It is not read yet, or not shown now.
+    #[default]
+    #[serde(other)]
+    Untold,
 }
 
-#[derive(Deserialize)]
-struct Site {
-    lots: Vec<Lot>,
-    land_area_unknown_reason: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct Lot {
-    pnu: String,
-    place_id: Option<String>,
-    state: String,
-}
-
-#[derive(Default, Deserialize)]
-struct ParcelDocument {
-    characteristics: Option<Ledger>,
-    forest_ledger: Option<Ledger>,
-    #[serde(default)]
-    zonings: Option<Vec<Zoning>>,
-    price: Option<Price>,
-}
-
-impl ParcelDocument {
-    /// The parcel's area by the land ledger, or the forest ledger where there is none.
-    fn area_m2(&self) -> Option<f64> {
-        [&self.characteristics, &self.forest_ledger]
-            .into_iter()
-            .flatten()
-            .find_map(|ledger| ledger.area_m2.filter(|area| *area > 0.0))
+impl<T> Said<T> {
+    fn given(self) -> Option<T> {
+        match self {
+            Self::Given(value) => Some(value),
+            Self::None | Self::Untold => None,
+        }
     }
 }
 
-#[derive(Deserialize)]
-struct Ledger {
+/// What the official sources say of a parcel, of those a listing is found by.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(super) struct Sections {
+    land_register: Said<LandRegister>,
+    land_use_plan: Said<LandUsePlan>,
+    official_price: Said<OfficialPrice>,
+    deals: Said<Deals>,
+    buildings: Said<Buildings>,
+    building_sites: Said<Vec<Site>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct LandRegister {
     land_category: Option<String>,
     area_m2: Option<f64>,
 }
 
-#[derive(Deserialize)]
-struct Zoning {
-    zone_code: Option<String>,
+impl LandRegister {
+    /// Its area; the register writes 0 of one it does not know.
+    fn area_m2(&self) -> Option<f64> {
+        self.area_m2.filter(|area| *area > 0.0)
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct LandUsePlan {
+    /// The one it is called by.
+    main_zone: Option<MainZone>,
+    zones: Vec<Zone>,
+}
+
+#[derive(Debug, Deserialize)]
+struct MainZone {
     zone_name: Option<String>,
-    inclusion_code: Option<String>,
 }
 
-#[derive(Deserialize)]
-struct Price {
-    price_per_m2: Option<f64>,
+#[derive(Debug, Deserialize)]
+struct Zone {
+    zone_code: String,
+    inclusion: String,
 }
 
-#[derive(Deserialize)]
-struct Regions {
-    found: Vec<FoundRegion>,
+#[derive(Debug, Deserialize)]
+struct OfficialPrice {
+    price_per_m2: f64,
 }
 
-#[derive(Deserialize)]
-struct FoundRegion {
-    region: Option<Region>,
+#[derive(Debug, Deserialize)]
+struct Deals {
+    records: Vec<Deal>,
 }
 
-#[derive(Deserialize)]
-struct Region {
-    full_name: String,
+#[derive(Debug, Deserialize)]
+struct Deal {
+    #[serde(rename = "deal_date")]
+    date: Option<String>,
+    cancelled: Option<bool>,
+    placed: String,
 }
 
-/// A parcel's buildings, or the first page of one too large for one answer; page `n` is at `<pnu>/<n>`.
-#[derive(Deserialize)]
-struct BuildingDocument {
+#[derive(Debug, Deserialize)]
+struct Buildings {
     site: Option<SiteTotals>,
-    #[serde(default)]
     buildings: Vec<Building>,
-    #[serde(default)]
-    unlinked_units: Vec<Unit>,
-    /// Too many buildings to serve: there are some.
-    withheld: Option<String>,
-    page: Option<Page>,
-    source: Option<Source>,
-}
-
-#[derive(Deserialize)]
-struct Page {
-    count: u32,
-}
-
-#[derive(Clone, Deserialize, Eq, PartialEq)]
-struct Source {
-    iceberg_snapshot_id: String,
 }
 
 /// What the register says of all that stands on the parcel together.
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 struct SiteTotals {
     floor_area_m2: Option<f64>,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 struct Building {
     register_pk: String,
-    #[serde(default)]
     is_annex: bool,
     floor_area_m2: Option<f64>,
     built_year: Option<i32>,
-    #[serde(default)]
-    units: Vec<Unit>,
 }
 
-#[derive(Deserialize)]
+/// The lots a register writes one building, or all that stand together, on.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+struct Site {
+    register_pk: String,
+    /// Not all of them when it has very many.
+    lots: Vec<Lot>,
+    lot_total: usize,
+    /// Of every lot of it, those not among these too.
+    land_area_m2: Option<f64>,
+    land_area_unknown_reason: Option<String>,
+}
+
+impl Site {
+    /// Whether every lot of it is among these. One without an area is told by its own answer; another reason to have no
+    /// area together hides a lot.
+    fn shows_all(&self) -> bool {
+        let reason = self.land_area_unknown_reason.as_deref();
+        self.lots.len() == self.lot_total && reason.is_none_or(|said| said == "lot_without_area")
+    }
+
+    /// Whether it has more lots than these and tells the area of them all.
+    const fn is_wide(&self) -> bool {
+        self.lots.len() < self.lot_total && self.land_area_m2.is_some()
+    }
+
+    /// The places of those that stand.
+    fn standing(&self) -> impl Iterator<Item = &str> {
+        let live = self.lots.iter().filter(|lot| lot.state == "live");
+        live.filter_map(|lot| lot.place_id.as_deref())
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+struct Lot {
+    place_id: Option<String>,
+    state: String,
+}
+
+#[derive(Debug, Deserialize)]
 struct Unit {
     id: String,
     exclusive_area_m2: Option<f64>,
-    building_name: Option<String>,
     floor_label: Option<String>,
     dong_name: Option<String>,
     ho_name: Option<String>,
 }
 
-#[derive(Deserialize)]
-struct TradesDocument {
-    real_transaction: Option<Trades>,
-}
-
-#[derive(Deserialize)]
-struct Trades {
-    #[serde(default)]
-    transactions: Vec<Deal>,
-}
-
-#[derive(Deserialize)]
-struct Deal {
-    #[serde(rename = "deal_date")]
-    date: Option<String>,
-    #[serde(default)]
-    cancelled: Option<bool>,
-    place_identity_grade: Option<String>,
-    place_tier: Option<String>,
-}
-
-/// What one parcel's documents say.
+/// What is said of one parcel.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Parcel {
     land_category_code: Option<String>,
     area_m2: Option<f64>,
     zone_codes: Vec<String>,
-    /// The name of its main one.
-    zone_name: Option<String>,
     price_per_m2: Option<f64>,
     last_trade_month: Option<i32>,
-    has_building: bool,
+    /// None while the register is not read.
+    has_building: Option<bool>,
     /// The floor area of all that stands on it.
     site_floor_area_m2: Option<f64>,
     /// What is told of each building by its register number, and of each unit by its id; read of a listing that names one.
@@ -276,36 +282,103 @@ struct Values {
 /// A listing's land.
 #[derive(Debug, Default)]
 struct Land {
-    /// The numbers its places have today, which the documents are opened by.
-    pnus: BTreeSet<String>,
-    /// Whether these are all of it: no parcel it may have is missing.
-    whole: bool,
-    /// Whether the registry has land standing today for every place the listing names.
+    /// The parcels of it that stand, by their ids.
+    parcels: BTreeMap<String, Answer>,
+    /// Whether a parcel it may have is missing, but for those of a site in `wide`.
+    missing: bool,
+    /// The sites of it with more lots than an answer names.
+    wide: Vec<Site>,
+    /// The parcels under its buildings that its lister leaves out, by their ids.
+    left_out: BTreeMap<String, Option<Answer>>,
+    /// Whether every parcel the listing names stands.
     stands: bool,
     /// Of each parcel the listing names, the place on its spot now; none of one that has no place yet.
     now_at: Vec<Option<String>>,
-    /// The first parcel, while it stands.
-    first: Option<Place>,
+    /// The id of the first parcel, while it stands.
+    first: Option<String>,
     /// While it does not, the number of the one on its spot now.
     number_there: Option<String>,
 }
 
-/// The address of the parcel `pnu` of the legal dong named `dong`: its lot number as its register writes it, a parcel of
-/// the forest register's (임야대장, an 11th digit of 2) after a 산.
-fn address(dong: &str, pnu: &str) -> Option<String> {
-    let number = |at: std::ops::Range<usize>| pnu.get(at)?.parse::<u16>().ok();
-    let (main, sub) = (number(11..15)?, number(15..19)?);
-    let mountain = if pnu.as_bytes().get(10) == Some(&b'2') {
-        "산 "
-    } else {
-        ""
-    };
-    let sub = if sub == 0 {
-        String::new()
-    } else {
-        format!("-{sub}")
-    };
-    Some(format!("{dong} {mountain}{main}{sub}"))
+/// What a listing says of its first parcel; nothing while that one does not stand.
+#[derive(Debug, Default)]
+struct First {
+    pnu: Option<String>,
+    point: Option<(f64, f64)>,
+    address: Option<String>,
+    complex: Option<Complex>,
+    zone_name: Option<String>,
+}
+
+impl Answer {
+    /// The sites it is a lot of.
+    fn sites(&self) -> &[Site] {
+        match &self.sections.building_sites {
+            Said::Given(sites) => sites,
+            Said::None | Said::Untold => &[],
+        }
+    }
+
+    fn area_m2(&self) -> Option<f64> {
+        match &self.sections.land_register {
+            Said::Given(register) => register.area_m2(),
+            Said::None | Said::Untold => None,
+        }
+    }
+}
+
+impl Land {
+    /// Whether its parcels are all of it.
+    const fn whole(&self) -> bool {
+        !self.missing && self.wide.is_empty()
+    }
+
+    /// The area of all of it when a site of it has more lots than an answer names: the site's own, with the parcels beside
+    /// it and without those left out. None when it has two such sites of other lots: what both have is not told.
+    fn wide_area_m2(&self) -> Option<f64> {
+        let site = self.wide.first().filter(|_| !self.missing)?;
+        let of_the_same = |other: &Site| {
+            (&other.lots, other.lot_total, other.land_area_m2)
+                == (&site.lots, site.lot_total, site.land_area_m2)
+        };
+        if !self.wide.iter().all(of_the_same) {
+            return None;
+        }
+        // Every lot of a site tells of it, those its answer does not name too.
+        let on_it = |answer: &Answer| {
+            let sites = answer.sites();
+            sites.iter().any(|one| one.register_pk == site.register_pk)
+        };
+        let beside = self.parcels.values().filter(|answer| !on_it(answer));
+        let left_out = self.left_out.iter().filter_map(|(id, answer)| {
+            let answer = answer.as_ref()?;
+            let taken = !self.parcels.contains_key(id) && answer.stands() && on_it(answer);
+            taken.then_some(answer)
+        });
+        let beside: f64 = beside.map(Answer::area_m2).sum::<Option<f64>>()?;
+        let left_out: f64 = left_out.map(Answer::area_m2).sum::<Option<f64>>()?;
+        Some(site.land_area_m2? + beside - left_out).filter(|area| *area > 0.0)
+    }
+
+    /// Takes what the listing says of its first parcel.
+    fn first(&mut self) -> First {
+        let first = self.first.as_ref().and_then(|id| self.parcels.get_mut(id));
+        let Some(first) = first else {
+            return First::default();
+        };
+        let zone_name = match &mut first.sections.land_use_plan {
+            Said::Given(plan) => plan.main_zone.take().and_then(|zone| zone.zone_name),
+            Said::None | Said::Untold => None,
+        };
+        let region = first.address.region.as_deref();
+        First {
+            pnu: Some(first.pnu.clone()),
+            point: first.lon.zip(first.lat),
+            address: region.map(|region| format!("{region} {}", first.address.lot)),
+            complex: first.complex.take(),
+            zone_name,
+        }
+    }
 }
 
 /// What a listing that says `fields` offers, as told of its `parcels`.
@@ -339,7 +412,7 @@ fn offered<'a>(fields: &Fields, parcels: &'a [Parcel]) -> Vec<Offered<'a>> {
 fn whole_site(offered: &[Offered<'_>], parcels: &[Parcel]) -> Option<f64> {
     let built: Vec<&Parcel> = parcels
         .iter()
-        .filter(|parcel| parcel.has_building)
+        .filter(|parcel| parcel.has_building == Some(true))
         .collect();
     let [only] = built[..] else {
         return None;
@@ -412,15 +485,7 @@ fn last_trade_month(deals: &[Deal]) -> Option<i32> {
     deals
         .iter()
         .filter(|deal| deal.cancelled != Some(true))
-        .filter(|deal| {
-            deal.place_identity_grade
-                .as_deref()
-                .is_some_and(|grade| !grade.starts_with(INFERRED))
-                || deal
-                    .place_tier
-                    .as_deref()
-                    .is_some_and(|tier| ONE_PARCEL.contains(&tier))
-        })
+        .filter(|deal| ONE_PARCEL.contains(&deal.placed.as_str()))
         .filter_map(|deal| {
             deal.date
                 .as_deref()?
@@ -460,8 +525,16 @@ fn together(parcels: &[Parcel], whole: bool, land_offered: bool) -> Values {
             .iter()
             .filter_map(|parcel| parcel.last_trade_month)
             .max(),
-        has_building: (!parcels.is_empty())
-            .then(|| parcels.iter().any(|parcel| parcel.has_building)),
+        // One is enough; that there is none is said once every parcel says so.
+        has_building: if parcels
+            .iter()
+            .any(|parcel| parcel.has_building == Some(true))
+        {
+            Some(true)
+        } else {
+            (!parcels.is_empty() && parcels.iter().all(|parcel| parcel.has_building.is_some()))
+                .then_some(false)
+        },
     }
 }
 
@@ -493,7 +566,7 @@ pub async fn left_out(places: Option<&Places>, fields: &Fields) -> Vec<LeftOut> 
     let told = |place_id: String| async move {
         let asked = async {
             match places {
-                Some(places) => places.numbered(&place_id, edition).await,
+                Some(places) => places.parcel(&place_id, edition).await,
                 None => Ok(None),
             }
         };
@@ -508,7 +581,11 @@ pub async fn left_out(places: Option<&Places>, fields: &Fields) -> Vec<LeftOut> 
             }
             Err(_) => None,
         };
-        let (pnu, area_m2) = found.map_or((None, None), |(pnu, area)| (Some(pnu), area));
+        let found = found.filter(Answer::stands);
+        let (pnu, area_m2) = found.map_or((None, None), |answer| {
+            let register = answer.sections.land_register.given();
+            (Some(answer.pnu), register.and_then(|said| said.area_m2()))
+        });
         LeftOut {
             place_id,
             pnu,
@@ -522,228 +599,161 @@ pub async fn left_out(places: Option<&Places>, fields: &Fields) -> Vec<LeftOut> 
         .await
 }
 
-impl Places {
-    /// The number the parcel at `place_id` has today, with its area; none when no parcel stands there.
-    async fn numbered(
-        &self,
-        place_id: &str,
-        edition: &Edition,
-    ) -> anyhow::Result<Option<(String, Option<f64>)>> {
-        let place = self.today(place_id, edition).await?;
-        let Some(pnu) = place.as_ref().and_then(Place::number) else {
-            return Ok(None);
+/// What `answer` says of its parcel, with the `units` on it.
+fn said(answer: Answer, units: Vec<Unit>) -> Parcel {
+    let known = |area: Option<f64>| area.filter(|area| *area > 0.0);
+    let text = |text: Option<String>| text.filter(|text| !text.trim().is_empty());
+    let says = answer.sections;
+    let has_building = match &says.buildings {
+        Said::Given(register) => Some(!register.buildings.is_empty()),
+        Said::None => Some(false),
+        Said::Untold => None,
+    };
+    let (site, buildings) = says
+        .buildings
+        .given()
+        .map_or((None, Vec::new()), |said| (said.site, said.buildings));
+    let buildings = buildings.into_iter().map(|building| {
+        let of = Told {
+            area_m2: known(building.floor_area_m2),
+            built_year: building.built_year,
+            is_annex: Some(building.is_annex),
+            ..Told::default()
         };
-        let url = format!("{}{pnu}", self.parcels);
-        let document = self.read::<ParcelDocument>(&url, edition).await?;
-        Ok(Some((
-            pnu,
-            document.and_then(|document| document.area_m2()),
-        )))
+        (building.register_pk, of)
+    });
+    let units = units.into_iter().map(|unit| {
+        let dong = text(unit.dong_name);
+        let of = Told {
+            area_m2: known(unit.exclusive_area_m2),
+            unit_name: text(unit.ho_name).map(|ho| {
+                dong.as_ref()
+                    .map_or_else(|| ho.clone(), |dong| format!("{dong} {ho}"))
+            }),
+            building_name: dong,
+            floor_label: text(unit.floor_label),
+            ..Told::default()
+        };
+        (unit.id, of)
+    });
+    let told = buildings.chain(units).collect();
+    let register = says.land_register.given();
+    let zones = says.land_use_plan.given().map(|plan| plan.zones);
+    let zones: BTreeSet<String> = zones
+        .into_iter()
+        .flatten()
+        .filter(|zone| zone.inclusion == "포함")
+        .map(|zone| zone.zone_code)
+        .collect();
+    Parcel {
+        land_category_code: register
+            .as_ref()
+            .and_then(|said| CATEGORY.get(said.land_category.as_deref()?.trim()).cloned()),
+        area_m2: register.and_then(|said| said.area_m2()),
+        zone_codes: zones.into_iter().collect(),
+        price_per_m2: says.official_price.given().map(|said| said.price_per_m2),
+        last_trade_month: says
+            .deals
+            .given()
+            .and_then(|deals| last_trade_month(&deals.records)),
+        has_building,
+        site_floor_area_m2: site.and_then(|site| site.floor_area_m2),
+        told,
     }
+}
 
+impl Places {
     /// The land of a listing that says `fields`.
     async fn land(&self, fields: &Fields, edition: &Edition) -> anyhow::Result<Land> {
         let mut land = Land {
-            whole: true,
             stands: true,
             ..Land::default()
         };
-        let text =
-            |line: &Fields, name: &str| line.get(name).and_then(Value::as_str).map(str::to_owned);
         let builds = lines(fields, "spaces").next().is_some();
-        let mut left_out = BTreeSet::new();
         for id in excluded(fields).filter(|_| builds) {
-            let place = self.today(id, edition).await?;
-            left_out.insert(place.map_or_else(|| id.to_owned(), |place| place.id));
+            let answer = self.parcel(id, edition).await?;
+            let id = answer.as_ref().map_or(id, Answer::of).to_owned();
+            land.left_out.insert(id, answer);
         }
+        let mut lots = BTreeSet::new();
         for (at, parcel) in lines(fields, "parcels").enumerate() {
-            let Some(place_id) = text(parcel, "place_id") else {
-                land.whole = false;
+            let Some(place_id) = parcel.get("place_id").and_then(Value::as_str) else {
+                land.missing = true;
                 land.now_at.push(None);
                 continue;
             };
-            let place = self.today(&place_id, edition).await?;
-            let place_id = place.as_ref().map_or(place_id, |place| place.id.clone());
-            let there = place.as_ref().and_then(|place| place.now_at.clone());
-            land.now_at
-                .push(Some(there.clone().unwrap_or_else(|| place_id.clone())));
-            let Some(pnu) = place.as_ref().and_then(Place::number) else {
-                land.whole = false;
-                land.stands = false;
-                if let Some(there) = there.filter(|_| at == 0) {
-                    let there = self.today(&there, edition).await?;
-                    land.number_there = there.and_then(|place| place.number());
+            let answer = self.parcel(place_id, edition).await?;
+            let now_at = answer
+                .as_ref()
+                .map_or(place_id, |answer| answer.place_id.as_str());
+            land.now_at.push(Some(now_at.to_owned()));
+            match answer {
+                Some(answer) if answer.stands() => {
+                    if at == 0 {
+                        land.first = Some(answer.place_id.clone());
+                    }
+                    if builds {
+                        land.missing |= matches!(answer.sections.building_sites, Said::Untold);
+                        for site in answer.sites() {
+                            land.missing |= !site.shows_all() && !site.is_wide();
+                            lots.extend(site.standing().map(str::to_owned));
+                        }
+                        land.wide
+                            .extend(answer.sites().iter().filter(|site| site.is_wide()).cloned());
+                    }
+                    land.parcels.insert(answer.place_id.clone(), answer);
                 }
-                continue;
-            };
-            land.pnus.insert(pnu);
-            if at == 0 {
-                land.first = place;
-            }
-            if !builds {
-                continue;
-            }
-            let url = format!("{}/v1/places/{place_id}/building-sites", self.data_api);
-            let Some(sites) = self.read::<BuildingSites>(&url, edition).await? else {
-                land.whole = false;
-                continue;
-            };
-            for site in sites.sites {
-                // One without an area is told by its own document; the other reasons hide a parcel.
-                land.whole &= site
-                    .land_area_unknown_reason
-                    .is_none_or(|reason| reason == "lot_without_area");
-                for lot in site.lots {
-                    let stays_out = lot
-                        .place_id
-                        .as_deref()
-                        .is_some_and(|place| left_out.contains(place));
-                    if lot.state == "live" && !stays_out {
-                        land.pnus.insert(lot.pnu);
+                ended => {
+                    land.missing = true;
+                    land.stands = false;
+                    if at == 0 {
+                        let there = ended.filter(|there| there.instead_of.is_some());
+                        land.number_there = there.map(|there| there.pnu);
                     }
                 }
+            }
+        }
+        let others = lots
+            .into_iter()
+            .filter(|lot| !land.left_out.contains_key(lot) && !land.parcels.contains_key(lot))
+            .collect::<Vec<_>>();
+        let others: Vec<Option<Answer>> = stream::iter(others)
+            .map(|lot| async move { self.parcel(&lot, edition).await })
+            .buffer_unordered(AT_ONCE)
+            .try_collect()
+            .await?;
+        for answer in others {
+            match answer.filter(Answer::stands) {
+                Some(answer) => {
+                    land.parcels.insert(answer.place_id.clone(), answer);
+                }
+                None => land.missing = true,
             }
         }
         Ok(land)
     }
 
-    /// What the register names at the parcel `pnu`: its buildings by their numbers, and their units by their ids.
+    /// The units of the buildings on the parcel `asked` names, a number or an id.
+    async fn units(&self, asked: &str, edition: &Edition) -> anyhow::Result<Vec<Unit>> {
+        let path = format!("/v1/parcels/{asked}/units");
+        let units = self.read::<Said<Vec<Unit>>>(&path, edition).await?;
+        Ok(units.and_then(Said::given).unwrap_or_default())
+    }
+
+    /// The ids of the units the register names at the parcel `pnu`.
     ///
     /// # Errors
-    /// The parcel's building document did not answer, or was published between two of its pages.
-    pub async fn named(&self, pnu: &str) -> anyhow::Result<BTreeSet<String>> {
-        let (url, edition) = (format!("{}{pnu}", self.buildings), Edition::new());
-        let Some(first) = self.read::<BuildingDocument>(&url, &edition).await? else {
-            return Ok(BTreeSet::new());
-        };
-        Ok(self
-            .told(&url, first, &edition)
-            .await?
-            .into_keys()
-            .collect())
-    }
-
-    /// What `first`, the building document at `url`, tells of each building and unit with its other pages.
-    async fn told(
-        &self,
-        url: &str,
-        first: BuildingDocument,
-        edition: &Edition,
-    ) -> anyhow::Result<BTreeMap<String, Told>> {
-        fn add(page: BuildingDocument, told: &mut BTreeMap<String, Told>) {
-            let known = |area: Option<f64>| area.filter(|area| *area > 0.0);
-            let said = |text: Option<String>| text.filter(|text| !text.trim().is_empty());
-            let mut units = page.unlinked_units;
-            for building in page.buildings {
-                units.extend(building.units);
-                let of = Told {
-                    area_m2: known(building.floor_area_m2),
-                    built_year: building.built_year,
-                    is_annex: Some(building.is_annex),
-                    ..Told::default()
-                };
-                told.insert(building.register_pk, of);
-            }
-            told.extend(units.into_iter().map(|unit| {
-                let dong = said(unit.dong_name);
-                let of = Told {
-                    area_m2: known(unit.exclusive_area_m2),
-                    building_name: said(unit.building_name),
-                    floor_label: said(unit.floor_label),
-                    unit_name: said(unit.ho_name)
-                        .map(|ho| dong.map_or_else(|| ho.clone(), |dong| format!("{dong} {ho}"))),
-                    ..Told::default()
-                };
-                (unit.id, of)
-            }));
-        }
-        let mut told = BTreeMap::new();
-        let source = first.source.clone();
-        let pages = first.page.as_ref().map_or(1, |page| page.count);
-        add(first, &mut told);
-        for at in 2..=pages {
-            let page = self
-                .read::<BuildingDocument>(&format!("{url}/{at}"), edition)
-                .await?;
-            let page = page
-                .filter(|page| page.source == source)
-                .context("a building document was published between two of its pages")?;
-            add(page, &mut told);
-        }
-        Ok(told)
-    }
-
-    /// The address of the parcel `pnu`, its legal dong named by the data API as the place is: a parcel's document is of the
-    /// numbers it was baked by, and there is none yet under a number that changed since.
-    async fn address(&self, pnu: &str, edition: &Edition) -> anyhow::Result<Option<String>> {
-        let Some(dong) = pnu.get(..10) else {
-            return Ok(None);
-        };
-        let url = format!("{}/v1/regions:lookup?codes={dong}", self.data_api);
-        let named = self.read::<Regions>(&url, edition).await?;
-        Ok(named
-            .and_then(|named| named.found.into_iter().next()?.region)
-            .and_then(|region| address(&region.full_name, pnu)))
-    }
-
-    /// What the documents of the parcel `pnu` say, and what of its buildings and units when the listing `builds`.
-    async fn parcel(&self, pnu: &str, builds: bool, edition: &Edition) -> anyhow::Result<Parcel> {
-        let trades = self
-            .parcels
-            .replace("/by-pnu/", "/real-transaction/by-pnu/");
-        let [document, buildings, trades] =
-            [&self.parcels, &self.buildings, &trades].map(|under| format!("{under}{pnu}"));
-        let (document, building, trades) = tokio::try_join!(
-            self.read::<ParcelDocument>(&document, edition),
-            self.read::<BuildingDocument>(&buildings, edition),
-            self.read::<TradesDocument>(&trades, edition),
-        )?;
-        let has_building = building
-            .as_ref()
-            .is_some_and(|document| !document.buildings.is_empty() || document.withheld.is_some());
-        let site_floor_area_m2 = building
-            .as_ref()
-            .and_then(|document| document.site.as_ref()?.floor_area_m2);
-        let told = match building {
-            Some(first) if builds => self.told(&buildings, first, edition).await?,
-            _ => BTreeMap::new(),
-        };
-        let document = document.unwrap_or_default();
-        let area_m2 = document.area_m2();
-        let zones: BTreeMap<String, Option<String>> = document
-            .zonings
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|zoning| zoning.inclusion_code.as_deref() == Some("1"))
-            .filter_map(|zoning| Some((zoning.zone_code?, zoning.zone_name)))
-            .collect();
-        Ok(Parcel {
-            land_category_code: document
-                .characteristics
-                .as_ref()
-                .and_then(|land| CATEGORY.get(land.land_category.as_deref()?.trim()).cloned()),
-            area_m2,
-            // 일반공업지역 before the 도시지역 it is a part of: a code that ends in 001 is a whole one.
-            zone_name: zones
-                .iter()
-                .min_by_key(|(code, _)| code.ends_with("001"))
-                .and_then(|(_, name)| name.clone()),
-            zone_codes: zones.into_keys().collect(),
-            price_per_m2: document.price.and_then(|price| price.price_per_m2),
-            last_trade_month: trades
-                .and_then(|trades| trades.real_transaction)
-                .and_then(|trades| last_trade_month(&trades.transactions)),
-            has_building,
-            site_floor_area_m2,
-            told,
-        })
+    /// The data API did not answer.
+    pub async fn unit_ids(&self, pnu: &str) -> anyhow::Result<BTreeSet<String>> {
+        let units = self.units(pnu, &Edition::new()).await?;
+        Ok(units.into_iter().map(|unit| unit.id).collect())
     }
 }
 
 /// Reads the values of the listing `listing_id` and writes them on its row, unless it changed meanwhile or is over.
 ///
 /// # Errors
-/// The data API or a document did not answer, or not all of one edition, or the store refuses the read or the write.
+/// The data API did not answer, or not all of one edition, or the store refuses the read or the write.
 pub async fn read(places: &Places, pool: &PgPool, listing_id: Uuid) -> anyhow::Result<()> {
     let row: Option<(i32, sqlx::types::Json<Fields>)> = sqlx::query_as(&format!(
         "SELECT version, body FROM listing.listing WHERE listing_id = $1 AND {NOT_OVER}"
@@ -755,34 +765,37 @@ pub async fn read(places: &Places, pool: &PgPool, listing_id: Uuid) -> anyhow::R
         return Ok(());
     };
     let edition = &Edition::new();
-    let land = places.land(&fields, edition).await?;
-    let builds = lines(&fields, "spaces").next().is_some();
-    let mut read: BTreeMap<String, Parcel> = stream::iter(land.pnus)
-        .map(|pnu| async move {
-            let parcel = places.parcel(&pnu, builds, edition).await?;
-            anyhow::Ok((pnu, parcel))
+    let mut land = places.land(&fields, edition).await?;
+    let first = land.first();
+    let (all_named, wide_area_m2) = (land.whole(), land.wide_area_m2());
+    let (complex_id, complex_name) = first
+        .complex
+        .map(|complex| (complex.complex_id, complex.name))
+        .unzip();
+    let offers_a_unit = lines(&fields, "spaces").any(|space| space.contains_key("unit_id"));
+    let parcels: Vec<Parcel> = stream::iter(land.parcels)
+        .map(|(id, answer)| async move {
+            let units = if offers_a_unit {
+                places.units(&id, edition).await?
+            } else {
+                Vec::new()
+            };
+            anyhow::Ok(said(answer, units))
         })
-        .buffer_unordered(AT_ONCE)
+        .buffered(AT_ONCE)
         .try_collect()
         .await?;
-    let first = land.first.as_ref();
-    let pnu = first.and_then(Place::number);
-    let (address, zone_name) = match &pnu {
-        Some(pnu) => (
-            places.address(pnu, edition).await?,
-            read.get_mut(pnu).and_then(|parcel| parcel.zone_name.take()),
-        ),
-        None => (None, None),
-    };
-    let parcels: Vec<Parcel> = read.into_values().collect();
     let offered = offered(&fields, &parcels);
     // No parcel of it is missing, nor left out by its lister.
-    let whole = land.whole && !fields.contains_key("excluded_place_ids");
+    let whole = all_named && !fields.contains_key("excluded_place_ids");
     let site = whole_site(&offered, &parcels).filter(|_| whole);
     let offer = offer(&offered, site);
     // One that never said is read as offering its land.
     let land_offered = fields.get("scope").is_none_or(|scope| scope == "all");
-    let values = together(&parcels, land.whole, land_offered);
+    let mut values = together(&parcels, all_named, land_offered);
+    values.area_m2 = values
+        .area_m2
+        .or_else(|| wide_area_m2.filter(|_| land_offered));
     // Of land that does not stand, what was known stays.
     let columns: String = [
         ("land_category_codes", 6),
@@ -807,24 +820,25 @@ pub async fn read(places: &Places, pool: &PgPool, listing_id: Uuid) -> anyhow::R
              point = coalesce(public.ST_SetSRID(public.ST_MakePoint($4, $5), 4326), point), \
              address = coalesce($12, address), \
              enclosing_complex_id = CASE WHEN $3 IS NULL THEN enclosing_complex_id ELSE $14 END, \
+             enclosing_complex_name = CASE WHEN $3 IS NULL THEN enclosing_complex_name ELSE $25 END, \
              place_reading = $19, place_edition = $23, place_read_at = now(), place_taken_at = NULL \
          WHERE listing_id = $1 AND version = $2"
     ))
     .bind(listing_id)
     .bind(version)
-    .bind(pnu)
-    .bind(first.and_then(|place| place.lon))
-    .bind(first.and_then(|place| place.lat))
+    .bind(first.pnu)
+    .bind(first.point.map(|(lon, _)| lon))
+    .bind(first.point.map(|(_, lat)| lat))
     .bind(values.land_category_codes)
     .bind(values.area_m2)
     .bind(values.zone_codes)
     .bind(values.price_per_m2)
     .bind(values.last_trade_month)
     .bind(values.has_building)
-    .bind(address)
+    .bind(first.address)
     .bind(offer.floor_area_m2)
-    .bind(first.and_then(|place| place.enclosing_complex_id.as_deref()))
-    .bind(zone_name)
+    .bind(complex_id)
+    .bind(first.zone_name)
     .bind(offer.built_year)
     .bind(offer.building_name)
     .bind(offer.floor_label)
@@ -834,6 +848,7 @@ pub async fn read(places: &Places, pool: &PgPool, listing_id: Uuid) -> anyhow::R
     .bind(&land.number_there)
     .bind(edition.get())
     .bind(offer.unit_name)
+    .bind(complex_name)
     .execute(pool)
     .await?;
     Ok(())
@@ -881,7 +896,7 @@ async fn take(
     Ok(taken.rows_affected() == 1)
 }
 
-/// [`read`]s the listings `which` names and, when the doors answer from an `edition`, the published ones read in another:
+/// [`read`]s the listings `which` names and, when the data API answers from an `edition`, the published ones read in another:
 /// the published first, and the longest unread first of them. Each is read by one of the servers that do this at once.
 async fn round(
     places: &Places,
@@ -938,7 +953,7 @@ pub(crate) async fn first_round(places: &Places, pool: &PgPool, within: Duration
 /// [`read`]s the listings whose land is due.
 ///
 /// They are those never read, or not by this [`READING`], and the published ones read in another edition of the parcels
-/// than the doors answer from now, or a day ago; one whose place has no point yet, an hour ago.
+/// than the data API answers from now, or a day ago; one whose place has no point yet, an hour ago.
 pub async fn read_again(places: &Places, pool: &PgPool) {
     // Once a day too: trades, prices, buildings and complexes change within an edition.
     let which = format!(
@@ -965,8 +980,8 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        address, last_trade_month, offer, offered, together, whole_site, Deal, Fields, Offer,
-        Parcel, Told, Values, CATEGORY,
+        last_trade_month, offer, offered, said, together, whole_site, Answer, Deal, Fields, Land,
+        Offer, Parcel, Said, Told, Unit, Values, CATEGORY,
     };
 
     fn parcel(area_m2: Option<f64>, price_per_m2: Option<f64>) -> Parcel {
@@ -976,21 +991,89 @@ mod tests {
             zone_codes: vec!["UQA430".to_owned()],
             price_per_m2,
             last_trade_month: Some(202_601),
-            has_building: false,
+            has_building: Some(false),
             ..Parcel::default()
         }
     }
 
+    /// The data API's answer of a parcel whose sections are `sections`.
+    fn answer(sections: &serde_json::Value) -> serde_json::Result<Answer> {
+        serde_json::from_value(json!({
+            "place_id": "p", "status": "standing", "pnu": "9999910100100010000",
+            "address": { "region": "가동", "lot": "1" }, "lon": null, "lat": null, "complex": null,
+            "sections": sections }))
+    }
+
     #[test]
-    fn an_address_is_the_dong_and_the_lot_as_its_register_writes_it() {
-        for (pnu, said) in [
-            ("9999910100100010000", "가동 1"),
-            ("9999910100101230045", "가동 123-45"),
-            ("9999910100200010002", "가동 산 1-2"),
+    fn a_parcel_is_what_its_sections_say_and_no_more() -> serde_json::Result<()> {
+        let told = said(
+            answer(&json!({
+                "land_register": { "state": "given", "source": "토지특성",
+                    "value": { "land_category": "전", "area_m2": 300.0 } },
+                "land_use_plan": { "state": "given", "value": { "main_zone": null, "zones": [
+                    { "zone_code": "UQA430", "inclusion": "포함" },
+                    { "zone_code": "UQA001", "inclusion": "포함" },
+                    { "zone_code": "UQA100", "inclusion": "저촉" }] } },
+                "official_price": { "state": "given", "value": { "price_per_m2": 1000 } },
+                "buildings": { "state": "given", "value": { "site": null, "buildings": [
+                    { "register_pk": "9", "is_annex": false, "floor_area_m2": 0.0, "built_year": 2001 }] } },
+                "deals": { "state": "withheld" } }))?,
+            vec![Unit {
+                id: "u".to_owned(),
+                exclusive_area_m2: Some(84.5),
+                floor_label: Some("7층".to_owned()),
+                dong_name: Some("가동".to_owned()),
+                ho_name: Some("701".to_owned()),
+            }],
+        );
+        let building = Told {
+            built_year: Some(2001),
+            is_annex: Some(false),
+            ..Told::default()
+        };
+        let unit = Told {
+            area_m2: Some(84.5),
+            building_name: Some("가동".to_owned()),
+            floor_label: Some("7층".to_owned()),
+            unit_name: Some("가동 701".to_owned()),
+            ..Told::default()
+        };
+        assert_eq!(
+            told,
+            Parcel {
+                land_category_code: Some("01".to_owned()),
+                area_m2: Some(300.0),
+                zone_codes: vec!["UQA001".to_owned(), "UQA430".to_owned()],
+                price_per_m2: Some(1000.0),
+                last_trade_month: None,
+                has_building: Some(true),
+                site_floor_area_m2: None,
+                told: BTreeMap::from([("9".to_owned(), building), ("u".to_owned(), unit)]),
+            }
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_source_that_says_nothing_is_told_from_one_not_read() -> serde_json::Result<()> {
+        for (state, has_building) in [
+            ("none", Some(false)),
+            ("not_yet", None),
+            ("withheld", None),
+            ("a later word", None),
         ] {
-            assert_eq!(address("가동", pnu).as_deref(), Some(said));
+            let told = said(
+                answer(&json!({ "buildings": { "state": state } }))?,
+                Vec::new(),
+            );
+            assert_eq!(told.has_building, has_building, "{state}");
+            let plain = parcel(None, None);
+            let both = together(&[plain, told], true, true);
+            assert_eq!(both.has_building, has_building, "{state}");
         }
-        assert_eq!(address("가동", "99999"), None);
+        let units: Said<Vec<Unit>> = serde_json::from_value(json!({ "state": "not_yet" }))?;
+        assert!(units.given().is_none());
+        Ok(())
     }
 
     #[test]
@@ -1036,7 +1119,7 @@ mod tests {
     #[test]
     fn an_annex_is_counted_once_and_a_sites_total_is_of_all_that_stands_there_alone() {
         let built = |site, buildings: &[(&str, bool, Option<f64>)]| Parcel {
-            has_building: true,
+            has_building: Some(true),
             site_floor_area_m2: Some(site),
             told: buildings
                 .iter()
@@ -1150,7 +1233,7 @@ mod tests {
         let built = Parcel {
             land_category_code: Some("09".to_owned()),
             last_trade_month: Some(202_605),
-            has_building: true,
+            has_building: Some(true),
             ..parcel(Some(300.0), Some(200.0))
         };
         let plain = parcel(Some(100.0), Some(1000.0));
@@ -1174,24 +1257,75 @@ mod tests {
         assert_eq!(together(&[], false, true), Values::default());
     }
 
+    /// A site of 130 lots, of which an answer names one.
+    #[test]
+    fn a_site_of_more_lots_than_are_named_has_the_area_it_tells() -> serde_json::Result<()> {
+        let site = |register_pk: &str, lot: &str, area_m2: Option<f64>| {
+            json!({ "register_pk": register_pk, "lots": [{ "place_id": lot, "state": "live" }],
+                "lot_total": 130, "land_area_m2": area_m2, "land_area_unknown_reason": null })
+        };
+        let lot = |area_m2: Option<f64>, sites: &serde_json::Value| {
+            answer(&json!({
+                "land_register": { "state": "given", "value": { "land_category": "대", "area_m2": area_m2 } },
+                "building_sites": { "state": "given", "value": sites } }))
+        };
+        let wide = site("1", "a", Some(9000.0));
+        let same = json!([wide, site("2", "a", Some(9000.0))]);
+        let other = json!([wide, site("2", "b", Some(9000.0))]);
+        let on_it = || lot(Some(100.0), &json!([wide]));
+        for (listed, beside, left_out, area) in [
+            (on_it()?, None, None, Some(9000.0)),
+            (lot(None, &same)?, None, None, Some(9000.0)),
+            (lot(Some(100.0), &other)?, None, None, None),
+            (
+                on_it()?,
+                Some(lot(Some(50.0), &json!([]))?),
+                None,
+                Some(9050.0),
+            ),
+            (on_it()?, Some(lot(None, &json!([]))?), None, None),
+            (on_it()?, None, Some(on_it()?), Some(8900.0)),
+            (
+                on_it()?,
+                None,
+                Some(lot(Some(50.0), &json!([]))?),
+                Some(9000.0),
+            ),
+            (on_it()?, None, Some(lot(None, &json!([wide]))?), None),
+        ] {
+            let said = format!("{beside:?} {left_out:?}");
+            let mut land = Land {
+                wide: listed.sites().to_vec(),
+                ..Land::default()
+            };
+            land.parcels.insert("listed".to_owned(), listed);
+            let beside = beside.map(|answer| ("beside".to_owned(), answer));
+            land.parcels.extend(beside);
+            land.left_out.insert("out".to_owned(), left_out);
+            assert!(!land.whole());
+            assert_eq!(land.wide_area_m2(), area, "{said}");
+            land.missing = true;
+            assert_eq!(land.wide_area_m2(), None, "{said}");
+        }
+        Ok(())
+    }
+
     #[test]
     fn a_trade_counts_when_it_stands_and_is_known_to_be_the_parcels() {
-        let deal = |date: &str, cancelled, grade: &str, tier: Option<&str>| Deal {
+        let deal = |date: &str, cancelled, placed: &str| Deal {
             date: Some(date.to_owned()),
             cancelled: Some(cancelled),
-            place_identity_grade: Some(grade.to_owned()),
-            place_tier: tier.map(str::to_owned),
+            placed: placed.to_owned(),
         };
         let deals = [
-            deal("2026-09-01", true, "exact", None),
-            deal("2026-08-01", false, "inferred_score", Some("candidate")),
-            deal("2026-08-01", false, "inferred_same_main_lot_group", None),
-            deal("2026-07-01", false, "inferred_score", Some("sole")),
-            deal("2026-06-01", false, "inferred_score", Some("linked")),
-            deal("2025-01-01", false, "exact", None),
+            deal("2026-09-01", true, "exact"),
+            deal("2026-08-01", false, "candidate"),
+            deal("2026-07-01", false, "sole"),
+            deal("2026-06-01", false, "linked"),
+            deal("2025-01-01", false, "exact"),
         ];
         assert_eq!(last_trade_month(&deals), Some(202_607));
-        assert_eq!(last_trade_month(&deals[4..]), Some(202_606));
+        assert_eq!(last_trade_month(&deals[3..]), Some(202_606));
         assert_eq!(last_trade_month(&[]), None);
     }
 

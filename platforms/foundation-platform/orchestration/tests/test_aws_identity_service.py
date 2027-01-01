@@ -322,7 +322,7 @@ class IdentityOnAws(unittest.TestCase):
             return {host for path in (root / services / service / "src").rglob("*.rs")
                     for host in re.findall(r'(?:_URL: &str = |endpoint: format!\()"https://([a-z0-9.-]+)', path.read_text(encoding="utf-8"))}
         for path, hosts in ((f"{services}/foundation-member-api", {login} | named("foundation-member-api")),
-                            (f"{services}/foundation-listing-api", {login, edge} | named("foundation-listing-api")),
+                            (f"{services}/foundation-listing-api", {login} | named("foundation-listing-api")),
                             ("products/gongzzang/apps/web", {login, edge})):
             outside = [called for called in json.loads(read(f"{path}/service.json"))["calls"] if "." in called]
             self.assertEqual(sorted(outside), sorted(hosts), path)

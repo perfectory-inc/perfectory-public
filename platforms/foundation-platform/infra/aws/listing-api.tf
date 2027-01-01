@@ -1,7 +1,7 @@
 # The domain-2 listing API (contract listing_api): one always-on task of two containers, after
 # the data API's shape (data-api.tf):
 #   api          foundation-listing-api on api_port, from its own image (service-images.tf). Listings it reads from the
-#                store as its own database role; the places they stand on from the data API and the served documents.
+#                store as its own database role; the land they stand on from the data API.
 #   cloudflared  the tunnel infra/identity-edge makes, healthy only while connected.
 # The tunnel is the public's one way in; the services that call it reach the port (internal-apis.tf).
 

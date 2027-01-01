@@ -11,7 +11,7 @@ use foundation_listing_api::{
 use serde_json::{json, Value};
 use uuid::Uuid;
 use wiremock::{
-    matchers::{method, path, query_param},
+    matchers::{method, path},
     Mock, ResponseTemplate,
 };
 
@@ -179,8 +179,7 @@ async fn an_edit_gets_in_while_another_asks_where_its_new_land_is() -> TestResul
         let stage = Stage::new(admin).await?;
         stage.placed(PNU, "p1").await;
         Mock::given(method("GET"))
-            .and(path("/v1/places:lookup"))
-            .and(query_param("pnu", OTHER_PNU))
+            .and(path(format!("/v1/parcels/{OTHER_PNU}")))
             .respond_with(ResponseTemplate::new(503).set_delay(Duration::from_secs(5)))
             .mount(&stage.others)
             .await;
@@ -191,11 +190,7 @@ async fn an_edit_gets_in_while_another_asks_where_its_new_land_is() -> TestResul
         let _others = stage.all_but_one().await?;
         let asked = || async {
             let asked = stage.others.received_requests().await.unwrap_or_default();
-            asked.iter().any(|one| {
-                one.url
-                    .query()
-                    .is_some_and(|query| query.contains(OTHER_PNU))
-            })
+            asked.iter().any(|one| one.url.path().contains(OTHER_PNU))
         };
         let moved = land_but(&json!({ "parcels": [{ "pnu": OTHER_PNU }] }));
         let cheaper = land_but(&json!({ "sale_price_krw": 900 }));
@@ -579,8 +574,7 @@ async fn a_parcel_not_placed_in_time_is_asked_for_again() -> TestResult {
         let broker = stage.member().await?;
         let office = stage.office(&[(broker, "broker")]).await?;
         Mock::given(method("GET"))
-            .and(path("/v1/places:lookup"))
-            .and(query_param("pnu", PNU))
+            .and(path(format!("/v1/parcels/{PNU}")))
             .respond_with(ResponseTemplate::new(503))
             .up_to_n_times(1)
             .with_priority(1)
@@ -595,7 +589,7 @@ async fn a_parcel_not_placed_in_time_is_asked_for_again() -> TestResult {
             json!([{ "pnu": PNU, "place_unresolved_reason": "pending" }])
         );
 
-        let (contract, places) = (Contract::load()?, Places::new(&stage.others.uri(), None)?);
+        let (contract, places) = (Contract::load()?, Places::new(&stage.others.uri())?);
         let mut asked = BTreeMap::new();
         assert_eq!(
             ask_again(&stage.pool, &contract, &places, &mut asked).await?,

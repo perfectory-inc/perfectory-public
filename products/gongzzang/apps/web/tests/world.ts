@@ -108,6 +108,7 @@ const listing = (
   area: { land_m2: 330.5, floor_m2: 100, main: "land" },
   building: { built_year: 2001, floor: null, name: null },
   enclosing_complex_id: COMPLEX,
+  enclosing_complex_name: "가상산업단지",
   industries: [],
   organization_id: null,
   photos: { items: [], expires_at: LATER },

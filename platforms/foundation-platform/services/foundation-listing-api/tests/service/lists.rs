@@ -11,11 +11,11 @@ use foundation_listing_api::{
 use serde_json::{json, Value};
 use uuid::Uuid;
 use wiremock::{
-    matchers::{method, path, query_param},
+    matchers::{method, path},
     Mock, MockServer, ResponseTemplate,
 };
 
-use crate::stage::{land, land_but, As, Stage, ERASER, OTHER_PNU, PNU};
+use crate::stage::{ended, land, land_but, land_says, stands, As, Stage, ERASER, OTHER_PNU, PNU};
 
 /// A listing and its photo are out while its office or business is open and someone acts for it, from the next read on
 /// and with nothing written.
@@ -382,7 +382,7 @@ async fn a_member_lists_what_they_answer_for_and_what_their_organizations_have()
     .await
 }
 
-/// The land's own values and point are read from the public documents, and the list and the map find a listing by them.
+/// The land's own values and point are read from the data API, and the list and the map find a listing by them.
 // One story: the same two listings are found by every way there is.
 #[allow(clippy::too_many_lines)]
 #[tokio::test]
@@ -398,38 +398,30 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
             (in_complex, "p3", 127.1231, Some("99999-1")),
         ] {
             stage.placed(pnu, place).await;
-            Mock::given(method("GET"))
-                .and(path(format!("/v1/places/{place}")))
-                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                    "place_id": place, "status": "current", "current_code": pnu,
-                    "lon": lon, "lat": 36.123, "enclosing_complex_id": complex })))
-                .mount(&stage.others)
-                .await;
+            // The second's land alone has an area.
+            let says = if pnu == OTHER_PNU {
+                json!({
+                    "land_register": { "land_category": "대", "area_m2": 500.0 },
+                    "land_use_plan": {
+                        "main_zone": { "zone_code": "UQA320", "zone_name": "일반공업지역" },
+                        "regulations": [],
+                        "zones": [
+                            { "zone_code": "UQA001", "zone_name": "도시지역", "inclusion": "포함" },
+                            { "zone_code": "UQA320", "zone_name": "일반공업지역", "inclusion": "포함" },
+                            { "zone_code": "UQA100", "zone_name": "저촉된 곳", "inclusion": "저촉" }] } })
+            } else {
+                json!({})
+            };
+            let mut answer = stands(pnu, place, &says);
+            answer["lon"] = json!(lon);
+            answer["complex"] = complex.map_or(Value::Null, |id| json!({ "complex_id": id, "name": "가상산업단지" }));
+            stage.told(place, &answer).await;
         }
-        let dong = json!({ "found": [{ "asked": &PNU[..10], "region": { "name": "가동", "full_name": "가상시 가동" } }] });
-        Mock::given(method("GET"))
-            .and(path("/v1/regions:lookup"))
-            .and(query_param("codes", &PNU[..10]))
-            .respond_with(ResponseTemplate::new(200).set_body_json(dong))
-            .mount(&stage.others)
-            .await;
-        // The second's land alone has an area.
-        Mock::given(method("GET"))
-            .and(path(format!("/v1/parcels/by-pnu/{OTHER_PNU}")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "characteristics": { "land_category": "대", "area_m2": 500.0 },
-                "zonings": [
-                    { "zone_code": "UQA001", "zone_name": "도시지역", "inclusion_code": "1" },
-                    { "zone_code": "UQA330", "zone_name": "준공업지역", "inclusion_code": "1" },
-                    { "zone_code": "UQA320", "zone_name": "일반공업지역", "inclusion_code": "1" },
-                    { "zone_code": "UQA100", "zone_name": "닿기만 한 곳", "inclusion_code": "2" }] })))
-            .mount(&stage.others)
-            .await;
         let broker = stage.member().await?;
         let office = stage.office(&[(broker, "broker")]).await?;
         let cheap = stage.shown(broker, office, &land_but(&json!({ "sale_price_krw": 100 }))).await?;
         let dear = stage.shown(broker, office, &land_but(&json!({ "parcels": [{ "pnu": OTHER_PNU }] }))).await?;
-        let places = Places::new(&stage.others.uri(), Some(&stage.others.uri()))?;
+        let places = Places::new(&stage.others.uri())?;
         for listing in [cheap, dear] {
             values::read(&places, &stage.pool, listing).await?;
         }
@@ -459,7 +451,7 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
         let said = &at.body["items"][0];
         assert_eq!((at.listed(), &said["point"]), (vec![cheap], &json!([127.1231, 36.123])));
         assert_eq!(at.body["count"], Value::Null, "that there is a locked one at a parcel is told to no one");
-        assert_eq!(said["address"], json!("가상시 가동 1"), "a parcel with no document has its address");
+        assert_eq!(said["address"], json!("가상시 가동 1"), "a parcel no source says a thing of has its address");
 
         // In every order; one that does not say what it goes by is last, and a page goes on where the one before ended.
         for (sort, order) in [
@@ -494,9 +486,10 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
             )
         );
         assert_eq!(
-            (&said["enclosing_complex_id"], &said["zone_name"], &said["building"]),
+            (&said["enclosing_complex_id"], &said["enclosing_complex_name"], &said["zone_name"], &said["building"]),
             (
                 &json!("99999-1"),
+                &json!("가상산업단지"),
                 &json!("일반공업지역"),
                 &json!({ "built_year": null, "name": null, "floor": null }),
             )
@@ -678,37 +671,35 @@ pub fn in_a_query(filter: &Value) -> String {
 async fn what_was_known_of_the_land_stays_when_the_registry_tells_none() -> TestResult {
     run_in_production_database("listing_land_untold", |admin| async move {
         let stage = Stage::new(admin).await?;
-        let others = &stage.others;
-        stage.placed(PNU, "p1").await;
-        Mock::given(method("GET"))
-            .and(path(format!("/v1/parcels/by-pnu/{PNU}")))
-            .respond_with(
-                ResponseTemplate::new(200).set_body_json(json!({
-                    "characteristics": { "area_m2": 500.0 },
-                    "zonings": [{ "zone_code": "UQA320", "zone_name": "일반공업지역", "inclusion_code": "1" }] })),
-            )
-            .mount(others)
-            .await;
-        let places = Places::new(&others.uri(), Some(&others.uri()))?;
+        let places = Places::new(&stage.others.uri())?;
+        let answers = |body: &Value| ResponseTemplate::new(200).set_body_json(body);
+        let land_there = stands(PNU, "p1", &land_says(500.0, "UQA320", "일반공업지역"));
         let broker = stage.member().await?;
         let office = stage.office(&[(broker, "broker")]).await?;
+        let told = says(&stage, PNU, answers(&land_there)).await;
         let shown = stage.shown(broker, office, &land()).await?;
+        drop(told);
         // By an area and a region.
         let known = in_a_query(&json!({ "op": "and", "args": [
             { "op": ">=", "args": [{ "property": "area_m2" }, 100] },
             { "op": "like", "args": [{ "property": "admin_code" }, "99999%"] }] }));
-        let stands = json!({ "status": "current", "current_code": PNU, "now_at": "p1",
-            "lon": 127.1231, "lat": 36.123 });
-        for (answer, read) in [
-            (ResponseTemplate::new(200).set_body_json(stands), true),
-            (ResponseTemplate::new(503), false),
+        // What is answered to who asks by the id, and by the number.
+        for (by_id, by_number, read) in [
+            (answers(&land_there), answers(&land_there), true),
             (
-                ResponseTemplate::new(200).set_body_json(json!({ "status": "historic" })),
+                ResponseTemplate::new(503),
+                ResponseTemplate::new(503),
+                false,
+            ),
+            (
+                answers(&ended("p1", None)),
+                answers(&ended("p1", None)),
                 true,
             ),
-            (ResponseTemplate::new(404), true),
+            (ResponseTemplate::new(404), answers(&land_there), true),
         ] {
-            let _said = says(&stage, "p1", answer).await;
+            let _by_id = says(&stage, "p1", by_id).await;
+            let _by_number = says(&stage, PNU, by_number).await;
             let done = values::read(&places, &stage.pool, shown).await;
             assert_eq!(done.is_ok(), read);
             let found = stage
@@ -759,12 +750,13 @@ async fn a_listing_is_found_by_every_number_of_its_land_and_where_that_is_now() 
         for at in 1..=8 {
             stage.placed(&number(at), &place(at)).await;
         }
-        let stands = |at: u32| {
-            json!({ "status": "current", "current_code": number(at), "now_at": place(at),
-                "lon": 127.123 + f64::from(at) / 10_000.0, "lat": 36.123 })
+        let here = |at: u32| {
+            let mut answer = stands(&number(at), &place(at), &json!({}));
+            answer["lon"] = json!(127.123 + f64::from(at) / 10_000.0);
+            (at, answer)
         };
-        let ended = |there: u32| json!({ "status": "historic", "now_at": place(there) });
-        let places = Places::new(&stage.others.uri(), Some(&stage.others.uri()))?;
+        let gone = |at: u32, there: u32| (at, ended(&place(at), Some(here(there).1)));
+        let places = Places::new(&stage.others.uri())?;
         let broker = stage.member().await?;
         let office = stage.office(&[(broker, "broker")]).await?;
         let mut listed = Vec::new();
@@ -772,37 +764,36 @@ async fn a_listing_is_found_by_every_number_of_its_land_and_where_that_is_now() 
         for (priority, registry, offered) in [
             (
                 2,
-                Vec::from([1, 2, 4, 8].map(|at| (at, stands(at)))),
+                Vec::from([1, 2, 4, 8].map(here)),
                 vec![vec![1], vec![2], vec![4], vec![7, 2]],
             ),
             (
                 1,
                 vec![
-                    (1, ended(3)),
-                    (2, ended(3)),
-                    (3, stands(3)),
-                    (4, ended(5)),
-                    (5, stands(5)),
-                    (6, stands(6)),
-                    (8, stands(8)),
+                    gone(1, 3),
+                    gone(2, 3),
+                    here(3),
+                    gone(4, 5),
+                    here(5),
+                    here(6),
+                    here(8),
                 ],
                 vec![vec![3]],
             ),
         ] {
             for (at, answer) in registry {
-                Mock::given(method("GET"))
-                    .and(path(format!("/v1/places/{}", place(at))))
-                    .respond_with(ResponseTemplate::new(200).set_body_json(answer))
-                    .with_priority(priority)
-                    .mount(&stage.others)
-                    .await;
+                for asked in [number(at), place(at)] {
+                    Mock::given(method("GET"))
+                        .and(path(format!("/v1/parcels/{asked}")))
+                        .respond_with(ResponseTemplate::new(200).set_body_json(&answer))
+                        .with_priority(priority)
+                        .mount(&stage.others)
+                        .await;
+                }
             }
             for parcels in offered {
-                let parcels: Value = parcels
-                    .into_iter()
-                    .map(|at| json!({ "pnu": number(at) }))
-                    .collect();
-                let fields = land_but(&json!({ "parcels": parcels }));
+                let parcels = parcels.into_iter().map(|at| json!({ "pnu": number(at) }));
+                let fields = land_but(&json!({ "parcels": parcels.collect::<Value>() }));
                 listed.push(stage.shown(broker, office, &fields).await?);
             }
             // Before its land is read again too, by the number it was written with.
@@ -846,17 +837,15 @@ async fn a_listing_is_found_by_every_number_of_its_land_and_where_that_is_now() 
             .collect();
         assert_eq!(alone, [false, false, true, true, false]);
         let opened = stage.get(As::Guest, &format!("/v1/listings/{one}")).await?;
-        assert_eq!(
-            opened.body["listing"]["parcels"][0]["pnu"],
-            json!(number(1))
-        );
+        let written = &opened.body["listing"]["parcels"][0]["pnu"];
+        assert_eq!(written, &json!(number(1)));
         Ok(())
     })
     .await
 }
 
-/// Once every door answers from another edition of the parcels a listing is read in it, and while one still answers from
-/// the edition before, nothing is written.
+/// Once the data API answers from another edition of the parcels a listing is read in it, and while one of its servers
+/// still answers from the edition before, nothing is written.
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_listing_is_read_again_in_the_edition_that_came_out_and_in_one_alone() -> TestResult {
@@ -866,29 +855,26 @@ async fn a_listing_is_read_again_in_the_edition_that_came_out_and_in_one_alone()
         for (pnu, place) in [(PNU, "p1"), (OTHER_PNU, "p2"), (merged, "p3")] {
             stage.placed(pnu, place).await;
         }
-        let places = Places::new(&stage.others.uri(), Some(&stage.others.uri()))?;
+        let places = Places::new(&stage.others.uri())?;
         let broker = stage.member().await?;
         let office = stage.office(&[(broker, "broker")]).await?;
         let both = json!({ "parcels": [{ "pnu": PNU }, { "pnu": OTHER_PNU }] });
         let shown = stage.shown(broker, office, &land_but(&both)).await?;
-        let stands = |pnu: &str, place: &str| {
-            json!({ "status": "current", "current_code": pnu, "now_at": place })
-        };
-        // In the second edition the first parcel is merged into another; the documents come to it last.
-        for (priority, edition, documents, read_in) in
+        // In the second edition the first parcel is merged into another; the server that answers of the second comes to it
+        // last.
+        for (priority, edition, behind, read_in) in
             [(3, "1", "1", "1"), (2, "2", "1", "1"), (1, "2", "2", "2")]
         {
             let first = if edition == "1" {
-                stands(PNU, "p1")
+                stands(PNU, "p1", &json!({}))
             } else {
-                json!({ "status": "historic", "now_at": "p3" })
+                ended("p1", Some(stands(merged, "p3", &json!({}))))
             };
+            let second = stands(OTHER_PNU, "p2", &json!({}));
             for (at, named, body) in [
-                ("/v1/parcels/edition", edition, json!({ "edition": edition })),
-                ("/v1/places/p1", edition, first),
-                ("/v1/places/p2", edition, stands(OTHER_PNU, "p2")),
-                ("/v1/places/p3", edition, stands(merged, "p3")),
-                (&format!("/v1/parcels/by-pnu/{OTHER_PNU}"), documents, json!({})),
+                ("/v1/edition", edition, json!({ "edition": edition })),
+                ("/v1/parcels/p1", edition, first),
+                ("/v1/parcels/p2", behind, second),
             ] {
                 let answer = ResponseTemplate::new(200)
                     .insert_header("Foundation-Parcel-Edition", named)
@@ -930,18 +916,13 @@ async fn of_two_servers_one_reads_a_listings_land() -> TestResult {
         let stage = Stage::new(admin).await?;
         let doors = MockServer::start().await;
         let edition = json!({ "edition": "2" });
-        let mut answers = vec![("/v1/parcels/edition".to_owned(), edition)];
+        let mut answers = vec![("/v1/edition".to_owned(), edition)];
         for (pnu, place) in [(PNU, "p1"), (OTHER_PNU, "p2")] {
             stage.placed(pnu, place).await;
-            let stands = json!({ "status": "current", "current_code": pnu });
             // Read as they are written too, and these tell that apart from what is asked below.
-            Mock::given(method("GET"))
-                .and(path(format!("/v1/places/{place}")))
-                .respond_with(ResponseTemplate::new(200).set_body_json(&stands))
-                .mount(&stage.others)
-                .await;
-            answers.push((format!("/v1/places/{place}"), stands));
-            answers.push((format!("/v1/parcels/by-pnu/{pnu}"), json!({})));
+            let answer = stands(pnu, place, &json!({}));
+            stage.told(place, &answer).await;
+            answers.push((format!("/v1/parcels/{place}"), answer));
         }
         for (at, body) in answers {
             let answer = ResponseTemplate::new(200)
@@ -976,7 +957,7 @@ async fn of_two_servers_one_reads_a_listings_land() -> TestResult {
         };
         tokio::time::timeout(Duration::from_secs(10), written).await??;
 
-        let servers = [(); 2].map(|()| Places::new(&doors.uri(), Some(&doors.uri())));
+        let servers = [(); 2].map(|()| Places::new(&doors.uri()));
         let [one, other] = servers;
         let (one, other) = (one?, other?);
         tokio::join!(
@@ -985,8 +966,8 @@ async fn of_two_servers_one_reads_a_listings_land() -> TestResult {
         );
         assert_eq!(read_in(Some("2")).await?, 2);
         let asked = doors.received_requests().await.ok_or("no requests kept")?;
-        for pnu in [PNU, OTHER_PNU] {
-            let at = format!("/v1/parcels/by-pnu/{pnu}");
+        for place in ["p1", "p2"] {
+            let at = format!("/v1/parcels/{place}");
             let times = asked.iter().filter(|asked| asked.url.path() == at).count();
             assert_eq!(times, 1, "{at}");
         }
@@ -1006,10 +987,11 @@ async fn of_two_servers_one_reads_a_listings_land() -> TestResult {
     .await
 }
 
-/// What the registry says of the place `place`, while the guard is held.
-async fn says(stage: &Stage, place: &str, answer: ResponseTemplate) -> wiremock::MockGuard {
+/// What the data API says to who asks for the parcel `asked` while the guard is held, and nothing else says it: among
+/// answers of more than one priority wiremock ends another than the guard's.
+async fn says(stage: &Stage, asked: &str, answer: ResponseTemplate) -> wiremock::MockGuard {
     Mock::given(method("GET"))
-        .and(path(format!("/v1/places/{place}")))
+        .and(path(format!("/v1/parcels/{asked}")))
         .respond_with(answer)
         .mount_as_scoped(&stage.others)
         .await
@@ -1022,34 +1004,11 @@ async fn says(stage: &Stage, place: &str, answer: ResponseTemplate) -> wiremock:
 async fn an_edit_keeps_what_was_known_of_the_same_parcels_alone() -> TestResult {
     run_in_production_database("listing_land_edited", |admin| async move {
         let stage = Stage::new(admin).await?;
-        for (pnu, place, area, zone) in [
-            (PNU, "p1", 500.0, "UQA110"),
-            (OTHER_PNU, "p2", 300.0, "UQA220"),
-        ] {
+        for (pnu, place) in [(PNU, "p1"), (OTHER_PNU, "p2")] {
             stage.placed(pnu, place).await;
-            for (at, document) in [
-                (
-                    format!("/v1/parcels/by-pnu/{pnu}"),
-                    json!({ "characteristics": { "area_m2": area },
-                        "zonings": [{ "zone_code": zone, "inclusion_code": "1" }] }),
-                ),
-                (
-                    format!("/v1/places/{place}/building-sites"),
-                    json!({ "sites": [] }),
-                ),
-            ] {
-                Mock::given(method("GET"))
-                    .and(path(at))
-                    .respond_with(ResponseTemplate::new(200).set_body_json(document))
-                    .mount(&stage.others)
-                    .await;
-            }
         }
-        let places = Places::new(&stage.others.uri(), Some(&stage.others.uri()))?;
-        let stands = |pnu: &str| {
-            ResponseTemplate::new(200)
-                .set_body_json(json!({ "status": "current", "current_code": pnu }))
-        };
+        let places = Places::new(&stage.others.uri())?;
+        let answers = |body: &Value| ResponseTemplate::new(200).set_body_json(body);
         let factory = |pnu: &str, scope: &str, space: Value| {
             let mut space = space;
             space["pnu"] = json!(pnu);
@@ -1065,7 +1024,12 @@ async fn an_edit_keeps_what_was_known_of_the_same_parcels_alone() -> TestResult 
         };
         let of = |area: Option<f64>, zone: &str| (area, Some(vec![zone.to_owned()]));
 
-        let here = says(&stage, "p1", stands(PNU)).await;
+        let here = says(
+            &stage,
+            "p1",
+            answers(&stands(PNU, "p1", &land_says(500.0, "UQA110", "가"))),
+        )
+        .await;
         let broker = stage.member().await?;
         let office = stage.office(&[(broker, "broker")]).await?;
         let whole = factory(PNU, "all", json!({ "building_register_key": "9" }));
@@ -1074,8 +1038,7 @@ async fn an_edit_keeps_what_was_known_of_the_same_parcels_alone() -> TestResult 
         assert_eq!(known(listing).await?, of(Some(500.0), "UQA110"));
 
         drop(here);
-        let ended = ResponseTemplate::new(200).set_body_json(json!({ "status": "historic" }));
-        let _ended = says(&stage, "p1", ended).await;
+        let _ended = says(&stage, "p1", answers(&ended("p1", None))).await;
         let renumbered = "9999910100100030000";
         stage.placed(renumbered, "p1").await;
         let floor = json!({ "building_register_key": "8",
@@ -1103,7 +1066,12 @@ async fn an_edit_keeps_what_was_known_of_the_same_parcels_alone() -> TestResult 
         assert!(values::read(&places, &stage.pool, listing).await.is_err());
         assert_eq!(known(listing).await?, (None, None));
         drop(silent);
-        let _there = says(&stage, "p2", stands(OTHER_PNU)).await;
+        let _there = says(
+            &stage,
+            "p2",
+            answers(&stands(OTHER_PNU, "p2", &land_says(300.0, "UQA220", "나"))),
+        )
+        .await;
         values::read(&places, &stage.pool, listing).await?;
         assert_eq!(known(listing).await?, of(Some(300.0), "UQA220"));
         Ok(())
@@ -1112,7 +1080,7 @@ async fn an_edit_keeps_what_was_known_of_the_same_parcels_alone() -> TestResult 
 }
 
 /// A listing's floor is what the register says of the buildings it offers: an annex is in its main building's, and the
-/// whole site's total is of a listing that offers all of it, with no lot left out.
+/// whole site's total is of a listing that offers all of it, with no lot left out. A unit's is its own.
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_listings_floor_counts_an_annex_once_and_is_the_sites_when_it_offers_it_all() -> TestResult
@@ -1120,32 +1088,21 @@ async fn a_listings_floor_counts_an_annex_once_and_is_the_sites_when_it_offers_i
     run_in_production_database("listing_floor", |admin| async move {
         let stage = Stage::new(admin).await?;
         stage.placed(PNU, "p1").await;
-        for (at, document) in [
-            (
-                "/v1/places/p1".to_owned(),
-                json!({ "status": "current", "current_code": PNU }),
-            ),
-            (
-                "/v1/places/p1/building-sites".to_owned(),
-                json!({ "sites": [{ "lots": [
-                    { "pnu": PNU, "place_id": "p1", "state": "live" },
-                    { "pnu": OTHER_PNU, "place_id": "p2", "state": "live" }] }] }),
-            ),
-            (
-                format!("/v1/buildings/by-pnu/{PNU}"),
-                json!({ "site": { "floor_area_m2": 1250.0 }, "buildings": [
-                    { "register_pk": "9", "floor_area_m2": 1000.0 },
-                    { "register_pk": "8", "floor_area_m2": 200.0 },
-                    { "register_pk": "7", "floor_area_m2": 150.0, "is_annex": true }] }),
-            ),
-        ] {
-            Mock::given(method("GET"))
-                .and(path(at))
-                .respond_with(ResponseTemplate::new(200).set_body_json(document))
-                .mount(&stage.others)
-                .await;
-        }
-        let places = Places::new(&stage.others.uri(), Some(&stage.others.uri()))?;
+        let unit = "00000000-0000-8000-8000-000000000001";
+        let building = |key: &str, floor_area_m2: f64, is_annex: bool| {
+            json!({ "register_pk": key, "floor_area_m2": floor_area_m2, "is_annex": is_annex, "built_year": null })
+        };
+        let lot = |place: &str| json!({ "place_id": place, "state": "live" });
+        let says = json!({
+            "buildings": { "site": { "floor_area_m2": 1250.0 }, "buildings": [
+                building("9", 1000.0, false), building("8", 200.0, false), building("7", 150.0, true)] },
+            "building_sites": [{ "register_pk": "9", "lots": [lot("p1"), lot("p2")], "lot_total": 2, "land_area_unknown_reason": null }] });
+        stage.told("p1", &stands(PNU, "p1", &says)).await;
+        stage.told("p2", &stands(OTHER_PNU, "p2", &json!({}))).await;
+        let units = json!({ "state": "given", "value": [{ "id": unit, "exclusive_area_m2": 84.5,
+            "floor_label": "7층", "dong_name": "가동", "ho_name": "701" }] });
+        stage.told("p1/units", &units).await;
+        let places = Places::new(&stage.others.uri())?;
         let broker = stage.member().await?;
         let office = stage.office(&[(broker, "broker")]).await?;
         for (keys, left_out, floor) in [
@@ -1153,13 +1110,20 @@ async fn a_listings_floor_counts_an_annex_once_and_is_the_sites_when_it_offers_i
             (vec!["9", "8", "7"], Some("p2"), 1200.0),
             (vec!["9", "7"], None, 1000.0),
             (vec!["7"], None, 150.0),
+            (vec![unit], None, 84.5),
         ] {
+            let named = if keys == [unit] {
+                "unit_id"
+            } else {
+                "building_register_key"
+            };
             let spaces: Vec<Value> = keys
                 .iter()
-                .map(|key| json!({ "pnu": PNU, "building_register_key": key }))
+                .map(|key| json!({ "pnu": PNU, named: key }))
                 .collect();
+            let scope = if named == "unit_id" { "part" } else { "all" };
             let mut fields =
-                land_but(&json!({ "category": "factory", "scope": "all", "spaces": spaces }));
+                land_but(&json!({ "category": "factory", "scope": scope, "spaces": spaces }));
             if let Some(place) = left_out {
                 fields["excluded_place_ids"] = json!([place]);
             }
@@ -1178,7 +1142,45 @@ async fn a_listings_floor_counts_an_annex_once_and_is_the_sites_when_it_offers_i
     .await
 }
 
-/// Land the registry keeps under another place now is read as that one: its values go on, and a lot left out stays out.
+/// A site of more lots than an answer names is as large as the register's lots together, those left out taken off.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_listing_of_more_lots_than_are_named_has_the_area_of_them_all() -> TestResult {
+    run_in_production_database("listing_wide_site", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        stage.placed(PNU, "p1").await;
+        let left_out = "00000000-0000-5000-8000-000000000002";
+        let lots = ["p1", left_out].map(|place| json!({ "place_id": place, "state": "live" }));
+        let sites = json!([{ "register_pk": "9", "lots": lots, "lot_total": 130,
+            "land_area_m2": 9000.0, "land_area_unknown_reason": null }]);
+        for (pnu, place, area_m2) in [(PNU, "p1", 500.0), (OTHER_PNU, left_out, 300.0)] {
+            let mut says = land_says(area_m2, "UQA110", "가");
+            says["building_sites"] = sites.clone();
+            stage.told(place, &stands(pnu, place, &says)).await;
+        }
+        let places = Places::new(&stage.others.uri())?;
+        let broker = stage.member().await?;
+        let office = stage.office(&[(broker, "broker")]).await?;
+        let all = land_but(&json!({ "category": "factory", "scope": "all",
+            "spaces": [{ "pnu": PNU, "building_register_key": "9" }] }));
+        let mut without = all.clone();
+        without["excluded_place_ids"] = json!([left_out]);
+        for (fields, area) in [(all, 9000.0), (without, 8700.0)] {
+            let listing = stage.draft(broker, office, &fields).await?;
+            values::read(&places, &stage.pool, listing).await?;
+            let read: Option<f64> =
+                sqlx::query_scalar("SELECT area_m2 FROM listing.listing WHERE listing_id = $1")
+                    .bind(listing)
+                    .fetch_one(&stage.admin)
+                    .await?;
+            assert_eq!(read, Some(area));
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// Land the data API answers of under another id now is read as that one: its values go on, and a lot left out stays out.
 /// A text among those left out that is no place's id is asked of nobody.
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
@@ -1187,41 +1189,25 @@ async fn a_listing_follows_its_land_to_the_place_it_became() -> TestResult {
         let stage = Stage::new(admin).await?;
         stage.placed(PNU, "p1").await;
         let left_out = "00000000-0000-5000-8000-000000000002";
-        let became = |place: &str| {
-            json!({ "status": "redirected", "redirect_to": place, "now_at": place })
-        };
-        let stands = |pnu: &str, place: &str| {
-            json!({ "status": "current", "current_code": pnu, "now_at": place,
-                "lon": 127.1231, "lat": 36.123 })
-        };
-        let of = |area: f64| json!({ "characteristics": { "area_m2": area } });
-        for (at, document) in [
-            ("/v1/places/p1", became("p3")),
-            (&format!("/v1/places/{left_out}"), became("p4")),
-            ("/v1/places/p3", stands(PNU, "p3")),
-            ("/v1/places/p4", stands(OTHER_PNU, "p4")),
-            (
-                "/v1/places/p3/building-sites",
-                json!({ "sites": [{ "lots": [
-                    { "pnu": PNU, "place_id": "p3", "state": "live" },
-                    { "pnu": OTHER_PNU, "place_id": "p4", "state": "live" }] }] }),
-            ),
-            (&format!("/v1/parcels/by-pnu/{PNU}"), of(500.0)),
-            (&format!("/v1/parcels/by-pnu/{OTHER_PNU}"), of(300.0)),
+        let lot = |place: &str| json!({ "place_id": place, "state": "live" });
+        let mut whole = land_says(500.0, "UQA110", "가");
+        whole["building_sites"] =
+            json!([{ "register_pk": "9", "lots": [lot("p3"), lot("p4")], "lot_total": 2, "land_area_unknown_reason": null }]);
+        let other = stands(OTHER_PNU, "p4", &land_says(300.0, "UQA110", "가"));
+        for (asked, answer) in [
+            ("p1", &stands(PNU, "p3", &whole)),
+            (left_out, &other),
+            ("p4", &other),
         ] {
-            Mock::given(method("GET"))
-                .and(path(at))
-                .respond_with(ResponseTemplate::new(200).set_body_json(document))
-                .mount(&stage.others)
-                .await;
+            stage.told(asked, answer).await;
         }
-        let places = Places::new(&stage.others.uri(), Some(&stage.others.uri()))?;
+        let places = Places::new(&stage.others.uri())?;
         let broker = stage.member().await?;
         let office = stage.office(&[(broker, "broker")]).await?;
         let whole = land_but(&json!({ "category": "factory", "scope": "all",
             "spaces": [{ "pnu": PNU, "building_register_key": "9" }] }));
         let mut without = whole.clone();
-        without["excluded_place_ids"] = json!([left_out, "p3/building-sites"]);
+        without["excluded_place_ids"] = json!([left_out, "p1/units"]);
         for (fields, area) in [(whole, 800.0), (without, 500.0)] {
             let listing = stage.draft(broker, office, &fields).await?;
             values::read(&places, &stage.pool, listing).await?;

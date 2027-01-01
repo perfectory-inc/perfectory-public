@@ -64,20 +64,12 @@ https://{$API_HOST} {
 	handle @listing {
 		import copies listing-api 8080
 	}
-	# The data API's one lookup a listing asks: every parcel is one place.
-	handle /v1/places:lookup {
-		header Location /v1/places/e2e-place
-		respond 303
-	}
-	# Its number today and its point, by which a listing is on the map; the documents of its land are not there (404).
-	handle /v1/places/e2e-place {
+	# The data API's answer of a parcel, which a listing is placed by: every one asked for is this one, and no source says
+	# more of it than its number, its point and its address.
+	@parcel path_regexp ^/v1/parcels/[^/]+$
+	handle @parcel {
 		header Content-Type application/json
-		respond `{"status":"current","now_at":"e2e-place","current_code":"9999900101100010000","lat":35.5,"lon":125.5}`
-	}
-	# The name of its legal dong, of which a listing's address is written.
-	handle /v1/regions:lookup {
-		header Content-Type application/json
-		respond `{"found":[{"asked":"9999900101","region":{"full_name":"가상도 가상시 가상동"}}]}`
+		respond `{"place_id":"00000000-0000-5000-8000-101100010000","status":"standing","pnu":"9999900101100010000","legal_dong_code":"9999900101","address":{"region":"가상도 가상시 가상동","lot":"1"},"numbers":[{"pnu":"9999900101100010000","from":null,"until":null}],"lon":125.5,"lat":35.5,"complex":null,"as_of_region":"99","sections":{}}`
 	}
 	@member path /v1/me /v1/me/* /v1/members* /v1/organizations* /v1/invites* /v1/terms* /v1/sign-in* /v1/staff* /v1/stream
 	handle @member {
