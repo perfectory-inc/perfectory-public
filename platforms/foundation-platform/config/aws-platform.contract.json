@@ -2425,20 +2425,6 @@
           "bronze/source=datagokr__onbid_real_estate_item_detail/"
         ]
       },
-      "legal_dong_code_snapshot_silver": {
-        "role": "silver-legal-dong-snapshot",
-        "command": "run-legal-dong-code-snapshot-silver",
-        "size": "small",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {},
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": [
-          "bronze/source=codegokr__legal_dong_code/"
-        ]
-      },
       "parcel_number_change_history_silver": {
         "$comment": "The official PNU change record's Silver load: the contract files' one Silver part loads the files whose own_job is JOB, here vworld-parcel-number-change-history.contract.json's silver_files entry.",
         "role": "silver-parcel-number-change",

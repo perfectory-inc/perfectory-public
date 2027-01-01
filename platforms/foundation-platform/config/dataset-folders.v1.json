@@ -9395,6 +9395,122 @@
       },
       "table": "silver.land_characteristic"
     },
+    "silver/legal_dong_code": {
+      "definition": {
+        "absent": [
+          {
+            "table": "silver.legal_dong_code_change",
+            "what": "없어진 코드가 어느 코드로 이어지는지"
+          },
+          {
+            "table": "silver.legal_dong_code_current",
+            "what": "옛 코드마다의 지금 코드"
+          },
+          {
+            "what": "행정동. 법정동만 있다"
+          }
+        ],
+        "columns": {
+          "abolished_date": {
+            "meaning": "폐지일(YYYYMMDD). 원천이 비우면 빔"
+          },
+          "created_date": {
+            "meaning": "생성일(YYYYMMDD). 원천이 비우면 빔"
+          },
+          "full_name": {
+            "meaning": "시도부터 적은 법정동명",
+            "required": true
+          },
+          "ingested_at_utc": {
+            "required": true,
+            "type": "timestamp"
+          },
+          "jijuk_cd": {
+            "meaning": "지적 쪽의 법정동코드"
+          },
+          "jumin_cd": {
+            "meaning": "주민등록 쪽의 법정동코드"
+          },
+          "lowest_name": {
+            "meaning": "최하지역명. 이름의 마지막 마디"
+          },
+          "parent_cd": {
+            "meaning": "상위지역코드"
+          },
+          "region_cd": {
+            "meaning": "법정동코드. 시도·시군구·읍면동·리를 잇는 열 자리",
+            "required": true
+          },
+          "snapshot_date": {
+            "meaning": "그 표를 받은 날",
+            "required": true,
+            "type": "date"
+          },
+          "source_record_id": {
+            "required": true
+          },
+          "status": {
+            "codes": {
+              "존재": "지금 있음",
+              "폐지": "없어짐"
+            },
+            "meaning": "지금 있는 코드인지",
+            "required": true
+          }
+        },
+        "command": "run-legal-dong-code-snapshot-silver",
+        "covers": {
+          "every": "정한 날 없이 바뀔 때",
+          "file": "whole",
+          "since": "처음 만든 코드부터. 만든 날과 없앤 날이 줄에 있다"
+        },
+        "key": [
+          "snapshot_date",
+          "region_cd"
+        ],
+        "loads": {
+          "object": "source_record_id"
+        },
+        "reads": {
+          "codes": {
+            "bronze": "codegokr__legal_dong_code"
+          }
+        },
+        "row": "어느 날 받은 전체 표의 법정동 하나. 지금 있는 것과 없어진 것이 모두 있다",
+        "rules": [
+          "append_only",
+          "(snapshot_date, region_cd) unique",
+          "region_cd is 10 digits",
+          "status is 존재 or 폐지"
+        ],
+        "run": {
+          "called": "legal_dong_snapshot",
+          "job": "legal_dong_code_snapshot_silver",
+          "size": "small"
+        },
+        "title": "법정동코드 스냅숏",
+        "versions": {
+          "edition": {
+            "column": "snapshot_date",
+            "newest_first": [
+              "snapshot_date"
+            ],
+            "read": "newest"
+          }
+        }
+      },
+      "files": [],
+      "lane": {
+        "command": "run-legal-dong-code-snapshot-silver",
+        "handoff": null,
+        "job": "legal_dong_code_snapshot_silver",
+        "refreshes": false,
+        "sources": [
+          "codegokr__legal_dong_code"
+        ]
+      },
+      "table": "silver.legal_dong_code"
+    },
     "silver/onbid-announcement": {
       "definition": {
         "contracts": {
@@ -10418,6 +10534,20 @@
       "role": "gold-search-name-versions",
       "secrets": [],
       "size": "medium",
+      "state": "table",
+      "work_dirs": [],
+      "write_prefixes": []
+    },
+    "legal_dong_code_snapshot_silver": {
+      "command": "run-legal-dong-code-snapshot-silver",
+      "environment": {},
+      "handover": "none",
+      "read_prefixes": [
+        "bronze/source=codegokr__legal_dong_code/"
+      ],
+      "role": "silver-legal-dong-snapshot",
+      "secrets": [],
+      "size": "small",
       "state": "table",
       "work_dirs": [],
       "write_prefixes": []

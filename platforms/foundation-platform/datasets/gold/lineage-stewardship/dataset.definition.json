@@ -20,18 +20,6 @@
       ]
     },
     {
-      "id": "silver-legal-dong-code",
-      "type": "silver_table",
-      "title": "법정동코드 스냅숏",
-      "description": "행정표준코드 법정동코드 전체자료(코드·이름·존재/폐지)를 받은 날마다 쌓는다. 날짜·후속코드가 없는 원천이라 개편은 두 스냅숏의 비교로만 보인다.",
-      "status": "implemented",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "catalog": "lakekeeper"
-    },
-    {
       "id": "silver-parcel-number-change-history",
       "type": "silver_table",
       "title": "필지고유번호변동연혁",
@@ -170,20 +158,6 @@
         "datagokr__legal_dong_code"
       ],
       "description": "꺼짐: 이 API 의 수집기가 없고 Bronze 가 0 이다(2026-11-11 실측). 스냅숏은 code.go.kr 전체 표가 먹인다(source-code-go-kr 엣지)."
-    },
-    {
-      "from": "source-code-go-kr",
-      "to": "silver-legal-dong-code",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "collect",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/legal_dong_code_snapshot_stage.rs"
-      ],
-      "source_slugs": [
-        "codegokr__legal_dong_code"
-      ],
-      "description": "전체 표 응답을 Bronze 에 남기고, 형식이 계약과 같고 표가 줄지 않았을 때만 스냅숏으로 쌓는다."
     },
     {
       "from": "silver-parcel-boundary",

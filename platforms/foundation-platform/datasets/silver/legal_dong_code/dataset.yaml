@@ -1,0 +1,38 @@
+title: 법정동코드 스냅숏
+row: 어느 날 받은 전체 표의 법정동 하나. 지금 있는 것과 없어진 것이 모두 있다
+absent:
+  - {what: 없어진 코드가 어느 코드로 이어지는지, table: silver.legal_dong_code_change}
+  - {what: 옛 코드마다의 지금 코드, table: silver.legal_dong_code_current}
+  - {what: 행정동. 법정동만 있다}
+covers: {since: 처음 만든 코드부터. 만든 날과 없앤 날이 줄에 있다, file: whole, every: 정한 날 없이 바뀔 때}
+key: [snapshot_date, region_cd]
+command: run-legal-dong-code-snapshot-silver
+versions:
+  edition: {column: snapshot_date, newest_first: [snapshot_date], read: newest}
+# 받은 표 하나가 한 번의 적재다. 같은 표를 두 번 넣지 않는다.
+loads: {object: source_record_id}
+rules:
+  - "append_only"
+  - "(snapshot_date, region_cd) unique"
+  - "region_cd is 10 digits"
+  - "status is 존재 or 폐지"
+reads:
+  codes: {bronze: codegokr__legal_dong_code}
+columns:
+  region_cd: {meaning: 법정동코드. 시도·시군구·읍면동·리를 잇는 열 자리, required: true}
+  full_name: {meaning: 시도부터 적은 법정동명, required: true}
+  status: {meaning: 지금 있는 코드인지, required: true, codes: {존재: 지금 있음, 폐지: 없어짐}}
+  snapshot_date: {type: date, meaning: 그 표를 받은 날, required: true}
+  source_record_id: {required: true}
+  ingested_at_utc: {type: timestamp, required: true}
+  # 아래는 지금 받는 표에만 있다. 옛 전체자료 파일로 실은 날들의 줄은 비어 있다.
+  parent_cd: {meaning: 상위지역코드}
+  created_date: {meaning: "생성일(YYYYMMDD). 원천이 비우면 빔"}
+  abolished_date: {meaning: "폐지일(YYYYMMDD). 원천이 비우면 빔"}
+  lowest_name: {meaning: 최하지역명. 이름의 마지막 마디}
+  jumin_cd: {meaning: 주민등록 쪽의 법정동코드}
+  jijuk_cd: {meaning: 지적 쪽의 법정동코드}
+run:
+  called: legal_dong_snapshot
+  job: legal_dong_code_snapshot_silver
+  size: small
