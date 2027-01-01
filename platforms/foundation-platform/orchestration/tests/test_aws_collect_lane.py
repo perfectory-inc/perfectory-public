@@ -1239,6 +1239,11 @@ class ADeclaredRebuild(unittest.TestCase):
         source = (collect_lane.PLATFORM_ROOT / "orchestration" / "foundation_dagster" / "lanes.py").read_text(
             encoding="utf-8")
         self.assertNotIn("collect_lane.code_version(", source, "both read collect_lane.asset_code_version")
+        sections = collect_lane.contract()["collect"]["lanes"]["land_sections_sync"]
+        energy = types.SimpleNamespace(path=["collect", "land_sections_sync", "energy"])
+        self.assertEqual(collect_lane.asset_code_version(sections, energy),
+                         collect_lane.code_version({**sections, "section": "energy"}))
+        self.assertNotEqual(collect_lane.asset_code_version(sections, energy), collect_lane.code_version(sections))
         # The spec, the re-derivation, and a lane by edition's editions (lane_code_version, W144: a rebuilt table lists
         # every edition again) read the one version.
         self.assertEqual(source.count("collect_lane.asset_code_version("), 3)
