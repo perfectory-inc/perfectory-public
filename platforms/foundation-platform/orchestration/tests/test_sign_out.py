@@ -107,8 +107,9 @@ class TheWords(unittest.TestCase):
     SCRIPTS = {"back": service_back, "sign_out": sign_out}
 
     KEYS = {"close", "open"}
+    COUNTS = {"stop", "start"}
 
-    def test_every_word_has_a_task_or_a_key_which_reads_what_the_word_takes(self) -> None:
+    def test_every_word_has_a_task_a_key_or_a_count(self) -> None:
         words = aws_stack.contract()["says"]["words"]
         stack = aws_stack.stack(aws_stack.STACK)
         tasks = stack["locals"]["say_tasks"]
@@ -119,7 +120,7 @@ class TheWords(unittest.TestCase):
                 self.assertIn(f'["python", "orchestration/foundation_dagster/{pathlib.Path(script.__file__).name}"]', task)
                 [taken] = words[word]["takes"]
                 self.assertIn(f"[$states.input.{taken}]", tasks)
-        self.assertEqual(set(self.SCRIPTS) | self.KEYS, set(words))
+        self.assertEqual(set(self.SCRIPTS) | self.KEYS | self.COUNTS, set(words))
 
     def test_the_words_that_close_and_open_write_what_they_take_and_their_own_key_alone(self) -> None:
         words = aws_stack.contract()["says"]["words"]
@@ -130,6 +131,16 @@ class TheWords(unittest.TestCase):
         role = aws_stack.statements("data.aws_iam_policy_document.say_writes", aws_stack.STACK)["WriteTheFrontsStore"]
         self.assertEqual(role["actions"], ["cloudfront:DescribeKeyValueStore", "cloudfront-keyvaluestore:DescribeKeyValueStore",
                                            "cloudfront-keyvaluestore:${each.value.may}"])
+
+    def test_stop_and_start_set_the_daemons_count_and_no_other_service(self) -> None:
+        words, stack = aws_stack.contract()["says"]["words"], aws_stack.stack(aws_stack.STACK)
+        self.assertEqual(stack["locals"]["say_counts"], {"stop": 0, "start": 1})
+        self.assertEqual([words[word]["takes"] for word in sorted(self.COUNTS)], [{"what": "daemon"}] * 2)
+        role = aws_stack.statements("data.aws_iam_policy_document.say_counts", aws_stack.STACK)["SetTheDaemonsCount"]
+        self.assertEqual(role["actions"], ["ecs:UpdateService"])
+        [service] = role["resources"]
+        self.assertTrue(service.endswith('/${aws_ecs_service.dagster["daemon"].name}'), service)
+        self.assertIn("desired_count", str(stack["resource"]["aws_ecs_service"]["dagster"]["lifecycle"]), "an apply would start it again")
 
     def test_who_may_be_signed_out_is_who_the_script_knows(self) -> None:
         self.assertEqual(aws_stack.contract()["says"]["words"]["sign_out"]["takes"]["who"].split("|"), list(sign_out.ORGANIZATIONS))

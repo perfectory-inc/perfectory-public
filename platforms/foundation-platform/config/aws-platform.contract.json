@@ -4047,6 +4047,16 @@
         "does": "Opens again what close closed.",
         "takes": { "what": "data-api|gongzzang|listing-api|member-api|new-listing|sign-up" },
         "minutes": 1
+      },
+      "stop": {
+        "does": "Stops Dagster's daemon: no schedule, sensor or queued run starts until `start`, through any deployment. Runs already going go on to their end. The daemon's alarm rings while it is stopped.",
+        "takes": { "what": "daemon" },
+        "minutes": 1
+      },
+      "start": {
+        "does": "Starts again what stop stopped. What came due meanwhile is asked once: each sensor and schedule goes on from where it was.",
+        "takes": { "what": "daemon" },
+        "minutes": 1
       }
     },
     "reason": "What is done once to production is said, not committed: a word is a state machine of its own (infra/say), named launcher-<word>, which writes who and why into the bucket before it does anything and how it ended after. Only a word of words can be said, with what it takes (each a pattern of the whole value) and within its minutes. It stands on Step Functions, S3 and what its steps call alone (ECS, or the front's store), so it is said while GitHub, Dagster or the database is down. What a word leaves behind is no stack's to declare, so the next apply has nothing to put back. The bucket (infra/aws-ci-root said.tf) takes a name once and keeps each object keep_days under Object Lock's governance mode; lifts_role alone may end one sooner, which a person assumes for that and nothing else. door is the private repository's workflow (ci.check.repository), whose role may start the words' machines and read how they went; while GitHub is down a person starts the same machine with their own sign-in. moves_prefix holds which release production was moved to, when, and the digest of what makes its database (scripts/deploy/aws-stack.py): back reads it, since GitHub may be what is down."

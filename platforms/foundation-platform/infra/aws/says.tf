@@ -32,6 +32,8 @@ locals {
     } }
     open = { name = "OpenIt", does = "deleteKey", may = "DeleteKey", key = { Key = "{% $states.input.what %}" } }
   }
+  # stop and start: how many tasks the service has, which no apply sets (dagster.tf ignore_changes).
+  say_counts      = { stop = 0, start = 1 }
   say_asked_again = [{ ErrorEquals = ["States.TaskFailed"], IntervalSeconds = 1, BackoffRate = 2, MaxAttempts = 3 }]
   # A word's steps, as infra/say takes them.
   say_steps = merge(
@@ -78,6 +80,13 @@ locals {
         keep      = null
       },
     ] },
+    { for word, count in local.say_counts : word => [{
+      name      = "SetTheCount"
+      resource  = "arn:aws:states:::aws-sdk:ecs:updateService"
+      arguments = { Cluster = aws_ecs_cluster.platform.arn, Service = aws_ecs_service.dagster["daemon"].name, DesiredCount = count }
+      retry     = local.say_asked_again
+      keep      = null
+    }] },
   )
   # The words that can be said: those whose steps are there.
   say_words = { for word, each in local.says.words : word => each if contains(keys(local.say_steps), word) }
@@ -120,7 +129,7 @@ resource "aws_iam_role" "say_launcher" {
 
 data "aws_iam_policy_document" "say_launcher" {
   for_each                = local.say_words
-  source_policy_documents = [merge(data.aws_iam_policy_document.say_runs, data.aws_iam_policy_document.say_writes)[each.key].json]
+  source_policy_documents = [merge(data.aws_iam_policy_document.say_runs, data.aws_iam_policy_document.say_writes, data.aws_iam_policy_document.say_counts)[each.key].json]
   # Added to, never read or written over: the bucket takes a name once.
   statement {
     sid       = "WriteItDown"
@@ -170,6 +179,15 @@ data "aws_iam_policy_document" "say_writes" {
     sid       = "WriteTheFrontsStore"
     actions   = ["cloudfront:DescribeKeyValueStore", "cloudfront-keyvaluestore:DescribeKeyValueStore", "cloudfront-keyvaluestore:${each.value.may}"]
     resources = ["${local.say_stores}*"]
+  }
+}
+
+data "aws_iam_policy_document" "say_counts" {
+  for_each = local.say_counts
+  statement {
+    sid       = "SetTheDaemonsCount"
+    actions   = ["ecs:UpdateService"]
+    resources = ["arn:aws:ecs:${local.contract.region}:${local.contract.account.id}:service/${aws_ecs_cluster.platform.name}/${aws_ecs_service.dagster["daemon"].name}"]
   }
 }
 

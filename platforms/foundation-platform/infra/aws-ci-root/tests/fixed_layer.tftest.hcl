@@ -372,7 +372,7 @@ run "the_fixed_layer" {
         { Sid = "OnlyItsWritersWriteMoved", Effect = "Deny", Action = "s3:PutObject", Principal = "*", Resource = "arn:aws:s3:::${local.contract.says.bucket}/moved/*",
         Condition = { ArnNotLike = { "aws:PrincipalArn" = concat(["arn:aws:iam::${local.account}:role/perfectory-ci/perfectory-ci-apply"], [for each in local.contract.account.people : "arn:aws:iam::${local.account}:${each}"]) } } },
         { Sid = "OnlyItsWritersWriteSaid", Effect = "Deny", Action = "s3:PutObject", Principal = "*", Resource = "arn:aws:s3:::${local.contract.says.bucket}/said/*",
-        Condition = { ArnNotLike = { "aws:PrincipalArn" = [for word in ["back", "close", "open", "sign_out"] : "arn:aws:iam::${local.account}:role/perfectory-platform-say-${word}-launcher"] } } },
+        Condition = { ArnNotLike = { "aws:PrincipalArn" = [for word in ["back", "close", "open", "sign_out", "start", "stop"] : "arn:aws:iam::${local.account}:role/perfectory-platform-say-${word}-launcher"] } } },
         { Sid = "OnlyAPersonSetsTheBucket", Effect = "Deny", Action = ["s3:PutReplicationConfiguration", "s3:PutLifecycleConfiguration", "s3:PutEncryptionConfiguration", "s3:PutBucket*", "s3:DeleteBucket*"], Principal = "*", Resource = "arn:aws:s3:::${local.contract.says.bucket}",
         Condition = { ArnNotLike = { "aws:PrincipalArn" = [for each in local.contract.account.people : "arn:aws:iam::${local.account}:${each}"] } } },
         { Sid = "OneRoleEndsARecord", Effect = "Deny", Action = ["s3:PutObjectRetention", "s3:DeleteObjectVersion", "s3:DeleteObject", "s3:BypassGovernanceRetention"], Principal = "*", Resource = "arn:aws:s3:::${local.contract.says.bucket}/*",
@@ -573,8 +573,8 @@ run "the_fixed_layer" {
         { Action = ["s3:ListBucketVersions", "s3:ListBucket"], Resource = "arn:aws:s3:::${local.contract.says.bucket}" },
       ] }
       say = { leaves_out = {}, grants = [
-        { Action = "states:StartExecution", Resource = [for word in ["sign_out", "open", "close", "back"] : "arn:aws:states:ap-northeast-2:${local.account}:stateMachine:perfectory-platform-say-${word}"] },
-        { Action = "states:DescribeExecution", Resource = [for word in ["sign_out", "open", "close", "back"] : "arn:aws:states:ap-northeast-2:${local.account}:execution:perfectory-platform-say-${word}:*"] },
+        { Action = "states:StartExecution", Resource = [for word in ["stop", "start", "sign_out", "open", "close", "back"] : "arn:aws:states:ap-northeast-2:${local.account}:stateMachine:perfectory-platform-say-${word}"] },
+        { Action = "states:DescribeExecution", Resource = [for word in ["stop", "start", "sign_out", "open", "close", "back"] : "arn:aws:states:ap-northeast-2:${local.account}:execution:perfectory-platform-say-${word}:*"] },
       ] }
     }
     error_message = "A policy grants more, or a refusal leaves out more, than this layer means."
