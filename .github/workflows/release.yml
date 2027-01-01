@@ -25,10 +25,10 @@ jobs:
     permissions:
       contents: read
       id-token: write
-      checks: read
     outputs:
       jobs: ${{ steps.missing.outputs.jobs }}
-      flow: ${{ steps.flow.outputs.passed }}
+      walks: ${{ steps.walks.outputs.walks }}
+      as: ${{ steps.walks.outputs.as }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -53,14 +53,11 @@ jobs:
       - name: Keep the web's static files for the windows of older releases
         if: ${{ !contains(steps.missing.outputs.jobs, '"gongzzang-web"') }}
         run: python3 scripts/deploy/images.py static
-      - name: Whether this commit's own branch run already went through its images
-        id: flow
+      - name: Name the walks these images have not passed
+        id: walks
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          # No answer is not a pass: the images are walked here.
-          passed="$(python3 scripts/ci/ci_wait.py --passed aws-images-check --sha "$GITHUB_SHA")" || passed=false
-          echo "passed=$passed" >>"$GITHUB_OUTPUT"
+        run: python3 scripts/deploy/images.py walks
 
   images:
     needs: [plan]
@@ -117,12 +114,16 @@ jobs:
         with:
           mode: save
 
-  # What a member cannot do on the images is not deployed. The packages it installs never meet a token that pushes an
+  # What a member cannot do on the images, or a lane, is not deployed. The packages it installs never meet a token that pushes an
   # image, so it takes the images from the layers the builds just cached and not from the registry.
   flow:
     needs: [plan, images]
-    if: ${{ needs.plan.outputs.flow != 'true' }}
-    name: One member's way through the images
+    if: ${{ needs.plan.outputs.walks != '[]' }}
+    name: Go through the images (${{ matrix.walk }})
+    strategy:
+      fail-fast: false
+      matrix:
+        walk: ${{ fromJSON(needs.plan.outputs.walks) }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     env:
@@ -135,14 +136,11 @@ jobs:
           persist-credentials: false
       - name: Generate the declared artifacts
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      - name: Room for the images
-        run: bash scripts/ci/release-build-runner-room.sh
       - name: Restore pinned release binaries
         uses: ./.github/actions/pinned-cache
         with:
           mode: restore
-      - name: Build and check the images from the cache
-        run: python3 scripts/deploy/images.py check "$RUNNER_TEMP/images.json"
       - uses: ./.github/actions/release-flow
         with:
-          images: ${{ runner.temp }}/images.json
+          walk: ${{ matrix.walk }}
+          as: ${{ fromJSON(needs.plan.outputs.as)[matrix.walk] }}

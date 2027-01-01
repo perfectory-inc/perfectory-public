@@ -824,7 +824,8 @@ class RepositoryTest(unittest.TestCase):
     def test_the_image_checks_hold_no_write_and_publish_nothing(self) -> None:
         jobs = cs._jobs((cs.ROOT / cs.WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))
         for job in ("aws-images-check", "aws-raon-check"):
-            self.assertIn("scripts/deploy/images.py check", jobs[job])
+            flow = (cs.ROOT / ".github/actions/release-flow/action.yml").read_text(encoding="utf-8")
+            self.assertIn("scripts/deploy/images.py check", flow if "actions/release-flow" in jobs[job] else jobs[job])
             work = "\n".join(line for line in jobs[job].splitlines() if "name:" not in line)
             for forbidden in ("permissions:", "docker login", "upload-artifact", "ci-cache-write", "CI_SCCACHE_WRITES"):
                 with self.subTest(job=job, forbidden=forbidden):

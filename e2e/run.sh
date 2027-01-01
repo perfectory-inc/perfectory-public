@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# One member's way through the images a release ships: sign in, list with a photo, staff approve, the public sees it, and
-# leave, until nothing of theirs is anywhere. Then the way of each lane of lanes/ through them (lanes/run.py). Not beside
-# it: a container that starts changes the host's network, and Chrome drops the requests it has open (ERR_NETWORK_CHANGED).
-#   e2e/run.sh <images.json>     name -> image reference of runtime, code-location, member-api, listing-api, identity,
-#                                identity-config, console, gongzzang-web, matching and documents (scripts/deploy/images.py
-#                                writes it)
+# A walk through the images a release ships. `members`: one signs in, lists with a photo, staff approve, the public sees
+# it, and they leave, until nothing of theirs is anywhere. `lanes`: each lane of lanes/ (lanes/run.py). Each on a machine
+# of its own: a container that starts changes the host's network, and Chrome drops the requests it has open
+# (ERR_NETWORK_CHANGED).
+#   e2e/run.sh <members|lanes> <images.json>     name -> reference of the walk's images (scripts/deploy/images.py writes it)
 # Every setting's value comes from the contract AWS runs on. Leaves the stack up when a step fails, for its logs.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; root="$(dirname "$here")"
@@ -12,7 +11,7 @@ platform="$root/platforms/foundation-platform"; identity="$root/platforms/identi
 contract() { jq -er "$1" "$platform/config/aws-platform.contract.json"; }
 image() { jq -er --arg name "$1" '.[$name]' "$images"; }
 pinned() { jq -er --arg ref "$1" '.container_images[$ref] | "\($ref)@\(.)"' "$root/tools/technology-versions.contract.json"; }
-images="$1"
+walk="$1" images="$2"
 tries=0
 
 RUN="$(mktemp -d)"; export RUN
@@ -28,11 +27,15 @@ name_image() {
   [[ "$2" != *@* ]] || bash "$root/scripts/ci/docker-pull.sh" "$2"
   docker tag "$2" "e2e-$1:local"
 }
-for name in runtime code-location member-api listing-api identity identity-config console gongzzang-web; do
+names="$(jq -er 'keys[]' "$images")"
+for name in $names; do
   reference="$(image "$name")"
   name_image "$name" "$reference"
 done
-for name in zitadel zitadel-login; do
+# What the lanes need of the stack is the database, AWS's stand-in and the certificates: no one signs in.
+outside=(zitadel zitadel-login)
+[[ "$walk" == members ]] || outside=()
+for name in "${outside[@]}"; do
   mirrored="$(contract ".images.mirrors[] | select(contains(\"/$name:\"))")"
   reference="$(pinned "$mirrored")"
   name_image "$name" "$reference"
@@ -61,7 +64,7 @@ CONTACT_KEY="$(contract .member_api.keys.contact)"
 LOOKUP_KEY="$(contract .member_api.keys.lookup)"
 
 # The browsers come while the stack starts.
-(cd "$here" && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium webkit) >"$RUN/browsers.log" 2>&1 &
+[[ "$walk" != members ]] || (cd "$here" && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium webkit) >"$RUN/browsers.log" 2>&1 &
 browsers=$!
 
 # Each service is up when the command AWS asks it with says so.
@@ -118,6 +121,7 @@ for _ in 1 2; do
   once foundation-migrate
   cat "$platform/infra/compose/grant-foundation-runtime.sql" "$base/foundation-runtime-grants-aws.sql" | sql foundation_migrator foundation
   sql "$DB_ADMIN" foundation <"$platform/infra/compose/finalize-foundation.sql"
+  [[ "$walk" == members ]] || continue
 
   cat "$aws/identity-migrate-open.sql" "$identity/infra/compose/normalize-identity-database-acl.sql" | sql "$DB_ADMIN" identity
   once identity-migrate
@@ -144,6 +148,19 @@ kms = boto3.client("kms", **at)
 for alias, spec, usage in (("$CONTACT_KEY", "SYMMETRIC_DEFAULT", "ENCRYPT_DECRYPT"), ("$LOOKUP_KEY", "HMAC_256", "GENERATE_VERIFY_MAC")):
     kms.create_alias(AliasName=alias, TargetKeyId=kms.create_key(KeySpec=spec, KeyUsage=usage)["KeyMetadata"]["KeyId"])
 PY
+
+if [[ "$walk" == lanes ]]; then
+  echo "== the lanes"
+  lanes() {
+    jq -ers '(.[0].images | .postgres, .authz, .issuer, .catalog), (.[1] | .matching, .documents | select(contains("@")))' \
+      "$platform/config/lakekeeper-canary.contract.json" "$images" | xargs bash "$root/scripts/ci/docker-pull.sh"
+    (cd "$here/lanes" && dirname -- */lane.py) | xargs python3 "$here/lanes/run.py" "$images" "$RUN"
+  }
+  lanes >"$RUN/lanes.log" 2>&1 || { cat "$RUN/lanes.log"; exit 1; }
+  grep '^lanes: ' "$RUN/lanes.log"
+  compose down --volumes --timeout 1
+  exit
+fi
 
 echo "== sign-in"
 once zitadel-init
@@ -541,13 +558,4 @@ SQL
 done
 compose logs --no-color >"$RUN/services.log"
 none "logged" "$(grep -aE "$words" "$RUN/services.log" | cut -c1-300 || true)"
-
-echo "== the lanes"
-lanes() {
-  jq -ers '(.[0].images | .postgres, .authz, .issuer, .catalog), (.[1] | .matching, .documents | select(contains("@")))' \
-    "$platform/config/lakekeeper-canary.contract.json" "$images" | xargs bash "$root/scripts/ci/docker-pull.sh"
-  (cd "$here/lanes" && dirname -- */lane.py) | xargs python3 "$here/lanes/run.py" "$images" "$RUN"
-}
-lanes >"$RUN/lanes.log" 2>&1 || { cat "$RUN/lanes.log"; exit 1; }
-grep '^lanes: ' "$RUN/lanes.log"
 compose down --volumes --timeout 1
