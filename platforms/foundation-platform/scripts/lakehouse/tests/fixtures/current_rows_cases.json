@@ -3,22 +3,22 @@
   "cases": [
     {
       "case": "the newest version wins, a removed key has no row, a key removed and written again has its newest",
-      "table": "gold.unit_official_price",
+      "table": "gold.place_id_registry",
       "rows": [
-        {"place_id": "99999-0", "building_id": "a", "version_seq": 1, "row_state": null},
-        {"place_id": "99999-0", "building_id": "a", "version_seq": 2, "row_state": null},
-        {"place_id": "99999-0", "building_id": "b", "version_seq": 1, "row_state": null},
-        {"place_id": "99999-0", "building_id": "b", "version_seq": 2, "row_state": "removed"},
-        {"place_id": "99999-0", "building_id": "b", "version_seq": 10, "row_state": null},
-        {"place_id": "99999-1", "building_id": "a", "version_seq": 1, "row_state": null},
-        {"place_id": "99999-1", "building_id": "a", "version_seq": 2, "row_state": "removed"},
-        {"place_id": "99999-2", "building_id": "a", "version_seq": 1, "row_state": null},
-        {"place_id": "99999-2", "building_id": "a", "version_seq": null, "row_state": null}
+        {"unit": "parcel", "scope": "90", "place_id": "a", "version_seq": 1, "row_state": null},
+        {"unit": "parcel", "scope": "90", "place_id": "a", "version_seq": 2, "row_state": null},
+        {"unit": "parcel", "scope": "90", "place_id": "b", "version_seq": 1, "row_state": null},
+        {"unit": "parcel", "scope": "90", "place_id": "b", "version_seq": 2, "row_state": "removed"},
+        {"unit": "parcel", "scope": "90", "place_id": "b", "version_seq": 10, "row_state": null},
+        {"unit": "parcel", "scope": "91", "place_id": "a", "version_seq": 1, "row_state": null},
+        {"unit": "parcel", "scope": "91", "place_id": "a", "version_seq": 2, "row_state": "removed"},
+        {"unit": "parcel", "scope": "92", "place_id": "a", "version_seq": 1, "row_state": null},
+        {"unit": "parcel", "scope": "92", "place_id": "a", "version_seq": null, "row_state": null}
       ],
       "current": [
-        {"place_id": "99999-0", "building_id": "a", "version_seq": 2, "row_state": null},
-        {"place_id": "99999-0", "building_id": "b", "version_seq": 10, "row_state": null},
-        {"place_id": "99999-2", "building_id": "a", "version_seq": 1, "row_state": null}
+        {"unit": "parcel", "scope": "90", "place_id": "a", "version_seq": 2, "row_state": null},
+        {"unit": "parcel", "scope": "90", "place_id": "b", "version_seq": 10, "row_state": null},
+        {"unit": "parcel", "scope": "92", "place_id": "a", "version_seq": 1, "row_state": null}
       ]
     },
     {

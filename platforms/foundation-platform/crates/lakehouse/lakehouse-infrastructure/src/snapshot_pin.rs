@@ -205,12 +205,7 @@ mod tests {
     #[test]
     fn a_tag_is_one_the_contract_declares() {
         let contract = MAINTENANCE_CONTRACT.as_bytes();
-        for tag in [
-            "served-",
-            "baking-",
-            "foundation-gold-input-",
-            "foundation-gold-build",
-        ] {
+        for tag in ["foundation-gold-input-", "foundation-gold-build"] {
             assert!(contract_declares_tag(contract, tag.as_bytes()), "{tag}");
         }
         // A key of a tag's own object, and a word the reason mentions, are not tags.
@@ -220,6 +215,9 @@ mod tests {
                 "{not_a_tag}"
             );
         }
-        assert_eq!(reader_tag!("baking-").as_str(), "baking-");
+        assert_eq!(
+            reader_tag!("foundation-gold-build").as_str(),
+            "foundation-gold-build"
+        );
     }
 }
