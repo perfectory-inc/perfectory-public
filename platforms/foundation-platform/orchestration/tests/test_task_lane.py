@@ -130,12 +130,12 @@ class TheTaskRunsAsItsOwnLeastRole(unittest.TestCase):
         self.assertEqual(resources["ReadItsSourceKeys"],
                          "${[for name in statement.value : aws_secretsmanager_secret.source[name].arn]}")
         # A task that only brings files holds neither the lane's R2 keys nor its database role: its files are landed by the run.
-        self.assertRegex(aws_stack.body("local.task_lanes"), r"whole_run\s*=\s*can\(local\.collect\.lanes\[id\]\.task\)")
+        self.assertRegex(aws_stack.body("local.task_lanes"), r"whole_run\s*=\s*can\(local\.lanes\[id\]\.task\)")
         dynamic = aws_stack.body(self.POLICY)["dynamic"]["statement"]
         self.assertEqual([block["for_each"] for block in dynamic],
                          ["${each.value.whole_run ? [each.key] : []}", "${each.value.whole_run ? [each.key] : []}",
-                          "${length(local.collect.lanes[each.key].secrets) > 0 ? "
-                          "[local.collect.lanes[each.key].secrets] : []}",
+                          "${length(local.lanes[each.key].secrets) > 0 ? "
+                          "[local.lanes[each.key].secrets] : []}",
                           "${contains(keys(local.lakekeeper_lanes), each.key) ? [each.key] : []}",
                           "${contains(keys(local.lakekeeper_lanes), each.key) ? [each.key] : []}"])
         # Its catalog client is the lane's own (the run role's statements, collect.tf): its client's parameters and the

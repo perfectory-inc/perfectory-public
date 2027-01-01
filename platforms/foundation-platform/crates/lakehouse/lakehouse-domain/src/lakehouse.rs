@@ -484,7 +484,6 @@ const INDUSTRIAL_COMPLEX_LAKEHOUSE_CONTRACTS: &[LakehouseTableContract] = &[
     crate::SILVER_BUILDING_ENERGY_MONTHLY_GAS,
     crate::SILVER_BUILDING_PERMIT_DEMOLITION_LOSS,
     crate::SILVER_BUILDING_REGISTER_SUB_PARCEL,
-    crate::SILVER_BUILDING_PERMIT_PARKING,
     crate::SILVER_BUILDING_PERMIT_ANNEX_PARKING,
     crate::SILVER_BUILDING_PERMIT_BUILDING_OUTLINE,
     crate::SILVER_BUILDING_PERMIT_MAJOR_REPAIR,
@@ -515,7 +514,6 @@ const INDUSTRIAL_COMPLEX_LAKEHOUSE_CONTRACTS: &[LakehouseTableContract] = &[
     SILVER_LAND_USE_ZONE_CODES,
     SILVER_REGULATION_ZONE,
     SILVER_LAND_INDIVIDUAL_PRICE,
-    SILVER_LAND_CHARACTERISTIC,
     SILVER_LAND_FOREST_REGISTER,
     SILVER_LAND_TRANSFER,
     SILVER_LAND_TRANSFER_RELATION,
@@ -587,7 +585,7 @@ const INDUSTRIAL_COMPLEX_LAKEHOUSE_CONTRACTS: &[LakehouseTableContract] = &[
 /// Returns every lakehouse table contract.
 ///
 /// Those written whole above, then the Silver table of every HUB
-/// family lane, and the Golds of appended row versions, each made from its shape.
+/// family lane, those the dataset folders make, and the Golds of appended row versions, each made from its shape.
 #[must_use]
 pub fn industrial_complex_lakehouse_contracts() -> &'static [LakehouseTableContract] {
     static ALL: std::sync::OnceLock<Vec<LakehouseTableContract>> = std::sync::OnceLock::new();
@@ -595,6 +593,7 @@ pub fn industrial_complex_lakehouse_contracts() -> &'static [LakehouseTableContr
         [
             INDUSTRIAL_COMPLEX_LAKEHOUSE_CONTRACTS,
             &crate::hub_lane_family::hub_family_tables(),
+            crate::FOLDER_TABLES,
             crate::gold_versions_table::gold_versions_tables(),
         ]
         .concat()

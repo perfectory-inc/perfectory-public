@@ -16,6 +16,13 @@ from foundation_dagster import code_versions, collect_lane  # noqa: E402
 
 PLATFORM = code_versions.PLATFORM_ROOT
 LANES = code_versions.lanes(PLATFORM)
+FOLDERS = code_versions._said(PLATFORM)["folders"]
+
+
+def said(**folders) -> dict:
+    """What the one reader of the dataset folders writes of `folders`, as files of a tree: {place: its definition}."""
+    return {code_versions.FOLDERS: json.dumps({"lanes": {}, "folders": {
+        place: {"definition": definition, "files": files} for place, (definition, *files) in folders.items()}})}
 
 
 def tree(root: pathlib.Path, files: dict) -> pathlib.Path:
@@ -143,46 +150,52 @@ class TheVersionIsTheLogicNotEveryByte(unittest.TestCase):
                 root = tree(pathlib.Path(directory), {f"datasets/x/{name}": text, job_code_version.REBUILD_CONTRACT: rebuild})
                 return job_code_version.lane_version([f"datasets/x/{name}"], root)
 
-        def folder(line, rest="split: object"):
-            return f"{rest}\ncolumns:\n  purpose_code: {line}\n"
+        def of(definition):
+            with tempfile.TemporaryDirectory() as directory:
+                root = tree(pathlib.Path(directory), {**said(**{"x/y": (definition,)}), job_code_version.REBUILD_CONTRACT: rebuild})
+                return job_code_version.lane_version([code_versions._definition("x/y")], root)
 
-        base = version("dataset.yaml", folder("{from: 29, type: string}"))
-        self.assertEqual(version("dataset.yaml", "# why\n" + folder(
-            "{from: 29, type: string, meaning: 주용도코드, unit: 층, codes: {1: 단독주택, 2: 공장}}")), base)
-        for other in (folder("{from: 30, type: string}"), folder("{from: 29, type: string, zero: not_given}"),
-                      folder("{from: 29, type: string}", "split: object\nload: {unit: row}")):
-            self.assertNotEqual(version("dataset.yaml", other), base, other)
+        def folder(column, **rest):
+            return {"split": "object", **rest, "columns": {"purpose_code": column}}
+
+        read = {"from": 29, "type": "string"}
+        base = of(folder(read))
+        self.assertEqual(of(folder({**read, "meaning": "주용도코드", "unit": "층", "codes": {"1": "단독주택", "2": "공장"}})), base)
+        for other in (folder({**read, "from": 30}), folder({**read, "zero": "not_given"}), folder(read, load={"unit": "row"})):
+            self.assertNotEqual(of(other), base, other)
         self.assertEqual(*(version("a.json", json.dumps({"columns": {"area": {"index": 3, "meaning": meaning}}}))
                            for meaning in ("면적", "연면적(㎡)")))
         self.assertNotEqual(*(version("a.json", json.dumps({"columns": {"unit": {"index": index}}})) for index in (3, 4)))
         # And what a field of a document is called, on its line of the section's `value`.
-        value = "title: 에너지\nvalue:\n  properties:\n    title: {%s}\n"
-        base = version("dataset.yaml", value % "title: 쓴 양, x-unit: kWh, type: number")
-        self.assertEqual(version("dataset.yaml", value % "title: 사용량, type: number"), base)
-        self.assertNotEqual(version("dataset.yaml", value % "title: 쓴 양, type: string"), base)
+        def value(**field):
+            return of({"title": "에너지", "value": {"properties": {"title": field}}})
+
+        base = value(**{"title": "쓴 양", "x-unit": "kWh", "type": "number"})
+        self.assertEqual(value(title="사용량", type="number"), base)
+        self.assertNotEqual(value(title="쓴 양", type="string"), base)
 
     def test_a_range_moves_who_is_given_its_column_and_not_the_lane_that_writes_the_table(self):
         from foundation_dagster import job_code_version
 
         rebuild = (PLATFORM / job_code_version.REBUILD_CONTRACT).read_text(encoding="utf-8")
 
-        def versions(most, read="columns: [area]"):
+        def versions(most, **read):
             """The version of the table's own folder, and of a section whose step reads the table."""
             with tempfile.TemporaryDirectory() as directory:
-                root = tree(pathlib.Path(directory), {
-                    job_code_version.REBUILD_CONTRACT: rebuild, "datasets/silver/title/dataset.yaml":
-                        f"table: silver.title\ncolumns:\n  area: {{from: 1, range: [0, {most}], step: beside.sql}}\n",
-                    "datasets/parcel/buildings/dataset.yaml":
-                        f"title: 건물\nsteps:\n  cards:\n    reads:\n      titles: {{table: silver.title, {read}}}\n"})
+                root = tree(pathlib.Path(directory), {job_code_version.REBUILD_CONTRACT: rebuild, **said(**{
+                    "silver/title": ({"table": "silver.title",
+                                      "columns": {"area": {"from": 1, "range": [0, most], "step": "beside.sql"}}},),
+                    "parcel/buildings": ({"title": "건물", "steps": {"cards": {"reads": {"titles": {
+                        "table": "silver.title", **(read or {"columns": ["area"]})}}}}},)})})
                 with mock.patch.object(code_versions, "_folders", return_value=["parcel/buildings"]):
                     given = code_versions._folder_files(root, {})
                 return [job_code_version.lane_version(sorted(files), root)
-                        for files in ({"datasets/silver/title/dataset.yaml"}, given)]
+                        for files in ({code_versions._definition("silver/title")}, given)]
 
         (table, given), (table_then, given_then) = versions(100), versions(200)
         self.assertEqual(table, table_then)
         self.assertNotEqual(given, given_then)
-        self.assertEqual(*(versions(most, "columns: [name], as_written: [area]")[1] for most in (100, 200)))
+        self.assertEqual(*(versions(most, columns=["name"], as_written=["area"])[1] for most in (100, 200)))
 
     def test_a_contract_it_includes_counts_without_its_row_neutral_fields(self):
         base = self.version()
@@ -199,9 +212,11 @@ class TheVersionIsTheLogicNotEveryByte(unittest.TestCase):
                         f'pub mod section;\npub const CODE_VERSION: &str = "{door}";\n',
                     "crates/publisher/foundation-publisher-silver/src/dataset_stage/section.rs":
                         "use super::CODE_VERSION;\npub fn rows() {}\n",
-                    "datasets/x/energy/dataset.yaml": "title: 에너지\n", "datasets/x/energy/document.sql": energy,
+                    **said(**{"x/energy": ({"title": "에너지"}, "datasets/x/energy/document.sql"),
+                              "x/deals": ({"title": "실거래"}, "datasets/x/deals/document.sql")}),
+                    "datasets/x/energy/document.sql": energy,
                     "datasets/x/energy/tests/one/expect.jsonl": "{}",
-                    "datasets/x/deals/dataset.yaml": "title: 실거래\n", "datasets/x/deals/document.sql": "SELECT 2",
+                    "datasets/x/deals/document.sql": "SELECT 2",
                     "config/aws-platform.contract.json": json.dumps({"collect": {"lanes": {
                         "sync": {"command": "run-thing", "sections": "x"}}}})})
                 found = code_versions.computed(root)
@@ -256,11 +271,11 @@ class EveryLaneHasItsVersion(unittest.TestCase):
                 if build in folders:
                     # Its own folder, the functions and the source contracts it names, and nothing of another's: an edit
                     # of one builds no other again.
-                    definition = (PLATFORM / "datasets" / folders[build] / "dataset.yaml").read_text(encoding="utf-8")
+                    named = FOLDERS[folders[build]]["files"]
                     others = {path for path in found["entry"] if path.startswith("datasets/")
                               and not path.startswith(("datasets/functions/", f"datasets/{folders[build]}/"))}
                     self.assertEqual({path for path in others if not path.startswith("datasets/sources/")
-                                      or path not in definition}, set())
+                                      or path not in named}, set())
                     self.assertIn(f"datasets/{folders[build]}/document.sql", found["entry"])
                     self.assertIn("crates/publisher/foundation-publisher-silver/src/dataset_whole.rs", found["declared"])
                 elif build in stages:
@@ -275,8 +290,8 @@ class EveryLaneHasItsVersion(unittest.TestCase):
             with self.subTest(lane=name):
                 self.assertTrue(folders)
                 found = code_versions.parts(PLATFORM, lane)
-                self.assertEqual({path for path in found["entry"] if path.endswith("/dataset.yaml")},
-                                 {f"datasets/{folder}/dataset.yaml" for folder in folders})
+                self.assertEqual({path for path in found["entry"] if path.endswith("/definition")},
+                                 {code_versions._definition(folder) for folder in folders})
                 self.assertFalse([path for path in found["entry"] if path.endswith(".rs")])
                 # What the engine does of itself to every folder's rows.
                 for module in ("dataset_object", "place_identity_stage"):
@@ -284,17 +299,14 @@ class EveryLaneHasItsVersion(unittest.TestCase):
         self.assertEqual(loads, {}, "a load no lane runs")
 
     def test_a_function_file_counts_for_the_folders_that_name_it_alone(self):
-        folders = {path.parent.relative_to(PLATFORM / "datasets").as_posix(): path.read_text(encoding="utf-8")
-                   for path in (PLATFORM / "datasets").glob("*/*/dataset.yaml")}
         lane = {"environment": {code_versions.SELECTOR: "build-synthetic"}}
         named = set()
-        for folder, definition in folders.items():
+        for folder, entry in FOLDERS.items():
+            definition = entry["definition"]
             with mock.patch.object(code_versions, "_kind_folders", return_value={"build-synthetic": folder}):
                 files = code_versions._folder_files(PLATFORM, lane)
             functions = {path for path in files if path.startswith("datasets/functions/")}
-            self.assertEqual(bool(functions), "\nfunctions:\n" in definition, folder)
-            for path in functions:
-                self.assertIn(path, definition)
+            self.assertEqual(functions, set(definition.get("functions", {}).values()), folder)
             named |= functions
             if folder == "parcel/buildings":
                 self.assertIn("contracts/lakehouse/building-unit-handoff.json", files)
@@ -385,7 +397,10 @@ class AFixtureOutputMovesItsVersion(unittest.TestCase):
             self.skipTest("no base commit to compare with")
         now = code_versions.fixture_record(PLATFORM)
         with tempfile.TemporaryDirectory() as directory:
-            then = code_versions.fixture_record(code_versions.tree_at(base, pathlib.Path(directory), PLATFORM), now)
+            tree = code_versions.tree_at(base, pathlib.Path(directory), PLATFORM)
+            if not (tree / code_versions.FOLDERS).exists():
+                self.skipTest("the base is from before one program read the dataset folders")
+            then = code_versions.fixture_record(tree, now)
         self.assertEqual(code_versions.fixture_verdicts(then, now, PLATFORM), [])
 
     def test_moved_fixtures_under_one_version_fail_and_name_the_module(self):

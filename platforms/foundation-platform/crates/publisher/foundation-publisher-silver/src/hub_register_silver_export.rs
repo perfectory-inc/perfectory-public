@@ -11,6 +11,8 @@ mod family_tests;
 #[cfg(test)]
 mod floor_overview_tests;
 #[cfg(test)]
+mod folder_line_order_tests;
+#[cfg(test)]
 mod housing_permit_basis_tests;
 #[cfg(test)]
 mod lane_fingerprint_tests;

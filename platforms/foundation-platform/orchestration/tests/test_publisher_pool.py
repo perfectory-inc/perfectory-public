@@ -11,9 +11,13 @@ from __future__ import annotations
 
 import json
 import pathlib
+import sys
 import unittest
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PLATFORM / "orchestration"))
+from foundation_dagster import collect_lane  # noqa: E402
+
 SERVICE = "services/foundation-outbox-publisher/src"
 SILVER = "crates/publisher/foundation-publisher-silver/src"
 CONTRACT = PLATFORM / "config" / "ledger-database.contract.json"
@@ -96,7 +100,7 @@ LANE_COMMANDS = {
 
 class EveryLanesPoolIsTheContracts(unittest.TestCase):
     def test_every_lane_command_is_known(self) -> None:
-        lanes = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))["collect"]["lanes"]
+        lanes = collect_lane.contract()["collect"]["lanes"]
         commands = {lane["command"] for lane in lanes.values()} | {lane["files"]["command"] for lane in lanes.values()
                                                                     if "files" in lane}
         self.assertEqual(commands, set(LANE_COMMANDS))
@@ -107,7 +111,7 @@ class EveryLanesPoolIsTheContracts(unittest.TestCase):
         # whose command (or files command) calls connect_concurrent is a concurrent lane with its width, one that
         # opens no ledger pool is ledgerless, any other is sequential. Three concurrent lanes were counted as
         # sequential before (building_hub_bulk_sweep, parcel_number_change_history, vworld_dataset_sweep).
-        platform = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
+        platform = collect_lane.contract()
         queue = platform["dagster"]["run_queue"]
         for job_id, lane in platform["collect"]["lanes"].items():
             commands = [lane["command"]] + ([lane["files"]["command"]] if "files" in lane else [])

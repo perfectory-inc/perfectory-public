@@ -1,0 +1,41 @@
+title: 건축인허가 주차장
+row: 건축인허가 하나의 지번과 옥내·옥외 자주식, 옥내 기계식 주차 대수와 면적. 물류 차량을 받을 수 있는 필지인지를 말한다
+absent:
+  # 명세는 칸 16~22 가 이것들이라 하지만 값이 그 차례와 맞지 않는다: 칸 17 은 면적이라는데 모두 정수다.
+  - {what: 옥외기계식·인근 주차장의 대수와 면적과 면제대수}
+covers: {since: "2000년부터 온전하고, 가장 이른 허가는 1984년", file: whole, every: 달마다}
+key: [mgmt_key]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__building_permit_parking
+    delimited: "|"
+    member: mart_kcy_10.txt
+columns:
+  mgmt_key: {from: 0, meaning: 관리허가대장PK}
+  sigungu_cd: {from: 2, meaning: 시군구코드}
+  bjdong_cd: {from: 3, meaning: 법정동코드}
+  san_gubun: {from: 4, meaning: "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"}
+  bonbeon: {from: 5, meaning: 번}
+  bubeon: {from: 6, meaning: 지}
+  indoor_self_parking_count: {from: 10, meaning: 옥내자주식대수, unit: 대}
+  indoor_self_parking_area_m2: {from: 11, meaning: 옥내자주식면적, unit: ㎡}
+  outdoor_self_parking_count: {from: 12, meaning: 옥외자주식대수, unit: 대}
+  outdoor_self_parking_area_m2: {from: 13, meaning: 옥외자주식면적, unit: ㎡}
+  indoor_mechanical_parking_count: {from: 14, meaning: 옥내기계식대수, unit: 대}
+  indoor_mechanical_parking_area_m2: {from: 15, meaning: 옥내기계식면적, unit: ㎡}
+unused:
+  1: 대지위치
+  7: 특수지명
+  8: 블록
+  9: 로트
+  16: 뜻 모름(명세로는 옥외기계식대수)
+  17: 뜻 모름(명세로는 옥외기계식면적)
+  18: 뜻 모름(명세로는 인근자주식대수)
+  19: 뜻 모름(명세로는 인근자주식면적)
+  20: 뜻 모름(명세로는 인근기계식대수)
+  21: 뜻 모름(명세로는 인근기계식면적)
+  22: 뜻 모름(명세로는 면제대수)
+  23: 생성일자
+# 원천의 목록에서 가장 길게 비운 것이 35일(달마다 24판), 받아 싣는 데 사흘.
+run: {changes_within_hours: 912}

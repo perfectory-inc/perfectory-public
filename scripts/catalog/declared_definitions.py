@@ -111,13 +111,14 @@ COLLECT_PREFIXES = "platforms/foundation-platform/config/collect-lane-prefixes.v
 # declares a log group and is in neither reads nor withheld fails generating.
 READER_LOG_GROUPS = "platforms/foundation-platform/config/reader-log-groups.v1.json"
 LAKEKEEPER_PROD = "platforms/foundation-platform/config/lakekeeper-prod.contract.json"
+# What every dataset folder (`datasets/<group>/<name>/dataset.yaml`) says, as the one program that reads them writes it
+# (crates/lakehouse/dataset-folder): each folder's definition, and the lanes the folders make.
+FOLDERS = "platforms/foundation-platform/config/dataset-folders.v1.json"
+FOLDER_FILE = "dataset.yaml"
 # The sections of the land document: each folder reads its tables by itself, so which tables a served file is made of is
 # the folders' own `reads`, never written a second time.
+SECTIONS_OF = "parcel/"
 SECTION_FOLDERS = f"{DATASETS}/parcel"
-SECTION_YAML = "dataset.yaml"
-SECTION_TITLE = re.compile(r"^title: (.+)$", re.M)
-SECTION_FILE = re.compile(r"^file: (slow|daily|unit|unit_price)$", re.M)
-SECTION_TABLE = re.compile(r"^\s+table: ((?:silver|gold)\.\w+)$", re.M)
 SECTION_SURFACES = {"slow": "parcel-document", "daily": "parcel-daily-document", "unit": "parcel-units",
                     "unit_price": "parcel-unit-prices"}
 # What every section reads besides its folder's tables: where the lands are and by which numbers the sources know them.
@@ -872,22 +873,35 @@ def definition_files(root):
     return dict(sorted(files.items(), key=lambda item: item[0] + SUFFIX))
 
 
-def section_definitions(root):
+def dataset_folders(root):
+    """FOLDERS of the tree `root`; no folder and no lane where it has none (a test's, or a commit from before it)."""
+    return read_json(root / FOLDERS) if (root / FOLDERS).is_file() else {"folders": {}, "lanes": {}}
+
+
+def tables_read(definition):
+    """The tables a dataset folder's `definition` reads, its steps' too."""
+    return {read["table"] for part in (definition, *definition.get("steps", {}).values())
+            for read in part.get("reads", {}).values() if "table" in read}
+
+
+def section_definitions(folders):
     """The sections of the land document: each is a surface fed by the tables its folder reads, and feeds its file. One job
     makes them all, each an asset of its own (collect_lane.sections)."""
     assets, dependencies = [], []
-    for path in sorted((root / SECTION_FOLDERS).glob(f"*/{SECTION_YAML}")):
-        text, via = path.read_text(encoding="utf-8"), [path.relative_to(root).as_posix()]
-        section = f"parcel-section-{kebab(path.parent.name)}"
-        tables = {kebab(table.replace(".", "-")) for table in SECTION_TABLE.findall(text)}
-        assets.append({"id": section, "type": "serving_surface", "title": f"필지 {SECTION_TITLE.search(text)[1]}",
+    for place, folder in sorted(folders.items()):
+        if not place.startswith(SECTIONS_OF):
+            continue
+        definition, via = folder["definition"], [f"{DATASETS}/{place}/{FOLDER_FILE}"]
+        section = f"parcel-section-{kebab(place.removeprefix(SECTIONS_OF))}"
+        tables = {kebab(table.replace(".", "-")) for table in tables_read(definition)}
+        assets.append({"id": section, "type": "serving_surface", "title": f"필지 {definition['title']}",
                        "description": "필지 문서의 갈래 하나. 폴더의 SQL 이 읽는 표의 지금 줄에서 셈한다.", "status": "implemented",
                        "owner": "foundation-platform", "evidence_refs": via, "surface_kind": "r2_baked_documents"})
         dependencies += [{"from": source, "to": target, "relation": "feeds", "status": "implemented", "via": by}
                          for source, target, by in [
                              *((table, section, via) for table in sorted(tables)),
                              *((table, section, [SECTION_DOOR_VIA]) for table in SECTION_DOOR if table not in tables),
-                             (section, SECTION_SURFACES[SECTION_FILE.search(text)[1]], via)]]
+                             (section, SECTION_SURFACES[definition["file"]], via)]]
     return {
         "definition": DEFINITION,
         "group": "parcel-sections",
@@ -916,23 +930,98 @@ def section_definitions(root):
     }
 
 
+# What a table of each provider's files is fed by, and what its load reads beside them, by the table read.
+FOLDER_SOURCES = {
+    "hub_release": ("source-building-hub-bulk",
+                    "pnu composed at Silver by the Rust hub/VWorld export (export-*-silver-handoff, "
+                    "standard_pnu_from_hub_register_codes), not a raw provider code"),
+    "vworld_release": ("source-vworld-dataset",
+                       "the PNU as the provider's file gives it, kept as given at Silver; parcels since merged, split or "
+                       "recoded reach their place through the one place-id bridge at the Gold that reads them, not "
+                       "resolved once at load"),
+}
+LAND_LOAD_VIA = ("platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/"
+                 "silver_refresh/land.rs")
+
+
+def folder_definitions(folders):
+    """group -> the definition of each table a dataset folder's lane reads from its source's files: the table, its edges
+    and its job."""
+    definitions = {}
+    for place, folder in folders.items():
+        if "lane" not in folder:
+            continue
+        said, lane = folder["definition"], folder["lane"]
+        source, pnu = FOLDER_SOURCES[said["stamps"]]
+        node = kebab(folder["table"].replace(".", "-"))
+        via = CROSSWALK_VIA if said["stamps"] == "hub_release" else LAND_LOAD_VIA
+        edges = [{
+            "from": source, "to": node, "relation": "feeds", "status": "implemented",
+            "via": [lane["export"], SILVER_REFRESH], "source_slugs": [lane["source"]],
+            "description": f"{said['title']}({said['reads']['file']['member']})에서 바뀐 열쇠의 줄만 덧붙인다.",
+            "pnu_resolution": pnu,
+        }, *({
+            "from": kebab(table.replace(".", "-")), "to": node, "relation": "feeds", "status": "implemented", "via": [via],
+            "description": f"The load reads {table} at its pinned snapshot, to compose a lot's number or to know a whole release.",
+        } for table in lane["reads"])]
+        job = lane["job"]
+        definitions[job.replace("_", "-")] = {
+            "definition": DEFINITION,
+            "group": job.replace("_", "-"),
+            "assets": [{"id": node, "type": "silver_table", "title": said["title"], "description": said["row"],
+                        "status": "implemented", "owner": "foundation-platform",
+                        "evidence_refs": [f"{DATASETS}/{place}/{FOLDER_FILE}"], "catalog": CATALOG_LAKEKEEPER}],
+            "dependencies": edges,
+            "aws_jobs": [{
+                "id": job,
+                "dagster_group": "silver",
+                "started_by": "inputs",
+                # Each release, and each bucket of its keys, is a commit of its own.
+                "commits": "as_it_goes",
+                "description": (
+                    f"Silver refresh of {folder['table']} ({said['title']}): takes what its source ({lane['source']}) put up "
+                    "since the newest release the table records, compares it with the table's current rows, and appends "
+                    "the rows of the keys that changed and a removal marker for each key it no longer holds. `unchanged` "
+                    "when there is no newer release."),
+                "pipeline_graph_edges": [edge_id(edge) for edge in edges],
+                "expected_outcome": {
+                    "changes_within_hours": said["run"]["changes_within_hours"],
+                    "basis": f"the source puts a file up {said['covers']['every']}: the longest wait of its list, plus the "
+                             f"days to collect and load ({place}/{FOLDER_FILE}).",
+                },
+            }],
+        }
+    return definitions
+
+
 def read_definitions(root):
     """The platform file and every group's definition under `root`: the definition files, then one per HUB family
-    lane (`family_definitions`) from the family files of the same tree and the land document's sections
-    (`section_definitions`)."""
+    lane (`family_definitions`) from the family files of the same tree, one per lane of a dataset folder
+    (`folder_definitions`) and the land document's sections (`section_definitions`)."""
     platform = read_json(root / JOB_DEFINITIONS / PLATFORM_FILE)
     definitions = {}
     for group, path in definition_files(root).items():
         definition = read_json(path)
         definition.pop("$schema", None)
         definitions[group] = definition
-    definitions["parcel-sections"] = section_definitions(root)
+    folders = dataset_folders(root)["folders"]
+    for group, definition in folder_definitions(folders).items():
+        if group in definitions:
+            raise DefinitionError(f"{group}{SUFFIX}: a dataset folder's definition is derived from its {FOLDER_FILE}; remove "
+                                  "the file")
+        definitions[group] = definition
+    definitions["parcel-sections"] = section_definitions(folders)
     read = {edge["from"] for definition in definitions.values() for edge in definition.get("dependencies", ())}
     for group, definition in family_definitions(root / FAMILY_CONTRACTS, read).items():
         if group in definitions:
             raise DefinitionError(f"{group}{SUFFIX}: a HUB family lane's definition is derived from its family "
                                   "file entry; remove the file")
         definitions[group] = definition
+    made = {asset["id"] for definition in definitions.values() for asset in definition.get("assets", ())}
+    for place, folder in folders.items():
+        for absent in folder["definition"].get("absent", ()):
+            if "table" in absent and kebab(absent["table"].replace(".", "-")) not in made:
+                raise DefinitionError(f"{place}/{FOLDER_FILE}: absent points at {absent['table']}, which no definition makes")
     return platform, with_table_names(definitions, table_ids(root))
 
 
@@ -1079,15 +1168,28 @@ def silver_refresh_sources(root):
         lanes[block["lane"]] = (slugs, [document["handoff_prefix"]] if document.get("handoff_prefix") else [])
     family = [f"hubgokr__{lane.replace('-', '_')}" for path in sorted(contracts.glob(FAMILY_GLOB)) for lane in read_json(path)["lanes"]]
     lanes[FAMILY_LANE] = (family, [f"work/{slug}" for slug in family])
+    document = dataset_folders(root)
+    for place, folder in document["folders"].items():
+        if "lane" not in folder:
+            continue
+        lane = document["lanes"][folder["lane"]["job"]]["environment"]["LANE"]
+        if lane in lanes:
+            raise DefinitionError(f"{DATASETS}/{place}: the lane {lane} is a contract's too")
+        lanes[lane] = ([folder["lane"]["source"]], [folder["lane"]["handoff"]])
     return lanes
 
 
 def aws_contract(root):
     """config/aws-platform.contract.json with each Silver refresh lane's prefixes, which the lane does not state
-    (COLLECT_PREFIXES); {} where the tree has none (a test's)."""
+    (COLLECT_PREFIXES), and the lanes of the dataset folders (FOLDERS) among the lanes; {} where the tree has none (a
+    test's)."""
     if not (root / AWS).is_file():
         return {}
     aws = read_json(root / AWS)
+    of_folders = dataset_folders(root)["lanes"]
+    if twice := of_folders.keys() & aws["collect"]["lanes"].keys():
+        raise DefinitionError(f"{AWS} collect.lanes: {', '.join(sorted(twice))} is a dataset folder's lane; remove the entry")
+    aws["collect"]["lanes"].update(of_folders)
     sources = None
     for lane_id, lane in aws["collect"]["lanes"].items():
         if lane["command"] != SILVER_REFRESH:
@@ -1239,11 +1341,14 @@ def show(root, rev, path):
             for name, data in _files(root, rev, directory).items():
                 (tree / JOB_DEFINITIONS / name).write_bytes(data)
         # Each dataset folder's definition and the lane contracts beside it (silver_refresh_sources reads both), and
-        # its yaml (section_definitions).
-        for pattern in ("*.json", SECTION_YAML):
-            for name, data in _files(root, rev, DATASETS, pattern, recursive=True).items():
-                (tree / DATASETS / name).parent.mkdir(parents=True, exist_ok=True)
-                (tree / DATASETS / name).write_bytes(data)
+        # what the folders' yaml says (FOLDERS).
+        for name, data in _files(root, rev, DATASETS, "*.json", recursive=True).items():
+            (tree / DATASETS / name).parent.mkdir(parents=True, exist_ok=True)
+            (tree / DATASETS / name).write_bytes(data)
+        folders = subprocess.run(["git", "-C", str(root), "show", f"{rev}:{FOLDERS}"], capture_output=True, check=False)
+        if folders.returncode == 0:
+            (tree / FOLDERS).parent.mkdir(parents=True, exist_ok=True)
+            (tree / FOLDERS).write_bytes(folders.stdout)
         family = tree / FAMILY_CONTRACTS
         family.mkdir(parents=True)
         for name, data in _files(root, rev, FAMILY_CONTRACTS, "*.json").items():

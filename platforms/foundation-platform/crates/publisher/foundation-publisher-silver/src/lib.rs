@@ -158,6 +158,9 @@ pub mod silver_changes;
 /// The served parcel boundaries and the fold of staff edits.
 pub mod parcel_boundary_served_stage;
 
+/// The same lines in another order, for the tests of the lanes that read files.
+#[cfg(test)]
+mod line_order;
 /// The one place-identity resolver every parcel source calls at ingestion.
 pub mod place_identity_stage;
 /// Each shared read part against a recording catalog with its jobs' lists.

@@ -133,6 +133,8 @@ def writes(c: dict, secrets: dict, image: str, trust: tuple) -> bool:
 def main(argv: list[str]) -> int:
     images, directory, lanes = load(pathlib.Path(argv[1])), pathlib.Path(argv[2]), argv[3:]
     platform = load(PLATFORM / CONTRACT)
+    # With those the dataset folders make: where both say a lane, the code location goes by the contract's.
+    platform["collect"]["lanes"].update(load(PLATFORM / "config" / "dataset-folders.v1.json")["lanes"])
     region, bucket, secret = platform["region"], os.environ["R2_BUCKET"], os.environ["SECRET"]
     said = {lane: module(HERE / lane / "lane.py") for lane in lanes}
     lanes.sort(key=lambda lane: getattr(said[lane], "COMES_LAST", False))

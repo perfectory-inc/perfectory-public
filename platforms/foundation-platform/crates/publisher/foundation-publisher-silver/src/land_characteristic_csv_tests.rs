@@ -8,6 +8,21 @@ async fn export_csv(
     rows: &str,
     member: &str,
 ) -> anyhow::Result<(ExportReport, String)> {
+    export_of(
+        "export-land-characteristic-silver-handoff",
+        header,
+        rows,
+        member,
+    )
+    .await
+}
+
+async fn export_of(
+    export: &str,
+    header: &str,
+    rows: &str,
+    member: &str,
+) -> anyhow::Result<(ExportReport, String)> {
     let temp = std::env::temp_dir().join(format!("characteristic-csv-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&temp)?;
     let input = temp.join("source.zip");
@@ -26,7 +41,9 @@ async fn export_csv(
         source_snapshot_id: "characteristic:test-20260519".into(),
     };
     let result = async {
-        let report = export_handoff(&config, &LAND_CHARACTERISTIC_LANE, None).await?;
+        let mut lanes = of_folders().iter();
+        let (_, lane) = lanes.find(|(of, _)| *of == export).unwrap();
+        let report = export_handoff(&config, lane, None).await?;
         let body = handoff_body(&output)?;
         Ok((report, body))
     }
@@ -74,13 +91,46 @@ async fn land_characteristic_csv_preserves_named_fields_and_numeric_area_without
         .collect();
     assert_eq!(
         keys,
-        SILVER_LAND_CHARACTERISTIC
+        lakehouse_domain::SILVER_LAND_CHARACTERISTIC
             .columns
             .iter()
             .map(|c| c.name)
             .filter(|name| *name != "row_state")
             .collect()
     );
+    Ok(())
+}
+
+/// Every dataset folder's lane of a file with a header, a new one too: its lines name four lots twice.
+#[test]
+fn what_a_folder_s_lane_makes_hangs_on_no_order_of_the_lines() -> anyhow::Result<()> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let with_header = FOLDER_LANES.iter().filter(|lane| !lane.header.is_empty());
+    for lane in with_header {
+        let member = lane.member.replace("{region}", "99");
+        let member = member.replace("{vintage}", "20990101");
+        let lines = crate::line_order::lines(lane.header.len(), ",", |row, position| {
+            if lane.columns[position] == Some("pnu") {
+                format!("99999001011{:04}0000", row % 8)
+            } else {
+                (row % 5 + position).to_string()
+            }
+        });
+        crate::line_order::hangs_on_none(lane.id, &lines, |text| {
+            let header = lane.header.join(",");
+            let (report, body) =
+                runtime.block_on(export_of(lane.export, &header, text, &member))?;
+            let rows = body.lines().map(serde_json::from_str);
+            let counted = json!([
+                report.output_row_count,
+                report.rejected_row_reasons,
+                report.unread_values
+            ]);
+            Ok((rows.collect::<Result<_, _>>()?, counted))
+        })?;
+    }
     Ok(())
 }
 

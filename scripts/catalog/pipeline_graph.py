@@ -15,6 +15,7 @@ GRAPH = FOUNDATION / "docs/catalog/pipeline-graph.v1.json"
 EXAMPLE = GRAPH.with_name("pipeline-graph.v1.example.json")
 ENDPOINTS = FOUNDATION / "contracts/public-source-endpoint-catalog.v1.json"
 CONTRACTS = FOUNDATION / "contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
+FOLDERS = FOUNDATION / "config/dataset-folders.v1.json"
 SCHEMA_VERSION = 2
 DATA_RELATION = "feeds"
 # A parcel source (a silver table carrying `pnu`, fed from a source) reaches the current pnu only
@@ -122,7 +123,7 @@ def family_files(root: Path) -> list[Path]:
 def reconcile_inputs(root: Path) -> set[Path]:
     """Every file reconcile reads, relative to root: a self-test copies exactly these into its tree."""
     graph = load_json(root / GRAPH)
-    paths = {GRAPH, ENDPOINTS, CONTRACTS, FOUNDATION / "services/foundation-outbox-publisher/src/main.rs"}
+    paths = {GRAPH, ENDPOINTS, CONTRACTS, FOLDERS, FOUNDATION / "services/foundation-outbox-publisher/src/main.rs"}
     paths.update(p.relative_to(root) for p in (root / FOUNDATION / "migrations").glob("*.sql"))
     paths.update(p.relative_to(root) for p in family_files(root))
     paths.update(Path(step) for e in graph["edges"] for step in e.get("via", []) if (root / step).is_file())
@@ -261,6 +262,9 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
     for family in family_files(root):
         lanes = json.loads(family.read_text(encoding="utf-8"))["lanes"]
         commands |= {f"export-{lane}-silver-handoff" for lane in lanes}
+    # Nor is the export of a lane its dataset's folder declares: the folders say it (command_line::FolderExport).
+    folders = load_json(root / FOLDERS)["folders"]
+    commands |= {folder["lane"]["export"] for folder in folders.values() if "lane" in folder}
     bindings = []
     for node in nodes:
         kind = node["type"]

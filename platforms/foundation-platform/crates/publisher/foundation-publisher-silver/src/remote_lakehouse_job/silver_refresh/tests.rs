@@ -373,17 +373,35 @@ fn every_lane_parses_by_its_instance_name_and_its_contract_is_valid() -> anyhow:
     Ok(())
 }
 
+/// Every AWS lane by its job: the platform contract's, and those the dataset folders make. Read when a test runs, not
+/// compiled in: the crate's build does not depend on the platform contract.
+pub(super) fn aws_lanes() -> anyhow::Result<BTreeMap<String, serde_json::Value>> {
+    let config = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../config");
+    let read = |file: &str| -> anyhow::Result<serde_json::Value> {
+        Ok(serde_json::from_str(&std::fs::read_to_string(
+            config.join(file),
+        )?)?)
+    };
+    let mut lanes = BTreeMap::new();
+    for said in [
+        &read("aws-platform.contract.json")?["collect"]["lanes"],
+        &read("dataset-folders.v1.json")?["lanes"],
+    ] {
+        for (job, lane) in said.as_object().context("lanes, by their jobs")? {
+            let twice = lanes.insert(job.clone(), lane.clone());
+            assert!(twice.is_none(), "{job}: its folder alone makes it a lane");
+        }
+    }
+    Ok(lanes)
+}
+
 /// The AWS contract's `run-silver-refresh` lanes start `LANE=<lane>`; this enum runs `<lane>`. A lane
 /// only one of them knows is a job the publisher refuses, or a lane nothing ever starts. The host's
 /// `foundation-silver-refresh@<lane>` units left with the host (W136, 2026-12-15).
 #[test]
 fn the_lanes_are_the_silver_refresh_lanes_of_the_aws_contract() -> anyhow::Result<()> {
-    let aws: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../../config/aws-platform.contract.json"
-    ))?;
-    let on_aws = aws["collect"]["lanes"]
-        .as_object()
-        .context("the AWS contract lists its lanes")?
+    let aws = aws_lanes()?;
+    let on_aws = aws
         .values()
         .filter(|lane| lane["command"] == "run-silver-refresh")
         .filter_map(|lane| lane["environment"]["LANE"].as_str());
@@ -1008,20 +1026,13 @@ fn the_hub_export_gets_the_ledger_size_and_the_contract_prefix() -> anyhow::Resu
 fn every_aws_lane_may_read_the_bronze_of_every_source_it_reads() -> anyhow::Result<()> {
     // W121g, 2026-12-04: the units lane reads the titles and the basis outline beside its own source, and its
     // read grant named only its own, so its vended credential was refused the basis outline's ZIP.
-    // Read when the test runs, not compiled in: the crate's build does not depend on the platform contract. A Silver
-    // refresh lane's prefixes are generated from its source contract (SSOT item 35, collect-lane-prefixes.v1.json).
+    // A Silver refresh lane's prefixes are generated from its source contract (collect-lane-prefixes.v1.json).
     let config = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../config");
-    let platform: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
-        config.join("aws-platform.contract.json"),
-    )?)?;
     let prefixes: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
         config.join("collect-lane-prefixes.v1.json"),
     )?)?;
-    let lanes = platform["collect"]["lanes"]
-        .as_object()
-        .context("the platform contract lists lanes")?;
     let mut checked = 0;
-    for (id, lane) in lanes {
+    for (id, lane) in &aws_lanes()? {
         let Some(name) = lane["environment"]["LANE"]
             .as_str()
             .filter(|_| lane["command"] == "run-silver-refresh")

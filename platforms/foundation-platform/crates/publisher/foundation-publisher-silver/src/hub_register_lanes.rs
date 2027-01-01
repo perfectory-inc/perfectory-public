@@ -77,9 +77,6 @@ lanes! {
     /// 건축인허가 대수선.
     PERMIT_MAJOR_REPAIR = SILVER_BUILDING_PERMIT_MAJOR_REPAIR,
         include_str!("../../../../datasets/silver/building-permit-major-repair/hub-building-permit-major-repair-source-objects.json");
-    /// 건축인허가 주차장.
-    PERMIT_PARKING = SILVER_BUILDING_PERMIT_PARKING,
-        include_str!("../../../../datasets/silver/building-permit-parking/hub-building-permit-parking-source-objects.json");
     /// 건축인허가 대지위치.
     PERMIT_SITE_LOCATION = SILVER_BUILDING_PERMIT_SITE_LOCATION,
         include_str!("../../../../datasets/silver/building-permit-site-location/hub-building-permit-site-location-source-objects.json");

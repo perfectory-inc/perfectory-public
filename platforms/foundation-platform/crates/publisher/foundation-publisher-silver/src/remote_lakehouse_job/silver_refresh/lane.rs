@@ -1,7 +1,7 @@
 //! The lanes a Silver refresh knows, and what each lane's contract says about running it.
 //!
-//! The list of lanes is the hand lanes' contract files and the HUB family files: a hand lane is a
-//! contract named in `HAND_FILES` (its export's environment is code); a family lane is an entry of
+//! The list of lanes is the hand lanes' contract files, the dataset folders and the HUB family files: a hand lane is a
+//! contract named in `HAND_FILES` (its export's environment is code) or the one a folder makes; a family lane is an entry of
 //! a family file, with nothing in code. Everything else a lane runs with (its Silver table, the Bronze sources that make one release, the export
 //! command, the columns its compare reads) is the `silver_refresh` block of the lane's source
 //! contract, compiled in from the same release. A VWorld land lane's block
@@ -63,10 +63,6 @@ const HAND_FILES: &[(&str, &str)] = &[
         crate::hub_register_lanes::REGISTER_SUB_PARCEL.contract,
     ),
     (
-        "hub-building-permit-parking-source-objects.json",
-        crate::hub_register_lanes::PERMIT_PARKING.contract,
-    ),
-    (
         "hub-building-permit-annex-parking-source-objects.json",
         crate::hub_register_lanes::PERMIT_ANNEX_PARKING.contract,
     ),
@@ -101,10 +97,6 @@ const HAND_FILES: &[(&str, &str)] = &[
     (
         "hub-building-maintenance-regular-inspection-history-source-objects.json",
         crate::hub_register_lanes::MAINTENANCE_REGULAR_INSPECTION.contract,
-    ),
-    (
-        "vworld-land-characteristic-source-objects.json",
-        include_str!("../../../../../../datasets/silver/land-characteristic/vworld-land-characteristic-source-objects.json"),
     ),
     (
         "vworld-land-forest-source-objects.json",
@@ -162,7 +154,7 @@ const HAND_FILES: &[(&str, &str)] = &[
 pub(in crate::remote_lakehouse_job) enum Lane {
     /// A HUB family lane: one entry of a family file.
     Family(FamilyLane),
-    /// A hand lane: one of `HAND_FILES`.
+    /// A hand lane: one of `HAND_FILES`, or a folder's.
     Hand(HandLane),
 }
 
@@ -236,7 +228,7 @@ impl Lane {
     pub(in crate::remote_lakehouse_job) fn contract(self) -> anyhow::Result<LaneContract> {
         let (name, text) = self.contract_source();
         LaneContract::parse(self, text)
-            .with_context(|| format!("contracts/lakehouse/{name} is not a valid lane contract"))
+            .with_context(|| format!("{name} is not a valid lane contract"))
     }
 }
 
@@ -293,11 +285,16 @@ fn derived_hand_lanes() -> &'static Result<Vec<HandLane>, String> {
     }
     static LANES: std::sync::OnceLock<Result<Vec<HandLane>, String>> = std::sync::OnceLock::new();
     LANES.get_or_init(|| {
+        let of_folders = lakehouse_domain::FOLDER_LANES
+            .iter()
+            .map(|lane| (lane.table.table_name.as_str(), lane.source_document));
         HAND_FILES
             .iter()
-            .map(|&(file, text)| {
+            .copied()
+            .chain(of_folders)
+            .map(|(file, text)| {
                 let named: Named<'static> = serde_json::from_str(text).map_err(|error| {
-                    format!("contracts/lakehouse/{file} names no silver_refresh lane and table: {error}")
+                    format!("{file} names no silver_refresh lane and table: {error}")
                 })?;
                 Ok(HandLane {
                     id: named.silver_refresh.lane,
@@ -338,6 +335,13 @@ impl ExportKind {
                 env_prefix: lane.env_prefix,
             });
         }
+        // A file with a header is a land file, and its export is found below.
+        let folder = lakehouse_domain::folder_lane_by_export(command);
+        if let Some(lane) = folder.filter(|lane| lane.header.is_empty()) {
+            return Ok(Self::HubParts {
+                env_prefix: lane.env_prefix,
+            });
+        }
         Ok(match command {
             "export-building-register-title-silver-handoff" => Self::Title,
             "export-building-register-unit-silver-handoff" => Self::Unit,
@@ -363,9 +367,6 @@ impl ExportKind {
             },
             "export-building-register-sub-parcel-silver-handoff" => Self::HubParts {
                 env_prefix: foundation_shared_kernel::settings::prefixes::REGISTER_SUB_PARCEL,
-            },
-            "export-building-permit-parking-silver-handoff" => Self::HubParts {
-                env_prefix: foundation_shared_kernel::settings::prefixes::PERMIT_PARKING,
             },
             "export-building-permit-annex-parking-silver-handoff" => Self::HubParts {
                 env_prefix: foundation_shared_kernel::settings::prefixes::PERMIT_ANNEX_PARKING,

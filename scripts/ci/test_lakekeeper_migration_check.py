@@ -116,10 +116,6 @@ class TheReconcilersStep(unittest.TestCase):
 
     def test_the_table_and_the_column_are_read_together(self):
         said = {
-            "folder.yaml": "reads:\n  prices: {table: silver.synthetic_prices, columns: [key, mark]}\n",
-            "step.yaml": "steps:\n  one: {reads: {prices: {table: silver.synthetic_prices, columns: [mark]}}}\n",
-            "written.yaml": "reads:\n  prices: {table: silver.synthetic_prices, columns: [key], as_written: [mark]}\n",
-            "table.yaml": "table: silver.synthetic_prices\ncolumns:\n  mark: {range: [0, null]}\n",
             "query.sql": "SELECT mark\nFROM silver.synthetic_prices\n",
             "lane.json": '{"gold_table": "silver.synthetic_prices", "columns": ["mark"]}',
             "row.rs": 'fn of(row: &Row) -> Text {\n    text(row, "mark").context("a silver.synthetic_prices row")\n}\n',
@@ -127,11 +123,6 @@ class TheReconcilersStep(unittest.TestCase):
             "ask.py": 'def ask():\n    return """\nSELECT mark\nFROM silver.synthetic_prices__current"""\n',
         }
         apart = {
-            "folder.yaml": "reads:\n  prices: {table: silver.synthetic_prices, columns: [key]}\n"
-                           "  others: {table: silver.others, columns: [mark]}\n"
-                           "  files: {bronze: synthetic__answers, columns: [mark]}\n",
-            "table.yaml": "table: silver.synthetic_prices\ncolumns:\n  key: {range: [0, null]}\n"
-                          "reads:\n  others: {table: silver.others, columns: [mark]}\n",
             "query.sql": "-- the mark of silver.synthetic_prices\nSELECT mark FROM silver.others\n",
             "lane.json": '{"mark": 1, "gold_table": "silver.synthetic_prices", "purpose": "a mark of it"}',
             "comment.rs": 'fn of(row: &Row) -> Text {\n    // its "mark"\n    row.mark(\'"\', "silver.synthetic_prices")\n}\n',
@@ -144,6 +135,23 @@ class TheReconcilersStep(unittest.TestCase):
             for path, text in files.items():
                 with self.subTest(path=path, together=expected):
                     self.assertEqual(check.together(path, text, names, "mark"), expected)
+
+    def test_a_dataset_folder_reads_the_columns_it_names_of_the_table(self):
+        prices = {"table": TABLE, "columns": ["mark"]}
+        others, answers = {"table": "silver.others", "columns": ["mark"]}, {"bronze": "synthetic__answers", "columns": ["mark"]}
+        keyed = {"table": TABLE, "columns": ["key"]}
+        for definition, expected in (
+                ({"reads": {"prices": prices}}, True),
+                ({"steps": {"one": {"reads": {"prices": prices}}}}, True),
+                ({"reads": {"prices": {**keyed, "as_written": ["mark"]}}}, True),
+                ({"table": TABLE, "columns": {"mark": {"range": [0, None]}}}, True),
+                ({"reads": {"prices": keyed, "others": others, "files": answers}}, False),
+                ({"table": TABLE, "columns": {"key": {"range": [0, None]}}, "reads": {"others": others}}, False),
+                # The table its place names, whose columns are the contract's.
+                ({"stamps": "hub_release", "columns": {"mark": {"from": 1}}}, False)):
+            with self.subTest(definition=definition):
+                self.assertEqual(check.given(definition, {TABLE}, "mark"), expected)
+        self.assertTrue(check.given({"reads": {"others": others}}, None, "mark"))
 
     def test_a_change_of_the_rule_its_rows_pile_up_under_takes_a_rebuild(self):
         # #2204's step: an editions table became a latest-per-key one with a removal column; the rows it held were one

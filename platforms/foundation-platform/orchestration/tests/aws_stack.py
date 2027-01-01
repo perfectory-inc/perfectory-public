@@ -100,7 +100,10 @@ def instance() -> dict:
 
 
 def contract() -> dict:
-    return json.loads(CONTRACT.read_text(encoding="utf-8"))
+    """The platform contract, its lanes with those the dataset folders make, as the aws stack joins them (collect.tf)."""
+    platform = json.loads(CONTRACT.read_text(encoding="utf-8"))
+    platform["collect"]["lanes"].update(json.loads((CONTRACT.parent / "dataset-folders.v1.json").read_text(encoding="utf-8"))["lanes"])
+    return platform
 
 
 def blocks(directory: pathlib.Path | None = None) -> list[tuple[str, dict]]:

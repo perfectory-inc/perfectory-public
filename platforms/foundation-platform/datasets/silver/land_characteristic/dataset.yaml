@@ -1,0 +1,46 @@
+title: 필지별 토지특성
+row: 필지 하나의 그해 조사. 이용상황, 도로접면, 지형, 용도지역 둘을 개별공시지가를 매기려고 해마다 조사한 것이다
+absent:
+  - {what: 공시지가. 파일에 있으나 개별공시지가의 것을 쓴다, table: silver.land_individual_price}
+  - {what: 지목과 면적이 바뀐 날, table: silver.land_transfer}
+  - {what: 용도지역이 아닌 규제, table: silver.land_use_plan}
+covers: {since: 2025년 8월 판, file: day, every: 한 해에 두 번쯤}
+key: [pnu]
+as_of: data_reference_date
+stamps: vworld_release
+reads:
+  file:
+    bronze: vworldkr__land_characteristic
+    delimited: ","
+    # 같은 자리에 도형(AL_D194)도 온다. 도형은 필지 경계의 것을 쓴다.
+    member: AL_D195_{region}_{vintage}.csv
+columns:
+  pnu: {from: 고유번호, meaning: 필지고유번호}
+  legal_dong_code: {from: 법정동코드, meaning: 법정동코드}
+  legal_dong_name: {from: 법정동명, meaning: 법정동 이름}
+  ledger_kind_code: {from: 대장구분코드, meaning: 대장구분코드, codes: ledger_kind_name}
+  ledger_kind_name: {from: 대장구분명, meaning: 대장구분}
+  jibun: {from: 지번, meaning: 지번}
+  land_serial_no: {from: 토지일련번호, meaning: 토지일련번호}
+  base_year: {from: 기준연도, meaning: 조사한 해}
+  base_month: {from: 기준월, meaning: 조사한 달}
+  land_category_code: {from: 지목코드, meaning: 지목코드, codes: land_category}
+  land_category: {from: 지목명, meaning: 지목}
+  area_m2: {from: 토지면적, type: double, meaning: 토지면적, unit: ㎡}
+  zone_code_1: {from: 용도지역코드1, meaning: 첫째 용도지역의 코드, codes: zone_name_1}
+  zone_name_1: {from: 용도지역명1, meaning: 첫째 용도지역}
+  zone_code_2: {from: 용도지역코드2, meaning: 둘째 용도지역의 코드, codes: zone_name_2}
+  zone_name_2: {from: 용도지역명2, meaning: 둘째 용도지역}
+  land_use_situation_code: {from: 토지이용상황코드, meaning: 토지이용상황코드, codes: land_use_situation}
+  land_use_situation: {from: 토지이용상황, meaning: 토지이용상황}
+  terrain_height_code: {from: 지형높이코드, meaning: 지형높이코드, codes: terrain_height}
+  terrain_height: {from: 지형높이, meaning: 지형높이}
+  terrain_shape_code: {from: 지형형상코드, meaning: 지형형상코드, codes: terrain_shape}
+  terrain_shape: {from: 지형형상, meaning: 지형형상}
+  road_contact_code: {from: 도로접면코드, meaning: 도로접면코드, codes: road_contact}
+  road_contact: {from: 도로접면, meaning: 도로접면}
+  data_reference_date: {from: 데이터기준일자, meaning: 데이터기준일자}
+unused:
+  24: 공시지가
+# 원천의 목록에서 가장 길게 비운 것이 225일(2025-01~2026-12), 받아 싣는 데 사흘.
+run: {changes_within_hours: 5472}

@@ -13,7 +13,6 @@ mod building_permit_building_outline;
 mod building_permit_demolition_loss;
 mod building_permit_floor_overview;
 mod building_permit_major_repair;
-mod building_permit_parking;
 mod building_permit_site_location;
 mod building_permit_structure_register;
 mod building_permit_temporary_building;
@@ -24,8 +23,10 @@ mod building_regular_inspection;
 mod changed_source;
 mod court_auction;
 mod data_go_kr_file_data;
+mod dataset_folders;
 mod employment_insurance_workplace;
 mod factory_industry;
+mod folder_lane;
 mod gold_versions_table;
 mod housing_permit_basis_outline;
 mod hub_lane_family;
@@ -33,7 +34,6 @@ mod industrial_complex_notice;
 mod industrial_land_sale_notice;
 mod intelligence_document;
 mod juso_road_address;
-mod land_characteristic;
 mod land_forest_register;
 mod land_ownership;
 mod land_right_registration;
@@ -70,7 +70,6 @@ pub use building_permit_building_outline::SILVER_BUILDING_PERMIT_BUILDING_OUTLIN
 pub use building_permit_demolition_loss::SILVER_BUILDING_PERMIT_DEMOLITION_LOSS;
 pub use building_permit_floor_overview::SILVER_BUILDING_PERMIT_FLOOR_OVERVIEW;
 pub use building_permit_major_repair::SILVER_BUILDING_PERMIT_MAJOR_REPAIR;
-pub use building_permit_parking::SILVER_BUILDING_PERMIT_PARKING;
 pub use building_permit_site_location::SILVER_BUILDING_PERMIT_SITE_LOCATION;
 pub use building_permit_structure_register::SILVER_BUILDING_PERMIT_STRUCTURE_REGISTER;
 pub use building_permit_temporary_building::SILVER_BUILDING_PERMIT_TEMPORARY_BUILDING;
@@ -86,8 +85,10 @@ pub use data_go_kr_file_data::{
     SILVER_PORT, SILVER_RAILWAY_STATION, SILVER_SCHOOL_LOCATION, SILVER_STANDARD_LAND_PRICE,
     SILVER_SUBWAY_STATION, SILVER_UNIVERSITY,
 };
+pub use dataset_folders::*;
 pub use errors::LakehouseError;
 pub use factory_industry::GOLD_FACTORY_INDUSTRY;
+pub use folder_lane::{folder_lane_by_export, FolderLane};
 pub use gold_versions_table::{
     gold_versions_table, GOLD_VERSIONS_PNU_PARTITION, GOLD_VERSIONS_REMOVAL_COLUMN,
     GOLD_VERSION_SEQ_COLUMN, PLACE_ID_COLUMN, PLACE_UNIT_COLUMN, PLACE_UNIT_DIGITS,
@@ -135,11 +136,11 @@ pub use lakehouse::{
     SILVER_INDUSTRIAL_COMPLEXES, SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES,
     SILVER_INDUSTRIAL_COMPLEX_NOTICE_ATTACHMENT, SILVER_INDUSTRIAL_COMPLEX_NOTICE_DETAIL,
     SILVER_INDUSTRIAL_LAND_SALE_NOTICE_ATTACHMENT,
-    SILVER_INDUSTRIAL_LAND_SALE_NOTICE_FETCH_ATTEMPT, SILVER_LAND_CHARACTERISTIC,
-    SILVER_LAND_FOREST_REGISTER, SILVER_LAND_INDIVIDUAL_PRICE, SILVER_LAND_OWNERSHIP,
-    SILVER_LAND_RIGHT_REGISTRATION, SILVER_LAND_TRANSFER, SILVER_LAND_TRANSFER_RELATION,
-    SILVER_LAND_USE_PLAN, SILVER_LAND_USE_ZONE_CODES, SILVER_LEGAL_DONG_CODE_CURRENT,
-    SILVER_MAP_EDIT_LEDGER, SILVER_ONBID_ANNOUNCEMENT, SILVER_ONBID_ANNOUNCEMENT_BID_RESULT,
+    SILVER_INDUSTRIAL_LAND_SALE_NOTICE_FETCH_ATTEMPT, SILVER_LAND_FOREST_REGISTER,
+    SILVER_LAND_INDIVIDUAL_PRICE, SILVER_LAND_OWNERSHIP, SILVER_LAND_RIGHT_REGISTRATION,
+    SILVER_LAND_TRANSFER, SILVER_LAND_TRANSFER_RELATION, SILVER_LAND_USE_PLAN,
+    SILVER_LAND_USE_ZONE_CODES, SILVER_LEGAL_DONG_CODE_CURRENT, SILVER_MAP_EDIT_LEDGER,
+    SILVER_ONBID_ANNOUNCEMENT, SILVER_ONBID_ANNOUNCEMENT_BID_RESULT,
     SILVER_ONBID_ANNOUNCEMENT_DETAIL, SILVER_ONBID_ITEM_BID_INFO, SILVER_ONBID_ITEM_BID_RESULT,
     SILVER_ONBID_REAL_ESTATE_ITEM, SILVER_ONBID_REAL_ESTATE_ITEM_DETAIL,
     SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO, SILVER_PARCEL_BOUNDARIES, SILVER_PARCEL_LINEAGE,

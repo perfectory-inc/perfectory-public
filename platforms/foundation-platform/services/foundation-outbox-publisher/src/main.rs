@@ -23,7 +23,7 @@ use std::{env, future::Future, pin::Pin};
 
 use anyhow::Context;
 use clap::{Parser as _, Subcommand};
-use command_line::{Cli, HubFamilyExport, Invocation, KindVersions, Table};
+use command_line::{Cli, FolderExport, HubFamilyExport, Invocation, KindVersions, Table};
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
 mod administrative_boundary_load;
@@ -187,8 +187,6 @@ enum Command {
     ExportBuildingEnergyMonthlyGasSilverHandoff,
     #[command(name = "export-building-register-sub-parcel-silver-handoff")]
     ExportBuildingRegisterSubParcelSilverHandoff,
-    #[command(name = "export-building-permit-parking-silver-handoff")]
-    ExportBuildingPermitParkingSilverHandoff,
     #[command(name = "export-building-permit-annex-parking-silver-handoff")]
     ExportBuildingPermitAnnexParkingSilverHandoff,
     #[command(name = "export-building-permit-building-outline-silver-handoff")]
@@ -218,6 +216,9 @@ enum Command {
     /// `export-<lane>-silver-handoff` of a HUB family lane, by its lane id.
     #[command(flatten)]
     ExportHubFamilySilverHandoff(Table<HubFamilyExport>),
+    /// `export-<table>-silver-handoff` of a dataset folder's lane.
+    #[command(flatten)]
+    ExportFolderSilverHandoff(Table<FolderExport>),
     #[command(name = "export-land-use-plan-silver-handoff")]
     ExportLandUsePlanSilverHandoff,
     #[command(name = "export-land-use-zone-code-silver-handoff")]
@@ -231,8 +232,6 @@ enum Command {
     ExportJusoRelatedLotSilverHandoff,
     #[command(name = "export-land-individual-price-silver-handoff")]
     ExportLandIndividualPriceSilverHandoff,
-    #[command(name = "export-land-characteristic-silver-handoff")]
-    ExportLandCharacteristicSilverHandoff,
     #[command(name = "export-land-forest-silver-handoff")]
     ExportLandForestSilverHandoff,
     #[command(name = "export-land-transfer-history-silver-handoff")]
@@ -548,9 +547,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ExportBuildingRegisterSubParcelSilverHandoff => {
             Box::pin(foundation_publisher_silver::hub_register_lanes::REGISTER_SUB_PARCEL.run())
         }
-        Command::ExportBuildingPermitParkingSilverHandoff => {
-            Box::pin(foundation_publisher_silver::hub_register_lanes::PERMIT_PARKING.run())
-        }
         Command::ExportBuildingPermitAnnexParkingSilverHandoff => {
             Box::pin(foundation_publisher_silver::hub_register_lanes::PERMIT_ANNEX_PARKING.run())
         }
@@ -572,6 +568,9 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ExportHubFamilySilverHandoff(Table(HubFamilyExport(lane))) => Box::pin(
             foundation_publisher_silver::hub_family_silver_export::run(lane),
         ),
+        Command::ExportFolderSilverHandoff(Table(FolderExport(export))) => {
+            Box::pin(foundation_publisher_silver::hub_family_silver_export::run_folder(export))
+        }
         Command::ExportBuildingPermitSiteLocationSilverHandoff => {
             Box::pin(foundation_publisher_silver::hub_register_lanes::PERMIT_SITE_LOCATION.run())
         }
@@ -607,9 +606,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         }
         Command::ExportLandForestSilverHandoff => {
             Box::pin(land_use_silver_export::run_land_forest())
-        }
-        Command::ExportLandCharacteristicSilverHandoff => {
-            Box::pin(land_use_silver_export::run_land_characteristic())
         }
         Command::ExportLandIndividualPriceSilverHandoff => {
             Box::pin(land_use_silver_export::run_price())
