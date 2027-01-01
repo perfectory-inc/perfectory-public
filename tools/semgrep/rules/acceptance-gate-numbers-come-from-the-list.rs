@@ -10,7 +10,7 @@ fn refused(share: f64) -> bool {
 
 fn judged(share: f64) -> anyhow::Result<bool> {
     // ok: acceptance-gate-numbers-come-from-the-list
-    Ok(threshold("gold_row_loss", "gold.parcel_profile")?.admits(share))
+    Ok(threshold("gold_row_loss", "default")?.admits(share))
 }
 
 // ok: acceptance-gate-numbers-come-from-the-list

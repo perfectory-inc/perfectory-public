@@ -103,18 +103,6 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/place_id_versions_build.rs"
       ],
       "catalog": "lakekeeper"
-    },
-    {
-      "id": "gold-number-without-place",
-      "type": "gold_table",
-      "title": "장소 없는 번호 표",
-      "description": "짓는 레인도 읽는 코드도 없다. 앞서 지은 줄이 남아 있어 표의 모양만 적어 둔다.",
-      "status": "contract_only",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "catalog": "lakekeeper"
     }
   ],
   "dependencies": [
@@ -360,16 +348,6 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_release_stage.rs"
       ],
       "description": "옛 코드를 오늘 시행 중인 코드에 잇는 해석(SSOT 항목 1)을 이 표에서 읽는다: 자리 다리의 넘김 날은 last_hop_effective, 둘 이상으로 갈라지거나 도는 코드는 넘기지 않는다. 이 표가 바뀌면 두 unit 을 모두 다시 짓는다."
-    },
-    {
-      "from": "gold-place-id-bridge",
-      "to": "gold-number-without-place",
-      "relation": "feeds",
-      "status": "disabled",
-      "via": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "description": "멈춤: 짓던 레인이 없어졌다."
     }
   ]
 }

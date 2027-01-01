@@ -13,7 +13,8 @@ use super::*;
 mod cut_short;
 
 /// A real contracted table, so the declaration's table names resolve against the one registry.
-const TABLE: lakehouse_domain::TableName = lakehouse_domain::GOLD_BUILDING_PROFILE.table_name;
+const TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::GOLD_PARCEL_REAL_TRANSACTION.table_name;
 const LANE: &str = "oidc~lane";
 const OPERATOR: &str = "oidc~operator";
 
@@ -131,7 +132,7 @@ fn only_the_tables_of_a_protected_namespace_are_protected() -> anyhow::Result<()
     assert!(!declared.protects(TABLE.as_str()));
     declared.protected_namespaces = vec!["gold".to_owned()];
     assert!(declared.protects(TABLE.as_str()));
-    assert!(!declared.protects("silver.building_profile"));
+    assert!(!declared.protects("silver.parcel_real_transaction"));
     assert!(!declared.protects("golden.x"));
     validate(&declared)?;
     declared.protected_namespaces = vec!["bronze".to_owned()];
@@ -142,7 +143,11 @@ fn only_the_tables_of_a_protected_namespace_are_protected() -> anyhow::Result<()
 #[test]
 fn a_declaration_outside_the_contracts_or_its_namespaces_is_refused() -> anyhow::Result<()> {
     assert!(validate(&declaration(&["gold.no_such_table_99999"], json!({}))?).is_err());
-    assert!(validate(&declaration(&["bronze.building_profile"], json!({}))?).is_err());
+    assert!(validate(&declaration(
+        &["bronze.parcel_real_transaction"],
+        json!({})
+    )?)
+    .is_err());
     assert!(validate(&declaration(
         &[TABLE.as_str()],
         json!({LANE: {"write": ["gold.other"]}})
