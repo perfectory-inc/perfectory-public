@@ -88,8 +88,7 @@ steps:
           - floor_row_id
           - floor_kind
           - floor_number
-          - floor_index
-          - floor_display_ko
+          - floor_label_raw
           - usage_name_raw
           - area_m2
     sql: floors.sql
@@ -99,7 +98,9 @@ steps:
       - floor_kind
       - floor_number
       - floor_index
-      - floor_display_ko
+      - floor_label
+      - floor_name
+      - is_disputed
       - usage_name_raw
       - area_m2
   sewage:
@@ -125,9 +126,7 @@ steps:
           - mgm_bldrgst_pk
           - building_mgm_bldrgst_pk
           - dong_name_raw
-          - unit_label_ko
           - unit_name_raw
-          - unit_number
           - floor_kind
           - floor_number
           - floor_index
@@ -139,12 +138,22 @@ steps:
           - normalization_application_id
       areas:
         table: silver.building_register_unit_area
-        columns: [mgm_bldrgst_pk, area_row_id, area_kind, area_m2, usage_name_raw, structure_name_raw]
+        columns:
+          - mgm_bldrgst_pk
+          - area_row_id
+          - area_kind
+          - area_m2
+          - usage_name_raw
+          - structure_name_raw
+          - floor_kind
+          - floor_number
+          - floor_index
     sql: datasets/parcel/units/units.sql
     columns: [unit_pk, register_pk, dong_name, ho_name, floor_label, exclusive_area_m2]
 functions:
   checked_register: datasets/functions/checked_register.sql
   evidenced_building: datasets/functions/evidenced_building.sql
+  floor_label: datasets/functions/floor_label.sql
   if_unread: datasets/functions/if_unread.sql
   names_a_person: datasets/functions/names_a_person.sql
   number_of: datasets/functions/number_of.sql
@@ -214,9 +223,16 @@ value:
                   description: 지상 above_ground, 지하 basement, 옥탑 rooftop, 각층 all_floors, 복수층의 아래와 위 multi_floor_lower·multi_floor_upper.
                   type: [string, "null"]
                   enum: [above_ground, basement, rooftop, all_floors, multi_floor_lower, multi_floor_upper, unknown, null]
-                floor_number: {title: 층번호, type: [integer, "null"]}
+                floor_number:
+                  title: 층번호
+                  description: 적힌 이름이 다른 층을 말하면 비운다.
+                  type: [integer, "null"]
                 floor_index: {title: 층의 높이, description: 지하는 음수다. 층으로 세지 않는 옥탑과 각층은 비운다., type: [integer, "null"]}
-                floor_display_ko: {title: 층, type: [string, "null"]}
+                floor_label: {title: 층, type: [string, "null"]}
+                floor_name:
+                  title: 층번호명
+                  description: 대장에 적힌 그대로. 동이나 증축처럼 층번호에 없는 말도 있다.
+                  type: [string, "null"]
                 usage_name: {title: 용도, type: [string, "null"]}
                 area_m2: {title: 넓이, type: [number, "null"], x-unit: ㎡}
           unit_count: {title: 호실 수, type: integer, x-unit: 호}

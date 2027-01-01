@@ -56,7 +56,6 @@ struct UnitExportConfig {
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct UnitExportReport {
     row_count: usize,
-    accepted_count: u64,
 }
 
 #[derive(Default)]
@@ -72,7 +71,6 @@ pub async fn run() -> anyhow::Result<()> {
     let report = export_handoff_via(&config, &hub_sigungu_crosswalk().await?)?;
     tracing::info!(
         row_count = report.row_count,
-        accepted_count = report.accepted_count,
         output_path = %config.output_path.display(),
         "building-register unit Silver normalization export succeeded"
     );
@@ -100,8 +98,6 @@ fn export_handoff_via(
     )?;
     let ingested_at_utc = Utc::now();
     let mut row_count = 0usize;
-    let mut accepted_count = 0u64;
-    let mut reason_counts = BTreeMap::<String, u64>::new();
     let mut link_counts = LinkExportCounts::default();
     let mut next_row = 0usize;
 
@@ -139,12 +135,6 @@ fn export_handoff_via(
                     .context("failed to serialize building-register unit Silver row")?,
             )?;
             row_count += 1;
-            if row.normalization_status == "accepted" {
-                accepted_count += 1;
-            }
-            *reason_counts
-                .entry(row.normalization_reason.clone())
-                .or_insert(0) += 1;
             *link_counts
                 .methods
                 .entry(row.building_link_method.clone())
@@ -168,8 +158,6 @@ fn export_handoff_via(
             config,
             bronze_object_key,
             row_count,
-            accepted_count,
-            &reason_counts,
             &link_counts,
             building_keys.len(),
             &inputs,
@@ -177,10 +165,7 @@ fn export_handoff_via(
         )?;
     }
 
-    Ok(UnitExportReport {
-        row_count,
-        accepted_count,
-    })
+    Ok(UnitExportReport { row_count })
 }
 
 impl UnitExportConfig {
@@ -239,19 +224,15 @@ impl UnitExportConfig {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn write_summary(
     config: &UnitExportConfig,
     bronze_object_key: &str,
     row_count: usize,
-    accepted_count: u64,
-    reason_counts: &BTreeMap<String, u64>,
     link_counts: &LinkExportCounts,
     building_key_count: usize,
     inputs: &ParentInputs,
     summary_path: &Path,
 ) -> anyhow::Result<()> {
-    let proposal_count = row_count as u64 - accepted_count;
     let linked = link_counts
         .methods
         .iter()
@@ -279,9 +260,6 @@ fn write_summary(
             "path": config.output_path.display().to_string(),
             "contract": "silver.building_register_unit",
             "row_count": row_count,
-            "accepted_count": accepted_count,
-            "proposal_required_count": proposal_count,
-            "reason_counts": reason_counts,
             "building_linked_count": linked,
             "building_link_method_counts": link_counts.methods,
             "building_link_reason_counts": link_counts.reasons,
@@ -447,7 +425,6 @@ mod tests {
         )?;
 
         assert_eq!(report.row_count, 2);
-        assert_eq!(report.accepted_count, 1);
         assert!(output_dir.join("part-000001.parquet").is_file());
         assert!(output_dir.join("part-000002.parquet").is_file());
         assert!(!output_dir.join("part-000001.jsonl").exists());
@@ -462,8 +439,6 @@ mod tests {
             "9999900401000890004"
         );
         assert_eq!(string_value(&first_batch, "unit_name_raw", 0)?, "624");
-        assert_eq!(string_value(&first_batch, "unit_label_ko", 0)?, "");
-        assert_eq!(string_value(&first_batch, "unit_designation", 0)?, "624");
         // Empty reference inputs preserve nullable title attributes.
         assert!(first_batch
             .schema()
@@ -474,10 +449,6 @@ mod tests {
             .schema()
             .column_with_name("source_record_id")
             .is_some());
-        assert_eq!(
-            string_value(&first_batch, "normalization_status", 0)?,
-            "accepted"
-        );
 
         fs::remove_dir_all(root)?;
         Ok(())

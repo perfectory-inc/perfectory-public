@@ -3055,14 +3055,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "foundation-normalization-domain"
-version = "0.1.0"
-dependencies = [
- "foundation-workspace-hack",
- "serde",
-]
-
-[[package]]
 name = "foundation-outbox"
 version = "0.1.0"
 dependencies = [
@@ -3110,7 +3102,6 @@ dependencies = [
  "foundation-contracts",
  "foundation-disposable-database",
  "foundation-listing-api",
- "foundation-normalization-domain",
  "foundation-outbox",
  "foundation-publisher-core",
  "foundation-publisher-silver",
@@ -3210,7 +3201,6 @@ dependencies = [
  "duckdb",
  "encoding_rs",
  "flate2",
- "foundation-normalization-domain",
  "foundation-outbox",
  "foundation-publisher-core",
  "foundation-shapefile",
@@ -3382,10 +3372,8 @@ dependencies = [
  "num-traits",
  "once_cell",
  "percent-encoding",
- "proc-macro2",
  "pxfm",
  "quick-xml 0.42.0",
- "quote",
  "regex",
  "regex-automata",
  "regex-syntax",
@@ -4843,7 +4831,6 @@ dependencies = [
  "async-trait",
  "catalog-domain",
  "chrono",
- "foundation-normalization-domain",
  "foundation-shared-kernel",
  "foundation-workspace-hack",
  "lakehouse-domain",
