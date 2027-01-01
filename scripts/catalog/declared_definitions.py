@@ -1069,11 +1069,15 @@ def folder_definitions(folders, nodes):
         source, pnu = FOLDER_SOURCES[said["stamps"]]
         node = kebab(folder["table"].replace(".", "-"))
         via = CROSSWALK_VIA if said["stamps"] == "hub_release" else LAND_LOAD_VIA
+        # A source that puts up its daily changes too has its full files beside them.
+        file = said["reads"].get("full") or said["reads"]["file"]
+        hours = said["run"].get("changes_within_hours")
         edges = [{
             "from": source, "to": node, "relation": "feeds", "status": "implemented",
             "via": [lane["export"], SILVER_REFRESH], "source_slugs": lane["sources"],
-            "description": f"{said['title']}({said['reads']['file']['member']})에서 바뀐 열쇠의 줄만 덧붙인다.",
-            "pnu_resolution": pnu,
+            "description": f"{said['title']}({file['member']})에서 바뀐 열쇠의 줄만 덧붙인다.",
+            # A building file's folder names no pnu: the load composes one of the lot's number in every table of one.
+            **({"pnu_resolution": pnu} if said["stamps"] == "hub_release" or "pnu" in said["columns"] else {}),
         }, *({
             "from": kebab(table.replace(".", "-")), "to": node, "relation": "feeds", "status": "implemented", "via": [via],
             "description": f"The load reads {table} at its pinned snapshot, to compose a lot's number or to know a whole release.",
@@ -1098,11 +1102,12 @@ def folder_definitions(folders, nodes):
                     "the rows of the keys that changed and a removal marker for each key it no longer holds. `unchanged` "
                     "when there is no newer release."),
                 "pipeline_graph_edges": [edge_id(edge) for edge in edges],
-                "expected_outcome": {
-                    "changes_within_hours": said["run"]["changes_within_hours"],
-                    "basis": f"the source puts a file up {said['covers']['every']}: the longest wait of its list, plus the "
-                             f"days to collect and load ({place}/{FOLDER_FILE}).",
-                },
+                "expected_outcome": {"changes_within_hours": hours, **(
+                    {"basis": f"the source puts a file up {said['covers']['every']}: the longest wait of its list, plus the "
+                              f"days to collect and load ({place}/{FOLDER_FILE})."} if hours else
+                    {"no_change_bound_reason": "The source puts the same file up again and most hold nothing new, so an "
+                                               "unchanged table is healthy. That it is not behind its files is the asset "
+                                               "reconciler's lag."})},
             }],
         }
     for place, folder in folders.items():

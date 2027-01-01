@@ -9,10 +9,14 @@ use std::{
 use anyhow::{ensure, Context};
 use serde_json::{json, Map, Value};
 
-use crate::{Column, Definition, Kind, Place, Read, Stamps};
+use crate::{Column, Definition, Kind, Place, Read, Run, Stamps, Versions};
 
 /// The parts of a lot in the building HUB's files, by the names every table of one gives them: its `pnu` is composed of them.
 const LOT: [&str; 5] = ["sigungu_cd", "bjdong_cd", "san_gubun", "bonbeon", "bubeon"];
+
+/// How many equal rows the source's file had, null for one: of a file whose cells do not tell two such things apart. The load
+/// adds it, last, to the table of V-World's files whose folder names it.
+const COUNTED: &str = "source_row_count";
 
 impl Stamps {
     /// The columns the load adds.
@@ -69,6 +73,10 @@ pub struct Table<'a> {
     source: &'a str,
     /// The file within the ZIP.
     member: &'a str,
+    /// The `{region}` of each file a release is made of, where they are not the code list's 시도.
+    regions: &'a [String],
+    /// The source's daily changes, laid on its full files.
+    changes: Option<&'a Read>,
 }
 
 impl<'a> Table<'a> {
@@ -84,17 +92,21 @@ impl<'a> Table<'a> {
             .filter(|name| is_plain(name))
             .context("a table read from a source's file is datasets/silver/<its name>, in words joined by _")?;
         let stamps = definition.stamps.context("it says its stamps")?;
-        let (source, member) = match &definition.reads.iter().collect::<Vec<_>>()[..] {
+        let mut reads = definition.reads.iter().collect::<BTreeMap<_, _>>();
+        let changes = reads.remove(&"changes".to_owned());
+        let file = if changes.is_some() { "full" } else { "file" };
+        let (source, member, regions) = match &reads.into_iter().collect::<Vec<_>>()[..] {
             [(
                 name,
                 Read {
                     bronze: Some(source),
                     member: Some(member),
                     table: None,
+                    regions,
                     ..
                 },
-            )] if *name == "file" => (source.as_str(), member.as_str()),
-            _ => anyhow::bail!("it reads `file`: a `bronze` source and its `member`"),
+            )] if *name == file => (source.as_str(), member.as_str(), regions),
+            _ => anyhow::bail!("it reads `{file}`: a `bronze` source and its `member`"),
         };
         ensure!(
             source.strip_prefix(stamps.provider()).is_some_and(is_plain),
@@ -106,25 +118,29 @@ impl<'a> Table<'a> {
             stamps,
             source,
             member,
+            regions,
+            changes,
         };
-        ensure!(
-            definition.run.as_ref().is_none_or(|run| {
-                run.changes_within_hours.is_some()
-                    && run.size.is_none()
-                    && run.called.is_none()
-                    && !run.keeps
-                    && !run.says_of_a_load()
-            }),
-            "its lane says within how many hours its source changes, and nothing else"
-        );
         table.says_every_cell()?;
         table.is_keyed_by_its_columns()?;
+        table.says_its_order_and_its_lane()?;
+        match stamps {
+            Stamps::HubRelease => table.says_a_month_of_the_hub()?,
+            Stamps::VworldRelease => table.says_a_release_of_v_world()?,
+        }
         Ok(table)
     }
 
+    /// The columns read from the file.
     fn columns(&self) -> impl Iterator<Item = (&str, &Column)> {
         let columns = self.definition.columns.iter();
-        columns.map(|(name, column)| (name.as_str(), column))
+        let columns = columns.map(|(name, column)| (name.as_str(), column));
+        columns.filter(|(name, _)| !self.is_counted() || *name != COUNTED)
+    }
+
+    /// Whether the load counts equal rows in [`COUNTED`].
+    fn is_counted(&self) -> bool {
+        self.stamps == Stamps::VworldRelease && self.definition.columns.contains_key(COUNTED)
     }
 
     /// Refuses a column without its place or meaning, and a line of which a cell is said twice or never.
@@ -135,7 +151,7 @@ impl<'a> Table<'a> {
             .keys()
             .copied()
             .collect::<BTreeSet<_>>();
-        let (unused, mut names) = (places.len(), BTreeSet::new());
+        let mut names = BTreeSet::new();
         for (name, column) in self.columns() {
             ensure!(
                 is_plain(name) && !self.stamps.columns().contains(&name),
@@ -149,18 +165,22 @@ impl<'a> Table<'a> {
                     (places.insert(*at), column.kind.is_none())
                 }
                 (Some(Place::Named(header)), Stamps::VworldRelease) => (names.insert(header), true),
+                (Some(Place::Renamed([header, _])), Stamps::VworldRelease)
+                    if self.changes.is_some() =>
+                {
+                    (names.insert(header), true)
+                }
                 _ => anyhow::bail!("{name} says no place such a file has"),
             };
             ensure!(own, "{name} is read from where another is");
             ensure!(kind, "{name} is text, as every cell of such a file");
             ensure!(
-                !column.required,
+                !column.required || self.stamps == Stamps::VworldRelease,
                 "{name}: the load says which columns a row must have"
             );
         }
         ensure!(
-            unused + self.definition.columns.len() == self.width()
-                && (self.stamps == Stamps::VworldRelease || places.into_iter().eq(0..self.width()))
+            (self.stamps == Stamps::VworldRelease || places.into_iter().eq(0..self.width()))
                 && self.definition.unused.keys().all(|at| *at < self.width())
                 && self
                     .definition
@@ -190,7 +210,9 @@ impl<'a> Table<'a> {
         );
         let lot: &[&str] = match self.stamps {
             Stamps::HubRelease => &LOT,
-            Stamps::VworldRelease => &["pnu"],
+            // A file a 시도 is of lots; one of the nation may be of codes or of offices.
+            Stamps::VworldRelease if self.is_by_sido() => &["pnu"],
+            Stamps::VworldRelease => &[],
         };
         ensure!(
             lot.iter().all(|name| columns.contains_key(*name)),
@@ -199,9 +221,197 @@ impl<'a> Table<'a> {
         Ok(())
     }
 
+    /// Refuses an order of other columns than the table's, and a lane that says what no source's file needs.
+    fn says_its_order_and_its_lane(&self) -> anyhow::Result<()> {
+        let Definition {
+            sort, columns, run, ..
+        } = self.definition;
+        ensure!(
+            sort.iter().collect::<BTreeSet<_>>().len() == sort.len()
+                && sort
+                    .iter()
+                    .all(|name| name == "pnu" && self.stamps == Stamps::HubRelease
+                        || columns.contains_key(name)),
+            "the sort is of its columns, each once"
+        );
+        let Some(run) = run else { return Ok(()) };
+        ensure!(
+            run.size.is_none()
+                && !run.keeps
+                && [&run.job, &run.with, &run.disk_max, &run.after_whole]
+                    .iter()
+                    .all(|said| said.is_none())
+                && run.rows_per_part.is_none()
+                && run.same_within_metres.is_none(),
+            "its lane says within how many hours its source changes, what it is called and by what a release is compared"
+        );
+        ensure!(
+            run.called.as_deref().is_none_or(is_plain),
+            "its lane is called words joined by _"
+        );
+        Ok(())
+    }
+
+    /// Whether a release is a file for each 시도 of the code list.
+    fn is_by_sido(&self) -> bool {
+        self.regions.is_empty() && self.member.contains("{region}")
+    }
+
+    /// Whether the nation's file has one name whenever it is put up: a release is then the newest of them.
+    fn is_one_file(&self) -> bool {
+        self.stamps == Stamps::VworldRelease && !self.member.contains('{')
+    }
+
+    fn says_a_month_of_the_hub(&self) -> anyhow::Result<()> {
+        let Definition {
+            rules,
+            versions,
+            run,
+            ..
+        } = self.definition;
+        ensure!(
+            run.as_ref().is_none_or(|run| {
+                run.changes_within_hours.is_some() && run.compared_within.is_none()
+            }),
+            "its lane says within how many hours its source changes, and no column a release is compared within"
+        );
+        ensure!(
+            rules.is_empty()
+                && versions.is_none()
+                && self.regions.is_empty()
+                && self.changes.is_none()
+                && self.says_no_changes(),
+            "rules, versions, regions and changes are of V-World's files"
+        );
+        Ok(())
+    }
+
+    fn says_a_release_of_v_world(&self) -> anyhow::Result<()> {
+        let Definition {
+            rules,
+            key,
+            columns,
+            versions,
+            run,
+            ..
+        } = self.definition;
+        let last = columns.last();
+        ensure!(
+            !self.is_counted()
+                || last.is_some_and(|(name, column)| {
+                    name == COUNTED
+                        && column.from.is_none()
+                        && column.kind == Some(Kind::Int)
+                        && !column.required
+                }),
+            "{COUNTED} is the load's: an int, last, and from nowhere in the file"
+        );
+        ensure!(
+            match versions {
+                None => true,
+                Some(Versions::Latest(latest)) =>
+                    latest.removal.is_none() && latest.not_content.is_empty() && !latest.one_row
+                        && !latest.newest_first.is_empty()
+                        && latest.newest_first.iter().all(|name| {
+                            self.stamps.columns().contains(&name.as_str())
+                        }),
+                Some(_) => false,
+            },
+            "of its versions it says only what orders them, where that is not the edition and then the load"
+        );
+        ensure!(
+            !rules.is_empty() || columns.contains_key("pnu"),
+            "a table of no lot says its rules"
+        );
+        ensure!(
+            self.regions.iter().collect::<BTreeSet<_>>().len() == self.regions.len()
+                && self.regions.iter().all(|region| {
+                    region.len() == 2 && region.bytes().all(|digit| digit.is_ascii_digit())
+                })
+                && (self.is_one_file()
+                    || ["{region}", "{vintage}"].iter().all(|part| self.member.contains(part)))
+                && (self.regions.is_empty() || !self.is_one_file()),
+            "a file has its {{region}} and its {{vintage}} in its name, or is the one of its nation; the regions are two \
+             digits, each once"
+        );
+        ensure!(self.delimited().len() == 1, "one byte parts the cells");
+        if let Some(run) = run {
+            ensure!(
+                run.changes_within_hours.is_some() || self.is_one_file(),
+                "its lane says within how many hours its source changes"
+            );
+            ensure!(
+                run.compared_within.iter().all(|name| key.contains(name)),
+                "a release is compared within a column of the key"
+            );
+        }
+        self.says_its_changes()
+    }
+
+    /// Refuses changes of another source, or of names the full files and the table do not have.
+    fn says_its_changes(&self) -> anyhow::Result<()> {
+        let Some(changes) = self.changes else {
+            ensure!(
+                self.says_no_changes(),
+                "gone_when and named_by are of its `changes`"
+            );
+            return Ok(());
+        };
+        let Definition {
+            columns,
+            gone_when,
+            named_by,
+            ..
+        } = self.definition;
+        ensure!(
+            self.is_by_sido()
+                && changes.bronze.as_deref() == Some(self.source)
+                && changes.table.is_none()
+                && changes.delimited.is_none()
+                && changes.regions.is_empty()
+                && changes
+                    .member
+                    .as_deref()
+                    .is_some_and(|member| member.ends_with("_{region}_{vintage}.csv")),
+            "its changes are files of its own source, parted as the full ones: a `member` of each {{region}} and {{vintage}}"
+        );
+        ensure!(
+            self.renamed().count() <= 1,
+            "the changes name one column otherwise, at most"
+        );
+        ensure!(
+            named_by.iter().all(|name| columns.contains_key(name))
+                && gone_when.as_ref().is_none_or(|sql| !sql.trim().is_empty()),
+            "a change names a row by its columns"
+        );
+        Ok(())
+    }
+
+    fn says_no_changes(&self) -> bool {
+        self.definition.gone_when.is_none() && self.definition.named_by.is_empty()
+    }
+
+    /// The names the full file gives its columns and the changes do not, each with theirs.
+    fn renamed(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.columns().filter_map(|(_, column)| match &column.from {
+            Some(Place::Renamed([full, change])) => Some((full.as_str(), change.as_str())),
+            _ => None,
+        })
+    }
+
+    /// What the name of a file of changes starts with.
+    fn changes_start(&self) -> Option<&str> {
+        let member = self.changes?.member.as_deref()?;
+        member.split_once('{').map(|(start, _)| start)
+    }
+
+    fn gone_when(&self) -> &str {
+        self.definition.gone_when.as_deref().unwrap_or("false")
+    }
+
     /// How many cells a line has.
     fn width(&self) -> usize {
-        self.definition.columns.len() + self.definition.unused.len()
+        self.columns().count() + self.definition.unused.len()
     }
 
     /// Its name, `<layer>.<table>`.
@@ -222,17 +432,19 @@ impl<'a> Table<'a> {
 
     /// Its constant.
     pub(crate) fn constant(&self) -> String {
-        let (function, more) = match self.stamps {
-            Stamps::HubRelease => ("hub_release", ""),
-            Stamps::VworldRelease => ("vworld_release", "_typed"),
+        let function = match self.stamps {
+            Stamps::HubRelease => "hub_release",
+            Stamps::VworldRelease => "vworld_release",
         };
         let mut columns = String::new();
         for (name, column) in self.columns() {
-            let text = if more.is_empty() {
+            let text = if self.stamps == Stamps::HubRelease {
                 format!("{name:?}")
             } else {
                 let kind = column.kind.unwrap_or(Kind::String).to_string();
-                format!("({name:?}, {kind:?})")
+                // Every row of a lot has it.
+                let required = column.required || name == "pnu";
+                format!("({name:?}, {kind:?}, {required})")
             };
             writeln!(columns, "        {text},").unwrap_or_default();
         }
@@ -247,26 +459,96 @@ impl<'a> Table<'a> {
         let second = second
             .chain(key.iter().copied())
             .find(|name| *name != "pnu");
-        let order = iter::once("pnu").chain(second).collect::<Vec<_>>();
+        let sort = &self.definition.sort;
+        let order = if sort.is_empty() {
+            iter::once("pnu").chain(second).collect::<Vec<_>>()
+        } else {
+            sort.iter().map(String::as_str).collect()
+        };
+        let more = match self.stamps {
+            Stamps::HubRelease => String::new(),
+            Stamps::VworldRelease => self.how_its_rows_pile_up(),
+        };
         format!(
             "/// {title}.\npub const {constant}: LakehouseTableContract = {function}_table(\n    \
-             TableName::new({name:?}),\n    &{key:?},\n    &{order:?},\n    \
+             TableName::new({name:?}),\n    &{key:?},\n    &{order:?},\n{more}    \
              &{function}_columns::<{named}, {all}>([\n{columns}    ]),\n);\n\n",
             title = self.title(),
             constant = self.constant_name(),
             name = self.name(),
-            named = self.definition.columns.len(),
-            all = self.definition.columns.len() + self.stamps.columns().len(),
+            named = self.columns().count(),
+            all = self.columns().count()
+                + self.stamps.columns().len()
+                + usize::from(self.is_counted()),
         )
     }
 
-    /// The name its lane goes by in a run's settings and its evidence.
+    /// What orders the versions of a key, the rules, and what parts an object's name from a line's in `source_record_id`.
+    fn how_its_rows_pile_up(&self) -> String {
+        let newest_first = match &self.definition.versions {
+            Some(Versions::Latest(latest)) => latest.newest_first.clone(),
+            _ => ["source_snapshot_id", "ingested_at_utc"]
+                .map(str::to_owned)
+                .into(),
+        };
+        let lot = ["pnu_not_null".to_owned()];
+        let rules: &[String] = if self.definition.rules.is_empty() {
+            &lot
+        } else {
+            &self.definition.rules
+        };
+        // A change is a line of a day's file, and is named with its place there.
+        let after = self.changes.map(|_| "#");
+        format!("    &{newest_first:?},\n    &{rules:?},\n    {after:?},\n")
+    }
+
+    /// The name its lane goes by: what it is called, else the table's.
+    fn called(&self) -> &str {
+        let called = self.definition.run.as_ref();
+        called
+            .and_then(|run| run.called.as_deref())
+            .unwrap_or(self.name)
+    }
+
+    /// [`Self::called`] as a run's settings and its evidence write it.
     fn id(&self) -> String {
-        self.name.replace('_', "-")
+        self.called().replace('_', "-")
     }
 
     fn export(&self) -> String {
         format!("export-{}-silver-handoff", self.id())
+    }
+
+    /// The work store's prefix its export hands its rows through: two tables of one V-World source have each its own.
+    fn handoff(&self) -> String {
+        match self.stamps {
+            Stamps::HubRelease => format!("work/{}", self.source),
+            Stamps::VworldRelease => {
+                format!("work/{}{}", self.stamps.provider(), self.called())
+            }
+        }
+    }
+
+    /// What its changes differ by from its full files, as Rust.
+    fn changes_constant(&self) -> String {
+        let Some(start) = self.changes_start() else {
+            return "None".to_owned();
+        };
+        format!(
+            "Some(FolderChanges {{\n            member_prefix: {start:?},\n            renamed: {:?},\n            \
+             ended_when: {:?},\n            named_by: &{:?},\n        }})",
+            self.renamed().next(),
+            self.gone_when(),
+            self.definition.named_by,
+        )
+    }
+
+    /// The byte that parts the cells of a line.
+    fn delimited(&self) -> &str {
+        let mut reads = self.definition.reads.values();
+        reads
+            .find_map(|read| read.delimited.as_deref())
+            .unwrap_or(",")
     }
 
     /// The header of its source's file, each name with the column read from it; none for a file without one.
@@ -277,7 +559,9 @@ impl<'a> Table<'a> {
         let mut columns = self.columns();
         let mut next = || {
             columns.find_map(|(name, column)| match &column.from {
-                Some(Place::Named(header)) => Some((header.as_str(), Some(name))),
+                Some(Place::Named(header) | Place::Renamed([header, _])) => {
+                    Some((header.as_str(), Some(name)))
+                }
                 _ => None,
             })
         };
@@ -305,13 +589,15 @@ impl<'a> Table<'a> {
         format!(
             "    FolderLane {{\n        id: {id:?},\n        table: &{table},\n        export: {export:?},\n        \
              env_prefix: {prefix:?},\n        member: {member:?},\n        header: &[{header}],\n        \
-             columns: &[{columns}],\n        \
+             columns: &[{columns}],\n        delimiter: {delimiter:?},\n        changes: {changes},\n        \
              source_document: {document:?},\n    }},\n",
             id = self.id(),
             table = self.constant_name(),
             export = self.export(),
             prefix = format!("FOUNDATION_PLATFORM_{}", self.name.to_ascii_uppercase()),
             member = self.member,
+            delimiter = self.delimited(),
+            changes = self.changes_constant(),
             document = self.source_document().to_string(),
         )
     }
@@ -324,6 +610,14 @@ impl<'a> Table<'a> {
         if !header.is_empty() {
             source["header"] = json!(header);
         }
+        if let Some(start) = self.changes_start() {
+            source["changes"] = json!({
+                "member_prefix": start,
+                "renamed": self.renamed().collect::<BTreeMap<_, _>>(),
+                "ended_when": self.gone_when(),
+                "named_by": self.definition.named_by,
+            });
+        }
         Some(source)
     }
 
@@ -332,15 +626,16 @@ impl<'a> Table<'a> {
         let mut document = json!({
             "schema_version": 1,
             "source": format!("bronze/source={}", self.source),
-            "handoff_prefix": format!("work/{}", self.source),
+            "handoff_prefix": self.handoff(),
             "handoff_suffix": ".parquet",
         });
+        let compared_by = self.definition.run.as_ref().and_then(|run| run.compared_by);
         let mut refresh = json!({
             "lane": self.id(),
             "table": self.name(),
             "export": self.export(),
             // A bucket of the key is compared and committed by itself.
-            "compare": {"bucket_prefix_length": 2},
+            "compare": {"bucket_prefix_length": compared_by.unwrap_or(Run::COMPARED_BY)},
         });
         match self.stamps {
             Stamps::HubRelease => {
@@ -368,8 +663,23 @@ impl<'a> Table<'a> {
                 let member = member.replace("{vintage}", "(?P<vintage>[0-9]{8})");
                 refresh["source"] = json!(self.source);
                 refresh["member_name"] = json!(format!("^{member}$"));
-                refresh["completeness"] =
-                    json!({"load_granularity": "sido", "regions_from": "silver.legal_dong_code"});
+                refresh["completeness"] = if self.is_one_file() {
+                    json!({"load_granularity": "national", "count": 1})
+                } else if self.is_by_sido() {
+                    json!({"load_granularity": "sido", "regions_from": "silver.legal_dong_code"})
+                } else {
+                    json!({"load_granularity": "listed", "regions": self.regions})
+                };
+                let run = self.definition.run.as_ref();
+                if let Some(column) = run.and_then(|run| run.compared_within.as_ref()) {
+                    refresh["compare"]["release_scope"] = json!(column);
+                }
+                if let Some(changes) = self.changes {
+                    refresh["changes_source"] = json!(changes.bronze);
+                }
+                if self.delimited() != "," {
+                    document["csv_delimiter"] = json!(self.delimited());
+                }
             }
         }
         document["silver_refresh"] = refresh;
@@ -392,16 +702,20 @@ impl<'a> Table<'a> {
         if self.stamps == Stamps::VworldRelease {
             entry["editions"] = json!(true);
         }
-        Some((format!("silver_refresh_{}", self.name), entry))
+        Some((self.job(), entry))
+    }
+
+    fn job(&self) -> String {
+        format!("silver_refresh_{}", self.called())
     }
 
     /// What the definitions and the grants need of its lane and the folder does not say.
     pub(crate) fn runs(&self) -> Value {
         json!({
-            "job": format!("silver_refresh_{}", self.name),
+            "job": self.job(),
             "export": self.export(),
             "sources": [self.source],
-            "handoff": format!("work/{}", self.source),
+            "handoff": self.handoff(),
             "reads": self.stamps.reads(),
         })
     }
@@ -412,3 +726,6 @@ pub fn is_plain(name: &str) -> bool {
     let allowed = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_';
     name.starts_with(|first: char| first.is_ascii_lowercase()) && name.bytes().all(allowed)
 }
+
+#[cfg(test)]
+mod tests;

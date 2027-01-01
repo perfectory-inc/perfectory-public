@@ -26,8 +26,25 @@ pub struct FolderLane {
     pub header: &'static [&'static str],
     /// The column read from each place of the header, none where no column reads it.
     pub columns: &'static [Option<&'static str>],
+    /// What parts the cells of a line.
+    pub delimiter: &'static str,
+    /// How its source's daily changes differ from its full files, of one that lays them on.
+    pub changes: Option<FolderChanges>,
     /// Its source contract, as the exports and the Silver refresh read one.
     pub source_document: &'static str,
+}
+
+/// How the daily change files of a source differ from its full ones.
+#[derive(Debug)]
+pub struct FolderChanges {
+    /// What the name of such a file starts with.
+    pub member_prefix: &'static str,
+    /// The one column the change files name otherwise: the full files' name, theirs.
+    pub renamed: Option<(&'static str, &'static str)>,
+    /// A row the full files leave out, over the table's columns: a line that gives one ends its key.
+    pub ended_when: &'static str,
+    /// What an ending line names its row by, for a provider that leaves the key out of it.
+    pub named_by: &'static [&'static str],
 }
 
 /// A lane of the Silver refresh whose export is a command with rules of its own.
@@ -61,29 +78,30 @@ pub fn folder_lane_by_export(export: &str) -> Option<&'static FolderLane> {
 }
 
 /// The columns the load adds to V-World's. `row_state` is `removed` on a removal marker and null on every row the source
-/// holds.
-const STAMPS: [(&str, &str, bool); 4] = [
+/// holds. The last is of a file that can hold two equal rows of two things: how many there were, null for one.
+const STAMPS: [(&str, &str, bool); 5] = [
     ("source_record_id", "string", true),
     ("source_snapshot_id", "string", true),
     ("ingested_at_utc", "timestamp", true),
     ("row_state", "string", false),
+    ("source_row_count", "int", false),
 ];
 
-/// The columns of a table of V-World's files: the ones named, each with its type, and the stamps.
+/// The columns of a table of V-World's files: the ones named, each with its type and whether every row has it, and the
+/// stamps.
 ///
 /// # Panics
 ///
 /// When `ALL` is not the columns named and the stamps. In a constant that is a compile error.
 #[must_use]
 pub const fn vworld_release_columns<const NAMED: usize, const ALL: usize>(
-    named: [(&'static str, &'static str); NAMED],
+    named: [(&'static str, &'static str, bool); NAMED],
 ) -> [LakehouseColumn; ALL] {
-    assert!(ALL == NAMED + STAMPS.len());
+    assert!(ALL == NAMED + STAMPS.len() || ALL + 1 == NAMED + STAMPS.len());
     let mut columns = [column(STAMPS[0]); ALL];
     let mut index = 0;
     while index < NAMED {
-        let (name, kind) = named[index];
-        columns[index] = column((name, kind, is_pnu(name)));
+        columns[index] = column(named[index]);
         index += 1;
     }
     while index < ALL {
@@ -101,11 +119,6 @@ pub const fn column(
         logical_type,
         required,
     }
-}
-
-/// Every row has its lot; what else it has is the source's.
-const fn is_pnu(name: &str) -> bool {
-    matches!(name.as_bytes(), b"pnu")
 }
 
 /// What one current row is of a Gold built from other tables. The table that keeps its versions is made from it, its
@@ -182,13 +195,16 @@ const fn format_of(columns: &[LakehouseColumn]) -> LakehousePhysicalFormat {
     LakehousePhysicalFormat::Parquet
 }
 
-/// The Silver table of a V-World dataset, a file a 시도 of each edition. A release appends only the rows of its changed
+/// The Silver table of a V-World dataset, a file a 시도 of each edition or one of the nation. A release appends only the rows of its changed
 /// keys and a removal marker per vanished key; a key's version is every row of its newest release.
 #[must_use]
 pub const fn vworld_release_table(
     table_name: crate::TableName,
     key: &'static [&'static str],
     sort_order: &'static [&'static str],
+    newest_first: &'static [&'static str],
+    rules: &'static [&'static str],
+    object_suffix_separator: Option<&'static str>,
     columns: &'static [LakehouseColumn],
 ) -> LakehouseTableContract {
     LakehouseTableContract {
@@ -200,7 +216,7 @@ pub const fn vworld_release_table(
         row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
             key,
             // Then the commit instant: a vintage loaded again outranks its earlier load.
-            newest_first: &["source_snapshot_id", "ingested_at_utc"],
+            newest_first,
             removal_column: Some("row_state"),
             not_content: &[],
             keep_ties: true,
@@ -209,11 +225,11 @@ pub const fn vworld_release_table(
         partition_spec: &[],
         sort_order,
         write_distribution: LakehouseWriteDistribution::Hash,
-        quality_gates: &["pnu_not_null"],
+        quality_gates: rules,
         load: LakehouseLoadUnit::Object {
             column: "source_record_id",
             object_prefix: None,
-            object_suffix_separator: None,
+            object_suffix_separator,
         },
     }
 }

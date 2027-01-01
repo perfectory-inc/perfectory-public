@@ -655,8 +655,13 @@ fn of_folder(lane: &FolderLane) -> Lane {
             .columns
             .iter()
             .position(|column| *column == Some("pnu")),
-        delimiter: None,
-        changes: None,
+        delimiter: lane.delimiter.bytes().next(),
+        changes: lane.changes.as_ref().map(|changes| land_changes::Changes {
+            member_prefix: changes.member_prefix,
+            renamed: changes.renamed,
+            ended_when: changes.ended_when,
+            named_by: changes.named_by,
+        }),
     }
 }
 

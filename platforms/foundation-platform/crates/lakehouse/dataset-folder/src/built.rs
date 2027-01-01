@@ -91,7 +91,9 @@ impl<'a> Built<'a> {
             .as_ref()
             .context("a table built from others is a lane: it says its run ({} when there is nothing to say)")?;
         ensure!(
-            run.changes_within_hours.is_none() && !run.says_of_a_load(),
+            run.changes_within_hours.is_none()
+                && !run.says_of_a_load()
+                && run.compared_within.is_none(),
             "{name} changes when the tables it reads do, and says nothing of a load"
         );
         ensure!(

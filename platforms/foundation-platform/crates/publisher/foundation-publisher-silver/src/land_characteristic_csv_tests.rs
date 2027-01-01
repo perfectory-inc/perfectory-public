@@ -111,7 +111,7 @@ fn what_a_folder_s_lane_makes_hangs_on_no_order_of_the_lines() -> anyhow::Result
     for lane in with_header {
         let member = lane.member.replace("{region}", "99");
         let member = member.replace("{vintage}", "20990101");
-        let lines = crate::line_order::lines(lane.header.len(), ",", |row, position| {
+        let lines = crate::line_order::lines(lane.header.len(), lane.delimiter, |row, position| {
             if lane.columns[position] == Some("pnu") {
                 format!("99999001011{:04}0000", row % 8)
             } else {
@@ -119,7 +119,7 @@ fn what_a_folder_s_lane_makes_hangs_on_no_order_of_the_lines() -> anyhow::Result
             }
         });
         crate::line_order::hangs_on_none(lane.id, &lines, |text| {
-            let header = lane.header.join(",");
+            let header = lane.header.join(lane.delimiter);
             let (report, body) =
                 runtime.block_on(export_of(lane.export, &header, text, &member))?;
             let rows = body.lines().map(serde_json::from_str);

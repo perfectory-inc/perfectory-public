@@ -92,7 +92,9 @@ pub use dataset_folders::{
 };
 pub use errors::LakehouseError;
 pub use factory_industry::GOLD_FACTORY_INDUSTRY;
-pub use folder_lane::{folder_lane_by_export, FolderBuild, FolderLane, FolderRefresh};
+pub use folder_lane::{
+    folder_lane_by_export, FolderBuild, FolderChanges, FolderLane, FolderRefresh,
+};
 pub use gold_versions_table::{
     gold_versions_table, GOLD_VERSIONS_PNU_PARTITION, GOLD_VERSIONS_REMOVAL_COLUMN,
     GOLD_VERSION_SEQ_COLUMN, PLACE_ID_COLUMN, PLACE_UNIT_COLUMN, PLACE_UNIT_DIGITS,

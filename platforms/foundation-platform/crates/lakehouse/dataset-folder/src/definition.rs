@@ -46,7 +46,8 @@ pub struct Definition {
     pub distribution: Distribution,
     /// How the `pnu` such a table writes comes to be a parcel's.
     pub pnu_from: Option<String>,
-    /// The order of the rows within the table's files, where it is not the key's. Not of a table of `stamps`.
+    /// The order of the rows within the table's files, where it is not the key's. Of a source's file, where it is not the
+    /// lot's with what tells its rows apart.
     #[serde(default)]
     pub sort: Vec<String>,
     /// The table's columns by name, in its order; of a folder that names its table, those whose range it says.
@@ -95,6 +96,12 @@ pub struct Definition {
     pub as_of: Option<String>,
     /// The columns we add to the source's, and how the table's rows pile up by them.
     pub stamps: Option<Stamps>,
+    /// Of a source whose daily `changes` are laid on its `full` files: the rows the full files leave out, in SQL over the
+    /// table's columns. A change that gives one ends its key, as one the source itself says is gone.
+    pub gone_when: Option<String>,
+    /// Of the same: the columns a change that ends a row names it by, where the source leaves the key out of it.
+    #[serde(default)]
+    pub named_by: Vec<String>,
     /// What the source's file holds at each place no column reads, by the place from 0.
     #[serde(default)]
     pub unused: BTreeMap<usize, String>,
@@ -144,14 +151,18 @@ impl Definition {
         let loaded = read.command.is_some();
         ensure!(
             (read.stage.is_none() || built)
-                && (read.sort.is_empty() || built || loaded)
+                && (read.sort.is_empty() || built || loaded || read.stamps.is_some())
                 && (read.is_placed() || (read.stage.is_none() && !loaded && read.sort.is_empty())),
             "only a table named by its folder's place has a stage, a command or a sort: a stage builds one from others, a \
              command loads a source's files"
         );
         ensure!(
+            read.stamps.is_some() || (read.gone_when.is_none() && read.named_by.is_empty()),
+            "gone_when and named_by are of V-World's daily changes"
+        );
+        ensure!(
             loaded
-                || (read.versions.is_none()
+                || ((read.versions.is_none() || read.stamps.is_some())
                     && read.loads.is_none()
                     && read.partition.is_empty()
                     && read.distribution == Distribution::Hash
@@ -472,6 +483,9 @@ pub struct Run {
     pub job: Option<String>,
     /// The table whose run makes this one too: this folder is no lane.
     pub with: Option<String>,
+    /// The key column a release of V-World's files holds one value of, and is compared within: a year's prices say nothing
+    /// of another year's.
+    pub compared_within: Option<String>,
     /// How many letters of the key part a release into what is compared and committed at a time
     /// ([`Self::COMPARED_BY`] where it is not said).
     pub compared_by: Option<u32>,
@@ -541,6 +555,8 @@ pub enum Place {
     At(usize),
     /// The name its header gives it.
     Named(String),
+    /// The name the full file's header gives it, and the daily changes'.
+    Renamed([String; 2]),
 }
 
 /// What a column's values are, by the names of the lakehouse's types.

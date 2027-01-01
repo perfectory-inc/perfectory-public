@@ -204,8 +204,8 @@ impl<'a> Loaded<'a> {
         let run = self.run;
         let named = [&run.called, &run.job, &run.with];
         ensure!(
-            named.into_iter().flatten().all(|name| is_plain(name)),
-            "its run is called words joined by _"
+            named.into_iter().flatten().all(|name| is_plain(name)) && run.compared_within.is_none(),
+            "its run is called words joined by _, and its command is its export"
         );
         if run.with.is_some() {
             ensure!(
