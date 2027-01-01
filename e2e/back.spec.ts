@@ -194,7 +194,7 @@ test("공짱 두 사람과 더니어 직원이 함께 연 대화에서, 두 번 
           await expect(again(who)).toHaveCount(1);
           expect(await stored()).not.toContain(said.at(-1));
         } else await expect.poll(stored).toContain(said.at(-1));
-        await who.unroute("**/messages");
+        await who.unrouteAll({ behavior: "wait" });
         if (!arrives) await again(who).click();
       }
     }
