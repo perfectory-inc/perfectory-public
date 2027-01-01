@@ -28,11 +28,14 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::{
-    copy::Copy,
     parcel::route::{other_numbers, standing, Asked},
     refusal::Refusal,
     serving::{Reading, PARCEL_NUMBER},
 };
+
+pub mod engine;
+
+use engine::Engine;
 
 /// The one definition of a building's land.
 const BUILDING_SITE: &str = include_str!("../../../datasets/by-pnu/sub-parcels/building_site.sql");
@@ -165,8 +168,8 @@ pub async fn building_sites(
 pub struct Sites {
     /// The documents.
     pub documents: Documents,
-    /// The engine, whose copy is not read.
-    pub engine: Copy,
+    /// The engine.
+    pub engine: Engine,
 }
 
 fn unread(error: &anyhow::Error) -> Refusal {

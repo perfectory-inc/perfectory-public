@@ -12,11 +12,11 @@ use foundation_serving_files::shape::Name;
 
 use crate::{
     refusal::Refusal,
-    serving::{Reading, Serving, FACTORY_POINTS},
+    serving::{Reading, Serving, DEAL_REGIONS, FACTORY_POINTS},
 };
 
 /// The datasets of such answers. The files of the others are the service's own to read.
-const FINISHED: [&str; 1] = [FACTORY_POINTS];
+const FINISHED: [&str; 2] = [FACTORY_POINTS, DEAL_REGIONS];
 
 /// Where the finished answer `key` of a dataset lies in the edition asked for.
 ///

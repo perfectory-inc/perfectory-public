@@ -1,19 +1,24 @@
-//! What was sold inside the industrial complexes themselves, of `GET /v1/deals?complex_ids=`: worked out when asked
-//! from the complexes' boundaries, for which complex a parcel is in is written nowhere.
+//! What was sold inside the industrial complexes themselves, of `GET /v1/deals?complex_ids=`: of the deals the lane found
+//! a parcel for inside each of them (`complex-deal`), those that are inside the ones asked for.
 //!
 //! A deal is inside when every parcel it may be on is. The count and the prices are of the parcels the government's own
 //! record says are industrial complex land; those a boundary alone takes in are counted apart: a drawn boundary is not trusted alone.
 
-use std::collections::BTreeSet;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
 
-use foundation_contracts::deals::{YearDeals, ZoneGroup};
+use anyhow::Context as _;
+use arrow_array::types::Int64Type;
+use arrow_array::Array as _;
+use foundation_contracts::deals::{by_year, DealKind, YearDeals, ZoneGroup};
+use foundation_serving_files::{read::Keys, shape::texts};
 use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::{
-    complexes::Complexes,
-    copy::holds,
-    deals::{deals_of, kept, years_of, Deal},
+    deal_rows::{listed, shown, Row, FIGURES},
+    deals::Deal,
+    serving::{numbers, truths, Reading, COMPLEX_DEAL},
 };
 
 /// The deals inside the complexes, the cancelled ones left out, each once.
@@ -36,104 +41,96 @@ pub struct InsideDeals {
     pub undrawn_complex_ids: Vec<String>,
 }
 
-/// The boundaries of the complexes asked for.
-pub struct Drawn {
-    edges: Vec<(String, [f64; 4])>,
-    /// Those without one.
-    undrawn: Vec<String>,
+/// Where a deal with a parcel inside the complexes asked for is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Where {
+    /// Inside them, as the government's record says too.
+    Inside,
+    /// Inside them by their boundaries alone.
+    WithinBoundary,
+    /// Inside them or not.
+    Unknown,
 }
 
-impl Drawn {
-    /// Those of the complexes `ids`; none when none of them has a boundary.
-    pub fn of(complexes: &Complexes, ids: &BTreeSet<String>) -> Option<Self> {
-        let (mut edges, mut undrawn) = (Vec::new(), Vec::new());
-        for id in ids {
-            match complexes.edges(id) {
-                Some(of_one) => edges.extend(of_one.iter().map(|edge| (id.clone(), *edge))),
-                None => undrawn.push(id.clone()),
-            }
-        }
-        (!edges.is_empty()).then_some(Self { edges, undrawn })
-    }
-}
-
-/// Whether a line east from the point `lon`, `lat` crosses an edge, as SQL: by the even-odd rule it crosses the boundary it
-/// is inside of an odd number of times. An edge holds its south end and not its north, so a point on the line two
-/// complexes share is never in both.
-fn crosses(lon: &str, lat: &str) -> String {
-    format!("y1 <= {lat} AND y2 > {lat} AND x1 + ({lat} - y1) / (y2 - y1) * (x2 - x1) > {lon}")
-}
-
-/// The deals of `kind` inside the boundaries `drawn`, from the part `placed` of the deals' copy; those of `year` or the
-/// newest listed, and of `zone` alone when it is given, the figures too. With them the 법정동 codes of the deals inside,
-/// of every kind and zoning. `None` before the deals' lane has written the part.
+/// The deals of `kind` inside the complexes `ids`; those of `year` or the newest listed, and of `zone` alone when it is
+/// given, the figures too. With them the 법정동 codes of the deals inside, of every kind and zoning, the one with the most
+/// first. None when no complex asked for has a boundary, and before the edition has the deals inside them.
 ///
 /// # Errors
-/// The copy cannot be read.
-pub fn inside(
-    connection: &duckdb::Connection,
-    placed: &str,
-    drawn: Drawn,
-    kind: &str,
+/// A file cannot be read.
+pub async fn inside(
+    reading: &Reading,
+    ids: &BTreeSet<String>,
+    kind: DealKind,
     (year, zone): (Option<i32>, Option<ZoneGroup>),
 ) -> anyhow::Result<Option<(InsideDeals, Vec<String>)>> {
-    if !holds(connection, placed)? {
+    let complexes = &reading.open().complexes;
+    let (drawn, undrawn): (Vec<&String>, Vec<&String>) =
+        ids.iter().partition(|id| complexes.edges(id).is_some());
+    if drawn.is_empty() || !reading.has(COMPLEX_DEAL) {
         return Ok(None);
     }
-    connection.execute_batch(
-        "CREATE TEMP TABLE asked_edges (complex_id VARCHAR, x1 DOUBLE, y1 DOUBLE, x2 DOUBLE, y2 DOUBLE);",
-    )?;
-    let mut edges = connection.appender("asked_edges")?;
-    for (id, [x1, y1, x2, y2]) in &drawn.edges {
-        edges.append_row(duckdb::params![id, x1, y1, x2, y2])?;
+    let wanted = drawn.iter().map(|id| Keys::Under(format!("{id}/")));
+    let columns = [&FIGURES[..], &["code", "nth", "official", "within"]].concat();
+    let read = reading
+        .rows(COMPLEX_DEAL, wanted.collect(), &columns)
+        .await?;
+    let rows = Row::all(&read)?;
+    // One that may be in two of them has a row with each: its kind and day, its 법정동 and its turn there tell it.
+    let mut found = BTreeMap::new();
+    let mut each = rows.iter();
+    for rows in &read {
+        let (codes, turns) = (texts(rows, "code")?, numbers::<Int64Type>(rows, "nth")?);
+        let (official, within) = (truths(rows, "official")?, texts(rows, "within")?);
+        for (at, row) in each.by_ref().take(rows.num_rows()).enumerate() {
+            let of_day = row.key.rsplit_once('/').context("a key of no complex")?.1;
+            let place = if !(within.is_valid(at) && takes_in(&drawn, within.value(at))) {
+                Where::Unknown
+            } else if official.value(at) {
+                Where::Inside
+            } else {
+                Where::WithinBoundary
+            };
+            found.insert((of_day, codes.value(at), turns.value(at)), (row, place));
+        }
     }
-    drop(edges);
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP TABLE standing AS \
-           SELECT place AS deal, legal_dong_code AS code, * EXCLUDE (legal_dong_code) FROM {placed}; \
-         CREATE OR REPLACE TEMP TABLE touching AS \
-           WITH spots AS (SELECT deal, candidates, unnest(spots, recursive := true) FROM standing), \
-           points AS ( \
-             SELECT DISTINCT lon, lat FROM spots \
-             WHERE lat BETWEEN (SELECT min(y1) FROM asked_edges) AND (SELECT max(y2) FROM asked_edges)), \
-           inside AS ( \
-             SELECT DISTINCT lon, lat FROM ( \
-               SELECT p.lon, p.lat FROM points p JOIN asked_edges e ON {crossing} \
-               GROUP BY p.lon, p.lat, e.complex_id HAVING count(*) % 2 = 1)), \
-           places AS ( \
-             SELECT s.deal, any_value(s.candidates) AS candidates, bool_and(s.official) AS official, \
-                    count(i.lon) AS held, any_value(s.lots) AS lots \
-             FROM spots s LEFT JOIN inside i ON i.lon = s.lon AND i.lat = s.lat GROUP BY s.deal, s.candidate) \
-           SELECT deal, bool_and(official) AS official, \
-                  coalesce(count(*) FILTER (WHERE held = lots) = any_value(candidates), false) AS within \
-           FROM places GROUP BY deal HAVING sum(held) > 0; \
-         CREATE OR REPLACE TEMP TABLE of_kind AS \
-           SELECT s.*, t.within, t.official FROM standing s JOIN touching t ON t.deal = s.deal \
-           WHERE s.kind = '{kind}' AND {of_zone}; \
-         CREATE OR REPLACE TEMP TABLE asked AS SELECT * FROM of_kind WHERE within AND official;",
-        of_zone = kept(zone),
-        crossing = crosses("p.lon", "p.lat"),
-    ))?;
-    let (deal_count, boundary_only_count, unknown_place_count) = connection.query_row(
-        "SELECT count(*) FILTER (WHERE within AND official), count(*) FILTER (WHERE within AND NOT official), \
-                count(*) FILTER (WHERE NOT within) FROM of_kind",
-        [],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-    )?;
-    let dongs = connection
-        .prepare(
-            "SELECT s.code FROM standing s JOIN touching t ON t.deal = s.deal WHERE t.within AND t.official \
-             GROUP BY s.code ORDER BY count(*) DESC, s.code",
-        )?
-        .query_map([], |row| row.get(0))?
-        .collect::<Result<_, _>>()?;
-    let inside = InsideDeals {
-        deal_count,
-        years: years_of(connection, "true")?,
-        deals: deals_of(connection, "asked", year, "true")?,
-        boundary_only_count,
-        unknown_place_count,
-        undrawn_complex_ids: drawn.undrawn,
+
+    let mut dongs: BTreeMap<&str, usize> = BTreeMap::new();
+    for ((_, code, _), (_, place)) in &found {
+        if *place == Where::Inside {
+            *dongs.entry(*code).or_default() += 1;
+        }
+    }
+    let mut dongs: Vec<_> = dongs.into_iter().collect();
+    dongs.sort_by_key(|(_, deals)| Reverse(*deals));
+
+    let asked = found.iter().filter(|((of_day, ..), (row, _))| {
+        of_day.starts_with(kind.letter()) && zone.is_none_or(|zone| row.deal.zone == zone)
+    });
+    let asked: Vec<(&Row<'_>, Where)> = asked.map(|(_, found)| *found).collect();
+    let at = |wanted: Where| {
+        let at = asked.iter().filter(move |(_, place)| *place == wanted);
+        at.map(|(row, _)| *row)
     };
-    Ok(Some((inside, dongs)))
+    let counted = |place: Where| i64::try_from(at(place).count());
+    let inside = InsideDeals {
+        deal_count: counted(Where::Inside)?,
+        years: by_year(at(Where::Inside).map(|row| &row.deal)),
+        deals: shown(reading, COMPLEX_DEAL, &listed(at(Where::Inside), year)).await?,
+        boundary_only_count: counted(Where::WithinBoundary)?,
+        unknown_place_count: counted(Where::Unknown)?,
+        undrawn_complex_ids: undrawn.into_iter().cloned().collect(),
+    };
+    let dongs = dongs.into_iter().map(|(code, _)| code.to_owned());
+    Ok(Some((inside, dongs.collect())))
+}
+
+/// Whether the complexes `asked` take in every parcel a deal may be on: of each set of `within`, which a blank parts from
+/// the next, one is among them.
+fn takes_in(asked: &[&String], within: &str) -> bool {
+    let mut sets = within.split(' ');
+    sets.all(|set| {
+        set.split(',')
+            .any(|id| asked.iter().any(|asked| *asked == id))
+    })
 }

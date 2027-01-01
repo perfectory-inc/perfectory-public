@@ -1,33 +1,29 @@
 //! What a map draws of the deals: `GET /v1/deals/regions` from afar, every 시군구 or 읍면동 with its last year's count
 //! and price, and `GET /v1/deals/cells/14/{x}/{y}` near, the deals on their own parcels, a square of the map at a time.
+//! The lane that reads the deals finishes both.
 //!
 //! A deal whose parcel is not known counts in its region and is on no parcel: `placed_deal_count` tells how many are.
-//! The addresses are few and name no filter, so the edge and the browser keep their answers; the screen filters.
-
-use std::{sync::Arc, time::SystemTime};
+//! The addresses are few and name no filter: the screen filters.
 
 use axum::{
     extract::{
         rejection::{PathRejection, QueryRejection},
-        Path, Query, State,
+        Path, Query,
     },
     http::StatusCode,
-    Json,
+    response::{Redirect, Response},
 };
 use foundation_contracts::deals::{
-    DealCell, DealKind, DealRegionLevel, DealRegionsResponse, PriceBasis, RegionDeals, ZoneGroup,
-    OF_A_CELL,
+    regions_key, DealCell, DealKind, DealRegionLevel, DealRegionsResponse,
 };
 use serde::Deserialize;
 use utoipa::IntoParams;
 
 use crate::{
-    copy::holds_column,
-    deal_years::Deals,
-    deals::{area_price, as_of, days, named, price_of, whole_by_building},
+    answers::lies_at,
     refusal::Refusal,
-    regions::{padded, Level, Regions},
-    serving::Reading,
+    routes::told,
+    serving::{Reading, DEAL_CELL, DEAL_REGIONS},
 };
 
 /// The query of the regions.
@@ -43,128 +39,26 @@ pub struct DealRegionsParams {
 /// What each 시군구 or 읍면동 of the country sold for in the last year held.
 ///
 /// # Errors
-/// Not a kind and a level (400), or the files are missing or did not answer (503).
+/// Not a kind and a level (400), or the edition has no such answer yet (503).
 #[utoipa::path(
     get,
     path = "/v1/deals/regions",
     security(()),
     params(DealRegionsParams),
     responses(
-        (status = 200, description = "Every region with a deal of the kind", body = DealRegionsResponse),
+        (status = 200, description = "Every region with a deal of the kind; the same answer to everyone until the deals change", body = DealRegionsResponse),
+        (status = 307, description = "Where that answer lies"),
         (status = 400, description = "Not a kind and a level"),
-        (status = 503, description = "The files are missing or did not answer")
+        (status = 503, description = "The answer is not there yet")
     )
 )]
 pub async fn deal_regions(
-    State(deals): State<Deals>,
     reading: Reading,
     params: Result<Query<DealRegionsParams>, QueryRejection>,
-) -> Result<Json<DealRegionsResponse>, Refusal> {
+) -> Result<Redirect, Refusal> {
     let Query(DealRegionsParams { kind, level }) =
         params.map_err(|refused| Refusal(StatusCode::BAD_REQUEST, refused.body_text()))?;
-    let today = days(SystemTime::now());
-    let regions = Arc::clone(&reading.open().regions);
-    let mapped = Arc::clone(&deals.mapped);
-    let read = move |connection: &duckdb::Connection| {
-        let tables = [kind.name(), &*mapped];
-        by_region(connection, tables, &regions, (kind, level), today)
-    };
-    deals.years.read(read).await.map(Json)
-}
-
-/// The deals of `kind` by the regions of `level`, of the year before the newest contract held on the day `today`: counted
-/// in the table `deals`, and in `mapped` those on a parcel.
-fn by_region(
-    connection: &duckdb::Connection,
-    [deals, mapped]: [&str; 2],
-    regions: &Regions,
-    (kind, level): (DealKind, DealRegionLevel),
-    today: u64,
-) -> anyhow::Result<DealRegionsResponse> {
-    let mut answer = DealRegionsResponse {
-        kind,
-        level,
-        from: None,
-        to: as_of(connection, deals, today)?,
-        regions: Vec::new(),
-    };
-    let Some(to) = &answer.to else {
-        return Ok(answer);
-    };
-    let from: String = connection.query_row(
-        "SELECT strftime(CAST(? AS DATE) - INTERVAL 1 YEAR + INTERVAL 1 DAY, '%Y-%m-%d')",
-        [to],
-        |row| row.get(0),
-    )?;
-    let digits = match level {
-        DealRegionLevel::Sigungu => Level::Sigungu,
-        DealRegionLevel::LegalDong => Level::LegalDong,
-    }
-    .prefix_length();
-    connection.execute_batch("CREATE TEMP TABLE moves (code VARCHAR, current_code VARCHAR);")?;
-    let mut moves = connection.appender("moves")?;
-    for moved in regions.moves() {
-        moves.append_row(<[&String; 2]>::from(moved))?;
-    }
-    drop(moves);
-    // A deal lies under the code its report was given: read as the one that code became.
-    let code = format!("left(coalesce(m.current_code, d.legal_dong_code), {digits})");
-    let of_year = format!(
-        "LEFT JOIN moves m ON m.code = d.legal_dong_code \
-         WHERE d.deal_date BETWEEN DATE '{from}' AND DATE '{to}'"
-    );
-    let zone = match kind {
-        DealKind::Land => "d.zone",
-        DealKind::Commercial | DealKind::Factory => "NULL::INTEGER",
-    };
-    let found: Vec<RegionDeals> = connection
-        .prepare(&format!(
-            "WITH of_year AS (SELECT {code} AS code, {zone} AS zone, sold, price_10k_krw_per_m2, \
-                                     deal_amount_10k_krw, building_area_m2, share_dealing_type \
-                              FROM {deals} d {of_year}), \
-                  sold(code, deals, units, unit_price, built, built_price) AS ( \
-                    SELECT code, count(*), {}, {} FROM of_year GROUP BY 1), \
-                  whole(code, zone, deals, price) AS ( \
-                    SELECT code, zone, {} FROM of_year WHERE zone IS DISTINCT FROM {} GROUP BY 1, 2), \
-                  most AS (SELECT * FROM whole WHERE deals > 0 \
-                           QUALIFY row_number() OVER (PARTITION BY code ORDER BY deals DESC, zone) = 1), \
-                  placed AS (SELECT {code} AS code, count(*) AS deals FROM {mapped} d {of_year} AND d.kind = '{deals}' GROUP BY 1) \
-             SELECT s.code, s.deals, coalesce(w.deals, 0), w.price, w.zone, s.units, s.unit_price, \
-                    coalesce(p.deals, 0), s.built, s.built_price \
-             FROM sold s LEFT JOIN placed p ON p.code = s.code \
-             LEFT JOIN most w ON w.code = s.code ORDER BY s.code",
-            price_of("unit"),
-            whole_by_building(),
-            price_of("whole"),
-            ZoneGroup::Other as usize
-        ))?
-        .query_map([], |row| {
-            Ok(RegionDeals {
-                code: row.get(0)?,
-                name: String::new(),
-                lat: None,
-                lon: None,
-                deal_count: row.get(1)?,
-                whole_price: area_price(row, 2, PriceBasis::Land)?,
-                zone: row.get::<_, Option<usize>>(4)?.map(ZoneGroup::at),
-                unit_price: area_price(row, 5, PriceBasis::Building)?,
-                placed_deal_count: row.get(7)?,
-                whole_price_by_building: area_price(row, 8, PriceBasis::Building)?,
-            })
-        })?
-        .collect::<Result<_, _>>()?;
-    let named = found.into_iter().filter_map(|found| {
-        let region = regions.named(&padded(&found.code))?;
-        Some(RegionDeals {
-            name: region.name.clone(),
-            lat: region.lat,
-            lon: region.lon,
-            ..found
-        })
-    });
-    answer.regions = named.collect();
-    answer.from = Some(from);
-    Ok(answer)
+    lies_at(&reading, DEAL_REGIONS, &regions_key(kind, level))
 }
 
 /// The deals on the parcels of one square of the map: `x` and `y` are a web map tile's at zoom 14, about 2 km a side.
@@ -186,145 +80,14 @@ fn by_region(
     )
 )]
 pub async fn deal_cell(
-    State(deals): State<Deals>,
+    reading: Reading,
     square: Result<Path<(u16, u16)>, PathRejection>,
-) -> Result<Json<DealCell>, Refusal> {
-    let Path(square) =
+) -> Result<Response, Refusal> {
+    let Path((x, y)) =
         square.map_err(|refused| Refusal(StatusCode::BAD_REQUEST, refused.body_text()))?;
-    let mapped = Arc::clone(&deals.mapped);
-    let read = move |connection: &duckdb::Connection| cell(connection, &mapped, square, OF_A_CELL);
-    deals.years.read(read).await.map(Json)
-}
-
-/// The newest `most` deals of `mapped` in the square `(x, y)`.
-fn cell(
-    connection: &duckdb::Connection,
-    mapped: &str,
-    (x, y): (u16, u16),
-    most: i64,
-) -> anyhow::Result<DealCell> {
-    // By all that is said of a deal: two that are still alike are the same line, whichever comes first.
-    let told = "deal_amount_10k_krw DESC, kind, price_10k_krw_per_m2, sold, price_basis";
-    // The service is deployed before the lane writes a file that says it.
-    let place_id = if holds_column(connection, mapped, "place_id")? {
-        "place_id"
-    } else {
-        "NULL::VARCHAR"
-    };
-    let mut query = connection.prepare(&format!(
-        "SELECT pnu, lat, lon, kind, strftime(deal_date, '%Y-%m-%d'), deal_amount_10k_krw, sold, price_10k_krw_per_m2, price_basis, every_deal, {place_id} \
-         FROM (SELECT *, count(*) OVER () AS every_deal FROM {mapped} \
-               WHERE x = ? AND y = ? ORDER BY deal_date DESC, pnu, {told} LIMIT {most}) \
-         ORDER BY pnu, deal_date DESC, {told}"
-    ))?;
-    let mut answer = DealCell::default();
-    let mut rows = query.query(duckdb::params![x, y])?;
-    while let Some(row) = rows.next()? {
-        let pnu: String = row.get(0)?;
-        let (parcels, deals) = (&mut answer.parcels, &mut answer.deals);
-        if parcels.pnu.last() != Some(&pnu) {
-            parcels.pnu.push(pnu);
-            parcels.place_id.push(row.get(10)?);
-            parcels.lat.push(row.get(1)?);
-            parcels.lon.push(row.get(2)?);
-            parcels.deal_count.push(0);
-        }
-        if let Some(count) = parcels.deal_count.last_mut() {
-            *count += 1;
-        }
-        deals.kind.push(named(row, 3)?);
-        deals.deal_date.push(row.get(4)?);
-        deals.amount_10k_krw.push(row.get(5)?);
-        deals.sold.push(named(row, 6)?);
-        deals.price_10k_krw_per_m2.push(row.get(7)?);
-        deals.price_basis.push(named(row, 8)?);
-        // Only the deals whose whole lot number the source gives are written yet.
-        deals.estimated.push(false);
-        answer.left_out_deal_count = (row.get::<_, i64>(9)? - most).max(0);
-    }
-    Ok(answer)
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-    use crate::serving::{
-        shelf::{dataset, reading},
-        REGION,
-    };
-
-    /// Deals of one parcel, day and price that differ by their price per ㎡ alone.
-    #[test]
-    fn a_square_is_told_in_one_order_however_its_rows_lie() -> anyhow::Result<()> {
-        let connection = duckdb::Connection::open_in_memory()?;
-        for (name, order) in [("one", "ASC"), ("other", "DESC")] {
-            connection.execute_batch(&format!(
-                "CREATE TABLE {name} AS SELECT '9999910100100010000' AS pnu, 36.123::DOUBLE AS lat, 127.123::DOUBLE AS lon, \
-                        'factory' AS kind, DATE '2099-06-01' AS deal_date, 100::BIGINT AS deal_amount_10k_krw, \
-                        'unit' AS sold, n::DOUBLE AS price_10k_krw_per_m2, 'building' AS price_basis, \
-                        1::USMALLINT AS x, 2::USMALLINT AS y FROM range(1, 9) AS t(n) ORDER BY n {order}"
-            ))?;
-        }
-        for most in [3, 100] {
-            let told = |mapped: &str| -> anyhow::Result<Vec<Option<f64>>> {
-                Ok(cell(&connection, mapped, (1, 2), most)?
-                    .deals
-                    .price_10k_krw_per_m2)
-            };
-            let first = told("one")?;
-            assert_eq!(first.first(), Some(&Some(1.0)));
-            assert_eq!(first, told("other")?);
-        }
-        Ok(())
-    }
-
-    /// Two 동 of land: in one 녹지 sold more than 공업, in the other as much, and a deal without a zoning in both.
-    #[tokio::test]
-    async fn land_is_priced_of_the_one_zoning_that_sold_most() -> anyhow::Result<()> {
-        let connection = duckdb::Connection::open_in_memory()?;
-        connection.execute_batch(
-            "CREATE TABLE land AS \
-               SELECT code AS legal_dong_code, DATE '2099-06-01' AS deal_date, (10 * price)::BIGINT AS deal_amount_10k_krw, \
-                      NULL::DOUBLE AS building_area_m2, share::VARCHAR AS share_dealing_type, zone, \
-                      CASE WHEN share IS NULL THEN 'whole' ELSE 'share' END AS sold, price::DOUBLE AS price_10k_krw_per_m2 \
-               FROM (VALUES ('9999910100', 4, 3, NULL, 6), ('9999910100', 0, 90, NULL, 5), \
-                            ('9999910100', 0, 90, '지분', 9), ('9999910100', 7, 500, NULL, 9), \
-                            ('9999920100', 4, 3, NULL, 5), ('9999920100', 0, 90, NULL, 5), \
-                            ('9999930100', 7, 500, NULL, 5)) \
-                    AS t(code, zone, price, share, times), range(times); \
-             CREATE TABLE mapped (kind VARCHAR, legal_dong_code VARCHAR, deal_date DATE);",
-        )?;
-        let region = |code: &str| json!({ "key": code, "name": code, "full_name": code, "lat": 0.5, "lon": 0.5 });
-        let regions = ["9999910100", "9999920100", "9999930100"].map(region);
-        let reading = reading(vec![dataset(REGION, &regions)?]).await?;
-        // 2099-06-30.
-        let answer = by_region(
-            &connection,
-            ["land", "mapped"],
-            &reading.open().regions,
-            (DealKind::Land, DealRegionLevel::LegalDong),
-            47_297,
-        )?;
-        let found: Vec<_> = answer
-            .regions
-            .iter()
-            .map(|region| {
-                let price = &region.whole_price;
-                let median = price.median_10k_krw_per_m2;
-                (region.deal_count, region.zone, price.deal_count, median)
-            })
-            .collect();
-        assert_eq!(
-            found,
-            [
-                (29, Some(ZoneGroup::Green), 6, Some(3.0)),
-                (10, Some(ZoneGroup::Industrial), 5, Some(90.0)),
-                (5, None, 0, None),
-            ],
-            "every deal counts, and as many of two zonings are the first by their order"
-        );
-        Ok(())
-    }
+    let answer = reading
+        .json(DEAL_CELL, &format!("{x:05}{y:05}"), "answer")
+        .await
+        .map_err(|error| Refusal::unread(&error))?;
+    Ok(answer.map_or_else(|| told(DealCell::default()), told))
 }

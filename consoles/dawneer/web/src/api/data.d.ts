@@ -120,7 +120,7 @@ export interface paths {
         /**
          * What each 시군구 or 읍면동 of the country sold for in the last year held.
          * @description # Errors
-         *     Not a kind and a level (400), or the files are missing or did not answer (503).
+         *     Not a kind and a level (400), or the edition has no such answer yet (503).
          */
         get: operations["deal_regions"];
         put?: never;
@@ -1706,7 +1706,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Every region with a deal of the kind */
+            /** @description Every region with a deal of the kind; the same answer to everyone until the deals change */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1715,6 +1715,13 @@ export interface operations {
                     "application/json": components["schemas"]["DealRegionsResponse"];
                 };
             };
+            /** @description Where that answer lies */
+            307: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Not a kind and a level */
             400: {
                 headers: {
@@ -1722,7 +1729,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The files are missing or did not answer */
+            /** @description The answer is not there yet */
             503: {
                 headers: {
                     [name: string]: unknown;

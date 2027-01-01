@@ -1,8 +1,6 @@
-//! The start of a task (`init`, its init container): the shared volume gets the deals' files, the names' snapshot the
+//! The start of a task (`init`, its init container): the shared volume gets the names' snapshot the
 //! engine beside the service starts from, the search-only key that is in it and the words said for the regions, which the
 //! index lane read from that same engine.
-//!
-//! The deals are their own lane's; a task starts without them until its first run.
 //!
 //! It takes the lanes' files and writes none, and reads nothing of the lakehouse. A scope with no snapshot yet (a new one)
 //! starts from the one written last under another, until the lane's first run writes its own, and an engine
@@ -17,7 +15,7 @@ use foundation_outbox::object_storage::{
 };
 use foundation_shared_kernel::settings::non_blank;
 
-use crate::{copy, deal_years, DataApiSettings, IndexContract};
+use crate::{DataApiSettings, IndexContract};
 
 /// What the init is told beside the service's own settings.
 #[derive(clap::Args)]
@@ -43,14 +41,12 @@ pub struct InitSettings {
 pub async fn init(settings: &DataApiSettings, start: &InitSettings) -> anyhow::Result<()> {
     let contract = IndexContract::read()?;
     let files = &contract.serving_files;
-    let store = settings.store();
     let dir = Path::new(&settings.serving_dir);
     let scope = settings.scope();
-    copy::leave(&store, &deal_years::source(&contract, dir)).await?;
 
     let kind = names_snapshot(&start.engine_image)?;
     let snapshots: ServingFileStore<NamesAbout> =
-        ServingFileStore::open(&store.settings, &store.prefix, &scope, kind).await?;
+        ServingFileStore::open(&settings.store(), &settings.copy_prefix, &scope, kind).await?;
     let names = snapshots.names_to_serve().await?.context(
         "no scope has a snapshot of the names in the work store: the index lane writes it",
     )?;

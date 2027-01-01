@@ -1,43 +1,37 @@
 //! `GET /v1/deals?kind=` with `complex_ids=` or `legal_dong_code=`: what land, shops and offices, or factories sold for
-//! in one 법정동 or in the 법정동 industrial complexes stand in: by year, by zoning, and deal by deal. Computed from the
-//! copy when asked.
+//! in one 법정동 or in the 법정동 industrial complexes stand in: by year, by zoning, and deal by deal. Worked out when
+//! asked, of the deals of those 법정동 alone.
 //!
 //! Every standing deal of the 법정동 counts once, whether or not its parcel is known: the source masks most lot numbers,
 //! and a screen of the parcels' own deals leaves those out. What was sold inside the complexes themselves is told beside
 //! it (`complex_deals`).
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::Arc;
 
 use anyhow::Context as _;
 use axum::{
     extract::{rejection::QueryRejection, Query, State},
     http::StatusCode,
-    Json,
+    response::Response,
 };
+use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use foundation_contracts::deals::{
-    AreaPrice, DealKind, PriceBasis, SoldPart, YearDeals, ZoneDeals, ZoneGroup, ZoneGroupDeals,
+    by_year, by_zone, DealKind, PriceBasis, SoldPart, YearDeals, ZoneDeals, ZoneGroup,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
 use crate::{
-    complex_deals::{inside, Drawn, InsideDeals},
-    deal_regions::{asked_for, reported_under, with_dongs, Asked, DealRegion},
-    deal_years::Deals,
+    complex_deals::{inside, InsideDeals},
+    deal_regions::{asked_for, with_dongs, Asked, DealRegion},
+    deal_rows::{listed, shown, Row, FIGURES},
     refusal::Refusal,
-    serving::Reading,
+    routes::told,
+    serving::{Reading, DEAL},
 };
 
-/// How many of the newest deals the answer lists when no year is asked for.
-const RECENT: usize = 20;
-/// The most deals of one year the answer lists.
-const OF_A_YEAR: usize = 1_000;
-/// The fewest deals a median is given of: under it one deal moves it too far.
-const FEWEST_PRICED: usize = 5;
-/// How many years back the prices by zoning are of.
-const ZONE_YEARS: usize = 3;
-/// Korea's clock, ahead of UTC.
-const KST_SECONDS: u64 = 9 * 60 * 60;
+/// How many days old the newest contract may be for the figures to say how far they go.
+const A_YEAR: i64 = 365;
 
 /// The query: a kind, and one of the two places.
 #[derive(Debug, Deserialize, IntoParams)]
@@ -89,53 +83,6 @@ pub struct DealsResponse {
     /// The deals inside the complexes themselves. None for a 법정동, or when no complex asked for has a boundary; none
     /// too until the parcels' deals have been gathered once.
     pub inside: Option<InsideDeals>,
-}
-
-/// The count and the median price of the deals that sold `sold`, as SQL: [`area_price`] reads them.
-#[must_use]
-pub fn price_of(sold: &str) -> String {
-    median_of(
-        "price_10k_krw_per_m2",
-        &format!("sold = '{sold}' AND price_10k_krw_per_m2 IS NOT NULL"),
-    )
-}
-
-/// The count and the median price over their building's area of the deals that sold whole, as SQL: [`area_price`] reads
-/// them.
-#[must_use]
-pub fn whole_by_building() -> String {
-    median_of(
-        "deal_amount_10k_krw / building_area_m2",
-        "sold = 'whole' AND building_area_m2 > 0",
-    )
-}
-
-/// How many deals are `kept`, and the median of their `price`, as SQL.
-fn median_of(price: &str, kept: &str) -> String {
-    format!(
-        "count(*) FILTER (WHERE {kept}), CASE WHEN count(*) FILTER (WHERE {kept}) >= {FEWEST_PRICED} \
-           THEN round(quantile_cont({price}, 0.5) FILTER (WHERE {kept}), 1) END"
-    )
-}
-
-/// The value named in `column` of `row`.
-pub fn named<T: serde::de::DeserializeOwned>(
-    row: &duckdb::Row<'_>,
-    column: usize,
-) -> duckdb::Result<T> {
-    let name: Option<String> = row.get(column)?;
-    serde_json::from_value(name.into()).map_err(|error| {
-        duckdb::Error::FromSqlConversionFailure(column, duckdb::types::Type::Text, Box::new(error))
-    })
-}
-
-/// Whether a deal is of `zone`, as SQL over its `zone`; every deal is without one.
-#[must_use]
-pub fn kept(zone: Option<ZoneGroup>) -> String {
-    zone.map_or_else(
-        || "true".to_owned(),
-        |zone| format!("zone = {}", zone as usize),
-    )
 }
 
 /// The words that put a zoning in a group, by which the deals' lane writes each deal's.
@@ -223,13 +170,12 @@ pub struct Deal {
     )
 )]
 pub async fn deals(
-    State(deals): State<Deals>,
+    State(zones): State<Arc<DealZones>>,
     reading: Reading,
     params: Result<Query<DealsParams>, QueryRejection>,
-) -> Result<Json<DealsResponse>, Refusal> {
+) -> Result<Response, Refusal> {
     let Query(params) =
         params.map_err(|refused| Refusal(StatusCode::BAD_REQUEST, refused.body_text()))?;
-    let (kind, year) = (params.kind, params.year);
     let zone = match (params.zone, params.land_use) {
         (Some(_), Some(_)) => {
             return Err(Refusal(
@@ -237,328 +183,108 @@ pub async fn deals(
                 "ask by zone or by land_use, not both".to_owned(),
             ))
         }
-        (zone, land_use) => zone.or_else(|| land_use.as_deref().map(|words| deals.zones.of(words))),
+        (zone, land_use) => zone.or_else(|| land_use.as_deref().map(|words| zones.of(words))),
     };
     let asked = asked_for(params.complex_ids, params.legal_dong_code)?;
-    let open = reading.open();
-    let drawn = match &asked {
-        Asked::Complexes(ids) => Drawn::of(&open.complexes, ids),
-        Asked::Dong(_) => None,
-    };
-    let inside = match drawn {
-        Some(drawn) => {
-            let placed = deals.placed.clone();
-            let read = move |connection: &duckdb::Connection| {
-                inside(connection, &placed, drawn, kind.name(), (year, zone))
-            };
-            deals.years.read(read).await?
+    let wanted = (params.year, zone);
+    let answer = found(&reading, &asked, params.kind, wanted, day(Utc::now())).await;
+    Ok(told(answer.map_err(|error| Refusal::unread(&error))?))
+}
+
+/// The day of `at` in Korea.
+fn day(at: DateTime<Utc>) -> NaiveDate {
+    (at + TimeDelta::hours(9)).date_naive()
+}
+
+/// The deals of `kind` of the 법정동 `asked` for, on the day `today`: those of `year` or the newest listed. With a `zone`
+/// the years and the deals are of it alone.
+///
+/// # Errors
+/// A file cannot be read: an empty answer would say no deal was reported.
+async fn found(
+    reading: &Reading,
+    asked: &Asked,
+    kind: DealKind,
+    (year, zone): (Option<i32>, Option<ZoneGroup>),
+    today: NaiveDate,
+) -> anyhow::Result<DealsResponse> {
+    let within = async {
+        match asked {
+            Asked::Complexes(ids) => inside(reading, ids, kind, (year, zone)).await,
+            Asked::Dong(_) => Ok(None),
         }
-        None => None,
     };
-    let (inside, dongs) = inside.unzip();
-    let (mut regions, regions_partial) = asked
-        .regions(&reading)
-        .await
-        .map_err(|error| Refusal::unread(&error))?;
-    with_dongs(&open.regions, &mut regions, &dongs.unwrap_or_default());
-    // A missing file refuses, as an empty answer would say no deal was reported.
-    let found = if regions.is_empty() {
-        Found::default()
-    } else {
-        let codes = reported_under(&open.regions, &regions);
-        let today = days(SystemTime::now());
-        let read = move |connection: &duckdb::Connection| {
-            find(connection, kind.name(), &codes, (year, zone), today)
-        };
-        deals.years.read(read).await?
-    };
-    Ok(Json(DealsResponse {
+    let (within, (mut regions, regions_partial)) =
+        tokio::try_join!(within, asked.regions(reading))?;
+    let (inside, dongs) = within.unzip();
+    with_dongs(
+        &reading.open().regions,
+        &mut regions,
+        &dongs.unwrap_or_default(),
+    );
+    let mut answer = DealsResponse {
         kind,
         regions,
         regions_partial,
         zone,
-        as_of: found.as_of,
-        years: found.years,
-        zones: found.zones,
-        deals: found.deals,
+        as_of: None,
+        years: Vec::new(),
+        zones: ZoneDeals::default(),
+        deals: Vec::new(),
         inside,
-    }))
-}
-
-/// The day of `at` in Korea, in days since 1970-01-01.
-pub fn days(at: SystemTime) -> u64 {
-    let since = at.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
-    (since + KST_SECONDS) / (24 * 60 * 60)
-}
-
-/// What the answer says of the deals.
-#[derive(Default)]
-struct Found {
-    as_of: Option<String>,
-    years: Vec<YearDeals>,
-    zones: ZoneDeals,
-    deals: Vec<Deal>,
-}
-
-/// The price over `basis` at `column` of `row` and the one after it.
-pub fn area_price(
-    row: &duckdb::Row<'_>,
-    column: usize,
-    basis: PriceBasis,
-) -> duckdb::Result<AreaPrice> {
-    Ok(AreaPrice {
-        basis,
-        deal_count: row.get(column)?,
-        median_10k_krw_per_m2: row.get(column + 1)?,
-    })
-}
-
-/// The deals of `table` reported under `codes` (each with the one in force): by year, by zoning in the years before the
-/// day `today`, and those of the year `listed` names or the newest. With a zoning in `listed`, the years and the deals
-/// are of it alone.
-///
-/// # Errors
-/// The deals' copy cannot be read.
-fn find(
-    connection: &duckdb::Connection,
-    table: &str,
-    codes: &[(String, String)],
-    (year, zone): (Option<i32>, Option<ZoneGroup>),
-    today: u64,
-) -> anyhow::Result<Found> {
-    let codes = codes
-        .iter()
-        .map(|(reported, code)| format!("('{reported}', '{code}')"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let of_zone = kept(zone);
-    let of_dongs = format!(
-        "{table} d JOIN (VALUES {codes}) c(reported, code) ON d.legal_dong_code = c.reported"
-    );
-    // What the figures are of, read from the files once; the listed deals' other columns are read of theirs alone.
-    connection.execute_batch(&format!(
-        "CREATE TEMP TABLE asked AS \
-           SELECT zone, deal_date, sold, price_10k_krw_per_m2, deal_amount_10k_krw, building_area_m2 FROM {of_dongs};"
-    ))?;
-    Ok(Found {
-        as_of: as_of(connection, table, today)?,
-        years: years_of(connection, &of_zone)?,
-        zones: zones_of(connection, today)?,
-        deals: deals_of(connection, &of_dongs, year, &of_zone)?,
-    })
-}
-
-/// The day of the newest contract of `table`, to the day `today`. Not when the file was written or its rows came in: both
-/// move while no newer deal is collected. Of the last year, so a request reads one or two years' files for it.
-pub fn as_of(
-    connection: &duckdb::Connection,
-    table: &str,
-    today: u64,
-) -> anyhow::Result<Option<String>> {
-    Ok(connection.query_row(
-        &format!(
-            "SELECT strftime(max(deal_date), '%Y-%m-%d') FROM {table} \
-             WHERE deal_date BETWEEN DATE '1970-01-01' + {today} - 365 AND DATE '1970-01-01' + {today}"
-        ),
-        [],
-        |row| row.get(0),
-    )?)
-}
-
-/// The `asked` deals `of_zone` keeps, by year.
-pub fn years_of(connection: &duckdb::Connection, of_zone: &str) -> anyhow::Result<Vec<YearDeals>> {
-    Ok(connection
-        .prepare(&format!(
-            "SELECT CAST(year(deal_date) AS INTEGER) AS y, count(*), {}, {}, {} FROM asked \
-             WHERE {of_zone} GROUP BY y ORDER BY y",
-            price_of("whole"),
-            price_of("unit"),
-            whole_by_building()
-        ))?
-        .query_map([], |row| {
-            Ok(YearDeals {
-                year: row.get(0)?,
-                deal_count: row.get(1)?,
-                whole_price: area_price(row, 2, PriceBasis::Land)?,
-                unit_price: area_price(row, 4, PriceBasis::Building)?,
-                whole_price_by_building: area_price(row, 6, PriceBasis::Building)?,
-            })
-        })?
-        .collect::<Result<_, _>>()?)
-}
-
-/// The `asked` deals of the last [`ZONE_YEARS`] years to the day `today`, by zoning.
-fn zones_of(connection: &duckdb::Connection, today: u64) -> anyhow::Result<ZoneDeals> {
-    let to = format!("DATE '1970-01-01' + {today}");
-    let (from, to): (String, String) = connection.query_row(
-        &format!(
-            "SELECT strftime({to} - INTERVAL {ZONE_YEARS} YEAR + INTERVAL 1 DAY, '%Y-%m-%d'), \
-                    strftime({to}, '%Y-%m-%d')"
-        ),
-        [],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
-    let groups = connection
-        .prepare(&format!(
-            "SELECT zone, count(*), {}, {} FROM asked \
-             WHERE deal_date BETWEEN CAST(? AS DATE) AND CAST(? AS DATE) GROUP BY zone ORDER BY zone",
-            price_of("whole"),
-            price_of("unit")
-        ))?
-        .query_map([&from, &to], |row| {
-            Ok(ZoneGroupDeals {
-                zone: ZoneGroup::at(row.get(0)?),
-                deal_count: row.get(1)?,
-                whole_price: area_price(row, 2, PriceBasis::Land)?,
-                unit_price: area_price(row, 4, PriceBasis::Building)?,
-            })
-        })?
-        .collect::<Result<_, _>>()?;
-    Ok(ZoneDeals { from, to, groups })
-}
-
-/// The `asked` deals `of_zone` keeps, those of `year` or the newest ones, read `from` what `asked` was.
-pub fn deals_of(
-    connection: &duckdb::Connection,
-    from: &str,
-    year: Option<i32>,
-    of_zone: &str,
-) -> anyhow::Result<Vec<Deal>> {
-    let (of_year, most) = year.map_or_else(
-        || (String::new(), RECENT),
-        |year| (format!("AND year(deal_date) = {year}"), OF_A_YEAR),
-    );
-    let listed = format!("{of_zone} {of_year}");
-    // Between two days known beforehand, so the files of other years are not opened for the rest of the columns.
-    let days: (Option<String>, Option<String>) = connection.query_row(
-        &format!(
-            "SELECT min(deal_date)::VARCHAR, max(deal_date)::VARCHAR \
-             FROM (SELECT deal_date FROM asked WHERE {listed} ORDER BY deal_date DESC LIMIT {most})"
-        ),
-        [],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
-    let (Some(oldest), Some(newest)) = days else {
-        return Ok(Vec::new());
     };
-    Ok(connection
-        .prepare(&format!(
-            "SELECT strftime(deal_date, '%Y-%m-%d'), code, jibun_raw, deal_amount_10k_krw, land_area_m2, \
-                    building_area_m2, building_type, building_use, land_use, jimok, build_year, floor, \
-                    share_dealing_type, sold, price_10k_krw_per_m2, price_basis \
-             FROM {from} WHERE {listed} AND deal_date BETWEEN DATE '{oldest}' AND DATE '{newest}' \
-             ORDER BY deal_date DESC, code, place LIMIT {most}"
-        ))?
-        .query_map([], |row| {
-            Ok(Deal {
-                deal_date: row.get(0)?,
-                legal_dong_code: row.get(1)?,
-                jibun_raw: row.get(2)?,
-                deal_amount_10k_krw: row.get(3)?,
-                land_area_m2: row.get(4)?,
-                building_area_m2: row.get(5)?,
-                building_type: row.get(6)?,
-                building_use: row.get(7)?,
-                land_use: row.get(8)?,
-                jimok: row.get(9)?,
-                build_year: row.get(10)?,
-                floor: row.get(11)?,
-                share_dealing_type: row.get(12)?,
-                sold: named(row, 13)?,
-                price_10k_krw_per_m2: row.get(14)?,
-                price_basis: named(row, 15)?,
-            })
-        })?
-        .collect::<Result<_, _>>()?)
+    if answer.regions.is_empty() {
+        return Ok(answer);
+    }
+    let wanted = answer.regions.iter().map(|region| region.deals_of(kind));
+    let read = reading.rows(DEAL, wanted.collect(), &FIGURES).await?;
+    let rows = Row::all(&read)?;
+    let of_zone = || {
+        let rows = rows.iter();
+        rows.filter(|row| zone.is_none_or(|zone| row.deal.zone == zone))
+    };
+    answer.as_of = as_of(reading, kind, today);
+    answer.years = by_year(of_zone().map(|row| &row.deal));
+    answer.zones = by_zone(rows.iter().map(|row| &row.deal), today);
+    answer.deals = shown(reading, DEAL, &listed(of_zone(), year)).await?;
+    Ok(answer)
+}
+
+/// The day of the newest contract of `kind` in the country; none when it is over a year before the day `today`. Not when
+/// the file was written or its rows came in: both move while no newer deal is collected.
+fn as_of(reading: &Reading, kind: DealKind, today: NaiveDate) -> Option<String> {
+    let facts = reading.facts(&[DEAL]);
+    // What is of no 시도 alone is told under `00`.
+    let newest = facts.get(DEAL)?.built.get("00")?.as_of.get(kind.source())?;
+    let day: NaiveDate = newest.parse().ok()?;
+    ((today - day).num_days() <= A_YEAR).then(|| newest.clone())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// 2099-06-30.
-    const TODAY: u64 = 47_297;
-
-    /// A copy of land deals: `rows` are a code, a date, a price, an area, the place of its zoning's
-    /// group and whether it is of a share.
-    fn land(rows: &str) -> anyhow::Result<duckdb::Connection> {
-        let connection = duckdb::Connection::open_in_memory()?;
-        connection.execute_batch(&format!(
-            "CREATE TABLE land AS SELECT row_number() OVER () AS place, code AS legal_dong_code, CAST(day AS DATE) AS deal_date, \
-                price::BIGINT AS deal_amount_10k_krw, area::DOUBLE AS land_area_m2, NULL::DOUBLE AS building_area_m2, \
-                NULL::VARCHAR AS building_type, NULL::VARCHAR AS building_use, NULL::VARCHAR AS land_use, zone, \
-                '대' AS jimok, NULL::INTEGER AS build_year, NULL::VARCHAR AS floor, '9*' AS jibun_raw, \
-                share::VARCHAR AS share_dealing_type, {} \
-             FROM (VALUES {rows}) AS t(code, day, price, area, zone, share);",
-            include_str!("../../../config/deal-price.sql").replace("@land@", "true")
-        ))?;
-        Ok(connection)
-    }
-
-    fn one(code: &str) -> Vec<(String, String)> {
-        vec![(code.to_owned(), code.to_owned())]
-    }
-
     #[test]
     fn a_day_begins_at_midnight_in_korea() {
-        let at = |seconds| UNIX_EPOCH + std::time::Duration::from_secs(seconds);
-        assert_eq!(days(at(0)), 0);
-        assert_eq!(days(at(15 * 60 * 60 - 1)), 0);
-        assert_eq!(days(at(15 * 60 * 60)), 1);
+        let at = |seconds| day(DateTime::UNIX_EPOCH + TimeDelta::seconds(seconds)).to_string();
+        assert_eq!(at(0), "1970-01-01");
+        assert_eq!(at(15 * 60 * 60 - 1), "1970-01-01");
+        assert_eq!(at(15 * 60 * 60), "1970-01-02");
     }
 
     /// The deals' files hold a group by its place in that list.
     #[test]
     fn a_group_is_at_its_place_in_the_deals_files() -> anyhow::Result<()> {
-        let listed: Vec<_> = DealZones::open()?
-            .zones
-            .iter()
-            .map(|zone| zone.zone)
-            .collect();
+        let zones = DealZones::open()?.zones;
+        let listed: Vec<_> = zones.iter().map(|zone| zone.zone).collect();
         assert_eq!(listed, ZoneGroup::PLACES[..ZoneGroup::Other as usize]);
-        for zone in ZoneGroup::PLACES {
-            assert_eq!(ZoneGroup::at(zone as usize), zone);
-        }
         Ok(())
     }
 
     #[test]
-    fn a_median_is_of_five_whole_deals_or_not_given() -> anyhow::Result<()> {
-        let connection = land(
-            "('9999910101', '2099-01-01', 100, 10, 1, NULL), \
-             ('9999910101', '2099-01-02', 200, 10, 1, NULL), \
-             ('9999910101', '2099-01-03', 300, 10, 1, NULL), \
-             ('9999910101', '2099-01-04', 400, 10, 1, NULL), \
-             ('9999910101', '2099-01-05', 9000, 10, 1, '지분'), \
-             ('9999910101', '2099-01-06', 500, NULL, 1, NULL)",
-        )?;
-        let four = find(&connection, "land", &one("9999910101"), (None, None), TODAY)?;
-        let price = &four.years[0].whole_price;
-        assert_eq!(four.years[0].deal_count, 6, "every deal is counted");
-        assert_eq!((price.deal_count, price.median_10k_krw_per_m2), (4, None));
-
-        connection.execute_batch(
-            "DROP TABLE asked; \
-             INSERT INTO land BY NAME SELECT * REPLACE (NULL AS share_dealing_type, 'whole' AS sold) \
-               FROM land WHERE sold = 'share';",
-        )?;
-        let five = find(&connection, "land", &one("9999910101"), (None, None), TODAY)?;
-        let price = &five.years[0].whole_price;
-        assert_eq!(
-            (price.deal_count, price.median_10k_krw_per_m2),
-            (5, Some(30.0))
-        );
-        let zone = &five.zones.groups[0];
-        assert_eq!(
-            (zone.deal_count, zone.whole_price.median_10k_krw_per_m2),
-            (7, Some(30.0))
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn the_zonings_are_seven_groups_of_three_years_the_industrial_first() -> anyhow::Result<()> {
-        let zones = [
+    fn a_zoning_is_of_the_first_group_with_a_word_of_it() -> anyhow::Result<()> {
+        let words = DealZones::open()?;
+        for (land_use, zone) in [
             ("일반상업지역", ZoneGroup::Commercial),
             ("준주거지역", ZoneGroup::Residential),
             ("개발제한구역", ZoneGroup::Green),
@@ -569,140 +295,10 @@ mod tests {
             ("관리지역", ZoneGroup::OtherManagement),
             ("계획관리지역", ZoneGroup::PlannedManagement),
             ("준공업지역", ZoneGroup::Industrial),
-        ];
-        let mut rows: Vec<String> = zones
-            .iter()
-            .map(|(_, zone)| {
-                format!(
-                    "('9999910101', '2099-06-30', 100, 10, {}, NULL)",
-                    *zone as usize
-                )
-            })
-            .collect();
-        // A parcel's words and a deal's are read by the one rule.
-        let words = DealZones::open()?;
-        for (land_use, zone) in zones {
+            ("미지정", ZoneGroup::Other),
+        ] {
             assert_eq!(words.of(land_use), zone, "{land_use}");
         }
-        assert_eq!(words.of("미지정"), ZoneGroup::Other);
-        rows.extend([
-            "('9999910101', '2096-07-01', 100, 10, 7, NULL)".to_owned(),
-            "('9999910101', '2096-06-30', 100, 10, 0, NULL)".to_owned(),
-        ]);
-        let connection = land(&rows.join(", "))?;
-        let answer = find(&connection, "land", &one("9999910101"), (None, None), TODAY)?.zones;
-        assert_eq!(
-            (answer.from.as_str(), answer.to.as_str()),
-            ("2096-07-01", "2099-06-30")
-        );
-        let groups: Vec<(ZoneGroup, i64)> = answer
-            .groups
-            .iter()
-            .map(|group| (group.zone, group.deal_count))
-            .collect();
-        assert_eq!(
-            groups,
-            [
-                (ZoneGroup::Industrial, 1),
-                (ZoneGroup::PlannedManagement, 1),
-                (ZoneGroup::OtherManagement, 2),
-                (ZoneGroup::AgricultureForestryNature, 2),
-                (ZoneGroup::Green, 2),
-                (ZoneGroup::Residential, 1),
-                (ZoneGroup::Commercial, 1),
-                (ZoneGroup::Other, 1),
-            ]
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn a_zoning_asked_for_narrows_the_years_and_the_deals_but_not_the_zonings() -> anyhow::Result<()>
-    {
-        let connection = land(
-            "('9999910101', '2098-01-01', 1, 10, 0, NULL), \
-             ('9999910101', '2099-01-01', 2, 10, 0, NULL), \
-             ('9999910101', '2099-01-02', 3, 10, 1, NULL), \
-             ('9999910101', '2099-01-03', 4, 10, 7, NULL)",
-        )?;
-        let mut answers = Vec::new();
-        for listed in [
-            (None, Some(ZoneGroup::Industrial)),
-            (Some(2099), Some(ZoneGroup::Industrial)),
-            (None, Some(ZoneGroup::Other)),
-            (None, Some(ZoneGroup::Green)),
-        ] {
-            let found = find(&connection, "land", &one("9999910101"), listed, TODAY)?;
-            connection.execute_batch("DROP TABLE asked;")?;
-            assert_eq!(found.zones.groups.len(), 3);
-            let years: Vec<(i32, i64)> = found
-                .years
-                .iter()
-                .map(|year| (year.year, year.deal_count))
-                .collect();
-            let deals: Vec<i64> = found
-                .deals
-                .iter()
-                .map(|deal| deal.deal_amount_10k_krw)
-                .collect();
-            answers.push((years, deals));
-        }
-        assert_eq!(
-            answers,
-            [
-                (vec![(2098, 1), (2099, 1)], vec![2, 1]),
-                (vec![(2098, 1), (2099, 1)], vec![2]),
-                (vec![(2099, 1)], vec![4]),
-                (vec![], vec![]),
-            ]
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn the_figures_go_as_far_as_the_newest_contract_held_of_any_dong() -> anyhow::Result<()> {
-        let connection = land(
-            "('9999910101', '2099-01-01', 1, 10, 7, NULL), \
-             ('9999920101', '2099-06-29', 2, 10, 7, NULL), \
-             ('9999920101', '2099-07-01', 3, 10, 7, NULL)",
-        )?;
-        let asked = |today| -> anyhow::Result<Option<String>> {
-            let found = find(&connection, "land", &one("9999910101"), (None, None), today)?;
-            connection.execute_batch("DROP TABLE asked;")?;
-            Ok(found.as_of)
-        };
-        assert_eq!(
-            asked(TODAY)?.as_deref(),
-            Some("2099-06-29"),
-            "not a day to come"
-        );
-        assert_eq!(asked(TODAY + 400)?, None);
-        Ok(())
-    }
-
-    /// A deal is once in its 법정동, under whichever code it was reported, however the 법정동 is asked for.
-    #[test]
-    fn a_deal_is_counted_once_by_the_code_in_force() -> anyhow::Result<()> {
-        let connection = land(
-            "('9999910101', '2099-01-01', 1, 10, 7, NULL), \
-             ('9999920102', '2099-01-02', 2, 10, 7, NULL), \
-             ('9999910103', '2099-01-03', 3, 10, 7, NULL), \
-             ('9999930100', '2099-01-04', 4, 10, 7, NULL)",
-        )?;
-        let codes = [("9999910101", "9999910101"), ("9999920102", "9999910102")];
-        let codes = codes.map(|(reported, code)| (reported.to_owned(), code.to_owned()));
-        let answer = find(&connection, "land", &codes, (Some(2099), None), TODAY)?;
-        let listed: Vec<(&str, i64)> = answer
-            .deals
-            .iter()
-            .map(|deal| (deal.legal_dong_code.as_str(), deal.deal_amount_10k_krw))
-            .collect();
-        assert_eq!(listed, [("9999910102", 2), ("9999910101", 1)]);
-        assert_eq!(answer.years[0].deal_count, 2);
-        connection.execute_batch("DROP TABLE asked;")?;
-        let before = find(&connection, "land", &codes, (Some(2098), None), TODAY)?;
-        assert!(before.deals.is_empty());
-        assert_eq!(before.years[0].deal_count, 2, "the years are all of them");
         Ok(())
     }
 }

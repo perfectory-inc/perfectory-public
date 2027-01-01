@@ -38,7 +38,6 @@ locals {
     { name = "FOUNDATION_PLATFORM_DATA_API_COPY_STORE", value = local.contract.collect.work_store.bucket },
     { name = "FOUNDATION_PLATFORM_DATA_API_COPY_REGION", value = local.contract.region },
     { name = "FOUNDATION_PLATFORM_DATA_API_COPY_PREFIX", value = local.data_api.copy_prefix },
-    { name = "FOUNDATION_PLATFORM_DATA_API_RELEASE", value = var.service_images["data-api"] },
   ] : variable if trimspace(variable.value) != ""]
   data_api_logs = {
     logDriver = "awslogs"
@@ -176,7 +175,6 @@ resource "aws_ecs_task_definition" "data_api" {
       essential   = true
       command     = ["foundation-data-api"]
       environment = local.data_api_settings
-      # It takes the lanes' newer deals beside the first while it runs (copy.rs).
       mountPoints = [{ sourceVolume = "serving", containerPath = local.data_api_serving }]
       dependsOn   = [{ containerName = "init", condition = "SUCCESS" }]
       # The path the edge probe asks too (contract data_api.health): it answers from the edition in service, so a

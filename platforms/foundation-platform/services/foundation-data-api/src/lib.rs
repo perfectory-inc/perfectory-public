@@ -1,8 +1,8 @@
 //! The public data API (domain 1): one service behind the edge. It answers from the serving files in the work store, one
-//! edition of them a request (`serving`), beside the search engine and the deals' files of its task.
+//! edition of them a request (`serving`), beside the search engine of its task.
 //!
 //! It runs in the search task beside Meilisearch and cloudflared and listens on the task's loopback
-//! only: the tunnel is its one way in. What the engine and the deals start from the task's init container leaves on the
+//! only: the tunnel is its one way in. What the engine starts from the task's init container leaves on the
 //! shared volume (`config/search-index.contract.json`'s `serving_files`).
 
 mod answers;
@@ -10,10 +10,9 @@ mod building_sites;
 mod closed;
 mod complex_deals;
 mod complexes;
-mod copy;
 mod deal_map;
 mod deal_regions;
-mod deal_years;
+mod deal_rows;
 mod deals;
 mod edition;
 mod factory_points;
@@ -72,7 +71,6 @@ struct IndexContract {
     kinds: Vec<String>,
     serving_files: ServingFiles,
     roads: Roads,
-    deals_by_year: DealYears,
 }
 
 impl IndexContract {
@@ -80,21 +78,6 @@ impl IndexContract {
         serde_json::from_str(INDEX_CONTRACT)
             .context("config/search-index.contract.json is not the index's shape")
     }
-}
-
-/// The kinds of deal the files by year hold (`serving_files.deals_by_year`), each a table of its name.
-#[derive(Debug, Deserialize)]
-struct DealYears {
-    kinds: std::collections::BTreeMap<String, String>,
-    /// The table of the deals on their parcels.
-    mapped: String,
-    placed: PlacedDeals,
-}
-
-/// The part of those files that holds the deals on parcels inside a complex.
-#[derive(Debug, Deserialize)]
-struct PlacedDeals {
-    table: String,
 }
 
 /// The roads the index names.
@@ -109,7 +92,6 @@ struct ServingFiles {
     /// The words said for a region's names (`경북` for `경상북도`, a former name for the one in force), as the engine
     /// knows them.
     said_names: String,
-    deals_by_year: String,
 }
 
 /// What the service reads of the edge contract: the parcel lane's host and document prefix.
@@ -147,7 +129,7 @@ pub struct DataApiSettings {
     /// The work store's Region.
     #[arg(long = "copy-region", env = "FOUNDATION_PLATFORM_DATA_API_COPY_REGION", value_parser = non_blank)]
     pub copy_region: String,
-    /// The prefix the deals' files and the names' snapshot are under.
+    /// The prefix the names' snapshot is under.
     #[arg(long = "copy-prefix", env = "FOUNDATION_PLATFORM_DATA_API_COPY_PREFIX", value_parser = non_blank)]
     pub copy_prefix: String,
     /// The 시도 the names' snapshot holds (two digits, comma-separated); every one when unset.
@@ -156,21 +138,14 @@ pub struct DataApiSettings {
     /// The host the served documents are read from (`https://…`, no path); the edge contract's when unset.
     #[arg(long = "documents-url", env = "FOUNDATION_PLATFORM_DATA_API_DOCUMENTS_URL", value_parser = non_blank)]
     pub documents_url: Option<String>,
-    /// The release this runs, by its image: with the edition and the deals' own bytes it says whether an answer of deals can have changed. Unset
-    /// (a local run), every answer is computed and tagged by its body.
-    #[arg(long = "release", env = "FOUNDATION_PLATFORM_DATA_API_RELEASE", value_parser = non_blank)]
-    pub release: Option<String>,
 }
 
 impl DataApiSettings {
     /// The store the files come from.
-    fn store(&self) -> copy::Store {
-        copy::Store {
-            settings: WorkStoreSettings {
-                bucket: self.copy_store.clone(),
-                region: self.copy_region.clone(),
-            },
-            prefix: self.copy_prefix.clone(),
+    fn store(&self) -> WorkStoreSettings {
+        WorkStoreSettings {
+            bucket: self.copy_store.clone(),
+            region: self.copy_region.clone(),
         }
     }
 
@@ -219,16 +194,12 @@ fn documents(settings: &DataApiSettings) -> anyhow::Result<building_sites::Docum
 }
 
 /// The routes that ask something else beside an edition.
-fn beside(
-    engine: search::Engine,
-    deals: deal_years::Deals,
-    documents: building_sites::Documents,
-) -> Router {
+fn beside(engine: search::Engine, documents: building_sites::Documents) -> anyhow::Result<Router> {
     let sites = building_sites::Sites {
         documents,
-        engine: deals.years.beside(),
+        engine: building_sites::engine::Engine::open()?,
     };
-    Router::new()
+    Ok(Router::new()
         .route("/v1/search", get(search::search))
         .with_state(engine)
         .route(
@@ -236,7 +207,8 @@ fn beside(
             get(building_sites::building_sites),
         )
         .with_state(sites)
-        .merge(deals.routes())
+        .route("/v1/deals", get(deals::deals))
+        .with_state(Arc::new(deals::DealZones::open()?)))
 }
 
 /// The `OpenAPI` document of the routes (`generated/openapi/data.v1.json`).
@@ -311,13 +283,9 @@ pub fn openapi_document() -> utoipa::openapi::OpenApi {
 /// What the init leaves is missing or unusable, the address does not parse or bind, or the server fails.
 pub async fn serve(settings: &DataApiSettings) -> anyhow::Result<()> {
     let contract = IndexContract::read()?;
-    let store = settings.store();
-    let dir = Path::new(&settings.serving_dir);
-    let deals = deal_years::Deals::open(&contract, dir, settings.release.as_deref())?;
-    deals.follow(store.clone());
-    let beside = beside(engine(&contract, settings)?, deals, documents(settings)?);
+    let beside = beside(engine(&contract, settings)?, documents(settings)?)?;
 
-    let bucket = serving::Bucket::open(&store.settings).await?;
+    let bucket = serving::Bucket::open(&settings.store()).await?;
     let (keeper, serving) = serving::Keeper::new(bucket, closed::object_key()?);
     in_background(keeper.keep());
     let policy = serving_edition::policy()?;

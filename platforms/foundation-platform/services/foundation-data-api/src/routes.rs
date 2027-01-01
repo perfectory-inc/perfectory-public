@@ -15,6 +15,7 @@ use serde::Serialize;
 use crate::{
     answers::answer,
     complexes::route::{complex, complexes},
+    deal_map::{deal_cell, deal_regions},
     edition,
     factory_points::factory_points,
     industries::{industries, industry_regions},
@@ -65,6 +66,8 @@ pub fn router(serving: Serving, beside: Router, named: Named) -> Router {
         .route("/v1/regions:lookup", get(region_lookup))
         .route("/v1/industries/regions", get(industry_regions))
         .route("/v1/factories/points", get(factory_points))
+        .route("/v1/deals/regions", get(deal_regions))
+        .route("/v1/deals/cells/14/{x}/{y}", get(deal_cell))
         .route("/v1/edition", get(edition::edition))
         // Ready once an edition is open, which is what most answers are of.
         .route("/healthz", get(|| async { "ok" }))

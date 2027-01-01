@@ -1,19 +1,26 @@
 //! What a question costs the processor, on tables as large as the country's.
 
+use std::sync::Arc;
+
 use anyhow::{Context as _, Result};
 use axum::http::StatusCode;
+use axum::routing::get as got;
+use axum::Router;
+use chrono::{Days, NaiveDate};
 use serde_json::{json, Value};
 
-use super::{edition, get, service_on, BORN_IN, LAND, MERGED, PNU};
+use super::deals::{land, sold};
+use super::{edition, get, opening_beside, BORN_IN, LAND, MERGED, PNU};
+use crate::deals::{deals, DealZones};
 use crate::serving::shelf::dataset;
-use crate::serving::{FACILITY, PARCEL, PARCEL_ID, PARCEL_NUMBER, REGION, STORE};
+use crate::serving::{DEAL_CELL, FACILITY, PARCEL, PARCEL_ID, PARCEL_NUMBER, REGION, STORE};
 
 /// How often each is asked. The clock moves by the millisecond, so they are timed together.
 const TIMES: u64 = 20;
 
 /// The most a question may cost, in microseconds of an unoptimised build, the bucket's side of it too: some three times
 /// what it did when this was written. One that costs more does work again that an edition did when it was opened.
-const LIMITS: [(&str, u64); 9] = [
+const LIMITS: [(&str, u64); 12] = [
     ("/v1/parcels/9999910100100120003", 7_000),
     ("/v1/parcels/00000000-0000-5000-8000-000000000004", 7_000),
     ("/v1/places/00000000-0000-5000-8000-000000000001", 6_000),
@@ -23,6 +30,12 @@ const LIMITS: [(&str, u64); 9] = [
     ("/v1/regions:lookup?codes=9999910100", 1_000),
     ("/v1/complexes", 1_000),
     ("/v1/edition", 1_000),
+    ("/v1/deals?kind=land&legal_dong_code=9999910000", 150_000),
+    (
+        "/v1/deals?kind=land&legal_dong_code=9999910000&year=2098",
+        100_000,
+    ),
+    ("/v1/deals/cells/14/13977/6426", 20_000),
 ];
 
 /// How many microseconds this thread has run.
@@ -80,6 +93,15 @@ async fn a_question_costs_no_more_than_its_answer() -> Result<()> {
         let lon = f64::from(n).mul_add(1e-5, 127.1235);
         json!({ "key": "7224", "lat": 36.1235, "lon": lon, "stores": 1 })
     };
+    // As many as a 읍 has in twenty years, and a square with the most it lists.
+    let first = NaiveDate::from_ymd_opt(2079, 1, 1).unwrap_or_default();
+    let sale = |n: u32| {
+        let day = (first + Days::new(u64::from(n) / 3)).to_string();
+        land(&format!("99999100{:02}", n % 30), &day, n.into())
+    };
+    let cell = json!({
+        "key": "1397706426", "answer": { "deals": { "amount_10k_krw": vec![123_456; 20_000] } },
+    });
     let mut datasets = edition("대", "2026-12-30")?;
     datasets.extend([
         dataset(PARCEL, &parcels)?,
@@ -88,8 +110,14 @@ async fn a_question_costs_no_more_than_its_answer() -> Result<()> {
         dataset(REGION, &(0..20_000).map(region).collect::<Vec<_>>())?,
         dataset(FACILITY, &(0..15_000).map(facility).collect::<Vec<_>>())?,
         dataset(STORE, &(0..20_000).map(store).collect::<Vec<_>>())?,
+        sold(&(0..20_000).map(sale).collect::<Vec<_>>())?,
+        dataset(DEAL_CELL, &[cell])?,
     ]);
-    let (_shelf, _keeper, app) = service_on(datasets).await?;
+    let beside = Router::new()
+        .route("/v1/deals", got(deals))
+        .with_state(Arc::new(DealZones::open()?));
+    let (_shelf, keeper, app) = opening_beside(datasets, beside).await?;
+    keeper.look().await;
     let mut over = Vec::new();
     for (path, limit) in LIMITS {
         let before = spent()?;
