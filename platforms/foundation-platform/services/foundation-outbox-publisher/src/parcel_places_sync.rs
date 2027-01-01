@@ -371,6 +371,7 @@ async fn put<S: Store>(
                 whole: true,
                 rows: rows.path.clone(),
                 built: listed.clone(),
+                least: 0,
             };
             add(writer
                 .rows(held, start, cut, &Section::default(), part)
@@ -389,6 +390,7 @@ async fn put<S: Store>(
             whole: !said.contains(sido),
             rows: places.path.clone(),
             built: placed.clone(),
+            least: 0,
         };
         add(writer
             .documents(&there.places, sido, &sections, vec![part])

@@ -195,6 +195,7 @@ impl Lane {
             whole,
             rows: self.file(&RecordBatch::try_from_iter(columns)?)?,
             built: built(snapshot),
+            least: 0,
         })
     }
 
@@ -790,6 +791,33 @@ async fn documents_given_whole_are_not_read_first() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+async fn a_section_too_few_places_would_have_is_not_put() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    let lands = lands(1, 20);
+    lane.first(&lands).await?;
+    let before = lane.documents().await?;
+
+    // Half a source, whether it is given whole or as what changed.
+    for (whole, rows) in [
+        (true, say(&lands[..9], "half")),
+        (false, say_nothing(&lands[9..])),
+    ] {
+        let mut part = lane.part(ENERGY, whole, &rows, 2)?;
+        part.least = 10;
+        let refused = lane.run("half", HERE, vec![part]).await;
+        let why = refused.err().context("half of it was put")?.to_string();
+        assert!(why.contains("energy of 99 would be left to 9"), "{why}");
+        assert!(why.contains("10 are the fewest"), "{why}");
+        assert_eq!(lane.documents().await?, before);
+    }
+    let mut part = lane.part(ENERGY, true, &say(&lands[..9], "half"), 2)?;
+    part.least = 9;
+    lane.run("fewer", HERE, vec![part]).await?;
+    assert_eq!(lane.says(ENERGY, &lands[9]).await?, None);
+    Ok(())
+}
+
+#[tokio::test]
 async fn runs_of_two_provinces_or_of_two_sections_at_once_both_go_out() -> anyhow::Result<()> {
     for (sido, section) in [(THERE, ENERGY), (HERE, OWNERSHIP)] {
         let lane = Arc::new(Lane::new()?);
@@ -1231,6 +1259,7 @@ fn numbers(lane: &Lane, keys: &[String], snapshot: i64) -> anyhow::Result<Part> 
         whole: true,
         rows: lane.file(&RecordBatch::try_from_iter(columns)?)?,
         built: built(snapshot),
+        least: 0,
     })
 }
 
@@ -1300,6 +1329,7 @@ async fn plain_rows_are_kept_with_all_that_they_say() -> anyhow::Result<()> {
             whole: true,
             rows: lane.file(&rows)?,
             built: built(1),
+            least: 0,
         })
     };
     let columns = |last: ArrayRef| -> anyhow::Result<RecordBatch> {
@@ -1385,6 +1415,7 @@ fn cells(lane: &Lane, whole: bool, files: &[(&str, &str)], snapshot: i64) -> any
         whole,
         rows: folder,
         built: built(snapshot),
+        least: 0,
     })
 }
 
@@ -1546,6 +1577,7 @@ async fn complexes(
         whole: true,
         rows: lane.file(&rows)?,
         built: built(1),
+        least: 0,
     };
     let writer = lane.writer(run);
     let held = writer.held(EDITION, COMPLEX).await?;

@@ -58,6 +58,7 @@ async fn give(lands: &Lands, datasets: &[&str], built: &Built) -> anyhow::Result
             whole: true,
             rows,
             built: built.clone(),
+            least: 0,
         };
         let cut = Cut {
             group: 0,

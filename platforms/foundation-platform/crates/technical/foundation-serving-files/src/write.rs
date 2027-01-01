@@ -121,6 +121,9 @@ pub struct Part {
     pub rows: PathBuf,
     /// What the rows were built from. How many places have the section is the writer's to say.
     pub built: Built,
+    /// The fewest places that may have the section once the rows are in, 0 where nobody asks: what is given whole, or takes
+    /// it from many, may be half a source.
+    pub least: u64,
 }
 
 /// How a dataset is cut into files.
@@ -236,8 +239,9 @@ impl<S: Store> Writer<S> {
     /// # Errors
     ///
     /// A file is out of order, tells of a place twice, of one of another 시도 or of one that is not there; changes are
-    /// given for a section that was never given whole; another run wrote the same section meanwhile, or put another
-    /// edition in the place of this one; or the store fails. Then nothing changes for a reader.
+    /// given for a section that was never given whole; fewer places would have one than its part [allows](Part::least);
+    /// another run wrote the same section meanwhile, or put another edition in the place of this one; or the store fails.
+    /// Then nothing changes for a reader.
     pub async fn documents(
         &self,
         held: &Held,
@@ -390,6 +394,7 @@ impl<S: Store> Writer<S> {
         let mut on = held.clone();
         let mut made = self.make(&on, &work).await?;
         for _ in 0..TRIES {
+            work.holds(&made.written)?;
             let now = self.look(&held.edition, &held.dataset, Some(&on)).await?;
             let list = made.over(&now.list, &work)?;
             if list.says_as(&now.list) {
@@ -894,6 +899,22 @@ impl Work {
             ensure!(
                 part.whole || held.built(section, sido).is_some(),
                 "{section} of {sido} was never given whole, so changes say nothing of the rest"
+            );
+        }
+        Ok(())
+    }
+
+    /// Refuses what leaves a section to fewer places than its part allows.
+    fn holds(&self, written: &Written) -> anyhow::Result<()> {
+        for part in &self.parts {
+            let places = written.places.get(&part.section).copied();
+            let places = places.unwrap_or_default();
+            ensure!(
+                places >= part.least,
+                "{} of {} would be left to {places} places, and {} are the fewest that may have it",
+                part.section,
+                self.region(),
+                part.least
             );
         }
         Ok(())
