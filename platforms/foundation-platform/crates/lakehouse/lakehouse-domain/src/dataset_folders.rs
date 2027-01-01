@@ -88,7 +88,7 @@ pub const SILVER_BUILDING_PERMIT_PARKING: LakehouseTableContract = hub_release_t
     ]),
 );
 
-/// 건축물대장 표제부.
+/// 건물 표제부.
 pub const SILVER_BUILDING_REGISTER_TITLE: LakehouseTableContract = loaded_table(
     TableName::new("silver.building_register_title"),
     None,
@@ -192,7 +192,7 @@ pub const SILVER_LAND_CHARACTERISTIC: LakehouseTableContract = vworld_release_ta
     ]),
 );
 
-/// 연속지적도 필지 경계.
+/// 필지 경계.
 pub const SILVER_PARCEL_BOUNDARY: LakehouseTableContract = loaded_table(
     TableName::new("silver.parcel_boundary"),
     Some("valid_to_utc IS NULL"),
