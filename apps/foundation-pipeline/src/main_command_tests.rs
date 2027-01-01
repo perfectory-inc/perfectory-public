@@ -22,10 +22,7 @@ fn silver_refresh_takes_its_lane_from_the_environment_not_an_argument() -> anyho
 #[test]
 fn real_estate_broker_lookup_load_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "load-real-estate-broker-lookup"
-        ])?,
+        parse_command(["foundation-pipeline", "load-real-estate-broker-lookup"])?,
         Command::LoadRealEstateBrokerLookup
     );
     Ok(())
@@ -34,7 +31,7 @@ fn real_estate_broker_lookup_load_command_is_explicit() -> anyhow::Result<()> {
 #[test]
 fn gongzzang_listing_import_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
-        parse_command(["foundation-outbox-publisher", "import-gongzzang-listings"])?,
+        parse_command(["foundation-pipeline", "import-gongzzang-listings"])?,
         Command::ImportGongzzangListings
     );
     Ok(())
@@ -43,7 +40,7 @@ fn gongzzang_listing_import_command_is_explicit() -> anyhow::Result<()> {
 #[test]
 fn gongzzang_member_import_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
-        parse_command(["foundation-outbox-publisher", "import-gongzzang-members"])?,
+        parse_command(["foundation-pipeline", "import-gongzzang-members"])?,
         Command::ImportGongzzangMembers
     );
     Ok(())
@@ -52,7 +49,7 @@ fn gongzzang_member_import_command_is_explicit() -> anyhow::Result<()> {
 #[test]
 fn audit_import_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
-        parse_command(["foundation-outbox-publisher", "import-audit-events"])?,
+        parse_command(["foundation-pipeline", "import-audit-events"])?,
         Command::ImportAuditEvents
     );
     Ok(())
@@ -61,11 +58,11 @@ fn audit_import_command_is_explicit() -> anyhow::Result<()> {
 #[test]
 fn audit_digest_commands_are_explicit() -> anyhow::Result<()> {
     assert_eq!(
-        parse_command(["foundation-outbox-publisher", "prepare-audit-digest"])?,
+        parse_command(["foundation-pipeline", "prepare-audit-digest"])?,
         Command::PrepareAuditDigest
     );
     assert_eq!(
-        parse_command(["foundation-outbox-publisher", "record-audit-digest"])?,
+        parse_command(["foundation-pipeline", "record-audit-digest"])?,
         Command::RecordAuditDigest
     );
     Ok(())
@@ -74,7 +71,7 @@ fn audit_digest_commands_are_explicit() -> anyhow::Result<()> {
 #[test]
 fn lineage_review_load_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
-        parse_command(["foundation-outbox-publisher", "load-lineage-review-items"])?,
+        parse_command(["foundation-pipeline", "load-lineage-review-items"])?,
         Command::LoadLineageReviewItems
     );
     Ok(())
@@ -83,10 +80,7 @@ fn lineage_review_load_command_is_explicit() -> anyhow::Result<()> {
 #[test]
 fn bronze_object_member_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "measure-bronze-object-members"
-        ])?,
+        parse_command(["foundation-pipeline", "measure-bronze-object-members"])?,
         Command::MeasureBronzeObjectMembers
     );
     Ok(())
@@ -95,10 +89,7 @@ fn bronze_object_member_command_is_explicit() -> anyhow::Result<()> {
 #[test]
 fn load_data_go_kr_file_data_silver_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "load-data-go-kr-file-data-silver"
-        ])?,
+        parse_command(["foundation-pipeline", "load-data-go-kr-file-data-silver"])?,
         Command::LoadDataGoKrFileDataSilver
     );
     Ok(())
@@ -107,17 +98,11 @@ fn load_data_go_kr_file_data_silver_command_is_explicit() -> anyhow::Result<()> 
 #[test]
 fn legal_dong_pairing_commands_are_explicit() -> anyhow::Result<()> {
     assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "export-legal-dong-pairing-inputs"
-        ])?,
+        parse_command(["foundation-pipeline", "export-legal-dong-pairing-inputs"])?,
         Command::ExportLegalDongPairingInputs
     );
     assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "append-legal-dong-code-changes"
-        ])?,
+        parse_command(["foundation-pipeline", "append-legal-dong-code-changes"])?,
         Command::AppendLegalDongCodeChanges
     );
     Ok(())
@@ -126,7 +111,7 @@ fn legal_dong_pairing_commands_are_explicit() -> anyhow::Result<()> {
 #[test]
 fn derive_parcel_lineage_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
-        parse_command(["foundation-outbox-publisher", "derive-parcel-lineage"])?,
+        parse_command(["foundation-pipeline", "derive-parcel-lineage"])?,
         Command::DeriveParcelLineage
     );
     Ok(())
@@ -135,25 +120,19 @@ fn derive_parcel_lineage_command_is_explicit() -> anyhow::Result<()> {
 #[test]
 fn lineage_steward_fold_commands_are_explicit() -> anyhow::Result<()> {
     assert_eq!(
-        parse_command(["foundation-outbox-publisher", "export-lineage-steward-fold"])?,
+        parse_command(["foundation-pipeline", "export-lineage-steward-fold"])?,
         Command::ExportLineageStewardFold
     );
     assert_eq!(
-        parse_command(["foundation-outbox-publisher", "append-lineage-steward-fold"])?,
+        parse_command(["foundation-pipeline", "append-lineage-steward-fold"])?,
         Command::AppendLineageStewardFold
     );
     assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "export-legal-dong-steward-decisions"
-        ])?,
+        parse_command(["foundation-pipeline", "export-legal-dong-steward-decisions"])?,
         Command::ExportLegalDongStewardDecisions
     );
     assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "record-lineage-steward-folds"
-        ])?,
+        parse_command(["foundation-pipeline", "record-lineage-steward-folds"])?,
         Command::RecordLineageStewardFolds
     );
     Ok(())
@@ -163,7 +142,7 @@ fn lineage_steward_fold_commands_are_explicit() -> anyhow::Result<()> {
 fn exclusive_unit_streaming_export_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
-            "foundation-outbox-publisher",
+            "foundation-pipeline",
             "export-building-register-exclusive-unit-silver-handoff"
         ])?,
         Command::ExportBuildingRegisterExclusiveUnitSilverHandoff
@@ -175,7 +154,7 @@ fn exclusive_unit_streaming_export_command_is_explicit() -> anyhow::Result<()> {
 fn permit_basis_streaming_export_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
-            "foundation-outbox-publisher",
+            "foundation-pipeline",
             "export-building-permit-basis-outline-silver-handoff"
         ])?,
         Command::ExportBuildingPermitBasisOutlineSilverHandoff
@@ -187,7 +166,7 @@ fn permit_basis_streaming_export_command_is_explicit() -> anyhow::Result<()> {
 fn housing_permit_basis_streaming_export_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
-            "foundation-outbox-publisher",
+            "foundation-pipeline",
             "export-housing-permit-basis-outline-silver-handoff"
         ])?,
         Command::ExportHousingPermitBasisOutlineSilverHandoff
@@ -199,7 +178,7 @@ fn housing_permit_basis_streaming_export_command_is_explicit() -> anyhow::Result
 fn register_master_streaming_export_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
-            "foundation-outbox-publisher",
+            "foundation-pipeline",
             "export-building-register-master-silver-handoff"
         ])?,
         Command::ExportBuildingRegisterMasterSilverHandoff
@@ -211,7 +190,7 @@ fn register_master_streaming_export_command_is_explicit() -> anyhow::Result<()> 
 fn permit_demolition_loss_streaming_export_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
-            "foundation-outbox-publisher",
+            "foundation-pipeline",
             "export-building-permit-demolition-loss-silver-handoff"
         ])?,
         Command::ExportBuildingPermitDemolitionLossSilverHandoff
@@ -223,14 +202,14 @@ fn permit_demolition_loss_streaming_export_command_is_explicit() -> anyhow::Resu
 fn energy_monthly_streaming_export_commands_are_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
-            "foundation-outbox-publisher",
+            "foundation-pipeline",
             "export-building-energy-monthly-electricity-silver-handoff"
         ])?,
         Command::ExportBuildingEnergyMonthlyElectricitySilverHandoff
     );
     assert_eq!(
         parse_command([
-            "foundation-outbox-publisher",
+            "foundation-pipeline",
             "export-building-energy-monthly-gas-silver-handoff"
         ])?,
         Command::ExportBuildingEnergyMonthlyGasSilverHandoff
@@ -242,7 +221,7 @@ fn energy_monthly_streaming_export_commands_are_explicit() -> anyhow::Result<()>
 fn register_sub_parcel_streaming_export_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
-            "foundation-outbox-publisher",
+            "foundation-pipeline",
             "export-building-register-sub-parcel-silver-handoff"
         ])?,
         Command::ExportBuildingRegisterSubParcelSilverHandoff
@@ -254,7 +233,7 @@ fn register_sub_parcel_streaming_export_command_is_explicit() -> anyhow::Result<
 fn permit_parking_streaming_export_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
-            "foundation-outbox-publisher",
+            "foundation-pipeline",
             "export-building-permit-parking-silver-handoff"
         ])?,
         Command::ExportBuildingPermitParkingSilverHandoff
@@ -266,7 +245,7 @@ fn permit_parking_streaming_export_command_is_explicit() -> anyhow::Result<()> {
 fn permit_annex_parking_streaming_export_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
-            "foundation-outbox-publisher",
+            "foundation-pipeline",
             "export-building-permit-annex-parking-silver-handoff"
         ])?,
         Command::ExportBuildingPermitAnnexParkingSilverHandoff
@@ -278,7 +257,7 @@ fn permit_annex_parking_streaming_export_command_is_explicit() -> anyhow::Result
 fn permit_building_outline_streaming_export_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
-            "foundation-outbox-publisher",
+            "foundation-pipeline",
             "export-building-permit-building-outline-silver-handoff"
         ])?,
         Command::ExportBuildingPermitBuildingOutlineSilverHandoff
@@ -290,7 +269,7 @@ fn permit_building_outline_streaming_export_command_is_explicit() -> anyhow::Res
 fn permit_major_repair_streaming_export_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
-            "foundation-outbox-publisher",
+            "foundation-pipeline",
             "export-building-permit-major-repair-silver-handoff"
         ])?,
         Command::ExportBuildingPermitMajorRepairSilverHandoff
@@ -302,7 +281,7 @@ fn permit_major_repair_streaming_export_command_is_explicit() -> anyhow::Result<
 fn permit_structure_ledger_streaming_export_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
-            "foundation-outbox-publisher",
+            "foundation-pipeline",
             "export-building-permit-structure-ledger-silver-handoff"
         ])?,
         Command::ExportBuildingPermitStructureLedgerSilverHandoff
@@ -314,7 +293,7 @@ fn permit_structure_ledger_streaming_export_command_is_explicit() -> anyhow::Res
 fn permit_floor_overview_streaming_export_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
-            "foundation-outbox-publisher",
+            "foundation-pipeline",
             "export-building-permit-floor-overview-silver-handoff"
         ])?,
         Command::ExportBuildingPermitFloorOverviewSilverHandoff
@@ -326,7 +305,7 @@ fn permit_floor_overview_streaming_export_command_is_explicit() -> anyhow::Resul
 fn permit_temporary_building_streaming_export_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
-            "foundation-outbox-publisher",
+            "foundation-pipeline",
             "export-building-permit-temporary-building-silver-handoff"
         ])?,
         Command::ExportBuildingPermitTemporaryBuildingSilverHandoff
@@ -338,7 +317,7 @@ fn permit_temporary_building_streaming_export_command_is_explicit() -> anyhow::R
 fn permit_site_location_streaming_export_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
-            "foundation-outbox-publisher",
+            "foundation-pipeline",
             "export-building-permit-site-location-silver-handoff"
         ])?,
         Command::ExportBuildingPermitSiteLocationSilverHandoff
@@ -350,7 +329,7 @@ fn permit_site_location_streaming_export_command_is_explicit() -> anyhow::Result
 fn maintenance_regular_inspection_streaming_export_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
-            "foundation-outbox-publisher",
+            "foundation-pipeline",
             "export-building-maintenance-regular-inspection-history-silver-handoff"
         ])?,
         Command::ExportBuildingMaintenanceRegularInspectionSilverHandoff
@@ -362,7 +341,7 @@ fn maintenance_regular_inspection_streaming_export_command_is_explicit() -> anyh
 fn apartment_price_streaming_export_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
-            "foundation-outbox-publisher",
+            "foundation-pipeline",
             "export-building-register-apartment-price-silver-handoff"
         ])?,
         Command::ExportBuildingRegisterApartmentPriceSilverHandoff
@@ -373,10 +352,7 @@ fn apartment_price_streaming_export_command_is_explicit() -> anyhow::Result<()> 
 #[test]
 fn forest_ledger_commands_are_explicit() -> anyhow::Result<()> {
     assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "export-land-forest-silver-handoff"
-        ])?,
+        parse_command(["foundation-pipeline", "export-land-forest-silver-handoff"])?,
         Command::ExportLandForestSilverHandoff
     );
     Ok(())
@@ -384,14 +360,14 @@ fn forest_ledger_commands_are_explicit() -> anyhow::Result<()> {
 
 #[test]
 fn a_line_without_a_command_is_refused() {
-    assert!(parse_command(["foundation-outbox-publisher"]).is_err());
+    assert!(parse_command(["foundation-pipeline"]).is_err());
 }
 
 #[test]
 fn lakehouse_query_answers_in_the_file_it_is_given() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
-            "foundation-outbox-publisher",
+            "foundation-pipeline",
             "lakehouse-query",
             "--answers",
             "answers.jsonl"
@@ -400,7 +376,7 @@ fn lakehouse_query_answers_in_the_file_it_is_given() -> anyhow::Result<()> {
             path: "answers.jsonl".into()
         })
     );
-    assert!(parse_command(["foundation-outbox-publisher", "lakehouse-query"]).is_err());
+    assert!(parse_command(["foundation-pipeline", "lakehouse-query"]).is_err());
     Ok(())
 }
 
@@ -408,7 +384,7 @@ fn lakehouse_query_answers_in_the_file_it_is_given() -> anyhow::Result<()> {
 fn lakehouse_ask_answers_in_the_file_it_is_given() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
-            "foundation-outbox-publisher",
+            "foundation-pipeline",
             "lakehouse-ask",
             "--answers",
             "answers.jsonl"
@@ -417,13 +393,13 @@ fn lakehouse_ask_answers_in_the_file_it_is_given() -> anyhow::Result<()> {
             path: "answers.jsonl".into()
         })
     );
-    assert!(parse_command(["foundation-outbox-publisher", "lakehouse-ask"]).is_err());
+    assert!(parse_command(["foundation-pipeline", "lakehouse-ask"]).is_err());
     Ok(())
 }
 
 #[test]
 fn copy_lakehouse_tables_names_its_tables_and_the_region_they_go_to() -> anyhow::Result<()> {
-    let (program, command) = ("foundation-outbox-publisher", "copy-lakehouse-tables");
+    let (program, command) = ("foundation-pipeline", "copy-lakehouse-tables");
     let to = ["--answers", "answers.jsonl", "--region", "xx-fixture-1"];
     let [answers, file, region, name] = to;
     assert_eq!(
@@ -441,10 +417,7 @@ fn copy_lakehouse_tables_names_its_tables_and_the_region_they_go_to() -> anyhow:
 #[test]
 fn verify_lakehouse_engine_extensions_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "verify-lakehouse-engine-extensions"
-        ])?,
+        parse_command(["foundation-pipeline", "verify-lakehouse-engine-extensions"])?,
         Command::VerifyLakehouseEngineExtensions
     );
     Ok(())
@@ -496,10 +469,7 @@ fn the_silver_lane_commands_are_explicit() -> anyhow::Result<()> {
             Command::RunRtMolitRealTransactionSilver,
         ),
     ] {
-        assert_eq!(
-            parse_command(["foundation-outbox-publisher", name])?,
-            command
-        );
+        assert_eq!(parse_command(["foundation-pipeline", name])?, command);
     }
     Ok(())
 }
@@ -524,7 +494,7 @@ fn remaining_commands_are_explicit() -> anyhow::Result<()> {
 
     for (command_name, expected) in cases {
         assert_eq!(
-            parse_command(["foundation-outbox-publisher", command_name])?,
+            parse_command(["foundation-pipeline", command_name])?,
             expected,
             "command {command_name} parsed unexpectedly"
         );
@@ -538,7 +508,7 @@ fn remaining_commands_are_explicit() -> anyhow::Result<()> {
 fn export_industrial_complex_gold_profiles_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
-            "foundation-outbox-publisher",
+            "foundation-pipeline",
             "export-industrial-complex-gold-profiles",
         ])?,
         Command::ExportIndustrialComplexGoldProfiles
@@ -550,17 +520,11 @@ fn export_industrial_complex_gold_profiles_command_is_explicit() -> anyhow::Resu
 #[test]
 fn show_by_pnu_serving_state_commands_are_explicit() -> anyhow::Result<()> {
     assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "show-parcel-by-pnu-serving-state",
-        ])?,
+        parse_command(["foundation-pipeline", "show-parcel-by-pnu-serving-state",])?,
         Command::ShowParcelByPnuServingState
     );
     assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "show-building-by-pnu-serving-state",
-        ])?,
+        parse_command(["foundation-pipeline", "show-building-by-pnu-serving-state",])?,
         Command::ShowBuildingByPnuServingState
     );
     Ok(())
@@ -570,7 +534,7 @@ fn show_by_pnu_serving_state_commands_are_explicit() -> anyhow::Result<()> {
 fn export_industrial_complex_bronze_raw_jsonl_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
-            "foundation-outbox-publisher",
+            "foundation-pipeline",
             "export-industrial-complex-bronze-raw-jsonl",
         ])?,
         Command::ExportIndustrialComplexBronzeRawJsonl
@@ -582,7 +546,7 @@ fn export_industrial_complex_bronze_raw_jsonl_command_is_explicit() -> anyhow::R
 fn build_industrial_complex_address_resolution_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
-            "foundation-outbox-publisher",
+            "foundation-pipeline",
             "build-industrial-complex-address-resolution",
         ])?,
         Command::BuildIndustrialComplexAddressResolution
@@ -594,7 +558,7 @@ fn build_industrial_complex_address_resolution_command_is_explicit() -> anyhow::
 #[test]
 fn collect_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
-        parse_command(["foundation-outbox-publisher", "collect"])?,
+        parse_command(["foundation-pipeline", "collect"])?,
         Command::Collect
     );
     Ok(())
@@ -604,7 +568,7 @@ fn collect_command_is_explicit() -> anyhow::Result<()> {
 #[test]
 fn plan_silver_load_objects_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
-        parse_command(["foundation-outbox-publisher", "plan-silver-load-objects"])?,
+        parse_command(["foundation-pipeline", "plan-silver-load-objects"])?,
         Command::PlanSilverLoadObjects
     );
     Ok(())
@@ -614,7 +578,7 @@ fn plan_silver_load_objects_command_is_explicit() -> anyhow::Result<()> {
 #[test]
 fn copy_customer_photos_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
-        parse_command(["foundation-outbox-publisher", "copy-customer-photos"])?,
+        parse_command(["foundation-pipeline", "copy-customer-photos"])?,
         Command::CopyCustomerPhotos
     );
     Ok(())
@@ -624,7 +588,7 @@ fn copy_customer_photos_command_is_explicit() -> anyhow::Result<()> {
 #[test]
 fn complex_document_facts_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
-        parse_command(["foundation-outbox-publisher", "run-complex-document-facts"])?,
+        parse_command(["foundation-pipeline", "run-complex-document-facts"])?,
         Command::RunComplexDocumentFacts
     );
     Ok(())
@@ -634,7 +598,7 @@ fn complex_document_facts_command_is_explicit() -> anyhow::Result<()> {
 #[test]
 fn media_paper_check_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
-        parse_command(["foundation-outbox-publisher", "check-media-papers"])?,
+        parse_command(["foundation-pipeline", "check-media-papers"])?,
         Command::CheckMediaPapers
     );
     Ok(())
@@ -644,7 +608,7 @@ fn media_paper_check_command_is_explicit() -> anyhow::Result<()> {
 #[test]
 fn public_closing_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
-        parse_command(["foundation-outbox-publisher", "close-public"])?,
+        parse_command(["foundation-pipeline", "close-public"])?,
         Command::ClosePublic
     );
     Ok(())
@@ -688,7 +652,7 @@ fn the_ladder_backlog_is_not_a_command() {
 fn real_estate_broker_office_export_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
-            "foundation-outbox-publisher",
+            "foundation-pipeline",
             "export-real-estate-broker-office-silver-handoff"
         ])?,
         Command::ExportRealEstateBrokerOfficeSilverHandoff
@@ -700,7 +664,7 @@ fn real_estate_broker_office_export_command_is_explicit() -> anyhow::Result<()> 
 fn real_estate_broker_member_export_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
-            "foundation-outbox-publisher",
+            "foundation-pipeline",
             "export-real-estate-broker-member-silver-handoff"
         ])?,
         Command::ExportRealEstateBrokerMemberSilverHandoff
@@ -720,10 +684,7 @@ fn juso_silver_handoff_commands_are_explicit() -> anyhow::Result<()> {
             Command::ExportJusoRelatedLotSilverHandoff,
         ),
     ] {
-        assert_eq!(
-            parse_command(["foundation-outbox-publisher", name])?,
-            command
-        );
+        assert_eq!(parse_command(["foundation-pipeline", name])?, command);
     }
     Ok(())
 }
@@ -731,10 +692,7 @@ fn juso_silver_handoff_commands_are_explicit() -> anyhow::Result<()> {
 #[test]
 fn check_lakehouse_catalog_writes_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "check-lakehouse-catalog-writes"
-        ])?,
+        parse_command(["foundation-pipeline", "check-lakehouse-catalog-writes"])?,
         Command::CheckLakehouseCatalogWrites
     );
     Ok(())
@@ -743,7 +701,7 @@ fn check_lakehouse_catalog_writes_command_is_explicit() -> anyhow::Result<()> {
 #[test]
 fn reconcile_lakehouse_catalog_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
-        parse_command(["foundation-outbox-publisher", "reconcile-lakehouse-catalog"])?,
+        parse_command(["foundation-pipeline", "reconcile-lakehouse-catalog"])?,
         Command::ReconcileLakehouseCatalog
     );
     Ok(())

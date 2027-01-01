@@ -63,7 +63,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "datasets/by-pnu/building-profile/document.sql",
-        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "apps/foundation-pipeline/src/kind_versions_build.rs"
       ],
       "catalog": "lakekeeper"
     },
@@ -76,7 +76,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "datasets/by-pnu/parcel-land/document.sql",
-        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "apps/foundation-pipeline/src/kind_versions_build.rs"
       ],
       "catalog": "lakekeeper"
     }
@@ -189,7 +189,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/by_pnu_bake_lane.rs"
+        "apps/foundation-pipeline/src/by_pnu_bake_lane.rs"
       ],
       "description": "건물 레인의 AWS 굽기(by_pnu_building_bake, run-by-pnu-bake)가 이 표의 현재 행을 장소가 태어난 법정동의 묶음으로 굽는다."
     },
@@ -329,7 +329,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/by_pnu_bake_lane.rs"
+        "apps/foundation-pipeline/src/by_pnu_bake_lane.rs"
       ],
       "description": "필지 레인의 AWS 굽기(by_pnu_parcel_bake, run-by-pnu-bake)가 이 표의 현재 행을 PNU 묶음으로 굽는다(W129)."
     }

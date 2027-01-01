@@ -11,7 +11,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "apps/foundation-outbox-publisher/src/complex_document_facts_lane.rs",
+        "apps/foundation-pipeline/src/complex_document_facts_lane.rs",
         "contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
         "apps/document-text/config/document-extraction.contract.json"
       ],
@@ -25,7 +25,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/complex_document_facts_lane.rs",
+        "apps/foundation-pipeline/src/complex_document_facts_lane.rs",
         "apps/document-text/document_text/area_run.py"
       ],
       "description": "단지의 고시 첨부(PDF·HWP·HWPX)를 새 고시부터 연다."
@@ -36,7 +36,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/complex_document_facts_lane.rs",
+        "apps/foundation-pipeline/src/complex_document_facts_lane.rs",
         "apps/document-text/document_text/area_run.py"
       ],
       "description": "고시 번호·제목·날짜를 출처로 적는다."
@@ -47,7 +47,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/complex_document_facts_lane.rs",
+        "apps/foundation-pipeline/src/complex_document_facts_lane.rs",
         "apps/document-text/document_text/area_run.py"
       ],
       "description": "표의 합계를 견줄 단지의 공식 면적을 읽는다. 바뀐 단지는 다시 읽는다."

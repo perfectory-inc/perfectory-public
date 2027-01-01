@@ -1,8 +1,8 @@
 [package]
-name = "foundation-outbox-publisher"
+name = "foundation-pipeline"
 version = "0.1.0"
 edition.workspace = true
-default-run = "foundation-outbox-publisher"
+default-run = "foundation-pipeline"
 rust-version.workspace = true
 license-file.workspace = true
 authors.workspace = true

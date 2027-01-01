@@ -7,7 +7,7 @@ use crate::{parse_command, Command};
 
 #[test]
 fn unknown_command_is_rejected() -> anyhow::Result<()> {
-    let error = match parse_command(["foundation-outbox-publisher", "publish-now"]) {
+    let error = match parse_command(["foundation-pipeline", "publish-now"]) {
         Ok(command) => anyhow::bail!("expected parse failure, got {command:?}"),
         Err(error) => error,
     };
@@ -34,7 +34,7 @@ fn contract_named_commands_parse_to_their_tables() -> anyhow::Result<()> {
         "rollback-building-by-pnu-section-packs",
     ] {
         assert_eq!(
-            parse_command(["foundation-outbox-publisher", name])?,
+            parse_command(["foundation-pipeline", name])?,
             Command::SectionPacks(Table(
                 PackCommand::parse(name)
                     .ok_or_else(|| anyhow::anyhow!("no pack command {name}"))?
@@ -43,15 +43,12 @@ fn contract_named_commands_parse_to_their_tables() -> anyhow::Result<()> {
     }
     // `main` names the parcel and building lanes' state commands itself.
     assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "show-parcel-by-pnu-serving-state"
-        ])?,
+        parse_command(["foundation-pipeline", "show-parcel-by-pnu-serving-state"])?,
         Command::ShowParcelByPnuServingState
     );
     for lane in lakehouse_domain::hub_family_lanes() {
         assert_eq!(
-            parse_command(["foundation-outbox-publisher", lane.export])?,
+            parse_command(["foundation-pipeline", lane.export])?,
             Command::ExportHubFamilySilverHandoff(Table(HubFamilyExport(lane.id))),
             "{}",
             lane.export

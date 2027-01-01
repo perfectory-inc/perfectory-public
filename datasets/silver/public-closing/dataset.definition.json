@@ -12,7 +12,7 @@
       "owner": "foundation-platform",
       "catalog": "lakekeeper",
       "evidence_refs": [
-        "apps/foundation-outbox-publisher/src/public_closing_lane.rs",
+        "apps/foundation-pipeline/src/public_closing_lane.rs",
         "contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
       ]
     }
@@ -24,7 +24,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/public_closing_lane.rs"
+        "apps/foundation-pipeline/src/public_closing_lane.rs"
       ],
       "description": "그 사건의 물건과 놓인 필지를 찾는다."
     },
@@ -34,7 +34,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/public_closing_lane.rs"
+        "apps/foundation-pipeline/src/public_closing_lane.rs"
       ],
       "description": "매각결과에만 남은 사건을 찾는다."
     },
@@ -44,7 +44,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/public_closing_lane.rs"
+        "apps/foundation-pipeline/src/public_closing_lane.rs"
       ],
       "description": "그 사건의 사진 칸에 온 파일을 찾는다."
     },
@@ -54,7 +54,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/public_closing_lane.rs"
+        "apps/foundation-pipeline/src/public_closing_lane.rs"
       ],
       "description": "그 사건의 감정평가서를 찾는다."
     },
@@ -64,7 +64,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/public_closing_lane.rs"
+        "apps/foundation-pipeline/src/public_closing_lane.rs"
       ],
       "description": "그 물건과 공고를 찾는다."
     },
@@ -74,7 +74,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/public_closing_lane.rs"
+        "apps/foundation-pipeline/src/public_closing_lane.rs"
       ],
       "description": "그 물건의 사진과 감정평가서를 찾는다."
     },
@@ -84,7 +84,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/public_closing_lane.rs"
+        "apps/foundation-pipeline/src/public_closing_lane.rs"
       ],
       "description": "그 물건 상세에 달린 파일을 찾는다."
     },
@@ -94,7 +94,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/public_closing_lane.rs"
+        "apps/foundation-pipeline/src/public_closing_lane.rs"
       ],
       "description": "그 물건의 공고에 달린 파일을 찾는다."
     },
@@ -104,7 +104,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/public_closing_lane.rs"
+        "apps/foundation-pipeline/src/public_closing_lane.rs"
       ],
       "description": "서류 대신 화면이 여는 파일을 찾는다."
     },
@@ -114,7 +114,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/public_closing_lane.rs"
+        "apps/foundation-pipeline/src/public_closing_lane.rs"
       ],
       "description": "그 사건이 실린 필지 문서의 자리를 찾는다."
     },
@@ -124,7 +124,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/public_closing_lane.rs"
+        "apps/foundation-pipeline/src/public_closing_lane.rs"
       ],
       "description": "그 물건이 실린 필지 문서의 자리를 찾는다."
     }

@@ -93,7 +93,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/parcel_registry_load.rs"
+        "apps/foundation-pipeline/src/parcel_registry_load.rs"
       ],
       "description": "토지이동 관계 표가 지금의 이동이력에서 지어진 것이 아니면 등록하지 않고 기다린다. 표의 줄은 읽지 않고 판 번호만 본다."
     },

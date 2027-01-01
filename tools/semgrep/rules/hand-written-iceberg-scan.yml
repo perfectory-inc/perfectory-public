@@ -35,10 +35,10 @@ rules:
         - /crates/foundation-publisher-by-pnu/src/building_by_pnu_serving_export/section_packs/bake.rs
         - /crates/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs
         - /crates/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/land.rs
-        - /apps/foundation-outbox-publisher/src/main.rs
-        - /apps/foundation-outbox-publisher/src/industrial_complex_canonical_load.rs
-        - /apps/foundation-outbox-publisher/src/industrial_complex_gold_profile_export.rs
-        - /apps/foundation-outbox-publisher/src/industrial_complex_gold_profile_export/document_facts.rs
-        - /apps/foundation-outbox-publisher/src/lakehouse_inventory.rs
-        - /apps/foundation-outbox-publisher/src/media_index_delta.rs
+        - /apps/foundation-pipeline/src/main.rs
+        - /apps/foundation-pipeline/src/industrial_complex_canonical_load.rs
+        - /apps/foundation-pipeline/src/industrial_complex_gold_profile_export.rs
+        - /apps/foundation-pipeline/src/industrial_complex_gold_profile_export/document_facts.rs
+        - /apps/foundation-pipeline/src/lakehouse_inventory.rs
+        - /apps/foundation-pipeline/src/media_index_delta.rs
     pattern-regex: \bsnapshot_scan\b

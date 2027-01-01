@@ -69,7 +69,7 @@
       "evidence_refs": [
         "crates/lakehouse-domain/src/gold_versions_table.rs",
         "crates/foundation-publisher-silver/src/real_transaction_versions_stage.rs",
-        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "apps/foundation-pipeline/src/kind_versions_build.rs"
       ],
       "catalog": "lakekeeper"
     }
@@ -82,7 +82,7 @@
       "status": "implemented",
       "via": [
         "crates/foundation-publisher-silver/src/real_transaction_versions_stage.rs",
-        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "apps/foundation-pipeline/src/kind_versions_build.rs"
       ],
       "description": "the 실거래 Silver's current rows; a changed deal names the parcels of its group of lots"
     },
@@ -114,7 +114,7 @@
       "status": "implemented",
       "via": [
         "crates/foundation-publisher-silver/src/real_transaction_versions_stage.rs",
-        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "apps/foundation-pipeline/src/kind_versions_build.rs"
       ],
       "description": "지목·면적·용도지역 the masked-lot inference reads"
     },
@@ -125,7 +125,7 @@
       "status": "implemented",
       "via": [
         "crates/foundation-publisher-silver/src/real_transaction_versions_stage.rs",
-        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "apps/foundation-pipeline/src/kind_versions_build.rs"
       ],
       "description": "the main buildings the masked-lot inference reads"
     },
@@ -136,7 +136,7 @@
       "status": "implemented",
       "via": [
         "crates/foundation-publisher-silver/src/real_transaction_versions_stage.rs",
-        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "apps/foundation-pipeline/src/kind_versions_build.rs"
       ],
       "description": "the ownership changes the masked-lot inference reads"
     },
@@ -147,7 +147,7 @@
       "status": "implemented",
       "via": [
         "crates/foundation-publisher-silver/src/real_transaction_versions_stage.rs",
-        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "apps/foundation-pipeline/src/kind_versions_build.rs"
       ],
       "description": "the 토지이동이력 the masked-lot inference reads: a candidate's area and 지목 as of the contract day"
     },
@@ -158,7 +158,7 @@
       "status": "implemented",
       "via": [
         "crates/foundation-publisher-silver/src/real_transaction_versions_stage.rs",
-        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "apps/foundation-pipeline/src/kind_versions_build.rs"
       ],
       "description": "the building registers' 부속지번 the masked-lot inference reads: a register's site is one candidate"
     },
@@ -169,7 +169,7 @@
       "status": "partial",
       "via": [
         "crates/foundation-publisher-silver/src/real_transaction_versions_stage.rs",
-        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "apps/foundation-pipeline/src/kind_versions_build.rs"
       ],
       "description": "the 주택인허가 행위개요 projects (단지명, 대표지번) an apartment deal no parcel takes is linked to by an exact key, evidence only until the place registry holds a project"
     },
@@ -180,7 +180,7 @@
       "status": "implemented",
       "via": [
         "crates/foundation-publisher-silver/src/real_transaction_versions_stage.rs",
-        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "apps/foundation-pipeline/src/kind_versions_build.rs"
       ],
       "description": "옛 법정동 코드를 오늘 시행 중인 코드에 잇는 해석을 이 표에서 핀으로 읽는다: 가려진 지번의 동을 대장의 동과 맞추고, 문이 모르는 더 오래된 코드의 번호를 한 번 더 찾는다. 둘 이상으로 갈라지거나 도는 코드는 넘기지 않는다."
     },
@@ -191,7 +191,7 @@
       "status": "implemented",
       "via": [
         "crates/foundation-publisher-silver/src/real_transaction_versions_stage.rs",
-        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "apps/foundation-pipeline/src/kind_versions_build.rs"
       ],
       "description": "an address's 법정동 looked up in the newest code snapshot"
     },
@@ -201,7 +201,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/by_pnu_bake_lane.rs"
+        "apps/foundation-pipeline/src/by_pnu_bake_lane.rs"
       ],
       "description": "레인의 굽기가 이 표의 현재 행을 읽는다."
     },
@@ -211,7 +211,7 @@
       "relation": "validates",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/by_pnu_bake_lane/follow.rs"
+        "apps/foundation-pipeline/src/by_pnu_bake_lane/follow.rs"
       ],
       "description": "굽기는 자기 Gold 가 지금 서빙하는 장소 등록(또는 그 뒤 것)으로 지어졌는지 이 표의 스냅숏 이력과 맞춰 본 뒤에만 굽는다. 줄은 읽지 않고, 새 등록이 굽기를 깨우지도 않는다. 깨우는 것은 다시 지어진 자기 Gold 다."
     }

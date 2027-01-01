@@ -21,7 +21,7 @@
     )
 )]
 
-//! The outbox-publisher tile and static-release lane.
+//! The pipeline's tile and static-release lane.
 //!
 //! The lakehouse tile bake, static-release readdressing and the tile derivative object storage they
 //! share. The publisher executable parses the commands and calls `run` here;

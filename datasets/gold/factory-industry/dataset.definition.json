@@ -47,7 +47,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "datasets/national/factory-industries/document.sql",
-        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "apps/foundation-pipeline/src/kind_versions_build.rs"
       ],
       "catalog": "lakekeeper"
     },
@@ -59,7 +59,7 @@
       "title": "공장 점 파일(데이터 API)",
       "description": "등록공장을 필지의 점으로 모은 DuckDB 파일 하나. 필지·업종·크기 묶음마다 몇 곳인지, 법정동마다 업종을 모르는 공장과 지도에 놓지 못한 공장이 몇 곳인지. 회사 이름과 사람 수는 없다.",
       "evidence_refs": [
-        "apps/foundation-outbox-publisher/src/factory_points_sync.rs",
+        "apps/foundation-pipeline/src/factory_points_sync.rs",
         "apps/foundation-data-api/src/factory_points.rs"
       ],
       "surface_kind": "api"
@@ -132,7 +132,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/factory_points_sync.rs"
+        "apps/foundation-pipeline/src/factory_points_sync.rs"
       ],
       "description": "공장마다의 신고된 업종, 사람 수, 단지 안인지. 회사 이름은 싣지 않고 사람 수는 네 묶음으로만 싣는다."
     },
@@ -142,7 +142,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/factory_points_sync.rs"
+        "apps/foundation-pipeline/src/factory_points_sync.rs"
       ],
       "description": "공장이 선 장소의 점과 지금 번호."
     },
@@ -152,7 +152,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/edition_place.rs"
+        "apps/foundation-pipeline/src/edition_place.rs"
       ],
       "description": "읽은 장소 등록부의 스냅샷이 파일이 속하는 판을 정한다 — 등록부가 새로 나오면 공장이 그대로여도 새 판의 자리에 쓴다."
     }

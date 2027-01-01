@@ -1,7 +1,7 @@
 [package]
 name = "foundation-publisher-by-pnu"
 version = "0.1.0"
-description = "The outbox-publisher by-PNU serving lane: building and parcel exports, section packs, manifest publication, state, rebase, pins and patches."
+description = "The pipeline's by-PNU serving lane: building and parcel exports, section packs, manifest publication, state, rebase, pins and patches."
 edition.workspace = true
 rust-version.workspace = true
 license-file.workspace = true

@@ -33,7 +33,7 @@ scripts/ · tools/ · .github/   검증·가드·생성기·CI·버전 핀
 ```
 
 - **실행**: 수집·변환 레인은 Dagster 자산이다(`orchestration/foundation_dagster`). 레인마다 Rust 발행기
-  (`apps/foundation-outbox-publisher`)의 명령 하나를 돌린다. 레인 목록과 실행 설정은
+  (`apps/foundation-pipeline`)의 명령 하나를 돌린다. 레인 목록과 실행 설정은
   `config/aws-platform.contract.json`, 데이터셋과 그 사이의 간선은 `datasets/<층>/<이름>/dataset.definition.json` 과 `jobs/*.definition.json` 이 정본이고,
   파이프라인 그래프·작업 목록은 거기서 생성된다.
 - **바뀐 것만**: 레인의 코드 판(Dagster `code_version`)은 그 레인이 실제로 읽는 코드와 계약의 내용으로 정해진다.
