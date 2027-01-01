@@ -1,5 +1,5 @@
 -- The next step of `silver.parcel_registry` for one region, as joins. It was
--- `parcel_registry_frames.py` over Spark frames: `parcel_identity.fold`, `advance` and `upgrade`, and
+-- `parcel_registry_frames.py` over Spark frames: `parcel_identity.fold` and `advance`, and
 -- `lineage_review_queue.steward_resolved`'s two set rules.
 --
 -- Inputs (temp tables the stage makes):
@@ -11,7 +11,8 @@
 --   lineage_pair(predecessor_pnu, successor_pnu, relation, grade, evidence_kind, evidence_ref,
 --     derived_at_utc, from_snapshot_id, to_snapshot_id): the lineage rows of the edition pair. A lot
 --     renumbered with its 동 may have an earlier record of its past beside its code change (derive.sql).
--- Parts, split by `-- step:` lines; the stage runs the ones its mode needs.
+-- Parts, split by `-- step:` lines. `lineage`, `carry` and `choose` decide which parcel is which; `advance` says what
+--   follows of what was decided, whenever it was (registry_links).
 -- Parameters: {to_date} (YYYY-MM-DD, the day the edition reflects).
 
 -- step: macros
@@ -46,21 +47,10 @@ CREATE OR REPLACE TEMP MACRO registry_current_ids(source) AS TABLE
 
 -- step: current
 CREATE OR REPLACE TEMP TABLE registry_current AS SELECT * FROM registry_current_ids('registry_region');
-
--- step: closed
--- `fold(...).last_id_of_closed`: (pnu, parcel_id) of each PNU whose last opening or closing row, in
--- the fold's order, is `historic` (a `redirected` row leaves it as it is).
-CREATE OR REPLACE TEMP TABLE registry_closed AS
-WITH rows AS (
-  SELECT pnu, parcel_id, status, registry_key(valid_from, valid_to) AS k,
-         CASE WHEN status = 'current' THEN 1 ELSE 0 END AS o
-  FROM registry_region WHERE status IN ('current', 'historic')
-), last AS (
-  SELECT pnu, arg_max(parcel_id, (k, o, parcel_id, status)) AS parcel_id,
-         arg_max(status, (k, o, parcel_id, status)) AS status
-  FROM rows GROUP BY pnu
-)
-SELECT pnu, parcel_id FROM last WHERE status = 'historic';
+CREATE OR REPLACE TEMP TABLE registry_new AS
+SELECT pnu FROM registry_after WHERE pnu NOT IN (SELECT pnu FROM registry_current);
+CREATE OR REPLACE TEMP TABLE registry_gone AS
+SELECT pnu, parcel_id FROM registry_current WHERE pnu NOT IN (SELECT pnu FROM registry_after);
 
 -- step: lineage
 -- The lineage rows as every consumer reads them, the part that is a set rule: of the derived rows,
@@ -160,79 +150,67 @@ SELECT parcel_id_for(pnu, '{to_date}') AS parcel_id, pnu, 'current' AS status, '
        NULL::VARCHAR AS valid_to, NULL::VARCHAR AS redirect_to, NULL::VARCHAR AS method
 FROM registry_after;
 
--- step: advance
--- `parcel_identity.advance`: the PNUs both editions hold write nothing; a new PNU a carrying link
--- joins to a vanished one takes its id (the old row closes, the new opens), every other new PNU
--- gets a fresh id, every other vanished PNU closes on official evidence and is missing (keeps its id)
--- without it. `registry_on_ledger`: the vanished PNUs the land and forest ledger dated on or after
--- the edition still holds (the stage reads it before this step).
-CREATE OR REPLACE TEMP TABLE registry_new AS
-SELECT pnu FROM registry_after WHERE pnu NOT IN (SELECT pnu FROM registry_current);
-CREATE OR REPLACE TEMP TABLE registry_gone AS
-SELECT pnu, parcel_id FROM registry_current WHERE pnu NOT IN (SELECT pnu FROM registry_after);
-CREATE OR REPLACE TEMP TABLE registry_carried AS
-SELECT c.successor_pnu, c.predecessor_pnu, c.method, g.parcel_id
-FROM registry_carry c JOIN registry_gone g ON g.pnu = c.predecessor_pnu
-WHERE c.successor_pnu IN (SELECT pnu FROM registry_new);
-CREATE OR REPLACE TEMP TABLE registry_issued AS
-SELECT pnu, parcel_id_for(pnu, '{to_date}') AS parcel_id FROM registry_new
-WHERE pnu NOT IN (SELECT successor_pnu FROM registry_carried);
--- A vanished PNU closes only on evidence: a lineage link at
+-- step: choose
+-- `registry_links`, what is decided of the region's parcels: a new PNU a carrying link joins to a vanished one is that
+-- parcel ("from", "to"), and a vanished PNU no such link joins has ended ("to" is none) on official evidence.
+-- `registry_on_ledger`: the vanished PNUs the land and forest ledger dated on or after the edition still holds (the
+-- stage reads it before this step).
+--
+-- A vanished PNU ends only on evidence: a lineage link at
 -- evidence_weak or stronger that names it as a predecessor, or its absence from the land and forest
 -- ledger (`silver.land_forest_register`), the official register a closed parcel leaves (202610 ->
 -- 202611: 6 of the 5,813 parcels an official link closed are still in it, 99.8% of the lots they went
 -- to are). One the ledger still holds and no such link names is missing from the edition, not
--- ended: it writes nothing and keeps its current id, so a later edition that holds the PNU again
+-- ended: nothing is decided of it and it keeps its current id, so a later edition that holds the PNU again
 -- holds the same parcel (202610 lacked 92,336 parcels of 48 that 202609 and 202611 hold).
-CREATE OR REPLACE TEMP TABLE registry_evidenced AS
-SELECT DISTINCT predecessor_pnu AS pnu FROM lineage_ranked WHERE predecessor_pnu <> ''
-  AND grade_rank <= list_position({grades}, 'evidence_weak');
+CREATE OR REPLACE TEMP TABLE registry_links AS
+WITH same AS (
+  SELECT predecessor_pnu AS "from", successor_pnu AS "to", method FROM registry_carry
+  WHERE predecessor_pnu IN (SELECT pnu FROM registry_gone) AND successor_pnu IN (SELECT pnu FROM registry_new)
+), evidenced AS (
+  SELECT predecessor_pnu AS pnu, arg_min(said, (grade_rank, said)) AS method
+  FROM (SELECT predecessor_pnu, grade_rank, coalesce(evidence_kind, relation) AS said FROM lineage_ranked
+        WHERE predecessor_pnu <> '' AND grade_rank <= list_position({grades}, 'evidence_weak'))
+  GROUP BY 1
+)
+SELECT * FROM same
+UNION ALL
+SELECT pnu, NULL, coalesce(method, 'land_forest_ledger') FROM registry_gone LEFT JOIN evidenced USING (pnu)
+WHERE pnu NOT IN (SELECT "from" FROM same)
+  AND (method IS NOT NULL OR pnu NOT IN (SELECT pnu FROM registry_on_ledger));
+
+-- step: advance
+-- `parcel_identity.advance`, of `registry_links` and the two editions alone: the PNUs both editions hold write nothing;
+-- a PNU that is a vanished one's parcel takes its id (the old row closes, the new opens), every other new PNU gets a
+-- fresh id, a vanished PNU that ended closes, and one nothing is decided of is missing and keeps its id.
+CREATE OR REPLACE TEMP TABLE registry_carried AS
+SELECT l."to" AS successor_pnu, l."from" AS predecessor_pnu, l.method, g.parcel_id
+FROM registry_links l JOIN registry_gone g ON g.pnu = l."from"
+WHERE l."to" IN (SELECT pnu FROM registry_new);
+CREATE OR REPLACE TEMP TABLE registry_issued AS
+SELECT pnu, parcel_id_for(pnu, '{to_date}') AS parcel_id FROM registry_new
+WHERE pnu NOT IN (SELECT successor_pnu FROM registry_carried);
 CREATE OR REPLACE TEMP TABLE registry_retired AS
-SELECT pnu, parcel_id FROM registry_gone WHERE pnu NOT IN (SELECT predecessor_pnu FROM registry_carried)
-  AND (pnu IN (SELECT pnu FROM registry_evidenced) OR pnu NOT IN (SELECT pnu FROM registry_on_ledger));
+SELECT pnu, parcel_id FROM registry_gone WHERE pnu IN (SELECT "from" FROM registry_links WHERE "to" IS NULL);
 CREATE OR REPLACE TEMP TABLE registry_missing AS
 SELECT pnu, parcel_id FROM registry_gone WHERE pnu NOT IN (SELECT predecessor_pnu FROM registry_carried)
-  AND pnu NOT IN (SELECT pnu FROM registry_evidenced) AND pnu IN (SELECT pnu FROM registry_on_ledger);
+  AND pnu NOT IN (SELECT pnu FROM registry_retired);
 CREATE OR REPLACE TEMP TABLE registry_rows AS
 SELECT parcel_id, predecessor_pnu AS pnu, 'historic' AS status, NULL::VARCHAR AS valid_from,
        '{to_date}' AS valid_to, NULL::VARCHAR AS redirect_to, NULL::VARCHAR AS method FROM registry_carried
 UNION ALL SELECT parcel_id, successor_pnu, 'current', '{to_date}', NULL, NULL, method FROM registry_carried
 UNION ALL SELECT parcel_id, pnu, 'current', '{to_date}', NULL, NULL, NULL FROM registry_issued
 UNION ALL SELECT parcel_id, pnu, 'historic', NULL, '{to_date}', NULL, NULL FROM registry_retired;
+-- Every link joins two parcels of these editions or ends one: one left over was decided of other maps.
 CREATE OR REPLACE TEMP TABLE registry_counts AS
-SELECT (SELECT count(*) FROM registry_after WHERE pnu IN (SELECT pnu FROM registry_current)) AS kept,
-       (SELECT count(*) FROM registry_carried) AS carried,
-       (SELECT count(*) FROM registry_issued) AS issued,
-       (SELECT count(*) FROM registry_retired) AS retired,
-       (SELECT count(*) FROM registry_missing) AS missing,
-       0::BIGINT AS redirected;
-
--- step: upgrade
--- `parcel_identity.upgrade`: a current parcel whose carrying link now points at a closed PNU takes
--- that PNU's id back, its interim id redirected (never deleted). Only a steward's decision does
--- this (coordinator D2): a registered edition's ids are
--- published, and a derivation that found stronger evidence after (a new rules version, a late
--- official record) adds lineage but moves no id. A predecessor the edition lacks that is still
--- current (missing, the advance's rule) is read as closed here and closes with it: the steward's
--- decision joins the two ids instead of leaving both current.
-CREATE OR REPLACE TEMP TABLE registry_absent AS
-SELECT pnu, parcel_id FROM registry_current WHERE pnu NOT IN (SELECT pnu FROM registry_after);
-CREATE OR REPLACE TEMP TABLE registry_pairs AS
-SELECT c.successor_pnu AS pnu, c.predecessor_pnu, c.method, cur.parcel_id AS interim, gone.parcel_id AS original,
-       gone.missing
-FROM registry_carry c
-JOIN registry_current cur ON cur.pnu = c.successor_pnu
-JOIN (SELECT pnu, parcel_id, false AS missing FROM registry_closed
-      UNION ALL SELECT pnu, parcel_id, true FROM registry_absent) gone ON gone.pnu = c.predecessor_pnu
-WHERE cur.parcel_id <> gone.parcel_id
-  AND c.successor_pnu IN (SELECT successor_pnu FROM lineage_resolved WHERE evidence_kind = 'steward');
-CREATE OR REPLACE TEMP TABLE registry_rows AS
-SELECT interim AS parcel_id, pnu, 'redirected' AS status, '{to_date}' AS valid_from, NULL::VARCHAR AS valid_to,
-       original AS redirect_to, NULL::VARCHAR AS method FROM registry_pairs
-UNION ALL SELECT original, pnu, 'current', '{to_date}', NULL, NULL, method FROM registry_pairs
-UNION ALL SELECT original, predecessor_pnu, 'historic', NULL, '{to_date}', NULL, NULL FROM registry_pairs WHERE missing;
-CREATE OR REPLACE TEMP TABLE registry_counts AS
-SELECT (SELECT count(*) FROM registry_pairs) AS redirected;
+SELECT *, links - carried - retired AS strays FROM (
+  SELECT (SELECT count(*) FROM registry_after WHERE pnu IN (SELECT pnu FROM registry_current)) AS kept,
+         (SELECT count(*) FROM registry_carried) AS carried,
+         (SELECT count(*) FROM registry_issued) AS issued,
+         (SELECT count(*) FROM registry_retired) AS retired,
+         (SELECT count(*) FROM registry_missing) AS missing,
+         (SELECT count(*) FROM registry_links) AS links
+);
 
 -- step: check
 -- `check_every_parcel_has_one_current_id` over the registry with the rows appended: every parcel
