@@ -101,18 +101,6 @@ schema:
         physicalType: "int"
         logicalType: "integer"
         required: false
-      - name: "floor_display_ko"
-        physicalType: "string"
-        logicalType: "string"
-        required: false
-      - name: "normalization_status"
-        physicalType: "string"
-        logicalType: "string"
-        required: true
-      - name: "normalization_reason"
-        physicalType: "string"
-        logicalType: "string"
-        required: true
       - name: "source_record_id"
         physicalType: "string"
         logicalType: "string"
@@ -148,10 +136,6 @@ schema:
     quality:
       - type: "text"
         description: "floor_row_id_not_null"
-      - type: "text"
-        description: "normalization_status_in_allowed_values"
-      - type: "text"
-        description: "proposal_required_rows_preserved"
       - type: "library"
         metric: "duplicateValues"
         arguments:
@@ -176,9 +160,6 @@ schema:
             - "floor_kind"
             - "floor_number"
             - "floor_index"
-            - "floor_display_ko"
-            - "normalization_status"
-            - "normalization_reason"
             - "source_record_id"
             - "source_snapshot_id"
             - "bronze_object_key"

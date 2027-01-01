@@ -50,7 +50,6 @@ const document = () => ({
           floor_kind: "unknown",
           floor_number: null,
           floor_index: null,
-          floor_display_ko: null,
         },
       ],
       units: [unit("00000000-0000-8000-8000-000000000002", buildingId)],

@@ -477,12 +477,10 @@ fn building_register_units_contract_is_canonical_and_entity_keyed() {
     assert!(has_column(&contract, "unit_row_id"));
     assert!(has_column(&contract, "mgm_bldrgst_pk"));
     assert!(has_column(&contract, "pnu"));
-    assert!(has_column(&contract, "dong_join_name"));
     assert!(has_column(&contract, "unit_number"));
     assert!(has_column(&contract, "floor_index"));
     assert!(has_column(&contract, "building_mgm_bldrgst_pk"));
     assert!(has_column(&contract, "building_link_method"));
-    assert!(has_column(&contract, "normalization_status"));
     assert!(has_column(&contract, "source_snapshot_id"));
     assert!(has_column(&contract, "bronze_object_key"));
     // Unpartitioned on purpose. Bucketing on `pnu` scattered neighbouring PNUs across 256
@@ -501,9 +499,6 @@ fn building_register_units_contract_is_canonical_and_entity_keyed() {
     );
     assert!(contract
         .quality_gates
-        .contains(&"proposal_required_rows_preserved"));
-    assert!(contract
-        .quality_gates
         .contains(&"building_link_method_in_allowed_values"));
 }
 
@@ -513,7 +508,6 @@ fn building_register_unit_dong_name_raw_is_optional_source_evidence() {
 
     assert_eq!(column_required(&contract, "dong_name_raw"), Some(false));
     assert_eq!(column_required(&contract, "unit_name_raw"), Some(false));
-    assert_eq!(column_required(&contract, "dong_join_name"), Some(false));
     assert_eq!(
         column_required(&contract, "building_link_method"),
         Some(true)

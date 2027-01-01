@@ -5060,10 +5060,7 @@
         ],
         "removal_column": "row_state",
         "not_content": [
-          "floor_row_id",
-          "floor_display_ko",
-          "normalization_status",
-          "normalization_reason"
+          "floor_row_id"
         ],
         "keep_ties": true
       },
@@ -5173,21 +5170,6 @@
           "required": false
         },
         {
-          "name": "floor_display_ko",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "normalization_status",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "normalization_reason",
-          "logical_type": "string",
-          "required": true
-        },
-        {
           "name": "source_record_id",
           "logical_type": "string",
           "required": true
@@ -5239,9 +5221,7 @@
       ],
       "write_distribution": "hash",
       "quality_gates": [
-        "floor_row_id_not_null",
-        "normalization_status_in_allowed_values",
-        "proposal_required_rows_preserved"
+        "floor_row_id_not_null"
       ],
       "load": {
         "unit": "run",
@@ -5521,13 +5501,7 @@
           "unit_row_id",
           "building_link_source_record_id",
           "building_link_input_sha256",
-          "dong_join_name",
-          "unit_number",
-          "unit_label_ko",
-          "unit_designation",
-          "unit_designation_normalized",
-          "normalization_status",
-          "normalization_reason"
+          "unit_number"
         ],
         "keep_ties": true
       },
@@ -5557,11 +5531,6 @@
           "required": true
         },
         {
-          "name": "dong_join_name",
-          "logical_type": "string",
-          "required": false
-        },
-        {
           "name": "dong_name_raw",
           "logical_type": "string",
           "required": false
@@ -5574,21 +5543,6 @@
         {
           "name": "unit_number",
           "logical_type": "int",
-          "required": false
-        },
-        {
-          "name": "unit_label_ko",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "unit_designation",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "unit_designation_normalized",
-          "logical_type": "string",
           "required": false
         },
         {
@@ -5635,16 +5589,6 @@
           "name": "building_main_or_annex",
           "logical_type": "string",
           "required": false
-        },
-        {
-          "name": "normalization_status",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "normalization_reason",
-          "logical_type": "string",
-          "required": true
         },
         {
           "name": "normalization_application_id",
@@ -5700,8 +5644,6 @@
         "building_link_evidence_valid",
         "unit_row_id_not_null",
         "register_parcel_key_not_null",
-        "normalization_status_in_allowed_values",
-        "proposal_required_rows_preserved",
         "building_link_method_in_allowed_values",
         "ordinary_land_pnu_null_share <= 0.0005 and increase <= 0.001"
       ],
@@ -5726,8 +5668,7 @@
         ],
         "removal_column": "row_state",
         "not_content": [
-          "area_row_id",
-          "unit_designation"
+          "area_row_id"
         ],
         "keep_ties": true
       },
@@ -5773,11 +5714,6 @@
         },
         {
           "name": "unit_name_raw",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "unit_designation",
           "logical_type": "string",
           "required": false
         },

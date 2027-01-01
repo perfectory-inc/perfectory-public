@@ -265,24 +265,14 @@ pub const SILVER_BUILDING_REGISTER_FLOORS: LakehouseTableContract = LakehouseTab
         newest_first: &["valid_from_utc", "ingested_at_utc"],
         removal_column: Some("row_state"),
         // Made of the row's own columns; an older row's names its line in its file.
-        not_content: &[
-            "floor_row_id",
-            // Nothing writes these any more: what an older row holds of them is no difference.
-            "floor_display_ko",
-            "normalization_status",
-            "normalization_reason",
-        ],
+        not_content: &["floor_row_id"],
         keep_ties: true,
     }),
     columns: SILVER_BUILDING_REGISTER_FLOORS_COLUMNS,
     partition_spec: &["bucket(16, mgm_bldrgst_pk)"],
     sort_order: &["pnu", "mgm_bldrgst_pk", "floor_index", "floor_row_id"],
     write_distribution: LakehouseWriteDistribution::Hash,
-    quality_gates: &[
-        "floor_row_id_not_null",
-        "normalization_status_in_allowed_values",
-        "proposal_required_rows_preserved",
-    ],
+    quality_gates: &["floor_row_id_not_null"],
     // 2026-09-01 실측: 표가 아직 없어 실물로 확인하지 못했다. 형제 두 표와 같은 생산자를 쓴다.
     load: LakehouseLoadUnit::Run {
         column: "source_snapshot_id",
@@ -365,14 +355,8 @@ pub const SILVER_BUILDING_REGISTER_UNITS: LakehouseTableContract = LakehouseTabl
             "unit_row_id",
             "building_link_source_record_id",
             "building_link_input_sha256",
-            // Nothing writes these any more: what an older row holds of them is no difference.
-            "dong_join_name",
+            // Nothing writes it any more, and the order still reads it: what an older row holds of it is no difference.
             "unit_number",
-            "unit_label_ko",
-            "unit_designation",
-            "unit_designation_normalized",
-            "normalization_status",
-            "normalization_reason",
         ],
         keep_ties: true,
     }),
@@ -394,8 +378,6 @@ pub const SILVER_BUILDING_REGISTER_UNITS: LakehouseTableContract = LakehouseTabl
         "building_link_evidence_valid",
         "unit_row_id_not_null",
         "register_parcel_key_not_null",
-        "normalization_status_in_allowed_values",
-        "proposal_required_rows_preserved",
         "building_link_method_in_allowed_values",
         ORDINARY_LAND_PNU_NULL_SHARE_GATE,
     ],
@@ -424,8 +406,7 @@ pub const SILVER_BUILDING_REGISTER_UNIT_AREAS: LakehouseTableContract = Lakehous
         newest_first: &["valid_from_utc", "ingested_at_utc"],
         removal_column: Some("row_state"),
         // Made of the row's own columns; an older row's names its line in its file.
-        // Nothing writes `unit_designation` any more: what an older row holds of it is no difference.
-        not_content: &["area_row_id", "unit_designation"],
+        not_content: &["area_row_id"],
         keep_ties: true,
     }),
     columns: SILVER_BUILDING_REGISTER_UNIT_AREAS_COLUMNS,

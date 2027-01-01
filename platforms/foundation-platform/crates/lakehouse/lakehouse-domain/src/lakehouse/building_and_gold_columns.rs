@@ -105,13 +105,6 @@ pub(super) const SILVER_BUILDING_REGISTER_FLOORS_COLUMNS: &[LakehouseColumn] = &
         logical_type: "int",
         required: false,
     },
-    LakehouseColumn {
-        name: "floor_display_ko",
-        logical_type: "string",
-        required: false,
-    },
-    column("normalization_status", "string", true),
-    column("normalization_reason", "string", true),
     column("source_record_id", "string", true),
     column("source_snapshot_id", "string", true),
     column("bronze_object_key", "string", true),
@@ -325,11 +318,6 @@ pub(super) const SILVER_BUILDING_REGISTER_UNITS_COLUMNS: &[LakehouseColumn] = &[
         required: true,
     },
     LakehouseColumn {
-        name: "dong_join_name",
-        logical_type: "string",
-        required: false,
-    },
-    LakehouseColumn {
         name: "dong_name_raw",
         logical_type: "string",
         required: false,
@@ -342,21 +330,6 @@ pub(super) const SILVER_BUILDING_REGISTER_UNITS_COLUMNS: &[LakehouseColumn] = &[
     LakehouseColumn {
         name: "unit_number",
         logical_type: "int",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "unit_label_ko",
-        logical_type: "string",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "unit_designation",
-        logical_type: "string",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "unit_designation_normalized",
-        logical_type: "string",
         required: false,
     },
     LakehouseColumn {
@@ -404,8 +377,6 @@ pub(super) const SILVER_BUILDING_REGISTER_UNITS_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "string",
         required: false,
     },
-    column("normalization_status", "string", true),
-    column("normalization_reason", "string", true),
     column("normalization_application_id", "string", false),
     column("source_record_id", "string", false),
     column("source_snapshot_id", "string", true),
@@ -455,11 +426,6 @@ pub(super) const SILVER_BUILDING_REGISTER_UNIT_AREAS_COLUMNS: &[LakehouseColumn]
     },
     LakehouseColumn {
         name: "unit_name_raw",
-        logical_type: "string",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "unit_designation",
         logical_type: "string",
         required: false,
     },

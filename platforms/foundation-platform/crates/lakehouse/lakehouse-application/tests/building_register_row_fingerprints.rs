@@ -275,10 +275,10 @@ fn the_registers_write_the_rows_they_wrote() -> anyhow::Result<()> {
             ("floor", floor()?),
         ],
         [
-            ("unit", "588 rows, 14 refusals, 15bca1a033c9be68175ad34617c35df635590891888a3746b7d4c4dfee951158".to_owned()),
+            ("unit", "588 rows, 14 refusals, 2b798149f75179834891fc93ab959d9cb3c8d9a67abe846de74fc586d0110b95".to_owned()),
             ("unit area", "1176 rows, 14 refusals, 2b75e8a0867fe5b812cfc6d6d21f7c42c88f7810cd454e98f885795e88feab51".to_owned()),
             ("title", "588 rows, 14 refusals, 166b40c9b9d3ef5175ca16f6356d42bd7beed6f478051f2909e6f44d14ab69e4".to_owned()),
-            ("floor", "588 rows, 14 refusals, e6a9337a5c903d8589abd6f8295ce112de668df3559d7a6bd0758e7cc8ca73e1".to_owned()),
+            ("floor", "588 rows, 14 refusals, 865f92886c248133ebc6eb84147d435958a4cff1fb612a220c39ef57f89012b4".to_owned()),
         ]
     );
     Ok(())
