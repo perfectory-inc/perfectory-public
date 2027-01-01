@@ -1272,7 +1272,7 @@
         "read_prefixes": []
       },
       "map_edit_stale": {
-        "$comment": "The served heads' outcomes of both polygon units into gold.map_edit_stale (W135; map_edit_fold_lane.rs, step stale): each unit's served versions table at its head, judged as that head was built (the pins its commit records); an edit whose outcome changed gets one row. It starts after a versions build it reads moved (collect_lane.producers: the loads that write its inputs). The newly stale edits are its summary check newly_stale, which the shared check alarm sends (alerts.py).",
+        "$comment": "The served heads' outcomes of both polygon units into gold.stale_map_edit (W135; map_edit_fold_lane.rs, step stale): each unit's served versions table at its head, judged as that head was built (the pins its commit records); an edit whose outcome changed gets one row. It starts after a versions build it reads moved (collect_lane.producers: the loads that write its inputs). The newly stale edits are its summary check newly_stale, which the shared check alarm sends (alerts.py).",
         "role": "map-edit-stale",
         "command": "run-map-edit-fold",
         "pinned_reads": {
@@ -1295,7 +1295,7 @@
         "summary_checks": {
           "newly_stale": {
             "field": "newly_stale",
-            "description": "No edit of either unit became stale in this run: an edit whose source state moved is served as the official polygon, so staff redraw it from gold.map_edit_stale. A failure reaches the alarm channel once through the shared check route (alerts.py)."
+            "description": "No edit of either unit became stale in this run: an edit whose source state moved is served as the official polygon, so staff redraw it from gold.stale_map_edit. A failure reaches the alarm channel once through the shared check route (alerts.py)."
           }
         }
       },
@@ -1657,7 +1657,7 @@
         "read_prefixes": []
       },
       "zoning_tile_bake": {
-        "$comment": "The regulation-zone tiles as the four tile assets (orchestration/foundation_dagster/tile_lane.py), one prefix per layer of silver.land_use_zone_area, which the tiles show as is (no Gold copy): a layer's input version is its current rows' count and digest sum at the head, so a month's change bakes only the layers it touched; its bake reads that layer's current zones as the v1 handoff (zoning_handoff_export.rs), the merge gates the layers' archives and the release publishes them. No edits: it holds no map-edit token.",
+        "$comment": "The regulation-zone tiles as the four tile assets (orchestration/foundation_dagster/tile_lane.py), one prefix per layer of silver.regulation_zone, which the tiles show as is (no Gold copy): a layer's input version is its current rows' count and digest sum at the head, so a month's change bakes only the layers it touched; its bake reads that layer's current zones as the v1 handoff (zoning_handoff_export.rs), the merge gates the layers' archives and the release publishes them. No edits: it holds no map-edit token.",
         "role": "zoning-tiles",
         "command": "run-tile-step",
         "size": "small",

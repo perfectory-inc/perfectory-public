@@ -551,7 +551,7 @@ fn a_section_names_the_sources_of_its_values() -> anyhow::Result<()> {
     let ownership = sections["ownership"].section();
     assert_eq!(
         json!([ownership.sources, ownership.other_sources]),
-        json!([{"토지소유": "silver.land_ownership"}, {"토지(임야)대장": "silver.land_forest_ledger"}])
+        json!([{"토지소유": "silver.land_ownership"}, {"토지(임야)대장": "silver.land_forest_register"}])
     );
     Ok(())
 }

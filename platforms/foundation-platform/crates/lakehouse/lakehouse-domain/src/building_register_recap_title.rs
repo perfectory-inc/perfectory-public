@@ -31,8 +31,8 @@ const COLUMNS: [LakehouseColumn; 27] = hub_release_columns([
 ///
 /// A monthly release appends only its changed sites and a removal marker per vanished
 /// site; a site's version is its newest vintage's rows.
-pub const SILVER_BUILDING_REGISTER_MASTER: LakehouseTableContract = hub_release_table(
-    crate::TableName::new("silver.building_register_master"),
+pub const SILVER_BUILDING_REGISTER_RECAP_TITLE: LakehouseTableContract = hub_release_table(
+    crate::TableName::new("silver.building_register_recap_title"),
     &["mgmt_key"],
     &["pnu", "mgmt_key"],
     &COLUMNS,

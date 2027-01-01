@@ -25,7 +25,7 @@ DATED_STRING = "coalesce(try_cast({column} AS DATE), try_strptime({column}, '%Y%
 # The last element says whether the date is an edition's: a building title's valid_from is when its row last changed,
 # so an older one is not a stale edition.
 COVERAGE_SOURCES = {
-    "land_register": ("silver.land_forest_ledger", DATED_STRING.format(column="data_reference_date"), True),
+    "land_register": ("silver.land_forest_register", DATED_STRING.format(column="data_reference_date"), True),
     "land_price": ("silver.land_individual_price", DATED_STRING.format(column="data_reference_date"), True),
     "land_characteristic": ("silver.land_characteristic", DATED_STRING.format(column="data_reference_date"), True),
     "land_use_plan": ("silver.land_use_plan", DATED_STRING.format(column="data_reference_date"), True),

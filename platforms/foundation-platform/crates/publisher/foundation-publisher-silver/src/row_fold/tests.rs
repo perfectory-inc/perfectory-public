@@ -90,7 +90,7 @@ fn the_content_is_what_no_load_and_no_build_stamps() -> anyhow::Result<()> {
             "place_unit"
         ]
     );
-    let silver = named("silver.building_register_master")?;
+    let silver = named("silver.building_register_recap_title")?;
     assert!(silver.contains(&"mgmt_key") && !silver.contains(&"ingested_at_utc"));
     Ok(())
 }

@@ -933,16 +933,7 @@
       },
       "areas_reason": "The top level of the lakehouse bucket holds zones only; every area is one prefix with its class (canonical: kept; derived: rebuilt from the canonical) and status (live, or retiring: what a move leaves until it is empty). A consumer's prefix lies in a live area (G1, scripts/catalog/declared_definitions.py).",
       "renames": {
-        "tables": {
-          "gold.map_edit_stale": "gold.stale_map_edit",
-          "silver.building_maintenance_regular_inspection_history": "silver.building_regular_inspection",
-          "silver.building_permit_road_ledger": "silver.building_permit_road_register",
-          "silver.building_permit_structure_ledger": "silver.building_permit_structure_register",
-          "silver.building_register_master": "silver.building_register_recap_title",
-          "silver.land_forest_ledger": "silver.land_forest_register",
-          "silver.land_transfer_history": "silver.land_transfer",
-          "silver.land_use_zone_area": "silver.regulation_zone"
-        },
+        "tables": {},
         "sources": {
           "codegokr__legal_dong_code_table": "codegokr__legal_dong_code",
           "courtauctiongokr__auction_appraisal_report": "courtauctiongokr__appraisal_report",

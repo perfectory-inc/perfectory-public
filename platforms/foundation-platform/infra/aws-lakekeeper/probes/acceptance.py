@@ -950,7 +950,7 @@ def lane_content_columns():
                 stack.extend(item)
         if name.startswith("hub-lane-family-"):  # a family entry's are derived: its named columns, pnu
             for lane, entry in document["lanes"].items():  # (hub_lane_family.rs source_document)
-                found[f"silver.{lane.replace('-', '_')}"] = [*(c for c in entry["columns"] if c != "mgmt_key"), "pnu"]
+                found[entry.get("table", f"silver.{lane.replace('-', '_')}")] = [*(c for c in entry["columns"] if c != "mgmt_key"), "pnu"]
     return found
 
 

@@ -193,7 +193,7 @@ fn summary() -> BTreeMap<String, String> {
         ),
         (
             "foundation.source-iceberg-snapshots".to_owned(),
-            r#"{"silver.land_transfer_history":"123456789012345678"}"#.to_owned(),
+            r#"{"silver.land_transfer":"123456789012345678"}"#.to_owned(),
         ),
         ("foundation.keys-changed".to_owned(), "500".to_owned()),
         (

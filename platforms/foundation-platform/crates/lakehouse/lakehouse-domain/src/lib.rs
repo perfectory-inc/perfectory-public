@@ -10,7 +10,6 @@ pub mod industrial_complex_gold_pointer;
 pub mod industrial_complex_jsonl_transport;
 
 mod building_energy_monthly;
-mod building_maintenance_regular_inspection_history;
 mod building_permit_annex_parking;
 mod building_permit_basis_outline;
 mod building_permit_building_outline;
@@ -19,11 +18,12 @@ mod building_permit_floor_overview;
 mod building_permit_major_repair;
 mod building_permit_parking;
 mod building_permit_site_location;
-mod building_permit_structure_ledger;
+mod building_permit_structure_register;
 mod building_permit_temporary_building;
 mod building_register_apartment_price;
-mod building_register_master;
+mod building_register_recap_title;
 mod building_register_sub_parcel;
+mod building_regular_inspection;
 mod changed_source;
 mod court_auction;
 mod data_go_kr_file_data;
@@ -37,11 +37,10 @@ mod industrial_land_sale_notice;
 mod intelligence_document;
 mod juso_road_address;
 mod land_characteristic;
-mod land_forest_ledger;
+mod land_forest_register;
 mod land_ownership;
 mod land_right_registration;
-mod land_transfer_history;
-mod land_use_zone_area;
+mod land_transfer;
 mod onbid_public_auction;
 mod parcel_marker;
 mod parcel_number_change_history;
@@ -51,6 +50,7 @@ mod real_estate_broker;
 mod real_transaction;
 mod real_transaction_rejected;
 mod registered_factory;
+mod regulation_zone;
 mod search_name;
 
 /// Provider-neutral table contracts.
@@ -65,7 +65,6 @@ pub use table_name::{TableName, CATALOG_WRITES_CHECK_SMOKE};
 pub use building_energy_monthly::{
     SILVER_BUILDING_ENERGY_MONTHLY_ELECTRICITY, SILVER_BUILDING_ENERGY_MONTHLY_GAS,
 };
-pub use building_maintenance_regular_inspection_history::SILVER_BUILDING_MAINTENANCE_REGULAR_INSPECTION_HISTORY;
 pub use building_permit_annex_parking::SILVER_BUILDING_PERMIT_ANNEX_PARKING;
 pub use building_permit_basis_outline::SILVER_BUILDING_PERMIT_BASIS_OUTLINE;
 pub use building_permit_building_outline::SILVER_BUILDING_PERMIT_BUILDING_OUTLINE;
@@ -74,11 +73,12 @@ pub use building_permit_floor_overview::SILVER_BUILDING_PERMIT_FLOOR_OVERVIEW;
 pub use building_permit_major_repair::SILVER_BUILDING_PERMIT_MAJOR_REPAIR;
 pub use building_permit_parking::SILVER_BUILDING_PERMIT_PARKING;
 pub use building_permit_site_location::SILVER_BUILDING_PERMIT_SITE_LOCATION;
-pub use building_permit_structure_ledger::SILVER_BUILDING_PERMIT_STRUCTURE_LEDGER;
+pub use building_permit_structure_register::SILVER_BUILDING_PERMIT_STRUCTURE_REGISTER;
 pub use building_permit_temporary_building::SILVER_BUILDING_PERMIT_TEMPORARY_BUILDING;
 pub use building_register_apartment_price::SILVER_BUILDING_REGISTER_APARTMENT_PRICE;
-pub use building_register_master::SILVER_BUILDING_REGISTER_MASTER;
+pub use building_register_recap_title::SILVER_BUILDING_REGISTER_RECAP_TITLE;
 pub use building_register_sub_parcel::SILVER_BUILDING_REGISTER_SUB_PARCEL;
+pub use building_regular_inspection::SILVER_BUILDING_REGULAR_INSPECTION;
 pub use changed_source::ChangedSource;
 pub use data_go_kr_file_data::{
     DATA_GO_KR_FILE_DATA_TABLES, SILVER_ADM_DONG_CODE_LINKAGE, SILVER_AIRPORT,
@@ -141,16 +141,16 @@ pub use lakehouse::{
     SILVER_INDUSTRIAL_COMPLEX_NOTICE_ATTACHMENT, SILVER_INDUSTRIAL_COMPLEX_NOTICE_DETAIL,
     SILVER_INDUSTRIAL_LAND_SALE_NOTICE_ATTACHMENT,
     SILVER_INDUSTRIAL_LAND_SALE_NOTICE_FETCH_ATTEMPT, SILVER_LAND_CHARACTERISTIC,
-    SILVER_LAND_FOREST_LEDGER, SILVER_LAND_INDIVIDUAL_PRICE, SILVER_LAND_OWNERSHIP,
-    SILVER_LAND_RIGHT_REGISTRATION, SILVER_LAND_TRANSFER_HISTORY, SILVER_LAND_TRANSFER_RELATION,
-    SILVER_LAND_USE_PLAN, SILVER_LAND_USE_ZONE_AREA, SILVER_LAND_USE_ZONE_CODES,
-    SILVER_LEGAL_DONG_CODE_CURRENT, SILVER_MAP_EDIT_LEDGER, SILVER_ONBID_ANNOUNCEMENT,
-    SILVER_ONBID_ANNOUNCEMENT_BID_RESULT, SILVER_ONBID_ANNOUNCEMENT_DETAIL,
-    SILVER_ONBID_ITEM_BID_INFO, SILVER_ONBID_ITEM_BID_RESULT, SILVER_ONBID_REAL_ESTATE_ITEM,
-    SILVER_ONBID_REAL_ESTATE_ITEM_DETAIL, SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO,
-    SILVER_PARCEL_BOUNDARIES, SILVER_PARCEL_LINEAGE, SILVER_PARCEL_LINEAGE_RUN,
-    SILVER_PARCEL_NUMBER_CHANGE_HISTORY, SILVER_PARCEL_REGISTRY, SILVER_REAL_TRANSACTION,
-    SILVER_REAL_TRANSACTION_REJECTED, SILVER_REGISTERED_FACTORY, SILVER_SIGUNGU_CROSSWALK,
+    SILVER_LAND_FOREST_REGISTER, SILVER_LAND_INDIVIDUAL_PRICE, SILVER_LAND_OWNERSHIP,
+    SILVER_LAND_RIGHT_REGISTRATION, SILVER_LAND_TRANSFER, SILVER_LAND_TRANSFER_RELATION,
+    SILVER_LAND_USE_PLAN, SILVER_LAND_USE_ZONE_CODES, SILVER_LEGAL_DONG_CODE_CURRENT,
+    SILVER_MAP_EDIT_LEDGER, SILVER_ONBID_ANNOUNCEMENT, SILVER_ONBID_ANNOUNCEMENT_BID_RESULT,
+    SILVER_ONBID_ANNOUNCEMENT_DETAIL, SILVER_ONBID_ITEM_BID_INFO, SILVER_ONBID_ITEM_BID_RESULT,
+    SILVER_ONBID_REAL_ESTATE_ITEM, SILVER_ONBID_REAL_ESTATE_ITEM_DETAIL,
+    SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO, SILVER_PARCEL_BOUNDARIES, SILVER_PARCEL_LINEAGE,
+    SILVER_PARCEL_LINEAGE_RUN, SILVER_PARCEL_NUMBER_CHANGE_HISTORY, SILVER_PARCEL_REGISTRY,
+    SILVER_REAL_TRANSACTION, SILVER_REAL_TRANSACTION_REJECTED, SILVER_REGISTERED_FACTORY,
+    SILVER_REGULATION_ZONE, SILVER_SIGUNGU_CROSSWALK,
 };
 pub use media_paper_check::SILVER_MEDIA_PAPER_CHECK;
 pub use parcel_marker::GOLD_PARCEL_MARKER;
