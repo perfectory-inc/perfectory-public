@@ -2,10 +2,6 @@ WITH answers_read AS (
   SELECT line_number, py_text(json_extract(request, '$.*.cortOfcCd')[1]) AS court_office_code,
          py_text(json_extract(request, '$.*.csNo')[1]) AS case_no, court_data(read_outcome, body) AS data
   FROM answers
-), latest AS (
-  SELECT *, json_extract(data, '$.dma_ordTsCurstExmnMngInf') AS info, court_whole(json_extract(data, '$.dma_ordTsCurstExmnMngInf.ordTsCnt')).value AS round_seq FROM answers_read
-  WHERE round_seq IS NOT NULL AND json_type(info) = 'OBJECT'
-  QUALIFY row_number() OVER (PARTITION BY court_office_code, case_no, round_seq ORDER BY line_number DESC) = 1
 )
 SELECT court_office_code, case_no, round_seq,
   court_whole(json_extract(item, '$.objctSeq')).value AS object_seq,
@@ -22,6 +18,7 @@ SELECT court_office_code, case_no, round_seq,
   py_text(json_extract(item, '$.bldDtlDts')) AS building_unit_raw,
   py_text(json_extract(item, '$.printSt')) AS print_address_raw,
   line_number AS source_line_number
-FROM (SELECT court_office_code, case_no, round_seq, line_number, unnest(court_items(json_extract(data, '$.dlt_ordTsCurstExmnRletLst')), max_depth := 2) FROM latest)
-WHERE object_seq IS NOT NULL
-QUALIFY row_number() OVER (PARTITION BY court_office_code, case_no, round_seq, object_seq ORDER BY n) = 1
+FROM (SELECT court_office_code, case_no, court_whole(json_extract(data, '$.dma_ordTsCurstExmnMngInf.ordTsCnt')).value AS round_seq, line_number,
+             unnest(court_items(json_extract(data, '$.dlt_ordTsCurstExmnRletLst')), max_depth := 2) FROM answers_read)
+WHERE round_seq IS NOT NULL AND object_seq IS NOT NULL
+QUALIFY row_number() OVER (PARTITION BY line_number, object_seq ORDER BY n) = 1

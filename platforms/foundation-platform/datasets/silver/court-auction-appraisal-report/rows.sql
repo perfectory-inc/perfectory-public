@@ -12,4 +12,3 @@ SELECT
 FROM answers
 -- 받지 못한 파일에는 해시가 없다.
 WHERE py_text(outcome) = 'stored' AND py_text(answers.sha256) IS NOT NULL AND py_text(answers.media_format) IS NOT NULL
-QUALIFY row_number() OVER (PARTITION BY court_office_code, case_no, round_seq, appraisal_no, written_date ORDER BY line_number DESC) = 1
