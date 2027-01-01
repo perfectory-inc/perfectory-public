@@ -51,7 +51,7 @@ impl Listed {
             .with_context(|| format!("the title {:?} gives no year", self.title))
     }
 
-    /// What the ledger row of its file keeps of it; `dated` by the title when the file does not say its year.
+    /// What the record of its file keeps of it; `dated` by the title when the file does not say its year.
     fn said(&self, dated: bool) -> anyhow::Result<JsonValue> {
         let mut said = json!({"edition_title": self.title});
         if dated {
@@ -120,8 +120,7 @@ impl<S: Shelf> Source for Current<S> {
                 .await?;
         }
         if let Some(day) = day {
-            let at = out.at;
-            out.seen.note(BASE_DAY, &day, at).await?;
+            out.note(BASE_DAY, &day).await?;
         }
         Ok(())
     }
@@ -170,7 +169,6 @@ impl<S: Shelf> Source for Earlier<S> {
             out.edition(&edition.file, bytes, Whole::body(), &said)
                 .await?;
         }
-        let at = out.at;
-        out.seen.note(&listed.key, &edition.file, at).await
+        out.note(&listed.key, &edition.file).await
     }
 }

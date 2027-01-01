@@ -27,8 +27,6 @@ use command_line::{Cli, HubFamilyExport, Invocation, KindVersions, Table};
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
 mod administrative_boundary_load;
-use collect::bronze_object_members;
-use collect::bronze_object_storage;
 use foundation_publisher_silver::building_register_floor_silver_export;
 use foundation_publisher_silver::hub_provider_release;
 use foundation_publisher_silver::juso_road_address_silver_export as juso;
@@ -273,8 +271,6 @@ enum Command {
     RecordAuditDigest,
     #[command(name = "load-lineage-review-items")]
     LoadLineageReviewItems,
-    #[command(name = "measure-bronze-object-members")]
-    MeasureBronzeObjectMembers,
     #[command(name = "export-lineage-steward-fold")]
     ExportLineageStewardFold,
     #[command(name = "append-lineage-steward-fold")]
@@ -636,7 +632,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::PrepareAuditDigest => Box::pin(audit_digest::prepare()),
         Command::RecordAuditDigest => Box::pin(audit_digest::record()),
         Command::LoadLineageReviewItems => Box::pin(lineage_review_items_load::run()),
-        Command::MeasureBronzeObjectMembers => Box::pin(bronze_object_members::run()),
         Command::ExportLineageStewardFold => Box::pin(lineage_steward_fold::export()),
         Command::AppendLineageStewardFold => Box::pin(lineage_steward_fold::append()),
         Command::DeriveParcelLineage => Box::pin(parcel_lineage_derive::run()),

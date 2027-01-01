@@ -43,8 +43,9 @@ with open_dagster_pipes() as pipes:
             "outcome": {"raw_value": "unchanged", "type": "text"},
             "summary": {"raw_value": json.loads(os.environ["SUMMARY"]), "type": "json"}})
 """
-VENDED = {"account_id": "synthetic-account", "bucket": "synthetic-bucket", "reader": {
-    "access_key_id": "synthetic-id", "secret_access_key": "synthetic-key", "session_token": "synthetic-session"}}
+VENDED = {"account_id": "synthetic-account", "bucket": "synthetic-bucket", **{role: {
+    "access_key_id": f"{role}-id", "secret_access_key": f"{role}-key", "session_token": f"{role}-session"}
+    for role in ("reader", "writer")}}
 
 
 class TheRunReadsTheDatabaseAndBronze(unittest.TestCase):
@@ -61,15 +62,20 @@ class TheRunReadsTheDatabaseAndBronze(unittest.TestCase):
             "ReadTheDatabaseRole": (["secretsmanager:GetSecretValue"], ["${aws_secretsmanager_secret.foundation_runtime.arn}"]),
             "AskTheVendorForTheBronzeReader": (["lambda:InvokeFunction"], ["${aws_lambda_alias.source_delivery.arn}"])})
         lanes = " ".join(aws_stack.body("local.vendor_lanes").split())
-        self.assertIn('(local.contract.source_delivery.vend_alias) = { write_prefixes = [] read_prefixes = '
-                      '[jsondecode(file("${path.module}/../../config/naming.contract.json")).areas.bronze.prefix] }', lanes)
+        bronze = '[jsondecode(file("${path.module}/../../config/naming.contract.json")).areas.bronze.prefix]'
+        self.assertIn(f"(local.contract.source_delivery.vend_alias) = {{ write_prefixes = {bronze} read_prefixes = {bronze} }}",
+                      lanes)
         self.assertIn("local.contract.source_delivery.role", aws_stack.references(aws_stack.body("aws_iam_role.source_delivery")))
         self.assertIn("local.contract.ecs.run_role_path", aws_stack.references(aws_stack.body("aws_iam_role.source_delivery")))
 
-    def test_the_publisher_gets_no_writer_so_it_writes_no_object(self):
-        env = source_delivery.environment("postgres://synthetic", VENDED, "renew")
-        self.assertFalse([name for name in env if "WRITER" in name or "TILE" in name])
+    def test_the_publisher_reads_with_one_pair_and_writes_with_another_and_renews_each_by_its_own_command(self):
+        env = source_delivery.environment("postgres://synthetic", VENDED, "renew the reader", "renew the writer")
         self.assertEqual(env[collect_lane.env_name("R2_LAKEHOUSE_BUCKET")], VENDED["bucket"])
+        self.assertEqual([env[collect_lane.env_name(f"LAKEHOUSE_{role}_ACCESS_KEY_ID")] for role in ("READER", "WRITER")],
+                         ["reader-id", "writer-id"])
+        self.assertEqual([env[name] for name in (collect_lane.READER_CREDENTIAL_PROCESS_ENV, collect_lane.CREDENTIAL_PROCESS_ENV)],
+                         ["renew the reader", "renew the writer"])
+        self.assertFalse([name for name in env if "TILE" in name])
 
 
 @unittest.skipIf(dagster is None, "dagster is not installed")

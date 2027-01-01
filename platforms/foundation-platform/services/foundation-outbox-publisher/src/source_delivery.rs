@@ -1,10 +1,15 @@
 //! `read-source-delivery`: when each source last delivered something new, read from the Bronze ledger, and the objects
-//! Bronze holds that the ledger does not name, which no lane reads: a load takes what the ledger lists.
+//! Bronze holds that the ledger does not name, which no lane reads: a load takes what the ledger lists. What the ledger is
+//! made of lies in Bronze beside them: what it lacks of that is read in first, all of it when the database was lost.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use anyhow::Context as _;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
+use collect::{
+    bronze_object_storage::live_write_bronze_object_storage_from_env,
+    received::{self, before},
+};
 use collection_domain::{
     bronze_content_object_key_checksum, renamed_source_slugs, BRONZE_CONTENT_KEY_SEPARATOR,
 };
@@ -24,17 +29,22 @@ const ROW_WITHIN_HOURS: i64 = 24;
 const SAMPLE: usize = 3;
 
 pub(super) async fn run() -> anyhow::Result<()> {
-    // Listed before the ledger is read, so an object whose row lands meanwhile is named.
-    let listing = R2ObjectStorage::from_config(
+    let bronze = R2ObjectStorage::from_config(
         R2ObjectStorageConfig::lakehouse_reader_from_env()
             .context("Bronze is listed with a read pair")?,
-    )
-    .inventory_audit(R2InventoryRequest::new(Some(BRONZE), Some(1000))?)
-    .await
-    .context("failed to list Bronze")?;
+    );
+    // Listed before the ledger is read, so an object whose row lands meanwhile is named.
+    let listing = bronze
+        .inventory_audit(R2InventoryRequest::new(Some(BRONZE), Some(1000))?)
+        .await
+        .context("failed to list Bronze")?;
     let pool = ledger_pool::connect(&settings::required("DATABASE_URL")?)
         .await
         .context("failed to connect to database")?;
+    let listed = || listing.objects().iter().map(|object| object.key.as_str());
+    let read_in = received::index(&pool, &bronze, listed()).await?;
+    let writer = live_write_bronze_object_storage_from_env().await?;
+    let before = before::write(&pool, writer.as_ref(), &listed().collect()).await?;
     let delivered = deliveries(&pool).await?;
     let days: BTreeMap<&str, i64> = delivered
         .iter()
@@ -49,6 +59,8 @@ pub(super) async fn run() -> anyhow::Result<()> {
             Utc::now() - Duration::hours(ROW_WITHIN_HOURS),
         )?,
         "ledger": ledger(&pool).await?,
+        "read_in": read_in,
+        "before": before,
     });
     // The run's log is what prod-check reads.
     println!("read-source-delivery-summary-json {summary}");
@@ -87,19 +99,15 @@ async fn deliveries(pool: &PgPool) -> anyhow::Result<BTreeMap<String, Delivery>>
         .collect())
 }
 
-const DELIVERIES_SQL: &str = "WITH landed AS (
-         SELECT source_catalog_id, (collected_at AT TIME ZONE 'Asia/Seoul')::date AS day, max(collected_at) AS at,
-                max(snapshot_date) FILTER (WHERE snapshot_basis IN
-                    ('provider_snapshot_date', 'provider_file_period', 'provider_updated_at')) AS as_of
-         FROM catalog.bronze_object GROUP BY 1, 2
+const DELIVERIES_SQL: &str = "WITH came AS (
+         SELECT source, (collected_at AT TIME ZONE 'Asia/Seoul')::date AS on_day, max(collected_at) AS at, max(day) AS as_of
+         FROM collect.received WHERE object_key IS NOT NULL GROUP BY 1, 2
      ), days AS (
-         SELECT DISTINCT day FROM landed
+         SELECT DISTINCT on_day FROM came
      ), newest AS (
-         SELECT source_catalog_id, max(day) AS day, max(at) AS at, max(as_of) AS as_of FROM landed GROUP BY 1
+         SELECT source, max(on_day) AS on_day, max(at) AS at, max(as_of) AS as_of FROM came GROUP BY 1
      )
-     SELECT source.slug, (SELECT count(*) FROM days WHERE days.day > newest.day), newest.at, newest.as_of
-     FROM newest
-     JOIN catalog.source_catalog source ON source.id = newest.source_catalog_id";
+     SELECT source, (SELECT count(*) FROM days WHERE days.on_day > newest.on_day), at, as_of FROM newest";
 
 /// How much the ledger holds, and by source how often a file came back as it had been before another took its place.
 async fn ledger(pool: &PgPool) -> anyhow::Result<serde_json::Value> {
@@ -109,29 +117,14 @@ async fn ledger(pool: &PgPool) -> anyhow::Result<serde_json::Value> {
         .context("failed to count the ledger")
 }
 
-/// An item that only ever answered, and landed no file, is left out: its fingerprint is of the fields we compare.
-const LEDGER_SQL: &str = "WITH told AS (
-         SELECT source, item, fingerprint, seen_at, state = 'landed' AS landed FROM collect.seen
-         UNION
-         SELECT source, item, fingerprint, seen_at, true FROM collect.seen_in_bronze
-     ), turns AS (
-         SELECT source, item, fingerprint, landed, fingerprint IS DISTINCT FROM
-                lag(fingerprint) OVER (PARTITION BY source, item ORDER BY seen_at) AS turned
-         FROM told
-     ), items AS (
-         SELECT source, count(*) FILTER (WHERE turned) - count(DISTINCT fingerprint) AS returned
-         FROM turns GROUP BY source, item HAVING bool_or(landed)
-     ), sources AS (
-         SELECT source, sum(returned) AS returned FROM items WHERE returned > 0 GROUP BY source
-     )
-     SELECT json_build_object(
-         'objects', (SELECT count(*) FROM catalog.bronze_object),
-         'replaced', (SELECT count(*) FROM catalog.bronze_object_version),
-         'landed', (SELECT count(*) FROM collect.seen WHERE state = 'landed'),
-         'noted', (SELECT count(*) FROM collect.seen WHERE state = 'noted'),
-         'returned', (SELECT coalesce(json_object_agg(source, returned), '{}') FROM sources))";
+const LEDGER_SQL: &str = "SELECT json_build_object(
+         'received', (SELECT count(*) FROM collect.received),
+         'objects', (SELECT count(DISTINCT object_key) FROM collect.received),
+         'returned', (SELECT coalesce(json_object_agg(source, returned), '{}')
+                      FROM (SELECT source, count(*) AS returned FROM collect.landed
+                            WHERE landing <> object_key GROUP BY source) AS back))";
 
-/// Every object the ledger names, now or before (a replaced row's object stays), with its size.
+/// Every object the ledger names, now or before (the object of a key a file had once stays), with its size.
 async fn ledgered(pool: &PgPool) -> anyhow::Result<Vec<(String, i64)>> {
     sqlx::query_as(LEDGERED_SQL)
         .fetch_all(pool)
@@ -139,9 +132,11 @@ async fn ledgered(pool: &PgPool) -> anyhow::Result<Vec<(String, i64)>> {
         .context("failed to read the ledger's objects")
 }
 
-const LEDGERED_SQL: &str = "SELECT object_key, size_bytes FROM catalog.bronze_object
+const LEDGERED_SQL: &str = "SELECT object_key, bytes FROM collect.received WHERE object_key IS NOT NULL
      UNION
-     SELECT prior_row ->> 'object_key', (prior_row ->> 'size_bytes')::bigint FROM catalog.bronze_object_version";
+     SELECT jsonb_array_elements_text(said -> 'former_keys'), bytes FROM collect.received WHERE object_key IS NOT NULL
+     UNION
+     SELECT said ->> 'replaced_key', (said ->> 'replaced_bytes')::bigint FROM collect.received WHERE said ? 'replaced_key'";
 
 /// A source's objects the ledger does not name.
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
@@ -167,6 +162,10 @@ fn unledgered(
     }
     let mut found = BTreeMap::<String, Unledgered>::new();
     for object in listed {
+        if received::record_at(&object.key).is_some() {
+            // What it says is what the ledger holds.
+            continue;
+        }
         let checksum = bronze_content_object_key_checksum(&object.key);
         let copy = files
             .get(&(file_of(&object.key), object.size_bytes))
@@ -250,6 +249,11 @@ mod tests {
             object("hubgokr__synthetic/A.zip", 11, old),
             object("hubgokr__synthetic/C.zip", 10, old),
             object("hubgokr__synthetic/D.zip", 10, "2099-01-03"),
+            object(
+                "hubgokr__synthetic/received/20990101T000000000000Z-run.json",
+                10,
+                old,
+            ),
         ];
         let cutoff = DateTime::parse_from_rfc3339("2099-01-02T00:00:00Z")?.with_timezone(&Utc);
         let sample = [3, 4, 5].map(|at: usize| listed[at].key.clone()).to_vec();
@@ -273,28 +277,23 @@ mod tests {
             |admin| async move {
                 let pool =
                     foundation_disposable_database::login(&admin, "foundation_publisher").await?;
+                // One source gave a file, another in its place, and the first again without a day of its own.
                 sqlx::raw_sql(
-                    "INSERT INTO catalog.source_catalog
-                         (id, slug, name, provider, dataset_name, auth_kind, payload_format)
-                     SELECT gen_random_uuid(), slug, slug, 'synthetic', slug, 'none', 'json'
-                     FROM unnest(ARRAY['synthetic_moving', 'synthetic_silent', 'synthetic_never']) AS slug;
-                     INSERT INTO catalog.ingestion_run (id, source_catalog_id, trigger, status)
-                     SELECT gen_random_uuid(), id, 'test', 'succeeded' FROM catalog.source_catalog;
-                     INSERT INTO catalog.bronze_object
-                         (id, source_catalog_id, ingestion_run_id, dedupe_key, object_key, checksum_sha256,
-                          content_type, size_bytes, collected_at, source_identity_key, snapshot_date,
-                          snapshot_granularity, snapshot_basis)
-                     SELECT gen_random_uuid(), source.id, run.id, landed.at::text, 'bronze/source=' || source.slug || '/' || landed.day,
-                            repeat('a', 64), 'application/json', 1, landed.at, landed.at::text, landed.day,
-                            'day', landed.basis
-                     FROM (SELECT slug, day::date AS day, (day || ' 12:00+00')::timestamptz AS at, basis FROM (VALUES
-                             ('synthetic_silent', '2099-01-01', 'collected_at_fallback'),
-                             ('synthetic_moving', '2099-01-01', 'provider_snapshot_date'),
-                             ('synthetic_moving', '2099-01-02', 'provider_updated_at'),
-                             ('synthetic_moving', '2099-01-20', 'collected_at_fallback')
-                           ) AS given (slug, day, basis)) AS landed
-                     JOIN catalog.source_catalog source USING (slug)
-                     JOIN catalog.ingestion_run run ON run.source_catalog_id = source.id;",
+                    r#"INSERT INTO collect.received
+                           (source, record, line, object_key, sha256, bytes, content_type, day, said, collected_at, landed_at)
+                       SELECT source, 'r' || on_day, 1, 'bronze/source=' || source || '/f--sha256-' || sha256 || '.json',
+                              sha256, 1, 'application/json', day::date, said::jsonb, at, at
+                         FROM (SELECT *, repeat(byte, 64) AS sha256, (on_day || ' 12:00+00')::timestamptz AS at
+                                 FROM (VALUES
+                                     ('synthetic_silent', '2099-01-01', 'a', NULL, '{"former_keys": ["bronze/once"]}'),
+                                     ('synthetic_moving', '2099-01-01', 'a', '2099-01-01', '{}'),
+                                     ('synthetic_moving', '2099-01-02', 'b', '2099-01-02', '{}'),
+                                     ('synthetic_moving', '2099-01-20', 'a', NULL, '{}')
+                                 ) AS given (source, on_day, byte, day, said)) AS came;
+                       INSERT INTO collect.received (source, record, line, item, now, said, collected_at, landed_at)
+                       VALUES ('synthetic_silent', 'r2099-01-02', 1, 'f', 'z',
+                               '{"replaced_key": "bronze/replaced", "replaced_bytes": 2}', '2099-01-02', '2099-01-02'),
+                              ('synthetic_never', 'r2099-01-03', 1, 'answer', 'a', '{}', '2099-01-03', '2099-01-03')"#,
                 )
                 .execute(&admin)
                 .await?;
@@ -316,43 +315,16 @@ mod tests {
                 let expected: Result<BTreeMap<_, _>, chrono::ParseError> =
                     expected.into_iter().collect();
                 assert_eq!(deliveries(&pool).await?, expected?);
-                // The object a replaced row named is still in Bronze.
-                sqlx::raw_sql(
-                    "UPDATE catalog.bronze_object SET object_key = object_key || '-again'
-                     WHERE object_key LIKE '%synthetic_silent%'",
-                )
-                .execute(&admin)
-                .await?;
-                let mut silent: Vec<_> = ledgered(&pool)
-                    .await?
-                    .into_iter()
-                    .filter(|(key, _)| key.contains("synthetic_silent"))
-                    .collect();
-                silent.sort();
-                assert_eq!(
-                    silent,
-                    ["2099-01-01", "2099-01-01-again"]
-                        .map(|name| (format!("bronze/source=synthetic_silent/{name}"), 1))
-                );
-                // One file came back as it had been, one only ever changed, one item is an answer without a file.
-                sqlx::raw_sql(
-                    "INSERT INTO collect.seen (source, item, fingerprint, state, run_id, seen_at)
-                     SELECT 'synthetic_moving', item, fingerprint, state,
-                            CASE state WHEN 'landed' THEN gen_random_uuid() END, day::timestamptz
-                     FROM (VALUES ('back', 'a', 'landed', '2099-01-01'), ('back', 'b', 'landed', '2099-01-02'),
-                                  ('back', 'a', 'noted', '2099-01-03'), ('on', 'a', 'landed', '2099-01-01'),
-                                  ('on', 'b', 'landed', '2099-01-02'), ('on', 'c', 'noted', '2099-01-03'),
-                                  ('answer', 'a', 'noted', '2099-01-01'), ('answer', 'b', 'noted', '2099-01-02'),
-                                  ('answer', 'a', 'noted', '2099-01-03')
-                          ) AS told (item, fingerprint, state, day)",
-                )
-                .execute(&admin)
-                .await?;
+                // The object of a key a file had once is still in Bronze.
+                let mut once = ledgered(&pool).await?;
+                once.retain(|(key, _)| !key.contains("--sha256-"));
+                once.sort();
+                let named = [("bronze/once", 1), ("bronze/replaced", 2)];
+                assert_eq!(once, named.map(|(key, bytes)| (key.to_owned(), bytes)));
                 assert_eq!(
                     ledger(&pool).await?,
                     serde_json::json!({
-                        "objects": 4, "replaced": 1, "landed": 4, "noted": 5,
-                        "returned": { "synthetic_moving": 1 }
+                        "received": 6, "objects": 3, "returned": { "synthetic_moving": 1 }
                     })
                 );
                 Ok(())

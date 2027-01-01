@@ -46,8 +46,14 @@ GRANT EXECUTE ON FUNCTION
 -- The hourly digest is made and witnessed by the importer role only.
 GRANT EXECUTE ON FUNCTION audit.make_digest(), audit.witness_digest(bigint, jsonb) TO foundation_audit_importer;
 
--- The collectors append what a source gave and read it back; the table's own trigger refuses the rest.
+-- The collectors index the records beside the files of Bronze: a line once written changes only in whether its answers are
+-- counted, and what each item last said is made from the lines.
 GRANT USAGE ON SCHEMA collect TO foundation_api;
+GRANT SELECT, INSERT, UPDATE (counted) ON TABLE collect.received TO foundation_api;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE collect.known TO foundation_api;
+GRANT SELECT ON TABLE collect.landed TO foundation_api;
+GRANT SELECT, INSERT ON TABLE collect.zip TO foundation_api;
+-- What the ledgers held before, until they go.
 GRANT SELECT, INSERT ON TABLE collect.seen TO foundation_api;
 GRANT SELECT ON TABLE collect.seen_in_bronze TO foundation_api;
 

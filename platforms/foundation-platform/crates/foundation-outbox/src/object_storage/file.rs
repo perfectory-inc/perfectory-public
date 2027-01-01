@@ -134,6 +134,29 @@ impl ObjectStorageService for FileObjectStorage {
     async fn read_object_bytes(&self, key: &str) -> Result<Vec<u8>, PublishError> {
         self.get_object_bytes(key)
     }
+
+    async fn list_keys_after(
+        &self,
+        prefix: &str,
+        after: &str,
+    ) -> Result<Vec<String>, PublishError> {
+        let mut keys = Vec::new();
+        let mut folders = vec![self.root.clone()];
+        while let Some(folder) = folders.pop() {
+            for entry in fs::read_dir(&folder).map_err(|error| list_error(&folder, &error))? {
+                let path = entry.map_err(|error| list_error(&folder, &error))?.path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if let Ok(relative) = path.strip_prefix(&self.root) {
+                    let key = relative.to_string_lossy();
+                    keys.push(key.replace(std::path::MAIN_SEPARATOR, "/"));
+                }
+            }
+        }
+        keys.retain(|key| key.starts_with(prefix) && key.as_str() > after);
+        keys.sort_unstable();
+        Ok(keys)
+    }
 }
 
 #[async_trait]
@@ -365,6 +388,13 @@ impl ObjectStorageStreamingService for FileObjectStorage {
             observed_last_modified: Some(observed_last_modified.to_rfc3339()),
         }))
     }
+}
+
+fn list_error(folder: &Path, error: &std::io::Error) -> PublishError {
+    PublishError::Infrastructure(format!(
+        "failed to list local objects of {}: {error}",
+        folder.display()
+    ))
 }
 
 fn copy_file_error(error: &std::io::Error) -> PublishError {

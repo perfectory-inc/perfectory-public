@@ -1,6 +1,6 @@
 //! The VWorld land lanes: a release is a vintage whose objects cover every
 //! region the lane's contract requires, read from the ZIP member names measured beside the ledger
-//! (`catalog.bronze_object_member`, step 1); a lane loads every one, oldest first ([`select_all`]).
+//! (`collect.zip`); a lane loads every one, oldest first ([`select_all`]).
 //!
 //! The ledger's own fields cannot say this: a VWorld object's `provider_file_name` is the dataset
 //! title, and which 시도 and which harvest it holds is written only in the CSV inside
@@ -23,7 +23,7 @@ use crate::row_account_count::said_of_summary;
 use foundation_outbox::object_storage::WorkStoreSettings;
 use foundation_publisher_core::lakehouse_data_commit::Said;
 use std::{
-    collections::{btree_map::Entry, BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet},
     path::Path,
 };
 
@@ -35,21 +35,16 @@ use lakehouse_domain::{
 use lakehouse_infrastructure::IcebergRestCatalog;
 use regex::Regex;
 use serde_json::{Map as JsonMap, Value as JsonValue};
-use sqlx::{PgPool, Row};
+use sqlx::{FromRow as _, PgPool, Row as _};
 
 use super::{
     duckdb_release,
     execute::{self, Runtime},
     lane::{ExportKind, LaneContract},
-    release::{self, LedgerObject},
+    release::{self, LedgerObject, LEDGER_COLUMNS, MAX_LEDGER_ROWS, ONCE_EACH},
     Decision,
 };
 
-/// A read bound: the largest land source holds about a thousand objects of a few members each.
-const MAX_MEMBER_ROWS: i64 = 200_000;
-/// The command that measures what the ledger holds and nobody has read yet.
-pub(in crate::remote_lakehouse_job) const MEASURE_COMMAND: &str =
-    "foundation-outbox-publisher measure-bronze-object-members --bronze-member-sources";
 /// The region of a national lane's one object.
 const NATIONAL: &str = "national";
 
@@ -137,7 +132,7 @@ impl LandRule {
     }
 }
 
-/// What the settled reading of one ledger object found (`catalog.bronze_object_measurement`).
+/// What the settled reading of one ledger object found (`collect.zip`).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(in crate::remote_lakehouse_job) enum Reading {
     /// No settled reading yet (none, or only `failed` ones).
@@ -190,7 +185,7 @@ pub(in crate::remote_lakehouse_job) fn candidates(
     ensure!(
         unmeasured.is_empty(),
         "{} Bronze objects of {} have no ZIP member reading yet, so the release cannot be told \
-         (first: {}). Measure them, then run again: {MEASURE_COMMAND} {}",
+         (first: {}). The next run of the lane that collects them reads them.",
         unmeasured.len(),
         rule.source,
         unmeasured
@@ -198,8 +193,7 @@ pub(in crate::remote_lakehouse_job) fn candidates(
             .take(3)
             .copied()
             .collect::<Vec<_>>()
-            .join(", "),
-        rule.source
+            .join(", ")
     );
     let mut result = Candidates::default();
     for measured in measured {
@@ -364,6 +358,13 @@ impl LandRelease {
                 )
             })
             .collect()
+    }
+
+    /// The received files it is read from.
+    fn received(&self) -> impl Iterator<Item = String> + '_ {
+        self.objects
+            .iter()
+            .map(|(_, object)| object.object_key.clone())
     }
 }
 
@@ -1102,62 +1103,39 @@ pub(in crate::remote_lakehouse_job) async fn read_measured(
     pool: &PgPool,
     source: &str,
 ) -> anyhow::Result<Vec<MeasuredObject>> {
-    let rows = sqlx::query(
-        "SELECT b.id::text AS id, s.slug, b.object_key, b.snapshot_date, b.provider_updated_at,
-                b.request_params ->> 'edition_title' AS edition_title,
-                b.size_bytes, b.checksum_sha256, m.outcome, member.member_name
-         FROM catalog.bronze_object b
-         JOIN catalog.source_catalog s ON s.id = b.source_catalog_id
-         LEFT JOIN catalog.bronze_object_measurement m
-                ON m.bronze_object_id = b.id AND m.outcome <> 'failed'
-         LEFT JOIN catalog.bronze_object_member member ON member.measurement_id = m.id
-         WHERE s.slug = $1
-         ORDER BY b.object_key, b.id, member.member_index
-         LIMIT $2",
-    )
+    let rows = sqlx::query(&format!(
+        "SELECT {LEDGER_COLUMNS}, said ->> 'edition_title' AS edition_title, outcome, members
+           FROM collect.landed LEFT JOIN collect.zip USING (object_key)
+          WHERE source = $1 AND {ONCE_EACH}
+          ORDER BY object_key
+          LIMIT $2"
+    ))
     .bind(source)
-    .bind(MAX_MEMBER_ROWS + 1)
+    .bind(MAX_LEDGER_ROWS + 1)
     .fetch_all(pool)
     .await
     .context("cannot read the Bronze ledger and its ZIP members")?;
     ensure!(
-        i64::try_from(rows.len())? <= MAX_MEMBER_ROWS,
-        "{source} holds more than {MAX_MEMBER_ROWS} ledger member rows"
+        i64::try_from(rows.len())? <= MAX_LEDGER_ROWS,
+        "{source} holds more than {MAX_LEDGER_ROWS} ledger rows"
     );
-    let mut objects: BTreeMap<String, MeasuredObject> = BTreeMap::new();
-    for row in &rows {
-        let id: String = row.try_get("id")?;
-        let member: Option<String> = row.try_get("member_name")?;
-        let measured = match objects.entry(id) {
-            Entry::Occupied(found) => found.into_mut(),
-            Entry::Vacant(slot) => {
-                let outcome: Option<String> = row.try_get("outcome")?;
-                let reading = match outcome.as_deref() {
-                    None => Reading::Unmeasured,
-                    Some("zip") => Reading::Zip(Vec::new()),
-                    Some("not_zip" | "unreadable") => Reading::NotLoadable,
-                    Some(other) => bail!("unknown settled measurement outcome {other:?}"),
-                };
-                let object = LedgerObject {
-                    slug: row.try_get("slug")?,
-                    object_key: row.try_get("object_key")?,
-                    snapshot_date: match row.try_get::<Option<String>, _>("edition_title")? {
-                        Some(title) => month_of(&title),
-                        None => None,
-                    }
-                    .map_or_else(|| row.try_get("snapshot_date"), Ok)?,
-                    provider_updated_at: row.try_get("provider_updated_at")?,
-                    size_bytes: u64::try_from(row.try_get::<i64, _>("size_bytes")?)?,
-                    checksum_sha256: row.try_get("checksum_sha256")?,
-                };
-                slot.insert(MeasuredObject { object, reading })
+    rows.iter()
+        .map(|row| {
+            let mut object = LedgerObject::from_row(row)?;
+            let title: Option<String> = row.try_get("edition_title")?;
+            if let Some(month) = title.as_deref().and_then(month_of) {
+                object.snapshot_date = month;
             }
-        };
-        if let (Some(member), Reading::Zip(members)) = (member, &mut measured.reading) {
-            members.push(member);
-        }
-    }
-    Ok(objects.into_values().collect())
+            let outcome: Option<String> = row.try_get("outcome")?;
+            let reading = match outcome.as_deref() {
+                None => Reading::Unmeasured,
+                Some("zip") => Reading::Zip(row.try_get("members")?),
+                Some("not_zip" | "unreadable") => Reading::NotLoadable,
+                Some(other) => bail!("unknown settled measurement outcome {other:?}"),
+            };
+            Ok(MeasuredObject { object, reading })
+        })
+        .collect()
 }
 
 /// The changes' files as their export takes them: a list in the work directory, one key a line
@@ -1271,6 +1249,7 @@ pub(in crate::remote_lakehouse_job) async fn load(
     let identity = release.source_snapshot_id(rule)?;
     let mut said = exported.said()?;
     let mut objects = release.object_keys();
+    let mut received: Vec<String> = release.received().collect();
     runtime.reset_work()?;
     // W140: the exports wrote their handoffs to the work store, and the commit reads them there.
     let work_store = WorkStoreSettings::from_env()?;
@@ -1283,6 +1262,7 @@ pub(in crate::remote_lakehouse_job) async fn load(
         .map(|(vintage, exported)| {
             said.add(exported.said()?);
             objects.extend(vintage.object_keys());
+            received.extend(vintage.received());
             anyhow::Ok((
                 vintage.source_snapshot_id(rule)?,
                 urls(vintage)?,
@@ -1296,6 +1276,7 @@ pub(in crate::remote_lakehouse_job) async fn load(
         .map(|(identity, handoffs, rows)| duckdb_release::Release {
             identity,
             objects: &[],
+            received: &[],
             handoffs,
             expected_rows: *rows,
             work_store: Some(&work_store),
@@ -1314,6 +1295,7 @@ pub(in crate::remote_lakehouse_job) async fn load(
         &duckdb_release::Release {
             identity: &identity,
             objects: &objects,
+            received: &received,
             handoffs: &urls(release)?,
             expected_rows: exported.rows,
             work_store: Some(&work_store),

@@ -8,10 +8,7 @@ use wiremock::{
 use zip::{write::SimpleFileOptions, ZipWriter};
 
 use super::*;
-use crate::{
-    complex_profile::tests_support::build_profile_workbook, recording_ledger::RecordingLedger,
-    sources,
-};
+use crate::{complex_profile::tests_support::build_profile_workbook, received::lines_of, sources};
 
 const LIST: &str = "industrial_complex_list";
 const DETAIL: &str = "industrial_complex_detail";
@@ -30,7 +27,6 @@ struct Rig {
     server: MockServer,
     spec: Spec,
     storage: FileObjectStorage,
-    ledger: RecordingLedger,
     seen: Seen,
     _root: tempfile::TempDir,
 }
@@ -45,8 +41,7 @@ impl Rig {
             server,
             spec,
             storage: FileObjectStorage::new(root.path())?,
-            ledger: RecordingLedger::default(),
-            seen: Seen::nothing("industrylandorkr__industrial_complex_list"),
+            seen: Seen::default(),
             _root: root,
         })
     }
@@ -55,15 +50,8 @@ impl Rig {
     async fn run(&mut self, slug: &str, codes: &[&str]) -> anyhow::Result<usize> {
         let dataset = &self.spec.datasets[slug];
         let http = Http::new(&self.spec, &self.spec.base_url)?;
-        let seen = std::mem::replace(&mut self.seen, Seen::nothing(""));
-        let mut out = Bronze::new(
-            &self.spec,
-            dataset,
-            seen,
-            &self.ledger,
-            &self.storage,
-            Utc::now(),
-        );
+        let seen = std::mem::take(&mut self.seen);
+        let mut out = Bronze::new(&self.spec, dataset, seen, &self.storage, Utc::now())?;
         let codes = codes.iter().map(|code| (*code).to_owned()).collect();
         let failed = crate::run::collect(&of_dataset(dataset, codes)?, &http, &mut out).await;
         self.seen = out.seen;
@@ -83,12 +71,17 @@ impl Rig {
         self.run(LIST, &[]).await
     }
 
-    fn keys(&self) -> anyhow::Result<Vec<String>> {
-        let objects = self.ledger.objects()?;
-        Ok(objects
-            .iter()
-            .map(|object| object.object_key.as_str().to_owned())
-            .collect())
+    async fn keys(&self) -> anyhow::Result<Vec<String>> {
+        let mut keys = Vec::new();
+        for slug in [LIST, DETAIL] {
+            let source = self.spec.bronze_source(&self.spec.datasets[slug])?;
+            let came = lines_of(&self.storage, &source).await?;
+            let of_files = came
+                .iter()
+                .filter_map(|line| line["object"]["key"].as_str());
+            keys.extend(of_files.map(str::to_owned));
+        }
+        Ok(keys)
     }
 }
 
@@ -100,8 +93,8 @@ async fn a_list_lands_when_a_row_changed_and_not_when_only_their_order_did() -> 
             .await?,
         0
     );
-    assert_eq!(rig.keys()?.len(), 1);
-    assert!(rig.keys()?[0].starts_with(
+    assert_eq!(rig.keys().await?.len(), 1);
+    assert!(rig.keys().await?[0].starts_with(
         "bronze/source=industrylandorkr__industrial_complex_list/operation=danjiList/scope=national/page-000001--sha256-"
     ));
     assert_eq!(
@@ -109,13 +102,13 @@ async fn a_list_lands_when_a_row_changed_and_not_when_only_their_order_did() -> 
             .await?,
         0
     );
-    assert_eq!(rig.keys()?.len(), 1, "the same rows in another order");
+    assert_eq!(rig.keys().await?.len(), 1, "the same rows in another order");
     assert_eq!(
         rig.list(&list(&[("99999B", "다"), ("99999A", "가")]))
             .await?,
         0
     );
-    assert_eq!(rig.keys()?.len(), 2, "one complex moved");
+    assert_eq!(rig.keys().await?.len(), 2, "one complex moved");
     Ok(())
 }
 
@@ -129,7 +122,7 @@ async fn a_list_that_is_not_whole_does_not_land() -> anyhow::Result<()> {
     for answer in [cut, full, renamed, list(&[])] {
         assert_eq!(rig.list(&answer).await?, 1);
     }
-    assert!(rig.keys()?.is_empty());
+    assert!(rig.keys().await?.is_empty());
     Ok(())
 }
 
@@ -150,7 +143,7 @@ async fn each_lacking_complex_is_asked_by_its_code_and_one_without_a_record_fail
             .await;
     }
     assert_eq!(rig.run(DETAIL, &["99999A", "99999B"]).await?, 1);
-    let keys = rig.keys()?;
+    let keys = rig.keys().await?;
     assert_eq!(keys.len(), 1);
     assert!(keys[0].starts_with(
         "bronze/source=industrylandorkr__industrial_complex_detail/operation=danjiDetInfo/complex=99999B/page-000001--sha256-"

@@ -179,17 +179,17 @@ pub fn cases(seen: &Seen, lines: Lines<'_>) -> Items {
             told.insert(case, now);
             continue;
         };
+        let ended = text(&data["dma_csBasInf"]["ultmtDvsCd"]).is_some_and(|how| how != *open);
         for property in properties(&data) {
             let Some(order) = text(&property["dspslGdsSeq"]) else {
                 continue;
             };
-            let sale =
-                ymd(&property["dspslDxdyYmd"]).filter(|day| !has_result(&data, &order, *day));
+            let sale = ymd(&property["dspslDxdyYmd"])
+                .filter(|day| !ended && !has_result(&data, &order, *day));
             let sale = sale.map_or_else(|| NONE.to_owned(), |day| day.format("%Y%m%d").to_string());
             let name = format!("{case}{PARTS}{order}");
             told.insert(name, format!("{} {sale}", papers(property)));
         }
-        let ended = text(&data["dma_csBasInf"]["ultmtDvsCd"]).is_some_and(|how| how != *open);
         told.insert(
             case,
             format!("{print} {}", if ended { CLOSED } else { OPEN }),

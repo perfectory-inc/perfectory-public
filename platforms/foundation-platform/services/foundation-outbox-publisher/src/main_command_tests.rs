@@ -81,18 +81,6 @@ fn lineage_review_load_command_is_explicit() -> anyhow::Result<()> {
 }
 
 #[test]
-fn bronze_object_member_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "measure-bronze-object-members"
-        ])?,
-        Command::MeasureBronzeObjectMembers
-    );
-    Ok(())
-}
-
-#[test]
 fn load_data_go_kr_file_data_silver_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([

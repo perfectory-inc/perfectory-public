@@ -325,6 +325,39 @@ async fn a_staging_listing_asks_inside_the_prefix_and_answers_logical_keys() -> 
     Ok(())
 }
 
+#[tokio::test]
+async fn a_listing_after_a_key_follows_its_pages() -> TestResult {
+    let page = |rest: &str, key: &str| {
+        let body = format!(
+            "<ListBucketResult>{rest}<Contents><Key>staging/{key}</Key></Contents></ListBucketResult>"
+        );
+        reply(200, "", &body)
+    };
+    let (endpoint, server) = serve(vec![
+        page(
+            "<IsTruncated>true</IsTruncated><NextContinuationToken>t-1</NextContinuationToken>",
+            "received/b.json",
+        ),
+        page("<IsTruncated>false</IsTruncated>", "received/c.json"),
+    ])
+    .await?;
+    let keys = tokio::time::timeout(
+        Duration::from_secs(15),
+        client(endpoint, STAGING).list_keys_after("received/", "received/a"),
+    )
+    .await??;
+    let heads = tokio::time::timeout(Duration::from_secs(15), server).await???;
+    assert_eq!(keys, ["received/b.json", "received/c.json"]);
+    assert!(
+        heads[0].contains("prefix=staging%2Freceived%2F")
+            && heads[0].contains("start-after=staging%2Freceived%2Fa"),
+        "{}",
+        heads[0]
+    );
+    assert!(heads[1].contains("continuation-token=t-1"), "{}", heads[1]);
+    Ok(())
+}
+
 /// The path the 2026-10-10 incident took on real R2: a spooled body big enough to
 /// go multipart. In staging the threshold is low enough for a sample file to take it.
 #[tokio::test]

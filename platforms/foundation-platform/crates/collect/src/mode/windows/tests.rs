@@ -1,5 +1,6 @@
 use chrono::{DateTime, Utc};
 use foundation_outbox::FileObjectStorage;
+use serde_json::json;
 use wiremock::{
     matchers::{method, path, query_param},
     Mock, MockServer, ResponseTemplate,
@@ -7,7 +8,7 @@ use wiremock::{
 
 use super::*;
 use crate::{
-    recording_ledger::RecordingLedger,
+    received::lines_of,
     seen::Seen,
     sources::{
         self,
@@ -25,7 +26,6 @@ const NOW: &str = "2099-01-25T18:04:05Z";
 struct Rig {
     site: MockServer,
     spec: Spec,
-    ledger: RecordingLedger,
     storage: FileObjectStorage,
     _root: tempfile::TempDir,
 }
@@ -38,7 +38,6 @@ impl Rig {
         Ok(Self {
             site: MockServer::start().await,
             spec,
-            ledger: RecordingLedger::default(),
             storage: FileObjectStorage::new(root.path())?,
             _root: root,
         })
@@ -69,7 +68,7 @@ impl Rig {
     fn out(&self, slug: &str, seen: Seen) -> anyhow::Result<(&Windows, Bronze<'_>)> {
         let dataset = &self.spec.datasets[slug];
         let at: DateTime<Utc> = NOW.parse()?;
-        let out = Bronze::new(&self.spec, dataset, seen, &self.ledger, &self.storage, at);
+        let out = Bronze::new(&self.spec, dataset, seen, &self.storage, at)?;
         Ok((dataset.windows()?, out))
     }
 
@@ -102,7 +101,7 @@ async fn a_code_goes_on_after_the_last_day_asked() -> anyhow::Result<()> {
     let made = file("20990112", "300001", b"PK\x03\x04one");
     rig.serve("300001", "20990111", made, 1).await;
     rig.serve("300001", "20990121", none("300001"), 1).await;
-    let mut outs = [rig.out("building", Seen::nothing("a"))?];
+    let mut outs = [rig.out("building", Seen::default())?];
     assert!(rig.walk(&mut outs).await?.is_empty());
     assert_eq!(outs[0].1.landed(), 1);
     let asked = outs[0].1.seen.get("asked-until-D");
@@ -116,11 +115,11 @@ async fn a_code_goes_on_after_the_last_day_asked() -> anyhow::Result<()> {
 async fn without_the_note_it_goes_on_from_the_newest_file_and_lands_none_twice(
 ) -> anyhow::Result<()> {
     let rig = Rig::new().await?;
-    let mut seen = Seen::nothing("a");
+    let mut seen = Seen::default();
     let bytes = b"PK\x03\x04one";
     let sha256 = String::from(foundation_shared_kernel::Sha256Hex::of(bytes));
     let held = "alterd-jusurb-20990122-daily-20990122";
-    seen.note(held, &sha256, NOW.parse()?).await?;
+    seen.give(held, &sha256, NOW.parse()?);
     // Nine days before the 22nd, the first day its window may have begun.
     let mut body = file("20990122", "300001", bytes);
     body.extend(record("20990123", "", 0, "E1001", "300001"));
@@ -143,7 +142,7 @@ async fn a_month_s_empty_days_are_asked_again_until_they_are_old() -> anyhow::Re
     ] {
         rig.serve("300006", from, none("300006"), 1).await;
     }
-    let mut outs = [rig.out("area", Seen::nothing("a"))?];
+    let mut outs = [rig.out("area", Seen::default())?];
     assert!(rig.walk(&mut outs).await?.is_empty());
     // 62 days before the 25th is 2098-11-24.
     let note = outs[0].1.seen.get("asked-until-M-from-2098-11-10");
@@ -155,13 +154,11 @@ async fn a_month_s_empty_days_are_asked_again_until_they_are_old() -> anyhow::Re
 async fn an_earlier_first_day_asks_from_it_and_lands_no_file_twice() -> anyhow::Result<()> {
     let mut rig = Rig::new().await?;
     let bytes = b"PK\x03\x04one";
-    let mut seen = Seen::nothing("a");
+    let mut seen = Seen::default();
     let sha256 = String::from(foundation_shared_kernel::Sha256Hex::of(bytes));
     let at = NOW.parse()?;
-    seen.note("alterd-jusurb-20990122-daily-20990122", &sha256, at)
-        .await?;
-    seen.note("asked-until-D-from-2099-01-21", "2099-01-25", at)
-        .await?;
+    seen.give("alterd-jusurb-20990122-daily-20990122", &sha256, at);
+    seen.give("asked-until-D-from-2099-01-21", "2099-01-25", at);
     rig.first_day_of("road_address_korean", "2099-01-11")?;
     let earlier = file("20990112", "100001", b"PK\x03\x04two");
     rig.serve("100001", "20990111", earlier, 1).await;
@@ -186,9 +183,9 @@ async fn a_failure_stops_its_code_before_the_days_after_it_and_a_refusal_stops_a
     rig.serve("300002", "20990101", refused, 1).await;
     rig.serve("300003", "20990101", none("300003"), 0).await;
     let mut outs = [
-        rig.out("building", Seen::nothing("a"))?,
-        rig.out("building_group", Seen::nothing("b"))?,
-        rig.out("road_section", Seen::nothing("c"))?,
+        rig.out("building", Seen::default())?,
+        rig.out("building_group", Seen::default())?,
+        rig.out("road_section", Seen::default())?,
     ];
     let failed = rig.walk(&mut outs).await?;
     let codes: Vec<_> = failed.iter().map(|(code, _)| code.as_str()).collect();
@@ -200,25 +197,31 @@ async fn a_failure_stops_its_code_before_the_days_after_it_and_a_refusal_stops_a
 }
 
 #[tokio::test]
-async fn a_file_keeps_the_key_and_the_ledger_row_it_always_had() -> anyhow::Result<()> {
+async fn a_file_keeps_the_key_it_always_had_and_its_record_what_was_said_of_it(
+) -> anyhow::Result<()> {
     let rig = Rig::new().await?;
     rig.serve("300001", "20990101", none("300001"), 1).await;
     rig.serve("300001", "20990111", none("300001"), 1).await;
     let made = file("20990122", "300001", b"PK\x03\x04a");
     rig.serve("300001", "20990121", made, 1).await;
-    let mut outs = [rig.out("building", Seen::nothing("a"))?];
+    let mut outs = [rig.out("building", Seen::default())?];
     assert!(rig.walk(&mut outs).await?.is_empty());
-    let object = &rig.ledger.one_landing()?["object"];
+    let mut came = lines_of(&rig.storage, "jusogokr__building").await?;
+    came.retain(|line| !line["object"].is_null());
+    let [line] = came.as_slice() else {
+        anyhow::bail!("{} files", came.len());
+    };
     let id = "alterd-jusurb-20990122-daily-20990122";
     let key = format!("bronze/source=jusogokr__building/operation=juso_building/{id}.zip");
-    assert_eq!(object["object_key"], key);
-    assert_eq!(object["provider_file_id"], id);
-    assert_eq!(object["provider_file_name"], "AlterD.JUSURB.20990122.ZIP");
-    assert_eq!(object["snapshot_date"], "2099-01-22");
-    assert_eq!(object["request_params"]["operation"], "juso_building");
+    assert_eq!(line["object"]["key"], key);
     assert_eq!(
-        object["request_params"]["juso_header"]["base_date"],
-        "20990122"
+        (&line["item"], &line["day"]),
+        (&json!(id), &json!("2099-01-22"))
     );
+    let said = &line["said"];
+    assert_eq!(said["provider_file_id"], id);
+    assert_eq!(said["provider_file_name"], "AlterD.JUSURB.20990122.ZIP");
+    assert_eq!(said["operation"], "juso_building");
+    assert_eq!(said["juso_header"]["base_date"], "20990122");
     Ok(())
 }

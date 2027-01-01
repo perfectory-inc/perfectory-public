@@ -1,4 +1,5 @@
 use foundation_outbox::FileObjectStorage;
+use serde_json::json;
 use wiremock::{
     matchers::{body_string_contains, method, path},
     Mock, MockServer, ResponseTemplate,
@@ -9,11 +10,12 @@ use crate::{
     bronze::Bronze,
     content_spool::SpoolDir,
     mode::releases::{listed, receive, Spool},
-    recording_ledger::RecordingLedger,
+    received::lines_of,
     seen::Seen,
     sources,
 };
 
+const TITLES: &str = "hubgokr__building_register_main";
 const LIST: &str = "/portal/opn/lps/idx-lgcpt-pvsn-srvc-list.do";
 const DOWNLOAD: &str = "/cmm/fms/fileOpnDown.do";
 
@@ -68,21 +70,13 @@ async fn a_file_lands_under_its_number_and_is_known_by_it() -> anyhow::Result<()
     let titles = &spec.datasets["building_register_main"];
     let root = tempfile::tempdir()?;
     let storage = FileObjectStorage::new(root.path().join("store"))?;
-    let ledger = RecordingLedger::default();
     let spool = Spool {
         // The file never waits on the disk, which has no room.
         dir: SpoolDir::with_free_bytes(&root.path().join("spool"), |_| Ok(0))?,
         storage: &storage,
     };
     let at = chrono::DateTime::parse_from_rfc3339("2099-02-02T03:04:05Z")?.to_utc();
-    let mut out = Bronze::new(
-        &spec,
-        titles,
-        Seen::nothing("hubgokr__building_register_main"),
-        &ledger,
-        &storage,
-        at,
-    );
+    let mut out = Bronze::new(&spec, titles, Seen::default(), &storage, at)?;
     let from = Site::of(&spec)?;
     let files = listed(&from, titles).await?;
     assert_eq!(
@@ -98,25 +92,25 @@ async fn a_file_lands_under_its_number_and_is_known_by_it() -> anyhow::Result<()
     assert!(receive(&files, &from, &spool, &mut out).await?.is_empty());
     assert!(files.iter().all(|file| file.held(&out.seen).is_some()));
 
-    let mut objects = ledger.objects()?;
-    objects.sort_by(|a, b| a.object_key.as_str().cmp(b.object_key.as_str()));
+    let mut came = lines_of(&storage, TITLES).await?;
+    came.sort_by_key(|line| line["item"].to_string());
     let landed = |index: usize| -> anyhow::Result<_> {
-        let object = &objects[index];
-        let key = object.object_key.as_str();
+        let line = &came[index];
+        let key = line["object"]["key"].as_str().context("a file")?;
         Ok((
             key.to_owned(),
-            object.provider_file_id.clone(),
-            object.snapshot_period.clone(),
+            line["item"].clone(),
+            line["day"].clone(),
             std::fs::read(root.path().join("store").join(key))?,
         ))
     };
-    assert_eq!(objects.len(), 2);
+    assert_eq!(came.len(), 2);
     assert_eq!(
         landed(0)?,
         (
             "bronze/source=hubgokr__building_register_main/OPN9001.zip".to_owned(),
-            Some("OPN9001".to_owned()),
-            Some("2099-01".to_owned()),
+            json!("OPN9001"),
+            json!("2099-01-01"),
             b"PK\x03\x04first".to_vec()
         )
     );
@@ -155,20 +149,12 @@ async fn a_file_bronze_already_holds_is_recorded_from_there() -> anyhow::Result<
     std::fs::write(held.join("OPN9001.zip"), "PK\x03\x04there")?;
     std::fs::write(held.join("OPN9002.zip"), "PK\x03\x04cut")?;
     let storage = FileObjectStorage::new(root.path().join("store"))?;
-    let ledger = RecordingLedger::default();
     let spool = Spool {
         dir: SpoolDir::with_free_bytes(&root.path().join("spool"), |_| Ok(0))?,
         storage: &storage,
     };
     let at = chrono::DateTime::parse_from_rfc3339("2099-02-02T03:04:05Z")?.to_utc();
-    let mut out = Bronze::new(
-        &spec,
-        titles,
-        Seen::nothing("hubgokr__building_register_main"),
-        &ledger,
-        &storage,
-        at,
-    );
+    let mut out = Bronze::new(&spec, titles, Seen::default(), &storage, at)?;
     let from = Site::of(&spec)?;
     let files = listed(&from, titles).await?;
     let failed = receive(&files, &from, &spool, &mut out).await?;
@@ -178,16 +164,16 @@ async fn a_file_bronze_already_holds_is_recorded_from_there() -> anyhow::Result<
     };
     assert_eq!(release, "OPN9002");
     assert!(
-        format!("{why:#}").contains("holds 7 bytes, the provider announces 9"),
+        format!("{why:#}").contains("/OPN9002.zip, the provider announces 9"),
         "{why:#}"
     );
-    let objects = ledger.objects()?;
-    assert_eq!(objects.len(), 1);
-    assert_eq!(objects[0].provider_file_id.as_deref(), Some("OPN9001"));
+    let came = lines_of(&storage, TITLES).await?;
+    assert_eq!(came.len(), 1);
+    assert_eq!(came[0]["item"], "OPN9001");
     assert_eq!(std::fs::read(held.join("OPN9001.zip"))?, b"PK\x03\x04there");
     assert_eq!(
         files[0].held(&out.seen),
-        Some(objects[0].checksum_sha256.as_str())
+        came[0]["object"]["sha256"].as_str()
     );
     Ok(())
 }
