@@ -193,10 +193,10 @@ function withoutSession(req: NextRequest, reqHeaders: Headers, cspHeader: string
     : redirectToLogin(req);
 }
 
-function redirectWithSecurityHeaders(url: URL, cspHeader: string): NextResponse {
-  const res = NextResponse.redirect(url);
-  res.headers.set("Content-Security-Policy", cspHeader);
-  return res;
+/** The site's own address opens the map. The browser keeps the way there for a day: who comes again makes one trip less. */
+function toMap(req: NextRequest): NextResponse {
+  const map = new URL(`${ROUTES.listings.index}${req.nextUrl.search}`, req.url);
+  return NextResponse.redirect(map, { headers: { "Cache-Control": "public, max-age=86400" } });
 }
 
 const hereOf = ({ nextUrl }: NextRequest): string => `${nextUrl.pathname}${nextUrl.search}`;
@@ -234,6 +234,8 @@ export async function proxy(req: NextRequest) {
   const rate = rateOf(req);
   if (rate && !checkRate(rate.key, rate.limit, req.headers)) return rateLimited(req, rate.type);
 
+  if (url.pathname === ROUTES.home) return toMap(req);
+
   // 3. CSP nonce 주입
   const nonce = randomBytes(16).toString("base64");
   const cspHeader = buildCspHeader(nonce);
@@ -244,10 +246,6 @@ export async function proxy(req: NextRequest) {
   reqHeaders.set(HERE_HEADER, hereOf(req));
 
   // 4. Auth gate
-  if (url.pathname === ROUTES.home) {
-    return redirectWithSecurityHeaders(new URL(ROUTES.listings.index, req.url), cspHeader);
-  }
-
   if (isPublic(url.pathname) && !asksToSignIn(url.pathname)) {
     return nextWithSecurityHeaders(reqHeaders, cspHeader);
   }
