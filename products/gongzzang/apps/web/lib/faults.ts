@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { type Fault, type FaultLine, SHAPE, screenOf } from "@/lib/fault-line";
 import { API } from "@/lib/routes";
 
@@ -54,12 +53,6 @@ export function reportUncaught(error: unknown): void {
   if (OURS.test(stack) && !stack.includes("-extension://")) reportFault("uncaught", error);
 }
 
-/** For the screen that stands in for a broken one: reports `error` and gives the number to show. */
-export function useFault(error: unknown): string | undefined {
-  const [number, setNumber] = useState<string>();
-  useEffect(() => {
-    console.error(error);
-    setNumber(reportFault("page_broken", error));
-  }, [error]);
-  return number;
-}
+/** For the screen that stands in for a broken one. */
+export const reportBroken = (error: unknown): string | undefined =>
+  reportFault("page_broken", error);

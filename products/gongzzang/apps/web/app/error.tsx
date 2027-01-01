@@ -1,14 +1,15 @@
 "use client";
 
-import { useFault } from "@/lib/faults";
+import { useBroken } from "@perfectory/ui/broken";
+import { reportBroken } from "@/lib/faults";
 import { GateFrame } from "@/screens/gate/gate-frame";
 import { Broken } from "@/screens/gate/stopped";
 
 export default function ErrorPage({ error }: { error: Error & { digest?: string } }) {
-  const number = useFault(error);
+  const broken = useBroken(error, reportBroken);
   return (
     <GateFrame>
-      <Broken number={number} />
+      <Broken {...broken} />
     </GateFrame>
   );
 }
