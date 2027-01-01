@@ -5,7 +5,7 @@ each "job `__ASSET_JOB`", named nothing). An incident is a lane that nothing wil
 that is not fresh:
 
 - a failed run that nothing starts again: no retry of Dagster's follows it (`dagster/will_retry`), and, for a load,
-  its condition asks for none of its tables again (definitions.failed_again: a table the run planned, did not
+  its condition asks for none of its tables again (starts.load: a table the run planned, did not
   materialize and no rule stopped, `not_stopped`; a failure past the lanes' one retry budget with its code and inputs
   unchanged stops as a rule's, definitions.FAILED_RUNS). A collector waits for its beat and a run of no lane for a
   person, so their failure is one. A load whose runs keep failing though asked again is one once its streak has used
@@ -268,7 +268,7 @@ def retry_budget():
 
 
 def asked_again(instance, run):
-    """Whether the failed load's condition asks for one of its tables again (definitions.failed_again): one the run
+    """Whether the failed load's condition asks for one of its tables again (starts.load): one the run
     planned, did not materialize and no rule (nor a spent retry budget, definitions.FAILED_RUNS) stopped."""
     done = set()
     for record in instance.all_logs(run.run_id, of_type={DagsterEventType.ASSET_MATERIALIZATION,
@@ -676,7 +676,7 @@ class TickReads(LoadingContext):
 def behind_loads(instance, asset_graph):
     """{asset: (lane, when it last settled, why where it is known: a rollback holds it, or what it left out)} of each load's table behind
     now: Dagster's stale status (the UI's "Unsynced") by a cause of its own, an input's data version or its own code version past what its latest
-    materialization read; both start a load (definitions.start_condition). A table stale only because an input is
+    materialization read; both start a load (starts.load). A table stale only because an input is
     behind itself (DEPENDENCIES) is that input's lane's. A load whose latest materialization is of a run that waited
     or was held (waited) is behind too: that materialization records the inputs' current versions, so the resolver
     reads it fresh (W129). The lane and the time are of what it last settled (settled), so a run that waits does not

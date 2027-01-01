@@ -134,17 +134,16 @@ class DefinedWithTheMemberService(unittest.TestCase):
         platform["member_api"]["service"]["scaling"]["min_tasks"] = 0
         self.assertEqual(len(list(member_standing.definitions(platform).assets or [])), 0)
 
-    def test_the_asset_and_its_sensor_once_it_runs(self):
+    def test_the_asset_and_its_jobs_once_it_runs(self):
         platform = member_standing.collect_lane.contract()  # its schedules placed, as the location reads it
         platform["member_api"]["service"]["scaling"]["min_tasks"] = 1
         defs = member_standing.definitions(platform)
         self.assertEqual([asset.key.path for asset in defs.assets], [["members", "standing"]])
-        [sensor] = defs.sensors
-        self.assertIn("member-standing", json.loads(sensor.run_tags["ecs/task_overrides"])["taskRoleArn"])
-        by_hand, rehearsal = defs.jobs
-        self.assertEqual((by_hand.name, by_hand.run_tags), ("member_standing_job", sensor.run_tags))
-        self.assertEqual((rehearsal.name, rehearsal.run_tags), ("member_standing_rehearsal", sensor.run_tags))
-        # It materializes nothing, or the sensor would take the roster's change as handled.
+        standing, rehearsal = defs.jobs
+        self.assertIn("member-standing", json.loads(standing.run_tags["ecs/task_overrides"])["taskRoleArn"])
+        self.assertEqual(standing.name, "member_standing_job")
+        self.assertEqual((rehearsal.name, rehearsal.run_tags), ("member_standing_rehearsal", standing.run_tags))
+        # It materializes nothing, or the standing's condition would take the roster's change as handled.
         with mock.patch.object(member_standing, "stand") as stand:
             ran = rehearsal.execute_in_process()
         self.assertTrue(ran.success)
@@ -176,10 +175,10 @@ class DefinedWithTheMemberService(unittest.TestCase):
 
         platform = member_standing.collect_lane.contract()
         platform["member_api"]["service"]["scaling"]["min_tasks"] = 1
-        [standing] = member_standing.definitions(platform).assets
+        standing = member_standing.definitions(platform)
         roster = dagster.AssetKey(["collect", platform["member_api"]["standing"]["after"]])
         # The roster's load is an asset of the same location (an external spec's data version is not read the same).
-        defs = dagster.Definitions(assets=[dagster.asset(key=roster)(lambda: None), standing])
+        defs = dagster.Definitions(assets=[dagster.asset(key=roster)(lambda: None), *standing.assets], jobs=standing.jobs)
         minute, hour = (int(each) for each in platform["member_api"]["standing"]["beat"]["cron"].split()[:2])
         start = datetime.datetime(2026, 12, 1, tzinfo=datetime.timezone.utc) + datetime.timedelta(hours=hour, minutes=minute + 5)
         instance, cursor, asked = dagster.DagsterInstance.ephemeral(), None, []
@@ -189,11 +188,9 @@ class DefinedWithTheMemberService(unittest.TestCase):
                     "dagster/data_version": version}))
             # The next day's beat is 24 hours on; every other step is a minute apart.
             at = start + (datetime.timedelta(days=1) if version == "beat" else datetime.timedelta(minutes=step))
-            result = dagster.evaluate_automation_conditions(defs=defs, instance=instance, cursor=cursor,
-                                                            asset_selection=dagster.AssetSelection.assets(standing.key),
-                                                            evaluation_time=at)
+            result = dagster.evaluate_automation_conditions(defs=defs, instance=instance, cursor=cursor, evaluation_time=at)
             cursor = result.cursor
-            asked.append(result.get_num_requested(standing.key))
+            asked.append(result.total_requested)
         # New: starts; nothing; the roster's new version: starts; the same version again: nothing; nothing; the beat: starts.
         self.assertEqual(asked, [1, 0, 1, 0, 0, 1])
 

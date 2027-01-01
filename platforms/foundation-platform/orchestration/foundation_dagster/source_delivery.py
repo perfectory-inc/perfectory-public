@@ -1,7 +1,7 @@
 """Whether every source still delivers, and whether the ledger names what Bronze holds, in this code location.
 
 - one asset, `sources/delivery`, downstream of every collector here: it starts when a collector's data version changes
-  (definitions.inputs_changed()), never by a schedule, and the code server, whose role reads no job's secret (infra/aws
+  (starts.INPUTS_CHANGED), never by a schedule, and the code server, whose role reads no job's secret (infra/aws
   dagster.tf), never polls the database;
 - its run, under the contract's source_delivery role, runs the publisher's read-source-delivery
   through Dagster Pipes (PipesSubprocessClient, as a lane's command) with the database role and a read pair on Bronze,
@@ -73,18 +73,17 @@ def environment(url, credentials, refresh):
     }
 
 
-def definitions(collectors, condition, platform=None):
-    """The asset downstream of `collectors` (asset keys), started by `condition`, and its automation sensor."""
-    from dagster import (AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, AssetKey,
-                         AutomationConditionSensorDefinition, Definitions, MaterializeResult,
-                         PipesSubprocessClient, asset, define_asset_job)
+def definitions(collectors, platform=None):
+    """The asset downstream of `collectors` (asset keys) and its job, started when one of them changed."""
+    from dagster import (AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, AssetKey, Definitions,
+                         MaterializeResult, PipesSubprocessClient, asset)
 
-    from foundation_dagster import alerts, instigators
+    from foundation_dagster import alerts, starts
 
     platform = platform or collect_lane.contract()
     key = AssetKey(ASSET)
 
-    @asset(key=key, deps=collectors, group_name=KIND, kinds={"postgres"}, automation_condition=condition,
+    @asset(key=key, deps=collectors, group_name=KIND, kinds={"postgres"},
            check_specs=[AssetCheckSpec(CHECK, asset=key, description="Every collected source has delivered, and "
                                        "within its published release; a warning."),
                         AssetCheckSpec(LEDGER_CHECK, asset=key, description="The ledger names every file Bronze has held "
@@ -112,11 +111,6 @@ def definitions(collectors, condition, platform=None):
             AssetCheckResult(check_name=LEDGER_CHECK, passed=not unledgered, severity=AssetCheckSeverity.WARN,
                              metadata={alerts.NAMES: ", ".join(sorted(unledgered)) or "none"})])
 
-    tags = run_tags(platform)
-    sensor = AutomationConditionSensorDefinition(
-        f"{KIND}_automation", target=[key], run_tags=tags,
-        default_status=instigators.default_status(platform),
-        minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
-        description="Starts the read when a collector's data version changes, with its run's tags.")
-    job = define_asset_job(JOB, selection=[key], run_tags=tags, description="The sources' delivery read, by hand.")
-    return Definitions(assets=[source_delivery], sensors=[sensor], jobs=[job])
+    job = starts.job(JOB, condition=starts.once(starts.JOB(starts.INPUTS_CHANGED)), selection=[key], run_tags=run_tags(platform),
+                     description="The sources' delivery read, when a collector's data version changed or by hand.")
+    return Definitions(assets=[source_delivery], jobs=[job])

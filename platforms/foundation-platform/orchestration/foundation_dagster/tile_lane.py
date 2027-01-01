@@ -175,7 +175,7 @@ PARTITION_SHAPE = ("config/tile-bake-containers.contract.json",
 def partition_condition(lane, code_changed):
     """A prefix bakes when its input version moves (eager), again at the lane's retry tick after a run of it failed (§4:
     else a prefix out of retries stays failed until its input moves, and every merge refuses), and when its code version
-    (PARTITION_SHAPE) changes (`code_changed`, definitions.CODE_CHANGED)."""
+    (PARTITION_SHAPE) changes (`code_changed`, starts.code_changed)."""
     retry = (AutomationCondition.execution_failed()
              & AutomationCondition.cron_tick_passed(*collect_lane.cron_of(lane["tiles"]["retry"]))
              & ~AutomationCondition.in_progress()).with_label("failed_and_cron_ticked")

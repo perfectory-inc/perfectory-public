@@ -1391,6 +1391,8 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                     self.assertLessEqual(set(entry["tables"]), set(prod_check.collect_lane.judged_tables(
                         lane, prod_check.collect_lane.contract()["collect"]["lanes"][lane])), lane)
                     self.assertTrue(entry["tables"], lane)
+                    # Dagster makes no part of a partitioned job that carries what starts it.
+                    self.assertEqual(entry["scope"], "whole", lane)
                 # Other jobs of the lane: a tile lane's address and the one manifest (tile_lane.py, tile_manifest.py), a
                 # versions build's rehearsal (rehearsal_lane.py), alone or beside its own job.
                 if "jobs" in entry:

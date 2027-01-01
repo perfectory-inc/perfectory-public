@@ -1,7 +1,6 @@
-"""prod-check lanes-unproven (coordinator 2026-12-21: silver_refresh_juso_road_address never ran, its sensor stopped
-by default, and nobody saw it until the data API that reads it was raised): each lane of the contract that has never
-succeeded (no asset of its job was built, or Dagster holds no asset of it) or whose sensors that start it
-(LANE_SENSORS) are not all running, with their states and code defaults (dagster.automation.paused sets every default
+"""prod-check lanes-unproven (a lane never ran, its sensor stopped by default, and nobody saw it until the data API that
+reads it was raised): each lane of the contract that has never succeeded (no asset of its job was built, or Dagster holds
+no asset of it) or whose sensors that start it (starting) are not all running, with their states and code defaults (dagster.automation.paused sets every default
 of a lane while it holds), then the lists of both. It reads; no arguments. Its own module because prod_check.py
 is at the file line limit; prod_check hands it its asset and instigator readers."""
 
@@ -10,8 +9,17 @@ QUERY = """query Lanes {
   assetNodes { assetKey { path } jobNames
     assetMaterializations(limit: 10) { metadataEntries { label ... on TextMetadataEntry { text } } } }
 }"""
-# The sensors that start a lane, by the names lanes.py and tile_lane.py give them.
+# The sensors of its own a lane may have, by the names lanes.py and tile_lane.py give them.
 LANE_SENSORS = ("_automation", "_files_automation", "_inputs")
+
+
+def starting(lane, entry, sensors):
+    """The sensors that start `lane`: its own, and the one every lane without its own `_automation` shares (starts.py); a lane
+    a person alone starts has none."""
+    own = [lane + suffix for suffix in LANE_SENSORS if lane + suffix in sensors]
+    if lane + LANE_SENSORS[0] in own or entry.get("started_by") == "hand":
+        return own
+    return [*own, "platform_automation" if entry.get("management") else "data_automation"]
 
 
 def rows(context, asset_nodes, webserver, runnable_instigators, has_built):
@@ -29,7 +37,7 @@ def rows(context, asset_nodes, webserver, runnable_instigators, has_built):
                if kind == "sensor"}
     unproven, stopped = [], []
     for lane in sorted(lanes):
-        its = {lane + suffix: sensors[lane + suffix] for suffix in LANE_SENSORS if lane + suffix in sensors}
+        its = {name: sensors[name] for name in starting(lane, lanes[lane], sensors) if name in sensors}
         idle = sorted(name for name, (status, _) in its.items() if status != "RUNNING")
         if lane in done and not idle:
             continue

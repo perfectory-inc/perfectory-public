@@ -324,14 +324,17 @@ class DefinedWithTheMemberService(unittest.TestCase):
         platform["member_api"]["service"]["scaling"]["min_tasks"] = 0
         self.assertEqual(len(list(privacy.definitions(platform).assets or [])), 0)
 
-    def test_the_asset_and_its_sensor_once_it_runs(self):
+    def test_the_asset_and_what_starts_it_once_it_runs(self):
+        from foundation_dagster import starts
+
         platform = privacy.collect_lane.contract()  # its schedules placed, as the location reads it
         platform["member_api"]["service"]["scaling"]["min_tasks"] = 1
         defs = privacy.definitions(platform)
         self.assertEqual([asset.key.path for asset in defs.assets], [["privacy", "erasure"]])
-        [sensor], [job] = defs.sensors, defs.jobs
-        self.assertEqual((job.name, job.run_tags), ("privacy_erasure_job", sensor.run_tags))
-        self.assertIn("privacy-erase", json.loads(sensor.run_tags["ecs/task_overrides"])["taskRoleArn"])
+        [job] = defs.jobs
+        self.assertEqual((job.name, job.automation_condition),
+                         ("privacy_erasure_job", starts.once(starts.tick(platform["privacy"]["erase"]["beat"]))))
+        self.assertIn("privacy-erase", json.loads(job.run_tags["ecs/task_overrides"])["taskRoleArn"])
 
     def test_a_run_erases_holds_and_leaves_alone_as_the_ledger_says(self):
         platform = privacy.collect_lane.contract()

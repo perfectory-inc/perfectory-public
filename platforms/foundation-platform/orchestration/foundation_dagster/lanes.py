@@ -3,21 +3,16 @@
 Every collector here is made by one factory from its lane in the contract (collect.lanes), which the location's one
 Component (components.ContractLanes, definitions.py its entry) calls; collect_lane.py runs it:
 
-- it starts by its condition, never by a plain schedule: the tick of its beat (schedule.py), kept
-  until it is handled, and only when no run of it is in progress; a load (`started_by: inputs`, a
-  Silver or Gold lane) starts when a lane here that produces its inputs changes its data version (eager() with
-  data_version_changed() for its inputs' update, §1-2 and its 2026-12-02 addendum), its assets are the tables it
-  writes (`iceberg/<namespace>/<table>`), and a collector that has not run yet does not hold it
-  back; a new or missing lane starts on its first evaluation, with no hand start (W109f);
-- its own automation sensor carries its run's tags: the lane's role, and the kind and lane tags
-  (labels, the run queue limits by neither); it is evaluated every
-  `dagster.automation.minimum_interval_seconds` of the contract, not Dagster's 30 s: a tick costs the same for every
-  lane, so its count is what grows with lanes;
+- it starts by the condition of its job, never by a plain schedule (starts.py, which every lane's one sensor asks): the tick
+  of its beat (schedule.py), kept until it is handled, and only when no run of it is in progress; a load
+  (`started_by: inputs`, a Silver or Gold lane) starts when a lane here that produces its inputs changes its data version,
+  its assets are the tables it writes (`iceberg/<namespace>/<table>`), and a collector that has not run yet does not hold
+  it back; a new or missing lane starts on its first evaluation, with no hand start;
 - one run of a lane at a time, whatever starts it: the lane's asset op is in the Dagster pool
   named for the lane, or for the login it signs in with (one run of the login's lanes at a time), and the instance gives every pool one slot (dagster.yaml `concurrency.pools`), so a second
-  run of a lane waits in the queue, be it the sensor's, a backfill's or one started in the UI;
-- a person starts a lane by its job, `<lane>_job`, which carries the same run tags; a run
-  started from the asset graph has none, so it has no lane role and fails at its first read (the pool still holds
+  run of a lane waits in the queue, be it its condition's, a backfill's or one started in the UI;
+- a person starts a lane by the same job, `<lane>_job`, which carries its run's tags: the lane's role, and the kind and
+  lane tags (labels, the run queue limits by neither); a run started from the asset graph has none, so it has no lane role and fails at its first read (the pool still holds
   it);
 - a run whose command ran materializes the lane's assets, at a data version that changes only when it wrote
   something new: the run's id then, else the asset's previous version (under Dagster Pipes
@@ -45,7 +40,7 @@ Component (components.ContractLanes, definitions.py its entry) calls; collect_la
 - each table of the Lakekeeper catalog is maintained by Iceberg's own procedures the day it changed (maintenance.py);
 - the masked-lot models are trained only when prod-check launch-training backfills them, a 시도 at a time (matching.py);
 - a lane whose contract has `files` (the HUB titles collector) runs its plan at its beat and adds the plan's provider
-  files as the dynamic partitions of `collect/<job>/files`; on_missing() starts a run of each new one, which records
+  files as the dynamic partitions of `collect/<job>/files`; their own job starts a run of each new one, which records
   each file as its partition with its Bronze object, and Dagster's run retries run a failed one again
   (2026-12-03 W101e note: the JobBus's lease and attempts are Dagster's partitions and retries);
 - a lane whose files have a `task` (the V-World sweep's RAON archives) has its
@@ -69,15 +64,15 @@ import pathlib
 import signal
 import subprocess
 
-from dagster import (AssetCheckEvaluation, AssetCheckKey, AssetCheckResult, AssetSelection, AssetCheckSeverity, AssetCheckSpec,
+from dagster import (AssetCheckEvaluation, AssetCheckKey, AssetCheckResult, AssetCheckSeverity, AssetCheckSpec,
                      AssetKey, MetadataValue, Output,
-                     AssetMaterialization, AssetPartitionStatus, AssetSpec, AutomationCondition,
-                     AutomationConditionSensorDefinition,
+                     AssetMaterialization, AssetPartitionStatus, AssetSpec,
                      Backoff, BackfillPolicy, DagsterExecutionInterruptedError, DagsterRunStatus, DataVersion,
+                     DefaultSensorStatus,
                      Definitions, DynamicPartitionsDefinition, Failure, FreshnessPolicy, Jitter,
                      MaterializeResult, PipesTempFileContextInjector, PipesTempFileMessageReader, RetryPolicy,
                      RunsFilter, TableColumn, TableColumnConstraints, TableSchema,
-                     define_asset_job, multi_asset, multi_asset_check, open_pipes_session)
+                     multi_asset, multi_asset_check, open_pipes_session)
 
 HERE = pathlib.Path(__file__).resolve().parent
 from foundation_dagster import alerts  # noqa: E402
@@ -105,90 +100,27 @@ from foundation_dagster import restored_database  # noqa: E402
 from foundation_dagster import sido_partitions  # noqa: E402
 from foundation_dagster import source_delivery  # noqa: E402
 from foundation_dagster import source_read_checks  # noqa: E402
+from foundation_dagster import starts  # noqa: E402
 from foundation_dagster import task_lane  # noqa: E402
 from foundation_dagster import tile_lane, tile_manifest  # noqa: E402
 from foundation_dagster import acceptance_gates  # noqa: E402
+from foundation_dagster.starts import (  # noqa: E402
+    BRONZE, CURRENT_IMAGE_ENV, NOT_STOPPED, READY, RELEASE, WITHIN_BUDGET, WITHIN_TIME_LIMIT)
 from foundation_dagster.dagster_internals import (  # noqa: E402
     COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES, DATA_VERSION_TAG, SYSTEM_METADATA_KEY_SOURCE_ASSET_OBSERVATION,
     AssetCheckEvaluationTargetMaterializationData, PartitionKeyFilter, _get_output_asset_events,
     extract_data_provenance_from_entry, extract_data_version_from_entry)
 
 GROUP = "collect"
-READY = "ready"
 COLLECTED = "collected"
 LOADED = "loaded"
-# The assets of the Bronze sources the files' lanes land (bronze_key).
-BRONZE = "bronze"
 UNFETCHED = "unfetched"
-# A load's table whose run did not end on a rule (a deterministic stop, contract collect.step_retry_reason): failed only
-# when one did, so failed_again() never asks again for what a retry would only meet again.
-NOT_STOPPED = "not_stopped"
-# A failure that comes back with nothing changed is treated as a rule's stop (coordinator 2026-12-10, W134): once a
-# table's runs failed past the lanes' one retry budget (contract collect.step_retry max_retries, the runs after the
-# first, as alerts.py counts them) while its code version and its inputs' data versions stayed (versions_seen), its
-# NOT_STOPPED fails and failed_again() asks no more until one of them moves, which starts it anyway (CODE_CHANGED)
-# with a new count. The count and the versions ride on the failed run's NOT_STOPPED metadata: Dagster's check history
-# holds the streak, no ledger of ours.
+# A failure that comes back with nothing changed is a rule's stop: once a table's runs failed past the lanes' one retry
+# budget (contract collect.step_retry max_retries, as alerts.py counts them) while its code version and its inputs' data
+# versions stayed (versions_seen), NOT_STOPPED fails and nothing asks for it again until one of them moves, which starts it
+# with a new count. The count and the versions ride on the failed run's NOT_STOPPED: Dagster's check history holds the streak.
 FAILED_RUNS = "failed runs"
 SEEN = "versions seen"
-# Failed beside NOT_STOPPED when the budget, not a rule, stopped the table: released() asks for it once more when the
-# release changes. 78 of the 103 lanes run only the publisher's Rust and have no code version of their own
-# (collect_lane.code_version digests platform_files), so a fix of the Rust alone left a stopped lane stopped until an
-# input moved.
-WITHIN_BUDGET = "within_retry_budget"
-# The release as an asset nothing runs: its code version is the image the code server runs (DAGSTER_CURRENT_IMAGE,
-# infra/aws/code-servers.tf), so a new release is a code version change that any condition can read.
-RELEASE = AssetKey(["release"])
-CURRENT_IMAGE_ENV = "DAGSTER_CURRENT_IMAGE"
-
-
-# What handles a start: a request or a materialization. Dagster 1.13.27's since_last_handled() also counts the asset's
-# first evaluation, so eager() never starts a new asset (W109e: the first load and collectors waited for a hand start);
-# Dagster's documented way to start what was missing before the condition saw it (docs: customizing on_missing).
-HANDLED = (AutomationCondition.newly_requested() | AutomationCondition.newly_updated()).with_label("handled")
-
-# A load's table that a run did not reach before its time limit (coordinator 2026-12-08, W121g). Each table is its own
-# asset; a run that stops at its time limit (the HUB family: "the next run starts there") names the tables it finished,
-# and every other selected table records this check failed and nothing built (WAITING). The next tick asks for exactly the
-# tables whose check newly failed, so the rest of the work is Dagster state, not a resume rule of ours; a waiting load
-# and a failed run record it passed (they were not cut off: the waiting cron and the run's retries are theirs). One part
-# for every load lane.
-WITHIN_TIME_LIMIT = "within_time_limit"
-
-
-def failed_again(key):
-    """A load's table whose latest run failed with no rule ending it (its NOT_STOPPED check did not fail): asked for
-    again at each tick of the waiting cron, until a run of it succeeds or its failures spend the retry budget with its
-    code and inputs unchanged (FAILED_RUNS) (coordinator 2026-12-10, W134). The step's own
-    retry (collect.step_retry, about 26 minutes) covers a short cut; an outage longer than that (the catalog's 503s,
-    2026-12-09 15Z to 21Z, and the 20 HUB lanes on 12-04) left the load stale until its inputs changed. Dagster's own
-    pieces: execution_failed() is true while the latest run that planned the table failed without materializing it
-    (dagster 1.13.27 asset_graph_view._compute_execution_failed_unpartitioned) and false once a run of it is asked for,
-    so each tick asks once and a run in progress asks nothing."""
-    platform = collect_lane.contract()
-    return (AutomationCondition.execution_failed()
-            & ~AutomationCondition.any_checks_match(AutomationCondition.check_failed())
-            .allow(AssetSelection.checks(AssetCheckKey(key, NOT_STOPPED)))
-            & AutomationCondition.cron_tick_passed(*collect_lane.cron_of(platform["collect"]["waiting_load"]))
-            ).with_label("failed_again")
-
-
-def until_asked(event):
-    """`event` (true on one tick) as a status that holds until the lane's sensor next asks (two events made a status
-    with since(), docs: declarative automation, status vs events). A request on the tick that sees the event does not
-    end it, as that run may have run the old code: the event asks once more."""
-    return event.since(AutomationCondition.newly_requested() & ~event)
-
-
-def released(key):
-    """A load's table whose latest run failed on a spent retry budget (WITHIN_BUDGET), not on a rule, and a release has
-    changed since the lane's sensor last asked: asked for once a release. The first evaluation sees no change
-    (code_version_changed() has nothing to compare), so sensors switched on ask nothing by it."""
-    return (AutomationCondition.any_checks_match(AutomationCondition.check_failed())
-            .allow(AssetSelection.checks(AssetCheckKey(key, WITHIN_BUDGET)))
-            & AutomationCondition.execution_failed()
-            & until_asked(AutomationCondition.asset_matches(RELEASE, AutomationCondition.code_version_changed()))
-            ).with_label("released")
 
 
 def versions_seen(instance, assets_def, tables):
@@ -222,101 +154,6 @@ def failed_runs(instance, run_id, seen, partition=None):
             if FAILED_RUNS in metadata and metadata.get(SEEN) == versions:
                 count = max(count, int(metadata[FAILED_RUNS]) + (record.run_id != run_id))
     return count
-
-
-def cut_off(key):
-    """The table's within-time-limit check newly failed, and no run of it is in progress. Not on a lane's first table,
-    which a family run reaches first (its members run in name order). (A check operand beside waiting() kept the
-    waiting cron's tick from asking only in process: Dagster narrows the in-process graph's check set in place, the
-    daemon's graph builds a new one; test_dagster_aws_collectors TheConditionStartsIt.setUp.)"""
-    return (AutomationCondition.any_checks_match(
-        AutomationCondition.check_failed() & AutomationCondition.newly_updated())
-            .allow(AssetSelection.checks(AssetCheckKey(key, WITHIN_TIME_LIMIT)))
-            & ~AutomationCondition.in_progress()).with_label("cut_off")
-
-
-# What starts a load: an input whose data version changed, not any materialization of it (2026-12-02
-# addendum). Every lane run materializes, and eager()'s newly_updated() counts a materialization
-# at the same data version as an update; data_version_changed() does not (dagster 1.13.27,
-# probed: the same version twice starts nothing, a new one starts the load once).
-INPUTS_CHANGED = AutomationCondition.any_deps_match(AutomationCondition.data_version_changed()).with_label(
-    "any_deps_changed")
-
-
-# What else starts a load: its own logic changed. A lane's code version is the
-# digest of the release files it runs (collect_lane.code_version: platform_files and their imports), so a release that
-# changes only the pairing rules re-pairs, as the host did when the rules' digest changed, and no other release does.
-# A table the reconciler made again, empty, by a declared rebuild is such a change of its asset
-# (collect_lane.code_version). Dagster's code_version_changed() is an event, true on one tick: inside eager() a run of
-# the old code in progress then kept it from asking, and that run's materialization handled it, so the new code never
-# ran (W129, 2026-12-10: the ownership load's run of 15:35-15:56Z materialized and code 53903972 never did; coordinator
-# W134). So the change is a status until this lane's sensor next asks (until_asked); Dagster 1.13.27 has no state
-# operand of a code version not yet materialized. It asks once no run of the table or of its inputs is in progress.
-CODE_CHANGED = (until_asked(AutomationCondition.code_version_changed())
-    & ~AutomationCondition.in_progress() & ~AutomationCondition.any_deps_in_progress()).with_label("code_changed")
-
-
-# A run is landing files of a source the load reads: the load waits for its end, as eager() waits for an input's run.
-# No run makes the source's own asset (bronze_key), so the files' asset above it is asked.
-RECEIVING = (AutomationCondition.any_deps_match(AutomationCondition.any_deps_in_progress())
-             .allow(AssetSelection.key_prefixes(BRONZE, include_sources=True))).with_label("receiving")
-
-
-def once_received(condition, deps):
-    """`condition` of a lane with the inputs `deps`, held while files of a source among them land (RECEIVING)."""
-    return condition & ~RECEIVING if any(isinstance(dep, AssetKey) and dep.path[0] == BRONZE for dep in deps) else condition
-
-
-def waiting(key):
-    """A load that waits: its ready check failed in its last run (not ready, nothing read), and the contract's
-    waiting load cadence ticked since (contract collect.waiting_load_reason, W109g). Dagster 1.13.27's
-    any_checks_match(...).allow() keeps the checks of the selection only (check_operators.py _get_check_keys)."""
-    platform = collect_lane.contract()
-    return (AutomationCondition.any_checks_match(AutomationCondition.check_failed())
-            .allow(AssetSelection.checks(AssetCheckKey(key, READY)))
-            & AutomationCondition.cron_tick_passed(*collect_lane.cron_of(platform["collect"]["waiting_load"]))
-            ).with_label("waiting")
-
-
-def start_condition(lane, key=None, table=None, gathered=None):
-    """Every lane's one condition: eager() without its wait for missing inputs, since a collector that
-    has not run yet must not stop the load of the others' objects; a new or missing asset starts on its own (HANDLED).
-    A load's trigger is its inputs' data version change, or, while it waits for the catalog, the waiting cron's tick
-    (waiting; `key` is the lane's asset that holds its ready check: the lane's assets run together, so starting it
-    starts them all), or, while its latest run failed, the same tick (failed_again, each table, `key` or `table`), or, once
-    its failures spent the retry budget, a new release (released); its
-    own code version change starts it beside that, once no run of it is in progress (CODE_CHANGED). A collector's
-    trigger is its source's beat instead: at the beat, kept until it is handled, only when no run of the lane is in
-    progress; its code version starts nothing, since each source is collected once a day (owner 2026-11-26). A load
-    that also has a beat (a computed current table, whose answer moves with the day) starts at it too. With `gathered`
-    (cron, timezone), its inputs' changes start it once a tick of that together, not each: its run reads the nation
-    whole however little moved (contract collect.sido_partitions.starts)."""
-    if collect_lane.started_by_inputs(lane):
-        trigger = INPUTS_CHANGED
-        if gathered is not None:
-            cron, timezone = gathered
-            trigger = (trigger.since(HANDLED) & AutomationCondition.cron_tick_passed(cron, cron_timezone=timezone).since(HANDLED)
-                       ).with_label("gathered")
-        if key is not None:
-            trigger = trigger | waiting(key)
-        if "beat" in lane:
-            cron, timezone = collect_lane.beat(lane)
-            trigger = trigger | AutomationCondition.cron_tick_passed(cron, cron_timezone=timezone).with_label("beat")
-        if (key or table) is not None:
-            trigger = trigger | failed_again(key or table) | released(key or table)
-        started = (inputs_changed(trigger) | CODE_CHANGED).with_label("inputs_or_code_changed")
-        return started if table is None else (started | cut_off(table)).with_label("inputs_changed_or_cut_off")
-    condition = AutomationCondition.eager().without(~AutomationCondition.any_deps_missing()).replace("handled", HANDLED)
-    cron, timezone = collect_lane.beat(lane)
-    return condition.replace("any_deps_updated", AutomationCondition.cron_tick_passed(cron, cron_timezone=timezone)
-                             ).with_label("beat")
-
-
-def inputs_changed(trigger=INPUTS_CHANGED):
-    """A load's condition on its inputs (start_condition, which adds its own code's change: CODE_CHANGED), and the
-    sources' delivery read's (source_delivery.py: its inputs' change)."""
-    return (AutomationCondition.eager().without(~AutomationCondition.any_deps_missing()).replace("handled", HANDLED)
-            .replace("any_deps_updated", trigger).with_label("inputs_changed"))
 
 
 def selected_tables_environment(lane, keys, selected):
@@ -787,7 +624,7 @@ def unfetched_result(key, summary, hours, fetching=frozenset(), task_prefix="", 
 
 def fetching_files(instance, job_id, added):
     """The partitions of lane `job_id`'s files a run is fetching: the ones its plan `added` (the files' automation
-    starts them, AutomationCondition.on_missing) and those a run not yet finished is materializing, queued ones too
+    starts them, starts.once) and those a run not yet finished is materializing, queued ones too
     (Dagster's IN_PROGRESS: a planned materialization of an unfinished run; dagster 1.13.27
     DagsterInstance.get_status_by_partition, _core/storage/partition_status_cache.py). A failed partition is neither:
     no condition starts it again, so the check counts it (W123m)."""
@@ -813,6 +650,11 @@ def lane_inputs(job_id, lane, platform, job_list, granted):
             if key.path[0] != "iceberg" or key in reads] if collect_lane.started_by_inputs(lane) else []
     deps += [observed.key(name) for name in lane.get("observes", [])]
     return deps, reads
+
+
+def receives(deps):
+    """Whether a source whose files a lane lands is among the inputs `deps` (starts.RECEIVING)."""
+    return any(isinstance(dep, AssetKey) and dep.path[0] == BRONZE for dep in deps)
 
 
 def lane_code_version(job_id, lane, declaration):
@@ -850,9 +692,25 @@ def tile_hold(job_id, lane, platform):
     return held
 
 
-def lane_definitions(job_id, lane, platform, job_list, declaration=None):
-    """The assets, the automation sensor and the job of lane `job_id`. A lane by edition's tables commit its exports
-    (edition_lane.py): they depend on those, and its inputs are its editions'."""
+def above(job_id, platform, job_list, declaration, after):
+    """What lane `job_id` waits for (starts.at_rest): a table of each load it reads, itself or through another (`after`:
+    collect_lane.reading), and the inputs those read. A lane by edition's two steps move as its table does, and its exports
+    are one of its inputs. A map's tiles are no table's input."""
+    lanes, loads, inputs = platform["collect"]["lanes"], set(), set()
+    for each in collect_lane.loads_above(job_id, after) - set(tile_lane.tile_lanes(lanes)):
+        lane = lanes[each]
+        loads.add(lane_keys(each, lane, declaration)[0])
+        inputs.update(key for key in lane_inputs(each, lane, platform, job_list, declaration)[0])
+        if edition_lane.by_edition(lane):
+            loads |= {edition_lane.editions_key(each), edition_lane.exports_key(each)}
+            inputs.add(edition_lane.editions_key(each))
+    return loads, inputs
+
+
+def lane_definitions(job_id, lane, platform, job_list, declaration=None, rest=((), ())):
+    """The assets of lane `job_id`, its own sensor where it has one (one run of every 시도) and its job, which its condition
+    is on otherwise. `rest`: what it waits for above it (above). A lane by edition's tables commit its exports (edition_lane.py):
+    they depend on those, and its inputs are its editions'."""
     load = collect_lane.started_by_inputs(lane)
     hand = lane.get("started_by") == collect_lane.HAND
     job_entry = next((entry for entry in collect_lane.all_jobs(job_list) if entry["id"] == job_id), None)
@@ -870,24 +728,28 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         "a failure fails the run, which the run failure alarm reports."))] if unfetched_hours else []
 
     parts = sido_partitions.definition(platform) if collect_lane.cut_into_sido(job_id, lane, job_list) else None
-    # Its sensor asks for every 시도 that is to be built at once: Dagster makes a backfill of one run of them.
+    # Its own sensor asks for every 시도 that is to be built at once: Dagster makes a backfill of one run of them.
     one_run = job_id in collect_lane.in_one_run(platform, {job_id: lane}, job_list)
-    gathered = collect_lane.cron_of(platform["collect"]["sido_partitions"]["starts"]) if one_run else None
+    if hand:
+        condition = None
+    elif load:
+        condition = starts.load(lane, keys, own_sensor=one_run, receives=receives(deps), above=rest,
+                                gathered=platform["collect"]["sido_partitions"]["starts"] if one_run else None)
+    else:
+        condition = starts.once(starts.tick(lane["beat"]))
     # The checks a condition reads are cut as the tables are: Dagster takes an unpartitioned check for the partition that
     # materialized last alone (AssetCheckExecutionRecord.targets_latest_materialization), so a 시도 a rule or its budget
     # stopped would be asked for again at every waiting tick.
-    # Every table of a load: whether its run reached it before its time limit (WITHIN_TIME_LIMIT, cut_off).
-    time_limit_specs = [AssetCheckSpec(WITHIN_TIME_LIMIT, asset=each, partitions_def=parts, description=(
-        "The run reached this table before its time limit; a table it did not reach is asked for again "
-        "(the HUB family's members, W121g).")) for each in keys] if load else []
+    time_limit_specs = [AssetCheckSpec(WITHIN_TIME_LIMIT, asset=key, partitions_def=parts, description=(
+        "The run reached every table of the lane before its time limit; the lane is asked for again when it did not."))] if load else []
 
     def reached(finished, why):
-        """WITHIN_TIME_LIMIT of every table: failed for the ones a run that names its finished tables did not reach;
-        passed otherwise (a waiting load, a failed run: not cut off)."""
-        return [AssetCheckResult(check_name=WITHIN_TIME_LIMIT, asset_key=each, passed=finished is None or each in finished,
-                                 severity=AssetCheckSeverity.WARN, metadata=why) for each in keys] if load else []
+        """WITHIN_TIME_LIMIT: failed of a run that names its finished tables and did not reach them all; passed otherwise (a
+        waiting load, a failed run: not cut off)."""
+        return [AssetCheckResult(check_name=WITHIN_TIME_LIMIT, asset_key=key, severity=AssetCheckSeverity.WARN, metadata=why,
+                                 passed=finished is None or finished >= set(keys))] if load else []
 
-    # Every table of a load: whether its run ended on a rule or spent the retry budget (NOT_STOPPED, failed_again).
+    # Every table of a load: whether its run ended on a rule or spent the retry budget (NOT_STOPPED).
     stop_specs = [AssetCheckSpec(NOT_STOPPED, asset=each, partitions_def=parts, description=(
         "The run did not end on a rule (a deterministic stop), nor fail past the lanes' retry budget with its code and "
         "inputs unchanged. A table whose run failed otherwise is asked for again at the waiting cron's tick until a run "
@@ -933,9 +795,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                                   description=collect_lane.description(job_id, lane, job_list),
                                   kinds={"iceberg"} if each.path[0] == "iceberg"
                                   else {"serving"} if load else {"bronze"},
-                                  automation_condition=None if hand else once_received(start_condition(
-                                      lane, key if each == key else None, each if load and each != key else None, gathered),
-                                      deps),
+                                  automation_condition=condition if one_run else None,
                                   code_version=collect_lane.asset_code_version(lane, each),
                                   freshness_policy=freshness_policy(lane, job_entry),
                                   owners=table_owners(each),
@@ -1073,7 +933,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                 {}, unchanged if materializes else None), unjudged=str(waiting))
             code_change.refuse_unrebuilt(context, job_id, lane, approved, versions, f"it waits for {waiting}")
             code_change.refuse_in_plan(context, job_id, f"it waits for {waiting}")
-            # A load waits too: its failed ready check starts it again at the waiting cron's tick (start_condition,
+            # A load waits too: its failed ready check starts it again at the waiting cron's tick (starts.load,
             # contract collect.waiting_load_reason); a collector waits for its beat.
             return
         except collect_lane.RunFailed as error:
@@ -1240,13 +1100,12 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             code_change.refuse_in_plan(context, job_id, text, report)
 
     tags = collect_lane.run_tags(platform, job_id, lane, job_list)
-    sensor = None if hand else AutomationConditionSensorDefinition(
-        f"{job_id}_automation", target=keys, run_tags=tags, default_status=instigators.lane_status(platform, lane),
-        minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
-        description=f"Starts {job_id} by its condition with its run's tags.")
-    job = define_asset_job(lane_job_name(job_id), selection=keys, run_tags=tags, partitions_def=parts, description=(
-        f"Starts {job_id} by hand with its run's tags. One run of the lane at a time: a second "
-        "waits in the queue."))
+    sensor = starts.sensor(f"{job_id}_automation", [], platform, instigators.lane_status(platform, lane),
+                           f"Starts every 시도 of {job_id} to be built in one run.", target=keys, run_tags=tags) if one_run else None
+    job = starts.job(lane_job_name(job_id), condition=None if one_run else condition, selection=keys, run_tags=tags,
+                     partitions_def=parts, description=(
+                         f"Builds {job_id}, by its condition or by hand, with its run's tags. One run of the lane at a time: "
+                         "a second waits in the queue."))
     return collector, sensor, job
 
 
@@ -1378,7 +1237,7 @@ def files_definitions(job_id, lane, platform, job_list):
                  specs=[AssetSpec(key, group_name=collect_lane.kind(job_id, lane, job_list), skippable=True,
                                   deps=[asset_key(job_id)], kinds={"bronze"},
                                   description=f"The provider files of {job_id}, one partition per file.",
-                                  automation_condition=AutomationCondition.on_missing().replace("handled", HANDLED),
+                                  automation_condition=starts.once(of=starts.itself) if per_run else None,
                                   metadata={"command": lane["files"]["command"]})])
     def files(context):
         try:
@@ -1438,15 +1297,13 @@ def files_definitions(job_id, lane, platform, job_list):
                                 metadata={"outcome": result["outcome"], "files": len(landed)})
 
     tags = collect_lane.files_run_tags(platform, job_id, lane, job_list)
-    sensor = AutomationConditionSensorDefinition(
-        f"{job_id}_files_automation", target=[key], run_tags=tags, default_status=instigators.default_status(platform),
-        emit_backfills=per_run is not None,
-        minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
-        description=f"Starts the new files of {job_id} once its plan added them, with its run's tags.")
-    job = define_asset_job(f"{job_id}_files_job", selection=[key], partitions_def=files_partitions(job_id),
-                           run_tags=tags, description=(
-                               f"Materializes a file partition of {job_id} by hand with its run's tags: the one way "
-                               "to start a file that failed twice again."))
+    sensor = starts.sensor(f"{job_id}_files_automation", [], platform, instigators.default_status(platform),
+                           f"Starts the new files of {job_id} once its plan added them, {per_run} in a run.",
+                           target=[key], run_tags=tags) if per_run else None
+    job = starts.job(f"{job_id}_files_job", condition=None if per_run else starts.once(), selection=[key],
+                     partitions_def=files_partitions(job_id), run_tags=tags, description=(
+                         f"Lands the files of {job_id}, each new one once its plan added it. By hand it is the one way to "
+                         "start a file that failed twice again."))
     sources = [AssetSpec(bronze_key(source), deps=[key], group_name=collect_lane.kind(job_id, lane, job_list), kinds={"bronze"},
                          description=f"The files of {source} that {job_id} landed.")
                for source in collect_lane.bronze_written(lane)]
@@ -1736,12 +1593,13 @@ def definitions():
     if cycle:
         raise ValueError(f"the lanes {' -> '.join(cycle)} each read the one before as an input: one of them reads that "
                          "table at a pinned snapshot, and its lane says so in pinned_reads (config/aws-platform.contract.json)")
+    after = collect_lane.reading(platform, job_list, declaration)
     assets, sensors, jobs, checks, loads, steps, parted = [], [], [], [], {}, {}, {}
     for job_id, lane in sorted(lanes.items()):
         if job_id in tile_lane.tile_lanes(lanes):
             # A tile lane is its five assets (tile_lane.py), not one lane asset.
             tile_assets, tile_sensor, tile_jobs, inputs_sensor = tile_lane.definitions(
-                job_id, lane, platform, job_list, CODE_CHANGED,
+                job_id, lane, platform, job_list, starts.code_changed(),
                 [table_key(table) for table in declaration["lanes"][job_id]["select"]], tile_hold(job_id, lane, platform))
             assets.extend(tile_assets)
             sensors.extend([tile_sensor, inputs_sensor])
@@ -1754,16 +1612,19 @@ def definitions():
             # A lane by edition exports each edition in a partition of its own; its tables commit them.
             tables = lane_keys(job_id, lane, declaration)
             inputs, _ = lane_inputs(job_id, lane, platform, job_list, declaration)
-            edition_assets, edition_sensor, edition_jobs = edition_lane.definitions(
+            edition_assets, edition_jobs = edition_lane.definitions(
                 job_id, lane, platform, job_list, inputs,
                 lane_code_version(job_id, lane, declaration),
-                edition_rebuild(job_id, lane, platform, tables), once_received(start_condition(lane), inputs),
+                edition_rebuild(job_id, lane, platform, tables),
+                starts.load(lane, [edition_lane.editions_key(job_id)], step=True, receives=receives(inputs),
+                            above=above(job_id, platform, job_list, declaration, after)),
                 lambda context, key: pipes_launcher(context, platform, key, COLLECTED, checks=False),
                 step_retry_policy(platform))
             assets.extend(edition_assets)
-            sensors.append(edition_sensor)
             jobs.extend(edition_jobs)
-        asset, lane_sensor, job = lane_definitions(job_id, lane, platform, job_list, declaration)
+        # A lane by edition waits for what is above it where it lists its editions; its tables commit what was exported.
+        rest = ((), ()) if edition_lane.by_edition(lane) else above(job_id, platform, job_list, declaration, after)
+        asset, lane_sensor, job = lane_definitions(job_id, lane, platform, job_list, declaration, rest)
         assets.append(asset)
         sensors.extend(filter(None, [lane_sensor]))
         jobs.append(job)
@@ -1776,13 +1637,13 @@ def definitions():
         if "files" in lane:
             files, files_sensor, files_job = files_definitions(job_id, lane, platform, job_list)
             assets.extend(files)
-            sensors.append(files_sensor)
+            sensors.extend(filter(None, [files_sensor]))
             jobs.append(files_job)
         checks.extend(filter(None, [contract_definitions(job_id, lane, platform, declaration)]))
     if loads:
         assets.append(AssetSpec(RELEASE, group_name="release", code_version=os.environ.get(CURRENT_IMAGE_ENV), description=(
             "The release the code server runs: its code version is the image, which a load stopped on a spent retry "
-            "budget waits for (released).")))
+            "budget waits for.")))
         sensors.extend(approved_rebuilds.sensors(loads, assets, platform, job_list, declaration, steps, parted))
     if any(restored_database.spec(lane) for lane in lanes.values()):
         sensors.append(restored_database.sweep_sensor(platform))
@@ -1795,10 +1656,16 @@ def definitions():
     # it changed, after the asset that materializes it.
     tables = sorted({table for job_id in lanes for table in declaration["lanes"].get(job_id, {}).get("write", [])})
     delivery = source_delivery.definitions([asset_key(job_id) for job_id, lane in sorted(lanes.items())
-                                            if not collect_lane.started_by_inputs(lane)], inputs_changed(), platform)
-    # The audit chain's import and witness, defined once the contract's audit.enabled is on.
-    return Definitions.merge(collectors, alerts.definitions(), maintenance.definitions(tables), delivery,
-                             audit.definitions(platform), observed.definitions(observed.observed_by(lanes), platform),
-                             matching.definitions(platform), privacy.definitions(platform),
-                             member_standing.definitions(platform), event_log_cleanup.definitions(platform),
-                             tile_manifest.definitions(lanes, platform, job_list))
+                                            if not collect_lane.started_by_inputs(lane)], platform)
+    # What keeps the platform itself: these jobs, and the management lanes'.
+    kept = Definitions.merge(audit.definitions(platform), privacy.definitions(platform),
+                             member_standing.definitions(platform), event_log_cleanup.definitions(platform))
+    managed = {lane_job_name(job_id) for job_id, lane in lanes.items() if lane.get("management")}
+    asking = [
+        starts.sensor("data_automation", [each for each in [*jobs, *delivery.jobs] if each.name not in managed], platform,
+                      instigators.default_status(platform), "Asks what starts each job that collects or builds data."),
+        starts.sensor("platform_automation", [*(each for each in jobs if each.name in managed), *kept.jobs], platform,
+                      DefaultSensorStatus.RUNNING, "Asks what starts each job that keeps the platform itself.")]
+    return Definitions.merge(collectors, alerts.definitions(), maintenance.definitions(tables), delivery, kept,
+                             observed.definitions(observed.observed_by(lanes), platform), matching.definitions(platform),
+                             tile_manifest.definitions(lanes, platform, job_list), Definitions(sensors=asking))

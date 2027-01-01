@@ -135,8 +135,8 @@ class ALaneByEdition(unittest.TestCase):
                 self.assertEqual({name: env[name] for name in env if name == self.module.code_change.REBUILD_ENV}, under)
 
     def test_a_rebuild_moves_the_exports_version_and_exports_nothing_by_itself(self):
-        # Owner 2026-12-17: every edition again is a national run, which a person starts with the approval.
-        self.assertEqual(self.edition_lane.export_condition().get_label(), "new_or_failed_listed_again")
+        # Every edition again is a national run, which a person starts with the approval.
+        self.assertNotIn("CodeVersionChangedCondition", repr(self.edition_lane.export_condition()))
         def version(rebuilds, code):
             with mock.patch.object(self.collect_lane, "rebuilds", return_value=rebuilds), \
                     mock.patch.object(self.collect_lane.code_versions, "of", return_value=code):
@@ -159,7 +159,7 @@ class ALaneByEdition(unittest.TestCase):
                 return self.collect_lane.Report(outcome="changed", summary=summary)
             return launch
 
-        assets, _, _ = self.edition_lane.definitions(
+        assets, _ = self.edition_lane.definitions(
             JOB_ID, self.lane, CONTRACT, None, [], None, lambda context: rebuild or {},
             dagster.AutomationCondition.eager(), launcher, None)
         if partition is not None:

@@ -111,10 +111,9 @@ def run_tags(platform):
 
 
 def definitions(platform=None):
-    from dagster import (AssetKey, AutomationCondition, AutomationConditionSensorDefinition, Definitions,
-                         MaterializeResult, asset, define_asset_job)
+    from dagster import AssetKey, Definitions, MaterializeResult, asset
 
-    from foundation_dagster import instigators
+    from foundation_dagster import instigators, starts
 
     platform = platform or collect_lane.contract()
     settings = platform["dagster"][KIND]
@@ -122,7 +121,6 @@ def definitions(platform=None):
 
     @asset(key=key, group_name=KIND, kinds={"postgres"},
            freshness_policy=instigators.each_beat(settings["beat"]),
-           automation_condition=AutomationCondition.cron_tick_passed(*collect_lane.cron_of(settings["beat"])),
            description="Dagster's own event log without the old rows its guide says to delete (contract "
                        "dagster.event_log_cleanup); counts alone until its `delete` is true.")
     def event_log(context):
@@ -130,10 +128,6 @@ def definitions(platform=None):
             return MaterializeResult(metadata=clean(executor(conn), settings,
                                                     datetime.datetime.now(datetime.timezone.utc)))
 
-    tags = run_tags(platform)
-    sensor = AutomationConditionSensorDefinition(
-        f"{KIND}_automation", target=[key], run_tags=tags, default_status=instigators.job_status(settings),
-        minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
-        description="Starts the event log's cleanup at its beat.")
-    job = define_asset_job(JOB, selection=[key], run_tags=tags, description="The event log's cleanup, by hand.")
-    return Definitions(assets=[event_log], sensors=[sensor], jobs=[job])
+    job = starts.job(JOB, condition=starts.unless_paused(settings, starts.tick(settings["beat"])), selection=[key],
+                     run_tags=run_tags(platform), description="The event log's cleanup, at its beat or by hand.")
+    return Definitions(assets=[event_log], jobs=[job])

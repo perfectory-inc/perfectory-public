@@ -55,13 +55,13 @@ class WhatIsMetAgain(unittest.TestCase):
             upstream = sorted(asset.asset_deps[keys[0]], key=dagster.AssetKey.to_user_string)[0]
             for outcome in ("changed", code):
                 lanes.end_run(first, collect_lane, job, outcome, state["instance"])
-            self.assertEqual([lanes.ask(state, first, keys, minute) for minute in (1, 16, 31)], [{}, {}, {}], "the ticks")
+            self.assertEqual([lanes.ask(state, first, [job], minute) for minute in (1, 16, 31)], [{}, {}, {}], "the ticks")
             state["instance"].report_runless_asset_event(dagster.AssetMaterialization(
                 asset_key=upstream, tags={"dagster/data_version": f"fixed-{code}"}))
-            self.assertEqual(set(lanes.ask(state, first, keys, 32)), set(keys), "an input moved")
+            self.assertEqual(set(lanes.ask(state, first, [job], 32)), {job}, "an input moved")
             lanes.end_run(first, collect_lane, job, code, state["instance"])
-            self.assertEqual(lanes.ask(state, first, keys, 46), {}, "refused again")
-            self.assertEqual(set(lanes.ask(state, second, keys, 47)), set(keys), "a new release")
+            self.assertEqual(lanes.ask(state, first, [job], 46), {}, "refused again")
+            self.assertEqual(set(lanes.ask(state, second, [job], 47)), {job}, "a new release")
 
 
 @unittest.skipIf(dagster is None, "Dagster is not installed here")

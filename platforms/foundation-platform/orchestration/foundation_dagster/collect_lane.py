@@ -144,8 +144,8 @@ CREDENTIAL_ROLES = ("writer", "reader", "tile_writer", "tile_reader")
 TILE_ROLES = {"tile_writer": "writer", "tile_reader": "reader"}
 TILE_RELEASE_ROOT = "gold/vector-tiles/releases"
 R2_CONNECTIONS = PLATFORM_ROOT / "config" / "r2-connections.contract.json"
-# What starts a lane (its job's started_by): its inputs, a Silver or Gold load (eager() on the lanes that produce
-# them); or a person alone (HAND: launch-run, checks.launch.lanes), no condition or sensor asking for it.
+# What starts a lane (its job's started_by): its inputs, a Silver or Gold load (starts.load, on the lanes that produce
+# them); or a person alone (HAND: launch-run, checks.launch.lanes), no condition asking for it.
 INPUTS, HAND = "inputs", "hand"
 # A lane whose state is its table in the catalog, or the Bronze ledger and the objects it wrote: no state object is
 # restored or saved.
@@ -532,17 +532,31 @@ def check_reads(job_id, job_list=None, declaration=None):
     return checked - read
 
 
+def reading(platform=None, job_list=None, declaration=None):
+    """{load here: the lanes it reads (producers)}."""
+    platform = platform or contract()
+    job_list = job_list or jobs()
+    declaration = declaration or lakekeeper_declaration()
+    ids = {entry["id"] for entry in all_jobs(job_list)}
+    return {job_id: producers(job_id, platform, job_list, declaration)
+            for job_id, lane in lanes_here(platform).items() if started_by_inputs(lane) and job_id in ids}
+
+
+def loads_above(job_id, after):
+    """Every load lane `job_id` reads, itself or through another (`after`: reading())."""
+    found, open_ = set(), [job_id]
+    while open_:
+        new = {each for each in after.get(open_.pop(), []) if each in after} - found
+        found |= new
+        open_ += new
+    return found
+
+
 def load_cycle(platform=None, job_list=None, declaration=None):
     """A cycle of lanes here, each a producer of the next (producers), as [a, b, ..., a]; None without one. Dagster
     refuses a cycle among the lanes' ops (their asset job), so a real one is a contract error: one side reads the
     other's table at a pinned snapshot and says so in its `pinned_reads`."""
-    platform = platform or contract()
-    job_list = job_list or jobs()
-    declaration = declaration or lakekeeper_declaration()
-    here = lanes_here(platform)
-    ids = {entry["id"] for entry in all_jobs(job_list)}
-    after = {job_id: producers(job_id, platform, job_list, declaration)
-             for job_id, lane in here.items() if started_by_inputs(lane) and job_id in ids}
+    after = reading(platform, job_list, declaration)
     state, trail = {}, []
 
     def visit(job_id):

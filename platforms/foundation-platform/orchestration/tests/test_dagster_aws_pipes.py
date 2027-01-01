@@ -245,7 +245,7 @@ class UnderPipes(unittest.TestCase):
                 self.assertEqual({event.asset_check_evaluation_data.asset_key: event.asset_check_evaluation_data.passed
                                   for event in result.all_events if event.event_type_value == "ASSET_CHECK_EVALUATION"
                                   and event.asset_check_evaluation_data.check_name == module.WITHIN_TIME_LIMIT},
-                                 {key: key in finished for key in keys})
+                                 {table: False}, "its first table's check says it of the run")
                 self.assertFalse(collect_lane.NO_RUN_RETRY.items() <= instance.get_run_by_id(result.run_id).tags.items())
 
     def test_a_command_that_wrote_and_waits_for_more_is_a_run_that_wrote_and_is_asked_again(self):

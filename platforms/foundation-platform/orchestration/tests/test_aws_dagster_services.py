@@ -84,8 +84,10 @@ class AFailingSensorIsNamed(unittest.TestCase):
         declared = aws_stack.contract()["alarms"]["sensor_ticks_failing"]
         counted = body("aws_cloudwatch_log_metric_filter.sensor_tick_failed")
         self.assertEqual(counted["log_group_name"], "${aws_cloudwatch_log_group.dagster.name}")
-        # The line dagster/_daemon/sensor.py logs for each failed tick of any sensor.
-        self.assertEqual(counted["pattern"], '"Sensor daemon caught an error for sensor"')
+        # The lines Dagster's daemon logs for each failed tick: sensor.py of a sensor, asset_daemon.py of one that asks
+        # conditions. Either counts.
+        self.assertEqual(counted["pattern"],
+                         '?"Sensor daemon caught an error for sensor" ?"Asset daemon tick caught an error"')
         [metric] = counted["metric_transformation"]
         self.assertEqual((metric["name"], metric["namespace"], metric["value"], metric["default_value"]),
                          ("${local.contract.alarms.sensor_ticks_failing.metric}",

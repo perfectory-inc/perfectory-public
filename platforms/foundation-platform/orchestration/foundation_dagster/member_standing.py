@@ -101,11 +101,10 @@ def stand(platform, log, preview=False):
 
 
 def definitions(platform=None):
-    """The standing asset, its automation sensor and its jobs by hand, or nothing while the member service does not run."""
-    from dagster import (AssetKey, AutomationCondition, AutomationConditionSensorDefinition, Definitions,
-                         MaterializeResult, asset, define_asset_job, job, op)
+    """The standing asset and its jobs, or nothing while the member service does not run."""
+    from dagster import AssetKey, Definitions, MaterializeResult, asset, job, op
 
-    from foundation_dagster import instigators, rehearsal_lane
+    from foundation_dagster import instigators, rehearsal_lane, starts
 
     # Imported here: lanes imports this module to merge its definitions.
     from foundation_dagster import lanes
@@ -116,24 +115,20 @@ def definitions(platform=None):
     key = AssetKey(["members", "standing"])
     standing = platform["member_api"]["standing"]
     # Once the roster's load changed it (its data version, as a load's inputs), and at the day's beat for the tax office,
-    # which no asset holds; a beat while the roster loads waits for it (eager's no input in progress).
-    beat = AutomationCondition.cron_tick_passed(*collect_lane.cron_of(standing["beat"])).with_label("beat")
+    # which no asset holds; a beat while the roster loads waits for it (starts.idle).
+    cause = starts.JOB(starts.INPUTS_CHANGED) | starts.tick(standing["beat"])
 
     @asset(key=key, group_name=KIND, kinds={"postgres"}, deps=[lanes.asset_key(standing["after"])],
            freshness_policy=instigators.each_beat(standing["beat"]),
-           automation_condition=lanes.inputs_changed(lanes.INPUTS_CHANGED | beat),
            description="Each membership the broker roster and the tax office no longer bear out, ended; each "
                        "business's standing kept when it changed.")
     def member_standing(context):
         return MaterializeResult(metadata=stand(platform, context.log.info))
 
-    sensor = AutomationConditionSensorDefinition(
-        "member_standing_automation", target=[key], run_tags=run_tags(platform),
-        default_status=instigators.job_status(standing),
-        minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
-        description="Starts members/standing after the roster's load and at its beat with its run's role and size.")
-    by_hand = define_asset_job(f"{KIND}_job", selection=[key], run_tags=run_tags(platform), description=(
-        "The standing run by hand: after the old members' import, before the site opens. It ends what it finds over."))
+    run = starts.job(f"{KIND}_job", condition=starts.unless_paused(standing, cause), selection=[key],
+                     run_tags=run_tags(platform), description=(
+                         "The standing run: after the roster's load and at its beat, or by hand after the old members' "
+                         "import, before the site opens. It ends what it finds over."))
 
     @op(name=f"{KIND}_rehearse")
     def rehearse(context):
@@ -144,4 +139,4 @@ def definitions(platform=None):
     def rehearsal():
         rehearse()
 
-    return Definitions(assets=[member_standing], sensors=[sensor], jobs=[by_hand, rehearsal])
+    return Definitions(assets=[member_standing], jobs=[run, rehearsal])

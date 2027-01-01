@@ -94,7 +94,8 @@ class ACodeChange(unittest.TestCase):
         def run(job, tag):
             partition = sido if job.partitions_def is not None else None
             launched.clear()
-            result = job.execute_in_process(instance=instance, partition_key=partition, tags={tag: "given"},
+            # Dagster runs no partitioned job in process while it carries what starts it.
+            result = job._copy(_automation_condition=None).execute_in_process(instance=instance, partition_key=partition, tags={tag: "given"},
                                             raise_on_error=False)
             return result.success, len(launched), len(result.get_asset_materialization_events())
 

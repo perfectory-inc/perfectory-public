@@ -5,10 +5,10 @@ command holds no pool and no loop over editions (W144: the land lanes' regions p
 
 - `silver/<job>/editions`: the editions the lane's table lacks, oldest first (the command's step `editions`); one older
   than those it holds only when the run names it. Each becomes a partition of the exports (only added). Started as every load: its inputs' data version or its code changed
-  (definitions.start_condition).
+  (starts.load).
 - `silver/<job>/exports`, one dynamic partition per edition (`<job>_editions`): one edition's handoffs in the work
-  store (step `export`). Started when its partition is new (on_missing), and again at the waiting cron's tick after
-  its run failed. No pool: the editions export side by side, each in its own task.
+  store (step `export`). Started when its partition is new, and again when its editions are listed again after
+  its run failed (export_condition). No pool: the editions export side by side, each in its own task.
 - the lane's tables (definitions.lane_definitions, in the lane's pool): step `commit`, after every export
   (AllPartitionMapping), started when one changes. It commits, oldest first, each edition the table lacks whose export
   materialized (`<prefix>_EXPORTED`: {edition: {rows, rejected_row_reasons, unread_values}}); the first without one ends the run, so no edition is committed
@@ -24,13 +24,12 @@ neither an export nor a commit takes another version's, though it lives a week i
 import hashlib
 import json
 
-from dagster import (AllPartitionMapping, AssetDep, AssetKey, AssetRecordsFilter, AutomationCondition,
-                     AutomationConditionSensorDefinition, DataVersion, DynamicPartitionsDefinition,
-                     MaterializeResult, asset, define_asset_job)
+from dagster import (AllPartitionMapping, AssetDep, AssetKey, AssetRecordsFilter, AutomationCondition, DataVersion,
+                     DynamicPartitionsDefinition, MaterializeResult, asset)
 
 from foundation_dagster import code_change
 from foundation_dagster import collect_lane
-from foundation_dagster import instigators
+from foundation_dagster import starts
 from foundation_dagster.dagster_internals import CODE_VERSION_TAG
 from foundation_dagster.collect_lane import EDITIONS, EXPORTS, by_edition
 
@@ -121,20 +120,19 @@ def commit_environment(instance, job_id, lane, version):
 
 
 def export_condition():
-    """A new partition exports (on_missing); a failed one again when its editions are listed again (the lane's inputs
-    changed), never on a clock: a passing failure was retried in its run (step_failure), and one that would meet the
-    same stop must not run every quarter hour (W145). A change of the exports' code version (a declared rebuild of the
+    """A new partition exports; a failed one again when its editions are listed again (the lane's inputs changed), never on
+    a clock: a passing failure was retried in its run (step_failure), and one that would meet the same stop must not run
+    every quarter hour. A change of the exports' code version (a declared rebuild of the
     lane's table, lanes.lane_code_version) exports nothing by itself: every edition again is a national run, which a person
-    starts with the owner's approval (owner 2026-12-17, definitions.APPROVED_TAG)."""
-    retry = (AutomationCondition.execution_failed() & AutomationCondition.any_deps_updated()
-             & ~AutomationCondition.in_progress()).with_label("failed_and_listed_again")
-    return (AutomationCondition.on_missing() | retry).with_label("new_or_failed_listed_again")
+    starts with an approval (lanes.APPROVED_TAG)."""
+    return starts.once(starts.JOB(AutomationCondition.execution_failed()
+                                  & AutomationCondition.any_deps_match(AutomationCondition.newly_updated())))
 
 
 def definitions(job_id, lane, platform, job_list, deps, version, rebuild, started, launcher, retry_policy):
-    """The editions and exports assets of lane `job_id`, their automation sensor and their jobs, in their order. `deps` are the lane's
+    """The editions and exports assets of lane `job_id`, and their jobs, in their order. `deps` are the lane's
     inputs; `version` their code version, its tables' (lanes.lane_code_version); `rebuild(context)` the environment of the code version an
-    approved run rebuilds under ({} for any other, None while the lane is held); `started` the editions' condition (definitions.start_condition);
+    approved run rebuilds under ({} for any other, None while the lane is held); `started` what starts the editions' job (starts.load);
     `launcher(context, key)` the Pipes launcher of a step (definitions.pipes_launcher), `retry_policy` every lane
     step's."""
     group = collect_lane.kind(job_id, lane, job_list)
@@ -167,7 +165,7 @@ def definitions(job_id, lane, platform, job_list, deps, version, rebuild, starte
         return True
 
     @asset(key=owed_key, group_name=group, deps=deps, code_version=version, retry_policy=retry_policy, output_required=False,
-           automation_condition=started, kinds={"iceberg"},
+           kinds={"iceberg"},
            description=f"The editions {job_id}'s table lacks, oldest first: each a partition of its exports.")
     def editions(context):
         if held(context):
@@ -192,7 +190,7 @@ def definitions(job_id, lane, platform, job_list, deps, version, rebuild, starte
                                           **({collect_lane.LEFT_OUT: lacks} if lacks else {})})
 
     @asset(key=export_key, group_name=group, partitions_def=parts, deps=[owed_key], code_version=version,
-           retry_policy=retry_policy, automation_condition=export_condition(), kinds={"parquet"}, output_required=False,
+           retry_policy=retry_policy, kinds={"parquet"}, output_required=False,
            description=f"One edition of {job_id} exported to the work store, in its own task.")
     def exports(context):
         if held(context):
@@ -212,13 +210,8 @@ def definitions(job_id, lane, platform, job_list, deps, version, rebuild, starte
                                           UNREAD: summary.get(UNREAD) or {}, "outcome": answer["outcome"]})
 
     tags = collect_lane.run_tags(platform, job_id, lane, job_list)
-    sensor = AutomationConditionSensorDefinition(
-        f"{job_id}_editions_automation", target=[owed_key, export_key], run_tags=tags,
-        default_status=instigators.default_status(platform),
-        minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
-        description=f"Lists {job_id}'s editions and exports each new one with the lane's run tags.")
-    jobs = [define_asset_job(stage_job(job_id, step), selection=[key], run_tags=tags, description=text)
-            for step, key, text in (
-                (EDITIONS, owed_key, f"Lists the editions {job_id} owes, by hand or for the approved plan."),
-                (EXPORTS, export_key, f"Exports an edition of {job_id}, by hand or for the approved plan."))]
-    return [editions, exports], sensor, jobs
+    jobs = [starts.job(stage_job(job_id, step), condition=condition, selection=[key], run_tags=tags, description=text)
+            for step, key, condition, text in (
+                (EDITIONS, owed_key, started, f"Lists the editions {job_id} owes."),
+                (EXPORTS, export_key, export_condition(), f"Exports an edition of {job_id}."))]
+    return [editions, exports], jobs

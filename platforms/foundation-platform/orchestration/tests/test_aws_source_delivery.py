@@ -72,22 +72,22 @@ class TheRunReadsTheDatabaseAndBronze(unittest.TestCase):
 
 @unittest.skipIf(dagster is None, "dagster is not installed")
 class TheReadIsAnAssetAfterTheCollectors(unittest.TestCase):
-    CONDITION = dagster and dagster.AutomationCondition.eager()
     KEYS = [dagster.AssetKey(path) for path in COLLECTORS] if dagster else []
 
-    def test_it_follows_every_collector_by_the_given_condition_and_is_launched_by_hand_with_the_same_tags(self):
-        defs = source_delivery.definitions(self.KEYS, self.CONDITION, CONTRACT)
+    def test_it_follows_every_collector_and_starts_by_a_change_or_by_hand_with_the_same_tags(self):
+        from foundation_dagster import starts
+
+        defs = source_delivery.definitions(self.KEYS, CONTRACT)
         [spec] = [spec for spec in defs.resolve_all_asset_specs() if spec.key.path == list(source_delivery.ASSET)]
         self.assertEqual(sorted(dep.asset_key for dep in spec.deps), sorted(self.KEYS))
-        self.assertEqual(spec.automation_condition, self.CONDITION)
-        [sensor], [job] = defs.sensors, defs.jobs
-        self.assertEqual(sensor.run_tags, source_delivery.run_tags(CONTRACT))
+        [job] = defs.jobs
+        self.assertEqual(job.automation_condition, starts.once(starts.JOB(starts.INPUTS_CHANGED)))
         self.assertEqual((job.name, job.run_tags), (source_delivery.JOB, source_delivery.run_tags(CONTRACT)))
 
     def judged(self, summary=None):
         """The stand-in's record and the checks of one run, whose command reports `summary`."""
         reported = {} if summary is None else {"SUMMARY": json.dumps(summary)}
-        defs = source_delivery.definitions(self.KEYS, self.CONDITION, CONTRACT)
+        defs = source_delivery.definitions(self.KEYS, CONTRACT)
         key = dagster.AssetKey(source_delivery.ASSET)
         with tempfile.TemporaryDirectory() as directory:
             program = pathlib.Path(directory) / "publisher"

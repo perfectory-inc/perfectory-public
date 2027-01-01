@@ -378,11 +378,10 @@ def run_tags(platform):
 
 
 def definitions(platform=None, terms=None):
-    """The erasure asset and its automation sensor, or nothing while the member service does not run."""
-    from dagster import (AssetKey, AutomationCondition, AutomationConditionSensorDefinition, Definitions, Field,
-                         MaterializeResult, asset, define_asset_job)
+    """The erasure asset and its job, or nothing while the member service does not run."""
+    from dagster import AssetKey, Definitions, Field, MaterializeResult, asset
 
-    from foundation_dagster import instigators
+    from foundation_dagster import instigators, starts
 
     platform = platform or collect_lane.contract()
     if not enabled(platform):
@@ -396,7 +395,6 @@ def definitions(platform=None, terms=None):
            # A person's order alone fills these (run_config); the cron's run gives none.
            config_schema={"erase_now": Field([str], default_value=[]), "ordered_by": Field(str, default_value=""),
                           "reason": Field(str, default_value="")},
-           automation_condition=AutomationCondition.on_cron(*collect_lane.cron_of(platform["privacy"]["erase"]["beat"])),
            description="Every leaving in the erasure ledger, erased again from the member store, its listings and Zitadel "
                        "(config/privacy-retention.contract.json).")
     def privacy_erasure(context):
@@ -452,14 +450,12 @@ def definitions(platform=None, terms=None):
                                "erased member(s) without a result in the ledger")
         return MaterializeResult(metadata=done)
 
-    sensor = AutomationConditionSensorDefinition(
-        "privacy_erasure_automation", target=[key], run_tags=run_tags(platform),
-        default_status=instigators.job_status(platform["privacy"]["erase"]),
-        minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
-        description="Starts privacy/erasure on its cron with its run's role and size.")
-    job = define_asset_job(JOB, selection=[key], run_tags=run_tags(platform), description=(
-        "The erasure run by hand: after a restore, before traffic comes back, or for members who asked not to wait."))
-    return Definitions(assets=[privacy_erasure], sensors=[sensor], jobs=[job])
+    erase = platform["privacy"]["erase"]
+    job = starts.job(JOB, condition=starts.unless_paused(erase, starts.tick(erase["beat"])), selection=[key],
+                     run_tags=run_tags(platform), description=(
+                         "The erasure run: at its beat, or by hand after a restore, before traffic comes back, or for members "
+                         "who asked not to wait."))
+    return Definitions(assets=[privacy_erasure], jobs=[job])
 
 
 if __name__ == "__main__":

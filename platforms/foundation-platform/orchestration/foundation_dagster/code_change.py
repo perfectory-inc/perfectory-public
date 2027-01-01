@@ -27,7 +27,7 @@ UNWRITTEN = ("unchanged", "skipped")
 
 def rebuilds(lane):
     """Whether a new code version of `lane` owes a rebuild: a load's does. A collector's code starts nothing
-    (definitions.start_condition), and a backup (`management`: the customers' photos' copy) copies what its copy lacks
+    (starts.load), and a backup (`management`: the customers' photos' copy) copies what its copy lacks
     whatever the code, so held for an approval it left the next photo without a copy (2026-12-26)."""
     return collect_lane.started_by_inputs(lane) and not lane.get("management")
 

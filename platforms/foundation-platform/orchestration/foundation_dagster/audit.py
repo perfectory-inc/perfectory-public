@@ -311,11 +311,10 @@ def weekly(now):
 
 
 def definitions(platform=None):
-    """The two audit assets and their automation sensor, or nothing while `audit.enabled` is false."""
-    from dagster import (AssetCheckResult, AssetCheckSpec, AssetKey, AutomationCondition,
-                         AutomationConditionSensorDefinition, Definitions, MaterializeResult, asset)
+    """The two audit assets and their jobs, or nothing while `audit.enabled` is false."""
+    from dagster import (AssetCheckResult, AssetCheckSpec, AssetKey, Definitions, MaterializeResult, asset)
 
-    from foundation_dagster import instigators
+    from foundation_dagster import instigators, starts
 
     platform = platform or collect_lane.contract()
     audit = platform.get("audit") or {}
@@ -326,7 +325,6 @@ def definitions(platform=None):
 
     @asset(key=import_key, group_name=KIND, kinds={"postgres"},
            freshness_policy=instigators.each_beat(audit["import"]["beat"]),
-           automation_condition=AutomationCondition.on_cron(*collect_lane.cron_of(audit["import"]["beat"])),
            check_specs=[AssetCheckSpec(STAFF_ACCESS, asset=import_key, description=(
                "What staff saw since the last run is in order (contract audit.staff_access)."))],
            description="CloudTrail's changes and GitHub's merged pull requests and deploys, into the audit chain "
@@ -358,7 +356,6 @@ def definitions(platform=None):
 
     @asset(key=digest_key, group_name=KIND, kinds={"postgres"},
            freshness_policy=instigators.each_beat(audit["digest"]["beat"]),
-           automation_condition=AutomationCondition.on_cron(*collect_lane.cron_of(audit["digest"]["beat"])),
            description="The hourly digest of the audit chain, witnessed in Rekor with the KMS key.")
     def audit_digest(context):
         import boto3
@@ -379,10 +376,7 @@ def definitions(platform=None):
             raise RuntimeError(f"{outcome['pending'] - outcome['witnessed']} digest(s) stay pending for the next run")
         return MaterializeResult(metadata=outcome)
 
-    sensors = [AutomationConditionSensorDefinition(
-        f"audit_{which}_automation", target=[key], run_tags=run_tags(platform, which),
-        default_status=instigators.job_status(audit[which]),
-        minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
-        description=f"Starts audit/{which} on its cron with its run's role and size.")
-        for which, key in (("import", import_key), ("digest", digest_key))]
-    return Definitions(assets=[audit_import, audit_digest], sensors=sensors)
+    jobs = [starts.job(f"audit_{which}_job", condition=starts.unless_paused(audit[which], starts.tick(audit[which]["beat"])),
+                       selection=[key], run_tags=run_tags(platform, which), description=f"Runs audit/{which} at its beat.")
+            for which, key in (("import", import_key), ("digest", digest_key))]
+    return Definitions(assets=[audit_import, audit_digest], jobs=jobs)

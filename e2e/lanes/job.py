@@ -113,7 +113,8 @@ def main(job_id, number):
     quiet = {"telemetry": {"enabled": False}}
     with dagster.DagsterInstance.local_temp(str(storage), overrides=quiet) as instance:
         for name, partition in jobs(job_id, lane, instance, expected.get("alone", False)):
-            result = defs.resolve_job_def(name).execute_in_process(
+            # Dagster runs no partitioned job in process while it carries what starts it.
+            result = defs.resolve_job_def(name)._copy(_automation_condition=None).execute_in_process(
                 instance=instance, raise_on_error=False, partition_key=partition, tags=tags,
                 run_config=public_closing.run_config(job_id, expected.get("asked", {})))
             print(f"lanes: {job_id} run {number}: {name} {partition or ''} success {result.success}", flush=True)

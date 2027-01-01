@@ -31,10 +31,11 @@ class ThePauseIsOneFlag(unittest.TestCase):
             starts = [*repository.schedule_defs,
                       *(each for each in repository.sensor_defs if each.targets or each.asset_selection is not None)]
             others = [each for each in repository.sensor_defs if each not in starts]
-            jobs = {each.name: each.default_status.value for each in starts if each.name in collectors.JOB_SENSORS}
-            self.assertEqual(jobs, {name: status if name == "member_standing_automation" else "RUNNING"
-                                    for name in collectors.JOB_SENSORS})
-            starts = [each for each in starts if each.name not in jobs]
+            [kept] = [each for each in starts if each.name == "platform_automation"]
+            self.assertEqual(kept.default_status.value, "RUNNING")
+            # One of them is held by its own pause: its job keeps no condition, so nothing asks for it.
+            self.assertEqual("member_standing_job" in {key.to_user_string() for key in kept.asset_job_keys}, not paused)
+            starts.remove(kept)
             self.assertTrue(starts and others)
             self.assertEqual({each.default_status.value for each in starts}, {status}, paused)
             self.assertEqual({each.default_status.value for each in others}, {"RUNNING"}, paused)

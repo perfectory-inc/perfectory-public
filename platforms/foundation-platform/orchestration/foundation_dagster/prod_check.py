@@ -83,13 +83,12 @@ artifact, where a worker reads them with gh.
   and one 시도 run's most time (`dagster/max_runtime`, matching.run_max_seconds). Its mutations
   (TRAINING_MUTATIONS) are those two alone.
 - instigators (coordinator 2026-12-18): Dagster's schedules and sensors that can start a run, by their nature, not by a
-  list of names: every schedule, and every sensor with a target (a job or an asset selection: the automation sensors).
+  list of names: every schedule, every sensor with a target (a job or an asset selection) and every automation sensor.
   A sensor with none (the alarms, an observer, a sweep) starts no run and is never touched. `action` list (the
   default) reads each one's state and its code default; stop stops each one running; start starts each one stopped;
   reset hands each one's state back to its code (instigators.py: what builds data is STOPPED while dagster.automation.paused holds), so
-  the commit that lowers the flag alone restarts them all. With `name` the action takes that one alone (owner 2026-12-21:
-  a lane the pause holds runs once by its own automation, as a lane by edition must: its editions, each edition's
-  export and the commit are three steps its sensors order). Its mutations (INSTIGATOR_MUTATIONS) are those six alone;
+  the commit that lowers the flag alone restarts them all. With `name` the action takes that one alone (`data_automation`
+  asks for every lane, starts.py: one lane alone is launch-run's). Its mutations (INSTIGATOR_MUTATIONS) are those six alone;
   with launch-run's, the only writes of this file.
 - lanes-unproven: each lane of the contract never succeeded or not started by a running sensor (lanes_unproven.py).
 - code-changed-lanes: the lanes Dagster holds stale for their own new code version, each with a national run's price,
@@ -1220,7 +1219,7 @@ INSTIGATORS_QUERY = """query Instigators {
     __typename
     ... on RepositoryConnection { nodes { name location { name }
       schedules { name defaultStatus scheduleState { id status } }
-      sensors { name defaultStatus targets { pipelineName } assetSelection { assetSelectionString } sensorState { id status } } } }
+      sensors { name sensorType defaultStatus targets { pipelineName } assetSelection { assetSelectionString } sensorState { id status } } } }
     ... on PythonError { message }
   }
 }"""
@@ -1263,12 +1262,15 @@ INSTIGATOR_MUTATIONS = {
   }
 }"""),
 }
+# What GraphQL calls a sensor the daemon asks conditions of.
+AUTOMATION_SENSORS = ("AUTO_MATERIALIZE", "AUTOMATION")
 INSTIGATOR_ACTIONS = ("list", "stop", "start", "reset")
 
 
 def instigator_states(context, url):
     """(kind, name, its repository selector, its state id, status, code default, whether it can start a run) of each
-    schedule and sensor in every repository the webserver holds: every schedule can, a sensor with a target can."""
+    schedule and sensor in every repository the webserver holds: every schedule can, a sensor with a target can, and an
+    automation sensor can, whose jobs are no target (starts.py)."""
     answer = graphql(context, INSTIGATORS_QUERY, {}, url).get("repositoriesOrError") or {}
     if not answer.get("nodes"):  # an empty list too: its code server is away (asset_nodes)
         raise Unfinished(f"Dagster did not list its repositories: {answer.get('message') or answer}")
@@ -1280,7 +1282,7 @@ def instigator_states(context, url):
         for sensor in node.get("sensors") or []:
             state = sensor["sensorState"]
             yield ("sensor", sensor["name"], where, state["id"], state["status"], sensor["defaultStatus"],
-                   bool(sensor.get("targets") or sensor.get("assetSelection")))
+                   bool(sensor.get("targets") or sensor.get("assetSelection") or sensor.get("sensorType") in AUTOMATION_SENSORS))
 
 
 def runnable_instigators(context, url):

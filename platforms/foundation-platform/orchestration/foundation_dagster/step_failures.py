@@ -48,7 +48,7 @@ def retried_in_run(load, report):
     - Out of memory or of disk (SHORT_OF): the same command in the same task meets the same limit. Not retried in it;
       Dagster's run retry gives it twice as much (deterministic_failure, run_sizes.py).
     - A refusal of its inputs (REFUSED_EXIT): the command says a retry refuses again. Not retried.
-    - Any other exit of a load: not retried within the run. failed_again asks for the load again at the waiting
+    - Any other exit of a load: not retried within the run. its condition (starts.load) asks for the load again at the waiting
       cron's next tick, within the retry budget (FAILED_RUNS), and that is the retry a passing outage needs; within
       the run the RetryPolicy only ran a deterministic failure five times (2026-12-10..11: about 51 minutes a failed
       bake run, 81 such failures in a day, some 37 vCPU-h). A collector's is retried: nothing asks for it again before
@@ -81,7 +81,7 @@ def deterministic_failure(context, message, report=None):
     without what it owes, of another partition), or what it waits for does not come in minutes. Retried neither in the
     run (W145) nor by Dagster's run retries (no_run_retry). One that a larger task may end otherwise (`report`) says on the
     run what it was short of, and the run's retry, or else its lane's next run, gets twice that (run_sizes.next_size).
-    failed_again asks for a load whose exit may pass; it is stopped while the approved plan runs, so there (PLAN_TAG) the
+    A load's condition (starts.load) asks for one whose exit may pass; it is stopped while the approved plan runs, so there (PLAN_TAG) the
     run retries take it (approved_rebuilds.py)."""
     from dagster import Failure
 

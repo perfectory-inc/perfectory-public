@@ -507,13 +507,14 @@ resource "aws_cloudwatch_event_target" "near_limit_contributor" {
 
 # A sensor whose ticks keep failing sends nothing, and nothing said so: from 2026-12-10 19:50Z the lane incident
 # sensor's tick ran past its 60 s every minute for 11 hours (W136). The daemon logs one line for each failed tick of
-# any sensor (dagster/_daemon/sensor.py, "Sensor daemon caught an error for sensor <name>"); this counts them, and the
+# any sensor (dagster/_daemon/sensor.py, "Sensor daemon caught an error for sensor <name>") and another for one that asks
+# conditions (asset_daemon.py, "Asset daemon tick caught an error": one of those starts every lane); this counts both, and the
 # alarm fires when some failed in every 5 minutes of the contract's window (alarms.sensor_ticks_failing), longer than a
-# code server's restart in a deploy. The log line names the sensor.
+# code server's restart in a deploy. The first line names its sensor.
 resource "aws_cloudwatch_log_metric_filter" "sensor_tick_failed" {
   name           = "${local.project}-dagster-sensor-tick-failed"
   log_group_name = aws_cloudwatch_log_group.dagster.name
-  pattern        = "\"Sensor daemon caught an error for sensor\""
+  pattern        = "?\"Sensor daemon caught an error for sensor\" ?\"Asset daemon tick caught an error\""
   metric_transformation {
     name          = local.contract.alarms.sensor_ticks_failing.metric
     namespace     = local.contract.alarms.sensor_ticks_failing.namespace
@@ -524,7 +525,7 @@ resource "aws_cloudwatch_log_metric_filter" "sensor_tick_failed" {
 
 resource "aws_cloudwatch_metric_alarm" "sensor_ticks_failing" {
   alarm_name          = "${local.project}-dagster-sensor-ticks-failing"
-  alarm_description   = "A Dagster sensor's ticks have failed in every 5 minutes for ${local.contract.alarms.sensor_ticks_failing.window_minutes} minutes: a failing sensor sends nothing. The daemon's log (${aws_cloudwatch_log_group.dagster.name}, \"Sensor daemon caught an error for sensor\") names it."
+  alarm_description   = "A Dagster sensor's ticks have failed in every 5 minutes for ${local.contract.alarms.sensor_ticks_failing.window_minutes} minutes: a failing sensor sends nothing. The daemon's log (${aws_cloudwatch_log_group.dagster.name}, \"Sensor daemon caught an error for sensor\" or \"Asset daemon tick caught an error\") says which."
   namespace           = local.contract.alarms.sensor_ticks_failing.namespace
   metric_name         = aws_cloudwatch_log_metric_filter.sensor_tick_failed.metric_transformation[0].name
   statistic           = "Sum"
