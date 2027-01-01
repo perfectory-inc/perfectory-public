@@ -38,6 +38,7 @@ use crate::shape::{
     Name, Pointer, Sample, Section, DOCUMENT, EDITION_KEY, KEY, PLACE, SCHEMA_VERSION,
 };
 
+pub mod clear;
 #[cfg(test)]
 mod tests;
 mod tiles;

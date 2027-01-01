@@ -103,6 +103,7 @@ from foundation_dagster import privacy  # noqa: E402
 from foundation_dagster import approved_rebuilds  # noqa: E402
 from foundation_dagster import contract_check, refetch, rehearsal_lane, table_move, table_release  # noqa: E402
 from foundation_dagster import restored_database  # noqa: E402
+from foundation_dagster import serving_clearing  # noqa: E402
 from foundation_dagster import sido_partitions  # noqa: E402
 from foundation_dagster import source_delivery  # noqa: E402
 from foundation_dagster import source_read_checks  # noqa: E402
@@ -1856,4 +1857,5 @@ def definitions():
     return Definitions.merge(collectors, alerts.definitions(), maintenance.definitions(tables), delivery,
                              audit.definitions(platform), observed.definitions(observed.observed_by(lanes), platform),
                              matching.definitions(platform), privacy.definitions(platform),
-                             member_standing.definitions(platform), event_log_cleanup.definitions(platform))
+                             member_standing.definitions(platform), event_log_cleanup.definitions(platform),
+                             serving_clearing.definitions(platform))
