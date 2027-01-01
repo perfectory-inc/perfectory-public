@@ -35,7 +35,7 @@ import { useMemberships } from "../me/use-business";
 import { useWayOut } from "../me/way-out";
 import { Answered } from "./answered";
 import { CoBrokerage, Entrust, StillOffered, useDealOf } from "./brokered";
-import { representedIn, usePeople } from "./in-charge";
+import { usePeople, whereMay } from "./in-charge";
 import { lacksAdvertised } from "./missing";
 import {
   mainOf,
@@ -288,7 +288,7 @@ function By({ held }: { readonly held: MyListing }) {
           name={t("by")}
           title={person.called}
           note={person.does}
-          {...(representedIn(mine).length > 0 && {
+          {...(whereMay(mine, "oversee").length > 0 && {
             onPress: () => router.push(ROUTES.me.listingHandOver(held.listing.listing_id) as Route),
           })}
         />

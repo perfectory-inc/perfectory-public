@@ -429,8 +429,13 @@ describe("사무소의 매물", () => {
     expect(sent("POST /listings/made/publish")).toHaveLength(1);
   });
 
-  it("임대나 비공개 매물에는 공동중개가 없어요", async () => {
+  it("임대나 비공개 매물에는 공동중개가 없고, 중개보조원에게는 묻지 않아요", async () => {
     begin({ ...LAND, answers: { ...LAND.answers, visibility: "private" }, step: "open" });
+    await asked(T.step.open);
+    expect(screen.queryByRole("checkbox", { name: /공동중개를 해요/ })).toBeNull();
+    cleanup();
+    memberships = [membership("brokerage", { role: "assistant" })];
+    begin({ ...LAND, step: "open" });
     await asked(T.step.open);
     expect(screen.queryByRole("checkbox", { name: /공동중개를 해요/ })).toBeNull();
   });

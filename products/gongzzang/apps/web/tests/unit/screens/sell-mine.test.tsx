@@ -405,8 +405,11 @@ describe("매물 하나", () => {
     });
 
     it("사무소의 매매는 공동중개를 켜고 꺼요", async () => {
-      await open(shown, { listing: { transaction_method: "brokerage" } });
-      fireEvent.click(await screen.findByRole("switch"));
+      const state = { organization_id: "brokerage" };
+      memberships = [membership("brokerage", { role: "broker" })];
+      await open(shown, { ...office, state });
+      await screen.findByText(M.co.helpOff);
+      fireEvent.click(screen.getByRole("switch"));
       await waitFor(() =>
         expect(sent("PUT /listings/one/co-brokerage")).toEqual([{ agreed: true }]),
       );
@@ -414,8 +417,17 @@ describe("매물 하나", () => {
       cleanup();
       await open(shown, {
         listing: { transaction_method: "brokerage", visibility: "private" },
+        state,
       });
       expect(screen.queryByRole("switch")).toBeNull();
+    });
+
+    it("중개보조원은 공동중개가 켜졌는지만 보고, 누가 바꾸는지 읽어요", async () => {
+      memberships = [membership("brokerage", { role: "assistant" })];
+      await open(shown, { ...office, state: { organization_id: "brokerage", co_brokerage: true } });
+      expect(await screen.findByText(M.co.others)).toBeTruthy();
+      const toggle = screen.getByRole<HTMLInputElement>("switch");
+      expect([toggle.checked, toggle.disabled]).toEqual([true, true]);
     });
 
     it("아직 내놓고 있는지 물으면 답하고, 아니면 내릴지 물어요", async () => {

@@ -6,9 +6,17 @@ import { useTranslations } from "next-intl";
 import { colleaguesQuery } from "@/lib/data/business";
 import { wordOf } from "@/lib/i18n/word-of";
 
-/** 내가 대표인 소속들. 매물을 맡은 사람은 대표만 바꿔요. */
-export const representedIn = (memberships: readonly Membership[]): readonly Membership[] =>
-  memberships.filter(({ role }) => role === "representative");
+/** 내 소속 가운데 내가 이 일을 할 수 있는 곳들. 누가 무엇을 하는지는 회원 서비스가 정해요. */
+export const whereMay = (
+  memberships: readonly Membership[],
+  duty: Membership["can"][number],
+): readonly Membership[] => memberships.filter(({ can }) => can.includes(duty));
+
+/** 이 매물을 내놓은 사무소에서 공동중개를 정할 수 있는지. */
+export const mayShare = (memberships: readonly Membership[], office: string | null): boolean =>
+  whereMay(memberships, "offer").some(
+    ({ organization }) => organization.organization_id === office,
+  );
 
 export type InCharge = Colleague & {
   /** 부르는 이름: 본인인증한 이름. */
