@@ -5,6 +5,7 @@ import { type RefObject, useCallback, useEffect, useRef, useState } from "react"
 import type { Fault } from "@/lib/fault-line";
 import { reportFault } from "@/lib/faults";
 import { type Find, type Spot, ZOOMS } from "@/lib/listings/address";
+import { CAPITAL } from "@/lib/listings/asks";
 import { listingQuery, listingTilesUrl } from "@/lib/listings/platform";
 import { changeFind } from "@/lib/listings/use-find";
 import { bringToSight, fitToSight } from "@/lib/map/bring-to-sight";
@@ -32,7 +33,7 @@ import { useOpenedParcel, useOpenedRegion, usePressInSight } from "@/lib/map/use
 import { loadNaverMaps } from "@/lib/naver-maps";
 import { landOf } from "@/lib/panel/codec";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
-import { FOCUS_ZOOM, startOf, useMapStore } from "@/stores/map";
+import { FOCUS_ZOOM, START, startOf, useMapStore } from "@/stores/map";
 
 /** The map once it is drawn: the program's own, and the drawing under it that holds our layers. */
 export interface DrawnMap {
@@ -79,8 +80,12 @@ export function followMap(
   const first = boxOf(start, container);
   // The list asks for where the map starts without waiting for it. A panel opened since covers more of its left alone.
   const [, ...edges] = textOf(first).split(",");
-  const asked = useMapStore.getState().box?.endsWith(edges.join());
-  let box = asked ? first : null;
+  const listed = useMapStore.getState().box;
+  // A first visitor's list shows the capital area, whatever part of it the map has in sight, until the map moves.
+  const capital = listed === CAPITAL && start === START;
+  const asked = capital || listed?.endsWith(edges.join());
+  const held = capital ? (CAPITAL.split(",").map(Number) as unknown as Box) : first;
+  let box = asked ? held : null;
   let stood = asked ? standing(start) : "";
   const settled = () => {
     const center = map.getCenter() as naver.maps.LatLng;

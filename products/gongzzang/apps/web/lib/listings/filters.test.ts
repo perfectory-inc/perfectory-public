@@ -33,6 +33,14 @@ describe("toCql2", () => {
 
 describe("applyFiltersPatch", () => {
   it("a code prefix is a CQL2 like", () => {
+    const starts = (code: string) => ({
+      op: "like",
+      args: [{ property: "admin_code" }, `${code}%`],
+    });
+    expect(JSON.parse(toCql2({ admin_code: ["98", "99"] }) ?? "")).toEqual({
+      op: "or",
+      args: [starts("98"), starts("99")],
+    });
     expect(JSON.parse(toCql2({ admin_code: "99999" }) ?? "")).toEqual({
       op: "like",
       args: [{ property: "admin_code" }, "99999%"],

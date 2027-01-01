@@ -35,7 +35,10 @@ interface MapState {
   readonly spot: Spot | null;
   /** 「내 위치」로 간 자리. 지도가 여기 서 있는 동안은 주소에 적지 않아요: 주소는 남에게 보내기도 해요. */
   readonly me: { readonly lat: number; readonly lon: number } | null;
-  /** 지금 보이는 네모(`서,남,동,북`). 지도를 기다리는 동안은 없고, 지도를 못 그리면 `null`: 전국이에요. */
+  /**
+   * 목록이 보는 네모(`서,남,동,북`): 지도에 보이는 곳이고, 처음 온 사람이 지도를 움직이기 전에는 수도권(`CAPITAL`)이에요.
+   * 지도를 기다리는 동안은 없고, 지도를 못 그리면 `null`: 전국이에요.
+   */
   readonly box: string | null | undefined;
   /** 지금 보이는 산업단지의 번호. 지도가 아직 모르면 없고, 지도에 못 그리면 `null`: 전국이에요. */
   readonly complexes: readonly string[] | null | undefined;
@@ -78,7 +81,7 @@ export const useMapStore = create<MapState>(() => ({
 }));
 
 /** 처음 온 사람의 지도: 수도권 전체. */
-const START: Spot = { lat: 37.5665, lon: 126.978, zoom: 8 }; // public-repository-safety: reviewed-runtime-coordinate
+export const START: Spot = { lat: 37.5665, lon: 126.978, zoom: 8 }; // public-repository-safety: reviewed-runtime-coordinate
 /** 지도가 처음 설 자리: 주소가 말한 곳, 없으면 마지막에 본 곳. */
 export const startOf = (asked: Spot | null): Spot => asked ?? useMapStore.getState().spot ?? START;
 

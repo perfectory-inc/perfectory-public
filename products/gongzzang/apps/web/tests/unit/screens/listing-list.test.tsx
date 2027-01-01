@@ -161,6 +161,7 @@ it("offers to drop the conditions only when there are some", async () => {
 
 it("waits for the map to say where it looks, and lists everywhere when there is no map", async () => {
   vi.mocked(fetchListingPage).mockResolvedValue(page(["가동"], null));
+  params.set("map", "36.123,127.123,15");
   useMapStore.setState({ box: undefined });
   show();
   expect(fetchListingPage).not.toHaveBeenCalled();

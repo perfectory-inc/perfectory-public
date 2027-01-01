@@ -6,11 +6,12 @@ import { Panel, PanelSection, PressCard, SegmentedControl, useNarrow } from "@pe
 import { useRead } from "@perfectory/ui/read";
 import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { memo, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { CAPITAL, saysNoPlace } from "@/lib/listings/asks";
 import { listingQuery } from "@/lib/listings/platform";
 import { townOf } from "@/lib/listings/said";
 import { changeFind, useFind } from "@/lib/listings/use-find";
-import { countText, useListings } from "@/lib/listings/use-listings";
+import { countText, useInCapital, useListingCount } from "@/lib/listings/use-listings";
 import { boxOf, textOf } from "@/lib/map/in-sight";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { useLeavesMap } from "@/lib/panel/use-panel-way";
@@ -22,8 +23,8 @@ import { MapArea } from "../frame/map-board";
 import { ReadPanel } from "../frame/read-panel";
 import { useComplexCards, useComplexesInSight } from "./complex-list";
 import { useListingCard } from "./listing-card";
-import { useListingCards } from "./listing-list";
-import { Opened } from "./opened";
+import { useListHead, useListingCards } from "./listing-list";
+import { Given, Opened } from "./opened";
 
 const Filters = dynamic(() => import("./filters").then((loaded) => loaded.Filters), {
   loading: () => null,
@@ -35,7 +36,8 @@ const LIST_ROOM = 112;
 
 /** 찾기: 지도, 지도에 보이는 것의 목록, 그리고 주소가 연 판. */
 export function Find(): React.ReactElement {
-  const { layer, spot } = useFind();
+  const find = useFind();
+  const { layer, spot } = find;
   const { stack, truncate } = usePanelStack();
   const top = stack.entries.at(-1);
   const half = useLeavesMap(top);
@@ -45,12 +47,16 @@ export function Find(): React.ReactElement {
   const phone = useNarrow();
   useEffect(() => () => useMapStore.setState({ picked: null }), []);
   const ground = useRef<HTMLDivElement>(null);
-  // 목록은 지도를 기다리지 않아요: 지도가 보일 네모는 지도가 설 자리와 화면의 크기로 정해져요. 열린 판이 있으면 지도가 그것이
-  // 보이게 옮겨 가니, 어디를 보일지는 지도가 말해요.
+  // 목록은 지도를 기다리지 않아요: 처음 온 사람은 수도권을 보고, 지도가 설 자리를 알면 보일 네모는 그 자리와 화면의 크기로
+  // 정해져요. 열린 판이 있으면 지도가 그것이 보이게 옮겨 가니, 어디를 보일지는 지도가 말해요.
   // biome-ignore lint/correctness/useExhaustiveDependencies: 처음에 한 번이에요. 그 뒤로는 지도가 말해요.
   useEffect(() => {
-    if (top || !ground.current || useMapStore.getState().box === null) return;
-    useMapStore.setState({ box: textOf(boxOf(startOf(spot), ground.current)) });
+    const { box, spot: left } = useMapStore.getState();
+    if (top || !ground.current || box === null) return;
+    const first = left === null && saysNoPlace(find);
+    useMapStore.setState({
+      box: first ? CAPITAL : textOf(boxOf(startOf(spot), ground.current)),
+    });
   }, []);
   const behind = (
     <MapArea first>
@@ -59,11 +65,11 @@ export function Find(): React.ReactElement {
     </MapArea>
   );
   // 첫째 판을 닫으면 그 옆에 열린 판도 함께 닫혀요.
-  const onClose = () => {
+  const onClose = useCallback(() => {
     setListed(false);
     truncate(0);
-  };
-  const list = <List {...(!phone && { onClose })} onFailed={setFailed} />;
+  }, [truncate]);
+  const list = <List onClose={phone ? undefined : onClose} onFailed={setFailed} />;
   if (!phone) {
     return (
       <Board ground={ground} behind={behind} opened={top && <Opened entry={top} />}>
@@ -98,11 +104,12 @@ function Half({ entry }: Parameters<typeof Opened>[0]) {
   );
 }
 
-function List({
+/** `memo`: 서버가 그린 목록은 그 코드가 올 때까지 그대로 보여요(`Opened` 와 같은 까닭이에요). */
+const List = memo(function List({
   onClose,
   onFailed,
 }: {
-  readonly onClose?: () => void;
+  readonly onClose: (() => void) | undefined;
   readonly onFailed: (failed: boolean) => void;
 }) {
   const t = useTranslations("find.list");
@@ -126,14 +133,23 @@ function List({
   return layer === "complex" ? (
     <Complexes head={head} onFailed={onFailed} />
   ) : (
-    <Listings head={head} onFailed={onFailed} />
+    <Suspense fallback={<Coming head={head} />}>
+      <Given to="list">
+        <Listings head={head} onFailed={onFailed} />
+      </Given>
+    </Suspense>
   );
-}
+});
 
 type Body = {
   readonly head: { label: string; title: React.ReactNode; onClose?: () => void };
   readonly onFailed: (failed: boolean) => void;
 };
+
+/** 서버가 아직 읽는 목록의 자리. */
+function Coming({ head }: Pick<Body, "head">) {
+  return <Panel {...head} cards={{ ...useListHead(), loading: true, items: [] }} />;
+}
 
 function Listings({ head, onFailed }: Body) {
   const { cards, failed } = useListingCards();
@@ -177,7 +193,8 @@ function Picked({ id }: { readonly id: string }) {
 /** 목록을 닫았을 때 여기 몇 개인지. 모르는 수는 적지 않아요. */
 function Pill({ onOpen }: { readonly onOpen: () => void }) {
   const t = useTranslations("find.list");
-  const { count } = useListings();
+  const count = useListingCount();
+  const capital = useInCapital();
   const complexes = useComplexesInSight();
   const unsaid = () => "";
   return (
@@ -186,7 +203,7 @@ function Pill({ onOpen }: { readonly onOpen: () => void }) {
       onPress={onOpen}
       counts={[
         {
-          name: t("listings"),
+          name: t(capital ? "capital" : "listings"),
           count: count.match({ waiting: unsaid, lost: unsaid, read: (all) => countText(all) }),
         },
         {
