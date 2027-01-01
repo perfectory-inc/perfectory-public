@@ -1463,31 +1463,26 @@ def show(root, rev, path):
         for directory in held_at:
             for name, data in _files(root, rev, directory).items():
                 (tree / JOB_DEFINITIONS / name).write_bytes(data)
-        # Each dataset folder's definition and the lane contracts beside it (silver_refresh_sources reads both), and
-        # what the folders' yaml says (FOLDERS).
+        # Each dataset folder's definition and the lane contracts beside it (silver_refresh_sources reads both).
         for name, data in _files(root, rev, DATASETS, "*.json", recursive=True).items():
             (tree / DATASETS / name).parent.mkdir(parents=True, exist_ok=True)
             (tree / DATASETS / name).write_bytes(data)
-        folders = subprocess.run(["git", "-C", str(root), "show", f"{rev}:{FOLDERS}"], capture_output=True, check=False)
-        if folders.returncode == 0:
-            (tree / FOLDERS).parent.mkdir(parents=True, exist_ok=True)
-            (tree / FOLDERS).write_bytes(folders.stdout)
         family = tree / FAMILY_CONTRACTS
         family.mkdir(parents=True)
         for name, data in _files(root, rev, FAMILY_CONTRACTS, "*.json").items():
             (family / name).write_bytes(data)
-        held = subprocess.run(["git", "-C", str(root), "show", f"{rev}:{CONTRACTS_PATH}"], capture_output=True, check=False)
-        if held.returncode == 0:
-            (tree / CONTRACTS_PATH).parent.mkdir(parents=True, exist_ok=True)
-            (tree / CONTRACTS_PATH).write_bytes(held.stdout)
+        # What the folders' yaml says, the contracts, and each source's group: a commit before one of them has none.
+        for name in (FOLDERS, CONTRACTS_PATH, ENDPOINTS):
+            held = subprocess.run(["git", "-C", str(root), "show", f"{rev}:{name}"], capture_output=True, check=False)
+            if held.returncode == 0:
+                (tree / name).parent.mkdir(parents=True, exist_ok=True)
+                (tree / name).write_bytes(held.stdout)
         platform, definitions = read_definitions(tree)
         # That commit may still write a section deleted since, which `generate` refuses: it is read without it.
         documents = generate(platform, {group: {key: definition[key] for key in ("definition", "group", *SECTIONS) if key in definition}
                                         for group, definition in definitions.items()})
         if path in documents:
             return dump(documents[path])
-        (tree / ENDPOINTS).parent.mkdir(parents=True, exist_ok=True)
-        (tree / ENDPOINTS).write_bytes(_git(root, "show", f"{rev}:{ENDPOINTS}"))
         # Every contract of the platform's config the derived artifacts read (aws, the front door, the listing, the
         # Worker deploys, the filters, the land categories, ...) and every service's document, as that commit holds them.
         for directory in (pathlib.PurePosixPath(held).parent.as_posix() for held in (AWS, MEMBER_API)):
