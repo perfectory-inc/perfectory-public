@@ -51,17 +51,27 @@ type Cql2 = { op: string; args: unknown[] };
 
 const property = (name: string) => ({ property: name });
 
+/** `or`, as `and`, takes two or more. */
+const joined = (op: "and" | "or", args: Cql2[]): Cql2 =>
+  args.length === 1 && args[0] ? args[0] : { op, args };
+
+const startsWith = (name: string, codes: readonly unknown[]): Cql2 =>
+  joined(
+    "or",
+    codes.map((code) => ({ op: "like", args: [property(name), `${code}%`] })),
+  );
+
 /**
  * The filters as the CQL2-JSON the platform's list takes (`filter`): `in` → in, a range →
- * `>=` and `<=` on its set bounds, `eq` → `=`, `prefix` → `like '<code>%'`; all of them joined by `and`. `undefined`
- * when none is set.
+ * `>=` and `<=` on its set bounds, `eq` → `=`, `prefix` → `like '<code>%'`, any of several codes joined by `or`; all of
+ * them joined by `and`. `undefined` when none is set.
  */
 export function toCql2(filters: ListingFilters): string | undefined {
   const args = LISTING_FILTERS.flatMap((filter): Cql2[] => {
     const value = filters[filter.name];
     if (unset(value)) return [];
     if (filter.op === "in") return [{ op: "in", args: [property(filter.name), value] }];
-    if (filter.op === "prefix") return [{ op: "like", args: [property(filter.name), `${value}%`] }];
+    if (filter.op === "prefix") return [startsWith(filter.name, [value].flat())];
     if (filter.op === "range") {
       const [low, high] = value as RangeValue;
       return [
@@ -71,7 +81,5 @@ export function toCql2(filters: ListingFilters): string | undefined {
     }
     return [{ op: "=", args: [property(filter.name), value] }];
   });
-  if (args.length === 0) return undefined;
-  // `and` takes two or more.
-  return JSON.stringify(args.length === 1 ? args[0] : { op: "and", args });
+  return args.length === 0 ? undefined : JSON.stringify(joined("and", args));
 }

@@ -493,6 +493,8 @@
       "listings": "매물",
       "complexes": "산업단지",
       "count": "매물 {count}개",
+      "capital": "수도권 매물",
+      "capitalCount": "수도권 매물 {count}개",
       "complexCount": "산업단지 {count, number}곳",
       "sort": "정렬",
       "sorts": {
