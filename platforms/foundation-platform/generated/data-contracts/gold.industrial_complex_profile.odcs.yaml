@@ -3,7 +3,7 @@
 apiVersion: "v3.1.0"
 kind: "DataContract"
 id: "gold.industrial_complex_profile"
-name: "산업단지 목록"
+name: "산업단지 목록(판을 쌓는 표)"
 version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
