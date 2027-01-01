@@ -161,6 +161,14 @@ impl Definition {
             "gone_when and named_by are of V-World's daily changes"
         );
         ensure!(
+            read.stamps == Some(Stamps::HubRelease)
+                || read
+                    .columns
+                    .values()
+                    .all(|column| column.lot.is_none() && column.parcel_of.is_none()),
+            "lot and parcel_of are of the building HUB's files: no other's rows are composed their parcel's number"
+        );
+        ensure!(
             loaded
                 || ((read.versions.is_none() || read.stamps.is_some())
                     && read.loads.is_none()
@@ -484,8 +492,8 @@ pub struct Run {
     pub job: Option<String>,
     /// The table whose run makes this one too: this folder is no lane.
     pub with: Option<String>,
-    /// The key column a release of V-World's files holds one value of, and is compared within: a year's prices say nothing
-    /// of another year's.
+    /// The key column a release holds one value of, and is compared within: a year's prices say nothing of another year's,
+    /// nor a month's use of another month's.
     pub compared_within: Option<String>,
     /// How many letters of the key part a release into what is compared and committed at a time
     /// ([`Self::COMPARED_BY`] where it is not said).
@@ -525,6 +533,12 @@ impl Run {
 pub struct Column {
     /// Where the source's file has it.
     pub from: Option<Place>,
+    /// The five columns of a second lot a line names, in the order of a lot's number: the load composes this one of them,
+    /// as it does `pnu` of the line's own.
+    pub lot: Option<[String; 5]>,
+    /// Of a file that names no whole lot: the column of a register, `<layer>.<table>.<column>`, whose row of this value has
+    /// the parcel's number. The load keeps the value as it is, and a reader joins the two.
+    pub parcel_of: Option<String>,
     /// What its values are; text where it is not said.
     #[serde(rename = "type")]
     pub kind: Option<Kind>,

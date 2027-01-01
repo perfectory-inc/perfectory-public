@@ -1,0 +1,30 @@
+# 관리허가대장PK 하나에 줄이 여럿이고 똑같은 줄도 되풀이돼, 허가와 지번의 줄을 한 묶음으로 센다.
+title: 건축인허가 부설주차장
+row: 허가가 부설주차장으로 확보한 지번 하나와 그 지목
+absent:
+  - {what: 주차 대수와 면적, table: silver.building_permit_parking}
+  - {what: 허가의 날짜와 용도와 면적, table: silver.building_permit_basis_outline}
+covers: {since: "2000년부터 온전하고, 가장 이른 허가는 1984년", file: whole, every: 달마다}
+key: [permit_mgmt_key, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__building_permit_annex_parking
+    delimited: "|"
+    member: mart_kcy_11.txt
+columns:
+  sigungu_cd: {from: 2, meaning: 시군구코드}
+  bjdong_cd: {from: 4, meaning: 법정동코드}
+  san_gubun: {from: 5, meaning: "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"}
+  bonbeon: {from: 6, meaning: 번}
+  bubeon: {from: 7, meaning: 지}
+  permit_mgmt_key: {from: 0, meaning: 관리허가대장PK(허가 하나에 부설주차장 행이 여럿일 수 있어 행을 가르지 않는다)}
+  land_category_code: {from: 8, meaning: 지목코드(08 대 등), codes: land_category_name}
+  land_category_name: {from: 9, meaning: 지목코드명(대·전·답·공장용지 등)}
+  related_jibun_name: {from: 10, meaning: "관련지번명(예: 본번-부번) 또는 빈칸"}
+unused:
+  1: 대지위치
+  3: 뜻 모름(명세로는 행정동코드 자리이나 다섯 자리뿐이다)
+  11: 생성일자
+# 원천의 목록에서 가장 길게 비운 것이 35일(달마다 24판), 받아 싣는 데 사흘.
+run: {changes_within_hours: 912, compared_by: 0}

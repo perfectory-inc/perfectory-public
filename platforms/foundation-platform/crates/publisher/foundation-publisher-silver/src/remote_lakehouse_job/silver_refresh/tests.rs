@@ -247,13 +247,13 @@ fn an_object_lane_compares_only_the_buckets_its_release_holds() -> anyhow::Resul
     assert!(contract.releases_each_object && contract.compare_release_buckets_only);
     assert_eq!(contract.compare_bucket_prefix_length, 6);
     // Without the release scope every month the object lacks would read as removed.
-    let unscoped = crate::hub_register_lanes::ENERGY_ELECTRICITY
-        .contract
-        .replace(",\n      \"bucket_scope\": \"release\"", "");
-    assert_ne!(
-        unscoped,
-        crate::hub_register_lanes::ENERGY_ELECTRICITY.contract
-    );
+    let said = lakehouse_domain::folder_lane_by_export(
+        "export-building-energy-monthly-electricity-silver-handoff",
+    )
+    .context("the folder's lane")?
+    .source_document;
+    let unscoped = said.replace(",\"bucket_scope\":\"release\"", "");
+    assert_ne!(unscoped, said);
     assert!(LaneContract::parse(
         Lane::named("building-energy-monthly-electricity"),
         &unscoped
@@ -1008,15 +1008,15 @@ fn the_hub_export_gets_the_ledger_size_and_the_contract_prefix() -> anyhow::Resu
         Path::new("/w"),
     )?);
     assert_eq!(
-        env["FOUNDATION_PLATFORM_APARTMENT_PRICE_INPUT_OBJECT_KEY"],
+        env["FOUNDATION_PLATFORM_BUILDING_REGISTER_APARTMENT_PRICE_INPUT_OBJECT_KEY"],
         format!("bronze/source={PRICE}/OPN20990720SYNTHETIC.zip")
     );
     assert_eq!(
-        env["FOUNDATION_PLATFORM_APARTMENT_PRICE_INPUT_OBJECT_BYTES"],
+        env["FOUNDATION_PLATFORM_BUILDING_REGISTER_APARTMENT_PRICE_INPUT_OBJECT_BYTES"],
         "1024"
     );
     assert_eq!(
-        env["FOUNDATION_PLATFORM_APARTMENT_PRICE_OUTPUT_OBJECT_PREFIX"],
+        env["FOUNDATION_PLATFORM_BUILDING_REGISTER_APARTMENT_PRICE_OUTPUT_OBJECT_PREFIX"],
         PRICE_PREFIX
     );
     Ok(())

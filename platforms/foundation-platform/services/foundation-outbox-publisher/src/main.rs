@@ -170,38 +170,6 @@ enum Command {
     ExportBuildingRegisterFloorSilverHandoff,
     #[command(name = "run-silver-refresh")]
     RunSilverRefresh,
-    #[command(name = "export-building-register-apartment-price-silver-handoff")]
-    ExportBuildingRegisterApartmentPriceSilverHandoff,
-    #[command(name = "export-building-permit-basis-outline-silver-handoff")]
-    ExportBuildingPermitBasisOutlineSilverHandoff,
-    #[command(name = "export-housing-permit-basis-outline-silver-handoff")]
-    ExportHousingPermitBasisOutlineSilverHandoff,
-    #[command(name = "export-building-register-master-silver-handoff")]
-    ExportBuildingRegisterMasterSilverHandoff,
-    #[command(name = "export-building-permit-demolition-loss-silver-handoff")]
-    ExportBuildingPermitDemolitionLossSilverHandoff,
-    #[command(name = "export-building-energy-monthly-electricity-silver-handoff")]
-    ExportBuildingEnergyMonthlyElectricitySilverHandoff,
-    #[command(name = "export-building-energy-monthly-gas-silver-handoff")]
-    ExportBuildingEnergyMonthlyGasSilverHandoff,
-    #[command(name = "export-building-register-sub-parcel-silver-handoff")]
-    ExportBuildingRegisterSubParcelSilverHandoff,
-    #[command(name = "export-building-permit-annex-parking-silver-handoff")]
-    ExportBuildingPermitAnnexParkingSilverHandoff,
-    #[command(name = "export-building-permit-building-outline-silver-handoff")]
-    ExportBuildingPermitBuildingOutlineSilverHandoff,
-    #[command(name = "export-building-permit-major-repair-silver-handoff")]
-    ExportBuildingPermitMajorRepairSilverHandoff,
-    #[command(name = "export-building-permit-structure-ledger-silver-handoff")]
-    ExportBuildingPermitStructureLedgerSilverHandoff,
-    #[command(name = "export-building-permit-floor-overview-silver-handoff")]
-    ExportBuildingPermitFloorOverviewSilverHandoff,
-    #[command(name = "export-building-permit-temporary-building-silver-handoff")]
-    ExportBuildingPermitTemporaryBuildingSilverHandoff,
-    #[command(name = "export-building-permit-site-location-silver-handoff")]
-    ExportBuildingPermitSiteLocationSilverHandoff,
-    #[command(name = "export-building-maintenance-regular-inspection-history-silver-handoff")]
-    ExportBuildingMaintenanceRegularInspectionSilverHandoff,
     #[command(name = "export-building-register-unit-area-silver-handoff")]
     ExportBuildingRegisterUnitAreaSilverHandoff,
     #[command(name = "export-building-register-title-silver-handoff")]
@@ -514,59 +482,11 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ExportIndustrialComplexGoldProfiles => {
             Box::pin(industrial_complex_gold_profile_export::run())
         }
-        Command::ExportBuildingPermitBasisOutlineSilverHandoff => {
-            Box::pin(foundation_publisher_silver::hub_register_lanes::PERMIT_BASIS.run())
-        }
-        Command::ExportHousingPermitBasisOutlineSilverHandoff => Box::pin(
-            foundation_publisher_silver::hub_register_lanes::HOUSING_PERMIT_BASIS_OUTLINE.run(),
-        ),
-        Command::ExportBuildingRegisterMasterSilverHandoff => {
-            Box::pin(foundation_publisher_silver::hub_register_lanes::REGISTER_MASTER.run())
-        }
-        Command::ExportBuildingPermitDemolitionLossSilverHandoff => {
-            Box::pin(foundation_publisher_silver::hub_register_lanes::PERMIT_DEMOLITION_LOSS.run())
-        }
-        Command::ExportBuildingEnergyMonthlyElectricitySilverHandoff => {
-            Box::pin(foundation_publisher_silver::hub_register_lanes::ENERGY_ELECTRICITY.run())
-        }
-        Command::ExportBuildingEnergyMonthlyGasSilverHandoff => {
-            Box::pin(foundation_publisher_silver::hub_register_lanes::ENERGY_GAS.run())
-        }
-        Command::ExportBuildingRegisterSubParcelSilverHandoff => {
-            Box::pin(foundation_publisher_silver::hub_register_lanes::REGISTER_SUB_PARCEL.run())
-        }
-        Command::ExportBuildingPermitAnnexParkingSilverHandoff => {
-            Box::pin(foundation_publisher_silver::hub_register_lanes::PERMIT_ANNEX_PARKING.run())
-        }
-        Command::ExportBuildingPermitBuildingOutlineSilverHandoff => {
-            Box::pin(foundation_publisher_silver::hub_register_lanes::PERMIT_BUILDING_OUTLINE.run())
-        }
-        Command::ExportBuildingPermitMajorRepairSilverHandoff => {
-            Box::pin(foundation_publisher_silver::hub_register_lanes::PERMIT_MAJOR_REPAIR.run())
-        }
-        Command::ExportBuildingPermitStructureLedgerSilverHandoff => {
-            Box::pin(foundation_publisher_silver::hub_register_lanes::PERMIT_STRUCTURE_LEDGER.run())
-        }
-        Command::ExportBuildingPermitFloorOverviewSilverHandoff => {
-            Box::pin(foundation_publisher_silver::hub_register_lanes::PERMIT_FLOOR_OVERVIEW.run())
-        }
-        Command::ExportBuildingPermitTemporaryBuildingSilverHandoff => Box::pin(
-            foundation_publisher_silver::hub_register_lanes::PERMIT_TEMPORARY_BUILDING.run(),
-        ),
         Command::ExportHubFamilySilverHandoff(Table(HubFamilyExport(lane))) => Box::pin(
             foundation_publisher_silver::hub_family_silver_export::run(lane),
         ),
         Command::ExportFolderSilverHandoff(Table(FolderExport(export))) => {
             Box::pin(foundation_publisher_silver::hub_family_silver_export::run_folder(export))
-        }
-        Command::ExportBuildingPermitSiteLocationSilverHandoff => {
-            Box::pin(foundation_publisher_silver::hub_register_lanes::PERMIT_SITE_LOCATION.run())
-        }
-        Command::ExportBuildingMaintenanceRegularInspectionSilverHandoff => Box::pin(
-            foundation_publisher_silver::hub_register_lanes::MAINTENANCE_REGULAR_INSPECTION.run(),
-        ),
-        Command::ExportBuildingRegisterApartmentPriceSilverHandoff => {
-            Box::pin(foundation_publisher_silver::hub_register_lanes::APARTMENT_PRICE.run())
         }
         Command::ExportLandUseZoneAreaSilverHandoff => {
             Box::pin(foundation_publisher_silver::land_use_zone_area_silver_export::run())

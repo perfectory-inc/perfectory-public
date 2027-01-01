@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "공작물 신고마다 한 행: 공작물종류(옹벽·담장·굴뚝·고가수조 등)·구조·길이·높이·면적과 지목·용도지역·지구·구역. 공장 부지의 부대시설이다. 한 허가에 여러 행이라 허가와 지번이 키고 그 행들이 한 묶음이다. 원문 28칸 보존. 필지 by-PNU 종류 parcel-building-permits 가 행의 PNU 로 필지 문서의 목록 하나로 싣는다."
+  purpose: "신고한 공작물 하나. 옹벽·담장·굴뚝·고가수조 같은 종류와 그 구조·길이·높이·면적을 말한다"
 team:
   name: "foundation-platform"
 servers:

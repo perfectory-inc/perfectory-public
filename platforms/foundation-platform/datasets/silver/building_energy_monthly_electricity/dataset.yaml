@@ -1,0 +1,34 @@
+# 제공자의 순번은 판마다 다른 건물을 가리켜, 달과 지번의 줄을 한 묶음으로 센다.
+title: 건물 전기 사용량(월별)
+row: "지번 하나가 한 달에 쓴 전기. 한 지번에 줄이 여럿일 수 있고, 공장이 돌고 있는지의 신호다"
+absent:
+  - {what: 어느 건물이 썼는지}
+covers: {since: "원천은 2023년 11월 치부터 내고, 표에는 그 가운데 받은 달만 있다", file: day, every: 달마다. 지난달 치를 다시 내기도 한다}
+key: [use_ym, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__building_energy_monthly_electricity
+    delimited: "|"
+    member: "eais_elcty_{YYYYMM}.txt"
+columns:
+  use_ym: {from: 0, meaning: 사용년월 YYYYMM}
+  sigungu_cd: {from: 2, meaning: 시군구코드}
+  bjdong_cd: {from: 3, meaning: 법정동코드}
+  san_gubun: {from: 7, meaning: "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"}
+  bonbeon: {from: 8, meaning: 번}
+  bubeon: {from: 9, meaning: 지}
+  usage_amount: {from: 16, meaning: 사용량}
+unused:
+  1: 순번(판 사이에 같은 건물을 가리키지 않는다)
+  4: 시도명
+  5: 시군구명
+  6: 읍면동명
+  10: 도로명코드
+  11: 도로명
+  12: 지하여부
+  13: 지상·지하
+  14: 건물본번
+  15: 건물부번
+# 원천의 목록(2025-01~2026-12)에서 가장 길게 비운 것이 68일, 받아 싣는 데 사흘.
+run: {changes_within_hours: 1704, compared_within: use_ym}

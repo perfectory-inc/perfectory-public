@@ -58,7 +58,8 @@ def refresh_units():
         lane = folder.get("lane", {})
         if "export" in lane or lane.get("refreshes"):
             by_region = any("{region}" in read.get("member", "") for read in folder["definition"]["reads"].values())
-            units[folder["table"]] = "batches" if by_region else "buckets"
+            whole = folder["definition"]["run"].get("compared_by") == 0
+            units[folder["table"]] = "batches" if by_region else None if whole else "buckets"
     for path in sorted(CONTRACTS.glob("hub-lane-family-*.v1.json")):
         # A family entry's table is silver.<id> unless it names one (the file's $comment, lakehouse-domain hub_lane_family). The family's
         # one run commits each lane's release alone, in name order, the next run resuming at the lane it did not finish

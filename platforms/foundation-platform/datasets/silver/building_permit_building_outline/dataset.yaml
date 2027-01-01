@@ -1,0 +1,47 @@
+title: 건축인허가 동별개요
+row: "허가된 건물 한 동. 주용도·구조·지붕과 면적, 호·가구·세대 수, 승강기 수를 말한다"
+absent:
+  - {what: 허가의 날짜와 용도와 면적, table: silver.building_permit_basis_outline}
+  - {what: 층마다의 용도와 면적, table: silver.building_permit_floor_overview}
+  - {what: 다 지은 건물의 지금 대장, table: silver.building_register_title}
+covers: {since: "2000년부터 온전하고, 가장 이른 허가는 1984년", file: whole, every: 달마다}
+key: [mgmt_key]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__building_permit_building_outline
+    delimited: "|"
+    member: mart_kcy_02.txt
+columns:
+  mgmt_key: {from: 0, meaning: 관리동별개요PK}
+  permit_mgmt_key: {from: 1, meaning: 관리허가대장PK(허가 하나에 동 여럿; 건축인허가 기본개요의 mgmt_key 와 같은 키)}
+  sigungu_cd: {from: 4, meaning: 시군구코드}
+  bjdong_cd: {from: 5, meaning: 법정동코드}
+  san_gubun: {from: 6, meaning: "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"}
+  bonbeon: {from: 7, meaning: 번}
+  bubeon: {from: 8, meaning: 지}
+  main_annex_code: {from: 12, meaning: 주부속구분코드(0 주건축물·1 부속건축물), codes: main_annex_name}
+  main_annex_name: {from: 13, meaning: 주부속구분명}
+  main_purpose_code: {from: 14, meaning: 주용도코드, codes: main_purpose_name}
+  main_purpose_name: {from: 15, meaning: 주용도명(공장·창고시설 등)}
+  unit_count: {from: 16, meaning: 호수, unit: 호}
+  family_count: {from: 17, meaning: 가구수, unit: 가구}
+  household_count: {from: 18, meaning: 세대수, unit: 세대}
+  structure_code: {from: 19, meaning: 구조코드, codes: structure_name}
+  structure_name: {from: 20, meaning: 구조명(일반철골구조 등)}
+  roof_code: {from: 21, meaning: 지붕코드, codes: roof_name}
+  roof_name: {from: 22, meaning: 지붕명}
+  building_area_m2: {from: 23, meaning: 건축면적, unit: ㎡}
+  total_floor_area_m2: {from: 24, meaning: 연면적, unit: ㎡}
+  far_floor_area_m2: {from: 25, meaning: 용적률산정연면적, unit: ㎡}
+  passenger_elevator_count: {from: 27, meaning: 승용승강기수, unit: 대}
+  emergency_elevator_count: {from: 28, meaning: 비상용승강기수, unit: 대}
+unused:
+  2: 대지위치
+  3: 건물명(개인 이름이 들어 있을 수 있다)
+  9: 특수지명
+  10: 블록
+  11: 로트
+  26: 생성일자
+# 원천의 목록에서 가장 길게 비운 것이 35일(달마다 24판), 받아 싣는 데 사흘.
+run: {changes_within_hours: 912}

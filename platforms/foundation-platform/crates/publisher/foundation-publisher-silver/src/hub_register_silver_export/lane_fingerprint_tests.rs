@@ -1,13 +1,9 @@
-//! Every lane named in code writes the rows it wrote before its table and its export became one row
-//! of a list: the row count and the digest of every row of one set of synthetic lines.
+//! Every lane of a folder writes the rows it wrote while its table and its export were written in code: the row count and the digest of every row of one set of synthetic lines.
 
 use std::io::Write as _;
 
 use super::*;
-use crate::{
-    hub_register_lanes as lanes,
-    release_compare_stage::{compare_bucket, json_lines_relation, CompareRule, Stamp},
-};
+use crate::release_compare_stage::{compare_bucket, json_lines_relation, CompareRule, Stamp};
 
 const LINES: usize = 50;
 
@@ -84,56 +80,44 @@ fn digest(layout: Layout) -> anyhow::Result<String> {
 #[test]
 fn every_lane_writes_the_rows_it_wrote() -> anyhow::Result<()> {
     let written = [
-        ("ENERGY_ELECTRICITY", lanes::ENERGY_ELECTRICITY.layout()?),
-        ("ENERGY_GAS", lanes::ENERGY_GAS.layout()?),
+        ("ENERGY_ELECTRICITY", "building-energy-monthly-electricity"),
+        ("ENERGY_GAS", "building-energy-monthly-gas"),
         (
             "MAINTENANCE_REGULAR_INSPECTION",
-            lanes::MAINTENANCE_REGULAR_INSPECTION.layout()?,
+            "building-maintenance-regular-inspection-history",
         ),
-        (
-            "PERMIT_ANNEX_PARKING",
-            lanes::PERMIT_ANNEX_PARKING.layout()?,
-        ),
-        ("PERMIT_BASIS", lanes::PERMIT_BASIS.layout()?),
+        ("PERMIT_ANNEX_PARKING", "building-permit-annex-parking"),
+        ("PERMIT_BASIS", "building-permit-basis-outline"),
         (
             "PERMIT_BUILDING_OUTLINE",
-            lanes::PERMIT_BUILDING_OUTLINE.layout()?,
+            "building-permit-building-outline",
         ),
-        (
-            "PERMIT_DEMOLITION_LOSS",
-            lanes::PERMIT_DEMOLITION_LOSS.layout()?,
-        ),
-        (
-            "PERMIT_FLOOR_OVERVIEW",
-            lanes::PERMIT_FLOOR_OVERVIEW.layout()?,
-        ),
-        ("PERMIT_MAJOR_REPAIR", lanes::PERMIT_MAJOR_REPAIR.layout()?),
-        (
-            "PERMIT_PARKING",
-            crate::hub_family_silver_export::folder_layout_of("building-permit-parking")?,
-        ),
-        (
-            "PERMIT_SITE_LOCATION",
-            lanes::PERMIT_SITE_LOCATION.layout()?,
-        ),
+        ("PERMIT_DEMOLITION_LOSS", "building-permit-demolition-loss"),
+        ("PERMIT_FLOOR_OVERVIEW", "building-permit-floor-overview"),
+        ("PERMIT_MAJOR_REPAIR", "building-permit-major-repair"),
+        ("PERMIT_PARKING", "building-permit-parking"),
+        ("PERMIT_SITE_LOCATION", "building-permit-site-location"),
         (
             "PERMIT_STRUCTURE_LEDGER",
-            lanes::PERMIT_STRUCTURE_LEDGER.layout()?,
+            "building-permit-structure-ledger",
         ),
         (
             "PERMIT_TEMPORARY_BUILDING",
-            lanes::PERMIT_TEMPORARY_BUILDING.layout()?,
+            "building-permit-temporary-building",
         ),
-        ("APARTMENT_PRICE", lanes::APARTMENT_PRICE.layout()?),
-        ("REGISTER_MASTER", lanes::REGISTER_MASTER.layout()?),
-        ("REGISTER_SUB_PARCEL", lanes::REGISTER_SUB_PARCEL.layout()?),
+        ("APARTMENT_PRICE", "building-register-apartment-price"),
+        ("REGISTER_MASTER", "building-register-master"),
+        ("REGISTER_SUB_PARCEL", "building-register-sub-parcel"),
         (
             "HOUSING_PERMIT_BASIS_OUTLINE",
-            lanes::HOUSING_PERMIT_BASIS_OUTLINE.layout()?,
+            "housing-permit-basis-outline",
         ),
     ]
     .into_iter()
-    .map(|(name, layout)| Ok(format!("{name} {}", digest(layout)?)))
+    .map(|(name, lane)| {
+        let layout = crate::hub_family_silver_export::folder_layout_of(lane)?;
+        Ok(format!("{name} {}", digest(layout)?))
+    })
     .collect::<anyhow::Result<Vec<_>>>()?;
     assert_eq!(written.join("\n"), WRITTEN);
     Ok(())
@@ -247,14 +231,6 @@ fn appends_only_what_it_reads(layout: &Layout, contract: &str) -> anyhow::Result
     )
     .with_context(|| layout.source.clone())?;
     assert_eq!(left, [[3, 3], [2, 2]], "{}", layout.source);
-    Ok(())
-}
-
-#[test]
-fn a_release_loaded_again_appends_nothing_to_a_lane_named_in_code() -> anyhow::Result<()> {
-    for lane in lanes::ALL {
-        appends_only_what_it_reads(&lane.layout()?, lane.contract)?;
-    }
     Ok(())
 }
 

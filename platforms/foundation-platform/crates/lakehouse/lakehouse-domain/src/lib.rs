@@ -6,20 +6,6 @@ pub mod errors;
 /// JSONL transport contract for the industrial-complex Bronze-to-Silver job.
 pub mod industrial_complex_jsonl_transport;
 
-mod building_energy_monthly;
-mod building_permit_annex_parking;
-mod building_permit_basis_outline;
-mod building_permit_building_outline;
-mod building_permit_demolition_loss;
-mod building_permit_floor_overview;
-mod building_permit_major_repair;
-mod building_permit_site_location;
-mod building_permit_structure_register;
-mod building_permit_temporary_building;
-mod building_register_apartment_price;
-mod building_register_recap_title;
-mod building_register_sub_parcel;
-mod building_regular_inspection;
 mod changed_source;
 mod court_auction;
 mod data_go_kr_file_data;
@@ -27,7 +13,6 @@ mod dataset_folders;
 mod employment_insurance_workplace;
 mod folder_lane;
 mod gold_versions_table;
-mod housing_permit_basis_outline;
 mod hub_lane_family;
 mod industrial_complex_notice;
 mod industrial_land_sale_notice;
@@ -50,22 +35,6 @@ mod table_release;
 pub use table_name::{TableName, CATALOG_WRITES_CHECK_SMOKE};
 pub use table_release::{history_of, released_with, RELEASE_PROPERTY};
 
-pub use building_energy_monthly::{
-    SILVER_BUILDING_ENERGY_MONTHLY_ELECTRICITY, SILVER_BUILDING_ENERGY_MONTHLY_GAS,
-};
-pub use building_permit_annex_parking::SILVER_BUILDING_PERMIT_ANNEX_PARKING;
-pub use building_permit_basis_outline::SILVER_BUILDING_PERMIT_BASIS_OUTLINE;
-pub use building_permit_building_outline::SILVER_BUILDING_PERMIT_BUILDING_OUTLINE;
-pub use building_permit_demolition_loss::SILVER_BUILDING_PERMIT_DEMOLITION_LOSS;
-pub use building_permit_floor_overview::SILVER_BUILDING_PERMIT_FLOOR_OVERVIEW;
-pub use building_permit_major_repair::SILVER_BUILDING_PERMIT_MAJOR_REPAIR;
-pub use building_permit_site_location::SILVER_BUILDING_PERMIT_SITE_LOCATION;
-pub use building_permit_structure_register::SILVER_BUILDING_PERMIT_STRUCTURE_REGISTER;
-pub use building_permit_temporary_building::SILVER_BUILDING_PERMIT_TEMPORARY_BUILDING;
-pub use building_register_apartment_price::SILVER_BUILDING_REGISTER_APARTMENT_PRICE;
-pub use building_register_recap_title::SILVER_BUILDING_REGISTER_RECAP_TITLE;
-pub use building_register_sub_parcel::SILVER_BUILDING_REGISTER_SUB_PARCEL;
-pub use building_regular_inspection::SILVER_BUILDING_REGULAR_INSPECTION;
 pub use changed_source::ChangedSource;
 pub use data_go_kr_file_data::{
     DATA_GO_KR_FILE_DATA_TABLES, SILVER_ADM_DONG_CODE_LINKAGE, SILVER_AIRPORT,
@@ -90,7 +59,6 @@ pub use gold_versions_table::{
     gold_versions_table, GOLD_VERSIONS_PNU_PARTITION, GOLD_VERSIONS_REMOVAL_COLUMN,
     GOLD_VERSION_SEQ_COLUMN, PLACE_ID_COLUMN, PLACE_UNIT_COLUMN, PLACE_UNIT_DIGITS,
 };
-pub use housing_permit_basis_outline::SILVER_HOUSING_PERMIT_BASIS_OUTLINE;
 pub use hub_lane_family::{
     every_column_is_said, hub_family_lane_by_export, hub_family_lane_by_id, hub_family_lane_error,
     hub_family_lanes, HubFamilyLane,

@@ -1,0 +1,41 @@
+title: 건축인허가 층별개요
+row: "허가된 건물의 한 층. 지하인지 지상인지, 몇 층인지, 그 층의 용도·구조·면적을 말한다"
+absent:
+  - {what: 허가의 날짜와 용도와 면적, table: silver.building_permit_basis_outline}
+  - {what: 다 지은 건물의 지금 층, table: silver.building_register_floor}
+covers: {since: "2000년부터 온전하고, 가장 이른 허가는 1984년", file: whole, every: 달마다}
+key: [mgmt_key]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__building_permit_floor_overview
+    delimited: "|"
+    member: mart_kcy_03.txt
+columns:
+  mgmt_key: {from: 0, meaning: 관리층별개요PK}
+  building_mgmt_key: {from: 1, meaning: 관리동별개요PK(동 하나에 층 여럿; 건축인허가 동별개요의 mgmt_key 와 같은 키)}
+  permit_mgmt_key: {from: 2, meaning: 관리허가대장PK(건축인허가 기본개요의 mgmt_key 와 같은 키)}
+  sigungu_cd: {from: 5, meaning: 시군구코드}
+  bjdong_cd: {from: 6, meaning: 법정동코드}
+  san_gubun: {from: 7, meaning: "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"}
+  bonbeon: {from: 8, meaning: 번}
+  bubeon: {from: 9, meaning: 지}
+  structure_code: {from: 13, meaning: 구조코드, codes: structure_name}
+  structure_name: {from: 14, meaning: 구조명(철근콘크리트구조 등)}
+  main_purpose_code: {from: 15, meaning: 주용도코드(층의 용도), codes: main_purpose_name}
+  main_purpose_name: {from: 16, meaning: 주용도명(공장·창고 등)}
+  floor_no: {from: 17, meaning: 층번호}
+  floor_area_m2: {from: 18, meaning: 층면적, unit: ㎡}
+  floor_kind_code: {from: 19, meaning: 층구분코드(10 지하·20 지상·30 옥탑), codes: floor_kind_name}
+  floor_kind_name: {from: 20, meaning: 층구분명}
+  arch_kind_code: {from: 21, meaning: 건축구분코드(0100 신축·0200 증축 등), codes: arch_kind_name}
+  arch_kind_name: {from: 22, meaning: 건축구분명}
+unused:
+  3: 대지위치
+  4: 건물명(개인 이름이 들어 있을 수 있다)
+  10: 특수지명
+  11: 블록
+  12: 로트
+  23: 생성일자
+# 원천의 목록에서 가장 길게 비운 것이 35일(달마다 24판), 받아 싣는 데 사흘.
+run: {changes_within_hours: 912}

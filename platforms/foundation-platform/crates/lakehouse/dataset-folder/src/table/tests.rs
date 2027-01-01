@@ -17,6 +17,41 @@ const BUILDING: &str = "title: t\nrow: r\nabsent: []\ncovers: {since: s, file: w
     sigungu_cd: {from: 1, meaning: m}\n  bjdong_cd: {from: 2, meaning: m}\n  san_gubun: {from: 3, meaning: m}\n  bonbeon: \
     {from: 4, meaning: m}\n  bubeon: {from: 5, meaning: m}\nrun: {changes_within_hours: 9}\n";
 
+/// [`BUILDING`], whose lines name another lot.
+fn another_lot() -> String {
+    let parts = [
+        "b_sigungu_cd",
+        "b_bjdong_cd",
+        "b_san_gubun",
+        "b_bonbeon",
+        "b_bubeon",
+    ];
+    let at = |(at, name)| format!("  {name}: {{from: {}, meaning: m}}\n", at + 6);
+    let columns = parts.iter().enumerate().map(at).collect::<String>();
+    let lot = format!("  b_pnu: {{lot: [{}], meaning: m}}\n", parts.join(", "));
+    BUILDING.replace("run: {", &format!("{columns}{lot}run: {{"))
+}
+
+/// [`BUILDING`], whose lines do not say whether their lot is a mountain's.
+fn without_a_lot() -> String {
+    let unsaid = BUILDING.replace("  san_gubun: {from: 3, meaning: m}\n", "");
+    let unsaid = unsaid.replace("run: {", "unused: {3: m}\nrun: {");
+    unsaid.replace(
+        "{from: 0, meaning: m}",
+        "{from: 0, meaning: m, parcel_of: silver.a_register.its_key}",
+    )
+}
+
+/// [`BUILDING`], of files of a month each.
+fn by_month() -> String {
+    let said = BUILDING.replace("member: a.txt", "member: 'a_{YYYYMM}.txt'");
+    let said = said.replace("key: [mgmt_key]", "key: [use_ym, mgmt_key]");
+    said.replace(
+        "run: {",
+        "  use_ym: {from: 6, meaning: m}\nrun: {compared_within: use_ym, ",
+    )
+}
+
 /// What a folder makes: what the refresh reads of its lane, what a code version counts, and its two constants.
 fn made(definition: &str) -> anyhow::Result<(Value, Value, String, String)> {
     let definition = Definition::read(definition)?;
@@ -104,6 +139,94 @@ fn a_building_file_says_its_order_its_name_and_its_parts_as_a_land_file_does() -
     assert_eq!(refresh["export"], "export-a-lane-silver-handoff");
     assert_eq!(refresh["compare"], json!({"bucket_prefix_length": 3}));
     Ok(())
+}
+
+#[test]
+fn a_building_file_says_the_other_lot_of_a_line() -> anyhow::Result<()> {
+    let (document, _, constant, _) = made(&another_lot())?;
+    assert_eq!(
+        document["extra_pnus"],
+        json!({"b_pnu": {"sigungu_cd": "b_sigungu_cd", "bjdong_cd": "b_bjdong_cd", "san_gubun": "b_san_gubun",
+                         "bonbeon": "b_bonbeon", "bubeon": "b_bubeon"}})
+    );
+    assert!(document["columns"].get("b_pnu").is_none());
+    assert!(constant.contains(r#"["pnu", "b_pnu"]"#), "{constant}");
+    assert!(constant.contains("::<11, 2, 20>"), "{constant}");
+    Ok(())
+}
+
+#[test]
+fn a_building_file_without_a_whole_lot_says_whose_row_has_its_parcel() -> anyhow::Result<()> {
+    let (document, _, constant, _) = made(&without_a_lot())?;
+    assert_eq!(
+        document["parcel_link"],
+        json!({"column": "mgmt_key", "register": "silver.a_register", "register_column": "its_key"})
+    );
+    assert!(!constant.contains("pnu"), "{constant}");
+    assert!(constant.contains(r#"&["mgmt_key"]"#), "{constant}");
+    Ok(())
+}
+
+#[test]
+fn a_file_of_a_month_is_a_release_compared_within_its_month() -> anyhow::Result<()> {
+    let (document, _, _, _) = made(&by_month())?;
+    let refresh = &document["silver_refresh"];
+    assert_eq!(refresh["release_unit"], "object");
+    assert_eq!(
+        refresh["compare"],
+        json!({"bucket_prefix_length": 6, "bucket_scope": "release"})
+    );
+    Ok(())
+}
+
+#[test]
+fn a_building_file_that_says_its_lots_or_its_month_wrong_is_refused() {
+    let (lot, link, month) = (another_lot(), without_a_lot(), by_month());
+    for (of, said, instead) in [
+        (&lot, "b_bonbeon, b_bubeon]", "b_bonbeon, b_other]"),
+        (&lot, "b_bonbeon, b_bubeon]", "b_bonbeon, b_bonbeon]"),
+        (&lot, "], meaning: m}", "]}"),
+        (&lot, "  b_pnu: {lot", "  pnu: {lot"),
+        (&lot, "b_bubeon], meaning", "b_bubeon], from: 11, meaning"),
+        (&lot, "key: [mgmt_key]", "key: [mgmt_key, b_pnu]"),
+        // A file that names a whole lot needs no register to find its parcel by, and one that names none has no other way.
+        (
+            &lot,
+            "{from: 0, meaning: m}",
+            "{from: 0, meaning: m, parcel_of: silver.a_register.its_key}",
+        ),
+        (&link, ", parcel_of: silver.a_register.its_key", ""),
+        (&link, "silver.a_register.its_key", "a_register.its_key"),
+        (
+            &link,
+            "sigungu_cd: {from: 1, meaning: m}",
+            "sigungu_cd: {from: 1, meaning: m, parcel_of: silver.a_register.b}",
+        ),
+        (&month, "compared_within: use_ym, ", ""),
+        (
+            &month,
+            "compared_within: use_ym, ",
+            "compared_within: mgmt_key, ",
+        ),
+        (
+            &month,
+            "compared_within: use_ym, ",
+            "compared_within: use_ym, compared_by: 2, ",
+        ),
+    ] {
+        assert!(of.contains(said), "{said}");
+        assert!(made(of).is_ok(), "{of}");
+        assert!(made(&of.replace(said, instead)).is_err(), "{instead}");
+    }
+    // None of them is of a file of V-World's.
+    for said in [
+        "lot: [a, b, c, d, e]",
+        "parcel_of: silver.a_register.its_key",
+    ] {
+        let codes = CODES.replacen("{from: ", &format!("{{{said}, from: "), 1);
+        assert_ne!(codes, CODES);
+        assert!(made(&codes).is_err(), "{said}");
+    }
 }
 
 #[test]

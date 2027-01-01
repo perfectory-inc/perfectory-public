@@ -47,18 +47,10 @@ const FAMILY_FILES: [(&str, &str); 3] = [
 
 /// The 지번 parts every family file names: a family lane composes its `pnu` from them.
 const PNU_INPUTS: [&str; 5] = ["sigungu_cd", "bjdong_cd", "san_gubun", "bonbeon", "bubeon"];
-/// The key of a 건축인허가 file a hand-written contract names: a permit's rows on one 지번.
-pub const PERMIT_ON_A_LOT: &[&str] = &[
-    "permit_mgmt_key",
-    "sigungu_cd",
-    "bjdong_cd",
-    "san_gubun",
-    "bonbeon",
-    "bubeon",
-];
-/// The columns the export writes itself after the named ones, in table order.
-const LINEAGE: [(&str, &str, bool); 7] = [
-    ("pnu", "string", false),
+/// The parcel's number, composed of the 지번 after the named columns.
+const PNU: &str = "pnu";
+/// The columns the export writes itself after those and the number, in table order.
+const LINEAGE: [(&str, &str, bool); 6] = [
     ("vintage", "string", true),
     ("source_record_id", "string", true),
     ("source_part_id", "string", true),
@@ -274,7 +266,8 @@ fn checked_columns<'e>(id: &str, entry: &'e Entry) -> Result<Vec<&'e str>, Strin
     }
     let mut by_index = BTreeMap::new();
     for (column, (index, meaning)) in &entry.columns {
-        let generated = LINEAGE.iter().any(|(name, _, _)| name == column) || column == REMOVAL;
+        let generated = LINEAGE.iter().any(|(name, _, _)| name == column)
+            || [PNU, REMOVAL].contains(&column.as_str());
         if generated
             || column.is_empty()
             || !column
@@ -328,6 +321,7 @@ fn table_contract(table_name: String, key: &[String], named: &[&str]) -> Lakehou
         .iter()
         .map(|name| column(leak((*name).to_owned()), "string", false))
         .collect::<Vec<_>>();
+    columns.push(column(PNU, "string", false));
     columns.extend(
         LINEAGE
             .iter()
@@ -338,30 +332,37 @@ fn table_contract(table_name: String, key: &[String], named: &[&str]) -> Lakehou
     hub_release_table(
         crate::TableName::new(leak(table_name)),
         key,
-        Vec::leak(vec!["pnu", key[0]]),
+        Vec::leak(vec![PNU, key[0]]),
         Vec::leak(columns),
     )
 }
 
-/// The columns of a HUB Silver table: the ones its file names, the lineage and the removal marker (`removed` on a
-/// marker, null on every row the source holds).
+/// The columns of a HUB Silver table: the ones its file names, the numbers composed of the lots a line names, the lineage
+/// and the removal marker (`removed` on a marker, null on every row the source holds).
 ///
 /// # Panics
 ///
-/// When `ALL` is not the columns named and the eight every table has. In a constant that is a compile error.
+/// When `ALL` is not the columns named, those of the lots and the seven every table has. In a constant that is a compile
+/// error.
 #[must_use]
-pub const fn hub_release_columns<const NAMED: usize, const ALL: usize>(
+pub const fn hub_release_columns<const NAMED: usize, const LOTS: usize, const ALL: usize>(
     named: [&'static str; NAMED],
+    lots: [&'static str; LOTS],
 ) -> [LakehouseColumn; ALL] {
-    assert!(ALL == NAMED + LINEAGE.len() + 1);
+    assert!(ALL == NAMED + LOTS + LINEAGE.len() + 1);
     let mut columns = [column(REMOVAL, "string", false); ALL];
     let mut index = 0;
-    while index < NAMED {
-        columns[index] = column(named[index], "string", false);
+    while index < NAMED + LOTS {
+        let name = if index < NAMED {
+            named[index]
+        } else {
+            lots[index - NAMED]
+        };
+        columns[index] = column(name, "string", false);
         index += 1;
     }
-    while index < NAMED + LINEAGE.len() {
-        let (name, kind, required) = LINEAGE[index - NAMED];
+    while index < NAMED + LOTS + LINEAGE.len() {
+        let (name, kind, required) = LINEAGE[index - NAMED - LOTS];
         columns[index] = column(name, kind, required);
         index += 1;
     }

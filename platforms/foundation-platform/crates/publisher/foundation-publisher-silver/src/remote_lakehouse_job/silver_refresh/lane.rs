@@ -31,70 +31,6 @@ const HAND_FILES: &[(&str, &str)] = &[
         include_str!("../../../../../../datasets/silver/building-register-floor/hub-building-register-floor-source-objects.json"),
     ),
     (
-        "hub-building-register-apartment-price-source-objects.json",
-        crate::hub_register_lanes::APARTMENT_PRICE.contract,
-    ),
-    (
-        "hub-building-permit-basis-outline-source-objects.json",
-        crate::hub_register_lanes::PERMIT_BASIS.contract,
-    ),
-    (
-        "hub-building-register-master-source-objects.json",
-        crate::hub_register_lanes::REGISTER_MASTER.contract,
-    ),
-    (
-        "hub-building-permit-demolition-loss-source-objects.json",
-        crate::hub_register_lanes::PERMIT_DEMOLITION_LOSS.contract,
-    ),
-    (
-        "hub-building-energy-monthly-electricity-source-objects.json",
-        crate::hub_register_lanes::ENERGY_ELECTRICITY.contract,
-    ),
-    (
-        "hub-building-energy-monthly-gas-source-objects.json",
-        crate::hub_register_lanes::ENERGY_GAS.contract,
-    ),
-    (
-        "hub-building-register-sub-parcel-source-objects.json",
-        crate::hub_register_lanes::REGISTER_SUB_PARCEL.contract,
-    ),
-    (
-        "hub-building-permit-annex-parking-source-objects.json",
-        crate::hub_register_lanes::PERMIT_ANNEX_PARKING.contract,
-    ),
-    (
-        "hub-building-permit-building-outline-source-objects.json",
-        crate::hub_register_lanes::PERMIT_BUILDING_OUTLINE.contract,
-    ),
-    (
-        "hub-building-permit-major-repair-source-objects.json",
-        crate::hub_register_lanes::PERMIT_MAJOR_REPAIR.contract,
-    ),
-    (
-        "hub-building-permit-structure-ledger-source-objects.json",
-        crate::hub_register_lanes::PERMIT_STRUCTURE_LEDGER.contract,
-    ),
-    (
-        "hub-building-permit-floor-overview-source-objects.json",
-        crate::hub_register_lanes::PERMIT_FLOOR_OVERVIEW.contract,
-    ),
-    (
-        "hub-building-permit-temporary-building-source-objects.json",
-        crate::hub_register_lanes::PERMIT_TEMPORARY_BUILDING.contract,
-    ),
-    (
-        "hub-building-permit-site-location-source-objects.json",
-        crate::hub_register_lanes::PERMIT_SITE_LOCATION.contract,
-    ),
-    (
-        "hub-housing-permit-basis-outline-source-objects.json",
-        crate::hub_register_lanes::HOUSING_PERMIT_BASIS_OUTLINE.contract,
-    ),
-    (
-        "hub-building-maintenance-regular-inspection-history-source-objects.json",
-        crate::hub_register_lanes::MAINTENANCE_REGULAR_INSPECTION.contract,
-    ),
-    (
         "vworld-land-use-zone-area-source-objects.json",
         include_str!("../../../../../../datasets/silver/land-use-zone-area/vworld-land-use-zone-area-source-objects.json"),
     ),
@@ -303,58 +239,6 @@ impl ExportKind {
             "export-building-register-unit-silver-handoff" => Self::Unit,
             "export-building-register-unit-area-silver-handoff" => Self::UnitArea,
             "export-building-register-floor-silver-handoff" => Self::Floor,
-            "export-building-register-apartment-price-silver-handoff" => Self::HubParts {
-                env_prefix: foundation_shared_kernel::settings::prefixes::APARTMENT_PRICE,
-            },
-            "export-building-permit-basis-outline-silver-handoff" => Self::HubParts {
-                env_prefix: foundation_shared_kernel::settings::prefixes::PERMIT_BASIS,
-            },
-            "export-building-register-master-silver-handoff" => Self::HubParts {
-                env_prefix: foundation_shared_kernel::settings::prefixes::REGISTER_MASTER,
-            },
-            "export-building-permit-demolition-loss-silver-handoff" => Self::HubParts {
-                env_prefix: foundation_shared_kernel::settings::prefixes::PERMIT_DEMOLITION_LOSS,
-            },
-            "export-building-energy-monthly-electricity-silver-handoff" => Self::HubParts {
-                env_prefix: foundation_shared_kernel::settings::prefixes::ENERGY_ELECTRICITY,
-            },
-            "export-building-energy-monthly-gas-silver-handoff" => Self::HubParts {
-                env_prefix: foundation_shared_kernel::settings::prefixes::ENERGY_GAS,
-            },
-            "export-building-register-sub-parcel-silver-handoff" => Self::HubParts {
-                env_prefix: foundation_shared_kernel::settings::prefixes::REGISTER_SUB_PARCEL,
-            },
-            "export-building-permit-annex-parking-silver-handoff" => Self::HubParts {
-                env_prefix: foundation_shared_kernel::settings::prefixes::PERMIT_ANNEX_PARKING,
-            },
-            "export-building-permit-building-outline-silver-handoff" => Self::HubParts {
-                env_prefix: foundation_shared_kernel::settings::prefixes::PERMIT_BUILDING_OUTLINE,
-            },
-            "export-building-permit-major-repair-silver-handoff" => Self::HubParts {
-                env_prefix: foundation_shared_kernel::settings::prefixes::PERMIT_MAJOR_REPAIR,
-            },
-            "export-housing-permit-basis-outline-silver-handoff" => Self::HubParts {
-                env_prefix:
-                    foundation_shared_kernel::settings::prefixes::HOUSING_PERMIT_BASIS_OUTLINE,
-            },
-            "export-building-permit-structure-ledger-silver-handoff" => Self::HubParts {
-                env_prefix: foundation_shared_kernel::settings::prefixes::PERMIT_STRUCTURE_LEDGER,
-            },
-            "export-building-permit-floor-overview-silver-handoff" => Self::HubParts {
-                env_prefix: foundation_shared_kernel::settings::prefixes::PERMIT_FLOOR_OVERVIEW,
-            },
-            "export-building-permit-temporary-building-silver-handoff" => Self::HubParts {
-                env_prefix: foundation_shared_kernel::settings::prefixes::PERMIT_TEMPORARY_BUILDING,
-            },
-            "export-building-permit-site-location-silver-handoff" => Self::HubParts {
-                env_prefix: foundation_shared_kernel::settings::prefixes::PERMIT_SITE_LOCATION,
-            },
-            "export-building-maintenance-regular-inspection-history-silver-handoff" => {
-                Self::HubParts {
-                    env_prefix:
-                        foundation_shared_kernel::settings::prefixes::MAINTENANCE_REGULAR_INSPECTION,
-                }
-            }
             other => match crate::land_use_silver_export::export_command(other) {
                 Some(export) => Self::Land {
                     env_prefix: export.env_prefix,

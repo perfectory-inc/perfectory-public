@@ -36,8 +36,12 @@ fn every_lane_converts_its_own_rows() -> anyhow::Result<()> {
     for lane in lakehouse_domain::hub_family_lanes() {
         lanes.push((crate::hub_family_silver_export::layout(lane)?, &lane.table));
     }
-    for lane in crate::hub_register_lanes::ALL {
-        lanes.push((lane.layout()?, lane.table));
+    let folders = lakehouse_domain::FOLDER_LANES.iter();
+    for lane in folders.filter(|lane| lane.header.is_empty()) {
+        lanes.push((
+            crate::hub_family_silver_export::folder_layout(lane)?,
+            lane.table,
+        ));
     }
     for (layout, table) in lanes {
         if layout.parcel_link.is_some() {
@@ -72,7 +76,9 @@ fn every_lane_converts_its_own_rows() -> anyhow::Result<()> {
 /// 건축인허가 지역지구 2026-11: 1,217,808 of 12,925,971 rows hold a zone and neither a number nor a 지번.
 #[test]
 fn a_row_with_neither_its_key_nor_a_lot_is_counted_and_left_out() -> anyhow::Result<()> {
-    let mut layouts = vec![crate::hub_register_lanes::PERMIT_DEMOLITION_LOSS.layout()?];
+    let mut layouts = vec![crate::hub_family_silver_export::folder_layout_of(
+        "building-permit-demolition-loss",
+    )?];
     for lane in lakehouse_domain::hub_family_lanes() {
         layouts.push(crate::hub_family_silver_export::layout(lane)?);
     }

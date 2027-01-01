@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "헤더 없는 원천을 레이아웃 계약과 스트리밍으로 변환하는 코드 경로가 있다. 운영 적재량·조인율은 실행 증거로 확인한다."
+  purpose: "공동주택 호 하나의 한 기준일 공시가격"
 team:
   name: "foundation-platform"
 servers:

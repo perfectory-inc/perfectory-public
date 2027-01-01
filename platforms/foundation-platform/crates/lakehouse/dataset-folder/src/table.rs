@@ -3,7 +3,6 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write as _,
-    iter,
 };
 
 use anyhow::{ensure, Context};
@@ -14,6 +13,10 @@ use crate::{Column, Definition, Kind, Place, Read, Run, Stamps, Versions};
 /// The parts of a lot in the building HUB's files, by the names every table of one gives them: its `pnu` is composed of them.
 const LOT: [&str; 5] = ["sigungu_cd", "bjdong_cd", "san_gubun", "bonbeon", "bubeon"];
 
+/// What stands for the month in the name of a file of the building HUB that holds one: each file is then a release, and its
+/// key starts with the month.
+const MONTH: &str = "{YYYYMM}";
+
 /// How many equal rows the source's file had, null for one: of a file whose cells do not tell two such things apart. The load
 /// adds it, last, to the table of V-World's files whose folder names it.
 const COUNTED: &str = "source_row_count";
@@ -23,7 +26,6 @@ impl Stamps {
     const fn columns(self) -> &'static [&'static str] {
         match self {
             Self::HubRelease => &[
-                "pnu",
                 "vintage",
                 "source_record_id",
                 "source_part_id",
@@ -135,7 +137,33 @@ impl<'a> Table<'a> {
     fn columns(&self) -> impl Iterator<Item = (&str, &Column)> {
         let columns = self.definition.columns.iter();
         let columns = columns.map(|(name, column)| (name.as_str(), column));
-        columns.filter(|(name, _)| !self.is_counted() || *name != COUNTED)
+        columns.filter(|(name, column)| {
+            column.lot.is_none() && (!self.is_counted() || *name != COUNTED)
+        })
+    }
+
+    /// The columns the load composes of a building file's lots: `pnu` of the line's own, then those of its others.
+    fn lots(&self) -> impl Iterator<Item = &str> {
+        let own =
+            (self.stamps == Stamps::HubRelease && self.parcel_of().is_none()).then_some("pnu");
+        own.into_iter()
+            .chain(self.other_lots().map(|(name, _)| name))
+    }
+
+    fn other_lots(&self) -> impl Iterator<Item = (&str, &[String; 5])> {
+        let columns = self.definition.columns.iter();
+        columns.filter_map(|(name, column)| Some((name.as_str(), column.lot.as_ref()?)))
+    }
+
+    /// The column by which a row of a file that names no whole lot reaches its parcel, and the register's.
+    fn parcel_of(&self) -> Option<(&str, &str)> {
+        self.columns()
+            .find_map(|(name, column)| Some((name, column.parcel_of.as_deref()?)))
+    }
+
+    /// Whether each file of a release holds one month, and says nothing of another.
+    fn is_by_month(&self) -> bool {
+        self.stamps == Stamps::HubRelease && self.member.contains(MONTH)
     }
 
     /// Whether the load counts equal rows in [`COUNTED`].
@@ -154,7 +182,9 @@ impl<'a> Table<'a> {
         let mut names = BTreeSet::new();
         for (name, column) in self.columns() {
             ensure!(
-                is_plain(name) && !self.stamps.columns().contains(&name),
+                is_plain(name)
+                    && !self.stamps.columns().contains(&name)
+                    && self.lots().all(|lot| lot != name),
                 "{name} is no name of a source's column"
             );
             let said =
@@ -209,10 +239,10 @@ impl<'a> Table<'a> {
             "the key and the as_of are its columns, each once"
         );
         let lot: &[&str] = match self.stamps {
-            Stamps::HubRelease => &LOT,
+            Stamps::HubRelease if self.parcel_of().is_none() => &LOT,
             // A file a 시도 is of lots; one of the nation may be of codes or of offices.
             Stamps::VworldRelease if self.is_by_sido() => &["pnu"],
-            Stamps::VworldRelease => &[],
+            Stamps::HubRelease | Stamps::VworldRelease => &[],
         };
         ensure!(
             lot.iter().all(|name| columns.contains_key(*name)),
@@ -230,8 +260,7 @@ impl<'a> Table<'a> {
             sort.iter().collect::<BTreeSet<_>>().len() == sort.len()
                 && sort
                     .iter()
-                    .all(|name| name == "pnu" && self.stamps == Stamps::HubRelease
-                        || columns.contains_key(name)),
+                    .all(|name| self.lots().any(|lot| lot == name) || columns.contains_key(name)),
             "the sort is of its columns, each once"
         );
         let Some(run) = run else { return Ok(()) };
@@ -267,13 +296,62 @@ impl<'a> Table<'a> {
             rules,
             versions,
             run,
+            key,
+            columns,
             ..
         } = self.definition;
         ensure!(
             run.as_ref().is_none_or(|run| {
-                run.changes_within_hours.is_some() && run.compared_within.is_none()
+                let within = self.is_by_month().then(|| &key[0]);
+                run.changes_within_hours.is_some()
+                    && run.compared_within.as_ref() == within
+                    && (within.is_none() || run.compared_by.is_none())
             }),
-            "its lane says within how many hours its source changes, and no column a release is compared within"
+            "its lane says within how many hours its source changes and, of files of a month each, that one is compared \
+             within the column its key starts with"
+        );
+        ensure!(
+            columns
+                .values()
+                .skip_while(|column| column.lot.is_none())
+                .all(|column| column.lot.is_some()),
+            "the columns of its other lots are last"
+        );
+        for (name, parts) in self.other_lots() {
+            let Column {
+                from,
+                kind,
+                meaning,
+                required,
+                ..
+            } = &columns[name];
+            ensure!(
+                is_plain(name)
+                    && name != "pnu"
+                    && from.is_none()
+                    && kind.is_none()
+                    && !required
+                    && meaning.as_ref().is_some_and(|text| !text.trim().is_empty())
+                    && !key.iter().any(|part| part == name)
+                    && parts.iter().collect::<BTreeSet<_>>().len() == parts.len()
+                    && parts
+                        .iter()
+                        .all(|part| self.columns().any(|(column, _)| column == part)),
+                "{name} is the number of a lot of five of its columns, and says what lot"
+            );
+        }
+        let registers = columns
+            .values()
+            .filter_map(|column| column.parcel_of.as_ref());
+        let registers = registers.collect::<Vec<_>>();
+        ensure!(
+            registers.len() <= 1
+                && registers.iter().all(|register| {
+                    let parts = register.split('.').collect::<Vec<_>>();
+                    parts.len() == 3 && parts.iter().all(|part| is_plain(part))
+                })
+                && (registers.is_empty() || !LOT.iter().all(|name| columns.contains_key(*name))),
+            "a file that names no whole lot, and no other, says the one column of a register its parcel is found by"
         );
         ensure!(
             rules.is_empty()
@@ -454,6 +532,7 @@ impl<'a> Table<'a> {
             .iter()
             .map(String::as_str)
             .collect::<Vec<_>>();
+        let lots = self.lots().collect::<Vec<_>>();
         // A lot's rows lie together, by what tells them apart.
         let second = self.definition.as_of.as_deref().into_iter();
         let second = second
@@ -461,7 +540,8 @@ impl<'a> Table<'a> {
             .find(|name| *name != "pnu");
         let sort = &self.definition.sort;
         let order = if sort.is_empty() {
-            iter::once("pnu").chain(second).collect::<Vec<_>>()
+            let lot = (self.parcel_of().is_none()).then_some("pnu");
+            lot.into_iter().chain(second).collect::<Vec<_>>()
         } else {
             sort.iter().map(String::as_str).collect()
         };
@@ -469,17 +549,22 @@ impl<'a> Table<'a> {
             Stamps::HubRelease => String::new(),
             Stamps::VworldRelease => self.how_its_rows_pile_up(),
         };
+        let named = self.columns().count();
+        let all = named + lots.len() + self.stamps.columns().len() + usize::from(self.is_counted());
+        let (counts, lots) = match self.stamps {
+            Stamps::HubRelease => (
+                format!("{named}, {}, {all}", lots.len()),
+                format!(", {lots:?}"),
+            ),
+            Stamps::VworldRelease => (format!("{named}, {all}"), String::new()),
+        };
         format!(
             "/// {title}.\npub const {constant}: LakehouseTableContract = {function}_table(\n    \
              TableName::new({name:?}),\n    &{key:?},\n    &{order:?},\n{more}    \
-             &{function}_columns::<{named}, {all}>([\n{columns}    ]),\n);\n\n",
+             &{function}_columns::<{counts}>([\n{columns}    ]{lots}),\n);\n\n",
             title = self.title(),
             constant = self.constant_name(),
             name = self.name(),
-            named = self.columns().count(),
-            all = self.columns().count()
-                + self.stamps.columns().len()
-                + usize::from(self.is_counted()),
         )
     }
 
@@ -656,6 +741,25 @@ impl<'a> Table<'a> {
                 document["rows_per_part"] = json!(1_000_000);
                 document["max_row_bytes"] = json!(1_048_576);
                 refresh["roles"] = json!({"source": self.source});
+                let others = self.other_lots().map(|(name, parts)| {
+                    let parts = LOT.iter().zip(parts).collect::<BTreeMap<_, _>>();
+                    (name.to_owned(), json!(parts))
+                });
+                let others = others.collect::<Map<_, _>>();
+                if !others.is_empty() {
+                    document["extra_pnus"] = Value::Object(others);
+                }
+                if let Some((column, register)) = self.parcel_of() {
+                    let (register, its) = register.rsplit_once('.').unwrap_or_default();
+                    document["parcel_link"] =
+                        json!({"column": column, "register": register, "register_column": its});
+                }
+                if self.is_by_month() {
+                    // A later file may give a month again, and one says nothing of a month it does not hold.
+                    refresh["release_unit"] = json!("object");
+                    refresh["compare"] =
+                        json!({"bucket_prefix_length": "YYYYMM".len(), "bucket_scope": "release"});
+                }
             }
             Stamps::VworldRelease => {
                 let member = self.member.replace('.', "\\.");

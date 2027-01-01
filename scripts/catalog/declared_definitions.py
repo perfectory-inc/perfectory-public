@@ -1076,8 +1076,10 @@ def folder_definitions(folders, nodes):
             "from": source, "to": node, "relation": "feeds", "status": "implemented",
             "via": [lane["export"], SILVER_REFRESH], "source_slugs": lane["sources"],
             "description": f"{said['title']}({file['member']})에서 바뀐 열쇠의 줄만 덧붙인다.",
-            # A building file's folder names no pnu: the load composes one of the lot's number in every table of one.
-            **({"pnu_resolution": pnu} if said["stamps"] == "hub_release" or "pnu" in said["columns"] else {}),
+            # A building file's folder names no pnu: the load composes one of the lot's number, but of a file that names no
+            # whole lot, whose reader joins a register's.
+            **({"pnu_resolution": pnu} if "pnu" in said["columns"] or said["stamps"] == "hub_release" and not any(
+                "parcel_of" in column for column in said["columns"].values()) else {}),
         }, *({
             "from": kebab(table.replace(".", "-")), "to": node, "relation": "feeds", "status": "implemented", "via": [via],
             "description": f"The load reads {table} at its pinned snapshot, to compose a lot's number or to know a whole release.",
@@ -1094,8 +1096,8 @@ def folder_definitions(folders, nodes):
                 "id": job,
                 "dagster_group": "silver",
                 "started_by": "inputs",
-                # Each release, and each bucket of its keys, is a commit of its own.
-                "commits": "as_it_goes",
+                # Each bucket of a release's keys is a commit of its own; a table compared in one piece is one commit.
+                "commits": "at_end" if said["run"].get("compared_by") == 0 else "as_it_goes",
                 "description": (
                     f"Silver refresh of {folder['table']} ({said['title']}): takes what its source ({lane['sources'][0]}) put up "
                     "since the newest release the table records, compares it with the table's current rows, and appends "

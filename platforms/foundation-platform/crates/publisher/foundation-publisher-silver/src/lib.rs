@@ -19,9 +19,6 @@ pub mod administrative_boundary_stage;
 /// The Silver rows of one collected `VWorld` cadastral ZIP.
 pub mod vworld_cadastral_shapefile_rows;
 
-/// The lanes of the HUB `|` bulk files that are named in code: what each one exports.
-pub mod hub_register_lanes;
-
 /// What exports one HUB `|` bulk file by its layout, whichever lane it is of.
 pub mod hub_register_silver_export;
 

@@ -4,7 +4,7 @@ use std::io::Cursor;
 fn convert_fixture(zip: Vec<u8>, rows_per_part: u64) -> anyhow::Result<Value> {
     test_support::convert_fixture(
         zip,
-        crate::hub_register_lanes::APARTMENT_PRICE.layout()?,
+        crate::hub_family_silver_export::folder_layout_of("building-register-apartment-price")?,
         rows_per_part,
     )
 }
@@ -197,7 +197,8 @@ fn refuses_truncated_wrong_member_invalid_utf8_and_oversized_rows() -> anyhow::R
 
 #[test]
 fn the_vintage_is_the_provider_month_of_a_zip_of_this_source() -> anyhow::Result<()> {
-    let layout = crate::hub_register_lanes::APARTMENT_PRICE.layout()?;
+    let layout =
+        crate::hub_family_silver_export::folder_layout_of("building-register-apartment-price")?;
     let key = |name: &str| format!("{}/{name}", layout.source);
     assert_eq!(
         layout.vintage_of(&key(test_support::SYNTHETIC_ZIP))?,
@@ -219,7 +220,8 @@ fn the_vintage_is_the_provider_month_of_a_zip_of_this_source() -> anyhow::Result
 
 #[test]
 fn layout_refuses_duplicate_or_missing_positions() -> anyhow::Result<()> {
-    let original = crate::hub_register_lanes::APARTMENT_PRICE.layout()?;
+    let original =
+        crate::hub_family_silver_export::folder_layout_of("building-register-apartment-price")?;
     let mut duplicate = original.clone();
     duplicate
         .columns
@@ -249,7 +251,8 @@ fn layout_refuses_duplicate_or_missing_positions() -> anyhow::Result<()> {
 #[test]
 fn the_hub_feed_placeholder_composes_no_pnu() -> anyhow::Result<()> {
     // 허브 원천 계약은 99999 를 허브 자리표시자로 선언한다: 고아 PNU 대신 NULL, pnu_bad 로 센다.
-    let layout = crate::hub_register_lanes::APARTMENT_PRICE.layout()?;
+    let layout =
+        crate::hub_family_silver_export::folder_layout_of("building-register-apartment-price")?;
     let crosswalk = crate::sigungu_crosswalk::baseline_crosswalk()?;
     let report = test_support::convert_fixture_via(fixture(&row("0"))?, layout, 2, &crosswalk)?;
     assert_eq!(report["pnu_ok"], 0);

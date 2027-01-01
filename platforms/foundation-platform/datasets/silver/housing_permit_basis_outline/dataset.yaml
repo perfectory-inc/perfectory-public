@@ -1,0 +1,47 @@
+# 제공자의 명세에는 날짜 다섯의 차례가 없다. 생성일자보다 늦은 날이 많은 둘을 예정일로, 나머지를 실제 날로 읽었다.
+title: 주택인허가 기본개요
+row: "주택건설사업계획승인 하나. 승인하고 착공하고 사용검사한 날과 용도·구조·연면적·세대수가 있어, 단지가 언제 입주하는지를 말한다"
+absent:
+  - {what: 동마다의 용도와 면적, table: silver.housing_permit_building_outline}
+  - {what: 주택이 아닌 건물의 허가, table: silver.building_permit_basis_outline}
+covers: {since: 가장 이른 승인은 재지 않았다, file: whole, every: 달마다}
+key: [mgmt_key]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__housing_permit_basis_outline
+    delimited: "|"
+    member: mart_jty_01.txt
+columns:
+  mgmt_key: {from: 0, meaning: "관리주택대장PK: 주택건설사업계획승인 한 건의 키. 2026-10 판의 모든 행이 채워졌고 서로 다르다"}
+  sigungu_cd: {from: 3, meaning: 시군구코드}
+  bjdong_cd: {from: 4, meaning: 법정동코드}
+  san_gubun: {from: 5, meaning: "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"}
+  bonbeon: {from: 6, meaning: 번}
+  bubeon: {from: 7, meaning: 지}
+  purpose_code: {from: 11, meaning: 용도코드(02000 공동주택·01000 단독주택 등), codes: purpose_name}
+  purpose_name: {from: 12, meaning: 용도코드명(공동주택·단독주택 등)}
+  structure_code: {from: 13, meaning: 구조코드(11 벽돌구조·21 철근콘크리트구조 등), codes: structure_name}
+  structure_name: {from: 14, meaning: 구조코드명}
+  main_building_count: {from: 15, meaning: 주건축물수, unit: 동}
+  total_floor_area_m2: {from: 16, meaning: 연면적, unit: ㎡}
+  total_household_count: {from: 17, meaning: 총세대수, unit: 세대}
+  approval_date: {from: 23, meaning: 승인일(사업계획승인) YYYYMMDD 또는 빈칸}
+  start_scheduled_date: {from: 24, meaning: 착공예정일 YYYYMMDD 또는 빈칸}
+  start_actual_date: {from: 25, meaning: 착공일(실제) YYYYMMDD 또는 빈칸}
+  use_inspection_scheduled_date: {from: 26, meaning: 사용검사예정일 YYYYMMDD 또는 빈칸}
+  use_inspection_date: {from: 27, meaning: 사용검사일(실제) YYYYMMDD 또는 빈칸}
+unused:
+  1: 대지위치
+  2: 건물명(개인 이름이 들어 있을 수 있다)
+  8: 특수지명
+  9: 블록
+  10: 로트
+  18: 뜻 모름(2026-10 판에서 모든 행이 빈칸이다)
+  19: 뜻 모름(2026-10 판에서 모든 행이 빈칸이다)
+  20: 뜻 모름(2026-10 판에서 모든 행이 빈칸이다)
+  21: 뜻 모름(2026-10 판에서 모든 행이 빈칸이다)
+  22: 뜻 모름(2026-10 판에서 모든 행이 빈칸이다)
+  28: 생성일자
+# 원천의 목록에서 가장 길게 비운 것이 35일(달마다 24판), 받아 싣는 데 사흘.
+run: {changes_within_hours: 912, compared_by: 0}

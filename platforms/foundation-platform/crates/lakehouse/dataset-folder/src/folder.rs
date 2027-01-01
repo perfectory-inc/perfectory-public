@@ -125,7 +125,11 @@ fn under(platform: &Path, path: &Path) -> anyhow::Result<String> {
 pub fn document(folders: &[Folder]) -> anyhow::Result<Value> {
     let (mut all, mut lanes) = (Map::new(), Map::new());
     for folder in folders {
-        let said: Value = serde_saphyr::from_str(&folder.text)?;
+        let mut said: Value = serde_saphyr::from_str(&folder.text)?;
+        // What a place no column reads holds is told to who reads the folder: no program asks it.
+        if let Some(said) = said.as_object_mut() {
+            said.remove("unused");
+        }
         let mut entry = json!({"definition": said, "files": folder.files});
         let mut source = None;
         let (table, lane, runs) = match made(folder)? {

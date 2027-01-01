@@ -7931,35 +7931,6 @@
         "datasets/parcel/units/units.sql"
       ]
     },
-    "silver/building-register-master": {
-      "definition": {
-        "columns": {
-          "building_coverage_ratio": {
-            "range": [
-              0,
-              100
-            ]
-          },
-          "floor_area_ratio": {
-            "range": [
-              0,
-              null
-            ]
-          },
-          "total_floor_area_m2": {
-            "range": [
-              0,
-              null
-            ],
-            "step": "datasets/silver/building-register-master/beside_its_buildings.sql"
-          }
-        },
-        "table": "silver.building_register_recap_title"
-      },
-      "files": [
-        "datasets/silver/building-register-master/beside_its_buildings.sql"
-      ]
-    },
     "silver/building-register-sewage-facility": {
       "definition": {
         "columns": {
@@ -7979,6 +7950,1813 @@
         "table": "silver.building_register_sewage_facility"
       },
       "files": []
+    },
+    "silver/building_energy_monthly_electricity": {
+      "definition": {
+        "absent": [
+          {
+            "what": "어느 건물이 썼는지"
+          }
+        ],
+        "columns": {
+          "bjdong_cd": {
+            "from": 3,
+            "meaning": "법정동코드"
+          },
+          "bonbeon": {
+            "from": 8,
+            "meaning": "번"
+          },
+          "bubeon": {
+            "from": 9,
+            "meaning": "지"
+          },
+          "san_gubun": {
+            "from": 7,
+            "meaning": "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"
+          },
+          "sigungu_cd": {
+            "from": 2,
+            "meaning": "시군구코드"
+          },
+          "usage_amount": {
+            "from": 16,
+            "meaning": "사용량"
+          },
+          "use_ym": {
+            "from": 0,
+            "meaning": "사용년월 YYYYMM"
+          }
+        },
+        "covers": {
+          "every": "달마다. 지난달 치를 다시 내기도 한다",
+          "file": "day",
+          "since": "원천은 2023년 11월 치부터 내고, 표에는 그 가운데 받은 달만 있다"
+        },
+        "key": [
+          "use_ym",
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
+        ],
+        "reads": {
+          "file": {
+            "bronze": "hubgokr__building_energy_monthly_electricity",
+            "delimited": "|",
+            "member": "eais_elcty_{YYYYMM}.txt"
+          }
+        },
+        "row": "지번 하나가 한 달에 쓴 전기. 한 지번에 줄이 여럿일 수 있고, 공장이 돌고 있는지의 신호다",
+        "run": {
+          "changes_within_hours": 1704,
+          "compared_within": "use_ym"
+        },
+        "stamps": "hub_release",
+        "title": "건물 전기 사용량(월별)"
+      },
+      "files": [],
+      "lane": {
+        "export": "export-building-energy-monthly-electricity-silver-handoff",
+        "handoff": "work/hubgokr__building_energy_monthly_electricity",
+        "job": "silver_refresh_building_energy_monthly_electricity",
+        "reads": [
+          "silver.legal_dong_code_change",
+          "silver.sigungu_crosswalk",
+          "silver.legal_dong_code"
+        ],
+        "sources": [
+          "hubgokr__building_energy_monthly_electricity"
+        ]
+      },
+      "source": {
+        "document": {
+          "column_count": 17,
+          "columns": {
+            "bjdong_cd": {
+              "index": 3
+            },
+            "bonbeon": {
+              "index": 8
+            },
+            "bubeon": {
+              "index": 9
+            },
+            "san_gubun": {
+              "index": 7
+            },
+            "sigungu_cd": {
+              "index": 2
+            },
+            "usage_amount": {
+              "index": 16
+            },
+            "use_ym": {
+              "index": 0
+            }
+          },
+          "csv_delimiter": "|",
+          "encoding": "utf-8",
+          "handoff_layout": "manifest_parts",
+          "handoff_prefix": "work/hubgokr__building_energy_monthly_electricity",
+          "handoff_suffix": ".parquet",
+          "has_header": false,
+          "inner_file": "eais_elcty_{YYYYMM}.txt",
+          "max_row_bytes": 1048576,
+          "rows_per_part": 1000000,
+          "schema_version": 1,
+          "silver_refresh": {
+            "compare": {
+              "bucket_prefix_length": 6,
+              "bucket_scope": "release"
+            },
+            "export": "export-building-energy-monthly-electricity-silver-handoff",
+            "lane": "building-energy-monthly-electricity",
+            "release_unit": "object",
+            "roles": {
+              "source": "hubgokr__building_energy_monthly_electricity"
+            },
+            "table": "silver.building_energy_monthly_electricity"
+          },
+          "source": "bronze/source=hubgokr__building_energy_monthly_electricity",
+          "unused": [
+            [
+              1,
+              "순번(판 사이에 같은 건물을 가리키지 않는다)"
+            ],
+            [
+              4,
+              "시도명"
+            ],
+            [
+              5,
+              "시군구명"
+            ],
+            [
+              6,
+              "읍면동명"
+            ],
+            [
+              10,
+              "도로명코드"
+            ],
+            [
+              11,
+              "도로명"
+            ],
+            [
+              12,
+              "지하여부"
+            ],
+            [
+              13,
+              "지상·지하"
+            ],
+            [
+              14,
+              "건물본번"
+            ],
+            [
+              15,
+              "건물부번"
+            ]
+          ]
+        }
+      },
+      "table": "silver.building_energy_monthly_electricity"
+    },
+    "silver/building_energy_monthly_gas": {
+      "definition": {
+        "absent": [
+          {
+            "what": "어느 건물이 썼는지"
+          }
+        ],
+        "columns": {
+          "bjdong_cd": {
+            "from": 3,
+            "meaning": "법정동코드"
+          },
+          "bonbeon": {
+            "from": 8,
+            "meaning": "번"
+          },
+          "bubeon": {
+            "from": 9,
+            "meaning": "지"
+          },
+          "san_gubun": {
+            "from": 7,
+            "meaning": "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"
+          },
+          "sigungu_cd": {
+            "from": 2,
+            "meaning": "시군구코드"
+          },
+          "usage_amount": {
+            "from": 16,
+            "meaning": "사용량"
+          },
+          "use_ym": {
+            "from": 0,
+            "meaning": "사용년월 YYYYMM"
+          }
+        },
+        "covers": {
+          "every": "달마다. 지난달 치를 다시 내기도 한다",
+          "file": "day",
+          "since": "원천은 2023년 11월 치부터 내고, 표에는 그 가운데 받은 달만 있다"
+        },
+        "key": [
+          "use_ym",
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
+        ],
+        "reads": {
+          "file": {
+            "bronze": "hubgokr__building_energy_monthly_gas",
+            "delimited": "|",
+            "member": "eais_gas_{YYYYMM}.txt"
+          }
+        },
+        "row": "지번 하나가 한 달에 쓴 가스. 한 지번에 줄이 여럿일 수 있고, 공장이 돌고 있는지의 신호다",
+        "run": {
+          "changes_within_hours": 1704,
+          "compared_within": "use_ym"
+        },
+        "stamps": "hub_release",
+        "title": "건물 가스 사용량(월별)"
+      },
+      "files": [],
+      "lane": {
+        "export": "export-building-energy-monthly-gas-silver-handoff",
+        "handoff": "work/hubgokr__building_energy_monthly_gas",
+        "job": "silver_refresh_building_energy_monthly_gas",
+        "reads": [
+          "silver.legal_dong_code_change",
+          "silver.sigungu_crosswalk",
+          "silver.legal_dong_code"
+        ],
+        "sources": [
+          "hubgokr__building_energy_monthly_gas"
+        ]
+      },
+      "source": {
+        "document": {
+          "column_count": 17,
+          "columns": {
+            "bjdong_cd": {
+              "index": 3
+            },
+            "bonbeon": {
+              "index": 8
+            },
+            "bubeon": {
+              "index": 9
+            },
+            "san_gubun": {
+              "index": 7
+            },
+            "sigungu_cd": {
+              "index": 2
+            },
+            "usage_amount": {
+              "index": 16
+            },
+            "use_ym": {
+              "index": 0
+            }
+          },
+          "csv_delimiter": "|",
+          "encoding": "utf-8",
+          "handoff_layout": "manifest_parts",
+          "handoff_prefix": "work/hubgokr__building_energy_monthly_gas",
+          "handoff_suffix": ".parquet",
+          "has_header": false,
+          "inner_file": "eais_gas_{YYYYMM}.txt",
+          "max_row_bytes": 1048576,
+          "rows_per_part": 1000000,
+          "schema_version": 1,
+          "silver_refresh": {
+            "compare": {
+              "bucket_prefix_length": 6,
+              "bucket_scope": "release"
+            },
+            "export": "export-building-energy-monthly-gas-silver-handoff",
+            "lane": "building-energy-monthly-gas",
+            "release_unit": "object",
+            "roles": {
+              "source": "hubgokr__building_energy_monthly_gas"
+            },
+            "table": "silver.building_energy_monthly_gas"
+          },
+          "source": "bronze/source=hubgokr__building_energy_monthly_gas",
+          "unused": [
+            [
+              1,
+              "순번(판 사이에 같은 건물을 가리키지 않는다)"
+            ],
+            [
+              4,
+              "시도명"
+            ],
+            [
+              5,
+              "시군구명"
+            ],
+            [
+              6,
+              "읍면동명"
+            ],
+            [
+              10,
+              "도로명코드"
+            ],
+            [
+              11,
+              "도로명"
+            ],
+            [
+              12,
+              "지하여부"
+            ],
+            [
+              13,
+              "지상·지하"
+            ],
+            [
+              14,
+              "건물본번"
+            ],
+            [
+              15,
+              "건물부번"
+            ]
+          ]
+        }
+      },
+      "table": "silver.building_energy_monthly_gas"
+    },
+    "silver/building_permit_annex_parking": {
+      "definition": {
+        "absent": [
+          {
+            "table": "silver.building_permit_parking",
+            "what": "주차 대수와 면적"
+          },
+          {
+            "table": "silver.building_permit_basis_outline",
+            "what": "허가의 날짜와 용도와 면적"
+          }
+        ],
+        "columns": {
+          "bjdong_cd": {
+            "from": 4,
+            "meaning": "법정동코드"
+          },
+          "bonbeon": {
+            "from": 6,
+            "meaning": "번"
+          },
+          "bubeon": {
+            "from": 7,
+            "meaning": "지"
+          },
+          "land_category_code": {
+            "codes": "land_category_name",
+            "from": 8,
+            "meaning": "지목코드(08 대 등)"
+          },
+          "land_category_name": {
+            "from": 9,
+            "meaning": "지목코드명(대·전·답·공장용지 등)"
+          },
+          "permit_mgmt_key": {
+            "from": 0,
+            "meaning": "관리허가대장PK(허가 하나에 부설주차장 행이 여럿일 수 있어 행을 가르지 않는다)"
+          },
+          "related_jibun_name": {
+            "from": 10,
+            "meaning": "관련지번명(예: 본번-부번) 또는 빈칸"
+          },
+          "san_gubun": {
+            "from": 5,
+            "meaning": "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"
+          },
+          "sigungu_cd": {
+            "from": 2,
+            "meaning": "시군구코드"
+          }
+        },
+        "covers": {
+          "every": "달마다",
+          "file": "whole",
+          "since": "2000년부터 온전하고, 가장 이른 허가는 1984년"
+        },
+        "key": [
+          "permit_mgmt_key",
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
+        ],
+        "reads": {
+          "file": {
+            "bronze": "hubgokr__building_permit_annex_parking",
+            "delimited": "|",
+            "member": "mart_kcy_11.txt"
+          }
+        },
+        "row": "허가가 부설주차장으로 확보한 지번 하나와 그 지목",
+        "run": {
+          "changes_within_hours": 912,
+          "compared_by": 0
+        },
+        "stamps": "hub_release",
+        "title": "건축인허가 부설주차장"
+      },
+      "files": [],
+      "lane": {
+        "export": "export-building-permit-annex-parking-silver-handoff",
+        "handoff": "work/hubgokr__building_permit_annex_parking",
+        "job": "silver_refresh_building_permit_annex_parking",
+        "reads": [
+          "silver.legal_dong_code_change",
+          "silver.sigungu_crosswalk",
+          "silver.legal_dong_code"
+        ],
+        "sources": [
+          "hubgokr__building_permit_annex_parking"
+        ]
+      },
+      "source": {
+        "document": {
+          "column_count": 12,
+          "columns": {
+            "bjdong_cd": {
+              "index": 4
+            },
+            "bonbeon": {
+              "index": 6
+            },
+            "bubeon": {
+              "index": 7
+            },
+            "land_category_code": {
+              "index": 8
+            },
+            "land_category_name": {
+              "index": 9
+            },
+            "permit_mgmt_key": {
+              "index": 0
+            },
+            "related_jibun_name": {
+              "index": 10
+            },
+            "san_gubun": {
+              "index": 5
+            },
+            "sigungu_cd": {
+              "index": 2
+            }
+          },
+          "csv_delimiter": "|",
+          "encoding": "utf-8",
+          "handoff_layout": "manifest_parts",
+          "handoff_prefix": "work/hubgokr__building_permit_annex_parking",
+          "handoff_suffix": ".parquet",
+          "has_header": false,
+          "inner_file": "mart_kcy_11.txt",
+          "max_row_bytes": 1048576,
+          "rows_per_part": 1000000,
+          "schema_version": 1,
+          "silver_refresh": {
+            "compare": {
+              "bucket_prefix_length": 0
+            },
+            "export": "export-building-permit-annex-parking-silver-handoff",
+            "lane": "building-permit-annex-parking",
+            "roles": {
+              "source": "hubgokr__building_permit_annex_parking"
+            },
+            "table": "silver.building_permit_annex_parking"
+          },
+          "source": "bronze/source=hubgokr__building_permit_annex_parking",
+          "unused": [
+            [
+              1,
+              "대지위치"
+            ],
+            [
+              3,
+              "뜻 모름(명세로는 행정동코드 자리이나 다섯 자리뿐이다)"
+            ],
+            [
+              11,
+              "생성일자"
+            ]
+          ]
+        }
+      },
+      "table": "silver.building_permit_annex_parking"
+    },
+    "silver/building_permit_basis_outline": {
+      "definition": {
+        "absent": [
+          {
+            "what": "허가가 취소됐는지: 원천에 적는 칸이 없다"
+          },
+          {
+            "table": "silver.building_permit_site_location",
+            "what": "대표 지번 말고 허가가 걸친 다른 필지"
+          },
+          {
+            "table": "silver.building_permit_building_outline",
+            "what": "동마다의 용도와 면적"
+          },
+          {
+            "table": "silver.building_permit_parking",
+            "what": "주차 대수"
+          }
+        ],
+        "columns": {
+          "arch_kind_code": {
+            "codes": "arch_kind_name",
+            "from": 19,
+            "meaning": "건축구분코드(0100 신축 등)"
+          },
+          "arch_kind_name": {
+            "from": 20,
+            "meaning": "건축구분명(신축·증축·용도변경·대수선·가설건축물축조허가 등)"
+          },
+          "bjdong_cd": {
+            "from": 4,
+            "meaning": "법정동코드"
+          },
+          "bonbeon": {
+            "from": 6,
+            "meaning": "번"
+          },
+          "bubeon": {
+            "from": 7,
+            "meaning": "지"
+          },
+          "building_area_m2": {
+            "from": 22,
+            "meaning": "건축면적",
+            "unit": "㎡"
+          },
+          "main_purpose_code": {
+            "codes": "main_purpose_name",
+            "from": 29,
+            "meaning": "주용도코드"
+          },
+          "main_purpose_name": {
+            "from": 30,
+            "meaning": "주용도명(공장·창고시설 등)"
+          },
+          "mgmt_key": {
+            "from": 0,
+            "meaning": "관리허가대장PK"
+          },
+          "permit_date": {
+            "from": 38,
+            "meaning": "건축허가일 YYYYMMDD 또는 빈칸"
+          },
+          "plot_area_m2": {
+            "from": 21,
+            "meaning": "대지면적",
+            "unit": "㎡"
+          },
+          "san_gubun": {
+            "from": 5,
+            "meaning": "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"
+          },
+          "sigungu_cd": {
+            "from": 3,
+            "meaning": "시군구코드"
+          },
+          "start_actual_date": {
+            "from": 37,
+            "meaning": "실제착공일 YYYYMMDD 또는 빈칸"
+          },
+          "start_delayed_date": {
+            "from": 36,
+            "meaning": "착공연기일 YYYYMMDD 또는 빈칸"
+          },
+          "start_scheduled_date": {
+            "from": 35,
+            "meaning": "착공예정일 YYYYMMDD 또는 빈칸"
+          },
+          "total_floor_area_m2": {
+            "from": 24,
+            "meaning": "연면적",
+            "unit": "㎡"
+          },
+          "use_approval_date": {
+            "from": 39,
+            "meaning": "사용승인일 YYYYMMDD 또는 빈칸"
+          }
+        },
+        "covers": {
+          "every": "달마다",
+          "file": "whole",
+          "since": "2000년부터 온전하고, 가장 이른 허가는 1984년"
+        },
+        "key": [
+          "mgmt_key"
+        ],
+        "reads": {
+          "file": {
+            "bronze": "hubgokr__building_permit_basis_outline",
+            "delimited": "|",
+            "member": "mart_kcy_01.txt"
+          }
+        },
+        "row": "건축허가 하나. 허가하고 착공하고 사용승인한 날과 건축구분·주용도·면적이 있어, 지금 짓는 건물과 허가만 난 건물을 말한다",
+        "run": {
+          "changes_within_hours": 912
+        },
+        "stamps": "hub_release",
+        "title": "건축인허가 기본개요"
+      },
+      "files": [],
+      "lane": {
+        "export": "export-building-permit-basis-outline-silver-handoff",
+        "handoff": "work/hubgokr__building_permit_basis_outline",
+        "job": "silver_refresh_building_permit_basis_outline",
+        "reads": [
+          "silver.legal_dong_code_change",
+          "silver.sigungu_crosswalk",
+          "silver.legal_dong_code"
+        ],
+        "sources": [
+          "hubgokr__building_permit_basis_outline"
+        ]
+      },
+      "source": {
+        "document": {
+          "column_count": 41,
+          "columns": {
+            "arch_kind_code": {
+              "index": 19
+            },
+            "arch_kind_name": {
+              "index": 20
+            },
+            "bjdong_cd": {
+              "index": 4
+            },
+            "bonbeon": {
+              "index": 6
+            },
+            "bubeon": {
+              "index": 7
+            },
+            "building_area_m2": {
+              "index": 22
+            },
+            "main_purpose_code": {
+              "index": 29
+            },
+            "main_purpose_name": {
+              "index": 30
+            },
+            "mgmt_key": {
+              "index": 0
+            },
+            "permit_date": {
+              "index": 38
+            },
+            "plot_area_m2": {
+              "index": 21
+            },
+            "san_gubun": {
+              "index": 5
+            },
+            "sigungu_cd": {
+              "index": 3
+            },
+            "start_actual_date": {
+              "index": 37
+            },
+            "start_delayed_date": {
+              "index": 36
+            },
+            "start_scheduled_date": {
+              "index": 35
+            },
+            "total_floor_area_m2": {
+              "index": 24
+            },
+            "use_approval_date": {
+              "index": 39
+            }
+          },
+          "csv_delimiter": "|",
+          "encoding": "utf-8",
+          "handoff_layout": "manifest_parts",
+          "handoff_prefix": "work/hubgokr__building_permit_basis_outline",
+          "handoff_suffix": ".parquet",
+          "has_header": false,
+          "inner_file": "mart_kcy_01.txt",
+          "max_row_bytes": 1048576,
+          "rows_per_part": 1000000,
+          "schema_version": 1,
+          "silver_refresh": {
+            "compare": {
+              "bucket_prefix_length": 2
+            },
+            "export": "export-building-permit-basis-outline-silver-handoff",
+            "lane": "building-permit-basis-outline",
+            "roles": {
+              "source": "hubgokr__building_permit_basis_outline"
+            },
+            "table": "silver.building_permit_basis_outline"
+          },
+          "source": "bronze/source=hubgokr__building_permit_basis_outline",
+          "unused": [
+            [
+              1,
+              "대지위치"
+            ],
+            [
+              2,
+              "건물명(개인 이름이 들어 있을 수 있다)"
+            ],
+            [
+              8,
+              "특수지명"
+            ],
+            [
+              9,
+              "블록"
+            ],
+            [
+              10,
+              "로트"
+            ],
+            [
+              11,
+              "지목·지역·지구·구역의 코드나 이름"
+            ],
+            [
+              12,
+              "지목·지역·지구·구역의 코드나 이름"
+            ],
+            [
+              13,
+              "지목·지역·지구·구역의 코드나 이름"
+            ],
+            [
+              14,
+              "지목·지역·지구·구역의 코드나 이름"
+            ],
+            [
+              15,
+              "지목·지역·지구·구역의 코드나 이름"
+            ],
+            [
+              16,
+              "지목·지역·지구·구역의 코드나 이름"
+            ],
+            [
+              17,
+              "지목·지역·지구·구역의 코드나 이름"
+            ],
+            [
+              18,
+              "지목·지역·지구·구역의 코드나 이름"
+            ],
+            [
+              23,
+              "건폐율"
+            ],
+            [
+              25,
+              "용적률산정연면적"
+            ],
+            [
+              26,
+              "용적률"
+            ],
+            [
+              27,
+              "주건축물수"
+            ],
+            [
+              28,
+              "부속건축물동수"
+            ],
+            [
+              31,
+              "세대수"
+            ],
+            [
+              32,
+              "호수"
+            ],
+            [
+              33,
+              "가구수"
+            ],
+            [
+              34,
+              "총주차수"
+            ],
+            [
+              40,
+              "생성일자"
+            ]
+          ]
+        }
+      },
+      "table": "silver.building_permit_basis_outline"
+    },
+    "silver/building_permit_building_outline": {
+      "definition": {
+        "absent": [
+          {
+            "table": "silver.building_permit_basis_outline",
+            "what": "허가의 날짜와 용도와 면적"
+          },
+          {
+            "table": "silver.building_permit_floor_overview",
+            "what": "층마다의 용도와 면적"
+          },
+          {
+            "table": "silver.building_register_title",
+            "what": "다 지은 건물의 지금 대장"
+          }
+        ],
+        "columns": {
+          "bjdong_cd": {
+            "from": 5,
+            "meaning": "법정동코드"
+          },
+          "bonbeon": {
+            "from": 7,
+            "meaning": "번"
+          },
+          "bubeon": {
+            "from": 8,
+            "meaning": "지"
+          },
+          "building_area_m2": {
+            "from": 23,
+            "meaning": "건축면적",
+            "unit": "㎡"
+          },
+          "emergency_elevator_count": {
+            "from": 28,
+            "meaning": "비상용승강기수",
+            "unit": "대"
+          },
+          "family_count": {
+            "from": 17,
+            "meaning": "가구수",
+            "unit": "가구"
+          },
+          "far_floor_area_m2": {
+            "from": 25,
+            "meaning": "용적률산정연면적",
+            "unit": "㎡"
+          },
+          "household_count": {
+            "from": 18,
+            "meaning": "세대수",
+            "unit": "세대"
+          },
+          "main_annex_code": {
+            "codes": "main_annex_name",
+            "from": 12,
+            "meaning": "주부속구분코드(0 주건축물·1 부속건축물)"
+          },
+          "main_annex_name": {
+            "from": 13,
+            "meaning": "주부속구분명"
+          },
+          "main_purpose_code": {
+            "codes": "main_purpose_name",
+            "from": 14,
+            "meaning": "주용도코드"
+          },
+          "main_purpose_name": {
+            "from": 15,
+            "meaning": "주용도명(공장·창고시설 등)"
+          },
+          "mgmt_key": {
+            "from": 0,
+            "meaning": "관리동별개요PK"
+          },
+          "passenger_elevator_count": {
+            "from": 27,
+            "meaning": "승용승강기수",
+            "unit": "대"
+          },
+          "permit_mgmt_key": {
+            "from": 1,
+            "meaning": "관리허가대장PK(허가 하나에 동 여럿; 건축인허가 기본개요의 mgmt_key 와 같은 키)"
+          },
+          "roof_code": {
+            "codes": "roof_name",
+            "from": 21,
+            "meaning": "지붕코드"
+          },
+          "roof_name": {
+            "from": 22,
+            "meaning": "지붕명"
+          },
+          "san_gubun": {
+            "from": 6,
+            "meaning": "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"
+          },
+          "sigungu_cd": {
+            "from": 4,
+            "meaning": "시군구코드"
+          },
+          "structure_code": {
+            "codes": "structure_name",
+            "from": 19,
+            "meaning": "구조코드"
+          },
+          "structure_name": {
+            "from": 20,
+            "meaning": "구조명(일반철골구조 등)"
+          },
+          "total_floor_area_m2": {
+            "from": 24,
+            "meaning": "연면적",
+            "unit": "㎡"
+          },
+          "unit_count": {
+            "from": 16,
+            "meaning": "호수",
+            "unit": "호"
+          }
+        },
+        "covers": {
+          "every": "달마다",
+          "file": "whole",
+          "since": "2000년부터 온전하고, 가장 이른 허가는 1984년"
+        },
+        "key": [
+          "mgmt_key"
+        ],
+        "reads": {
+          "file": {
+            "bronze": "hubgokr__building_permit_building_outline",
+            "delimited": "|",
+            "member": "mart_kcy_02.txt"
+          }
+        },
+        "row": "허가된 건물 한 동. 주용도·구조·지붕과 면적, 호·가구·세대 수, 승강기 수를 말한다",
+        "run": {
+          "changes_within_hours": 912
+        },
+        "stamps": "hub_release",
+        "title": "건축인허가 동별개요"
+      },
+      "files": [],
+      "lane": {
+        "export": "export-building-permit-building-outline-silver-handoff",
+        "handoff": "work/hubgokr__building_permit_building_outline",
+        "job": "silver_refresh_building_permit_building_outline",
+        "reads": [
+          "silver.legal_dong_code_change",
+          "silver.sigungu_crosswalk",
+          "silver.legal_dong_code"
+        ],
+        "sources": [
+          "hubgokr__building_permit_building_outline"
+        ]
+      },
+      "source": {
+        "document": {
+          "column_count": 29,
+          "columns": {
+            "bjdong_cd": {
+              "index": 5
+            },
+            "bonbeon": {
+              "index": 7
+            },
+            "bubeon": {
+              "index": 8
+            },
+            "building_area_m2": {
+              "index": 23
+            },
+            "emergency_elevator_count": {
+              "index": 28
+            },
+            "family_count": {
+              "index": 17
+            },
+            "far_floor_area_m2": {
+              "index": 25
+            },
+            "household_count": {
+              "index": 18
+            },
+            "main_annex_code": {
+              "index": 12
+            },
+            "main_annex_name": {
+              "index": 13
+            },
+            "main_purpose_code": {
+              "index": 14
+            },
+            "main_purpose_name": {
+              "index": 15
+            },
+            "mgmt_key": {
+              "index": 0
+            },
+            "passenger_elevator_count": {
+              "index": 27
+            },
+            "permit_mgmt_key": {
+              "index": 1
+            },
+            "roof_code": {
+              "index": 21
+            },
+            "roof_name": {
+              "index": 22
+            },
+            "san_gubun": {
+              "index": 6
+            },
+            "sigungu_cd": {
+              "index": 4
+            },
+            "structure_code": {
+              "index": 19
+            },
+            "structure_name": {
+              "index": 20
+            },
+            "total_floor_area_m2": {
+              "index": 24
+            },
+            "unit_count": {
+              "index": 16
+            }
+          },
+          "csv_delimiter": "|",
+          "encoding": "utf-8",
+          "handoff_layout": "manifest_parts",
+          "handoff_prefix": "work/hubgokr__building_permit_building_outline",
+          "handoff_suffix": ".parquet",
+          "has_header": false,
+          "inner_file": "mart_kcy_02.txt",
+          "max_row_bytes": 1048576,
+          "rows_per_part": 1000000,
+          "schema_version": 1,
+          "silver_refresh": {
+            "compare": {
+              "bucket_prefix_length": 2
+            },
+            "export": "export-building-permit-building-outline-silver-handoff",
+            "lane": "building-permit-building-outline",
+            "roles": {
+              "source": "hubgokr__building_permit_building_outline"
+            },
+            "table": "silver.building_permit_building_outline"
+          },
+          "source": "bronze/source=hubgokr__building_permit_building_outline",
+          "unused": [
+            [
+              2,
+              "대지위치"
+            ],
+            [
+              3,
+              "건물명(개인 이름이 들어 있을 수 있다)"
+            ],
+            [
+              9,
+              "특수지명"
+            ],
+            [
+              10,
+              "블록"
+            ],
+            [
+              11,
+              "로트"
+            ],
+            [
+              26,
+              "생성일자"
+            ]
+          ]
+        }
+      },
+      "table": "silver.building_permit_building_outline"
+    },
+    "silver/building_permit_demolition_loss": {
+      "definition": {
+        "absent": [
+          {
+            "table": "silver.building_register_closed_main",
+            "what": "없어진 건물의 대장"
+          }
+        ],
+        "columns": {
+          "bjdong_cd": {
+            "from": 4,
+            "meaning": "법정동코드"
+          },
+          "bonbeon": {
+            "from": 6,
+            "meaning": "번"
+          },
+          "bubeon": {
+            "from": 7,
+            "meaning": "지"
+          },
+          "building_count": {
+            "from": 17,
+            "meaning": "건축물수",
+            "unit": "동"
+          },
+          "demolition_end_date": {
+            "from": 14,
+            "meaning": "철거종료일 YYYYMMDD 또는 빈칸"
+          },
+          "demolition_kind_code": {
+            "codes": "demolition_kind_name",
+            "from": 11,
+            "meaning": "철거멸실구분코드(1 철거·2 부분철거·3 멸실 등)"
+          },
+          "demolition_kind_name": {
+            "from": 12,
+            "meaning": "철거멸실구분명(철거·부분철거·멸실 등)"
+          },
+          "demolition_loss_date": {
+            "from": 15,
+            "meaning": "철거멸실일 YYYYMMDD 또는 빈칸"
+          },
+          "demolition_start_date": {
+            "from": 13,
+            "meaning": "철거시작일 YYYYMMDD 또는 빈칸"
+          },
+          "main_purpose_code": {
+            "codes": "main_purpose_name",
+            "from": 18,
+            "meaning": "주용도코드"
+          },
+          "main_purpose_name": {
+            "from": 19,
+            "meaning": "주용도명(공장·창고시설 등)"
+          },
+          "san_gubun": {
+            "from": 5,
+            "meaning": "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"
+          },
+          "sigungu_cd": {
+            "from": 3,
+            "meaning": "시군구코드"
+          },
+          "structure_code": {
+            "codes": "structure_name",
+            "from": 20,
+            "meaning": "구조코드"
+          },
+          "structure_name": {
+            "from": 21,
+            "meaning": "구조명(철근콘크리트구조 등)"
+          },
+          "total_floor_area_m2": {
+            "from": 16,
+            "meaning": "연면적",
+            "unit": "㎡"
+          }
+        },
+        "covers": {
+          "every": "달마다",
+          "file": "whole",
+          "since": "가장 이른 신고는 재지 않았다"
+        },
+        "key": [
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
+        ],
+        "reads": {
+          "file": {
+            "bronze": "hubgokr__building_permit_demolition_loss",
+            "delimited": "|",
+            "member": "mart_kcy_07.txt"
+          }
+        },
+        "row": "철거하거나 멸실한 신고 하나. 그 지번과 날, 없어진 건물의 주용도와 구조를 말한다",
+        "run": {
+          "changes_within_hours": 912,
+          "compared_by": 0
+        },
+        "sort": [
+          "pnu"
+        ],
+        "stamps": "hub_release",
+        "title": "건축인허가 철거멸실관리대장"
+      },
+      "files": [],
+      "lane": {
+        "export": "export-building-permit-demolition-loss-silver-handoff",
+        "handoff": "work/hubgokr__building_permit_demolition_loss",
+        "job": "silver_refresh_building_permit_demolition_loss",
+        "reads": [
+          "silver.legal_dong_code_change",
+          "silver.sigungu_crosswalk",
+          "silver.legal_dong_code"
+        ],
+        "sources": [
+          "hubgokr__building_permit_demolition_loss"
+        ]
+      },
+      "source": {
+        "document": {
+          "column_count": 34,
+          "columns": {
+            "bjdong_cd": {
+              "index": 4
+            },
+            "bonbeon": {
+              "index": 6
+            },
+            "bubeon": {
+              "index": 7
+            },
+            "building_count": {
+              "index": 17
+            },
+            "demolition_end_date": {
+              "index": 14
+            },
+            "demolition_kind_code": {
+              "index": 11
+            },
+            "demolition_kind_name": {
+              "index": 12
+            },
+            "demolition_loss_date": {
+              "index": 15
+            },
+            "demolition_start_date": {
+              "index": 13
+            },
+            "main_purpose_code": {
+              "index": 18
+            },
+            "main_purpose_name": {
+              "index": 19
+            },
+            "san_gubun": {
+              "index": 5
+            },
+            "sigungu_cd": {
+              "index": 3
+            },
+            "structure_code": {
+              "index": 20
+            },
+            "structure_name": {
+              "index": 21
+            },
+            "total_floor_area_m2": {
+              "index": 16
+            }
+          },
+          "csv_delimiter": "|",
+          "encoding": "utf-8",
+          "handoff_layout": "manifest_parts",
+          "handoff_prefix": "work/hubgokr__building_permit_demolition_loss",
+          "handoff_suffix": ".parquet",
+          "has_header": false,
+          "inner_file": "mart_kcy_07.txt",
+          "max_row_bytes": 1048576,
+          "rows_per_part": 1000000,
+          "schema_version": 1,
+          "silver_refresh": {
+            "compare": {
+              "bucket_prefix_length": 0
+            },
+            "export": "export-building-permit-demolition-loss-silver-handoff",
+            "lane": "building-permit-demolition-loss",
+            "roles": {
+              "source": "hubgokr__building_permit_demolition_loss"
+            },
+            "table": "silver.building_permit_demolition_loss"
+          },
+          "source": "bronze/source=hubgokr__building_permit_demolition_loss",
+          "unused": [
+            [
+              0,
+              "관리허가대장PK(모든 행이 빈칸이다)"
+            ],
+            [
+              1,
+              "대지위치"
+            ],
+            [
+              2,
+              "건물명(개인 이름이 들어 있을 수 있다)"
+            ],
+            [
+              8,
+              "특수지명"
+            ],
+            [
+              9,
+              "블록"
+            ],
+            [
+              10,
+              "로트"
+            ],
+            [
+              22,
+              "세대수"
+            ],
+            [
+              23,
+              "가구수"
+            ],
+            [
+              24,
+              "호수"
+            ],
+            [
+              25,
+              "석면 함유 표시"
+            ],
+            [
+              26,
+              "석면 함유 표시"
+            ],
+            [
+              27,
+              "석면 함유 표시"
+            ],
+            [
+              28,
+              "석면 함유 표시"
+            ],
+            [
+              29,
+              "석면 함유 표시"
+            ],
+            [
+              30,
+              "석면 함유 표시"
+            ],
+            [
+              31,
+              "석면 함유 표시"
+            ],
+            [
+              32,
+              "석면 함유 표시"
+            ],
+            [
+              33,
+              "생성일자"
+            ]
+          ]
+        }
+      },
+      "table": "silver.building_permit_demolition_loss"
+    },
+    "silver/building_permit_floor_overview": {
+      "definition": {
+        "absent": [
+          {
+            "table": "silver.building_permit_basis_outline",
+            "what": "허가의 날짜와 용도와 면적"
+          },
+          {
+            "table": "silver.building_register_floor",
+            "what": "다 지은 건물의 지금 층"
+          }
+        ],
+        "columns": {
+          "arch_kind_code": {
+            "codes": "arch_kind_name",
+            "from": 21,
+            "meaning": "건축구분코드(0100 신축·0200 증축 등)"
+          },
+          "arch_kind_name": {
+            "from": 22,
+            "meaning": "건축구분명"
+          },
+          "bjdong_cd": {
+            "from": 6,
+            "meaning": "법정동코드"
+          },
+          "bonbeon": {
+            "from": 8,
+            "meaning": "번"
+          },
+          "bubeon": {
+            "from": 9,
+            "meaning": "지"
+          },
+          "building_mgmt_key": {
+            "from": 1,
+            "meaning": "관리동별개요PK(동 하나에 층 여럿; 건축인허가 동별개요의 mgmt_key 와 같은 키)"
+          },
+          "floor_area_m2": {
+            "from": 18,
+            "meaning": "층면적",
+            "unit": "㎡"
+          },
+          "floor_kind_code": {
+            "codes": "floor_kind_name",
+            "from": 19,
+            "meaning": "층구분코드(10 지하·20 지상·30 옥탑)"
+          },
+          "floor_kind_name": {
+            "from": 20,
+            "meaning": "층구분명"
+          },
+          "floor_no": {
+            "from": 17,
+            "meaning": "층번호"
+          },
+          "main_purpose_code": {
+            "codes": "main_purpose_name",
+            "from": 15,
+            "meaning": "주용도코드(층의 용도)"
+          },
+          "main_purpose_name": {
+            "from": 16,
+            "meaning": "주용도명(공장·창고 등)"
+          },
+          "mgmt_key": {
+            "from": 0,
+            "meaning": "관리층별개요PK"
+          },
+          "permit_mgmt_key": {
+            "from": 2,
+            "meaning": "관리허가대장PK(건축인허가 기본개요의 mgmt_key 와 같은 키)"
+          },
+          "san_gubun": {
+            "from": 7,
+            "meaning": "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"
+          },
+          "sigungu_cd": {
+            "from": 5,
+            "meaning": "시군구코드"
+          },
+          "structure_code": {
+            "codes": "structure_name",
+            "from": 13,
+            "meaning": "구조코드"
+          },
+          "structure_name": {
+            "from": 14,
+            "meaning": "구조명(철근콘크리트구조 등)"
+          }
+        },
+        "covers": {
+          "every": "달마다",
+          "file": "whole",
+          "since": "2000년부터 온전하고, 가장 이른 허가는 1984년"
+        },
+        "key": [
+          "mgmt_key"
+        ],
+        "reads": {
+          "file": {
+            "bronze": "hubgokr__building_permit_floor_overview",
+            "delimited": "|",
+            "member": "mart_kcy_03.txt"
+          }
+        },
+        "row": "허가된 건물의 한 층. 지하인지 지상인지, 몇 층인지, 그 층의 용도·구조·면적을 말한다",
+        "run": {
+          "changes_within_hours": 912
+        },
+        "stamps": "hub_release",
+        "title": "건축인허가 층별개요"
+      },
+      "files": [],
+      "lane": {
+        "export": "export-building-permit-floor-overview-silver-handoff",
+        "handoff": "work/hubgokr__building_permit_floor_overview",
+        "job": "silver_refresh_building_permit_floor_overview",
+        "reads": [
+          "silver.legal_dong_code_change",
+          "silver.sigungu_crosswalk",
+          "silver.legal_dong_code"
+        ],
+        "sources": [
+          "hubgokr__building_permit_floor_overview"
+        ]
+      },
+      "source": {
+        "document": {
+          "column_count": 24,
+          "columns": {
+            "arch_kind_code": {
+              "index": 21
+            },
+            "arch_kind_name": {
+              "index": 22
+            },
+            "bjdong_cd": {
+              "index": 6
+            },
+            "bonbeon": {
+              "index": 8
+            },
+            "bubeon": {
+              "index": 9
+            },
+            "building_mgmt_key": {
+              "index": 1
+            },
+            "floor_area_m2": {
+              "index": 18
+            },
+            "floor_kind_code": {
+              "index": 19
+            },
+            "floor_kind_name": {
+              "index": 20
+            },
+            "floor_no": {
+              "index": 17
+            },
+            "main_purpose_code": {
+              "index": 15
+            },
+            "main_purpose_name": {
+              "index": 16
+            },
+            "mgmt_key": {
+              "index": 0
+            },
+            "permit_mgmt_key": {
+              "index": 2
+            },
+            "san_gubun": {
+              "index": 7
+            },
+            "sigungu_cd": {
+              "index": 5
+            },
+            "structure_code": {
+              "index": 13
+            },
+            "structure_name": {
+              "index": 14
+            }
+          },
+          "csv_delimiter": "|",
+          "encoding": "utf-8",
+          "handoff_layout": "manifest_parts",
+          "handoff_prefix": "work/hubgokr__building_permit_floor_overview",
+          "handoff_suffix": ".parquet",
+          "has_header": false,
+          "inner_file": "mart_kcy_03.txt",
+          "max_row_bytes": 1048576,
+          "rows_per_part": 1000000,
+          "schema_version": 1,
+          "silver_refresh": {
+            "compare": {
+              "bucket_prefix_length": 2
+            },
+            "export": "export-building-permit-floor-overview-silver-handoff",
+            "lane": "building-permit-floor-overview",
+            "roles": {
+              "source": "hubgokr__building_permit_floor_overview"
+            },
+            "table": "silver.building_permit_floor_overview"
+          },
+          "source": "bronze/source=hubgokr__building_permit_floor_overview",
+          "unused": [
+            [
+              3,
+              "대지위치"
+            ],
+            [
+              4,
+              "건물명(개인 이름이 들어 있을 수 있다)"
+            ],
+            [
+              10,
+              "특수지명"
+            ],
+            [
+              11,
+              "블록"
+            ],
+            [
+              12,
+              "로트"
+            ],
+            [
+              23,
+              "생성일자"
+            ]
+          ]
+        }
+      },
+      "table": "silver.building_permit_floor_overview"
+    },
+    "silver/building_permit_major_repair": {
+      "definition": {
+        "absent": [
+          {
+            "table": "silver.building_permit_basis_outline",
+            "what": "허가의 날짜와 용도와 면적"
+          }
+        ],
+        "columns": {
+          "bjdong_cd": {
+            "from": 4,
+            "meaning": "법정동코드"
+          },
+          "bonbeon": {
+            "from": 6,
+            "meaning": "번"
+          },
+          "bubeon": {
+            "from": 7,
+            "meaning": "지"
+          },
+          "major_repair_change_code": {
+            "codes": "major_repair_change_name",
+            "from": 13,
+            "meaning": "대수선변경구분코드(1 증설·2 해체·3 수선·4 변경)"
+          },
+          "major_repair_change_name": {
+            "from": 14,
+            "meaning": "대수선변경구분코드명(증설·해체·수선·변경)"
+          },
+          "major_repair_kind_code": {
+            "codes": "major_repair_kind_name",
+            "from": 11,
+            "meaning": "대수선구분코드(01 지붕틀·02 기둥·03 보·04 내력벽·06 방화구획 등 13종)"
+          },
+          "major_repair_kind_name": {
+            "from": 12,
+            "meaning": "대수선구분코드명(내력벽·기둥·방화구획 등)"
+          },
+          "permit_mgmt_key": {
+            "from": 0,
+            "meaning": "관리허가대장PK: 건축인허가 기본개요(silver.building_permit_basis_outline)의 mgmt_key 와 같은 허가 키. 한 허가에 여러 행이 있어 행을 가르지 못한다"
+          },
+          "san_gubun": {
+            "from": 5,
+            "meaning": "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"
+          },
+          "sigungu_cd": {
+            "from": 3,
+            "meaning": "시군구코드"
+          }
+        },
+        "covers": {
+          "every": "달마다",
+          "file": "whole",
+          "since": "2000년부터 온전하고, 가장 이른 허가는 1984년"
+        },
+        "key": [
+          "permit_mgmt_key",
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
+        ],
+        "reads": {
+          "file": {
+            "bronze": "hubgokr__building_permit_major_repair",
+            "delimited": "|",
+            "member": "mart_kcy_05.txt"
+          }
+        },
+        "row": "대수선 허가가 고친 것 하나. 내력벽·기둥·보 같은 무엇을 늘리거나 헐거나 고치거나 바꿨는지를 말한다",
+        "run": {
+          "changes_within_hours": 912,
+          "compared_by": 0
+        },
+        "stamps": "hub_release",
+        "title": "건축인허가 대수선"
+      },
+      "files": [],
+      "lane": {
+        "export": "export-building-permit-major-repair-silver-handoff",
+        "handoff": "work/hubgokr__building_permit_major_repair",
+        "job": "silver_refresh_building_permit_major_repair",
+        "reads": [
+          "silver.legal_dong_code_change",
+          "silver.sigungu_crosswalk",
+          "silver.legal_dong_code"
+        ],
+        "sources": [
+          "hubgokr__building_permit_major_repair"
+        ]
+      },
+      "source": {
+        "document": {
+          "column_count": 16,
+          "columns": {
+            "bjdong_cd": {
+              "index": 4
+            },
+            "bonbeon": {
+              "index": 6
+            },
+            "bubeon": {
+              "index": 7
+            },
+            "major_repair_change_code": {
+              "index": 13
+            },
+            "major_repair_change_name": {
+              "index": 14
+            },
+            "major_repair_kind_code": {
+              "index": 11
+            },
+            "major_repair_kind_name": {
+              "index": 12
+            },
+            "permit_mgmt_key": {
+              "index": 0
+            },
+            "san_gubun": {
+              "index": 5
+            },
+            "sigungu_cd": {
+              "index": 3
+            }
+          },
+          "csv_delimiter": "|",
+          "encoding": "utf-8",
+          "handoff_layout": "manifest_parts",
+          "handoff_prefix": "work/hubgokr__building_permit_major_repair",
+          "handoff_suffix": ".parquet",
+          "has_header": false,
+          "inner_file": "mart_kcy_05.txt",
+          "max_row_bytes": 1048576,
+          "rows_per_part": 1000000,
+          "schema_version": 1,
+          "silver_refresh": {
+            "compare": {
+              "bucket_prefix_length": 0
+            },
+            "export": "export-building-permit-major-repair-silver-handoff",
+            "lane": "building-permit-major-repair",
+            "roles": {
+              "source": "hubgokr__building_permit_major_repair"
+            },
+            "table": "silver.building_permit_major_repair"
+          },
+          "source": "bronze/source=hubgokr__building_permit_major_repair",
+          "unused": [
+            [
+              1,
+              "대지위치"
+            ],
+            [
+              2,
+              "건물명(개인 이름이 들어 있을 수 있다)"
+            ],
+            [
+              8,
+              "특수지명"
+            ],
+            [
+              9,
+              "블록"
+            ],
+            [
+              10,
+              "로트"
+            ],
+            [
+              15,
+              "생성일자"
+            ]
+          ]
+        }
+      },
+      "table": "silver.building_permit_major_repair"
     },
     "silver/building_permit_parking": {
       "definition": {
@@ -8063,21 +9841,7 @@
           "changes_within_hours": 912
         },
         "stamps": "hub_release",
-        "title": "건축인허가 주차장",
-        "unused": {
-          "1": "대지위치",
-          "16": "뜻 모름(명세로는 옥외기계식대수)",
-          "17": "뜻 모름(명세로는 옥외기계식면적)",
-          "18": "뜻 모름(명세로는 인근자주식대수)",
-          "19": "뜻 모름(명세로는 인근자주식면적)",
-          "20": "뜻 모름(명세로는 인근기계식대수)",
-          "21": "뜻 모름(명세로는 인근기계식면적)",
-          "22": "뜻 모름(명세로는 면제대수)",
-          "23": "생성일자",
-          "7": "특수지명",
-          "8": "블록",
-          "9": "로트"
-        }
+        "title": "건축인허가 주차장"
       },
       "files": [],
       "lane": {
@@ -8209,6 +9973,1637 @@
         }
       },
       "table": "silver.building_permit_parking"
+    },
+    "silver/building_permit_site_location": {
+      "definition": {
+        "absent": [
+          {
+            "table": "silver.building_permit_basis_outline",
+            "what": "허가의 날짜와 용도와 면적"
+          }
+        ],
+        "columns": {
+          "admin_dong_cd": {
+            "from": 8,
+            "meaning": "행정동코드(다섯 자리; 법정동코드와 다른 체계라 PNU 에 쓰지 않는다)"
+          },
+          "bjdong_cd": {
+            "from": 9,
+            "meaning": "법정동코드"
+          },
+          "bonbeon": {
+            "from": 11,
+            "meaning": "번"
+          },
+          "bubeon": {
+            "from": 12,
+            "meaning": "지"
+          },
+          "building_mgmt_key": {
+            "from": 2,
+            "meaning": "관리동별개요관리번호(동의 대지 행; 건축인허가 동별개요의 mgmt_key 와 같은 키). 빈칸이면 허가의 대지 행이다"
+          },
+          "land_category_code": {
+            "codes": "land_category_name",
+            "from": 16,
+            "meaning": "지목코드(08 대·09 공장용지 등)"
+          },
+          "land_category_name": {
+            "from": 17,
+            "meaning": "지목명(대·전·답·임야·공장용지 등)"
+          },
+          "main_building_code": {
+            "codes": "main_building_name",
+            "from": 6,
+            "meaning": "주동구분코드(0 주건축물·1 부속건축물)"
+          },
+          "main_building_name": {
+            "from": 7,
+            "meaning": "주동구분명"
+          },
+          "mgmt_key": {
+            "from": 0,
+            "meaning": "관리대지위치관리번호"
+          },
+          "permit_mgmt_key": {
+            "from": 1,
+            "meaning": "관리허가대장관리번호(허가의 대지 행; 건축인허가 기본개요의 mgmt_key 와 같은 키). 빈칸이면 동의 대지 행이다"
+          },
+          "representative_flag": {
+            "from": 3,
+            "meaning": "대표여부(1 대표 대지·0 그 밖의 대지)"
+          },
+          "san_gubun": {
+            "from": 10,
+            "meaning": "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"
+          },
+          "sigungu_cd": {
+            "from": 5,
+            "meaning": "시군구코드"
+          }
+        },
+        "covers": {
+          "every": "달마다",
+          "file": "whole",
+          "since": "2000년부터 온전하고, 가장 이른 허가는 1984년"
+        },
+        "key": [
+          "mgmt_key"
+        ],
+        "reads": {
+          "file": {
+            "bronze": "hubgokr__building_permit_site_location",
+            "delimited": "|",
+            "member": "mart_kcy_16.txt"
+          }
+        },
+        "row": "허가나 동이 선 필지 하나. 허가 하나가 필지 여럿에 걸친 것을 말한다",
+        "run": {
+          "changes_within_hours": 912
+        },
+        "stamps": "hub_release",
+        "title": "건축인허가 대지위치"
+      },
+      "files": [],
+      "lane": {
+        "export": "export-building-permit-site-location-silver-handoff",
+        "handoff": "work/hubgokr__building_permit_site_location",
+        "job": "silver_refresh_building_permit_site_location",
+        "reads": [
+          "silver.legal_dong_code_change",
+          "silver.sigungu_crosswalk",
+          "silver.legal_dong_code"
+        ],
+        "sources": [
+          "hubgokr__building_permit_site_location"
+        ]
+      },
+      "source": {
+        "document": {
+          "column_count": 20,
+          "columns": {
+            "admin_dong_cd": {
+              "index": 8
+            },
+            "bjdong_cd": {
+              "index": 9
+            },
+            "bonbeon": {
+              "index": 11
+            },
+            "bubeon": {
+              "index": 12
+            },
+            "building_mgmt_key": {
+              "index": 2
+            },
+            "land_category_code": {
+              "index": 16
+            },
+            "land_category_name": {
+              "index": 17
+            },
+            "main_building_code": {
+              "index": 6
+            },
+            "main_building_name": {
+              "index": 7
+            },
+            "mgmt_key": {
+              "index": 0
+            },
+            "permit_mgmt_key": {
+              "index": 1
+            },
+            "representative_flag": {
+              "index": 3
+            },
+            "san_gubun": {
+              "index": 10
+            },
+            "sigungu_cd": {
+              "index": 5
+            }
+          },
+          "csv_delimiter": "|",
+          "encoding": "utf-8",
+          "handoff_layout": "manifest_parts",
+          "handoff_prefix": "work/hubgokr__building_permit_site_location",
+          "handoff_suffix": ".parquet",
+          "has_header": false,
+          "inner_file": "mart_kcy_16.txt",
+          "max_row_bytes": 1048576,
+          "rows_per_part": 1000000,
+          "schema_version": 1,
+          "silver_refresh": {
+            "compare": {
+              "bucket_prefix_length": 2
+            },
+            "export": "export-building-permit-site-location-silver-handoff",
+            "lane": "building-permit-site-location",
+            "roles": {
+              "source": "hubgokr__building_permit_site_location"
+            },
+            "table": "silver.building_permit_site_location"
+          },
+          "source": "bronze/source=hubgokr__building_permit_site_location",
+          "unused": [
+            [
+              4,
+              "대지위치"
+            ],
+            [
+              13,
+              "특수지명"
+            ],
+            [
+              14,
+              "블록"
+            ],
+            [
+              15,
+              "로트"
+            ],
+            [
+              18,
+              "관련지번명"
+            ],
+            [
+              19,
+              "생성일자"
+            ]
+          ]
+        }
+      },
+      "table": "silver.building_permit_site_location"
+    },
+    "silver/building_permit_structure_register": {
+      "definition": {
+        "absent": [
+          {
+            "table": "silver.building_permit_basis_outline",
+            "what": "허가의 날짜와 용도와 면적"
+          }
+        ],
+        "columns": {
+          "area_m2": {
+            "from": 25,
+            "meaning": "면적",
+            "unit": "㎡"
+          },
+          "bjdong_cd": {
+            "from": 4,
+            "meaning": "법정동코드"
+          },
+          "bonbeon": {
+            "from": 6,
+            "meaning": "번"
+          },
+          "bubeon": {
+            "from": 7,
+            "meaning": "지"
+          },
+          "building_coverage_ratio": {
+            "from": 26,
+            "meaning": "건폐율",
+            "unit": "%"
+          },
+          "district_code": {
+            "codes": "district_name",
+            "from": 14,
+            "meaning": "지구코드(용도지구)"
+          },
+          "district_name": {
+            "from": 17,
+            "meaning": "지구명(자연취락지구·산업단지 등)"
+          },
+          "facility_kind_code": {
+            "codes": "facility_kind_name",
+            "from": 19,
+            "meaning": "공작물종류코드"
+          },
+          "facility_kind_name": {
+            "from": 20,
+            "meaning": "공작물코드명(옹벽·담장·굴뚝·고가수조·광고탑 등)"
+          },
+          "height": {
+            "from": 24,
+            "meaning": "높이"
+          },
+          "land_category_code": {
+            "codes": "land_category_name",
+            "from": 11,
+            "meaning": "지목코드"
+          },
+          "land_category_name": {
+            "from": 12,
+            "meaning": "지목코드명(임야·전·공장용지·대 등)"
+          },
+          "length": {
+            "from": 23,
+            "meaning": "길이"
+          },
+          "permit_mgmt_key": {
+            "from": 0,
+            "meaning": "관리허가대장PK: 건축인허가 기본개요(silver.building_permit_basis_outline)의 mgmt_key 와 같은 허가 키. 한 허가에 여러 행이 있어 행을 가르지 못한다"
+          },
+          "precinct_code": {
+            "codes": "precinct_name",
+            "from": 15,
+            "meaning": "구역코드(용도구역)"
+          },
+          "precinct_name": {
+            "from": 18,
+            "meaning": "구역명(가축사육제한구역·성장관리계획구역 등)"
+          },
+          "san_gubun": {
+            "from": 5,
+            "meaning": "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"
+          },
+          "sigungu_cd": {
+            "from": 3,
+            "meaning": "시군구코드"
+          },
+          "structure_code": {
+            "codes": "structure_name",
+            "from": 21,
+            "meaning": "구조코드"
+          },
+          "structure_name": {
+            "from": 22,
+            "meaning": "구조코드명(철근콘크리트구조 등)"
+          },
+          "zone_code": {
+            "codes": "zone_name",
+            "from": 13,
+            "meaning": "지역코드(UQB100 등 용도지역)"
+          },
+          "zone_name": {
+            "from": 16,
+            "meaning": "지역코드명(계획관리지역 등)"
+          }
+        },
+        "covers": {
+          "every": "달마다",
+          "file": "whole",
+          "since": "2000년부터 온전하고, 가장 이른 허가는 1984년"
+        },
+        "key": [
+          "permit_mgmt_key",
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
+        ],
+        "reads": {
+          "file": {
+            "bronze": "hubgokr__building_permit_structure_ledger",
+            "delimited": "|",
+            "member": "mart_kcy_06.txt"
+          }
+        },
+        "row": "신고한 공작물 하나. 옹벽·담장·굴뚝·고가수조 같은 종류와 그 구조·길이·높이·면적을 말한다",
+        "run": {
+          "called": "building_permit_structure_ledger",
+          "changes_within_hours": 912,
+          "compared_by": 0
+        },
+        "stamps": "hub_release",
+        "title": "건축인허가 공작물관리대장"
+      },
+      "files": [],
+      "lane": {
+        "export": "export-building-permit-structure-ledger-silver-handoff",
+        "handoff": "work/hubgokr__building_permit_structure_ledger",
+        "job": "silver_refresh_building_permit_structure_ledger",
+        "reads": [
+          "silver.legal_dong_code_change",
+          "silver.sigungu_crosswalk",
+          "silver.legal_dong_code"
+        ],
+        "sources": [
+          "hubgokr__building_permit_structure_ledger"
+        ]
+      },
+      "source": {
+        "document": {
+          "column_count": 28,
+          "columns": {
+            "area_m2": {
+              "index": 25
+            },
+            "bjdong_cd": {
+              "index": 4
+            },
+            "bonbeon": {
+              "index": 6
+            },
+            "bubeon": {
+              "index": 7
+            },
+            "building_coverage_ratio": {
+              "index": 26
+            },
+            "district_code": {
+              "index": 14
+            },
+            "district_name": {
+              "index": 17
+            },
+            "facility_kind_code": {
+              "index": 19
+            },
+            "facility_kind_name": {
+              "index": 20
+            },
+            "height": {
+              "index": 24
+            },
+            "land_category_code": {
+              "index": 11
+            },
+            "land_category_name": {
+              "index": 12
+            },
+            "length": {
+              "index": 23
+            },
+            "permit_mgmt_key": {
+              "index": 0
+            },
+            "precinct_code": {
+              "index": 15
+            },
+            "precinct_name": {
+              "index": 18
+            },
+            "san_gubun": {
+              "index": 5
+            },
+            "sigungu_cd": {
+              "index": 3
+            },
+            "structure_code": {
+              "index": 21
+            },
+            "structure_name": {
+              "index": 22
+            },
+            "zone_code": {
+              "index": 13
+            },
+            "zone_name": {
+              "index": 16
+            }
+          },
+          "csv_delimiter": "|",
+          "encoding": "utf-8",
+          "handoff_layout": "manifest_parts",
+          "handoff_prefix": "work/hubgokr__building_permit_structure_ledger",
+          "handoff_suffix": ".parquet",
+          "has_header": false,
+          "inner_file": "mart_kcy_06.txt",
+          "max_row_bytes": 1048576,
+          "rows_per_part": 1000000,
+          "schema_version": 1,
+          "silver_refresh": {
+            "compare": {
+              "bucket_prefix_length": 0
+            },
+            "export": "export-building-permit-structure-ledger-silver-handoff",
+            "lane": "building-permit-structure-ledger",
+            "roles": {
+              "source": "hubgokr__building_permit_structure_ledger"
+            },
+            "table": "silver.building_permit_structure_register"
+          },
+          "source": "bronze/source=hubgokr__building_permit_structure_ledger",
+          "unused": [
+            [
+              1,
+              "대지위치"
+            ],
+            [
+              2,
+              "건물명(개인 이름이 들어 있을 수 있다)"
+            ],
+            [
+              8,
+              "특수지명"
+            ],
+            [
+              9,
+              "블록"
+            ],
+            [
+              10,
+              "로트"
+            ],
+            [
+              27,
+              "생성일자"
+            ]
+          ]
+        }
+      },
+      "table": "silver.building_permit_structure_register"
+    },
+    "silver/building_permit_temporary_building": {
+      "definition": {
+        "absent": [
+          {
+            "table": "silver.building_permit_basis_outline",
+            "what": "허가의 날짜와 용도와 면적"
+          }
+        ],
+        "columns": {
+          "bjdong_cd": {
+            "from": 4,
+            "meaning": "법정동코드"
+          },
+          "bonbeon": {
+            "from": 6,
+            "meaning": "번"
+          },
+          "bubeon": {
+            "from": 7,
+            "meaning": "지"
+          },
+          "building_area_m2": {
+            "from": 19,
+            "meaning": "건축면적",
+            "unit": "㎡"
+          },
+          "existence_expiry_date": {
+            "from": 14,
+            "meaning": "가설건축물존치만료일 YYYYMMDD 또는 빈칸"
+          },
+          "ground_floor_count": {
+            "from": 21,
+            "meaning": "지상층수",
+            "unit": "층"
+          },
+          "main_purpose_code": {
+            "codes": "main_purpose_name",
+            "from": 17,
+            "meaning": "주용도코드"
+          },
+          "main_purpose_name": {
+            "from": 18,
+            "meaning": "주용도코드명(가설건축물·창고시설·공장·임시창고 등)"
+          },
+          "permit_mgmt_key": {
+            "from": 0,
+            "meaning": "관리허가대장PK: 건축인허가 기본개요(silver.building_permit_basis_outline)의 mgmt_key 와 같은 허가 키. 한 허가에 여러 행이 있어 행을 가르지 못한다"
+          },
+          "plot_area_m2": {
+            "from": 13,
+            "meaning": "대지면적",
+            "unit": "㎡"
+          },
+          "san_gubun": {
+            "from": 5,
+            "meaning": "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"
+          },
+          "sigungu_cd": {
+            "from": 3,
+            "meaning": "시군구코드"
+          },
+          "structure_code": {
+            "codes": "structure_name",
+            "from": 15,
+            "meaning": "구조코드"
+          },
+          "structure_name": {
+            "from": 16,
+            "meaning": "구조코드명(컨테이너조·경량철골구조 등)"
+          },
+          "total_floor_area_m2": {
+            "from": 20,
+            "meaning": "연면적",
+            "unit": "㎡"
+          },
+          "whole_building_area_m2": {
+            "from": 11,
+            "meaning": "전체건축면적",
+            "unit": "㎡"
+          },
+          "whole_floor_area_m2": {
+            "from": 12,
+            "meaning": "전체연면적",
+            "unit": "㎡"
+          }
+        },
+        "covers": {
+          "every": "달마다",
+          "file": "whole",
+          "since": "2000년부터 온전하고, 가장 이른 허가는 1984년"
+        },
+        "key": [
+          "permit_mgmt_key",
+          "sigungu_cd",
+          "bjdong_cd",
+          "san_gubun",
+          "bonbeon",
+          "bubeon"
+        ],
+        "reads": {
+          "file": {
+            "bronze": "hubgokr__building_permit_temporary_building",
+            "delimited": "|",
+            "member": "mart_kcy_08.txt"
+          }
+        },
+        "row": "신고한 가설건축물 하나. 구조와 주용도, 면적과 층수, 언제까지 둘 수 있는지를 말한다",
+        "run": {
+          "changes_within_hours": 912,
+          "compared_by": 0
+        },
+        "stamps": "hub_release",
+        "title": "건축인허가 가설건축물"
+      },
+      "files": [],
+      "lane": {
+        "export": "export-building-permit-temporary-building-silver-handoff",
+        "handoff": "work/hubgokr__building_permit_temporary_building",
+        "job": "silver_refresh_building_permit_temporary_building",
+        "reads": [
+          "silver.legal_dong_code_change",
+          "silver.sigungu_crosswalk",
+          "silver.legal_dong_code"
+        ],
+        "sources": [
+          "hubgokr__building_permit_temporary_building"
+        ]
+      },
+      "source": {
+        "document": {
+          "column_count": 23,
+          "columns": {
+            "bjdong_cd": {
+              "index": 4
+            },
+            "bonbeon": {
+              "index": 6
+            },
+            "bubeon": {
+              "index": 7
+            },
+            "building_area_m2": {
+              "index": 19
+            },
+            "existence_expiry_date": {
+              "index": 14
+            },
+            "ground_floor_count": {
+              "index": 21
+            },
+            "main_purpose_code": {
+              "index": 17
+            },
+            "main_purpose_name": {
+              "index": 18
+            },
+            "permit_mgmt_key": {
+              "index": 0
+            },
+            "plot_area_m2": {
+              "index": 13
+            },
+            "san_gubun": {
+              "index": 5
+            },
+            "sigungu_cd": {
+              "index": 3
+            },
+            "structure_code": {
+              "index": 15
+            },
+            "structure_name": {
+              "index": 16
+            },
+            "total_floor_area_m2": {
+              "index": 20
+            },
+            "whole_building_area_m2": {
+              "index": 11
+            },
+            "whole_floor_area_m2": {
+              "index": 12
+            }
+          },
+          "csv_delimiter": "|",
+          "encoding": "utf-8",
+          "handoff_layout": "manifest_parts",
+          "handoff_prefix": "work/hubgokr__building_permit_temporary_building",
+          "handoff_suffix": ".parquet",
+          "has_header": false,
+          "inner_file": "mart_kcy_08.txt",
+          "max_row_bytes": 1048576,
+          "rows_per_part": 1000000,
+          "schema_version": 1,
+          "silver_refresh": {
+            "compare": {
+              "bucket_prefix_length": 0
+            },
+            "export": "export-building-permit-temporary-building-silver-handoff",
+            "lane": "building-permit-temporary-building",
+            "roles": {
+              "source": "hubgokr__building_permit_temporary_building"
+            },
+            "table": "silver.building_permit_temporary_building"
+          },
+          "source": "bronze/source=hubgokr__building_permit_temporary_building",
+          "unused": [
+            [
+              1,
+              "대지위치"
+            ],
+            [
+              2,
+              "건물명(개인 이름이 들어 있을 수 있다)"
+            ],
+            [
+              8,
+              "특수지명"
+            ],
+            [
+              9,
+              "블록"
+            ],
+            [
+              10,
+              "로트"
+            ],
+            [
+              22,
+              "생성일자"
+            ]
+          ]
+        }
+      },
+      "table": "silver.building_permit_temporary_building"
+    },
+    "silver/building_register_apartment_price": {
+      "definition": {
+        "absent": [
+          {
+            "what": "2005년부터 2007년까지의 값"
+          },
+          {
+            "what": "단독주택의 값"
+          },
+          {
+            "table": "silver.building_register_unit",
+            "what": "호의 층과 면적"
+          }
+        ],
+        "columns": {
+          "base_date": {
+            "from": 22,
+            "meaning": "기준일 YYYYMMDD"
+          },
+          "bjdong_cd": {
+            "from": 9,
+            "meaning": "법정동코드"
+          },
+          "bonbeon": {
+            "from": 11,
+            "meaning": "본번"
+          },
+          "bubeon": {
+            "from": 12,
+            "meaning": "부번"
+          },
+          "mgmt_key": {
+            "from": 0,
+            "meaning": "관리 PK"
+          },
+          "notice_date": {
+            "from": 24,
+            "meaning": "공시일 YYYYMMDD"
+          },
+          "price_won": {
+            "from": 23,
+            "meaning": "공시가격",
+            "unit": "원"
+          },
+          "san_gubun": {
+            "from": 10,
+            "meaning": "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"
+          },
+          "sigungu_cd": {
+            "from": 8,
+            "meaning": "시군구코드"
+          }
+        },
+        "covers": {
+          "every": "달마다",
+          "file": "whole",
+          "since": "2008년부터"
+        },
+        "key": [
+          "mgmt_key",
+          "base_date"
+        ],
+        "reads": {
+          "file": {
+            "bronze": "hubgokr__building_register_apartment_price",
+            "delimited": "|",
+            "member": "mart_djy_08.txt"
+          }
+        },
+        "row": "공동주택 호 하나의 한 기준일 공시가격",
+        "run": {
+          "changes_within_hours": 912
+        },
+        "sort": [
+          "pnu",
+          "mgmt_key",
+          "base_date"
+        ],
+        "stamps": "hub_release",
+        "title": "건축물대장 공동주택가격"
+      },
+      "files": [],
+      "lane": {
+        "export": "export-building-register-apartment-price-silver-handoff",
+        "handoff": "work/hubgokr__building_register_apartment_price",
+        "job": "silver_refresh_building_register_apartment_price",
+        "reads": [
+          "silver.legal_dong_code_change",
+          "silver.sigungu_crosswalk",
+          "silver.legal_dong_code"
+        ],
+        "sources": [
+          "hubgokr__building_register_apartment_price"
+        ]
+      },
+      "source": {
+        "document": {
+          "column_count": 25,
+          "columns": {
+            "base_date": {
+              "index": 22
+            },
+            "bjdong_cd": {
+              "index": 9
+            },
+            "bonbeon": {
+              "index": 11
+            },
+            "bubeon": {
+              "index": 12
+            },
+            "mgmt_key": {
+              "index": 0
+            },
+            "notice_date": {
+              "index": 24
+            },
+            "price_won": {
+              "index": 23
+            },
+            "san_gubun": {
+              "index": 10
+            },
+            "sigungu_cd": {
+              "index": 8
+            }
+          },
+          "csv_delimiter": "|",
+          "encoding": "utf-8",
+          "handoff_layout": "manifest_parts",
+          "handoff_prefix": "work/hubgokr__building_register_apartment_price",
+          "handoff_suffix": ".parquet",
+          "has_header": false,
+          "inner_file": "mart_djy_08.txt",
+          "max_row_bytes": 1048576,
+          "rows_per_part": 1000000,
+          "schema_version": 1,
+          "silver_refresh": {
+            "compare": {
+              "bucket_prefix_length": 2
+            },
+            "export": "export-building-register-apartment-price-silver-handoff",
+            "lane": "building-register-apartment-price",
+            "roles": {
+              "source": "hubgokr__building_register_apartment_price"
+            },
+            "table": "silver.building_register_apartment_price"
+          },
+          "source": "bronze/source=hubgokr__building_register_apartment_price",
+          "unused": [
+            [
+              1,
+              "대장구분코드"
+            ],
+            [
+              2,
+              "대장구분코드명"
+            ],
+            [
+              3,
+              "대장종류코드"
+            ],
+            [
+              4,
+              "대장종류코드명"
+            ],
+            [
+              5,
+              "대지위치"
+            ],
+            [
+              6,
+              "도로명대지위치"
+            ],
+            [
+              7,
+              "건물명(개인 이름이 들어 있을 수 있다)"
+            ],
+            [
+              13,
+              "특수지명"
+            ],
+            [
+              14,
+              "블록"
+            ],
+            [
+              15,
+              "로트"
+            ],
+            [
+              16,
+              "외필지수"
+            ],
+            [
+              17,
+              "새주소도로코드"
+            ],
+            [
+              18,
+              "새주소법정동코드"
+            ],
+            [
+              19,
+              "새주소지상지하코드"
+            ],
+            [
+              20,
+              "새주소본번"
+            ],
+            [
+              21,
+              "새주소부번"
+            ]
+          ]
+        }
+      },
+      "table": "silver.building_register_apartment_price"
+    },
+    "silver/building_register_recap_title": {
+      "definition": {
+        "absent": [
+          {
+            "what": "바뀌기 전의 값"
+          },
+          {
+            "table": "silver.building_register_title",
+            "what": "동마다의 대장"
+          },
+          {
+            "table": "silver.building_register_closed_main",
+            "what": "없어진 건물"
+          }
+        ],
+        "columns": {
+          "annex_building_count": {
+            "from": 36,
+            "meaning": "부속건축물수",
+            "unit": "동"
+          },
+          "bjdong_cd": {
+            "from": 11,
+            "meaning": "법정동코드"
+          },
+          "bonbeon": {
+            "from": 13,
+            "meaning": "번"
+          },
+          "bubeon": {
+            "from": 14,
+            "meaning": "지"
+          },
+          "building_area_m2": {
+            "from": 25,
+            "meaning": "건축면적",
+            "unit": "㎡"
+          },
+          "building_coverage_ratio": {
+            "from": 26,
+            "meaning": "건폐율",
+            "range": [
+              0,
+              100
+            ],
+            "unit": "%"
+          },
+          "floor_area_ratio": {
+            "from": 29,
+            "meaning": "용적률",
+            "range": [
+              0,
+              null
+            ],
+            "unit": "%"
+          },
+          "main_building_count": {
+            "from": 35,
+            "meaning": "주건축물수",
+            "unit": "동"
+          },
+          "main_purpose_code": {
+            "codes": "main_purpose_name",
+            "from": 30,
+            "meaning": "주용도코드"
+          },
+          "main_purpose_name": {
+            "from": 31,
+            "meaning": "주용도명"
+          },
+          "mgmt_key": {
+            "from": 0,
+            "meaning": "관리건축물대장PK"
+          },
+          "parking_count": {
+            "from": 38,
+            "meaning": "총주차수",
+            "unit": "대"
+          },
+          "permit_date": {
+            "from": 47,
+            "meaning": "허가일 YYYYMMDD 또는 빈칸"
+          },
+          "plot_area_m2": {
+            "from": 24,
+            "meaning": "대지면적",
+            "unit": "㎡"
+          },
+          "san_gubun": {
+            "from": 12,
+            "meaning": "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"
+          },
+          "sigungu_cd": {
+            "from": 10,
+            "meaning": "시군구코드"
+          },
+          "start_date": {
+            "from": 48,
+            "meaning": "착공일 YYYYMMDD 또는 빈칸"
+          },
+          "total_floor_area_m2": {
+            "from": 27,
+            "meaning": "연면적",
+            "range": [
+              0,
+              null
+            ],
+            "step": "datasets/silver/building-register-master/beside_its_buildings.sql",
+            "unit": "㎡"
+          },
+          "use_approval_date": {
+            "from": 49,
+            "meaning": "사용승인일 YYYYMMDD 또는 빈칸"
+          }
+        },
+        "covers": {
+          "every": "달마다",
+          "file": "day",
+          "since": "2026년 3월 치"
+        },
+        "key": [
+          "mgmt_key"
+        ],
+        "reads": {
+          "file": {
+            "bronze": "hubgokr__building_register_master",
+            "delimited": "|",
+            "member": "mart_djy_02.txt"
+          }
+        },
+        "row": "여러 동이 선 대지 하나의 지금 대장. 대지·건축·연면적의 합계와 동의 수, 주차 대수를 말한다",
+        "run": {
+          "called": "building_register_master",
+          "changes_within_hours": 912
+        },
+        "stamps": "hub_release",
+        "title": "건축물대장 총괄표제부"
+      },
+      "files": [
+        "datasets/silver/building-register-master/beside_its_buildings.sql"
+      ],
+      "lane": {
+        "export": "export-building-register-master-silver-handoff",
+        "handoff": "work/hubgokr__building_register_master",
+        "job": "silver_refresh_building_register_master",
+        "reads": [
+          "silver.legal_dong_code_change",
+          "silver.sigungu_crosswalk",
+          "silver.legal_dong_code"
+        ],
+        "sources": [
+          "hubgokr__building_register_master"
+        ]
+      },
+      "source": {
+        "document": {
+          "column_count": 64,
+          "columns": {
+            "annex_building_count": {
+              "index": 36
+            },
+            "bjdong_cd": {
+              "index": 11
+            },
+            "bonbeon": {
+              "index": 13
+            },
+            "bubeon": {
+              "index": 14
+            },
+            "building_area_m2": {
+              "index": 25
+            },
+            "building_coverage_ratio": {
+              "index": 26
+            },
+            "floor_area_ratio": {
+              "index": 29
+            },
+            "main_building_count": {
+              "index": 35
+            },
+            "main_purpose_code": {
+              "index": 30
+            },
+            "main_purpose_name": {
+              "index": 31
+            },
+            "mgmt_key": {
+              "index": 0
+            },
+            "parking_count": {
+              "index": 38
+            },
+            "permit_date": {
+              "index": 47
+            },
+            "plot_area_m2": {
+              "index": 24
+            },
+            "san_gubun": {
+              "index": 12
+            },
+            "sigungu_cd": {
+              "index": 10
+            },
+            "start_date": {
+              "index": 48
+            },
+            "total_floor_area_m2": {
+              "index": 27
+            },
+            "use_approval_date": {
+              "index": 49
+            }
+          },
+          "csv_delimiter": "|",
+          "encoding": "utf-8",
+          "handoff_layout": "manifest_parts",
+          "handoff_prefix": "work/hubgokr__building_register_master",
+          "handoff_suffix": ".parquet",
+          "has_header": false,
+          "inner_file": "mart_djy_02.txt",
+          "max_row_bytes": 1048576,
+          "rows_per_part": 1000000,
+          "schema_version": 1,
+          "silver_refresh": {
+            "compare": {
+              "bucket_prefix_length": 2
+            },
+            "export": "export-building-register-master-silver-handoff",
+            "lane": "building-register-master",
+            "roles": {
+              "source": "hubgokr__building_register_master"
+            },
+            "table": "silver.building_register_recap_title"
+          },
+          "source": "bronze/source=hubgokr__building_register_master",
+          "unused": [
+            [
+              1,
+              "대장구분코드"
+            ],
+            [
+              2,
+              "대장구분코드명"
+            ],
+            [
+              3,
+              "대장종류코드"
+            ],
+            [
+              4,
+              "대장종류코드명"
+            ],
+            [
+              5,
+              "신구대장구분코드"
+            ],
+            [
+              6,
+              "신구대장구분코드명"
+            ],
+            [
+              7,
+              "대지위치"
+            ],
+            [
+              8,
+              "도로명대지위치"
+            ],
+            [
+              9,
+              "건물명(개인 이름이 들어 있을 수 있다)"
+            ],
+            [
+              15,
+              "특수지명"
+            ],
+            [
+              16,
+              "블록"
+            ],
+            [
+              17,
+              "로트"
+            ],
+            [
+              18,
+              "외필지수"
+            ],
+            [
+              19,
+              "새주소도로코드"
+            ],
+            [
+              20,
+              "새주소법정동코드"
+            ],
+            [
+              21,
+              "새주소지상지하코드"
+            ],
+            [
+              22,
+              "새주소본번"
+            ],
+            [
+              23,
+              "새주소부번"
+            ],
+            [
+              28,
+              "용적률산정연면적"
+            ],
+            [
+              32,
+              "기타용도"
+            ],
+            [
+              33,
+              "세대수"
+            ],
+            [
+              34,
+              "가구수"
+            ],
+            [
+              37,
+              "부속건축물면적"
+            ],
+            [
+              39,
+              "옥내기계식대수"
+            ],
+            [
+              40,
+              "옥내기계식면적"
+            ],
+            [
+              41,
+              "옥외기계식대수"
+            ],
+            [
+              42,
+              "옥외기계식면적"
+            ],
+            [
+              43,
+              "옥내자주식대수"
+            ],
+            [
+              44,
+              "옥내자주식면적"
+            ],
+            [
+              45,
+              "옥외자주식대수"
+            ],
+            [
+              46,
+              "옥외자주식면적"
+            ],
+            [
+              50,
+              "허가번호년"
+            ],
+            [
+              51,
+              "허가번호기관코드"
+            ],
+            [
+              52,
+              "허가번호기관코드명"
+            ],
+            [
+              53,
+              "허가번호구분코드"
+            ],
+            [
+              54,
+              "허가번호구분코드명"
+            ],
+            [
+              55,
+              "호수"
+            ],
+            [
+              56,
+              "에너지효율등급"
+            ],
+            [
+              57,
+              "에너지절감율"
+            ],
+            [
+              58,
+              "에너지EPI점수"
+            ],
+            [
+              59,
+              "친환경건축물등급"
+            ],
+            [
+              60,
+              "친환경건축물인증점수"
+            ],
+            [
+              61,
+              "지능형건축물등급"
+            ],
+            [
+              62,
+              "지능형건축물인증점수"
+            ],
+            [
+              63,
+              "생성일자"
+            ]
+          ]
+        }
+      },
+      "table": "silver.building_register_recap_title"
+    },
+    "silver/building_register_sub_parcel": {
+      "definition": {
+        "absent": [
+          {
+            "what": "바뀌기 전의 값"
+          },
+          {
+            "table": "silver.building_register_title",
+            "what": "건물의 용도와 면적"
+          }
+        ],
+        "columns": {
+          "bjdong_cd": {
+            "from": 9,
+            "meaning": "대장 대지의 법정동코드"
+          },
+          "bonbeon": {
+            "from": 11,
+            "meaning": "대장 대지의 번"
+          },
+          "bubeon": {
+            "from": 12,
+            "meaning": "대장 대지의 지"
+          },
+          "mgmt_key": {
+            "from": 0,
+            "meaning": "관리건축물대장PK"
+          },
+          "register_kind_code": {
+            "codes": "register_kind_name",
+            "from": 3,
+            "meaning": "대장종류코드(1 총괄표제부·2 일반건축물·3 표제부·4 전유부)"
+          },
+          "register_kind_name": {
+            "from": 4,
+            "meaning": "대장종류명"
+          },
+          "san_gubun": {
+            "from": 10,
+            "meaning": "대장 대지의 HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"
+          },
+          "sigungu_cd": {
+            "from": 8,
+            "meaning": "대장 대지의 시군구코드"
+          },
+          "sub_bjdong_cd": {
+            "from": 24,
+            "meaning": "부속 법정동코드"
+          },
+          "sub_bonbeon": {
+            "from": 26,
+            "meaning": "부속 번"
+          },
+          "sub_bubeon": {
+            "from": 27,
+            "meaning": "부속 지"
+          },
+          "sub_pnu": {
+            "lot": [
+              "sub_sigungu_cd",
+              "sub_bjdong_cd",
+              "sub_san_gubun",
+              "sub_bonbeon",
+              "sub_bubeon"
+            ],
+            "meaning": "함께 선 필지의 번호. 대지구분이 대지나 산이 아니면 빔"
+          },
+          "sub_san_gubun": {
+            "from": 25,
+            "meaning": "부속 HUB 대지구분코드(0 대지·1 산·2 블록; 실측 2026-10 에 3–9·'-'·빈칸 25,711 행이 섞여 있다)"
+          },
+          "sub_sigungu_cd": {
+            "from": 23,
+            "meaning": "부속 시군구코드 — 건물이 함께 선 다른 필지"
+          }
+        },
+        "covers": {
+          "every": "달마다",
+          "file": "day",
+          "since": "2026년 3월 치"
+        },
+        "key": [
+          "mgmt_key"
+        ],
+        "reads": {
+          "file": {
+            "bronze": "hubgokr__building_register_sub_parcel",
+            "delimited": "|",
+            "member": "mart_djy_05.txt"
+          }
+        },
+        "row": "건물이 대표 지번 말고도 함께 선 필지 하나. 대장의 필지와 그 필지를 잇는다",
+        "run": {
+          "changes_within_hours": 912
+        },
+        "sort": [
+          "sub_pnu",
+          "mgmt_key"
+        ],
+        "stamps": "hub_release",
+        "title": "건축물대장 부속지번"
+      },
+      "files": [],
+      "lane": {
+        "export": "export-building-register-sub-parcel-silver-handoff",
+        "handoff": "work/hubgokr__building_register_sub_parcel",
+        "job": "silver_refresh_building_register_sub_parcel",
+        "reads": [
+          "silver.legal_dong_code_change",
+          "silver.sigungu_crosswalk",
+          "silver.legal_dong_code"
+        ],
+        "sources": [
+          "hubgokr__building_register_sub_parcel"
+        ]
+      },
+      "source": {
+        "document": {
+          "column_count": 33,
+          "columns": {
+            "bjdong_cd": {
+              "index": 9
+            },
+            "bonbeon": {
+              "index": 11
+            },
+            "bubeon": {
+              "index": 12
+            },
+            "mgmt_key": {
+              "index": 0
+            },
+            "register_kind_code": {
+              "index": 3
+            },
+            "register_kind_name": {
+              "index": 4
+            },
+            "san_gubun": {
+              "index": 10
+            },
+            "sigungu_cd": {
+              "index": 8
+            },
+            "sub_bjdong_cd": {
+              "index": 24
+            },
+            "sub_bonbeon": {
+              "index": 26
+            },
+            "sub_bubeon": {
+              "index": 27
+            },
+            "sub_san_gubun": {
+              "index": 25
+            },
+            "sub_sigungu_cd": {
+              "index": 23
+            }
+          },
+          "csv_delimiter": "|",
+          "encoding": "utf-8",
+          "extra_pnus": {
+            "sub_pnu": {
+              "bjdong_cd": "sub_bjdong_cd",
+              "bonbeon": "sub_bonbeon",
+              "bubeon": "sub_bubeon",
+              "san_gubun": "sub_san_gubun",
+              "sigungu_cd": "sub_sigungu_cd"
+            }
+          },
+          "handoff_layout": "manifest_parts",
+          "handoff_prefix": "work/hubgokr__building_register_sub_parcel",
+          "handoff_suffix": ".parquet",
+          "has_header": false,
+          "inner_file": "mart_djy_05.txt",
+          "max_row_bytes": 1048576,
+          "rows_per_part": 1000000,
+          "schema_version": 1,
+          "silver_refresh": {
+            "compare": {
+              "bucket_prefix_length": 2
+            },
+            "export": "export-building-register-sub-parcel-silver-handoff",
+            "lane": "building-register-sub-parcel",
+            "roles": {
+              "source": "hubgokr__building_register_sub_parcel"
+            },
+            "table": "silver.building_register_sub_parcel"
+          },
+          "source": "bronze/source=hubgokr__building_register_sub_parcel",
+          "unused": [
+            [
+              1,
+              "대장구분코드"
+            ],
+            [
+              2,
+              "대장구분코드명"
+            ],
+            [
+              5,
+              "대지위치"
+            ],
+            [
+              6,
+              "도로명대지위치"
+            ],
+            [
+              7,
+              "건물명(개인 이름이 들어 있을 수 있다)"
+            ],
+            [
+              13,
+              "특수지명"
+            ],
+            [
+              14,
+              "블록"
+            ],
+            [
+              15,
+              "로트"
+            ],
+            [
+              16,
+              "새주소도로코드"
+            ],
+            [
+              17,
+              "새주소법정동코드"
+            ],
+            [
+              18,
+              "새주소지상지하코드"
+            ],
+            [
+              19,
+              "새주소본번"
+            ],
+            [
+              20,
+              "새주소부번"
+            ],
+            [
+              21,
+              "부속대장구분코드"
+            ],
+            [
+              22,
+              "부속대장구분코드명"
+            ],
+            [
+              28,
+              "부속특수지명"
+            ],
+            [
+              29,
+              "부속블록"
+            ],
+            [
+              30,
+              "부속로트"
+            ],
+            [
+              31,
+              "부속기타지번명"
+            ],
+            [
+              32,
+              "생성일자"
+            ]
+          ]
+        }
+      },
+      "table": "silver.building_register_sub_parcel"
     },
     "silver/building_register_title": {
       "definition": {
@@ -8504,6 +11899,174 @@
         }
       },
       "table": "silver.building_register_title"
+    },
+    "silver/building_regular_inspection": {
+      "definition": {
+        "absent": [
+          {
+            "table": "silver.building_register_title",
+            "what": "필지의 번호: 파일에 대지구분이 없어 짓지 않고, 읽을 때 표제부에서 얻는다"
+          },
+          {
+            "what": "점검의 결과"
+          }
+        ],
+        "columns": {
+          "bjdong_cd": {
+            "from": 1,
+            "meaning": "법정동코드"
+          },
+          "bonbeon": {
+            "from": 2,
+            "meaning": "번"
+          },
+          "bubeon": {
+            "from": 3,
+            "meaning": "지"
+          },
+          "building_register_key": {
+            "from": 7,
+            "meaning": "관리건축물대장PK, `<시군구코드>-<일련번호>` 꼴. 표제부의 mgm_bldrgst_pk 와 글자가 같지 않다: 읽을 때 표제부 현재 행에 잇는다",
+            "parcel_of": "silver.building_register_title.mgm_bldrgst_pk"
+          },
+          "dong_name": {
+            "from": 5,
+            "meaning": "동명"
+          },
+          "inspection_agency_name": {
+            "from": 8,
+            "meaning": "점검기관명"
+          },
+          "inspection_key": {
+            "from": 6,
+            "meaning": "점검실시PK(한 점검이 여러 건물에 걸쳐 같은 값이 최대 198 행에 되풀이된다)"
+          },
+          "inspection_start_date": {
+            "from": 9,
+            "meaning": "점검시작일(YYYYMMDD, 모든 행 여덟 자리)"
+          },
+          "processed_date": {
+            "from": 10,
+            "meaning": "처리일자(승인 및 처리일자); 빈칸 509 행·네 자리 101 행 등 여덟 자리가 아닌 행이 있다"
+          },
+          "sigungu_cd": {
+            "from": 0,
+            "meaning": "시군구코드"
+          }
+        },
+        "covers": {
+          "every": "달마다",
+          "file": "whole",
+          "since": "가장 이른 점검은 재지 않았다"
+        },
+        "key": [
+          "building_register_key",
+          "sigungu_cd",
+          "bjdong_cd",
+          "bonbeon",
+          "bubeon"
+        ],
+        "reads": {
+          "file": {
+            "bronze": "hubgokr__building_maintenance_regular_inspection_history",
+            "delimited": "|",
+            "member": "mart_ll_02.txt"
+          }
+        },
+        "row": "정기점검 하나가 다룬 건물 하나. 점검한 곳과 시작한 날과 처리한 날을 말한다",
+        "run": {
+          "called": "building_maintenance_regular_inspection_history",
+          "changes_within_hours": 912,
+          "compared_by": 0
+        },
+        "stamps": "hub_release",
+        "title": "건축물 정기점검이력"
+      },
+      "files": [],
+      "lane": {
+        "export": "export-building-maintenance-regular-inspection-history-silver-handoff",
+        "handoff": "work/hubgokr__building_maintenance_regular_inspection_history",
+        "job": "silver_refresh_building_maintenance_regular_inspection_history",
+        "reads": [
+          "silver.legal_dong_code_change",
+          "silver.sigungu_crosswalk",
+          "silver.legal_dong_code"
+        ],
+        "sources": [
+          "hubgokr__building_maintenance_regular_inspection_history"
+        ]
+      },
+      "source": {
+        "document": {
+          "column_count": 11,
+          "columns": {
+            "bjdong_cd": {
+              "index": 1
+            },
+            "bonbeon": {
+              "index": 2
+            },
+            "bubeon": {
+              "index": 3
+            },
+            "building_register_key": {
+              "index": 7
+            },
+            "dong_name": {
+              "index": 5
+            },
+            "inspection_agency_name": {
+              "index": 8
+            },
+            "inspection_key": {
+              "index": 6
+            },
+            "inspection_start_date": {
+              "index": 9
+            },
+            "processed_date": {
+              "index": 10
+            },
+            "sigungu_cd": {
+              "index": 0
+            }
+          },
+          "csv_delimiter": "|",
+          "encoding": "utf-8",
+          "handoff_layout": "manifest_parts",
+          "handoff_prefix": "work/hubgokr__building_maintenance_regular_inspection_history",
+          "handoff_suffix": ".parquet",
+          "has_header": false,
+          "inner_file": "mart_ll_02.txt",
+          "max_row_bytes": 1048576,
+          "parcel_link": {
+            "column": "building_register_key",
+            "register": "silver.building_register_title",
+            "register_column": "mgm_bldrgst_pk"
+          },
+          "rows_per_part": 1000000,
+          "schema_version": 1,
+          "silver_refresh": {
+            "compare": {
+              "bucket_prefix_length": 0
+            },
+            "export": "export-building-maintenance-regular-inspection-history-silver-handoff",
+            "lane": "building-maintenance-regular-inspection-history",
+            "roles": {
+              "source": "hubgokr__building_maintenance_regular_inspection_history"
+            },
+            "table": "silver.building_regular_inspection"
+          },
+          "source": "bronze/source=hubgokr__building_maintenance_regular_inspection_history",
+          "unused": [
+            [
+              4,
+              "건물명(개인 이름이 들어 있을 수 있다)"
+            ]
+          ]
+        }
+      },
+      "table": "silver.building_regular_inspection"
     },
     "silver/court-auction-appraisal": {
       "definition": {
@@ -9357,6 +12920,265 @@
         "datasets/silver/court-auction-survey-tenant/rows.sql"
       ]
     },
+    "silver/housing_permit_basis_outline": {
+      "definition": {
+        "absent": [
+          {
+            "table": "silver.housing_permit_building_outline",
+            "what": "동마다의 용도와 면적"
+          },
+          {
+            "table": "silver.building_permit_basis_outline",
+            "what": "주택이 아닌 건물의 허가"
+          }
+        ],
+        "columns": {
+          "approval_date": {
+            "from": 23,
+            "meaning": "승인일(사업계획승인) YYYYMMDD 또는 빈칸"
+          },
+          "bjdong_cd": {
+            "from": 4,
+            "meaning": "법정동코드"
+          },
+          "bonbeon": {
+            "from": 6,
+            "meaning": "번"
+          },
+          "bubeon": {
+            "from": 7,
+            "meaning": "지"
+          },
+          "main_building_count": {
+            "from": 15,
+            "meaning": "주건축물수",
+            "unit": "동"
+          },
+          "mgmt_key": {
+            "from": 0,
+            "meaning": "관리주택대장PK: 주택건설사업계획승인 한 건의 키. 2026-10 판의 모든 행이 채워졌고 서로 다르다"
+          },
+          "purpose_code": {
+            "codes": "purpose_name",
+            "from": 11,
+            "meaning": "용도코드(02000 공동주택·01000 단독주택 등)"
+          },
+          "purpose_name": {
+            "from": 12,
+            "meaning": "용도코드명(공동주택·단독주택 등)"
+          },
+          "san_gubun": {
+            "from": 5,
+            "meaning": "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"
+          },
+          "sigungu_cd": {
+            "from": 3,
+            "meaning": "시군구코드"
+          },
+          "start_actual_date": {
+            "from": 25,
+            "meaning": "착공일(실제) YYYYMMDD 또는 빈칸"
+          },
+          "start_scheduled_date": {
+            "from": 24,
+            "meaning": "착공예정일 YYYYMMDD 또는 빈칸"
+          },
+          "structure_code": {
+            "codes": "structure_name",
+            "from": 13,
+            "meaning": "구조코드(11 벽돌구조·21 철근콘크리트구조 등)"
+          },
+          "structure_name": {
+            "from": 14,
+            "meaning": "구조코드명"
+          },
+          "total_floor_area_m2": {
+            "from": 16,
+            "meaning": "연면적",
+            "unit": "㎡"
+          },
+          "total_household_count": {
+            "from": 17,
+            "meaning": "총세대수",
+            "unit": "세대"
+          },
+          "use_inspection_date": {
+            "from": 27,
+            "meaning": "사용검사일(실제) YYYYMMDD 또는 빈칸"
+          },
+          "use_inspection_scheduled_date": {
+            "from": 26,
+            "meaning": "사용검사예정일 YYYYMMDD 또는 빈칸"
+          }
+        },
+        "covers": {
+          "every": "달마다",
+          "file": "whole",
+          "since": "가장 이른 승인은 재지 않았다"
+        },
+        "key": [
+          "mgmt_key"
+        ],
+        "reads": {
+          "file": {
+            "bronze": "hubgokr__housing_permit_basis_outline",
+            "delimited": "|",
+            "member": "mart_jty_01.txt"
+          }
+        },
+        "row": "주택건설사업계획승인 하나. 승인하고 착공하고 사용검사한 날과 용도·구조·연면적·세대수가 있어, 단지가 언제 입주하는지를 말한다",
+        "run": {
+          "changes_within_hours": 912,
+          "compared_by": 0
+        },
+        "stamps": "hub_release",
+        "title": "주택인허가 기본개요"
+      },
+      "files": [],
+      "lane": {
+        "export": "export-housing-permit-basis-outline-silver-handoff",
+        "handoff": "work/hubgokr__housing_permit_basis_outline",
+        "job": "silver_refresh_housing_permit_basis_outline",
+        "reads": [
+          "silver.legal_dong_code_change",
+          "silver.sigungu_crosswalk",
+          "silver.legal_dong_code"
+        ],
+        "sources": [
+          "hubgokr__housing_permit_basis_outline"
+        ]
+      },
+      "source": {
+        "document": {
+          "column_count": 29,
+          "columns": {
+            "approval_date": {
+              "index": 23
+            },
+            "bjdong_cd": {
+              "index": 4
+            },
+            "bonbeon": {
+              "index": 6
+            },
+            "bubeon": {
+              "index": 7
+            },
+            "main_building_count": {
+              "index": 15
+            },
+            "mgmt_key": {
+              "index": 0
+            },
+            "purpose_code": {
+              "index": 11
+            },
+            "purpose_name": {
+              "index": 12
+            },
+            "san_gubun": {
+              "index": 5
+            },
+            "sigungu_cd": {
+              "index": 3
+            },
+            "start_actual_date": {
+              "index": 25
+            },
+            "start_scheduled_date": {
+              "index": 24
+            },
+            "structure_code": {
+              "index": 13
+            },
+            "structure_name": {
+              "index": 14
+            },
+            "total_floor_area_m2": {
+              "index": 16
+            },
+            "total_household_count": {
+              "index": 17
+            },
+            "use_inspection_date": {
+              "index": 27
+            },
+            "use_inspection_scheduled_date": {
+              "index": 26
+            }
+          },
+          "csv_delimiter": "|",
+          "encoding": "utf-8",
+          "handoff_layout": "manifest_parts",
+          "handoff_prefix": "work/hubgokr__housing_permit_basis_outline",
+          "handoff_suffix": ".parquet",
+          "has_header": false,
+          "inner_file": "mart_jty_01.txt",
+          "max_row_bytes": 1048576,
+          "rows_per_part": 1000000,
+          "schema_version": 1,
+          "silver_refresh": {
+            "compare": {
+              "bucket_prefix_length": 0
+            },
+            "export": "export-housing-permit-basis-outline-silver-handoff",
+            "lane": "housing-permit-basis-outline",
+            "roles": {
+              "source": "hubgokr__housing_permit_basis_outline"
+            },
+            "table": "silver.housing_permit_basis_outline"
+          },
+          "source": "bronze/source=hubgokr__housing_permit_basis_outline",
+          "unused": [
+            [
+              1,
+              "대지위치"
+            ],
+            [
+              2,
+              "건물명(개인 이름이 들어 있을 수 있다)"
+            ],
+            [
+              8,
+              "특수지명"
+            ],
+            [
+              9,
+              "블록"
+            ],
+            [
+              10,
+              "로트"
+            ],
+            [
+              18,
+              "뜻 모름(2026-10 판에서 모든 행이 빈칸이다)"
+            ],
+            [
+              19,
+              "뜻 모름(2026-10 판에서 모든 행이 빈칸이다)"
+            ],
+            [
+              20,
+              "뜻 모름(2026-10 판에서 모든 행이 빈칸이다)"
+            ],
+            [
+              21,
+              "뜻 모름(2026-10 판에서 모든 행이 빈칸이다)"
+            ],
+            [
+              22,
+              "뜻 모름(2026-10 판에서 모든 행이 빈칸이다)"
+            ],
+            [
+              28,
+              "생성일자"
+            ]
+          ]
+        }
+      },
+      "table": "silver.housing_permit_basis_outline"
+    },
     "silver/juso_related_lot": {
       "definition": {
         "absent": [
@@ -9788,10 +13610,7 @@
           "changes_within_hours": 5472
         },
         "stamps": "vworld_release",
-        "title": "필지별 토지특성",
-        "unused": {
-          "24": "공시지가"
-        }
+        "title": "필지별 토지특성"
       },
       "files": [],
       "lane": {
@@ -10356,13 +14175,7 @@
           "co_owner_serial_no"
         ],
         "stamps": "vworld_release",
-        "title": "필지별 토지소유",
-        "unused": {
-          "13": "지목코드",
-          "14": "지목",
-          "15": "토지면적",
-          "16": "공시지가"
-        }
+        "title": "필지별 토지소유"
       },
       "files": [],
       "lane": {
@@ -12710,6 +16523,132 @@
       "work_dirs": [],
       "write_prefixes": []
     },
+    "silver_refresh_building_energy_monthly_electricity": {
+      "command": "run-silver-refresh",
+      "environment": {
+        "LANE": "building-energy-monthly-electricity"
+      },
+      "handover": "none",
+      "role": "silver-building-energy-monthly-electricity",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
+    "silver_refresh_building_energy_monthly_gas": {
+      "command": "run-silver-refresh",
+      "environment": {
+        "LANE": "building-energy-monthly-gas"
+      },
+      "handover": "none",
+      "role": "silver-building-energy-monthly-gas",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
+    "silver_refresh_building_maintenance_regular_inspection_history": {
+      "command": "run-silver-refresh",
+      "environment": {
+        "LANE": "building-maintenance-regular-inspection-history"
+      },
+      "handover": "none",
+      "role": "silver-building-maintenance-regular-inspection-history",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
+    "silver_refresh_building_permit_annex_parking": {
+      "command": "run-silver-refresh",
+      "environment": {
+        "LANE": "building-permit-annex-parking"
+      },
+      "handover": "none",
+      "role": "silver-building-permit-annex-parking",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
+    "silver_refresh_building_permit_basis_outline": {
+      "command": "run-silver-refresh",
+      "environment": {
+        "LANE": "building-permit-basis-outline"
+      },
+      "handover": "none",
+      "role": "silver-building-permit-basis-outline",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
+    "silver_refresh_building_permit_building_outline": {
+      "command": "run-silver-refresh",
+      "environment": {
+        "LANE": "building-permit-building-outline"
+      },
+      "handover": "none",
+      "role": "silver-building-permit-building-outline",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
+    "silver_refresh_building_permit_demolition_loss": {
+      "command": "run-silver-refresh",
+      "environment": {
+        "LANE": "building-permit-demolition-loss"
+      },
+      "handover": "none",
+      "role": "silver-building-permit-demolition-loss",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
+    "silver_refresh_building_permit_floor_overview": {
+      "command": "run-silver-refresh",
+      "environment": {
+        "LANE": "building-permit-floor-overview"
+      },
+      "handover": "none",
+      "role": "silver-building-permit-floor-overview",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
+    "silver_refresh_building_permit_major_repair": {
+      "command": "run-silver-refresh",
+      "environment": {
+        "LANE": "building-permit-major-repair"
+      },
+      "handover": "none",
+      "role": "silver-building-permit-major-repair",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
     "silver_refresh_building_permit_parking": {
       "command": "run-silver-refresh",
       "environment": {
@@ -12724,6 +16663,90 @@
         "DUCKDB_ROOT"
       ]
     },
+    "silver_refresh_building_permit_site_location": {
+      "command": "run-silver-refresh",
+      "environment": {
+        "LANE": "building-permit-site-location"
+      },
+      "handover": "none",
+      "role": "silver-building-permit-site-location",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
+    "silver_refresh_building_permit_structure_ledger": {
+      "command": "run-silver-refresh",
+      "environment": {
+        "LANE": "building-permit-structure-ledger"
+      },
+      "handover": "none",
+      "role": "silver-building-permit-structure-ledger",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
+    "silver_refresh_building_permit_temporary_building": {
+      "command": "run-silver-refresh",
+      "environment": {
+        "LANE": "building-permit-temporary-building"
+      },
+      "handover": "none",
+      "role": "silver-building-permit-temporary-building",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
+    "silver_refresh_building_register_apartment_price": {
+      "command": "run-silver-refresh",
+      "environment": {
+        "LANE": "building-register-apartment-price"
+      },
+      "handover": "none",
+      "role": "silver-building-register-apartment-price",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
+    "silver_refresh_building_register_master": {
+      "command": "run-silver-refresh",
+      "environment": {
+        "LANE": "building-register-master"
+      },
+      "handover": "none",
+      "role": "silver-building-register-master",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
+    "silver_refresh_building_register_sub_parcel": {
+      "command": "run-silver-refresh",
+      "environment": {
+        "LANE": "building-register-sub-parcel"
+      },
+      "handover": "none",
+      "role": "silver-building-register-sub-parcel",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
     "silver_refresh_building_register_titles": {
       "command": "run-silver-refresh",
       "environment": {
@@ -12731,6 +16754,20 @@
       },
       "handover": "none",
       "role": "silver-building-register-titles",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
+    "silver_refresh_housing_permit_basis_outline": {
+      "command": "run-silver-refresh",
+      "environment": {
+        "LANE": "housing-permit-basis-outline"
+      },
+      "handover": "none",
+      "role": "silver-housing-permit-basis-outline",
       "secrets": [],
       "size": "xlarge",
       "state": "table",

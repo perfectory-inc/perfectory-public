@@ -1,0 +1,60 @@
+title: 건축인허가 기본개요
+row: "건축허가 하나. 허가하고 착공하고 사용승인한 날과 건축구분·주용도·면적이 있어, 지금 짓는 건물과 허가만 난 건물을 말한다"
+absent:
+  - {what: "허가가 취소됐는지: 원천에 적는 칸이 없다"}
+  - {what: 대표 지번 말고 허가가 걸친 다른 필지, table: silver.building_permit_site_location}
+  - {what: 동마다의 용도와 면적, table: silver.building_permit_building_outline}
+  - {what: 주차 대수, table: silver.building_permit_parking}
+covers: {since: "2000년부터 온전하고, 가장 이른 허가는 1984년", file: whole, every: 달마다}
+key: [mgmt_key]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__building_permit_basis_outline
+    delimited: "|"
+    member: mart_kcy_01.txt
+columns:
+  mgmt_key: {from: 0, meaning: 관리허가대장PK}
+  sigungu_cd: {from: 3, meaning: 시군구코드}
+  bjdong_cd: {from: 4, meaning: 법정동코드}
+  san_gubun: {from: 5, meaning: "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"}
+  bonbeon: {from: 6, meaning: 번}
+  bubeon: {from: 7, meaning: 지}
+  arch_kind_code: {from: 19, meaning: 건축구분코드(0100 신축 등), codes: arch_kind_name}
+  arch_kind_name: {from: 20, meaning: 건축구분명(신축·증축·용도변경·대수선·가설건축물축조허가 등)}
+  main_purpose_code: {from: 29, meaning: 주용도코드, codes: main_purpose_name}
+  main_purpose_name: {from: 30, meaning: 주용도명(공장·창고시설 등)}
+  plot_area_m2: {from: 21, meaning: 대지면적, unit: ㎡}
+  building_area_m2: {from: 22, meaning: 건축면적, unit: ㎡}
+  total_floor_area_m2: {from: 24, meaning: 연면적, unit: ㎡}
+  permit_date: {from: 38, meaning: 건축허가일 YYYYMMDD 또는 빈칸}
+  start_scheduled_date: {from: 35, meaning: 착공예정일 YYYYMMDD 또는 빈칸}
+  start_delayed_date: {from: 36, meaning: 착공연기일 YYYYMMDD 또는 빈칸}
+  start_actual_date: {from: 37, meaning: 실제착공일 YYYYMMDD 또는 빈칸}
+  use_approval_date: {from: 39, meaning: 사용승인일 YYYYMMDD 또는 빈칸}
+unused:
+  1: 대지위치
+  2: 건물명(개인 이름이 들어 있을 수 있다)
+  8: 특수지명
+  9: 블록
+  10: 로트
+  11: 지목·지역·지구·구역의 코드나 이름
+  12: 지목·지역·지구·구역의 코드나 이름
+  13: 지목·지역·지구·구역의 코드나 이름
+  14: 지목·지역·지구·구역의 코드나 이름
+  15: 지목·지역·지구·구역의 코드나 이름
+  16: 지목·지역·지구·구역의 코드나 이름
+  17: 지목·지역·지구·구역의 코드나 이름
+  18: 지목·지역·지구·구역의 코드나 이름
+  23: 건폐율
+  25: 용적률산정연면적
+  26: 용적률
+  27: 주건축물수
+  28: 부속건축물동수
+  31: 세대수
+  32: 호수
+  33: 가구수
+  34: 총주차수
+  40: 생성일자
+# 원천의 목록에서 가장 길게 비운 것이 35일(달마다 24판), 받아 싣는 데 사흘.
+run: {changes_within_hours: 912}

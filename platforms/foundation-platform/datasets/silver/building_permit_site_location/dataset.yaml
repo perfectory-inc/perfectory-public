@@ -1,0 +1,37 @@
+# 한 줄은 허가의 대지이거나 동의 대지라, 허가와 동의 번호 가운데 하나만 차 있다.
+title: 건축인허가 대지위치
+row: 허가나 동이 선 필지 하나. 허가 하나가 필지 여럿에 걸친 것을 말한다
+absent:
+  - {what: 허가의 날짜와 용도와 면적, table: silver.building_permit_basis_outline}
+covers: {since: "2000년부터 온전하고, 가장 이른 허가는 1984년", file: whole, every: 달마다}
+key: [mgmt_key]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__building_permit_site_location
+    delimited: "|"
+    member: mart_kcy_16.txt
+columns:
+  mgmt_key: {from: 0, meaning: 관리대지위치관리번호}
+  permit_mgmt_key: {from: 1, meaning: 관리허가대장관리번호(허가의 대지 행; 건축인허가 기본개요의 mgmt_key 와 같은 키). 빈칸이면 동의 대지 행이다}
+  building_mgmt_key: {from: 2, meaning: 관리동별개요관리번호(동의 대지 행; 건축인허가 동별개요의 mgmt_key 와 같은 키). 빈칸이면 허가의 대지 행이다}
+  representative_flag: {from: 3, meaning: 대표여부(1 대표 대지·0 그 밖의 대지)}
+  sigungu_cd: {from: 5, meaning: 시군구코드}
+  main_building_code: {from: 6, meaning: 주동구분코드(0 주건축물·1 부속건축물), codes: main_building_name}
+  main_building_name: {from: 7, meaning: 주동구분명}
+  admin_dong_cd: {from: 8, meaning: 행정동코드(다섯 자리; 법정동코드와 다른 체계라 PNU 에 쓰지 않는다)}
+  bjdong_cd: {from: 9, meaning: 법정동코드}
+  san_gubun: {from: 10, meaning: "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"}
+  bonbeon: {from: 11, meaning: 번}
+  bubeon: {from: 12, meaning: 지}
+  land_category_code: {from: 16, meaning: 지목코드(08 대·09 공장용지 등), codes: land_category_name}
+  land_category_name: {from: 17, meaning: 지목명(대·전·답·임야·공장용지 등)}
+unused:
+  4: 대지위치
+  13: 특수지명
+  14: 블록
+  15: 로트
+  18: 관련지번명
+  19: 생성일자
+# 원천의 목록에서 가장 길게 비운 것이 35일(달마다 24판), 받아 싣는 데 사흘.
+run: {changes_within_hours: 912}

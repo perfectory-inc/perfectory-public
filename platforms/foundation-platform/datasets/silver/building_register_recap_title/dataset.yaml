@@ -1,0 +1,83 @@
+# `range` 는 칸이 뜻으로 가질 수 있는 값이다. 벗어난 값은 읽는 쪽에만 비워 주고, 표에는 적힌 그대로 있다. `step` 은 같은 것을 말하는 다른 공식 값과 견준다.
+title: 건축물대장 총괄표제부
+row: "여러 동이 선 대지 하나의 지금 대장. 대지·건축·연면적의 합계와 동의 수, 주차 대수를 말한다"
+absent:
+  - {what: 바뀌기 전의 값}
+  - {what: 동마다의 대장, table: silver.building_register_title}
+  - {what: 없어진 건물, table: silver.building_register_closed_main}
+covers: {since: 2026년 3월 치, file: day, every: 달마다}
+key: [mgmt_key]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__building_register_master
+    delimited: "|"
+    member: mart_djy_02.txt
+columns:
+  mgmt_key: {from: 0, meaning: 관리건축물대장PK}
+  sigungu_cd: {from: 10, meaning: 시군구코드}
+  bjdong_cd: {from: 11, meaning: 법정동코드}
+  san_gubun: {from: 12, meaning: "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"}
+  bonbeon: {from: 13, meaning: 번}
+  bubeon: {from: 14, meaning: 지}
+  plot_area_m2: {from: 24, meaning: 대지면적, unit: ㎡}
+  building_area_m2: {from: 25, meaning: 건축면적, unit: ㎡}
+  total_floor_area_m2: {from: 27, meaning: 연면적, unit: ㎡, range: [0, null], step: datasets/silver/building-register-master/beside_its_buildings.sql}
+  building_coverage_ratio: {from: 26, meaning: 건폐율, unit: "%", range: [0, 100]}
+  floor_area_ratio: {from: 29, meaning: 용적률, unit: "%", range: [0, null]}
+  main_purpose_code: {from: 30, meaning: 주용도코드, codes: main_purpose_name}
+  main_purpose_name: {from: 31, meaning: 주용도명}
+  main_building_count: {from: 35, meaning: 주건축물수, unit: 동}
+  annex_building_count: {from: 36, meaning: 부속건축물수, unit: 동}
+  parking_count: {from: 38, meaning: 총주차수, unit: 대}
+  permit_date: {from: 47, meaning: 허가일 YYYYMMDD 또는 빈칸}
+  start_date: {from: 48, meaning: 착공일 YYYYMMDD 또는 빈칸}
+  use_approval_date: {from: 49, meaning: 사용승인일 YYYYMMDD 또는 빈칸}
+unused:
+  1: 대장구분코드
+  2: 대장구분코드명
+  3: 대장종류코드
+  4: 대장종류코드명
+  5: 신구대장구분코드
+  6: 신구대장구분코드명
+  7: 대지위치
+  8: 도로명대지위치
+  9: 건물명(개인 이름이 들어 있을 수 있다)
+  15: 특수지명
+  16: 블록
+  17: 로트
+  18: 외필지수
+  19: 새주소도로코드
+  20: 새주소법정동코드
+  21: 새주소지상지하코드
+  22: 새주소본번
+  23: 새주소부번
+  28: 용적률산정연면적
+  32: 기타용도
+  33: 세대수
+  34: 가구수
+  37: 부속건축물면적
+  39: 옥내기계식대수
+  40: 옥내기계식면적
+  41: 옥외기계식대수
+  42: 옥외기계식면적
+  43: 옥내자주식대수
+  44: 옥내자주식면적
+  45: 옥외자주식대수
+  46: 옥외자주식면적
+  50: 허가번호년
+  51: 허가번호기관코드
+  52: 허가번호기관코드명
+  53: 허가번호구분코드
+  54: 허가번호구분코드명
+  55: 호수
+  56: 에너지효율등급
+  57: 에너지절감율
+  58: 에너지EPI점수
+  59: 친환경건축물등급
+  60: 친환경건축물인증점수
+  61: 지능형건축물등급
+  62: 지능형건축물인증점수
+  63: 생성일자
+# 원천의 목록에서 가장 길게 비운 것이 35일(달마다 24판), 받아 싣는 데 사흘.
+run: {called: building_register_master, changes_within_hours: 912}

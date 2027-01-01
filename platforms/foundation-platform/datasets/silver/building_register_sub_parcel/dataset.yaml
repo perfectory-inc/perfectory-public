@@ -1,0 +1,53 @@
+# 제공자가 줄마다의 번호를 주지 않아, 대장 하나의 줄을 한 묶음으로 센다.
+title: 건축물대장 부속지번
+row: 건물이 대표 지번 말고도 함께 선 필지 하나. 대장의 필지와 그 필지를 잇는다
+absent:
+  - {what: 바뀌기 전의 값}
+  - {what: 건물의 용도와 면적, table: silver.building_register_title}
+covers: {since: 2026년 3월 치, file: day, every: 달마다}
+key: [mgmt_key]
+sort: [sub_pnu, mgmt_key]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__building_register_sub_parcel
+    delimited: "|"
+    member: mart_djy_05.txt
+columns:
+  mgmt_key: {from: 0, meaning: 관리건축물대장PK}
+  register_kind_code: {from: 3, meaning: 대장종류코드(1 총괄표제부·2 일반건축물·3 표제부·4 전유부), codes: register_kind_name}
+  register_kind_name: {from: 4, meaning: 대장종류명}
+  sigungu_cd: {from: 8, meaning: 대장 대지의 시군구코드}
+  bjdong_cd: {from: 9, meaning: 대장 대지의 법정동코드}
+  san_gubun: {from: 10, meaning: "대장 대지의 HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"}
+  bonbeon: {from: 11, meaning: 대장 대지의 번}
+  bubeon: {from: 12, meaning: 대장 대지의 지}
+  sub_sigungu_cd: {from: 23, meaning: 부속 시군구코드 — 건물이 함께 선 다른 필지}
+  sub_bjdong_cd: {from: 24, meaning: 부속 법정동코드}
+  sub_san_gubun: {from: 25, meaning: "부속 HUB 대지구분코드(0 대지·1 산·2 블록; 실측 2026-10 에 3–9·'-'·빈칸 25,711 행이 섞여 있다)"}
+  sub_bonbeon: {from: 26, meaning: 부속 번}
+  sub_bubeon: {from: 27, meaning: 부속 지}
+  sub_pnu: {lot: [sub_sigungu_cd, sub_bjdong_cd, sub_san_gubun, sub_bonbeon, sub_bubeon], meaning: 함께 선 필지의 번호. 대지구분이 대지나 산이 아니면 빔}
+unused:
+  1: 대장구분코드
+  2: 대장구분코드명
+  5: 대지위치
+  6: 도로명대지위치
+  7: 건물명(개인 이름이 들어 있을 수 있다)
+  13: 특수지명
+  14: 블록
+  15: 로트
+  16: 새주소도로코드
+  17: 새주소법정동코드
+  18: 새주소지상지하코드
+  19: 새주소본번
+  20: 새주소부번
+  21: 부속대장구분코드
+  22: 부속대장구분코드명
+  28: 부속특수지명
+  29: 부속블록
+  30: 부속로트
+  31: 부속기타지번명
+  32: 생성일자
+# 원천의 목록에서 가장 길게 비운 것이 35일(달마다 24판), 받아 싣는 데 사흘.
+run: {changes_within_hours: 912}

@@ -1,0 +1,45 @@
+# 관리허가대장PK 하나에 줄이 여럿이고 똑같은 줄도 되풀이돼, 허가와 지번의 줄을 한 묶음으로 센다.
+title: 건축인허가 공작물관리대장
+row: 신고한 공작물 하나. 옹벽·담장·굴뚝·고가수조 같은 종류와 그 구조·길이·높이·면적을 말한다
+absent:
+  - {what: 허가의 날짜와 용도와 면적, table: silver.building_permit_basis_outline}
+covers: {since: "2000년부터 온전하고, 가장 이른 허가는 1984년", file: whole, every: 달마다}
+key: [permit_mgmt_key, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__building_permit_structure_ledger
+    delimited: "|"
+    member: mart_kcy_06.txt
+columns:
+  permit_mgmt_key: {from: 0, meaning: "관리허가대장PK: 건축인허가 기본개요(silver.building_permit_basis_outline)의 mgmt_key 와 같은 허가 키. 한 허가에 여러 행이 있어 행을 가르지 못한다"}
+  sigungu_cd: {from: 3, meaning: 시군구코드}
+  bjdong_cd: {from: 4, meaning: 법정동코드}
+  san_gubun: {from: 5, meaning: "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"}
+  bonbeon: {from: 6, meaning: 번}
+  bubeon: {from: 7, meaning: 지}
+  land_category_code: {from: 11, meaning: 지목코드, codes: land_category_name}
+  land_category_name: {from: 12, meaning: 지목코드명(임야·전·공장용지·대 등)}
+  zone_code: {from: 13, meaning: 지역코드(UQB100 등 용도지역), codes: zone_name}
+  district_code: {from: 14, meaning: 지구코드(용도지구), codes: district_name}
+  precinct_code: {from: 15, meaning: 구역코드(용도구역), codes: precinct_name}
+  zone_name: {from: 16, meaning: 지역코드명(계획관리지역 등)}
+  district_name: {from: 17, meaning: 지구명(자연취락지구·산업단지 등)}
+  precinct_name: {from: 18, meaning: 구역명(가축사육제한구역·성장관리계획구역 등)}
+  facility_kind_code: {from: 19, meaning: 공작물종류코드, codes: facility_kind_name}
+  facility_kind_name: {from: 20, meaning: 공작물코드명(옹벽·담장·굴뚝·고가수조·광고탑 등)}
+  structure_code: {from: 21, meaning: 구조코드, codes: structure_name}
+  structure_name: {from: 22, meaning: 구조코드명(철근콘크리트구조 등)}
+  length: {from: 23, meaning: 길이}
+  height: {from: 24, meaning: 높이}
+  area_m2: {from: 25, meaning: 면적, unit: ㎡}
+  building_coverage_ratio: {from: 26, meaning: 건폐율, unit: "%"}
+unused:
+  1: 대지위치
+  2: 건물명(개인 이름이 들어 있을 수 있다)
+  8: 특수지명
+  9: 블록
+  10: 로트
+  27: 생성일자
+# 원천의 목록에서 가장 길게 비운 것이 35일(달마다 24판), 받아 싣는 데 사흘.
+run: {called: building_permit_structure_ledger, changes_within_hours: 912, compared_by: 0}

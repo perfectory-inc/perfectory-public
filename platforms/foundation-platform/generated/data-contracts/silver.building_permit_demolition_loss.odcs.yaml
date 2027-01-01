@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "철거·부분철거·멸실 신고마다 한 행: 지번, 철거멸실구분, 철거된 건물의 주용도·구조. 건물 수명 사건열의 끝이다. 제공자 번호가 비어 지번이 키고 한 지번의 행들이 한 묶음이다. 원문 34칸 보존. 읽는 소비자(필지 by-PNU 패널)는 다음 PR 이라 그때까지 섬으로 둔다."
+  purpose: "철거하거나 멸실한 신고 하나. 그 지번과 날, 없어진 건물의 주용도와 구조를 말한다"
 team:
   name: "foundation-platform"
 servers:

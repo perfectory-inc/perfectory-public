@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "여러 동이 선 대지마다 한 행: 대지·건축·연면적 합계, 주·부속 건축물 수, 주차 수, 허가·착공·사용승인일. 공장 단지형 대지의 규모를 말한다. 원문 64칸 보존. 필지 by-PNU 종류 parcel-register-masters 가 현재 행을 읽는다."
+  purpose: "여러 동이 선 대지 하나의 지금 대장. 대지·건축·연면적의 합계와 동의 수, 주차 대수를 말한다"
 team:
   name: "foundation-platform"
 servers:

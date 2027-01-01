@@ -87,10 +87,9 @@ SOURCE_CONTRACTS = "datasets/silver/*/*-source-objects.json"
 FAMILY, FAMILY_FILES = "hub-lane-family", "contracts/lakehouse/hub-lane-family-*.json"
 REFRESH_SOURCE = "silver-refresh-source"
 TABLES = "contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-# The export of the HUB's files, and the modules that only name its lanes: a lane of theirs is its contract and the export.
+# The export of the HUB's files, and the module that only names its lanes: a lane of it is its contract and the export.
 HUB_EXPORT = ("crates/publisher/foundation-publisher-silver", ("hub_register_silver_export",))
-HUB_LISTS = {("crates/publisher/foundation-publisher-silver", (module,))
-             for module in ("hub_register_lanes", "hub_family_silver_export")}
+HUB_LIST = ("crates/publisher/foundation-publisher-silver", ("hub_family_silver_export",))
 # The export of the files with a header: the folder of each says it and the column each field of it is.
 LAND_MODULE = ("crates/publisher/foundation-publisher-silver", ("land_use_silver_export",))
 DECLARED = re.compile(r'\bpub(?:\([^)]*\))?\s+const\s+CODE_VERSION\s*:\s*&(?:\'static\s+)?str\s*=\s*"([^"]+)"\s*;')
@@ -488,7 +487,7 @@ def _refreshes(platform: pathlib.Path) -> dict[str, tuple[dict, set]]:
         form["types"] = {column["name"]: column["logical_type"] for column in table["columns"]}
         form["key"] = table["current_row_latest"]["key"]
         form |= files.get(refresh["export"], {})
-        found[name] = (form, {HUB_EXPORT if each in HUB_LISTS else each for each in modules})
+        found[name] = (form, {HUB_EXPORT if each == HUB_LIST else each for each in modules})
     return found
 
 
@@ -570,7 +569,7 @@ def _parts(platform: pathlib.Path, spec: str) -> dict:
             entry_files |= _with_children(platform, crate, path)
     declared = {}
     # The runner of every refresh names every export: a lane counts its own.
-    exports = HUB_LISTS.union(*(exports for _, exports in _refreshes(platform).values())) \
+    exports = {HUB_LIST}.union(*(exports for _, exports in _refreshes(platform).values())) \
         if lane.get("command") == REFRESH else set()
     for each in reach(platform, modules, frozenset(exports)):
         if (found := _declared(platform, each)):

@@ -1,0 +1,29 @@
+# 점검 하나가 건물 여럿에 걸쳐 점검실시PK 는 줄을 가르지 못한다.
+title: 건축물 정기점검이력
+row: 정기점검 하나가 다룬 건물 하나. 점검한 곳과 시작한 날과 처리한 날을 말한다
+absent:
+  - {what: "필지의 번호: 파일에 대지구분이 없어 짓지 않고, 읽을 때 표제부에서 얻는다", table: silver.building_register_title}
+  - {what: 점검의 결과}
+covers: {since: 가장 이른 점검은 재지 않았다, file: whole, every: 달마다}
+key: [building_register_key, sigungu_cd, bjdong_cd, bonbeon, bubeon]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__building_maintenance_regular_inspection_history
+    delimited: "|"
+    member: mart_ll_02.txt
+columns:
+  sigungu_cd: {from: 0, meaning: 시군구코드}
+  bjdong_cd: {from: 1, meaning: 법정동코드}
+  bonbeon: {from: 2, meaning: 번}
+  bubeon: {from: 3, meaning: 지}
+  dong_name: {from: 5, meaning: 동명}
+  inspection_key: {from: 6, meaning: 점검실시PK(한 점검이 여러 건물에 걸쳐 같은 값이 최대 198 행에 되풀이된다)}
+  building_register_key: {from: 7, meaning: "관리건축물대장PK, `<시군구코드>-<일련번호>` 꼴. 표제부의 mgm_bldrgst_pk 와 글자가 같지 않다: 읽을 때 표제부 현재 행에 잇는다", parcel_of: silver.building_register_title.mgm_bldrgst_pk}
+  inspection_agency_name: {from: 8, meaning: 점검기관명}
+  inspection_start_date: {from: 9, meaning: "점검시작일(YYYYMMDD, 모든 행 여덟 자리)"}
+  processed_date: {from: 10, meaning: 처리일자(승인 및 처리일자); 빈칸 509 행·네 자리 101 행 등 여덟 자리가 아닌 행이 있다}
+unused:
+  4: 건물명(개인 이름이 들어 있을 수 있다)
+# 원천의 목록에서 가장 길게 비운 것이 35일(달마다 24판), 받아 싣는 데 사흘.
+run: {called: building_maintenance_regular_inspection_history, changes_within_hours: 912, compared_by: 0}
