@@ -1,6 +1,6 @@
 //! The registry step gives the answers the Spark job's Python gave.
 //!
-//! `fixtures/python_answers.json` is what `parcel_identity` (the id, the fold, advance, upgrade),
+//! `fixtures/python_answers.json` is what `parcel_identity` (the id, the fold, advance),
 //! `parcel_registry_frames.advance_groups` and `lineage_review_queue` (a steward's fingerprint and
 //! resolution) made of the cases `test_parcel_registry_frames.py` and `test_lineage_review_queue.py`
 //! held, written before the job was removed. Reserved 99999 codes and 2099 dates only. Under
@@ -14,9 +14,9 @@ use anyhow::Context as _;
 use serde_json::Value;
 
 use super::{
-    advance_groups, editions, editions_through, fingerprint, macros, past_limits,
-    resolve_stewarded, run_id, run_step, served, steward_resolved, text_rows, LineageRow, Mode,
-    StepRequest, ID_RULES_VERSION, PROBLEMS,
+    advance_groups, choose, editions, editions_through, fingerprint, follow, joined, macros,
+    past_limits, resolve_stewarded, run_id, run_step, served, steward_resolved, text_rows,
+    LineageRow, Mode, StepRequest, ID_RULES_VERSION, PROBLEMS,
 };
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
@@ -153,23 +153,19 @@ fn pairs(stage: &DuckDbParquetStage, query: &str) -> anyhow::Result<Vec<Vec<Stri
     Ok(rows)
 }
 
-fn expected_pairs(value: &Value) -> anyhow::Result<Vec<Vec<String>>> {
-    list(value, "pairs")?
-        .iter()
-        .map(|pair| {
-            Ok(vec![
-                text(&pair[0]).context("pnu")?,
-                text(&pair[1]).context("id")?,
-            ])
-        })
-        .collect()
-}
-
 /// The lineage as the registry reads it, from `lineage_pair`.
 fn carry(stage: &DuckDbParquetStage, day: &str) -> anyhow::Result<()> {
     run_step(stage, "lineage", day)?;
     resolve_stewarded(stage)?;
     run_step(stage, "carry", day)
+}
+
+/// An advance over the links it chooses itself.
+fn advance(stage: &DuckDbParquetStage, day: &str) -> anyhow::Result<()> {
+    for part in ["current", "choose", "advance"] {
+        run_step(stage, part, day)?;
+    }
+    Ok(())
 }
 
 #[test]
@@ -197,11 +193,10 @@ fn an_advance_appends_the_rows_parcel_identity_appends() -> anyhow::Result<()> {
     put_after(&stage, &answers["after"])?;
     put_links(&stage, &answers["links"])?;
     carry(&stage, "2099-09-01")?;
-    run_step(&stage, "current", "2099-09-01")?;
-    run_step(&stage, "advance", "2099-09-01")?;
+    advance(&stage, "2099-09-01")?;
     assert_eq!(staged_rows(&stage, "registry_rows")?, expected_rows);
     let counts: Vec<i64> = stage.connection().query_row(
-        "SELECT kept, carried, issued, retired, missing, redirected FROM registry_counts",
+        "SELECT kept, carried, issued, retired, missing, strays FROM registry_counts",
         [],
         |row| {
             Ok(vec![
@@ -281,8 +276,7 @@ fn a_parcel_an_edition_lacks_without_evidence_keeps_its_id_and_returns_with_it(
         ]]),
     )?;
     carry(&stage, "2099-09-01")?;
-    run_step(&stage, "current", "2099-09-01")?;
-    run_step(&stage, "advance", "2099-09-01")?;
+    advance(&stage, "2099-09-01")?;
     let gap_rows = staged_rows(&stage, "registry_rows")?;
     assert!(
         gap_rows
@@ -306,8 +300,7 @@ fn a_parcel_an_edition_lacks_without_evidence_keeps_its_id_and_returns_with_it(
         &serde_json::json!(["9999910100100010000", "9999910100100020000"]),
     )?;
     carry(&stage, "2099-10-01")?;
-    run_step(&stage, "current", "2099-10-01")?;
-    run_step(&stage, "advance", "2099-10-01")?;
+    advance(&stage, "2099-10-01")?;
     assert!(staged_rows(&stage, "registry_rows")?
         .iter()
         .all(|row| row.1 != "9999910100100020000"));
@@ -378,8 +371,7 @@ fn a_vanished_parcel_closes_on_a_link_or_the_ledger_and_is_missing_otherwise() -
     )?;
     put_on_ledger(&stage, &[linked, held])?;
     carry(&stage, "2099-09-01")?;
-    run_step(&stage, "current", "2099-09-01")?;
-    run_step(&stage, "advance", "2099-09-01")?;
+    advance(&stage, "2099-09-01")?;
     let closing = pairs(
         &stage,
         "SELECT pnu, status FROM registry_rows WHERE status = 'historic' ORDER BY pnu",
@@ -405,168 +397,104 @@ fn a_vanished_parcel_closes_on_a_link_or_the_ledger_and_is_missing_otherwise() -
     Ok(())
 }
 
-/// Lineage rows as the steward cases write them: (predecessor, successor, relation, grade, evidence
-/// kind, evidence ref, from snapshot, to snapshot).
-fn put_lineage(stage: &DuckDbParquetStage, rows: &Value) -> anyhow::Result<()> {
-    let mut appender = stage.connection().appender("lineage_pair")?;
-    for row in lineage(rows)? {
-        appender.append_row(duckdb::params![
-            row.predecessor_pnu,
-            row.successor_pnu,
-            row.relation,
-            row.grade,
-            row.evidence_kind,
-            row.evidence_ref,
-            Option::<String>::None,
-            row.from_snapshot_id,
-            row.to_snapshot_id
-        ])?;
-    }
-    appender.flush()?;
-    Ok(())
-}
-
-/// A registered edition where 9999910100100030000 is missing (current, the edition lacks it) and
-/// its candidate 9999920100100030000 took a fresh id, upgraded over `links`.
-fn upgrade_from_a_missing_parcel(
-    links: &Value,
-) -> anyhow::Result<(tempfile::TempDir, DuckDbParquetStage)> {
-    let (old, new) = ("9999910100100030000", "9999920100100030000");
-    let registry: BTreeSet<RegistryRow> =
-        [("id-old", old, "2099-06-01"), ("id-new", new, "2099-09-01")]
-            .into_iter()
-            .map(|(id, pnu, day)| {
-                (
-                    id.to_owned(),
-                    pnu.to_owned(),
-                    "current".to_owned(),
-                    Some(day.to_owned()),
-                    None,
-                    None,
-                )
-            })
-            .collect();
+/// A region's two maps as an advance finds them: a lot of each renumbered, kept, new and gone for good.
+fn two_maps() -> anyhow::Result<(tempfile::TempDir, DuckDbParquetStage)> {
     let (directory, stage) = stage()?;
-    put_registry(&stage, &registry)?;
-    put_after(&stage, &serde_json::json!([new]))?;
-    put_lineage(&stage, links)?;
-    carry(&stage, "2099-10-01")?;
-    run_step(&stage, "current", "2099-10-01")?;
-    run_step(&stage, "closed", "2099-10-01")?;
-    run_step(&stage, "upgrade", "2099-10-01")?;
+    let held = [
+        "9999910100100010000",
+        "9999910100100020000",
+        "9999910100100030000",
+    ];
+    let registry = held.iter().map(|pnu| {
+        let day = Some("2099-06-01".to_owned());
+        let (id, pnu) = (format!("id-{pnu}"), (*pnu).to_owned());
+        (id, pnu, "current".to_owned(), day, None, None)
+    });
+    put_registry(&stage, &registry.collect())?;
+    let drawn = [
+        "9999910100100010000",
+        "9999920100100020000",
+        "9999910100100090000",
+    ];
+    put_after(&stage, &serde_json::json!(drawn))?;
+    run_step(&stage, "current", "2099-09-01")?;
     Ok((directory, stage))
 }
 
-/// W121g's review of the edition-gap rule: a lot of a 동 code no pair carries is quarantined with a
-/// `needs_review` link, so the advance leaves it missing and its candidate gets a fresh id. When a
-/// steward decides the link, the upgrade joins the two ids: the candidate takes the missing
-/// parcel's id back and the missing PNU closes, so no two ids stay current for one parcel.
+/// What is decided of a region is in its file, and the rows are the file's: a run that finds the file follows it where
+/// there is no lineage any more, and where the lineage would say another thing.
 #[test]
-fn a_steward_decision_from_a_missing_parcel_joins_the_two_ids() -> anyhow::Result<()> {
-    let (old, new) = ("9999910100100030000", "9999920100100030000");
-    let answers = answers()?;
-    let case = &list(&answers["steward"], "steward cases")?[0];
-    let (_directory, stage) = upgrade_from_a_missing_parcel(&case["rows"])?;
-    let day = Some("2099-10-01".to_owned());
+fn the_rows_follow_the_links_file_whatever_the_lineage_says_later() -> anyhow::Result<()> {
+    let day = "2099-09-01";
+    let (directory, first) = two_maps()?;
+    let links = directory.path().join("links.json.gz");
+    let renumbered = ["9999910100100020000", "9999920100100020000"];
+    let said = |grade: &str| {
+        serde_json::json!([[
+            renumbered[0],
+            renumbered[1],
+            "code_change",
+            grade,
+            "same_lot"
+        ]])
+    };
+    put_links(&first, &said("official"))?;
+    super::carry(&first, day)?;
+    choose(&first, day, &links)?;
+    let counts = follow(&first, day, &links)?;
     assert_eq!(
-        staged_rows(&stage, "registry_rows")?,
+        counts.into_iter().collect::<Vec<_>>(),
         [
-            (
-                "id-new".to_owned(),
-                new.to_owned(),
-                "redirected".to_owned(),
-                day.clone(),
-                None,
-                Some("id-old".to_owned()),
-            ),
-            (
-                "id-old".to_owned(),
-                new.to_owned(),
-                "current".to_owned(),
-                day.clone(),
-                None,
-                None,
-            ),
-            (
-                "id-old".to_owned(),
-                old.to_owned(),
-                "historic".to_owned(),
-                None,
-                day,
-                None,
-            ),
+            ("carried", 1),
+            ("issued", 1),
+            ("kept", 1),
+            ("missing", 0),
+            ("retired", 1)
         ]
-        .into_iter()
-        .collect::<BTreeSet<_>>()
+        .map(|(name, count)| (name.to_owned(), count))
     );
-    run_step(&stage, "check", "2099-10-01")?;
+    let rows = staged_rows(&first, "registry_rows")?;
+    let mut lines = String::new();
+    std::io::Read::read_to_string(
+        &mut flate2::read::MultiGzDecoder::new(std::fs::File::open(&links)?),
+        &mut lines,
+    )?;
     assert_eq!(
-        pairs(
-            &stage,
-            "SELECT pnu, parcel_id FROM registry_final ORDER BY 1"
-        )?,
-        vec![vec![new.to_owned(), "id-old".to_owned()]]
+        lines.lines().collect::<Vec<_>>(),
+        [
+            r#"{"edition":"2099-09-01","from":"9999910100100020000","to":"9999920100100020000","of":"2099-09-01","method":"same_lot"}"#,
+            r#"{"edition":"2099-09-01","from":"9999910100100030000","to":null,"of":"2099-09-01","method":"land_forest_ledger"}"#,
+        ]
     );
+
+    for later in [serde_json::json!([]), said("needs_review")] {
+        let (_directory, stage) = two_maps()?;
+        put_links(&stage, &later)?;
+        put_on_ledger(&stage, &["9999910100100030000"])?;
+        follow(&stage, day, &links)?;
+        assert_eq!(staged_rows(&stage, "registry_rows")?, rows, "{later}");
+    }
     Ok(())
 }
 
-/// Coordinator D2: a registered edition's ids are published. A derivation that finds stronger
-/// evidence after (lineage rules v3, a late official record) adds lineage but moves no id; only a
-/// steward's decision does.
+/// A file of another edition, or one that names a parcel the two maps do not have, is not followed in part.
 #[test]
-fn stronger_derived_evidence_on_a_registered_edition_moves_no_published_id() -> anyhow::Result<()> {
-    let (_directory, stage) = upgrade_from_a_missing_parcel(&serde_json::json!([[
-        "9999910100100030000",
-        "9999920100100030000",
-        "code_change",
-        "official",
-        "history_text",
-        null,
-        "s1",
-        "s2"
-    ]]))?;
-    assert!(staged_rows(&stage, "registry_rows")?.is_empty());
-    Ok(())
-}
-
-/// Python's upgrade redirected the interim id over the stronger derived links; since coordinator D2
-/// only a steward's decision moves a registered edition's id.
-#[test]
-fn the_fold_is_parcel_identitys_and_stronger_derived_links_redirect_nothing() -> anyhow::Result<()>
-{
-    let answers = answers()?;
-    let (_directory, stage) = stage()?;
-    let mut advanced = registry_rows(&answers["registry"])?;
-    advanced.extend(registry_rows(&answers["advance"]["rows"])?);
-    put_registry(&stage, &advanced)?;
-    put_links(&stage, &answers["stronger_links"])?;
-    carry(&stage, "2099-10-01")?;
-    run_step(&stage, "current", "2099-10-01")?;
-    run_step(&stage, "closed", "2099-10-01")?;
-    assert_eq!(
-        pairs(
-            &stage,
-            "SELECT pnu, parcel_id FROM registry_current ORDER BY 1, 2"
-        )?,
-        expected_pairs(&answers["advanced_fold"]["current"])?
-    );
-    assert_eq!(
-        pairs(
-            &stage,
-            "SELECT pnu, parcel_id FROM registry_closed ORDER BY 1, 2"
-        )?,
-        expected_pairs(&answers["advanced_fold"]["closed"])?
-    );
-    run_step(&stage, "upgrade", "2099-10-01")?;
-    assert_eq!(answers["upgrade"]["redirected"].as_i64(), Some(1));
-    assert!(staged_rows(&stage, "registry_rows")?.is_empty());
-    let redirected: i64 =
-        stage
-            .connection()
-            .query_row("SELECT redirected FROM registry_counts", [], |row| {
-                row.get(0)
-            })?;
-    assert_eq!(redirected, 0);
+fn links_of_other_maps_are_refused() -> anyhow::Result<()> {
+    let (directory, stage) = two_maps()?;
+    let links = directory.path().join("links.json.gz");
+    let refused = |line: &str, day: &str| -> anyhow::Result<String> {
+        let mut file = flate2::write::GzEncoder::new(
+            std::fs::File::create(&links)?,
+            flate2::Compression::default(),
+        );
+        std::io::Write::write_all(&mut file, line.as_bytes())?;
+        file.finish()?;
+        let found = follow(&stage, day, &links).err();
+        Ok(found.context("followed")?.to_string())
+    };
+    let line = r#"{"edition":"2099-09-01","from":"9999910100100070000","to":null,"of":"2099-09-01","method":"x"}"#;
+    assert!(refused(line, "2099-09-01")?.contains("1 links join no two parcels"));
+    assert!(refused(line, "2099-12-01")?.contains("1 links are of an edition other than"));
     Ok(())
 }
 
@@ -710,6 +638,24 @@ fn a_link_across_sido_reads_them_as_one_region() -> anyhow::Result<()> {
     assert_eq!(
         advance_groups(&[], &["98".to_owned()], &["98".to_owned()]),
         [("98".to_owned(), "98".to_owned())]
+    );
+    // A region whose links are decided is the one it was then: the lineage has lost the link that joined 97 and 98, and
+    // has one now from 96 to 98.
+    let sidos = |names: &[&str]| {
+        names
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect::<Vec<_>>()
+    };
+    let now = [["96", "98"], ["94", "95"]].map(|[a, b]| (a.to_owned(), b.to_owned()));
+    assert_eq!(
+        advance_groups(
+            &joined(now.to_vec(), &[sidos(&["97", "98"])]),
+            &sidos(&["95", "96", "98"]),
+            &sidos(&["94", "96", "97"])
+        ),
+        [("95", "94,95"), ("96", "96"), ("98", "97,98")]
+            .map(|(to, from)| (to.to_owned(), from.to_owned()))
     );
     Ok(())
 }
@@ -994,8 +940,7 @@ fn the_run_id_is_the_one_python_made_of_the_same_inputs() -> anyhow::Result<()> 
         };
         let mode = match case[3].as_str() {
             Some("bootstrap") => Mode::Bootstrap,
-            Some("advance") => Mode::Advance,
-            _ => Mode::Upgrade,
+            _ => Mode::Advance,
         };
         let request = StepRequest {
             to_snapshot: text(&case[0]).context("to")?,
@@ -1003,7 +948,6 @@ fn the_run_id_is_the_one_python_made_of_the_same_inputs() -> anyhow::Result<()> 
             to_sido: strings(&case[2]),
             from_sido: None,
             from_snapshot: text(&case[1]),
-            bootstrap: mode == Mode::Bootstrap,
         };
         let found = run_id(
             &request,

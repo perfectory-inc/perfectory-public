@@ -130,6 +130,7 @@ pub mod parcel_boundaries_stage;
 /// The parcels' marker points in `DuckDB`.
 pub mod parcel_marker_stage;
 pub mod parcel_registry_stage;
+pub mod place_number_rule;
 pub mod parcel_shape;
 /// The door of the place: where a number a source wrote becomes the place that holds it.
 pub mod place_door;
@@ -139,7 +140,6 @@ pub mod place_follow;
 pub mod place_id_join;
 /// The place-id release's registry and bridge.
 pub mod place_id_release_stage;
-pub mod place_number_rule;
 /// One vintage's unit prices in `DuckDB`, the Spark join they replace.
 pub mod unit_official_price_stage;
 /// What a whole-table lane gives the shared versions build (revision 2026-11-26).

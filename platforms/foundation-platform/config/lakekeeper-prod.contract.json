@@ -74,7 +74,6 @@
   },
   "migrated_state": {
     "tables": {
-      "silver.parcel_registry": {"basin": "silver.parcel_registry", "id": "parcel_id", "key": ["pnu", "valid_from"]},
       "silver.administrative_boundary": {"basin": "silver.administrative_boundaries", "id": "administrative_unit_id", "key": ["source_snapshot_id", "canonical_code"]},
       "silver.map_edit_ledger": {"basin": "silver.map_edit_ledger", "id": "feature_id", "key": ["unit", "change_seq"], "basin_history": "None, measured 2026-12-09 (W135, coordinator 2026-12-09): the Basin table had 0 snapshots in every one of its 36 metadata versions (2026-09-29 to 2026-11-25), so nothing is copied and no T17 is run; it starts empty here and its lane writes it forward. The gateway retired no edit: it deletes only the edits a recorded fold covers, and none was covered (a fold that covers edits appends them to this ledger first; the host's 817 fold runs logged 2026-11-03 to 2026-11-27 all had pending=0), so the ledger's first run takes every edit ever saved."},
       "gold.map_edit_stale": {"basin": "gold.map_edit_stale", "id": "feature_id", "key": ["unit", "change_seq", "judged_at_utc"], "basin_history": "None, measured 2026-12-09 (W135, coordinator 2026-12-09): the table was never created on Basin (its load-table answers 404), as no edit was ever in the ledger to judge; nothing is copied and no T17 is run, it starts empty here and its lane writes it forward."}

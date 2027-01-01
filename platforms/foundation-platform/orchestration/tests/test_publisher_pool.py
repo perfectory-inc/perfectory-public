@@ -54,8 +54,8 @@ LANE_COMMANDS = {
     # The listing versions' Silver load reads the store's outbox events, one query, and commits to the catalog.
     # It reads the accepted editions, not the ledger: no database work.
     "run-parcel-boundaries-silver": {},
-    # It reads its inputs through the catalog and commits there (B4 of the Basin move): no database work.
-    "run-parcel-registry": {},
+    # What an edition's links were is a file of Bronze, and so a row of its ledger.
+    "run-parcel-registry": {f"{SERVICE}/parcel_registry_load.rs": {"connect"}},
     # The boundary round reads the source's Bronze objects from the ledger once, then works in DuckDB (B4c).
     "run-administrative-boundary": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
     "run-complex-boundary-release": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},

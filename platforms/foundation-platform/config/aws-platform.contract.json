@@ -2839,7 +2839,7 @@
         "secrets": [],
         "environment": {},
         "work_dirs": [],
-        "write_prefixes": [],
+        "write_prefixes": ["bronze/source=perfectory__parcel_link/"],
         "read_prefixes": []
       },
       "industrial_complex_notice_silver": {
