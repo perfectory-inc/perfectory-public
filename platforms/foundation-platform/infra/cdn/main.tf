@@ -140,6 +140,9 @@ locals {
         for path in door.paths : { path = path, origin = door_name, cache = door.caching == "origin" ? "origin" : "pass-through" }
       ] if door.front == name]),
       flatten([for service in local.balanced : [
+        for path in service.kept : { path = path, origin = "load-balancer", cache = "kept" }
+      ] if service.front == name]),
+      flatten([for service in local.balanced : [
         for path in service.paths : { path = path, origin = "load-balancer", cache = "balanced" }
       ] if service.front == name]),
     )
@@ -352,6 +355,25 @@ resource "aws_cloudfront_origin_request_policy" "service" {
   }
 }
 
+# For an answer of a service that is kept for every visitor: nothing a visitor sent but the Host, which the load balancer
+# goes by, so that no one's key, token or query makes a refusal the others are then given.
+resource "aws_cloudfront_origin_request_policy" "kept_service" {
+  name    = "perfectory-kept-service"
+  comment = "The host and the visitor's address to our services, for an answer kept for all"
+  cookies_config {
+    cookie_behavior = "none"
+  }
+  headers_config {
+    header_behavior = "whitelist"
+    headers {
+      items = ["Host", local.r2.visitor_rate_limit.viewer_address_header]
+    }
+  }
+  query_strings_config {
+    query_string_behavior = "none"
+  }
+}
+
 # What is closed now (contract closing). Its keys are a person's words, not this stack's: none is declared here. Made anew it
 # would be empty, and open what is closed.
 resource "aws_cloudfront_key_value_store" "closed" {
@@ -545,7 +567,8 @@ resource "aws_cloudfront_distribution" "front" {
   # and its purge removes it when no published listing names it any longer (aws-platform listing_api.photo_purge).
   # cache origin: the origin's Cache-Control decides (the files). pass-through: every method, header and query
   # reaches the Worker and nothing is kept (the edit store). balanced: to our services, with the headers named for them (front.js),
-  # the visitor's Host among them, which the load balancer's certificate and rules are for.
+  # the visitor's Host among them, which the load balancer's certificate and rules are for. kept: to our services too, an answer
+  # that never changes, kept as its Cache-Control says (../doors reads which from the public documents).
   dynamic "ordered_cache_behavior" {
     for_each = local.behaviours[each.key]
     content {
@@ -553,13 +576,13 @@ resource "aws_cloudfront_distribution" "front" {
       target_origin_id           = ordered_cache_behavior.value.origin
       viewer_protocol_policy     = each.value.http
       compress                   = true
-      allowed_methods            = contains(["pass-through", "balanced"], ordered_cache_behavior.value.cache) ? local.every_method : ordered_cache_behavior.value.cache == "origin" ? ["GET", "HEAD", "OPTIONS"] : ["GET", "HEAD"]
-      cached_methods             = ordered_cache_behavior.value.cache == "origin" ? ["GET", "HEAD", "OPTIONS"] : ["GET", "HEAD"]
-      cache_policy_id            = ordered_cache_behavior.value.cache == "origin" ? aws_cloudfront_cache_policy.kept[contains(local.media_paths, ordered_cache_behavior.value.path) ? "media" : "origin"].id : data.aws_cloudfront_cache_policy.disabled.id
-      origin_request_policy_id   = ordered_cache_behavior.value.cache == "origin" ? aws_cloudfront_origin_request_policy.visitor.id : ordered_cache_behavior.value.cache == "pass-through" ? data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id : ordered_cache_behavior.value.cache == "balanced" ? aws_cloudfront_origin_request_policy.service.id : null
+      allowed_methods            = contains(["pass-through", "balanced"], ordered_cache_behavior.value.cache) ? local.every_method : contains(["origin", "kept"], ordered_cache_behavior.value.cache) ? ["GET", "HEAD", "OPTIONS"] : ["GET", "HEAD"]
+      cached_methods             = contains(["origin", "kept"], ordered_cache_behavior.value.cache) ? ["GET", "HEAD", "OPTIONS"] : ["GET", "HEAD"]
+      cache_policy_id            = contains(["origin", "kept"], ordered_cache_behavior.value.cache) ? aws_cloudfront_cache_policy.kept[contains(local.media_paths, ordered_cache_behavior.value.path) ? "media" : "origin"].id : data.aws_cloudfront_cache_policy.disabled.id
+      origin_request_policy_id   = ordered_cache_behavior.value.cache == "origin" ? aws_cloudfront_origin_request_policy.visitor.id : ordered_cache_behavior.value.cache == "pass-through" ? data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id : ordered_cache_behavior.value.cache == "balanced" ? aws_cloudfront_origin_request_policy.service.id : ordered_cache_behavior.value.cache == "kept" ? aws_cloudfront_origin_request_policy.kept_service.id : null
       response_headers_policy_id = aws_cloudfront_response_headers_policy.timing.id
       dynamic "function_association" {
-        for_each = ordered_cache_behavior.value.cache == "balanced" ? [aws_cloudfront_function.front["${each.key}-balanced"].arn] : []
+        for_each = ordered_cache_behavior.value.cache == "balanced" ? [aws_cloudfront_function.front["${each.key}-balanced"].arn] : ordered_cache_behavior.value.cache == "kept" ? [aws_cloudfront_function.front[each.key].arn] : []
         content {
           event_type   = "viewer-request"
           function_arn = function_association.value

@@ -28,6 +28,14 @@ locals {
   expressions = { for name, patterns in local.patterns : name => [for pattern in patterns : "^${replace(replace(pattern, ".", "[.]"), "*", ".*")}$"] }
 }
 
+# The paths whose answer never changes, by the document: the 200 of its GET names a Cache-Control.
+locals {
+  kept = { for api, document in local.platform.api_edge.apis : replace(api, "_", "-") => sort(distinct([
+    for path, methods in jsondecode(file("${path.module}/../../${document}")).paths : replace(path, "/\\{[^/}]+\\}/", "*")
+    if can(methods.get.responses["200"].headers["Cache-Control"])
+  ])) }
+}
+
 output "closable" {
   description = "{service: the expressions its paths match}, of every public document."
   value       = local.expressions
@@ -43,8 +51,8 @@ output "operations" {
 }
 
 output "services" {
-  description = "{service: {front, paths}} of those whose service.json names a door: the front, and their path patterns there."
-  value       = { for name, service in local.services : name => { front = service.door, paths = local.patterns[name] } if can(service.door) }
+  description = "{service: {front, paths, kept}} of those whose service.json names a door: the front, their path patterns there, and those whose answers the front keeps."
+  value       = { for name, service in local.services : name => { front = service.door, paths = local.patterns[name], kept = local.kept[name] } if can(service.door) }
   precondition {
     condition = alltrue(flatten([for path in distinct(flatten(values(local.paths))) : [
       for name, expressions in local.expressions : contains(local.paths[name], path) == anytrue([for one in expressions : can(regex(one, path))])

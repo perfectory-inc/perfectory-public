@@ -59,6 +59,18 @@ class TheFrontFunction(unittest.TestCase):
         forwarded = json.loads(named(edge, r"FORWARDED_HEADERS = (\[[^\]]+\])"))
         self.assertLessEqual({*asked, *forwarded, named(edge, r'STAFF_ADDRESS_HEADER = "([^"]+)"')}, set(HEADERS))
 
+    def test_an_answer_that_never_changes_says_so_in_the_document(self) -> None:
+        """The front keeps the answers whose document names a Cache-Control (infra/doors `kept`), and asks for every other each time."""
+        for source in PLATFORM.glob("services/*/src/**/*.rs"):
+            if "tests" not in source.parts and source.name != "tests.rs" and (text := source.read_text(encoding="utf-8")).find('immutable"') >= 0:
+                self.assertRegex(text, r'headers\(\s*\("Cache-Control"', source.as_posix())
+
+    def test_a_kept_answer_is_asked_for_with_nothing_of_one_visitor(self) -> None:
+        kept = body("aws_cloudfront_origin_request_policy.kept_service", CDN)
+        [headers], [queries], [cookies] = kept["headers_config"], kept["query_strings_config"], kept["cookies_config"]
+        self.assertEqual(headers["headers"][0]["items"], ["Host", "${local.r2.visitor_rate_limit.viewer_address_header}"])
+        self.assertEqual((queries["query_string_behavior"], cookies["cookie_behavior"]), ("none", "none"))
+
     def test_a_visitor_cannot_ask_for_the_edition_that_comes_next(self) -> None:
         """Only the lane that switches the edition asks for it, inside the VPC."""
         platform = json.loads((PLATFORM / "jobs" / "platform.definition.json").read_text(encoding="utf-8"))
