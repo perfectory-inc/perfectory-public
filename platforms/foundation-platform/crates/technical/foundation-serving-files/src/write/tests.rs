@@ -1301,6 +1301,7 @@ async fn plain_rows_are_kept_with_all_that_they_say() -> anyhow::Result<()> {
             whole: true,
             rows: lane.file(&rows)?,
             built: built(1),
+            least: 0,
         })
     };
     let columns = |last: ArrayRef| -> anyhow::Result<RecordBatch> {
@@ -1548,6 +1549,7 @@ async fn complexes(
         whole: true,
         rows: lane.file(&rows)?,
         built: built(1),
+        least: 0,
     };
     let writer = lane.writer(run);
     let held = writer.held(EDITION, COMPLEX).await?;
