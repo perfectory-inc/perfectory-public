@@ -181,9 +181,6 @@ class TheWord(unittest.TestCase):
         self.assertEqual(role["PutTheServicesThatAnswerPeopleBack"]["resources"], "${local.say_services}")
         self.assertIn("/${aws_ecs_cluster.platform.name}/${local.project}-*", str(aws_stack.stack(aws_stack.STACK)["locals"]["say_services"]))
 
-    def test_every_word_has_a_task_and_no_task_is_without_its_word(self) -> None:
-        self.assertEqual(set(aws_stack.stack(aws_stack.STACK)["locals"]["say_tasks"]), set(aws_stack.contract()["says"]["words"]))
-
     def test_the_task_reads_what_the_word_takes(self) -> None:
         stack = aws_stack.stack(aws_stack.STACK)
         self.assertIn('entryPoint       = ["python", "orchestration/foundation_dagster/service_back.py"]',

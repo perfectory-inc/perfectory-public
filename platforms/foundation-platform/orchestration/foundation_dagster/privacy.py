@@ -52,7 +52,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-from foundation_dagster import collect_lane
+from foundation_dagster import collect_lane, zitadel
 
 KIND = "privacy"
 JOB = "privacy_erasure_job"
@@ -340,17 +340,8 @@ def delete_subjects(zitadel_url, issuer_host, token, subjects, urlopen=urllib.re
     """DeleteUser (user service v2) for each subject that is a member: (deleted, already gone). A machine user (a
     workload principal), a user holding any project grant (staff: Admin, Operator) or any Zitadel membership (a
     manager of the instance, an organization or a project) fails the task before anything is deleted from it, so a run started with
-    someone else's subject deletes nobody it should not. Zitadel finds its instance by the issuer's host, as
-    Login V2 calls it in the service's task."""
-    headers = {"Authorization": f"Bearer {token}", "Host": issuer_host, "X-Forwarded-Proto": "https",
-               "Content-Type": "application/json"}
-
-    def call(method, path, body=None):
-        request = urllib.request.Request(f"{zitadel_url}{path}", method=method, headers=headers,
-                                         data=None if body is None else json.dumps(body).encode())
-        with urlopen(request, timeout=30) as response:
-            return json.loads(response.read() or b"{}")
-
+    someone else's subject deletes nobody it should not."""
+    call = zitadel.caller(zitadel_url, issuer_host, token, urlopen)
     deleted = absent = 0
     for subject in subjects:
         if not subject.isdigit():

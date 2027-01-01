@@ -1325,8 +1325,9 @@ def asked(stack: dict, event: str) -> list[str]:
 
 def moving(c: dict, commit: str, apply: Callable[[], int]) -> int:
     """`apply`, written down where the word `back` finds it (contract says): that release `commit` moves production, since
-    when, the digest of what makes its database, and how it ended. A record that cannot be written is told and stops no
-    deploy: that release is then none to go back to."""
+    when, the digest of what makes its database, and how it ended. One that cannot be written down moves nothing: a release
+    missing between two others would let `back` go past the database it changed. An end that cannot be is told: that
+    release is then none to go back to."""
     began = datetime.datetime.now(datetime.timezone.utc)
     name = f"{c['says']['moves_prefix']}{began:%Y-%m-%dT%H%M%SZ}-{commit}"
     database = hashlib.sha256(release_before.run("git", "ls-files", "--stage", "--", *release_before.DATABASE, root=ROOT).encode()).hexdigest()
@@ -1335,11 +1336,8 @@ def moving(c: dict, commit: str, apply: Callable[[], int]) -> int:
         path = work_root() / "moved.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(body), encoding="utf-8")
-        try:
-            aws("s3api", "put-object", "--bucket", c["says"]["bucket"], "--key", key, "--body", str(path),
-                "--content-type", "application/json", "--if-none-match", "*", "--checksum-algorithm", "CRC32")
-        except SystemExit as refused:
-            print(f"::warning::{key} was not written down: {refused}", flush=True)
+        aws("s3api", "put-object", "--bucket", c["says"]["bucket"], "--key", key, "--body", str(path),
+            "--content-type", "application/json", "--if-none-match", "*", "--checksum-algorithm", "CRC32")
 
     write(f"{name}.json", {"commit": commit, "began": f"{began:%Y-%m-%dT%H:%M:%SZ}", "database": database})
     ended = "failure"
@@ -1348,7 +1346,10 @@ def moving(c: dict, commit: str, apply: Callable[[], int]) -> int:
         ended = "failure" if code else "success"
         return code
     finally:
-        write(f"{name}.done.json", {"ended": ended})
+        try:
+            write(f"{name}.done.json", {"ended": ended})
+        except SystemExit as refused:
+            print(f"::warning::{name}.done.json was not written down: {refused}", flush=True)
 
 
 def deploy(arguments: argparse.Namespace) -> int:

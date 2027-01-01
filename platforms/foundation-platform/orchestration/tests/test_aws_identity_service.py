@@ -228,7 +228,9 @@ class IdentityOnAws(unittest.TestCase):
         # The configuration runs before the service (identity-api reads its results at start), so it cannot call the
         # service's Zitadel: it runs one of its own on localhost, and its end stops it.
         definitions = body("aws_ecs_task_definition.identity_config")["container_definitions"]
-        self.assertRegex(definitions, r'name\s*=\s*"zitadel"[^}]*essential\s*=\s*false[^}]*command\s*=\s*\["start"')
+        self.assertIn("local.zitadel_beside,", definitions)
+        beside = body("local.zitadel_beside")
+        self.assertEqual((beside["name"], beside["essential"], beside["command"][0]), ("zitadel", False, "start"))
         self.assertIn('{ containerName = "zitadel", condition = "HEALTHY" }', definitions)
         self.assertIn({"name": "TF_VAR_zitadel_host", "value": "localhost"}, body("local.identity_config_inputs"))
         self.assertIn("identity_tokens.arn}:admin::", definitions)

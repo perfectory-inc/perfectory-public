@@ -116,6 +116,20 @@ locals {
     { name = "ZITADEL_DATABASE_POSTGRES_USER_PASSWORD", valueFrom = "${data.aws_secretsmanager_secret.identity_database.arn}:zitadel::" },
     { name = "ZITADEL_DATABASE_POSTGRES_ADMIN_PASSWORD", valueFrom = "${data.aws_secretsmanager_secret.identity_database.arn}:zitadel::" },
   ]
+  # The service's Zitadel, for one task alone: nothing else in the VPC reaches the service's port.
+  zitadel_beside = {
+    name             = "zitadel"
+    image            = local.identity_images.zitadel
+    essential        = false
+    command          = ["start", "--masterkeyFromEnv", "--tlsMode", "external"]
+    environment      = local.zitadel_environment
+    secrets          = local.zitadel_secrets
+    linuxParameters  = { initProcessEnabled = true }
+    dependsOn        = [module.database_trust.after]
+    mountPoints      = [module.database_trust.mount]
+    healthCheck      = merge(local.health_check, { command = local.health_commands["zitadel"], startPeriod = 60 })
+    logConfiguration = local.identity_logs
+  }
 }
 
 resource "aws_cloudwatch_log_group" "identity" {
@@ -252,6 +266,8 @@ locals {
     config  = [aws_secretsmanager_secret.identity_masterkey.arn, data.aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, data.aws_secretsmanager_secret.identity_config.arn, "${local.identity_smtp_secret}-*", aws_secretsmanager_secret.identity_member_idps.arn, aws_secretsmanager_secret.identity_staff_owner.arn, aws_secretsmanager_secret.identity_synthetic["load_members"].arn, aws_secretsmanager_secret.identity_synthetic["owner_trial"].arn]
     # The erasure run's Zitadel task (privacy.tf): its Zitadel's and the admin token.
     erase = [aws_secretsmanager_secret.identity_masterkey.arn, data.aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn]
+    # The word sign_out's task (says.tf), the same.
+    sign_out = [aws_secretsmanager_secret.identity_masterkey.arn, data.aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn]
     # The old Gongzzang members' import task (member-import.tf): its Zitadel's, the import machine user's token, the
     # import's database role, the restored copy's address and the tax office's key (an old business's standing). No
     # admin token.
@@ -261,7 +277,7 @@ locals {
 
 resource "aws_iam_role" "identity_execution" {
   # The tasks by name only: a role reaches no secret but through its policy below.
-  for_each             = toset(local.identity_runs ? ["setup", "migrate", "service", "config", "erase", "member_import"] : [])
+  for_each             = toset(local.identity_runs ? ["setup", "migrate", "service", "config", "erase", "member_import", "sign_out"] : [])
   name                 = "${local.project}-identity-${each.key}-execution"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary

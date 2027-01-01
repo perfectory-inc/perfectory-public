@@ -63,18 +63,18 @@
       "perfectory-platform/gongzzang-placed": {"writers": ["person:owner"], "readers": ["aws:gongzzang_execution"]},
       "perfectory-platform/gongzzang-tunnel": {"writers": ["aws-ci:cloudflare", "terraform:identity-edge"], "readers": ["aws:gongzzang_execution"]},
       "perfectory-platform/identity-config": {"writers": ["terraform:aws-base"], "readers": ["aws:identity_execution[config]", "aws-base:one_off_execution[bootstrap]"]},
-      "perfectory-platform/identity-database": {"writers": ["terraform:aws-base"], "readers": ["aws:identity_execution[config]", "aws:identity_execution[erase]", "aws:identity_execution[member_import]", "aws:identity_execution[migrate]", "aws:identity_execution[service]", "aws:identity_execution[setup]", "aws-base:one_off_execution[bootstrap]", "aws:restore_sign_in_execution", "aws:staff_execution"]},
+      "perfectory-platform/identity-database": {"writers": ["terraform:aws-base"], "readers": ["aws:identity_execution[config]", "aws:identity_execution[erase]", "aws:identity_execution[member_import]", "aws:identity_execution[migrate]", "aws:identity_execution[service]", "aws:identity_execution[sign_out]", "aws:identity_execution[setup]", "aws-base:one_off_execution[bootstrap]", "aws:restore_sign_in_execution", "aws:staff_execution"]},
       "perfectory-platform/identity-load-clients": {"writers": ["aws:identity_config"], "readers": ["aws:load", "aws:restore_sign_in_execution"]},
       "perfectory-platform/identity-load-members": {"writers": ["terraform:aws"], "readers": ["aws:identity_execution[config]", "aws:load"]},
       "perfectory-platform/identity-login-cookie": {"writers": ["terraform:aws"], "readers": ["aws:identity_execution[service]"]},
-      "perfectory-platform/identity-masterkey": {"writers": ["person:owner"], "readers": ["aws:restore_validation", "aws:restore_sign_in_execution", "aws:identity_execution[config]", "aws:identity_execution[erase]", "aws:identity_execution[member_import]", "aws:identity_execution[service]", "aws:identity_execution[setup]"]},
+      "perfectory-platform/identity-masterkey": {"writers": ["person:owner"], "readers": ["aws:restore_validation", "aws:restore_sign_in_execution", "aws:identity_execution[config]", "aws:identity_execution[erase]", "aws:identity_execution[member_import]", "aws:identity_execution[service]", "aws:identity_execution[sign_out]", "aws:identity_execution[setup]"]},
       "perfectory-platform/identity-member-idps": {"writers": ["person:owner", "terraform:aws"], "readers": ["aws:identity_execution[config]"]},
       "perfectory-platform/identity-member-import": {"writers": ["aws:identity_config"], "readers": ["aws:identity_execution[member_import]"]},
       "perfectory-platform/identity-member-link": {"writers": ["aws:identity_config"], "readers": ["aws:member_api_execution"]},
       "perfectory-platform/identity-owner": {"writers": ["terraform:aws"], "readers": ["aws:identity_execution[setup]", "person:owner"]},
       "perfectory-platform/identity-owner-trial": {"writers": ["terraform:aws"], "readers": ["aws:identity_execution[config]", "person:owner"]},
       "perfectory-platform/identity-staff-owner": {"writers": ["person:coordinator", "terraform:aws"], "readers": ["aws:identity_execution[config]"]},
-      "perfectory-platform/identity-tokens": {"writers": ["aws:identity_config", "aws:identity_setup"], "readers": ["aws:identity_execution[config]", "aws:identity_execution[erase]", "aws:identity_execution[service]", "person:administrator"]},
+      "perfectory-platform/identity-tokens": {"writers": ["aws:identity_config", "aws:identity_setup"], "readers": ["aws:identity_execution[config]", "aws:identity_execution[erase]", "aws:identity_execution[service]", "aws:identity_execution[sign_out]", "person:administrator"]},
       "perfectory-platform/identity-tunnel": {"writers": ["aws-ci:cloudflare", "terraform:identity-edge"], "readers": ["aws:identity_execution[service]"]},
       "perfectory-platform/identity-zitadel": {"writers": ["aws:identity_config"], "readers": ["aws:gongzzang_execution", "aws:listing_api_execution", "aws:member_api_execution", "aws:staff_execution"]},
       "perfectory-platform/listing-api-edge": {"writers": ["aws-ci:cloudflare", "terraform:identity-edge"], "readers": ["aws:listing_api_execution"]},
@@ -4028,6 +4028,11 @@
         "does": "Puts the services that answer people back on what they ran under an earlier release, the database as it is.",
         "takes": { "to": "[0-9a-f]{10,40}" },
         "minutes": 20
+      },
+      "sign_out": {
+        "does": "Signs everyone of the staff's or the members' organization out at once; passwords and accounts stay, and everyone signs in again.",
+        "takes": { "who": "staff|members" },
+        "minutes": 15
       }
     },
     "reason": "What is done once to production is said, not committed: a word is a state machine of its own (infra/say), named launcher-<word>, which writes who and why into the bucket before it does anything and how it ended after. Only a word of words can be said, with what it takes (each a pattern of the whole value) and within its minutes. It stands on Step Functions, S3 and ECS alone, so it is said while GitHub, Dagster or the database is down. What a word leaves behind is no stack's to declare, so the next apply has nothing to put back. The bucket (infra/aws-ci-root said.tf) takes a name once and keeps each object keep_days under Object Lock's governance mode; lifts_role alone may end one sooner, which a person assumes for that and nothing else. door is the private repository's workflow (ci.check.repository), whose role may start the words' machines and read how they went; while GitHub is down a person starts the same machine with their own sign-in. moves_prefix holds which release production was moved to, when, and the digest of what makes its database (scripts/deploy/aws-stack.py): back reads it, since GitHub may be what is down."

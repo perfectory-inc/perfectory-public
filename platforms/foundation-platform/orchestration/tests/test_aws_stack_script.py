@@ -819,7 +819,7 @@ class WhatAReleaseAsksOfAStack(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.module.main(["deploy", "gone", "--commit", "1" * 40])
 
-    def written(self, stack: str, event: str, run, refuse: bool = False) -> list[tuple[str, dict]]:
+    def written(self, stack: str, event: str, run, refuse: str | None = None) -> list[tuple[str, dict]]:
         """What a deploy of `stack` writes down of itself, whatever became of it."""
         wrote = []
 
@@ -827,7 +827,7 @@ class WhatAReleaseAsksOfAStack(unittest.TestCase):
             self.assertEqual(asked[:2] + asked[asked.index("--if-none-match"):], ("s3api", "put-object", "--if-none-match", "*", "--checksum-algorithm", "CRC32"))
             self.assertEqual(asked[asked.index("--bucket") + 1], aws_stack.contract()["says"]["bucket"])
             wrote.append((asked[asked.index("--key") + 1], json.loads(pathlib.Path(asked[asked.index("--body") + 1]).read_text(encoding="utf-8"))))
-            if refuse:
+            if refuse and wrote[-1][0].endswith(refuse):
                 raise SystemExit("no such bucket")
             return ""
 
@@ -846,8 +846,10 @@ class WhatAReleaseAsksOfAStack(unittest.TestCase):
                 self.assertRegex(began_as, r"^moved/\d{4}-\d\d-\d\dT\d{6}Z-1{40}\.json$")
                 self.assertEqual((ended_as, how, self.code), (began_as.removesuffix(".json") + ".done.json", {"ended": ended}, code))
                 self.assertEqual((began["commit"], len(began["database"]), began["began"].replace(":", "")), ("1" * 40, 64, began_as[6:24]))
-        # One that cannot be written stops no deploy, and a stack that runs no service of the people's writes none.
-        self.assertEqual((len(self.written("platform", "schedule", [0], refuse=True)), self.code), (2, 0))
+        # One that cannot be written down moves nothing, and an end that cannot be changes nothing of how it ended.
+        self.assertEqual((len(self.written("platform", "schedule", AssertionError("applied"), refuse=".json")), self.code), (1, "no such bucket"))
+        self.assertEqual((len(self.written("platform", "schedule", [0], refuse=".done.json")), self.code), (2, 0))
+        # A stack that runs no service of the people's writes none.
         self.assertEqual(self.written("base", "push", [0]) + self.written("ci-root", "push", [0]), [])
 
     def again(self, attempt: str, started: str) -> int:

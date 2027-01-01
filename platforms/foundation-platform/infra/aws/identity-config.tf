@@ -291,20 +291,7 @@ resource "aws_ecs_task_definition" "identity_config" {
   }
   container_definitions = jsonencode([
     merge(module.database_trust.container, { logConfiguration = local.identity_logs }),
-    {
-      # The service's Zitadel, for this task alone (see the top of this file).
-      name             = "zitadel"
-      image            = local.identity_images.zitadel
-      essential        = false
-      command          = ["start", "--masterkeyFromEnv", "--tlsMode", "external"]
-      environment      = local.zitadel_environment
-      secrets          = local.zitadel_secrets
-      linuxParameters  = { initProcessEnabled = true }
-      dependsOn        = [module.database_trust.after]
-      mountPoints      = [module.database_trust.mount]
-      healthCheck      = merge(local.health_check, { command = local.health_commands["zitadel"], startPeriod = 60 })
-      logConfiguration = local.identity_logs
-    },
+    local.zitadel_beside,
     {
       name       = "apply"
       image      = var.identity_config_image

@@ -5,14 +5,22 @@
 locals {
   says = local.contract.says
   # A word's task: its definition, the two roles it is handed, and what its command reads of what the word takes.
-  say_tasks = {
+  say_tasks = { for word, task in {
     back = {
       definition = aws_ecs_task_definition.say_back.arn
       family     = aws_ecs_task_definition.say_back.family
       roles      = [aws_iam_role.say_back.arn, aws_iam_role.say_execution.arn]
       container  = { Name = "back", Command = "{% [$states.input.to] %}" }
     }
-  }
+    sign_out = local.identity_runs ? {
+      definition = aws_ecs_task_definition.say_sign_out.arn
+      family     = aws_ecs_task_definition.say_sign_out.family
+      roles      = [aws_iam_role.identity_execution["sign_out"].arn]
+      container  = { Name = "sign-out", Command = "{% [$states.input.who] %}" }
+    } : null
+  } : word => task if task != null }
+  # The words that can be said: those whose task is there.
+  say_words = { for word, each in local.says.words : word => each if contains(keys(local.say_tasks), word) }
   say_logs = {
     logDriver = "awslogs"
     options = {
@@ -27,7 +35,7 @@ locals {
 
 module "say" {
   source   = "../say"
-  for_each = local.says.words
+  for_each = local.say_words
   name     = each.key
   word     = each.value
   records  = { bucket = local.says.bucket, prefix = local.says.prefix }
@@ -49,7 +57,7 @@ module "say" {
 }
 
 resource "aws_sfn_state_machine" "say" {
-  for_each   = local.says.words
+  for_each   = local.say_words
   name       = "${local.says.launcher}-${each.key}"
   role_arn   = aws_iam_role.say_launcher[each.key].arn
   type       = "STANDARD"
@@ -58,14 +66,14 @@ resource "aws_sfn_state_machine" "say" {
 }
 
 resource "aws_iam_role" "say_launcher" {
-  for_each             = local.says.words
+  for_each             = local.say_words
   name                 = "${local.says.launcher}-${each.key}-launcher"
   assume_role_policy   = data.aws_iam_policy_document.states_assume.json
   permissions_boundary = local.workload_boundary
 }
 
 data "aws_iam_policy_document" "say_launcher" {
-  for_each = local.says.words
+  for_each = local.say_words
   # Added to, never read or written over: the bucket takes a name once.
   statement {
     sid       = "WriteItDown"
@@ -105,7 +113,7 @@ data "aws_iam_policy_document" "say_launcher" {
 }
 
 resource "aws_iam_role_policy" "say_launcher" {
-  for_each = local.says.words
+  for_each = local.say_words
   name     = "say"
   role     = aws_iam_role.say_launcher[each.key].id
   policy   = data.aws_iam_policy_document.say_launcher[each.key].json
@@ -190,4 +198,45 @@ resource "aws_ecs_task_definition" "say_back" {
     environment      = [{ name = "AWS_REGION", value = local.contract.region }]
     logConfiguration = local.say_logs
   }])
+}
+
+# sign_out: everyone of an organization at once (orchestration/foundation_dagster/sign_out.py), beside a Zitadel of its
+# own, since nothing else in the VPC reaches the service's port (privacy.tf).
+resource "aws_ecs_task_definition" "say_sign_out" {
+  family                   = "${local.says.launcher}-sign-out"
+  requires_compatibilities = ["FARGATE"]
+  network_mode             = "awsvpc"
+  cpu                      = local.identity_service.one_off_size.cpu
+  memory                   = local.identity_service.one_off_size.memory
+  execution_role_arn       = aws_iam_role.identity_execution["sign_out"].arn
+  runtime_platform {
+    operating_system_family = "LINUX"
+    cpu_architecture        = "ARM64"
+  }
+  volume {
+    name = module.database_trust.volume
+  }
+  container_definitions = jsonencode([
+    merge(module.database_trust.container, { logConfiguration = local.identity_logs }),
+    local.zitadel_beside,
+    {
+      name       = "sign-out"
+      image      = var.dagster_image
+      essential  = true
+      entryPoint = ["python", "orchestration/foundation_dagster/sign_out.py"]
+      # A task told to stop turns the organization on again first; ECS stops its Zitadel after it (dependsOn).
+      stopTimeout = 120
+      environment = [
+        { name = "ZITADEL_URL", value = "http://localhost:${local.identity_service.zitadel_port}" },
+        { name = "ISSUER_HOST", value = local.identity_issuer.host },
+      ]
+      secrets          = [{ name = "ADMIN_TOKEN", valueFrom = "${aws_secretsmanager_secret.identity_tokens.arn}:admin::" }]
+      dependsOn        = [{ containerName = "zitadel", condition = "HEALTHY" }]
+      logConfiguration = local.identity_logs
+    },
+  ])
+
+  lifecycle {
+    enabled = local.identity_runs
+  }
 }

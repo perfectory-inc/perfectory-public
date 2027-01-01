@@ -7,6 +7,12 @@ locals {
   said_bucket  = "arn:aws:s3:::${local.says.bucket}"
   lifts_role   = "arn:aws:iam::${local.account}:role${local.ci.root.path}${local.says.lifts_role}"
   lifts_a_lock = ["s3:BypassGovernanceRetention", "s3:DeleteObject", "s3:DeleteObjectVersion", "s3:PutObjectRetention"]
+  # Who writes what: a word's machine what was said, the platform's apply which release it moves production to, which a
+  # person's own apply does as well. A record another could add would be `back`'s to believe.
+  said_writers = {
+    (local.says.prefix)       = [for word in keys(local.says.words) : "arn:aws:iam::${local.account}:role/${local.says.launcher}-${word}-launcher"]
+    (local.says.moves_prefix) = concat(["arn:aws:iam::${local.account}:role${local.ci.path}${local.ci.apply.role}"], local.people)
+  }
 }
 
 resource "aws_s3_bucket" "said" {
@@ -63,7 +69,8 @@ resource "aws_s3_bucket_lifecycle_configuration" "said" {
   depends_on = [aws_s3_bucket_versioning.said]
 }
 
-# Whatever an administrator's own policies allow: a name is written once, and only the role below deletes or unlocks.
+# Whatever a role's own policies allow: a name is written once and by who writes its kind, only the role below deletes or
+# unlocks, and only a person sets how long the bucket keeps.
 data "aws_iam_policy_document" "said" {
   statement {
     sid       = "ANameIsWrittenOnce"
@@ -78,6 +85,39 @@ data "aws_iam_policy_document" "said" {
       test     = "Null"
       variable = "s3:if-none-match"
       values   = ["true"]
+    }
+  }
+  dynamic "statement" {
+    for_each = local.said_writers
+    content {
+      sid       = "OnlyItsWritersWrite${title(trim(statement.key, "/"))}"
+      effect    = "Deny"
+      actions   = ["s3:PutObject"]
+      resources = ["${local.said_bucket}/${statement.key}*"]
+      principals {
+        type        = "*"
+        identifiers = ["*"]
+      }
+      condition {
+        test     = "ArnNotLike"
+        variable = "aws:PrincipalArn"
+        values   = statement.value
+      }
+    }
+  }
+  statement {
+    sid       = "OnlyAPersonSetsHowItKeeps"
+    effect    = "Deny"
+    actions   = ["s3:DeleteBucket", "s3:PutBucketObjectLockConfiguration", "s3:PutBucketVersioning", "s3:PutLifecycleConfiguration"]
+    resources = [local.said_bucket]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "ArnNotLike"
+      variable = "aws:PrincipalArn"
+      values   = local.people
     }
   }
   statement {
