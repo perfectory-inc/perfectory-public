@@ -15,13 +15,15 @@ CREATE TABLE collect.received (
     object_key text,
     sha256 text,
     bytes bigint,
+    -- None of a file that was left without a record, as nothing else is known of it.
     content_type text,
     -- The day the provider says the file is of.
     day date,
     -- What else it said.
     said jsonb NOT NULL DEFAULT '{}',
     run uuid,
-    -- When the run that received it started, and when it was written down.
+    -- When the run that received it started, and when it was written down; of a file that was left without a record, when the
+    -- store got it, both.
     collected_at timestamptz NOT NULL,
     landed_at timestamptz NOT NULL,
     -- What the next upload takes the place of: the key less its digest. An edition the provider keeps beside the newer
@@ -34,7 +36,8 @@ CREATE TABLE collect.received (
     CONSTRAINT received_pkey PRIMARY KEY (source, record, line),
     CONSTRAINT received_names_check CHECK (source <> '' AND record <> '' AND item <> '' AND now <> '' AND object_key <> ''),
     CONSTRAINT received_item_check CHECK ((item IS NULL) = (now IS NULL)),
-    CONSTRAINT received_object_check CHECK (num_nulls(object_key, sha256, bytes, content_type) IN (0, 4)),
+    CONSTRAINT received_object_check CHECK (num_nulls(object_key, sha256, bytes) IN (0, 3)
+                                              AND (content_type IS NULL OR object_key IS NOT NULL)),
     CONSTRAINT received_something_check CHECK (num_nonnulls(item, object_key, said ->> 'replaced_key') > 0)
 );
 

@@ -1,22 +1,20 @@
-"""Whether every source still delivers, and whether the ledger names what Bronze holds, in this code location.
+"""Whether every source still delivers, in this code location.
 
 - one asset, `sources/delivery`, downstream of every collector here: it starts when a collector's data version changes
   (definitions.inputs_changed()), never by a schedule, and the code server, whose role reads no job's secret (infra/aws
   dagster.tf), never polls the database;
 - its run, under the contract's source_delivery role and a collect size class, runs the publisher's read-source-delivery
-  through Dagster Pipes (PipesSubprocessClient, as a lane's command) with the database role and a read pair on Bronze,
-  from the credential vendor's alias of its own. It reads the Bronze ledger, which every collector writes, so this one
-  run after each collector judges every source. The records the ledger is made of lie in Bronze: the run reads in those
-  it lacks;
+  through Dagster Pipes (PipesSubprocessClient, as a lane's command) with the database role and a read and a write pair
+  on Bronze, from the credential vendor's alias of its own. It reads the Bronze ledger, which every collector writes, so
+  this one run after each collector judges every source. The records the ledger is made of lie in Bronze: the run reads
+  in those it lacks, and writes the one of a file a cut run left without (a load takes what the ledger lists);
 - its summary names each source's newest file and the newest day its provider said its data is of: the console's data
   status shows those (alerts.data_facts), and nothing else counts the ledger for them;
 - the check `sources_delivered` warns, naming them, when a source never delivered or has delivered nothing new
   for longer than how often its provider publishes allows (`published` of the source's own file, source.yaml). A collector whose provider keeps
   answering "no file" or the same old file ends well every day (2026-12-22: five juso areas never came, four data.go.kr
   files stood still), so neither its run nor its freshness says it. Its age is counted in days on which some
-  source delivered, so a paused platform ages nothing;
-- the check `bronze_ledgered` warns, naming the sources, when Bronze holds a file the ledger does not name: a load takes
-  what the ledger lists, so no lane reads that file.
+  source delivered, so a paused platform ages nothing.
 """
 
 import functools
@@ -32,7 +30,6 @@ KIND = "source_delivery"
 JOB = f"{KIND}_job"
 ASSET = ("sources", "delivery")
 CHECK = "sources_delivered"
-LEDGER_CHECK = "bronze_ledgered"
 SOURCES = collect_lane.PLATFORM_ROOT / "datasets" / "sources"
 # How many collecting days a source may deliver nothing new, by how often it is published: the release's
 # own length and a provider's late publication; an irregular one is only asked whether it ever delivered.
@@ -73,8 +70,7 @@ def run_tags(platform):
 
 
 def environment(url, credentials, refresh, writer_refresh):
-    """The publisher's environment: the database role and the read pair on Bronze, with the command that renews it; and
-    the write pair, while what the old ledgers held is written there (crates/collect received/before.rs)."""
+    """The publisher's environment: the database role and the two pairs on Bronze, each with the command that renews it."""
     writer = credentials["writer"]
     return {
         collect_lane.env_name("RUNTIME_ENV"): "production",
@@ -103,11 +99,8 @@ def definitions(collectors, condition, platform=None):
 
     @asset(key=key, deps=collectors, group_name=KIND, kinds={"postgres"}, automation_condition=condition,
            check_specs=[AssetCheckSpec(CHECK, asset=key, description="Every collected source has delivered, and "
-                                       "within its published release; a warning."),
-                        AssetCheckSpec(LEDGER_CHECK, asset=key, description="The ledger names every file Bronze has held "
-                                       "for a day: a lane reads what the ledger lists; a warning.")],
-           description="How long each source has delivered nothing new, and the files of Bronze the ledger does not name, "
-                       "read after a collector wrote.")
+                                       "within its published release; a warning.")],
+           description="How long each source has delivered nothing new, read after a collector wrote.")
     def source_delivery(context):
         import boto3
 
@@ -121,13 +114,9 @@ def definitions(collectors, condition, platform=None):
                                              env=environment(url, credentials, *refreshes)).get_materialize_result()
         summary = reported_summary(result.metadata) or {}
         silent = silent_sources(summary.get("days_since_delivery") or {})
-        # A command that reported none read none.
-        unledgered = summary.get("unledgered", {"unread": None})
         return MaterializeResult(metadata=result.metadata, data_version=result.data_version, check_results=[
             AssetCheckResult(check_name=CHECK, passed=not silent, severity=AssetCheckSeverity.WARN,
-                             metadata={alerts.NAMES: ", ".join(silent) or "none"}),
-            AssetCheckResult(check_name=LEDGER_CHECK, passed=not unledgered, severity=AssetCheckSeverity.WARN,
-                             metadata={alerts.NAMES: ", ".join(sorted(unledgered)) or "none"})])
+                             metadata={alerts.NAMES: ", ".join(silent) or "none"})])
 
     tags = run_tags(platform)
     sensor = AutomationConditionSensorDefinition(

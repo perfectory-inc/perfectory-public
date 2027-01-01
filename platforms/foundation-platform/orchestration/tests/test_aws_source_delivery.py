@@ -111,7 +111,7 @@ class TheReadIsAnAssetAfterTheCollectors(unittest.TestCase):
             self.assertTrue(result.success)
             self.assertEqual([event.asset_key for event in result.get_asset_materialization_events()], [key])
             checks = {check.check_name: check for check in result.get_asset_check_evaluations()}
-            self.assertEqual(set(checks), {source_delivery.CHECK, source_delivery.LEDGER_CHECK})
+            self.assertEqual(set(checks), {source_delivery.CHECK})
             self.assertEqual({check.severity for check in checks.values()}, {dagster.AssetCheckSeverity.WARN})
             return json.loads(record.read_text(encoding="utf-8")), checks
 
@@ -119,24 +119,16 @@ class TheReadIsAnAssetAfterTheCollectors(unittest.TestCase):
         from foundation_dagster import alerts
 
         collected = source_delivery.silent_sources({})
-        seen, checks = self.judged({"days_since_delivery": dict.fromkeys(collected, 0), "unledgered": {}})
+        seen, checks = self.judged({"days_since_delivery": dict.fromkeys(collected, 0)})
         self.assertEqual(seen["argv"], [source_delivery.COMMAND])
         self.assertNotIn("FOUNDATION_PLATFORM_OBJECT_STORAGE_DRIVER", seen["env"])
         self.assertEqual(seen["env"]["DATABASE_URL"], "postgres://synthetic")
         self.assertTrue(all(check.passed for check in checks.values()))
-        _, checks = self.judged({"days_since_delivery": dict.fromkeys(collected[1:], 0), "unledgered": {}})
+        _, checks = self.judged({"days_since_delivery": dict.fromkeys(collected[1:], 0)})
         self.assertEqual([name for name, check in checks.items() if not check.passed], [source_delivery.CHECK])
         self.assertEqual(checks[source_delivery.CHECK].metadata[alerts.NAMES].value, collected[0])
 
-    def test_it_warns_when_bronze_holds_a_file_the_ledger_does_not_name(self):
-        from foundation_dagster import alerts
-
-        _, checks = self.judged({"unledgered": {"synthetic_b": {"objects": 1}, "synthetic_a": {"objects": 2}}})
-        check = checks[source_delivery.LEDGER_CHECK]
-        self.assertFalse(check.passed)
-        self.assertEqual(check.metadata[alerts.NAMES].value, "synthetic_a, synthetic_b")
-
-    def test_a_command_that_reported_nothing_passes_neither_check(self):
+    def test_a_command_that_reported_nothing_does_not_pass(self):
         self.assertFalse(any(check.passed for check in self.judged()[1].values()))
 
 
