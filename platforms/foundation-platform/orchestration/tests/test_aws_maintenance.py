@@ -63,10 +63,11 @@ class Session:
 
 
 class TheContractIsTheOneSource(unittest.TestCase):
-    def test_the_table_properties_are_the_contracts_retention_and_target_size(self):
+    def test_the_table_properties_are_the_contracts_retention_and_sizes(self):
         self.assertEqual(CONTRACT["aws"]["table_properties"], {
             "history.expire.max-snapshot-age-ms": str(CONTRACT["snapshot_expiry"]["retain_days"] * 86_400_000),
             "history.expire.min-snapshots-to-keep": str(CONTRACT["snapshot_expiry"]["retain_last"]),
+            "write.parquet.row-group-size-bytes": str(CONTRACT["compaction"]["row_group_bytes"]),
             "write.target-file-size-bytes": str(CONTRACT["compaction"]["target_file_bytes"]),
         })
 
@@ -226,6 +227,7 @@ class TheProgramRunsOnlyIcebergsOwnProcedures(unittest.TestCase):
                                     "SHOW TBLPROPERTIES", "SELECT", "SHOW TBLPROPERTIES", "CALL lk.system.expire_snapshots",
                                     "CALL lk.system.remove_orphan_files"])
         self.assertEqual(len(once), 16)
+        self.assertIn("strategy => 'sort'", session.statements[0], "a merge keeps the table's order")
         expiry = next(text for text in session.statements if "expire_snapshots" in text)
         self.assertNotIn("older_than", expiry, "expiry reads the table's own retention")
         self.assertIn("prefix_listing => true", next(text for text in session.statements if "remove_orphan_files" in text))

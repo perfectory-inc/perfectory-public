@@ -672,7 +672,7 @@ fn the_warehouse_request_needs_all_four_parts_of_the_credential() -> anyhow::Res
     Ok(())
 }
 
-/// Every declared table holds the contract's retention and target size. One it
+/// Every declared table holds the contract's retention and sizes. One it
 /// lacks is set, as a missing table is made; one held at another value is drift.
 #[test]
 fn a_declared_property_missing_is_set_and_one_held_otherwise_is_drift() -> anyhow::Result<()> {
@@ -695,6 +695,7 @@ fn a_declared_property_missing_is_set_and_one_held_otherwise_is_drift() -> anyho
         missing.keys().map(String::as_str).collect::<Vec<_>>(),
         [
             "history.expire.max-snapshot-age-ms",
+            "write.parquet.row-group-size-bytes",
             "write.target-file-size-bytes"
         ]
     );
