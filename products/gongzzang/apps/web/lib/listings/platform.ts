@@ -26,7 +26,8 @@ const anyone = clientFor(PUBLIC_BASE, publicRead);
  * Whom a read is for. Anyone asks the platform itself, whose edge keeps the answer; a member asks through the web's
  * relay with their token, and the platform shows them what each listing's visibility allows.
  */
-const by = () => (isSignedIn() ? {} : { client: anyone });
+const by = (): By => (isSignedIn() ? {} : { client: anyone });
+export type By = { readonly client?: ReturnType<typeof clientFor> };
 
 /** Where and which: the box of the map in view, and the filters. */
 export interface ListingsWanted {
@@ -45,17 +46,19 @@ export async function fetchListingPage(
   wanted: ListingsWanted,
   more: Pick<NonNullable<ListingsData["query"]>, "pnu" | "sort" | "page_size" | "page_token"> = {},
   signal?: AbortSignal,
+  as: By = by(),
 ): Promise<ListingPage> {
   const query = { ...asked(wanted), ...more };
-  return (await listings({ ...by(), query, ...(signal && { signal }) })).data;
+  return (await listings({ ...as, query, ...(signal && { signal }) })).data;
 }
 
 /** How many listings are wanted there, and how many more only a verified business sees (whatever the filters). */
 export async function fetchListingCount(
   wanted: ListingsWanted,
   signal?: AbortSignal,
+  as: By = by(),
 ): Promise<ListingCount> {
-  return (await listingCount({ ...by(), query: asked(wanted), ...(signal && { signal }) })).data;
+  return (await listingCount({ ...as, query: asked(wanted), ...(signal && { signal }) })).data;
 }
 
 /** How many listings this reader finds standing in each complex; one that has none is not in it. */
@@ -91,7 +94,7 @@ export const listingQuery = (id: string) => ({
 export async function fetchListing(
   id: string,
   signal?: AbortSignal,
-  as: ReturnType<typeof by> = by(),
+  as: By = by(),
 ): Promise<ListingView | null> {
   try {
     const call = { ...as, path: { listing_id: id }, ...(signal && { signal }) };

@@ -1,8 +1,9 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import { CAPITAL } from "@/lib/listings/asks";
 import { changeFind } from "@/lib/listings/use-find";
 import { boxOf, textOf } from "@/lib/map/in-sight";
 import { followMap } from "@/lib/map/use-listing-map";
-import { useMapStore } from "@/stores/map";
+import { START as FIRST, useMapStore } from "@/stores/map";
 
 vi.mock("@/lib/listings/use-find", () => ({ changeFind: vi.fn() }));
 
@@ -11,11 +12,12 @@ let stop = () => {};
 /** Whether we moved the map, not the visitor. */
 const quiet = { current: false };
 const at = { x: 127.123, y: 36.123 };
+let zoom = 15;
 const START = { lat: 36.123, lon: 127.123, zoom: 15 };
 const container = document.createElement("div");
-const follow = () => {
-  const map = { getCenter: () => ({ ...at }), getZoom: () => 15 } as unknown as naver.maps.Map;
-  stop = followMap(map, container, quiet, START, { current: true });
+const follow = (start = START) => {
+  const map = { getCenter: () => ({ ...at }), getZoom: () => zoom } as unknown as naver.maps.Map;
+  stop = followMap(map, container, quiet, start, { current: true });
 };
 /** The map is as large as a screen: 1,000 by 800. */
 const drawn = () =>
@@ -26,6 +28,7 @@ beforeEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
   quiet.current = false;
+  zoom = 15;
   useMapStore.setState({ me: null, spot: null, box: undefined });
   vi.stubGlobal("naver", {
     maps: {
@@ -73,6 +76,30 @@ it("keeps what the list asked for before the map came, whatever panel has opened
   Object.assign(at, { x: 127.123 + 0.01 });
   settle();
   expect(useMapStore.getState().box).not.toBe(asked);
+});
+
+it("keeps the capital area's list until the visitor moves the map, whatever of it we bring to sight", () => {
+  drawn();
+  Object.assign(at, { x: FIRST.lon, y: FIRST.lat });
+  useMapStore.setState({ box: CAPITAL });
+  zoom = FIRST.zoom;
+  follow(FIRST);
+  settle();
+  quiet.current = true;
+  Object.assign(at, { x: FIRST.lon + 0.5 });
+  settle();
+  expect(useMapStore.getState().box).toBe(CAPITAL);
+  Object.assign(at, { x: FIRST.lon + 0.51 });
+  settle();
+  expect(useMapStore.getState().box).not.toBe(CAPITAL);
+});
+
+it("leaves the capital area for what the visitor has searched for while the map was on its way", () => {
+  drawn();
+  useMapStore.setState({ box: CAPITAL });
+  follow();
+  settle();
+  expect(useMapStore.getState().box).toBe(textOf(boxOf(START, container)));
 });
 
 it("asks anew where the list still shows another place, the one a visitor left", () => {

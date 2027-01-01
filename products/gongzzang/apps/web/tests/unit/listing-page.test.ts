@@ -29,6 +29,7 @@ const { default: ListingPage, generateMetadata } = await import(
   "@/app/(browse)/listings/[id]/page"
 );
 const { firstRead } = await import("@/lib/panel/first-read");
+const { CAPITAL } = await import("@/lib/listings/asks");
 
 const ID = "00000000-0000-7000-8000-000000000001";
 const VIEW = {
@@ -107,11 +108,35 @@ describe("a listing's own page", () => {
       id: ID,
       view: "summary",
     });
-    expect([`/listings?p=${listing}>${parcel}`, "/listings", "/listings?p=?"].map(of)).toEqual([
-      undefined,
-      undefined,
-      undefined,
+    expect(of(`/listings?p=${listing}>${parcel}`)).toBeUndefined();
+  });
+
+  it("is the capital area's list where no panel is open and the address says no place", async () => {
+    const of = (here: string) => firstRead(here)?.of;
+    expect(["/listings", "/listings?category=land", "/listings?p=?"].map(of)).toEqual([
+      "list",
+      "list",
+      "list",
     ]);
+    const others = ["/listings?map=36.123,127.123,15", "/listings?layer=complex", "/me"];
+    expect([...others, "/listings?admin_code=99"].map(of)).toEqual(Array(4).fill(undefined));
+  });
+
+  it("is asked for once, with how many they are", async () => {
+    const { queries } = (await firstRead("/listings")?.state) ?? { queries: [] };
+    expect(queries.map(({ queryKey }) => queryKey[0]).sort()).toEqual([
+      "listing-count",
+      "listings",
+    ]);
+    const asked = service.mock.calls.map(([address]) => new URL(String(address)));
+    expect(asked.map(({ pathname }) => pathname).sort()).toEqual([
+      "/v1/listings",
+      "/v1/listings/count",
+    ]);
+    for (const { searchParams } of asked) {
+      expect(searchParams.get("bbox")).toBe(CAPITAL);
+      expect(searchParams.get("filter")).toContain("41%");
+    }
   });
 
   it("is read as the person who asked for it, and as nobody when none is signed in", async () => {

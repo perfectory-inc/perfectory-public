@@ -11,7 +11,7 @@ import { useAside } from "@/lib/aside";
 import { LISTING_SORTS, type ListingSort } from "@/lib/listings/address";
 import { DEFAULT_LISTING_FILTERS } from "@/lib/listings/filters";
 import { changeFind, useFind } from "@/lib/listings/use-find";
-import { countText, useListings } from "@/lib/listings/use-listings";
+import { countText, useInCapital, useListingCount, useListings } from "@/lib/listings/use-listings";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { ROUTES } from "@/lib/routes";
 import { useToldCard } from "../deals/told-card";
@@ -25,22 +25,40 @@ const LOCKED_AT = 3;
 
 const no = () => false;
 
+/** 목록의 제목과 차례. 아직 몇 개인지는 몰라요. */
+export function useListHead(): {
+  readonly title: string;
+  readonly sort: NonNullable<Cards["sort"]>;
+} {
+  const t = useTranslations("find.list");
+  const { sort } = useFind();
+  return {
+    title: t(useInCapital() ? "capital" : "listings"),
+    sort: {
+      label: t("sort"),
+      value: sort,
+      items: LISTING_SORTS.map((value) => ({ value, label: t(`sorts.${value}`) })),
+      onChange: (value) => changeFind({ sort: value }),
+    },
+  };
+}
+
 /** 지도에 보이는 매물들: 판의 회색 몸통. `failed` 는 읽지 못해 눌러야 할 것이 있다는 말이에요. */
 export function useListingCards(): { readonly cards: Cards; readonly failed: boolean } {
   const t = useTranslations("find.list");
-  const { sort } = useFind();
-  const { list, count: asked } = useListings();
-  const count = useAside(asked, "count");
+  const head = useListHead();
+  const capital = useInCapital();
+  const list = useListings();
+  const count = useAside(useListingCount(), "count");
   const { stack, open } = usePanelStack();
   const cardOf = useListingCard();
   const told = useToldCard();
   const locked = useLocked(count?.locked_count ?? 0);
   const opened = stack.entries.findLast(({ kind }) => kind === "listing")?.id;
   const failed = list.match({ waiting: no, lost: () => true, read: no });
-  const listings = t("listings");
   const cards = cardsOf(list, {
-    some: listings,
-    count: () => listings,
+    some: head.title,
+    count: () => head.title,
     cards: (views) => {
       const cards = views.map((view): PanelCard => {
         const id = view.listing.listing_id;
@@ -59,13 +77,11 @@ export function useListingCards(): { readonly cards: Cards; readonly failed: boo
     failed,
     cards: {
       ...cards,
-      title: count && !failed ? t("count", { count: countText(count) }) : listings,
-      sort: {
-        label: t("sort"),
-        value: sort,
-        items: LISTING_SORTS.map((value) => ({ value, label: t(`sorts.${value}`) })),
-        onChange: (value) => changeFind({ sort: value }),
-      },
+      sort: head.sort,
+      ...(count &&
+        !failed && {
+          title: t(capital ? "capitalCount" : "count", { count: countText(count) }),
+        }),
     },
   };
 }

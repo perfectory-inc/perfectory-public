@@ -23,7 +23,7 @@ import { useAside } from "@/lib/aside";
 import { reportFault } from "@/lib/faults";
 import { OF_PARCEL_PATTERN } from "@/lib/identity/patterns";
 import { samePanel } from "@/lib/panel/codec";
-import type { FirstRead } from "@/lib/panel/first-read";
+import type { FirstRead, FirstReadOf } from "@/lib/panel/first-read";
 import type { PanelStackEntry } from "@/lib/panel/types";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import { type OfParcel, useParcel } from "@/lib/parcels/place";
@@ -119,11 +119,20 @@ const First = createContext<FirstRead | null>(null);
 /** 서버가 화면과 함께 읽어 보내는 것. 틀이 줘요. */
 export const FirstReadProvider = First.Provider;
 
-/** 서버가 이 판의 것을 읽고 있으면 그것을 기다렸다가, 판이 읽기 전에 넣어요. */
-function Given({ to, children }: { readonly to: PanelStackEntry; readonly children: ReactNode }) {
+const isSame = (one: FirstReadOf, other: FirstReadOf) =>
+  one === "list" || other === "list" ? one === other : samePanel(one, other);
+
+/** 서버가 이것의 것을 읽고 있으면 그것을 기다렸다가, 이것이 읽기 전에 넣어요. */
+export function Given({
+  to,
+  children,
+}: {
+  readonly to: FirstReadOf;
+  readonly children: ReactNode;
+}) {
   const first = useContext(First);
   return (
-    <GivenReads state={first && samePanel(first.of, to) ? use(first.state) : null}>
+    <GivenReads state={first && isSame(first.of, to) ? use(first.state) : null}>
       {children}
     </GivenReads>
   );

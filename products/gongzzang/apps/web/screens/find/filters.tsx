@@ -23,7 +23,7 @@ import {
 } from "@/lib/listings/filters";
 import { formatAreaRound } from "@/lib/listings/format";
 import { changeFind, useFind } from "@/lib/listings/use-find";
-import { countText, useListings } from "@/lib/listings/use-listings";
+import { countText, useListingCount } from "@/lib/listings/use-listings";
 import { ChipRow } from "@/parts/ground";
 import { useMapStore } from "@/stores/map";
 import { useBetween } from "./between";
@@ -54,13 +54,24 @@ const ZONES = ["UQA310", "UQA320", "UQA330", "UQB100", "UQB200", "UQA430"] as co
 const isPicked = (name: string): name is keyof typeof VALUES | "zone_code" =>
   name === "zone_code" || name in VALUES;
 
+/** 「매물 N개 보기」. 창을 열 때 세요: 목록의 수는 서버가 읽어 보내기도 하니, 먼저 세면 두 번 물어요. */
+function Show() {
+  const t = useTranslations("find.filter");
+  const any = () => t("showAny");
+  const said = useListingCount().match({
+    waiting: any,
+    lost: any,
+    read: (all) => t("show", { count: countText(all) }),
+  });
+  return <>{said}</>;
+}
+
 /** 지도 위의 조건들. 칩마다 창이 하나이고, 「필터」는 모두를 한 창에 모아요. 고르면 바로 목록과 지도에 닿아요. */
 export function Filters(): React.ReactElement {
   const t = useTranslations("find.filter");
   const words = useTranslations("listings.values");
   const { filters } = useFind();
   const pyeong = useMapStore((state) => state.pyeong);
-  const { count } = useListings();
   const change = (patch: Parameters<typeof applyFiltersPatch>[1]) =>
     changeFind({ filters: applyFiltersPatch(filters, patch) });
 
@@ -126,11 +137,6 @@ export function Filters(): React.ReactElement {
     );
   };
 
-  const show = count.match({
-    waiting: () => t("showAny"),
-    lost: () => t("showAny"),
-    read: (all) => t("show", { count: countText(all) }),
-  });
   const footer = (on: boolean, reset: () => void) => (close: () => void) => (
     <>
       {on && (
@@ -139,7 +145,7 @@ export function Filters(): React.ReactElement {
         </Button>
       )}
       <Button block size="l" onPress={close}>
-        {show}
+        <Show />
       </Button>
     </>
   );
