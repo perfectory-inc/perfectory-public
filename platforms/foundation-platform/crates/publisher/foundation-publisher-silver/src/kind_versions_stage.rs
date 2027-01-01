@@ -17,7 +17,7 @@ use duckdb::Connection;
 use foundation_shared_kernel::pnu::sidos_range;
 use lakehouse_domain::LakehouseRowVersions;
 
-use crate::duckdb_parquet_stage::with_contract_columns;
+use crate::duckdb_parquet_stage::{in_any_order, with_contract_columns};
 pub(crate) use crate::input_source::is_plain;
 use crate::input_source::Source;
 use crate::place_door;
@@ -373,7 +373,7 @@ pub fn spool_by_sido(
     dir_text: &str,
     name: &str,
 ) -> anyhow::Result<()> {
-    spool_by(connection, query, "pnu", dir_text, name, "data")
+    spool_anew(connection, query, "pnu", dir_text, name)
 }
 
 /// [`spool_by_sido`] of a query whose `column` begins with the 시도: the one split of every spool.
@@ -405,6 +405,25 @@ pub(crate) fn spool_by(
         ))?;
     }
     Ok(())
+}
+
+/// [`spool_by`] of a spool one query writes whole: what an earlier read left under its name goes first.
+///
+/// The kinds of a run read into one directory, and a file another left there would be read as more of its rows.
+pub(crate) fn spool_anew(
+    connection: &Connection,
+    query: &str,
+    column: &str,
+    dir_text: &str,
+    name: &str,
+) -> anyhow::Result<()> {
+    ensure!(is_plain(name), "{name:?} is not a plain spool name");
+    let spool = Path::new(dir_text).join(name);
+    if spool.is_dir() {
+        std::fs::remove_dir_all(&spool)
+            .with_context(|| format!("cannot empty {}", spool.display()))?;
+    }
+    spool_by(connection, query, column, dir_text, name, "data")
 }
 
 /// The 시도 the numbers of `rows` (a table or a `read_parquet`, with a `pnu`) begin with: the parts of a spool that
@@ -448,11 +467,29 @@ struct Side<'a> {
     numbers: String,
 }
 
+impl<'a> Side<'a> {
+    fn of(
+        connection: &Connection,
+        dir: &'a Path,
+        suffix: &'a str,
+        places: &'a str,
+        born: Option<&BTreeSet<String>>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            suffix,
+            dir,
+            places,
+            numbers: place_door::written_range(connection, dir, places, born)?,
+        })
+    }
+}
+
 /// Reads every input of `stage` at `source` once, for the served `edition`, into `dir`.
 ///
 /// It writes the standing places and their numbers by the 시도 each place was born in (`served<suffix>`,
-/// `numbers<suffix>`) and each row set by the 시도 of the number its source wrote (`<name><suffix>/sido=<시도>`).
-/// `suffix` (`_old`) reads the base's pins beside the new ones for a partial run.
+/// `numbers<suffix>`; [`spool_door`]) and each row set by the 시도 of the number its source wrote
+/// (`<name><suffix>/sido=<시도>`; [`spool_rows`]). A run of several kinds reads the door once and the rows of each beside
+/// it. `suffix` (`_old`) reads the base's pins beside the new ones for a partial run.
 ///
 /// Of the row sets it takes the rows of the places born in `born` alone when that names some: of a table in the order of
 /// its numbers it reads their files and no other. The places and their numbers are read whole either way: they say which
@@ -475,25 +512,23 @@ pub fn spool(
     suffix: &str,
     dir: &Path,
 ) -> anyhow::Result<Spooled> {
-    crate::duckdb_parquet_stage::in_any_order(connection, || {
-        spool_in_any_order(stage, connection, source, edition, born, suffix, dir)
-    })
+    let mut read = spool_door(connection, source, suffix, dir)?;
+    read.read_millis.extend(spool_rows(
+        stage, connection, source, edition, born, suffix, dir,
+    )?);
+    Ok(read)
 }
 
-/// [`spool`]'s read, on a session in any order.
-fn spool_in_any_order(
-    stage: &dyn KindVersionsStage,
+/// Reads the door alone: the standing places at `source` and their numbers, which every kind reads its rows beside.
+///
+/// # Errors
+/// Returns an error when the suffix is not plain, a table cannot be read or no parcel stands today.
+pub fn spool_door(
     connection: &Connection,
     source: &Source<'_>,
-    edition: &str,
-    born: Option<&BTreeSet<String>>,
     suffix: &str,
     dir: &Path,
 ) -> anyhow::Result<Spooled> {
-    ensure!(
-        is_plain(edition),
-        "the edition {edition:?} is not a plain snapshot id"
-    );
     ensure!(
         suffix.is_empty()
             || suffix
@@ -502,47 +537,93 @@ fn spool_in_any_order(
         "the suffix {suffix:?} is not a plain name"
     );
     let dir_text = sql_dir(dir)?;
-    // The standing places and their numbers, once.
-    let mut read_millis = place_door::spool_places(connection, source, suffix, &dir_text)?;
-    let served: i64 = connection.query_row(
-        &format!("SELECT count(*) FROM read_parquet('{dir_text}/served{suffix}/*/*.parquet')"),
-        [],
-        |row| row.get(0),
-    )?;
-    ensure!(
-        served > 0,
-        "{PLACES_SOURCE} holds no parcel that stands today"
-    );
-    let sidos = spool_sidos(dir, &format!("served{suffix}"))?;
-    place_door::leave_door(connection, suffix, &dir_text)?;
+    in_any_order(connection, || {
+        let read_millis = place_door::spool_places(connection, source, suffix, &dir_text)?;
+        let served: i64 = connection.query_row(
+            &format!("SELECT count(*) FROM read_parquet('{dir_text}/served{suffix}/*/*.parquet')"),
+            [],
+            |row| row.get(0),
+        )?;
+        ensure!(
+            served > 0,
+            "{PLACES_SOURCE} holds no parcel that stands today"
+        );
+        place_door::leave_door(connection, suffix, &dir_text)?;
+        Ok(Spooled {
+            served_parcels: u64::try_from(served)?,
+            sidos: spool_sidos(dir, &format!("served{suffix}"))?,
+            read_millis,
+        })
+    })
+}
 
-    // What the row sets read beside their Silver, then each row set, once.
+/// Reads the rows of `stage` at `source` beside the door [`spool_door`] left under `suffix`; returns each input's read
+/// time.
+///
+/// # Errors
+/// As [`spool`].
+pub fn spool_rows(
+    stage: &dyn KindVersionsStage,
+    connection: &Connection,
+    source: &Source<'_>,
+    edition: &str,
+    born: Option<&BTreeSet<String>>,
+    suffix: &str,
+    dir: &Path,
+) -> anyhow::Result<BTreeMap<String, u64>> {
+    let side = Side::of(connection, dir, suffix, suffix, born)?;
+    Ok(spool_side(stage, connection, source, edition, None, &side)?.read_millis)
+}
+
+/// Reads the rows of `stage` on `side`: every row set's and what the stage spools by its own rule, or with `moved` those
+/// of the row sets one of these inputs is of alone, the others' being the new side's. Returns what it read.
+fn spool_side(
+    stage: &dyn KindVersionsStage,
+    connection: &Connection,
+    source: &Source<'_>,
+    edition: &str,
+    moved: Option<&BTreeSet<String>>,
+    side: &Side<'_>,
+) -> anyhow::Result<BaseSpool> {
+    ensure!(
+        is_plain(edition),
+        "the edition {edition:?} is not a plain snapshot id"
+    );
+    let dir_text = sql_dir(side.dir)?;
     let sets = stage.row_sets();
-    let side = Side {
-        suffix,
-        dir,
-        places: suffix,
-        numbers: place_door::written_range(connection, dir, suffix, born)?,
-    };
-    read_millis.extend(spool_row_sets(
-        stage,
-        connection,
-        source,
-        &sets.iter().collect::<Vec<_>>(),
-        true,
-        &side,
-    )?);
-    read_millis.extend(stage.spool_more(connection, source, edition, suffix, &dir_text)?);
-    let spools: Vec<_> = stage
-        .pnu_spools()
+    let read: Vec<_> = sets
         .iter()
-        .map(|name| format!("{name}{suffix}"))
+        .filter(|set| {
+            moved.is_none_or(|moved| set.inputs().iter().any(|input| moved.contains(*input)))
+        })
         .collect();
-    place_door::keep_other_numbers(connection, dir, &spools, suffix, suffix)?;
-    Ok(Spooled {
-        served_parcels: u64::try_from(served)?,
-        sidos,
-        read_millis,
+    let is_read = |name: &str| moved.is_none() || read.iter().any(|set| set.name == name);
+    in_any_order(connection, || {
+        let prepares = moved.is_none() || read.iter().any(|set| set.prepared.is_some());
+        let mut read_millis = spool_row_sets(stage, connection, source, &read, prepares, side)?;
+        if moved.is_none() {
+            read_millis.extend(stage.spool_more(
+                connection,
+                source,
+                edition,
+                side.suffix,
+                &dir_text,
+            )?);
+        }
+        let rows: Vec<_> = stage
+            .pnu_spools()
+            .into_iter()
+            .map(|name| format!("{name}{}", if is_read(name) { side.suffix } else { "" }))
+            .collect();
+        place_door::keep_other_numbers(connection, side.dir, &rows, side.places, side.suffix)?;
+        Ok(BaseSpool {
+            compared: every_spool(stage)
+                .into_iter()
+                .filter(|name| is_read(name))
+                .collect(),
+            sidos: BTreeSet::new(),
+            read_millis,
+        })
     })
 }
 
@@ -593,13 +674,8 @@ pub struct BaseSpool {
 /// The suffix of the base commit's side of a partial run.
 pub const BASE_SUFFIX: &str = "_old";
 
-/// Reads the base commit's side of a partial run into `dir`, after [`spool`] read the new side.
-///
-/// Only what can differ is read again. When every input in `moved` is one a row set comes from, only
-/// those row sets are spooled at `source` (the base's pins, as `<name>_old`): the standing places and
-/// their numbers are the new side's, and a row set whose inputs did not move holds the same rows. Any
-/// other move (the places, a stage whose `pnu_spools` names a spool that is no row set) reads the whole
-/// base side, as [`spool`] does.
+/// Reads the base commit's side of a partial run into `dir`, after [`spool`] read the new side: its door
+/// ([`spool_base_door`]) and its rows ([`spool_base_rows`]), of each only what can differ.
 ///
 /// On 2026-11-24 the 총괄표제부 lane's first partial run read all three inputs twice, the 39,861,511
 /// served parcels among them, and loaded both sides of each of 17 시도 to find 2,155 changed keys
@@ -616,6 +692,58 @@ pub fn spool_base(
     dir: &Path,
     moved: &BTreeSet<String>,
 ) -> anyhow::Result<BaseSpool> {
+    let door = spool_base_door(connection, source, dir, moved)?;
+    let mut base = spool_base_rows(stage, connection, source, edition, born, dir, moved)?;
+    base.sidos = door.sidos;
+    base.read_millis.extend(door.read_millis);
+    Ok(base)
+}
+
+/// Leaves the base commit's door beside the new side's: read at `source` when `moved` names one of its tables or nothing,
+/// else the new side's own.
+///
+/// With it stands `moved_places`, the places whose shown number or numbers the two hold differently, found once for every
+/// kind of a run ([`targets_from_spools`] names them).
+///
+/// # Errors
+/// As [`spool_door`].
+pub fn spool_base_door(
+    connection: &Connection,
+    source: &Source<'_>,
+    dir: &Path,
+    moved: &BTreeSet<String>,
+) -> anyhow::Result<Spooled> {
+    let read = if place_door::has_moved(moved) {
+        spool_door(connection, source, BASE_SUFFIX, dir)?
+    } else {
+        connection.execute_batch(&format!(
+            "CREATE OR REPLACE TEMP VIEW {door}{BASE_SUFFIX} AS FROM {door};",
+            door = place_door::DOOR
+        ))?;
+        Spooled::default()
+    };
+    place_door::leave_moved_places(connection, dir, place_door::has_moved(moved))?;
+    Ok(read)
+}
+
+/// Reads the rows of the base commit's side of a partial run, beside the door [`spool_base_door`] left.
+///
+/// Only the row sets one of whose inputs is in `moved` are read at `source` (the base's pins, as `<name>_old`): another
+/// holds the same rows, and a place they pass to since the door moved is among `moved_places`. A stage that finds changed
+/// keys by its own rule or spools what is no row set has its whole side read, as one does when `moved` names nothing, or
+/// an input no row set is of.
+///
+/// # Errors
+/// As [`spool`].
+pub fn spool_base_rows(
+    stage: &dyn KindVersionsStage,
+    connection: &Connection,
+    source: &Source<'_>,
+    edition: &str,
+    born: Option<&BTreeSet<String>>,
+    dir: &Path,
+    moved: &BTreeSet<String>,
+) -> anyhow::Result<BaseSpool> {
     let sets = stage.row_sets();
     let narrow = !moved.is_empty()
         && stage.changed_keys_sql().is_none()
@@ -624,53 +752,60 @@ pub fn spool_base(
             .iter()
             .all(|name| sets.iter().any(|set| set.name == *name))
         && moved.iter().all(|input| {
-            sets.iter()
-                .any(|set| set.inputs().contains(&input.as_str()))
+            place_door::is_of_door(input)
+                || sets
+                    .iter()
+                    .any(|set| set.inputs().contains(&input.as_str()))
         });
-    if !narrow {
-        let read = spool(stage, connection, source, edition, born, BASE_SUFFIX, dir)?;
-        return Ok(BaseSpool {
-            compared: every_spool(stage),
-            sidos: read.sidos,
-            read_millis: read.read_millis,
-        });
+    let door = place_door::has_moved(moved);
+    let places = if door { BASE_SUFFIX } else { "" };
+    let side = Side::of(connection, dir, BASE_SUFFIX, places, born)?;
+    let mut base = spool_side(
+        stage,
+        connection,
+        source,
+        edition,
+        narrow.then_some(moved),
+        &side,
+    )?;
+    if door {
+        base.compared.push(place_door::OTHER_NUMBERS.to_owned());
     }
-    // The places and their numbers stand where the new side read them.
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP VIEW {door}{BASE_SUFFIX} AS FROM {door};",
-        door = place_door::DOOR
-    ))?;
-    let mut base = BaseSpool::default();
-    let side = Side {
-        suffix: BASE_SUFFIX,
-        dir,
-        places: "",
-        numbers: place_door::written_range(connection, dir, "", born)?,
-    };
-    crate::duckdb_parquet_stage::in_any_order(connection, || {
-        let of_moved = |set: &&RowSet| set.inputs().iter().any(|input| moved.contains(*input));
-        let read: Vec<_> = sets.iter().filter(of_moved).collect();
-        let prepares = read.iter().any(|set| set.prepared.is_some());
-        base.read_millis = spool_row_sets(stage, connection, source, &read, prepares, &side)?;
-        base.compared = read.iter().map(|set| set.name.to_owned()).collect();
-        // A row that is gone still names its place by the number it was written under.
-        let spools: Vec<_> = read
-            .iter()
-            .map(|set| format!("{}{BASE_SUFFIX}", set.name))
-            .collect();
-        place_door::keep_other_numbers(connection, dir, &spools, "", BASE_SUFFIX)
-    })?;
     Ok(base)
 }
 
-/// Every spool a read of `stage` may write: the standing places and their numbers, the row sets and the stage's own.
+/// Takes away what the reads and the loads of `stage` left in `dir` and on the connection, all but the door: the next kind
+/// of a run has the room.
+///
+/// # Errors
+/// Returns an error when a spool or a table cannot be removed.
+pub fn forget(
+    stage: &dyn KindVersionsStage,
+    connection: &Connection,
+    dir: &Path,
+) -> anyhow::Result<()> {
+    for name in every_spool(stage) {
+        for side in ["", BASE_SUFFIX] {
+            let spool = dir.join(format!("{name}{side}"));
+            if spool.is_dir() {
+                std::fs::remove_dir_all(&spool)
+                    .with_context(|| format!("cannot remove {}", spool.display()))?;
+            }
+            connection.execute_batch(&format!("DROP TABLE IF EXISTS {name}{side};"))?;
+        }
+    }
+    Ok(connection.execute_batch("DROP TABLE IF EXISTS built; DROP TABLE IF EXISTS targets;")?)
+}
+
+/// Every spool a read of the rows of `stage` may write: the row sets and the stage's own.
 fn every_spool(stage: &dyn KindVersionsStage) -> Vec<String> {
-    let mut names = vec![
-        place_door::SERVED.to_owned(),
-        place_door::NUMBERS.to_owned(),
-    ];
-    names.extend(stage.row_sets().iter().map(|set| set.name.to_owned()));
-    names.extend(stage.pnu_spools().iter().map(|name| (*name).to_owned()));
+    let mut names: Vec<_> = stage
+        .row_sets()
+        .iter()
+        .map(|set| set.name)
+        .chain(stage.pnu_spools())
+        .map(str::to_owned)
+        .collect();
     names.sort();
     names.dedup();
     names
