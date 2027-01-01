@@ -15,7 +15,11 @@
         "search-name-index-to-serving-edition",
         "nearby-facility-file-to-serving-edition",
         "factory-point-file-to-serving-edition",
-        "industrial-complex-edge-documents-to-serving-edition"
+        "industrial-complex-edge-documents-to-serving-edition",
+        "parcel-document-to-serving-edition",
+        "parcel-daily-document-to-serving-edition",
+        "parcel-units-to-serving-edition",
+        "parcel-unit-prices-to-serving-edition"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -98,6 +102,46 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_gold_profile_export/complexes.rs"
       ],
       "description": "산업단지마다 목록의 한 줄과 문서를 그 판의 파일로 낸다."
+    },
+    {
+      "from": "parcel-document",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/technical/foundation-serving-files/src/customer.rs"
+      ],
+      "description": "갈래마다 지은 줄 백 개를 손님의 길로 묻고, 받은 답이 그 줄과 같은지 견준다."
+    },
+    {
+      "from": "parcel-daily-document",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/technical/foundation-serving-files/src/customer.rs"
+      ],
+      "description": "갈래마다 지은 줄 백 개를 손님의 길로 묻고, 받은 답이 그 줄과 같은지 견준다."
+    },
+    {
+      "from": "parcel-units",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/technical/foundation-serving-files/src/customer.rs"
+      ],
+      "description": "갈래마다 지은 줄 백 개를 손님의 길로 묻고, 받은 답이 그 줄과 같은지 견준다."
+    },
+    {
+      "from": "parcel-unit-prices",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/technical/foundation-serving-files/src/customer.rs"
+      ],
+      "description": "갈래마다 지은 줄 백 개를 손님의 길로 묻고, 받은 답이 그 줄과 같은지 견준다."
     }
   ]
 }

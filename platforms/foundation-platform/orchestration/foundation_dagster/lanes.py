@@ -335,6 +335,12 @@ def selected_tables_environment(lane, keys, selected):
                                                             if each.path[0] == "iceberg")}
 
 
+def sections_environment(lane, chosen, versions):
+    """`<env_prefix>_SECTIONS`: the sections of its document a run makes, each with its code version, which the command
+    keeps with what it made (land_sections_sync.rs)."""
+    return {f"{lane['env_prefix']}_SECTIONS": ",".join(f"{each.path[-1]}={versions[each]}" for each in chosen)}
+
+
 def subsets(lane, keys):
     """Whether Dagster may ask a lane for some of its assets (the contract's selects_tables_reason): a lane of tables
     only when its command reads the selection (selects_tables); a lane of other assets as before."""
@@ -488,11 +494,14 @@ def step_retry_policy(platform):
 
 
 def lane_keys(job_id, lane, declaration):
-    """The lane's assets: a collector's own key; a load's tables (its write grants in the Lakekeeper declaration); a lane
+    """The lane's assets: a collector's own key; a load's tables (its write grants in the Lakekeeper declaration); each
+    section of the document a lane makes (collect_lane.sections); a lane
     started by its inputs that writes no table of the catalog (the profile export, which reads it and writes serving
     objects, W129; the old Gongzzang's listing import, which writes the listing store), its own key; a tile lane, its five (tile_lane.py)."""
     if "tiles" in lane:
         return tile_lane.keys(lane)
+    if "sections" in lane:
+        return [AssetKey([*asset_key(job_id).path, name]) for name in collect_lane.sections(job_id, lane)]
     if not collect_lane.started_by_inputs(lane):
         return [asset_key(job_id)]
     grants = declaration["lanes"].get(job_id, {})
@@ -680,19 +689,19 @@ def pipes_launcher(context, platform, key, done, checks=True):
     return launch
 
 
-def of_each_sido(context, results, built=(), stopped=()):
+def of_each_sido(context, results, built, stopped=frozenset()):
     """The step's `results` (in_selection) of a run of a table cut into 시도 (sido_partitions), said of each. Of a run of a
     range of them, Dagster 1.13.27 materializes every one it was asked for and gives none of them a check's verdict
-    (execute_step, AssetCheckResult.to_asset_check_evaluation). So only the `built` ones are materialized, by the function
-    Dagster makes its own with, and the table's output says no more than that the contract step may run; each check cut as
-    the tables are is recorded for every 시도 of the run, NOT_STOPPED failed for the `stopped` ones, whose rows a rule refused.
-    What refused them warns here: a failed step would keep the contract step from publishing the others, after which it fails
-    the run (findings.LOAD_CLEAN)."""
-    asked, built = sido_partitions.run_partitions(context), list(built)
+    (execute_step, AssetCheckResult.to_asset_check_evaluation). So only the `built` ones ({asset: its 시도}) are
+    materialized, by the function Dagster makes its own with, and the asset's output says no more than that what follows it
+    may run; each check cut as the assets are is recorded for every 시도 of the run, NOT_STOPPED failed for the `stopped` ones
+    ((asset, 시도)), whose rows a rule refused. What refused them warns here: a failed step would keep the contract step from
+    publishing the others, after which it fails the run (findings.LOAD_CLEAN, which a lane without that step judges itself)."""
+    asked = sido_partitions.run_partitions(context)
     # A verdict given before the materialization of its partition is of the one before to Dagster, and no condition reads it
     # (AssetCheckPartitionInfo.is_current): a 시도 that waited was never asked for again.
     results = sorted(results, key=lambda each: not isinstance(each, MaterializeResult))
-    if not asked or (built == asked and context.has_partition_key):
+    if not asked or (context.has_partition_key and all(built[each] == asked for each in context.selected_asset_keys)):
         yield from results
         return
     assets_def = context.assets_def
@@ -706,23 +715,24 @@ def of_each_sido(context, results, built=(), stopped=()):
             storage_id=records[0].storage_id, run_id=records[0].run_id, timestamp=records[0].timestamp) if records else None
 
     for result in results:
-        if isinstance(result, MaterializeResult) and built != asked:
-            if built:
+        if isinstance(result, MaterializeResult) and built[result.asset_key] != asked:
+            if built[result.asset_key]:
                 yield from _get_output_asset_events(
-                    result.asset_key, built, Output(None, metadata=result.metadata, data_version=result.data_version), None, {},
+                    result.asset_key, built[result.asset_key],
+                    Output(None, metadata=result.metadata, data_version=result.data_version), None, {},
                     context.get_step_execution_context(), assets_def.execution_type)
-                # With this key Dagster records nothing of the output (_log_materialization_or_observation_events_for_asset).
-                yield Output(None, assets_def.get_output_name_for_asset_key(result.asset_key),
-                             metadata={SYSTEM_METADATA_KEY_SOURCE_ASSET_OBSERVATION: True})
+            # With this key Dagster records nothing of the output (_log_materialization_or_observation_events_for_asset).
+            yield Output(None, assets_def.get_output_name_for_asset_key(result.asset_key),
+                         metadata={SYSTEM_METADATA_KEY_SOURCE_ASSET_OBSERVATION: True})
         elif isinstance(result, AssetCheckResult) and (
                 check := AssetCheckKey(result.asset_key, result.check_name)) in cut:
             yield from (AssetCheckEvaluation(
                 asset_key=result.asset_key, check_name=result.check_name, partition=each, severity=result.severity,
-                passed=result.passed and not (each in stopped and result.check_name == NOT_STOPPED),
+                passed=result.passed and not ((result.asset_key, each) in stopped and result.check_name == NOT_STOPPED),
                 metadata=result.metadata or {}, description=result.description,
                 target_materialization_data=target(result.asset_key, each)) for each in asked)
             yield Output(None, assets_def.get_output_name_for_asset_check_key(check))
-        elif isinstance(result, AssetCheckResult) and stopped and not result.passed:
+        elif isinstance(result, AssetCheckResult) and stopped and not result.passed and result.check_name != findings.LOAD_CLEAN:
             yield result._replace(severity=AssetCheckSeverity.WARN)
         else:
             yield result
@@ -830,7 +840,8 @@ def lane_code_version(job_id, lane, declaration):
 
 def settled_versions(instance, lane, keys, partition=None):
     """[(its code version now, the one it last settled under)] of each asset of `keys`: what code_change judges."""
-    return [(collect_lane.asset_code_version(lane, each), settled_code_version(instance, each, partition)) for each in keys]
+    return code_change.together(lane, [
+        (collect_lane.asset_code_version(lane, each), settled_code_version(instance, each, partition)) for each in keys])
 
 
 def edition_rebuild(job_id, lane, platform, tables):
@@ -864,11 +875,24 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
     job_entry = next((entry for entry in collect_lane.all_jobs(job_list) if entry["id"] == job_id), None)
     keys = lane_keys(job_id, lane, declaration or {"lanes": {}})
     key = keys[0]
+    # A document's sections start, wait and fail each by itself, so each holds the checks that a lane's first asset holds
+    # for them all.
+    sections = collect_lane.sections(job_id, lane, job_list)
+    leads = keys if sections else [key]
     group = collect_lane.kind(job_id, lane, job_list)
     granted = declaration or {"lanes": {}}
     deps, reads = lane_inputs(job_id, lane, platform, job_list, granted)
     if edition_lane.by_edition(lane):
         deps = edition_lane.commit_deps(job_id)
+
+    def deps_of(each):
+        """What asset `each` starts on: of a document's section, the tables its own folder reads and the files it is put
+        beside; not a collector, whose rows it reads from those tables."""
+        read = sections.get(each.path[-1])
+        return deps if read is None else [
+            dep for dep in deps if (".".join(dep.path[1:]).removesuffix("__current") in read if dep.path[0] == "iceberg"
+                                    else collect_lane.started_by_inputs(platform["collect"]["lanes"][dep.path[1]]))]
+
     done = LOADED if load else COLLECTED
     unfetched_hours = collect_lane.unfetched_within_hours(lane)
     unfetched_specs = [AssetCheckSpec(UNFETCHED, asset=key, blocking=True, description=(
@@ -883,15 +907,16 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
     # materialized last alone (AssetCheckExecutionRecord.targets_latest_materialization), so a 시도 a rule or its budget
     # stopped would be asked for again at every waiting tick.
     # Every table of a load: whether its run reached it before its time limit (WITHIN_TIME_LIMIT, cut_off).
+    timed = keys if load and not sections else []
     time_limit_specs = [AssetCheckSpec(WITHIN_TIME_LIMIT, asset=each, partitions_def=parts, description=(
         "The run reached this table before its time limit; a table it did not reach is asked for again "
-        "(the HUB family's members, W121g).")) for each in keys] if load else []
+        "(the HUB family's members, W121g).")) for each in timed]
 
     def reached(finished, why):
         """WITHIN_TIME_LIMIT of every table: failed for the ones a run that names its finished tables did not reach;
         passed otherwise (a waiting load, a failed run: not cut off)."""
         return [AssetCheckResult(check_name=WITHIN_TIME_LIMIT, asset_key=each, passed=finished is None or each in finished,
-                                 severity=AssetCheckSeverity.WARN, metadata=why) for each in keys] if load else []
+                                 severity=AssetCheckSeverity.WARN, metadata=why) for each in timed]
 
     # Every table of a load: whether its run ended on a rule or spent the retry budget (NOT_STOPPED, failed_again).
     stop_specs = [AssetCheckSpec(NOT_STOPPED, asset=each, partitions_def=parts, description=(
@@ -935,28 +960,31 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
     @multi_asset(name=job_id, pool=collect_lane.pool(job_id, lane, platform), can_subset=subsets(lane, keys),
                  retry_policy=step_retry_policy(platform), partitions_def=parts,
                  backfill_policy=BackfillPolicy.single_run() if one_run else None,
-                 specs=[AssetSpec(each, group_name=group, skippable=True, deps=deps,
+                 specs=[AssetSpec(each, group_name=group, skippable=True, deps=deps_of(each),
                                   description=collect_lane.description(job_id, lane, job_list),
                                   kinds={"iceberg"} if each.path[0] == "iceberg"
                                   else {"serving"} if load else {"bronze"},
                                   automation_condition=None if hand else once_received(start_condition(
-                                      lane, key if each == key else None, each if load and each != key else None, gathered),
-                                      deps),
+                                      lane, each if each in leads else None, each if load and each not in leads else None,
+                                      gathered), deps_of(each)),
                                   code_version=collect_lane.asset_code_version(lane, each),
                                   freshness_policy=freshness_policy(lane, job_entry),
                                   owners=table_owners(each),
                                   metadata={"handover": lane["handover"], "command": lane["command"],
                                             **table_metadata(each)})
                         for each in keys],
-                 check_specs=[AssetCheckSpec(READY, asset=key, partitions_def=parts, description=(
-                                  "The lane had what it needs: the vendor's token, its source keys, its catalog "
-                                  "client, a state to start from.")),
-                              AssetCheckSpec(done, asset=key, description=(
-                                  "The run loaded what its inputs owed (changed or unchanged)." if load else
-                                  "The run read its source to the end (changed or unchanged) and saved its state.")),
+                 check_specs=[*(spec for each in leads for spec in (
+                                  AssetCheckSpec(READY, asset=each, partitions_def=parts, description=(
+                                      "The lane had what it needs: the vendor's token, its source keys, its catalog "
+                                      "client, a state to start from.")),
+                                  AssetCheckSpec(done, asset=each, description=(
+                                      "The run loaded what its inputs owed (changed or unchanged)." if load else
+                                      "The run read its source to the end (changed or unchanged) and saved its state.")))),
                               *unfetched_specs, *time_limit_specs, *stop_specs, *summary_specs, *gate_specs(keys),
                               # Whether a serving run left the service behind its Gold (findings.py, W134).
-                              *findings.specs(key, lane["command"]), *sido_partitions.specs(key, parts)])
+                              *findings.specs(key, lane["command"]),
+                              *(spec for each in leads for spec in sido_partitions.specs(each, parts)),
+                              *(spec for each in leads if sections for spec in findings.load_specs(each, lane["command"], True))])
     def collector(context, config: sido_partitions.RunScope):
         import boto3
 
@@ -967,18 +995,30 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         run_id = context.run.run_id
         root = context.run.root_run_id or run_id
         candidates = collect_lane.candidate_setting(job_id, root, granted)
-        launch = pipes_launcher(context, platform, key, done)
         asked, probe_sido = sido_partitions.run_partitions(context), platform["collect"]["probe"]["sido"]
         planned = collect_lane.PLAN_TAG in context.run.tags
+        selected = [each for each in keys if each in context.selected_asset_keys]
         def versions_in(part):
-            return settled_versions(context.instance, lane, [each for each in keys if each in context.selected_asset_keys], part)
-        moved = {part: versions_in(part) for part in asked or [None]}
-        approved = code_change.approval(platform, job_id, context.run.tags, [each for some in moved.values() for each in some])
+            return settled_versions(context.instance, lane, selected, part)
+        stood = {part: dict(zip(selected, versions_in(part), strict=True)) for part in asked or [None]}
+        approved = code_change.approval(platform, job_id, context.run.tags,
+                                        [each for some in stood.values() for each in some.values()])
+        # A document's section whose code waits for an approval steps aside for the others, which go on without it; a run
+        # of such ones alone is held, and one of the approved plan whole.
+        aside = {} if planned or not sections else {each: version for each in selected if (version := code_change.held(
+            lane, bool(approved), [some[each] for some in stood.values()])) is not None}
+        aside = aside if len(aside) < len(selected) else {}
+        chosen = [each for each in selected if each not in aside]
+        leading = [each for each in leads if each in chosen] or [key]
+        launch = pipes_launcher(context, platform, leading[0], done)
+        moved = {part: [some[each] for each in chosen] for part, some in stood.items()}
         holds = {part: version for part, some in moved.items()
                  if (version := code_change.held(lane, bool(approved), some)) is not None}
         hold = next(iter(holds.values()), None)
-        # A 시도 with a table never built has nothing to compare: it neither probes nor builds on the probe's word.
-        known = [part for part in holds if all(before is not None for now, before in moved[part] if now is not None)]
+        # A 시도 with a table never built has nothing to compare: it neither probes nor builds on the probe's word. Nor does
+        # a document's section, which reports no diff a probe is judged by.
+        known = [part for part in holds if not sections
+                 and all(before is not None for now, before in moved[part] if now is not None)]
         # The held 시도 build under the code their tables were built under once the probe's 시도 changed nothing.
         probed = code_environment(context.instance, key, versions_in(probe_sido), [probe_sido]) if asked and known else {}
         # The probe's 시도 is built first and alone: what else is held waits for what it says, and what is not goes on. A run
@@ -990,25 +1030,30 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         # The one 시도 the run builds; None for none, or for several, which none of them speaks for.
         partition = partitions[0] if len(partitions) == 1 else None
         versions = [each for part in partitions or [None] for each in moved.get(part, [])]
-        def told(results, stopped=(), **unjudged):
-            return of_each_sido(context, in_selection(results, context, **unjudged),
-                                [each for each in partitions if each not in stopped], stopped)
+        def left_alone(of, version):
+            """What the run says of the assets `of` it did not ask its command for, held at code version `version`. Not
+            judged (alerts.NOT_JUDGED): a hold raises no alarm on each input change; the owner's list is the held lanes' runs."""
+            text = (f"held: code version {version} not settled; a national run needs the owner's approval "
+                    f"({APPROVED_TAG} or checks.code_changed.approved)")
+            why = {alerts.NOT_JUDGED: text, HELD: version}
+            context.log.warning(f"{job_id}: {', '.join(each.path[-1] for each in of) + ' ' if sections else ''}{text}")
+            return why, [each_result for each in of for each_result in (
+                AssetCheckResult(check_name=READY, asset_key=each, passed=True, metadata=why),
+                AssetCheckResult(check_name=done, asset_key=each, passed=False, severity=AssetCheckSeverity.WARN, metadata=why))]
+        # Under Pipes every asset asked for owes an output; one that stepped aside is built in no 시도, so its says nothing.
+        alone = [*left_alone(aside, next(iter(aside.values())))[1],
+                 *(MaterializeResult(asset_key=each) for each in aside)] if aside else []
+        def told(results, stopped=frozenset(), **unjudged):
+            built = {each: [part for part in partitions if (each, part) not in stopped] if each in chosen else [] for each in keys}
+            return of_each_sido(context, in_selection([*results, *alone], context, **unjudged), built, stopped)
         if hold is not None and not partitions:
             # A load under a code version it has not settled waits for the owner's approved national run
             # (held). It asks nothing, so it opens no Pipes session and materializes nothing: Dagster keeps
             # the asset's code version unsynced, and what it last settled stays the run before.
-            # Not judged (alerts.NOT_JUDGED): a hold raises no alarm on each input change; the owner's list is the
-            # held lanes' runs.
-            text = (f"held: code version {hold} not settled; a national run needs the owner's approval "
-                    f"({APPROVED_TAG} or checks.code_changed.approved)")
-            why = {alerts.NOT_JUDGED: text, HELD: hold}
-            context.log.warning(f"{job_id}: {text}")
-            yield from told(step_results(None, [
-                AssetCheckResult(check_name=READY, asset_key=key, passed=True, metadata=why),
-                AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.WARN,
-                                 metadata=why),
-                *not_checked(why), *reached(None, why), *unstopped(True, why)], {}), unjudged=text)
-            code_change.refuse_in_plan(context, job_id, text)
+            why, said = left_alone(leading, hold)
+            yield from told(step_results(None, [*said, *not_checked(why), *reached(None, why), *unstopped(True, why)], {}),
+                            unjudged=why[alerts.NOT_JUDGED])
+            code_change.refuse_in_plan(context, job_id, why[alerts.NOT_JUDGED])
             return
         try:
             # An attended plan run's limit of the files its task takes (task_lane.MAX_TASK_FILES_TAG), what else a
@@ -1024,7 +1069,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                      **first_build,
                      **code_change.environment(lane, versions),
                      **collect_lane.engine_log_environment(),
-                     **selected_tables_environment(lane, keys, context.selected_asset_keys),
+                     **(sections_environment(lane, chosen, context.assets_def.code_versions_by_key) if sections
+                        else selected_tables_environment(lane, keys, context.selected_asset_keys)),
                      # A lane by edition commits the editions Dagster recorded exported (edition_lane.py).
                      **edition_lane.commit_environment(context.instance, job_id, lane,
                                                        lane_code_version(job_id, lane, granted))}
@@ -1050,7 +1096,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                             boto3.client("secretsmanager", region_name=platform["region"]),
                             boto3.client("stepfunctions", region_name=platform["region"]))
             refuse_unsaid(job_id, result, keys, context.retry_number > 0 or context.run.parent_run_id is not None)
-            refused = sido_partitions.refused(job_id, result["report"], partitions)
+            refused = sido_partitions.refused(job_id, result["report"], partitions,
+                                              {each: each.path[-1] if sections else None for each in chosen})
         except collect_lane.NotReady as waiting:
             context.log.warning(f"{job_id}: not ready: {waiting}")
             # A lane whose command ran and said it waits is materialized at its unchanged version, as every run whose
@@ -1068,13 +1115,14 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
 
             # Dagster wants every declared check of the step: this run read nothing, which the readiness says.
             yield from told(step_results(waiting.report, [
-                AssetCheckResult(check_name=READY, asset_key=key, passed=False, severity=AssetCheckSeverity.ERROR,
-                                 metadata={"waits for": str(waiting)}),
-                AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.WARN,
-                                 metadata={"not run": str(waiting)}),
+                *(each_result for each in leading for each_result in (
+                    AssetCheckResult(check_name=READY, asset_key=each, passed=False, severity=AssetCheckSeverity.ERROR,
+                                     metadata={"waits for": str(waiting)}),
+                    AssetCheckResult(check_name=done, asset_key=each, passed=False, severity=AssetCheckSeverity.WARN,
+                                     metadata={"not run": str(waiting)}))),
                 *not_checked({"not run": str(waiting)}),
                 *(MaterializeResult(asset_key=each, metadata={"outcome": collect_lane.WAITING, "waits for": str(waiting)},
-                                    data_version=unchanged(each)) for each in keys if materializes),
+                                    data_version=unchanged(each)) for each in chosen if materializes),
                 *reached(None, {"not run": str(waiting)}), *unstopped(True, {"not run": str(waiting)})],
                 {}, unchanged if materializes else None), unjudged=str(waiting))
             code_change.refuse_unrebuilt(context, job_id, lane, approved, versions, f"it waits for {waiting}")
@@ -1085,8 +1133,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         except collect_lane.RunFailed as error:
             stopped = error.report is not None and error.report.outcome == collect_lane.STOPPED
             # A load's failure that came back past the retry budget with nothing changed stops as a rule's (FAILED_RUNS).
-            seen = versions_seen(context.instance, context.assets_def,
-                                 [each for each in keys if each in context.selected_asset_keys]) if load else {}
+            seen = versions_seen(context.instance, context.assets_def, chosen) if load else {}
             # The 시도 of one run fail together: the first speaks for them.
             count = failed_runs(context.instance, run_id, seen, partitions[0] if partitions else None) if load else 1
             # One that would only be met again spends it at once: a new input, code or release asks for the load, no tick.
@@ -1109,9 +1156,10 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                 context.log.info(f"{job_id}: its command failed (exit {error.report.code}); this step is not retried in "
                                  "this run" + (", and the waiting cron's next tick asks for the load again" if load else ""))
             yield from told(step_results(error.report, [
-                AssetCheckResult(check_name=READY, asset_key=key, passed=True),
-                AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.ERROR,
-                                 metadata={"failed": str(error)}),
+                *(each_result for each in leading for each_result in (
+                    AssetCheckResult(check_name=READY, asset_key=each, passed=True),
+                    AssetCheckResult(check_name=done, asset_key=each, passed=False, severity=AssetCheckSeverity.ERROR,
+                                     metadata={"failed": str(error)}))),
                 *not_checked({"not run": str(error)}), *reached(None, {"failed": str(error)}),
                 *unstopped(not (stopped or spent), {"failed": str(error), FAILED_RUNS: count}, seen, spent),
                 *(MaterializeResult(asset_key=each, data_version=DataVersion(landed),
@@ -1184,12 +1232,20 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             collect_lane.no_run_retry(context)
 
         found = findings.results(key, result["report"].summary)
+        # A document's sections have no contract step to judge what was refused of them: the failed check fails the step once
+        # what it made is recorded, and a retry would only meet it again.
+        for each in chosen if sections else ():
+            found += findings.load_results(each, {"held": [
+                one for one in (result["report"].summary or {}).get("held") or [] if one["section"] == each.path[-1]]})
+        if any(check.check_name == findings.LOAD_CLEAN and not check.passed for check in found):
+            context.log.info(f"{job_id}: some of its sections were refused; this step is not retried")
+            collect_lane.no_run_retry(context)
         heads = reported_heads(result["report"])
 
         # The command reports every table it was asked for (Dagster Pipes wants each), so one it stopped before says it
         # waits: settled under this code, it would never be told to rebuild (alerts.settled).
-        finished = finished_keys(keys, context.selected_asset_keys, result["report"])
-        unfinished = [each for each in keys if each in context.selected_asset_keys and each not in finished]
+        finished = finished_keys(keys, chosen, result["report"])
+        unfinished = [each for each in chosen if each not in finished]
         waits = {each: {**candidate_facts(context.retry_number > 0 or context.run.parent_run_id is not None, root, candidates,
                                           each, heads, first_build),
                         **({"outcome": collect_lane.WAITING} if each in unfinished else {})} for each in keys}
@@ -1230,13 +1286,14 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                                            or word in ("waiting", "skipped"), metadata=metadata)
 
         yield from told(past_what_it_left_out(step_results(result["report"], [
-            AssetCheckResult(check_name=READY, asset_key=key, passed=True),
-            done_result,
+            *(each_result for each in leading for each_result in (
+                AssetCheckResult(check_name=READY, asset_key=each, passed=True), done_result._replace(asset_key=each))),
             *(MaterializeResult(asset_key=each, metadata=said_of[each], data_version=version(each)) for each in finished),
             *reached(set(finished), {"outcome": word}), *unstopped(True, {"outcome": word}),
             *unfetched, *summary_results(result["report"].summary),
             *found,
-            *sido_partitions.results(key, result["report"].summary, parts)],
+            *(each_result for each in leading
+              for each_result in sido_partitions.results(each, result["report"].summary, parts))],
             # A table the command reported says what the run was, as one it did not: `settled` reads the word and the 시도.
             facts, version, facts_of=lambda each: said_of.get(each, metadata)), result["report"].summary), refused,
             unjudged=f"the run reported no verdict of it ({word}); a table's first version is judged against nothing")

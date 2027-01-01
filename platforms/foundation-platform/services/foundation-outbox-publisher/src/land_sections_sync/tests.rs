@@ -409,7 +409,11 @@ async fn brought_up_in_turn_they_are_what_is_made_at_once() -> anyhow::Result<()
     lands.place().await?;
     let (said, _) = lands.done().await?;
     assert!(brought(&said).iter().all(|said| said.contains(": whole ")));
-    assert_eq!(lands.lists().await?, in_turn);
+    let at_once = lands.lists().await?;
+    assert_eq!(at_once.len(), in_turn.len());
+    assert!(in_turn
+        .iter()
+        .all(|(dataset, list)| at_once[dataset].says_as(list)));
     Ok(())
 }
 

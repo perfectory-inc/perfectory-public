@@ -558,7 +558,7 @@
       "worker_connections": 2,
       "maintenance_connections": 2,
       "concurrent_lanes": { "building_register_titles_collect": 8, "building_hub_bulk_sweep": 8, "vworld_dataset_sweep": 8 },
-      "ledgerless_lanes": ["complex_document_facts", "customer_photo_copy", "deals_sync", "factory_points_sync", "gold_administrative_boundary_versions_build", "gold_complex_catalog_versions_build", "gold_factory_industry_versions_build", "gold_industrial_complex_boundary_versions_build", "gold_parcel_boundary_served_versions_build", "gold_parcel_marker_versions_build", "gold_parcel_real_transaction_versions_build", "gold_place_id_versions_build", "gold_search_name_versions_build", "industrial_complex_edge_export", "legal_dong_code_current", "media_paper_check", "nearby_facilities_sync", "parcel_boundaries_silver", "parcel_places_sync", "parcel_registry", "search_name_index_sync", "serving_edition_switch"],
+      "ledgerless_lanes": ["complex_document_facts", "customer_photo_copy", "deals_sync", "factory_points_sync", "gold_administrative_boundary_versions_build", "gold_complex_catalog_versions_build", "gold_factory_industry_versions_build", "gold_industrial_complex_boundary_versions_build", "gold_parcel_boundary_served_versions_build", "gold_parcel_marker_versions_build", "gold_parcel_real_transaction_versions_build", "gold_place_id_versions_build", "gold_search_name_versions_build", "industrial_complex_edge_export", "land_sections_sync", "legal_dong_code_current", "media_paper_check", "nearby_facilities_sync", "parcel_boundaries_silver", "parcel_places_sync", "parcel_registry", "search_name_index_sync", "serving_edition_switch"],
       "reason": "What every lane's run at once holds of the database: each run of a lane, one at a time by its pool, holds its Dagster worker's worker_connections (dagster-postgres 0.29.27, NullPool: one or two at a time) and its command's pool, sized by config/ledger-database.contract.json: publisher_pool.sequential, or for a lane named in concurrent_lanes its width plus one up to publisher_pool.concurrent_max (a member measurement, 8: the building-hub lanes and the vworld sweep), or none for a lane named in ledgerless_lanes (its command opens no ledger pool). What each lane's command opens is what its code calls (orchestration/tests/test_publisher_pool.py holds each declaration to the code). The lakehouse maintenance run holds maintenance_connections (its Spark task talks to the catalog, not to this database). max_concurrent_runs in orchestration/deploy/dagster.yaml stays where the worst case of that many runs (the costliest lanes' runs, the maintenance among them) fits within database.max_connections beside database.reserved_connections and every other client at its most (database.connection_budget; orchestration/tests/test_dagster_aws_connection_budget.py holds it). It is 8, below what fits: 8 lanes at the same moment is what the catalog's authorizer was measured to answer at its size (lakekeeper-prod contract authz.reason), and the most runs seen at once in production were 6 (2026-12-10, 12-16), when this database's CPU averaged 25-31 % of a 20 % baseline. A further run waits in the queue."
     },
     "reason": "Owner approval 2026-11-25: Dagster always on, on Fargate ARM; first the webserver and the daemon in one task of 0.5 vCPU and 2 GB, since 2026-11-27 each its own service (services). Their image is the release's Dagster image by digest, given at apply time; the workspace is the AWS code locations, which hold no job until A2 moves collectors one at a time. Runs are tasks of their own (EcsRunLauncher), sized per run. No inbound rule and no public address of its own beyond the task's IPv4 for egress; the UI is reached by SSM port forwarding (ECS Exec). EcsRunLauncher registers every run's task definition in the family <run_task_definition_prefix>_<hashes> (dagster-aws get_task_definition_family; dagster-aws 0.29.27 refuses a prefix over 16 characters when it builds the launcher), and Dagster's role may start only that family: never the database bootstrap, which carries the master user's secret."
@@ -1009,6 +1009,9 @@
         "work/",
         "serving/edition.json",
         "serving/parcel/",
+        "serving/parcel-daily/",
+        "serving/unit/",
+        "serving/unit-price/",
         "serving/parcel-number/",
         "serving/parcel-id/",
         "serving/region/",
@@ -1530,6 +1533,28 @@
           "unnamed": {"field": "unnamed", "description": "Every standing land's 동 has a name: its number begins with a 법정동 code silver.legal_dong_code names, in force or abolished. A land without one would be shown without its address. The run's summary names the first 동 (unnamed_towns). A failure reaches the alarm channel once through the shared check route (alerts.py)."}
         }
       },
+      "land_sections_sync": {
+        "$comment": "what the sources say of every land, for the land documents of the data API: the publisher's sync-land-sections makes each section of datasets/parcel from the rows its tables hold now, with no table between, and puts it into the files of the edition beside the other sections, by the 시도 the lands were born in. Each section is an asset of its own (`sections`, collect_lane.sections): started by the tables its own folder reads, at that folder's code version, refused by itself. A run puts a 시도's file once however many of them it brings, so those that moved go together. It reads the place files' list first, for a land without its place has no document.",
+        "role": "land-sections-sync",
+        "command": "sync-land-sections",
+        "sections": "parcel",
+        "size": "medium",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {},
+        "work_dirs": [],
+        "write_prefixes": [
+          "serving/edition.json",
+          "serving/parcel/",
+          "serving/parcel-daily/",
+          "serving/unit/",
+          "serving/unit-price/"
+        ],
+        "read_prefixes": [
+          "serving/parcel/"
+        ]
+      },
       "serving_edition_switch": {
         "$comment": "which edition every answer is from: the publisher's switch-serving-edition moves serving/edition.json to the edition the lanes built beside the one in service, once every part of it is there, its numbers and its documents are of one set of parcels, and the data API, asked for that edition by a header the door does not pass on, tells of it what the lanes gave (crates/technical/foundation-serving-files). Where none is built beside it, what customers are told of the edition in service is looked at again. A person's launch-run looks without switching, goes back, or lets go (serving_edition.py). It reads every folder a lane writes files of an edition under, so it follows those lanes.",
         "role": "serving-edition",
@@ -1549,6 +1574,9 @@
         ],
         "read_prefixes": [
           "serving/parcel/",
+          "serving/parcel-daily/",
+          "serving/unit/",
+          "serving/unit-price/",
           "serving/parcel-number/",
           "serving/parcel-id/",
           "serving/region/",
