@@ -24,14 +24,13 @@ pub const GOLD_VERSION_SEQ_COLUMN: &str = "version_seq";
 pub const GOLD_VERSIONS_REMOVAL_COLUMN: &str = "row_state";
 /// The partition of a table keyed by PNU first: the 시도 (17 values).
 ///
-/// A by-PNU shard then skips
-/// other 시도's appended files by manifest bounds, and compaction merges files across versions,
+/// A reader of one 시도 then skips the others' appended files by manifest bounds, and compaction merges files across versions,
 /// which a partition per commit (`source_snapshot_id`) would forbid.
 pub const GOLD_VERSIONS_PNU_PARTITION: &str = "truncate(2, pnu)";
 /// A parcel table's place, by which its versions are kept: the number beside it is the place's label.
 pub const PLACE_ID_COLUMN: &str = "place_id";
 /// The 법정동 a parcel table's place was born in, which nothing moves: its leading digits say in which 시도 and part a row is
-/// built and packed.
+/// built.
 pub const PLACE_UNIT_COLUMN: &str = "place_unit";
 /// How many leading digits of the number a place was born under its [`PLACE_UNIT_COLUMN`] is: a 법정동's code.
 pub const PLACE_UNIT_DIGITS: usize = 10;
@@ -195,22 +194,17 @@ fn versioned_columns(shape: &LakehouseTableContract) -> (Vec<LakehouseColumn>, b
     (columns, digest_added)
 }
 
-/// The shapes of the Golds outside the by-PNU lanes. The parcel boundaries are
-/// read by the parcel tile bake through its handoff (with the geometry handoff). The
-/// unit prices and the parcel profile are their lanes' Golds, which the lanes name as
-/// constants, not by a kind line (`by_pnu_lanes`), as is the building profile, whose building lane
-/// names it. The place-id release's registry and bridge are keyed by (unit, scope,
-/// id); its numbers are read by the parcel lane's index bake and, as the door of the place, by every
+/// The shapes of the Golds. The parcel boundaries are
+/// read by the parcel tile bake through its handoff (with the geometry handoff). The deals of a place are read by its
+/// document and by the filters over them. The place-id release's registry and bridge are keyed by (unit, scope,
+/// id); its numbers are the door of the place, read by every
 /// table of the parcels. The industrial-complex profile is read whole by the edge export. The
 /// administrative and complex boundaries are read by their tile bakes and the map-edit fold lane.
 /// The search names are read by the search index's sync alone, the parcels' marker points by the
 /// listings' map, and the factories' industries by their file's sync.
-const VERSIONED_OUTSIDE_THE_LANES: &[&LakehouseTableContract] = &[
+const VERSIONED: &[&LakehouseTableContract] = &[
     &crate::lakehouse::GOLD_PARCEL_BOUNDARY,
-    &crate::parcel_panel::GOLD_PARCEL_PROFILE,
-    &crate::building_panel::GOLD_BUILDING_PROFILE,
-    &crate::lakehouse::GOLD_LINEAGE_REVIEW_QUEUE,
-    &crate::unit_price_panel::GOLD_UNIT_OFFICIAL_PRICE,
+    &crate::parcel_real_transaction::GOLD_PARCEL_REAL_TRANSACTION,
     &crate::lakehouse::GOLD_PLACE_ID_REGISTRY,
     &crate::lakehouse::GOLD_PLACE_ID_BRIDGE,
     &crate::lakehouse::GOLD_PLACE_NUMBER,
@@ -222,13 +216,13 @@ const VERSIONED_OUTSIDE_THE_LANES: &[&LakehouseTableContract] = &[
     &crate::parcel_marker::GOLD_PARCEL_MARKER,
 ];
 
-/// The Golds outside the by-PNU lanes, each made from its shape; empty when one cannot be
+/// The Golds of appended row versions, each made from its shape; empty when one cannot be
 /// (the test below refuses that).
 #[must_use]
-pub fn gold_versions_tables_outside_the_lanes() -> &'static [LakehouseTableContract] {
+pub fn gold_versions_tables() -> &'static [LakehouseTableContract] {
     static TABLES: std::sync::OnceLock<Vec<LakehouseTableContract>> = std::sync::OnceLock::new();
     TABLES.get_or_init(|| {
-        VERSIONED_OUTSIDE_THE_LANES
+        VERSIONED
             .iter()
             .map(|shape| gold_versions_table(shape))
             .collect::<Result<_, _>>()
@@ -365,53 +359,13 @@ mod tests {
     }
 
     #[test]
-    fn every_shape_outside_the_lanes_has_its_table() {
-        assert_eq!(
-            gold_versions_tables_outside_the_lanes().len(),
-            VERSIONED_OUTSIDE_THE_LANES.len()
-        );
-    }
-
-    /// The key of each, the 시도 partition, its columns and the two of a version.
-    #[test]
-    fn the_lane_golds_are_made_from_their_shapes() -> Result<(), String> {
-        for (key, shape) in [
-            (
-                ["place_id"].as_slice(),
-                &crate::parcel_panel::GOLD_PARCEL_PROFILE,
-            ),
-            (
-                ["place_id"].as_slice(),
-                &crate::building_panel::GOLD_BUILDING_PROFILE,
-            ),
-            (
-                ["place_id", "building_id"].as_slice(),
-                &crate::unit_price_panel::GOLD_UNIT_OFFICIAL_PRICE,
-            ),
-        ] {
-            let name = shape.table_name;
-            let table = gold_versions_tables_outside_the_lanes()
-                .iter()
-                .find(|table| table.table_name == name)
-                .ok_or_else(|| format!("{name} is not derived"))?;
-            assert_eq!(
-                table.partition_spec,
-                [GOLD_VERSIONS_PNU_PARTITION],
-                "{name}"
-            );
-            assert_eq!(
-                table.current_row_latest().map(|latest| latest.key),
-                Some(key),
-                "{name}"
-            );
-            assert_eq!(table.columns.len(), shape.columns.len() + 2, "{name}");
-        }
-        Ok(())
+    fn every_shape_has_its_table() {
+        assert_eq!(gold_versions_tables().len(), VERSIONED.len());
     }
 
     #[test]
     fn a_shape_that_states_no_digest_gets_one_after_its_columns() -> Result<(), String> {
-        let tables = gold_versions_tables_outside_the_lanes();
+        let tables = gold_versions_tables();
         let table = tables
             .iter()
             .find(|table| table.table_name == "gold.parcel_boundary")
@@ -431,7 +385,7 @@ mod tests {
 
     #[test]
     fn the_complex_profile_has_no_partition() -> Result<(), String> {
-        let table = gold_versions_tables_outside_the_lanes()
+        let table = gold_versions_tables()
             .iter()
             .find(|table| table.table_name == "gold.industrial_complex_profile")
             .ok_or("the industrial-complex profile has no table")?;

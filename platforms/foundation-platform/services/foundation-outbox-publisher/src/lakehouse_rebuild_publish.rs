@@ -143,7 +143,7 @@ fn keeps_the_rows(
 
 #[cfg(test)]
 mod tests {
-    use super::{fewest_rows, keeps_the_rows, max_row_loss_fraction_of, rows_of, WHOLE};
+    use super::{keeps_the_rows, rows_of, WHOLE};
     use foundation_publisher_core::partition_states::{
         BuiltFrom, PartitionStates, PARTITION_STATE_PROPERTY, VERSION_SEQ_PROPERTY,
     };
@@ -152,7 +152,7 @@ mod tests {
     };
     use std::collections::BTreeMap;
 
-    const TABLE: &str = "gold.parcel_factory";
+    const TABLE: &str = "gold.parcel_real_transaction";
     const BRANCH: &str = "rebuild-2026-12-28-place-in-key";
 
     /// A table's history as the catalog shows it: a compaction after the commit that records `sidos`.
@@ -210,21 +210,17 @@ mod tests {
             let refused = judged(TABLE, &served, &built).err();
             let refused = refused.map(|error| error.to_string()).unwrap_or_default();
             assert!(refused.contains(said), "{refused}");
+            assert!(
+                refused.contains(&format!("{TABLE}@{BRANCH}")),
+                "it says which bound would admit this one rebuild: {refused}"
+            );
         }
         // A Silver table's rebuild is held to its editions (`publish_rebuild`), not to this gate.
         judged("silver.land_right_registration", &served, &[("41", 1)])?;
-        // What is admitted of one rebuild is admitted of no other, nor of the table's own commits.
-        let (built, table) = (
-            [("36", 42), ("41", 35_000), ("50", 600)],
-            "gold.building_profile",
-        );
-        judged(table, &served, &built)?;
-        let rows = |sidos: &[(&str, u64)]| rows_of(&history(sidos)?);
-        assert!(keeps_the_rows(table, "rebuild-next", &rows(&served)?, &rows(&built)?).is_err());
-        assert!(fewest_rows(37_355, max_row_loss_fraction_of(table)?) > 35_642.0);
         // The first rows of a table have none to be held to.
-        keeps_the_rows(TABLE, BRANCH, &rows_of(&[])?, &rows(&served)?)?;
-        assert_eq!(rows_of(&history(&served)?)?.get(WHOLE), Some(&37_355));
+        let rows = rows_of(&history(&served)?)?;
+        keeps_the_rows(TABLE, BRANCH, &rows_of(&[])?, &rows)?;
+        assert_eq!(rows.get(WHOLE), Some(&37_355));
         Ok(())
     }
 }

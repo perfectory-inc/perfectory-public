@@ -523,7 +523,6 @@ pub(super) const SILVER_LAND_USE_PLAN_COLUMNS: &[LakehouseColumn] = &[
     },
 ];
 
-pub use crate::building_panel::GOLD_BUILDING_PROFILE;
 pub use crate::court_auction::{
     SILVER_COURT_AUCTION_APPRAISAL, SILVER_COURT_AUCTION_APPRAISAL_POINT,
     SILVER_COURT_AUCTION_APPRAISAL_REPORT, SILVER_COURT_AUCTION_APPRAISAL_REPORT_READ,
@@ -563,7 +562,6 @@ pub use crate::onbid_public_auction::{
     SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO,
 };
 pub use crate::parcel_number_change_history::SILVER_PARCEL_NUMBER_CHANGE_HISTORY;
-pub use crate::parcel_panel::GOLD_PARCEL_PROFILE;
 pub use crate::real_transaction::SILVER_REAL_TRANSACTION;
 pub use crate::real_transaction_rejected::SILVER_REAL_TRANSACTION_REJECTED;
 pub use crate::registered_factory::SILVER_REGISTERED_FACTORY;

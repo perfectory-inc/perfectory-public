@@ -126,7 +126,7 @@ fn a_gate_judged_a_sido_at_a_time_reports_one_result_failed_with_every_held_sido
     let session = session_writing_to(&path)?;
     let share = (
         "gold_versions_changed_key_share".to_owned(),
-        "gold.parcel_ownership".to_owned(),
+        "gold.parcel_real_transaction".to_owned(),
     );
     session.gate(
         share.clone(),
@@ -142,7 +142,7 @@ fn a_gate_judged_a_sido_at_a_time_reports_one_result_failed_with_every_held_sido
     );
     let loss = (
         "gold_row_loss".to_owned(),
-        "gold.parcel_ownership".to_owned(),
+        "gold.parcel_real_transaction".to_owned(),
     );
     session.gate(
         loss.clone(),
@@ -167,7 +167,7 @@ fn a_gate_judged_a_sido_at_a_time_reports_one_result_failed_with_every_held_sido
     assert_eq!(
         (asset.as_str(), check.as_str(), *passed),
         (
-            "iceberg/gold/parcel_ownership",
+            "iceberg/gold/parcel_real_transaction",
             "gold_versions_changed_key_share",
             false
         )
@@ -257,7 +257,7 @@ fn a_child_of_the_run_has_no_session_and_hands_what_it_judged_and_measured_to_th
             "{}\n{}\n{}\n",
             relayed(
                 "gold_versions_changed_key_share",
-                "gold.parcel_ownership",
+                "gold.parcel_real_transaction",
                 &held
             ),
             relayed_record("gold.example_a_child_committed", &measured("1")),
@@ -275,7 +275,10 @@ fn a_child_of_the_run_has_no_session_and_hands_what_it_judged_and_measured_to_th
 
     let mut command = std::process::Command::new("true");
     let relay = child_of_the_run(&mut command);
-    std::fs::write(relay.path(), "{\"table\": \"gold.parcel_ownership\"}\n")?;
+    std::fs::write(
+        relay.path(),
+        "{\"table\": \"gold.parcel_real_transaction\"}\n",
+    )?;
     assert!(relay.take().is_err(), "a line that is neither is refused");
     Ok(())
 }
