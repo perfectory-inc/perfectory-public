@@ -147,6 +147,8 @@ impl RtMolitSource {
 pub struct PlannedObject {
     /// The Bronze object key.
     pub object_key: String,
+    /// What the tables record of it.
+    pub landing: String,
     /// The dataset (`real_transaction_land_trade`).
     pub dataset: String,
     /// The 계약 달, `YYYYMM`.
@@ -220,8 +222,12 @@ pub fn planned_objects(
                 !local.starts_with('/') && !local.split('/').any(|part| part == ".."),
                 "{key}: the local path {local:?} leaves the plan directory"
             );
+            let landing = entry["landing"]
+                .as_str()
+                .with_context(|| format!("{key}: the plan names no landing"))?;
             objects.push(PlannedObject {
                 object_key: key.to_owned(),
+                landing: landing.to_owned(),
                 dataset: dataset.to_owned(),
                 month: api_month_of(key)?,
                 source_snapshot_id: landed.format("%Y%m%dT%H%M%SZ").to_string(),

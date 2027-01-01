@@ -71,7 +71,7 @@ impl Run {
         checks: &mut BTreeMap<&'static str, TableChecks>,
     ) -> anyhow::Result<(Value, bool)> {
         let started = Instant::now();
-        let units = std::slice::from_ref(&object.object_key);
+        let units = std::slice::from_ref(&object.landing);
         // The lines not loaded land first, in their own table (its pass commits first).
         if staged.rejected > 0 {
             let rows = format!("rt_rejected_{index}");

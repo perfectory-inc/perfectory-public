@@ -14,12 +14,11 @@ fn listed(id: &str, day: Option<u32>, bytes: u64, by_agent: bool) -> Listed {
     }
 }
 
-#[tokio::test]
-async fn a_plan_takes_what_one_run_may_and_reports_all_that_bronze_lacks() -> anyhow::Result<()> {
+#[test]
+fn a_plan_takes_what_one_run_may_and_reports_all_that_bronze_lacks() -> anyhow::Result<()> {
     let (spec, _) = sources::named("vworld-dataset")?;
-    let mut seen = Seen::nothing("vworldkr__land_forest");
-    seen.note("A-1-20990101", "sha", DateTime::UNIX_EPOCH)
-        .await?;
+    let mut seen = Seen::default();
+    seen.give("A-1-20990101", "sha", DateTime::UNIX_EPOCH);
     let shelves = [
         Shelf {
             dataset: &spec.datasets["land_forest"],
@@ -34,7 +33,7 @@ async fn a_plan_takes_what_one_run_may_and_reports_all_that_bronze_lacks() -> an
         Shelf {
             dataset: &spec.datasets["land_use_plan"],
             files: vec![listed("B-1", Some(9), 10, false)],
-            seen: Seen::nothing("vworldkr__land_use_plan"),
+            seen: Seen::default(),
         },
     ];
     let limits = Limits {
@@ -75,12 +74,11 @@ async fn a_plan_takes_what_one_run_may_and_reports_all_that_bronze_lacks() -> an
     Ok(())
 }
 
-#[tokio::test]
-async fn a_file_only_the_agent_gives_waits_for_it_to_be_brought() -> anyhow::Result<()> {
+#[test]
+fn a_file_only_the_agent_gives_waits_for_it_to_be_brought() -> anyhow::Result<()> {
     let (spec, _) = sources::named("vworld-dataset")?;
-    let mut seen = Seen::nothing("vworldkr__land_forest");
-    seen.note("A-1-20990101", "sha", DateTime::UNIX_EPOCH)
-        .await?;
+    let mut seen = Seen::default();
+    seen.give("A-1-20990101", "sha", DateTime::UNIX_EPOCH);
     let mut shelf = Shelf {
         dataset: &spec.datasets["land_forest"],
         files: vec![

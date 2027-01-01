@@ -12,8 +12,7 @@ publish.workspace = true
 workspace = true
 
 [features]
-# The Bronze ledger double the collectors' tests share; switched on from dev-dependencies only, never in a release
-# build.
+# What the tests of the crates that use the engine share; switched on from dev-dependencies only, never in a release build.
 test-fixtures = []
 
 [dependencies]

@@ -131,7 +131,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         );
         pass.add(
             &stage,
-            std::slice::from_ref(&object.key),
+            std::slice::from_ref(&object.landing),
             Some(EDITION_ROWS),
         )?;
         total.rows += staged.rows;

@@ -3,7 +3,7 @@ use foundation_outbox::FileObjectStorage;
 use foundation_publisher_core::provider_outcome::{is_blocked, is_stop};
 
 use super::*;
-use crate::{recording_ledger::RecordingLedger, source::Whole};
+use crate::source::Whole;
 
 /// The lane's data version is the newest landing Bronze holds: a run that lands one file of two and then fails gives none
 /// (it reports nothing), so the next one, which lands nothing, has to be the one that tells the loads.
@@ -13,14 +13,10 @@ async fn what_a_failed_run_landed_is_reported_by_the_next_that_ends_well() -> an
         "provider: data.go.kr\nbase_url: https://example.invalid\nuser_agent: test\nrequest_timeout_seconds: 1\ndatasets:\n  synthetic:\n    name_ko: 합성\n    institution_ko: 합성기관\n    published: yearly\n    mode:\n      files:\n        pk: \"1\"\n        format: csv\n",
     )?;
     let root = tempfile::tempdir()?;
-    let (ledger, storage) = (
-        RecordingLedger::default(),
-        FileObjectStorage::new(root.path())?,
-    );
+    let storage = FileObjectStorage::new(root.path())?;
     let out = |seen, at: &str| -> anyhow::Result<Bronze<'_>> {
         let dataset = &spec.datasets["synthetic"];
-        let at = at.parse()?;
-        Ok(Bronze::new(&spec, dataset, seen, &ledger, &storage, at))
+        Bronze::new(&spec, dataset, seen, &storage, at.parse()?)
     };
     let held = |out: &Bronze<'_>| {
         let mut held = Held::default();
@@ -29,7 +25,7 @@ async fn what_a_failed_run_landed_is_reported_by_the_next_that_ends_well() -> an
     };
     let reported = |at: &str| Some(json!({"last_landed_at": at}));
 
-    let nothing = out(Seen::nothing("datagokr__synthetic"), "2099-01-01T00:00:00Z")?;
+    let nothing = out(Seen::default(), "2099-01-01T00:00:00Z")?;
     assert_eq!(held(&nothing), (0, None));
 
     let mut fails = out(nothing.seen, "2099-01-02T03:04:05.123456789Z")?;

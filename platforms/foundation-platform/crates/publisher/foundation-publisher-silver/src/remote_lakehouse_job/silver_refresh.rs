@@ -3,7 +3,7 @@
 //!
 //! One run of the lane's AWS lane (`run-silver-refresh`, the lane in `LANE`):
 //!
-//! 1. reads the ledger (`catalog.bronze_object`) and takes every provider month in which every
+//! 1. reads the ledger (`collect.landed`) and takes every provider month in which every
 //!    source of the lane has an object, oldest first (`release::select_all`);
 //! 2. asks the Silver table's own snapshot summaries, for each, whether that release is already in
 //!    it — the `foundation.ingest-batch-objects` record `append_batch_once` commits with the rows. If
@@ -909,6 +909,7 @@ async fn refresh_run(
         &duckdb_release::Release {
             identity: &identity,
             objects: &objects,
+            received: &release.received(),
             handoffs: &handoffs,
             expected_rows: None,
             work_store: None,
@@ -1193,6 +1194,7 @@ async fn refresh_parts(
         &duckdb_release::Release {
             identity: &evidence_name,
             objects: &objects,
+            received: &release.received(),
             handoffs: &urls,
             expected_rows: Some(manifest.parts.iter().map(|part| part.rows).sum()),
             work_store: Some(&work_store),

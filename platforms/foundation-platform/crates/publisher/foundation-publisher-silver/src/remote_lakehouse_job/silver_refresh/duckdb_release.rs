@@ -25,7 +25,9 @@ use chrono::{DateTime, Utc};
 use foundation_publisher_core::lakehouse_data_commit::{
     AppendOutcome, DataAppend, LakehouseDataCommitter, Reason, RowAccount, Said, StagedFile, Unit,
 };
-use foundation_publisher_core::{acceptance_gates, code_change};
+use foundation_publisher_core::{
+    acceptance_gates, code_change, received_through::received_through,
+};
 use lakehouse_domain::{
     industrial_complex_lakehouse_contract_by_table_name, LakehouseTableContract,
 };
@@ -110,6 +112,8 @@ pub struct Release<'a> {
     /// What `main` records as loaded: a lane's Bronze objects, or the identity of what a job
     /// composed (one per release, so a retry finds it appended).
     pub objects: &'a [String],
+    /// The received files the release was read from; none of one a job composed of tables.
+    pub received: &'a [String],
     /// The rows: gzip JSON Lines handoffs the stage's keys read (`s3://bucket/key`), or local
     /// Parquet parts.
     pub handoffs: &'a [String],
@@ -605,6 +609,12 @@ pub async fn append_release(
         held.len(),
         release.objects.len()
     );
+    // Read before the long compare: an edition set under those held says nothing of it.
+    let read = if release.past {
+        None
+    } else {
+        received_through(release.received.iter().map(String::as_str)).await?
+    };
     if table_contract.current_table().is_some() {
         // Built here when it never was and its history is small: the compare
         // then reads it from its first run on, and never the history.
@@ -1034,6 +1044,7 @@ pub async fn append_release(
         (REMOVED_KEYS_KEY.to_owned(), report.removed_keys.to_string()),
         (RELEASE_VERSION_KEY.to_owned(), version),
     ]);
+    summary.extend(read);
     if let Some(rebuild) = release.rebuild {
         summary.insert(code_change::COMMIT_SUMMARY.to_owned(), rebuild.to_owned());
     }
@@ -1564,6 +1575,7 @@ mod tests {
         let release = |identity: &'static str| Release {
             identity,
             objects: &objects,
+            received: &[],
             handoffs: &urls,
             expected_rows: None,
             work_store: None,

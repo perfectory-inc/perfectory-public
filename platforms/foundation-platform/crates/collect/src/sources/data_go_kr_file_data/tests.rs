@@ -8,8 +8,8 @@ use wiremock::{
 
 use super::*;
 use crate::{
-    bronze::Bronze, mode::pages::pass_id, recording_ledger::RecordingLedger, run::collect,
-    seen::Seen, sources, spec::Spec,
+    bronze::Bronze, mode::pages::pass_id, received::lines_of, run::collect, seen::Seen, sources,
+    spec::Spec,
 };
 
 // Synthetic only: made-up file ids and payloads with no real rows (public repository).
@@ -23,7 +23,6 @@ const PAST_B: &str = "uddi:00000000-0000-4000-8000-00000000000c_209901011200";
 struct Bench {
     spec: Spec,
     portal: MockServer,
-    ledger: RecordingLedger,
     storage: FileObjectStorage,
     root: tempfile::TempDir,
 }
@@ -34,7 +33,6 @@ impl Bench {
         Ok(Self {
             spec: sources::named("data-go-kr-file-data")?.0,
             portal: MockServer::start().await,
-            ledger: RecordingLedger::default(),
             storage: FileObjectStorage::new(root.path())?,
             root,
         })
@@ -45,7 +43,7 @@ impl Bench {
         let dataset = &self.spec.datasets[slug];
         let http = Http::new(&self.spec, &self.portal.uri())?;
         let at = chrono::DateTime::parse_from_rfc3339("2099-01-02T03:04:05Z")?.to_utc();
-        let mut out = Bronze::new(&self.spec, dataset, seen, &self.ledger, &self.storage, at);
+        let mut out = Bronze::new(&self.spec, dataset, seen, &self.storage, at)?;
         let failed = collect(&of_dataset(dataset)?, &http, &mut out)
             .await
             .into_iter()
@@ -55,13 +53,19 @@ impl Bench {
         Ok((out.seen, landed, failed))
     }
 
-    fn keys(&self) -> anyhow::Result<Vec<String>> {
-        Ok(self
-            .ledger
-            .objects()?
+    /// The files that came of `slug`, without what the runs noted.
+    async fn came(&self, slug: &str) -> anyhow::Result<Vec<JsonValue>> {
+        let mut came = lines_of(&self.storage, &format!("datagokr__{slug}")).await?;
+        came.retain(|line| !line["object"].is_null());
+        Ok(came)
+    }
+
+    async fn keys(&self, slug: &str) -> anyhow::Result<Vec<String>> {
+        let came = self.came(slug).await?;
+        let keys = came
             .iter()
-            .map(|object| object.object_key.as_str().to_owned())
-            .collect())
+            .filter_map(|line| line["object"]["key"].as_str());
+        Ok(keys.map(str::to_owned).collect())
     }
 
     async fn asked(&self, at: &str) -> usize {
@@ -155,10 +159,6 @@ fn earlier_list(rows: &[(&str, &str)]) -> String {
     format!("<table><thead><tr><th>데이터명</th><th>등록일</th></tr></thead><tbody>{rows}</tbody></table>")
 }
 
-fn nothing(slug: &str) -> Seen {
-    Seen::nothing(&format!("datagokr__{slug}"))
-}
-
 fn body(bytes: &[u8]) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_bytes(bytes)
 }
@@ -210,10 +210,10 @@ async fn a_new_file_lands_once_and_is_not_fetched_again() -> anyhow::Result<()> 
     bench.edition(NOW, FILE_ID, "01/01/2099").await;
     bench.file(FILE_ID, body(ZIP)).await;
     let slug = "registered_factory";
-    let (seen, landed, failed) = bench.run(slug, nothing(slug)).await?;
+    let (seen, landed, failed) = bench.run(slug, Seen::default()).await?;
     assert_eq!((landed, failed), (1, Vec::new()));
     assert_eq!(
-        bench.keys()?,
+        bench.keys(slug).await?,
         [format!(
             "bronze/source=datagokr__registered_factory/registered-factory--sha256-{}.zip",
             sha256(ZIP)
@@ -227,7 +227,7 @@ async fn a_new_file_lands_once_and_is_not_fetched_again() -> anyhow::Result<()> 
     assert_eq!((landed, failed), (0, Vec::new()));
     assert_eq!(bench.asked(DOWNLOAD).await, 1);
 
-    // The same bytes under a new id are the same object: noted, and not new.
+    // The same bytes under a new id are the same object: written down, and not new.
     let again = Bench {
         portal: MockServer::start().await,
         ..bench
@@ -237,7 +237,8 @@ async fn a_new_file_lands_once_and_is_not_fetched_again() -> anyhow::Result<()> 
     again.file(OTHER_ID, body(ZIP)).await;
     let (seen, landed, failed) = again.run(slug, seen).await?;
     assert_eq!((landed, failed), (0, Vec::new()));
-    assert_eq!(again.keys()?.len(), 1);
+    let keys = again.keys(slug).await?;
+    assert_eq!((keys.len(), &keys[0]), (2, &keys[1]));
     assert_eq!(
         seen.get("registered-factory-file-000000000000002"),
         Some(sha256(ZIP).as_str())
@@ -257,15 +258,15 @@ async fn an_older_edition_or_a_page_without_one_fails() -> anyhow::Result<()> {
     bench.page("15088273", NOW).await;
     bench.edition(NOW, OTHER_ID, "11/30/2098").await;
     bench.file(OTHER_ID, body(CSV)).await;
-    let mut seen = nothing("port");
-    seen.note("base-day", "2098-12-31", Utc::now()).await?;
+    let mut seen = Seen::default();
+    seen.give("base-day", "2098-12-31", Utc::now());
     let (_, landed, failed) = bench.run("port", seen).await?;
     assert_eq!(landed, 0);
     assert!(failed[0].contains("before the landed one's"), "{failed:?}");
     assert_eq!(bench.asked(DOWNLOAD).await, 0);
 
-    let mut seen = nothing("port");
-    seen.note("base-day", "2098-10-31", Utc::now()).await?;
+    let mut seen = Seen::default();
+    seen.give("base-day", "2098-10-31", Utc::now());
     let (seen, landed, failed) = bench.run("port", seen).await?;
     assert_eq!((landed, failed), (1, Vec::new()));
     assert_eq!(seen.get("base-day"), Some("2098-11-30"));
@@ -275,7 +276,7 @@ async fn an_older_edition_or_a_page_without_one_fails() -> anyhow::Result<()> {
         .respond_with(ResponseTemplate::new(200).set_body_string("<html>점검 중</html>"))
         .mount(&closed.portal)
         .await;
-    let (_, landed, failed) = closed.run("port", nothing("port")).await?;
+    let (_, landed, failed) = closed.run("port", Seen::default()).await?;
     assert_eq!(landed, 0);
     assert!(failed[0].contains("names no current edition"), "{failed:?}");
     Ok(())
@@ -298,9 +299,9 @@ async fn a_download_that_is_not_the_file_is_refused() -> anyhow::Result<()> {
         bench.page(pk, NOW).await;
         bench.edition(NOW, FILE_ID, "").await;
         bench.file(FILE_ID, body(answer)).await;
-        let (seen, landed, failed) = bench.run(slug, nothing(slug)).await?;
+        let (seen, landed, failed) = bench.run(slug, Seen::default()).await?;
         assert_eq!((landed, failed.len()), (0, 1), "{slug}");
-        assert!(bench.keys()?.is_empty() && seen.last_landed().is_none());
+        assert!(bench.keys(slug).await?.is_empty() && seen.last_landed().is_none());
     }
     Ok(())
 }
@@ -337,7 +338,7 @@ async fn the_earlier_editions_are_walked_oldest_first() -> anyhow::Result<()> {
         .mount(&bench.portal)
         .await;
     bench.file(OTHER_ID, body(CSV)).await;
-    let (seen, landed, failed) = bench.run(slug, nothing(slug)).await?;
+    let (seen, landed, failed) = bench.run(slug, Seen::default()).await?;
     assert_eq!(landed, 2);
     assert_eq!(failed.len(), 1);
     assert!(
@@ -348,17 +349,16 @@ async fn the_earlier_editions_are_walked_oldest_first() -> anyhow::Result<()> {
     let leaf =
         "bronze/source=datagokr__employment_insurance_workplace/employment-insurance-workplace";
     assert_eq!(
-        bench.keys()?,
+        bench.keys(slug).await?,
         [
             format!("{leaf}--sha256-{}.zip", sha256(ZIP)),
             format!("{leaf}--sha256-{}.csv", sha256(CSV))
         ]
     );
-    let marked: Vec<_> = bench
-        .ledger
-        .objects()?
+    let came = bench.came(slug).await?;
+    let marked: Vec<_> = came
         .iter()
-        .map(|object| object.request_params["earlier_edition"].clone())
+        .map(|line| line["said"]["earlier_edition"].clone())
         .collect();
     assert_eq!(marked, [JsonValue::Null, json!(true)]);
     assert_eq!(
@@ -388,17 +388,10 @@ async fn a_run_asks_at_most_its_cap_of_earlier_editions() -> anyhow::Result<()> 
     let days: Vec<String> = (0..6).map(|n| format!("2099-01-{:02}", 10 + n)).collect();
     let rows: Vec<(&str, &str)> = keys.iter().zip(&days).map(|(k, d)| (&**k, &**d)).collect();
     bench.list(&rows).await;
-    let mut seen = nothing(slug);
-    seen.note(&keys[5], FILE_ID, Utc::now()).await?;
+    let mut seen = Seen::default();
+    seen.give(&keys[5], FILE_ID, Utc::now());
     let dataset = &bench.spec.datasets[slug];
-    let held = Bronze::new(
-        &bench.spec,
-        dataset,
-        seen,
-        &bench.ledger,
-        &bench.storage,
-        Utc::now(),
-    );
+    let held = Bronze::new(&bench.spec, dataset, seen, &bench.storage, Utc::now())?;
     let sources = of_dataset(dataset)?;
     let http = Http::new(&bench.spec, &bench.portal.uri())?;
     let owed = sources[1].plan(&held, &http).await?;
@@ -434,15 +427,14 @@ async fn a_file_without_its_year_takes_it_from_the_title() -> anyhow::Result<()>
         |title: &str| earlier_list(&[(PAST_A, "2099-01-01")]).replace("합성 파일_20990101", title);
 
     let read = bench(list("합성 파일(2098)")).await?;
-    let (_, landed, failed) = read.run(slug, nothing(slug)).await?;
+    let (_, landed, failed) = read.run(slug, Seen::default()).await?;
     assert_eq!((landed, failed), (2, Vec::new()));
-    let kept: Vec<_> = read
-        .ledger
-        .objects()?
+    let came = read.came(slug).await?;
+    let kept: Vec<_> = came
         .iter()
-        .map(|object| {
+        .map(|line| {
             ["edition_title", "edition_year", "earlier_edition"]
-                .map(|name| object.request_params[name].clone())
+                .map(|name| line["said"][name].clone())
         })
         .collect();
     assert_eq!(
@@ -458,7 +450,7 @@ async fn a_file_without_its_year_takes_it_from_the_title() -> anyhow::Result<()>
         ("2099년도 합성 파일", "are of the same year"),
     ] {
         let refused = bench(list(title)).await?;
-        let (_, landed, failed) = refused.run(slug, nothing(slug)).await?;
+        let (_, landed, failed) = refused.run(slug, Seen::default()).await?;
         assert_eq!((landed, failed.len()), (1, 1), "{title}: {failed:?}");
         assert!(
             failed[0].contains(title) && failed[0].contains(why),
@@ -503,15 +495,15 @@ async fn a_pass_lands_only_when_its_rows_change() -> anyhow::Result<()> {
         .table("15021148", 2, std::slice::from_ref(&rows))
         .await;
     let slug = "school_location";
-    let (seen, landed, failed) = bench.run(slug, nothing(slug)).await?;
+    let (seen, landed, failed) = bench.run(slug, Seen::default()).await?;
     assert_eq!((landed, failed), (1, Vec::new()));
     // The edition is its rows, whatever order the pages give them in.
     let id = pass_id(&[rows[1].clone(), rows[0].clone()]);
     let item = format!("school-location-{}", id.replace('_', "-"));
     assert_eq!(seen.last_landed(), Some(item.as_str()));
-    let object = bench.ledger.objects()?.remove(0);
-    assert_eq!(object.request_params["pass"], json!(item));
-    let key = object.object_key.as_str();
+    let came = bench.came(slug).await?.remove(0);
+    assert_eq!(came["said"]["pass"], json!(item));
+    let key = came["object"]["key"].as_str().context("a file")?;
     assert!(key.starts_with("bronze/source=datagokr__school_location/school-location--sha256-"));
     let lines = unzipped(bench.root.path(), key)?
         .lines()
@@ -542,17 +534,15 @@ async fn a_short_pass_or_a_table_past_its_cap_lands_nothing() -> anyhow::Result<
         let bench = Bench::new().await?;
         let pages = vec![vec![school("S9999000001")]; pages];
         bench.table("15021148", total, &pages).await;
-        let (_, landed, failed) = bench
-            .run("school_location", nothing("school_location"))
-            .await?;
+        let (_, landed, failed) = bench.run("school_location", Seen::default()).await?;
         assert_eq!(landed, 0);
         assert!(failed[0].contains(why), "{failed:?}");
-        assert!(bench.keys()?.is_empty());
+        assert!(bench.keys("school_location").await?.is_empty());
     }
     Ok(())
 }
 
-/// Every row a landing writes, in full.
+/// All a landing writes beside the file.
 #[tokio::test]
 async fn a_file_is_recorded_under_the_portals_file_id() -> anyhow::Result<()> {
     let bench = Bench::new().await?;
@@ -560,7 +550,7 @@ async fn a_file_is_recorded_under_the_portals_file_id() -> anyhow::Result<()> {
     bench.edition(NOW, FILE_ID, "01/01/2099").await;
     bench.file(FILE_ID, body(b"synthetic,csv\n")).await;
     let slug = "highway_access_point";
-    let (_, landed, failed) = bench.run(slug, nothing(slug)).await?;
+    let (_, landed, failed) = bench.run(slug, Seen::default()).await?;
     assert_eq!((landed, failed), (1, Vec::new()));
     let sha = "2283dafa5f901b6466bf9bba0f75b771298d316cb8d7463cf16a92bb94bb4949";
     let key = format!(
@@ -570,69 +560,25 @@ async fn a_file_is_recorded_under_the_portals_file_id() -> anyhow::Result<()> {
         std::fs::read(bench.root.path().join(&key))?,
         b"synthetic,csv\n"
     );
+    let mut line = bench.came(slug).await?.remove(0);
+    for when in ["run", "at"] {
+        assert!(line[when].take().is_string(), "{when}");
+    }
     assert_eq!(
-        bench.ledger.one_landing()?,
+        line,
         json!({
-            "source": {
-                "slug": "datagokr__highway_access_point",
-                "name": "한국도로공사_출입시설 준공년도",
-                "provider": "data.go.kr",
-                "dataset_name": "highway_access_point",
-                "base_url": "https://www.data.go.kr",
-                "auth_kind": "NoAuth",
-                "payload_format": "Csv",
-                "collection_frequency": "checked daily, published irregularly",
-                "is_active": true,
-                "created_at": "2099-01-02T03:04:05Z",
-                "updated_at": "2099-01-02T03:04:05Z",
-                "version": 1,
-            },
-            "run": {
-                "trigger": "Scheduled",
-                "status": "Running",
-                "request_params": {"operation": "fileData15116370", "objects": 1},
-                "started_at": "2099-01-02T03:04:05Z",
-                "logical_records_seen": 0,
-                "objects_written": 0,
-                "created_at": "2099-01-02T03:04:05Z",
-                "updated_at": "2099-01-02T03:04:05Z",
-                "version": 1,
-            },
-            "object": {
-                "source_partition_key": "operation=fileData15116370/provider_file_id=highway-access-point",
-                "source_identity_key": "provider_file_id=highway-access-point",
-                "dedupe_key": format!(
-                    "datagokr__highway_access_point:provider_file_id=highway-access-point:sha256={sha}"
-                ),
-                "request_params": {
-                    "operation": "fileData15116370",
-                    "provider_file_period": null,
-                    "provider_snapshot_date": "2099-01-02",
-                    "provider_file_id": "highway-access-point",
-                    "provider_file_name": "highway-access-point.csv",
-                    "provider_updated_at": null,
-                    "raw_preserved": true,
-                    "edition_title": "합성 파일_20990101",
-                },
-                "object_key": key,
-                "checksum_sha256": sha,
-                "content_type": "text/csv",
-                "size_bytes": 14,
-                "collected_at": "2099-01-02T03:04:05Z",
-                "snapshot_period": "2099-01",
-                "snapshot_date": "2099-01-02",
-                "snapshot_granularity": "Day",
-                "snapshot_basis": "ProviderSnapshotDate",
+            "item": "highway-access-point-file-000000000000001",
+            "now": sha,
+            "object": {"key": key, "sha256": sha, "bytes": 14, "type": "text/csv"},
+            "said": {
+                "operation": "fileData15116370",
                 "provider_file_id": "highway-access-point-file-000000000000001",
                 "provider_file_name": "highway-access-point-file-000000000000001.csv",
-                "created_at": "2099-01-02T03:04:05Z",
+                "edition_title": "합성 파일_20990101",
             },
-            "end": {
-                "status": "succeeded",
-                "logical_records_seen": 1,
-                "objects_written": 1,
-                "error_message": null,
-            },
+            "run": null,
+            "collected_at": "2099-01-02T03:04:05.000000Z",
+            "at": null,
         })
     );
     Ok(())

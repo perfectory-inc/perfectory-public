@@ -3,8 +3,7 @@
 //!
 //! No ZIP crate reads this, on purpose (rechecked 2026-12-03 against each crate's
 //! source at its latest release). `zip` 9.0.5 keeps the directory in a map keyed by the name, so a
-//! ZIP that repeats a name loses entries, and it hides whether a name came from an Info-ZIP Unicode
-//! Path field. `rc-zip` 5.4.1 decodes every name with one guessed code page (UTF-8, CP437 or
+//! ZIP that repeats a name loses entries. `rc-zip` 5.4.1 decodes every name with one guessed code page (UTF-8, CP437 or
 //! Shift-JIS, so a Korean name turns into other letters) and gives no raw name. `async_zip` 0.0.19
 //! adds the ZIP64 locator offset unchecked, the panic #1901 fixed here. The tests build their
 //! archives with the `zip` crate and read them back with it, so the two readings are compared on
@@ -31,8 +30,6 @@ const ZIP64_LOCATOR_SIGNATURE: [u8; 4] = *b"PK\x06\x07";
 const ZIP64_END_SIGNATURE: [u8; 4] = *b"PK\x06\x06";
 const DIRECTORY_HEADER_SIGNATURE: [u8; 4] = *b"PK\x01\x02";
 
-/// Extra field holding 64-bit sizes and offsets (APPNOTE 4.5.3).
-const ZIP64_EXTRA_ID: u16 = 0x0001;
 /// Info-ZIP Unicode Path extra field: a UTF-8 name beside a legacy-encoded one.
 const UNICODE_PATH_EXTRA_ID: u16 = 0x7075;
 /// General purpose flag bit 11: the name is UTF-8 (APPNOTE 4.4.4).
@@ -59,46 +56,10 @@ pub const MAX_DIRECTORY_BYTES: u64 = 64 * 1024 * 1024;
 /// One entry of a central directory.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Member {
-    /// Position in the central directory, from zero. Names may repeat in a ZIP; this does not.
-    pub index: u32,
-    /// The decoded name.
+    /// The decoded name. Names may repeat in a ZIP.
     pub name: String,
-    /// How the name was decoded.
-    pub name_encoding: NameEncoding,
-    /// Uncompressed size, from the ZIP64 extra field when the 32-bit field is saturated.
-    pub uncompressed_size: u64,
-    /// Compressed size, likewise.
-    pub compressed_size: u64,
     /// The MS-DOS date and time in the header, as written (no time zone); `None` when invalid.
     pub modified: Option<NaiveDateTime>,
-}
-
-/// How a member name's bytes became text.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NameEncoding {
-    /// The header's UTF-8 flag was set and the bytes are UTF-8.
-    Utf8Flagged,
-    /// An Info-ZIP Unicode Path extra field matched the name and supplied it.
-    UnicodePathExtra,
-    /// No flag, but the bytes are valid UTF-8 (every ASCII name is here).
-    Utf8Unflagged,
-    /// Not UTF-8; decoded as CP949 (the Korean Windows code page) without a replacement.
-    Cp949,
-    /// Neither decoded cleanly; replacement characters stand for the bytes that did not.
-    Lossy,
-}
-
-impl NameEncoding {
-    /// The value stored in `catalog.bronze_object_member.member_name_encoding`.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Utf8Flagged => "utf8_flagged",
-            Self::UnicodePathExtra => "unicode_path_extra",
-            Self::Utf8Unflagged => "utf8_unflagged",
-            Self::Cp949 => "cp949",
-            Self::Lossy => "lossy",
-        }
-    }
 }
 
 /// Where the central directory is and how many entries it claims.
@@ -301,8 +262,7 @@ pub fn read_directory(bytes: &[u8], directory: Directory) -> Result<Vec<Member>,
     let mut members = Vec::new();
     let mut at = 0_usize;
     while at < bytes.len() && (members.len() as u64) < directory.entries {
-        let index = u32::try_from(members.len())
-            .map_err(|_| "more members than a u32 counts".to_owned())?;
+        let index = members.len();
         let header = bytes
             .get(at..at + DIRECTORY_HEADER_BYTES)
             .ok_or_else(|| format!("directory header {index} is truncated"))?;
@@ -312,8 +272,6 @@ pub fn read_directory(bytes: &[u8], directory: Directory) -> Result<Vec<Member>,
         let flags = u16_at(header, 8);
         let time = u16_at(header, 12);
         let date = u16_at(header, 14);
-        let compressed = u64::from(u32_at(header, 20));
-        let uncompressed = u64::from(u32_at(header, 24));
         let name_len = usize::from(u16_at(header, 28));
         let extra_len = usize::from(u16_at(header, 30));
         let comment_len = usize::from(u16_at(header, 32));
@@ -325,18 +283,12 @@ pub fn read_directory(bytes: &[u8], directory: Directory) -> Result<Vec<Member>,
         }
         let raw_name = &bytes[name_start..extra_start];
         let extra = &bytes[extra_start..extra_start + extra_len];
-        let (uncompressed_size, compressed_size) = zip64_sizes(extra, uncompressed, compressed)
-            .map_err(|reason| format!("directory entry {index}: {reason}"))?;
-        let (name, name_encoding) = decode_name(raw_name, flags, extra);
+        let name = decode_name(raw_name, flags, extra);
         if name.is_empty() {
             return Err(format!("directory entry {index} has no name"));
         }
         members.push(Member {
-            index,
             name,
-            name_encoding,
-            uncompressed_size,
-            compressed_size,
             modified: dos_date_time(date, time),
         });
         at = next;
@@ -363,67 +315,20 @@ fn extra_blocks(extra: &[u8]) -> impl Iterator<Item = (u16, &[u8])> {
     })
 }
 
-/// The ZIP64 extra field holds, in this order, each of uncompressed size, compressed size and
-/// local header offset whose 32-bit field is saturated, and only those (APPNOTE 4.5.3).
-fn zip64_sizes(extra: &[u8], uncompressed: u64, compressed: u64) -> Result<(u64, u64), String> {
-    let wants_uncompressed = uncompressed == u64::from(u32::MAX);
-    let wants_compressed = compressed == u64::from(u32::MAX);
-    if !wants_uncompressed && !wants_compressed {
-        return Ok((uncompressed, compressed));
-    }
-    let data = extra_blocks(extra)
-        .find(|(id, _)| *id == ZIP64_EXTRA_ID)
-        .map(|(_, data)| data)
-        .ok_or_else(|| "a saturated size without a ZIP64 extra field".to_owned())?;
-    let mut words = data.as_chunks::<8>().0.iter().map(|word| u64_at(word, 0));
-    let mut next = |what: &str| {
-        words
-            .next()
-            .ok_or_else(|| format!("ZIP64 extra lacks the {what}"))
+/// The name `raw` spells: UTF-8 when its flag says so or it reads as such, what an Info-ZIP Unicode Path field gives beside
+/// it, or the Korean Windows code page. A NUL cannot be stored as text, and what no code page reads is marked.
+fn decode_name(raw: &[u8], flags: u16, extra: &[u8]) -> String {
+    let utf8 = std::str::from_utf8(raw).ok().map(ToOwned::to_owned);
+    let flagged = flags & UTF8_NAME_FLAG != 0;
+    let name = match (utf8, unicode_path(raw, extra)) {
+        (Some(name), _) if flagged => name,
+        (_, Some(name)) | (Some(name), None) => name,
+        (None, None) => match EUC_KR.decode(raw) {
+            (name, _, false) => name.into_owned(),
+            _ => String::from_utf8_lossy(raw).into_owned(),
+        },
     };
-    let uncompressed = if wants_uncompressed {
-        next("uncompressed size")?
-    } else {
-        uncompressed
-    };
-    let compressed = if wants_compressed {
-        next("compressed size")?
-    } else {
-        compressed
-    };
-    Ok((uncompressed, compressed))
-}
-
-fn decode_name(raw: &[u8], flags: u16, extra: &[u8]) -> (String, NameEncoding) {
-    if flags & UTF8_NAME_FLAG != 0 {
-        if let Ok(name) = std::str::from_utf8(raw) {
-            return clean(name.to_owned(), NameEncoding::Utf8Flagged);
-        }
-    }
-    if let Some(name) = unicode_path(raw, extra) {
-        return clean(name, NameEncoding::UnicodePathExtra);
-    }
-    if let Ok(name) = std::str::from_utf8(raw) {
-        return clean(name.to_owned(), NameEncoding::Utf8Unflagged);
-    }
-    let (name, _, had_errors) = EUC_KR.decode(raw);
-    if had_errors {
-        (
-            String::from_utf8_lossy(raw).replace('\0', "\u{fffd}"),
-            NameEncoding::Lossy,
-        )
-    } else {
-        clean(name.into_owned(), NameEncoding::Cp949)
-    }
-}
-
-/// A name with a NUL cannot be stored as text; it is kept, marked lossy.
-fn clean(name: String, encoding: NameEncoding) -> (String, NameEncoding) {
-    if name.contains('\0') {
-        (name.replace('\0', "\u{fffd}"), NameEncoding::Lossy)
-    } else {
-        (name, encoding)
-    }
+    name.replace('\0', "\u{fffd}")
 }
 
 /// The Info-ZIP Unicode Path field: version 1, the CRC-32 of the header's name, the UTF-8 name.

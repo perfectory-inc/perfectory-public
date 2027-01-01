@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::{bail, Context};
+use anyhow::Context;
 use serde::Serialize;
 use serde_json::Value as JsonValue;
 
@@ -61,41 +61,6 @@ impl RepoRoot {
 /// Refuses the run when the variable is unset, blank or not UTF-8.
 pub fn required_env_value(name: &str) -> anyhow::Result<String> {
     Ok(foundation_shared_kernel::settings::required(name)?)
-}
-
-/// Validates a `*_SOURCE_SLUG` env override against the canonical generator slug, failing fast at
-/// config-build time (before any download) when the override is wrong.
-///
-/// `expected_dataset_slug` is the canonical semantic dataset identity for this producer/run; the
-/// canonical slug is `collection_domain::source_slug(provider, expected_dataset_slug)`. Behavior:
-/// - `override_value == None` -> returns the generated canonical slug (generator owns the value).
-/// - `override_value == Some(v)` and `v == expected` -> returns `v` (override is redundant but
-///   harmless).
-/// - `override_value == Some(v)` and `v != expected` -> hard error naming the env, the bad value,
-///   and the canonical value, so an old/mismatched override can never silently reach the write path.
-///
-/// This is the early (config-time) companion to the Bronze write-boundary backstop
-/// (`assert_canonical_source_slug` inside `build_bronze_object_key`).
-///
-/// # Errors
-/// - the `(provider, expected_dataset_slug)` pair is not a valid canonical slug input (see
-///   [`collection_domain::source_slug`]);
-/// - the override is present and does not equal the canonical slug.
-pub fn resolve_canonical_source_slug(
-    env_name: &str,
-    override_value: Option<String>,
-    provider: &str,
-    expected_dataset_slug: &str,
-) -> anyhow::Result<String> {
-    let expected = collection_domain::source_slug(provider, expected_dataset_slug)?;
-    match override_value {
-        Some(value) if value == expected => Ok(value),
-        Some(value) => bail!(
-            "{env_name}={value} is not the canonical source_slug for this dataset; expected \
-             {expected}. Unset it to let the generator derive it, or set it correctly."
-        ),
-        None => Ok(expected),
-    }
 }
 
 /// Name of the shared opt-in force-refetch flag, read by [`bronze_force_refetch_enabled`].
@@ -158,74 +123,5 @@ mod bronze_force_refetch_tests {
             None => std::env::remove_var(BRONZE_FORCE_REFETCH_ENV),
         }
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod resolve_canonical_source_slug_tests {
-    use super::resolve_canonical_source_slug;
-
-    #[test]
-    fn matching_override_is_accepted() -> anyhow::Result<()> {
-        let resolved = resolve_canonical_source_slug(
-            "FOUNDATION_PLATFORM_BUILDING_REGISTER_SOURCE_SLUG",
-            Some("datagokr__building_register_main".to_owned()),
-            "data.go.kr",
-            "building_register_main",
-        )?;
-        assert_eq!(resolved, "datagokr__building_register_main");
-        Ok(())
-    }
-
-    #[test]
-    fn unset_override_returns_generated_canonical_slug() -> anyhow::Result<()> {
-        let resolved = resolve_canonical_source_slug(
-            "FOUNDATION_PLATFORM_VWORLD_CADASTRAL_SOURCE_SLUG",
-            None,
-            "vworld.kr",
-            "cadastral",
-        )?;
-        assert_eq!(resolved, "vworldkr__cadastral");
-        Ok(())
-    }
-
-    #[test]
-    fn mismatched_old_override_bails_with_actionable_message() {
-        let error = resolve_canonical_source_slug(
-            "FOUNDATION_PLATFORM_BUILDING_REGISTER_SOURCE_SLUG",
-            // Old, pre-rename slug a human might still have in their env.
-            Some("molit-building-register".to_owned()),
-            "data.go.kr",
-            "building_register_main",
-        )
-        .expect_err("a mismatched override must fail fast at config time");
-        let message = error.to_string();
-        assert!(
-            message.contains(
-                "FOUNDATION_PLATFORM_BUILDING_REGISTER_SOURCE_SLUG=molit-building-register"
-            ),
-            "message must name the offending env=value: {message}"
-        );
-        assert!(
-            message.contains("expected datagokr__building_register_main"),
-            "message must name the canonical expected slug: {message}"
-        );
-        assert!(
-            message.contains("Unset it to let the generator derive it"),
-            "message must tell the operator how to recover: {message}"
-        );
-    }
-
-    #[test]
-    fn invalid_provider_dataset_pair_is_a_hard_error() {
-        // Unknown provider can never produce a canonical slug, so even an "unset" call fails loudly
-        // rather than silently inventing a slug.
-        assert!(resolve_canonical_source_slug(
-            "FOUNDATION_PLATFORM_SOME_SOURCE_SLUG",
-            None,
-            "not-a-provider",
-            "cadastral",
-        )
-        .is_err());
     }
 }
