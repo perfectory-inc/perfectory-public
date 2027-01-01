@@ -181,10 +181,12 @@ def counted(names, platform):
 
 def told_only(part, held, seen, metadata):
     """Whether what Glue answers otherwise of `part` is written down and refuses nothing, for no reader of ours takes it from
-    the answer: a property it adds, or a schema it leaves out that is no longer the table's."""
+    the answer: a property it adds, or what it leaves out of a schema that is no longer the table's (an entry holds the
+    present columns alone, and Glue answers every schema from it)."""
     kind, _, rest = part.partition(".")
+    left_out = seen is None or isinstance(seen, list) and seen == [each for each in held or () if each in seen]
     return (kind == "properties" and held is None
-            or kind == "schemas" and seen is None and rest.split(".")[0] != str(metadata["current-schema-id"]))
+            or kind == "schemas" and left_out and rest.split(".")[0] != str(metadata["current-schema-id"]))
 
 
 def move(name, copied, session, glue, s3, platform):
