@@ -105,6 +105,15 @@ fn postgres_tls(root: &Path, workspace: &str, locked: bool) -> Result<(), String
     let mut without = Vec::new();
     let mut checked = 0;
     for name in &binaries {
+        // `-i` of a package the binary does not reach is an error, not an empty answer.
+        let reached = cargo_tree(
+            &dir,
+            &["-p", name, "-e", "normal", "--prefix", "none"],
+            locked,
+        )?;
+        if !reached.lines().any(|line| line.starts_with("sqlx-core v")) {
+            continue;
+        }
         let features = cargo_tree(
             &dir,
             &[
@@ -119,9 +128,6 @@ fn postgres_tls(root: &Path, workspace: &str, locked: bool) -> Result<(), String
             ],
             locked,
         )?;
-        if features.trim().is_empty() {
-            continue;
-        }
         checked += 1;
         if !features
             .lines()
