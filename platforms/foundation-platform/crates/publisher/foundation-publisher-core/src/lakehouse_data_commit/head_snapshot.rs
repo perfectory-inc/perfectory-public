@@ -107,16 +107,12 @@ pub async fn reshape_start(table: &Table, branch: &str) -> anyhow::Result<Option
         .filter(|(key, _)| key.starts_with("total-"))
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
-    let moves_current_mark = metadata
-        .properties()
-        .get(lakehouse_domain::CURRENT_SNAPSHOT_PROPERTY)
-        .is_some_and(|mark| *mark == head.snapshot_id().to_string());
     Ok(Some(Reshape {
         branch: branch.to_owned(),
         start,
         totals,
         operation: COMPACTION_OPERATION,
-        moves_current_mark,
+        moves_current_mark: false,
     }))
 }
 

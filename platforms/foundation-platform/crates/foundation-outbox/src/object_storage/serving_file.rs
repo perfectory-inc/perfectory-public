@@ -9,7 +9,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use hmac::{Hmac, Mac as _};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -146,50 +145,6 @@ pub fn names_snapshot(engine_image: &str) -> Result<ServingFileKind, PublishErro
         name: format!("{NAMES}{release}").into(),
         extension: "snapshot",
     })
-}
-
-/// The words said for a region, each with the names in force it stands for: the engine's `synonyms`.
-pub type SaidNames = BTreeMap<String, Vec<String>>;
-
-/// What the names' snapshot says about itself.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct NamesAbout {
-    /// The table's commit the index the run filled holds.
-    pub version_seq: i64,
-    /// The snapshot of that commit.
-    pub snapshot_id: i64,
-    /// How many names it holds.
-    pub names: usize,
-    /// The words said for the regions as its engine holds them (none in a record written before the lane said them).
-    #[serde(default)]
-    pub said: SaidNames,
-    /// Those words of each index of names it holds, by the index (none in a record of the days it held one).
-    #[serde(default)]
-    pub indexes: BTreeMap<String, SaidNames>,
-}
-
-impl NamesAbout {
-    /// The words said for the regions in each index the snapshot holds, `index` being the one of no edition.
-    #[must_use]
-    pub fn said_by_index(self, index: &str) -> BTreeMap<String, SaidNames> {
-        if self.indexes.is_empty() {
-            return BTreeMap::from([(index.to_owned(), self.said)]);
-        }
-        self.indexes
-    }
-}
-
-/// The search engine's key of `uid` under `master_key`, which a snapshot carries by its `uid` alone.
-///
-/// It is the hexadecimal HMAC-SHA256 of the uid (Meilisearch docs, Keys API); the image check asks the engine with it.
-///
-/// # Errors
-/// `master_key` is no key.
-pub fn search_only_key(master_key: &str, uid: &str) -> Result<String, PublishError> {
-    let mut mac = Hmac::<Sha256>::new_from_slice(master_key.as_bytes())
-        .map_err(|error| refused(format!("the engine's master key is no key: {error}")))?;
-    mac.update(uid.as_bytes());
-    Ok(format!("{:x}", mac.finalize().into_bytes()))
 }
 
 /// The record of one scope's newest file.
@@ -719,18 +674,6 @@ mod tests {
         ] {
             assert!(PARCEL_COPY.at(Some(other)).is_err(), "{other}");
         }
-        Ok(())
-    }
-
-    #[test]
-    fn a_snapshots_record_from_before_the_said_words_still_reads() -> serde_json::Result<()> {
-        let before = r#"{"version_seq": 1, "snapshot_id": 2, "names": 3}"#;
-        let mut about: NamesAbout = serde_json::from_str(before)?;
-        assert!(about.said.is_empty());
-        about.said = SaidNames::from([("가남".to_owned(), vec!["가라남도".to_owned()])]);
-        let read: NamesAbout = serde_json::from_str(&serde_json::to_string(&about)?)?;
-        assert_eq!(read.said, about.said);
-        assert_eq!(read.said_by_index("names")["names"], about.said);
         Ok(())
     }
 

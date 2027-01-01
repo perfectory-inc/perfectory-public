@@ -5,11 +5,11 @@
 //! its latest closed one, which its current code's line holds too. A number whose region has not been released yet has none.
 //! The parcel tables take their places from `gold.place_number` (`place_door`).
 
-use anyhow::{ensure, Context};
+use anyhow::Context;
 use duckdb::Connection;
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, PLACE_ID_BRIDGE_UNKNOWN_START};
 
-use crate::input_source::{is_plain, Source};
+use crate::input_source::Source;
 
 /// The version of the rows this module shapes.
 ///
@@ -47,46 +47,6 @@ pub(crate) fn current_lines_sql(
     source.current_rows_sql(connection, listed(table)?, columns, within)
 }
 
-/// The one rule of which of the bridge's lines answers the number in the column `number`: its open period's, else its
-/// latest closed one's.
-pub(crate) fn newest_line_sql(number: &str) -> String {
-    format!(
-        "row_number() OVER (PARTITION BY {number} \
-         ORDER BY valid_to IS NOT NULL, valid_to DESC, place_id)"
-    )
-}
-
-/// The regions the parcels' rows of `table` (the registry or the bridge) are of, those no build makes any more among them.
-///
-/// # Errors
-/// Returns an error when `DuckDB` cannot read them or one is no plain name.
-pub fn regions_held(connection: &Connection, table: &str) -> anyhow::Result<Vec<String>> {
-    let regions = connection
-        .prepare(&format!(
-            "SELECT DISTINCT scope FROM {table} WHERE unit = 'parcel' ORDER BY scope"
-        ))?
-        .query_map([], |row| row.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
-    for region in &regions {
-        ensure!(is_plain(region), "{region:?} is no region of {table}");
-    }
-    Ok(regions)
-}
-
-/// The 동 a place was born in, over its lines of the bridge: the first digits of its earliest dated code, the lower of two
-/// of the same day.
-///
-/// # Errors
-/// Returns an error when the pack policy cannot be read.
-pub(crate) fn born_in_sql() -> anyhow::Result<String> {
-    let digits = foundation_publisher_core::by_pnu_gateway_contract::section_pack_policy()?
-        .unit_prefix_length;
-    Ok(format!(
-        "substr(arg_min(code, {{'from': coalesce(valid_from, ''), 'code': code}}) \
-         FILTER (WHERE valid_from <> '{PLACE_ID_BRIDGE_UNKNOWN_START}'), 1, {digits})"
-    ))
-}
-
 /// `pnu, place_id, place_unit` of each parcel code of the bridge at `source` among the codes `within`.
 ///
 /// `within` is a predicate on `code` (`TRUE` for every code). A code's id is its open period's, else
@@ -110,11 +70,17 @@ pub fn place_ids_sql(
         let keys = format!("unit = 'parcel' AND ({keys})");
         current_lines_sql(connection, source, BRIDGE_SOURCE, columns, &keys)
     };
+    let unit_length = foundation_publisher_core::by_pnu_gateway_contract::section_pack_policy()?
+        .unit_prefix_length;
     Ok(format!(
         "WITH own AS (SELECT code AS pnu, place_id FROM ( \
-           SELECT code, place_id, {newest} AS newest FROM ({asked})) \
+           SELECT code, place_id, row_number() OVER (PARTITION BY code \
+             ORDER BY valid_to IS NOT NULL, valid_to DESC, place_id) AS newest \
+           FROM ({asked})) \
          WHERE newest = 1), \
-         births AS (SELECT place_id, {born_in} AS place_unit FROM ({of_places}) GROUP BY place_id) \
+         births AS (SELECT place_id, substr(arg_min(code, {{'from': coalesce(valid_from, ''), 'code': code}}) \
+             FILTER (WHERE valid_from <> '{unknown}'), 1, {unit_length}) AS place_unit \
+           FROM ({of_places}) GROUP BY place_id) \
          SELECT own.pnu, own.place_id, births.place_unit \
          FROM own LEFT JOIN births USING (place_id)",
         asked = lines(&["code", "place_id", "valid_to"], within)?,
@@ -122,8 +88,7 @@ pub fn place_ids_sql(
             &["code", "place_id", "valid_from"],
             "place_id IN (SELECT place_id FROM own)"
         )?,
-        newest = newest_line_sql("code"),
-        born_in = born_in_sql()?,
+        unknown = PLACE_ID_BRIDGE_UNKNOWN_START
     ))
 }
 

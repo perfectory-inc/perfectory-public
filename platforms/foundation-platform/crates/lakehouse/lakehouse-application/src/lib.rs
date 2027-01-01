@@ -18,6 +18,9 @@ pub mod building_register_unit_area_silver_plan;
 /// Silver normalization helpers for official building-register unit rows.
 pub mod building_register_unit_silver_plan;
 
+/// Derivation of the injected address resolution for the industrial-complex producer.
+pub mod industrial_complex_address_resolution_plan;
+
 /// Silver normalization helpers for industrial-complex boundary rows.
 pub mod industrial_complex_boundary_silver_plan;
 
@@ -73,6 +76,13 @@ pub use building_register_unit_silver_plan::{
     BuildingRegisterUnitSilverPlanError, BuildingRegisterUnitSilverRow,
     BuildingRegisterUnitSilverRowsInput, BuildingRegisterUnitSourceRow,
 };
+pub use industrial_complex_address_resolution_plan::{
+    resolve_industrial_complex_addresses, IndustrialComplexAddressResolution,
+    IndustrialComplexAddressResolutionError, IndustrialComplexAddressResolutionInput,
+    MissingAdministrativeCodeReason, ResolutionTier, ResolvedAdministrativeCode,
+    ResolvedComplexAddress, SourceComplexRecord, SourceNoticeRecord, UnresolvedComplex,
+    UnresolvedReason, NOTICE_DATASET_SLUG_SUFFIX,
+};
 pub use industrial_complex_boundary_silver_plan::{
     build_industrial_complex_boundary_silver_handoff,
     industrial_complex_boundary_transport_columns,
@@ -84,9 +94,10 @@ pub use industrial_complex_boundary_silver_plan::{
 pub use industrial_complex_bronze_raw_plan::{
     industrial_complex_bronze_raw_row_to_jsonl, industrial_complex_labels_measured_for,
     normalize_industrial_complex_bronze_raw_rows, IndustrialComplexAddress,
-    IndustrialComplexAddressBook, IndustrialComplexBronzeRawPlanError,
-    IndustrialComplexBronzeRawRow, IndustrialComplexBronzeRawRowsInput,
-    IndustrialComplexBronzeSourceRecord, INDUSTRIAL_COMPLEX_LABELS_MEASURED_SNAPSHOT_PERIOD,
+    IndustrialComplexAddressBook, IndustrialComplexAddressGranularity,
+    IndustrialComplexBronzeRawPlanError, IndustrialComplexBronzeRawRow,
+    IndustrialComplexBronzeRawRowsInput, IndustrialComplexBronzeSourceRecord,
+    INDUSTRIAL_COMPLEX_LABELS_MEASURED_SNAPSHOT_PERIOD,
 };
 pub use industrial_complex_hierarchy_plan::{
     resolve_complex_hierarchy, ComplexHierarchy, ParentMethod, SourceHierarchyRecord,

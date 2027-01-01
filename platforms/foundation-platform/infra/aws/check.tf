@@ -117,12 +117,14 @@ resource "aws_iam_role" "check" {
 
 # The check task's own catalog identity: its reader principal's client and the catalog's
 # address. The key's policy lets this role decrypt that one client secret, through SSM only (infra/aws-lakekeeper
-# parameters.tf secret_readers), so no kms grant is here.
+# parameters.tf secret_readers), so no kms grant is here. Of tables at AWS Glue its role reads as much
+# (lakehouse-tables.tf read_tables).
 locals {
   check_catalog_client = concat([for field in ["client_id", "client_secret"] : "${local.lakekeeper_parameters}/principal/${local.contract.checks.catalog_principal}/${field}"], local.lakekeeper_catalog)
 }
 
 data "aws_iam_policy_document" "check_catalog" {
+  source_policy_documents = [data.aws_iam_policy_document.read_tables.json]
   statement {
     sid       = "ReadItsCatalogClient"
     actions   = ["ssm:GetParameters"]

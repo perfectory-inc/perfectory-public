@@ -1,5 +1,4 @@
-//! A bucket for tests: its objects lie in the store that lanes write to in theirs, and the service's own client reads
-//! them over HTTP.
+//! A bucket for tests: its objects are in memory, and the service's own client reads them over HTTP.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,11 +12,8 @@ use axum::response::{IntoResponse as _, Response};
 use axum::Router;
 use bytes::Bytes;
 use foundation_outbox::object_storage::{R2KeyNamespace, R2ObjectStorage, R2ObjectStorageConfig};
-use foundation_serving_files::shape::{
-    file_key, file_of, list_key, DatasetEdition, List, Name, Next, Pointer, EDITION_KEY,
-};
-use foundation_serving_files::shelf::Shelf as Lanes;
-use serde_json::{json, Value};
+use foundation_serving_files::shape::{file_key, file_of, list_key, List, Name, EDITION_KEY};
+use serde_json::{json, Map, Value};
 use tokio::sync::Mutex;
 
 use super::{
@@ -31,8 +27,7 @@ pub const CLOSED_KEY: &str = "serving/closed.json";
 /// The bucket's objects, and which were asked for.
 #[derive(Default)]
 pub struct Shelf {
-    /// The objects. Lanes may write there themselves.
-    pub lanes: Arc<Lanes>,
+    objects: Mutex<BTreeMap<String, Bytes>>,
     asked: Mutex<Vec<String>>,
     /// Answers every asking with a 503.
     pub refusing: AtomicBool,
@@ -92,11 +87,14 @@ impl Shelf {
     }
 
     pub async fn put(&self, key: &str, bytes: impl Into<Bytes>) {
-        self.lanes.put(key.to_owned(), bytes).await;
+        self.objects
+            .lock()
+            .await
+            .insert(key.to_owned(), bytes.into());
     }
 
     pub async fn take(&self, key: &str) -> Option<Bytes> {
-        self.lanes.objects.lock().await.remove(key)
+        self.objects.lock().await.remove(key)
     }
 
     /// Which objects were asked for since the last asking.
@@ -110,36 +108,9 @@ impl Shelf {
         self.put(CLOSED_KEY, list.to_string()).await;
     }
 
-    /// Changes the pointer.
-    pub async fn point(&self, change: impl FnOnce(&mut Pointer)) -> Result<()> {
-        let mut pointer = self.lanes.pointer().await?;
-        change(&mut pointer);
-        self.put(EDITION_KEY, serde_json::to_vec(&pointer)?).await;
-        Ok(())
-    }
-
     /// Puts an edition of these datasets in service; one that is not among them has no parcel's row.
     pub async fn publish(&self, edition: &str, datasets: Vec<Dataset>) -> Result<()> {
-        let datasets = self.lists(datasets).await?;
-        let change = |pointer: &mut Pointer| {
-            *pointer = Pointer::default();
-            pointer.edition.edition = edition.to_owned();
-            pointer.edition.datasets = datasets;
-        };
-        self.point(change).await
-    }
-
-    /// Builds one beside the edition in service.
-    pub async fn build(&self, edition: &str, datasets: Vec<Dataset>) -> Result<()> {
-        let datasets = self.lists(datasets).await?;
-        let edition = edition.to_owned();
-        let next = Some(Next { edition, datasets });
-        self.point(|pointer| pointer.next = next).await
-    }
-
-    /// Writes the files and the lists of an edition.
-    async fn lists(&self, datasets: Vec<Dataset>) -> Result<BTreeMap<String, DatasetEdition>> {
-        let mut lists = BTreeMap::new();
+        let mut lists = Map::new();
         for empty in [
             dataset(PARCEL, &["key", "document"], &[&["-", "{}"]])?,
             dataset(PARCEL_DAILY, &["key", "document"], &[&["-", "{}"]])?,
@@ -173,9 +144,11 @@ impl Shelf {
             let list = serde_json::to_vec(&List::new(vec![line], facts)?)?;
             let name = Name::of(&list, RUN);
             self.put(&list_key(empty.name, &name), list).await;
-            lists.insert(empty.name.to_owned(), DatasetEdition { list: name });
+            lists.insert(empty.name.to_owned(), json!({ "list": name }));
         }
-        Ok(lists)
+        let pointer = json!({ "schema_version": 1, "edition": edition, "datasets": lists });
+        self.put(EDITION_KEY, pointer.to_string()).await;
+        Ok(())
     }
 }
 
@@ -210,7 +183,7 @@ async fn object(State(shelf): State<Arc<Shelf>>, request: Request) -> Response {
     if shelf.refusing.load(Ordering::Relaxed) {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
-    let Some(object) = shelf.lanes.objects.lock().await.get(key).cloned() else {
+    let Some(object) = shelf.objects.lock().await.get(key).cloned() else {
         let body = "<Error><Code>NoSuchKey</Code><Message>no such key</Message></Error>";
         return (StatusCode::NOT_FOUND, body).into_response();
     };

@@ -4,15 +4,10 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use foundation_outbox::object_storage::{R2KeyNamespace, R2ObjectStorageConfig};
-use foundation_serving_files::read::Store as _;
-use foundation_serving_files::write::Store as _;
 use sha2::{Digest as _, Sha256};
 use wiremock::{matchers::any, Mock, MockServer, Request, Respond, ResponseTemplate};
 
 use super::*;
-
-/// When all that lies in the bucket was put there, as S3 says it.
-const PUT_AT: &str = "2099-01-02T03:04:05.000Z";
 
 /// What lies in the bucket, by key, and how long each may be kept.
 #[derive(Clone, Default)]
@@ -30,40 +25,15 @@ impl Respond for Bucket {
         };
         let key = request.url.path().trim_start_matches("/bucket/").to_owned();
         let mut objects = self.0.lock().unwrap();
-        if let Some((_, prefix)) = request.url.query_pairs().find(|(name, _)| name == "prefix") {
-            let there = objects.iter().filter(|(key, _)| key.starts_with(&*prefix));
-            let listed = there.map(|(key, (bytes, _))| {
-                let bytes = bytes.len();
-                format!("<Contents><Key>{key}</Key><Size>{bytes}</Size><LastModified>{PUT_AT}</LastModified></Contents>")
-            });
-            let listed = listed.collect::<String>();
-            let page = format!(
-                "<ListBucketResult>{listed}<IsTruncated>false</IsTruncated></ListBucketResult>"
-            );
-            return ResponseTemplate::new(200).set_body_string(page);
-        }
-        if request.method.as_str() == "DELETE" {
-            objects.remove(&key);
-            return ResponseTemplate::new(204);
-        }
         let there = objects.get(&key).cloned();
         if request.method.as_str() != "PUT" {
             let Some((bytes, _)) = there else {
                 let missing = "<Error><Code>NoSuchKey</Code></Error>";
                 return ResponseTemplate::new(404).set_body_string(missing);
             };
-            let (status, body) = header("range").map_or_else(
-                || (200_u16, bytes.clone()),
-                |range| {
-                    // `bytes=<first>-<last>`, the last one too.
-                    let (first, last) = range["bytes=".len()..].split_once('-').unwrap();
-                    let part = first.parse::<usize>().unwrap()..=last.parse().unwrap();
-                    (206, bytes[part].to_vec())
-                },
-            );
-            return ResponseTemplate::new(status)
+            return ResponseTemplate::new(200)
                 .insert_header("etag", version(&bytes))
-                .set_body_bytes(body);
+                .set_body_bytes(bytes);
         }
         let there = there.map(|(bytes, _)| version(&bytes));
         let another = header("if-match").is_some_and(|held| there.as_ref() != Some(&held));
@@ -132,20 +102,11 @@ async fn a_file_put_twice_is_the_same_and_one_that_is_not_there_is_an_error() {
     for _ in 0..2 {
         store.put(key, "rows".into()).await.unwrap();
     }
-    assert_eq!(store.read(key, None).await.unwrap(), "rows");
+    assert_eq!(store.get(key).await.unwrap(), "rows");
     let (_, kept) = bucket.0.lock().unwrap()[key].clone();
     assert!(kept.unwrap().contains("immutable"));
 
-    let other = "serving/parcel/files/0b-1";
-    assert!(store.read(other, None).await.is_err());
-}
-
-#[tokio::test]
-async fn a_part_of_a_file_is_read_alone() {
-    let (_server, _, store) = open().await;
-    let key = "serving/parcel/files/0a-1";
-    store.put(key, "the rows".into()).await.unwrap();
-    assert_eq!(store.read(key, Some(4..7)).await.unwrap(), "row");
+    assert!(store.get("serving/parcel/files/0b-1").await.is_err());
 }
 
 #[tokio::test]
@@ -163,25 +124,6 @@ async fn a_whole_file_is_put_as_it_lies_on_the_disk() {
 
     let missing = folder.path().join("870-397");
     assert!(store.put_file(key, &missing).await.is_err());
-}
-
-#[tokio::test]
-async fn what_lies_under_a_prefix_is_listed_with_its_age_and_can_be_taken_away() {
-    let (_server, bucket, store) = open().await;
-    let (key, other) = ("serving/land/files/0d-1", "work/silver/part-0");
-    for key in [key, other] {
-        store.put(key, "rows".into()).await.unwrap();
-    }
-    let since = DateTime::parse_from_rfc3339(PUT_AT).unwrap().to_utc();
-    let lying = Lying {
-        key: key.to_owned(),
-        bytes: 4,
-        since,
-    };
-    assert_eq!(store.lying("serving/").await.unwrap(), [lying]);
-
-    store.remove(key).await.unwrap();
-    assert!(bucket.0.lock().unwrap().keys().eq([other]));
 }
 
 #[test]

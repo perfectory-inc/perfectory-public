@@ -118,9 +118,9 @@ resource "aws_ecs_task_definition" "member_import" {
       # Its end ends the task. The store's password reaches sqlx as PGPASSWORD (the URL names none); the copies'
       # addresses are whole in their secret.
       name      = local.contract.member_import.container
-      image     = var.service_images["member-api"]
+      image     = var.dagster_image
       essential = true
-      command   = ["foundation-member-api", "import-gongzzang"]
+      command   = ["/opt/foundation-platform/release/foundation-member-api", "import-gongzzang"]
       environment = [
         { name = "ZITADEL_URL", value = "http://localhost:${local.identity_service.zitadel_port}" },
         { name = "ISSUER_HOST", value = local.identity_issuer.host },

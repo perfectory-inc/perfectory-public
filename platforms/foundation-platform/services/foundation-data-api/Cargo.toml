@@ -35,7 +35,6 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 utoipa = { workspace = true }
 
-foundation-contracts = { workspace = true }
 foundation-http-validators = { workspace = true }
 foundation-outbox = { workspace = true }
 foundation-publisher-core = { workspace = true }
@@ -45,5 +44,4 @@ foundation-shared-kernel = { workspace = true }
 foundation-workspace-hack.workspace = true
 
 [dev-dependencies]
-foundation-serving-files = { workspace = true, features = ["test-fixtures"] }
 tempfile = { workspace = true }

@@ -1,6 +1,6 @@
 # The domain-2 listing API (contract listing_api): one always-on task of two containers, after
 # the data API's shape (data-api.tf):
-#   api          foundation-listing-api on api_port, from its own image (service-images.tf). Listings it reads from the
+#   api          foundation-listing-api on api_port, from the release's code-location image. Listings it reads from the
 #                store as its own database role; the places they stand on from the data API and the served documents.
 #   cloudflared  the tunnel infra/identity-edge makes, healthy only while connected.
 # The tunnel is the public's one way in; the contract's internal callers reach the port (internal-apis.tf).
@@ -206,9 +206,9 @@ resource "aws_ecs_task_definition" "listing_api" {
   container_definitions = jsonencode([
     {
       name      = "api"
-      image     = var.service_images["listing-api"]
+      image     = var.dagster_image
       essential = true
-      command   = ["foundation-listing-api"]
+      command   = ["/opt/foundation-platform/release/foundation-listing-api"]
       # The password reaches sqlx as PGPASSWORD (the URL names none), as the staff task's (staff.tf).
       environment = [
         { name = "FOUNDATION_PLATFORM_LISTING_API_LISTEN", value = "0.0.0.0:${local.listing_api_service.api_port}" },

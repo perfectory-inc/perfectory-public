@@ -283,12 +283,7 @@ pub(crate) fn written_range(
 }
 
 /// The parts of the spool `name` in `dir` that hold the 시도 `of`; `None` when no row of them was written to one.
-pub(crate) fn parts_of(
-    dir: &Path,
-    dir_text: &str,
-    name: &str,
-    of: &BTreeSet<String>,
-) -> Option<String> {
+fn parts_of(dir: &Path, dir_text: &str, name: &str, of: &BTreeSet<String>) -> Option<String> {
     let parts = of
         .iter()
         .filter(|sido| dir.join(name).join(format!("sido={sido}")).is_dir())

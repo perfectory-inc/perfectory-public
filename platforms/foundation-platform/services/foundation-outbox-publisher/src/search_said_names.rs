@@ -6,7 +6,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use foundation_outbox::object_storage::SaidNames;
+/// A word said, and the names in force it stands for: the engine's `synonyms`.
+pub type SaidNames = BTreeMap<String, Vec<String>>;
 
 /// A 시도 or 시군구 in force.
 pub struct Region<'a> {

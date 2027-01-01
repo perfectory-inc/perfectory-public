@@ -8,14 +8,11 @@
     }
   },
   "group": {
-    "foundation": {
+    "lanes": {
       "targets": [
         "code-location",
         "tiles",
-        "documents",
-        "data-api",
-        "listing-api",
-        "member-api"
+        "documents"
       ]
     }
   },
@@ -71,48 +68,6 @@
         "foundation-engine-extensions:local": ".build/extensions",
         "intelligence-document-text:local": "target:reader"
       }
-    },
-    "data-api": {
-      "context": "platforms/foundation-platform",
-      "dockerfile": "orchestration/deploy/Dockerfile.aws-services",
-      "target": "data-api",
-      "contexts": {
-        "foundation-outbox-publisher:local": "target:publisher"
-      },
-      "args": {
-        "SOURCE_DATE_EPOCH": "0"
-      },
-      "output": [
-        "type=image,rewrite-timestamp=true"
-      ]
-    },
-    "listing-api": {
-      "context": "platforms/foundation-platform",
-      "dockerfile": "orchestration/deploy/Dockerfile.aws-services",
-      "target": "listing-api",
-      "contexts": {
-        "foundation-outbox-publisher:local": "target:publisher"
-      },
-      "args": {
-        "SOURCE_DATE_EPOCH": "0"
-      },
-      "output": [
-        "type=image,rewrite-timestamp=true"
-      ]
-    },
-    "member-api": {
-      "context": "platforms/foundation-platform",
-      "dockerfile": "orchestration/deploy/Dockerfile.aws-services",
-      "target": "member-api",
-      "contexts": {
-        "foundation-outbox-publisher:local": "target:publisher"
-      },
-      "args": {
-        "SOURCE_DATE_EPOCH": "0"
-      },
-      "output": [
-        "type=image,rewrite-timestamp=true"
-      ]
     },
     "raon": {
       "context": "platforms/foundation-platform",

@@ -12,16 +12,14 @@ use anyhow::Context;
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "9";
+pub const CODE_VERSION: &str = "8";
 
 /// A document's bound (`DOCUMENT_BYTE_LIMIT`) less what its envelope is kept
 /// (`DOCUMENT_ENVELOPE_BYTES`), measured as Spark's `length` does, in characters.
 const DOCUMENT_BUDGET: u32 = 256 * 1024 - 1024;
-/// A deal as the document carries it (`TRANSACTION_FIELDS`): its own key, by which the documents of every parcel it may
-/// be on say one deal, the provider's columns as the Silver names them, how it was placed, and what it sold and at what a
-/// square metre (`DEAL_PRICE`).
-const TRANSACTION_FIELDS: [&str; 35] = [
-    "row_key",
+/// A deal as the document carries it (`TRANSACTION_FIELDS`): the provider's columns as the Silver
+/// names them, how it was placed, and what it sold and at what a square metre (`DEAL_PRICE`).
+const TRANSACTION_FIELDS: [&str; 34] = [
     "dataset_slug",
     "deal_date",
     "deal_amount_10k_krw",

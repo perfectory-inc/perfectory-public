@@ -8,6 +8,7 @@ mod allowed_tables;
 mod candidate;
 mod commits;
 mod rebuild;
+mod release;
 mod table_source;
 
 pub use allowed_tables::{AllowedTables, AllowedTablesSetting, ALLOWED_TABLES_ENV, NO_TABLES};
@@ -20,6 +21,7 @@ pub use rebuild::{
     onto_branch, rebuild_branch, stale_durable_copies, RebuildBranches, RebuildBranchesSetting,
     RebuildPublished, RebuildStart, REBUILD_BRANCHES_ENV, REBUILD_BRANCH_KEEPS, REBUILD_MARK,
 };
+pub use release::{Built, Release, ReleasedEdition, Stands, Stored};
 pub use table_source::TableMetadataSource;
 
 use std::collections::BTreeMap;
@@ -189,6 +191,19 @@ fn main_history(metadata: &IcebergTableMetadata) -> Vec<IcebergSnapshotSummary> 
     history
 }
 
+/// [`IcebergRestCatalog::load_main_snapshot_history`] of a table another client loaded, from its metadata
+/// document.
+///
+/// # Errors
+/// `LakehouseError::Upstream` when `metadata` is none.
+pub fn main_snapshot_history(
+    metadata: serde_json::Value,
+) -> Result<Vec<IcebergSnapshotSummary>, LakehouseError> {
+    let metadata: IcebergTableMetadata = serde_json::from_value(metadata)
+        .map_err(|error| LakehouseError::Upstream(format!("no Iceberg table metadata: {error}")))?;
+    Ok(main_history(&metadata))
+}
+
 /// The tag the maintenance job keeps on the newest snapshot that moved a pin, before it expires
 /// anything (`spark_maintenance.py` `rows_tag`): the head's rows are still found under it once every
 /// commit since the last change is older than the retention window.
@@ -198,25 +213,30 @@ const ROWS_TAG: &str = "foundation-rows";
 /// maintenance job's `rewrite_data_files`, R2's own).
 pub const COMPACTION_OPERATION: &str = "replace";
 
-/// The snapshot a reader pins an input to: the newest that changed what it reads
-/// ([`IcebergSnapshotSummary::moves_pin`]).
+/// The commit that last moved `history`'s rows ([`IcebergSnapshotSummary::moves_pin`]): the head holds the
+/// rows it left.
 ///
 /// `history` is `main`'s lineage, newest first
-/// ([`IcebergRestCatalog::load_main_snapshot_history`]). The snapshot holds the head's rows, and a
-/// compaction after it moves no pin, so maintenance
+/// ([`IcebergRestCatalog::load_main_snapshot_history`]). A compaction after it moves none, so maintenance
 /// starts no rebuild (W129 2026-12-15: compacting `silver.parcel_lineage` moved the real
 /// transaction build's pin, and its retry built 시도 11 again for 70 minutes with no row changed).
 /// When the metadata holds no commit that moves a pin (it expired), the oldest held, which a later
-/// compaction does not move either. `None` for an empty history, and for a head that holds no row
-/// ([`IcebergSnapshotSummary::holds_no_row`]): a reader waits for that table's load, as for one never
-/// loaded, rather than build what it writes without it.
+/// compaction does not move either. `None` for an empty history.
 #[must_use]
-pub fn data_head(history: &[IcebergSnapshotSummary]) -> Option<&IcebergSnapshotSummary> {
+pub fn rows_head(history: &[IcebergSnapshotSummary]) -> Option<&IcebergSnapshotSummary> {
     history
         .iter()
         .find(|snapshot| snapshot.moves_pin())
         .or_else(|| history.last())
-        .filter(|head| !head.holds_no_row())
+}
+
+/// The snapshot a reader pins an input to: [`rows_head`].
+///
+/// `None` for a head that holds no row ([`IcebergSnapshotSummary::holds_no_row`]) too: a reader waits for
+/// that table's load, as for one never loaded, rather than build what it writes without it.
+#[must_use]
+pub fn data_head(history: &[IcebergSnapshotSummary]) -> Option<&IcebergSnapshotSummary> {
+    rows_head(history).filter(|head| !head.holds_no_row())
 }
 
 /// Whether snapshots `a` and `b` of `history` (a `main` lineage, newest first) hold the same rows.
@@ -308,6 +328,9 @@ pub struct IcebergRestCatalog {
     rebuilds: RebuildBranches,
     /// The candidates this run writes, each table's branch seen as its `main` (`candidate.rs`).
     candidates: CandidateBranches,
+    /// The release marks this client reads every other table by (`release.rs`); none for a client that
+    /// reads the tables as the catalog holds them.
+    releases: Option<release::Releases>,
 }
 
 impl IcebergRestCatalog {
@@ -340,6 +363,7 @@ impl IcebergRestCatalog {
             allowed: AllowedTables::from_env()?,
             rebuilds: RebuildBranches::from_env()?,
             candidates: CandidateBranches::from_env()?,
+            releases: Some(release::Releases::default()),
         })
     }
 
@@ -376,9 +400,9 @@ impl IcebergRestCatalog {
     fn load_table_url(
         &self,
         catalog_prefix: &str,
-        table_name: lakehouse_domain::TableName,
+        table_name: &str,
     ) -> Result<reqwest::Url, LakehouseError> {
-        let (namespace, table) = parse_table_name(table_name.as_str())?;
+        let (namespace, table) = parse_table_name(table_name)?;
         let namespace_segment = namespace.join("\u{001f}");
         let mut url = self.base_v1_url()?;
 
@@ -714,8 +738,9 @@ impl IcebergRestCatalog {
 
     /// The snapshot a reader pins `table_name` to as an input.
     ///
-    /// [`data_head`] of its `main` lineage. `Ok(None)` when the table does not exist,
-    /// `Ok(Some(None))` when it holds no snapshot or no row.
+    /// [`data_head`] of its `main` lineage; `main` itself for a current table, whose rows move with its
+    /// parent's. `Ok(None)` when the table does not exist, `Ok(Some(None))` when it holds no snapshot
+    /// or no row.
     ///
     /// # Errors
     ///
@@ -739,57 +764,12 @@ impl IcebergRestCatalog {
             }
         }
         Ok(Some(
-            data_head(&main_history(metadata)).map(|snapshot| snapshot.snapshot_id),
+            if lakehouse_domain::history_of(table_name) == table_name {
+                data_head(&main_history(metadata)).map(|snapshot| snapshot.snapshot_id)
+            } else {
+                main_head(metadata)
+            },
         ))
-    }
-
-    /// The snapshot of `parent`'s current table that holds `parent`'s current rows at
-    /// its snapshot `pin`: the one the current table's last follow left
-    /// ([`lakehouse_domain::CURRENT_SNAPSHOT_PROPERTY`]), when the parent snapshot that follow stood
-    /// at ([`lakehouse_domain::CURRENT_OF_PROPERTY`]) holds `pin`'s rows ([`same_rows`]).
-    ///
-    /// `Ok(None)` when `parent` keeps no current table, or it was never built, stands at other rows
-    /// or does not exist: the reader reads `parent`'s rule over its history at `pin`.
-    ///
-    /// # Errors
-    ///
-    /// Returns `LakehouseError` when the catalog cannot be reached.
-    pub async fn load_current_pin(
-        &self,
-        parent: &LakehouseTableContract,
-        pin: i64,
-    ) -> Result<Option<i64>, LakehouseError> {
-        let Some(current) = parent.current_table() else {
-            return Ok(None);
-        };
-        let Some(payload) = self.load_table_response(current.table_name).await? else {
-            return Ok(None);
-        };
-        let property = |key: &str| {
-            payload
-                .metadata
-                .properties
-                .get(key)
-                .and_then(|value| value.parse::<i64>().ok())
-        };
-        let (Some(stands_at), Some(snapshot)) = (
-            property(lakehouse_domain::CURRENT_OF_PROPERTY),
-            property(lakehouse_domain::CURRENT_SNAPSHOT_PROPERTY),
-        ) else {
-            return Ok(None);
-        };
-        if !payload
-            .metadata
-            .snapshots
-            .iter()
-            .any(|held| held.snapshot_id == snapshot)
-        {
-            return Ok(None);
-        }
-        let Some(history) = self.load_main_snapshot_history(parent.table_name).await? else {
-            return Ok(None);
-        };
-        Ok(same_rows(&history, pin, stands_at).then_some(snapshot))
     }
 
     /// The table's UUID, its `main` head and every snapshot its metadata holds with its parent and
@@ -1021,8 +1001,9 @@ impl IcebergRestCatalog {
         }))
     }
 
-    /// The table as this run sees it: as stored, but for a table whose declared rebuild or candidate
-    /// this run writes, whose branch is its `main` (`rebuild.rs`, `candidate.rs`).
+    /// The table as this run sees it: a table it writes with the branch of its declared rebuild or
+    /// candidate as `main` (`rebuild.rs`, `candidate.rs`), any other at the snapshot its release mark
+    /// names (`release.rs`).
     async fn load_table_response(
         &self,
         table_name: lakehouse_domain::TableName,
@@ -1037,6 +1018,8 @@ impl IcebergRestCatalog {
                 candidate::view_candidate(metadata, branch);
             } else if let Some(branch) = self.rebuilds.branch_of(table_name.as_str()) {
                 rebuild::view_branch(metadata, branch);
+            } else {
+                self.view_released(table_name, metadata).await?;
             }
         }
         Ok(loaded)
@@ -1051,21 +1034,22 @@ impl IcebergRestCatalog {
         if let Some(source) = &self.source {
             return table_source::load_from(source.as_ref(), table_name).await;
         }
-        self.ask_for_table(table_name).await
+        self.ask_for_table(table_name.as_str()).await
     }
 
     /// Where the catalog says `table_name`'s metadata file is; `None` when it holds no such table.
     ///
-    /// For a catalog whose answer holds other metadata than that file does (AWS Glue's): its reader opens the file.
+    /// For a catalog whose answer holds other metadata than that file does (AWS Glue's): its reader opens the file, of
+    /// any table its listing names, declared or not.
     ///
     /// # Errors
     ///
     /// Returns `LakehouseError` when the run may not read the table or the catalog cannot be reached.
     pub async fn load_metadata_location(
         &self,
-        table_name: lakehouse_domain::TableName,
+        table_name: &str,
     ) -> Result<Option<String>, LakehouseError> {
-        self.allowed.check(table_name.as_str())?;
+        self.allowed.check(table_name)?;
         let answer = self.ask_for_table::<TableAt>(table_name).await?;
         Ok(answer.map(|table| table.metadata_location))
     }
@@ -1073,7 +1057,7 @@ impl IcebergRestCatalog {
     /// The catalog's own answer to a load of `table_name`, as much of it as `T` reads.
     async fn ask_for_table<T: serde::de::DeserializeOwned>(
         &self,
-        table_name: lakehouse_domain::TableName,
+        table_name: &str,
     ) -> Result<Option<T>, LakehouseError> {
         let catalog_prefix = self.catalog_prefix().await?;
         let url = self.load_table_url(&catalog_prefix, table_name)?;

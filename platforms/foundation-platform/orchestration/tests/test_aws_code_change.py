@@ -24,7 +24,6 @@ OTHERWISE = {
     # Their version moves with modules no tile reads (auctions, deals, search names). An archive is named after its rows
     # and its recipe instead, and the prefixes' own version is those files' digest (tile_lane.PARTITION_SHAPE).
     "run-tile-step": (4, "the archive's name is its content"),
-    "switch-serving-edition": (1, "it builds nothing: other lanes built what it puts in service"),
 }
 
 
@@ -101,13 +100,6 @@ class TheRule(unittest.TestCase):
         extra = code_change.environment(copy, [("v2", "v1")])
         self.assertEqual(extra, {})
         self.assertEqual(code_change.outcome("unchanged", extra), "unchanged", "nothing new to copy is no rebuild owed")
-
-    def test_the_lane_that_puts_an_edition_in_service_waits_for_no_approval(self):
-        switch = self.LANES["serving_edition_switch"]
-        self.assertTrue(collect_lane.started_by_inputs(switch))
-        for before in ("v1", None):
-            self.assertIsNone(code_change.held(switch, False, [("v2", before)]), before)
-            self.assertEqual(code_change.environment(switch, [("v2", before)]), {}, before)
 
     def test_the_owner_approves_a_run_by_its_tag_or_the_contract_by_the_version_it_moved_to(self):
         platform = {"checks": {"code_changed": {"approved": {"lane_a": {"version": "v2", "approved": "owner 01-02"}}}}}

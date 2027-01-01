@@ -168,38 +168,7 @@ class EveryImageIsBuiltAndChecked(unittest.TestCase):
                 self.assertRaises(SystemExit):
             images.held("dagster", "imageTag=x")
         with mock.patch.object(images.subprocess, "run", return_value=mock.Mock(returncode=254, stderr="ImageNotFoundException")):
-            self.assertIsNone(images.held("dagster", "imageTag=x"))
-        with mock.patch.object(images.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="sha256:x\n")):
-            self.assertEqual(images.held("dagster", "imageTag=x"), "sha256:x")
-
-
-class AServiceStartsAgainWhenItsOwnImageIsAnother(unittest.TestCase):
-    def test_a_new_base_or_a_fixed_library_is_a_new_image(self) -> None:
-        # A base's digest carries the system's fixes and the lock file the libraries': each is part of the tag, so the
-        # release builds the image again, and its task names what came out.
-        for service in images.SERVICES:
-            copied, beside = (set().union(*each) for each in zip(*map(images.sources, images.under(service)), strict=True))
-            self.assertIn("platforms/foundation-platform/Cargo.lock", copied)
-            for target in images.under(service):
-                build = images.BAKE["target"][target]
-                dockerfile = f"{build['context']}/{build.get('dockerfile', 'Dockerfile')}"
-                with self.subTest(service=service, target=target):
-                    self.assertIn(dockerfile, beside)
-                    stages = re.findall(r"^FROM (\S+)(?: AS (\S+))?", (images.ROOT / dockerfile).read_text(encoding="utf-8"), re.M)
-                    ours = {"scratch", *(name for _, name in stages)}
-                    self.assertEqual([base for base, _ in stages if base not in ours and "@sha256:" not in base], [])
-
-    def test_a_task_names_what_was_built_and_a_branch_what_it_would_build(self) -> None:
-        [first, *others] = images.SERVICES
-        with mock.patch.object(images, "held", side_effect=lambda name, _: None if name == first else f"sha256:of-{name}"):
-            named = images.digests()
-        self.assertEqual(named, {first: images.reference(first)} | {name: f"{images.REGISTRY}/{images.PREFIX}{name}@sha256:of-{name}" for name in others})
-
-    def test_each_is_built_at_fixed_file_times(self) -> None:
-        self.assertEqual(images.SERVICES, ["data-api", "listing-api", "member-api"])
-        for name in images.SERVICES:
-            build = images.BAKE["target"][name]
-            self.assertEqual((build["args"]["SOURCE_DATE_EPOCH"], build["output"]), ("0", ["type=image,rewrite-timestamp=true"]))
+            self.assertFalse(images.held("dagster", "imageTag=x"))
 
 
 if __name__ == "__main__":

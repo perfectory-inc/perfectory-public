@@ -365,9 +365,16 @@ class AFailureIsRetriedInItsRunOnlyWhenARetryCanPass(unittest.TestCase):
         self.assertIn(f"pub const REFUSED_EXIT_CODE: i32 = {collect_lane.REFUSED_EXIT};", refusal)
 
 
+def with_the_tables_at(catalog):
+    """The contract with its tables at `catalog`, whichever it names today."""
+    held = collect_lane.contract()
+    return mock.patch.object(collect_lane, "contract", lambda: {**held, "lakehouse": {**held["lakehouse"], "catalog": catalog}})
+
+
 class ATableStateLane(unittest.TestCase):
     """W109e (the first Lakekeeper switch): a collector whose state is its table in the catalog."""
 
+    @with_the_tables_at("lakekeeper")
     def test_its_catalog_client_comes_from_its_own_parameters_with_the_catalog_s_address(self):
         name = CATALOG["name"]
         values = {**{f"/{name}/principal/{TABLE_LANE}/{field}": CLIENT[field] for field in ("client_id", "client_secret")},
@@ -391,13 +398,15 @@ class ATableStateLane(unittest.TestCase):
             collect_lane.catalog_client(Parameters(values), TABLE_LANE, DECLARATION, CATALOG)
         self.assertIn("client_secret", str(raised.exception))
 
-    def test_a_lane_whose_tables_are_at_glue_asks_for_no_client_and_is_told_where_they_are(self):
-        [lane] = collect_lane.contract()["lakehouse"]["glue_lanes"]
-        parameters = Parameters({})
-        env = collect_lane.run_catalog_client(parameters, lane)
+    def test_with_the_tables_at_glue_a_lane_asks_for_no_client_and_is_told_where_they_are(self):
+        contract, parameters = collect_lane.contract(), Parameters({})
+        with with_the_tables_at("glue"):
+            told = {who: collect_lane.run_catalog_client(parameters, who)
+                    for who in (TABLE_LANE, contract["checks"]["catalog_principal"], "pension_workplace_collect")}
         self.assertEqual(parameters.decrypted, [], "its task's role is all it is known by")
-        self.assertEqual(env, collect_lane.glue_client(collect_lane.contract()))
-        self.assertEqual(env[collect_lane.env_name("LAKEHOUSE_CATALOG_PROVIDER")], "aws_glue")
+        client = collect_lane.glue_client(contract)
+        self.assertEqual(client[collect_lane.env_name("LAKEHOUSE_CATALOG_PROVIDER")], "aws_glue")
+        self.assertEqual(told, {TABLE_LANE: client, contract["checks"]["catalog_principal"]: client, "pension_workplace_collect": {}})
 
     def test_the_generated_declaration_grants_the_switched_lanes_as_decided(self):
         # The load writes both tables (the sale notices, W109e; the ILIS notices, W109f); a collector that reads what
@@ -680,13 +689,15 @@ class TheLaneAsDeclared(unittest.TestCase):
         self.assertEqual(collect_lane.attended_environment(lane, {collect_lane.VERIFY_SIDO_TAG: " 99 "}),
                          {"FOUNDATION_PLATFORM_BY_PNU_BAKE_VERIFY_SIDO": "99"})
 
-    def test_the_rt_lane_s_code_version_is_its_derivation_s_texts_and_moves_with_the_names_it_reads(self):
-        # The 실거래 lane's version hashes the texts it derives rows with, the one that reads a 법정동's whole name among
-        # them, and no shared text of the load, so another lane's change re-derives nothing here.
+    def test_the_rt_lane_s_code_version_is_its_derivation_s_texts_and_moves_with_the_address_key(self):
+        # Coordinator 2026-12-10 (msg_8b2e04e71312): the 실거래 lane's version hashes the texts it derives rows with,
+        # the rt_address_key macro among them, and no shared text, so another lane's change re-derives nothing here.
+        # Its entry's texts and the CODE_VERSION of the shared placement that holds the macro.
         found = collect_lane.code_versions.parts(collect_lane.PLATFORM_ROOT, LANES["rt_molit_real_transaction_silver"])
-        names = "crates/publisher/foundation-publisher-silver/src/place_identity_stage/reference.sql"
-        self.assertIn("MACRO place_whole_name(", (collect_lane.PLATFORM_ROOT / names).read_text(encoding="utf-8"))
-        self.assertIn(names, found["entry"])
+        placement = "crates/publisher/foundation-publisher-silver/src/real_transaction_placement_stage.rs"
+        self.assertIn("CREATE OR REPLACE MACRO rt_address_key",
+                      (collect_lane.PLATFORM_ROOT / placement).read_text(encoding="utf-8"))
+        self.assertIn(placement, found["declared"])
         for path in found["entry"]:
             self.assertNotIn("silver_load_", path, "the shared plan and commit are not the lane's derivation")
         self.assertRegex(collect_lane.code_version(LANES["rt_molit_real_transaction_silver"]), r"^[0-9a-f]{64}$")
@@ -1070,16 +1081,6 @@ class LoadsAfterLoads(unittest.TestCase):
         self.assertEqual(self.producers("a_load", self.world(pinned)), ([], None))
         self.assertEqual(self.producers("c_load", self.world(pinned))[0], ["a_load", "b_load"])
 
-    def test_a_load_follows_the_loads_whose_files_it_reads(self):
-        # No table says that the lane which puts an edition in service reads what the others wrote of it.
-        platform, job_list, declaration = self.world({"gold.c": "reads the snapshot its rows were made over"})
-        lanes = platform["collect"]["lanes"]
-        lanes["a_load"]["read_prefixes"] = ["serving/parcel/"]
-        lanes["b_load"]["write_prefixes"] = ["serving/edition.json", "serving/parcel/"]
-        lanes["c_load"]["write_prefixes"] = ["serving/parcel-number/"]
-        self.assertEqual(self.producers("a_load", (platform, job_list, declaration)),
-                         (["b_load"], ["a_load", "b_load", "a_load"]))
-
     def test_a_table_only_a_check_reads_is_not_an_input_and_breaks_the_cycle(self):
         # W134, coordinator 2026-12-10: the boundary load's region rule reads the code tables the pairing writes, and
         # the pairing reads the boundaries. A table the lane reads only along a `validates` edge is granted (its
@@ -1170,35 +1171,27 @@ class ADeclaredRebuild(unittest.TestCase):
                              "a reader of the table reads main")
             self.assertEqual(collect_lane.rebuild_setting("unknown", self.DECLARATION), "none")
 
-    def test_a_lane_that_rebuilds_nothing_publishes_nothing(self):
-        def never(*_args, **_kwargs):
-            raise AssertionError("no command for a lane that rebuilds nothing")
-
-        with mock.patch.object(collect_lane, "rebuild_branches", return_value={}):
-            self.assertEqual(collect_lane.publish_rebuilds("writer", None, program="publisher", run=never), [])
-
-    def test_the_publish_runs_the_publisher_with_the_lane_s_rebuilds_and_fails_on_a_refusal(self):
-        seen = []
+    def test_the_publish_gets_the_lane_s_rebuilds_and_one_its_audit_refused_is_not_asked_again(self):
+        seen, answers = [], [(0, ""), (collect_lane.REFUSED_EXIT, "it holds no row"), (1, "no answer")]
 
         def run(argv, **kwargs):
             seen.append((argv, kwargs["env"][collect_lane.REBUILD_BRANCHES_ENV]))
-            return types.SimpleNamespace(returncode=0, stdout='{"published": {"table": "silver.a_rebuilt_table"}}\n',
-                                         stderr="")
+            code, said = answers.pop(0)
+            return types.SimpleNamespace(returncode=code, stdout="", stderr=said)
+
+        def settle():
+            return collect_lane.settle_candidates("writer", "silver.kept=candidate-r", True, None, program="publisher", run=run)
 
         with mock.patch.object(collect_lane, "rebuilds", return_value={"silver.a_rebuilt_table": "2099-01-01"}), \
                 mock.patch.object(collect_lane, "lakekeeper_declaration", return_value=self.DECLARATION), \
+                mock.patch.object(collect_lane, "disk_environment", return_value={}), \
                 mock.patch.object(collect_lane, "catalog_client", return_value={}):
-            self.assertEqual(collect_lane.publish_rebuilds("writer", None, program="publisher", run=run),
-                             [{"published": {"table": "silver.a_rebuilt_table"}}])
-            self.assertEqual(seen, [(["publisher", "lakehouse-rebuild-publish"],
-                                     "silver.a_rebuilt_table=rebuild-2099-01-01")])
-
-            def refused(_argv, **_kwargs):
-                return types.SimpleNamespace(returncode=1, stdout="", stderr="it holds no row")
-
-            with self.assertRaises(collect_lane.RunFailed) as raised:
-                collect_lane.publish_rebuilds("writer", None, program="publisher", run=refused)
-            self.assertIn("it holds no row", str(raised.exception))
+            self.assertEqual(settle(), [])
+            for said, retried in (("it holds no row", False), ("no answer", True)):
+                with self.assertRaisesRegex(collect_lane.RunFailed, said) as raised:
+                    settle()
+                self.assertEqual(collect_lane.retried_in_run(False, raised.exception.report), retried)
+        self.assertEqual(seen, [(["publisher", "lakehouse-candidate-publish"], "silver.a_rebuilt_table=rebuild-2099-01-01")] * 3)
 
     def test_a_load_writes_a_candidate_of_each_table_it_is_judged_on(self):
         lanes = collect_lane.contract()["collect"]["lanes"]
@@ -1218,7 +1211,7 @@ class ADeclaredRebuild(unittest.TestCase):
         seen = []
 
         def run(argv, **kwargs):
-            seen.append((argv[1], kwargs["env"][collect_lane.CANDIDATE_BRANCHES_ENV], kwargs["timeout"],
+            seen.append((*argv[1:], kwargs["env"][collect_lane.CANDIDATE_BRANCHES_ENV], kwargs.get("timeout"),
                          kwargs["env"].get(collect_lane.DISK_MAX_ENV), kwargs["env"].get("APPROVED")))
             return types.SimpleNamespace(returncode=0, stdout='a log line\n{"published": {"table": "silver.x", "head": 7}}\n',
                                          stderr="")
@@ -1226,21 +1219,22 @@ class ADeclaredRebuild(unittest.TestCase):
         def refused(_argv, **_kwargs):
             return types.SimpleNamespace(returncode=1, stdout="", stderr="main moved")
 
-        def settle(candidates, passed, run):
-            return collect_lane.settle_candidates("writer", candidates, passed, None, {"APPROVED": "ok"}, program="publisher",
-                                                  run=run)
+        def settle(candidates, passed, run, finished=None):
+            return collect_lane.settle_candidates("writer", candidates, passed, None, {"APPROVED": "ok"}, finished,
+                                                  program="publisher", run=run)
 
         with mock.patch.object(collect_lane, "lakekeeper_declaration", return_value=self.DECLARATION), \
                 mock.patch.object(collect_lane, "disk_environment", return_value={collect_lane.DISK_MAX_ENV: "8"}), \
                 mock.patch.object(collect_lane, "catalog_client", return_value={}):
             self.assertEqual(settle("silver.x=candidate-r", True, run), [{"published": {"table": "silver.x", "head": 7}}])
-            settle("silver.x=candidate-r", False, run)
+            settle("silver.x=candidate-r", False, run, {"silver.y": "b", "silver.x": "a"})
             self.assertEqual(settle(collect_lane.NO_TABLES, True, refused), [], "no table to settle")
             with self.assertRaisesRegex(collect_lane.RunFailed, "main moved"):
                 settle("silver.x=candidate-r", True, refused)
-        # The publish builds the current tables, a first build as long as the run may take.
+        # Both bring the current tables along, a first build as long as the run may take.
         self.assertEqual(seen, [("lakehouse-candidate-publish", "silver.x=candidate-r", None, "8", "ok"),
-                                ("lakehouse-candidate-discard", "silver.x=candidate-r", 900, None, None)])
+                                ("lakehouse-candidate-discard", "--finished=silver.x=a", "--finished=silver.y=b",
+                                 "silver.x=candidate-r", None, "8", "ok")])
 
     def test_its_id_gives_the_table_s_asset_a_new_code_version(self):
         lane = collect_lane.contract()["collect"]["lanes"]["gold_parcel_ownership_versions_build"]

@@ -18,7 +18,6 @@ use foundation_shared_kernel::pnu::sidos_range;
 use lakehouse_domain::LakehouseRowVersions;
 
 use crate::duckdb_parquet_stage::with_contract_columns;
-pub(crate) use crate::input_source::is_plain;
 use crate::input_source::Source;
 use crate::place_door;
 use crate::silver_changes::AppendedColumns;
@@ -338,6 +337,14 @@ pub trait KindVersionsStage: Sync {
         source_snapshot_id: &str,
         published_at_utc: &str,
     ) -> anyhow::Result<()>;
+}
+
+/// Whether `text` is safe to write into SQL as a literal or a name part.
+pub(crate) fn is_plain(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'-'))
 }
 
 /// `template` with each `@name@` in it replaced by its value.
@@ -685,7 +692,7 @@ fn every_spool(stage: &dyn KindVersionsStage) -> Vec<String> {
 }
 
 /// The 시도 (`sido=<시도>` directories) a spool `name` holds under `dir`.
-pub(crate) fn spool_sidos(dir: &Path, name: &str) -> anyhow::Result<BTreeSet<String>> {
+fn spool_sidos(dir: &Path, name: &str) -> anyhow::Result<BTreeSet<String>> {
     let path = dir.join(name);
     let mut sidos = BTreeSet::new();
     if !path.is_dir() {

@@ -304,15 +304,21 @@ def built_before(module):
     return mock.patch.object(module.code_change, "awaited", module.code_change.changed)
 
 
+def released(commits):
+    """What the publisher answers of a set of tables whose readers read `commits`: {table: its commits, newest first}."""
+    return [{"released": {"table": next(iter(commits)), "run": "a run", "moved": True, "commits": commits}}]
+
+
 def ran_through_its_contract(job_id, collect, verdict=passes, instance=None, settled=None, step_retry=ONE_ATTEMPT, tags=None,
-                             partition=None, patched=None):
+                             partition=None):
     """A run of load `job_id` as its job runs it, the load step and then the contract step. `verdict(table)`: (passed,
     severity, findings) of each rule of a table, as contract_checks reports every rule of each table it judges.
     `settled(passed)`: what the publisher answers when the contract step settles the run's candidates
-    (collect_lane.settle_candidates; by default it does as asked). `patched`: other names of collect_lane the run finds.
-    The result, every verdict reported, and the calls in their order, the approval of a first build before the judging and
-    the publish it goes with."""
+    (collect_lane.settle_candidates; by default it does as asked, and readers read every commit it published). The result,
+    every verdict reported, and the calls in their order, the approval of a first build before the judging and the publish
+    it goes with."""
     module, collect_lane = load(step_retry=step_retry)
+    instance = instance or dagster.DagsterInstance.ephemeral()
     from foundation_dagster import contract_rules
 
     rules = contract_rules.contract_rules(collect_lane.CONTRACTS)
@@ -327,22 +333,28 @@ def ran_through_its_contract(job_id, collect, verdict=passes, instance=None, set
                        if region or check != contract_rules.REGION_CODES_PAIRED]
         return list(reported)
 
-    def settles(_job_id, candidates, passed, _parameters, settings):
+    def settles(_job_id, candidates, passed, _parameters, settings, _finished):
         if module.FIRST_BUILD_ENV in settings:
             calls.append(("first build", settings[module.FIRST_BUILD_ENV]))
         calls.append(("published" if passed else "discarded", candidates))
-        return settled(passed) if settled else []
+        return settled(passed) if settled else released({
+            table: commits(table, passed) for table in (pair.split("=")[0] for pair in candidates.split(","))})
+
+    def commits(table, passed):
+        records = instance.fetch_materializations(module.table_key(table), limit=50).records
+        read = [event for event in (record.event_log_entry for record in records)
+                if passed or module.alerts.CANDIDATE not in event.asset_materialization.metadata]
+        return list(dict.fromkeys(int(commit) for commit in map(module.commit_of, read) if commit))
 
     definitions = [definition for definition in module.defs.assets
                    if getattr(definition, "node_def", None) and definition.node_def.name == job_id]
     checks = [definition for definition in module.defs.asset_checks if definition.node_def.name == f"{job_id}_contract"]
-    with mock.patch.multiple(collect_lane, collect=collect, **(patched or {})), \
+    with mock.patch.object(collect_lane, "collect", collect), \
             mock.patch.object(collect_lane, "contract_checks",
                               lambda job_id, tables, *rest, candidates=None, settings, **named: judged(tables, candidates, settings)), \
             mock.patch.object(collect_lane, "settle_candidates", settles), built_before(module), fake_boto3():
         job = dagster.Definitions(assets=definitions, asset_checks=checks).resolve_implicit_global_asset_job_def()
-        result = job.execute_in_process(instance=instance or dagster.DagsterInstance.ephemeral(), raise_on_error=False,
-                                        tags=tags, partition_key=partition)
+        result = job.execute_in_process(instance=instance, raise_on_error=False, tags=tags, partition_key=partition)
     return result, reported, calls
 
 
@@ -708,6 +720,29 @@ class TheConditionStartsIt(unittest.TestCase):
                     self.assertTrue(run.success)
 
             self.assertEqual(self.requests(module, key, times, runs), [len(codes), 0, last - first + 1, 0])
+
+    def test_a_load_starts_when_its_input_s_readers_moved_and_not_after_a_run_that_moved_no_row(self):
+        module, _ = load()
+        job, table = "gold_complex_catalog_versions_build", "gold.industrial_complex_profile"
+        key = dagster.AssetKey(["collect", "industrial_complex_canonical_load"])
+        self.assertIn(module.table_key(table), module.defs.resolve_asset_graph().get(key).parent_keys)
+        now = datetime.datetime.now(datetime.timezone.utc)
+        behind = [{"behind": {"table": table, "because": "readers are held"}}]
+        # Its first load, one that moved no row (it names the commit whose rows the table holds), one readers wait for, and
+        # the quiet run that finds them there.
+        runs = {2: ("changed", "7", None), 3: ("changed", "7", None), 4: ("changed", "8", behind),
+                5: ("unchanged", "8", released({table: [8, 7]}))}
+
+        def between(index, instance):
+            if index in runs:
+                word, snapshot, answer = runs[index]
+                result = ran(word, committed=[table] if word == "changed" else (), snapshot=snapshot)
+                run, *_ = ran_through_its_contract(job, lambda *a, **k: result, instance=instance,
+                                                   settled=(lambda _passed: answer) if answer else None)
+                self.assertTrue(run.success)
+
+        times = [now + datetime.timedelta(minutes=minutes) for minutes in range(7)]
+        self.assertEqual(self.requests(module, key, times, between), [1, 0, 1, 0, 0, 1, 0])
 
     def test_a_lane_a_rollback_holds_is_started_once_by_its_release_though_its_input_changed_meanwhile(self):
         # The hold ends its run held, its ready check passed: no tick starts it. An input's change starts one held run,
@@ -1105,34 +1140,32 @@ class TheContractHoldsTheLoad(unittest.TestCase):
     def test_a_table_rebuilt_a_sido_a_run_settles_every_sido_when_the_last_one_publishes_it(self):
         module, _ = load()
         job, table, instance = "gold_parcel_factories_versions_build", "gold.parcel_factory", dagster.DagsterInstance.ephemeral()
-        waits = {"table": table, "branch": "rebuild-x", "published": None, "waits_for": ["11"]}
-        for sido, answer, readable in (("36", waits, []), ("11", {"published": {"table": table}}, ["11", "36"])):
+        waits = [{"table": table, "branch": "rebuild-x", "published": None, "waits_for": ["11"]},
+                 {"behind": {"table": table, "because": f"{table}: rebuild-x is not published"}}]
+        for sido, commit, answer, shown in (("36", 7, waits, {"36": ""}), ("11", 8, None, {"11": "8", "36": "7"})):
             run, *_ = ran_through_its_contract(
-                job, lambda *a, **k: ran("changed", committed=[table]), instance=instance, partition=sido,
-                patched={"rebuild_branches": lambda *_: {table: "rebuild-x"}, "publish_rebuilds": lambda *_, line=answer: [line]})
+                job, lambda *a, commit=commit, **k: ran("changed", committed=[table], snapshot=str(commit)), instance=instance,
+                partition=sido, settled=(lambda _passed, said=answer: said) if answer else None)
             self.assertTrue(run.success)
-            self.assertEqual([each for each in ("11", "36") if module.alerts.settled(instance, module.table_key(table), each)],
-                             readable)
+            for each, version in shown.items():
+                settled = module.alerts.settled(instance, module.table_key(table), each)
+                self.assertEqual(module.version_of(settled.event_log_entry) if settled else "", version, each)
 
     def test_one_run_of_several_sido_publishes_each_it_built_then_fails_for_the_one_refused(self):
         module, collect_lane = load()
         job, table = "gold_parcel_factories_versions_build", "gold.parcel_factory"
         key, codes = module.table_key(table), collect_lane.contract()["collect"]["sido_partitions"]["codes"]
         tags = dict(zip(collect_lane.PARTITION_RANGE_TAGS, (codes[1], codes[3]), strict=True))
-        plain, rebuilds = {"rebuild_branches": lambda *_: {}}, {
-            "rebuild_branches": lambda *_: {table: "rebuild-x"}, "publish_rebuilds": lambda *_: [{"published": {"table": table}}]}
-        for patched in (plain, rebuilds):
-            instance = dagster.DagsterInstance.ephemeral()
-            run, *_ = ran_through_its_contract(job, lambda *a, **k: ran("changed", committed=[table]), instance=instance,
-                                               tags=tags, patched=patched)
-            self.assertTrue(run.success)
-            self.assertEqual([each for each in codes if module.alerts.settled(instance, key, each)], codes[1:4])
-            self.assertEqual({module.version_of(module.sido_partitions.latest(instance, key, each)) for each in codes[1:4]}, {"7"})
+        instance = dagster.DagsterInstance.ephemeral()
+        run, *_ = ran_through_its_contract(job, lambda *a, **k: ran("changed", committed=[table]), instance=instance, tags=tags)
+        self.assertTrue(run.success)
+        self.assertEqual([each for each in codes if module.alerts.settled(instance, key, each)], codes[1:4])
+        self.assertEqual({module.version_of(module.sido_partitions.latest(instance, key, each)) for each in codes[1:4]}, {"7"})
         for refused in (codes[2:3], codes[1:4]):
             instance = dagster.DagsterInstance.ephemeral()
             summary = {"held": [{"sido": each, "why": f"{each} breaks a rule"} for each in refused]}
             run, _, calls = ran_through_its_contract(job, lambda *a, said=summary, **k: ran(
-                "changed", committed=[table], summary=said), instance=instance, tags=tags, patched=plain)
+                "changed", committed=[table], summary=said), instance=instance, tags=tags)
             self.assertFalse(run.success)
             built = [each for each in codes[1:4] if each not in refused]
             self.assertEqual([step for step, _ in calls], ["judged", "published"] if built else [])
@@ -1171,9 +1204,44 @@ class TheContractHoldsTheLoad(unittest.TestCase):
                          "the next load is held to the published version")
 
     def test_a_load_that_says_it_changed_and_names_no_table_fails_and_one_that_had_nothing_to_write_says_so(self):
-        for word, success, judged in (("changed", False, []), ("unchanged", True, [("judged", None)])):
+        for word, success, steps in (("changed", False, []), ("unchanged", True, ["discarded", "judged"])):
             run, _, calls = ran_through_its_contract(self.LOAD, lambda *a, word=word, **k: ran(word))
-            self.assertEqual((run.success, calls), (success, judged), word)
+            self.assertEqual((run.success, [step for step, _ in calls]), (success, steps), word)
+
+    def test_what_waited_or_was_not_told_is_told_by_the_next_run_that_finds_readers_there(self):
+        # A set waits for its rebuild, or its run died once the mark had moved: the lanes below start when readers do.
+        instance, [first, *others] = dagster.DagsterInstance.ephemeral(), self.tables()
+        behind = [{"behind": {"table": first, "because": "a rebuild is not published"}}]
+        loaded = self.run_load("changed", passes, instance, settled=lambda _passed: behind)
+        self.assertEqual(self.shown(instance), ({loaded.run_id}, {None}))
+        self.run_load("unchanged", passes, instance, settled=lambda _passed: behind)
+        self.assertEqual(self.shown(instance)[0], {loaded.run_id})
+        self.run_load("unchanged", passes, instance, settled=lambda _passed: released(dict.fromkeys([first, *others], [7, 5])))
+        self.assertEqual([step for step, _ in self.calls], ["discarded", "judged"], "a run that wrote nothing publishes nothing")
+        self.assertEqual(self.shown(instance)[0], {"7"})
+
+    def test_a_table_is_shown_at_the_commit_its_readers_were_taken_back_to_and_let_go_on_to(self):
+        # A person's word (table_release.py), through the job as the code location holds it.
+        module, collect_lane = load()
+        instance, table, by_hand = dagster.DagsterInstance.ephemeral(), self.tables()[0], module.table_release
+        for snapshot in ("7", "8"):
+            self.run_load("changed", passes, instance, snapshot)
+
+        def asked(to, publisher):
+            config = by_hand.run_config({"lane": self.LOAD, "job": "release", "to": to, "reason": "a wrong edition"})
+            with mock.patch.object(collect_lane, "branch_command", side_effect=publisher) as command, fake_boto3():
+                run = module.defs.resolve_job_def(by_hand.JOB).execute_in_process(
+                    run_config=config, instance=instance, raise_on_error=False)
+            self.assertEqual(command.call_args.args[:2], (["lakehouse-release", to, table, "--run", run.run_id], self.LOAD))
+            records = instance.fetch_materializations(module.table_key(table), limit=50).records
+            return run.success, module.version_of(records[0].event_log_entry), len(records) - 4
+
+        for to, commits, version, events in (("newest", [8, 7], "8", 0), ("before", [7], "7", 1), ("before", [7], "7", 1),
+                                             ("newest", [8, 7], "8", 2)):
+            self.assertEqual(asked(to, lambda *_, commits=commits: released({table: commits})), (True, version, events))
+        held = [{"behind": {"table": table, "because": "a branch is not published"}}]
+        self.assertEqual(asked("newest", lambda *_: held), (True, "8", 2))
+        self.assertEqual(asked("before", collect_lane.RunFailed("it has no edition before this one")), (False, "8", 2))
 
     def test_a_standing_failure_of_a_table_the_run_did_not_write_holds_back_none_it_did(self):
         module, _ = load()
@@ -1198,7 +1266,7 @@ class TheContractHoldsTheLoad(unittest.TestCase):
             answers.append(passed)
             if len(answers) == 1:
                 raise collect_lane.RunFailed("lakehouse-candidate-publish failed with code 1")
-            return []  # the first attempt's commit landed, so this one has nothing left to publish
+            return released(dict.fromkeys(self.tables(), [7]))
 
         result = self.run_load("changed", lambda table: (False, "WARN", {}), instance, settled=once_more,
                                step_retry=RETRY_AT_ONCE)
@@ -1219,7 +1287,7 @@ class TheContractHoldsTheLoad(unittest.TestCase):
         table = self.tables()[0]
         result, _, calls = ran_through_its_contract(
             self.LOAD, cut_after_its_commit, instance=instance, step_retry=RETRY_AT_ONCE,
-            settled=lambda passed: [{"published": {"table": each, "head": 11}} for each in self.tables()])
+            settled=lambda _passed: released(dict.fromkeys(self.tables(), [11, 7])))
         self.assertTrue(result.success)
         self.assertEqual([step for step, _ in calls], ["judged", "published"], table)
         self.assertEqual(self.shown(instance), ({"11"}, {result.run_id}))
@@ -1266,8 +1334,7 @@ class TheContractHoldsTheLoad(unittest.TestCase):
                 result = ran("changed", committed=tables, summary={module.findings.SUMMARY_KEY: {"to_see": left_out, "late": {}}})
                 said = [*result["report"].record.get_results(), refused]
                 result["report"] = result["report"]._replace(record=mock.Mock(get_results=lambda said=said, **_named: said))
-                run, _, calls = ran_through_its_contract(lane, lambda *a, result=result, **k: result,
-                                                         patched={"rebuild_branches": lambda *_: {}})
+                run, _, calls = ran_through_its_contract(lane, lambda *a, result=result, **k: result)
                 self.assertFalse(run.success, "a file left out is an incident")
                 self.assertEqual([step for step, _ in calls], settled)
                 failed = [each for each in run.get_asset_check_evaluations() if not each.passed]
@@ -1332,7 +1399,8 @@ class TheContractHoldsTheLoad(unittest.TestCase):
         self.assertTrue(self.evaluations(self.run_load("changed", at("7"), instance)))
         same = self.run_load("unchanged", at("7"), instance)
         self.assertEqual((same.success, self.evaluations(same)), (True, {}))
-        self.assertEqual(self.calls, [("judged", None)], "what readers read, and nothing to publish")
+        self.assertEqual([call for call, _ in self.calls], ["discarded", "judged"], "nothing of its own reaches readers")
+        self.assertEqual(self.calls[-1], ("judged", None), "what readers read")
 
         wrong = self.run_load("unchanged", at("8", passed=False), instance)
         self.assertFalse(wrong.success)

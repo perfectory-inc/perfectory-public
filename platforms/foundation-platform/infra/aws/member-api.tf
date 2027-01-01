@@ -1,6 +1,6 @@
 # The domain-3 member API (contract member_api): one always-on task of two containers, after
 # the listing API's shape (listing-api.tf):
-#   api          foundation-member-api on api_port, from its own image (service-images.tf): the tunnel's on the loopback
+#   api          foundation-member-api on api_port, from the release's code-location image: the tunnel's on the loopback
 #                and our own services' (internal-apis.tf), each route behind its own door. It reads the
 #                store as its own database role, the only role on the schema member, and verifies a member's token with
 #                the public issuer's published keys for the platform project (its audience, identity.secrets.results).
@@ -439,9 +439,9 @@ resource "aws_ecs_task_definition" "member_api" {
   container_definitions = jsonencode([
     {
       name      = "api"
-      image     = var.service_images["member-api"]
+      image     = var.dagster_image
       essential = true
-      command   = ["foundation-member-api"]
+      command   = ["/opt/foundation-platform/release/foundation-member-api"]
       # The password reaches sqlx as PGPASSWORD (the URL names none), as the listing task's (listing-api.tf).
       environment = [
         { name = "FOUNDATION_PLATFORM_MEMBER_API_LISTEN", value = "0.0.0.0:${local.member_api_service.api_port}" },

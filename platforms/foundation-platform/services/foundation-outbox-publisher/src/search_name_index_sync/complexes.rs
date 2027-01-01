@@ -6,54 +6,32 @@
 use anyhow::Context as _;
 use foundation_publisher_core::wkb_polygons::polygons;
 use foundation_publisher_silver::duckdb::{params, Connection};
-use foundation_publisher_silver::place_named;
 use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE};
 
-use crate::{
-    gold_versions_support::contract as table_contract, search_index_contract::ComplexCopy,
-};
+use super::{table_contract, ComplexCopy};
 
-/// The 법정동 of each complex, from its boundary, else its address and its parts'.
+/// The 법정동 of each complex, from its boundary, else its address, the road addresses, its parts and the registered
+/// factories.
 const REGIONS_SQL: &str = include_str!("complex_regions.sql");
 
 /// The copy's two tables of complexes in the database `into`, each table read through the reference `source` gives: the
-/// edges of every current boundary, and the 법정동 each complex is in (`codes`: the code-current table; `parcels`: the
-/// copy's parcels). A complex drawn by its parts (반월특수지역, 구미) has no boundary of its own, only theirs, so a part's
-/// counts as a complex's does.
+/// edges of every current boundary, and the 법정동 each complex is in (`codes`: the code-current table's rows; `parcels`
+/// and `roads`: the copy's parcels and road addresses). A complex drawn by its parts (반월특수지역, 구미) has no boundary
+/// of its own, only theirs, so a part's counts as a complex's does.
 pub(super) fn write(
     connection: &Connection,
     copy: &ComplexCopy,
     source: &dyn Fn(&str) -> anyhow::Result<String>,
     codes: &str,
-    parcels: &str,
+    [parcels, roads]: [&str; 2],
     into: &str,
 ) -> anyhow::Result<()> {
     shapes_into(connection, copy, &source(&copy.shapes)?)?;
-    edges_into(connection, &format!("{into}.{}", copy.table))?;
-    let regions = format!("{into}.{}", copy.regions_table);
-    regions_into(connection, copy, source, codes, parcels, &regions)?;
-    connection.execute_batch("DROP TABLE complex_shapes;")?;
-    Ok(())
-}
-
-/// `target`: the edges of the boundaries [`shapes_into`] left ([`write_edges`]).
-pub(super) fn edges_into(connection: &Connection, target: &str) -> anyhow::Result<()> {
     let shapes = connection
         .prepare("SELECT complex_id, wkb FROM complex_shapes")?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<Result<Vec<(String, Vec<u8>)>, _>>()?;
-    write_edges(connection, target, &shapes)
-}
-
-/// `target`: the 법정동 of each complex, from the boundaries [`shapes_into`] left and the tables of [`write`].
-pub(super) fn regions_into(
-    connection: &Connection,
-    copy: &ComplexCopy,
-    source: &dyn Fn(&str) -> anyhow::Result<String>,
-    codes: &str,
-    parcels: &str,
-    target: &str,
-) -> anyhow::Result<()> {
+    write_edges(connection, &format!("{into}.{}", copy.table), &shapes)?;
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE complex_inside AS \
            WITH inside AS ( \
@@ -63,29 +41,47 @@ pub(super) fn regions_into(
            dongs AS (SELECT left(pnu, 10) AS code, count(*) AS dong_parcels FROM {parcels} GROUP BY ALL) \
            SELECT * FROM inside JOIN dongs USING (code);"
     ))?;
-    let dongs = newest_rows(
-        &copy.dongs,
-        &source(&copy.dongs)?,
-        &place_named::NAME_COLUMNS,
-    )?;
-    place_named::load(connection, &format!("({dongs})"), codes)?;
     let complexes = newest_rows(
         &copy.profiles,
         &source(&copy.profiles)?,
         &[
             "complex_id",
+            "name",
             "address_text",
+            "sigungu_code",
             "official_complex_code",
             "parent_official_complex_code",
         ],
     )?;
+    let dongs = newest_rows(
+        &copy.dongs,
+        &source(&copy.dongs)?,
+        &[
+            "region_cd",
+            "full_name",
+            "status",
+            "created_date",
+            "abolished_date",
+        ],
+    )?;
+    let factories = newest_rows(
+        &copy.factories,
+        &source(&copy.factories)?,
+        &["complex_name", "legal_dong_code"],
+    )?;
     write_regions(
         connection,
-        target,
-        "SELECT * FROM complex_inside",
-        &complexes,
+        &format!("{into}.{}", copy.regions_table),
+        [
+            "SELECT * FROM complex_inside",
+            &complexes,
+            &dongs,
+            codes,
+            &factories,
+            roads,
+        ],
     )?;
-    connection.execute_batch("DROP TABLE complex_inside;")?;
+    connection.execute_batch("DROP TABLE complex_shapes; DROP TABLE complex_inside;")?;
     Ok(())
 }
 
@@ -110,7 +106,7 @@ pub fn shapes_into(
 }
 
 /// The rows of `table` (read from `source`) in force: each key's newest, or its newest edition's.
-pub(super) fn newest_rows(table: &str, source: &str, columns: &[&str]) -> anyhow::Result<String> {
+fn newest_rows(table: &str, source: &str, columns: &[&str]) -> anyhow::Result<String> {
     let contract = table_contract(table)?;
     contract
         .newest_edition_sql(source, columns, "TRUE")
@@ -126,20 +122,27 @@ pub(super) fn newest_rows(table: &str, source: &str, columns: &[&str]) -> anyhow
         .with_context(|| format!("{table} keeps neither versions per key nor editions"))
 }
 
-/// `target`: the 법정동 of each complex (`complex_regions.sql`), from the queries of the parcels inside and of the
-/// complexes, whose addresses `connection`'s [`place_named`] reads.
+/// `target`: the 법정동 of each complex (`complex_regions.sql`), from the queries of the parcels inside, the complexes,
+/// the 법정동 names, the codes in force, the registered factories and the road addresses.
 pub(super) fn write_regions(
     connection: &Connection,
     target: &str,
-    inside: &str,
-    complexes: &str,
+    [inside, complexes, dongs, codes, factories, roads]: [&str; 6],
 ) -> anyhow::Result<()> {
-    connection.execute_batch(
-        &REGIONS_SQL
-            .replace("@target@", target)
-            .replace("@inside@", inside)
-            .replace("@complexes@", complexes),
-    )?;
+    let sql = [
+        ("@target@", target),
+        ("@inside@", inside),
+        ("@complexes@", complexes),
+        ("@dongs@", dongs),
+        ("@codes@", codes),
+        ("@factories@", factories),
+        ("@roads@", roads),
+    ]
+    .iter()
+    .fold(REGIONS_SQL.to_owned(), |sql, (name, value)| {
+        sql.replace(name, value)
+    });
+    connection.execute_batch(&sql)?;
     Ok(())
 }
 

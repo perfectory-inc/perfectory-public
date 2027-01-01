@@ -503,101 +503,10 @@ export interface components {
             /** @description What of the parcel was sold. */
             sold: components["schemas"]["SoldPart"][];
         };
-        /** @description An industrial complex, or a part of one, with all that is known of it. */
-        Complex: components["schemas"]["ComplexLine"] & {
-            /** @description The last month of it. */
-            business_period_end_month?: string | null;
-            /** @description The time its making takes in its source's words, mostly `YYYY-MM~YYYY-MM`. */
-            business_period_raw?: string | null;
-            /** @description The first month of that, `YYYY-MM`; null where the words name no months. */
-            business_period_start_month?: string | null;
-            /** @description The day its site was approved as made. */
-            completion_date?: string | null;
-            /** @description The day the making of its site began. */
-            construction_start_date?: string | null;
-            /** @description The day it was designated, `YYYY-MM-DD`. */
-            designated_date?: string | null;
-            /** @description The law it was designated under, in its source's words. */
-            designation_basis_law_raw?: string | null;
-            /** @description Who made it. */
-            developer_name?: string | null;
-            /** @description How it is made, in its source's words. */
-            development_method_raw?: string | null;
-            /** @description How much of its site is made, in percent, as exact decimal text; `0.00` is one not begun. */
-            development_progress_percent?: string | null;
-            /** @description What it is made for, in its source's words. */
-            development_purpose_raw?: string | null;
-            document_facts?: null | components["schemas"]["ComplexFacts"];
-            /** @description The industries it is made for, in its source's words. */
-            invited_industries_raw?: string | null;
-            /** @description Its source's own word for `kind`. */
-            kind_raw?: string | null;
-            /** @description Its source's own word for `lot_sales_status`. */
-            lot_sales_status_raw?: string | null;
-            /** @description Who manages it. */
-            management_agency_name?: string | null;
-            /** @description How `parent_official_complex_code` is known: `official`, its source says it; `inferred_code_scheme`, by its own number. */
-            parent_method?: string | null;
-            /** @description Its source's own word for `development_stage`. */
-            status_raw?: string | null;
-        };
-        /**
-         * @description What the notices of an industrial complex say, each by the newest notice that says it.
-         *
-         *     The two tables of areas divide the complex by different laws: neither replaces the other, and they are not summed.
-         */
-        ComplexFacts: {
-            industries?: null | components["schemas"]["NoticePages"];
-            land_use?: null | components["schemas"]["NoticeAreas"];
-            management_zones?: null | components["schemas"]["NoticeAreas"];
-        };
-        /** @description An industrial complex, or a part of one, as the list of them has it. */
-        ComplexLine: {
-            /** @description Its address in its source's words. One complex may lie in several 시군구. */
-            address_text?: string | null;
-            /** @description Its id. */
-            complex_id: string;
-            development_stage?: null | components["schemas"]["IndustrialComplexDevelopmentStageValue"];
-            /**
-             * Format: int64
-             * @description Its level in the tree of 산업입지정보시스템: 0 a complex, 1 or 2 a part of one. Who counts or sums complexes takes
-             *     those of 0 and null, for a complex counts its parts.
-             */
-            hierarchy_level?: number | null;
-            /** @description What kind of complex it is. */
-            kind: components["schemas"]["IndustrialComplexKindValue"];
-            /**
-             * Format: double
-             * @description Latitude of the same point.
-             */
-            lat?: number | null;
-            /**
-             * Format: double
-             * @description Longitude of the middle of its boundary; null without one.
-             */
-            lon?: number | null;
-            lot_sales_status?: null | components["schemas"]["IndustrialComplexLotSalesStatusValue"];
-            /** @description Its name. */
-            name: string;
-            /** @description Its area in square metres, as exact decimal text. */
-            official_area_sqm?: string | null;
-            /** @description Its number in 산업입지정보시스템. */
-            official_complex_code: string;
-            /** @description The number of the complex it is a part of, where that is known. */
-            parent_official_complex_code?: string | null;
-            /** @description The ids of its parts, of either level. Of a complex drawn by its parts, a parcel in it names one of these. */
-            part_complex_ids?: string[];
-            /** @description The code of its 시도. */
-            sido_code?: string | null;
-            /** @description The name of its 시도. */
-            sido_name?: string | null;
-            /** @description The code of its 시군구. */
-            sigungu_code?: string | null;
-        };
         /** @description Every industrial complex. */
         ComplexList: {
             /** @description A line each, by its id. */
-            complexes: components["schemas"]["ComplexLine"][];
+            complexes: Record<string, never>[];
         };
         /** @description A deal as its source gives it. */
         Deal: {
@@ -753,23 +662,6 @@ export interface components {
             complex_id: string;
             name: string;
         };
-        /** @description Pages of a notice, as a PDF of their own. */
-        Excerpt: {
-            /**
-             * Format: int64
-             * @description The first page of the notice it has, from 1.
-             */
-            first_page: number;
-            /**
-             * Format: int64
-             * @description The last page it has.
-             */
-            last_page: number;
-            /** @description Every page it has, where those between are not all in it. */
-            pages?: number[] | null;
-            /** @description The name of the PDF among the media: the SHA-256 of what it holds. */
-            sha256: string;
-        };
         /**
          * @description The registered factories as points, column by column: the `n`th of every list from `lon` on is of one point, one of
          *     the factories of one industry and size on one parcel.
@@ -838,12 +730,6 @@ export interface components {
             /** @description How many there are. */
             total: number;
         };
-        /** @enum {string} */
-        IndustrialComplexDevelopmentStageValue: "site_completed" | "site_in_progress" | "preparing" | "compensating";
-        /** @enum {string} */
-        IndustrialComplexKindValue: "national" | "general" | "agricultural" | "urban_high_tech";
-        /** @enum {string} */
-        IndustrialComplexLotSalesStatusValue: "planned" | "in_progress" | "completed";
         /** @description The industries. */
         IndustriesResponse: {
             /** @description The two-digit divisions by code. */
@@ -1032,71 +918,6 @@ export interface components {
             kind: string;
             /** @description Its name in its source. */
             name?: string | null;
-        };
-        /** @description A notice that is newer than the one that is told. */
-        NewerNotice: components["schemas"]["Notice"] & {
-            /**
-             * @description Why it is not the one told: `unread`, it could not be read; `other_area`, its areas are of more or less than the
-             *     complex.
-             */
-            because: string;
-        };
-        /** @description A notice, as its publisher names it. */
-        Notice: {
-            /** @description Its day, `YYYY-MM-DD`. */
-            notice_date?: string | null;
-            /** @description Its number. */
-            notice_number?: string | null;
-            /** @description Its name. */
-            notice_title?: string | null;
-            /** @description Its page at its publisher, with the whole of it. */
-            url?: string | null;
-        };
-        /** @description A row of a notice's table. */
-        NoticeArea: {
-            /**
-             * Format: double
-             * @description In square metres.
-             */
-            area_m2: number;
-            /** @description What the area is for. */
-            label: string;
-            /** @description The row it is a part of. */
-            parent?: string | null;
-            /**
-             * Format: double
-             * @description Its share of the total, in percent, as the notice has it.
-             */
-            ratio_pct?: number | null;
-        };
-        /** @description A table of areas of a notice. */
-        NoticeAreas: {
-            excerpt?: null | components["schemas"]["Excerpt"];
-            newer_unread_notice?: null | components["schemas"]["NewerNotice"];
-            /** @description The notice. */
-            notice: components["schemas"]["Notice"];
-            /** @description `land_use_plan` or `management_plan`; null when unread. */
-            plan?: string | null;
-            register?: null | components["schemas"]["RegisterArea"];
-            /** @description Its rows. */
-            rows: components["schemas"]["NoticeArea"][];
-            /**
-             * @description How its total stands against the area of the register. `official`: it is that area. `newer_than_official`: it
-             *     changes that area, and is dated after the register. `unread`: neither is so, and only the notice is told.
-             */
-            standing: string;
-            /**
-             * Format: double
-             * @description Its total in square metres; null when unread.
-             */
-            total_m2?: number | null;
-        };
-        /** @description A notice that lists industries. */
-        NoticePages: {
-            excerpt?: null | components["schemas"]["Excerpt"];
-            newer_unread_notice?: null | components["schemas"]["NewerNotice"];
-            /** @description The notice. */
-            notice: components["schemas"]["Notice"];
         };
         /** @description One number (PNU) a parcel has had. */
         Number: {
@@ -1297,16 +1118,6 @@ export interface components {
             /** @description The code the parent was renumbered into, when it was (SSOT item 1). */
             resolved_parent?: string | null;
         };
-        /** @description The area the register has of a complex. */
-        RegisterArea: {
-            /**
-             * Format: double
-             * @description In square metres.
-             */
-            area_m2: number;
-            /** @description The day the register is of. */
-            as_of: string;
-        };
         /** @description The names of one kind. */
         SearchGroup: {
             /** @description Best first. */
@@ -1500,7 +1311,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Complex"];
+                    "application/json": Record<string, never>;
                 };
             };
             /** @description No industrial complex has the id */

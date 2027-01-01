@@ -78,7 +78,6 @@
       "platforms/foundation-platform/generated/openapi/listing.v1.json",
       "platforms/foundation-platform/generated/openapi/member.v1.json",
       "platforms/foundation-platform/infra/**",
-      "platforms/foundation-platform/jobs/platform.definition.json",
       "platforms/foundation-platform/orchestration/foundation_dagster/privacy.py",
       "platforms/foundation-platform/orchestration/foundation_dagster/restore_sign_in.py",
       "platforms/foundation-platform/orchestration/foundation_dagster/restore_validation.py",

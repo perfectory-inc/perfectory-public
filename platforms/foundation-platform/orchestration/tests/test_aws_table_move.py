@@ -6,13 +6,18 @@ that may take away more than a trial's table. The tables' metadata are synthetic
 
 import copy
 import gzip
+import http.server
 import io
 import json
+import os
+import threading
 import types
 import unittest
+import uuid
 from unittest import mock
 
 import aws_stack
+import boto3
 from foundation_dagster import collect_lane, table_move
 
 CONTRACT = collect_lane.contract()
@@ -26,10 +31,12 @@ LATER = f"{HOME}/metadata/00008-two.metadata.json"
 def metadata(**other):
     """A table of one snapshot, whose last column is a list."""
     return {
-        "format-version": 2, "table-uuid": "u", "location": HOME, "last-updated-ms": 1, "last-column-id": 4,
+        "format-version": 2, "table-uuid": "u", "location": HOME, "last-updated-ms": 1, "last-column-id": 5,
         "current-schema-id": 1, "default-spec-id": 0, "default-sort-order-id": 0, "last-partition-id": 999,
         "schemas": [
-            {"schema-id": 0, "type": "struct", "fields": [{"id": 1, "name": "pnu", "required": True, "type": "string"}]},
+            {"schema-id": 0, "type": "struct", "fields": [
+                {"id": 1, "name": "pnu", "required": True, "type": "string"},
+                {"id": 5, "name": "dropped", "required": False, "type": "string"}]},
             {"schema-id": 1, "type": "struct", "fields": [
                 {"id": 1, "name": "pnu", "required": True, "type": "string"},
                 {"id": 2, "name": "area", "required": False, "type": "decimal(18, 2)"},
@@ -118,8 +125,8 @@ class ARunNamesTheTablesThatMove(unittest.TestCase):
     def test_a_launch_names_them_for_the_job_it_starts(self):
         words = [TABLE, f"{TABLE}={TRIAL}"]
         self.assertEqual(table_move.run_config({"tables": words}), {"ops": {"table_move_copy": {"config": {"tables": words}}}})
-        self.assertEqual(table_move.run_config({"tables": words, "job": "reshape"}),
-                         {"ops": {"table_move_change": {"config": {"tables": words}}}})
+        for job, op in (("reshape", "table_move_change"), ("reconcile", "table_move_rehearsal")):
+            self.assertEqual(table_move.run_config({"tables": words, "job": job}), {"ops": {op: {"config": {"tables": words}}}})
         for args in ({}, {"tables": []}, {"tables": TABLE}, {"tables": [1]}, {"tables": ["gold.no_such_table"]}):
             with self.assertRaises(ValueError, msg=args):
                 table_move.run_config(args)
@@ -159,7 +166,8 @@ class Compared(unittest.TestCase):
 
     def test_a_table_glue_answers_as_its_file_is_there(self):
         line, wrong, glue = self.moved(differs=["last-updated-ms", "metadata-log"])
-        self.assertEqual((wrong, line["rows"], line["refs"], line["answered"], glue.tables), ([], 3, 2, {}, {TABLE: AT}))
+        self.assertEqual((wrong, line["snapshot"], line["rows"], line["refs"], line["answered"], glue.tables),
+                         ([], 11, 3, 2, {}, {TABLE: AT}))
 
     def test_a_table_whose_file_is_not_what_the_old_catalog_says_is_not_registered(self):
         line, wrong, glue = self.moved(differs=["refs", "last-updated-ms"])
@@ -170,7 +178,16 @@ class Compared(unittest.TestCase):
         answer = metadata()
         answer |= {"schemas": answer["schemas"][1:], "properties": answer["properties"] | {"table_type": "ICEBERG"}}
         line, wrong, _ = self.moved(answer=answer)
-        self.assertEqual((wrong, sorted(line["answered"])), ([], ["properties.table_type", "schemas.0", "schemas.0.pnu"]))
+        self.assertEqual((wrong, sorted(line["answered"])),
+                         ([], ["properties.table_type", "schemas.0", "schemas.0.dropped", "schemas.0.pnu"]))
+        answer = metadata()
+        del answer["schemas"][0]["fields"][1]
+        line, wrong, _ = self.moved(answer=answer)
+        self.assertEqual((wrong, line["answered"]["schemas.0"]), ([], [["pnu", "dropped"], ["pnu"]]))
+        # What it says of an earlier schema is still what the file says.
+        answer = metadata()
+        answer["schemas"][0]["fields"].reverse()
+        self.assertEqual(self.moved(answer=answer)[1], ["Glue answers schemas.0 otherwise"])
 
     def test_a_column_glue_answers_otherwise_is_refused_by_its_name(self):
         for change in ({"id": 9}, {"required": True}, {"type": "string"}):
@@ -204,6 +221,48 @@ class Compared(unittest.TestCase):
         earlier = f"{HOME}/metadata/00006-zero.gz.metadata.json"
         line, wrong, _ = self.moved(held={TABLE: earlier}, files={earlier: metadata(**{"metadata-log": []})})
         self.assertEqual((wrong, "written_at_glue" in line), ([], False))
+
+
+class Refusing(http.server.BaseHTTPRequestHandler):
+    """Glue's two doors, which refuse each thing the first time it is asked, as one asked too often (429)."""
+
+    def do_POST(self):  # noqa: N802 - the http.server name
+        self.rfile.read(int(self.headers["Content-Length"]))
+        asked = self.headers["X-Amz-Target"].removeprefix("AWSGlue.")
+        self.answer(asked, *((400, {"__type": "EntityNotFoundException"}) if asked == "GetTable" else (200, {})))
+
+    def do_GET(self):  # noqa: N802 - the http.server name
+        self.answer("the table", 200, {"metadata": metadata()})
+
+    def answer(self, asked, status, body):
+        if asked not in self.server.asked:
+            status, body = 429, {"__type": "ThrottlingException"}
+        self.server.asked.append(asked)
+        text = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(text)))
+        self.end_headers()
+        self.wfile.write(text)
+
+    def log_message(self, *_):
+        pass
+
+
+class AskedTooOften(unittest.TestCase):
+    def test_what_glue_refuses_is_asked_again_and_the_table_is_there(self):
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Refusing)
+        server.asked = []
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        door = f"http://127.0.0.1:{server.server_address[1]}"
+        session = boto3.Session(uuid.uuid4().hex, uuid.uuid4().hex, region_name=CONTRACT["region"])
+        with mock.patch.dict(os.environ, {"AWS_ENDPOINT_URL_GLUE": door}), \
+                mock.patch.object(collect_lane, "glue_client", return_value={collect_lane.env_name("LAKEHOUSE_CATALOG_URI"): door}):
+            line, wrong = table_move.move(TABLE, {"table": TABLE, "metadata_location": AT, "differs": []}, session,
+                                          table_move.entries(session), Files({AT: metadata()}), CONTRACT)
+        self.assertEqual((wrong, line["was"], line["answered"], line["rows"]), ([], None, {}, 3))
+        self.assertEqual(server.asked, ["GetTable"] * 2 + ["CreateTable"] * 2 + ["the table"] * 2)
 
 
 class ARunMovesEveryTableItCan(unittest.TestCase):

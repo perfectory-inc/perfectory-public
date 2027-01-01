@@ -1,25 +1,17 @@
 //! Where a lane puts the serving files: the work store in the tasks' own Region, which the data API reads.
 //!
 //! What goes into a file, what it is called and when the pointer moves is the writer's to say
-//! (`foundation_serving_files::write`), and what goes away again the clearing's (`write::clear`).
+//! (`foundation_serving_files::write`).
 
-use std::collections::BTreeSet;
-use std::ops::Range;
 use std::path::Path;
 
-use anyhow::Context as _;
 use bytes::Bytes;
-use chrono::{DateTime, Utc};
 use foundation_outbox::object_storage::{
-    ConditionalWrite, ObjectWriteMode, PutObjectRequest, R2InventoryRequest, WorkStoreSettings,
+    ConditionalWrite, ObjectWriteMode, PutObjectRequest, WorkStoreSettings,
 };
 use foundation_outbox::{ObjectStorageService as _, PublishError, R2ObjectStorage};
 use foundation_serving_files::shape::EDITION_KEY;
-use foundation_serving_files::write::clear::{Lying, Shelves};
-use foundation_serving_files::write::Writer;
-use foundation_serving_files::{read, write};
-
-use crate::pipes;
+use foundation_serving_files::write::Store;
 
 #[cfg(test)]
 mod tests;
@@ -47,17 +39,11 @@ impl ServingStore {
     }
 }
 
-impl read::Store for ServingStore {
-    async fn read(&self, key: &str, range: Option<Range<u64>>) -> anyhow::Result<Bytes> {
-        let bytes = match range {
-            Some(Range { start, end }) => self.0.get_object_range(key, start, end - 1).await?,
-            None => self.0.get_object_bytes(key).await?,
-        };
-        Ok(bytes.into())
+impl Store for ServingStore {
+    async fn get(&self, key: &str) -> anyhow::Result<Bytes> {
+        Ok(self.0.get_object_bytes(key).await?.into())
     }
-}
 
-impl write::Store for ServingStore {
     async fn put(&self, key: &str, bytes: Bytes) -> anyhow::Result<()> {
         let request = PutObjectRequest {
             key: key.to_owned(),
@@ -106,47 +92,4 @@ impl write::Store for ServingStore {
             Err(error) => Err(error.into()),
         }
     }
-}
-
-impl Shelves for ServingStore {
-    async fn lying(&self, prefix: &str) -> anyhow::Result<Vec<Lying>> {
-        let request = R2InventoryRequest::new(Some(prefix), Some(1000))?;
-        let there = self.0.inventory_audit(request).await?;
-        let lying = there.objects().iter().map(|object| {
-            let since = object.last_modified.as_deref().unwrap_or_default();
-            Ok(Lying {
-                key: object.key.clone(),
-                bytes: u64::try_from(object.size_bytes)?,
-                since: DateTime::parse_from_rfc3339(since)
-                    .with_context(|| format!("since when {} lies there: {since:?}", object.key))?
-                    .to_utc(),
-            })
-        });
-        lying.collect()
-    }
-
-    async fn remove(&self, key: &str) -> anyhow::Result<()> {
-        Ok(self.0.delete_object(key).await?)
-    }
-}
-
-/// `clear-serving-files`: takes away what no list of the pointer names any more, where the lanes make the datasets `made`;
-/// as a `preview` it says what that would be, and takes nothing.
-///
-/// # Errors
-///
-/// As [`Writer::clear`], or the environment names no store.
-pub async fn clear(made: BTreeSet<String>, preview: bool) -> anyhow::Result<()> {
-    let writer = Writer::new(ServingStore::from_env().await?, "clearing");
-    let cleared = writer.clear(&made, Utc::now(), preview).await?;
-    let changed = !cleared.gone.is_empty() || !cleared.out_of_service.is_empty();
-    let summary = serde_json::to_value(cleared)?;
-    if preview {
-        println!("serving-clearing preview {summary}");
-        return Ok(());
-    }
-    println!("serving-clearing {summary}");
-    let word = if changed { "changed" } else { "unchanged" };
-    pipes::outcome(word, Some(&summary));
-    Ok(())
 }

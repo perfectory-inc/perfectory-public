@@ -59,6 +59,7 @@ Component (components.ContractLanes, definitions.py its entry) calls; collect_la
   and alerts.py's run failure alarm reports it, as a load's contract check does.
 """
 
+import contextlib
 import datetime
 import functools
 import hashlib
@@ -99,9 +100,8 @@ from foundation_dagster import event_log_cleanup  # noqa: E402
 from foundation_dagster import member_standing  # noqa: E402
 from foundation_dagster import privacy  # noqa: E402
 from foundation_dagster import approved_rebuilds  # noqa: E402
-from foundation_dagster import by_pnu_rollback, contract_check, refetch, rehearsal_lane, table_move  # noqa: E402
+from foundation_dagster import by_pnu_rollback, contract_check, refetch, rehearsal_lane, table_move, table_release  # noqa: E402
 from foundation_dagster import restored_database  # noqa: E402
-from foundation_dagster import serving_clearing  # noqa: E402
 from foundation_dagster import sido_partitions  # noqa: E402
 from foundation_dagster import source_delivery  # noqa: E402
 from foundation_dagster import source_read_checks  # noqa: E402
@@ -1528,6 +1528,29 @@ def load_summary(event):
     return entry.value if entry is not None else None
 
 
+def finished(instance, tables, root):
+    """{table: the code version} of each of `tables` whose every row was last judged under one: by its newest load, which
+    may stand on a candidate of the run group `root`, or by the newest of each 시도 of one cut into them (alerts.settled
+    passes over a load that left its rows unread under its version). None of a table a part of which was not."""
+    def version(key, sido):
+        ours = [record for record in sido_partitions.materializations(instance, key, sido, 1).records
+                if changed_in(record.event_log_entry, root) and alerts.settles(record, sido, candidate=True)]
+        record = ours[0] if ours else alerts.settled(instance, key, sido)
+        if record is None:
+            return None
+        under = (record.asset_materialization.metadata or {}).get(EFFECTIVE)
+        provenance = extract_data_provenance_from_entry(record.event_log_entry)
+        return under.value if under is not None else provenance.code_version if provenance is not None else None
+
+    found = {}
+    for table in tables:
+        key = table_key(table)
+        versions = {version(key, sido) for sido in sorted(instance.get_materialized_partitions(key)) or [None]}
+        if len(versions) == 1 and None not in versions:
+            found[table] = versions.pop()
+    return found
+
+
 def approved_first_build(events):
     """The first_build_environment the loads of materializations `events` ran under (candidate_facts)."""
     held = [event.asset_materialization.metadata or {} for event in events]
@@ -1536,25 +1559,67 @@ def approved_first_build(events):
 
 
 def published_materialization(event, head):
-    """What the contract step records of a table once its candidate is `main` (`head`, None when the publishing commit
-    was an attempt's before): materialization `event` of its load again, now at the version readers read. The code
-    version and the input versions it was built from are that load's, so what it settled is what Dagster shows."""
-    load = event.asset_materialization
-    metadata = {name: value for name, value in load.metadata.items() if name != alerts.CANDIDATE}
-    snapshot = metadata[SNAPSHOT_ID].value if SNAPSHOT_ID in metadata else head
-    tags = {**(load.tags or {}), **({DATA_VERSION_TAG: str(snapshot)} if snapshot is not None else {})}
-    return AssetMaterialization(asset_key=load.asset_key, partition=load.partition, metadata=metadata, tags=tags)
+    """What is recorded of a table once readers read the rows of the load of materialization `event`: that load again, now
+    at the version they read (its commit's, else `head`, the table's). The code version and the input versions it was built
+    from are that load's, so what it settled is what Dagster shows."""
+    load, commit = event.asset_materialization, commit_of(event) or str(head)
+    metadata = {**{name: value for name, value in load.metadata.items() if name != alerts.CANDIDATE},
+                SNAPSHOT_ID: MetadataValue.text(commit)}
+    return AssetMaterialization(asset_key=load.asset_key, partition=load.partition, metadata=metadata,
+                                tags={**(load.tags or {}), DATA_VERSION_TAG: commit})
 
 
-def published_loads(instance, load, waited):
-    """The materializations a publish makes what readers read: `load`'s and, of a table cut into 시도, the newest of every
-    시도 that `waited` for it: the run's own, or for a rebuild's every one whose rows stood on the branch until its last
-    시도 was built (alerts.CANDIDATE)."""
-    key, partition = load.asset_materialization.asset_key, load.asset_materialization.partition
-    if partition is None:
-        return [load]
-    newest = [sido_partitions.latest(instance, key, sido) for sido in sorted(instance.get_materialized_partitions(key))]
-    return [event for event in newest if waited(event)]
+def commit_of(event):
+    """The commit materialization `event` names as its rows' (SNAPSHOT_ID), None without one."""
+    named = event.asset_materialization.metadata.get(SNAPSHOT_ID)
+    return None if named is None else str(named.value)
+
+
+def read_now(instance, table, commits, root):
+    """The loads of `table` that Dagster does not show and whose rows its readers read: of the table, or of each 시도 of one
+    cut into them, the load of the newest of `commits` (those whose rows readers read, newest first:
+    table_release::Settled). It waits to be told (alerts.CANDIDATE), or readers were taken back to it or let go on to it.
+    A load whose attempt before the last one committed names no commit: it is told of the run group `root`, whose
+    candidates were published."""
+    key, places = table_key(table), {str(commit): place for place, commit in enumerate(commits)}
+    newest = instance.get_latest_materialization_event(key)
+    if newest is None:
+        return []
+
+    def place(event):
+        commit = commit_of(event)
+        return places.get(commit) if commit else 0 if changed_in(event, root) else None
+
+    found = []
+    cut = newest.asset_materialization.partition is not None
+    for sido in sorted(instance.get_materialized_partitions(key)) if cut else [None]:
+        page = sido_partitions.materializations(instance, key, sido, LOADS_READ)
+        loads = [record.event_log_entry for record in page.records]
+        read = min((event for event in loads if place(event) is not None), key=place, default=None)
+        if read is not None and (alerts.CANDIDATE in read.asset_materialization.metadata
+                                 or version_of(loads[0]) != commit_of(read)):
+            found.append(read)
+    return found
+
+
+# How far back a table's loads are read for the one its readers read: past those that wrote nothing while a set of tables
+# waited or readers were held.
+LOADS_READ = 50
+
+
+def tell_readers(context, job_id, records, root=None):
+    """Records on the op of `context`, of each set of lane `job_id`'s tables whose mark was settled (`records`,
+    collect_lane.settle_candidates), every load readers read now (read_now), at which the lanes that read the table start.
+    Nothing of a set that stays `behind`: the run that moves its mark tells it, or the one that finds it moved by a run
+    that did not live to."""
+    for record in records:
+        released = record.get("released", {})
+        heads = {table: commits[0] for table, commits in released.get("commits", {}).items() if commits}
+        said = {**record, "released": {**released, "commits": heads}} if released else record
+        context.log.info(f"{job_id}: {json.dumps(said, ensure_ascii=False)}")
+        for table, head in heads.items():
+            for load in read_now(context.instance, table, released["commits"][table], root):
+                context.log_event(published_materialization(load, head))
 
 
 def row_accounts(instance, tables, root):
@@ -1649,12 +1714,26 @@ def contract_definitions(job_id, lane, platform, declaration):
         loads = {table: event for table in tables
                  if changed_in(event := context.instance.get_latest_materialization_event(table_key(table)), root)}
         parameters = boto3.client("ssm", region_name=platform["region"])
+        candidates = collect_lane.candidate_setting(job_id, root, declaration)
+        settings = {**approved_first_build(loads.values()), **collect_lane.engine_log_environment()}
+
+        def settled(passed, refused=False):
+            under = {} if refused else finished(context.instance, tables, root)
+            try:
+                records = collect_lane.settle_candidates(job_id, candidates, passed, parameters, settings, under)
+            except collect_lane.RunFailed as error:
+                # Asked again it goes on from where it was cut off (retried in the run), unless it refused.
+                raise collect_lane.step_failure(context, job_id, "publish", error, load=False) from None
+            tell_readers(context.op_execution_context, job_id, records, root if passed else None)
+
         if not loads:
+            # What a run before this one published and did not live to show readers, they are shown first. A lane whose
+            # catalog client is not there yet has nothing to show (standing_verdicts says so).
+            with contextlib.suppress(collect_lane.NotReady):
+                settled(passed=False)
             yield from in_selection([*standing_verdicts(context, job_id, tables, parameters), *said], context)
             return
         accounts = row_accounts(context.instance, tables, root)
-        candidates = collect_lane.candidate_setting(job_id, root, declaration)
-        settings = {**approved_first_build(loads.values()), **collect_lane.engine_log_environment()}
         try:
             found = {(table, check): rest for table, check, *rest in collect_lane.contract_checks(
                 job_id, tables, parameters, latest_evaluations(context.instance), accounts=accounts.__getitem__,
@@ -1677,47 +1756,23 @@ def contract_definitions(job_id, lane, platform, declaration):
         # A table this run did not write is what readers read already: its standing failure fails the run and holds back
         # none of the tables it did write.
         refusals = [contract_judge.refusal(job_id, *each) for each in failed if each[0] in loads]
-        rebuilt = collect_lane.rebuild_branches(job_id, declaration)
-        # Every table's rows become what readers read in one commit, or none's does.
+        if refusals:
+            context.log.error(f"{job_id}: nothing of this run is published, readers read the version before (a declared "
+                              f"rebuild stays on its branch): {'; '.join(refusals)}")
+        # Every table's rows become what readers read together, or none's do.
         try:
-            for record in (settled := collect_lane.settle_candidates(job_id, candidates, not refusals, parameters, settings)):
-                context.log.info(f"{job_id}: {json.dumps(record, ensure_ascii=False)}")
-        except collect_lane.RunFailed as error:
+            settled(passed=not refusals, refused=bool(refusals))
+        except Failure as error:
             if not refusals:
-                # Asked again it goes on: what is published stays, and what is not is in one commit (retried in the run).
-                raise collect_lane.step_failure(context, job_id, "publish", error, load=False) from None
+                raise
             # The refusal is what the run says. The branches it leaves are read by no one, and the table's next load
             # removes them.
             context.log.warning(f"{job_id}: the refused candidates still stand: {error}")
-        if refusals:
-            context.log.error(f"{job_id}: nothing was published, readers read the version before: {'; '.join(refusals)}")
-        else:
-            heads = {record["published"]["table"]: record["published"]["head"] for record in settled if "published" in record}
-            for table in sorted(loads.keys() - rebuilt):
-                for each in published_loads(context.instance, loads[table], lambda event: changed_in(event, root)):
-                    context.op_execution_context.log_event(published_materialization(each, heads.get(table)))
         told = {alerts.REFUSED_CANDIDATE: MetadataValue.json(refusals)} if refusals else {}
         yield from in_selection([*(AssetCheckResult(
             asset_key=table_key(table), check_name=check, passed=passed, severity=AssetCheckSeverity(severity),
             metadata={**metadata, **told}) for table, check, passed, severity, metadata in judged), *said], context,
             unjudged="the contract step gave no verdict of it")
-        # A table the lane rebuilds was judged on its rebuild's branch (collect_lane.contract_checks): published when
-        # none of the run's blocking checks refused, `main` left as it is otherwise.
-        if refusals and rebuilt:
-            context.log.warning(f"{job_id}: the rebuilds of {sorted(rebuilt)} stay on their branches: a contract refused the run")
-        elif rebuilt:
-            waiting = set()
-            try:
-                for record in collect_lane.publish_rebuilds(job_id, parameters):
-                    context.log.info(f"{job_id}: {json.dumps(record, ensure_ascii=False)}")
-                    waiting |= {record["table"]} if "waits_for" in record else set()
-            except collect_lane.RunFailed as error:
-                # A publish is a lakehouse write as a load is: its own exit is not retried in the run (W145).
-                raise collect_lane.step_failure(context, job_id, "publish", error, load=True) from None
-            for table in sorted((rebuilt.keys() & loads) - waiting):
-                for each in published_loads(context.instance, loads[table], lambda event: alerts.CANDIDATE in (
-                        event.asset_materialization.metadata or {})):
-                    context.op_execution_context.log_event(published_materialization(each, None))
 
     return contract
 
@@ -1795,6 +1850,7 @@ def definitions():
     sensors.extend(operator_requests.sensors(jobs, platform, collect_lane.in_one_run(platform, lanes, job_list)))
     collectors = Definitions(assets=[*assets, *read_assets(set(lanes), job_list)], asset_checks=checks, sensors=sensors,
                              jobs=[*jobs, contract_check.contract_check_job(platform, latest_evaluations), *table_move.jobs(platform),
+                                   table_release.release_job(platform, tell_readers),
                                    *rehearsal_lane.jobs(lanes, platform, job_list, pipes_launcher),
                                    *by_pnu_rollback.jobs(lanes, platform, job_list, pipes_launcher,
                                                          lambda job_id: AssetCheckKey(asset_key(job_id), READY))])
@@ -1808,5 +1864,4 @@ def definitions():
                              audit.definitions(platform), observed.definitions(observed.observed_by(lanes), platform),
                              matching.definitions(platform), privacy.definitions(platform),
                              member_standing.definitions(platform), event_log_cleanup.definitions(platform),
-                             serving_clearing.definitions(platform),
                              tile_manifest.definitions(lanes, platform, job_list))

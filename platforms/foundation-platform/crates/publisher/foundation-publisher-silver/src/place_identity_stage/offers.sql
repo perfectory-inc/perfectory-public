@@ -6,7 +6,7 @@
 -- and the address text.
 -- Output: place_offers(_row, jibun_pnu, jibun_code, reason, road_sido, road_sigungu, road_name,
 -- road_main_no, road_sub_no, road_lot), place_asked(pnu), place_roads(road_name). jibun_code is the 법정동 the
--- lot's names read as, also for a lot that names no PNU. road_lot is the lot the words of a road
+-- lot's names read as, also for a lot over 9999 that names no PNU. road_lot is the lot the words of a road
 -- address name as well, where the text does not say which it is: '가나로 7' is building 7 of the road and lot 7 of
 -- the 법정동 of that name.
 
@@ -42,7 +42,7 @@ CREATE OR REPLACE TEMP TABLE place_parsed AS
 SELECT _row, pnu, address, words, sido,
        -- jibun_key: the first word from the third on that reads as a lot.
        CASE WHEN len(words) >= 3 AND sido IS NOT NULL THEN
-         list_filter(range(3, len(words) + 1), lambda i: lot_of(place_lot_word(words, i)).unread IS NULL)[1]
+         list_filter(range(3, len(words) + 1), lambda i: regexp_matches(place_lot_word(words, i), place_lot_re()))[1]
        END AS lot_at,
        -- road_key: the first word after the 시도 that is a road with a building number after it.
        CASE WHEN len(words) >= 3 AND sido IS NOT NULL THEN
@@ -62,7 +62,10 @@ SELECT _row, pnu, address, sido,
        CASE WHEN lot_at IS NOT NULL THEN array_to_string(
          CASE WHEN (sido, array_to_string(words[2:lot_at - 1], ' ')) IN (SELECT (sido, place) FROM place_dongs) THEN words[2:lot_at - 1]
               ELSE list_transform(words[2:lot_at - 1], lambda w: regexp_replace(w, '\p{Han}+', '', 'g')) END, ' ') END AS jibun_place,
-       CASE WHEN lot_at IS NOT NULL THEN lot_of(place_lot_word(words, lot_at)) END AS lot_read,
+       CASE WHEN lot_at IS NOT NULL THEN
+         words[lot_at] = '산' OR regexp_extract(place_lot_word(words, lot_at), place_lot_re(), 1) <> '' END AS mountain,
+       CASE WHEN lot_at IS NOT NULL THEN place_int(regexp_extract(place_lot_word(words, lot_at), place_lot_re(), 2)) END AS bonbun,
+       CASE WHEN lot_at IS NOT NULL THEN coalesce(place_int(nullif(regexp_extract(place_lot_word(words, lot_at), place_lot_re(), 3), '')), 0) END AS bubun,
        CASE WHEN road_at IS NOT NULL THEN
          place_sigungu(words[2:road_at - 1]) END AS road_sigungu,
        CASE WHEN road_at IS NOT NULL THEN words[road_at] END AS road_name,
@@ -71,7 +74,7 @@ SELECT _row, pnu, address, sido,
 FROM place_parsed;
 
 -- candidates: a jibun PNU when the address reads as a lot (its 법정동 by name), else a road key, else why
--- neither. A lot no parcel can have (본번 0, or over 9999) names no PNU and no reason.
+-- neither. A lot over 9999 names no PNU and no reason, as jibun_pnu returned None.
 CREATE OR REPLACE TEMP TABLE place_offers AS
 SELECT k._row,
        CASE WHEN k.jibun_read THEN k.lot END AS jibun_pnu,
@@ -90,7 +93,9 @@ SELECT k._row,
 FROM (
   -- A 법정동 whose name ends as a road's does is known by that name; words that are no road address then name its lot.
   SELECT k.* REPLACE (k.jibun_read OR (d.code IS NOT NULL AND k.road_name IS NULL) AS jibun_read), d.code,
-         lot_pnu(d.code, k.lot_read) AS lot,
+         CASE WHEN k.bonbun <= 9999 AND k.bubun <= 9999
+              THEN d.code || CASE WHEN k.mountain THEN '2' ELSE '1' END || lpad(CAST(k.bonbun AS VARCHAR), 4, '0')
+                   || lpad(CAST(k.bubun AS VARCHAR), 4, '0') END AS lot,
          -- A road is read with its 시군구; without one only where the 시도 has none.
          k.road_sigungu <> '' OR (k.sido, '') IN (SELECT (sido, sigungu) FROM place_regions) AS region_read,
          -- '가나로 7 (다라동)': only a road address is followed by the 법정동 it is in.

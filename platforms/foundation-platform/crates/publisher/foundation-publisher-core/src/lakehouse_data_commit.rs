@@ -14,8 +14,8 @@
 //!
 //! A table of appended row versions is appended to with
 //! [`LakehouseDataCommitter::append_at_head`]: its rows were diffed against one snapshot of `main`,
-//! so they are appended only while `main` is still that snapshot. Tables read together are appended
-//! to together ([`LakehouseDataCommitter::append_together`]): every one of them moves, or none.
+//! so they are appended only while `main` is still that snapshot. Tables read together are appended to
+//! one by one, and their readers move together (`table_release`).
 //!
 //! A run that writes a declared rebuild sees the rebuild's
 //! branch as `main` and appends to the branch (`rebuild_view`).
@@ -26,12 +26,14 @@ mod commit_line;
 mod current_table;
 mod glue_tables;
 mod head_snapshot;
+mod landed;
+mod layout;
 mod over_inner;
 mod rebuild_view;
 pub mod row_account;
-mod together;
+#[cfg(test)]
+pub(crate) mod served_lake;
 
-use column_type::iceberg_type;
 pub use current_table::{
     register_current_rows, Answer, Appended, Computed, CurrentRows, CurrentTableUnbuilt,
     FirstBuildWaits, COMPUTED_FROM_PROPERTY, CURRENT_OF_PROPERTY,
@@ -39,10 +41,10 @@ pub use current_table::{
 pub(crate) use glue_tables::GlueTables;
 use head_snapshot::snapshot_on_head;
 pub use head_snapshot::{forget_start, reshape_start};
+use landed::Written;
+pub use layout::{contract_layout, recolumned, relaid};
 use over_inner::catalog_over_inner;
 pub use row_account::{Cells, Reason, RowAccount, Said, Unit, Unkept};
-pub use together::CommitTables;
-use together::Written;
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -60,8 +62,7 @@ use iceberg::{
     io::FileWrite,
     spec::{
         DataContentType, DataFile, DataFileBuilder, DataFileFormat, Datum, Literal, NestedField,
-        NullOrder, PrimitiveLiteral, PrimitiveType, Schema, SortDirection, SortField, SortOrder,
-        Struct, Transform, Type, UnboundPartitionSpec,
+        PrimitiveLiteral, PrimitiveType, Struct, Transform, Type,
     },
     table::Table,
     transaction::{ApplyTransactionAction, Transaction},
@@ -266,12 +267,20 @@ impl LakehouseDataCommitter {
         }
     }
 
-    /// Commits through `catalog`, the tables `rest` names a candidate of to their candidates.
+    /// Commits through `catalog`, each table `rest` names a candidate or a rebuild of to that one.
     #[must_use]
     pub fn with_candidates(catalog: Arc<dyn Catalog>, rest: IcebergRestCatalog) -> Self {
+        let published: Arc<dyn Catalog> = if rest.rebuild_branches().is_empty() {
+            catalog
+        } else {
+            Arc::new(rebuild_view::RebuildBranchView::new(catalog, rest.clone()))
+        };
         Self {
-            published: Arc::clone(&catalog),
-            catalog: Arc::new(candidate_view::CandidateView::new(catalog, rest.clone())),
+            catalog: Arc::new(candidate_view::CandidateView::new(
+                Arc::clone(&published),
+                rest.clone(),
+            )),
+            published,
             rest: Some(rest),
         }
     }
@@ -304,17 +313,13 @@ impl LakehouseDataCommitter {
         };
         let (catalog, _) = settings.open(&storage).await?;
         // A run that writes no declared rebuild and no candidate opens no second client.
-        let rebuilds = !RebuildBranches::from_env()?.is_empty();
-        if !rebuilds && CandidateBranches::from_env()?.is_empty() {
+        if RebuildBranches::from_env()?.is_empty() && CandidateBranches::from_env()?.is_empty() {
             return Ok(Self::new(catalog));
         }
-        let rest = settings.rest_catalog().await?;
-        let catalog: Arc<dyn Catalog> = if rebuilds {
-            Arc::new(rebuild_view::RebuildBranchView::new(catalog, rest.clone()))
-        } else {
-            catalog
-        };
-        Ok(Self::with_candidates(catalog, rest))
+        Ok(Self::with_candidates(
+            catalog,
+            settings.rest_catalog().await?,
+        ))
     }
 
     /// The first commit of a rebuild of `table_name`, written
@@ -611,7 +616,6 @@ impl LakehouseDataCommitter {
         if keep_record {
             table_properties.extend(durable_records(&table, &batch));
         }
-        table_properties.extend(account.newer_days(table.metadata().properties()));
         let location = table.metadata().location().trim_end_matches('/').to_owned();
         let mut data_files = Vec::with_capacity(request.files.len());
         let mut uploads = Vec::with_capacity(request.files.len());
@@ -660,6 +664,7 @@ impl LakehouseDataCommitter {
         let added_records = data_files.iter().map(DataFile::record_count).sum();
         let parent_snapshot_id = table.metadata().current_snapshot().map(|s| s.snapshot_id());
         let mut summary: HashMap<String, String> = request.summary.into_iter().collect();
+        summary.extend(account.days());
         summary.insert(INGEST_BATCH_TOKEN_KEY.to_owned(), batch_token(&batch));
         summary.insert(
             INGEST_BATCH_OBJECTS_KEY.to_owned(),
@@ -714,7 +719,7 @@ impl LakehouseDataCommitter {
             files: request.files,
             account,
             parent_snapshot_id,
-            rows_before: current_table::row_snapshots(table.metadata()),
+            rows_before: current_table::row_snapshots(table.metadata())?,
             added_records,
             data_files: locations,
             snapshot_id: committed
@@ -731,7 +736,7 @@ impl LakehouseDataCommitter {
         load_from(self.catalog.as_ref(), table_name).await
     }
 
-    /// [`Self::load`], the table as readers read it: without the run's candidate.
+    /// [`Self::load`], the table's `main` as the catalog holds it: without the run's candidate.
     async fn load_published(
         &self,
         table_name: lakehouse_domain::TableName,
@@ -761,91 +766,6 @@ async fn load_from(
         .load_table(&ident)
         .await
         .with_context(|| format!("failed to load {table_name} for a data commit"))
-}
-
-/// A contract's schema (field ids in column order), partition spec and sort order: the shape
-/// [`LakehouseDataCommitter::create_table_if_absent`] creates, and the one the catalog's reconciler
-/// holds a declared table to.
-///
-/// # Errors
-/// Refuses a column type or partition entry this has no Iceberg form for.
-pub fn contract_layout(
-    contract: &LakehouseTableContract,
-) -> anyhow::Result<(Schema, UnboundPartitionSpec, SortOrder)> {
-    let mut fields = Vec::with_capacity(contract.columns.len());
-    let mut ids = HashMap::new();
-    for (index, column) in contract.columns.iter().enumerate() {
-        let id = i32::try_from(index + 1)?;
-        let kind = Type::Primitive(iceberg_type(column.logical_type)?);
-        fields.push(Arc::new(if column.required {
-            NestedField::required(id, column.name, kind)
-        } else {
-            NestedField::optional(id, column.name, kind)
-        }));
-        ids.insert(column.name, id);
-    }
-    let id_of = |name: &str| -> anyhow::Result<i32> {
-        ids.get(name).copied().with_context(|| {
-            format!(
-                "{} names {name}, which is not its column",
-                contract.table_name
-            )
-        })
-    };
-    // iceberg-rust leaves an id no one gave out of its request, and AWS Glue's reader of one (Iceberg 1.6.1's
-    // PartitionSpecParser) takes no spec without it.
-    let mut partition = UnboundPartitionSpec::builder().with_spec_id(0);
-    for entry in contract.partition_spec {
-        // `truncate(width, column)` and `bucket(count, column)`, the transforms the contracts name, as Iceberg
-        // names their fields (`<column>_trunc`, `<column>_bucket`); anything else is the column itself. Incident:
-        // the first Lakekeeper reconcile of B2's tables (2026-12-04) read `bucket(32, mgm_bldrgst_pk)` as a column.
-        let transformed = [("truncate(", "_trunc"), ("bucket(", "_bucket")]
-            .into_iter()
-            .find_map(|(prefix, suffix)| {
-                entry
-                    .strip_prefix(prefix)
-                    .and_then(|rest| rest.strip_suffix(')'))
-                    .map(|arguments| (prefix, suffix, arguments))
-            });
-        let (column, transform, name) = match transformed {
-            Some((prefix, suffix, arguments)) => {
-                let (width, column) = arguments
-                    .split_once(',')
-                    .with_context(|| format!("{entry} is not {prefix}n, column)"))?;
-                let column = column.trim();
-                let width = width.trim().parse()?;
-                let transform = if prefix == "bucket(" {
-                    Transform::Bucket(width)
-                } else {
-                    Transform::Truncate(width)
-                };
-                (column, transform, format!("{column}{suffix}"))
-            }
-            None => (*entry, Transform::Identity, (*entry).to_owned()),
-        };
-        partition = partition.add_partition_field(id_of(column)?, name, transform)?;
-    }
-    let mut order = SortOrder::builder();
-    for column in contract.sort_order {
-        order.with_sort_field(
-            SortField::builder()
-                .source_id(id_of(column)?)
-                .transform(Transform::Identity)
-                .direction(SortDirection::Ascending)
-                .null_order(NullOrder::First)
-                .build(),
-        );
-    }
-    let order = if contract.sort_order.is_empty() {
-        SortOrder::unsorted_order()
-    } else {
-        order.with_order_id(1).build_unbound()?
-    };
-    Ok((
-        Schema::builder().with_fields(fields).build()?,
-        partition.build(),
-        order,
-    ))
 }
 
 /// Which of `targets` the table's current snapshot already names as live data files.

@@ -27,6 +27,14 @@ impl ParentMethod {
             Self::InferredCodeScheme => "inferred_code_scheme",
         }
     }
+
+    /// The method a wire value names, or `None` for a value outside the list.
+    #[must_use]
+    pub fn from_wire(value: &str) -> Option<Self> {
+        [Self::Official, Self::InferredCodeScheme]
+            .into_iter()
+            .find(|method| method.wire_name() == value)
+    }
 }
 
 /// What ILIS says of one complex's place in its tree, as read from a list or detail row.
@@ -184,5 +192,9 @@ mod tests {
             names,
             lakehouse_domain::INDUSTRIAL_COMPLEX_PARENT_METHOD_WIRE_VALUES
         );
+        assert!(names
+            .iter()
+            .all(|name| ParentMethod::from_wire(name).is_some()));
+        assert_eq!(ParentMethod::from_wire("guessed"), None);
     }
 }

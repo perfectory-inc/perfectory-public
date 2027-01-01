@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [foundation-serving-files, foundation-publisher-core, foundation-outbox-publisher]
+        package: [lakehouse-infrastructure, foundation-publisher-core, foundation-outbox-publisher]
         step: [test, clippy]
     name: ${{ matrix.package }}-${{ matrix.step }}
     runs-on: ubuntu-24.04-arm

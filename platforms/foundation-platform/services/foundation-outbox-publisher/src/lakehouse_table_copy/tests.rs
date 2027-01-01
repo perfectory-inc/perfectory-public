@@ -45,8 +45,8 @@ async fn a_copy_is_the_table_and_sends_only_what_the_new_place_lacks() -> anyhow
         "a table without a row is its metadata file"
     );
 
-    append(&committer, staging.path(), table, "one", 0, None).await?;
-    append(&committer, staging.path(), table, "two", 3, None).await?;
+    append(&committer, staging.path(), &SMOKE, "one", 0).await?;
+    append(&committer, staging.path(), &SMOKE, "two", 3).await?;
     let first = copy().await?;
     let old = catalog.load_table(&table_ident(table)?).await?;
     let held = files_of(&old).await?;
@@ -67,7 +67,7 @@ async fn a_copy_is_the_table_and_sends_only_what_the_new_place_lacks() -> anyhow
     let again = copy().await?;
     assert_eq!((again.files, again.copied_files), (first.files, 0));
 
-    append(&committer, staging.path(), table, "three", 6, None).await?;
+    append(&committer, staging.path(), &SMOKE, "three", 6).await?;
     let old = catalog.load_table(&table_ident(table)?).await?;
     let written = files_of(&old).await?.difference(&held).count();
     let later = copy().await?;
@@ -82,7 +82,7 @@ async fn a_file_that_arrived_in_part_is_sent_again() -> anyhow::Result<()> {
     let new = FileIO::new_with_memory();
     let staging = tempfile::tempdir()?;
     let table = SMOKE.table_name;
-    append(&committer, staging.path(), table, "one", 0, None).await?;
+    append(&committer, staging.path(), &SMOKE, "one", 0).await?;
     copy_table(catalog.as_ref(), &new, table.as_str()).await?;
 
     let old = catalog.load_table(&table_ident(table)?).await?;
@@ -107,7 +107,7 @@ async fn metadata_that_differ_say_in_what() -> anyhow::Result<()> {
     let staging = tempfile::tempdir()?;
     let ident = table_ident(SMOKE.table_name)?;
     let before = catalog.load_table(&ident).await?;
-    append(&committer, staging.path(), SMOKE.table_name, "one", 0, None).await?;
+    append(&committer, staging.path(), &SMOKE, "one", 0).await?;
     let after = catalog.load_table(&ident).await?;
     assert!(differing(after.metadata(), after.metadata())?.is_empty());
     let named = differing(before.metadata(), after.metadata())?;

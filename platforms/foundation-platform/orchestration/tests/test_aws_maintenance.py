@@ -17,6 +17,7 @@ import pathlib
 import re
 import types
 import unittest
+from unittest import mock
 
 try:
     import dagster
@@ -72,7 +73,7 @@ class TheContractIsTheOneSource(unittest.TestCase):
     def test_the_steps_keep_the_contracts_order_and_the_program_knows_each(self):
         steps = CONTRACT["aws"]["steps"]
         self.assertEqual([step for step in steps if step in CONTRACT["order"]], CONTRACT["order"])
-        self.assertLess(steps.index("month_end_tag"), steps.index("snapshot_expiry"), "the tag is made before expiry")
+        self.assertLess(steps.index("rows_tag"), steps.index("snapshot_expiry"), "what readers read is tagged before expiry")
         # The tables' move asks for the one more (table_move.py), and takes it away.
         self.assertEqual({*steps, "reshape"}, set(spark_program().STEPS))
 
@@ -128,6 +129,15 @@ class ARunStartsTheSparkTaskThroughPipes(unittest.TestCase):
         self.assertIn("-Djava.net.preferIPv6Addresses=true", container["command"])
         self.assertIn({"name": "SPARK_PREFER_IPV6", "value": "true"}, container["environment"])
 
+    def test_the_task_works_at_the_catalog_the_tables_are_at_unless_the_plan_asked_says_which(self):
+        client = mock.Mock()
+        modules = {"boto3": mock.Mock(), "dagster_aws.pipes": mock.Mock(PipesECSClient=mock.Mock(return_value=client))}
+        with mock.patch.dict("sys.modules", modules), mock.patch.object(collect_lane, "child_task_kwargs", return_value={}):
+            for catalog, asked in (("lakekeeper", None), ("glue", None), ("lakekeeper", {"glue": "synthetic-1"})):
+                maintenance.run_spark(None, TABLES, {**PLATFORM_CONTRACT, "lakehouse": {"catalog": catalog}}, CONTRACT, asked)
+        self.assertEqual([call.kwargs["extras"]["plan"].get("glue") for call in client.run.call_args_list],
+                         [None, PLATFORM_CONTRACT["region"], "synthetic-1"])
+
     def test_the_runs_carry_the_maintenance_role_under_the_run_path_and_their_kind(self):
         tags = maintenance.run_tags(PLATFORM_CONTRACT)
         role = json.loads(tags["ecs/task_overrides"])["taskRoleArn"]
@@ -149,7 +159,9 @@ class ARunStartsTheSparkTaskThroughPipes(unittest.TestCase):
 
 class TheProgramRunsOnlyIcebergsOwnProcedures(unittest.TestCase):
     def held(self):
-        return [{"key": key, "value": value} for key, value in CONTRACT["aws"]["table_properties"].items()]
+        """A table's properties, the release mark of its set (which names none of it) among them."""
+        return [{"key": key, "value": value} for key, value in {**CONTRACT["aws"]["table_properties"],
+                                                                "foundation.release": '{"run": "r", "tables": {}}'}.items()]
 
     def test_spark_reaches_storage_only_through_the_catalogs_vended_credentials(self):
         settings = spark_program().catalog_settings(ENVIRONMENT)
@@ -168,34 +180,36 @@ class TheProgramRunsOnlyIcebergsOwnProcedures(unittest.TestCase):
         self.assertEqual({key: value for key, value in settings.items() if ".lk." not in key},
                          {key: value for key, value in at_the_old.items() if ".lk." not in key})
 
-    def test_the_reshape_drops_the_named_columns_writes_every_file_again_and_counts_the_rest_twice(self):
-        job, plan = spark_program(), {**maintenance.plan(TABLES, CONTRACT), "drops": ["raw_columns"]}
-        for sums, columns, dropped in (([("3", "7"), ("3", "7")], ["pnu", "raw_columns", "area"], ["raw_columns"]),
-                                       ([("3", "7"), ("3", "7")], ["pnu", "area"], []),
-                                       ([("3", "7"), ("3", "8")], ["pnu", "raw_columns", "area"], None)):
-            session = Session({"CALL lk.system.rewrite_data_files": [{"rewritten_data_files_count": 2}]})
-            answered, sums = session.sql, iter(sums)
-            session.table = lambda name, columns=columns: types.SimpleNamespace(columns=columns)
+    def test_the_reshape_writes_every_file_again_in_the_tables_order_and_counts_its_rows_twice(self):
+        job, plan = spark_program(), maintenance.plan(TABLES, CONTRACT)
+        job.order_id = lambda spark, table: 2
+        for others, sums in (([{"1": 1}], [("3", "7"), ("3", "7")]), ([{"1": 1}], [("3", "7"), ("3", "8")]), ([], [])):
+            session = Session({"SELECT 1": others, "CALL lk.system.rewrite_data_files": [{"rewritten_data_files_count": 2}]})
+            session.table = lambda name: types.SimpleNamespace(columns=["pnu", "area"])
+            answered, left = session.sql, iter(sums)
 
-            def sql(text, session=session, answered=answered, sums=sums):
+            def sql(text, session=session, answered=answered, left=left):
                 if text.startswith("SELECT count(*)"):
-                    held, hashed = next(sums)
+                    held, hashed = next(left)
                     session.answers["SELECT count(*)"] = [{"held": held, "hashed": hashed}]
                 return answered(text)
 
             session.sql = sql
-            if dropped is None:
-                with self.assertRaisesRegex(RuntimeError, "raw_columns"):
+            if sums and sums[0] != sums[1]:
+                with self.assertRaisesRegex(RuntimeError, "are not now"):
                     job.reshape(session, TABLES[0], plan, None)
                 continue
-            self.assertEqual(job.reshape(session, TABLES[0], plan, None),
-                             [{"dropped": dropped, "held": "3", "hashed": "7"}, {"rewritten_data_files_count": 2}])
-            count = f"FROM lk.{TABLES[0]}"
-            self.assertEqual([text.split("(")[0] for text in session.statements],
-                             ["SELECT count", *[f"ALTER TABLE lk.{TABLES[0]} DROP COLUMN `raw_columns`" for _ in dropped],
-                              "CALL lk.system.rewrite_data_files", "SELECT count"])
-            self.assertTrue(session.statements[0].endswith(count) and "xxhash64(`pnu`, `area`)" in session.statements[0])
-            self.assertIn("'rewrite-all', 'true'", session.statements[-2])
+            made = job.reshape(session, TABLES[0], plan, None)
+            asked = [text.split("(")[0] for text in session.statements]
+            self.assertIn(f"FROM lk.{TABLES[0]}.data_files WHERE sort_order_id IS DISTINCT FROM 2", session.statements[0])
+            if not others:
+                self.assertEqual((made, len(asked)), ([{"in_order": 2}], 1), "a table in its order is passed over")
+                continue
+            self.assertEqual(made, [{"order": 2, "held": "3", "hashed": "7"}, {"rewritten_data_files_count": 2}])
+            self.assertEqual(asked[1:], ["SELECT count", "CALL lk.system.rewrite_data_files", "SELECT count"])
+            self.assertTrue(session.statements[1].endswith(f"FROM lk.{TABLES[0]}") and "xxhash64(`pnu`, `area`)" in session.statements[1])
+            for said in ("strategy => 'sort'", "'rewrite-all', 'true'"):
+                self.assertIn(said, session.statements[2])
 
     def test_each_table_gets_the_upstream_procedures_in_order_and_is_reported(self):
         session = Session({"SELECT snapshot_id FROM": [{"snapshot_id": 99}], "SHOW TBLPROPERTIES": self.held()})
@@ -204,14 +218,13 @@ class TheProgramRunsOnlyIcebergsOwnProcedures(unittest.TestCase):
                                           lambda table, steps: reported.append((table, sorted(steps))))
         self.assertEqual(failed, [])
         self.assertEqual(reported, [(table, sorted(CONTRACT["aws"]["steps"])) for table in TABLES])
-        kinds = [re.match(r"(CALL lk\.system\.\w+|ALTER TABLE \S+ CREATE TAG|SELECT|SHOW TBLPROPERTIES)", text).group(1)
+        kinds = [re.match(r"(CALL lk\.system\.\w+|SELECT|SHOW TBLPROPERTIES)", text).group(1)
                  for text in session.statements]
-        # A run in January also tags the year's end: one more CREATE TAG after the month's.
         once = [kind for index, kind in enumerate(kinds) if index == 0 or kind != kinds[index - 1]]
-        # The input pins' refs read (no consumer pins here, so no tag moves) comes before the expiry.
+        # The input pins' refs read (no consumer pins here, so no tag moves) and the mark's come before the expiry.
         self.assertEqual(once[:8], ["CALL lk.system.rewrite_data_files", "CALL lk.system.rewrite_manifests", "SELECT",
-                                    f"ALTER TABLE lk.{TABLES[0]} CREATE TAG", "SELECT", "SHOW TBLPROPERTIES",
-                                    "CALL lk.system.expire_snapshots", "CALL lk.system.remove_orphan_files"])
+                                    "SHOW TBLPROPERTIES", "SELECT", "SHOW TBLPROPERTIES", "CALL lk.system.expire_snapshots",
+                                    "CALL lk.system.remove_orphan_files"])
         self.assertEqual(len(once), 16)
         expiry = next(text for text in session.statements if "expire_snapshots" in text)
         self.assertNotIn("older_than", expiry, "expiry reads the table's own retention")
@@ -253,39 +266,48 @@ class TheProgramRunsOnlyIcebergsOwnProcedures(unittest.TestCase):
         changes = [text for text in session.statements if text.startswith("ALTER TABLE")]
         self.assertEqual(changes, [f"ALTER TABLE lk.{TABLES[0]} CREATE OR REPLACE TAG `{kept}` AS OF VERSION 41",
                                    f"ALTER TABLE lk.{TABLES[0]} DROP TAG IF EXISTS `{stale}`"],
-                         "a month-end tag is not an input tag")
+                         "another's tag is not an input tag")
 
-    def test_the_rows_tag_stands_where_a_readers_pin_does(self):
-        job = spark_program()
-        key = "SELECT h.snapshot_id, s.operation"
+    def test_what_the_mark_names_is_tagged_before_anything_expires(self):
+        job, first = spark_program(), "silver.synthetic_first"
+        now = {TABLES[0]: {"log": 9, "current": 21}}
+        before = {"run": "r1", "tables": {TABLES[0]: {"log": 7, "current": 20}}}
+        rows_now, rows_before = job.ROWS_TAG, job.ROWS_BEFORE_TAG
 
-        totals = {"total-records": "10", "total-data-files": "1", "total-delete-files": "0"}
+        def session(mark, held):
+            held = [{"name": name, "snapshot_id": snapshot} for name, snapshot in held.items()]
+            text = [{"key": job.RELEASE_PROPERTY, "value": json.dumps(mark)}] if mark else []
+            return Session({f"SHOW TBLPROPERTIES lk.{first}": text, "SELECT name, snapshot_id FROM": held})
 
-        def commit(snapshot, operation, **summary):
-            return {"snapshot_id": snapshot, "operation": operation,
-                    "summary": {**totals, **{name.replace("_", "-"): value for name, value in summary.items()}}}
-        loads = [commit(5, "append"), commit(4, "replace", added_records="10"), commit(3, "append", added_records="0"),
-                 commit(2, "append", added_records="4"), commit(1, "append", added_records="6")]
-        tag = f"ALTER TABLE lk.{TABLES[0]} CREATE OR REPLACE TAG `foundation-rows` AS OF VERSION "
-        for history, held, moved in (
-                (loads, [], [tag + "2"]), (loads, [{"snapshot_id": 2}], []), (loads, [{"snapshot_id": 1}], [tag + "2"]),
-                # Only commits that change nothing are left in the window: the tag stays where it is.
-                (loads[:3], [{"snapshot_id": 2}], []),
-                # A new edition of the same rows is another day to a reader.
-                ([{"snapshot_id": 6, "operation": "append",
-                   "summary": {**totals, "foundation.edition": "synthetic:20261201"}}, *loads],
-                 [{"snapshot_id": 2}], [tag + "6"]),
-                # Rows removed only, as many replaced, and a summary that counts nothing each changed the rows.
-                ([commit(6, "delete", deleted_records="3"), *loads], [], [tag + "6"]),
-                ([commit(6, "overwrite", added_records="3", deleted_records="3"), *loads], [], [tag + "6"]),
-                ([{"snapshot_id": 6, "operation": "append", "summary": {}}, *loads], [], [tag + "6"]),
-                # An edition set under the ones held adds rows and changes none a reader reads.
-                ([{"snapshot_id": 6, "operation": "append",
-                   "summary": {**totals, "added-records": "3", "foundation.past-edition": "synthetic:20991101"}}, *loads],
-                 [], [tag + "2"])):
-            session = Session({key: history, "SELECT snapshot_id FROM": held})
-            job.rows_tag(session, TABLES[0], {}, None)
-            self.assertEqual([text for text in session.statements if text.startswith("ALTER TABLE")], moved)
+        def said(table, mark, held):
+            asked = session(mark, held)
+            job.rows_tag(asked, table, {"marks": {table: first}}, None)
+            return [text.removeprefix(f"ALTER TABLE lk.{table} ") for text in asked.statements if text.startswith("ALTER TABLE")]
+
+        def put(name, snapshot):
+            return f"CREATE OR REPLACE TAG `{name}` AS OF VERSION {snapshot}"
+
+        mark = {"run": "r2", "tables": now, "before": before}
+        for table, log, was in ((TABLES[0], 9, 7), (f"{TABLES[0]}__current", 21, 20)):
+            self.assertEqual(said(table, mark, {}), [put(rows_now, log), put(rows_before, was)])
+            self.assertEqual(said(table, mark, {rows_now: log, rows_before: was}), [])
+            self.assertEqual(said(table, mark, {rows_now: was, rows_before: 1}), [put(rows_now, log), put(rows_before, was)])
+            # Taken back, readers have no edition before; a set with no mark yet, or whose mark names none of it, moves none.
+            self.assertEqual(said(table, {**before, "held": True}, {rows_now: log, rows_before: was}),
+                             [put(rows_now, was), f"DROP TAG IF EXISTS `{rows_before}`"])
+            self.assertEqual(said(table, None, {rows_now: 3, rows_before: 2}), [])
+            self.assertEqual(said(table, {"run": "r1", "tables": {}}, {rows_now: 3}), [])
+        plan = {"marks": {TABLES[0]: first}, "retention": {}}
+        for marked, expires in ((None, False), ({**before, "held": True}, False), (mark, True)):
+            asked = session(marked, {})
+            job.snapshot_expiry(asked, TABLES[0], plan, None)
+            self.assertEqual(any("expire_snapshots" in text for text in asked.statements), expires, marked)
+
+    def test_each_table_is_read_at_the_mark_of_the_first_of_its_lanes_tables(self):
+        places = ["gold.place_number", "gold.place_id_bridge", "gold.place_number__current"]
+        alone = ["gold.search_name", "gold.search_name__current"]
+        self.assertEqual(maintenance.plan([*places, *alone], CONTRACT)["marks"],
+                         dict.fromkeys(places, "gold.place_id_bridge") | dict.fromkeys(alone, "gold.search_name"))
 
     def test_the_plan_names_each_tables_consumers_from_the_declarations_grants(self):
         declaration = {"lanes": {"a_build": {"select": [TABLES[0], "silver.elsewhere"], "write": ["gold.synthetic_versions"]},

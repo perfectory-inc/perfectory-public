@@ -528,56 +528,9 @@ async fn the_ingest_commit_log_names_each_load_s_snapshot_and_every_held_instant
     Ok(())
 }
 
+/// A commit at AWS Glue goes to its table's own address, under a prefix of two parts.
 #[tokio::test]
-async fn several_tables_move_in_one_commit() -> Result<(), Box<dyn Error>> {
-    let server = MockServer::start().await;
-    mount_catalog_config(&server, "cloudflare-catalog-prefix").await;
-    let tables = [
-        lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name,
-        lakehouse_domain::GOLD_PLACE_ID_BRIDGE.table_name,
-    ];
-    let part = |snapshot: i64| {
-        (
-            serde_json::json!({"type": "assert-ref-snapshot-id", "ref": "main", "snapshot-id": snapshot}),
-            serde_json::json!({"action": "set-snapshot-ref", "ref-name": "main", "type": "branch",
-                               "snapshot-id": snapshot + 1}),
-        )
-    };
-    let change = |name: &str, snapshot: i64| {
-        let (requirement, update) = part(snapshot);
-        serde_json::json!({"identifier": {"namespace": ["gold"], "name": name},
-                           "requirements": [requirement], "updates": [update]})
-    };
-    Mock::given(method("POST"))
-        .and(path("/v1/cloudflare-catalog-prefix/transactions/commit"))
-        .and(wiremock::matchers::body_json(serde_json::json!({
-            "table-changes": [change("place_id_registry", 1), change("place_id_bridge", 5)]
-        })))
-        .respond_with(ResponseTemplate::new(204))
-        .expect(1)
-        .mount(&server)
-        .await;
-    let changes = tables
-        .into_iter()
-        .zip([1, 5])
-        .map(|(table, snapshot)| {
-            let (requirement, update) = part(snapshot);
-            TableChange {
-                table,
-                requirements: vec![requirement],
-                updates: vec![update],
-            }
-        })
-        .collect();
-    IcebergRestCatalog::new(config(&server))?
-        .commit_tables(changes)
-        .await?;
-    Ok(())
-}
-
-/// AWS Glue has no commit of several tables: one goes to its table's own address, under a prefix of two parts.
-#[tokio::test]
-async fn aws_glue_commits_a_table_at_a_time() -> Result<(), Box<dyn Error>> {
+async fn aws_glue_takes_a_commit_under_its_own_prefix() -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
     Mock::given(path("/v1/config"))
         .respond_with(ResponseTemplate::new(200).set_body_json(
@@ -585,16 +538,11 @@ async fn aws_glue_commits_a_table_at_a_time() -> Result<(), Box<dyn Error>> {
         ))
         .mount(&server)
         .await;
-    let change = |table: lakehouse_domain::TableName| TableChange {
-        table,
+    let registry = TableChange {
+        table: lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name,
         requirements: vec![],
         updates: vec![serde_json::json!({"action": "set-properties", "updates": {"fixture": "1"}})],
     };
-    let [registry, bridge] = [
-        lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name,
-        lakehouse_domain::GOLD_PLACE_ID_BRIDGE.table_name,
-    ]
-    .map(change);
     Mock::given(method("POST"))
         .and(path(
             "/v1/catalogs/000000000000/namespaces/gold/tables/place_id_registry",
@@ -606,7 +554,7 @@ async fn aws_glue_commits_a_table_at_a_time() -> Result<(), Box<dyn Error>> {
             ResponseTemplate::new(200)
                 .set_body_json(serde_json::json!({"metadata-location": "s3://lake/00002.json"})),
         )
-        .expect(2)
+        .expect(1)
         .mount(&server)
         .await;
     let glue = IcebergRestCatalog::new(LakehouseCatalogConfig {
@@ -614,8 +562,6 @@ async fn aws_glue_commits_a_table_at_a_time() -> Result<(), Box<dyn Error>> {
         ..config(&server)
     })?;
     assert_eq!(glue.commit_change(&registry).await?, "s3://lake/00002.json");
-    glue.commit_tables(vec![registry.clone()]).await?;
-    assert!(glue.commit_tables(vec![registry, bridge]).await.is_err());
     Ok(())
 }
 

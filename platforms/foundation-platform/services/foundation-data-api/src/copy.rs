@@ -399,13 +399,6 @@ impl Taken {
         }
     }
 
-    fn bytes(&self) -> u64 {
-        match self {
-            Self::File(record, _) => record.bytes,
-            Self::Parts(record) => record.parts.values().map(|part| part.bytes).sum(),
-        }
-    }
-
     fn serve(&self, copy: &Copy, first: &Path, tables: &[&str]) -> anyhow::Result<()> {
         match self {
             Self::File(record, path) => copy.serve_as(path, tables, Some(record.sha256.clone())),
@@ -441,21 +434,13 @@ impl Taken {
     }
 }
 
-/// Leaves the copy the store's record names where `source` keeps it, unless it lies there, and says whether one does.
-pub async fn leave(store: &Store, source: &Source) -> anyhow::Result<bool> {
-    let held = first_edition(source);
-    let Some(taken) = newer(store, source, held.as_deref()).await? else {
-        return Ok(held.is_some());
-    };
-    taken.keep(&source.first)?;
-    tracing::info!(kind = %source.kind.name, bytes = taken.bytes(), "a copy is on the volume");
-    Ok(true)
-}
-
-/// [`leave`]s the copy the store's record names, and serves it.
+/// Leaves the copy the store's record names where `source` keeps it, unless it lies there, and serves it.
 pub async fn take(copy: &Copy, store: Option<&Store>, source: &Source) -> anyhow::Result<()> {
     if let Some(store) = store {
-        leave(store, source).await?;
+        let held = first_edition(source);
+        if let Some(taken) = newer(store, source, held.as_deref()).await? {
+            taken.keep(&source.first)?;
+        }
     }
     let (copy, source) = (copy.clone(), source.clone());
     tokio::task::spawn_blocking(move || {

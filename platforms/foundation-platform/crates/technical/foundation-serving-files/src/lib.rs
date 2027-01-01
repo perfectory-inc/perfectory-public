@@ -8,13 +8,10 @@
 //! [`write::Writer`] puts a run's rows where their keys lie: files, list, pointer. Files that are handed on whole lie in
 //! lists of the same kind, each under a key of its own.
 
-pub mod check;
-pub mod customer;
-pub mod datasets;
 pub mod read;
 pub mod shape;
-#[cfg(any(test, feature = "test-fixtures"))]
-pub mod shelf;
+#[cfg(test)]
+mod shelf;
 #[cfg(test)]
 mod synthetic;
 pub mod write;

@@ -49,6 +49,7 @@ import base64
 import binascii
 import datetime
 import functools
+import gzip
 import hashlib
 import importlib
 import io
@@ -110,7 +111,6 @@ LAKEKEEPER = PLATFORM_ROOT / "config" / "lakekeeper-declaration.v1.json"
 LANE_PREFIXES = PLATFORM_ROOT / "config" / "collect-lane-prefixes.v1.json"  # each lane's R2 prefixes (generated)
 LAKEKEEPER_CONTRACT = PLATFORM_ROOT / "config" / "lakekeeper-prod.contract.json"
 CONTRACTS = PLATFORM_ROOT / "generated" / "data-contracts"
-SERVING_EDITION = "serving/edition.json"  # names the files of every dataset an edition has (foundation-serving-files)
 PUBLISHER = "foundation-outbox-publisher"
 MATERIALIZES = "changed"
 # A rule ended the run (a provider's block or refusal, or every planned API parked until its quota's reset;
@@ -315,7 +315,7 @@ def rebuilds():
 
 # The declared rebuilds a lane's run writes, as `<table>=<branch>` pairs (lakehouse-infrastructure rebuild.rs
 # REBUILD_BRANCHES_ENV): the run sees each branch as the table's `main` and writes it, and its contract step publishes
-# it when the contract passes (publish_rebuilds).
+# it when the contract passes (settle_candidates).
 REBUILD_BRANCHES_ENV = env_name("LAKEHOUSE_REBUILD_BRANCHES")
 
 
@@ -336,8 +336,8 @@ def rebuild_setting(job_id, declaration=None):
 
 
 # The candidates a load's run writes, as `<table>=<branch>` pairs (lakehouse-infrastructure candidate.rs
-# CANDIDATE_BRANCHES_ENV): its rows stand on each branch until its contract step has judged them, and become every
-# table's `main` in one commit, or none does (settle_candidates).
+# CANDIDATE_BRANCHES_ENV): its rows stand on each branch until its contract step has judged them, and become each
+# table's `main`, or none does (settle_candidates).
 CANDIDATE_BRANCHES_ENV = env_name("LAKEHOUSE_CANDIDATE_BRANCHES")
 
 
@@ -419,8 +419,7 @@ def producers(job_id, platform=None, job_list=None, declaration=None):
     only where the Bronze slugs their edges name meet (feeds_through), or that write a Bronze prefix it reads
     (contract `write_prefixes` and `read_prefixes`: the graph draws a source's Bronze and its Silver as one node, so a
     load and its own collector carry the same edge and the graph alone named no producer of
-    legal_dong_code_snapshot_silver, nor the own collector of three more loads; W147, 2026-12-16); the loads here that
-    write files of an edition (SERVING_EDITION) it reads, as the lane that puts one in service does; and the loads here
+    legal_dong_code_snapshot_silver, nor the own collector of three more loads; W147, 2026-12-16); and the loads here
     that write a table it reads as an input (input_tables; the declaration's write grants are each table's one owner),
     so a load starts after the load it reads, not beside it (W135, coordinator 2026-12-09)."""
     platform = platform or contract()
@@ -439,19 +438,18 @@ def producers(job_id, platform=None, job_list=None, declaration=None):
     reads = platform["collect"]["lanes"].get(job_id, {}).get("read_prefixes", [])
 
     def writes_what_it_reads(other):
-        writes = here[other].get("write_prefixes", [])
-        return (not started_by_inputs(here[other]) or SERVING_EDITION in writes) and any(
-            read.startswith(write) or write.startswith(read) for read in reads for write in writes)
+        return any(read.startswith(write) or write.startswith(read)
+                   for read in reads for write in here[other].get("write_prefixes", []))
 
-    before = {other for other in here if other != job_id and other in by_id
-              and (writes_what_it_reads(other) or not started_by_inputs(here[other]) and feeds(other))}
+    collectors = {other for other in here if other != job_id and other in by_id and not started_by_inputs(here[other])
+                  and (feeds(other) or writes_what_it_reads(other))}
     if job_id not in here:
-        return sorted(before)
+        return sorted(collectors)
     declaration = declaration or lakekeeper_declaration()
     owners = table_owners(here, declaration)
     loads = {owners[table] for table in input_tables(job_id, here[job_id], declaration, job_list)
              if owners.get(table, job_id) != job_id}
-    return sorted(before | loads)
+    return sorted(collectors | loads)
 
 
 def bronze_read(job_id, other, platform=None):
@@ -966,18 +964,25 @@ def glue_client(platform):
             env_name("LAKEHOUSE_WAREHOUSE"): platform["account"]["id"]}
 
 
+def metadata_at(s3, location):
+    """A table's metadata as the file at `location` holds it, which is where AWS Glue's entry of it points."""
+    bucket, _, key = location.removeprefix("s3://").partition("/")
+    held = s3.get_object(Bucket=bucket, Key=key)["Body"].read()
+    return json.loads(gzip.decompress(held) if held.startswith(b"\x1f\x8b") else held)
+
+
 def catalog_client(parameters, job_id, declaration=None, catalog=None):
-    """{env name: value} of the lane's Lakekeeper client, read by `parameters` (an SSM client) in one GetParameters,
-    or {} for a lane that holds no grant: the publisher is then in Lakekeeper mode (lakehouse_catalog::CatalogSettings).
-    NotReady names the fields that are not there yet (an apply that has not written them). `job_id` may be the checks'
-    reader principal (contract checks.catalog_principal), which selects every declared table. A lane whose tables are at
-    AWS Glue (contract lakehouse.glue_lanes) asks for none (glue_client)."""
+    """{env name: value} of the lane's client of the catalog the tables are at (contract lakehouse.catalog), or {} for a
+    lane that holds no grant. The Lakekeeper client is read by `parameters` (an SSM client) in one GetParameters: the
+    publisher is then in Lakekeeper mode (lakehouse_catalog::CatalogSettings), and NotReady names the fields that are not
+    there yet (an apply that has not written them). `job_id` may be the checks' reader principal (contract
+    checks.catalog_principal), which selects every declared table."""
     platform = contract()
-    if job_id in platform["lakehouse"]["glue_lanes"]:
-        return glue_client(platform)
     declaration = declaration or lakekeeper_declaration()
     if job_id not in declaration["lanes"] and job_id != platform["checks"]["catalog_principal"]:
         return {}
+    if platform["lakehouse"]["catalog"] == "glue":
+        return glue_client(platform)
     catalog = catalog or json.loads(LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))
     names = client_parameters(catalog["name"], job_id)
     answer = parameters.get_parameters(Names=list(names.values()), WithDecryption=True)
@@ -1360,7 +1365,7 @@ def contract_checks(job_id, tables, parameters_client, latest, program=None, acc
     argv = [*program, "lakehouse-query"] if isinstance(program, (list, tuple)) else [program, "lakehouse-query"]
     found = []
     with tempfile.TemporaryDirectory(prefix=f"{job_id}-checks-") as work:
-        # A table the lane rebuilds is judged on its branch, before it is published (publish_rebuilds).
+        # A table the lane rebuilds is judged on its branch, before it is published (settle_candidates).
         env = unblank({**os.environ, **client, env_name("LAKEHOUSE_QUERY_WORK"): work,
                        # A lane reads its graph's tables; the reader, every declared one, which `beside` asks of.
                        **({} if principal else {ALLOWED_TABLES_ENV: tables_setting(job_id)}),
@@ -1388,48 +1393,40 @@ def contract_checks(job_id, tables, parameters_client, latest, program=None, acc
     return found
 
 
-def publish_rebuilds(job_id, parameters_client, program=None, run=subprocess.run):
-    """The declared rebuilds lane `job_id` wrote, published (the publisher's `lakehouse-rebuild-publish`: each branch
-    audited and made the table's `main` in one commit): one JSON record a table,
-    [] for a lane that rebuilds nothing. Its contract step calls it once the contract passed on the branches. RunFailed
-    when the command refused (an audit: `main` and the branch stay as they are, for the lane's next run)."""
-    return branch_command(PUBLISH_REBUILDS, job_id, parameters_client, {}, program, run) if rebuild_branches(job_id) else []
-
-
-def settle_candidates(job_id, candidates, passed, parameters_client, settings=None, program=None, run=subprocess.run):
+def settle_candidates(job_id, candidates, passed, parameters_client, settings=None, finished=None, program=None,
+                      run=subprocess.run):
     """What becomes of the candidates a run of lane `job_id` wrote (`candidates`, candidate_setting), once its contract
-    step judged them: with `passed`, every one is its table's `main` in one commit and the current tables follow
-    (`lakehouse-candidate-publish`, which a retry may ask again), built under the load's `settings` and its disk (a first
-    build of one takes as long as the run may); otherwise their branches are removed and readers read what they read.
-    The command's JSON records; RunFailed when it refused, every `main` as it was unless a record says
-    otherwise."""
+    step judged them: with `passed`, the lane's rebuilds and then every candidate are their tables' `main`; otherwise the
+    candidates are removed. Either way the current tables follow and the one mark that says where readers read the lane's
+    tables moves to what is published (asked again, it goes on from where one was cut off) and says what code version a
+    load that `finished` judged every row of a table under ({table: version}), under the load's `settings`
+    and its disk, for as long as the run may take: a current table's first build. The command's JSON records, one of each
+    set of tables `released` or `behind` (foundation_publisher_core table_release::Settled); RunFailed when it refused."""
     if candidates == NO_TABLES:
         return []
-    named = {CANDIDATE_BRANCHES_ENV: candidates}
-    if not passed:
-        return branch_command(DISCARD_CANDIDATES, job_id, parameters_client, named, program, run)
-    return branch_command(PUBLISH_CANDIDATES, job_id, parameters_client,
-                          {**named, **disk_environment(job_id), **(settings or {})}, program, run, timeout=None)
+    command = [PUBLISH_CANDIDATES if passed else DISCARD_CANDIDATES,
+               *(f"--finished={table}={version}" for table, version in sorted((finished or {}).items()))]
+    return branch_command(command, job_id, parameters_client,
+                          {CANDIDATE_BRANCHES_ENV: candidates, **disk_environment(job_id), **(settings or {})}, program, run)
 
 
-def branch_command(name, job_id, parameters_client, settings, program, run, timeout=900):
-    """The JSON records of the publisher's command `name`, run as lane `job_id`'s catalog client on its tables; its log
-    is the step's."""
+def branch_command(command, job_id, parameters_client, settings, program=None, run=subprocess.run):
+    """The JSON records of the publisher's `command` (its words), run as lane `job_id`'s catalog client on its tables; its
+    log is the step's."""
     program = program or os.environ.get("FOUNDATION_PLATFORM_PUBLISHER_BIN", PUBLISHER)
-    argv = [*program, name] if isinstance(program, (list, tuple)) else [program, name]
+    argv = [*(program if isinstance(program, (list, tuple)) else [program]), *command]
     env = unblank({**os.environ, **run_catalog_client(parameters_client, job_id), ALLOWED_TABLES_ENV: tables_setting(job_id),
                    REBUILD_BRANCHES_ENV: rebuild_setting(job_id), **settings})
-    done = run(argv, capture_output=True, text=True, check=False, timeout=timeout, env=env)
+    done = run(argv, capture_output=True, text=True, check=False, env=env)
     if done.returncode != 0:
-        raise RunFailed(f"{name} failed with code {done.returncode}: "
-                        f"{redact((done.stdout or '') + (done.stderr or ''))[-2000:]}")
+        said = redact((done.stdout or "") + (done.stderr or ""))[-2000:]
+        failed = f"{command[0]} failed with code {done.returncode}: {said}"
+        raise RunFailed(failed, Report(failed=failed, code=done.returncode))
     print(redact(done.stderr or ""), end="", file=sys.stderr)
     return [json.loads(line) for line in done.stdout.splitlines() if line.startswith("{")]
 
 
-# The publisher command that publishes a lane's declared rebuilds (lakehouse_rebuild_publish.rs), and those that settle
-# a run's candidates (lakehouse_candidate.rs).
-PUBLISH_REBUILDS = "lakehouse-rebuild-publish"
+# The publisher commands that settle what a run wrote (lakehouse_candidate.rs).
 PUBLISH_CANDIDATES, DISCARD_CANDIDATES = "lakehouse-candidate-publish", "lakehouse-candidate-discard"
 
 # The row counts a person accepted for this one run (launch-run's `rows`), a tag of the run: {table: [the published

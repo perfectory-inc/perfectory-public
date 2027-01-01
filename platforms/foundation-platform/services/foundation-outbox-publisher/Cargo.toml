@@ -22,7 +22,6 @@ arrow-array = { workspace = true }
 arrow-schema = { workspace = true }
 async-trait = { workspace = true }
 base64 = { workspace = true }
-bytes = { workspace = true }
 catalog-application = { workspace = true }
 catalog-domain = { workspace = true }
 clap = { workspace = true }
@@ -32,14 +31,12 @@ collection-domain = { workspace = true }
 chrono = { workspace = true }
 stewardship-domain = { workspace = true }
 stewardship-infrastructure = { workspace = true }
-foundation-contracts = { workspace = true }
 foundation-shared-kernel = { workspace = true }
 lakehouse-application = { workspace = true }
 iceberg = { workspace = true }
 lakehouse-domain = { workspace = true }
 lakehouse-infrastructure = { workspace = true }
 foundation-publisher-silver = { workspace = true }
-foundation-serving-files = { workspace = true }
 flate2 = { workspace = true }
 parquet = { workspace = true }
 serde = { workspace = true }
@@ -49,6 +46,7 @@ proj4rs = { workspace = true }
 regex = { workspace = true }
 reqwest = { workspace = true }
 meilisearch-sdk = { workspace = true }
+hmac = { workspace = true }
 sha2 = { workspace = true }
 tokio = { workspace = true, features = ["full"] }
 tracing = { workspace = true }
@@ -70,6 +68,5 @@ lakehouse-domain = { workspace = true, features = ["fixtures"] }
 foundation-normalization-domain = { workspace = true }
 foundation-publisher-collection = { workspace = true, features = ["test-fixtures"] }
 foundation-publisher-core = { workspace = true, features = ["test-fixtures"] }
-foundation-serving-files = { workspace = true, features = ["test-fixtures"] }
 foundation-disposable-database = { workspace = true }
 wiremock = { workspace = true }

@@ -14,6 +14,7 @@ read-only check of production runs as the check task, which only the launcher st
 """
 
 import datetime
+import gzip
 import importlib.util
 import io
 import json
@@ -792,8 +793,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                                    for name in ("lineage_stewardship_job", "legal_dong_code_current_job", "other_job",
                                                 "event_log_cleanup_job", "lakehouse_maintenance_job", "privacy_erasure_job",
                                                 "member_standing_job", "member_standing_rehearsal", "source_delivery_job",
-                                                 "serving_clearing_job", "serving_clearing_rehearsal",
-                                                 "contract_check_job", "table_move_job", "table_move_reshape", *jobs)],
+                                                "contract_check_job", "table_move_job", "table_move_reshape", *jobs)],
                           "assetNodes": [{"jobNames": ["legal_dong_code_current_job"], "opVersion": version},
                                          {"jobNames": ["other_job"], "opVersion": "other"}]}
                          for n in range(holders)]
@@ -1066,6 +1066,28 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             code, _, sent = self.launch({**args, **refused}, jobs=(f"{lane}_rollback",))
             self.assertEqual((code, sent), (prod_check.REFUSED, []), refused)
         self.assertEqual(back.launch_entry(lane, {"job": "job"}, CONTRACT), None)
+
+    def test_a_lane_s_readers_are_taken_back_by_a_run_with_that_lane_s_role(self):
+        lane, job = "gold_place_id_versions_build", prod_check.table_release.JOB
+        args = {"lane": lane, "job": "release", "to": "before", "reason": "a wrong edition"}
+        jobs = {"jobs": (f"{lane}_job", job)}
+        for to in ("before", "newest"):
+            code, lines, sent = self.launch({**args, "to": to}, **jobs)
+            self.assertEqual((code, lines[-1]["ok"]), (0, True))
+            params = sent[-1]["variables"]["params"]
+            self.assertEqual((params["selector"]["jobName"], params["runConfigData"]),
+                             (job, {"ops": {"table_release_move": {"config": {"lane": lane, "to": to}}}}))
+            tags = {tag["key"]: tag["value"] for tag in params["executionMetadata"]["tags"]}
+            self.assertEqual((tags["ecs/task_overrides"], tags["dagster/max_retries"], tags["perfectory-platform/operator-reason"]),
+                             (f"role of {lane}_job", "0", "a wrong edition"))
+            self.assertGreater(int(tags["dagster/max_runtime"]), 600, "it reads every table of the set")
+        self.assertEqual([each["variables"]["filter"]["pipelineName"] for each in sent[:2]], [f"{lane}_job", job])
+        going = [{"runId": "r8", "jobName": f"{lane}_job", "status": "STARTED"}]
+        self.assertEqual(self.launch(args, going=going, **jobs)[0], prod_check.REFUSED, "its end moves the same mark")
+        for refused in ({"to": "previous"}, {"to": None}, {"lane": "onbid_public_auction_collect"}, {"lane": "no_such_lane"},
+                        {"approved": True}, {"reason": ""}):
+            code, _, sent = self.launch({**args, **refused}, **jobs)
+            self.assertEqual((code, sent), (prod_check.REFUSED, []), refused)
 
     def test_the_edition_file_is_written_by_hand_only_by_its_lane_and_only_to_what_a_dry_run_named(self):
         lane = CONTRACT["collect"]["serving_edition_lane"]
@@ -1382,19 +1404,6 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             code, _, _ = self.launch({"lane": "complex_document_facts", "reason": "the next 360"}, today=today, jobs=[job])
             self.assertEqual(code == 0, launched, before)
 
-    def test_a_whole_lane_whose_entry_says_so_is_tried_on_one_sido_first(self):
-        lane, jobs = "parcel_places_sync", ["parcel_places_sync_job"]
-        code, _, sent = self.launch({"lane": lane, "sido": "36", "reason": "one first"}, jobs=jobs)
-        self.assertEqual(code, 0)
-        params = sent[-1]["variables"]["params"]
-        self.assertEqual(params["runConfigData"], {"ops": {lane: {"config": {"sido": "36"}}}})
-        self.assertIn("dagster/max_runtime", {tag["key"] for tag in params["executionMetadata"]["tags"]})
-        code, _, sent = self.launch({"lane": lane, "reason": "then the country"}, jobs=jobs)
-        self.assertEqual((code, sent[-1]["variables"]["params"]["runConfigData"]), (0, {}))
-        for wrong in ("", "1", "11,26", 36):
-            code, _, sent = self.launch({"lane": lane, "sido": wrong, "reason": "x"}, jobs=jobs)
-            self.assertEqual((code, sent), (prod_check.REFUSED, []), wrong)
-
     def test_the_closing_lane_is_told_one_thing_which_no_tag_names(self):
         job, sale = "public_closing_job", {"cltr_mng_no": "9999-1"}
         code, output, sent = self.launch({"lane": "public_closing", "close": sale, "reason": "asked"}, jobs=[job])
@@ -1409,22 +1418,6 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             code, _, sent = self.launch({"lane": "public_closing", "reason": "asked"} | wrong, jobs=[job])
             self.assertEqual((code, sent), (prod_check.REFUSED, []), wrong)
         code, _, _ = self.launch({"lane": "deals_sync", "close": sale, "reason": "asked"}, jobs=["deals_sync_job"])
-        self.assertEqual(code, prod_check.REFUSED)
-
-    def test_a_person_looks_at_an_edition_takes_it_back_or_lets_it_go(self):
-        lane, jobs = "serving_edition_switch", ["serving_edition_switch_job"]
-        former = {"dataset": "parcel", "list": f"{'0' * 64}-20990101T000000Z"}
-        for word, thing, told in (("rehearse", True, None), ("let_go", True, None), ("back_to_edition", "7", "7"),
-                                  ("back_to_list", former, former)):
-            code, _, sent = self.launch({"lane": lane, "reason": "asked", word: thing}, jobs=jobs)
-            self.assertEqual(code, 0, word)
-            config = sent[-1]["variables"]["params"]["runConfigData"]["ops"][lane]["config"]
-            self.assertEqual(json.loads(config["request"]), {word: told})
-        for wrong in ({"rehearse": True, "let_go": True}, {"let_go": False}, {"back_to_edition": ""},
-                      {"back_to_list": "parcel"}):
-            code, _, sent = self.launch({"lane": lane, "reason": "asked"} | wrong, jobs=jobs)
-            self.assertEqual((code, sent), (prod_check.REFUSED, []), wrong)
-        code, _, _ = self.launch({"lane": "deals_sync", "rehearse": True, "reason": "asked"}, jobs=["deals_sync_job"])
         self.assertEqual(code, prod_check.REFUSED)
 
     def test_an_entry_of_some_tables_asks_dagster_for_those_tables_alone(self):
@@ -1475,8 +1468,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertEqual(entry["scope"] == "partition", cut, lane)
             if "max_cost_usd" in entry or entry["scope"] == "whole":
                 self.assertLessEqual({"scope", "max_cost_usd", "approved"}, set(entry), lane)
-                self.assertLessEqual(set(entry), {"scope", "one_sido", "max_cost_usd", "approved", "jobs", "per_day", "tables",
-                                                  "bakes"}, lane)
+                self.assertLessEqual(set(entry), {"scope", "max_cost_usd", "approved", "jobs", "per_day", "tables", "bakes"}, lane)
                 if "bakes" in entry:
                     self.assertEqual(CONTRACT["collect"]["lanes"][lane]["command"], prod_check.collect_lane.BAKE_COMMAND, lane)
                 if "tables" in entry:  # only a lane whose command reads the selection runs some of its tables
@@ -1503,7 +1495,8 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertGreater(prod_check.collect_lane.hourly_usd(CONTRACT, job), 0, job)
             self.assertEqual(set(entry) - {"jobs", "per_day"}, {"scope", "block", "max_cost_usd", "approved"}, job)
             self.assertEqual(entry["scope"], "whole", job)
-            self.assertLessEqual(entry["max_cost_usd"], 0.1, job)
+            # A run that may cost more is the owner's to approve.
+            self.assertTrue(entry["max_cost_usd"] <= 0.1 or entry["approved"].startswith("owner "), job)
             code, _, sent = self.launch({"lane": job, "reason": "count",
                                          **({"tables": ["gold.search_name"]} if job in ("contract_check", "table_move") else {})})
             self.assertEqual(code, 0, job)
@@ -1540,7 +1533,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                    (PLATFORM / "services" / "foundation-outbox-publisher" / "src").rglob("*.rs")]
         lanes = CONTRACT["collect"]["lanes"]
         prefixes = CONTRACT["collect"]["command_env_prefixes"]
-        for lane in [lane for lane, entry in CHECKS["launch"]["lanes"].items() if entry["scope"] == "sido" or "one_sido" in entry]:
+        for lane in [lane for lane, entry in CHECKS["launch"]["lanes"].items() if entry["scope"] == "sido"]:
             prefix = prefixes[lanes[lane]["command"]]
             # The setting as one literal, or as the file's PREFIX const and `{PREFIX}_SIDO`.
             self.assertTrue(any(f'"{prefix}_SIDO"' in text or (f'PREFIX: &str = "{prefix}";' in text and '"{PREFIX}_SIDO"' in text)
@@ -1822,10 +1815,13 @@ class CloudWatch:
 
 class LakeSnapshotReadsMetadataAsTheReader(unittest.TestCase):
     TABLE = sorted(prod_check.collect_lane.lakekeeper_declaration()["tables"])[0]
+    AT_LAKEKEEPER = {**CONTRACT, "lakehouse": {**CONTRACT["lakehouse"], "catalog": "lakekeeper"}}
 
     def catalog(self, seen, **changed):
         namespace, name = self.TABLE.split(".", 1)
+        mark = {"run": "r2", "tables": {self.TABLE: {"log": 2}}, "before": {"run": "r1", "tables": {self.TABLE: {"log": 1}}}}
         metadata = changed or {"table-uuid": "u", "format-version": 2, "current-snapshot-id": 2, "current-schema-id": 0, "last-updated-ms": 2000,
+                    "properties": {"foundation.release": json.dumps(mark)},
                     "schemas": [{"schema-id": 0, "fields": [{"id": 1}, {"id": 2}]}],
                     "snapshots": [{"snapshot-id": 1, "timestamp-ms": 1000, "summary": {"operation": "append", "foundation.build-source-sha256": "{}"}},
                                   {"snapshot-id": 2, "parent-snapshot-id": 1, "timestamp-ms": 2000, "summary": {"operation": "overwrite"}}]}
@@ -1844,10 +1840,12 @@ class LakeSnapshotReadsMetadataAsTheReader(unittest.TestCase):
 
     def test_it_prints_the_table_and_its_snapshots_newest_first_and_never_its_client(self):
         seen, ssm = [], Ssm(CLIENT)
-        code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE})], clients={"ssm": ssm}, urlopen=self.catalog(seen))
+        code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE})], clients={"ssm": ssm}, urlopen=self.catalog(seen),
+                          platform=self.AT_LAKEKEEPER)
         self.assertEqual(code, 0, lines)
         self.assertEqual(lines[0], {"table": self.TABLE, "uuid": "u", "format_version": 2, "current_snapshot": 2, "snapshots": 2,
-                                    "schema_fields": 2, "updated": "1970-01-01T00:00:02+00:00"})
+                                    "schema_fields": 2, "updated": "1970-01-01T00:00:02+00:00",
+                                    "read": {"run": "r2", "snapshot": 2, "before": {"run": "r1", "snapshot": 1, "before": None}}})
         self.assertEqual([(line["snapshot"], line["current"]) for line in lines[1:3]], [(2, True), (1, False)])
         self.assertEqual(lines[-1], {"check": "lake-snapshot", "ok": True, "rows": 3})
         # As the contract's reader principal, by the names the catalog's stack writes.
@@ -1862,16 +1860,39 @@ class LakeSnapshotReadsMetadataAsTheReader(unittest.TestCase):
         for secret in ("s3cr3t-value", "tok-123"):
             self.assertNotIn(secret, printed)
 
+    def test_at_glue_it_reads_the_file_the_entry_names_and_no_client(self):
+        platform = {**CONTRACT, "lakehouse": {**CONTRACT["lakehouse"], "catalog": "glue"}}
+        asked, missing = [], type("EntityNotFoundException", (Exception,), {})
+
+        def get_table(DatabaseName, Name):
+            asked.append(f"{DatabaseName}.{Name}")
+            if asked[-1] != self.TABLE:
+                raise missing
+            return {"Table": {"Parameters": {"metadata_location": "s3://synthetic-bucket/tables/x/metadata/00001-a.gz.metadata.json"}}}
+
+        def get_object(Bucket, Key):
+            asked.append(f"{Bucket}/{Key}")
+            return {"Body": io.BytesIO(gzip.compress(json.dumps({"table-uuid": "u", "format-version": 2, "snapshots": []}).encode()))}
+
+        clients = {"glue": types.SimpleNamespace(get_table=get_table, exceptions=types.SimpleNamespace(EntityNotFoundException=missing)),
+                   "s3": types.SimpleNamespace(get_object=get_object)}
+        context = types.SimpleNamespace(contract=platform, client=clients.__getitem__)
+        self.assertEqual(prod_check.catalog_tables(context)(self.TABLE)["table-uuid"], "u")
+        self.assertEqual(asked, [self.TABLE, "synthetic-bucket/tables/x/metadata/00001-a.gz.metadata.json"])
+        self.assertIsNone(prod_check.catalog_tables(context, missing_ok=True)("gold.not_there"))
+        with self.assertRaisesRegex(prod_check.Unfinished, "gold.not_there"):
+            prod_check.catalog_tables(context)("gold.not_there")
+
     def test_property_keeps_the_snapshots_that_carry_it(self):
         code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE, "property": "foundation.build-source-sha256", "limit": 5})],
-                          clients={"ssm": Ssm(CLIENT)}, urlopen=self.catalog([]))
+                          clients={"ssm": Ssm(CLIENT)}, urlopen=self.catalog([]), platform=self.AT_LAKEKEEPER)
         self.assertEqual(code, 0)
         self.assertEqual([line["snapshot"] for line in lines[1:-1]], [1])
 
     def test_a_table_it_does_not_declare_or_a_client_not_yet_there(self):
         code, lines = run(["lake-snapshot", '{"table": "gold.not_declared_here"}'], clients={"ssm": Ssm(CLIENT)})
         self.assertEqual((code, "refused" in lines[-1]), (prod_check.REFUSED, True))
-        code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE})], clients={"ssm": Ssm({})})
+        code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE})], clients={"ssm": Ssm({})}, platform=self.AT_LAKEKEEPER)
         self.assertEqual(code, prod_check.FAILED)
         self.assertIn("client_secret", lines[-1]["unfinished"])
 

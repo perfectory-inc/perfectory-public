@@ -46,7 +46,7 @@ mod dbase_table;
 mod deals_sync;
 mod describe_checks;
 mod edition_place;
-mod edition_tables;
+mod industrial_complex_address_resolution_build;
 mod industrial_complex_boundary_load;
 mod industrial_complex_boundary_silver_export;
 mod industrial_complex_bronze_raw_jsonl_export;
@@ -54,9 +54,9 @@ mod industrial_complex_canonical_load;
 mod industrial_complex_gold_pointer_publish;
 mod industrial_complex_gold_profile_export;
 mod search_engine;
-mod search_index_contract;
 mod search_name_index_sync;
 mod search_said_names;
+mod search_serving_init;
 mod silver_load_lane;
 mod silver_load_objects;
 #[cfg(test)]
@@ -71,6 +71,7 @@ mod lakehouse_catalog_writes_check;
 mod lakehouse_query;
 mod lakehouse_reader;
 mod lakehouse_rebuild_publish;
+mod lakehouse_release;
 mod lakehouse_table_copy;
 #[cfg(test)]
 mod test_crosswalk;
@@ -91,7 +92,6 @@ mod gold_versions_support;
 mod handoff_object_support;
 mod industrial_complex_silver_load;
 mod kind_versions_build;
-mod land_documents;
 mod lineage_review_items_load;
 mod lineage_review_queue_lane;
 mod lineage_review_queue_versions_build;
@@ -102,7 +102,6 @@ mod nearby_facilities_sync;
 mod parcel_boundary_handoff_export;
 mod parcel_lineage_derive;
 mod parcel_number_gate;
-mod parcel_places_sync;
 mod place_id_versions_build;
 mod polygon_handoff_export;
 use foundation_publisher_collection::provider_acquisition_import;
@@ -127,8 +126,6 @@ mod real_estate_broker_lookup_load;
 mod rt_molit_silver_load;
 mod scoring_pairs_export;
 mod served_handoff;
-mod serving_edition_lane;
-mod serving_inputs;
 mod shapefile_polygon_reader;
 mod tile_assets;
 mod unit_official_price_versions_build;
@@ -149,6 +146,8 @@ type CommandFuture = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>>;
 /// (`command_line::Table`).
 #[derive(Clone, Debug, Eq, PartialEq, Subcommand)]
 enum Command {
+    #[command(name = "build-industrial-complex-address-resolution")]
+    BuildIndustrialComplexAddressResolution,
     #[command(name = "collect-vworld-parcel-edition")]
     CollectVWorldParcelEdition,
     #[command(name = "collect-vworld-raon-archives")]
@@ -178,16 +177,6 @@ enum Command {
     /// Closes or opens one thing the public could see.
     #[command(name = "close-public")]
     ClosePublic,
-    /// Takes away the files customers read from that no edition names any more.
-    #[command(name = "clear-serving-files")]
-    ClearServingFiles {
-        /// A dataset that a lane makes.
-        #[arg(long = "dataset", required = true)]
-        datasets: Vec<String>,
-        /// Says what would go, and takes nothing away.
-        #[arg(long)]
-        preview: bool,
-    },
     #[command(name = "export-building-register-floor-silver-handoff")]
     ExportBuildingRegisterFloorSilverHandoff,
     #[command(name = "run-silver-refresh")]
@@ -317,10 +306,8 @@ enum Command {
     SyncNearbyFacilities,
     #[command(name = "sync-factory-points")]
     SyncFactoryPoints,
-    #[command(name = "sync-parcel-places")]
-    SyncParcelPlaces,
-    #[command(name = "switch-serving-edition")]
-    SwitchServingEdition,
+    #[command(name = "init-search-serving")]
+    InitSearchServing,
     #[command(name = "build-unit-official-price-versions")]
     BuildUnitOfficialPriceVersions,
     #[command(name = "export-gold-versions-change-set")]
@@ -350,11 +337,11 @@ enum Command {
     #[command(name = "copy-lakehouse-tables")]
     CopyLakehouseTables(lakehouse_table_copy::Asked),
     #[command(name = "lakehouse-candidate-publish")]
-    LakehouseCandidatePublish,
+    LakehouseCandidatePublish(lakehouse_candidate::Judged),
     #[command(name = "lakehouse-candidate-discard")]
-    LakehouseCandidateDiscard,
-    #[command(name = "lakehouse-rebuild-publish")]
-    LakehouseRebuildPublish,
+    LakehouseCandidateDiscard(lakehouse_candidate::Judged),
+    #[command(name = "lakehouse-release")]
+    LakehouseRelease(lakehouse_release::Asked),
     #[command(name = "verify-lakehouse-engine-extensions")]
     VerifyLakehouseEngineExtensions,
     #[command(name = "verify-search-engine")]
@@ -363,6 +350,8 @@ enum Command {
     CheckLakehouseCatalogWrites,
     #[command(name = "reconcile-lakehouse-catalog")]
     ReconcileLakehouseCatalog,
+    #[command(name = "reconcile-lakehouse-tables")]
+    ReconcileLakehouseTables,
     #[command(name = "run-data-go-kr-file-data-silver")]
     RunDataGoKrFileDataSilver,
     #[command(name = "run-legal-dong-code-snapshot-silver")]
@@ -550,6 +539,9 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         .init();
 
     let future: CommandFuture = match command {
+        Command::BuildIndustrialComplexAddressResolution => {
+            Box::pin(async { industrial_complex_address_resolution_build::run() })
+        }
         Command::CollectVWorldParcelEdition => Box::pin(vworld_parcel_edition_collect::run()),
         Command::CollectVWorldRaonArchives => Box::pin(vworld_raon_archives_collect::run()),
         Command::LoadDataGoKrFileDataSilver => Box::pin(data_go_kr_file_data_silver_load::run()),
@@ -563,12 +555,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::RunComplexDocumentFacts => Box::pin(complex_document_facts_lane::run()),
         Command::CheckMediaPapers => Box::pin(media_paper_check_lane::run()),
         Command::ClosePublic => Box::pin(public_closing_lane::run()),
-        Command::ClearServingFiles { datasets, preview } => {
-            let made = datasets.into_iter().collect();
-            Box::pin(foundation_publisher_core::serving_store::clear(
-                made, preview,
-            ))
-        }
         Command::ExportBuildingRegisterFloorSilverHandoff => {
             Box::pin(building_register_floor_silver_export::run())
         }
@@ -712,8 +698,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::SyncDeals => Box::pin(deals_sync::run()),
         Command::SyncNearbyFacilities => Box::pin(nearby_facilities_sync::run()),
         Command::SyncFactoryPoints => Box::pin(factory_points_sync::run()),
-        Command::SyncParcelPlaces => Box::pin(parcel_places_sync::run()),
-        Command::SwitchServingEdition => Box::pin(serving_edition_lane::run()),
+        Command::InitSearchServing => Box::pin(search_serving_init::run()),
         Command::BuildUnitOfficialPriceVersions => {
             Box::pin(unit_official_price_versions_build::run())
         }
@@ -731,15 +716,20 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         // main() runs it before any runtime starts and exits with its outcome.
         Command::LakehouseQuery(answers) => Box::pin(lakehouse_query::run(answers)),
         Command::CopyLakehouseTables(asked) => Box::pin(lakehouse_table_copy::run(asked)),
-        Command::LakehouseCandidatePublish => Box::pin(lakehouse_candidate::publish()),
-        Command::LakehouseCandidateDiscard => Box::pin(lakehouse_candidate::discard()),
-        Command::LakehouseRebuildPublish => Box::pin(lakehouse_rebuild_publish::run()),
+        Command::LakehouseCandidatePublish(judged) => {
+            Box::pin(lakehouse_candidate::publish(judged))
+        }
+        Command::LakehouseCandidateDiscard(judged) => {
+            Box::pin(lakehouse_candidate::discard(judged))
+        }
+        Command::LakehouseRelease(asked) => Box::pin(lakehouse_release::run(asked)),
         Command::VerifyLakehouseEngineExtensions => {
             Box::pin(async { foundation_publisher_silver::duckdb_extensions::verify() })
         }
         Command::VerifySearchEngine => Box::pin(search_engine::verify()),
         Command::CheckLakehouseCatalogWrites => Box::pin(lakehouse_catalog_writes_check::run()),
         Command::ReconcileLakehouseCatalog => Box::pin(lakehouse_catalog_reconcile::run()),
+        Command::ReconcileLakehouseTables => Box::pin(lakehouse_catalog_reconcile::run_tables()),
         Command::RunDataGoKrFileDataSilver => {
             Box::pin(data_go_kr_file_data_silver_load::run_lane())
         }

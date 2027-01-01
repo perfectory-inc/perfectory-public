@@ -3,7 +3,6 @@ SELECT
   place_id,
   [
     {
-      'row_key': deal.row_key,
       'dataset_slug': deal.dataset_slug,
       'deal_date': deal.deal_date,
       'deal_amount_10k_krw': nullif(deal.deal_amount_10k_krw, 0),
@@ -28,7 +27,6 @@ SELECT
     FOR deal IN from_json_strict(
       real_transaction_json::JSON -> '$.transactions',
       '[{
-        "row_key": "VARCHAR",
         "dataset_slug": "VARCHAR", "deal_date": "VARCHAR", "deal_amount_10k_krw": "BIGINT", "deposit_10k_krw": "BIGINT",
         "monthly_rent_10k_krw": "BIGINT", "building_area_m2": "DOUBLE", "building_area_kind": "VARCHAR", "land_area_m2": "DOUBLE",
         "land_area_kind": "VARCHAR", "floor": "VARCHAR", "build_year": "BIGINT", "share_dealing_type": "VARCHAR", "cancelled": "BOOLEAN",

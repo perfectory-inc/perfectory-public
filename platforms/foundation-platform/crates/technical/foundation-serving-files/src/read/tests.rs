@@ -12,8 +12,8 @@ use tokio::time::Instant;
 
 use super::{Files, Keys, Served};
 use crate::shape::{file_key, file_of, list_key, FileLine, Name, EDITION_KEY};
-use crate::shelf::{Shelf, Trouble, RUN};
-use crate::synthetic::{document, lands, rows};
+use crate::shelf::{Shelf, Trouble};
+use crate::synthetic::{document, lands, rows, RUN};
 
 const LAND: &str = "land";
 const UNIT: &str = "unit";
@@ -24,15 +24,12 @@ async fn served(files: &[RecordBatch]) -> anyhow::Result<(Arc<Shelf>, Files<Arc<
     let list = shelf.dataset(LAND, files).await?;
     shelf.publish("first", &[(LAND, &list)]).await;
     let reader = Files::new(Arc::clone(&shelf), &[LAND], 1 << 20);
-    let edition = opened(&reader, &[]).await?;
+    let edition = reader
+        .edition_after(None)
+        .await?
+        .context("the first look opens an edition")?;
     shelf.read_since().await;
     Ok((shelf, reader, edition))
-}
-
-/// The edition in service, opened beside those held.
-async fn opened(files: &Files<Arc<Shelf>>, held: &[&Served]) -> anyhow::Result<Served> {
-    let pointer = files.pointer().await?;
-    files.open_edition(pointer.edition, held).await
 }
 
 /// The documents of the rows, in their order.
@@ -287,7 +284,10 @@ async fn an_answer_ends_on_the_edition_it_began_with() -> anyhow::Result<()> {
     // The next edition has one land fewer, so every row of the file has moved.
     let list = shelf.dataset(LAND, &[rows(&lands[1..])?]).await?;
     shelf.publish("second", &[(LAND, &list)]).await;
-    let after = opened(&files, &[&before]).await?;
+    let after = files
+        .edition_after(Some(&before))
+        .await?
+        .context("a new edition")?;
     assert_eq!(
         (
             before.edition.edition.as_str(),
@@ -318,30 +318,26 @@ async fn a_look_opens_only_what_changed() -> anyhow::Result<()> {
         .publish("first", &[(LAND, &land), (UNIT, &unit)])
         .await;
     let files = Files::new(Arc::clone(&shelf), &[LAND, UNIT], 1 << 20);
-    let first = opened(&files, &[]).await?;
+    let first = files.edition_after(None).await?.context("the first look")?;
     shelf.read_since().await;
 
-    opened(&files, &[&first]).await?;
+    assert!(files.edition_after(Some(&first)).await?.is_none());
     assert_eq!(shelf.read_since().await, [EDITION_KEY]);
 
     let changed = shelf.dataset(UNIT, &[rows(&lands(1, 31))?]).await?;
     shelf
         .publish("first", &[(LAND, &land), (UNIT, &changed)])
         .await;
-    let second = opened(&files, &[&first]).await?;
+    let second = files
+        .edition_after(Some(&first))
+        .await?
+        .context("a dataset changed")?;
     assert_eq!(
         shelf.read_since().await,
         [EDITION_KEY.to_owned(), list_key(UNIT, &changed)]
     );
     assert_eq!(second.list(LAND)?, first.list(LAND)?);
     assert_ne!(second.list(UNIT)?, first.list(UNIT)?);
-
-    shelf
-        .publish("third", &[(LAND, &land), (UNIT, &unit)])
-        .await;
-    let third = opened(&files, &[&second, &first]).await?;
-    assert_eq!(shelf.read_since().await, [EDITION_KEY]);
-    assert_eq!(third.list(UNIT)?, first.list(UNIT)?);
     Ok(())
 }
 
@@ -354,45 +350,22 @@ async fn an_edition_that_cannot_be_opened_whole_changes_nothing() -> anyhow::Res
     shelf
         .publish("its list is missing", &[(LAND, &Name::of(b"", RUN))])
         .await;
-    assert!(opened(&files, &[&held]).await.is_err());
+    assert!(files.edition_after(Some(&held)).await.is_err());
+    shelf
+        .publish("it names no list of a dataset we answer", &[(UNIT, &list)])
+        .await;
+    assert!(files.edition_after(Some(&held)).await.is_err());
     let newer =
         json!({ "schema_version": 2, "edition": "newer", "datasets": { LAND: { "list": list } } });
     shelf.put(EDITION_KEY.to_owned(), newer.to_string()).await;
-    assert!(opened(&files, &[&held]).await.is_err());
+    assert!(files.edition_after(Some(&held)).await.is_err());
     shelf.put(EDITION_KEY.to_owned(), "{").await;
-    assert!(opened(&files, &[&held]).await.is_err());
+    assert!(files.edition_after(Some(&held)).await.is_err());
 
     let found = files
         .rows(&held, LAND, one(&lands[5]), &["document"])
         .await?;
     assert_eq!(documents(&found)?, [document(&lands[5])]);
-    Ok(())
-}
-
-/// A dataset is served from the edition its lane first wrote it for, whichever of the two was deployed first.
-#[tokio::test]
-async fn an_edition_without_a_dataset_answers_of_the_others() -> anyhow::Result<()> {
-    let lands = lands(1, 100);
-    let shelf = Arc::new(Shelf::default());
-    let land = shelf.dataset(LAND, &[rows(&lands)?]).await?;
-    shelf.publish("first", &[(LAND, &land)]).await;
-    let files = Files::new(Arc::clone(&shelf), &[LAND, UNIT], 1 << 20);
-    let first = opened(&files, &[]).await?;
-
-    let wanted = || one(&lands[5]);
-    let found = files.rows(&first, LAND, wanted(), &["document"]).await?;
-    assert_eq!(documents(&found)?, [document(&lands[5])]);
-    let refused = files.rows(&first, UNIT, wanted(), &["document"]).await;
-    let refused = refused.err().context("none is not an empty one")?;
-    assert_eq!(refused.to_string(), "edition first has no unit");
-    assert!(first.file(UNIT, &lands[5]).is_err());
-
-    let unit = shelf.dataset(UNIT, &[rows(&lands)?]).await?;
-    shelf
-        .publish("first", &[(LAND, &land), (UNIT, &unit)])
-        .await;
-    let then = opened(&files, &[&first]).await?;
-    assert!(then.list(UNIT).is_ok());
     Ok(())
 }
 
@@ -438,7 +411,7 @@ async fn a_file_whose_keys_have_no_index_is_refused() -> anyhow::Result<()> {
         let land = line.first_key.clone();
         let list = shelf.list(LAND, vec![line]).await?;
         shelf.publish("second", &[(LAND, &list)]).await;
-        let edition = opened(&files, &[]).await?;
+        let edition = files.edition_after(None).await?.context("a new edition")?;
 
         assert!(files
             .rows(&edition, LAND, one(&land), &["document"])
@@ -537,21 +510,6 @@ async fn a_read_nobody_answers_ends_in_an_error_before_the_caller_gives_up() -> 
 }
 
 #[tokio::test]
-async fn a_patient_reader_waits_for_what_a_customer_would_not() -> anyhow::Result<()> {
-    let lands = lands(1, 3);
-    let (shelf, files, edition) = served(&[rows(&lands)?]).await?;
-    let late = (0..3).map(|_| Trouble::Late(Duration::from_millis(1_050)));
-    shelf.trouble.lock().await.extend(late);
-
-    let files = files.patient();
-    let found = files
-        .rows(&edition, LAND, one(&lands[1]), &["document"])
-        .await?;
-    assert_eq!(documents(&found)?, [document(&lands[1])]);
-    Ok(())
-}
-
-#[tokio::test]
 async fn the_whole_file_of_a_key_is_named_without_a_read() -> anyhow::Result<()> {
     let shelf = Arc::new(Shelf::default());
     let line = |key: &str| FileLine {
@@ -565,7 +523,7 @@ async fn the_whole_file_of_a_key_is_named_without_a_read() -> anyhow::Result<()>
     let list = shelf.list("map", lines.to_vec()).await?;
     shelf.publish("first", &[("map", &list)]).await;
     let reader = Files::new(Arc::clone(&shelf), &["map"], 1 << 20);
-    let edition = opened(&reader, &[]).await?;
+    let edition = reader.edition_after(None).await?.context("no edition")?;
     shelf.read_since().await;
 
     assert_eq!(edition.file("map", "870-397")?, Some(&lines[1]));

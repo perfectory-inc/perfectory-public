@@ -3,7 +3,7 @@ use foundation_publisher_silver::place_door::NUMBERS_SOURCE;
 use super::*;
 
 mod explained;
-pub(crate) mod opening;
+mod opening;
 
 #[test]
 fn the_head_is_read_by_the_literal_ranges_of_the_changed_sigungu() -> anyhow::Result<()> {

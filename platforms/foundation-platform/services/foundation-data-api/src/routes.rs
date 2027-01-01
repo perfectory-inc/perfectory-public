@@ -1,10 +1,7 @@
 //! The routes that answer from the serving files, and what each of their answers says of itself.
 
-use std::future::{ready, Future};
-
 use axum::{
-    extract::FromRequestParts,
-    http::{header, request::Parts, HeaderName, HeaderValue},
+    http::{header, HeaderName, HeaderValue},
     middleware::from_fn,
     response::{IntoResponse, Response},
     routing::get,
@@ -17,7 +14,6 @@ use crate::{
     edition,
     limits::within_limits,
     parcel::route::{parcel, unit_prices, units},
-    refusal::Refusal,
     serving::{Reading, Serving},
 };
 
@@ -31,17 +27,13 @@ const DESCRIBED_BY: HeaderValue = HeaderValue::from_static(r#"</v1/edition>; rel
 /// body is the same, it would give the headers it has, another edition's name among them.
 const KEPT: HeaderValue = HeaderValue::from_static("private, no-cache");
 
-/// The headers that tell of editions.
+/// The header an answer names its edition in.
 #[derive(Clone, Debug)]
-pub struct Named {
-    /// Where an answer says which edition it was read from: whoever keeps what it read must know when to read again.
-    pub served: HeaderName,
-    /// Where a run says which edition it asks for, by its state, before that one is in service.
-    pub coming: HeaderName,
-}
+pub struct Named(HeaderName);
 
-/// The routes, read from `serving`.
-pub fn router(serving: Serving, named: Named) -> Router {
+/// The routes, read from `serving`. Each answer says in the header `named` which edition it was read from: whoever keeps
+/// what it read must know when to read again.
+pub fn router(serving: Serving, named: HeaderName) -> Router {
     let routes = Router::new()
         .route("/v1/parcels/{asked}", get(parcel))
         .route("/v1/parcels/{asked}/units", get(units))
@@ -51,33 +43,15 @@ pub fn router(serving: Serving, named: Named) -> Router {
         .route("/v1/edition", get(edition::edition))
         .with_state(serving);
     within_limits(routes)
-        .layer(Extension(named))
+        .layer(Extension(Named(named)))
         // The tag is the body's own: what nothing changed for keeps it in the next edition.
         .layer(from_fn(foundation_http_validators::validate))
 }
 
-/// What a request reads: the edition in service, or the one a run names.
-impl FromRequestParts<Serving> for Reading {
-    type Rejection = Refusal;
-
-    fn from_request_parts(
-        parts: &mut Parts,
-        serving: &Serving,
-    ) -> impl Future<Output = Result<Self, Refusal>> + Send {
-        let named = parts.extensions.get::<Named>();
-        let state = named.and_then(|named| parts.headers.get(&named.coming));
-        let reading = state.map_or_else(
-            || serving.reading(),
-            |state| serving.reading_in(state.to_str().unwrap_or_default()),
-        );
-        ready(reading.ok_or_else(Refusal::opening))
-    }
-}
-
 /// `answer`, with the edition it was read from and where its sources are told.
-pub fn told(reading: &Reading, named: Named, answer: impl Serialize) -> Response {
+pub fn told(reading: &Reading, Named(name): Named, answer: impl Serialize) -> Response {
     let headers = [
-        (named.served, reading.open().named.clone()),
+        (name, reading.open().named.clone()),
         (header::LINK, DESCRIBED_BY),
         (header::CACHE_CONTROL, KEPT),
     ];

@@ -65,7 +65,7 @@ fn the_newest_object_of_the_inputs_extension_is_taken() -> anyhow::Result<()> {
 /// One detail per complex, the newest of each; no detail at all is a list that lacked none.
 #[test]
 fn the_newest_detail_of_each_complex_is_taken() -> anyhow::Result<()> {
-    let detail = &INPUTS[2];
+    let detail = &INPUTS[3];
     assert!(detail.per_complex);
     let key = |code: &str, day: &str| {
         format!("bronze/source=industrylandorkr__industrial_complex_detail/operation=danjiDetInfo/complex={code}/ingest_date={day}/page-1.json")

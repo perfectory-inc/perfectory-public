@@ -37,9 +37,11 @@ lot AS (
 ),
 merged AS (
   -- "12-3, 산 4번과 합병": 그 땅이 있는 동의 지번들이다. 다르게 적힌 문장은 아무 땅도 말하지 않는다.
-  SELECT DISTINCT near.place_id, lot_pnu(left(near.pnu, 10), lot) AS pnu
+  SELECT DISTINCT
+    near.place_id,
+    left(near.pnu, 10) || CASE WHEN form.mountain = '산' THEN '2' ELSE '1' END || lpad(form.main, 4, '0') || lpad(form.sub, 4, '0') AS pnu
   FROM (
-    SELECT place_id, lot_of(jibun) AS lot
+    SELECT place_id, regexp_extract(trim(jibun), '^(산)? ?([0-9]{1,4})(-([0-9]{1,4}))?$', ['mountain', 'main', 'dash', 'sub']) AS form
     FROM (
       SELECT place_id, unnest(string_split(regexp_extract(trim(reason), '^(.+?) ?번과 합병$', 1), ',')) AS jibun
       FROM transfers JOIN near USING (pnu)
@@ -47,7 +49,7 @@ merged AS (
     )
   )
   JOIN near USING (place_id)
-  WHERE lot.unread IS NULL
+  WHERE form.main <> ''
 ),
 swallowed AS (
   SELECT DISTINCT register_pk, site, merged.pnu

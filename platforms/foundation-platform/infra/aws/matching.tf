@@ -4,9 +4,9 @@
 # Dagster Pipes and waits for it. Two
 # containers share the task's own volume: `export` (the code location's image) writes one 시도's scoring pairs with the
 # publisher's export-scoring-pairs, as the matching principal (a reader of every declared table, infra/aws-lakekeeper
-# identity.tf), whose client the execution role alone injects; `train` (the release's matching image,
-# Dockerfile.matching) starts once `export` succeeded, reads the export and reports the models through Pipes. No object
-# storage: the export ends with the task.
+# identity.tf), whose client the execution role alone injects, or, of tables at AWS Glue, as the task's role, which reads
+# as much and nothing else; `train` (the release's matching image, Dockerfile.matching) starts once `export` succeeded,
+# reads the export and reports the models through Pipes. No object storage of its own: the export ends with the task.
 
 locals {
   matching      = local.contract.matching
@@ -72,6 +72,20 @@ resource "aws_iam_role_policy" "matching_execution" {
   policy = data.aws_iam_policy_document.matching_execution.json
 }
 
+# The task's own role: it reads the tables at AWS Glue (lakehouse-tables.tf read_tables). ECS gives it to both containers.
+resource "aws_iam_role" "matching_task" {
+  name                 = "${local.project}-${local.contract.matching.task_role}"
+  path                 = local.contract.ecs.run_role_path
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
+}
+
+resource "aws_iam_role_policy" "matching_task" {
+  name   = "tables"
+  role   = aws_iam_role.matching_task.id
+  policy = data.aws_iam_policy_document.read_tables.json
+}
+
 # Only once the applied release's record names the matching image (a release before it gives null). The parameters are
 # the Lakekeeper stack's, applied before this one.
 resource "aws_ecs_task_definition" "matching" {
@@ -82,6 +96,7 @@ resource "aws_ecs_task_definition" "matching" {
   cpu                      = local.matching.task.cpu
   memory                   = local.matching.task.memory
   execution_role_arn       = aws_iam_role.matching_execution.arn
+  task_role_arn            = aws_iam_role.matching_task.arn
   runtime_platform {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
@@ -101,11 +116,11 @@ resource "aws_ecs_task_definition" "matching" {
       user    = "0"
       command = ["foundation-outbox-publisher", "export-scoring-pairs"]
       # The 시도 and the deal cap come with the run (matching.py training_task).
-      environment = [
-        { name = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER", value = "iceberg_rest" },
-        { name = "FOUNDATION_PLATFORM_SCORING_PAIRS_OUTPUT", value = "/work/export" },
-      ]
-      secrets          = [for name, parameter in local.matching_catalog : { name = name, valueFrom = parameter }]
+      environment = concat(
+        [for name, value in local.at_glue ? local.glue_catalog : { FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER = "iceberg_rest" } : { name = name, value = value }],
+        [{ name = "FOUNDATION_PLATFORM_SCORING_PAIRS_OUTPUT", value = "/work/export" }],
+      )
+      secrets          = [for name, parameter in local.matching_catalog : { name = name, valueFrom = parameter } if !local.at_glue]
       mountPoints      = [{ sourceVolume = local.matching_volume, containerPath = "/work" }]
       logConfiguration = local.matching_log_configuration
     },
@@ -121,7 +136,7 @@ resource "aws_ecs_task_definition" "matching" {
 }
 
 # The training runs' role, under the contract's run path, the only path Dagster may pass (dagster.tf): start the task in
-# this cluster and watch it, pass it its execution role, read its log (Pipes' messages ride on it), and find its own
+# this cluster and watch it, pass it its two roles, read its log (Pipes' messages ride on it), and find its own
 # task's network, as maintenance.tf's.
 resource "aws_iam_role" "matching" {
   name                 = "${local.project}-${local.contract.matching.role}"
@@ -163,9 +178,9 @@ data "aws_iam_policy_document" "matching" {
     }
   }
   statement {
-    sid       = "PassTheTaskItsExecutionRole"
+    sid       = "PassTheTaskItsRoles"
     actions   = ["iam:PassRole"]
-    resources = [aws_iam_role.matching_execution.arn]
+    resources = [aws_iam_role.matching_execution.arn, aws_iam_role.matching_task.arn]
     condition {
       test     = "StringEquals"
       variable = "iam:PassedToService"

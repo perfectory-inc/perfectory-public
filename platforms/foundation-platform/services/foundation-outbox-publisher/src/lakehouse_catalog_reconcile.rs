@@ -1,6 +1,8 @@
 //! `reconcile-lakehouse-catalog`: the lakehouse catalog's reconciler
-//! (P8, A4, A6), run as the operator by `infra/aws-lakekeeper` (`reconciler.tf`). It makes what the
-//! declaration names:
+//! (P8, A4, A6), run as the operator by `infra/aws-lakekeeper` (`reconciler.tf`). `reconcile-lakehouse-tables` does the
+//! tables' part of it alone (4, the contracts' changes, the release marks, and 8) where the namespaces and rights are not
+//! the catalog's own: at AWS Glue the fixed layer makes the databases, and a run is known by its task's role
+//! (`infra/aws/lakehouse-tables.tf`). It makes what the declaration names:
 //!
 //! 1. bootstraps Lakekeeper once (the operator becomes its admin);
 //! 2. makes the warehouse, handing Lakekeeper the R2 credential, or checks the one there;
@@ -26,7 +28,8 @@
 //! place (Iceberg schema evolution: a new schema of the same field ids and new ones for the added
 //! columns, no row rewritten); a table whose head, or whose rebuild's, was written under an older schema then gets
 //! that head's rows again under the current one (`reshape_start`, a snapshot of the same manifests that
-//! readers take for a compaction), since `DuckDB` reads a pinned snapshot under its own schema; and
+//! readers take for a compaction), since `DuckDB` reads a pinned snapshot under its own schema; it gives the
+//! table the partitioning and order the contract declares, which what is written from then on takes; and
 //! it starts the rebuild of a table whose declared rebuild (the environment contract's
 //! `reconciler.rebuild`) it was not made under: on a branch of the same table, `main` left as
 //! readers read it (2026-12-15 addendum 5). The lane that writes it loads the branch from Bronze
@@ -34,9 +37,13 @@
 //! when its contract passes. CI refuses any other change of a declared table's columns
 //! (`scripts/ci/lakekeeper-migration-check.py`).
 //!
+//! Once every table stands, each set of tables gets its release mark where the tables stand (`table_release::settle`), so
+//! a table just made is born with one, naming no rows, and its readers read none until its lane's first run is whole.
+//!
 //! 8. drops, its protection taken off first and its files purged, a table the declaration retires (the environment contract's
 //!    `reconciler.retired`): a table nothing writes or reads any more leaves the catalog in the
-//!    deploy that stops declaring it, and is never drift.
+//!    deploy that stops declaring it, and is never drift. AWS Glue leaves its files where they are. A tag no rule makes any
+//!    more (`lakehouse-maintenance.contract.json` `snapshot_expiry.reader_pins.retired`) comes off every table the same way.
 //!
 //! 9. in `fail` mode takes back every grant of a principal the declaration does not hold, and logs them as
 //!    [`TAKEN_BACK`], which an alarm tells: a lane's client goes in the deploy that stops declaring the lane, its
@@ -61,8 +68,11 @@ use std::{
 use anyhow::{bail, ensure, Context};
 use foundation_publisher_core::{
     lakehouse_catalog::CatalogSettings,
-    lakehouse_data_commit::{contract_layout, reshape_start, LakehouseDataCommitter},
+    lakehouse_data_commit::{
+        contract_layout, recolumned, relaid, reshape_start, LakehouseDataCommitter,
+    },
     lakehouse_rest_catalog,
+    table_release::{self, Settled},
 };
 use foundation_shared_kernel::settings;
 use iceberg::{
@@ -73,9 +83,12 @@ use iceberg::{
 };
 use lakehouse_domain::naming::naming_registry;
 use lakehouse_domain::{
-    current_tables, industrial_complex_lakehouse_contract_by_table_name, LakehouseTableContract,
+    current_tables, industrial_complex_lakehouse_contract_by_table_name, released_with,
+    LakehouseTableContract, TableName,
 };
-use lakehouse_infrastructure::iceberg_rest_catalog::{rebuild_branch, Reshape, REBUILD_MARK};
+use lakehouse_infrastructure::iceberg_rest_catalog::{
+    rebuild_branch, IcebergSnapshotRefs, Reshape, TableChange, REBUILD_MARK,
+};
 use lakehouse_infrastructure::{
     AllowedTables, IcebergRestCatalog, LakehouseCatalogClient, LakehouseCatalogConfig,
     LakehouseCatalogProvider,
@@ -291,13 +304,14 @@ const WAREHOUSE_GRANT: &str = "describe";
 /// The Lakekeeper grant a declared privilege is: `select` and `write` are Lakekeeper's own; `pin`, a
 /// table a lane tags but does not load (a by-PNU bake pins the Gold snapshot it serves), is `write`,
 /// because a tag is a table commit and Lakekeeper has no narrower grant that commits (select < write
-/// < modify). The declaration keeps `pin` apart so that what reads its `write` as "the lane that
-/// loads the table" (the AWS Dagster code) does not take a bake for a load.
+/// < modify); `mark`, a table a lane reads for the release mark of one it loads, is `select`. The
+/// declaration keeps `pin` and `mark` apart so that what reads its `write` as "the lane that loads the
+/// table" and its `select` as "the inputs of the lane" (the AWS Dagster code) takes neither for one.
 fn lakekeeper_grant(privilege: &str) -> &str {
-    if privilege == "pin" {
-        "write"
-    } else {
-        privilege
+    match privilege {
+        "pin" => "write",
+        "mark" => "select",
+        own => own,
     }
 }
 
@@ -310,6 +324,52 @@ fn declared_properties() -> anyhow::Result<BTreeMap<String, String>> {
         .context("lakehouse-maintenance.contract.json is not valid")?;
     serde_json::from_value(contract["aws"]["table_properties"].clone())
         .context("lakehouse-maintenance.contract.json names no aws.table_properties")
+}
+
+/// How the names begin of the tags no rule makes any more
+/// (`lakehouse-maintenance.contract.json` `snapshot_expiry.reader_pins.retired`).
+fn retired_tags() -> anyhow::Result<Vec<String>> {
+    let contract: Value = serde_json::from_str(MAINTENANCE_CONTRACT)
+        .context("lakehouse-maintenance.contract.json is not valid")?;
+    serde_json::from_value(contract["snapshot_expiry"]["reader_pins"]["retired"].clone())
+        .context("lakehouse-maintenance.contract.json names no reader_pins.retired")
+}
+
+/// The retired tags a table holds, and the commit that takes them off, each only while it names the snapshot it names
+/// now; `None` when it holds none.
+fn untagged(
+    table: TableName,
+    refs: &IcebergSnapshotRefs,
+    retired: &[String],
+) -> Option<(Vec<String>, TableChange)> {
+    let held: Vec<_> = refs
+        .refs
+        .iter()
+        .filter(|(name, at)| {
+            at.kind == "tag"
+                && retired
+                    .iter()
+                    .any(|begins| name.starts_with(begins.as_str()))
+        })
+        .collect();
+    (!held.is_empty()).then(|| {
+        (
+            held.iter().map(|(name, _)| (*name).clone()).collect(),
+            TableChange {
+                table,
+                requirements: held
+                    .iter()
+                    .map(|(name, at)| {
+                        json!({"type": "assert-ref-snapshot-id", "ref": name, "snapshot-id": at.snapshot_id})
+                    })
+                    .collect(),
+                updates: held
+                    .iter()
+                    .map(|(name, _)| json!({"action": "remove-snapshot-ref", "ref-name": name}))
+                    .collect(),
+            },
+        )
+    })
 }
 
 /// How a current table's changes are written: merge-on-read, the only mode
@@ -432,8 +492,8 @@ fn validate(declaration: &Declaration) -> anyhow::Result<Vec<&'static LakehouseT
     for (lane, grants) in &declaration.lanes {
         for (privilege, tables) in grants {
             ensure!(
-                matches!(privilege.as_str(), "select" | "write" | "pin"),
-                "{lane}: a lane holds select, write or pin, not {privilege}"
+                matches!(privilege.as_str(), "select" | "write" | "pin" | "mark"),
+                "{lane}: a lane holds select, write, pin or mark, not {privilege}"
             );
             for table in tables {
                 ensure!(
@@ -620,12 +680,12 @@ fn renamed_schema(
 /// contract no longer names left out. It is one when the live columns the contract names are the
 /// contract's in the contract's order, each the same or required where the contract has it
 /// optional, every column they lack is optional and primitive, wherever the contract places it, and
-/// every column the contract dropped is no identifier field and no source of a partition spec or sort
-/// order the table holds (`pinned`). Iceberg's schema evolution adds a column at any
+/// no column the contract dropped is an identifier field. A dropped one the table's layout reads (`pinned`)
+/// stays, after the others, until that no longer does. Iceberg's schema evolution adds a column at any
 /// place and drops one, required or not, without rewriting a row: a file written before holds no column
 /// of a new id and reads it as null, and a dropped column's id is never given again, since the table's
 /// last column id stays (spec, "Schema Evolution", "Column Projection"). A new required column, a
-/// reordered one, a changed type, an optional one made required and an identifier or pinned one dropped
+/// reordered one, a changed type, an optional one made required and an identifier one dropped
 /// are none: those take a declared rebuild. None when there is nothing to change or the change is not
 /// one. That nothing reads a dropped column is CI's to prove (lakekeeper-migration-check).
 fn evolved_schema(
@@ -636,12 +696,14 @@ fn evolved_schema(
 ) -> anyhow::Result<Option<(Schema, Evolution)>> {
     let identifiers: Vec<i32> = live.identifier_field_ids().collect();
     let mut evolution = Evolution::default();
-    let mut kept = Vec::new();
+    let (mut kept, mut stay) = (Vec::new(), Vec::new());
     for field in live.as_struct().fields() {
         if declared.as_struct().field_by_name(&field.name).is_some() {
             kept.push(field);
-        } else if identifiers.contains(&field.id) || pinned.contains(&field.id) {
+        } else if identifiers.contains(&field.id) {
             return Ok(None);
+        } else if pinned.contains(&field.id) {
+            stay.push(field.clone());
         } else {
             evolution.removed.push(field.name.clone());
         }
@@ -677,6 +739,7 @@ fn evolved_schema(
     if evolution == Evolution::default() || held.next().is_some() {
         return Ok(None);
     }
+    fields.extend(stay);
     let schema = Schema::builder()
         .with_fields(fields)
         .with_identifier_field_ids(identifiers)
@@ -684,44 +747,56 @@ fn evolved_schema(
     Ok(Some((schema, evolution)))
 }
 
-/// One commit of those that bring a declared table's columns to its contract's.
+/// One commit of those that bring a declared table to its contract.
 enum Step {
     /// The table's schema, with the columns it changes and the new names of those it renames.
-    Columns(Box<Schema>, Evolution, Vec<String>),
+    Columns(TableChange, Evolution, Vec<String>),
+    /// The table's partitioning and order.
+    Layout(TableChange),
     /// The rows of a branch's head under that schema.
     Rows(Reshape),
 }
 
-/// The most steps a table takes: its columns, `main`'s rows and those of a rebuild in progress.
-const MOST_STEPS: usize = 3;
+/// The most steps a table takes: its columns, before its layout and after it, `main`'s rows and those of a rebuild in
+/// progress.
+const MOST_STEPS: usize = 5;
 
-/// The next commit that brings `live` to the columns of `declared`, or `None` when none is left: its schema, then the
-/// rows of `main` and of the branch `rebuilding`, since a pinned read sees a schema only from a snapshot.
+/// The next commit that brings `live` to its contract, or `None` when none is left: the partitioning and order as soon
+/// as it has the columns they name, since a column the order reads goes only after it; its schema; then the rows of
+/// `main` and of the branch `rebuilding`, since a pinned read sees a schema only from a snapshot.
 ///
 /// It is told from the table alone, as the catalog holds it now, so a run stopped after any of them is taken up by the
 /// next one.
 async fn next_step(
     live: &Table,
-    declared: &Schema,
+    contract: &LakehouseTableContract,
     renames: Option<&BTreeMap<String, String>>,
     rebuilding: Option<&str>,
 ) -> anyhow::Result<Option<Step>> {
     let metadata = live.metadata();
-    // Every column a partition spec or sort order the table holds reads, current or not.
+    let (declared, _, _) = contract_layout(contract)?;
+    if let Some(change) = relaid(live, contract)? {
+        return Ok(Some(Step::Layout(change)));
+    }
+    // A file is read by the partition spec it was written under, whatever the table's is now; the order it was written
+    // in is only its label.
     let pinned: Vec<i32> = metadata
         .partition_specs_iter()
         .flat_map(|spec| spec.fields().iter().map(|field| field.source_id))
         .chain(
             metadata
-                .sort_orders_iter()
-                .flat_map(|order| order.fields.iter().map(|field| field.source_id)),
+                .default_sort_order()
+                .fields
+                .iter()
+                .map(|field| field.source_id),
         )
         .collect();
     let (named, renamed) = renamed_schema(metadata.current_schema(), renames)?;
-    let evolved = evolved_schema(&named, declared, metadata.last_column_id(), &pinned)?
+    let evolved = evolved_schema(&named, &declared, metadata.last_column_id(), &pinned)?
         .or_else(|| (!renamed.is_empty()).then(|| (named, Evolution::default())));
     if let Some((schema, evolution)) = evolved {
-        return Ok(Some(Step::Columns(Box::new(schema), evolution, renamed)));
+        let change = recolumned(live, contract.table_name, schema)?;
+        return Ok(Some(Step::Columns(change, evolution, renamed)));
     }
     for branch in std::iter::once(MAIN_BRANCH).chain(rebuilding) {
         if let Some(reshape) = reshape_start(live, branch).await? {
@@ -731,23 +806,45 @@ async fn next_step(
     Ok(None)
 }
 
-/// Commits `schema` as `table`'s current schema through the one REST path for what iceberg-rust
-/// lacks (`IcebergRestCatalog::set_current_schema`), which Lakekeeper applies through Iceberg's
-/// metadata builder as it is (v0.15.1 `commit_tables::apply_commit`).
-async fn commit_schema(
+/// `live` at its contract: each commit it still lacks ([`next_step`]), one after another and each told.
+pub(crate) async fn brought(
     rest: &IcebergRestCatalog,
-    table: &Table,
-    schema: Schema,
-) -> anyhow::Result<()> {
-    rest.set_current_schema(
-        foundation_publisher_core::lakehouse_catalog::contract_table(
-            &table.identifier().to_string(),
-        )?,
-        table.metadata().current_schema_id(),
-        serde_json::to_value(schema)?,
-    )
-    .await?;
-    Ok(())
+    catalog: &dyn Catalog,
+    contract: &LakehouseTableContract,
+    renames: Option<&BTreeMap<String, String>>,
+    rebuilding: Option<&str>,
+    mut live: Table,
+) -> anyhow::Result<Table> {
+    let table = contract.table_name;
+    for _ in 0..MOST_STEPS {
+        let Some(step) = next_step(&live, contract, renames, rebuilding).await? else {
+            break;
+        };
+        let made = match step {
+            Step::Columns(change, evolution, renamed) => {
+                rest.commit_change(&change).await.with_context(|| {
+                    format!("failed to evolve {table} to its contract's columns")
+                })?;
+                json!({"made": "columns", "table": table, "columns": evolution.added, "optional": evolution.optional, "removed": evolution.removed, "renamed": renamed})
+            }
+            Step::Layout(change) => {
+                rest.commit_change(&change).await.with_context(|| {
+                    format!("failed to give {table} its contract's partitioning and order")
+                })?;
+                json!({"made": "layout", "table": table, "partitioning": contract.partition_spec, "order": contract.sort_order})
+            }
+            Step::Rows(reshape) => {
+                rest.reshape(table, &reshape)
+                    .await
+                    .with_context(|| format!("failed to give {table}'s rows its current schema"))?;
+                json!({"made": "snapshot", "table": table, "branch": reshape.branch, "from": reshape.start.parent_snapshot_id,
+                       "snapshot": reshape.start.snapshot_id, "schema": reshape.start.schema_id})
+            }
+        };
+        println!("{made}");
+        live = catalog.load_table(live.identifier()).await?;
+    }
+    Ok(live)
 }
 
 /// A declared rebuild, started
@@ -755,9 +852,9 @@ async fn commit_schema(
 /// file, made on `main`'s head and marked with the rebuild's `id`, which also marks the table so a
 /// later run leaves it (`IcebergRestCatalog::start_rebuild`). `main` keeps its rows until the lane
 /// that writes the table has loaded the branch from Bronze and its contract passed
-/// (`lakehouse-rebuild-publish`). A table with no snapshot holds nothing for readers to lose: it is
+/// (`lakehouse-candidate-publish`). A table with no snapshot holds nothing for readers to lose: it is
 /// only marked, and its lane loads it as it is.
-async fn rebuild(
+pub(crate) async fn rebuild(
     rest: &IcebergRestCatalog,
     committer: &LakehouseDataCommitter,
     catalog: &dyn Catalog,
@@ -786,6 +883,25 @@ async fn rebuild(
                "metadata_location": live.metadata_location()})
     );
     Ok(catalog.load_table(live.identifier()).await?)
+}
+
+/// Moves the release mark of every set of declared tables to where its tables stand.
+async fn settle_releases(
+    rest: &IcebergRestCatalog,
+    contracts: &[&LakehouseTableContract],
+) -> anyhow::Result<()> {
+    let run = format!("reconcile-{}", chrono::Utc::now().format("%Y%m%dT%H%M%SZ"));
+    let mut firsts: BTreeSet<TableName> = BTreeSet::new();
+    for contract in contracts {
+        firsts.extend(released_with(contract.table_name)?.first());
+    }
+    for first in firsts {
+        let settled = table_release::settle(rest, first, &run).await?;
+        if !matches!(settled, Settled::Released { moved: false, .. }) {
+            println!("{}", serde_json::to_string(&settled)?);
+        }
+    }
+    Ok(())
 }
 
 /// Every declared field of `declared` that the live object `live` does not hold as it is.
@@ -1163,134 +1279,26 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         }
     }
 
-    let properties = declared_properties()?;
     let rest = settings
         .rest_catalog(&warehouse.bucket)
         .await?
-        .with_allowed_tables(AllowedTables::default());
-    let committer = LakehouseDataCommitter::new(Arc::clone(&catalog));
-    let deleted = newest_deleted(deleted_tabulars(&api, &warehouse_id).await?);
-    for contract in &contracts {
-        if let Some(gone) = deleted.get(contract.table_name.as_str()) {
-            let (namespace, name) = contract
-                .table_name
-                .split_once('.')
-                .context("a declared table name holds its namespace")?;
-            let ident = TableIdent::new(NamespaceIdent::new(namespace.to_owned()), name.to_owned());
-            if !catalog.table_exists(&ident).await? {
-                api.call(
-                    Method::POST,
-                    &format!("/management/v1/warehouse/{warehouse_id}/deleted-tabulars/undrop"),
-                    Some(&json!({"targets": [{"type": "table", "id": gone.id}]})),
-                    DONE,
-                )
-                .await
-                .with_context(|| {
-                    format!("failed to bring back the dropped {}", contract.table_name)
-                })?;
-                println!(
-                    "{}",
-                    json!({"restored": "table", "name": contract.table_name, "id": gone.id,
-                           "deleted_at": gone.deleted_at.to_rfc3339()})
-                );
-            }
-        }
-        if committer.create_table_if_absent(contract).await? {
-            println!("{}", json!({"made": "table", "name": contract.table_name}));
-        }
-    }
-    let mut table_ids = BTreeMap::new();
-    for name in &warehouse.namespaces {
-        for ident in catalog
-            .list_tables(&NamespaceIdent::new(name.clone()))
-            .await?
-        {
-            let table = format!("{name}.{}", ident.name());
-            let Some(contract) = contracts.iter().find(|c| c.table_name == table) else {
-                let found = catalog.load_table(&ident).await?;
-                if retires(&declaration, &table, rows_held(found.metadata())) {
-                    let id = found.metadata().uuid();
-                    let protection = protection_path(&warehouse_id, &id.to_string());
-                    drop_retired(&api, &warehouse.bucket, name, ident.name(), &protection).await?;
-                    println!(
-                        "{}",
-                        json!({"dropped": "table", "name": table, "purged": true})
-                    );
-                } else {
-                    drift.push(format!("table {table}: not declared"));
-                }
-                continue;
-            };
-            let mut loaded = catalog.load_table(&ident).await?;
-            if let Some(id) = declaration.rebuild.get(&table) {
-                if loaded.metadata().properties().get(REBUILD_PROPERTY) != Some(id) {
-                    loaded =
-                        rebuild(&rest, &committer, catalog.as_ref(), contract, loaded, id).await?;
-                }
-            }
-            let (schema, _, _) = contract_layout(contract)?;
-            let rebuilding = declaration.rebuild.get(&table).map(|id| rebuild_branch(id));
-            for _ in 0..MOST_STEPS {
-                let renames = declaration.renames(&table);
-                let Some(step) =
-                    next_step(&loaded, &schema, renames, rebuilding.as_deref()).await?
-                else {
-                    break;
-                };
-                let made = match step {
-                    Step::Columns(evolved, evolution, renamed) => {
-                        commit_schema(&rest, &loaded, *evolved)
-                            .await
-                            .with_context(|| {
-                                format!("failed to evolve {table} to its contract's columns")
-                            })?;
-                        json!({"made": "columns", "table": table, "columns": evolution.added, "optional": evolution.optional, "removed": evolution.removed, "renamed": renamed})
-                    }
-                    Step::Rows(reshape) => {
-                        rest.reshape(contract.table_name, &reshape)
-                            .await
-                            .with_context(|| {
-                                format!("failed to give {table}'s rows its current schema")
-                            })?;
-                        json!({"made": "snapshot", "table": table, "branch": reshape.branch, "from": reshape.start.parent_snapshot_id,
-                               "snapshot": reshape.start.snapshot_id, "schema": reshape.start.schema_id,
-                               "moved_current_mark": reshape.moves_current_mark})
-                    }
-                };
-                println!("{made}");
-                loaded = catalog.load_table(loaded.identifier()).await?;
-            }
-            if let Some(found) = schema_drift(loaded.metadata().current_schema(), &schema) {
-                drift.push(format!("table {table}: {found}"));
-            }
-            let (missing, wrong) = property_changes(
-                loaded.metadata().properties(),
-                &table_properties(&properties, contract),
-            );
-            drift.extend(
-                wrong
-                    .into_iter()
-                    .map(|found| format!("table {table}: {found}")),
-            );
-            if !missing.is_empty() {
-                let transaction = Transaction::new(&loaded);
-                missing
-                    .iter()
-                    .fold(
-                        transaction.update_table_properties(),
-                        |action, (key, value)| action.set(key.clone(), value.clone()),
-                    )
-                    .apply(transaction)?
-                    .commit(catalog.as_ref())
-                    .await
-                    .with_context(|| format!("failed to set the properties of {table}"))?;
-                println!(
-                    "{}",
-                    json!({"made": "properties", "table": table, "properties": missing})
-                );
-            }
-            table_ids.insert(table, loaded.metadata().uuid().to_string());
-        }
+        .with_allowed_tables(AllowedTables::default())
+        .as_stored();
+    bring_back_dropped(&api, &warehouse_id, catalog.as_ref(), &contracts).await?;
+    let stood = tables_stand(&rest, &catalog, &declaration, &contracts).await?;
+    drift.extend(stood.drift);
+    let table_ids = stood.ids;
+    for gone in &stood.retired {
+        let (namespace, name) = (
+            gone.identifier().namespace().to_url_string(),
+            gone.identifier().name(),
+        );
+        let protection = protection_path(&warehouse_id, &gone.metadata().uuid().to_string());
+        drop_retired(&api, &warehouse.bucket, &namespace, name, &protection).await?;
+        println!(
+            "{}",
+            json!({"dropped": "table", "name": gone.identifier().to_string(), "purged": true})
+        );
     }
 
     for lane in declaration.lanes.keys() {
@@ -1343,13 +1351,212 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             .map(|(kind, user)| format!("grant {kind} on {} to {user}: not declared", on.what))
     }));
 
+    judged(&declaration, table_ids.len(), &drift)
+}
+
+/// `reconcile-lakehouse-tables`: the declared tables alone, at the catalog this run's environment names, opened as every
+/// run opens it.
+pub(crate) async fn run_tables() -> anyhow::Result<()> {
+    let declaration = read_declaration(&settings::required(DECLARATION_ENV)?)?;
+    let contracts = validate(&declaration)?;
+    let settings = CatalogSettings::from_env()?;
+    let (catalog, _) = settings.open(&[]).await?;
+    let rest = settings
+        .rest_catalog()
+        .await?
+        .with_allowed_tables(AllowedTables::default())
+        .as_stored();
+    let stood = tables_stand(&rest, &catalog, &declaration, &contracts).await?;
+    for gone in &stood.retired {
+        catalog
+            .drop_table(gone.identifier())
+            .await
+            .with_context(|| format!("failed to drop the retired {}", gone.identifier()))?;
+        println!(
+            "{}",
+            json!({"dropped": "table", "name": gone.identifier().to_string(), "purged": false})
+        );
+    }
+    judged(&declaration, stood.ids.len(), &stood.drift)
+}
+
+/// Brings back every declared table that is gone but still held by the warehouse's soft deletion.
+async fn bring_back_dropped(
+    api: &Management,
+    warehouse_id: &str,
+    catalog: &dyn Catalog,
+    contracts: &[&LakehouseTableContract],
+) -> anyhow::Result<()> {
+    let deleted = newest_deleted(deleted_tabulars(api, warehouse_id).await?);
+    for contract in contracts {
+        let table = contract.table_name;
+        let Some(gone) = deleted.get(table.as_str()) else {
+            continue;
+        };
+        if catalog
+            .table_exists(&TableIdent::from_strs(table.split('.'))?)
+            .await?
+        {
+            continue;
+        }
+        api.call(
+            Method::POST,
+            &format!("/management/v1/warehouse/{warehouse_id}/deleted-tabulars/undrop"),
+            Some(&json!({"targets": [{"type": "table", "id": gone.id}]})),
+            DONE,
+        )
+        .await
+        .with_context(|| format!("failed to bring back the dropped {table}"))?;
+        println!(
+            "{}",
+            json!({"restored": "table", "name": table, "id": gone.id,
+                   "deleted_at": gone.deleted_at.to_rfc3339()})
+        );
+    }
+    Ok(())
+}
+
+/// The declared tables, each at its contract, and what else the catalog holds.
+struct Stood {
+    /// {table: its id} of the declared tables.
+    ids: BTreeMap<String, String>,
+    /// The tables the declaration retires, still there: each place drops one its own way.
+    retired: Vec<Table>,
+    drift: Vec<String>,
+}
+
+/// Makes every declared table that is absent and brings each to its contract, its properties and, once all stand, its
+/// release mark.
+async fn tables_stand(
+    rest: &IcebergRestCatalog,
+    catalog: &Arc<dyn Catalog>,
+    declaration: &Declaration,
+    contracts: &[&'static LakehouseTableContract],
+) -> anyhow::Result<Stood> {
+    let (properties, no_longer_made) = (declared_properties()?, retired_tags()?);
+    let committer = LakehouseDataCommitter::new(Arc::clone(catalog));
+    for contract in contracts {
+        if committer.create_table_if_absent(contract).await? {
+            println!("{}", json!({"made": "table", "name": contract.table_name}));
+        }
+    }
+    let mut stood = Stood {
+        ids: BTreeMap::new(),
+        retired: Vec::new(),
+        drift: Vec::new(),
+    };
+    for name in &declaration.warehouse.namespaces {
+        for ident in catalog
+            .list_tables(&NamespaceIdent::new(name.clone()))
+            .await?
+        {
+            let table = format!("{name}.{}", ident.name());
+            let live = catalog.load_table(&ident).await?;
+            let Some(contract) = contracts.iter().find(|c| c.table_name == table) else {
+                if retires(declaration, &table, rows_held(live.metadata())) {
+                    stood.retired.push(live);
+                } else {
+                    stood.drift.push(format!("table {table}: not declared"));
+                }
+                continue;
+            };
+            let rebuild_id = declaration.rebuild.get(&table);
+            let started = match rebuild_id {
+                Some(id) if live.metadata().properties().get(REBUILD_PROPERTY) != Some(id) => {
+                    rebuild(rest, &committer, catalog.as_ref(), contract, live, id).await?
+                }
+                _ => live,
+            };
+            let live = brought(
+                rest,
+                catalog.as_ref(),
+                contract,
+                declaration.renames(&table),
+                rebuild_id.map(|id| rebuild_branch(id)).as_deref(),
+                started,
+            )
+            .await?;
+            let (schema, _, _) = contract_layout(contract)?;
+            if let Some(found) = schema_drift(live.metadata().current_schema(), &schema) {
+                stood.drift.push(format!("table {table}: {found}"));
+            }
+            let wanted = table_properties(&properties, contract);
+            let wrong = declared_properties_set(catalog.as_ref(), &table, &live, &wanted).await?;
+            stood.drift.extend(wrong);
+            if !no_longer_made.is_empty() {
+                take_off_tags(rest, contract.table_name, &no_longer_made).await?;
+            }
+            stood.ids.insert(table, live.metadata().uuid().to_string());
+        }
+    }
+    settle_releases(rest, contracts).await?;
+    Ok(stood)
+}
+
+/// Sets the properties `wanted` that `live` lacks, and says which it holds at another value.
+async fn declared_properties_set(
+    catalog: &dyn Catalog,
+    table: &str,
+    live: &Table,
+    wanted: &BTreeMap<String, String>,
+) -> anyhow::Result<Vec<String>> {
+    let (missing, wrong) = property_changes(live.metadata().properties(), wanted);
+    if !missing.is_empty() {
+        let transaction = Transaction::new(live);
+        missing
+            .iter()
+            .fold(
+                transaction.update_table_properties(),
+                |action, (key, value)| action.set(key.clone(), value.clone()),
+            )
+            .apply(transaction)?
+            .commit(catalog)
+            .await
+            .with_context(|| format!("failed to set the properties of {table}"))?;
+        println!(
+            "{}",
+            json!({"made": "properties", "table": table, "properties": missing})
+        );
+    }
+    Ok(wrong
+        .into_iter()
+        .map(|found| format!("table {table}: {found}"))
+        .collect())
+}
+
+/// Takes the retired tags off `table`, in one commit.
+async fn take_off_tags(
+    rest: &IcebergRestCatalog,
+    table: TableName,
+    retired: &[String],
+) -> anyhow::Result<()> {
+    let refs = rest
+        .load_snapshot_refs(table)
+        .await?
+        .with_context(|| format!("{table} is gone from the catalog"))?;
+    if let Some((tags, change)) = untagged(table, &refs, retired) {
+        rest.commit_change(&change)
+            .await
+            .with_context(|| format!("failed to take the retired tags off {table}"))?;
+        println!(
+            "{}",
+            json!({"removed": "tags", "table": table, "tags": tags})
+        );
+    }
+    Ok(())
+}
+
+/// Says what stands and what is drift, which fails the run where the declaration has it so.
+fn judged(declaration: &Declaration, tables: usize, drift: &[String]) -> anyhow::Result<()> {
     println!(
         "{}",
-        json!({"reconciled": warehouse.bucket, "tables": table_ids.len(), "drift": drift, "mode": format!("{:?}", declaration.drift)})
+        json!({"reconciled": declaration.warehouse.bucket, "tables": tables, "drift": drift, "mode": format!("{:?}", declaration.drift)})
     );
-    if declaration.drift == DriftMode::Fail && !drift.is_empty() {
-        bail!("{} drift item(s) and the drift mode is fail", drift.len());
-    }
+    ensure!(
+        declaration.drift == DriftMode::Report || drift.is_empty(),
+        "{} drift item(s) and the drift mode is fail",
+        drift.len()
+    );
     Ok(())
 }
 

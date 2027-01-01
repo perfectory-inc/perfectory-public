@@ -6,4 +6,4 @@
 CREATE OR REPLACE TABLE @table@ AS
 SELECT t.*, coalesce(n.place_id, coalesce(x.current_code, substr(t.@number@, 1, 10)) || substr(t.@number@, 11)) AS @lot@
 FROM @table@ t LEFT JOIN place_numbers n ON n.pnu = t.@number@
-LEFT JOIN place_remap x ON x.old_code = substr(t.@number@, 1, 10);
+LEFT JOIN crosswalk x ON x.old_code = substr(t.@number@, 1, 10);

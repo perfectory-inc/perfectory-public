@@ -3,9 +3,6 @@
 //! A file is read block by block as its rows are asked for (`foundation_serving_files`). In memory lie the edition's
 //! lists and its small tables, which change together, and the closed list, which changes without them. Both are looked
 //! at every quarter of a minute; one that cannot be read leaves what was read last.
-//!
-//! The edition being built is opened beside the one in service for the run that asks for it, and comes into service as it
-//! is open.
 
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
@@ -19,12 +16,8 @@ use arrow_array::{Float64Array, RecordBatch};
 use axum::http::HeaderValue;
 use bytes::Bytes;
 use foundation_outbox::object_storage::{R2ObjectStorage, WorkStoreSettings};
-pub use foundation_serving_files::datasets::{
-    COMPLEX, COMPLEX_EDGE, OTHER_CODE, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, REGION,
-    UNIT, UNIT_PRICE,
-};
 use foundation_serving_files::read::{Files, Keys, Served, Store};
-use foundation_serving_files::shape::{texts, Edition, Fact, List, KEY};
+use foundation_serving_files::shape::{texts, Fact, KEY};
 use serde_json::value::RawValue;
 use tokio::sync::watch;
 
@@ -35,7 +28,29 @@ pub mod shelf;
 #[cfg(test)]
 mod tests;
 
-/// Every dataset the service reads.
+/// Each parcel's document, by the 동 it was born in and its own id.
+pub const PARCEL: &str = "parcel";
+/// What the sources asked every day say of a parcel, by the same key.
+pub const PARCEL_DAILY: &str = "parcel-daily";
+/// The parcel each id names, the merged ones too.
+pub const PARCEL_ID: &str = "parcel-id";
+/// The parcel each number (PNU) names, today's and earlier ones.
+pub const PARCEL_NUMBER: &str = "parcel-number";
+/// The units of the buildings on each parcel, by the parcels' key.
+pub const UNIT: &str = "unit";
+/// The official prices of the units in each building on a parcel, by the parcel's key and then the building's number in
+/// the register; under the parcel's key alone, of the units no building is known for.
+pub const UNIT_PRICE: &str = "unit-price";
+/// Each industrial complex, by its id: its line in the list, and the whole.
+pub const COMPLEX: &str = "complex";
+/// The names of the regions in force, by code.
+pub const REGION: &str = "region";
+/// The other codes the same 동 is under, by code.
+pub const OTHER_CODE: &str = "other-code";
+/// The edges of the industrial complexes' boundaries, by the complex's id.
+const COMPLEX_EDGE: &str = "complex-edge";
+
+/// Every dataset an edition must have for the service to answer from it.
 pub const DATASETS: &[&str] = &[
     PARCEL,
     PARCEL_DAILY,
@@ -202,52 +217,28 @@ fn numbers<'a>(rows: &'a RecordBatch, column: &str) -> anyhow::Result<&'a Float6
         .with_context(|| format!("no numbers {column}"))
 }
 
-/// What was read last, as a request finds it.
-#[derive(Clone, Debug, Default)]
+/// An edition and a closed list, as a request finds them.
+#[derive(Clone, Debug)]
 struct Now {
-    /// The edition in service.
-    open: Option<Arc<Open>>,
-    /// The one being built, if a run asked for it.
-    coming: Option<Arc<Open>>,
-    closed: Option<Arc<Closed>>,
+    open: Arc<Open>,
+    closed: Arc<Closed>,
 }
 
 /// The service's one way to what it answers from.
 #[derive(Clone, Debug)]
 pub struct Serving {
     files: Arc<Files<Bucket>>,
-    now: watch::Receiver<Now>,
-    /// The state that was asked for last of those no open edition is in.
-    wanted: watch::Sender<Option<String>>,
+    now: watch::Receiver<Option<Now>>,
 }
 
 impl Serving {
     /// What a request reads from its start to its end; none until an edition and the closed list were read.
     #[must_use]
     pub fn reading(&self) -> Option<Reading> {
-        let now = self.now.borrow().clone();
-        self.of(now.open, now.closed)
-    }
-
-    /// The same of the edition in this `state`, in service or not yet. None while it is not open, which the next look sees
-    /// to if it is the one being built.
-    #[must_use]
-    pub fn reading_in(&self, state: &str) -> Option<Reading> {
-        let now = self.now.borrow().clone();
-        let mut both = [now.open, now.coming].into_iter().flatten();
-        let open = both.find(|open| open.served.edition.state() == state);
-        if open.is_none() {
-            self.wanted.send_replace(Some(state.to_owned()));
-        }
-        self.of(open, now.closed)
-    }
-
-    fn of(&self, open: Option<Arc<Open>>, closed: Option<Arc<Closed>>) -> Option<Reading> {
-        let (open, closed) = open.zip(closed)?;
+        let now = self.now.borrow().clone()?;
         Some(Reading {
             files: Arc::clone(&self.files),
-            open,
-            closed,
+            now,
         })
     }
 }
@@ -256,42 +247,44 @@ impl Serving {
 #[derive(Debug)]
 pub struct Reading {
     files: Arc<Files<Bucket>>,
-    open: Arc<Open>,
-    closed: Arc<Closed>,
+    now: Now,
 }
 
 impl Reading {
     /// The edition's name.
     #[must_use]
     pub fn edition(&self) -> &str {
-        &self.open.served.edition.edition
-    }
-
-    /// Whether the edition has this dataset: the first comes into service before every lane has run.
-    #[must_use]
-    pub fn has(&self, dataset: &str) -> bool {
-        self.open.served.list(dataset).is_ok()
+        &self.now.open.served.edition.edition
     }
 
     /// What of the edition lies in memory.
     #[must_use]
     pub fn open(&self) -> &Open {
-        &self.open
+        &self.now.open
     }
 
     /// What is not shown now.
     #[must_use]
     pub fn closed(&self) -> &Closed {
-        &self.closed
+        &self.now.closed
     }
 
-    /// Where the sections that the edition's files of `datasets` hold come from, by their names.
-    #[must_use]
-    pub fn facts(&self, datasets: &[&str]) -> BTreeMap<&str, &Fact> {
-        let lists = datasets.iter();
-        let lists = lists.filter_map(|dataset| self.open.served.list(dataset).ok());
-        let facts = lists.flat_map(List::facts);
-        facts.map(|(name, fact)| (name.as_str(), fact)).collect()
+    /// Where the sections that the files of `datasets` hold come from, by their names.
+    ///
+    /// # Errors
+    ///
+    /// One is no dataset of the service.
+    pub fn facts(&self, datasets: &[&str]) -> anyhow::Result<BTreeMap<&str, &Fact>> {
+        let mut facts = BTreeMap::new();
+        for dataset in datasets {
+            let list = self.now.open.served.list(dataset)?;
+            facts.extend(
+                list.facts()
+                    .iter()
+                    .map(|(name, fact)| (name.as_str(), fact)),
+            );
+        }
+        Ok(facts)
     }
 
     /// The rows `wanted` of a dataset, in key order.
@@ -306,7 +299,7 @@ impl Reading {
         columns: &[&str],
     ) -> anyhow::Result<Vec<RecordBatch>> {
         self.files
-            .rows(&self.open.served, dataset, wanted, columns)
+            .rows(&self.now.open.served, dataset, wanted, columns)
             .await
     }
 
@@ -351,8 +344,7 @@ impl Reading {
 pub struct Keeper {
     files: Arc<Files<Bucket>>,
     closed_key: String,
-    now: watch::Sender<Now>,
-    wanted: watch::Receiver<Option<String>>,
+    now: watch::Sender<Option<Now>>,
 }
 
 impl Keeper {
@@ -361,20 +353,13 @@ impl Keeper {
     #[must_use]
     pub fn new(bucket: Bucket, closed_key: String) -> (Self, Serving) {
         let files = Arc::new(Files::new(bucket, DATASETS, KEPT_BYTES));
-        let (sender, now) = watch::channel(Now::default());
-        let (asked, wanted) = watch::channel(None);
+        let (sender, now) = watch::channel(None);
         let keeper = Self {
             files: Arc::clone(&files),
             closed_key,
             now: sender,
-            wanted,
         };
-        let serving = Serving {
-            files,
-            now,
-            wanted: asked,
-        };
-        (keeper, serving)
+        (keeper, Serving { files, now })
     }
 
     /// Looks for as long as the service runs.
@@ -387,53 +372,39 @@ impl Keeper {
         }
     }
 
-    /// Reads the closed list and which editions there are, and answers from them from the next request on.
+    /// Reads the closed list and the edition in service, and answers from them from the next request on.
     pub async fn look(&self) {
-        let mut now = self.now.borrow().clone();
-        let (closed, pointer) = tokio::join!(self.closed(), self.files.pointer());
-        now.closed = read(closed).map(Arc::new).or(now.closed);
-        if let Some(pointer) = read(pointer) {
-            let wanted = self.wanted.borrow().clone();
-            let coming = pointer.coming();
-            let coming = coming.filter(|coming| Some(coming.state()) == wanted);
-            // The pointer names no edition until the first is there whole.
-            let served = Some(pointer.edition).filter(|served| !served.edition.is_empty());
-            let (open, coming) = tokio::join!(self.open(served, &now), self.open(coming, &now));
-            now.open = read(open).flatten().or(now.open);
-            now.coming = read(coming).flatten();
+        let held = self.now.borrow().clone();
+        let (closed, open) = tokio::join!(
+            self.closed(),
+            self.open(held.as_ref().map(|held| &*held.open))
+        );
+        let told = |error: anyhow::Error| {
+            tracing::warn!(error = format!("{error:#}"), "what was read last stays");
+        };
+        let closed = closed.map_err(told).ok().map(Arc::new);
+        let open = open.map_err(told).ok().flatten().map(Arc::new);
+        let closed = closed.or_else(|| held.as_ref().map(|held| Arc::clone(&held.closed)));
+        let open = open.or_else(|| held.map(|held| held.open));
+        if let Some((open, closed)) = open.zip(closed) {
+            self.now.send_replace(Some(Now { open, closed }));
         }
-        self.now.send_replace(now);
     }
 
     async fn closed(&self) -> anyhow::Result<Closed> {
         Closed::read(&self.files.whole(&self.closed_key).await?)
     }
 
-    /// This edition, open: as it is held, or read but for what those held have of it.
-    async fn open(
-        &self,
-        edition: Option<Edition>,
-        held: &Now,
-    ) -> anyhow::Result<Option<Arc<Open>>> {
-        let Some(edition) = edition else {
+    async fn open(&self, held: Option<&Open>) -> anyhow::Result<Option<Open>> {
+        let Some(served) = self
+            .files
+            .edition_after(held.map(|held| &held.served))
+            .await?
+        else {
             return Ok(None);
         };
-        let held: Vec<&Arc<Open>> = [&held.open, &held.coming].into_iter().flatten().collect();
-        if let Some(open) = held.iter().find(|open| open.served.edition == edition) {
-            return Ok(Some(Arc::clone(open)));
-        }
-        let held: Vec<&Served> = held.iter().map(|open| &open.served).collect();
-        let served = self.files.open_edition(edition, &held).await?;
         let open = Open::of(&self.files, served).await?;
         tracing::info!(edition = %open.served.edition.edition, "an edition is open");
-        Ok(Some(Arc::new(open)))
+        Ok(Some(open))
     }
-}
-
-/// What was read; none, and a line in the log, when it could not be.
-fn read<T>(result: anyhow::Result<T>) -> Option<T> {
-    let told = |error: anyhow::Error| {
-        tracing::warn!(error = format!("{error:#}"), "what was read last stays");
-    };
-    result.map_err(told).ok()
 }

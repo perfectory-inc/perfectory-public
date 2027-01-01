@@ -17,7 +17,7 @@
 
 import json
 
-from foundation_dagster import collect_lane
+from foundation_dagster import collect_lane, table_release
 
 MAINTENANCE_CONTRACT = collect_lane.LAKEHOUSE_CONTRACTS / "lakehouse-maintenance.contract.json"
 ENGINE_CONTRACT = collect_lane.LAKEHOUSE_CONTRACTS / "lakehouse-engine.contract.json"
@@ -89,11 +89,10 @@ def consumers(tables, declaration):
 
 def plan(tables, maintenance, engine=None, declaration=None):
     """What spark_maintenance.py does, every value the contracts': the steps in their order, each step's options, the
-    consumers whose pins each table keeps, and the catalog's R2 read settings."""
+    consumers whose pins each table keeps, the table whose mark each is read at, and the catalog's R2 read settings."""
     engine = engine or json.loads(ENGINE_CONTRACT.read_text(encoding="utf-8"))
     declaration = declaration or collect_lane.lakekeeper_declaration()
     compaction = maintenance["compaction"]
-    expiry = maintenance["snapshot_expiry"]
     target = int(compaction["target_file_bytes"])
     return {
         "tables": sorted(tables),
@@ -106,12 +105,8 @@ def plan(tables, maintenance, engine=None, declaration=None):
             "partial-progress.enabled": "true",
             "partial-progress.max-commits": str(int(compaction["partial_progress_max_commits"])),
         },
-        "month_end_tag": {
-            "month_format": expiry["month_end_tag"]["name_format"],
-            "year_format": expiry["year_end_tag"]["name_format"],
-            "retain_days": int(expiry["month_end_tag"]["keep_months"]) * 31,
-        },
         "pins": consumers(tables, declaration),
+        "marks": table_release.carriers(tables),
         "retention": retention(maintenance),
         "orphan_cleanup": {"safety_days": int(maintenance["orphan_cleanup"]["safety_days"])},
         "catalog": r2_reads(engine),
@@ -143,18 +138,19 @@ def failed_tables(messages):
 
 
 def run_spark(context, tables, platform, maintenance, asked=None):
-    """One Spark task for `tables` through Pipes, their maintenance or what else the plan `asked` says of them
-    (table_move.py): the invocation, once the task ended."""
+    """One Spark task for `tables` through Pipes, at the catalog they are at (contract lakehouse.catalog): their
+    maintenance, or what else the plan `asked` says of them (table_move.py). The invocation, once the task ended."""
     import boto3
     from dagster_aws.pipes import PipesCloudWatchMessageReader, PipesECSClient
 
     region = platform["region"]
     ecs = boto3.client("ecs", region_name=region)
     network = collect_lane.child_task_kwargs(platform, ecs, boto3.resource("ec2", region_name=region))
+    at = {"glue": region} if platform["lakehouse"]["catalog"] == "glue" else {}
     client = PipesECSClient(client=ecs, message_reader=PipesCloudWatchMessageReader(
         client=boto3.client("logs", region_name=region)))
     return client.run(context=context, run_task_params=spark_task(platform, maintenance, network),
-                      extras={"plan": asked or plan(tables, maintenance)})
+                      extras={"plan": asked or {**plan(tables, maintenance), **at}})
 
 
 def definitions(tables, platform=None, maintenance=None, spark=run_spark):

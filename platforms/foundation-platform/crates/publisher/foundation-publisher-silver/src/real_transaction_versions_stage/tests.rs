@@ -82,7 +82,7 @@ fn spool_side(
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TABLE {DEALS_READ} AS SELECT * FROM {deals};"
     ))?;
-    placement::address_tables(connection, CODE_NAMES, CODE_CURRENT)?;
+    placement::address_tables(connection)?;
     assert_eq!(TEST.spool_numbers(connection, suffix, &dir_text)?, 0);
     let mut spools = vec![
         (TEST.deals_query(), DEALS.to_owned()),

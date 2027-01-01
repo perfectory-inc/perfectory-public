@@ -84,9 +84,31 @@ class TheDeclaration(unittest.TestCase):
         # serve. The pin is its own grant, not `write`, which names the table's one load.
         aws = {"collect": {"lanes": {**AWS["collect"]["lanes"], "x_bake": {"write_prefixes": ["serving/x/"]}}}}
         made = declared.lakekeeper_declaration(with_bake(), aws)
-        self.assertEqual(made["lanes"]["x_bake"], {"select": ["silver.x_file"], "pin": ["silver.x_file"]})
+        self.assertEqual(made["lanes"]["x_bake"], {"select": ["silver.x_file"], "pin": ["silver.x_file"],
+                                                   "mark": ["silver.x_attempt"]})
         self.assertEqual(made["lanes"]["x_silver"], {"write": ["silver.x_attempt", "silver.x_file"]})
         self.assertNotIn("pin", declared.lakekeeper_declaration(with_bake(commits="nothing"), aws)["lanes"]["x_bake"])
+
+    def test_the_tables_one_lane_writes_are_released_together_and_the_first_carries_the_mark(self):
+        # A reader of x_file reads the mark of both on x_attempt: its own grant and on its job's list, never an input
+        # (`select`), so a commit of x_attempt starts no reader of x_file.
+        docs = with_bake()
+        aws = {"collect": {"lanes": {**AWS["collect"]["lanes"], "x_bake": {"write_prefixes": ["serving/x/"]}}}}
+        lanes = declared.lakekeeper_declaration(docs, aws)["lanes"]
+        releases = declared.table_releases(lanes)
+        self.assertEqual(releases, {"silver.x_attempt": ["silver.x_file"]})
+        self.assertNotIn("silver.x_attempt", lanes["x_bake"]["select"])
+        self.assertEqual(declared.job_tables(docs, releases)["jobs"]["x_bake"], ["silver.x_attempt", "silver.x_file"])
+        # A reader of the first table holds it already, and a table its lane writes alone carries its own mark.
+        self.assertNotIn("mark", lanes["x_collect"])
+        self.assertEqual(declared.table_releases({"one": {"write": ["silver.x_file"]}, "reads": {"select": ["silver.x_file"]}}), {})
+
+    def test_a_current_table_is_released_with_the_table_whose_rows_it_holds(self):
+        table, current = next(iter(declared.current_tables(declared.read_json(declared.CONTRACT_ARTIFACT)["contracts"]).items()))
+        self.assertEqual(declared.table_releases({"one": {"write": sorted([table, current])}}), {})
+        self.assertEqual(declared.table_releases({"two": {"write": sorted([table, current, "silver.a_first"])}}),
+                         {"silver.a_first": [table]})
+
     def test_a_load_reads_the_code_tables_its_contract_step_reads_without_an_edge(self):
         # 2026-12-19: the complex lane's rows check said the code change table was "not read" (no edge, no grant).
         docs = documents()
@@ -101,9 +123,9 @@ class TheDeclaration(unittest.TestCase):
         made = declared.lakekeeper_declaration(docs, aws)
         self.assertEqual(made["lanes"]["x_silver"]["select"], sorted(declared.CHECK_READS))
         self.assertEqual(made["lanes"]["x_collect"], {"select": ["silver.x_attempt"]})
-        self.assertEqual(declared.job_tables(docs)["jobs"]["x_silver"],
+        self.assertEqual(declared.job_tables(docs, {})["jobs"]["x_silver"],
                          sorted({*declared.CHECK_READS, "silver.x_attempt", "silver.x_file"}))
-        self.assertEqual(declared.job_tables(docs)["jobs"]["x_collect"], ["silver.x_attempt", "silver.x_file"])
+        self.assertEqual(declared.job_tables(docs, {})["jobs"]["x_collect"], ["silver.x_attempt", "silver.x_file"])
         # No edge: a new code release starts no load.
         self.assertFalse([e for e in docs[declared.GRAPH]["edges"] if e["to"] in ("silver-x-attempt", "silver-x-file")
                           and e["from"].startswith("code-")])
@@ -122,11 +144,11 @@ class TheDeclaration(unittest.TestCase):
                                                 "started_by": "schedule", "pipeline_graph_edges": ["silver-x-file-to-source-x"]})
         made = declared.lakekeeper_declaration(docs, AWS)
         self.assertEqual(made["lanes"]["x_collect"], {"select": ["silver.x_attempt"]})
-        self.assertEqual(declared.job_tables(docs)["jobs"]["z_off"], [])
+        self.assertEqual(declared.job_tables(docs, {})["jobs"]["z_off"], [])
         docs[declared.GRAPH]["edges"][-1]["status"] = "implemented"
         self.assertEqual(declared.lakekeeper_declaration(docs, AWS)["lanes"]["x_collect"],
                          {"select": ["silver.x_attempt", "silver.x_file"]})
-        self.assertEqual(declared.job_tables(docs)["jobs"]["z_off"], ["silver.x_file"])
+        self.assertEqual(declared.job_tables(docs, {})["jobs"]["z_off"], ["silver.x_file"])
 
     def test_collectors_select_what_they_read_and_the_load_writes_what_it_feeds(self):
         made = declared.lakekeeper_declaration(documents(), AWS)
@@ -178,7 +200,7 @@ class AnAwsOnlyJob(unittest.TestCase):
 
     def test_a_job_that_commits_nothing_reads_the_start_of_its_edges_and_writes_no_end(self):
         docs = with_check(dagster_group="silver")
-        self.assertEqual(declared.job_tables(docs)["jobs"]["x_check"], ["silver.x_attempt"])
+        self.assertEqual(declared.job_tables(docs, {})["jobs"]["x_check"], ["silver.x_attempt"])
         made = declared.lakekeeper_declaration(docs, AWS_ONLY)
         self.assertEqual(made["lanes"]["x_check"], {"select": ["silver.x_attempt"]})
         self.assertEqual(made["lanes"]["x_silver"], {"write": ["silver.x_attempt", "silver.x_file"]})
@@ -186,9 +208,9 @@ class AnAwsOnlyJob(unittest.TestCase):
     def test_a_job_that_commits_reads_and_writes_both_ends(self):
         docs = with_check(commits=None)
         del docs[declared.JOBS]["aws_jobs"][-1]["commits"]
-        self.assertEqual(declared.job_tables(docs)["jobs"]["x_check"], ["silver.x_attempt"])
+        self.assertEqual(declared.job_tables(docs, {})["jobs"]["x_check"], ["silver.x_attempt"])
         docs[declared.JOBS]["aws_jobs"][-1]["pipeline_graph_edges"] = ["source-x-to-silver-x-file"]
-        self.assertEqual(declared.job_tables(docs)["jobs"]["x_check"], ["silver.x_file"])
+        self.assertEqual(declared.job_tables(docs, {})["jobs"]["x_check"], ["silver.x_file"])
 
     def test_a_host_field_or_a_lane_with_a_host_copy_is_refused(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -234,7 +256,7 @@ class AnAwsOnlyJob(unittest.TestCase):
 
 
 class TheMarkerPoints(unittest.TestCase):
-    """A run of the marker points' lane may commit to its own table alone, and five lanes follow that table: the search copy, which carries the points, the nearby facilities' file, whose 대학 stand at their parcel's, the deals' files, which hold the deals of the parcels inside a complex, the factory points' file and the files of where every land is."""
+    """A run of the marker points' lane may commit to its own table alone, and four lanes follow that table: the search copy, which carries the points, the nearby facilities' file, whose 대학 stand at their parcel's, the deals' files, which hold the deals of the parcels inside a complex, and the factory points' file."""
 
     def test_the_marker_lane_writes_its_own_table_and_starts_the_files_that_carry_points_alone(self):
         lanes = json.loads((REPOSITORY / "platforms/foundation-platform/config/lakekeeper-declaration.v1.json")
@@ -242,8 +264,7 @@ class TheMarkerPoints(unittest.TestCase):
         self.assertEqual(lanes["gold_parcel_marker_versions_build"]["write"],
                          ["gold.parcel_marker", "gold.parcel_marker__current"])
         self.assertEqual([name for name, grants in lanes.items() if "gold.parcel_marker" in grants.get("select", [])],
-                         ["deals_sync", "factory_points_sync", "nearby_facilities_sync", "parcel_places_sync",
-                          "search_name_index_sync"])
+                         ["deals_sync", "factory_points_sync", "nearby_facilities_sync", "search_name_index_sync"])
 
 
 if __name__ == "__main__":

@@ -393,10 +393,8 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
                    "raon_image": "i@sha256:" + "e" * 64, "console_image": "i@sha256:" + "f" * 64,
                    "identity_image": None, "tiles_image": "i@sha256:" + "0" * 64, "documents_image": None, "matching_image": None,
                    "gongzzang_web_image": "i@sha256:" + "1" * 64, "identity_config_image": None}
-        services = {"member-api": "i@sha256:" + "2" * 64}
         out = io.StringIO()
         with mock.patch.object(self.module, "aws", side_effect=self.answers), mock.patch.object(self.module.images, "variables", return_value=release), \
-                mock.patch.object(self.module.images, "digests", return_value=services), \
                 mock.patch.object(self.module, "node_commit", return_value="2" * 40), \
                 mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}, clear=False), redirect_stdout(out):
             stacks = [self.contract["ci"]["stacks"][name] for name in ("base", "platform")]
@@ -407,7 +405,6 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
         self.assertEqual((base["vpc_cidr"], base["slack_team_id"], base["slack_channel_id"]), ("198.51.100.0/24", "T0SECRET00", "C0SECRET00"))
         self.assertEqual(base["runtime_image"], release["runtime_image"])
         self.assertEqual({name: values[name] for name in release}, release)
-        self.assertEqual(values["service_images"], services)
         self.assertEqual(values["source_commit"], "1" * 40)
         printed = out.getvalue().splitlines()
         self.assertEqual(sorted(printed), sorted(f"::add-mask::{value}" for value in ["owner@example.invalid", "198.51.100.0/24", "T0SECRET00", "C0SECRET00"]))
@@ -428,12 +425,11 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
                                                                        "identity_image": "z", "tiles_image": "t", "documents_image": "d",
                                                                        "matching_image": "n",
                                                                        "gongzzang_web_image": "w", "identity_config_image": "k"}), \
-                mock.patch.object(self.module.images, "digests", return_value={}), \
                 mock.patch.object(self.module, "node_commit", return_value="2" * 40):
             values = self.module.variables(self.contract, self.contract["ci"]["stacks"]["platform"], "1" * 40)
         self.assertEqual(sorted(values), ["ai_node_commit", "console_image", "dagster_image", "dagster_service_image", "documents_image",
                                           "gongzzang_web_image", "identity_config_image", "identity_image", "maintenance_image",
-                                          "matching_image", "raon_image", "runtime_image", "service_images", "source_commit", "tiles_image"])
+                                          "matching_image", "raon_image", "runtime_image", "source_commit", "tiles_image"])
         self.assertEqual(values["ai_node_commit"], "2" * 40)
 
     def test_the_platform_stack_records_the_release_it_runs_so_an_older_one_applies_nothing(self) -> None:
@@ -470,7 +466,7 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
         for name, stack in self.module.stacks(self.contract).items():
             for variable in stack["variables"]:
                 self.assertTrue(variable in self.module.PRODUCERS or variable in self.module.RELEASE_VARIABLES
-                                or variable in ("code_location_image", "service_images", self.module.COMMIT_VARIABLE),
+                                or variable in ("code_location_image", self.module.COMMIT_VARIABLE),
                                 f"{name}: nothing produces {variable}")
 
     def test_the_platform_stack_takes_every_release_image_it_declares(self) -> None:
@@ -774,17 +770,16 @@ class RefusalsAndTheNewestRelease(unittest.TestCase):
 
     def test_an_apply_names_no_image_the_registry_lacks(self) -> None:
         module = load()
-        values = {"dagster_image": "x", "console_image": "x", "service_images": {"member-api": "x"}, "alarm_email": "x"}
+        values = {"dagster_image": "x", "console_image": "x", "alarm_email": "x"}
         with mock.patch.object(module, "account_is_the_contract_s"), mock.patch.object(module, "work_root", return_value=scratch(self)), \
                 mock.patch.object(module, "variables", return_value=values), mock.patch.object(module, "inputs_digest", return_value=None), \
-                mock.patch.object(module.images, "held", side_effect=lambda name, _: None if name in ("code-location", "member-api") else "sha256:x") as held, \
+                mock.patch.object(module.images, "held", side_effect=lambda name, _: name != "code-location") as held, \
                 mock.patch.object(module, "tofu", side_effect=RuntimeError("went on")):
             with self.assertRaises(SystemExit) as raised:
                 module.main(["apply", "platform", "--commit", "1" * 40])
-            for lacking in ("code-location", "member-api"):
-                self.assertIn(module.images.reference(lacking), str(raised.exception))
+            self.assertIn(module.images.reference("code-location"), str(raised.exception))
             self.assertNotIn("console", str(raised.exception))
-            self.assertEqual(sorted(call.args[0] for call in held.call_args_list), ["code-location", "console", "member-api"])
+            self.assertEqual(sorted(call.args[0] for call in held.call_args_list), ["code-location", "console"])
             # A branch plans the images it has not built.
             with self.assertRaisesRegex(RuntimeError, "went on"):
                 module.main(["plan", "platform", "--commit", "1" * 40])

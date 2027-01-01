@@ -383,12 +383,13 @@ def settled(instance, key, partition=None):
     return record if record is not None or partition is None else settled_in(instance, key, None)
 
 
-def settles(record, partition):
-    """Whether materialization `record` settled partition `partition` (None: the whole table)."""
+def settles(record, partition, candidate=False):
+    """Whether materialization `record` settled partition `partition` (None: the whole table); with `candidate`, one whose
+    rows wait for their contract step would too."""
     metadata = record.asset_materialization.metadata or {}
     outcome = metadata.get("outcome")
     return ((outcome is None or outcome.value not in code_change.BUILT_NOTHING)
-            and sido_partitions.ONE_SIDO not in metadata and CANDIDATE not in metadata
+            and sido_partitions.ONE_SIDO not in metadata and (candidate or CANDIDATE not in metadata)
             and record.partition_key == partition)
 
 

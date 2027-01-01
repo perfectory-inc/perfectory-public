@@ -43,20 +43,16 @@ PINS = json.loads((ROOT / "tools/technology-versions.contract.json").read_text(e
 BAKE = json.loads((ROOT / "docker-bake.json").read_text(encoding="utf-8"))
 REGISTRY = f"{CONTRACT['account']['id']}.dkr-ecr.{CONTRACT['region']}.on.aws"
 PREFIX = CONTRACT["ci"]["images"]["repository_prefix"]
-IMAGES = CONTRACT["ci"]["images"]["repositories"]
+IMAGES = [name for name in CONTRACT["ci"]["images"]["repositories"] if name in BAKE["target"]]
 BUILDKIT = "moby/buildkit:v0.33.0@sha256:6c2fa84a6b61ccd72899dde4239f8d5717f05f9a8ca6f3cad185fb1a95a94de3"
 
 # AWS runs on Graviton, but the RAON agent's vendor ships it for x86 alone. Nothing is emulated.
 ON_X86 = {"raon"}
 # A registry that stopped answering held a release for 37 minutes. The job run again builds only what is still lacking.
 PUSH_SECONDS = 1200
-# The services' own images, one program each: built at fixed file times, the same program on the same base is the same
-# digest whatever else the release changed. Their tasks name them by it (`digests`), so a service is started again only
-# when its own image is another.
-SERVICES = [name for name in IMAGES if "SOURCE_DATE_EPOCH" in BAKE["target"][name].get("args", {})]
 # The tasks' OpenTofu variable -> its image.
 VARIABLES = {"dagster_service_image": "dagster", "dagster_image": "code-location", **{
-    f"{name.replace('-', '_')}_image": name for name in IMAGES if name not in ("dagster", "code-location", *SERVICES)}}
+    f"{name.replace('-', '_')}_image": name for name in IMAGES if name not in ("dagster", "code-location")}}
 
 EXTENSIONS = "platforms/foundation-platform/contracts/lakehouse/duckdb-extensions.contract.json"
 AGENT = "platforms/foundation-platform/config/provider-agent-packages.contract.json"
@@ -138,24 +134,17 @@ def run(*command: str, **options) -> subprocess.CompletedProcess:
     return subprocess.run(command, cwd=ROOT, check=True, **options)
 
 
-def held(repository: str, image_id: str) -> str | None:
-    """The digest of the image the registry holds under imageTag=<tag> or imageDigest=<digest>; None when it holds none."""
+def held(repository: str, image_id: str) -> bool:
+    """Whether the registry holds imageTag=<tag> or imageDigest=<digest>."""
     asked = subprocess.run(["aws", "ecr", "describe-images", "--region", CONTRACT["region"], "--repository-name", PREFIX + repository,
-                            "--image-ids", image_id, "--query", "imageDetails[0].imageDigest", "--output", "text"], capture_output=True, text=True, check=False)
+                            "--image-ids", image_id], capture_output=True, text=True, check=False)
     if asked.returncode and "ImageNotFoundException" not in asked.stderr:
         raise SystemExit(f"FAIL images: ECR did not answer for {repository} {image_id}: {redact(asked.stderr).strip()[-400:]}")
-    return None if asked.returncode else asked.stdout.strip()
+    return asked.returncode == 0
 
 
 def lacking(names: list[str]) -> list[str]:
     return [name for name in names if not held(name, f"imageTag={tag(name)}")]
-
-
-def digests() -> dict[str, str]:
-    """The services' own images as their tasks name them. One the registry does not hold is named by its tag: a branch's
-    plan shows it, and no apply gets that far (aws-stack.py)."""
-    found = {name: held(name, f"imageTag={tag(name)}") for name in SERVICES}
-    return {name: f"{REGISTRY}/{PREFIX}{name}@{digest}" if digest else reference(name) for name, digest in found.items()}
 
 
 def sign_in() -> None:

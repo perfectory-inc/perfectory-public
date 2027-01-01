@@ -19,16 +19,7 @@
   "snapshot_expiry": {
     "retain_days": 30,
     "retain_last": 1,
-    "retain_reason": "Thirty days of rollback (the daily tier), decided by the owner on 2026-10-14; it was seven. Iceberg keeps every superseded data file alive for as long as a snapshot references it, so the window is paid for in R2 bytes — measured before the change from each table's snapshot summaries. `retain_last` guarantees the table never loses its current state even if every snapshot is older than the window.",
-    "month_end_tag": {
-      "name_format": "monthly-%Y-%m",
-      "keep_months": 12,
-      "reason": "Grandfather-father-son, decided by the owner on 2026-10-14: the snapshot `main` pointed at when each month ended (UTC) is tagged and kept for the 12 months after. The maintenance job creates the tag before it expires anything and drops a month-end tag once the month it names is more than `keep_months` months back. Counted by the month the tag names, not by the snapshot's commit time, which is what Iceberg's `RETAIN` would count. No snapshot id is ever listed by hand; an existing tag is never moved."
-    },
-    "year_end_tag": {
-      "name_format": "yearly-%Y",
-      "reason": "December's month-end snapshot is also tagged as the year end and kept forever: the tag has no `max-ref-age-ms`, so `expire_snapshots` never removes it, and the monthly window never reads its name as a month."
-    },
+    "retain_reason": "Thirty days of rollback, decided by the owner on 2026-10-14; it was seven. Iceberg keeps every superseded data file alive for as long as a snapshot references it, so the window is paid for in R2 bytes — measured before the change from each table's snapshot summaries. `retain_last` guarantees the table never loses its current state even if every snapshot is older than the window.",
     "reader_pins": {
       "reason": "whatever reads a snapshot older than the window pins it with an Iceberg tag of its own, made where the data it depends on is committed, released by its own rule; everything else gets the 30 days. Netflix and Iceberg's own documentation keep long-lived references the same way (tags, `max-ref-age-ms`). Expiry never removes a tagged snapshot. A tag marked `walks_main_back_to_it` also keeps every `main` snapshot from the head back to it, because its reader walks that chain; a table listed under `required_on` expires nothing until it carries the tag. The readers are the code: every read of a snapshot by id takes a lakehouse_infrastructure::SnapshotPin, which says what keeps it (the run's head, one of these tags, or nothing and what happens once it is gone), and a tag a pin names is checked against these keys while compiling (reader_tag!, SSOT program item 11).",
       "tags": {
@@ -59,14 +50,21 @@
         },
         "foundation-rows": {
           "made_by": "spark_maintenance.py rows_tag, before every expiry",
-          "released_by": "moved to the newest commit that is neither a compaction nor an append of no row",
-          "reader": "lakehouse_infrastructure load_main_snapshot_history: where the head's rows last changed, once every commit since is one that changed none"
+          "released_by": "moved to the snapshot the release mark of the table's set names (lakehouse_infrastructure Release), which is the commit that last moved its rows",
+          "reader": "every reader, by the mark; and lakehouse_infrastructure load_main_snapshot_history: where the head's rows last changed, once every commit since is one that changed none"
+        },
+        "foundation-rows-before": {
+          "made_by": "spark_maintenance.py rows_tag, before every expiry",
+          "released_by": "moved with the mark's edition before, dropped once it names none",
+          "reader": "every reader, once a person takes them back to that edition (lakehouse-release before)"
         }
-      }
+      },
+      "retired": [],
+      "retired_reason": "How the names begin of the tags no rule makes any more. A deployment's reconcile takes them off every table (lakehouse_catalog_reconcile.rs), and what they kept then expires by the rule above."
     }
   },
   "aws": {
-    "steps": ["compaction", "manifests", "month_end_tag", "input_pins", "rows_tag", "snapshot_expiry", "orphan_cleanup"],
+    "steps": ["compaction", "manifests", "input_pins", "rows_tag", "snapshot_expiry", "orphan_cleanup"],
     "iceberg_version": "1.12.0",
     "run": {"cpu": 2048, "memory": 8192},
     "spark": {"master": "local[2,8]", "driver_memory": "5g"},
@@ -76,7 +74,7 @@
       "history.expire.min-snapshots-to-keep": "1",
       "write.target-file-size-bytes": "536870912"
     },
-    "reason": "the Lakekeeper catalog's tables are maintained by Iceberg's own procedures (1.12 for Spark 4.1, iceberg_version: the release T11b measured on Lakekeeper, 2026-11-27) in stock Spark on the platform's Python image (orchestration/deploy/Dockerfile.maintenance), which the AWS code location's maintenance assets start as one ECS task per run through Dagster Pipes (aws-platform.contract.json maintenance), one asset per table, started by Dagster's on_cron at `beat`: once the table changed since it, the day's quiet hour the host's maintenance kept. `steps` is the order above with the manifests rewritten after compaction (a commit per load pass leaves a manifest each) and the month-end tag made before expiry. The values of each step are this contract's (compaction, snapshot_expiry, orphan_cleanup, tables.<t>.skip). Retention and the target file size are the table properties `table_properties`, which the catalog's reconciler writes on every declared table: snapshot_expiry.retain_days in milliseconds, snapshot_expiry.retain_last and compaction.target_file_bytes, held equal to them by orchestration/tests/test_aws_maintenance.py, so expire_snapshots runs with no age of its own and refuses a table that does not hold them. `run` is the Spark task's size, 2 vCPU and 8 GB on Fargate ARM: T11b's runner was 1 vCPU and 4 GB on a smoke table; the driver gets 5 GB of the 8, the rest the JVM's own and the OS. Measure the first runs and size it here."
+    "reason": "the Lakekeeper catalog's tables are maintained by Iceberg's own procedures (1.12 for Spark 4.1, iceberg_version: the release T11b measured on Lakekeeper, 2026-11-27) in stock Spark on the platform's Python image (orchestration/deploy/Dockerfile.maintenance), which the AWS code location's maintenance assets start as one ECS task per run through Dagster Pipes (aws-platform.contract.json maintenance), one asset per table, started by Dagster's on_cron at `beat`: once the table changed since it, the day's quiet hour the host's maintenance kept. `steps` is the order above with the manifests rewritten after compaction (a commit per load pass leaves a manifest each) and what readers read tagged before expiry. The values of each step are this contract's (compaction, snapshot_expiry, orphan_cleanup, tables.<t>.skip). Retention and the target file size are the table properties `table_properties`, which the catalog's reconciler writes on every declared table: snapshot_expiry.retain_days in milliseconds, snapshot_expiry.retain_last and compaction.target_file_bytes, held equal to them by orchestration/tests/test_aws_maintenance.py, so expire_snapshots runs with no age of its own and refuses a table that does not hold them. `run` is the Spark task's size, 2 vCPU and 8 GB on Fargate ARM: T11b's runner was 1 vCPU and 4 GB on a smoke table; the driver gets 5 GB of the 8, the rest the JVM's own and the OS. Measure the first runs and size it here."
   },
   "current_table_first_fill": {
     "max_history_rows": 50000000,

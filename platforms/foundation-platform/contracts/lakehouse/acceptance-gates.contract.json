@@ -126,7 +126,7 @@
       "engine": "foundation",
       "dimension": "completeness",
       "severity": "error",
-      "description": "A rebuild of a Gold table (a by-PNU panel, the unit price panel, a data kind's table, and the table of appended row versions that replaces one) may hold at most this share fewer current rows than the served Gold. The Spark planner turns it into the producer's minimum row count (gold_rebuild.load_contract, minimum_row_count); the publisher's versions builds refuse a commit below it, and a table built anew on a branch is held to it, whole and by 시도, at the step that would make it the served one (lakehouse-rebuild-publish): to the threshold <table>@<branch> when the loss of that one rebuild is explained, else to the table's. The search's served files (the names' snapshot, and the copy's parcels and places) are held to the bound of the table each is read from, against the file they would replace.",
+      "description": "A rebuild of a Gold table (a by-PNU panel, the unit price panel, a data kind's table, and the table of appended row versions that replaces one) may hold at most this share fewer current rows than the served Gold. The Spark planner turns it into the producer's minimum row count (gold_rebuild.load_contract, minimum_row_count); the publisher's versions builds refuse a commit below it, and a table built anew on a branch is held to it, whole and by 시도, at the step that would make it the served one (lakehouse-candidate-publish): to the threshold <table>@<branch> when the loss of that one rebuild is explained, else to the table's. The search's served files (the names' snapshot, and the copy's parcels and places) are held to the bound of the table each is read from, against the file they would replace.",
       "businessImpact": "A rebuild past it is refused before it writes, and the served Gold stays: an input that lost a region or a broken join never reaches the bake.",
       "implementation": {
         "evaluatedBy": [
@@ -391,7 +391,7 @@
       "engine": "foundation",
       "dimension": "completeness",
       "severity": "error",
-      "description": "Per 시도 (the PNU's first two digits), the share of the current parcels of the search's served copy, and of the parcels' own files, whose place no current row of gold.parcel_marker gives a point. A copy or files past it are not left, and the last ones serve.",
+      "description": "Per 시도 (the PNU's first two digits), the share of the current parcels of the search's served copy whose place no current row of gold.parcel_marker gives a point. A copy past it is not left, and the last one serves.",
       "businessImpact": "A renumbered 시도 whose parcels lose their points is refused: a parcel without one is on no map and in no nearby search, and a listing on it is left off the map, with nothing said.",
       "implementation": {
         "evaluatedBy": [
@@ -399,7 +399,7 @@
         ],
         "thresholds": {
           "parcels_without_a_point": {
-            "measure": "the share of a 시도's current parcels in the copy, or in the files, that have no point",
+            "measure": "the share of a 시도's current parcels in the copy that have no point",
             "mustBeLessOrEqualTo": 0.005,
             "unit": "share",
             "reason": "Measured 2026-12-25 (read-only): the copy whose join missed the renumbered codes had no point for any parcel of 12, for 18% of 28 and for 2.8% of 27, and with the codes followed every parcel of every 시도 has one. A parcel has none from the day the registry holds it until the markers are next built: the most new lots a 시도 got in a month of the last twelve was 0.28% of its parcels (26, July; 41 at most 0.14%), so 0.5% allows that month and refuses the smallest renumbering seen."

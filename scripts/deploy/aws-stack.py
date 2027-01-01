@@ -516,8 +516,6 @@ def variables(c: dict, stack: dict, commit: str | None) -> dict[str, object]:
         values |= {name: release[name] for name in wanted if name in RELEASE_VARIABLES}
         if "code_location_image" in wanted:
             values["code_location_image"] = release["dagster_image"]
-    if "service_images" in wanted:
-        values["service_images"] = images.digests()
     if SOURCE_VARIABLE in wanted and RELEASE_VARIABLES & set(stack["variables"]):
         if not commit:
             raise fail("this stack records the release it runs: give --commit")
@@ -853,7 +851,7 @@ def run(arguments: argparse.Namespace) -> int:
     try:
         values = variables(c, stack, commit)
         if arguments.command == "apply":
-            unknown = images.lacking(sorted({IMAGE_OF[name] for name in IMAGE_OF.keys() & values.keys()} | {*values.get("service_images", ())}))
+            unknown = images.lacking(sorted({IMAGE_OF[name] for name in IMAGE_OF.keys() & values.keys()}))
             if unknown:
                 raise fail(f"the registry holds no {', '.join(map(images.reference, unknown))}, so {arguments.stack} stays as it is. "
                            "Either their release has not pushed them, or this checkout is not the one it built from")

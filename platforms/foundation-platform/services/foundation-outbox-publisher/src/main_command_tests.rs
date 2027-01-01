@@ -573,6 +573,18 @@ fn export_industrial_complex_bronze_raw_jsonl_command_is_explicit() -> anyhow::R
     Ok(())
 }
 
+#[test]
+fn build_industrial_complex_address_resolution_command_is_explicit() -> anyhow::Result<()> {
+    assert_eq!(
+        parse_command([
+            "foundation-outbox-publisher",
+            "build-industrial-complex-address-resolution",
+        ])?,
+        Command::BuildIndustrialComplexAddressResolution
+    );
+    Ok(())
+}
+
 /// The collection engine; the lane's environment names the source.
 #[test]
 fn collect_command_is_explicit() -> anyhow::Result<()> {
@@ -629,28 +641,6 @@ fn public_closing_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command(["foundation-outbox-publisher", "close-public"])?,
         Command::ClosePublic
-    );
-    Ok(())
-}
-
-/// The clearing of the customers' files, the job serving_clearing: it names what the lanes make.
-#[test]
-fn clear_serving_files_command_names_its_datasets() -> anyhow::Result<()> {
-    let (publisher, command) = ("foundation-outbox-publisher", "clear-serving-files");
-    assert!(parse_command([publisher, command]).is_err());
-    assert_eq!(
-        parse_command([publisher, command, "--dataset", "land", "--dataset", "map"])?,
-        Command::ClearServingFiles {
-            datasets: vec!["land".to_owned(), "map".to_owned()],
-            preview: false
-        }
-    );
-    assert_eq!(
-        parse_command([publisher, command, "--dataset", "land", "--preview"])?,
-        Command::ClearServingFiles {
-            datasets: vec!["land".to_owned()],
-            preview: true
-        }
     );
     Ok(())
 }
@@ -750,6 +740,10 @@ fn reconcile_lakehouse_catalog_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command(["foundation-outbox-publisher", "reconcile-lakehouse-catalog"])?,
         Command::ReconcileLakehouseCatalog
+    );
+    assert_eq!(
+        parse_command(["foundation-outbox-publisher", "reconcile-lakehouse-tables"])?,
+        Command::ReconcileLakehouseTables
     );
     Ok(())
 }

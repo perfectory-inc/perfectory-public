@@ -23,6 +23,7 @@ except ImportError:  # pragma: no cover - CI installs it
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[1].parent
 AWS = PLATFORM / "orchestration" / "foundation_dagster"
+import aws_stack  # noqa: E402
 from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import matching  # noqa: E402
 
@@ -61,13 +62,17 @@ class TheTaskIsTheContracts(unittest.TestCase):
         self.assertTrue(role.endswith(PLATFORM_CONTRACT["matching"]["role"]))
         self.assertEqual(tags[collect_lane.KIND_TAG], matching.KIND)
 
-    def test_the_training_starts_after_the_export_succeeded_and_neither_holds_an_aws_role(self):
+    def test_the_training_starts_after_the_export_succeeded_and_their_task_reads_the_tables_alone(self):
         self.assertIn('dependsOn        = [{ containerName = local.matching.export_container, condition = "SUCCESS" }]',
                       TERRAFORM)
         self.assertIn("readOnly = true", TERRAFORM)
-        # No task role: the containers reach no AWS API, so no bucket; the catalog's own vended credentials read tables.
-        self.assertNotIn("task_role_arn", TERRAFORM)
+        # No bucket of its own: at the old catalog its vended credentials read the tables, at AWS Glue the task's role.
         self.assertNotRegex(TERRAFORM, re.compile(r"s3:|r2", re.I))
+        self.assertEqual(aws_stack.references(aws_stack.body("aws_ecs_task_definition.matching")["task_role_arn"]),
+                         ["aws_iam_role.matching_task.arn"])
+        self.assertEqual([aws_stack.references(policy["policy"]) for policy in aws_stack.stack()["resource"]["aws_iam_role_policy"].values()
+                          if "aws_iam_role.matching_task.id" in aws_stack.references(policy["role"])],
+                         [["data.aws_iam_policy_document.read_tables.json"]])
 
 
 @unittest.skipIf(dagster is None, "Dagster is not installed here; CI runs it")

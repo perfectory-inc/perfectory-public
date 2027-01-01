@@ -761,10 +761,9 @@ impl ObjectDataset {
     }
 }
 
-/// The functions every folder's SQL may call: the readers of a JSON value, and those of a lot and an address.
+/// The functions every folder's SQL may call: the readers of a JSON value, and those of an address.
 fn readers() -> String {
-    use place_identity_stage::{ADDRESS_SQL, LOT_SQL};
-    format!("{PYTHON_VALUES_SQL}\n{LOT_SQL}\n{ADDRESS_SQL}")
+    format!("{PYTHON_VALUES_SQL}\n{}", place_identity_stage::ADDRESS_SQL)
 }
 
 /// What a list is of, of a table that appends a changed list whole; `None`: it keeps its rows by their key.

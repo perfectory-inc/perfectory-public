@@ -256,7 +256,7 @@ fn against_register(
 
 /// The first day of the month the register's snapshot is of (`<source>-YYYYMM`): the date its rows
 /// were written, as the workbook says itself.
-pub(super) fn register_date(row: &JsonMap<String, JsonValue>) -> Option<String> {
+fn register_date(row: &JsonMap<String, JsonValue>) -> Option<String> {
     let month = row
         .get("source_snapshot_id")?
         .as_str()?

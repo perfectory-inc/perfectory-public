@@ -7,16 +7,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::future::Future;
-use std::hash::{DefaultHasher, Hash as _, Hasher as _};
-use std::ops::Bound;
 use std::path::{Path, PathBuf};
-use std::pin::pin;
 use std::sync::Arc;
 
 use anyhow::{anyhow, bail, ensure, Context as _};
 use arrow_array::cast::AsArray as _;
-use arrow_array::types::{Float64Type, Int64Type};
-use arrow_array::{Array as _, ArrayRef, BooleanArray, RecordBatch, StringArray};
+use arrow_array::{Array as _, ArrayRef, RecordBatch, StringArray};
 use arrow_select::concat::concat_batches;
 use bytes::Bytes;
 use chrono::Utc;
@@ -24,21 +20,15 @@ use futures_util::future::try_join_all;
 use futures_util::stream::{self, StreamExt as _, TryStreamExt as _};
 use parquet::arrow::arrow_reader::{ParquetRecordBatchReader, ParquetRecordBatchReaderBuilder};
 use serde_json::value::RawValue;
-use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use tokio::sync::mpsc;
 use tokio::task::spawn_blocking;
 
-use crate::check::{self, Checked};
-use crate::customer::{self, Asked, Service};
-use crate::datasets::PARCEL_NUMBER;
-use crate::read::{self, Files};
 use crate::shape::{
-    file_key, file_of, files_of, is_run, list_key, texts, Built, Document, Edition, FileLine, List,
-    Name, Pointer, Sample, Section, DOCUMENT, EDITION_KEY, KEY, PLACE, SCHEMA_VERSION,
+    file_key, file_of, files_of, is_run, list_key, texts, Built, Document, FileLine, List, Name,
+    Pointer, Section, DOCUMENT, EDITION_KEY, KEY, PLACE, SCHEMA_VERSION,
 };
 
-pub mod clear;
 #[cfg(test)]
 mod tests;
 
@@ -57,18 +47,14 @@ const DOCUMENTS: Cut = Cut {
     rows_a_block: 16,
 };
 
-/// How many rows of a section stay in the list as they were given: of the 시도 read last all of them, of each other one an
-/// even share.
-const SAMPLES: usize = 100;
-
-/// How much of the files a comparison keeps, of which the next ones ask again.
-const KEPT_BYTES: u64 = 64 << 20;
-
 /// What stands for the 시도 of rows that none parts.
 const NATION: &str = "00";
 
-/// Where the writer puts what it makes, and finds what is there: S3 for a lane, memory for a test.
-pub trait Store: read::Store {
+/// Where the writer puts what it makes: S3 for a lane, memory for a test.
+pub trait Store: Send + Sync {
+    /// The bytes of a file or a list. One that is not there is an error: only what the pointer names is asked for.
+    fn get(&self, key: &str) -> impl Future<Output = anyhow::Result<Bytes>> + Send;
+
     /// Puts a file or a list, which is named by its own content and run: one that lies there already is the same.
     fn put(&self, key: &str, bytes: Bytes) -> impl Future<Output = anyhow::Result<()>> + Send;
 
@@ -140,48 +126,11 @@ pub struct Written {
     pub places: BTreeMap<String, u64>,
 }
 
-/// What an edition is to be when it comes into service.
-#[derive(Clone, Copy, Debug)]
-pub struct Release<'a> {
-    /// Its name.
-    pub edition: &'a str,
-    /// The table whose versions the editions are of: the registry of the parcels.
-    pub table: &'a str,
-    /// The version this one is of.
-    pub snapshot: i64,
-    /// The datasets that no edition is without.
-    pub datasets: &'a [&'a str],
-    /// Those whose rows no customer can ask for: they are held against nothing.
-    pub unasked: &'a [&'a str],
-    /// It does not come into service: what is there of it is only looked at, be it one 시도.
-    pub rehearsal: bool,
-}
-
-/// What came of asking for an edition to be put in service.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Switched {
-    /// It is now: what it was found to hold, and what customers were found to be told.
-    Now(Checked, Asked),
-    /// It would be, were it not a [rehearsal](Release::rehearsal).
-    Rehearsed(Checked, Asked),
-    /// It was before, and what customers are told.
-    Already(Asked),
-    /// Not all of it is there yet, or a person took something back and has not let it go.
-    Waits(String),
-}
-
 impl Held {
     /// What a section of a 시도 was built from; none when it was not.
     #[must_use]
     pub fn built(&self, section: &str, sido: &str) -> Option<&Built> {
         self.list.facts().get(section)?.built.get(sido)
-    }
-
-    /// What each 시도 of a section was built from.
-    pub fn every_built(&self, section: &str) -> impl Iterator<Item = (&str, &Built)> {
-        let fact = self.list.facts().get(section);
-        let built = fact.into_iter().flat_map(|fact| &fact.built);
-        built.map(|(sido, built)| (sido.as_str(), built))
     }
 
     /// The files of the rows `work` is about, and what their sections were built from.
@@ -299,6 +248,49 @@ impl<S: Store> Writer<S> {
         self.write(held, work).await
     }
 
+    /// Puts `edition` in service: from then on every answer is from it. Whether it was not yet.
+    ///
+    /// # Errors
+    ///
+    /// No such edition is being built, a part of it was built from another version of `table` than `snapshot`, a person
+    /// took something back and has not let it go, or the store fails.
+    pub async fn switch(&self, edition: &str, table: &str, snapshot: i64) -> anyhow::Result<bool> {
+        for _ in 0..TRIES {
+            let (pointer, version) = self.pointer().await?;
+            if pointer.edition.edition == edition {
+                return Ok(false);
+            }
+            ensure!(
+                pointer.names(edition),
+                "no edition {edition} is being built"
+            );
+            ensure!(
+                pointer.taken_back.is_empty(),
+                "a person took {:?} back: no edition comes into service until they are let go",
+                pointer.taken_back
+            );
+            let pointer = pointer.switched(Utc::now());
+            let mut others = Vec::new();
+            for (dataset, named) in &pointer.edition.datasets {
+                for (section, fact) in self.list(dataset, &named.list).await?.facts() {
+                    let other =
+                        |built: &Built| built.tables.get(table).is_some_and(|at| *at != snapshot);
+                    let of_others = fact.built.iter().filter(|(_, built)| other(built));
+                    others.extend(of_others.map(|(sido, _)| format!("{dataset}/{section}/{sido}")));
+                }
+            }
+            ensure!(
+                others.is_empty(),
+                "built from another {table} than {snapshot}: {}",
+                others.join(", ")
+            );
+            if self.move_to(&pointer, version.as_deref()).await? {
+                return Ok(true);
+            }
+        }
+        bail!("others moved the pointer {TRIES} times")
+    }
+
     /// Makes of the pointer what `change` says, for a step a person takes: [back to an edition](Pointer::back_to_edition)
     /// or [a list](Pointer::back_to_list), or [on again](Pointer::let_go). Whether it was not that already.
     ///
@@ -344,7 +336,7 @@ impl<S: Store> Writer<S> {
 
     async fn list(&self, dataset: &str, name: &Name) -> anyhow::Result<List> {
         let key = list_key(dataset, name);
-        let bytes = self.store.read(&key, None).await?;
+        let bytes = self.store.get(&key).await?;
         serde_json::from_slice(&bytes).with_context(|| format!("{key} is no list"))
     }
 
@@ -389,7 +381,7 @@ impl<S: Store> Writer<S> {
         for _ in 0..TRIES {
             let now = self.look(&held.edition, &held.dataset, Some(&on)).await?;
             let list = made.over(&now.list, &work)?;
-            if list.says_as(&now.list) {
+            if list == *now.list {
                 return Ok(made.written);
             }
             if now.share(&work) != on.share(&work) {
@@ -448,8 +440,7 @@ impl<S: Store> Writer<S> {
 
         let (sender, receiver) = mpsc::channel(1);
         let shared = Arc::clone(work);
-        let samples = Samples::new(work, &on.list, &self.run);
-        let reader = spawn_blocking(move || shared.read(cut, towns, samples, &sender));
+        let reader = spawn_blocking(move || shared.read(cut, towns, &sender));
         let towns = stream::unfold(receiver, |mut receiver| async move {
             Some((receiver.recv().await?, receiver))
         });
@@ -461,11 +452,9 @@ impl<S: Store> Writer<S> {
             .buffered(TOWNS_AT_ONCE)
             .try_collect()
             .await?;
+        reader.await??;
 
-        let mut made = Made {
-            samples: reader.await??,
-            ..Made::default()
-        };
+        let mut made = Made::default();
         let mut counts = Counts::new();
         for town in done {
             present.remove(&town.start);
@@ -513,7 +502,7 @@ impl<S: Store> Writer<S> {
     ) -> anyhow::Result<Done> {
         let read = lines.iter().filter(|_| reads).map(|line| async move {
             let key = file_key(dataset, &line.name);
-            self.store.read(&key, None).await
+            self.store.get(&key).await
         });
         let present = try_join_all(read).await?;
         let Town { start, given } = town;
@@ -631,122 +620,6 @@ impl<S: Store> Writer<S> {
     }
 }
 
-impl<S: Store + Clone> Writer<S> {
-    /// Puts the edition of a `release` in service, once all of it is there and the `service` tells of it what was given:
-    /// from then on every answer is from it. Of one that is in service what it tells is looked at again. `standing` counts
-    /// the parcels that stand in the registry, by the first two digits of their numbers, once that is what is left to know.
-    ///
-    /// # Errors
-    ///
-    /// Its files are not of the parcels the registry has, customers are told otherwise than lanes gave it, or the store or
-    /// the service fails.
-    pub async fn switch(
-        &self,
-        release: &Release<'_>,
-        standing: impl Future<Output = anyhow::Result<BTreeMap<String, u64>>> + Send,
-        service: &impl Service,
-    ) -> anyhow::Result<Switched> {
-        let files = Files::new(self.store.clone(), &check::DATASETS, KEPT_BYTES).patient();
-        let mut standing = pin!(standing);
-        let (mut counted, mut checked) = (None, None);
-        for _ in 0..TRIES {
-            let (now, version) = self.pointer().await?;
-            let in_service = now.edition.edition == release.edition;
-            if !in_service && !now.taken_back.is_empty() {
-                let why = format!("a person took back {:?}", now.taken_back);
-                return Ok(Switched::Waits(why));
-            }
-            let then = if in_service {
-                Some(now.edition.clone())
-            } else {
-                now.coming().filter(|of| of.edition == release.edition)
-            };
-            let Some(then) = then else {
-                let why = format!("nothing of edition {} is there", release.edition);
-                return Ok(Switched::Waits(why));
-            };
-            let lists = self.lists(&then).await?;
-            if !in_service {
-                let behind = behind(&lists, release);
-                if !behind.is_empty() {
-                    let why = format!("not there of this release: {}", behind.join(", "));
-                    return Ok(Switched::Waits(why));
-                }
-            }
-            let state = then.state();
-            if !service.opens(&state).await? {
-                let why = format!("the service has not opened edition {}", release.edition);
-                return Ok(Switched::Waits(why));
-            }
-            if !in_service {
-                // Lanes go on while the files are read. What of the parcels moved since is read again.
-                let list =
-                    |of: &Edition, dataset: &str| Some(of.datasets.get(dataset)?.list.clone());
-                let read = (
-                    check::DATASETS.map(|dataset| list(&then, dataset)),
-                    list(&now.edition, PARCEL_NUMBER),
-                );
-                if checked.as_ref().is_none_or(|(of, _)| *of != read) {
-                    let standing = if let Some(counted) = &counted {
-                        counted
-                    } else {
-                        counted.insert(standing.as_mut().await?)
-                    };
-                    let found =
-                        check::check(&files, &then, &now.edition, standing, release.rehearsal);
-                    checked = Some((read, found.await?));
-                    continue;
-                }
-            }
-            let asked = customer::ask(service, &state, &lists, release.unasked).await;
-            if asked.is_err() && self.pointer().await?.0 != now {
-                // It was asked for as it was before another run went on.
-                continue;
-            }
-            let asked = asked?;
-            if in_service {
-                return Ok(Switched::Already(asked));
-            }
-            let (_, found) = checked.clone().context("nothing was compared")?;
-            if release.rehearsal {
-                return Ok(Switched::Rehearsed(found, asked));
-            }
-            let then = now.switched(Utc::now());
-            if self.move_to(&then, version.as_deref()).await? {
-                return Ok(Switched::Now(found, asked));
-            }
-        }
-        bail!("others moved the pointer {TRIES} times")
-    }
-
-    /// The list of each dataset of an edition.
-    async fn lists(&self, edition: &Edition) -> anyhow::Result<BTreeMap<String, List>> {
-        let mut lists = BTreeMap::new();
-        for (dataset, of) in &edition.datasets {
-            lists.insert(dataset.clone(), self.list(dataset, &of.list).await?);
-        }
-        Ok(lists)
-    }
-}
-
-/// What of a `release` is not in the lists of its edition: datasets, and sections of a 시도 of another version.
-fn behind(lists: &BTreeMap<String, List>, release: &Release<'_>) -> Vec<String> {
-    let missing = release.datasets.iter();
-    let missing = missing.filter(|dataset| !lists.contains_key(**dataset));
-    let mut behind: Vec<String> = missing.map(|dataset| (*dataset).to_owned()).collect();
-    for (dataset, list) in lists {
-        for (section, fact) in list.facts() {
-            let other = |built: &Built| {
-                let at = built.tables.get(release.table);
-                at.is_some_and(|at| *at != release.snapshot)
-            };
-            let of_others = fact.built.iter().filter(|(_, built)| other(built));
-            behind.extend(of_others.map(|(sido, _)| format!("{dataset}/{section}/{sido}")));
-        }
-    }
-    behind
-}
-
 /// The files in a folder by their names, which are their keys and begin with `under`.
 fn files_of_folder(folder: &Path, under: &str) -> anyhow::Result<BTreeMap<String, PathBuf>> {
     let mut files = BTreeMap::new();
@@ -816,7 +689,6 @@ struct Done {
 struct Made {
     files: Vec<FileLine>,
     built: BTreeMap<String, Built>,
-    samples: BTreeMap<String, Vec<Sample>>,
     written: Written,
 }
 
@@ -830,21 +702,11 @@ impl Made {
         let mut facts = list.facts().clone();
         for fact in facts.values_mut() {
             fact.built.remove(work.region());
-            fact.samples.remove(work.region());
         }
         for (name, built) in &self.built {
             let fact = facts.entry(name.clone()).or_default();
             fact.section = work.sections[name].clone();
             fact.built.insert(work.region().to_owned(), built.clone());
-            let samples = self.samples.get(name).filter(|rows| !rows.is_empty());
-            if let Some(samples) = samples {
-                let share = SAMPLES.div_ceil(fact.samples.len() + 1);
-                for rows in fact.samples.values_mut() {
-                    rows.truncate(share);
-                }
-                let region = work.region().to_owned();
-                fact.samples.insert(region, samples.clone());
-            }
         }
         facts.retain(|_, fact| !fact.built.is_empty());
         List::new(files, facts)
@@ -892,19 +754,12 @@ impl Work {
         Ok(())
     }
 
-    /// Reads the parts 동 by 동, with those of `towns` no part tells of, and hands each on. The rows of each section that
-    /// are to stay in the list.
-    fn read(
-        &self,
-        cut: Cut,
-        towns: Vec<String>,
-        mut samples: Samples,
-        to: &mpsc::Sender<Town>,
-    ) -> anyhow::Result<BTreeMap<String, Vec<Sample>>> {
+    /// Reads the parts 동 by 동, with those of `towns` no part tells of, and hands each on.
+    fn read(&self, cut: Cut, towns: Vec<String>, to: &mpsc::Sender<Town>) -> anyhow::Result<()> {
         let mut parts = self
             .parts
             .iter()
-            .map(|part| Rows::open(part, &self.under, &mut samples))
+            .map(|part| Rows::open(part, &self.under))
             .collect::<anyhow::Result<Vec<_>>>()?;
         let mut towns = towns.into_iter().peekable();
         loop {
@@ -916,16 +771,16 @@ impl Work {
                 }
             }
             let Some(start) = start.map(str::to_owned) else {
-                return Ok(samples.drawn());
+                return Ok(());
             };
             towns.next_if_eq(&start);
             let given = parts
                 .iter_mut()
-                .map(|rows| rows.take(&start, &mut samples))
+                .map(|rows| rows.take(&start))
                 .collect::<anyhow::Result<_>>()?;
             if to.blocking_send(Town { start, given }).is_err() {
                 // The other end has failed, and says why.
-                return Ok(BTreeMap::new());
+                return Ok(());
             }
         }
     }
@@ -998,7 +853,10 @@ impl Work {
             let section = part.section.as_str();
             let mut last = None;
             for rows in batches {
-                let others = truths(rows, "other_source")?;
+                let others = rows
+                    .column_by_name("other_source")
+                    .and_then(|column| column.as_boolean_opt())
+                    .context("no truth values other_source")?;
                 let says = texts(rows, KEY)?.iter().zip(texts(rows, "value")?);
                 for (row, (key, value)) in says.enumerate() {
                     let key = key.context("a row has no key")?;
@@ -1057,165 +915,6 @@ impl Work {
     }
 }
 
-/// The rows that are to stay in the list, drawn while the parts are read: half of what is given and half of what the list
-/// has from before, or more of the one where there is less of the other. They are the rows as given, and nothing of the
-/// files made of them: a fault in the making would be in both.
-struct Samples {
-    run: String,
-    documents: bool,
-    /// Of each section what is given, by the lots of the keys.
-    given: BTreeMap<String, BTreeMap<u64, Sample>>,
-    before: BTreeMap<String, Before>,
-}
-
-/// The rows the list has of a key, by their sections, of which nothing else was said since.
-#[derive(Default)]
-struct Before {
-    says: BTreeMap<String, Sample>,
-    /// Its place is there still.
-    placed: bool,
-}
-
-impl Samples {
-    fn new(work: &Work, list: &List, run: &str) -> Self {
-        let places = |part: &Part| part.whole && part.section == PLACE;
-        let all_places = work.parts.iter().any(places);
-        let mut before: BTreeMap<String, Before> = BTreeMap::new();
-        for (section, fact) in list.facts() {
-            let rows = fact.samples.get(work.region()).into_iter().flatten();
-            for row in rows.filter(|_| work.keeps(section)) {
-                let before = before.entry(row.key.clone()).or_default();
-                before.says.insert(section.clone(), row.clone());
-                before.placed = !all_places;
-            }
-        }
-        Self {
-            run: run.to_owned(),
-            documents: matches!(work.kind, Kind::Documents),
-            given: BTreeMap::new(),
-            before,
-        }
-    }
-
-    /// Takes in the next rows given for `section`.
-    fn take(&mut self, section: &str, rows: &RecordBatch) -> anyhow::Result<()> {
-        let drawn = self.given.entry(section.to_owned()).or_default();
-        let keys = texts(rows, KEY)?;
-        for (at, key) in keys.iter().flatten().enumerate() {
-            let lot = lot(&self.run, key);
-            let last = drawn.last_key_value().filter(|_| drawn.len() == SAMPLES);
-            if last.is_none_or(|(last, _)| lot < *last) {
-                drawn.insert(lot, sample(rows, at, self.documents)?);
-                if drawn.len() > SAMPLES {
-                    drawn.pop_last();
-                }
-            }
-        }
-        if self.before.is_empty() {
-            return Ok(());
-        }
-        for (key, value) in keys.iter().flatten().zip(texts(rows, "value")?) {
-            let from = (Bound::Included(key), Bound::Unbounded);
-            let under = self.before.range_mut::<str, _>(from);
-            for (_, before) in under.take_while(|(other, _)| other.starts_with(key)) {
-                before.says.remove(section);
-                if section == PLACE {
-                    before.placed = value.is_some();
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// The rows drawn: of each section one that is given and one of before in turn, while there are both.
-    fn drawn(self) -> BTreeMap<String, Vec<Sample>> {
-        let mut kept: BTreeMap<String, BTreeMap<u64, Sample>> = BTreeMap::new();
-        for (key, before) in self.before.into_iter().filter(|(_, before)| before.placed) {
-            let lot = lot(&self.run, &key);
-            for (section, row) in before.says {
-                kept.entry(section).or_default().insert(lot, row);
-            }
-        }
-        let mut drawn = BTreeMap::new();
-        for (section, given) in self.given {
-            let kept = kept.remove(&section).unwrap_or_default();
-            drawn.insert(section, in_turn(given.into_values(), kept.into_values()));
-        }
-        drawn.extend(kept.into_iter().map(|(section, kept)| {
-            let kept = kept.into_values().collect();
-            (section, kept)
-        }));
-        drawn
-    }
-}
-
-/// Where a key comes in the order in which a run draws.
-fn lot(run: &str, key: &str) -> u64 {
-    let mut lot = DefaultHasher::new();
-    (run, key).hash(&mut lot);
-    lot.finish()
-}
-
-/// The first [`SAMPLES`] of the two, one of each in turn while there are both.
-fn in_turn(
-    mut one: impl Iterator<Item = Sample>,
-    mut other: impl Iterator<Item = Sample>,
-) -> Vec<Sample> {
-    let mut rows = Vec::new();
-    while rows.len() < SAMPLES {
-        let two = [one.next(), other.next()];
-        if two.iter().all(Option::is_none) {
-            break;
-        }
-        rows.extend(two.into_iter().flatten());
-    }
-    rows
-}
-
-/// Row `at` as it was given: what a section says of a place, or all columns of a plain row.
-fn sample(rows: &RecordBatch, at: usize, of_documents: bool) -> anyhow::Result<Sample> {
-    let key = texts(rows, KEY)?.value(at).to_owned();
-    if of_documents {
-        let value = texts(rows, "value")?;
-        return Ok(Sample {
-            key,
-            value: value.is_valid(at).then(|| value.value(at).to_owned()),
-            other_source: truths(rows, "other_source")?.value(at),
-        });
-    }
-    let mut says = BTreeMap::new();
-    let schema = rows.schema();
-    let columns = schema.fields().iter().zip(rows.columns());
-    for (field, column) in columns.filter(|(field, _)| field.name() != KEY) {
-        let value = if column.is_null(at) {
-            Value::Null
-        } else if let Some(texts) = column.as_string_opt::<i32>() {
-            texts.value(at).into()
-        } else if let Some(numbers) = column.as_primitive_opt::<Int64Type>() {
-            numbers.value(at).into()
-        } else if let Some(numbers) = column.as_primitive_opt::<Float64Type>() {
-            numbers.value(at).into()
-        } else if let Some(truths) = column.as_boolean_opt() {
-            truths.value(at).into()
-        } else {
-            bail!("the column {} is no text, number or truth", field.name());
-        };
-        says.insert(field.name(), value);
-    }
-    Ok(Sample {
-        key,
-        value: Some(serde_json::to_string(&says)?),
-        other_source: false,
-    })
-}
-
-/// The truths of a column.
-fn truths<'a>(rows: &'a RecordBatch, column: &str) -> anyhow::Result<&'a BooleanArray> {
-    rows.column_by_name(column)
-        .and_then(|column| column.as_boolean_opt())
-        .with_context(|| format!("no truths {column}"))
-}
-
 /// The rows of one part, read as they are taken.
 struct Rows {
     section: String,
@@ -1228,7 +927,7 @@ struct Rows {
 }
 
 impl Rows {
-    fn open(part: &Part, under: &str, samples: &mut Samples) -> anyhow::Result<Self> {
+    fn open(part: &Part, under: &str) -> anyhow::Result<Self> {
         let file =
             File::open(&part.rows).with_context(|| format!("the rows of {}", part.section))?;
         let batches = ParquetRecordBatchReaderBuilder::try_new(file)?
@@ -1241,12 +940,12 @@ impl Rows {
             ahead: None,
             last: String::new(),
         };
-        rows.fill(samples)?;
+        rows.fill()?;
         Ok(rows)
     }
 
     /// Reads on until there are rows ahead or the file ends.
-    fn fill(&mut self, samples: &mut Samples) -> anyhow::Result<()> {
+    fn fill(&mut self) -> anyhow::Result<()> {
         while self.ahead.is_none() {
             let Some(rows) = self.batches.next().transpose()? else {
                 return Ok(());
@@ -1273,7 +972,6 @@ impl Rows {
                 self.under
             );
             last.clone_into(&mut self.last);
-            samples.take(&self.section, &rows)?;
             self.ahead = Some(rows);
         }
         Ok(())
@@ -1287,7 +985,7 @@ impl Rows {
     }
 
     /// The rows whose keys begin with `start`. No earlier one is left.
-    fn take(&mut self, start: &str, samples: &mut Samples) -> anyhow::Result<Vec<RecordBatch>> {
+    fn take(&mut self, start: &str) -> anyhow::Result<Vec<RecordBatch>> {
         let mut taken = Vec::new();
         while let Some(rows) = self.ahead.take() {
             let keys: Vec<&str> = texts(&rows, KEY)?.iter().flatten().collect();
@@ -1300,7 +998,7 @@ impl Rows {
                 self.ahead = Some(rows.slice(end, left));
                 break;
             }
-            self.fill(samples)?;
+            self.fill()?;
         }
         Ok(taken)
     }

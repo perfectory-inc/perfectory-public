@@ -3,6 +3,7 @@ use std::{path::Path, sync::Arc};
 use iceberg::spec::{NestedField, PrimitiveType, Type};
 
 use lakehouse_domain::industrial_complex_lakehouse_contracts;
+use lakehouse_infrastructure::iceberg_rest_catalog::IcebergSnapshotRef;
 use wiremock::{
     matchers::{body_json, method, path, query_param},
     Mock, MockServer, ResponseTemplate,
@@ -269,6 +270,15 @@ fn a_pin_is_a_lakekeeper_write() -> anyhow::Result<()> {
 }
 
 #[test]
+fn a_table_read_for_its_release_mark_is_a_lakekeeper_select() -> anyhow::Result<()> {
+    let declared = declaration(&[TABLE.as_str()], json!({LANE: {"mark": [TABLE]}}))?;
+    assert!(validate(&declared).is_ok());
+    let expected = BTreeSet::from([("select".to_owned(), LANE.to_owned())]);
+    assert_eq!(declared_grants(&declared, TABLE.as_str()), expected);
+    Ok(())
+}
+
+#[test]
 fn a_table_shaped_as_its_contract_has_no_schema_drift_and_another_shape_has() -> anyhow::Result<()>
 {
     let contract = industrial_complex_lakehouse_contracts()
@@ -375,8 +385,8 @@ fn the_reconciler_adds_optional_columns_at_their_declared_place() -> anyhow::Res
 /// A live column the contract dropped is left out of the
 /// schema, the others keeping their field ids and the table's last column id staying, so no id is
 /// given again; Iceberg's `deleteColumn`, which takes a required column as it takes an optional one. An
-/// identifier field and a partition or sort source stay a rebuild's, and a dropped column the contract names
-/// again elsewhere is a reorder, not a removal (the real transaction Gold's 본번 group column).
+/// identifier field stays a rebuild's, one the table's layout reads stays until that no longer does, and a dropped
+/// column the contract names again elsewhere is a reorder, not a removal (the real transaction Gold's 본번 group column).
 #[test]
 fn the_reconciler_removes_a_column_the_contract_dropped() -> anyhow::Result<()> {
     let live = columns(&[("key", true), ("group", false), ("value", false)])?;
@@ -396,6 +406,13 @@ fn the_reconciler_removes_a_column_the_contract_dropped() -> anyhow::Result<()> 
     );
     assert_eq!(ids(&schema), [(1, "key"), (3, "value"), (4, "row_state")]);
     assert!(evolved_schema(&live, &dropped, 3, &[2])?.is_none());
+    let (schema, evolution) =
+        evolved_schema(&live, &replaced, 3, &[2])?.context("added while the order reads one")?;
+    assert_eq!((evolution.added.len(), evolution.removed.len()), (1, 0));
+    assert_eq!(
+        ids(&schema),
+        [(1, "key"), (3, "value"), (4, "row_state"), (2, "group")]
+    );
     let without_key = columns(&[("value", false)])?;
     let (schema, evolution) =
         evolved_schema(&live, &without_key, 3, &[])?.context("a required column dropped")?;
@@ -519,6 +536,58 @@ fn a_table_is_retired_by_its_name_and_never_from_bronze_or_a_filled_silver() -> 
     declared.retired.push("bronze.kept".to_owned());
     assert!(validate(&declared).is_err());
     assert!(!retires(&declared, "bronze.kept", Some(0)));
+    Ok(())
+}
+
+/// A retired tag comes off by how its name begins, no other and no branch, and none a reader keeps a snapshot by is
+/// retired.
+#[test]
+fn a_retired_tag_comes_off_and_no_readers_is_one() -> anyhow::Result<()> {
+    let at = |snapshot_id, kind: &str| IcebergSnapshotRef {
+        snapshot_id,
+        kind: kind.to_owned(),
+    };
+    let refs = |names: &[(&str, IcebergSnapshotRef)]| IcebergSnapshotRefs {
+        table_name: TABLE.to_string(),
+        refs: names
+            .iter()
+            .map(|(name, at)| ((*name).to_owned(), at.clone()))
+            .collect(),
+        snapshot_ids: std::iter::once(7).collect(),
+    };
+    let kept = [
+        ("main", at(7, "branch")),
+        ("retired-branch", at(7, "branch")),
+        ("served-synthetic", at(7, "tag")),
+    ];
+    let retired = ["retired-".to_owned()];
+    assert!(untagged(TABLE, &refs(&kept), &retired).is_none());
+    let tagged = [&kept[..], &[("retired-2099-01", at(7, "tag"))]].concat();
+    let (tags, change) =
+        untagged(TABLE, &refs(&tagged), &retired).context("the table holds a retired tag")?;
+    assert_eq!(tags, ["retired-2099-01"]);
+    assert_eq!(
+        (change.requirements, change.updates),
+        (
+            vec![
+                json!({"type": "assert-ref-snapshot-id", "ref": "retired-2099-01", "snapshot-id": 7})
+            ],
+            vec![json!({"action": "remove-snapshot-ref", "ref-name": "retired-2099-01"})]
+        )
+    );
+    let contract: Value = serde_json::from_str(MAINTENANCE_CONTRACT)?;
+    let readers = contract["snapshot_expiry"]["reader_pins"]["tags"]
+        .as_object()
+        .context("the contract names the readers' tags")?;
+    for begins in retired_tags()? {
+        assert!(
+            !begins.is_empty()
+                && !readers
+                    .keys()
+                    .any(|tag| tag.starts_with(begins.as_str()) || begins.starts_with(tag.as_str())),
+            "{begins:?} is a reader's"
+        );
+    }
     Ok(())
 }
 

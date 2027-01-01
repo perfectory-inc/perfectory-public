@@ -15,12 +15,6 @@ pub mod error;
 /// Independently baked public buildings, floors and units.
 pub mod building_panel;
 
-/// The industrial complexes.
-pub mod complexes;
-
-/// The registered factories on the map.
-pub mod factories;
-
 /// Parcel-lineage steward review items, decisions and approvals.
 pub mod lineage_review;
 

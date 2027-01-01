@@ -10,7 +10,7 @@ use foundation_publisher_silver::{
 };
 
 use super::{places_at, points, priced, standing, KindYears, YearAbout, IN_A_FILE, WHOLE_LOT};
-use crate::search_index_contract::IndexContract;
+use crate::search_name_index_sync::IndexContract;
 
 const MAPPED_SQL: &str = include_str!("mapped.sql");
 
@@ -120,7 +120,7 @@ mod tests {
     use super::*;
     use crate::{
         deals_sync::tests::{empty_inputs, write_mapped},
-        search_index_contract::index_contract,
+        search_name_index_sync::index_contract,
     };
 
     /// 법정동 9999920101 became 9999910101, which the numbers of `a` and `b` tell and the codes alone tell of `c`. The marker
