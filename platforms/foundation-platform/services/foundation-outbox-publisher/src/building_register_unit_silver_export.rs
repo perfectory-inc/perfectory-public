@@ -469,10 +469,6 @@ mod tests {
             .schema()
             .column_with_name("building_main_or_annex")
             .is_some());
-        assert!(first_batch
-            .schema()
-            .column_with_name("building_title_unit_count")
-            .is_some());
         // Lineage column must be present in the Parquet schema (gold requires it).
         assert!(first_batch
             .schema()

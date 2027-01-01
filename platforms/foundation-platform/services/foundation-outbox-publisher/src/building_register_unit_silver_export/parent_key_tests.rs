@@ -25,7 +25,6 @@ fn title_line(pk: &str, dong: &str) -> String {
     fields[12] = "0004".to_owned();
     fields[22] = dong.to_owned();
     fields[24] = "main".to_owned();
-    fields[40] = "20".to_owned();
     fields.join("|")
 }
 
@@ -102,7 +101,6 @@ fn explicit_parent_key_wins_over_a_different_name_match_in_real_export() -> anyh
     );
     assert!(row["building_link_reason"].is_null());
     assert_eq!(row["building_main_or_annex"], "main");
-    assert_eq!(row["building_title_unit_count"], 20);
     let summary: serde_json::Value =
         serde_json::from_slice(&fs::read(config.summary_path.as_ref().expect("summary"))?)?;
     let sources = summary["source"]["inputs"]
@@ -204,7 +202,6 @@ fn explicit_bad_relationships_never_fall_back_to_the_matching_name() -> anyhow::
         assert_eq!(row["building_link_method"], "unresolved");
         assert_eq!(row["building_link_reason"], reason);
         assert!(row["building_main_or_annex"].is_null());
-        assert!(row["building_title_unit_count"].is_null());
         assert_eq!(row["unit_name_raw"], "101");
         assert_eq!(row["unit_number"], 101);
         fs::remove_dir_all(config.bronze_local_object_root)?;
@@ -227,7 +224,6 @@ fn absent_parent_fact_never_confirms_a_matching_name() -> anyhow::Result<()> {
         assert_eq!(row["building_link_method"], "unresolved");
         assert_eq!(row["building_link_reason"], reason);
         assert!(row["building_main_or_annex"].is_null());
-        assert!(row["building_title_unit_count"].is_null());
         assert_eq!(row["unit_name_raw"], "101");
         fs::remove_dir_all(config.bronze_local_object_root)?;
     }

@@ -119,9 +119,6 @@ pub struct BuildingRegisterUnitSilverRow {
     pub building_link_reason: Option<String>,
     /// Raw 주부속구분명 of the linked building (`주건축물` / `부속건축물`).
     pub building_main_or_annex: Option<String>,
-    /// Unit count (호수) on the linked building's title card; `0` = no units,
-    /// but the card is sometimes unfilled — evidence, not gospel.
-    pub building_title_unit_count: Option<u32>,
     /// Normalization status wire value.
     pub normalization_status: String,
     /// Normalization reason wire value.
@@ -277,14 +274,12 @@ pub fn normalize_building_register_unit_silver_rows_with_parent_keys(
                 row.building_mgm_bldrgst_pk = link.building_mgm_bldrgst_pk;
                 link.method.clone_into(&mut row.building_link_method);
                 row.building_main_or_annex = link.building_main_or_annex;
-                row.building_title_unit_count = link.building_title_unit_count;
                 row.building_link_reason = None;
             }
             Err(reason) => {
                 row.building_mgm_bldrgst_pk = None;
                 "unresolved".clone_into(&mut row.building_link_method);
                 row.building_main_or_annex = None;
-                row.building_title_unit_count = None;
                 row.building_link_reason = Some(reason.to_owned());
             }
         }
@@ -333,7 +328,6 @@ fn build_silver_row(
         building_link_input_sha256: None,
         building_link_reason: Some("source_parent_key_required".to_owned()),
         building_main_or_annex: None,
-        building_title_unit_count: None,
         normalization_status: normalized.status.wire_name().to_owned(),
         normalization_reason: unit_reason_wire(&normalized),
         normalization_application_id: None,
@@ -507,8 +501,9 @@ mod tests {
             .columns
             .iter()
             .map(|column| column.name)
-            // the removal column is the release compare's, never a source row's
-            .filter(|name| *name != "row_state")
+            // the removal column is the release compare's, never a source row's; the other one
+            // nothing writes any more, and the table drops it in the next deployment
+            .filter(|name| !["row_state", "building_title_unit_count"].contains(name))
             .collect::<std::collections::BTreeSet<_>>();
         assert_eq!(
             record
@@ -636,7 +631,6 @@ mod tests {
 
             mgm_bldrgst_pk: "1002110000".to_owned(),
             main_or_annex: Some("부속건축물".to_owned()),
-            title_unit_count: Some(0),
         });
         let valid_from_utc = DateTime::parse_from_rfc3339("2026-06-20T00:00:00Z")?.to_utc();
         let ingested_at_utc = DateTime::parse_from_rfc3339("2026-07-05T00:00:00Z")?.to_utc();
@@ -654,18 +648,15 @@ mod tests {
         let row = rows.first().ok_or("one row expected")?;
         assert_eq!(row.building_mgm_bldrgst_pk.as_deref(), Some("1002110000"));
         assert_eq!(row.building_main_or_annex.as_deref(), Some("부속건축물"));
-        assert_eq!(row.building_title_unit_count, Some(0));
         let jsonl = building_register_unit_silver_row_to_jsonl(row)?;
         assert!(
             jsonl.contains("\"building_main_or_annex\":\"부속건축물\""),
             "{jsonl}"
         );
-        assert!(jsonl.contains("\"building_title_unit_count\":0"), "{jsonl}");
 
         // Unlinked rows carry nulls.
         let unlinked = normalize_one(&line("", "624호", "20", "above", "6"))?;
         assert_eq!(unlinked.building_main_or_annex, None);
-        assert_eq!(unlinked.building_title_unit_count, None);
         Ok(())
     }
 
@@ -719,7 +710,6 @@ mod tests {
 
                     mgm_bldrgst_pk: pk.to_owned(),
                     main_or_annex: Some("주건축물".to_owned()),
-                    title_unit_count: Some(10),
                 });
             }
             let input = BuildingRegisterUnitSilverRowsInput {
@@ -748,7 +738,6 @@ mod tests {
                 assert_eq!(row.building_mgm_bldrgst_pk, None, "case={case}");
                 assert_eq!(row.building_link_method, "unresolved");
                 assert_eq!(row.building_main_or_annex, None);
-                assert_eq!(row.building_title_unit_count, None);
                 assert_eq!(row.normalization_application_id, None);
                 assert_eq!(row.normalization_status, "accepted");
                 assert!(row.unit_row_id.starts_with("building-register-unit:nk1:"));
@@ -801,7 +790,6 @@ mod tests {
 
                     mgm_bldrgst_pk: "a".to_owned(),
                     main_or_annex: None,
-                    title_unit_count: None,
                 });
                 let rows = normalize_building_register_unit_silver_rows_with_parent_keys(
                     &BuildingRegisterUnitSilverRowsInput {
