@@ -76,7 +76,6 @@ const COURT: ObjectLane = ObjectLane {
     folders: &[
         "silver/court-auction-code",
         "silver/court-auction-dividend-notice",
-        "silver/court-auction-dividend-property",
         "silver/court-auction-sale-notice",
         "silver/court-auction-sale-notice-item",
         "silver/court-auction-case",

@@ -314,19 +314,6 @@
         "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
       "catalog": "lakekeeper"
-    },
-    {
-      "id": "silver-court-auction-dividend-property",
-      "type": "silver_table",
-      "title": "법원경매 배당요구종기공고 물건",
-      "description": "배당요구종기공고 사건의 물건 목록: 물건마다 주소·용도·등기 고유번호(14 자리). 사건마다 한 번 묻는다.",
-      "status": "implemented",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
-      ],
-      "catalog": "lakekeeper"
     }
   ],
   "dependencies": [
@@ -574,21 +561,6 @@
     },
     {
       "from": "source-courtauction-go-kr",
-      "to": "silver-court-auction-dividend-property",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
-        "run-court-auction-silver",
-        "platforms/foundation-platform/datasets/silver/court-auction-dividend-property/dataset.yaml"
-      ],
-      "source_slugs": [
-        "courtauctiongokr__dividend_notice"
-      ],
-      "description": "배당요구종기공고 사건의 물건 목록: 물건마다 주소·용도·등기 고유번호(14 자리). 사건마다 한 번 묻는다."
-    },
-    {
-      "from": "source-courtauction-go-kr",
       "to": "silver-court-auction-sale-notice-item",
       "relation": "feeds",
       "status": "implemented",
@@ -708,16 +680,6 @@
       "description": "저장한 감정평가서 PDF 를 감정평가(법원·사건·회차·평가번호·작성일)마다 해시로 싣는다. 제공처에 새로 묻지는 않는다. 미디어 대조기의 색인이다."
     },
     {
-      "from": "silver-court-auction-dividend-property",
-      "to": "parcel-daily-document",
-      "relation": "feeds",
-      "status": "planned",
-      "via": [
-        "platforms/foundation-platform/datasets/parcel/court_auction/dataset.yaml"
-      ],
-      "description": "배당요구종기공고 물건의 등기 고유번호. 땅 문서의 경매 갈래는 아직 읽지 않는다."
-    },
-    {
       "from": "silver-court-auction-sale-notice",
       "to": "parcel-daily-document",
       "relation": "feeds",
@@ -752,8 +714,7 @@
         "source-courtauction-go-kr-to-silver-court-auction-survey-tenant",
         "source-courtauction-go-kr-to-silver-court-auction-sale-notice",
         "source-courtauction-go-kr-to-silver-court-auction-sale-notice-item",
-        "source-courtauction-go-kr-to-silver-court-auction-dividend-notice",
-        "source-courtauction-go-kr-to-silver-court-auction-dividend-property"
+        "source-courtauction-go-kr-to-silver-court-auction-dividend-notice"
       ],
       "expected_outcome": {
         "changes_within_hours": 54,
