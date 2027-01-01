@@ -1785,7 +1785,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 직원이 직거래 매물의 소유 확인 서류들을 연다, 새것부터 100장. 견준 것은 이 매물의 것만 싣는다. 여기서 등기부를 열어야 매물을 게시할 수 있다. 결정은 직원이 하고, 볼 때마다 감사한다. */
+        /** 직원이 직거래 매물의 소유 확인 서류들을 연다, 새것부터. 견준 것은 이 매물의 것만 싣는다. 여기서 등기부를 열어야 매물을 게시할 수 있다. 결정은 직원이 하고, 볼 때마다 감사한다. */
         get: operations["staffListingOwnership"];
         put?: never;
         post?: never;
@@ -1819,7 +1819,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 직원이 회원 하나의 서류들을 연다, 새것부터 100장. */
+        /** 직원이 회원 하나의 서류들을 연다, 새것부터. */
         get: operations["staffMemberDocuments"];
         put?: never;
         post?: never;
@@ -4585,6 +4585,30 @@ export interface components {
             next_page_token: string | null;
         };
         /** @description One page of a list. */
+        Page_StaffDocument: {
+            /** @description 이 쪽의 줄. */
+            items: (components["schemas"]["StaffDocumentRow"] & {
+                /** @description 갈래가 읽는 칸마다 한 줄. 못 읽은 칸도 있다. 업태·종목·대표자·소유자는 값마다 한 줄. */
+                fields: components["schemas"]["FieldRead"][];
+                /** @description 지금까지 읽은 기록, 새것부터. */
+                history: components["schemas"]["ReadingRow"][];
+                /** @description 쪽마다 그림을 여는 링크. 가리는 중이거나 열리지 않는 파일이면 비어 있다. */
+                pages: string[];
+                /**
+                 * Format: int32
+                 * @description 오늘 이 서류를 더 다시 읽을 수 있는 횟수.
+                 */
+                reads_left_today: number;
+                /**
+                 * Format: date-time
+                 * @description 링크가 끝나는 때.
+                 */
+                url_expires_at: string;
+            })[];
+            /** @description 다음 쪽을 부르는 말. 마지막 쪽이면 null. */
+            next_page_token: string | null;
+        };
+        /** @description One page of a list. */
         Page_StaffDocumentRow: {
             /** @description 이 쪽의 줄. */
             items: {
@@ -7020,7 +7044,10 @@ export interface operations {
     sayTyping: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 대화. */
                 conversation_id: string;
@@ -10228,7 +10255,10 @@ export interface operations {
     staffSayTyping: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 대화. */
                 conversation_id: string;
@@ -11370,22 +11400,28 @@ export interface operations {
     };
     staffListingOwnership: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 한 쪽의 줄 수. 없으면 가장 많은 50. */
+                page_size?: number;
+                /** @description 앞 쪽의 `next_page_token`. 없으면 첫 쪽. */
+                page_token?: string;
+            };
             header?: never;
             path: {
+                /** @description 매물. */
                 listing_id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description 그 매물에 붙은 서류들. */
+            /** @description 그 매물에 붙은 서류 한 쪽. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StaffDocument"][];
+                    "application/json": components["schemas"]["Page_StaffDocument"];
                 };
             };
             /** @description 거절이나 실패. `code` 로 가른다. */
@@ -11444,22 +11480,28 @@ export interface operations {
     };
     staffMemberDocuments: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 한 쪽의 줄 수. 없으면 가장 많은 50. */
+                page_size?: number;
+                /** @description 앞 쪽의 `next_page_token`. 없으면 첫 쪽. */
+                page_token?: string;
+            };
             header?: never;
             path: {
+                /** @description 회원. */
                 member_id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description 서류들. */
+            /** @description 서류 한 쪽. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StaffDocument"][];
+                    "application/json": components["schemas"]["Page_StaffDocument"];
                 };
             };
             /** @description 그런 회원이 없거나 탈퇴했다. */

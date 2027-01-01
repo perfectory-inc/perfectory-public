@@ -182,6 +182,26 @@ async fn a_deed_opened_from_its_listing_was_looked_at_when_it_had_a_page_to_show
                 looked
             );
         }
+        // A page says whether another follows, and the next one goes on from it.
+        let sent = rows::asked(&rig.admin, member_id, "title_deed", 0).await?;
+        for list in [
+            format!("/v1/staff/members/{member_id}/documents?page_size=1"),
+            {
+                let listing = Uuid::now_v7();
+                rows::attach(&rig.admin, shown, listing).await?;
+                rows::attach(&rig.admin, sent, listing).await?;
+                format!("/v1/staff/listings/{listing}/ownership?page_size=1")
+            },
+        ] {
+            let (_, first) = rig.get(&staff, &list).await?;
+            let next = first["next_page_token"].as_str().ok_or("no more")?;
+            let (_, last) = rig
+                .get(&staff, &format!("{list}&page_token={next}"))
+                .await?;
+            let of = |page: &Value| page["items"][0]["document_id"].clone();
+            assert_eq!([of(&first), of(&last)], [json!(sent), json!(shown)]);
+            assert_eq!(last["next_page_token"], json!(null));
+        }
         Ok(())
     })
     .await
@@ -338,8 +358,8 @@ async fn a_title_deeds_owners_are_shown_beside_the_lister_and_the_business_that_
                 sqlx::query(place).bind(deed).bind(at).execute(&rig.admin).await?;
             }
             let (status, seen) = rig.get(&staff, &ownership).await?;
-            assert_eq!((status, seen.as_array().map(Vec::len)), (200, Some(1)), "{seen}");
-            let fields = &seen[0]["fields"];
+            assert_eq!((status, seen["items"].as_array().map(Vec::len)), (200, Some(1)), "{seen}");
+            let fields = &seen["items"][0]["fields"];
             assert_eq!(compared(&fields[0]), [("listing_place", located, why)]);
             // The 대표's own name is written as one word on a deed.
             assert_eq!(compared(&fields[1]), [("lister", "same", ""), ("representative", "same", "")]);
@@ -370,7 +390,7 @@ async fn a_title_deeds_owners_are_shown_beside_the_lister_and_the_business_that_
         }
         // Its owner left: no one's to see while it waits for the erasure.
         left(&rig.admin, owner).await?;
-        assert_eq!(rig.get(&staff, &ownership).await?.1, json!([]));
+        assert_eq!(rig.get(&staff, &ownership).await?.1["items"], json!([]));
         sqlx::query("DELETE FROM member.listing_document").execute(&rig.admin).await?;
         let path = opened(listing, "2020-01-01T00:00:00Z");
         assert_eq!(rig.get(LISTING_SECRET, &path).await?.1["title_deed"], false);

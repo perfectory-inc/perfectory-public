@@ -149,11 +149,19 @@ const LISTED: &str = "jsonb_build_object('document_id', s.document_id, 'kind', s
 
 /// A paper's row, and where its pages are.
 #[derive(sqlx::FromRow)]
-struct Listed {
+pub struct Listed {
     shown: Json<StaffDocumentRow>,
     object_key: String,
     pages: Option<i16>,
     waits_for: Option<MaskingWait>,
+}
+
+impl Listed {
+    /// The paper.
+    #[must_use]
+    pub fn document_id(&self) -> Uuid {
+        self.shown.document_id
+    }
 }
 
 /// The papers `filter` asks for on the page `page`, the newest first, one more than it holds when others follow.
@@ -256,17 +264,29 @@ pub struct Opened {
     pub read_again: i64,
 }
 
-/// The rows of the papers `which` names, the newest 100, with their members' names.
-async fn rows(pool: &PgPool, vault: &dyn Vault, which: Which) -> sqlx::Result<Vec<Listed>> {
+/// The rows of the papers `which` names, the newest `most` after the paper `after`, with their members' names.
+///
+/// # Errors
+/// The store cannot be read, or the vault cannot open a name.
+pub async fn listed(
+    pool: &PgPool,
+    vault: &dyn Vault,
+    which: Which,
+    after: Option<Uuid>,
+    most: i64,
+) -> sqlx::Result<Vec<Listed>> {
     let (of, id) = match which {
         Which::One(id) => ("s.document_id = $1", id),
         Which::Listing(id) => ("$1 = ANY (s.listing_ids)", id),
         Which::Member(id) => ("s.member_id = $1", id),
     };
     let rows: Vec<Listed> = sqlx::query_as(&format!(
-        "{STATED} SELECT {LISTED} FROM stated s WHERE {of} ORDER BY s.document_id DESC LIMIT 100"
+        "{STATED} SELECT {LISTED} FROM stated s WHERE {of} AND ($2::uuid IS NULL OR s.document_id < $2) \
+         ORDER BY s.document_id DESC LIMIT $3"
     ))
     .bind(id)
+    .bind(after)
+    .bind(most)
     .fetch_all(pool)
     .await?;
     named(pool, vault, rows).await
@@ -281,17 +301,21 @@ pub async fn row(
     vault: &dyn Vault,
     document_id: Uuid,
 ) -> sqlx::Result<Option<StaffDocumentRow>> {
-    let mut rows = rows(pool, vault, Which::One(document_id)).await?;
+    let mut rows = listed(pool, vault, Which::One(document_id), None, 1).await?;
     Ok(rows.pop().map(|listed| listed.shown.0))
 }
 
-/// The papers `which` names, the newest 100.
+/// The papers of `rows`, opened.
 ///
 /// # Errors
 /// The store cannot be read, or the vault cannot open what was read.
-pub async fn open(pool: &PgPool, vault: &dyn Vault, which: Which) -> anyhow::Result<Vec<Opened>> {
+pub async fn open(
+    pool: &PgPool,
+    vault: &dyn Vault,
+    rows: Vec<Listed>,
+) -> anyhow::Result<Vec<Opened>> {
     let mut papers = Vec::new();
-    for listed in rows(pool, vault, which).await? {
+    for listed in rows {
         let row = listed.shown.0;
         let history = history(pool, row.document_id).await?;
         let mut reads = pool.acquire().await?;
