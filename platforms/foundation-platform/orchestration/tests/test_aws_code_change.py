@@ -25,6 +25,8 @@ OTHERWISE = {
     # and its recipe instead, and the prefixes' own version is those files' digest (tile_lane.PARTITION_SHAPE).
     "run-tile-step": (4, "the archive is listed under its content"),
     "switch-serving-edition": (1, "it builds nothing: other lanes built what it puts in service"),
+    # Each of its sections is an asset of its own version, and a run brings up several at once.
+    "sync-land-sections": (1, "the list of a section's files names the version that built them"),
 }
 
 
