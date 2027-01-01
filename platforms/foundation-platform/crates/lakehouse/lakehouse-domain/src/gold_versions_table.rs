@@ -172,7 +172,6 @@ pub fn gold_versions_table(
     })
 }
 
-
 /// The shapes of the Golds. The parcel boundaries are
 /// read by the parcel tile bake through its handoff (with the geometry handoff). The deals of a place are read by its
 /// document and by the filters over them. The place-id release's registry and bridge are keyed by (unit, scope,

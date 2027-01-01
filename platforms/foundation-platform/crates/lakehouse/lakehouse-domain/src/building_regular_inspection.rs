@@ -63,16 +63,15 @@ const COLUMNS: &[LakehouseColumn] = &[
 ///
 /// A register's rows on one lot are one version (`keep_ties`): a monthly release appends every row of the
 /// ones that changed and a removal marker per one that is gone.
-pub const SILVER_BUILDING_REGULAR_INSPECTION: LakehouseTableContract =
-    hub_release_table(
-        crate::TableName::new("silver.building_regular_inspection"),
-        &[
-            "building_register_key",
-            "sigungu_cd",
-            "bjdong_cd",
-            "bonbeon",
-            "bubeon",
-        ],
-        &["building_register_key"],
-        COLUMNS,
-    );
+pub const SILVER_BUILDING_REGULAR_INSPECTION: LakehouseTableContract = hub_release_table(
+    crate::TableName::new("silver.building_regular_inspection"),
+    &[
+        "building_register_key",
+        "sigungu_cd",
+        "bjdong_cd",
+        "bonbeon",
+        "bubeon",
+    ],
+    &["building_register_key"],
+    COLUMNS,
+);
