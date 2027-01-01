@@ -3,7 +3,7 @@ import { Panel } from "@perfectory/ui";
 import { fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { formatAreaRound } from "@/lib/listings/format";
-import { fetchListingCount, fetchListingPage, type ListingView } from "@/lib/listings/platform";
+import { fetchListingPage, type ListingCard } from "@/lib/listings/platform";
 import { shortTownOf } from "@/lib/listings/said";
 import { dotsOf } from "@/lib/map/dots-of";
 import { Filters } from "@/screens/find/filters";
@@ -20,7 +20,6 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/listings/platform", async (original) => ({
   ...(await original<typeof import("@/lib/listings/platform")>()),
   fetchListingPage: vi.fn(),
-  fetchListingCount: vi.fn(),
 }));
 vi.mock("@/lib/api/complexes", () => ({
   complexIndexQuery: {
@@ -30,7 +29,7 @@ vi.mock("@/lib/api/complexes", () => ({
 }));
 vi.mock("@/screens/find/heart", () => ({ Heart: () => null }));
 
-const page = (ids: string[], next_page_token: string | null) =>
+const page = (ids: string[], next_page_token: string | null, locked_count = 0) =>
   ({
     items: ids.map((listing_id) => ({
       listing: {
@@ -40,9 +39,11 @@ const page = (ids: string[], next_page_token: string | null) =>
         transaction_method: "direct",
         scope: "whole",
         sale_price_krw: 1_200_000_000,
-        parcels: [],
-        spaces: [],
       },
+      offered: null,
+      photo: null,
+      excerpt: null,
+      violation_on_register: false,
       address: `가상도 가상시 ${listing_id} 737-1`,
       area: { land_m2: 1652.4, floor_m2: null, main: "land" },
       building: { built_year: 2016, name: null, floor: null },
@@ -53,6 +54,7 @@ const page = (ids: string[], next_page_token: string | null) =>
       unit_price: { by: "land", krw_per_m2: 1_000_000 },
     })),
     next_page_token,
+    count: { count: 4, more: false, locked_count },
   }) as never;
 
 function List() {
@@ -63,7 +65,6 @@ const show = (children = <List />) => stand(children);
 beforeEach(() => {
   vi.stubGlobal("IntersectionObserver", InView);
   useMapStore.setState({ box: "1,1,2,2" });
-  vi.mocked(fetchListingCount).mockResolvedValue({ count: 4, more: false, locked_count: 0 });
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -86,17 +87,17 @@ it("says what each is, its price, its area and its price by 3.3㎡, and where wi
 });
 
 it("writes on the map's tag the area and the price the card says, and stands it out while pointed at", async () => {
-  const [one] = (page(["가동"], null) as { items: [ListingView] }).items;
+  const [one] = (page(["가동"], null) as { items: [ListingCard] }).items;
   const at = { point: [127.123, 36.123] };
-  const spaces = [{ unit_id: "u", building_id: "b" }];
+  const offered = { kind: "unit", count: 1, name: null };
   const views = [
-    { ...one, ...at, area: { land_m2: 33.1, floor_m2: 264.4, main: "floor" } },
-    { ...one, ...at, area: { land_m2: null, floor_m2: 512.6, main: "floor" } },
+    { ...one, ...at, area: { land_m2: 33.1, floor_m2: 264.4, main: "floor" }, offered },
+    { ...one, ...at, area: { land_m2: null, floor_m2: 512.6, main: "floor" }, offered },
     { ...one, ...at, area: { land_m2: 3305.8, floor_m2: null, main: "land" } },
   ].map((view, i) => {
-    const kind = [{ spaces }, { scope: "part", spaces }, { category: "land" }][i];
+    const kind = [{}, { scope: "part" }, { category: "land" }][i];
     const own = { listing_id: `${i}`, sale_price_krw: (i + 3) * 100_000_000 };
-    return { ...view, listing: { ...one.listing, ...kind, ...own } } as unknown as ListingView;
+    return { ...view, listing: { ...one.listing, ...kind, ...own } } as unknown as ListingCard;
   });
   vi.mocked(fetchListingPage).mockResolvedValue({
     items: views,
@@ -127,8 +128,7 @@ it("asks for the listings of a zone, and names one that only the address asks fo
 });
 
 it("says how many are hidden after three, and how to see them when asked", async () => {
-  vi.mocked(fetchListingCount).mockResolvedValue({ count: 4, more: false, locked_count: 7 });
-  vi.mocked(fetchListingPage).mockResolvedValue(page(["가동", "나동", "다동", "라동"], null));
+  vi.mocked(fetchListingPage).mockResolvedValue(page(["가동", "나동", "다동", "라동"], null, 7));
   show();
   const locked = await screen.findByRole("button", { name: "이 근처에 숨겨진 매물 7개" });
   const names = screen.getAllByRole("button").map((one) => one.getAttribute("aria-label") ?? "");

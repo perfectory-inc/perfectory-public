@@ -1119,7 +1119,7 @@ export interface components {
         } & (unknown & unknown & unknown & unknown & unknown);
         /**
          * ListingHead
-         * @description 매물의 칸 가운데 목록이 그 매물을 부르는 데 쓰는 것.
+         * @description 매물의 칸 가운데 목록이 싣는 것.
          */
         ListingHead: {
             /**
@@ -1137,6 +1137,7 @@ export interface components {
              * @description 보증금 (원).
              */
             deposit_krw?: number;
+            leaseback?: components["schemas"]["Leaseback"];
             /**
              * Format: uuid
              * @description 매물 id (UUID v7).
@@ -1157,17 +1158,21 @@ export interface components {
              * @enum {unknown}
              */
             scope?: "all" | "building_only" | "part";
+            /** @description 직거래인가 중개인가. 올린 조직의 갈래가 정한다. */
+            transaction_method: "direct" | "brokerage";
             /**
              * Format: date-time
              * @description 올린 사람이나 직원이 마지막으로 바꾼 때.
              */
             updated_at: string;
+            /** @description 누가 보나: public 은 누구나(로그인 없이도), verified_business 는 인증 사업자(국세청 확인 사업자의 대표, 중개사무소 소속만으로는 아님), private 는 아무도. 소유자와 그 사무소·사업자는 어느 것이든 자기 매물을 본다. */
+            visibility: "private" | "verified_business" | "public";
         };
         /** @description 매물 목록의 한 쪽. */
         ListingPage: {
             count: null | components["schemas"]["ListingCount"];
             /** @description 이 쪽의 매물. */
-            items: components["schemas"]["ListingView"][];
+            items: components["schemas"]["ListingCard"][];
             /** @description 다음 쪽을 부르는 말. 마지막 쪽이면 null. */
             next_page_token: string | null;
         };
@@ -1748,6 +1753,11 @@ export interface components {
             parcels: number;
             /** @description 맨 앞 필지의 번호. */
             pnu: string;
+        };
+        /** @description 목록의 매물 하나: 카드가 쓰는 칸. 나머지는 매물 하나의 답(`GET /v1/listings/{listing_id}`)에 있다. */
+        ListingCard: components["schemas"]["ListingFacts"] & {
+            /** @description 매물에 적힌 것. */
+            listing: components["schemas"]["ListingHead"];
         };
     };
     responses: never;

@@ -48,6 +48,24 @@ pub struct ListingView {
     pub organization_id: Option<Uuid>,
 }
 
+/// 목록의 매물 하나: 카드가 쓰는 칸. 나머지는 매물 하나의 답(`GET /v1/listings/{listing_id}`)에 있다.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct ListingCard {
+    /// 매물에 적힌 것.
+    #[schema(value_type = openapi::ListingHead)]
+    pub listing: Value,
+    /// What its own answer says too.
+    #[serde(flatten)]
+    pub facts: ListingFacts,
+}
+
+impl From<ListingView> for ListingCard {
+    // `listing` goes whole for one more deployment: a page opened before this one reads the rest of it still.
+    fn from(ListingView { listing, facts, .. }: ListingView) -> Self {
+        Self { listing, facts }
+    }
+}
+
 /// 매물 하나의 답과 목록의 줄이 똑같이 말하는 것.
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct ListingFacts {

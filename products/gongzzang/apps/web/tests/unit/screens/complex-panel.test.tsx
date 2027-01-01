@@ -350,9 +350,12 @@ describe("the listings in a complex", () => {
   const answer = (items: unknown[], count: number) => {
     const asked = vi.fn(async (address: string | URL | Request) => {
       const url = String(address instanceof Request ? address.url : address);
-      if (url.includes("/listings/count"))
-        return Response.json({ count, more: false, locked_count: 0 });
-      if (url.includes("/listings")) return Response.json({ items, next_page_token: null });
+      if (url.includes("/listings"))
+        return Response.json({
+          items,
+          next_page_token: null,
+          count: { count, more: false, locked_count: 0 },
+        });
       return Response.json({ regions: [], years: [], deals: [] });
     });
     vi.stubGlobal("fetch", asked);

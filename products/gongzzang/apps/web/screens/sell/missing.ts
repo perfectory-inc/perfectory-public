@@ -3,10 +3,10 @@
 import type { Violation } from "@perfectory/platform/listing";
 import { useTranslations } from "next-intl";
 import { wordOf } from "@/lib/i18n/word-of";
-import type { MyListing } from "@/lib/listings/mutations";
+import type { MyCard } from "@/lib/listings/mutations";
 
 /** 중개 매물이 꼭 말할 것이 빠진 사무소의 매물인가. 채우기 전에는 아직 내놓고 있다는 답을 받지 않아요. */
-export const lacksAdvertised = ({ listing, state }: Pick<MyListing, "listing" | "state">) =>
+export const lacksAdvertised = ({ listing, state }: Pick<MyCard, "listing" | "state">) =>
   listing.transaction_method === "brokerage" && state.missing.length > 0;
 
 /** 빠졌다는 칸의 이름: `spaces[0].facilities.directions` 는 `directions`. */

@@ -19,7 +19,7 @@ import { facilitiesOf } from "@/lib/listings/facilities";
 import { type Lot, useListingLand } from "@/lib/listings/land";
 import { useLandWords, useOfferedBadges, useOfferedParts } from "@/lib/listings/offered";
 import { optionRows } from "@/lib/listings/options";
-import { type Listing, type ListingView, lacksBuilding, violatesOn } from "@/lib/listings/platform";
+import { type Listing, type ListingView, lacksBuilding } from "@/lib/listings/platform";
 import { isPart, isUnit } from "@/lib/listings/schema";
 import { movesOn } from "@/lib/listings/terms";
 
@@ -213,7 +213,7 @@ export function useOfferedThings({ listing, industries }: ListingView): OfferedT
         note: said([
           alike.length > 1 && names.join(", "),
           ...those.map(approvedOf),
-          violatesOn({ spaces: those }) && violation,
+          those.some((unit) => unit.violation_on_register) && violation,
         ]),
         rows: rowsOf(JSON.parse(same)),
       };

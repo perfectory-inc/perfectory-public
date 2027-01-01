@@ -445,9 +445,7 @@ function Head({ held }: { readonly held: MyListing }) {
           {priceOf(listing)}
         </Text>
         <Text typography="caption" color="tertiary">
-          <Split
-            items={[words(kindOf(listing)), address ? townOf(address) : wait("addressWait")]}
-          />
+          <Split items={[words(kindOf(held)), address ? townOf(address) : wait("addressWait")]} />
         </Text>
         {contract && (
           <Text typography="caption" color="tertiary">

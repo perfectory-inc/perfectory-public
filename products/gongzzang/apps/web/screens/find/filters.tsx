@@ -54,14 +54,14 @@ const ZONES = ["UQA310", "UQA320", "UQA330", "UQB100", "UQB200", "UQA430"] as co
 const isPicked = (name: string): name is keyof typeof VALUES | "zone_code" =>
   name === "zone_code" || name in VALUES;
 
-/** 「매물 N개 보기」. 창을 열 때 세요: 목록의 수는 서버가 읽어 보내기도 하니, 먼저 세면 두 번 물어요. */
+/** 「매물 N개 보기」. */
 function Show() {
   const t = useTranslations("find.filter");
   const any = () => t("showAny");
   const said = useListingCount().match({
     waiting: any,
     lost: any,
-    read: (all) => t("show", { count: countText(all) }),
+    read: (all) => (all ? t("show", { count: countText(all) }) : any()),
   });
   return <>{said}</>;
 }

@@ -1,7 +1,7 @@
 import { type DehydratedState, dehydrate, QueryClient } from "@tanstack/react-query";
 import { cache } from "react";
 import { readFind } from "@/lib/listings/address";
-import { CAPITAL, listingCountQuery, listingsQuery, saysNoPlace } from "@/lib/listings/asks";
+import { CAPITAL, listingsQuery, saysNoPlace } from "@/lib/listings/asks";
 import { fetchListing, listingPanelKey } from "@/lib/listings/platform";
 import { listingClient } from "@/lib/platform/server";
 import { ROUTES } from "@/lib/routes";
@@ -24,10 +24,7 @@ function reads(of: FirstReadOf, asked: URLSearchParams) {
     if (find.layer !== "listing" || !saysNoPlace(find)) return undefined;
     return async (client: QueryClient) => {
       const [here, as] = [{ ...find, box: CAPITAL }, { client: await listingClient() }];
-      await Promise.all([
-        client.prefetchInfiniteQuery(listingsQuery(here, as)),
-        client.prefetchQuery(listingCountQuery(here, as)),
-      ]);
+      await client.prefetchInfiniteQuery(listingsQuery(here, as));
     };
   }
   const { kind, id, view } = of;

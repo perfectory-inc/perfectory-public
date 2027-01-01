@@ -58,6 +58,8 @@ export function useUnitWords(): {
   unit: (unit: BuildingUnit) => UnitWords;
   part: (part: Space) => UnitWords;
   floorText: FloorText;
+  /** What the register or the seller calls a unit, in full: "711호". */
+  named: (ho: string) => string;
   /** One unit, or all of a floor's: "2층 전부(12호)", its units' area together. */
   group: (group: UnitGroup) => UnitWords;
 } {
@@ -85,6 +87,7 @@ export function useUnitWords(): {
   };
   return {
     unit,
+    named,
     group: ({ whole, units }) => {
       const [first] = units;
       if (!whole || !first) return first ? unit(first) : words(t("unnamed"), null, null);

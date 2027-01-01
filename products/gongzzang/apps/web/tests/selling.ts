@@ -1,6 +1,8 @@
 /** 「팔기」 시험이 같이 쓰는, 지어낸 땅과 건축물대장과 매물. */
 
 import type { MyListing } from "@/lib/listings/mutations";
+import type { Listing, ListingCard } from "@/lib/listings/platform";
+import { isPart, isUnit } from "@/lib/listings/schema";
 // 화면이 나중에 받는 판들: 바쁜 기계에서 받는 시간이 시험의 기다림을 넘지 않게 미리 받아요.
 import "@/screens/sell/address-step";
 import "@/screens/sell/advertised-step";
@@ -109,6 +111,18 @@ export function landAnswer(
   return undefined;
 }
 
+/** 서비스가 매물에 적힌 것에서 읽어 함께 말하는 칸들. 호실의 이름은 대장의 것이라 시험이 따로 줘요. */
+export function factsOf({ parcels, spaces = [], photos }: Partial<Listing>) {
+  const kind = spaces.every(isUnit) ? "unit" : spaces.some(isPart) ? "part" : "building";
+  return {
+    pnu: parcels?.[0]?.pnu ?? null,
+    offered: spaces.length > 0 ? { kind, count: spaces.length, name: null } : null,
+    excerpt: null,
+    photo: photos?.[0] ?? null,
+    violation_on_register: spaces.some((space) => space.violation_on_register),
+  } satisfies Partial<ListingCard>;
+}
+
 /** 내 매물 하나. 토지의 매매라 건축물대장을 읽지 않아요. */
 export const held = (
   listing: object = {},
@@ -150,7 +164,9 @@ export const held = (
     },
     address: ADDRESS,
     area: { land_m2: 330.5, floor_m2: null, main: "land" },
+    building: { built_year: null, floor: null, name: null },
     photos: { items: [], expires_at: "2099-01-01T00:00:00Z" },
+    ...factsOf({ parcels: [{ pnu: PNU }], ...listing }),
     ...view,
   }) as unknown as MyListing;
 

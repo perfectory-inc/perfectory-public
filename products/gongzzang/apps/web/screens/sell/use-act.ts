@@ -26,7 +26,7 @@ export function useReread(): () => Promise<void> {
 }
 
 /** 매물의 사진과, 내게만 잠깐 열리는 그 주소. */
-export const photosOf = ({ photos }: MyListing): Photo[] =>
+export const photosOf = ({ photos }: Pick<MyListing, "photos">): Photo[] =>
   photos?.items.map(({ key, pass }) => {
     const photo = storedPhoto(key, pass);
     return { key, src: photo ? photoSrc(parcelMediaStore(), photo) : "" };

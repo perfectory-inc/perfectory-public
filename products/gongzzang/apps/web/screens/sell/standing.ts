@@ -1,6 +1,6 @@
 import type { ToMend } from "@perfectory/platform/listing";
 import type { Step } from "@/lib/listings/answers";
-import type { ListingState, MyListing } from "@/lib/listings/mutations";
+import type { ListingState, MyCard } from "@/lib/listings/mutations";
 
 /** 내 매물이 지금 어디에 있는지, 회원이 할 일의 차례로. */
 export const STANDINGS = ["fix", "draft", "review", "shown", "paused", "down"] as const;
@@ -19,7 +19,7 @@ export function standingOf(state: ListingState): Standing {
 }
 
 /** 아직 내놓고 있는지 답을 기다려요. */
-export const isAsked = ({ state }: Pick<MyListing, "state">): boolean =>
+export const isAsked = ({ state }: Pick<MyCard, "state">): boolean =>
   state.asked_at !== null || state.hidden === "unanswered";
 
 export const STANDING_COLORS = {
@@ -32,7 +32,7 @@ export const STANDING_COLORS = {
 } as const satisfies Record<Standing, string>;
 
 /** 고친 것이 다음에 갈 곳: 중개 매물은 바로 올리고, 직거래는 직원이 확인해요. */
-export const nextOf = ({ listing }: Pick<MyListing, "listing">): "publish" | "submit" =>
+export const nextOf = ({ listing }: Pick<MyCard, "listing">): "publish" | "submit" =>
   listing.transaction_method === "brokerage" ? "publish" : "submit";
 
 /** 되돌리거나 내리는 일: 누르면 한 번 더 물어요. */
@@ -45,7 +45,7 @@ export function undoOf({ publication, revision }: ListingState): Exclude<Taking,
   return publication === "published" ? "revert" : "discard";
 }
 
-type Held = Pick<MyListing, "listing" | "state">;
+type Held = Pick<MyCard, "listing" | "state">;
 
 const MENDS: Readonly<Record<Exclude<ToMend, "papers">, readonly Step[]>> = {
   address: ["address"],

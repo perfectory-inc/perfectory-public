@@ -124,15 +124,9 @@ describe("a listing's own page", () => {
 
   it("is asked for once, with how many they are", async () => {
     const { queries } = (await firstRead("/listings")?.state) ?? { queries: [] };
-    expect(queries.map(({ queryKey }) => queryKey[0]).sort()).toEqual([
-      "listing-count",
-      "listings",
-    ]);
+    expect(queries.map(({ queryKey }) => queryKey[0])).toEqual(["listings"]);
     const asked = service.mock.calls.map(([address]) => new URL(String(address)));
-    expect(asked.map(({ pathname }) => pathname).sort()).toEqual([
-      "/v1/listings",
-      "/v1/listings/count",
-    ]);
+    expect(asked.map(({ pathname }) => pathname)).toEqual(["/v1/listings"]);
     for (const { searchParams } of asked) {
       expect(searchParams.get("bbox")).toBe(CAPITAL);
       expect(searchParams.get("filter")).toContain("41%");

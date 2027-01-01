@@ -24,7 +24,7 @@ import { useState } from "react";
 import { detailOf } from "@/lib/api/refusal";
 import { useAside } from "@/lib/aside";
 import { organizationName } from "@/lib/data/business";
-import { type MyListing, rereadListings } from "@/lib/listings/mutations";
+import { type MyCard, type MyListing, rereadListings } from "@/lib/listings/mutations";
 import { ROUTES } from "@/lib/routes";
 import { useSend } from "@/lib/send";
 import { Split } from "@/parts/card";
@@ -97,7 +97,7 @@ const useWay = (held: MyListing | undefined) =>
   useWayOut(held && ROUTES.me.listing(held.listing.listing_id), ROUTES.me.listings);
 
 /** 끝난 매물에는 맡을 일이 없어요. */
-const isOpen = ({ state }: MyListing) =>
+const isOpen = ({ state }: MyCard) =>
   !(state.publication === "closed" && state.revision === "none");
 
 function Handing({
@@ -112,7 +112,7 @@ function Handing({
   readonly held: MyListing | undefined;
   readonly people: readonly InCharge[];
   /** 넘길 수 있는 매물들. */
-  readonly open: readonly MyListing[];
+  readonly open: readonly MyCard[];
 }) {
   const t = useTranslations("sell.handOver");
   const router = useRouter();

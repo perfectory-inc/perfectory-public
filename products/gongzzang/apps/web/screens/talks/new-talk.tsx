@@ -106,7 +106,7 @@ function First({
   });
   const role = t(`role.${brokered ? "brokerage" : "business"}`);
   const who = office ?? role;
-  const what = [address && lotOf(address), words(kindOf(listing))].filter(Boolean).join(" ");
+  const what = [address && lotOf(address), words(kindOf(view))].filter(Boolean).join(" ");
   return (
     <Panel
       label={t("talk.of", { who })}

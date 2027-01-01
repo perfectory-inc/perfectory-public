@@ -11,7 +11,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { detailOf } from "@/lib/api/refusal";
-import { type MyListing, rereadListings } from "@/lib/listings/mutations";
+import { type MyCard, rereadListings } from "@/lib/listings/mutations";
 import { ROUTES } from "@/lib/routes";
 import { useSend } from "@/lib/send";
 import { ReadPanel } from "../frame/read-panel";
@@ -61,7 +61,7 @@ function Answering({
   readonly organization_id: string;
   readonly way: ReturnType<typeof useWay>;
   readonly people: readonly InCharge[];
-  readonly listings: readonly MyListing[];
+  readonly listings: readonly MyCard[];
 }) {
   const t = useTranslations("sell.answerAll");
   const router = useRouter();
@@ -139,7 +139,7 @@ function Unfinished({
   way,
 }: {
   readonly of: AllAnswered["unfinished"];
-  readonly listings: readonly MyListing[];
+  readonly listings: readonly MyCard[];
   readonly way: ReturnType<typeof useWay>;
 }) {
   const t = useTranslations("sell.answerAll");

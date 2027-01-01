@@ -20,7 +20,7 @@ import { TALK_LIMITS } from "@perfectory/ui/talk";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { useSavedReplies } from "@/lib/data/saved-replies";
-import { type MyListing, type MyListingsScope, myListingsQuery } from "@/lib/listings/mutations";
+import { type MyCard, type MyListingsScope, myListingsQuery } from "@/lib/listings/mutations";
 import { useDealPrice } from "@/lib/listings/price";
 import { phoneText } from "@/lib/members/phone-text";
 import { ReadList, ReadPart } from "../frame/read-panel";
@@ -29,11 +29,11 @@ import { Lines, Photo } from "./about";
 import { useShortName } from "./who";
 
 /** 대화의 답이 싣는 모양으로: 보내는 동안에도 같은 카드가 보여요. */
-const offeredOf = ({ listing, address }: MyListing): ConversationListing => ({
+const offeredOf = ({ listing, address, photo }: MyCard): ConversationListing => ({
   listing_id: listing.listing_id,
   address,
   category: listing.category ?? null,
-  photo: listing.photos?.[0] ?? null,
+  photo,
   published: true,
 });
 
@@ -54,7 +54,7 @@ function OffersOf({ scope, but, onPick }: Offering & { readonly scope: MyListing
   const t = useTranslations("talks.offer");
   const priceOf = useDealPrice();
   const nameOf = useShortName();
-  const card = (view: MyListing) => {
+  const card = (view: MyCard) => {
     const { listing } = view;
     const offered = offeredOf(view);
     const what = nameOf(offered);

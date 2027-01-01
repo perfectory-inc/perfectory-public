@@ -16,7 +16,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::{
-    listing::view::{self, ListingView, OwnRow, PublicRow},
+    listing::view::{self, ListingCard, OwnRow, PublicRow},
     refusal::Reason,
     visible, Answer, AppState,
 };
@@ -218,7 +218,7 @@ fn of_member(
 #[derive(Debug, Serialize, ToSchema)]
 pub(crate) struct ListingPage {
     /// 이 쪽의 매물.
-    items: Vec<ListingView>,
+    items: Vec<ListingCard>,
     /// 다음 쪽을 부르는 말. 마지막 쪽이면 null.
     #[schema(required = true)]
     next_page_token: Option<String>,
@@ -267,7 +267,7 @@ pub(crate) async fn list(
         let page = page.page(rows, |row| at(row.updated_at, row.listing_id));
         let mut items = Vec::with_capacity(page.items.len());
         for row in page.items {
-            items.push(row.view(&state, 1).await?);
+            items.push(row.view(&state, 1).await?.into());
         }
         return Ok(Json(ListingPage {
             items,
@@ -306,7 +306,7 @@ pub(crate) async fn list(
     let page = page.page(rows, |row| sort.at(row));
     let mut items = Vec::with_capacity(page.items.len());
     for row in page.items {
-        items.push(row.view(&state, 1).await?);
+        items.push(row.view(&state, 1).await?.into());
     }
     Ok(Json(ListingPage {
         items,

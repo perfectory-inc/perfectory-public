@@ -1,7 +1,7 @@
-import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, keepPreviousData } from "@tanstack/react-query";
 import type { Find } from "@/lib/listings/address";
 import { toCql2 } from "@/lib/listings/filters";
-import { type By, fetchListingCount, fetchListingPage } from "@/lib/listings/platform";
+import { type By, fetchListingPage } from "@/lib/listings/platform";
 
 /**
  * 처음 온 사람의 목록이 보는 네모(`서,남,동,북`)예요: 서울·인천·경기를 감싸요. 지도에 보이는 네모는 화면의 크기마다 달라, 서버와
@@ -26,7 +26,7 @@ const wanted = ({ filters, box }: Asked) => ({
 });
 const keyOf = ({ filters, box }: Asked) => [box ?? "", toCql2(filters) ?? ""];
 
-/** 그곳의 매물. 서버도 브라우저도 이대로 물어요. */
+/** 그곳의 매물과, 모두 몇 개인지(첫 쪽의 `count`). 서버도 브라우저도 이대로 물어요. */
 export const listingsQuery = (asked: Asked & Pick<Find, "sort">, as?: By) =>
   infiniteQueryOptions({
     queryKey: ["listings", asked.sort, ...keyOf(asked)],
@@ -39,13 +39,5 @@ export const listingsQuery = (asked: Asked & Pick<Find, "sort">, as?: By) =>
       ),
     initialPageParam: "",
     getNextPageParam: (last) => last.next_page_token ?? undefined,
-    placeholderData: keepPreviousData,
-  });
-
-/** 그곳의 매물이 몇 개인지. */
-export const listingCountQuery = (asked: Asked, as?: By) =>
-  queryOptions({
-    queryKey: ["listing-count", ...keyOf(asked)],
-    queryFn: ({ signal }) => fetchListingCount(wanted(asked), signal, as),
     placeholderData: keepPreviousData,
   });

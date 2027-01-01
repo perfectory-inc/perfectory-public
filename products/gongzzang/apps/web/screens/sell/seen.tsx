@@ -1,12 +1,25 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { descriptionText } from "@perfectory/korean";
 import { useAddresses } from "@/lib/api/use-addresses";
 import { useListingLand } from "@/lib/listings/land";
 import type { Listing } from "@/lib/listings/platform";
-import { createListingBody, keepsLand, type Photo, type SaidAnswers } from "@/lib/listings/schema";
+import {
+  createListingBody,
+  isPart,
+  isUnit,
+  keepsLand,
+  type Photo,
+  type SaidAnswers,
+} from "@/lib/listings/schema";
 import { OwnThumb } from "@/parts/photos";
 import { useListingCard } from "../find/listing-card";
+
+function kindOf(spaces: Listing["spaces"]) {
+  if (spaces.every(isUnit)) return "unit";
+  return spaces.some(isPart) ? "part" : "building";
+}
 
 /** 손님이 목록에서 볼 카드: 적은 답 그대로예요. */
 export function Seen({
@@ -27,6 +40,7 @@ export function Seen({
     updated_at: "",
     photos: [],
   } as unknown as Listing;
+  const { spaces } = listing;
   const land = useListingLand(listing);
   const whole = answers.category === "land" || keepsLand(answers);
   const [photo] = answers.photos;
@@ -43,17 +57,16 @@ export function Seen({
               main: answers.category === "land" ? "land" : "floor",
             },
             building: { built_year: null, floor: null, name: null },
-            industries: [],
             enclosing_complex_id: null,
             zone_name: null,
-            organization_id: null,
             point: null,
             unit_price: null,
             pnu: null,
-            offered: null,
-            excerpt: null,
+            offered:
+              spaces.length > 0 ? { kind: kindOf(spaces), count: spaces.length, name: null } : null,
+            excerpt: descriptionText(listing.description) || null,
             photo: null,
-            violation_on_register: false,
+            violation_on_register: spaces.some((space) => space.violation_on_register),
           },
           { onPress: () => {}, own: <Own photo={photo} /> },
         ).children

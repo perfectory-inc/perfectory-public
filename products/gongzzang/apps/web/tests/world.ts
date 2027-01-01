@@ -7,6 +7,7 @@ import type {
   ComplexListingCount,
   Listing,
   ListingCount,
+  ListingPage,
   ListingState,
   ListingsInCharge,
   ListingView,
@@ -39,7 +40,7 @@ import type { components } from "@/lib/api/foundation-data.generated";
 import { dealOf, detailOf, leadOf, NOTICE, REGION, sentListing } from "./deals";
 import { documentOf } from "./documents";
 import { edgeRegions } from "./regions";
-import { ADDRESS, building, canOf, LOT, membership, PNU, register, unit } from "./selling";
+import { ADDRESS, building, canOf, factsOf, LOT, membership, PNU, register, unit } from "./selling";
 
 type Data = components["schemas"];
 
@@ -58,6 +59,10 @@ const AT = "2026-12-24T01:00:00Z";
 /** 아직 오지 않은 때. */
 const LATER = "2099-01-13T01:00:00Z";
 
+const OFFERED_WHOLE: Pick<Listing, "parcels" | "spaces"> = {
+  parcels: [{ pnu: PNU, place_id: "p_0012" }],
+  spaces: [{ pnu: PNU, building_register_key: "99999-1" }],
+};
 const listing = (
   n: number,
   own: Partial<Listing> = {},
@@ -75,8 +80,7 @@ const listing = (
     price_negotiable: false,
     transaction_method: "direct",
     visibility: "public",
-    parcels: [{ pnu: PNU, place_id: "p_0012" }],
-    spaces: [{ pnu: PNU, building_register_key: "99999-1" }],
+    ...OFFERED_WHOLE,
     photos: [],
     ...own,
   },
@@ -110,6 +114,7 @@ const listing = (
   point: [127.123, 36.123],
   unit_price: null,
   zone_name: "일반공업지역",
+  ...factsOf({ ...OFFERED_WHOLE, ...own }),
 });
 
 /** 올린 쪽이 보는 매물. 사무소의 것은 사무소의 다른 분이 맡았고, 하나는 아직 내놓은 것인지 답을 기다려요. */
@@ -253,8 +258,8 @@ interface Asked {
 type Answer = (asked: Asked) => unknown;
 /** 한 쪽씩 읽는 목록: 첫 쪽에 하나, 다음 쪽에 하나. */
 const paged =
-  (one: (n: number, asked: Asked) => unknown): Answer =>
-  (asked) =>
+  <One>(one: (n: number, asked: Asked) => One) =>
+  (asked: Asked): { items: One[]; next_page_token: string | null } =>
     asked.query.has("page_token")
       ? { items: [one(2, asked)], next_page_token: null }
       : { items: [one(1, asked)], next_page_token: "2" };
@@ -337,9 +342,12 @@ const MEMBER: Readonly<Record<string, Answer>> = {
   "/invites/*": (): InvitedTo => ({ name: "합성 중개", organization_id: "brokerage" }),
 };
 
+const COUNT: ListingCount = { count: 2, more: false, locked_count: 1 };
 const LISTING: Readonly<Record<string, Answer>> = {
-  "/listings": paged((n, { query, who }) => (query.has("view") ? mine(n, who) : shown(n))),
-  "/listings/count": (): ListingCount => ({ count: 2, more: false, locked_count: 1 }),
+  "/listings": (asked): ListingPage => ({
+    ...paged((n, { query, who }) => (query.has("view") ? mine(n, who) : shown(n)))(asked),
+    count: ["view", "pnu", "page_token"].some((one) => asked.query.has(one)) ? null : COUNT,
+  }),
   "/listings/complex-counts": (): ComplexListingCount[] => [
     { enclosing_complex_id: COMPLEX, count: 3 },
   ],

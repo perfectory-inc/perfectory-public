@@ -13,7 +13,7 @@ import {
 import { shownIn } from "@perfectory/ui/send";
 import { infiniteQueryOptions, queryOptions, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import type { ListingView } from "@/lib/listings/platform";
+import type { ListingCard } from "@/lib/listings/platform";
 import { type Telling, useSend } from "@/lib/send";
 import { notificationsRead } from "./notifications";
 
@@ -75,12 +75,11 @@ const within = (value: number | null, min?: number | null, max?: number | null):
   (value !== null && (min == null || value >= min) && (max == null || value <= max));
 
 /** 찾는 조건에 모두 맞는 매매 매물인가. 면적을 모르면 맞는다고 하지 않아요. */
-export function fits({ listing, area }: ListingView, of: DealConditions): boolean {
+export function fits({ listing, area, pnu }: ListingCard, of: DealConditions): boolean {
   const { category } = listing;
   const { regions = [], categories = [] } = of;
   return (
-    (regions.length === 0 ||
-      regions.some((code) => listing.parcels[0]?.pnu.startsWith(code) ?? false)) &&
+    (regions.length === 0 || regions.some((code) => pnu?.startsWith(code))) &&
     (categories.length === 0 || categories.some((each) => each === category)) &&
     within(listing.sale_price_krw ?? null, of.price_min_krw, of.price_max_krw) &&
     within(area.land_m2 ?? null, of.land_area_min_m2, of.land_area_max_m2) &&

@@ -6,7 +6,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { prerender } from "react-dom/static";
 import { beforeEach, expect, it, vi } from "vitest";
 import { words } from "@/lib/i18n/words";
-import { CAPITAL, listingCountQuery, listingsQuery } from "@/lib/listings/asks";
+import { CAPITAL, listingsQuery } from "@/lib/listings/asks";
 import { type ListingView, listingPanelKey } from "@/lib/listings/platform";
 import type { FirstRead } from "@/lib/panel/first-read";
 import type { PanelStackEntry } from "@/lib/panel/types";
@@ -110,10 +110,15 @@ it("has the listings the server read in its list, for either width", async () =>
   const here = { filters: {}, sort: "newest", box: CAPITAL } as const;
   const client = new QueryClient();
   client.setQueryData(listingsQuery(here).queryKey, {
-    pages: [{ items: [VIEW], next_page_token: null }],
+    pages: [
+      {
+        items: [VIEW],
+        next_page_token: null,
+        count: { count: 1, more: false, locked_count: 0 },
+      },
+    ],
     pageParams: [""],
   });
-  client.setQueryData(listingCountQuery(here).queryKey, { count: 1, more: false, locked_count: 0 });
   const first: FirstRead = { of: "list", state: Promise.resolve(dehydrate(client)) };
   for (const phone of [false, true]) {
     const page = await drawn(phone, first);

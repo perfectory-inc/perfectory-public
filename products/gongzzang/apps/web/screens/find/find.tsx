@@ -204,7 +204,11 @@ function Pill({ onOpen }: { readonly onOpen: () => void }) {
       counts={[
         {
           name: t(capital ? "capital" : "listings"),
-          count: count.match({ waiting: unsaid, lost: unsaid, read: (all) => countText(all) }),
+          count: count.match({
+            waiting: unsaid,
+            lost: unsaid,
+            read: (all) => (all ? countText(all) : ""),
+          }),
         },
         {
           name: t("complexes"),

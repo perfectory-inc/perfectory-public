@@ -10,7 +10,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { detailOf } from "@/lib/api/refusal";
 import { fits, usePropose } from "@/lib/data/leads";
-import { type MyListing, myListingsQuery } from "@/lib/listings/mutations";
+import { type MyCard, myListingsQuery } from "@/lib/listings/mutations";
 import { useDealPrice } from "@/lib/listings/price";
 import { ROUTES } from "@/lib/routes";
 import { useSaidConditions } from "../deals/said";
@@ -24,7 +24,7 @@ import { useShortName } from "../talks/who";
 const NEW = "new";
 
 /** 제안할 수 있는 매물: 사무소가 올려 손님에게 보이는 매매. */
-const isOfferable = ({ listing, state }: MyListing) =>
+const isOfferable = ({ listing, state }: MyCard) =>
   listing.deal_type === "sale" &&
   listing.transaction_method === "brokerage" &&
   listing.visibility !== "private" &&

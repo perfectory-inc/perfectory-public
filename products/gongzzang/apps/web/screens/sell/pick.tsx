@@ -4,19 +4,19 @@
 import { Checkbox, PanelSection, Stack, Text, TextButton } from "@perfectory/ui";
 import { type Read, useWhole } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
-import { type MyListing, myListingsQuery } from "@/lib/listings/mutations";
+import { type MyCard, myListingsQuery } from "@/lib/listings/mutations";
 import { kindOf } from "@/lib/listings/platform";
 import { useDealPrice } from "@/lib/listings/price";
 import { lotOf } from "@/lib/listings/said";
 import type { InCharge } from "./in-charge";
 
-export const isOf = (member: string) => (each: MyListing) => each.state.owner_member_id === member;
+export const isOf = (member: string) => (each: MyCard) => each.state.owner_member_id === member;
 
 /** `of` 의 매물 가운데 `fits` 인 것 모두. 다 보고 고르게 끝까지 읽어요. 어디의 것인지 없으면 묻지 않아요. */
 export const useEveryListing = (
   of: string | null,
-  fits: (held: MyListing) => boolean,
-): Read<readonly MyListing[]> =>
+  fits: (held: MyCard) => boolean,
+): Read<readonly MyCard[]> =>
   useWhole(of === null ? null : myListingsQuery("office")).map((pages = []) =>
     pages
       .flatMap(({ items }) => items)
@@ -28,10 +28,10 @@ export function useLine() {
   const words = useTranslations("listings.values");
   const wait = useTranslations("find.card");
   const priceOf = useDealPrice();
-  return ({ listing, address }: MyListing) => ({
-    what: words(kindOf(listing)),
-    where: address ? lotOf(address) : wait("addressWait"),
-    price: priceOf(listing),
+  return (held: MyCard) => ({
+    what: words(kindOf(held)),
+    where: held.address ? lotOf(held.address) : wait("addressWait"),
+    price: priceOf(held.listing),
   });
 }
 
@@ -51,7 +51,7 @@ export function Pick({
   /** 고를 매물이 없을 때의 말. */
   readonly none: string;
   readonly people: readonly InCharge[];
-  readonly listings: readonly MyListing[];
+  readonly listings: readonly MyCard[];
   readonly ids: ReadonlySet<string>;
   readonly onIds: (ids: ReadonlySet<string>) => void;
 }): React.ReactElement {
@@ -88,7 +88,7 @@ function Theirs({
   onIds,
 }: {
   readonly person: InCharge;
-  readonly listings: readonly MyListing[];
+  readonly listings: readonly MyCard[];
   readonly ids: ReadonlySet<string>;
   readonly onIds: (ids: ReadonlySet<string>) => void;
 }) {
@@ -96,7 +96,7 @@ function Theirs({
   const lineOf = useLine();
   if (listings.length === 0) return null;
   const every = listings.every(({ listing }) => ids.has(listing.listing_id));
-  const turn = (on: boolean, each: readonly MyListing[]) => {
+  const turn = (on: boolean, each: readonly MyCard[]) => {
     const next = new Set(ids);
     for (const { listing } of each) {
       if (on) next.add(listing.listing_id);

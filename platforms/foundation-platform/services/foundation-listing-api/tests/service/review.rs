@@ -132,7 +132,8 @@ async fn a_waiting_listing_is_named_in_the_list_and_told_whole_in_its_case() -> 
             page["items"],
             json!([{
                 "listing": { "listing_id": listing, "updated_at": updated_at, "category": "factory",
-                             "deal_type": "sale", "scope": "all", "sale_price_krw": 1_000_000_000 },
+                             "deal_type": "sale", "scope": "all", "sale_price_krw": 1_000_000_000,
+                             "transaction_method": "direct", "visibility": "private" },
                 "address": null,
                 "pnu": PNU,
                 "parcels": 1,

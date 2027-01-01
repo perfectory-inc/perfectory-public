@@ -18,8 +18,8 @@ import { useParams, useRouter, useSearchParams, useSelectedLayoutSegment } from 
 import { useTranslations } from "next-intl";
 import { type ReactNode, useCallback, useState } from "react";
 import { useAsides } from "@/lib/aside";
-import { type MyListing, type MyListingsScope, myListingsQuery } from "@/lib/listings/mutations";
-import { useOfferedBadges } from "@/lib/listings/offered";
+import { type MyCard, type MyListingsScope, myListingsQuery } from "@/lib/listings/mutations";
+import { useWhichOffered } from "@/lib/listings/offered";
 import { kindOf } from "@/lib/listings/platform";
 import { useDealPrice } from "@/lib/listings/price";
 import { shortTownOf } from "@/lib/listings/said";
@@ -198,7 +198,7 @@ function HeadAct({ handing }: { readonly handing: boolean }) {
 }
 
 /** 소속이 쉬어 잠시 내려간 매물이 있으면 맨 위의 한 장. */
-function usePaused(held: readonly MyListing[]): readonly PanelCard[] {
+function usePaused(held: readonly MyCard[]): readonly PanelCard[] {
   const t = useTranslations("sell.mine");
   const count = held.filter(({ state }) => state.hidden === "organization_paused").length;
   if (count === 0) return [];
@@ -216,7 +216,7 @@ function usePaused(held: readonly MyListing[]): readonly PanelCard[] {
 
 /** 사무소의 매물 여럿이 답을 기다리면 한 번에 답하러 가는 한 장. 하나면 그 매물에서 답해요. */
 function useAsked(
-  held: readonly MyListing[],
+  held: readonly MyCard[],
   memberships: readonly Membership[],
 ): readonly PanelCard[] {
   const t = useTranslations("sell.answerAll");
@@ -269,7 +269,7 @@ function Whose({
 }
 
 /** 카드에서 바로 할 일의 말과 가는 곳. */
-function todoOf(held: MyListing, at: Standing, lacks: boolean) {
+function todoOf(held: MyCard, at: Standing, lacks: boolean) {
   const id = held.listing.listing_id;
   // 묻기 전에도 채울 수 있게, 보이는 동안에 말해요.
   if (lacks) return { todo: "advertised", to: ROUTES.me.listingEdit(id, "advertised") } as const;
@@ -281,8 +281,8 @@ function todoOf(held: MyListing, at: Standing, lacks: boolean) {
 /** 내 매물 하나: 지금 어디에 있는지 → 값 → 무엇·어디 → 맡은 사람. 할 일이 있으면 그 단추까지. */
 function useMyCard(
   on: string | undefined,
-  nameOf: (held: MyListing) => string | undefined,
-): (held: MyListing) => PanelCard {
+  nameOf: (held: MyCard) => string | undefined,
+): (held: MyCard) => PanelCard {
   const t = useTranslations("sell");
   const words = useTranslations("listings.values");
   const priceOf = useDealPrice();
@@ -292,7 +292,7 @@ function useMyCard(
     const { listing, state, address } = held;
     const { listing_id: id } = listing;
     const at = standingOf(state);
-    const kind = words(kindOf(listing));
+    const kind = words(kindOf(held));
     const price = priceOf(listing);
     const said = state.contract && at === "shown" ? t("mine.entrusted") : t(`standing.${at}`);
     const go = (to: string) => () => router.push(to as Route);
@@ -342,16 +342,16 @@ function useMyCard(
 
 /** 무엇·어디. 한 건물의 호가 여럿이면 어느 호인지로 갈라 봐요. */
 function Where({
-  of: { listing },
+  of,
   kind,
   address,
 }: {
-  readonly of: MyListing;
+  readonly of: MyCard;
   readonly kind: string;
   readonly address: string | null;
 }) {
   const t = useTranslations("find.card");
-  const offered = useOfferedBadges(listing, true);
+  const offered = useWhichOffered()(of);
   return (
     <Text typography="caption" color="tertiary">
       <Split items={[kind, address ?? t("addressWait"), ...offered]} />

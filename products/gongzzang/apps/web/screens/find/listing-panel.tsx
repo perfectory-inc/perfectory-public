@@ -34,7 +34,6 @@ import {
   type Listing,
   type ListingView,
   listingQuery,
-  violatesOn,
 } from "@/lib/listings/platform";
 import { useDealPrice, useDealWord } from "@/lib/listings/price";
 import { lineOf, lotOf } from "@/lib/listings/said";
@@ -83,12 +82,13 @@ export default function ListingPanel({ id }: { readonly id: string }): React.Rea
 }
 
 /** 「최근 본 매물」에 이 매물을 적어요. */
-function useSeen({ listing, address }: ListingView): void {
+function useSeen(view: ListingView): void {
+  const { listing, address } = view;
   const words = useTranslations("listings.values");
   const dealOf = useDealWord();
   const id = listing.listing_id;
   // 메뉴는 좁아서 동네의 마지막 이름과 지번, 그리고 매매가나 월세만 적어요.
-  const label = [words(kindOf(listing)), address && lotOf(address)].filter(Boolean).join(" ");
+  const label = [words(kindOf(view)), address && lotOf(address)].filter(Boolean).join(" ");
   const won =
     listing.deal_type === "sale"
       ? listing.sale_price_krw
@@ -145,7 +145,7 @@ function Sheet({
   const { button, note, ask } = useContacting(view, notice);
   useSeen(view);
   useTitled(view);
-  const kind = words(kindOf(listing));
+  const kind = words(kindOf(view));
   const tabs = [
     "deal" as const,
     things.length > 0 && ("facility" as const),
@@ -275,7 +275,7 @@ function Head({
   const land = useAside(useRead(ofLand ? parcelQuery(pnu) : null), "land");
   const road = land?.characteristics?.road_contact;
   const direct = listing.transaction_method === "direct";
-  const violates = violatesOn(listing);
+  const violates = view.violation_on_register;
   const by = direct ? t("byMember") : office && t("byOffice", { office });
   return (
     <Stack gap="16">

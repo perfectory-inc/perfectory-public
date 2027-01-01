@@ -20,7 +20,7 @@ import {
 } from "@perfectory/platform/listing";
 import type { Once } from "@perfectory/ui/send";
 import { infiniteQueryOptions, type QueryClient, queryOptions } from "@tanstack/react-query";
-import type { Listing, ListingView } from "@/lib/listings/platform";
+import type { Listing, ListingCard, ListingView } from "@/lib/listings/platform";
 import { createListingBody, editListingBody, type SaidAnswers } from "@/lib/listings/schema";
 
 export type { CloseReason, ListingState } from "@perfectory/platform/listing";
@@ -28,9 +28,12 @@ export type { CloseReason, ListingState } from "@perfectory/platform/listing";
 /** A listing as its owner, office or business reads it: its newest version, where it stands and its photos signed. */
 export type MyListing = ListingView & { readonly state: ListingState };
 
+/** One of the caller's listings as their list says it, and where it stands. */
+export type MyCard = ListingCard & { readonly state: ListingState };
+
 /** One page of the caller's listings. */
 export interface MyListings {
-  readonly items: readonly MyListing[];
+  readonly items: readonly MyCard[];
   readonly next_page_token: string | null;
 }
 

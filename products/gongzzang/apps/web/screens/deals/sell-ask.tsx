@@ -33,7 +33,7 @@ import { leftIn } from "@/lib/kept";
 import { BLANK as NOTHING_SAID } from "@/lib/listings/answers";
 import { keptAnswers } from "@/lib/listings/draft";
 import { landOf } from "@/lib/listings/land";
-import type { MyListing } from "@/lib/listings/mutations";
+import type { MyCard } from "@/lib/listings/mutations";
 import { kindOf } from "@/lib/listings/platform";
 import { useDealPrice } from "@/lib/listings/price";
 import { lotOf } from "@/lib/listings/said";
@@ -92,7 +92,7 @@ function giveOf({ request, note }: DealRequestDetail): Give {
 }
 
 /** 채워 둔 답: 그 의뢰의 것이나, 맡기려고 온 매물 하나. */
-const startOf = (deal: DealRequestDetail | null | undefined, held: MyListing | undefined) => {
+const startOf = (deal: DealRequestDetail | null | undefined, held: MyCard | undefined) => {
   if (deal) return { give: giveOf(deal), before: deal.request };
   return { give: held ? { ...BLANK, which: held.listing.listing_id } : BLANK, before: undefined };
 };
@@ -179,7 +179,7 @@ const kept = z.object({
 });
 
 /** 아직 답하지 않은 첫 물음. 그사이 없어진 매물은 다시 골라요. */
-function lacking(give: Give, mine: readonly MyListing[]): Step | undefined {
+function lacking(give: Give, mine: readonly MyCard[]): Step | undefined {
   const { which, answers, leave } = give;
   if (mine.some(({ listing }) => listing.listing_id === which)) return undefined;
   if (mine.length > 0 && which !== NEW) return "which";
@@ -195,11 +195,11 @@ type Asks = {
   readonly member: string;
   readonly notice: DealNotice;
   /** 고를 수 있는 내 매물, 또는 이 의뢰의 매물. */
-  readonly mine: readonly MyListing[];
+  readonly mine: readonly MyCard[];
   /** 고치거나 다시 맡기는 의뢰. 주소는 그대로예요. */
   readonly deal: DealRequestDetail | null | undefined;
   /** 맡기려고 온 매물. */
-  readonly held: MyListing | undefined;
+  readonly held: MyCard | undefined;
   readonly editing: boolean;
 };
 
@@ -243,7 +243,7 @@ function Left({
   mine,
 }: {
   readonly of: Draft;
-  readonly mine: readonly MyListing[];
+  readonly mine: readonly MyCard[];
 }) {
   const held = mine.find(({ listing }) => listing.listing_id === said.which);
   const [address = ""] = useAddresses(said.answers.places);
@@ -367,8 +367,8 @@ function Questions({
 /** 이 의뢰에서 물을 것들. 올린 매물이면 맡길 곳과 할 말만 물어요. */
 function useSteps(
   { dropped, ...asked }: Asked & { readonly dropped: boolean },
-  mine: readonly MyListing[],
-  held: MyListing | undefined,
+  mine: readonly MyCard[],
+  held: MyCard | undefined,
   address: string,
   before: DealRequest | undefined,
 ): readonly Question<Step>[] {
@@ -470,13 +470,13 @@ function useHeldWords() {
   const words = useTranslations("listings.values");
   const priceOf = useDealPrice();
   return {
-    nameOf: ({ listing, address }: MyListing) =>
-      [address && lotOf(address), words(kindOf(listing))].filter(Boolean).join(" "),
-    saleOf: ({ listing }: MyListing) => priceOf(listing),
+    nameOf: (held: MyCard) =>
+      [held.address && lotOf(held.address), words(kindOf(held))].filter(Boolean).join(" "),
+    saleOf: ({ listing }: MyCard) => priceOf(listing),
   };
 }
 
-function Which({ give: { which }, set, mine }: Asked & { readonly mine: readonly MyListing[] }) {
+function Which({ give: { which }, set, mine }: Asked & { readonly mine: readonly MyCard[] }) {
   const t = useTranslations("deals.agent.which");
   const { nameOf, saleOf } = useHeldWords();
   return (

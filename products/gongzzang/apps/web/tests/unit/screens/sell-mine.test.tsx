@@ -9,7 +9,7 @@ import { HandOver } from "@/screens/sell/hand-over";
 import { HeldListing } from "@/screens/sell/held-listing";
 import { MyListings } from "@/screens/sell/my-listings";
 import { dealOf, NOTICE } from "../../deals";
-import { canOf, held, landAnswer, membership, PNU, register, unit } from "../../selling";
+import { canOf, held, landAnswer, membership, PNU, register } from "../../selling";
 import { answerPlatform, InView, press, refusal, show, words } from "../../show";
 
 const router = vi.hoisted(() => ({ push: vi.fn() }));
@@ -80,12 +80,17 @@ const page =
 
 describe("목록", () => {
   const list = () => show(<MyListings>{null}</MyListings>);
-  const factory = (listing_id: string, listing: object = {}, state: object = {}) =>
-    held({ listing_id, category: "factory", ...listing }, state);
+  const factory = (
+    listing_id: string,
+    listing: object = {},
+    state: object = {},
+    view: Partial<MyListing> = {},
+  ) => held({ listing_id, category: "factory", ...listing }, state, view);
 
   it("무엇을 어디서 얼마에 내놓았고 지금 어디에 있는지 말해요", async () => {
     const part = [{ pnu: PNU, floors: [{ floor_kind: "above_ground", floor_number: 7 }] }];
-    pages["view=mine"] = page([factory("one", { scope: "part", spaces: part })]);
+    const building = { built_year: null, floor: "7층", name: null };
+    pages["view=mine"] = page([factory("one", { scope: "part", spaces: part }, {}, { building })]);
     list();
     const card = await screen.findByRole("button", { name: /^공장 매매 4억 8,000만/ });
     expect(card.getAttribute("aria-label")).toContain(T.standing.draft);
@@ -102,17 +107,12 @@ describe("목록", () => {
   });
 
   it("같은 층의 호 둘은 호 번호로 갈라 봐요", async () => {
-    const units = [701, 702, 703].map((ho) => unit(ho, 7));
-    buildings = () => Response.json(register([], units));
-    const of = (id: string, offered: typeof units) =>
-      factory(id, {
-        scope: "part",
-        spaces: offered.map((each) => ({ pnu: PNU, unit_id: each.id })),
-      });
-    pages["view=mine"] = page([of("one", units.slice(0, 1)), of("two", units.slice(1))]);
+    const of = (id: string, name: string, count: number) =>
+      factory(id, { scope: "part" }, {}, { offered: { kind: "unit", name, count } });
+    pages["view=mine"] = page([of("one", "701", 1), of("two", "가동 702", 2)]);
     list();
     expect(await screen.findByText(/701호/)).toBeTruthy();
-    expect(await screen.findByText(/702호 외 1곳/)).toBeTruthy();
+    expect(await screen.findByText(/가동 702호 외 1곳/)).toBeTruthy();
   });
 
   it("할 일이 있는 매물에 그 단추가 있고, 상태로 골라 봐요", async () => {

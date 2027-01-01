@@ -29,20 +29,23 @@ resources! {
     Listing,
     /// What of it a member writes: [`Listing`] without what the service sets.
     ListingFields,
-    /// What of it a list names it by: [`HEAD`].
+    /// What of it a list says: [`HEAD`].
     ListingHead,
 }
 
-/// What a list of listings to work on names each by.
+/// What a list says of each listing's own fields.
 pub const HEAD: &[&str] = &[
     "listing_id",
     "updated_at",
     "category",
     "deal_type",
+    "transaction_method",
+    "visibility",
     "scope",
     "sale_price_krw",
     "deposit_krw",
     "monthly_rent_krw",
+    "leaseback",
 ];
 
 /// `document`, the routes', as it is published (`generated/openapi/listing.v1.json`): the contract's listing and its
@@ -72,7 +75,7 @@ pub fn document(mut document: Value, contract: &Value) -> anyhow::Result<Value> 
     }
     let mut head = Value::Object(listing.clone());
     head["title"] = json!("ListingHead");
-    head["description"] = json!("매물의 칸 가운데 목록이 그 매물을 부르는 데 쓰는 것.");
+    head["description"] = json!("매물의 칸 가운데 목록이 싣는 것.");
     if let Some(head) = head.as_object_mut() {
         head.remove("allOf");
         if let Some(properties) = head["properties"].as_object_mut() {

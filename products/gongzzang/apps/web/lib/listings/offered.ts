@@ -2,7 +2,7 @@ import { useRead } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
 import { parcelBuildingsQuery } from "@/features/parcel";
 import { useAside } from "@/lib/aside";
-import type { Listing } from "@/lib/listings/platform";
+import type { Listing, ListingCard } from "@/lib/listings/platform";
 import { isPart, isUnit, type Space } from "@/lib/listings/schema";
 import { type UnitWords, useUnitWords } from "@/lib/listings/units";
 import { linesOf, unitGroups } from "@/lib/listings/where";
@@ -41,26 +41,35 @@ export function useOfferedParts(
   };
 }
 
-/**
- * What a listing offers short of all of it, as its badges: "호실 · 7층", "2층 전부(12호)", "건물만 · 땅 제외". `named` says
- * which unit it is, for its owner to tell one of theirs from another: "701호 · 7층", "701호 외 2곳".
- */
-export function useOfferedBadges({ scope, spaces }: Listing, named = false): string[] {
+/** What a listing offers short of all of it, as its badges: "호실 · 7층", "2층 전부(12호)", "건물만 · 땅 제외". */
+export function useOfferedBadges({ scope, spaces }: Listing): string[] {
   const t = useTranslations("listings.offered");
   const offered = useOfferedParts(spaces)(spaces);
   if (scope === "building_only") return [t("buildingOnly")];
   const [part, ...others] = offered;
   if (!part) return scope === "part" ? [t("part")] : [];
-  if (named) {
-    return others.length > 0
-      ? [t("andOthers", { name: part.name, count: others.length })]
-      : [part.name, part.floor].filter((word) => word !== null);
-  }
   const units = offered.flatMap((one) => one.spaces).filter(isUnit).length;
   if (units === 0)
     return [[t("part"), others.length === 0 && part.floor].filter(Boolean).join(" · ")];
   if (others.length > 0) return [t("units", { count: units })];
   return [units > 1 ? part.name : [t("unnamed"), part.floor].filter(Boolean).join(" · ")];
+}
+
+/**
+ * Which of a building's units or parts a listing's row offers, to tell one from another: "701호 · 7층", "701호 외 2곳",
+ * "건물만 · 땅 제외". Said of what the row has, so a list reads no building's document for it.
+ */
+export function useWhichOffered(): (card: ListingCard) => string[] {
+  const t = useTranslations("listings.offered");
+  const { named } = useUnitWords();
+  return ({ listing: { scope }, offered, building }) => {
+    if (scope === "building_only") return [t("buildingOnly")];
+    if (!offered || offered.kind === "building") return scope === "part" ? [t("part")] : [];
+    const { kind, count, name: called } = offered;
+    const name = called ? named(called) : t(kind === "unit" ? "unnamed" : "part");
+    if (count > 1) return [t("andOthers", { name, count: count - 1 })];
+    return [name, building.floor].filter((word) => word !== null);
+  };
 }
 
 /** Whether the land goes with the buildings, in the detail's words: also that its seller never said. */

@@ -89,7 +89,7 @@ function Which({ view }: { readonly view: ListingView }) {
   const { open } = usePanelStack();
   const priceOf = useDealPrice();
   const { listing, address } = view;
-  const kind = words(kindOf(listing));
+  const kind = words(kindOf(view));
   const small = [address && lotOf(address), kind].filter(Boolean).join(" ");
   const big = priceOf(listing);
   return (
@@ -101,7 +101,7 @@ function Which({ view }: { readonly view: ListingView }) {
       <Lines
         small={small}
         big={big}
-        photo={<Photo of={{ photo: view.photos ? null : (listing.photos?.[0] ?? null) }} />}
+        photo={<Photo of={{ photo: view.photos ? null : view.photo }} />}
       />
     </PressCard>
   );

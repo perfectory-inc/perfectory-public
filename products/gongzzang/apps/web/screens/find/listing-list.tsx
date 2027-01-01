@@ -7,11 +7,10 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { useAside } from "@/lib/aside";
 import { LISTING_SORTS, type ListingSort } from "@/lib/listings/address";
 import { DEFAULT_LISTING_FILTERS } from "@/lib/listings/filters";
 import { changeFind, useFind } from "@/lib/listings/use-find";
-import { countText, useInCapital, useListingCount, useListings } from "@/lib/listings/use-listings";
+import { countOf, countText, useInCapital, useListings } from "@/lib/listings/use-listings";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { ROUTES } from "@/lib/routes";
 import { useToldCard } from "../deals/told-card";
@@ -49,7 +48,8 @@ export function useListingCards(): { readonly cards: Cards; readonly failed: boo
   const head = useListHead();
   const capital = useInCapital();
   const list = useListings();
-  const count = useAside(useListingCount(), "count");
+  const unsaid = () => null;
+  const count = list.match({ waiting: unsaid, lost: unsaid, read: countOf });
   const { stack, open } = usePanelStack();
   const cardOf = useListingCard();
   const told = useToldCard();
@@ -78,10 +78,9 @@ export function useListingCards(): { readonly cards: Cards; readonly failed: boo
     cards: {
       ...cards,
       sort: head.sort,
-      ...(count &&
-        !failed && {
-          title: t(capital ? "capitalCount" : "count", { count: countText(count) }),
-        }),
+      ...(count && {
+        title: t(capital ? "capitalCount" : "count", { count: countText(count) }),
+      }),
     },
   };
 }

@@ -1,47 +1,51 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatArea } from "@perfectory/korean";
 import { PressCard, Stack, Text } from "@perfectory/ui";
 import { storedPhoto } from "@perfectory/ui/photo-src";
 import { useTranslations } from "next-intl";
-import { useOfferedParts } from "@/lib/listings/offered";
-import { kindOf, type Listing, type ListingView } from "@/lib/listings/platform";
+import { useWhichOffered } from "@/lib/listings/offered";
+import { kindOf, type ListingCard } from "@/lib/listings/platform";
 import { useDealPrice } from "@/lib/listings/price";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { Thumb } from "@/parts/photos";
 
-/** The parcel's published listings: those of whole buildings and land first, then units in the order of the building. */
-export function ListingRows({ views }: { views: readonly ListingView[] }) {
-  const t = useTranslations("parcel.listings");
+const KINDS = ["building", "unit", "part"];
+const rankOf = ({ offered }: ListingCard) => KINDS.indexOf(offered?.kind ?? "building");
+const nameOf = ({ offered }: ListingCard) => offered?.name ?? "";
+
+/** The area of the one unit or part a listing offers. */
+const areaOf = ({ offered, area: { floor_m2: area } }: ListingCard) =>
+  offered && offered.kind !== "building" && offered.count === 1 && area !== null
+    ? [formatArea(area)]
+    : [];
+
+/** The parcel's published listings: those of whole buildings and land first, then units by their names. */
+export function ListingRows({ views }: { views: readonly ListingCard[] }) {
   const words = useTranslations("listings.values");
   const priceOf = useDealPrice();
+  const whichOf = useWhichOffered();
   const { push } = usePanelStack();
-  const spaces = views.flatMap(({ listing }) => listing.spaces);
-  const partsOf = useOfferedParts(spaces);
-  const inOrder = partsOf(spaces).flatMap((part) => part.spaces);
-  const placeOf = (listing: Listing) =>
-    inOrder.findIndex((space) => listing.spaces.includes(space));
   return (
     <Stack gap="24">
       {views
-        .map(({ listing }) => listing)
-        .sort((a, b) => placeOf(a) - placeOf(b))
-        .map((listing) => {
-          const [part, ...others] = partsOf(listing.spaces);
-          const said = part && [
-            others.length > 0 ? t("andMore", { name: part.name, count: others.length }) : part.name,
-            ...(others.length > 0 ? [] : part.facts),
-          ];
-          const price = priceOf(listing);
-          const kind = words(kindOf(listing));
-          const photo = storedPhoto(listing.photos?.[0] ?? "");
+        .toSorted(
+          (a, b) =>
+            rankOf(a) - rankOf(b) || nameOf(a).localeCompare(nameOf(b), "ko", { numeric: true }),
+        )
+        .map((view) => {
+          const { listing_id: id } = view.listing;
+          const price = priceOf(view.listing);
+          const said = [words(kindOf(view)), ...whichOf(view), ...areaOf(view)];
+          const photo = storedPhoto(view.photo ?? "", view.photos?.items[0]?.pass);
           return (
             <PressCard
-              key={listing.listing_id}
+              key={id}
               flat
-              label={[price, kind, ...(said ?? [])].join(", ")}
-              onPress={() => push({ kind: "listing", id: listing.listing_id, view: "summary" })}
+              label={[price, ...said].join(", ")}
+              onPress={() => push({ kind: "listing", id, view: "summary" })}
             >
               <Stack row gap="12" align="start">
                 <Stack gap="4" grow>
@@ -49,7 +53,7 @@ export function ListingRows({ views }: { views: readonly ListingView[] }) {
                     {price}
                   </Text>
                   <Text typography="caption" color="tertiary">
-                    {[kind, ...(said ?? [])].join(" · ")}
+                    {said.join(" · ")}
                   </Text>
                 </Stack>
                 {photo && <Thumb store={parcelMediaStore()} photo={photo} />}

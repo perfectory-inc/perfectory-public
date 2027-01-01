@@ -1,13 +1,13 @@
 import { clientFor, PlatformError, RELAY_BASE } from "@perfectory/platform";
 import {
   type Listing,
+  type ListingCard,
   type ListingCount,
   type ListingPage,
   type ListingsData,
   type ListingView,
   listing as listingCall,
   listingComplexCounts,
-  listingCount,
   listings,
   type Parcel,
   type Space,
@@ -17,7 +17,7 @@ import { type ListingFilters, toCql2 } from "@/lib/listings/filters";
 import { env } from "@/lib/public-env";
 import { isSignedIn } from "@/lib/session/signed-in";
 
-export type { Listing, ListingCount, ListingPage, ListingView, Parcel, Space };
+export type { Listing, ListingCard, ListingCount, ListingPage, ListingView, Parcel, Space };
 
 const PUBLIC_BASE = env.NEXT_PUBLIC_PLATFORM_API_BASE_URL;
 const anyone = clientFor(PUBLIC_BASE, publicRead);
@@ -40,7 +40,10 @@ const asked = ({ filters = {}, box }: ListingsWanted) => {
   return { ...(filter && { filter }), ...(box && { bbox: box }) };
 };
 
-/** One page of the published listings wanted, newest first unless `sort` says; `next_page_token` asks for the next. */
+/**
+ * One page of the published listings wanted, newest first unless `sort` says; `next_page_token` asks for the next. The
+ * first also says how many there are, and how many more only a verified business sees (whatever the filters).
+ */
 export async function fetchListingPage(
   wanted: ListingsWanted,
   more: Pick<NonNullable<ListingsData["query"]>, "pnu" | "sort" | "page_size" | "page_token"> = {},
@@ -49,15 +52,6 @@ export async function fetchListingPage(
 ): Promise<ListingPage> {
   const query = { ...asked(wanted), ...more };
   return (await listings({ ...as, query, ...(signal && { signal }) })).data;
-}
-
-/** How many listings are wanted there, and how many more only a verified business sees (whatever the filters). */
-export async function fetchListingCount(
-  wanted: ListingsWanted,
-  signal?: AbortSignal,
-  as: By = by(),
-): Promise<ListingCount> {
-  return (await listingCount({ ...as, query: asked(wanted), ...(signal && { signal }) })).data;
 }
 
 /** How many listings this reader finds standing in each complex; one that has none is not in it. */
@@ -108,13 +102,12 @@ export async function fetchListing(
 export const lacksBuilding = ({ category, spaces }: Pick<Listing, "category" | "spaces">) =>
   (category === "factory" || category === "warehouse") && spaces.length === 0;
 
-/** Whether the building register calls what it offers a building in violation: an advertisement must say so. */
-export const violatesOn = ({ spaces }: Pick<Listing, "spaces">) =>
-  spaces.some((space) => space.violation_on_register);
-
 /** The words of what it is (`listings.values`): its category, or of one imported without one what it offers. */
-export function kindOf({ category, spaces }: Pick<Listing, "category" | "spaces">) {
+export function kindOf({
+  listing: { category },
+  offered,
+}: Pick<ListingCard, "listing" | "offered">) {
   if (category) return `Category.${category}` as const;
-  if (spaces.length === 0) return "AssetType.land";
-  return spaces.every(({ unit_id }) => unit_id) ? "AssetType.unit" : "AssetType.building";
+  if (!offered) return "AssetType.land";
+  return offered.kind === "unit" ? "AssetType.unit" : "AssetType.building";
 }

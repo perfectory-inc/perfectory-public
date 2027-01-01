@@ -1,8 +1,8 @@
-import type { ListingView } from "@/lib/listings/platform";
+import type { ListingCard } from "@/lib/listings/platform";
 import type { ListingDot } from "@/lib/map/listing-points";
 
 /** 지도에 놓을 매물들. 자리를 아직 모르는 매물은 빠져요. */
-export const dotsOf = (views: readonly ListingView[]): ListingDot[] =>
+export const dotsOf = (views: readonly ListingCard[]): ListingDot[] =>
   views.flatMap(({ listing, point, area }) => {
     const [lon, lat] = point ?? [];
     if (lon === undefined || lat === undefined) return [];
