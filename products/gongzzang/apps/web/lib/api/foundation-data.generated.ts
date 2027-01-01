@@ -449,6 +449,310 @@ export interface components {
              */
             median_10k_krw_per_m2?: number | null;
         };
+        /**
+         * 건축 인허가
+         * @description What one official source, or two together, say of a parcel.
+         */
+        BuildingPermitsSection: {
+            state: components["schemas"]["State"];
+            value?: {
+                /** 부설주차장 */
+                annex_parkings: {
+                    /** 부설주차장 */
+                    records: {
+                        /** 지목 */
+                        land_category_name: string | null;
+                        /** 관리허가대장PK */
+                        permit_pk: string | null;
+                        /** 관련지번 */
+                        related_jibun_name: string | null;
+                    }[];
+                    /** 부설주차장 수 */
+                    total: number;
+                } | null;
+                /** 주택인허가 */
+                housing_permits: {
+                    /**
+                     * 주택인허가
+                     * @description 승인일이 늦은 것부터 쉰 건까지.
+                     */
+                    records: {
+                        /** 승인일 */
+                        approval_date: string | null;
+                        /** 주건축물수 */
+                        main_building_count: number | null;
+                        /** 용도 */
+                        purpose_name: string | null;
+                        /** 착공일 */
+                        start_actual_date: string | null;
+                        /** 착공예정일 */
+                        start_scheduled_date: string | null;
+                        /** 구조 */
+                        structure_name: string | null;
+                        /** 연면적 */
+                        total_floor_area_m2: number | null;
+                        /** 총세대수 */
+                        total_household_count: number | null;
+                        /** 사용검사일 */
+                        use_inspection_date: string | null;
+                        /** 사용검사예정일 */
+                        use_inspection_scheduled_date: string | null;
+                    }[];
+                    /** 주택인허가 수 */
+                    total: number;
+                } | null;
+                /** 대수선 */
+                major_repairs: {
+                    /** 대수선 */
+                    records: {
+                        /** 대수선변경구분 */
+                        major_repair_change_name: string | null;
+                        /** 대수선구분 */
+                        major_repair_kind_name: string | null;
+                        /** 관리허가대장PK */
+                        permit_pk: string | null;
+                    }[];
+                    /** 대수선 수 */
+                    total: number;
+                } | null;
+                /**
+                 * 건축 인허가
+                 * @description 날이 최근인 것부터 쉰 건까지. 번호만 다르고 나머지가 모두 같은 허가는 한 건이다.
+                 */
+                records: {
+                    /** 건축구분 */
+                    arch_kind_name: string | null;
+                    /** 건축면적 */
+                    building_area_m2: number | null;
+                    /** 동별개요 수 */
+                    building_total: number;
+                    /**
+                     * 동별개요
+                     * @description 주건축물부터 쉰 동까지.
+                     */
+                    buildings: {
+                        /** 건축면적 */
+                        building_area_m2: number | null;
+                        /** 비상용승강기수 */
+                        emergency_elevator_count: number | null;
+                        /** 가구수 */
+                        family_count: number | null;
+                        /** 용적률산정연면적 */
+                        far_floor_area_m2: number | null;
+                        /** 층별개요 수 */
+                        floor_total: number;
+                        /**
+                         * 층별개요
+                         * @description 증축이면 더한 층이다. 아래층부터 쉰 줄까지.
+                         */
+                        floors: {
+                            /** 건축구분 */
+                            arch_kind_name: string | null;
+                            /** 층면적 */
+                            floor_area_m2: number | null;
+                            /** 층구분 */
+                            floor_kind_name: string | null;
+                            /** 층번호 */
+                            floor_number: number | null;
+                            /** 주용도 */
+                            main_purpose_name: string | null;
+                            /** 구조 */
+                            structure_name: string | null;
+                        }[];
+                        /** 세대수 */
+                        household_count: number | null;
+                        /** 주부속구분 */
+                        main_annex_name: string | null;
+                        /** 주용도 */
+                        main_purpose_name: string | null;
+                        /** 승용승강기수 */
+                        passenger_elevator_count: number | null;
+                        /** 지붕 */
+                        roof_name: string | null;
+                        /** 구조 */
+                        structure_name: string | null;
+                        /** 연면적 */
+                        total_floor_area_m2: number | null;
+                        /** 호수 */
+                        unit_count: number | null;
+                    }[];
+                    /**
+                     * 증축하기 앞의 연면적
+                     * @description 연면적에서 더한 층의 넓이를 뺀 것. 더한 층의 넓이가 모두 적힌 증축에만 있다.
+                     */
+                    floor_area_before_m2: number | null;
+                    /** 옥내기계식 주차 수 */
+                    indoor_mechanical_parking_count: number | null;
+                    /** 옥내자주식 주차 수 */
+                    indoor_self_parking_count: number | null;
+                    /** 주용도 */
+                    main_purpose_name: string | null;
+                    /** 옥외자주식 주차 수 */
+                    outdoor_self_parking_count: number | null;
+                    /** 건축허가일 */
+                    permit_date: string | null;
+                    /** 관리허가대장PK */
+                    permit_pk: string;
+                    /** 대지면적 */
+                    plot_area_m2: number | null;
+                    /**
+                     * 지금 건축물대장과 맞는지
+                     * @description same 은 허가의 연면적이 지금 대장의 한 동이나 땅의 합과 같다. different 는 마지막으로 사용승인된 신축·증축인데 대장이 다르게 적었다. 비었으면 견줄 수 없다.
+                     * @enum {string|null}
+                     */
+                    register_agreement: "same" | "different" | null;
+                    /** 실제착공일 */
+                    start_actual_date: string | null;
+                    /** 착공연기일 */
+                    start_delayed_date: string | null;
+                    /** 착공예정일 */
+                    start_scheduled_date: string | null;
+                    /**
+                     * 연면적
+                     * @description 증축이면 증축한 뒤의 연면적이다. 더한 넓이가 아니다.
+                     */
+                    total_floor_area_m2: number | null;
+                    /**
+                     * 사용승인일
+                     * @description 비었으면 사용승인한 날이 적혀 있지 않은 것이다. 마치지 않았거나 취소됐다는 말이 아니다.
+                     */
+                    use_approval_date: string | null;
+                }[];
+                /**
+                 * 이 해의 앞은 정부의 인허가 자료가 온전하지 않음
+                 * @description 이 해의 앞에 지었거나 지은 날을 모르는 건물이 선 땅에만 있다. 허가가 안 보여도 신축이나 증축이 없었다는 말이 아니다.
+                 */
+                records_missing_before: number | null;
+                /** 허가 없이 건축물대장이 바뀐 수 */
+                register_change_total: number;
+                /**
+                 * 허가 없이 건축물대장이 바뀐 것
+                 * @description 최근 것부터 쉰 건까지. 바뀐 칸에만 값이 있다. 허가로 설명되는 것은 그 허가의 줄에 있다.
+                 */
+                register_changes: {
+                    /** 뒤 값 */
+                    after: {
+                        /** 지하층수 */
+                        below_ground_floors: number | null;
+                        /** 연면적 */
+                        floor_area_m2: number | null;
+                        /** 주용도 */
+                        purpose_name: string | null;
+                        /** 지상층수 */
+                        stories: number | null;
+                        /** 구조 */
+                        structure_name: string | null;
+                    };
+                    /** 앞 값 */
+                    before: {
+                        /** 지하층수 */
+                        below_ground_floors: number | null;
+                        /** 연면적 */
+                        floor_area_m2: number | null;
+                        /** 주용도 */
+                        purpose_name: string | null;
+                        /** 지상층수 */
+                        stories: number | null;
+                        /** 구조 */
+                        structure_name: string | null;
+                    };
+                    /** 바뀐 것이 처음 보인 달 */
+                    changed_in: string;
+                    /** 관리건축물대장PK */
+                    register_pk: string;
+                }[];
+                /** 건축물 정기점검 */
+                regular_inspections: {
+                    /**
+                     * 건축물 정기점검
+                     * @description 점검시작일이 늦은 것부터 쉰 건까지.
+                     */
+                    records: {
+                        /** 점검기관 */
+                        inspection_agency_name: string | null;
+                        /** 점검시작일 */
+                        inspection_start_date: string | null;
+                        /** 처리일자 */
+                        processed_date: string | null;
+                    }[];
+                    /** 정기점검 수 */
+                    total: number;
+                } | null;
+                /** 대지위치 */
+                site_locations: {
+                    /** 대지위치 */
+                    records: {
+                        /** 지목 */
+                        land_category_name: string | null;
+                        /** 주부속구분 */
+                        main_building_name: string | null;
+                        /** 관리허가대장PK */
+                        permit_pk: string | null;
+                        /** 대표 대지인지 */
+                        representative: boolean | null;
+                    }[];
+                    /** 대지위치 수 */
+                    total: number;
+                } | null;
+                /** 공작물관리대장 */
+                structures: {
+                    /** 공작물관리대장 */
+                    records: {
+                        /** 면적 */
+                        area_m2: number | null;
+                        /** 건폐율 */
+                        building_coverage_ratio: number | null;
+                        /** 지구 */
+                        district_name: string | null;
+                        /** 공작물구분 */
+                        facility_kind_name: string | null;
+                        /** 높이 */
+                        height: number | null;
+                        /** 길이 */
+                        length: number | null;
+                        /** 관리허가대장PK */
+                        permit_pk: string | null;
+                        /** 구역 */
+                        precinct_name: string | null;
+                        /** 구조 */
+                        structure_name: string | null;
+                        /** 지역 */
+                        zone_name: string | null;
+                    }[];
+                    /** 공작물 수 */
+                    total: number;
+                } | null;
+                /** 가설건축물 */
+                temporary_buildings: {
+                    /**
+                     * 가설건축물
+                     * @description 존치만료일이 늦은 것부터 쉰 건까지.
+                     */
+                    records: {
+                        /** 건축면적 */
+                        building_area_m2: number | null;
+                        /** 가설건축물존치만료일 */
+                        existence_expiry_date: string | null;
+                        /** 지상층수 */
+                        ground_floor_count: number | null;
+                        /** 주용도 */
+                        main_purpose_name: string | null;
+                        /** 관리허가대장PK */
+                        permit_pk: string | null;
+                        /** 대지면적 */
+                        plot_area_m2: number | null;
+                        /** 구조 */
+                        structure_name: string | null;
+                        /** 연면적 */
+                        total_floor_area_m2: number | null;
+                    }[];
+                    /** 가설건축물 수 */
+                    total: number;
+                } | null;
+                /** 건축 인허가 수 */
+                total: number;
+            };
+        };
         /** @description The land of one building register. */
         BuildingSite: {
             /**
@@ -486,6 +790,165 @@ export interface components {
             /** @description One a building register that stands on this parcel and others; empty when none does. */
             sites: components["schemas"]["BuildingSite"][];
         };
+        /**
+         * 건물이 선 땅
+         * @description What one official source, or two together, say of a parcel.
+         */
+        BuildingSitesSection: {
+            state: components["schemas"]["State"];
+            value?: {
+                /**
+                 * 땅의 넓이의 합
+                 * @description 하나라도 모르는 땅이 있으면 비우고 까닭을 적는다.
+                 */
+                land_area_m2: number | null;
+                /**
+                 * 넓이의 합을 비운 까닭
+                 * @enum {string|null}
+                 */
+                land_area_unknown_reason: "lot_without_pnu" | "lot_unknown" | "lot_without_area" | null;
+                /** 땅의 수 */
+                lot_total: number;
+                /**
+                 * 건물이 선 땅
+                 * @description 대지부터 백 곳까지.
+                 */
+                lots: {
+                    /** 넓이 */
+                    area_m2: number | null;
+                    /** 지번 */
+                    jibun: string | null;
+                    /** 장소 번호 */
+                    place_id: string | null;
+                    /** 필지고유번호 */
+                    pnu: string | null;
+                    /**
+                     * 대지(site)인지 부속지번(attached)인지
+                     * @enum {string}
+                     */
+                    role: "site" | "attached";
+                    /**
+                     * 지금 있는 땅인지
+                     * @description gone 은 끝났다는 공식 기록이 있는 땅이라 넓이에 넣지 않는다. unknown 은 기록이 없는 땅이다.
+                     * @enum {string}
+                     */
+                    state: "live" | "gone" | "unknown";
+                }[];
+                /** 대장종류 */
+                register_kind_name: string | null;
+                /** 관리건축물대장PK */
+                register_pk: string;
+                /** 총괄표제부가 적은 대지면적 */
+                register_plot_area_m2: number | null;
+            }[];
+        };
+        /**
+         * 건물
+         * @description What one official source, or two together, say of a parcel.
+         */
+        BuildingsSection: {
+            state: components["schemas"]["State"];
+            value?: {
+                /** 건물 */
+                buildings: {
+                    /**
+                     * 사용승인일
+                     * @description 대장이 날까지 적은 건물에만 있다.
+                     */
+                    approval_date: string | null;
+                    /** 지하층수 */
+                    below_ground_floors: number | null;
+                    /** 사용승인한 해 */
+                    built_year: number | null;
+                    /**
+                     * 동명칭
+                     * @description 사람의 이름으로 읽히는 것은 비운다.
+                     */
+                    dong_name: string | null;
+                    /** 비상용승강기수 */
+                    emergency_elevator_count: number | null;
+                    /** 연면적 */
+                    floor_area_m2: number | null;
+                    /**
+                     * 층별개요
+                     * @description 아래층부터. 한 층을 용도마다 한 줄씩 적는다.
+                     */
+                    floors: {
+                        /** 넓이 */
+                        area_m2: number | null;
+                        /** 층 */
+                        floor_display_ko: string | null;
+                        /**
+                         * 층의 높이
+                         * @description 지하는 음수다. 층으로 세지 않는 옥탑과 각층은 비운다.
+                         */
+                        floor_index: number | null;
+                        /**
+                         * 층구분
+                         * @description 지상 above_ground, 지하 basement, 옥탑 rooftop, 각층 all_floors, 복수층의 아래와 위 multi_floor_lower·multi_floor_upper.
+                         * @enum {string|null}
+                         */
+                        floor_kind: "above_ground" | "basement" | "rooftop" | "all_floors" | "multi_floor_lower" | "multi_floor_upper" | "unknown" | null;
+                        /** 층번호 */
+                        floor_number: number | null;
+                        /** 용도 */
+                        usage_name: string | null;
+                    }[];
+                    /** 높이 */
+                    height_m: number | null;
+                    /** 부속건축물인지 */
+                    is_annex: boolean;
+                    /** 승용승강기수 */
+                    passenger_elevator_count: number | null;
+                    /** 주용도 */
+                    purpose_name: string | null;
+                    /**
+                     * 대장구분
+                     * @description 일반 또는 집합. 일반건축물에는 호실의 대장이 없다.
+                     */
+                    register_division_name: string | null;
+                    /** 관리건축물대장PK */
+                    register_pk: string;
+                    /**
+                     * 오수정화시설
+                     * @description 공장, 창고, 근린생활시설, 판매시설의 것.
+                     */
+                    sewage_facilities: {
+                        /** 용량(부피) */
+                        capacity_m3: number | null;
+                        /** 용량(사람 수) */
+                        capacity_persons: number | null;
+                        /** 형식 */
+                        method_name: string | null;
+                    }[];
+                    /** 지상층수 */
+                    stories: number | null;
+                    /** 구조 */
+                    structure_name: string | null;
+                    /** 호실 수 */
+                    unit_count: number;
+                }[];
+                /**
+                 * 땅에 선 건물 모두
+                 * @description 총괄표제부가 말하고, 그것이 없으면 주건축물의 표제부가 말한다.
+                 */
+                site: {
+                    /** 건폐율 */
+                    building_coverage_ratio: number | null;
+                    /**
+                     * 연면적
+                     * @description 건물마다의 연면적을 더한 것과 다르다. 부속건축물의 넓이는 주건축물의 것에 들어 있다.
+                     */
+                    floor_area_m2: number | null;
+                    /** 용적률 */
+                    floor_area_ratio: number | null;
+                    /** 주차 수 */
+                    parking_count: number | null;
+                } | null;
+                /** 어느 건물인지 모르는 호실 수 */
+                unlinked_unit_count: number;
+            };
+        };
         /** @description The deals of a square, a place of each list a deal. */
         CellDeals: {
             /** @description The price in 10,000 KRW. */
@@ -503,10 +966,359 @@ export interface components {
             /** @description What of the parcel was sold. */
             sold: components["schemas"]["SoldPart"][];
         };
+        /**
+         * 토지특성
+         * @description What one official source, or two together, say of a parcel.
+         */
+        CharacteristicsSection: {
+            state: components["schemas"]["State"];
+            value?: {
+                /** 토지이용상황 */
+                land_use_situation: string | null;
+                /** 도로접면 */
+                road_contact: string | null;
+                /** 지형높이 */
+                terrain_height: string | null;
+                /** 지형형상 */
+                terrain_shape: string | null;
+            };
+        };
         /** @description Every industrial complex. */
         ComplexList: {
             /** @description A line each, by its id. */
             complexes: Record<string, never>[];
+        };
+        /**
+         * 법원경매
+         * @description What one official source, or two together, say of a parcel.
+         */
+        CourtAuctionSection: {
+            state: components["schemas"]["State"];
+            value?: {
+                /**
+                 * 진행 중인 사건
+                 * @description 이 땅에 놓인 물건이 하나라도 진행 중인 사건. 매각기일이 이른 것부터.
+                 */
+                cases: {
+                    /**
+                     * 감정평가
+                     * @description 가장 나중 차수의 것.
+                     */
+                    appraisal: {
+                        /** 감정인 */
+                        appraiser_name: string | null;
+                        /** 평가의견 */
+                        opinion: string | null;
+                        /** 가격시점 */
+                        price_basis_date: string | null;
+                        /** 감정평가서 */
+                        report: {
+                            /** 파일 형식 */
+                            media_format: string;
+                            /** 파일 */
+                            sha256: string;
+                            /** 파일 크기 */
+                            size_bytes: number | null;
+                        } | null;
+                        /** 작성일 */
+                        written_date: string | null;
+                    } | null;
+                    /** 감정평가요항표 */
+                    appraisal_points: {
+                        /** 내용 */
+                        content: string | null;
+                        /** 항목 */
+                        item_name: string | null;
+                    }[];
+                    /** 사건명 */
+                    case_name: string | null;
+                    /** 사건 열쇠 */
+                    case_no: string;
+                    /** 사건접수일 */
+                    case_received_date: string | null;
+                    /** 청구금액 */
+                    claim_amount_krw: number | null;
+                    /** 경매개시일 */
+                    commencement_date: string | null;
+                    /** 법원 */
+                    court_name: string | null;
+                    /** 법원 코드 */
+                    court_office_code: string;
+                    /** 송달내역 */
+                    deliveries: {
+                        /** 처리 */
+                        action: string | null;
+                        /** 송달결과 */
+                        delivery_result: string | null;
+                        /** 문건 */
+                        document_kind: string | null;
+                        /** 도달일 */
+                        reached_date: string | null;
+                        /** 받는 사람의 자격 */
+                        recipient_role: string | null;
+                        /** 송달일 */
+                        registered_date: string | null;
+                    }[];
+                    /** 담당계 */
+                    department_name: string | null;
+                    /** 배당요구종기 */
+                    dividend_demand_deadline: string | null;
+                    /** 배당요구종기 공고 */
+                    dividend_notice: {
+                        /** 경매개시일 */
+                        commencement_date: string | null;
+                        /** 배당요구종기 */
+                        deadline_date: string | null;
+                        /** 공고일 */
+                        notice_date: string | null;
+                    } | null;
+                    /** 문건처리내역 */
+                    filings: {
+                        /** 처리 */
+                        action: string | null;
+                        /** 문건 */
+                        document_kind: string | null;
+                        /** 낸 사람의 자격 */
+                        filer_role: string | null;
+                        /** 접수일 */
+                        received_date: string | null;
+                        /** 결과 */
+                        result: string | null;
+                    }[];
+                    /**
+                     * 물건
+                     * @description 이 땅에 놓인 물건. 매각기일이 이른 것부터.
+                     */
+                    items: {
+                        /** 제시외건물 */
+                        annexes: {
+                            /** 면적 */
+                            area_raw: string | null;
+                            /** 목록번호 */
+                            object_seq: number;
+                            /** 구조 */
+                            structure_raw: string | null;
+                            /** 용도 */
+                            usage_raw: string | null;
+                        }[];
+                        /** 입찰 마감일 */
+                        bid_end_date: string | null;
+                        /** 입찰방법 */
+                        bid_kind_name: string | null;
+                        /** 입찰 시작일 */
+                        bid_start_date: string | null;
+                        /**
+                         * 매수신청보증금
+                         * @description 최저매각가격에 대한 비율.
+                         */
+                        deposit_rate_percent: number | null;
+                        /** 물건비고 */
+                        item_remarks: string | null;
+                        /** 물건 용도 */
+                        item_usage_name: string | null;
+                        /** 매각공고 정정·취소 */
+                        notice_changes: {
+                            /** 공고일 */
+                            change_date: string | null;
+                            /** 바뀐 내용 */
+                            change_text: string | null;
+                            /**
+                             * 공고 구분
+                             * @enum {string}
+                             */
+                            list: "correction" | "cancellation";
+                        }[];
+                        /** 목록내역 */
+                        objects: {
+                            /** 감정평가액 */
+                            appraisal_amount_krw: number | null;
+                            /** 면적 */
+                            area_raw: string | null;
+                            /** 구조 */
+                            building_structure: string | null;
+                            /** 종국결과 */
+                            closure_kind_name: string | null;
+                            /** 지목 */
+                            land_category: string | null;
+                            /** 목록 구분 */
+                            list_kind_name: string | null;
+                            /** 목록번호 */
+                            object_seq: number;
+                            /** 부동산 종류 */
+                            realty_kind: string | null;
+                        }[];
+                        /** 물건번호 */
+                        property_seq: number;
+                        /**
+                         * 회차
+                         * @description 이 땅에 놓인 목록마다 하나. 매각기일이 이른 것부터.
+                         */
+                        rounds: {
+                            /** 감정평가액 */
+                            appraisal_amount_krw: number | null;
+                            /** 건물 이름 */
+                            building_name: string | null;
+                            /** 유찰 */
+                            failed_bid_count: number | null;
+                            /** 목록번호 */
+                            item_seq: number;
+                            /**
+                             * 최저가 비율
+                             * @description 감정평가액에 대한 최저매각가격의 비율.
+                             */
+                            minimum_bid_percent: number | null;
+                            /** 최저매각가격 */
+                            minimum_bid_price_krw: number | null;
+                            /** 소재지 */
+                            print_address_raw: string | null;
+                            /** 매각가 */
+                            sale_amount_krw: number | null;
+                            /** 매각기일 */
+                            sale_date: string;
+                            /** 매각장소 */
+                            sale_place: string | null;
+                            /** 매각 시각 */
+                            sale_time_raw: string | null;
+                            /** 매각결과가 나왔는지 */
+                            settled: boolean;
+                        }[];
+                        /**
+                         * 기일내역
+                         * @description 치른 기일과 다음 기일. 이른 것부터.
+                         */
+                        schedule: {
+                            /** 최저매각가격 */
+                            minimum_bid_price_krw: number | null;
+                            /** 기일결과 */
+                            result_name: string | null;
+                            /** 매각가 */
+                            sale_amount_krw: number | null;
+                            /** 기일 */
+                            schedule_date: string | null;
+                            /** 기일종류 */
+                            schedule_kind_name: string | null;
+                            /** 기일장소 */
+                            schedule_place: string | null;
+                            /** 기일 시각 */
+                            schedule_time_raw: string | null;
+                        }[];
+                        /** 매각물건명세서 */
+                        spec: {
+                            /** 매각으로 소멸되지 아니하는 것 */
+                            assumed_rights: string | null;
+                            /** 최선순위 설정 */
+                            first_rank_setting: string | null;
+                            /** 비고란 */
+                            spec_remarks: string | null;
+                            /** 작성일자 */
+                            spec_written_date: string | null;
+                            /** 지상권의 개요 */
+                            superficies: string | null;
+                        } | null;
+                    }[];
+                    /** 당사자내역 */
+                    parties: {
+                        /** 사람 수 */
+                        count: number;
+                        /** 당사자 구분 */
+                        kind_name: string | null;
+                        /** 이름 */
+                        names: string[];
+                    }[];
+                    /** 사진 */
+                    photos: {
+                        /** 파일 형식 */
+                        media_format: string;
+                        /** 파일 */
+                        sha256: string;
+                        /** 사진 제목 */
+                        title: string | null;
+                    }[];
+                    /** 관련사건내역 */
+                    related_cases: {
+                        /** 사건번호 */
+                        related_user_case_no: string | null;
+                        /** 관련 구분 */
+                        relation_kind_name: string | null;
+                    }[];
+                    /**
+                     * 현황조사서
+                     * @description 가장 나중 차수의 것.
+                     */
+                    survey: {
+                        /** 임대차관계 */
+                        lease_text: string | null;
+                        /** 목록별 점유관계 */
+                        objects: {
+                            /** 임차인 수 */
+                            lease_count: number | null;
+                            /** 목록번호 */
+                            object_seq: number;
+                            /** 점유관계 */
+                            possession_text: string | null;
+                        }[];
+                        /** 점유관계 */
+                        possession_summary: string | null;
+                        /** 조사일시 */
+                        surveyed_raw: string | null;
+                        /** 임차인 */
+                        tenants: {
+                            /** 보증(전세)금 */
+                            deposit_raw: string | null;
+                            /** 확정일자 */
+                            fixed_date_raw: string | null;
+                            /** 점유부분 */
+                            leased_part_raw: string | null;
+                            /** 차임 */
+                            monthly_rent_raw: string | null;
+                            /** 전입일자 */
+                            move_in_raw: string | null;
+                            /** 이름 */
+                            name: string | null;
+                            /** 목록번호 */
+                            object_seq: number | null;
+                            /** 용도 */
+                            usage_raw: string | null;
+                        }[];
+                    } | null;
+                    /** 사건번호 */
+                    user_case_no: string | null;
+                }[];
+                /** 매각결과 수 */
+                sale_result_total: number;
+                /**
+                 * 매각결과
+                 * @description 새로운 것부터 50건.
+                 */
+                sale_results: {
+                    /** 감정평가액 */
+                    appraisal_amount_krw: number | null;
+                    /** 건물 이름 */
+                    building_name: string | null;
+                    /** 사건 열쇠 */
+                    case_no: string;
+                    /** 법원 */
+                    court_name: string | null;
+                    /** 법원 코드 */
+                    court_office_code: string;
+                    /** 담당계 */
+                    department_name: string | null;
+                    /** 유찰 */
+                    failed_bid_count: number | null;
+                    /** 최저매각가격 */
+                    minimum_bid_price_krw: number | null;
+                    /** 소재지 */
+                    print_address_raw: string | null;
+                    /** 물건번호 */
+                    property_seq: number;
+                    /** 매각가 */
+                    sale_amount_krw: number | null;
+                    /** 매각기일 */
+                    sale_date: string | null;
+                    /** 사건번호 */
+                    user_case_no: string | null;
+                }[];
+            };
         };
         /** @description A deal as its source gives it. */
         Deal: {
@@ -657,10 +1469,181 @@ export interface components {
             /** @description The last three years by the land's zoning, whichever `zone` is asked for. */
             zones: components["schemas"]["ZoneDeals"];
         };
+        /**
+         * 실거래가
+         * @description What one official source, or two together, say of a parcel.
+         */
+        DealsSection: {
+            state: components["schemas"]["State"];
+            value?: {
+                /**
+                 * 거래
+                 * @description 새 계약부터. 문서 하나에 실을 만큼만 싣는다. 실은 것이 total 보다 적으면 오래된 거래가 빠진 것이다.
+                 */
+                records: {
+                    /** 건축년도 */
+                    build_year: number | null;
+                    /**
+                     * 건물 면적의 종류
+                     * @description exclusive 전용면적, total_floor 연면적, exclusive_or_total_floor 전용/연면적, contract 계약면적.
+                     */
+                    building_area_kind: string | null;
+                    /** 건물 면적 */
+                    building_area_m2: number | null;
+                    /** 해제사유발생일 */
+                    cancel_date: string | null;
+                    /** 해제됨 */
+                    cancelled: boolean | null;
+                    /** 거래 종류 */
+                    dataset_slug: string;
+                    /** 거래금액 */
+                    deal_amount_10k_krw: number | null;
+                    /** 계약일 */
+                    deal_date: string | null;
+                    /** 보증금 */
+                    deposit_10k_krw: number | null;
+                    /** 층 */
+                    floor: string | null;
+                    /**
+                     * 땅 면적의 종류
+                     * @description plottage 대지면적, land_right 대지권면적, deal 계약면적.
+                     */
+                    land_area_kind: string | null;
+                    /** 땅 면적 */
+                    land_area_m2: number | null;
+                    /**
+                     * 월세금
+                     * @description 전세는 0.
+                     */
+                    monthly_rent_10k_krw: number | null;
+                    /** 후보 땅 수 */
+                    place_candidate_count: number | null;
+                    /** 함께 거래된 땅의 번호 */
+                    place_lots: string[] | null;
+                    /**
+                     * 이 땅에 놓은 근거
+                     * @description exact 원천이 적은 지번, linked 확인된 추정, sole 그 동에 맞는 땅이 이 땅뿐, candidate 여러 곳 가운데 하나.
+                     * @enum {string}
+                     */
+                    placed: "exact" | "linked" | "sole" | "candidate";
+                    /** ㎡당 가격 */
+                    price_10k_krw_per_m2: number | null;
+                    /**
+                     * 가격을 나눈 면적
+                     * @description land 땅 면적, building 건물 면적.
+                     * @enum {string|null}
+                     */
+                    price_basis: "land" | "building" | null;
+                    /** 지분구분 */
+                    share_dealing_type: string | null;
+                    /**
+                     * 판 것
+                     * @description whole 땅과 건물 전부, unit 건물의 호실, share 지분, unknown 원천이 말하지 않음. 주택은 비어 있다.
+                     * @enum {string|null}
+                     */
+                    sold: "whole" | "unit" | "share" | "unknown" | null;
+                }[];
+                /** 거래 수 */
+                total: number;
+            };
+        };
+        /**
+         * 없어진 건물
+         * @description What one official source, or two together, say of a parcel.
+         */
+        DemolitionsSection: {
+            state: components["schemas"]["State"];
+            value?: {
+                /**
+                 * 없어진 건물
+                 * @description 날이 최근인 것부터 쉰 건까지. 신고와 말소가 한 건물의 것이면 한 줄이다.
+                 */
+                records: {
+                    /** 동 수 */
+                    building_count: number | null;
+                    /** 철거 종료일 */
+                    demolition_end_date: string | null;
+                    /** 철거·멸실 구분 */
+                    demolition_kind_name: string | null;
+                    /** 멸실일 */
+                    demolition_loss_date: string | null;
+                    /** 철거 시작일 */
+                    demolition_start_date: string | null;
+                    /** 주용도 */
+                    main_purpose_name: string | null;
+                    /** 대장 폐쇄일 */
+                    register_closure_date: string | null;
+                    /** 대장 폐쇄 구분 */
+                    register_closure_kind_name: string | null;
+                    /** 구조 */
+                    structure_name: string | null;
+                    /** 연면적 */
+                    total_floor_area_m2: number | null;
+                    /** 사용승인일 */
+                    use_approval_date: string | null;
+                }[];
+                /** 없어진 건물 수 */
+                total: number;
+            };
+        };
         /** @description An industrial complex around a parcel. */
         EnclosingComplex: {
             complex_id: string;
             name: string;
+        };
+        /**
+         * 에너지
+         * @description What one official source, or two together, say of a parcel.
+         */
+        EnergySection: {
+            state: components["schemas"]["State"];
+            value?: {
+                /** 가스를 마지막으로 쓴 달 */
+                gas_last_used_month: string | null;
+                /**
+                 * 달마다 쓴 양
+                 * @description 원천에 적힌 달 가운데 가장 새 열두 달. 새 달부터.
+                 */
+                months: {
+                    /** 전기 사용량 */
+                    electricity_usage: number | null;
+                    /**
+                     * 가스 사용량
+                     * @description 원천이 단위를 적지 않는다.
+                     */
+                    gas_usage: number | null;
+                    /** 사용년월 */
+                    use_ym: string;
+                }[];
+            };
+        };
+        /**
+         * 등록공장
+         * @description What one official source, or two together, say of a parcel.
+         */
+        FactoriesSection: {
+            state: components["schemas"]["State"];
+            value?: {
+                /**
+                 * 공장
+                 * @description 회사 이름 차례로 쉰 곳까지.
+                 */
+                records: {
+                    /** 회사명 */
+                    company_name: string | null;
+                    /** 단지명 */
+                    complex_name: string | null;
+                    /** 생산품 */
+                    products: string | null;
+                    /**
+                     * 대표 지번으로 놓임
+                     * @description 주소가 여러 땅에 걸친 공장을 그 주소의 대표 지번에 놓았다.
+                     */
+                    representative_lot: boolean;
+                }[];
+                /** 공장 수 */
+                total: number;
+            };
         };
         /**
          * @description The registered factories as points, column by column: the `n`th of every list from `lon` on is of one point, one of
@@ -827,6 +1810,80 @@ export interface components {
             /** @description The day that number ended. */
             until?: string | null;
         };
+        /**
+         * 토지(임야)대장
+         * @description What one official source, or two together, say of a parcel.
+         */
+        LandRegisterSection: {
+            /** @description Where it was read from, when that is not its first source but the other one `/v1/edition` names. */
+            source?: string | null;
+            state: components["schemas"]["State"];
+            value?: {
+                /** 넓이 */
+                area_m2: number | null;
+                /** 지목 */
+                land_category: string | null;
+            };
+        };
+        /**
+         * 대지권
+         * @description What one official source, or two together, say of a parcel.
+         */
+        LandRightsSection: {
+            state: components["schemas"]["State"];
+            value?: {
+                /** 대지권 수 */
+                total: number;
+            };
+        };
+        /**
+         * 토지이용계획
+         * @description What one official source, or two together, say of a parcel.
+         */
+        LandUsePlanSection: {
+            state: components["schemas"]["State"];
+            value?: {
+                /**
+                 * 대표 용도지역
+                 * @description 포함된 용도지역 가운데 토지특성의 용도지역1 과 이름이 같은 것. 없으면 더 자세한 첫째.
+                 */
+                main_zone: {
+                    /** 용도지역지구코드 */
+                    zone_code: string;
+                    /** 용도지역지구명 */
+                    zone_name: string | null;
+                } | null;
+                /**
+                 * 그 밖의 규제
+                 * @description 이용계획에 적힌 줄 가운데 용도지역으로 이미 보인 줄을 뺀 전부.
+                 */
+                regulations: {
+                    /**
+                     * 저촉여부
+                     * @enum {string|null}
+                     */
+                    inclusion: "포함" | "저촉" | "접함" | null;
+                    /** 비고 */
+                    remark: string | null;
+                    /** 용도지역지구코드 */
+                    zone_code: string;
+                    /** 용도지역지구명 */
+                    zone_name: string | null;
+                }[];
+                /** 용도지역 */
+                zones: {
+                    /**
+                     * 저촉여부
+                     * @enum {string}
+                     */
+                    inclusion: "포함" | "저촉";
+                    /** 용도지역지구코드 */
+                    zone_code: string;
+                    /** 용도지역지구명 */
+                    zone_name: string | null;
+                }[];
+            };
+        };
         /** @description A parcel a lot number or a road address names. */
         LotHit: {
             /**
@@ -853,6 +1910,19 @@ export interface components {
          * @enum {string}
          */
         LotMatch: "exact" | "similar";
+        /**
+         * 토지이동이력
+         * @description What one official source, or two together, say of a parcel.
+         */
+        MovementsSection: {
+            state: components["schemas"]["State"];
+            value?: {
+                /** 토지이동일자 */
+                moved_at: string | null;
+                /** 토지이동사유 */
+                reason: string | null;
+            }[];
+        };
         /** @description A name found. */
         NameHit: {
             /** @description The industrial complex it names. */
@@ -927,6 +1997,38 @@ export interface components {
             /** @description The day it ended; none while it is the parcel's. */
             until?: string | null;
         };
+        /**
+         * 개별공시지가
+         * @description What one official source, or two together, say of a parcel.
+         */
+        OfficialPriceSection: {
+            state: components["schemas"]["State"];
+            value?: {
+                /** 공시일자 */
+                announced_date: string | null;
+                /** 기준월 */
+                base_month: number;
+                /** 기준연도 */
+                base_year: number;
+                /**
+                 * 해마다의 공시지가
+                 * @description 새 해부터.
+                 */
+                history: {
+                    /** 기준연도 */
+                    base_year: number;
+                    /** 공시지가 */
+                    price_per_m2: number;
+                }[];
+                /** 가장 새 해의 공시지가 */
+                price_per_m2: number;
+                /**
+                 * 땅 전체의 공시지가
+                 * @description 공시지가에 토지대장의 넓이를 곱한 값.
+                 */
+                total_krw: number | null;
+            };
+        };
         /** @description An official source. */
         OfficialSource: {
             /**
@@ -937,6 +2039,48 @@ export interface components {
                 [key: string]: string;
             };
             name: string;
+        };
+        /**
+         * 소유
+         * @description What one official source, or two together, say of a parcel.
+         */
+        OwnershipSection: {
+            /** @description Where it was read from, when that is not its first source but the other one `/v1/edition` names. */
+            source?: string | null;
+            state: components["schemas"]["State"];
+            value?: {
+                /** 최근 소유 변동 */
+                latest_change: {
+                    /** 변동일 */
+                    changed_on: string;
+                    /** 변동 원인 */
+                    reason: string | null;
+                } | null;
+                /**
+                 * 소유구분별 소유자
+                 * @description 땅의 소유자. 많은 순서.
+                 */
+                owner_kinds: {
+                    /** 소유자 수 */
+                    count: number;
+                    /** 소유구분 */
+                    name: string | null;
+                }[];
+                /** 소유자 수 */
+                owner_total: number;
+                /**
+                 * 소유구분별 호실 소유자
+                 * @description 집합건물 호실의 소유자. 많은 순서.
+                 */
+                unit_owner_kinds: {
+                    /** 소유자 수 */
+                    count: number;
+                    /** 소유구분 */
+                    name: string | null;
+                }[];
+                /** 호실 소유자 수 */
+                unit_owner_total: number;
+            };
         };
         /** @description A parcel, and what every official source says of it. */
         Parcel: {
@@ -963,9 +2107,26 @@ export interface components {
             place_id: string;
             /** @description Its number (PNU) today; of one that ended, its last. */
             pnu: string;
-            /** @description By their names. Their values are the registry's `parcel_document`. */
+            /** @description By their names; a parcel that ended has none. */
             sections: {
-                [key: string]: components["schemas"]["Section"];
+                building_permits?: components["schemas"]["BuildingPermitsSection"];
+                building_sites?: components["schemas"]["BuildingSitesSection"];
+                buildings?: components["schemas"]["BuildingsSection"];
+                characteristics?: components["schemas"]["CharacteristicsSection"];
+                court_auction?: components["schemas"]["CourtAuctionSection"];
+                deals?: components["schemas"]["DealsSection"];
+                demolitions?: components["schemas"]["DemolitionsSection"];
+                energy?: components["schemas"]["EnergySection"];
+                factories?: components["schemas"]["FactoriesSection"];
+                land_register?: components["schemas"]["LandRegisterSection"];
+                land_rights?: components["schemas"]["LandRightsSection"];
+                land_use_plan?: components["schemas"]["LandUsePlanSection"];
+                movements?: components["schemas"]["MovementsSection"];
+                official_price?: components["schemas"]["OfficialPriceSection"];
+                ownership?: components["schemas"]["OwnershipSection"];
+                public_auction?: components["schemas"]["PublicAuctionSection"];
+                register_masters?: components["schemas"]["RegisterMastersSection"];
+                road_addresses?: components["schemas"]["RoadAddressesSection"];
             };
             status: components["schemas"]["Standing"];
         };
@@ -1042,6 +2203,570 @@ export interface components {
          * @enum {string}
          */
         PriceBasis: "land" | "building";
+        /**
+         * 공매
+         * @description What one official source, or two together, say of a parcel.
+         */
+        PublicAuctionSection: {
+            state: components["schemas"]["State"];
+            value?: {
+                /**
+                 * 공고
+                 * @description 이 땅에 놓인 물건을 부른 공고. 일찍 마감하는 것부터. 물건이 두 공고에 걸치면 두 곳에 다 싣는다.
+                 */
+                announcements: {
+                    /** 공고문전문 */
+                    anncm_al_cont: string | null;
+                    /**
+                     * 공고문을 싣지 않았는가
+                     * @description 2만 자가 넘는 공고문은 첨부파일로만 본다.
+                     */
+                    anncm_al_cont_omitted: boolean;
+                    /** 첨부파일 */
+                    atch_file_list: {
+                        /** 파일 형식 */
+                        media_format: string | null;
+                        /**
+                         * 서류 종류
+                         * @enum {string|null}
+                         */
+                        paper_kind: "appraisal" | "register" | "contract" | "notice" | "map" | "ledger" | null;
+                        /**
+                         * 파일
+                         * @description 검사를 지나지 못한 서류는 비어 있다.
+                         */
+                        sha256: string | null;
+                    }[];
+                    /** 입찰금액공개여부 */
+                    bid_amt_rls_yn: string | null;
+                    /**
+                     * 물건
+                     * @description 이 땅에 놓인 물건. 일찍 마감하는 것부터.
+                     */
+                    items: {
+                        /** 입찰 정보 */
+                        bid_info: {
+                            /** 입찰가격평점산식 */
+                            bid_prc_asmc_calcw_cont: string | null;
+                            /** 입찰가능물건수량 */
+                            bid_psbl_cltr_qnty: number | null;
+                            /** 입찰참가신청서류 */
+                            bid_ptct_aply_dcmt_cont: string | null;
+                            /** 입찰참가신청서류제출기한 */
+                            bid_ptct_aply_term_nm: string | null;
+                            /** 입찰참가신청필요여부 */
+                            bid_ptct_aply_yn: string | null;
+                            /** 입찰참가신청서류제출방식 */
+                            bid_ptct_dcmt_sbmsn_mthod_nm: string | null;
+                            /** 입찰관련서류 */
+                            bid_rltn_dcmt_cont: string | null;
+                            /** 입찰관련서류제출방식 */
+                            bid_rltn_dcmt_sbmsn_mthod_nm: string | null;
+                            /** 입찰관련서류제출기한 */
+                            bid_rltn_dcmt_sbmsn_term_nm: string | null;
+                            /** 입찰성립기준 */
+                            bid_vld_crtr_cont: string | null;
+                            /** 공동방식서류제출방식 */
+                            collb_dcmt_sbmsn_mthod_nm: string | null;
+                            /** 공동방식서류제출기한 */
+                            collb_dcmt_sbmsn_term_nm: string | null;
+                            /** 공동방식서류 */
+                            collb_mthod_dcmt_cont: string | null;
+                            /** 기준금액 */
+                            crtr_amt: number | null;
+                            /** 기준금액입찰명 */
+                            crtr_amt_bid_nm: string | null;
+                            /** 기준요율 */
+                            crtr_rate: number | null;
+                            /** 회차별 입찰 일정 */
+                            cseq_bid_inf_clg_list: {
+                                /** 입찰구분 */
+                                bid_div_nm: string | null;
+                                /** 입찰시작일시 */
+                                cltr_bid_bgng_dt: string | null;
+                                /** 입찰종료일시 */
+                                cltr_bid_end_dt: string | null;
+                                /** 매각결정일시 */
+                                cltr_dodisp_dt: string | null;
+                                /** 개찰일시 */
+                                cltr_opbd_dt: string | null;
+                                /** 최저입찰가격 */
+                                lowst_bid_prc_indct_cont: string | null;
+                                /** 회차 */
+                                pbct_nsq: string | null;
+                                /** 개찰장소 */
+                                pbct_opbd_plc_cont: string | null;
+                            }[];
+                            /** 기타제한조건 */
+                            etc_lmt_cdtn_cont: string | null;
+                            /** 평가기간 */
+                            evl_perd_cont: string | null;
+                            /** 평가배점 */
+                            evl_ptdb_clg_cont: string | null;
+                            /** 최소보장금액 */
+                            min_esure_amt: number | null;
+                            /** 최소보장요율 */
+                            min_esure_rate: number | null;
+                            /** 차순위신청가능여부 */
+                            nrnk_aply_psbl_yn: string | null;
+                            /** 공고 내 다수물건 추첨신청 가능여부 */
+                            opsn_cltr_bid_psbl_yn: string | null;
+                            /** 입찰보증금 */
+                            pbct_tdps_cont: string | null;
+                            /** 잔대금납부방법 */
+                            pcmt_pay_mtd_cont: string | null;
+                            /** 잔대금납부기한 */
+                            pcmt_pay_term_cont: string | null;
+                            /** 이전 회차 입찰결과 */
+                            prcn_bid_clg_list: {
+                                /** 감정가격대비낙찰가격비율 */
+                                apsl_prc_ctrs_lowst_bid_rto: string | null;
+                                /** 개찰일시 */
+                                cltr_opbd_dt: string | null;
+                                /** 최저입찰대비낙찰가격비율 */
+                                frst_ctrs_lowst_bid_prc_rto: string | null;
+                                /** 최저입찰가격 */
+                                lowst_bid_prc_indct_cont: string | null;
+                                /** 회차 */
+                                pbct_nsq: string | null;
+                                /** 입찰결과 */
+                                pbct_stat_nm: string | null;
+                                /** 낙찰금액 */
+                                scfb_amt: string | null;
+                            }[];
+                            /** 이전입찰결과 */
+                            prcn_nsq_bid_rslt_nm: string | null;
+                            /** 이전입찰최저입찰가격 */
+                            prcn_nsq_lowst_bid_prc: number | null;
+                            /** 제안평가항목 */
+                            prpsl_evl_item_clg_list: {
+                                /** 평가항목 */
+                                evl_item_cont: string | null;
+                                /** 평가요소 */
+                                evl_item_desc_cont: string | null;
+                                /** 배점 */
+                                evl_item_ptdb_scr: string | null;
+                                /** 비고 */
+                                evl_item_rmk_cont: string | null;
+                            }[];
+                            /** 참가수수료 */
+                            ptct_cmsn: number | null;
+                            /** 유의사항 */
+                            pytn_mtrs_cont: string | null;
+                            /** 자격제한조건 */
+                            qlfc_lmt_cdtn_cont: string | null;
+                            /** 지역제한조건 */
+                            rgn_lmt_cdtn_cont: string | null;
+                            /** 적정최고가계수 */
+                            rsnb_hghprc_cfct: number | null;
+                            /** 예비가격선택개수 */
+                            rsv_prc_chc_num: number | null;
+                            /** 예비가격산정개수 */
+                            rsv_prc_etmt_num: number | null;
+                            /** 예비가격범위 */
+                            rsv_prc_rng_cont: string | null;
+                            /** 동일IP중복입찰가능여부 */
+                            smns_ip_dpcn_bid_blckt_yn: string | null;
+                            /** 대리입찰서류 */
+                            subt_bid_dcmt_cont: string | null;
+                            /** 대리입찰서류제출방식 */
+                            subt_bid_dcmt_sbmsn_mthod_nm: string | null;
+                            /** 대리입찰서류제출기한 */
+                            subt_bid_dcmt_sbmsn_term_nm: string | null;
+                            /** 입찰보증금대체서류명 */
+                            tdps_sbtn_dcmt_cont: string | null;
+                            /** 입찰보증금대체서류제출방법 */
+                            tdps_sbtn_dcmt_sbmsn_mthod_nm: string | null;
+                            /** 입찰보증금대체서류제출기한 */
+                            tdps_sbtn_dcmt_sbmsn_term_nm: string | null;
+                            /** 입찰보증금대체서류제출가능여부 */
+                            tdps_sbtn_dcmt_yn: string | null;
+                            /** 상한기준율 */
+                            tplm_crrt: number | null;
+                        } | null;
+                        /** 물건관리번호 */
+                        cltr_mng_no: string;
+                        /** 물건 상세정보 */
+                        detail: {
+                            /** 감정평가서 정보 */
+                            apsl_evl_clg_list: {
+                                /** 감정평가사 */
+                                apsl_appr_nm: string | null;
+                                /** 감정평가금액 */
+                                apsl_evl_amt: string | null;
+                                /** 감정평가기관 */
+                                apsl_evl_org_nm: string | null;
+                                /** 평가일자 */
+                                apsl_evl_ymd: string | null;
+                                /** 파일 형식 */
+                                media_format: string | null;
+                                /**
+                                 * 파일
+                                 * @description 검사를 지나지 못한 서류는 비어 있다.
+                                 */
+                                sha256: string | null;
+                            }[];
+                            /** 함께 파는 물건 */
+                            batc_bid_cltr_clg_list: {
+                                /** 감정평가금액 */
+                                apsl_evl_amt: string | null;
+                                /** 건물면적 */
+                                bld_sqms: string | null;
+                                /** 물건관리번호 */
+                                cltr_mng_no: string | null;
+                                /** 용도 소분류 */
+                                cltr_usg_scls_ctgr_nm: string | null;
+                                /** 처분방식 */
+                                dsps_mthod_nm: string | null;
+                                /** 토지면적 */
+                                land_sqms: string | null;
+                                /** 물건명 */
+                                onbid_cltr_nm: string | null;
+                                /** 재산유형 */
+                                prpt_div_nm: string | null;
+                                /** 유찰횟수 */
+                                usbd_nft: string | null;
+                            }[];
+                            /** 기타사항 */
+                            cltr_etc_cont: string | null;
+                            /** 소재지 도로명주소 */
+                            cltr_radr: string | null;
+                            /** 정정내역 */
+                            crtn_lst_clg_list: {
+                                /** 변경후 */
+                                afmdf_lst_cont: string | null;
+                                /** 변경전 */
+                                bfmdf_lst_cont: string | null;
+                                /** 변경항목 */
+                                crtn_item_cont: string | null;
+                                /** 정정일자 */
+                                crtn_ymd: string | null;
+                            }[];
+                            /** 매각유효내용 */
+                            dspl_vld_cont: string | null;
+                            /** 배분요구 및 채권신고 현황 */
+                            dtbt_rqr_mtrs_list: {
+                                /** 권리자명 */
+                                acpm_prpt_bond_dcl_flnm: string | null;
+                                /** 설정금액 */
+                                bond_dclr_stng_amt: string | null;
+                                /** 배분요구채권금액 */
+                                dtbt_rqr_amt: string | null;
+                                /** 배분요구일자 */
+                                dtbt_rqr_ymd: string | null;
+                                /** 배분요구여부 */
+                                dtbt_rqr_yn: string | null;
+                                /** 말소가능여부 */
+                                ersr_psbl_yn: string | null;
+                                /** 기타내용 */
+                                etc_cont: string | null;
+                                /** 권리종류 */
+                                rgt_rel_cd_nm: string | null;
+                                /** 설정일자 */
+                                stng_ymd: string | null;
+                            }[];
+                            /** 최초공고일자 */
+                            frst_pbanc_ymd: string | null;
+                            /** 부대조건 */
+                            icdl_cdtn_cont: string | null;
+                            /** 임대차 정보 */
+                            leas_inf_list: {
+                                /** 보증금액 */
+                                bid_grtee_amt: string | null;
+                                /** 확정(설정)일자 */
+                                cfmtn_ymd: string | null;
+                                /** 성명 */
+                                cltr_inpr_nm: string | null;
+                                /** 환산보증금액 */
+                                conv_grtee_amt: string | null;
+                                /** 임대차내용 */
+                                irst_div_nm: string | null;
+                                /** 차임(월세금액) */
+                                mthr_amt: string | null;
+                                /** 전입일자 */
+                                mvin_ymd: string | null;
+                            }[];
+                            /** 위치 및 부근현황 */
+                            loc_vnty_pscd_cont: string | null;
+                            /** 점유관계 */
+                            ocpy_rel_list: {
+                                /** 보증금액 */
+                                acpm_grtee_amt: string | null;
+                                /** 점유관계인 성명 */
+                                acpm_prpt_ocpy_irps_flnm: string | null;
+                                /** 확정(설정)일자 */
+                                cfmtn_ymd: string | null;
+                                /** 계약일자 */
+                                ctrt_ymd: string | null;
+                                /** 임차부분 */
+                                lsd_part_cont: string | null;
+                                /** 전입일자 */
+                                mvin_ymd: string | null;
+                                /** 점유관계 */
+                                ocpy_rel_cd_nm: string | null;
+                                /** 차임금액 */
+                                rnt_amt: string | null;
+                            }[];
+                            /** 공매재산명세서 */
+                            paps_inf: {
+                                /** 지분내용 */
+                                alc_cont: string | null;
+                                /** 입찰서제출(입찰기간) */
+                                bid_perd: string | null;
+                                /** 처분청 */
+                                dlgt_org_nm: string | null;
+                                /** 매각결정기일 */
+                                dodisp_dudt: string | null;
+                                /** 배분요구의 종기 */
+                                dtbt_rqr_edtm_ymd: string | null;
+                                /** 말소제외권리 */
+                                ersr_excl_rgt_cont: string | null;
+                                /** 기타요약내용 */
+                                etc_smry_cont: string | null;
+                                /** 관리번호 */
+                                mng_no: string | null;
+                                /** 개찰일자 */
+                                opbd_ymd: string | null;
+                                /** 공매공고일자 */
+                                pbanc_ymd: string | null;
+                                /** 공매(매각)예정가격 */
+                                pbct_espc: string | null;
+                                /** 공매보증금 */
+                                pbct_tdps: string | null;
+                                /** 현황조사일자 */
+                                prcv_ymd: string | null;
+                                /** 유의사항 */
+                                pytn_mtrs_cont: string | null;
+                                /** 법정지상권유효내용 */
+                                stty_ebr_vld_cont: string | null;
+                                /** 압류재산표시내용 */
+                                szr_prpt_indct_cont: string | null;
+                                /** 지번주소 */
+                                zadr: string | null;
+                            }[];
+                            /** 매수인자격 */
+                            purr_qlfc_cont: string | null;
+                            /** 유의사항 */
+                            pytn_mtrs_cont: string | null;
+                            /** 등기사항증명서 주요정보 */
+                            rgst_prmr_inf_list: {
+                                /** 권리자명 */
+                                cltr_inpr_nm: string | null;
+                                /** 설정금액 */
+                                inpr_stng_amt: string | null;
+                                /** 권리종류 */
+                                irst_div_nm: string | null;
+                                /** 등기(설정)일자 */
+                                rgst_ymd: string | null;
+                            }[];
+                            /** 면적 정보 */
+                            sqms_list: {
+                                /** 종별(지목) */
+                                cland_cont: string | null;
+                                /** 비고 */
+                                dtl_cltr_nm: string | null;
+                                /** 지분 */
+                                purs_alc_cont: string | null;
+                                /** 면적 */
+                                sqms_cont: string | null;
+                            }[];
+                            /** 이용현황 */
+                            utlz_pscd_cont: string | null;
+                            /** 소재지 지번주소 */
+                            zadr_nm: string | null;
+                        } | null;
+                        /**
+                         * 이전 회차 입찰결과
+                         * @description 먼저 연 것부터.
+                         */
+                        history: {
+                            /** 낙찰후취소사유 */
+                            afsb_rtrcn_rsn_cont: string | null;
+                            /** 감정평가금액대비낙찰가율 */
+                            apsl_prc_ctrs_scfb_prc_rto: number | null;
+                            /** 무효입찰자수 */
+                            invalid_bidder_count: number | null;
+                            /** 최저입찰가격 */
+                            lowest_bid_price_krw: number | null;
+                            /** 최저입찰가격대비낙찰가율 */
+                            lowst_bid_ctrs_scfb_prc_rto: number | null;
+                            /** 개찰일시 */
+                            opened_at: string | null;
+                            /** 회차 */
+                            pbct_nsq: string | null;
+                            /** 입찰결과구분 */
+                            pbct_stat_nm: string | null;
+                            /** 유찰취소사유 */
+                            rtrcn_rsn_cont: string | null;
+                            /** 유효입찰자수 */
+                            valid_bidder_count: number | null;
+                            /** 낙찰금액 */
+                            winning_bid_amount_krw: number | null;
+                        }[];
+                        /** 위치도·지적도·360도사진 */
+                        media: {
+                            /** 파일 형식 */
+                            media_format: string;
+                            /** 종류 */
+                            media_kind: string;
+                            /** 차례 */
+                            sequence: number | null;
+                            /** 파일 */
+                            sha256: string;
+                        }[];
+                        /** 사진과 감정평가서 */
+                        photos: {
+                            /** 파일 형식 */
+                            media_format: string;
+                            /**
+                             * 사진인가 감정평가서인가
+                             * @enum {string}
+                             */
+                            media_kind: "photo" | "appraisal";
+                            /**
+                             * 원본
+                             * @description 목록 사진은 축소본이다. 받아 둔 원본이 없으면 비어 있다.
+                             */
+                            original: {
+                                /** 파일 형식 */
+                                media_format: string;
+                                /** 파일 */
+                                sha256: string;
+                            } | null;
+                            /** 차례 */
+                            sequence: number | null;
+                            /** 파일 */
+                            sha256: string;
+                            /** 파일 크기 */
+                            size_bytes: number;
+                            /** 제목 */
+                            title: string | null;
+                        }[];
+                        /**
+                         * 회차
+                         * @description 일찍 마감하는 것부터.
+                         */
+                        rounds: {
+                            /** 감정평가금액 */
+                            appraisal_amount_krw: number | null;
+                            /** 감정평가금액 대비 현재 최저입찰가격 */
+                            apsl_prc_ctrs_lowst_bid_rto: number | null;
+                            /** 일괄입찰여부 */
+                            batc_bid_yn: string | null;
+                            /** 입찰 시작 */
+                            bid_begins_at: string | null;
+                            /** 입찰구분 */
+                            bid_div_nm: string | null;
+                            /** 입찰 마감 */
+                            bid_ends_at: string;
+                            /** 세부입찰방식 */
+                            bid_mthod_nm: string | null;
+                            /** 입찰진행횟수 */
+                            bid_prgn_nft: number | null;
+                            /** 건물면적 */
+                            building_area_m2: number | null;
+                            /** 개찰일시 */
+                            cltr_opbd_dt: string | null;
+                            /** 공동입찰가능여부 */
+                            collb_bid_psbl_yn: string | null;
+                            /** 입찰방식 */
+                            cptn_mthod_nm: string | null;
+                            /** 정정여부 */
+                            crtn_yn: string | null;
+                            /** 처분방식 */
+                            dsps_mthod_nm: string | null;
+                            /** 배분요구종기 */
+                            dtbt_rqr_edtm_cont: string | null;
+                            /** 전자보증서가능여부 */
+                            eltr_grpr_use_yn: string | null;
+                            /** 인도인수책임 */
+                            evc_rsby_trgt_cont: string | null;
+                            /** 집행상태 */
+                            exct_stat_nm: string | null;
+                            /** 할인율 */
+                            fee_rate: number | null;
+                            /** 최초예정가액 */
+                            first_bid_price_krw: number | null;
+                            /** 최초최저입찰가격 대비 현재 최저입찰가격 */
+                            frst_ctrs_lowst_bid_prc_rto: number | null;
+                            /** 물건명 */
+                            item_name: string | null;
+                            /** 토지면적 */
+                            land_area_m2: number | null;
+                            /** 최저입찰가 */
+                            lowest_bid_price_krw: number | null;
+                            /** 공고기관 */
+                            org_name: string | null;
+                            /** 공매번호 */
+                            pbct_no: number | null;
+                            /** 회차 */
+                            pbct_nsq: string | null;
+                            /** 입찰결과구분 */
+                            pbct_stat_nm: string | null;
+                            /** 재산유형 */
+                            prpt_div_nm: string | null;
+                            /** 수의계약가능여부 */
+                            pvct_trgt_yn: string | null;
+                            /** 임대방식 */
+                            rent_mthod_nm: string | null;
+                            /** 임대기간내용 */
+                            rent_perd_cont: string | null;
+                            /** 의뢰기관 */
+                            rqst_org_nm: string | null;
+                            /**
+                             * 결과가 나온 회차인가
+                             * @description 입찰이 마감된 뒤에 같은 회차의 결과가 열렸다. 온비드는 그 뒤에도 목록에 남겨 둔다.
+                             */
+                            settled: boolean;
+                            /** 지분물건여부 */
+                            share_item_yn: string | null;
+                            /** 대리입찰가능여부 */
+                            subt_bid_psbl_yn: string | null;
+                            /** 총액단가구분 */
+                            totalamt_unpc_div_nm: string | null;
+                            /** 2회이상입찰가능여부 */
+                            twtm_gthr_bid_psbl_yn: string | null;
+                            /** 유찰횟수 */
+                            usbd_nft: number | null;
+                            /** 용도 대분류 */
+                            usg_lcls_ctgr_name: string | null;
+                            /** 용도 중분류 */
+                            usg_mcls_ctgr_name: string | null;
+                            /** 용도 소분류 */
+                            usg_scls_ctgr_name: string | null;
+                        }[];
+                    }[];
+                    /** 공고명 */
+                    onbid_pbanc_nm: string | null;
+                    /** 온비드공고번호 */
+                    onbid_pbanc_no: number | null;
+                    /** 기관명 */
+                    org_nm: string | null;
+                    /** 공고유형 */
+                    pbanc_kind_nm: string | null;
+                    /** 공고관리번호 */
+                    pbanc_mng_no: string | null;
+                    /** 공고회차 */
+                    pbanc_nsq_nm: string | null;
+                    /** 공고기관명 */
+                    pbanc_org_nm: string | null;
+                    /** 참가자격 */
+                    pbanc_ptct_qlfc_cont: string | null;
+                    /** 공고취소사유 */
+                    pbanc_rtrcn_rsn_cont: string | null;
+                    /** 공고일자 */
+                    pbanc_ymd: string | null;
+                    /** 참가수수료 */
+                    ptct_cmsn: number | null;
+                    /** 관련공고관리번호 */
+                    rltn_pbanc_mng_no: string | null;
+                    /** 관련공고명 */
+                    rltn_pbanc_nm: string | null;
+                    /** 담당부점명 */
+                    rspb_sbr_nm: string | null;
+                }[];
+            };
+        };
         /** @description A region. */
         Region: {
             /** @description The code as the `admin_code` filter takes it: 2, 5, 8 or 10 digits by level. */
@@ -1118,6 +2843,65 @@ export interface components {
             /** @description The code the parent was renumbered into, when it was (SSOT item 1). */
             resolved_parent?: string | null;
         };
+        /**
+         * 총괄표제부
+         * @description What one official source, or two together, say of a parcel.
+         */
+        RegisterMastersSection: {
+            state: components["schemas"]["State"];
+            value?: {
+                /**
+                 * 총괄표제부
+                 * @description 날이 최근인 것부터 쉰 건까지.
+                 */
+                records: {
+                    /** 부속건축물 수 */
+                    annex_building_count: number | null;
+                    /** 건축면적 */
+                    building_area_m2: number | null;
+                    /** 주건축물 수 */
+                    main_building_count: number | null;
+                    /** 주용도 */
+                    main_purpose_name: string | null;
+                    /** 총 주차 수 */
+                    parking_count: number | null;
+                    /** 허가일 */
+                    permit_date: string | null;
+                    /** 대지면적 */
+                    plot_area_m2: number | null;
+                    /** 착공일 */
+                    start_date: string | null;
+                    /** 연면적 */
+                    total_floor_area_m2: number | null;
+                    /** 사용승인일 */
+                    use_approval_date: string | null;
+                }[];
+                /** 총괄표제부 수 */
+                total: number;
+            };
+        };
+        /**
+         * 도로명주소
+         * @description What one official source, or two together, say of a parcel.
+         */
+        RoadAddressesSection: {
+            state: components["schemas"]["State"];
+            value?: {
+                /** 건물본번 */
+                building_main_no: number;
+                /** 건물부번 */
+                building_sub_no: number;
+                /**
+                 * 대표 지번
+                 * @description 이 땅이 그 주소의 대표 지번인지. 아니면 건물이 함께 걸친 관련 지번이다.
+                 */
+                representative_lot: boolean;
+                /** 도로명 */
+                road_name: string;
+                /** 지하 */
+                underground: boolean;
+            }[];
+        };
         /** @description The names of one kind. */
         SearchGroup: {
             /** @description Best first. */
@@ -1138,13 +2922,6 @@ export interface components {
             lots: components["schemas"]["LotHit"][];
             /** @description The query as read. */
             query: string;
-        };
-        /** @description What one official source, or two together, say of a parcel. */
-        Section: {
-            /** @description Where it was read from, when that is not its first source but the other one `/v1/edition` names. */
-            source?: string | null;
-            state: components["schemas"]["State"];
-            value?: Record<string, never> | null;
         };
         /** @description Where a section comes from. */
         SectionSources: {
@@ -1209,6 +2986,82 @@ export interface components {
              * @description How far from the parcel's point they are counted, in metres.
              */
             reach_m: number;
+        };
+        /**
+         * 호별 공시가격
+         * @description What one official source, or two together, say of a parcel.
+         */
+        UnitPricesSection: {
+            state: components["schemas"]["State"];
+            value?: {
+                /**
+                 * 건물의 관리건축물대장PK
+                 * @description 비었으면 대장이 어느 건물인지 말하지 않은 호실들이다.
+                 */
+                register_pk: string | null;
+                /** 공시가격이 있는 호실 */
+                units: {
+                    /**
+                     * 호실의 번호
+                     * @description 「호실」 갈래의 번호와 같다.
+                     */
+                    id: string;
+                    /**
+                     * 기준일마다의 공시가격
+                     * @description 새 기준일부터. 같은 기준일을 다시 공시했으면 가장 늦은 공시의 값이다.
+                     */
+                    official_price_history: {
+                        /** 기준일 */
+                        base_date: string;
+                        /** 공시가격 */
+                        price_won: number;
+                    }[];
+                }[];
+            };
+        };
+        /**
+         * 호실
+         * @description What one official source, or two together, say of a parcel.
+         */
+        UnitsSection: {
+            state: components["schemas"]["State"];
+            value?: {
+                /** 동명칭 */
+                dong_name: string | null;
+                /** 전용면적 */
+                exclusive_area_m2: number | null;
+                /**
+                 * 층의 높이
+                 * @description 지하는 음수다. 층으로 세지 않는 옥탑과 각층은 비운다.
+                 */
+                floor_index: number | null;
+                /**
+                 * 층구분
+                 * @description 지상 above_ground, 지하 basement, 옥탑 rooftop, 각층 all_floors, 복수층의 아래와 위 multi_floor_lower·multi_floor_upper.
+                 * @enum {string|null}
+                 */
+                floor_kind: "above_ground" | "basement" | "rooftop" | "all_floors" | "multi_floor_lower" | "multi_floor_upper" | "unknown" | null;
+                /** 층 */
+                floor_label: string | null;
+                /** 층번호 */
+                floor_number: number | null;
+                /** 호명칭 */
+                ho_name: string | null;
+                /**
+                 * 호실의 번호
+                 * @description 매물이 호실을 가리키는 번호이고 호별 공시가격이 이 번호로 이어진다.
+                 */
+                id: string;
+                /**
+                 * 호실이 든 건물의 관리건축물대장PK
+                 * @description 비었으면 대장이 어느 건물인지 말하지 않은 호실이다.
+                 */
+                register_pk: string | null;
+                /** 가장 넓은 전용 부분의 구조 */
+                structure_name: string | null;
+                /** 가장 넓은 전용 부분의 용도 */
+                usage_name: string | null;
+            }[];
         };
         /** @description The deals of one year. */
         YearDeals: {
@@ -1642,7 +3495,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Section"];
+                    "application/json": components["schemas"]["UnitPricesSection"];
                 };
             };
             /** @description Neither a number nor an id */
@@ -1686,7 +3539,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Section"];
+                    "application/json": components["schemas"]["UnitsSection"];
                 };
             };
             /** @description Neither a number nor an id */
