@@ -4,6 +4,8 @@ no asset of it) or whose sensors that start it (starting) are not all running, w
 of a lane while it holds), then the lists of both. It reads; no arguments. Its own module because prod_check.py
 is at the file line limit; prod_check hands it its asset and instigator readers."""
 
+from foundation_dagster import collect_lane
+
 # Each lane's newest materializations: the one query lanes-unproven reads.
 QUERY = """query Lanes {
   assetNodes { assetKey { path } jobNames
@@ -19,7 +21,9 @@ def starting(lane, entry, sensors):
     own = [lane + suffix for suffix in LANE_SENSORS if lane + suffix in sensors]
     if lane + LANE_SENSORS[0] in own or entry.get("started_by") == "hand":
         return own
-    return [*own, "platform_automation" if entry.get("management") else "data_automation"]
+    shared = "platform_automation" if entry.get("management") else (
+        "data_automation" if collect_lane.started_by_inputs(entry) else "collect_automation")
+    return [*own, shared]
 
 
 def rows(context, asset_nodes, webserver, runnable_instigators, has_built):

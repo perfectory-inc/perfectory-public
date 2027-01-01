@@ -552,6 +552,12 @@ def loads_above(job_id, after):
     return found
 
 
+def floors_above(job_id, after):
+    """How many loads are above lane `job_id` one over the other, the longest way up (`after`: reading(), which has no
+    cycle: load_cycle)."""
+    return max((1 + floors_above(each, after) for each in after.get(job_id, []) if each in after), default=0)
+
+
 def load_cycle(platform=None, job_list=None, declaration=None):
     """A cycle of lanes here, each a producer of the next (producers), as [a, b, ..., a]; None without one. Dagster
     refuses a cycle among the lanes' ops (their asset job), so a real one is a contract error: one side reads the

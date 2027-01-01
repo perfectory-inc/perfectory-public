@@ -707,9 +707,9 @@ def above(job_id, platform, job_list, declaration, after):
     return loads, inputs
 
 
-def lane_definitions(job_id, lane, platform, job_list, declaration=None, rest=((), ())):
+def lane_definitions(job_id, lane, platform, job_list, declaration=None, rest=((), ()), floor=0):
     """The assets of lane `job_id`, its own sensor where it has one (one run of every 시도) and its job, which its condition
-    is on otherwise. `rest`: what it waits for above it (above). A lane by edition's tables commit its exports (edition_lane.py):
+    is on otherwise. `rest`: what it waits for above it (above); `floor`: starts.turn's. A lane by edition's tables commit its exports (edition_lane.py):
     they depend on those, and its inputs are its editions'."""
     load = collect_lane.started_by_inputs(lane)
     hand = lane.get("started_by") == collect_lane.HAND
@@ -733,8 +733,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None, rest=((
     if hand:
         condition = None
     elif load:
-        condition = starts.load(lane, keys, own_sensor=one_run, receives=receives(deps), above=rest,
-                                gathered=platform["collect"]["sido_partitions"]["starts"] if one_run else None)
+        condition = starts.load(lane, keys, own_sensor=one_run, receives=receives(deps), above=rest, floor=floor)
     else:
         condition = starts.once(starts.tick(lane["beat"]))
     # The checks a condition reads are cut as the tables are: Dagster takes an unpartitioned check for the partition that
@@ -1608,6 +1607,7 @@ def definitions():
             steps[job_id] = (observe, bake, merge)
             parted[job_id] = operator.methodcaller("get_dynamic_partitions", tile_lane.prefixes(job_id).name)
             continue
+        floor = collect_lane.floors_above(job_id, after)
         if edition_lane.by_edition(lane):
             # A lane by edition exports each edition in a partition of its own; its tables commit them.
             tables = lane_keys(job_id, lane, declaration)
@@ -1616,15 +1616,17 @@ def definitions():
                 job_id, lane, platform, job_list, inputs,
                 lane_code_version(job_id, lane, declaration),
                 edition_rebuild(job_id, lane, platform, tables),
-                starts.load(lane, [edition_lane.editions_key(job_id)], step=True, receives=receives(inputs),
+                starts.load(lane, [edition_lane.editions_key(job_id)], step=True, receives=receives(inputs), floor=floor,
                             above=above(job_id, platform, job_list, declaration, after)),
                 lambda context, key: pipes_launcher(context, platform, key, COLLECTED, checks=False),
                 step_retry_policy(platform))
             assets.extend(edition_assets)
             jobs.extend(edition_jobs)
-        # A lane by edition waits for what is above it where it lists its editions; its tables commit what was exported.
-        rest = ((), ()) if edition_lane.by_edition(lane) else above(job_id, platform, job_list, declaration, after)
-        asset, lane_sensor, job = lane_definitions(job_id, lane, platform, job_list, declaration, rest)
+        # A lane by edition waits, for its turn and for what is above it, where it lists its editions; its tables commit what
+        # was exported as it comes.
+        rest, its = (((), ()), None) if edition_lane.by_edition(lane) else (
+            above(job_id, platform, job_list, declaration, after), floor)
+        asset, lane_sensor, job = lane_definitions(job_id, lane, platform, job_list, declaration, rest, its)
         assets.append(asset)
         sensors.extend(filter(None, [lane_sensor]))
         jobs.append(job)
@@ -1661,9 +1663,14 @@ def definitions():
     kept = Definitions.merge(audit.definitions(platform), privacy.definitions(platform),
                              member_standing.definitions(platform), event_log_cleanup.definitions(platform))
     managed = {lane_job_name(job_id) for job_id, lane in lanes.items() if lane.get("management")}
+    collecting = {name for job_id, lane in lanes.items() if not collect_lane.started_by_inputs(lane)
+                  for name in (lane_job_name(job_id), f"{job_id}_files_job")}
+    asked = [each for each in jobs if each.name not in managed]
     asking = [
-        starts.sensor("data_automation", [each for each in [*jobs, *delivery.jobs] if each.name not in managed], platform,
-                      instigators.default_status(platform), "Asks what starts each job that collects or builds data."),
+        starts.sensor("collect_automation", [*(each for each in asked if each.name in collecting), *delivery.jobs], platform,
+                      instigators.default_status(platform), "Asks what starts each job that collects, and what follows a collection."),
+        starts.sensor("data_automation", [each for each in asked if each.name not in collecting], platform,
+                      instigators.default_status(platform), "Asks what starts each job that builds data."),
         starts.sensor("platform_automation", [*(each for each in jobs if each.name in managed), *kept.jobs], platform,
                       DefaultSensorStatus.RUNNING, "Asks what starts each job that keeps the platform itself.")]
     return Definitions.merge(collectors, alerts.definitions(), maintenance.definitions(tables), delivery, kept,

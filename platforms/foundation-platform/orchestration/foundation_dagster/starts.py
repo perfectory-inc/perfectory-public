@@ -1,19 +1,24 @@
-"""What starts a run without a person, said once: the conditions, each on the job it starts, and the two sensors that ask them.
+"""What starts a run without a person, said once: the conditions, each on the job it starts, and the three sensors that ask them.
 
 One sensor evaluates every job it holds in one tick (contract dagster.automation.reason), so a lane is no sensor of its own:
-`data_automation` holds what collects or builds data, `platform_automation` what keeps the platform itself. A job's run takes
-the job's own tags (run_coordinator.py), since a sensor's would be the same for every job.
+`collect_automation` holds what collects at its beat and what follows a collection at once (its files, the delivery read),
+`data_automation` what builds data when an input moved, `platform_automation` what keeps the platform itself: collecting goes
+on while nothing is built. A job's run takes the job's own tags (run_coordinator.py), since a sensor's would be the same for
+every job.
 
 What one tick over every lane asks of a condition, which a sensor a lane met by chance:
 - a lane that reads a table and what is built from that table waits until what is built comes to rest (`at_rest`), or it runs
   twice for one change;
-- an input that changed while the lane ran is asked for after the run (`load`): the run's end would count as its answer.
+- an input that changed while the lane ran is asked for after the run (`load`): the run's end would count as its answer;
+- the sources land over the whole day, and a load run at each of them runs for the same day's rows again and again (the
+  deepest ones ten times a day): a load has one turn a night (`turn`) and takes together what changed since its last.
 
 Dagster writes a job's whole tree of answers each time one of them moves and keeps it thirty days, so what is the same for
 every table of a lane (its inputs, its runs) is asked of one of them, and only what each has of its own of every one.
 
 Conditions on jobs and the sensor's `asset_job_keys` are previews in Dagster 1.13.27: both are used here alone."""
 
+import datetime
 import functools
 import operator
 import warnings
@@ -45,6 +50,13 @@ CURRENT_IMAGE_ENV = "DAGSTER_CURRENT_IMAGE"
 
 # An input whose data version changed, not any materialization of it: every lane's run materializes, changed or not.
 INPUTS_CHANGED = AutomationCondition.any_deps_match(AutomationCondition.data_version_changed()).with_label("inputs_changed")
+# A person's change in a store the platform keeps (observed.py): a member or a staff member waits for what it starts, so it is
+# no night's.
+BY_A_PERSON = (AutomationCondition.any_deps_match(AutomationCondition.data_version_changed())
+               .allow(AssetSelection.key_prefixes("observed", include_sources=True))).with_label("by_a_person")
+# How long after the loads right above it a load's turn comes: two ticks of the sensor (dagster.automation), so those of the
+# same night are asked for, and seen in progress, before it is asked whether what is above it came to rest.
+FLOOR = datetime.timedelta(minutes=10)
 # A run is landing files of a source the load reads. No run makes the source's own asset (lanes.bronze_key), so the files'
 # asset above it is asked.
 RECEIVING = (AutomationCondition.any_deps_match(AutomationCondition.any_deps_in_progress())
@@ -70,6 +82,15 @@ def until_asked(event):
     """`event` (true on one tick) as a status that holds until the next request. A request on the tick that sees the event
     does not end it, as that run may have read what was there before."""
     return event.since(AutomationCondition.newly_requested() & ~event)
+
+
+def turn(floor):
+    """A load's turn of the night (contract collect.turn), from its tick until the load is asked for: `floor` loads are above
+    it one over the other, and each floor's turn comes after the one above (FLOOR)."""
+    cron, timezone = collect_lane.cron_of(collect_lane.contract()["collect"]["turn"])
+    minute, hour = (int(part) for part in cron.split()[:2])
+    at = datetime.datetime(2000, 1, 1, hour, minute) + floor * FLOOR
+    return until_asked(AutomationCondition.cron_tick_passed(f"{at.minute} {at.hour} * * *", timezone)).with_label("its_turn")
 
 
 def once(cause=None, of=JOB):
@@ -105,9 +126,10 @@ def at_rest(loads, inputs):
     return (~functools.reduce(operator.or_, moving)).with_label("at_rest") if moving else None
 
 
-def load(lane, keys, *, step=False, own_sensor=False, gathered=None, receives=False, above=((), ())):
-    """What starts a load whose assets are `keys`: an input's data version changed, its code version changed, or it was never
-    built. What else asks:
+def load(lane, keys, *, step=False, own_sensor=False, floor=0, receives=False, above=((), ())):
+    """What starts a load whose assets are `keys`: an input's data version changed and it is the load's turn (`turn` of
+    `floor`; None for one that takes each change as it comes), a person changed one (BY_A_PERSON), its code version changed, or
+    it was never built. What else asks:
     - while it waits for its catalog (READY failed), or while its latest run failed and nothing stopped it (NOT_STOPPED): the
       tick of contract collect.waiting_load. The step's own retry covers a short cut, this an outage;
     - a release since the last request, once its failures spent the retry budget (WITHIN_BUDGET);
@@ -115,8 +137,7 @@ def load(lane, keys, *, step=False, own_sensor=False, gathered=None, receives=Fa
     - its `beat`, of a lane whose answer moves with the day.
     A request answers it, but not what changed by the tick after it: that run may have read what was there before. A
     materialization answers it too, but not one of a run seen in progress, which may have begun before the change.
-    With `gathered` (a schedule), its inputs' changes start it together at that tick, not each: its run reads the nation whole
-    however little moved. `receives`: it reads a Bronze source whose files a lane lands, and waits while they land. `step`:
+    `receives`: it reads a Bronze source whose files a lane lands, and waits while they land. `step`:
     an editions step, which holds none of the checks. `own_sensor`: the condition is on each of its assets,
     not on its job."""
     one = functools.partial(AutomationCondition.asset_matches, keys[0])
@@ -125,14 +146,13 @@ def load(lane, keys, *, step=False, own_sensor=False, gathered=None, receives=Fa
     changed, code = one(INPUTS_CHANGED), each(AutomationCondition.code_version_changed())
     cut = one(AutomationCondition.any_checks_match(AutomationCondition.check_failed() & AutomationCondition.newly_updated())
               .allow(check(keys[0], WITHIN_TIME_LIMIT))).with_label("cut_off") if keys[1:] else None
-    answered = (requested & ~(changed | code)
-                | one(AutomationCondition.newly_updated()) & ~(requested | running | (~running).newly_true()))
+    built = one(AutomationCondition.newly_updated()) & ~(requested | running | (~running).newly_true())
+    at_once = one(BY_A_PERSON) if floor is not None else changed
+    answered = requested & ~(at_once | code) | built
     if cut is not None:
         answered = answered & ~cut
     answered = answered.with_label("answered")
-    if gathered is not None:
-        changed = (changed.since(answered) & tick(gathered)).with_label("gathered")
-    causes = [each(AutomationCondition.newly_missing()), changed, code, *([] if cut is None else [cut])]
+    causes = [each(AutomationCondition.newly_missing()), code, at_once, *([] if cut is None else [cut])]
     if "beat" in lane:
         causes.append(tick(lane["beat"]))
     if not step:
@@ -141,7 +161,10 @@ def load(lane, keys, *, step=False, own_sensor=False, gathered=None, receives=Fa
                     ).with_label("waiting"),
                    (one(failed & check_failed(keys[0], WITHIN_BUDGET)) & until_asked(
                        AutomationCondition.asset_matches(RELEASE, AutomationCondition.code_version_changed()))).with_label("released")]
-    condition = functools.reduce(operator.or_, causes).since(answered) & idle(one)
+    due = functools.reduce(operator.or_, causes).since(answered)
+    if floor is not None:
+        due = due | (changed.since(requested & ~changed | built) & turn(floor)).with_label("gathered")
+    condition = due & idle(one)
     for held in (~one(RECEIVING) if receives else None, at_rest(*above)):
         condition = condition if held is None else condition & held
     return condition.with_label("load")

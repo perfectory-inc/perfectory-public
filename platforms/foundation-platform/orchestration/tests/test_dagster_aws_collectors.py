@@ -29,6 +29,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+import zoneinfo
 from unittest import mock
 
 from fake_aws import fake_boto3
@@ -74,6 +75,19 @@ def waiting_minute(collect_lane):
     first, _, step = cron.split()[0].partition("-59/")
     assert (step, timezone) == ("15", "UTC") and cron.endswith(" * * * *"), cron
     return int(first)
+
+
+def night(module, job_id=None, after=None):
+    """The tick of `job_id`'s turn (starts.turn; of a load with none above it without one): the first past `after`, else of
+    one fixed night."""
+    collect_lane = module.collect_lane
+    cron, timezone = collect_lane.cron_of(collect_lane.contract()["collect"]["turn"])
+    minute, hour = (int(part) for part in cron.split()[:2])
+    floor = collect_lane.floors_above(job_id, collect_lane.reading()) if job_id else 0
+    zone = zoneinfo.ZoneInfo(timezone)
+    day = after.astimezone(zone) if after else datetime.datetime(2026, 11, 28, tzinfo=zone)
+    first = day.replace(hour=hour, minute=minute, second=0, microsecond=0) + floor * module.starts.FLOOR
+    return first if after is None or first > after else first + datetime.timedelta(days=1)
 
 
 def load(contract=None, step_retry=ONE_ATTEMPT):
@@ -235,7 +249,7 @@ class OneAssetAndOneJobPerLane(unittest.TestCase):
         self.assertEqual({sensor.minimum_interval_seconds for sensor in sensors}, {interval})
         self.assertGreater(interval, 30)
 
-    def test_every_condition_is_asked_by_one_sensor_and_the_lanes_share_one(self):
+    def test_every_condition_is_asked_by_one_sensor_and_what_collects_by_another_than_what_builds(self):
         from dagster._core.definitions.asset_key import AssetJobKey
         from dagster._core.definitions.sensor_definition import SensorType
 
@@ -251,13 +265,17 @@ class OneAssetAndOneJobPerLane(unittest.TestCase):
                        *(key for key in graph.get_all_asset_keys() if graph.get(key).automation_condition is not None)}
         self.assertEqual(automatable - set(asked), set(), "a condition nothing asks")
         self.assertEqual(len(asked), len(set(asked)), "asked twice")
-        declared, shared = collect_lane.contract()["collect"]["lanes"], sensors["data_automation"]
+        declared, shared = collect_lane.contract()["collect"]["lanes"], sensors["collect_automation"] | sensors["data_automation"]
         defined = {job.name for job in module.defs.jobs}
         lanes = {job_id: lane for job_id, lane in declared.items() if module.lane_job_name(job_id) in defined}
         kept = {AssetJobKey(module.lane_job_name(job_id)) for job_id, lane in lanes.items() if lane.get("management")}
         self.assertTrue(kept)
         self.assertLessEqual(kept, sensors["platform_automation"])
         self.assertFalse(kept & shared)
+        # Collecting goes on while nothing is built: one of the two is switched on without the other.
+        self.assertEqual({job_id for job_id, lane in lanes.items() if AssetJobKey(module.lane_job_name(job_id)) in shared
+                          and (AssetJobKey(module.lane_job_name(job_id)) in sensors["data_automation"])
+                          != collect_lane.started_by_inputs(lane)}, set())
         self.assertEqual({job_id for job_id, lane in lanes.items() if lane.get("started_by") != collect_lane.HAND
                           and AssetJobKey(module.lane_job_name(job_id)) not in kept | shared},
                          {job_id for job_id, lane in lanes.items() if "tiles" in lane or f"{job_id}_automation" in sensors})
@@ -678,21 +696,48 @@ class TheConditionStartsIt(Ticks):
         # New: asked on its first evaluation with no hand start, not again; then once after the beat's tick.
         self.assertEqual(self.requests(module, "pension_workplace_collect", [before, *after]), [1, 0, 1, 0])
 
-    def test_a_new_load_starts_at_once_then_on_its_inputs(self):
+    def test_a_new_load_starts_at_once_then_once_a_night_on_what_its_inputs_changed(self):
         module, _ = load()
-        collector = dagster.AssetKey(["collect", "industrial_land_sale_notice_kicox_collect"])
-        start = datetime.datetime(2026, 11, 27, tzinfo=datetime.timezone.utc)
-        times = [start + datetime.timedelta(minutes=minutes) for minutes in range(7)]
-        versions = {2: "a", 4: "a", 5: "b"}
+        times = [night(module) + datetime.timedelta(minutes=minutes)
+                 for minutes in (-60, -40, -35, -20, 1, 6, 60, 24 * 60 + 1, 24 * 60 + 6, 48 * 60 + 1)]
+        versions = {1: ("kicox", "a"), 3: ("ilis", "a"), 6: ("kicox", "b"), 9: ("kicox", "b")}
 
         def collected(index, instance):
             if index in versions:
+                source, version = versions[index]
                 instance.report_runless_asset_event(dagster.AssetMaterialization(
-                    asset_key=collector, tags={"dagster/data_version": versions[index]}))
+                    asset_key=dagster.AssetKey(["collect", f"industrial_land_sale_notice_{source}_collect"]),
+                    tags={"dagster/data_version": version}))
 
-        # The rebuild from Bronze starts by itself (W109e launched it by hand); then each change of a collector's data
-        # version starts it once, and a quiet run of it (materialized at the same version) starts nothing.
-        self.assertEqual(self.requests(module, self.LOAD, times, collected), [1, 0, 1, 0, 0, 1, 0])
+        # The rebuild from Bronze starts by itself (W109e launched it by hand); then what two sources changed in a day is
+        # one run at the night's turn, what one changed after it the next night's, and a quiet run of a source (materialized
+        # at the same version) starts nothing.
+        self.assertEqual(self.requests(module, self.LOAD, times, collected), [1, 0, 0, 0, 1, 0, 0, 1, 0, 0])
+
+    def test_what_a_person_changed_starts_a_load_at_once_and_what_a_source_landed_at_its_turn(self):
+        module, _ = load()
+        key = dagster.AssetKey(["iceberg", "silver", "x_table"])
+        landed, asked_for = dagster.AssetKey(["collect", "x_collect"]), dagster.AssetKey(["observed", "x_store"])
+
+        @dagster.asset(key=key, deps=[landed, asked_for],
+                       automation_condition=module.starts.load({}, [key], step=True, own_sensor=True))
+        def table():
+            pass
+
+        defs = dagster.Definitions(assets=[dagster.AssetSpec(landed), dagster.AssetSpec(asked_for), table])
+        instance, cursor, asked = dagster.DagsterInstance.ephemeral(), None, []
+        for minutes, changed in ((-60, None), (-50, landed), (-40, asked_for), (-30, None), (1, None), (6, landed), (11, asked_for)):
+            if changed:
+                instance.report_runless_asset_event(dagster.AssetMaterialization(
+                    asset_key=changed, tags={"dagster/data_version": str(minutes)}))
+            result = dagster.evaluate_automation_conditions(
+                defs=defs, instance=instance, cursor=cursor, asset_selection=dagster.AssetSelection.assets(key),
+                evaluation_time=night(module) + datetime.timedelta(minutes=minutes))
+            cursor = result.cursor
+            asked.append(result.total_requested)
+        # New; landed: waits; a person: at once, and the run reads what landed too; the turn comes with nothing left to do, so
+        # what lands next takes it; a person again: at once.
+        self.assertEqual(asked, [1, 0, 1, 0, 0, 1, 1])
 
     def test_a_load_that_waits_starts_again_at_each_waiting_tick_until_it_is_ready(self):
         # A load whose catalog slot (or a table it reads) is not there yet waits: while its last ready check failed,
@@ -718,13 +763,11 @@ class TheConditionStartsIt(Ticks):
     def test_what_a_lane_cut_into_sido_reads_starts_it_once_a_day_every_sido_in_one_run(self):
         module, collect_lane = load()
         platform, key = collect_lane.contract(), module.table_key("gold.parcel_marker")
-        declared = platform["collect"]["sido_partitions"]
+        declared, job = platform["collect"]["sido_partitions"], "gold_parcel_marker_versions_build"
         node, every = module.defs.resolve_asset_graph().get(key), len(declared["codes"])
         self.assertEqual(node.backfill_policy, dagster.BackfillPolicy.single_run())
         read = min(node.parent_keys)
-        minute, hour = (int(part) for part in collect_lane.cron_of(declared["starts"])[0].split()[:2])
-        beat = datetime.datetime(2026, 11, 27, hour, minute, tzinfo=datetime.timezone.utc)
-        times = [beat + datetime.timedelta(hours=hours, minutes=1)
+        times = [night(module, job) + datetime.timedelta(hours=hours, minutes=1)
                  for hours in (-3, -2, -1, 0, 1, 2, 3, 24, 25, 48)]
 
         def changed(index, instance):
@@ -732,8 +775,8 @@ class TheConditionStartsIt(Ticks):
                 instance.report_runless_asset_event(dagster.AssetMaterialization(
                     asset_key=read, tags={"dagster/data_version": str(index)}))
 
-        # New; a change waits for the beat; two more in one day are the next day's one start; a day without a change none.
-        self.assertEqual(self.requests(module, "gold_parcel_marker_versions_build", times, changed),
+        # New; a change waits for the turn; two more in one day are the next day's one start; a day without a change none.
+        self.assertEqual(self.requests(module, job, times, changed),
                          [every, 0, 0, every, 0, 0, 0, every, 0, 0])
 
     def test_each_sido_of_a_run_that_waited_is_asked_for_again(self):
@@ -795,15 +838,19 @@ class TheConditionStartsIt(Ticks):
         asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
                      and definition.node_def.name == job)
         upstream = sorted(asset.asset_deps[key], key=dagster.AssetKey.to_user_string)[0]
-        start = datetime.datetime(2026, 11, 27, 0, 1 + waiting_minute(collect_lane), tzinfo=datetime.timezone.utc)
-        times = [start + datetime.timedelta(minutes=minutes) for minutes in (0, 5, 15, 20, 30, 45, 50, 55, 60, 65, 75)]
+        turn = night(module, job)
+        # The last waiting tick before the lane's turn.
+        tick = turn - datetime.timedelta(minutes=(turn.minute - waiting_minute(collect_lane)) % 15 or 15)
+        times = [*(tick + datetime.timedelta(minutes=minutes, seconds=10) for minutes in (-45, -40, -30, -25, -15, 0)),
+                 *(turn + datetime.timedelta(seconds=seconds) for seconds in (20, 40)),
+                 *(tick + datetime.timedelta(minutes=minutes) for minutes in (16, 20, 31))]
 
         def failed(*args, **kwargs):
             raise collect_lane.RunFailed("publish-industrial-land-sale-notice exited 1 (failed)")
 
         def run(index, instance):
-            # The runs asked at 00:01 and 00:16 fail (the second spends the budget of one); an input moves before
-            # 00:51, and the run it asked fails before 00:56 as the first of a new count.
+            # The first two runs asked fail (the second spends the budget of one); an input moves before the lane's turn,
+            # and the run it asked fails at once as the first of a new count.
             if index == 6:
                 instance.report_runless_asset_event(dagster.AssetMaterialization(
                     asset_key=upstream, tags={"dagster/data_version": "moved"}))
@@ -812,7 +859,7 @@ class TheConditionStartsIt(Ticks):
                         built_before(module), fake_boto3():
                     self.assertFalse(dagster.materialize([asset], instance=instance, raise_on_error=False).success)
 
-        # 00:01 new; 00:16 the tick; 00:31 and 00:46: spent, none; 00:51 the input moved; 01:01 and 01:16 the ticks.
+        # New; a waiting tick; two more: spent, none; the turn, for the input moved; then the waiting ticks.
         self.assertEqual(self.requests(module, job, times, run), [1, 0, 1, 0, 0, 0, 1, 0, 1, 0, 1])
 
     def released(self, *images):
@@ -914,7 +961,7 @@ class TheConditionStartsIt(Ticks):
         collection = next(each for each in module.defs.assets if getattr(each, "op", None) and each.op.name == job)
 
         @dagster.asset(key=key, deps=[dagster.AssetKey(["collect", job])],
-                       automation_condition=module.starts.load({}, [key], step=True, own_sensor=True))
+                       automation_condition=module.starts.load({}, [key], step=True, own_sensor=True, floor=None))
         def table():
             pass
 
@@ -1037,11 +1084,21 @@ class TheConditionStartsIt(Ticks):
             built(key, "1")
         self.assertEqual(ask(minute + 1), {})
 
+        # The beat of a load that has one has passed since.
+        before = night(module) - datetime.timedelta(hours=1)
+        for job_id in self.tick(state, module, loads, before, steps):
+            self.assertIn("beat", lanes[job_id])
+            for key in loads[job_id]:
+                built(key, "1")
         built(dagster.AssetKey(["iceberg", "silver", "parcel_boundary"]), "2")
-        read, asked = {}, []
-        for minute in range(3, 14):
-            found = ask(minute)
-            if not found:
+        self.assertEqual(self.tick(state, module, loads, before + datetime.timedelta(minutes=5), steps), {}, "before its turn")
+        after = collect_lane.reading()
+        turns = [night(module) + datetime.timedelta(minutes=5 * ticks) for ticks in range(
+            40 + 2 * max(collect_lane.floors_above(job_id, after) for job_id in loads))]
+        read, asked, last = {}, [], night(module, max(loads, key=lambda job_id: collect_lane.floors_above(job_id, after)))
+        for minute, at in enumerate(turns, start=3):
+            found = self.tick(state, module, loads, at, steps)
+            if not found and at > last:
                 break
             asked += found
             inputs = {job_id: {dep: versions.get(dep) for key in makes[job_id] for dep in graph.get(key).parent_keys
@@ -1064,8 +1121,8 @@ class TheConditionStartsIt(Ticks):
         asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
                      and definition.node_def.name == self.LOAD)
 
-        def ask():
-            asked.append(len(self.tick(state, module, [self.LOAD]).get(self.LOAD, [])))
+        def ask(at=None):
+            asked.append(len(self.tick(state, module, [self.LOAD], at).get(self.LOAD, [])))
 
         def command(*_args, **_kwargs):
             ask()
@@ -1078,10 +1135,11 @@ class TheConditionStartsIt(Ticks):
         ask()
         with mock.patch.object(collect_lane, "collect", command), built_before(module), fake_boto3():
             self.assertTrue(dagster.materialize([asset], instance=state["instance"]).success)
-        ask()
-        ask()
-        # New; while it runs, nothing; once it ended, the change it may not have read; then nothing.
-        self.assertEqual(asked, [1, 0, 0, 1, 0])
+        turn = night(module, self.LOAD, datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=5))
+        for minutes in (-1, 1, 6):
+            ask(turn + datetime.timedelta(minutes=minutes))
+        # New; while it runs and once it ended, nothing; at its turn the change it may not have read; then nothing.
+        self.assertEqual(asked, [1, 0, 0, 0, 1, 0])
 
     def test_every_lane_has_the_one_condition_on_its_job_or_on_its_asset_and_a_hand_lane_none(self):
         module, collect_lane = load()
@@ -1613,7 +1671,7 @@ class FilesAreTheLanesPartitions(Ticks):
 
         def load_of(name, source):
             @dagster.asset(name=name, deps=[source], automation_condition=module.starts.load(
-                {}, [loads[name]], step=True, own_sensor=True, receives=True))
+                {}, [loads[name]], step=True, own_sensor=True, floor=None, receives=True))
             def table():
                 pass
             return table

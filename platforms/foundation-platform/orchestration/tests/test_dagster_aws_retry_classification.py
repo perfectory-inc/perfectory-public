@@ -7,6 +7,7 @@ Failure an AWS step raises says whether a retry can help.
 from __future__ import annotations
 
 import ast
+import datetime
 import json
 import pathlib
 import sys
@@ -58,10 +59,12 @@ class WhatIsMetAgain(unittest.TestCase):
             self.assertEqual([lanes.ask(state, first, [job], minute) for minute in (1, 16, 31)], [{}, {}, {}], "the ticks")
             state["instance"].report_runless_asset_event(dagster.AssetMaterialization(
                 asset_key=upstream, tags={"dagster/data_version": f"fixed-{code}"}))
-            self.assertEqual(set(lanes.ask(state, first, [job], 32)), {job}, "an input moved")
+            self.assertEqual(lanes.ask(state, first, [job], 32), {}, "an input moved, and its turn is at night")
+            turn, again, later = (collectors.night(first, job) + datetime.timedelta(minutes=minutes) for minutes in (1, 16, 17))
+            self.assertEqual(set(lanes.tick(state, first, [job], turn)), {job}, "its turn")
             lanes.end_run(first, collect_lane, job, code, state["instance"])
-            self.assertEqual(lanes.ask(state, first, [job], 46), {}, "refused again")
-            self.assertEqual(set(lanes.ask(state, second, [job], 47)), {job}, "a new release")
+            self.assertEqual(lanes.tick(state, first, [job], again), {}, "refused again")
+            self.assertEqual(set(lanes.tick(state, second, [job], later)), {job}, "a new release")
 
 
 @unittest.skipIf(dagster is None, "Dagster is not installed here")
