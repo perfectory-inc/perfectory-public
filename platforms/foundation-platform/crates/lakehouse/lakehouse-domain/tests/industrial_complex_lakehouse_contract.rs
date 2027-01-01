@@ -7,19 +7,19 @@ use lakehouse_domain::{
     LakehouseLayer, LakehousePhysicalFormat, LakehouseServingRole, LakehouseTableContract,
     LakehouseWriteDistribution, TableName, GOLD_COMPLEX_DOCUMENT_FACTS,
     GOLD_INDUSTRIAL_COMPLEX_PROFILE, SILVER_BUILDING_PERMIT_BASIS_OUTLINE,
-    SILVER_BUILDING_REGISTER_FLOORS, SILVER_BUILDING_REGISTER_MASTER,
+    SILVER_BUILDING_REGISTER_FLOORS, SILVER_BUILDING_REGISTER_RECAP_TITLE,
     SILVER_BUILDING_REGISTER_TITLES, SILVER_BUILDING_REGISTER_UNITS,
     SILVER_BUILDING_REGISTER_UNIT_AREAS, SILVER_COURT_AUCTION_ITEM,
     SILVER_COURT_AUCTION_ITEM_DETAIL, SILVER_COURT_AUCTION_ITEM_PHOTO,
     SILVER_COURT_AUCTION_SALE_RESULT, SILVER_INDUSTRIAL_COMPLEXES,
     SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES, SILVER_INDUSTRIAL_COMPLEX_NOTICE_ATTACHMENT,
-    SILVER_INDUSTRIAL_COMPLEX_NOTICE_DETAIL, SILVER_LAND_CHARACTERISTIC, SILVER_LAND_FOREST_LEDGER,
-    SILVER_LAND_INDIVIDUAL_PRICE, SILVER_LAND_OWNERSHIP, SILVER_LAND_RIGHT_REGISTRATION,
-    SILVER_LAND_TRANSFER_HISTORY, SILVER_LAND_USE_PLAN, SILVER_LAND_USE_ZONE_AREA,
+    SILVER_INDUSTRIAL_COMPLEX_NOTICE_DETAIL, SILVER_LAND_CHARACTERISTIC,
+    SILVER_LAND_FOREST_REGISTER, SILVER_LAND_INDIVIDUAL_PRICE, SILVER_LAND_OWNERSHIP,
+    SILVER_LAND_RIGHT_REGISTRATION, SILVER_LAND_TRANSFER, SILVER_LAND_USE_PLAN,
     SILVER_LAND_USE_ZONE_CODES, SILVER_ONBID_ANNOUNCEMENT, SILVER_ONBID_ANNOUNCEMENT_BID_RESULT,
     SILVER_ONBID_ANNOUNCEMENT_DETAIL, SILVER_ONBID_ITEM_BID_INFO, SILVER_ONBID_ITEM_BID_RESULT,
     SILVER_ONBID_REAL_ESTATE_ITEM, SILVER_ONBID_REAL_ESTATE_ITEM_DETAIL,
-    SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO, SILVER_PARCEL_BOUNDARIES,
+    SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO, SILVER_PARCEL_BOUNDARIES, SILVER_REGULATION_ZONE,
 };
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
@@ -70,8 +70,8 @@ fn contract_registry_has_unique_names_and_required_families() {
     assert!(contracts.contains(&lakehouse_domain::SILVER_LAND_USE_ZONE_CODES));
     assert!(contracts.contains(&lakehouse_domain::SILVER_LAND_INDIVIDUAL_PRICE));
     assert!(contracts.contains(&lakehouse_domain::SILVER_LAND_CHARACTERISTIC));
-    assert!(contracts.contains(&lakehouse_domain::SILVER_LAND_FOREST_LEDGER));
-    assert!(contracts.contains(&lakehouse_domain::SILVER_LAND_TRANSFER_HISTORY));
+    assert!(contracts.contains(&lakehouse_domain::SILVER_LAND_FOREST_REGISTER));
+    assert!(contracts.contains(&lakehouse_domain::SILVER_LAND_TRANSFER));
     assert!(contracts.contains(&lakehouse_domain::SILVER_LAND_RIGHT_REGISTRATION));
     assert!(contracts.contains(&SILVER_LAND_OWNERSHIP));
 }
@@ -289,7 +289,7 @@ fn parcel_boundary_partitions_hold_enough_rows_to_fill_a_file() {
 const HUB_APPENDING_LANES: &[lakehouse_domain::LakehouseTableContract] = &[
     SILVER_BUILDING_PERMIT_BASIS_OUTLINE,
     lakehouse_domain::SILVER_HOUSING_PERMIT_BASIS_OUTLINE,
-    SILVER_BUILDING_REGISTER_MASTER,
+    SILVER_BUILDING_REGISTER_RECAP_TITLE,
     lakehouse_domain::SILVER_BUILDING_ENERGY_MONTHLY_ELECTRICITY,
     lakehouse_domain::SILVER_BUILDING_ENERGY_MONTHLY_GAS,
     lakehouse_domain::SILVER_BUILDING_PERMIT_DEMOLITION_LOSS,
@@ -298,11 +298,11 @@ const HUB_APPENDING_LANES: &[lakehouse_domain::LakehouseTableContract] = &[
     lakehouse_domain::SILVER_BUILDING_PERMIT_ANNEX_PARKING,
     lakehouse_domain::SILVER_BUILDING_PERMIT_BUILDING_OUTLINE,
     lakehouse_domain::SILVER_BUILDING_PERMIT_MAJOR_REPAIR,
-    lakehouse_domain::SILVER_BUILDING_PERMIT_STRUCTURE_LEDGER,
+    lakehouse_domain::SILVER_BUILDING_PERMIT_STRUCTURE_REGISTER,
     lakehouse_domain::SILVER_BUILDING_PERMIT_FLOOR_OVERVIEW,
     lakehouse_domain::SILVER_BUILDING_PERMIT_TEMPORARY_BUILDING,
     lakehouse_domain::SILVER_BUILDING_PERMIT_SITE_LOCATION,
-    lakehouse_domain::SILVER_BUILDING_MAINTENANCE_REGULAR_INSPECTION_HISTORY,
+    lakehouse_domain::SILVER_BUILDING_REGULAR_INSPECTION,
 ];
 /// A table of a family whose tables are declared together: data.go.kr files and HUB family lanes.
 fn appends_as_a_declared_family(table_name: &str) -> bool {
@@ -365,17 +365,17 @@ fn only_versioned_tables_define_a_current_row_rule() {
                     keep_ties: false,
                 })
             );
-        } else if contract.table_name == SILVER_LAND_TRANSFER_HISTORY.table_name
+        } else if contract.table_name == SILVER_LAND_TRANSFER.table_name
             || contract.table_name == lakehouse_domain::SILVER_LAND_TRANSFER_RELATION.table_name
             || contract.table_name == SILVER_LAND_CHARACTERISTIC.table_name
-            || contract.table_name == SILVER_LAND_FOREST_LEDGER.table_name
+            || contract.table_name == SILVER_LAND_FOREST_REGISTER.table_name
             || contract.table_name == SILVER_LAND_INDIVIDUAL_PRICE.table_name
             || contract.table_name == SILVER_LAND_RIGHT_REGISTRATION.table_name
             || contract.table_name == SILVER_LAND_OWNERSHIP.table_name
             || contract.table_name == lakehouse_domain::SILVER_REAL_ESTATE_BROKER_OFFICE.table_name
             || contract.table_name == lakehouse_domain::SILVER_REAL_ESTATE_BROKER_MEMBER.table_name
             || contract.table_name == SILVER_LAND_USE_PLAN.table_name
-            || contract.table_name == SILVER_LAND_USE_ZONE_AREA.table_name
+            || contract.table_name == SILVER_REGULATION_ZONE.table_name
             || contract.table_name == SILVER_BUILDING_REGISTER_TITLES.table_name
             || contract.table_name == SILVER_BUILDING_REGISTER_UNITS.table_name
             || contract.table_name == SILVER_BUILDING_REGISTER_UNIT_AREAS.table_name

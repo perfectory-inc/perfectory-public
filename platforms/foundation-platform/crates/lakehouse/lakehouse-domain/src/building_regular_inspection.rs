@@ -66,10 +66,9 @@ const COLUMNS: &[LakehouseColumn] = &[
 ///
 /// A row is its own key: a monthly release appends only rows it has not held and a removal
 /// marker per row it no longer holds.
-pub const SILVER_BUILDING_MAINTENANCE_REGULAR_INSPECTION_HISTORY: LakehouseTableContract =
-    hub_release_table(
-        crate::TableName::new("silver.building_maintenance_regular_inspection_history"),
-        &["mgmt_key"],
-        &["building_register_key", "mgmt_key"],
-        COLUMNS,
-    );
+pub const SILVER_BUILDING_REGULAR_INSPECTION: LakehouseTableContract = hub_release_table(
+    crate::TableName::new("silver.building_regular_inspection"),
+    &["mgmt_key"],
+    &["building_register_key", "mgmt_key"],
+    COLUMNS,
+);

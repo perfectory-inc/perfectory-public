@@ -7,7 +7,7 @@
 //! A polygon unit (`admin`, `complex`) is one prefix, `all`: its input version is
 //! its served versions table's content fingerprint, its handoff the v1 file of that table's current rows.
 //! The regulation zones (`zoning`) are one prefix per layer of
-//! `silver.land_use_zone_area`, which the tiles show as is: a layer's input version is
+//! `silver.regulation_zone`, which the tiles show as is: a layer's input version is
 //! its current rows' count and digest sum, its handoff the v1 file of its current zones.
 //!
 //! - `inputs`: each 시도's input version at the served table's head:

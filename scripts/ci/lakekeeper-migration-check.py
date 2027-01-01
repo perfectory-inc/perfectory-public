@@ -275,7 +275,7 @@ def held_at(root: Path, base: str) -> set[str]:
             for definition in documents(directory, lambda name: name.endswith(".definition.json"))
             for asset in definition.get("assets", []) if asset.get("catalog") == "lakekeeper"} - {None}
     families = documents(FAMILIES, lambda name: name.startswith("hub-lane-family-") and name.endswith(".v1.json"))
-    held |= {f"silver.{lane.replace('-', '_')}" for family in families for lane in family["lanes"]}
+    held |= {entry.get("table", f"silver.{lane.replace('-', '_')}") for family in families for lane, entry in family["lanes"].items()}
     # A versioned table's current table is held with it, a family lane's too (declared_definitions.current_tables).
     return held | {contracts[table]["current_table"] for table in held if (contracts.get(table) or {}).get("current_table")}
 

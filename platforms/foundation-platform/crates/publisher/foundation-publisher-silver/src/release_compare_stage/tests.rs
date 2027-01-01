@@ -904,7 +904,7 @@ fn a_release_that_shortens_too_many_histories_is_refused_and_rewritten_records_a
 
 // ---- the geometry tolerance (the zone areas) ----------------------------------------------------
 
-const ZONES: lakehouse_domain::TableName = lakehouse_domain::SILVER_LAND_USE_ZONE_AREA.table_name;
+const ZONES: lakehouse_domain::TableName = lakehouse_domain::SILVER_REGULATION_ZONE.table_name;
 
 /// Hex of a little-endian WKB `MultiPolygon` of one square of about 100 m at a synthetic place,
 /// moved `metres` north.

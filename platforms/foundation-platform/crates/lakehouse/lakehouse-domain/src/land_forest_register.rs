@@ -6,7 +6,7 @@ use crate::lakehouse::{
     LakehouseWriteDistribution,
 };
 
-const SILVER_LAND_FOREST_LEDGER_COLUMNS: &[LakehouseColumn] = &[
+const SILVER_LAND_FOREST_REGISTER_COLUMNS: &[LakehouseColumn] = &[
     LakehouseColumn {
         name: "pnu",
         logical_type: "string",
@@ -111,8 +111,8 @@ const SILVER_LAND_FOREST_LEDGER_COLUMNS: &[LakehouseColumn] = &[
 ];
 
 /// Canonical source attributes without a second parcel geometry.
-pub const SILVER_LAND_FOREST_LEDGER: LakehouseTableContract = LakehouseTableContract {
-    table_name: crate::TableName::new("silver.land_forest_ledger"),
+pub const SILVER_LAND_FOREST_REGISTER: LakehouseTableContract = LakehouseTableContract {
+    table_name: crate::TableName::new("silver.land_forest_register"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -127,7 +127,7 @@ pub const SILVER_LAND_FOREST_LEDGER: LakehouseTableContract = LakehouseTableCont
         not_content: &[],
         keep_ties: true,
     }),
-    columns: SILVER_LAND_FOREST_LEDGER_COLUMNS,
+    columns: SILVER_LAND_FOREST_REGISTER_COLUMNS,
     partition_spec: &[],
     sort_order: &["pnu", "data_reference_date"],
     write_distribution: LakehouseWriteDistribution::Hash,

@@ -14,7 +14,7 @@ reads:
       - ownership_changed_on
       - source_row_count
   ledgers:
-    table: silver.land_forest_ledger
+    table: silver.land_forest_register
     source: 토지(임야)대장
     columns: [ownership_kind_code, ownership_kind_name, co_owner_count]
 other_sources: [ledgers]

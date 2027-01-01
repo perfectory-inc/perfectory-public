@@ -347,8 +347,8 @@
       },
       "current_table": "silver.housing_permit_basis_outline__current"
     },
-    "silver.building_register_master": {
-      "table_name": "silver.building_register_master",
+    "silver.building_register_recap_title": {
+      "table_name": "silver.building_register_recap_title",
       "physical_format": "Parquet",
       "serving_role": "Canonical",
       "current_row_predicate": null,
@@ -523,7 +523,7 @@
         "object_prefix": null,
         "object_suffix_separator": null
       },
-      "current_table": "silver.building_register_master__current"
+      "current_table": "silver.building_register_recap_title__current"
     },
     "silver.building_energy_monthly_gas": {
       "table_name": "silver.building_energy_monthly_gas",
@@ -3050,8 +3050,8 @@
       },
       "current_table": "silver.building_permit_major_repair__current"
     },
-    "silver.building_permit_structure_ledger": {
-      "table_name": "silver.building_permit_structure_ledger",
+    "silver.building_permit_structure_register": {
+      "table_name": "silver.building_permit_structure_register",
       "physical_format": "Parquet",
       "serving_role": "Canonical",
       "current_row_predicate": null,
@@ -3246,7 +3246,7 @@
         "object_prefix": null,
         "object_suffix_separator": null
       },
-      "current_table": "silver.building_permit_structure_ledger__current"
+      "current_table": "silver.building_permit_structure_register__current"
     },
     "silver.building_permit_floor_overview": {
       "table_name": "silver.building_permit_floor_overview",
@@ -3747,8 +3747,8 @@
       },
       "current_table": "silver.building_permit_site_location__current"
     },
-    "silver.building_maintenance_regular_inspection_history": {
-      "table_name": "silver.building_maintenance_regular_inspection_history",
+    "silver.building_regular_inspection": {
+      "table_name": "silver.building_regular_inspection",
       "physical_format": "Parquet",
       "serving_role": "Canonical",
       "current_row_predicate": null,
@@ -3878,7 +3878,7 @@
         "object_prefix": null,
         "object_suffix_separator": null
       },
-      "current_table": "silver.building_maintenance_regular_inspection_history__current"
+      "current_table": "silver.building_regular_inspection__current"
     },
     "silver.industrial_complex": {
       "table_name": "silver.industrial_complex",
@@ -4768,8 +4768,8 @@
       },
       "current_table": "silver.land_use_zone_code__current"
     },
-    "silver.land_use_zone_area": {
-      "table_name": "silver.land_use_zone_area",
+    "silver.regulation_zone": {
+      "table_name": "silver.regulation_zone",
       "physical_format": "GeoParquet",
       "serving_role": "Canonical",
       "current_row_predicate": null,
@@ -4910,7 +4910,7 @@
         "object_prefix": null,
         "object_suffix_separator": null
       },
-      "current_table": "silver.land_use_zone_area__current"
+      "current_table": "silver.regulation_zone__current"
     },
     "silver.land_individual_price": {
       "table_name": "silver.land_individual_price",
@@ -6021,8 +6021,8 @@
         "column": "export_batch_id"
       }
     },
-    "gold.map_edit_stale": {
-      "table_name": "gold.map_edit_stale",
+    "gold.stale_map_edit": {
+      "table_name": "gold.stale_map_edit",
       "physical_format": "Parquet",
       "serving_role": "Projection",
       "current_row_predicate": null,
@@ -6279,8 +6279,8 @@
       },
       "current_table": "silver.land_characteristic__current"
     },
-    "silver.land_forest_ledger": {
-      "table_name": "silver.land_forest_ledger",
+    "silver.land_forest_register": {
+      "table_name": "silver.land_forest_register",
       "physical_format": "Parquet",
       "serving_role": "Canonical",
       "current_row_predicate": null,
@@ -6416,10 +6416,10 @@
         "object_prefix": null,
         "object_suffix_separator": "#"
       },
-      "current_table": "silver.land_forest_ledger__current"
+      "current_table": "silver.land_forest_register__current"
     },
-    "silver.land_transfer_history": {
-      "table_name": "silver.land_transfer_history",
+    "silver.land_transfer": {
+      "table_name": "silver.land_transfer",
       "physical_format": "Parquet",
       "serving_role": "Canonical",
       "current_row_predicate": null,
@@ -6567,7 +6567,7 @@
         "object_prefix": null,
         "object_suffix_separator": "#"
       },
-      "current_table": "silver.land_transfer_history__current"
+      "current_table": "silver.land_transfer__current"
     },
     "silver.land_transfer_relation": {
       "table_name": "silver.land_transfer_relation",
@@ -17639,8 +17639,8 @@
       },
       "current_table": "silver.building_permit_housing_type__current"
     },
-    "silver.building_permit_road_ledger": {
-      "table_name": "silver.building_permit_road_ledger",
+    "silver.building_permit_road_register": {
+      "table_name": "silver.building_permit_road_register",
       "physical_format": "Parquet",
       "serving_role": "Canonical",
       "current_row_predicate": null,
@@ -17820,7 +17820,7 @@
         "object_prefix": null,
         "object_suffix_separator": null
       },
-      "current_table": "silver.building_permit_road_ledger__current"
+      "current_table": "silver.building_permit_road_register__current"
     },
     "silver.building_permit_sewage_facility": {
       "table_name": "silver.building_permit_sewage_facility",

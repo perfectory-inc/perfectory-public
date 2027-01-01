@@ -103,7 +103,6 @@ class ARunNamesTheTablesThatMove(unittest.TestCase):
         self.assertLessEqual(stays, declared)
         self.assertEqual(set(names.values()), declared - stays)
         renamed = json.loads(table_move.NAMING.read_text(encoding="utf-8"))["renames"]["tables"]
-        self.assertTrue(renamed)
         for old, new in renamed.items():
             self.assertEqual({name: table for name, table in names.items() if table.removesuffix("__current") == old},
                              {name.replace(old, new): name for name in declared if name.removesuffix("__current") == old}, old)

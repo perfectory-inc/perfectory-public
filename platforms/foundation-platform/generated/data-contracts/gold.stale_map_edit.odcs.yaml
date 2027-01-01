@@ -2,7 +2,7 @@
 # pipeline graph. Do not edit: change the source and re-render.
 apiVersion: "v3.1.0"
 kind: "DataContract"
-id: "gold.map_edit_stale"
+id: "gold.stale_map_edit"
 name: "적용되지 않은 지도 편집"
 version: "1.0.0"
 status: "active"
@@ -16,8 +16,8 @@ servers:
     type: "custom"
     catalog: "lakehouse"
 schema:
-  - name: "gold.map_edit_stale"
-    physicalName: "gold.map_edit_stale"
+  - name: "gold.stale_map_edit"
+    physicalName: "gold.stale_map_edit"
     logicalType: "object"
     physicalType: "table"
     properties:
@@ -71,7 +71,7 @@ schema:
         description: "the table does not lose its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
-    value: "gold-map-edit-stale"
+    value: "gold-stale-map-edit"
   - property: "declaredStatus"
     value: "implemented"
   - property: "servingRole"
