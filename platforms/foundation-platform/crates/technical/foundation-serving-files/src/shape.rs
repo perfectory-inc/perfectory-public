@@ -67,6 +67,18 @@ pub fn list_key(dataset: &str, name: &Name) -> String {
     format!("serving/{dataset}/lists/{name}.json")
 }
 
+/// The dataset of the file or the list at `key`; none of anything else that lies in the store.
+pub(crate) fn dataset_of(key: &str) -> Option<&str> {
+    let (dataset, within) = key.strip_prefix("serving/")?.split_once('/')?;
+    let (kind, name) = within.split_once('/')?;
+    let name = match kind {
+        "files" => name,
+        "lists" => name.strip_suffix(".json")?,
+        _ => return None,
+    };
+    name.parse::<Name>().ok().map(|_| dataset)
+}
+
 /// What a file or a list is called: what is in it, and which run put it there.
 ///
 /// Two of one fingerprint are the same, so what has not changed keeps the name it has. The run makes a name that is
@@ -318,6 +330,26 @@ impl Pointer {
         self
     }
 
+    /// The pointer without the datasets that are `gone`, by their name and their list: no edition has them any more.
+    #[must_use]
+    pub fn without(mut self, gone: impl Fn(&str, &Name) -> bool, now: DateTime<Utc>) -> Self {
+        if let Some(next) = &mut self.next {
+            next.datasets
+                .retain(|dataset, named| !gone(dataset, &named.list));
+        }
+        let in_service = &mut self.edition.datasets;
+        for (dataset, named) in in_service.extract_if(.., |name, named| gone(name, &named.list)) {
+            self.taken_back.remove(&dataset);
+            self.former.push(Former {
+                dataset,
+                list: named.list,
+                edition: self.edition.edition.clone(),
+                until: now,
+            });
+        }
+        self.without_unread(now)
+    }
+
     /// When the edition in service took the place of another; none while it is the first.
     fn since(&self) -> Option<DateTime<Utc>> {
         let now = &self.edition.edition;
@@ -342,15 +374,15 @@ impl Pointer {
     }
 
     /// Lets go of the lists that nobody reads any more: those that stepped down a day ago, but for what a step back would
-    /// name again, the last of each dataset and those of the edition before.
+    /// name again, the last of each dataset in service and those of the edition before.
     fn without_unread(mut self, now: DateTime<Utc>) -> Self {
         let since = self.since();
         let mut seen = BTreeSet::new();
         let former = std::mem::take(&mut self.former).into_iter().rev();
         self.former = former
             .filter(|former| {
-                seen.insert(former.dataset.clone())
-                    || Some(former.until) == since
+                let back = seen.insert(former.dataset.clone()) || Some(former.until) == since;
+                (back && self.edition.datasets.contains_key(&former.dataset))
                     || now - former.until < READ_ON
             })
             .collect();

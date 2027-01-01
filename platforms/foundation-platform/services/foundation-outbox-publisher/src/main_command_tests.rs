@@ -638,6 +638,20 @@ fn public_closing_command_is_explicit() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The clearing of the customers' files, the job serving_clearing: it names what the lanes make.
+#[test]
+fn clear_serving_files_command_names_its_datasets() -> anyhow::Result<()> {
+    let (publisher, command) = ("foundation-outbox-publisher", "clear-serving-files");
+    assert!(parse_command([publisher, command]).is_err());
+    assert_eq!(
+        parse_command([publisher, command, "--dataset", "land", "--dataset", "map"])?,
+        Command::ClearServingFiles {
+            datasets: vec!["land".to_owned(), "map".to_owned()]
+        }
+    );
+    Ok(())
+}
+
 #[test]
 fn every_silver_refresh_lane_exports_through_a_publisher_command() -> anyhow::Result<()> {
     let exports =

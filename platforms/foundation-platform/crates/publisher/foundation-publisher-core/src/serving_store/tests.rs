@@ -9,6 +9,9 @@ use wiremock::{matchers::any, Mock, MockServer, Request, Respond, ResponseTempla
 
 use super::*;
 
+/// When all that lies in the bucket was put there, as S3 says it.
+const PUT_AT: &str = "2099-01-02T03:04:05.000Z";
+
 /// What lies in the bucket, by key, and how long each may be kept.
 #[derive(Clone, Default)]
 struct Bucket(Arc<Mutex<BTreeMap<String, (Vec<u8>, Option<String>)>>>);
@@ -25,6 +28,22 @@ impl Respond for Bucket {
         };
         let key = request.url.path().trim_start_matches("/bucket/").to_owned();
         let mut objects = self.0.lock().unwrap();
+        if let Some((_, prefix)) = request.url.query_pairs().find(|(name, _)| name == "prefix") {
+            let there = objects.iter().filter(|(key, _)| key.starts_with(&*prefix));
+            let listed = there.map(|(key, (bytes, _))| {
+                let bytes = bytes.len();
+                format!("<Contents><Key>{key}</Key><Size>{bytes}</Size><LastModified>{PUT_AT}</LastModified></Contents>")
+            });
+            let listed = listed.collect::<String>();
+            let page = format!(
+                "<ListBucketResult>{listed}<IsTruncated>false</IsTruncated></ListBucketResult>"
+            );
+            return ResponseTemplate::new(200).set_body_string(page);
+        }
+        if request.method.as_str() == "DELETE" {
+            objects.remove(&key);
+            return ResponseTemplate::new(204);
+        }
         let there = objects.get(&key).cloned();
         if request.method.as_str() != "PUT" {
             let Some((bytes, _)) = there else {
@@ -124,6 +143,25 @@ async fn a_whole_file_is_put_as_it_lies_on_the_disk() {
 
     let missing = folder.path().join("870-397");
     assert!(store.put_file(key, &missing).await.is_err());
+}
+
+#[tokio::test]
+async fn what_lies_under_a_prefix_is_listed_with_its_age_and_can_be_taken_away() {
+    let (_server, bucket, store) = open().await;
+    let (key, other) = ("serving/land/files/0d-1", "work/silver/part-0");
+    for key in [key, other] {
+        store.put(key, "rows".into()).await.unwrap();
+    }
+    let since = DateTime::parse_from_rfc3339(PUT_AT).unwrap().to_utc();
+    let lying = Lying {
+        key: key.to_owned(),
+        bytes: 4,
+        since,
+    };
+    assert_eq!(store.lying("serving/").await.unwrap(), [lying]);
+
+    store.remove(key).await.unwrap();
+    assert!(bucket.0.lock().unwrap().keys().eq([other]));
 }
 
 #[test]

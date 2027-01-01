@@ -1,6 +1,6 @@
 //! The bucket of this crate's tests: what lies there, and what was asked of it.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::future::Future;
 use std::ops::Range;
 use std::path::Path;
@@ -11,11 +11,13 @@ use std::sync::Arc;
 use anyhow::Context as _;
 use arrow_array::RecordBatch;
 use bytes::Bytes;
+use chrono::{DateTime, Utc};
 use serde_json::{json, Map};
 use tokio::sync::Mutex;
 
 use crate::shape::{file_key, file_of, list_key, FileLine, List, Name, Pointer, EDITION_KEY};
 use crate::synthetic::RUN;
+use crate::write::clear::{Lying, Shelves};
 use crate::{read, write};
 
 /// What another run does.
@@ -25,6 +27,8 @@ type Rival = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>>;
 #[derive(Default)]
 pub struct Shelf {
     pub objects: Mutex<BTreeMap<String, Bytes>>,
+    /// When each of them was put.
+    since: Mutex<BTreeMap<String, DateTime<Utc>>>,
     pub reads: Mutex<Vec<(String, Option<Range<u64>>)>>,
     /// How the next reads go wrong, first to last.
     pub trouble: Mutex<VecDeque<Trouble>>,
@@ -78,7 +82,7 @@ impl write::Store for Arc<Shelf> {
 
     async fn put(&self, key: &str, bytes: Bytes) -> anyhow::Result<()> {
         self.puts.lock().await.push(key.to_owned());
-        self.objects.lock().await.insert(key.to_owned(), bytes);
+        Shelf::put(self, key.to_owned(), bytes).await;
         Ok(())
     }
 
@@ -110,8 +114,30 @@ impl write::Store for Arc<Shelf> {
     }
 }
 
+impl Shelves for Arc<Shelf> {
+    async fn lying(&self, prefix: &str) -> anyhow::Result<Vec<Lying>> {
+        let since = self.since.lock().await.clone();
+        let objects = self.objects.lock().await;
+        let there = objects.iter().filter(|(key, _)| key.starts_with(prefix));
+        let lying = there.map(|(key, bytes)| {
+            Ok(Lying {
+                key: key.clone(),
+                bytes: u64::try_from(bytes.len())?,
+                since: since[key],
+            })
+        });
+        lying.collect()
+    }
+
+    async fn remove(&self, key: &str) -> anyhow::Result<()> {
+        let there = self.objects.lock().await.remove(key);
+        there.map(drop).context("no such object")
+    }
+}
+
 impl Shelf {
     pub async fn put(&self, key: String, bytes: impl Into<Bytes>) {
+        self.since.lock().await.insert(key.clone(), Utc::now());
         self.objects.lock().await.insert(key, bytes.into());
     }
 
@@ -164,25 +190,5 @@ impl Shelf {
             Some(bytes) => serde_json::from_slice(bytes)?,
             None => Pointer::default(),
         })
-    }
-
-    /// Takes away what no list of the pointer names, as the clearing does with what is old enough.
-    pub async fn clear(&self) -> anyhow::Result<()> {
-        let pointer = self.pointer().await?;
-        let mut objects = self.objects.lock().await;
-        let mut named = BTreeSet::from([EDITION_KEY.to_owned()]);
-        for (dataset, name) in pointer.lists() {
-            let key = list_key(dataset, name);
-            let list: List = serde_json::from_slice(objects.get(&key).context("no such list")?)?;
-            named.extend(
-                list.files()
-                    .iter()
-                    .map(|line| file_key(dataset, &line.name)),
-            );
-            named.insert(key);
-        }
-        objects.retain(|key, _| named.contains(key));
-        drop(objects);
-        Ok(())
     }
 }

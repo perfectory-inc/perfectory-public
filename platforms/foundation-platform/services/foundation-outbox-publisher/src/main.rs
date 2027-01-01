@@ -178,6 +178,13 @@ enum Command {
     /// Closes or opens one thing the public could see.
     #[command(name = "close-public")]
     ClosePublic,
+    /// Takes away the files customers read from that no edition names any more.
+    #[command(name = "clear-serving-files")]
+    ClearServingFiles {
+        /// A dataset that a lane makes.
+        #[arg(long = "dataset", required = true)]
+        datasets: Vec<String>,
+    },
     #[command(name = "export-building-register-floor-silver-handoff")]
     ExportBuildingRegisterFloorSilverHandoff,
     #[command(name = "run-silver-refresh")]
@@ -553,6 +560,9 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::RunComplexDocumentFacts => Box::pin(complex_document_facts_lane::run()),
         Command::CheckMediaPapers => Box::pin(media_paper_check_lane::run()),
         Command::ClosePublic => Box::pin(public_closing_lane::run()),
+        Command::ClearServingFiles { datasets } => Box::pin(
+            foundation_publisher_core::serving_store::clear(datasets.into_iter().collect()),
+        ),
         Command::ExportBuildingRegisterFloorSilverHandoff => {
             Box::pin(building_register_floor_silver_export::run())
         }

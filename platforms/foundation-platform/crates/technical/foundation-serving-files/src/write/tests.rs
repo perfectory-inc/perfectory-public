@@ -6,10 +6,11 @@ use std::sync::Arc;
 
 use anyhow::Context as _;
 use arrow_array::{ArrayRef, BooleanArray, Int64Array, RecordBatch, StringArray};
-use chrono::Utc;
+use chrono::{DateTime, TimeDelta, Utc};
 use parquet::arrow::ArrowWriter;
 use tempfile::{NamedTempFile, TempDir};
 
+use super::clear::Cleared;
 use super::{Cut, Held, Part, Writer, Written};
 use crate::read::{Files, Keys};
 use crate::shape::{
@@ -17,6 +18,8 @@ use crate::shape::{
 };
 use crate::shelf::Shelf;
 use crate::synthetic::lands;
+
+mod clearing;
 
 const EDITION: &str = "202612-7";
 const LAND: &str = "land";
@@ -88,6 +91,11 @@ fn sections(names: &[&str]) -> BTreeMap<String, Section> {
     names.iter().map(section).collect()
 }
 
+/// So many days from now on.
+fn later(days: i64) -> DateTime<Utc> {
+    Utc::now() + TimeDelta::days(days)
+}
+
 impl Lane {
     fn new() -> anyhow::Result<Self> {
         Ok(Self {
@@ -142,6 +150,12 @@ impl Lane {
 
     async fn held(&self) -> anyhow::Result<Held> {
         self.writer("look").held(EDITION, LAND).await
+    }
+
+    /// A clearing at `now`, when the lanes make `datasets`.
+    async fn clear(&self, datasets: &[&str], now: DateTime<Utc>) -> anyhow::Result<Cleared> {
+        let made = datasets.iter().map(|dataset| (*dataset).to_owned());
+        self.writer("clearing").clear(&made.collect(), now).await
     }
 
     /// One run of the lane, of documents with a place, energy and ownership.
@@ -371,7 +385,7 @@ async fn a_dataset_changed_many_times_is_the_one_built_at_once() -> anyhow::Resu
             (sido, world.round(&lane, sido, round)?)
         };
         lane.run("r", sido, parts).await?;
-        lane.shelf.clear().await?;
+        lane.clear(&[LAND], later(1)).await?;
 
         let held = lane.held().await?;
         let files = held.list.files().iter();
@@ -1072,7 +1086,7 @@ async fn whole_files_changed_many_times_are_those_given_at_once() -> anyhow::Res
         let part = cells(&lane, false, changed, round)?;
         let written = give(&lane, "r", "", part).await?;
         assert_eq!(written.files, files, "round {round}");
-        lane.shelf.clear().await?;
+        lane.clear(&[MAP], later(1)).await?;
     }
 
     let at_once = Lane::new()?;

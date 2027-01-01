@@ -29,6 +29,7 @@ use crate::shape::{
     Pointer, Section, DOCUMENT, EDITION_KEY, KEY, PLACE, SCHEMA_VERSION,
 };
 
+pub mod clear;
 #[cfg(test)]
 mod tests;
 
