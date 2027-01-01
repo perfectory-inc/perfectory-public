@@ -121,6 +121,7 @@ class TheReconcilersStep(unittest.TestCase):
             "written.yaml": "reads:\n  prices: {table: silver.synthetic_prices, columns: [key], as_written: [mark]}\n",
             "table.yaml": "table: silver.synthetic_prices\ncolumns:\n  mark: {range: [0, null]}\n",
             "query.sql": "SELECT mark\nFROM silver.synthetic_prices\n",
+            "copy.sql": "CREATE TABLE prices AS SELECT * FROM silver.synthetic_prices;\nSELECT mark FROM prices;\n",
             "lane.json": '{"gold_table": "silver.synthetic_prices", "columns": ["mark"]}',
             "row.rs": 'fn of(row: &Row) -> Text {\n    text(row, "mark").context("a silver.synthetic_prices row")\n}\n',
             "stage.rs": 'const READ: Read = Read {\n    table: &SYNTHETIC,\n    sql: r#"\nSELECT mark, "a"\n"#,\n};\n',
@@ -133,6 +134,7 @@ class TheReconcilersStep(unittest.TestCase):
             "table.yaml": "table: silver.synthetic_prices\ncolumns:\n  key: {range: [0, null]}\n"
                           "reads:\n  others: {table: silver.others, columns: [mark]}\n",
             "query.sql": "-- the mark of silver.synthetic_prices\nSELECT mark FROM silver.others\n",
+            "two.sql": "CREATE TABLE prices AS SELECT price FROM silver.synthetic_prices;\nSELECT mark FROM silver.others;\n",
             "lane.json": '{"mark": 1, "gold_table": "silver.synthetic_prices", "purpose": "a mark of it"}',
             "comment.rs": 'fn of(row: &Row) -> Text {\n    // its "mark"\n    row.mark(\'"\', "silver.synthetic_prices")\n}\n',
             "text.rs": 'fn row() -> Row {\n    Row::of("silver.synthetic_prices", "{\\"mark\\":1}", "a-mark")\n}\n',
