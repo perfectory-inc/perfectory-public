@@ -316,11 +316,15 @@ jobs:
         run: cargo xtask integration foundation
 
   # The images main's release would build, by hand on a branch that changes one (tools/ci/change-scope.json `by_hand`): built
-  # from main's caches, read-only, with the release's own checks, and one member's way through them (e2e/run.sh). Nothing is
-  # pushed. The release of a commit that passed here does not go through them again.
+  # from main's caches, read-only, with the release's own checks, and the members' and the lanes' way through them
+  # (e2e/run.sh). Nothing is pushed. What passed once is not gone through again, here or in the release.
   aws-images-check:
     needs: [plan]
     if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'aws-images-check') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        walk: [members, lanes]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     env:
@@ -330,14 +334,17 @@ jobs:
     steps:
       - *checkout
       - *generate
-      - name: Room for the build
-        run: bash scripts/ci/release-build-runner-room.sh
+      - name: Name the walks these images have not passed
+        id: walks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/deploy/images.py walks
       - *pinned
-      - name: Build and check the AWS images, push nothing
-        run: python3 scripts/deploy/images.py check "$RUNNER_TEMP/images.json"
-      - uses: ./.github/actions/release-flow
+      - if: ${{ contains(fromJSON(steps.walks.outputs.walks), matrix.walk) }}
+        uses: ./.github/actions/release-flow
         with:
-          images: ${{ runner.temp }}/images.json
+          walk: ${{ matrix.walk }}
+          as: ${{ fromJSON(steps.walks.outputs.as)[matrix.walk] }}
 
   # The one amd64 image, the RAON archives' task, by hand on a branch that changes it or its base (a Renovate one too):
   # main's release build would be the first to build it, and a failure there stops every deploy.
