@@ -8,7 +8,7 @@ use axum::{
     extract::Query,
     http::{header, StatusCode},
     response::{IntoResponse, Response},
-    Extension, Json,
+    Json,
 };
 use foundation_contracts::factories::Industry;
 use foundation_serving_files::shape::{texts, KEY};
@@ -20,7 +20,7 @@ use utoipa::{IntoParams, ToSchema};
 use crate::{
     refusal::Refusal,
     regions::{padded, Level, Regions},
-    routes::{told, Named, KEPT},
+    routes::{told, KEPT},
     serving::{numbers, Of, Reading, Table, FACTORY_REGION},
 };
 
@@ -153,7 +153,6 @@ impl FactoryRegions {
 )]
 pub async fn industry_regions(
     reading: Reading,
-    Extension(named): Extension<Named>,
     Query(params): Query<IndustryRegionParams>,
 ) -> Result<Response, Refusal> {
     let (level, under) = match (params.level.as_str(), params.under) {
@@ -170,7 +169,7 @@ pub async fn industry_regions(
     };
     let open = reading.open();
     let counted = open.factory_regions.counted(level, &under, &open.regions);
-    Ok(told(&reading, named, counted))
+    Ok(told(counted))
 }
 
 /// The industries.

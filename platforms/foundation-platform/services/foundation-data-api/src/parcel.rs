@@ -14,6 +14,7 @@ use utoipa::ToSchema;
 
 use crate::{closed::Closed, lot};
 
+pub mod by_place;
 pub mod route;
 #[cfg(test)]
 mod tests;
@@ -36,7 +37,7 @@ pub struct Place<'a> {
 /// What stands around a parcel and is no part of its document.
 #[derive(Debug, Default)]
 pub struct Around<'a> {
-    /// The name of its region in force.
+    /// The name of its region.
     pub region: Option<&'a str>,
     /// The id and the name of the industrial complex its point lies in.
     pub complex: Option<(&'a str, &'a str)>,

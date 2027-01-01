@@ -165,7 +165,9 @@ class NoTaskHoldsAPublicAddress(unittest.TestCase):
                                                    "${local.dagster_processes[each.key].subnets}",
                                                    # Identity: two zones from two copies, else the NAT's.
                                                    "${local.identity_service.scaling.min_tasks > 1 ? [for subnet in data.aws_subnet.private : subnet.id] : local.egress_subnets}",
-                                                   # The data API: one task, in the NAT's zone (W136).
+                                                   # The data API: as identity.
+                                                   "${local.data_api_service.scaling.min_tasks > 1 ? [for subnet in data.aws_subnet.private : subnet.id] : local.egress_subnets}",
+                                                   # A service of one task: in the NAT's zone (W136).
                                                    "${local.egress_subnets}",
                                                    # Lakekeeper's catalog and authz: their database's zone or zones.
                                                    "${local.service_subnets}"), name)

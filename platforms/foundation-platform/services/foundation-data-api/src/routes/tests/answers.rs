@@ -42,6 +42,10 @@ async fn lies_at(app: &Router, location: &str) -> Result<Bytes> {
         headers[header::CACHE_CONTROL],
         "public, max-age=31536000, immutable"
     );
+    assert!(
+        !headers.contains_key("Foundation-Parcel-Edition"),
+        "kept for good, it is of every edition that names it"
+    );
     let name = location.rsplit('/').next().context("no name")?;
     assert_eq!(headers[header::ETAG], format!("\"{name}\""));
     Ok(body)

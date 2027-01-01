@@ -80,6 +80,7 @@ pub async fn edition(reading: Reading) -> Response {
         };
         (name, sources)
     });
+    let sections = sections.filter(|(_, from)| !from.sources.is_empty());
     let edition = ServedEdition {
         edition: reading.edition(),
         sections: sections.collect(),

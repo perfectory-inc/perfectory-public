@@ -3,7 +3,7 @@
 //! its own area.
 //!
 //! The rule is one SQL file (`datasets/by-pnu/sub-parcels/building_site.sql`). This route reads what it needs of the
-//! served documents and the registry copy, and runs it. A document that could not be read is a 503, never a lot
+//! served documents and the edition's numbers, and runs it. A document that could not be read is a 503, never a lot
 //! nobody knows of: whoever keeps the answer would keep a passing failure.
 
 use std::{
@@ -18,15 +18,20 @@ use axum::{
     http::StatusCode,
     Json,
 };
+use foundation_serving_files::{
+    read::Keys,
+    shape::{texts, KEY},
+};
 use foundation_shared_kernel::pnu::is_pnu;
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::{
-    places::{legal_dong_of, parcel_of, registered_codes, registered_numbers, with_copy},
+    copy::Copy,
+    parcel::route::{other_numbers, standing, Asked},
     refusal::Refusal,
-    AppState,
+    serving::{Reading, PARCEL_NUMBER},
 };
 
 /// The one definition of a building's land.
@@ -96,7 +101,7 @@ pub struct SiteLot {
 /// The land of every building that stands on a parcel.
 ///
 /// # Errors
-/// No such parcel standing today (404), or a document or the registry copy did not answer (503).
+/// No such parcel standing today (404), or a document or a file did not answer (503).
 #[utoipa::path(
     get,
     path = "/v1/places/{place_id}/building-sites",
@@ -105,28 +110,29 @@ pub struct SiteLot {
     responses(
         (status = 200, description = "The buildings that stand on this parcel and others, with their land; none is an empty list", body = BuildingSites),
         (status = 404, description = "No such place, or not a parcel standing today"),
-        (status = 503, description = "A document or the registry copy did not answer")
+        (status = 503, description = "A document or a file did not answer")
     )
 )]
 pub async fn building_sites(
-    State(state): State<AppState>,
+    State(from): State<Sites>,
+    reading: Reading,
     Path(place_id): Path<String>,
 ) -> Result<Json<BuildingSites>, Refusal> {
-    let asked = place_id.clone();
-    let pnu = with_copy(&state, move |state, connection| {
-        Ok(parcel_of(connection, state, &asked)?.map(|(pnu, _)| pnu))
-    })
-    .await?
-    .ok_or_else(|| Refusal(StatusCode::NOT_FOUND, "no such parcel".to_owned()))?;
+    let found = match Asked::read(&place_id) {
+        Ok(asked @ Asked::Id(_)) => standing(&reading, &asked)
+            .await
+            .map_err(|error| Refusal::unread(&error))?,
+        Ok(Asked::Number(_)) | Err(_) => None,
+    };
+    let (pnu, _) =
+        found.ok_or_else(|| Refusal(StatusCode::NOT_FOUND, "no such parcel".to_owned()))?;
 
-    let mut facts = links_of(&state.documents, &pnu)
+    let mut facts = links_of(&from.documents, &pnu)
         .await
         .map_err(|error| unread(&error))?;
-    let numbers = facts.numbers(&pnu);
-    let today = with_copy(&state, move |state, connection| {
-        today_of(connection, state, &numbers)
-    })
-    .await?;
+    let today = today_of(&reading, &facts.numbers(&pnu))
+        .await
+        .map_err(|error| Refusal::unread(&error))?;
     facts.renumber(&today);
     let places: BTreeMap<String, String> = today
         .into_values()
@@ -138,21 +144,29 @@ pub async fn building_sites(
         })
         .collect();
     facts
-        .read_lots(&state.documents, &pnu)
+        .read_lots(&from.documents, &pnu)
         .await
         .map_err(|error| unread(&error))?;
 
     let area_m2 = facts.lots.get(&pnu).and_then(ParcelDocument::area_m2);
-    let sites = with_copy(&state, move |_, connection| {
-        sites_of(connection, &facts, &places)
-    })
-    .await?;
+    let place_id = places.get(&pnu).cloned().unwrap_or(place_id);
+    let reckon = move |connection: &duckdb::Connection| sites_of(connection, &facts, &places);
+    let sites = from.engine.reckon(reckon).await?;
     Ok(Json(BuildingSites {
         pnu,
         place_id,
         area_m2,
         sites,
     }))
+}
+
+/// What the sites are worked out from: the served documents, and the engine that runs the rule.
+#[derive(Clone)]
+pub struct Sites {
+    /// The documents.
+    pub documents: Documents,
+    /// The engine, whose copy is not read.
+    pub engine: Copy,
 }
 
 fn unread(error: &anyhow::Error) -> Refusal {
@@ -443,36 +457,20 @@ struct Today {
     gone: bool,
 }
 
-/// The parcels `numbers` name today, by the copy's one PNU-to-place rule ([`crate::places::lookup_of`]); a PNU that names
-/// no place, or two, is absent.
-fn today_of(
-    connection: &duckdb::Connection,
-    state: &AppState,
+/// The parcels `numbers` name today, by the rule of every question by a number ([`crate::parcel::route::key_of`]); a PNU
+/// that names no place, or two, is absent.
+async fn today_of(
+    reading: &Reading,
     numbers: &BTreeSet<String>,
 ) -> anyhow::Result<BTreeMap<String, Today>> {
-    let mut found = held_today(connection, state, numbers)?;
-    let unknown: Vec<&String> = numbers
-        .iter()
-        .filter(|pnu| is_pnu(pnu) && !found.contains_key(*pnu))
-        .collect();
-    if unknown.is_empty() {
-        return Ok(found);
-    }
-    let dongs: Vec<&str> = unknown.iter().map(|pnu| legal_dong_of(pnu)).collect();
-    let codes = registered_codes(connection, state, &dongs)?;
+    let numbers = || numbers.iter().filter(|pnu| is_pnu(pnu));
+    let mut found = held_today(reading, numbers().cloned().collect()).await?;
+    let unknown = numbers().filter(|pnu| !found.contains_key(*pnu));
     let others: Vec<(&String, Vec<String>)> = unknown
-        .into_iter()
-        .map(|pnu| (pnu, registered_numbers(pnu, &codes)))
+        .map(|pnu| (pnu, other_numbers(reading, pnu)))
         .collect();
-    let held = held_today(
-        connection,
-        state,
-        &others
-            .iter()
-            .flat_map(|(_, others)| others)
-            .cloned()
-            .collect(),
-    )?;
+    let asked = others.iter().flat_map(|(_, others)| others).cloned();
+    let held = held_today(reading, asked.collect()).await?;
     for (pnu, others) in others {
         let mut lots = others.iter().filter_map(|other| held.get(other));
         let Some(today) = lots.next() else { continue };
@@ -484,45 +482,33 @@ fn today_of(
 }
 
 /// The parcels that have or had one of `numbers`, by the number.
-fn held_today(
-    connection: &duckdb::Connection,
-    state: &AppState,
-    numbers: &BTreeSet<String>,
+async fn held_today(
+    reading: &Reading,
+    numbers: BTreeSet<String>,
 ) -> anyhow::Result<BTreeMap<String, Today>> {
-    // One read for all of them; only digits are written into it.
-    let asked: Vec<String> = numbers
-        .iter()
-        .filter(|pnu| is_pnu(pnu))
-        .map(|pnu| format!("'{pnu}'"))
-        .collect();
-    if asked.is_empty() {
-        return Ok(BTreeMap::new());
+    let mut held = BTreeMap::new();
+    if numbers.is_empty() {
+        return Ok(held);
     }
-    let mut statement = connection.prepare(&format!(
-        "SELECT codes.pnu, codes.place_id, \
-                CASE WHEN places.status = ?1 THEN places.current_code END, \
-                coalesce(places.status = 'historic', false) \
-         FROM {} AS codes LEFT JOIN {} AS places ON places.place_id = codes.place_id AND places.unit = ?2 \
-         WHERE codes.pnu IN ({})",
-        state.places.codes_table,
-        state.places.current_table,
-        asked.join(", ")
-    ))?;
-    let rows = statement.query_map(
-        [state.parcel_status.as_ref(), state.parcel_unit.as_ref()],
-        |row| {
-            let written: String = row.get(0)?;
+    let wanted = numbers.into_iter().map(Keys::One).collect();
+    let columns = [KEY, "place_id", "pnu", "status"];
+    for rows in reading.rows(PARCEL_NUMBER, wanted, &columns).await? {
+        let (written, places) = (texts(&rows, KEY)?, texts(&rows, "place_id")?);
+        let (now, status) = (texts(&rows, "pnu")?, texts(&rows, "status")?);
+        for row in 0..rows.num_rows() {
+            let written = written.value(row).to_owned();
+            let gone = status.value(row) == "ended";
+            // A number that ended stays as it was written: the parcel has no other today.
+            let now = Some(now.value(row)).filter(|now| !gone && !now.is_empty());
             let today = Today {
-                pnu: row
-                    .get::<_, Option<String>>(2)?
-                    .unwrap_or_else(|| written.clone()),
-                place_id: row.get(1)?,
-                gone: row.get(3)?,
+                pnu: now.map_or_else(|| written.clone(), str::to_owned),
+                place_id: places.value(row).to_owned(),
+                gone,
             };
-            Ok((written, today))
-        },
-    )?;
-    Ok(rows.collect::<Result<_, _>>()?)
+            held.insert(written, today);
+        }
+    }
+    Ok(held)
 }
 
 /// Runs the one definition over `facts`, on the request's own connection.

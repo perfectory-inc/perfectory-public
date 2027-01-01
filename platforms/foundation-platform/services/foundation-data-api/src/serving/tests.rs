@@ -52,6 +52,16 @@ async fn the_bucket_asks_once_for_its_reader_asks_again() -> Result<()> {
 }
 
 #[tokio::test]
+async fn an_edition_is_opened_in_more_time_than_a_question_has() -> Result<()> {
+    let (shelf, bucket) = Shelf::open().await?;
+    shelf.late.store(1_100, Ordering::Relaxed);
+    let (_keeper, serving) = served(&shelf, bucket, "one").await?;
+    let reading = serving.reading().context("it is open")?;
+    assert!(document(&reading).await.is_err(), "the customer's own read");
+    Ok(())
+}
+
+#[tokio::test]
 async fn nothing_is_answered_until_the_edition_and_the_closed_list_are_both_read() -> Result<()> {
     let (shelf, bucket) = Shelf::open().await?;
     let (keeper, serving) = Keeper::new(bucket, CLOSED_KEY.to_owned());
