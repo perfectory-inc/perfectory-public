@@ -34,6 +34,7 @@ variables {
   load_test             = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).identity.load_test)
   member_import         = jsondecode(file("../../config/aws-platform.contract.json")).member_import.active
   member_link           = { username = jsondecode(file("../../config/aws-platform.contract.json")).identity.zitadel.member_link_username }
+  hosted_sign_in        = { address = "127.0.0.2", port = 8090, within_seconds = 3 }
   tokens                = { period = 12162, months = 2 }
   administrators        = { org = "Administrators", configuration = "configuration", login_pages = "login-pages" }
   recoveries            = []

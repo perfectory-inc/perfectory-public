@@ -180,6 +180,11 @@ variable "member_link" {
   type        = object({ username = string })
 }
 
+variable "hosted_sign_in" {
+  description = "Where Zitadel tells of what is typed on its own sign-in pages, and how long it waits (aws-platform.contract.json identity.hosted_sign_in)."
+  type        = object({ address = string, port = number, within_seconds = number })
+}
+
 variable "tokens" {
   description = "The machine users' tokens (aws-platform.contract.json identity.zitadel): how many times `months` months have passed since year 0, and `months`."
   type        = object({ period = number, months = number })
@@ -1202,6 +1207,17 @@ resource "zitadel_personal_access_token" "member_sign_in" {
   expiration_date = each.value
 }
 
+# The member service, which counts what is typed on Zitadel's own sign-in pages (services/foundation-member-api
+# hosted_sign_in.rs). Zitadel makes the key it signs its word by, which goes to that service alone (member_link below).
+resource "zitadel_action_target" "hosted_sign_in" {
+  name               = "hosted-sign-in"
+  endpoint           = "http://${var.hosted_sign_in.address}:${var.hosted_sign_in.port}/internal/hosted-sign-in"
+  target_type        = "REST_WEBHOOK"
+  timeout            = "${var.hosted_sign_in.within_seconds}s"
+  interrupt_on_error = true
+  payload_type       = "PAYLOAD_TYPE_JSON"
+}
+
 # Synthetic members (contract identity.synthetic_members): human users of the members' organization, made here alone,
 # never by hand. The load members sign in with one password; the owner's temporary members, made while the staff
 # owner slot names an address, with another, each by its name. Their passwords are set as they are made (write-only: in no state). The member
@@ -1245,6 +1261,9 @@ output "member_link" {
     # The sign-in routes' login client and the member apps whose requests they finish, as one comma list.
     sign_in_token   = zitadel_personal_access_token.member_sign_in[local.token_current].token
     sign_in_clients = join(",", [for app in zitadel_application_oidc.member : app.client_id])
+    # That client's own user, and the key of what Zitadel tells of its own pages.
+    sign_in_user       = zitadel_machine_user.member_sign_in.id
+    hosted_sign_in_key = zitadel_action_target.hosted_sign_in.signing_key
     # One string, as the member task's secret takes a key's value: {"<user id>": "load" | "temporary"}. zipmap, as the
     # mocked provider of tests/ gives every user one id.
     synthetic = jsonencode(merge(

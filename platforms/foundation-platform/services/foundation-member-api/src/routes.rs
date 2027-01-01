@@ -15,8 +15,8 @@ use uuid::Uuid;
 
 use crate::{
     access, account, claim, consent, contract, conversation, deal, document, enumerated, erasure,
-    identity, inbox, inquiry, live, me, membership, organization, schema, sign_in, staff,
-    staff_waiting, suspension, AppState,
+    hosted_sign_in, identity, inbox, inquiry, live, me, membership, organization, schema, sign_in,
+    staff, staff_waiting, suspension, AppState,
 };
 
 /// The product's web, which signs members in on its own screens.
@@ -408,12 +408,22 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         .route(Service(LISTING), routes!(document::http::ownership_opened)))
 }
 
+/// What is served and is in no document.
+fn beside() -> Api<AppState> {
+    let door = Public {
+        because: "Zitadel signs what it says, its body with it, and no door reads a body",
+    };
+    Api::new().route(door, routes!(hosted_sign_in::hear))
+}
+
 /// The service, its callers known by `identities`.
 ///
 /// # Errors
 /// The contract names no roles for a staff route, or `identities` lack what a door asks.
 pub fn router(state: &AppState, identities: Identities) -> anyhow::Result<Router> {
-    api(&schema()?)?.router(state, identities, Limits::default())
+    api(&schema()?)?
+        .beside(beside())
+        .router(state, identities, Limits::default())
 }
 
 /// The member API's `OpenAPI` 3.1 document (`generated/openapi/member.v1.json`).

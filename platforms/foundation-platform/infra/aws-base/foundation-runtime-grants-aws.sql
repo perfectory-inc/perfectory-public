@@ -141,8 +141,8 @@ GRANT INSERT ON TABLE member.identity_verification, member.identity_record TO fo
 GRANT INSERT ON TABLE member.access_record TO foundation_member;
 -- A pass that opens a member's news once, within a minute: used, it is gone.
 GRANT INSERT, DELETE ON TABLE member.stream_pass TO foundation_member;
--- How many wrong passwords came in the last minute and the last day.
-GRANT INSERT, UPDATE (minute_from, in_minute, day_from, in_day) ON TABLE member.password_try TO foundation_member;
+-- How many wrong passwords came in the last minute and the last day, and when someone last came in by a browser.
+GRANT INSERT, UPDATE (minute_from, in_minute, day_from, in_day, came_in_at) ON TABLE member.password_try TO foundation_member;
 -- When a member last set a password.
 GRANT UPDATE (password_set_at) ON TABLE member.member TO foundation_member;
 -- When a member read a notification.

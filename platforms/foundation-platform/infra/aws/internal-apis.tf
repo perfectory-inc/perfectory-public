@@ -15,10 +15,13 @@ locals {
     gongzzang_app = aws_security_group.gongzzang.id
     listing_api   = aws_security_group.listing_api.id
     member_api    = aws_security_group.member_api.id
+    # Zitadel's task, which is no service of ours: it tells the member service of its sign-in pages (contract
+    # identity.hosted_sign_in).
+    identity = aws_security_group.identity.id
     # A Dagster run's, which is no service: collect.serving_edition_switch asks every data API task for its next edition.
     runs = data.aws_security_group.tasks.id
   }
-  internal_calls = merge([for service in concat(values(local.our_services), [{ key = "runs", calls = ["data-api"] }]) : {
+  internal_calls = merge([for service in concat(values(local.our_services), [{ key = "runs", calls = ["data-api"] }, { key = "identity", calls = ["member-api"] }]) : {
     for api in [for called in service.calls : replace(called, "-", "_") if !strcontains(called, ".")] : "${api}-${service.key}" => { api = api, caller = service.key }
   }]...)
 }
