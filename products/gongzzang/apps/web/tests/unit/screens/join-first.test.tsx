@@ -2,16 +2,19 @@
 
 import { takeInterest } from "@perfectory/platform/member";
 import { unreadNotificationsOptions } from "@perfectory/platform/member/query";
+import { Panel } from "@perfectory/ui";
+import { useRead } from "@perfectory/ui/read";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
+import { useAside } from "@/lib/aside";
 import { SignedInProvider } from "@/lib/session/signed-in";
 import { useContacting } from "@/screens/deals/contacting";
 import { Heart } from "@/screens/find/heart";
 import { JoinFirst } from "@/screens/frame/join-first";
 import { Contact as Talks } from "@/screens/talks/contact";
 import { NewTalk } from "@/screens/talks/new-talk";
-import { answerPlatform, press, refusal, show, words } from "@/tests/show";
+import { answerPlatform, press, refusal, said, show, words } from "@/tests/show";
 
 vi.mock("@/screens/frame/map-board", () => ({
   MapBoard: ({ children }: { children: React.ReactNode }) => children,
@@ -96,6 +99,25 @@ it.each([
     expect(router.push).toHaveBeenLastCalledWith(TO_JOIN);
   },
 );
+
+it.each([
+  ["가입 전이라 거절된 것은 못 불러온 것이 아니에요", 404, "not_a_member", 0],
+  ["서비스가 답하지 않은 것은 못 불러왔다고 말해요", 503, "unavailable", 1],
+])("%s", async (_what, status, code, times) => {
+  function Beside() {
+    const read = useRead(unreadNotificationsOptions());
+    useAside(read, "unread");
+    return <p>{`읽기 ${said(read)}`}</p>;
+  }
+  answerPlatform(() => refusal(status, code));
+  open(
+    <Panel title="판">
+      <Beside />
+    </Panel>,
+  );
+  await screen.findByText("읽기 lost");
+  expect(screen.queryAllByText(new RegExp(words.frame.lost.unread))).toHaveLength(times);
+});
 
 it("다른 창에서 로그아웃한 뒤 누르면 다시 로그인할지 묻고, 로그인하면 보던 매물로 돌아올 주소를 보내요", async () => {
   const submit = vi.spyOn(HTMLFormElement.prototype, "submit").mockReturnValue();

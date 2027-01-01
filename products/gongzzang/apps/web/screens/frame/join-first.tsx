@@ -7,16 +7,13 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
-import { isSignedOut, refusalOf } from "@/lib/api/refusal";
+import { isNotMember, isSignedOut } from "@/lib/api/refusal";
 import { usePostPage } from "@/lib/http/post-page";
 import { API, ROUTES } from "@/lib/routes";
 import { useSignedIn } from "@/lib/session/signed-in";
 import { toAnswer } from "@/lib/url";
 
 const AskToJoin = createContext<() => void>(() => {});
-
-/** 로그인했지만 아직 가입을 마치지 않아 거절됐어요. */
-export const isNotMember = (error: unknown): boolean => refusalOf(error).code === "not_a_member";
 
 /** 가입하러 가요. 마치면 보던 화면으로 돌아와요. */
 function useToJoin(): () => void {

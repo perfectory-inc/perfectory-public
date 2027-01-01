@@ -4,11 +4,12 @@
 import { IconButton, toast } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import { notDone } from "@/lib/api/not-done";
+import { isNotMember } from "@/lib/api/refusal";
 import { useInterest } from "@/lib/data/interests";
 import { usePostPage } from "@/lib/http/post-page";
 import { API } from "@/lib/routes";
 import { useSignedIn } from "@/lib/session/signed-in";
-import { isNotMember, useAskToJoin } from "../frame/join-first";
+import { useAskToJoin } from "../frame/join-first";
 
 type Shown = {
   readonly icon: "heart" | "refresh";
