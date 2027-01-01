@@ -16,6 +16,10 @@ value:
       items:
         type: object
         properties:
+          row_key:
+            title: 거래 번호
+            description: 원천의 한 줄에 하나. 여러 땅에 놓인 한 거래는 어느 땅의 문서에서나 번호가 같다.
+            type: string
           dataset_slug:
             title: 거래 종류
             type: string
