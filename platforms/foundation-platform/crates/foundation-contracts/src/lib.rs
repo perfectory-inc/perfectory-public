@@ -18,6 +18,9 @@ pub mod building_panel;
 /// The industrial complexes.
 pub mod complexes;
 
+/// What land, shops and offices, and factories sold for.
+pub mod deals;
+
 /// The registered factories on the map.
 pub mod factories;
 

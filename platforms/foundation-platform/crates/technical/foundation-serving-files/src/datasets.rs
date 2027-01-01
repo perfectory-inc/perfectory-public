@@ -37,5 +37,14 @@ pub const HIGHWAY_ACCESS: &str = "highway-access";
 pub const STORE: &str = "store";
 /// How many registered factories of each 법정동 report no known industry, and how many are not on the map, by code.
 pub const FACTORY_REGION: &str = "factory-region";
+/// Every standing deal of land, shops and offices, and factories, by 읍면동, a letter of its kind, 리 and day.
+pub const DEAL: &str = "deal";
+/// The deals on parcels inside each industrial complex or maybe there, by its id, a letter of their kind and the day.
+pub const COMPLEX_DEAL: &str = "complex-deal";
+/// What a map draws of the deals on the parcels of each of its squares at zoom 14, by five digits of the column and five
+/// of the row.
+pub const DEAL_CELL: &str = "deal-cell";
+/// What the regions of the country sold for in the last year: a finished answer for each kind and level.
+pub const DEAL_REGIONS: &str = "deal-regions";
 /// Every registered factory as a point: one finished answer, under `all`.
 pub const FACTORY_POINTS: &str = "factory-points";

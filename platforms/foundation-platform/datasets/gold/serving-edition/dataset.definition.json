@@ -13,6 +13,7 @@
         "gold-place-id-registry-to-serving-edition",
         "parcel-place-files-to-serving-edition",
         "search-name-index-to-serving-edition",
+        "deal-year-files-to-serving-edition",
         "nearby-facility-file-to-serving-edition",
         "factory-point-file-to-serving-edition",
         "industrial-complex-edge-documents-to-serving-edition"
@@ -68,6 +69,16 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync/tables.rs"
       ],
       "description": "지역의 이름과 옮겨 간 코드, 산업단지의 경계와 단지가 걸친 법정동, 도로의 건물번호를 그 판의 파일로 낸다."
+    },
+    {
+      "from": "deal-year-files",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/deals_sync/edition.rs"
+      ],
+      "description": "토지, 상업·업무, 공장·창고의 거래를 지금 쓰는 법정동 코드로, 산업단지마다, 지도 칸마다, 지역마다의 값으로 그 판의 파일로 낸다."
     },
     {
       "from": "nearby-facility-file",

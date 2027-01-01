@@ -649,8 +649,9 @@ export interface components {
             sold: components["schemas"]["SoldPart"];
         };
         /**
-         * @description The deals on the parcels of one square of the map, each list a column: the first `deal_count` of `deals` are of the
-         *     first parcel, the next of the second, and so on.
+         * @description The deals on the parcels of one square of the map, each list a column.
+         *
+         *     The first `deal_count` of `deals` are of the first parcel, the next of the second, and so on.
          */
         DealCell: {
             /** @description Their deals, the newest first on each. */

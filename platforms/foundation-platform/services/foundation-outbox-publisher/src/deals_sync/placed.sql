@@ -2,7 +2,7 @@
 --
 -- Inputs: deal_places (place_id, the number it shows, lat, lon: the parcels whose marker point a complex takes in),
 -- placed_official (place_id: the parcels the government's record says are in 산업단지), placed_kinds (dataset_slug, kind),
--- and the current rows of the parcels' documents (@documents@), read for these parcels alone.
+-- placed_documents (place_id, real_transaction_json: the current documents of these parcels, each deal of them named).
 --
 -- Output: @target@, a deal a row: its fields, what a file says of each deal, `candidates` (how many places it may have been,
 -- one when its lot number is whole) and `spots` (the parcels of those places that lie in a complex: the place's number, how
@@ -12,10 +12,10 @@
 CREATE OR REPLACE TEMP TABLE placed_rows AS
 SELECT d.place_id, k.kind, unnest(d.deal)
 FROM (
-  -- Strict: of documents that name no deal, every deal would be one.
+  -- Strict: a field the documents call otherwise is an error, not a deal without it.
   SELECT place_id, unnest(from_json_strict(json_extract(real_transaction_json, '$.transactions'),
     '[{"row_key":"VARCHAR","dataset_slug":"VARCHAR","deal_date":"DATE","deal_amount_10k_krw":"BIGINT","land_area_m2":"DOUBLE","building_area_m2":"DOUBLE","building_type":"VARCHAR","building_use":"VARCHAR","land_use":"VARCHAR","jimok":"VARCHAR","build_year":"INTEGER","floor":"VARCHAR","jibun_raw":"VARCHAR","share_dealing_type":"VARCHAR","cancelled":"BOOLEAN","place_identity_grade":"VARCHAR","place_candidate_count":"INTEGER","place_lots":["VARCHAR"]}]')) AS deal
-  FROM (@documents@)
+  FROM placed_documents
 ) d
 JOIN placed_kinds k ON k.dataset_slug = d.deal.dataset_slug
 WHERE d.deal.cancelled IS NOT TRUE AND d.deal.deal_date IS NOT NULL AND d.deal.deal_amount_10k_krw IS NOT NULL;
