@@ -109,6 +109,7 @@ impl<'a> Table<'a> {
                     && run.size.is_none()
                     && run.called.is_none()
                     && !run.keeps
+                    && !run.says_of_a_load()
             }),
             "its lane says within how many hours its source changes, and nothing else"
         );
@@ -384,7 +385,7 @@ impl<'a> Table<'a> {
         json!({
             "job": format!("silver_refresh_{}", self.name),
             "export": self.export(),
-            "source": self.source,
+            "sources": [self.source],
             "handoff": format!("work/{}", self.source),
             "reads": self.stamps.reads(),
         })

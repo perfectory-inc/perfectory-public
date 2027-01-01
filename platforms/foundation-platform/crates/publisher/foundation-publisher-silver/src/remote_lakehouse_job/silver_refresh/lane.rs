@@ -19,10 +19,6 @@ use super::land::{Completeness, LandRule};
 /// either. A new hand lane is a line here (its export's environment is code).
 const HAND_FILES: &[(&str, &str)] = &[
     (
-        "hub-building-register-title-source-objects.json",
-        include_str!("../../../../../../datasets/silver/building-register-titles/hub-building-register-title-source-objects.json"),
-    ),
-    (
         "hub-building-register-unit-source-objects.json",
         include_str!("../../../../../../datasets/silver/building-register-units/hub-building-register-unit-source-objects.json"),
     ),
@@ -288,10 +284,14 @@ fn derived_hand_lanes() -> &'static Result<Vec<HandLane>, String> {
         let of_folders = lakehouse_domain::FOLDER_LANES
             .iter()
             .map(|lane| (lane.table.table_name.as_str(), lane.source_document));
+        let of_exports = lakehouse_domain::FOLDER_REFRESHES
+            .iter()
+            .map(|lane| (lane.table, lane.source_document));
         HAND_FILES
             .iter()
             .copied()
             .chain(of_folders)
+            .chain(of_exports)
             .map(|(file, text)| {
                 let named: Named<'static> = serde_json::from_str(text).map_err(|error| {
                     format!("{file} names no silver_refresh lane and table: {error}")

@@ -3,10 +3,14 @@
 
 use crate::{
     folder_lane::{
-        built_table, column, vworld_release_columns, vworld_release_table, FolderBuild, FolderLane,
+        built_table, column, loaded_table, vworld_release_columns, vworld_release_table,
+        FolderBuild, FolderLane, FolderRefresh,
     },
     hub_lane_family::{hub_release_columns, hub_release_table},
-    lakehouse::{LakehouseTableContract, LakehouseWriteDistribution},
+    lakehouse::{
+        LakehouseCurrentRowLatest, LakehouseEditionRead, LakehouseLoadUnit, LakehouseRowVersions,
+        LakehouseTableContract, LakehouseWriteDistribution,
+    },
     TableName,
 };
 
@@ -84,6 +88,76 @@ pub const SILVER_BUILDING_PERMIT_PARKING: LakehouseTableContract = hub_release_t
     ]),
 );
 
+/// 건축물대장 표제부.
+pub const SILVER_BUILDING_REGISTER_TITLE: LakehouseTableContract = loaded_table(
+    TableName::new("silver.building_register_title"),
+    None,
+    LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
+        key: &["mgm_bldrgst_pk"],
+        newest_first: &["valid_from_utc", "ingested_at_utc"],
+        removal_column: Some("row_state"),
+        not_content: &["title_row_id"],
+        keep_ties: true,
+    }),
+    &[],
+    &["pnu", "mgm_bldrgst_pk"],
+    LakehouseWriteDistribution::Hash,
+    &[
+        "title_row_id_not_null",
+        "register_parcel_key_not_null",
+        "normalization_status_in_allowed_values",
+        "main_or_annex_kind_in_allowed_values",
+        "ordinary_land_pnu_null_share <= 0.0005 and increase <= 0.001",
+    ],
+    LakehouseLoadUnit::Run {
+        column: "source_snapshot_id",
+    },
+    &[
+        column(("title_row_id", "string", true)),
+        column(("mgm_bldrgst_pk", "string", true)),
+        column(("pnu", "string", false)),
+        column(("register_parcel_key", "string", true)),
+        column(("dong_name_raw", "string", false)),
+        column(("main_or_annex_kind", "string", true)),
+        column(("main_or_annex_name_raw", "string", false)),
+        column(("register_kind_name_raw", "string", false)),
+        column(("register_type_name_raw", "string", false)),
+        column(("jibun_address_raw", "string", false)),
+        column(("road_address_raw", "string", false)),
+        column(("structure_code_raw", "string", false)),
+        column(("structure_name_raw", "string", false)),
+        column(("purpose_code_raw", "string", false)),
+        column(("purpose_name_raw", "string", false)),
+        column(("purpose_detail_raw", "string", false)),
+        column(("roof_code_raw", "string", false)),
+        column(("roof_name_raw", "string", false)),
+        column(("building_area_m2", "double", false)),
+        column(("floor_area_m2", "double", false)),
+        column(("building_coverage_ratio", "double", false)),
+        column(("floor_area_ratio", "double", false)),
+        column(("height_m", "double", false)),
+        column(("ground_floor_count", "int", false)),
+        column(("basement_floor_count", "int", false)),
+        column(("passenger_elevator_count", "int", false)),
+        column(("emergency_elevator_count", "int", false)),
+        column(("indoor_mechanical_parking_count", "int", false)),
+        column(("outdoor_mechanical_parking_count", "int", false)),
+        column(("indoor_self_parking_count", "int", false)),
+        column(("outdoor_self_parking_count", "int", false)),
+        column(("approval_date_raw", "string", false)),
+        column(("approval_year", "int", false)),
+        column(("normalization_status", "string", true)),
+        column(("normalization_reason", "string", true)),
+        column(("source_record_id", "string", false)),
+        column(("source_snapshot_id", "string", true)),
+        column(("bronze_object_key", "string", true)),
+        column(("source_line_number", "long", false)),
+        column(("valid_from_utc", "timestamp", true)),
+        column(("ingested_at_utc", "timestamp", true)),
+        column(("row_state", "string", false)),
+    ],
+);
+
 /// 필지별 토지특성.
 pub const SILVER_LAND_CHARACTERISTIC: LakehouseTableContract = vworld_release_table(
     TableName::new("silver.land_characteristic"),
@@ -118,9 +192,63 @@ pub const SILVER_LAND_CHARACTERISTIC: LakehouseTableContract = vworld_release_ta
     ]),
 );
 
+/// 연속지적도 필지 경계.
+pub const SILVER_PARCEL_BOUNDARY: LakehouseTableContract = loaded_table(
+    TableName::new("silver.parcel_boundary"),
+    Some("valid_to_utc IS NULL"),
+    LakehouseRowVersions::Editions {
+        edition_column: "source_snapshot_id",
+        newest_first: &["valid_from_utc"],
+        per: &[],
+        read: LakehouseEditionRead::Pinned,
+    },
+    &["source_snapshot_id"],
+    &["pnu", "valid_from_utc"],
+    LakehouseWriteDistribution::Range,
+    &[
+        "pnu passes shared PNU validation",
+        "geometry_srid = 4326",
+        "bbox min/max ordering is valid",
+        "geometry_wkb is valid polygon or multipolygon",
+        "one active parcel boundary per pnu",
+        "geometry_checksum_sha256 is 64 lowercase hex",
+    ],
+    LakehouseLoadUnit::Object {
+        column: "source_record_id",
+        object_prefix: None,
+        object_suffix_separator: None,
+    },
+    &[
+        column(("boundary_id", "string", true)),
+        column(("pnu", "string", true)),
+        column(("sido_code", "string", true)),
+        column(("sigungu_code", "string", true)),
+        column(("bjdong_code", "string", true)),
+        column(("jibun", "string", false)),
+        column(("bonbun", "string", false)),
+        column(("bubun", "string", false)),
+        column(("geometry_wkb", "binary", true)),
+        column(("geometry_srid", "int", true)),
+        column(("bbox_min_x", "double", true)),
+        column(("bbox_min_y", "double", true)),
+        column(("bbox_max_x", "double", true)),
+        column(("bbox_max_y", "double", true)),
+        column(("geometry_checksum_sha256", "string", true)),
+        column(("source_record_id", "string", true)),
+        column(("source_snapshot_id", "string", true)),
+        column(("valid_from_utc", "timestamp", true)),
+        column(("valid_to_utc", "timestamp", false)),
+        column(("ingested_at_utc", "timestamp", true)),
+    ],
+);
+
 /// Those that take a source's files.
-pub const FOLDER_TABLES: &[LakehouseTableContract] =
-    &[SILVER_BUILDING_PERMIT_PARKING, SILVER_LAND_CHARACTERISTIC];
+pub const FOLDER_TABLES: &[LakehouseTableContract] = &[
+    SILVER_BUILDING_PERMIT_PARKING,
+    SILVER_BUILDING_REGISTER_TITLE,
+    SILVER_LAND_CHARACTERISTIC,
+    SILVER_PARCEL_BOUNDARY,
+];
 
 /// What a current row is of each built from other tables.
 pub const FOLDER_SHAPES: &[&LakehouseTableContract] = &[&GOLD_PARCEL_MARKER, &GOLD_SEARCH_NAME];
@@ -198,6 +326,14 @@ pub const FOLDER_LANES: &[FolderLane] = &[
             None,
             Some("data_reference_date"),],
         source_document: "{\"handoff_prefix\":\"work/vworldkr__land_characteristic\",\"handoff_suffix\":\".parquet\",\"schema_version\":1,\"silver_refresh\":{\"compare\":{\"bucket_prefix_length\":2},\"completeness\":{\"load_granularity\":\"sido\",\"regions_from\":\"silver.legal_dong_code\"},\"export\":\"export-land-characteristic-silver-handoff\",\"lane\":\"land-characteristic\",\"member_name\":\"^AL_D195_(?P<region>[0-9]{2})_(?P<vintage>[0-9]{8})\\\\.csv$\",\"source\":\"vworldkr__land_characteristic\",\"table\":\"silver.land_characteristic\"},\"source\":\"bronze/source=vworldkr__land_characteristic\"}",
+    },
+];
+
+/// The Silver refresh's lanes whose export is a command of its own.
+pub const FOLDER_REFRESHES: &[FolderRefresh] = &[
+    FolderRefresh {
+        table: "silver.building_register_title",
+        source_document: "{\"schema_version\":1,\"silver_refresh\":{\"compare\":{\"bucket_prefix_length\":2},\"export\":\"export-building-register-title-silver-handoff\",\"lane\":\"building-register-titles\",\"roles\":{\"title\":\"hubgokr__building_register_main\"},\"table\":\"silver.building_register_title\"}}",
     },
 ];
 

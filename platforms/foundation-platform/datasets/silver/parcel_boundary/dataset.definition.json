@@ -16,19 +16,6 @@
         "changes_within_hours": 1104,
         "basis": "the VWorld parcel edition is released monthly (expected_cadence monthly, 1080 h) plus one daily turn."
       }
-    },
-    {
-      "id": "parcel_boundaries_silver",
-      "dagster_group": "silver",
-      "started_by": "inputs",
-      "description": "Silver load of the 연속지적도 parcel boundaries (P5 #1864): the publisher's run-parcel-boundaries-silver reads the editions the collector accepted (control/parcel-editions/accepted/ laid over the source contract), converts each owed (edition, sido) ZIP with range requests and commits each sido once. The collector (vworld_parcel_edition) only collects and accepts; this was the runbook's hand step.",
-      "pipeline_graph_edges": [
-        "source-vworld-dataset-to-silver-parcel-boundary"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its collector wrote a notice object; that it is not behind its inputs is the asset reconciler's lag."
-      }
     }
   ],
   "assets": [
@@ -40,21 +27,9 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/datasets/silver/parcel-boundary/vworld-parcel-source-objects.json"
+        "platforms/foundation-platform/datasets/silver/parcel_boundary/vworld-parcel-source-objects.json"
       ],
       "surface_kind": "scheduler"
-    },
-    {
-      "id": "silver-parcel-boundary",
-      "type": "silver_table",
-      "title": "필지 경계",
-      "description": "저장소에 변환 실행 경로가 있다. 운영 적재량·최신 성공 여부는 실행 원장에서 확인한다.",
-      "status": "implemented",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "catalog": "lakekeeper"
     }
   ],
   "dependencies": [
@@ -69,19 +44,6 @@
       "source_slugs": [
         "vworldkr__parcel"
       ]
-    },
-    {
-      "from": "source-vworld-dataset",
-      "to": "silver-parcel-boundary",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "run-parcel-boundaries-silver"
-      ],
-      "source_slugs": [
-        "vworldkr__parcel"
-      ],
-      "pnu_resolution": "the canonical cadastral PNU itself from the VWorld parcel shapefile (the registry other sources resolve to), not resolved from an external code"
     }
   ]
 }

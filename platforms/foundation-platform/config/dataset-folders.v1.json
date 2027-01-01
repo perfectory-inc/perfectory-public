@@ -7529,53 +7529,6 @@
       },
       "files": []
     },
-    "silver/building-register-titles": {
-      "definition": {
-        "columns": {
-          "building_coverage_ratio": {
-            "range": [
-              0,
-              100
-            ]
-          },
-          "emergency_elevator_count": {
-            "range": [
-              0,
-              null
-            ]
-          },
-          "floor_area_m2": {
-            "range": [
-              0,
-              null
-            ],
-            "step": "datasets/silver/building-register-titles/beside_its_floors.sql"
-          },
-          "floor_area_ratio": {
-            "range": [
-              0,
-              null
-            ]
-          },
-          "height_m": {
-            "range": [
-              0,
-              null
-            ]
-          },
-          "passenger_elevator_count": {
-            "range": [
-              0,
-              null
-            ]
-          }
-        },
-        "table": "silver.building_register_title"
-      },
-      "files": [
-        "datasets/silver/building-register-titles/beside_its_floors.sql"
-      ]
-    },
     "silver/building_permit_parking": {
       "definition": {
         "absent": [
@@ -7685,9 +7638,290 @@
           "silver.sigungu_crosswalk",
           "silver.legal_dong_code"
         ],
-        "source": "hubgokr__building_permit_parking"
+        "sources": [
+          "hubgokr__building_permit_parking"
+        ]
       },
       "table": "silver.building_permit_parking"
+    },
+    "silver/building_register_title": {
+      "definition": {
+        "absent": [
+          {
+            "what": "바뀌기 전의 값"
+          },
+          {
+            "table": "silver.building_register_floor",
+            "what": "층마다의 용도와 면적"
+          },
+          {
+            "table": "silver.building_register_unit",
+            "what": "호"
+          },
+          {
+            "table": "silver.building_register_recap_title",
+            "what": "대장이 여럿인 땅의 합계"
+          },
+          {
+            "table": "silver.building_register_closed_main",
+            "what": "없어진 건물"
+          }
+        ],
+        "columns": {
+          "approval_date_raw": {
+            "meaning": "사용승인일. 연도만 적은 줄도 있음"
+          },
+          "approval_year": {
+            "meaning": "사용승인일의 해",
+            "type": "int"
+          },
+          "basement_floor_count": {
+            "meaning": "지하층수",
+            "type": "int"
+          },
+          "bronze_object_key": {
+            "required": true
+          },
+          "building_area_m2": {
+            "meaning": "건축면적. 적지 않았거나 0 이하이면 빔",
+            "type": "double",
+            "unit": "㎡"
+          },
+          "building_coverage_ratio": {
+            "meaning": "건폐율. 적지 않았거나 0 이하이면 빔",
+            "range": [
+              0,
+              100
+            ],
+            "type": "double",
+            "unit": "%"
+          },
+          "dong_name_raw": {
+            "meaning": "동명칭"
+          },
+          "emergency_elevator_count": {
+            "meaning": "비상용승강기수",
+            "range": [
+              0,
+              null
+            ],
+            "type": "int"
+          },
+          "floor_area_m2": {
+            "meaning": "연면적. 적지 않았거나 0 이하이면 빔",
+            "range": [
+              0,
+              null
+            ],
+            "step": "datasets/silver/building-register-titles/beside_its_floors.sql",
+            "type": "double",
+            "unit": "㎡"
+          },
+          "floor_area_ratio": {
+            "meaning": "용적률. 적지 않았거나 0 이하이면 빔",
+            "range": [
+              0,
+              null
+            ],
+            "type": "double",
+            "unit": "%"
+          },
+          "ground_floor_count": {
+            "meaning": "지상층수",
+            "type": "int"
+          },
+          "height_m": {
+            "meaning": "높이. 적지 않았거나 0 이하이면 빔",
+            "range": [
+              0,
+              null
+            ],
+            "type": "double",
+            "unit": "m"
+          },
+          "indoor_mechanical_parking_count": {
+            "meaning": "옥내기계식대수",
+            "type": "int"
+          },
+          "indoor_self_parking_count": {
+            "meaning": "옥내자주식대수",
+            "type": "int"
+          },
+          "ingested_at_utc": {
+            "required": true,
+            "type": "timestamp"
+          },
+          "jibun_address_raw": {
+            "meaning": "대지위치"
+          },
+          "main_or_annex_kind": {
+            "codes": {
+              "annex": "부속건축물",
+              "main": "주건축물",
+              "unknown": "적지 않음"
+            },
+            "meaning": "주부속구분",
+            "required": true
+          },
+          "main_or_annex_name_raw": {
+            "meaning": "주부속구분명"
+          },
+          "mgm_bldrgst_pk": {
+            "meaning": "관리건축물대장PK",
+            "required": true
+          },
+          "normalization_reason": {
+            "meaning": "그 결과의 까닭",
+            "required": true
+          },
+          "normalization_status": {
+            "meaning": "줄을 표의 모양으로 옮긴 결과",
+            "required": true
+          },
+          "outdoor_mechanical_parking_count": {
+            "meaning": "옥외기계식대수",
+            "type": "int"
+          },
+          "outdoor_self_parking_count": {
+            "meaning": "옥외자주식대수",
+            "type": "int"
+          },
+          "passenger_elevator_count": {
+            "meaning": "승용승강기수",
+            "range": [
+              0,
+              null
+            ],
+            "type": "int"
+          },
+          "pnu": {
+            "meaning": "대지의 필지고유번호. 블록 땅과 대지구분을 적지 않은 줄은 빔"
+          },
+          "purpose_code_raw": {
+            "codes": "purpose_name_raw",
+            "meaning": "주용도코드"
+          },
+          "purpose_detail_raw": {
+            "meaning": "기타용도"
+          },
+          "purpose_name_raw": {
+            "meaning": "주용도코드명"
+          },
+          "register_kind_name_raw": {
+            "meaning": "대장구분명"
+          },
+          "register_parcel_key": {
+            "meaning": "대장이 적은 그대로의 시군구·법정동·대지구분·번·지",
+            "required": true
+          },
+          "register_type_name_raw": {
+            "meaning": "대장종류명"
+          },
+          "road_address_raw": {
+            "meaning": "도로명대지위치"
+          },
+          "roof_code_raw": {
+            "codes": "roof_name_raw",
+            "meaning": "지붕코드"
+          },
+          "roof_name_raw": {
+            "meaning": "지붕코드명"
+          },
+          "row_state": {},
+          "source_line_number": {
+            "type": "long"
+          },
+          "source_record_id": {},
+          "source_snapshot_id": {
+            "required": true
+          },
+          "structure_code_raw": {
+            "codes": "structure_name_raw",
+            "meaning": "구조코드"
+          },
+          "structure_name_raw": {
+            "meaning": "구조코드명"
+          },
+          "title_row_id": {
+            "meaning": "그 달 파일의 어느 줄인지로 지은 이름",
+            "required": true
+          },
+          "valid_from_utc": {
+            "meaning": "그 달 파일의 달 첫날",
+            "required": true,
+            "type": "timestamp"
+          }
+        },
+        "command": "export-building-register-title-silver-handoff",
+        "covers": {
+          "every": "달마다",
+          "file": "day",
+          "since": "2026년 3월 치"
+        },
+        "key": [
+          "mgm_bldrgst_pk"
+        ],
+        "loads": {
+          "run": "source_snapshot_id"
+        },
+        "pnu_from": "대장의 시군구·법정동·대지구분·번·지를 잇고, 바뀐 시군구는 지금의 코드로 옮긴다. 그 뒤에 합치거나 나뉜 필지는 장소 번호의 다리가 잇는다",
+        "reads": {
+          "code_changes": {
+            "table": "silver.legal_dong_code_change"
+          },
+          "codes": {
+            "table": "silver.legal_dong_code"
+          },
+          "sigungu": {
+            "table": "silver.sigungu_crosswalk"
+          },
+          "title": {
+            "bronze": "hubgokr__building_register_main"
+          }
+        },
+        "row": "건물 한 동의 지금 대장. 주건축물과 부속건축물이 저마다 한 줄이다",
+        "rules": [
+          "title_row_id_not_null",
+          "register_parcel_key_not_null",
+          "normalization_status_in_allowed_values",
+          "main_or_annex_kind_in_allowed_values",
+          "ordinary_land_pnu_null_share <= 0.0005 and increase <= 0.001"
+        ],
+        "run": {
+          "called": "building_register_titles",
+          "changes_within_hours": 1104
+        },
+        "sort": [
+          "pnu",
+          "mgm_bldrgst_pk"
+        ],
+        "title": "건축물대장 표제부",
+        "versions": {
+          "latest": {
+            "newest_first": [
+              "valid_from_utc",
+              "ingested_at_utc"
+            ],
+            "not_content": [
+              "title_row_id"
+            ],
+            "removal": "row_state"
+          }
+        }
+      },
+      "files": [
+        "datasets/silver/building-register-titles/beside_its_floors.sql"
+      ],
+      "lane": {
+        "command": "export-building-register-title-silver-handoff",
+        "handoff": null,
+        "job": "silver_refresh_building_register_titles",
+        "refreshes": true,
+        "sources": [
+          "hubgokr__building_register_main"
+        ]
+      },
+      "table": "silver.building_register_title"
     },
     "silver/court-auction-appraisal": {
       "definition": {
@@ -8704,7 +8938,9 @@
           "silver.legal_dong_code",
           "silver.legal_dong_code_change"
         ],
-        "source": "vworldkr__land_characteristic"
+        "sources": [
+          "vworldkr__land_characteristic"
+        ]
       },
       "table": "silver.land_characteristic"
     },
@@ -9012,6 +9248,167 @@
         "datasets/silver/onbid-item-photo/rows.sql",
         "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"
       ]
+    },
+    "silver/parcel_boundary": {
+      "definition": {
+        "absent": [
+          {
+            "what": "판과 판 사이의 날마다 바뀐 모양"
+          },
+          {
+            "table": "silver.land_transfer",
+            "what": "지목과 면적이 바뀐 날과 까닭"
+          },
+          {
+            "table": "silver.land_ownership",
+            "what": "소유"
+          }
+        ],
+        "columns": {
+          "bbox_max_x": {
+            "required": true,
+            "type": "double"
+          },
+          "bbox_max_y": {
+            "required": true,
+            "type": "double"
+          },
+          "bbox_min_x": {
+            "required": true,
+            "type": "double"
+          },
+          "bbox_min_y": {
+            "required": true,
+            "type": "double"
+          },
+          "bjdong_code": {
+            "meaning": "법정동 코드",
+            "required": true
+          },
+          "bonbun": {
+            "meaning": "본번"
+          },
+          "boundary_id": {
+            "meaning": "그 판의 그 필지 모양의 이름",
+            "required": true
+          },
+          "bubun": {
+            "meaning": "부번"
+          },
+          "geometry_checksum_sha256": {
+            "required": true
+          },
+          "geometry_srid": {
+            "required": true,
+            "type": "int"
+          },
+          "geometry_wkb": {
+            "meaning": "필지의 모양",
+            "required": true,
+            "type": "binary"
+          },
+          "ingested_at_utc": {
+            "required": true,
+            "type": "timestamp"
+          },
+          "jibun": {
+            "meaning": "지번"
+          },
+          "pnu": {
+            "meaning": "필지고유번호",
+            "required": true
+          },
+          "sido_code": {
+            "meaning": "시도 코드",
+            "required": true
+          },
+          "sigungu_code": {
+            "meaning": "시군구 코드",
+            "required": true
+          },
+          "source_record_id": {
+            "required": true
+          },
+          "source_snapshot_id": {
+            "required": true
+          },
+          "valid_from_utc": {
+            "meaning": "판의 기준 달 첫날",
+            "required": true,
+            "type": "timestamp"
+          },
+          "valid_to_utc": {
+            "meaning": "그 판의 쓰임이 끝난 때. 쓰는 판은 빔",
+            "type": "timestamp"
+          }
+        },
+        "command": "run-parcel-boundaries-silver",
+        "covers": {
+          "every": "달마다",
+          "file": "day",
+          "since": "2026년 6월 판"
+        },
+        "distribution": "range",
+        "key": [
+          "source_snapshot_id",
+          "pnu"
+        ],
+        "loads": {
+          "object": "source_record_id"
+        },
+        "partition": [
+          "source_snapshot_id"
+        ],
+        "pnu_from": "지적의 필지고유번호 그것이다. 다른 자료의 번호가 여기에 맞춰진다",
+        "reads": {
+          "accepted": {
+            "control": "parcel-editions/accepted"
+          },
+          "parcels": {
+            "bronze": "vworldkr__parcel"
+          }
+        },
+        "row": "한 판의 필지 하나와 그 모양",
+        "rules": [
+          "pnu passes shared PNU validation",
+          "geometry_srid = 4326",
+          "bbox min/max ordering is valid",
+          "geometry_wkb is valid polygon or multipolygon",
+          "one active parcel boundary per pnu",
+          "geometry_checksum_sha256 is 64 lowercase hex"
+        ],
+        "run": {
+          "called": "parcel_boundaries",
+          "job": "parcel_boundaries_silver",
+          "size": "xlarge"
+        },
+        "sort": [
+          "pnu",
+          "valid_from_utc"
+        ],
+        "title": "연속지적도 필지 경계",
+        "versions": {
+          "edition": {
+            "column": "source_snapshot_id",
+            "current": "valid_to_utc IS NULL",
+            "newest_first": [
+              "valid_from_utc"
+            ],
+            "read": "pinned"
+          }
+        }
+      },
+      "files": [],
+      "lane": {
+        "command": "run-parcel-boundaries-silver",
+        "handoff": null,
+        "job": "parcel_boundaries_silver",
+        "refreshes": false,
+        "sources": [
+          "vworldkr__parcel"
+        ]
+      },
+      "table": "silver.parcel_boundary"
     }
   },
   "lanes": {
@@ -9041,6 +9438,21 @@
       "work_dirs": [],
       "write_prefixes": []
     },
+    "parcel_boundaries_silver": {
+      "command": "run-parcel-boundaries-silver",
+      "environment": {},
+      "handover": "none",
+      "read_prefixes": [
+        "bronze/source=vworldkr__parcel/",
+        "control/parcel-editions/accepted/"
+      ],
+      "role": "silver-parcel-boundaries",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [],
+      "write_prefixes": []
+    },
     "silver_refresh_building_permit_parking": {
       "command": "run-silver-refresh",
       "environment": {
@@ -9048,6 +9460,20 @@
       },
       "handover": "none",
       "role": "silver-building-permit-parking",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
+    "silver_refresh_building_register_titles": {
+      "command": "run-silver-refresh",
+      "environment": {
+        "LANE": "building-register-titles"
+      },
+      "handover": "none",
+      "role": "silver-building-register-titles",
       "secrets": [],
       "size": "xlarge",
       "state": "table",

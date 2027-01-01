@@ -24,7 +24,7 @@ use sha2::{Digest as _, Sha256};
 
 /// The source contract, embedded.
 pub const CONTRACT_JSON: &str =
-    include_str!("../../../../datasets/silver/parcel-boundary/vworld-parcel-source-objects.json");
+    include_str!("../../../../datasets/silver/parcel_boundary/vworld-parcel-source-objects.json");
 /// The contract version this module reads.
 pub const SCHEMA_VERSION: u64 = 2;
 /// The schema of an accepted-edition object.

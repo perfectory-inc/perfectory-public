@@ -91,8 +91,8 @@ impl<'a> Built<'a> {
             .as_ref()
             .context("a table built from others is a lane: it says its run ({} when there is nothing to say)")?;
         ensure!(
-            run.changes_within_hours.is_none(),
-            "{name} changes when the tables it reads do"
+            run.changes_within_hours.is_none() && !run.says_of_a_load(),
+            "{name} changes when the tables it reads do, and says nothing of a load"
         );
         ensure!(
             run.called.as_deref().is_none_or(is_plain),

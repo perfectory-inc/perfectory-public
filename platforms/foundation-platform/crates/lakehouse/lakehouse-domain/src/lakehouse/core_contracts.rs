@@ -3,8 +3,7 @@
 
 use super::building_and_gold_columns::{
     GOLD_INDUSTRIAL_COMPLEX_PROFILE_COLUMNS, SILVER_BUILDING_REGISTER_FLOORS_COLUMNS,
-    SILVER_BUILDING_REGISTER_TITLES_COLUMNS, SILVER_BUILDING_REGISTER_UNITS_COLUMNS,
-    SILVER_BUILDING_REGISTER_UNIT_AREAS_COLUMNS,
+    SILVER_BUILDING_REGISTER_UNITS_COLUMNS, SILVER_BUILDING_REGISTER_UNIT_AREAS_COLUMNS,
 };
 use super::{
     LakehouseCurrentRowLatest, LakehouseEditionRead, LakehouseLayer, LakehouseLoadUnit,
@@ -12,7 +11,6 @@ use super::{
     LakehouseTableContract, LakehouseWriteDistribution, SILVER_INDUSTRIAL_COMPLEXES_COLUMNS,
     SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES_COLUMNS, SILVER_LAND_INDIVIDUAL_PRICE_COLUMNS,
     SILVER_LAND_USE_PLAN_COLUMNS, SILVER_LAND_USE_ZONE_CODES_COLUMNS,
-    SILVER_PARCEL_BOUNDARIES_COLUMNS,
 };
 
 /// Canonical Silver table for industrial complex facts.
@@ -91,50 +89,6 @@ pub const SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES: LakehouseTableContract = Lakehou
         "geometry_checksum_sha256 is 64 lowercase hex",
     ],
     // 2026-09-01 실측: 값 1개, 이미 객체키 그대로다.
-    load: LakehouseLoadUnit::Object {
-        column: "source_record_id",
-        object_prefix: None,
-        object_suffix_separator: None,
-    },
-};
-
-/// Canonical Silver `GeoParquet` table for cadastral parcel boundaries.
-pub const SILVER_PARCEL_BOUNDARIES: LakehouseTableContract = LakehouseTableContract {
-    table_name: crate::TableName::new("silver.parcel_boundary"),
-    layer: LakehouseLayer::Silver,
-    physical_format: LakehousePhysicalFormat::GeoParquet,
-    serving_role: LakehouseServingRole::Canonical,
-    current_row_predicate: Some("valid_to_utc IS NULL"),
-    row_versions: LakehouseRowVersions::Editions {
-        edition_column: "source_snapshot_id",
-        newest_first: &["valid_from_utc"],
-        per: &[],
-        read: LakehouseEditionRead::Pinned,
-    },
-    columns: SILVER_PARCEL_BOUNDARIES_COLUMNS,
-    // One partition per edition, range ordered by PNU. The
-    // `pnu` bucket and sigungu are gone, sigungu's 257 partitions having capped files at 29 MB. But the
-    // table holds every edition side by side, each current by the predicate, and
-    // every reader takes the served one: on 2026-10-28 two editions (79.7M rows, 14.93 GB) sat
-    // in 29 files that each spanned the whole country and, under the 16-character bound
-    // truncation, both editions, so a read of one edition opened all 137 splits. An edition is
-    // ~7.5 GB, fifteen 512 MB files, so this partition costs no small files.
-    //
-    //   sigungu + bucket    65,280 partitions   43,649 files   0.28 MB each
-    //   sigungu only           257 partitions      257 files     29.0 MB each
-    //   per edition       1 per edition    about 15 files each  500 MB each
-    partition_spec: &["source_snapshot_id"],
-    sort_order: &["pnu", "valid_from_utc"],
-    write_distribution: LakehouseWriteDistribution::Range,
-    quality_gates: &[
-        "pnu passes shared PNU validation",
-        "geometry_srid = 4326",
-        "bbox min/max ordering is valid",
-        "geometry_wkb is valid polygon or multipolygon",
-        "one active parcel boundary per pnu",
-        "geometry_checksum_sha256 is 64 lowercase hex",
-    ],
-    // 2026-09-01 실측: 값 255개. 짧은 이름으로 실려 있어 이관 대상이다.
     load: LakehouseLoadUnit::Object {
         column: "source_record_id",
         object_prefix: None,
@@ -295,48 +249,6 @@ pub const SILVER_BUILDING_REGISTER_FLOORS: LakehouseTableContract = LakehouseTab
 /// title table's ordinary-land rows, four times over it.
 pub const ORDINARY_LAND_PNU_NULL_SHARE_GATE: &str =
     "ordinary_land_pnu_null_share <= 0.0005 and increase <= 0.001";
-
-/// Canonical Silver table for official building-register title (표제부) rows.
-///
-/// One row per building (동), main and annex alike: the annex rows are real buildings with
-/// their own register PKs. This is the table `catalog.building` projects from;
-/// the units and areas tables join it on the provider's shared `mgm_bldrgst_pk`.
-pub const SILVER_BUILDING_REGISTER_TITLES: LakehouseTableContract = LakehouseTableContract {
-    table_name: crate::TableName::new("silver.building_register_title"),
-    layer: LakehouseLayer::Silver,
-    physical_format: LakehousePhysicalFormat::Parquet,
-    serving_role: LakehouseServingRole::Canonical,
-    current_row_predicate: None,
-    // A monthly release appends only the rows of its changed registers and a removal marker per
-    // vanished register; a register's version is every row of its newest
-    // release: the provider month (`valid_from_utc`), then the commit instant. The run identity's
-    // digest would order two loads of one month by their bytes, not their time.
-    row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
-        key: &["mgm_bldrgst_pk"],
-        newest_first: &["valid_from_utc", "ingested_at_utc"],
-        removal_column: Some("row_state"),
-        // Names the row by its line in the month's file.
-        not_content: &["title_row_id"],
-        keep_ties: true,
-    }),
-    columns: SILVER_BUILDING_REGISTER_TITLES_COLUMNS,
-    // No partitions: 8,051,204 rows is a fraction of the unpartitioned units table, and the
-    // sort order alone gives the file-level min/max a PNU-range read skips on.
-    partition_spec: &[],
-    sort_order: &["pnu", "mgm_bldrgst_pk"],
-    write_distribution: LakehouseWriteDistribution::Hash,
-    quality_gates: &[
-        "title_row_id_not_null",
-        "register_parcel_key_not_null",
-        "normalization_status_in_allowed_values",
-        "main_or_annex_kind_in_allowed_values",
-        ORDINARY_LAND_PNU_NULL_SHARE_GATE,
-    ],
-    // 표제부도 한 실행이 전국 스냅숏 하나를 통째로 낳는다 — 층·호·면적과 같은 단위다.
-    load: LakehouseLoadUnit::Run {
-        column: "source_snapshot_id",
-    },
-};
 
 /// Canonical Silver table for official building-register unit rows.
 pub const SILVER_BUILDING_REGISTER_UNITS: LakehouseTableContract = LakehouseTableContract {
