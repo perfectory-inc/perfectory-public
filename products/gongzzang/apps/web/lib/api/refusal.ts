@@ -24,6 +24,9 @@ export const isMissing = (error: unknown): boolean => statusOf(error) === 404;
 /** The session is over: only signing in again helps, trying again does not. */
 export const isSignedOut = (error: unknown): boolean => statusOf(error) === 401;
 
+/** Signed in, and not joined yet: only joining helps. */
+export const isNotMember = (error: unknown): boolean => refusalOf(error).code === "not_a_member";
+
 /** A paper refused for what its own file is: the field `paper` was picked in says why, not the whole form. */
 export class PaperRefused extends Error {
   constructor(

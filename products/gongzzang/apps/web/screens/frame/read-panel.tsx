@@ -13,8 +13,9 @@ import {
 import { type Lost, LostReads, type Pages, Read } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
 import type { ReactElement, ReactNode } from "react";
+import { isNotMember } from "@/lib/api/refusal";
 import { Seen } from "@/parts/card";
-import { isNotMember, JoinInstead } from "./join-first";
+import { JoinInstead } from "./join-first";
 
 /** 읽지 못한 자리에: 그렇다는 말과 다시 읽기. 가입 전이라 거절됐으면 가입하러 가는 길이에요. */
 export function Failed({ lost: { error, again } }: { readonly lost: Lost }): ReactElement {

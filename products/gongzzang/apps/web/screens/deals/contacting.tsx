@@ -9,6 +9,7 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { isNotMember } from "@/lib/api/refusal";
 import { useAside } from "@/lib/aside";
 import { dealNoticeQuery } from "@/lib/data/deals";
 import { talkOfQuery } from "@/lib/data/talks";
@@ -16,7 +17,7 @@ import type { ListingView } from "@/lib/listings/platform";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { ROUTES } from "@/lib/routes";
 import { useSignedIn } from "@/lib/session/signed-in";
-import { isNotMember, useAskToJoin } from "../frame/join-first";
+import { useAskToJoin } from "../frame/join-first";
 import { HowToContact } from "./how";
 
 /** 이 매물에 연락할 수 있는지: 할 수 있거나(`yes`), 먼저 가입해야 하거나(`join`), 우리 매물이거나 중개사무소 사람이에요(`no`). */
@@ -29,7 +30,6 @@ function useMayContact(organization_id: string | null): "yes" | "join" | "no" | 
       ? ("no" as const)
       : ("yes" as const),
   );
-  // 가입 전이라 거절된 것은 못 읽은 것이 아니에요.
   const said = read.match<Read<"yes" | "join" | "no">>({
     waiting: () => read,
     lost: ({ error }) => (isNotMember(error) ? Read.of("join") : read),
