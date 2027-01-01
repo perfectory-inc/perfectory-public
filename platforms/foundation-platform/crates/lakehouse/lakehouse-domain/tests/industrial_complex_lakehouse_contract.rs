@@ -15,7 +15,7 @@ use lakehouse_domain::{
     SILVER_INDUSTRIAL_COMPLEX_NOTICE_DETAIL, SILVER_LAND_CHARACTERISTIC,
     SILVER_LAND_FOREST_REGISTER, SILVER_LAND_INDIVIDUAL_PRICE, SILVER_LAND_OWNERSHIP,
     SILVER_LAND_RIGHT_REGISTRATION, SILVER_LAND_TRANSFER, SILVER_LAND_USE_PLAN,
-    SILVER_LAND_USE_ZONE_CODES, SILVER_ONBID_ANNOUNCEMENT, SILVER_ONBID_ANNOUNCEMENT_BID_RESULT,
+    SILVER_LAND_USE_ZONE_CODE, SILVER_ONBID_ANNOUNCEMENT, SILVER_ONBID_ANNOUNCEMENT_BID_RESULT,
     SILVER_ONBID_ANNOUNCEMENT_DETAIL, SILVER_ONBID_ITEM_BID_INFO, SILVER_ONBID_ITEM_BID_RESULT,
     SILVER_ONBID_REAL_ESTATE_ITEM, SILVER_ONBID_REAL_ESTATE_ITEM_DETAIL,
     SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO, SILVER_PARCEL_BOUNDARIES, SILVER_REGULATION_ZONE,
@@ -66,7 +66,7 @@ fn contract_registry_has_unique_names_and_required_families() {
     assert!(contracts.contains(&SILVER_BUILDING_REGISTER_UNIT_AREAS));
     assert!(contracts.contains(&lakehouse_domain::SILVER_BUILDING_REGISTER_APARTMENT_PRICE));
     assert!(contracts.contains(&lakehouse_domain::SILVER_LAND_USE_PLAN));
-    assert!(contracts.contains(&lakehouse_domain::SILVER_LAND_USE_ZONE_CODES));
+    assert!(contracts.contains(&lakehouse_domain::SILVER_LAND_USE_ZONE_CODE));
     assert!(contracts.contains(&lakehouse_domain::SILVER_LAND_INDIVIDUAL_PRICE));
     assert!(contracts.contains(&lakehouse_domain::SILVER_LAND_CHARACTERISTIC));
     assert!(contracts.contains(&lakehouse_domain::SILVER_LAND_FOREST_REGISTER));
@@ -376,7 +376,7 @@ fn only_versioned_tables_define_a_current_row_rule() {
             || HUB_APPENDING_LANES
                 .iter()
                 .any(|table| table.table_name == contract.table_name)
-            || contract.table_name == SILVER_LAND_USE_ZONE_CODES.table_name
+            || contract.table_name == SILVER_LAND_USE_ZONE_CODE.table_name
             || contract.table_name
                 == lakehouse_domain::SILVER_BUILDING_REGISTER_APARTMENT_PRICE.table_name
             || contract.table_name == SILVER_ONBID_REAL_ESTATE_ITEM.table_name

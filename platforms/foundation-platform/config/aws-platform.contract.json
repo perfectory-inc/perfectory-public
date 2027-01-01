@@ -2246,21 +2246,6 @@
           "DUCKDB_ROOT"
         ]
       },
-      "silver_refresh_land_use_zone_code": {
-        "role": "silver-land-use-zone-code",
-        "command": "run-silver-refresh",
-        "editions": true,
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "LANE": "land-use-zone-code"
-        },
-        "work_dirs": [
-          "DUCKDB_ROOT"
-        ]
-      },
       "silver_refresh_real_estate_broker_member": {
         "$comment": "The broker Silver of the Basin move, as B1 moved the land lanes (W121d): one AWS lane a table, of the host job's id. The two tables read members of the same Bronze source, so each writes its handoffs under its own prefix (its source contract's handoff_prefix), one writer a prefix.",
         "role": "silver-real-estate-broker-member",

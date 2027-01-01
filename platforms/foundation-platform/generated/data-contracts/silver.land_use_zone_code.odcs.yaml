@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "저장소에 변환 실행 경로가 있다. 운영 적재량·최신 성공 여부는 실행 원장에서 확인한다."
+  purpose: "용도지역지구 코드 하나. 이름과 근거 법령, 그 위의 코드다"
 team:
   name: "foundation-platform"
 servers:

@@ -1,0 +1,40 @@
+title: 용도지역 코드 사전
+row: "용도지역지구 코드 하나. 이름과 근거 법령, 그 위의 코드다"
+absent:
+  - {what: 필지마다 걸린 용도지역지구, table: silver.land_use_plan}
+  - {what: 구역의 경계, table: silver.regulation_zone}
+covers: {since: 받은 판 그날의 코드. 지난 판이 언제부터 있는지는 안 봤다, file: day, every: 달마다쯤}
+key: [ucode]
+sort: [ucode]
+rules: [ucode_not_null, uname_not_null]
+versions:
+  # 판의 이름이 날짜가 아니라 파일의 이름과 체크섬이라, 실은 때로 최신을 고른다.
+  latest: {newest_first: [ingested_at_utc]}
+stamps: vworld_release
+reads:
+  file:
+    bronze: vworldkr__land_use_zone_code
+    delimited: ","
+    # 전국에 하나이고 이름이 늘 같다. 같은 표의 스프레드시트(.xlsx)는 읽지 않는다.
+    member: LART_LMISZONE.csv
+columns:
+  ucode: {from: UCODE, meaning: 용도지역지구코드, codes: uname, required: true}
+  uname: {from: UNAME, meaning: 용도지역지구 이름, required: true}
+  division_name: {from: DIV, meaning: 용도지역지구의 갈래}
+  law_name: {from: LAW_NM, meaning: 근거 법령의 이름}
+  area_kind: {from: AR_GBN, meaning: 지역구분(AR_GBN)}
+  law_code: {from: LAW_CD, meaning: 근거 법령의 코드, codes: law_name}
+  annex_flag: {from: BYUL_YN, meaning: 별표인지(BYUL_YN)}
+  enforcement_date: {from: EXEC_DT, meaning: 시행일}
+  article_no: {from: JO_NO, meaning: 근거 조의 번호}
+  article_sub_no: {from: JO_SUB_NO, meaning: 근거 조의 가지번호}
+  record_seqno: {from: REC_SEQNO, meaning: 줄의 일련번호}
+  # 원천에 비어 있는 것이 있다(UQA500 등).
+  parent_ucode: {from: PARENT_UCODE, meaning: 위 코드의 용도지역지구코드}
+  deleted_date: {from: DEL_DT, meaning: 없어진 날}
+  deleted_text: {from: DEL_TXT, meaning: 없어진 까닭}
+  terms_no: {from: TERMS_NO, meaning: 용어번호(TERMS_NO)}
+  first_registered_date: {from: FRST_REGIST_DT, meaning: 처음 적은 날}
+  last_updated_date: {from: LAST_UPDT_DT, meaning: 마지막으로 고친 날}
+# 1,270줄이라 나누지 않고 한 번에 견준다.
+run: {compared_by: 0}

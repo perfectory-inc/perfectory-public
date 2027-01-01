@@ -9,7 +9,7 @@ use super::{
     LakehouseCurrentRowLatest, LakehouseEditionRead, LakehouseLayer, LakehouseLoadUnit,
     LakehousePhysicalFormat, LakehouseRowVersions, LakehouseServingRole, LakehouseTableContract,
     LakehouseWriteDistribution, SILVER_INDUSTRIAL_COMPLEXES_COLUMNS,
-    SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES_COLUMNS, SILVER_LAND_USE_ZONE_CODES_COLUMNS,
+    SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES_COLUMNS,
 };
 
 /// Canonical Silver table for industrial complex facts.
@@ -88,38 +88,6 @@ pub const SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES: LakehouseTableContract = Lakehou
         "geometry_checksum_sha256 is 64 lowercase hex",
     ],
     // 2026-09-01 실측: 값 1개, 이미 객체키 그대로다.
-    load: LakehouseLoadUnit::Object {
-        column: "source_record_id",
-        object_prefix: None,
-        object_suffix_separator: None,
-    },
-};
-
-/// Canonical Silver table for the LMIS land-use zone code tree.
-///
-/// 1,270 rows measured 2026-09-05. `parent_ucode` edges are what the zoning projection walks
-/// to reach the anchor set — the mapping is the tree, not a hand-written list.
-pub const SILVER_LAND_USE_ZONE_CODES: LakehouseTableContract = LakehouseTableContract {
-    table_name: crate::TableName::new("silver.land_use_zone_code"),
-    layer: LakehouseLayer::Silver,
-    physical_format: LakehousePhysicalFormat::Parquet,
-    serving_role: LakehouseServingRole::Canonical,
-    current_row_predicate: None,
-    // A release appends only its changed codes and a removal marker per vanished code. Its
-    // source_snapshot_id is the file's name and checksum, not a date, so the load that
-    // wrote a row orders the versions; one load is one ingest instant.
-    row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
-        key: &["ucode"],
-        newest_first: &["ingested_at_utc"],
-        removal_column: Some("row_state"),
-        not_content: &[],
-        keep_ties: true,
-    }),
-    columns: SILVER_LAND_USE_ZONE_CODES_COLUMNS,
-    partition_spec: &[],
-    sort_order: &["ucode"],
-    write_distribution: LakehouseWriteDistribution::Hash,
-    quality_gates: &["ucode_not_null", "uname_not_null"],
     load: LakehouseLoadUnit::Object {
         column: "source_record_id",
         object_prefix: None,

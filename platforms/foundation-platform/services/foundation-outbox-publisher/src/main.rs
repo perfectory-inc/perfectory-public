@@ -218,8 +218,6 @@ enum Command {
     /// `export-<table>-silver-handoff` of a dataset folder's lane.
     #[command(flatten)]
     ExportFolderSilverHandoff(Table<FolderExport>),
-    #[command(name = "export-land-use-zone-code-silver-handoff")]
-    ExportLandUseZoneCodeSilverHandoff,
     #[command(name = "export-land-use-zone-area-silver-handoff")]
     ExportLandUseZoneAreaSilverHandoff,
     #[command(name = "export-juso-road-address-silver-handoff")]
@@ -579,9 +577,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         ),
         Command::ExportBuildingRegisterApartmentPriceSilverHandoff => {
             Box::pin(foundation_publisher_silver::hub_register_lanes::APARTMENT_PRICE.run())
-        }
-        Command::ExportLandUseZoneCodeSilverHandoff => {
-            Box::pin(foundation_publisher_silver::land_use_silver_export::run_zone_code())
         }
         Command::ExportLandUseZoneAreaSilverHandoff => {
             Box::pin(foundation_publisher_silver::land_use_zone_area_silver_export::run())

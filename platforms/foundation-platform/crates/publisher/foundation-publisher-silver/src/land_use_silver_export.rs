@@ -27,7 +27,7 @@ use foundation_outbox::{object_storage::WorkStoreSettings, R2ObjectStorage};
 use foundation_publisher_core::lakehouse_data_commit::{row_account::UNREAD_VALUES, Cells};
 use lakehouse_domain::{
     FolderLane, LakehouseColumn, LakehouseTableContract, FOLDER_LANES, SILVER_LAND_FOREST_REGISTER,
-    SILVER_LAND_RIGHT_REGISTRATION, SILVER_LAND_TRANSFER, SILVER_LAND_USE_ZONE_CODES,
+    SILVER_LAND_RIGHT_REGISTRATION, SILVER_LAND_TRANSFER,
 };
 use serde_json::json;
 
@@ -103,53 +103,6 @@ struct Lane {
     /// The provider's daily change files, for a lane that lays them on its full ones.
     changes: Option<land_changes::Changes>,
 }
-
-const ZONE_CODE_LANE: Lane = Lane {
-    env_prefix: "FOUNDATION_PLATFORM_LAND_USE_ZONE_CODE",
-    contract: &SILVER_LAND_USE_ZONE_CODES,
-    expected_header: &[
-        "UCODE",
-        "UNAME",
-        "DIV",
-        "LAW_NM",
-        "AR_GBN",
-        "LAW_CD",
-        "BYUL_YN",
-        "EXEC_DT",
-        "JO_NO",
-        "JO_SUB_NO",
-        "REC_SEQNO",
-        "PARENT_UCODE",
-        "DEL_DT",
-        "DEL_TXT",
-        "TERMS_NO",
-        "FRST_REGIST_DT",
-        "LAST_UPDT_DT",
-    ],
-    csv_columns: &[
-        Some("ucode"),
-        Some("uname"),
-        Some("division_name"),
-        Some("law_name"),
-        Some("area_kind"),
-        Some("law_code"),
-        Some("annex_flag"),
-        Some("enforcement_date"),
-        Some("article_no"),
-        Some("article_sub_no"),
-        Some("record_seqno"),
-        Some("parent_ucode"),
-        Some("deleted_date"),
-        Some("deleted_text"),
-        Some("terms_no"),
-        Some("first_registered_date"),
-        Some("last_updated_date"),
-    ],
-    member: Member::Named("LART_LMISZONE.csv"),
-    pnu_position: None,
-    delimiter: None,
-    changes: None,
-};
 
 const LAND_FOREST_LANE: Lane = Lane {
     env_prefix: "FOUNDATION_PLATFORM_LAND_FOREST",
@@ -335,14 +288,6 @@ pub async fn run_land_forest() -> anyhow::Result<()> {
     run_lane(&LAND_FOREST_LANE).await
 }
 
-/// Runs the LMIS zone code table export.
-///
-/// # Errors
-/// Returns an error when configuration, the source layout, decoding, or publishing fails.
-pub async fn run_zone_code() -> anyhow::Result<()> {
-    run_lane(&ZONE_CODE_LANE).await
-}
-
 #[path = "land_changes.rs"]
 mod land_changes;
 pub use land_changes::KEY_NOT_GIVEN;
@@ -407,7 +352,6 @@ impl ExportCommand {
 /// The export behind a publisher command name, when it is one of this module's lanes.
 pub fn export_command(command: &str) -> Option<ExportCommand> {
     let lane: &'static Lane = match command {
-        "export-land-use-zone-code-silver-handoff" => &ZONE_CODE_LANE,
         "export-land-forest-silver-handoff" => &LAND_FOREST_LANE,
         "export-land-transfer-history-silver-handoff" => &LAND_TRANSFER_LANE,
         "export-land-right-registration-silver-handoff" => &LAND_RIGHT_LANE,
@@ -1260,7 +1204,6 @@ mod tests {
             &REAL_ESTATE_BROKER_OFFICE_LANE,
             &REAL_ESTATE_BROKER_MEMBER_LANE,
             &LAND_RIGHT_LANE,
-            &ZONE_CODE_LANE,
             &LAND_FOREST_LANE,
             &LAND_TRANSFER_LANE,
         ]

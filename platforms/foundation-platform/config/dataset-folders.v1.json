@@ -10131,6 +10131,184 @@
       },
       "table": "silver.land_use_plan"
     },
+    "silver/land_use_zone_code": {
+      "definition": {
+        "absent": [
+          {
+            "table": "silver.land_use_plan",
+            "what": "필지마다 걸린 용도지역지구"
+          },
+          {
+            "table": "silver.regulation_zone",
+            "what": "구역의 경계"
+          }
+        ],
+        "columns": {
+          "annex_flag": {
+            "from": "BYUL_YN",
+            "meaning": "별표인지(BYUL_YN)"
+          },
+          "area_kind": {
+            "from": "AR_GBN",
+            "meaning": "지역구분(AR_GBN)"
+          },
+          "article_no": {
+            "from": "JO_NO",
+            "meaning": "근거 조의 번호"
+          },
+          "article_sub_no": {
+            "from": "JO_SUB_NO",
+            "meaning": "근거 조의 가지번호"
+          },
+          "deleted_date": {
+            "from": "DEL_DT",
+            "meaning": "없어진 날"
+          },
+          "deleted_text": {
+            "from": "DEL_TXT",
+            "meaning": "없어진 까닭"
+          },
+          "division_name": {
+            "from": "DIV",
+            "meaning": "용도지역지구의 갈래"
+          },
+          "enforcement_date": {
+            "from": "EXEC_DT",
+            "meaning": "시행일"
+          },
+          "first_registered_date": {
+            "from": "FRST_REGIST_DT",
+            "meaning": "처음 적은 날"
+          },
+          "last_updated_date": {
+            "from": "LAST_UPDT_DT",
+            "meaning": "마지막으로 고친 날"
+          },
+          "law_code": {
+            "codes": "law_name",
+            "from": "LAW_CD",
+            "meaning": "근거 법령의 코드"
+          },
+          "law_name": {
+            "from": "LAW_NM",
+            "meaning": "근거 법령의 이름"
+          },
+          "parent_ucode": {
+            "from": "PARENT_UCODE",
+            "meaning": "위 코드의 용도지역지구코드"
+          },
+          "record_seqno": {
+            "from": "REC_SEQNO",
+            "meaning": "줄의 일련번호"
+          },
+          "terms_no": {
+            "from": "TERMS_NO",
+            "meaning": "용어번호(TERMS_NO)"
+          },
+          "ucode": {
+            "codes": "uname",
+            "from": "UCODE",
+            "meaning": "용도지역지구코드",
+            "required": true
+          },
+          "uname": {
+            "from": "UNAME",
+            "meaning": "용도지역지구 이름",
+            "required": true
+          }
+        },
+        "covers": {
+          "every": "달마다쯤",
+          "file": "day",
+          "since": "받은 판 그날의 코드. 지난 판이 언제부터 있는지는 안 봤다"
+        },
+        "key": [
+          "ucode"
+        ],
+        "reads": {
+          "file": {
+            "bronze": "vworldkr__land_use_zone_code",
+            "delimited": ",",
+            "member": "LART_LMISZONE.csv"
+          }
+        },
+        "row": "용도지역지구 코드 하나. 이름과 근거 법령, 그 위의 코드다",
+        "rules": [
+          "ucode_not_null",
+          "uname_not_null"
+        ],
+        "run": {
+          "compared_by": 0
+        },
+        "sort": [
+          "ucode"
+        ],
+        "stamps": "vworld_release",
+        "title": "용도지역 코드 사전",
+        "versions": {
+          "latest": {
+            "newest_first": [
+              "ingested_at_utc"
+            ]
+          }
+        }
+      },
+      "files": [],
+      "lane": {
+        "export": "export-land-use-zone-code-silver-handoff",
+        "handoff": "work/vworldkr__land_use_zone_code",
+        "job": "silver_refresh_land_use_zone_code",
+        "reads": [
+          "silver.legal_dong_code",
+          "silver.legal_dong_code_change"
+        ],
+        "sources": [
+          "vworldkr__land_use_zone_code"
+        ]
+      },
+      "source": {
+        "document": {
+          "handoff_prefix": "work/vworldkr__land_use_zone_code",
+          "handoff_suffix": ".parquet",
+          "schema_version": 1,
+          "silver_refresh": {
+            "compare": {
+              "bucket_prefix_length": 0
+            },
+            "completeness": {
+              "count": 1,
+              "load_granularity": "national"
+            },
+            "export": "export-land-use-zone-code-silver-handoff",
+            "lane": "land-use-zone-code",
+            "member_name": "^LART_LMISZONE\\.csv$",
+            "source": "vworldkr__land_use_zone_code",
+            "table": "silver.land_use_zone_code"
+          },
+          "source": "bronze/source=vworldkr__land_use_zone_code"
+        },
+        "header": {
+          "AR_GBN": "area_kind",
+          "BYUL_YN": "annex_flag",
+          "DEL_DT": "deleted_date",
+          "DEL_TXT": "deleted_text",
+          "DIV": "division_name",
+          "EXEC_DT": "enforcement_date",
+          "FRST_REGIST_DT": "first_registered_date",
+          "JO_NO": "article_no",
+          "JO_SUB_NO": "article_sub_no",
+          "LAST_UPDT_DT": "last_updated_date",
+          "LAW_CD": "law_code",
+          "LAW_NM": "law_name",
+          "PARENT_UCODE": "parent_ucode",
+          "REC_SEQNO": "record_seqno",
+          "TERMS_NO": "terms_no",
+          "UCODE": "ucode",
+          "UNAME": "uname"
+        }
+      },
+      "table": "silver.land_use_zone_code"
+    },
     "silver/legal_dong_code": {
       "definition": {
         "absent": [
@@ -11417,6 +11595,21 @@
       },
       "handover": "none",
       "role": "silver-land-use-plan",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
+    "silver_refresh_land_use_zone_code": {
+      "command": "run-silver-refresh",
+      "editions": true,
+      "environment": {
+        "LANE": "land-use-zone-code"
+      },
+      "handover": "none",
+      "role": "silver-land-use-zone-code",
       "secrets": [],
       "size": "xlarge",
       "state": "table",
