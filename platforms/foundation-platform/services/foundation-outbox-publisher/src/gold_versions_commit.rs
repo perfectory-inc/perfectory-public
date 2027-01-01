@@ -424,12 +424,35 @@ pub(crate) struct CoverageBound {
     pub noise_sigmas: f64,
 }
 
-fn coverage_bound() -> anyhow::Result<CoverageBound> {
-    Ok(CoverageBound {
-        max_drop_fraction: acceptance_gates::threshold(COVERAGE_GATE, "section_share_drop")?.value,
-        // One count of noise for every gate: the parcel resolution gate's.
-        noise_sigmas: acceptance_gates::argument("parcel_source_resolution", "noise_sigmas")?,
-    })
+impl CoverageBound {
+    /// The bound of `section`: a section of the land document, or a table that carries sections of its own.
+    fn of(section: &str) -> anyhow::Result<Self> {
+        Ok(Self {
+            max_drop_fraction: acceptance_gates::threshold_for(COVERAGE_GATE, section)?.value,
+            // One count of noise for every gate: the parcel resolution gate's.
+            noise_sigmas: acceptance_gates::argument("parcel_source_resolution", "noise_sigmas")?,
+        })
+    }
+
+    /// How many of the `present` places of a region its section may lose.
+    ///
+    /// A region's count moves by chance about its square root, so a small region (or a partial run of a few PNUs) is held
+    /// to that noise and a large one to the share.
+    // PNU counts are far below 2^52, so the floats are exact; the loss is a part of them.
+    #[allow(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss
+    )]
+    fn allowed(self, present: u64) -> u64 {
+        let present = present as f64;
+        (present * self.max_drop_fraction).max(self.noise_sigmas * present.sqrt()) as u64
+    }
+}
+
+/// The fewest places of a 시도 that may have `section`, of the `present` that have it.
+pub(crate) fn fewest(section: &str, present: u64) -> anyhow::Result<u64> {
+    Ok(present.saturating_sub(CoverageBound::of(section)?.allowed(present)))
 }
 
 /// (section, 시도) -> PNUs whose section is non-empty.
@@ -458,14 +481,7 @@ pub(crate) fn coverage_breaches(
             .get(&(section.clone(), region.clone()))
             .copied()
             .unwrap_or(0);
-        // PNU counts are far below 2^52, so the floats are exact.
-        #[allow(clippy::cast_precision_loss)]
-        let (present_f, now_f) = (*present as f64, now as f64);
-        // A region's count moves by chance about its square root, so a small region (or a partial
-        // run of a few PNUs) is held to that noise and a large one to the share.
-        let allowed =
-            (present_f * bound.max_drop_fraction).max(bound.noise_sigmas * present_f.sqrt());
-        if present_f - now_f > allowed {
+        if present.saturating_sub(now) > bound.allowed(*present) {
             let place = if region == WHOLE {
                 "the whole recomputed range".to_owned()
             } else {
@@ -522,7 +538,7 @@ fn assert_coverage(connection: &Connection, commit: &Commit<'_>) -> anyhow::Resu
     }
     let served = coverage_of(connection, "current_rows", &sections)?;
     let built = coverage_of(connection, "built", &sections)?;
-    let bound = coverage_bound()?;
+    let bound = CoverageBound::of(commit.table.as_str())?;
     let found = coverage_breaches(&served, &built, bound);
     pipes::gate_verdict(
         COVERAGE_GATE,
@@ -1094,18 +1110,21 @@ pub(crate) async fn current_pins(
     }
 }
 
-/// The inputs whose pin moved from `base`'s, and every input `base` does not pin.
-pub(crate) fn moved(base: &Base, pins: &BTreeMap<String, i64>) -> BTreeSet<String> {
+/// The inputs whose pin is another than the one a base `read` it at, and every input it does not pin.
+pub(crate) fn moved(
+    read: &BTreeMap<String, i64>,
+    pins: &BTreeMap<String, i64>,
+) -> BTreeSet<String> {
     pins.iter()
-        .filter(|(input, snapshot)| base.pins.get(*input) != Some(*snapshot))
+        .filter(|(input, snapshot)| read.get(*input) != Some(*snapshot))
         .map(|(input, _)| input.clone())
         .collect()
 }
 
-/// The `moved` inputs whose `base` pin their table no longer holds (`held`: the snapshots each
-/// table's metadata holds), with that pin. An input that keeps a current table (`currents`: input to
-/// its current table's name) is read at the base through the current table the base read, so it is
-/// lost too when the base records none or that table no longer holds it.
+/// The `moved` inputs whose table no longer holds (`held`: the snapshots each table's metadata
+/// holds) the snapshot a base `read` it at, with that pin. An input that keeps a current table
+/// (`currents`: input to its current table's name) is read at the base through the current table the
+/// base read, so it is lost too when the base records none or that table no longer holds it.
 ///
 /// A partial run reads each moved input again at its base pin, to find the keys it changes. A pin
 /// the table expired before the maintenance job kept it under the input tag cannot be read, so the
@@ -1113,7 +1132,7 @@ pub(crate) fn moved(base: &Base, pins: &BTreeMap<String, i64>) -> BTreeSet<Strin
 /// changed (W129 2026-12-10: `silver.land_characteristic` no longer held the 실거래 build's pin;
 /// five partial attempts of 27 minutes each failed on that one read).
 pub(crate) fn lost(
-    base: &Base,
+    read: &BTreeMap<String, i64>,
     moved: &BTreeSet<String>,
     currents: &BTreeMap<String, String>,
     held: &BTreeMap<String, BTreeSet<i64>>,
@@ -1123,10 +1142,9 @@ pub(crate) fn lost(
     moved
         .iter()
         .filter_map(|input| {
-            let pin = *base.pins.get(input)?;
+            let pin = *read.get(input)?;
             let current_kept = currents.get(input).is_none_or(|current| {
-                base.currents
-                    .get(current)
+                read.get(current)
                     .is_some_and(|snapshot| holds(current.as_str(), *snapshot))
             });
             let kept = holds(input.as_str(), pin) && current_kept;
@@ -1135,28 +1153,23 @@ pub(crate) fn lost(
         .collect()
 }
 
-/// [`lost`], reading the snapshots each moved input that `base` pins still holds.
+/// [`lost`], asking the catalog which snapshots each moved input that was `read` still holds.
 ///
 /// # Errors
 /// The catalog does not answer, or a moved input no longer exists.
 pub(crate) async fn lost_pins(
     catalog: &IcebergRestCatalog,
-    base: &Base,
+    read: &BTreeMap<String, i64>,
     moved: &BTreeSet<String>,
 ) -> anyhow::Result<BTreeMap<String, i64>> {
     let currents: BTreeMap<String, String> = moved
         .iter()
-        .filter_map(|input| {
-            let current =
-                lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(input)?
-                    .current_table()?;
-            Some((input.clone(), current.table_name.to_string()))
-        })
+        .filter_map(|input| Some((input.clone(), current_of(input)?)))
         .collect();
     let mut held = BTreeMap::new();
     for table in moved
         .iter()
-        .filter(|input| base.pins.contains_key(*input))
+        .filter(|input| read.contains_key(*input))
         .chain(currents.values())
     {
         let refs = catalog
@@ -1167,7 +1180,13 @@ pub(crate) async fn lost_pins(
             .with_context(|| format!("{table} does not exist"))?;
         held.insert(table.clone(), refs.snapshot_ids.into_iter().collect());
     }
-    Ok(lost(base, moved, &currents, &held))
+    Ok(lost(read, moved, &currents, &held))
+}
+
+/// The table of the current rows of `input`, if it keeps one.
+pub(crate) fn current_of(input: &str) -> Option<String> {
+    let contract = lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(input)?;
+    Some(contract.current_table()?.table_name.to_string())
 }
 
 #[cfg(test)]
