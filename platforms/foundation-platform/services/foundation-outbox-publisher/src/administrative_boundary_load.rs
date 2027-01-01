@@ -1,8 +1,7 @@
 //! `run-administrative-boundary`: the AWS lane `admin_boundary_release` (B4c of the Basin move), forward
 //! only: a new collection round of the 읍면동 boundaries appended to `silver.administrative_boundary`
 //! (`administrative_boundary_stage`). It is steps 1-6 of the host's `admin-boundary-release.sh`; the
-//! place-id release (its step 7) is the place-id versions lane's and the tile fold (its step 8) the
-//! map-edit fold's.
+//! place-id release (its step 7) is the place-id versions lane's.
 //!
 //! 1. The ledger's objects of the source, each ZIP read once for its member names: the newest round.
 //! 2. A round the table holds is done (`unchanged`). A table with no snapshot waits: it is migrated

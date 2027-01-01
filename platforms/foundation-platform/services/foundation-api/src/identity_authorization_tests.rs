@@ -235,7 +235,7 @@ async fn forged_service_token_is_unauthorized_before_identity_policy_call(
     let token = corrupt_signature(&valid_token);
 
     let response = router(state)
-        .oneshot(map_edit_request(&token, "trace-forged-route")?)
+        .oneshot(staff_request(&token, "trace-forged-route")?)
         .await?;
 
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
@@ -274,7 +274,7 @@ async fn principal_kind_mismatch_is_forbidden_before_identity_policy_call(
     let token = signed_token(&zitadel.uri(), "service")?;
 
     let response = router(state)
-        .oneshot(map_edit_request(&token, "trace-kind-mismatch")?)
+        .oneshot(staff_request(&token, "trace-kind-mismatch")?)
         .await?;
 
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
@@ -295,9 +295,9 @@ async fn identity_policy_timeout_returns_service_unavailable_through_router(
     Mock::given(method("POST"))
         .and(path("/identity/v1/policy/decisions"))
         .and(body_json(json!({
-            "resource": "foundation.spatial",
-            "action": "map_edit",
-            "resource_id": "complex",
+            "resource": "foundation.lineage",
+            "action": "review",
+            "resource_id": "01890000-0000-7000-8000-000000000001",
             "trace_id": "trace-policy-timeout"
         })))
         .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_millis(100)))
@@ -326,7 +326,7 @@ async fn identity_policy_timeout_returns_service_unavailable_through_router(
     let token = signed_token(&zitadel.uri(), "staff")?;
 
     let response = router(state)
-        .oneshot(map_edit_request(&token, "trace-policy-timeout")?)
+        .oneshot(staff_request(&token, "trace-policy-timeout")?)
         .await?;
 
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -345,16 +345,16 @@ async fn a_staff_route_derives_identity_policy_and_maps_deny_to_forbidden(
         authorization,
     )?);
     let response = router(state)
-        .oneshot(map_edit_request("staff-token", "trace-route-deny")?)
+        .oneshot(staff_request("staff-token", "trace-route-deny")?)
         .await?;
 
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
     assert_eq!(
         *calls.lock().map_err(|_| "authorization calls poisoned")?,
         vec![AuthorizationCall {
-            resource: "foundation.spatial".to_owned(),
-            action: "map_edit".to_owned(),
-            resource_id: Some("complex".to_owned()),
+            resource: "foundation.lineage".to_owned(),
+            action: "review".to_owned(),
+            resource_id: Some("01890000-0000-7000-8000-000000000001".to_owned()),
             trace_id: "trace-route-deny".to_owned(),
         }]
     );
@@ -372,7 +372,7 @@ async fn identity_infrastructure_failure_never_allows_a_staff_route() -> Result<
         authorization,
     )?);
     let response = router(state)
-        .oneshot(map_edit_request("staff-token", "trace-route-timeout")?)
+        .oneshot(staff_request("staff-token", "trace-route-timeout")?)
         .await?;
 
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -417,7 +417,7 @@ async fn identity_dependency_timeout_returns_503_before_outer_timeout() -> Resul
     };
     let started = tokio::time::Instant::now();
     let response = router_with_traffic(state, traffic)
-        .oneshot(map_edit_request(&token, "trace-route-timeout")?)
+        .oneshot(staff_request(&token, "trace-route-timeout")?)
         .await?;
 
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -446,13 +446,13 @@ async fn concurrency_budget_includes_identity_authorization() -> Result<(), Box<
     let app = router_with_traffic(state, traffic);
     let first = tokio::spawn(
         app.clone()
-            .oneshot(map_edit_request("staff-token", "trace-concurrency-1")?),
+            .oneshot(staff_request("staff-token", "trace-concurrency-1")?),
     );
     tokio::time::timeout(Duration::from_millis(100), entered.notified()).await?;
 
     let second = tokio::time::timeout(
         Duration::from_millis(100),
-        app.oneshot(map_edit_request("staff-token", "trace-concurrency-2")?),
+        app.oneshot(staff_request("staff-token", "trace-concurrency-2")?),
     )
     .await??;
 
@@ -728,10 +728,10 @@ async fn a_policy_decision_slower_than_a_budget_slice_is_answered_within_the_bud
     Ok(())
 }
 
-fn map_edit_request(token: &str, trace_id: &str) -> Result<Request<Body>, axum::http::Error> {
+fn staff_request(token: &str, trace_id: &str) -> Result<Request<Body>, axum::http::Error> {
     protected_request(
         Method::POST,
-        "/catalog/v1/map-edits/complex",
+        "/catalog/v1/lineage-review/items/01890000-0000-7000-8000-000000000001/claim",
         token,
         trace_id,
     )

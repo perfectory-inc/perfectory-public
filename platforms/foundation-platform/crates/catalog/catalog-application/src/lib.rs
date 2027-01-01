@@ -6,9 +6,6 @@
 
 #![deny(missing_docs)]
 
-/// Use case for saving an administrator's polygon edit before the next bake.
-pub mod append_map_edit;
-
 /// Query shape and bounds for the paged industrial-complex search.
 pub mod complex_search;
 
@@ -39,9 +36,6 @@ pub mod verify_real_estate_broker;
 /// Use cases for the static vector tile build lifecycle.
 pub mod vector_tile_build_lifecycle;
 
-pub use append_map_edit::{
-    AppendMapEdit, AppendMapEditError, AppendMapEditInput, RuntimeManifestReleases,
-};
 pub use complex_search::{
     ComplexSearchPaging, ComplexSearchQuery, ComplexSearchQueryError, ComplexSearchResult,
     ComplexSearchSort, ComplexSearchText, SidoCodeFilter,

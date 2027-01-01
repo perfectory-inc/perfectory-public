@@ -119,8 +119,7 @@ class ALaneRoleReachesOnlyItsOwn(unittest.TestCase):
 
     def test_a_lane_reads_one_database_role_the_runtime_s_unless_the_contract_names_its_own(self) -> None:
         # W135: the tile lanes connect as the publisher, which alone may write the
-        # publication revisions, and so do the map-edit folds, which read the publication ledger for the
-        # release each edit was saved over; those that write listings or members' tables each as its own; every other
+        # publication revisions; those that write listings or members' tables each as its own; every other
         # lane as the runtime role. The choice is the contract's lane `database`.
         local = aws_stack.stack()["locals"]
         self.assertIn('local.lane_database_secrets[try(lane.database, "runtime")]', local["lane_database_secret"])
@@ -133,8 +132,7 @@ class ALaneRoleReachesOnlyItsOwn(unittest.TestCase):
                          {"gongzzang_listing_import": "listing_import", "gongzzang_member_import": "listing_import",
                           "real_estate_broker_lookup_load": "broker_roster"})
         self.assertEqual({job_id for job_id, lane in lanes.items() if lane.get("database") == "publisher"},
-                         {job_id for job_id, lane in lanes.items() if "tiles" in lane or (
-                             lane["command"] == "run-map-edit-fold" and lane["environment"]["STEP"] == "ledger")})
+                         {job_id for job_id, lane in lanes.items() if "tiles" in lane})
 
     def test_a_source_key_s_slot_refuses_every_reader_but_the_lanes_that_name_it(self) -> None:
         deny = body("data.aws_iam_policy_document.source_secret")["statement"][0]
@@ -208,7 +206,7 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
                             .read_text(encoding="utf-8"))["accepted_editions"]
         for name, lane in lanes().items():
             # A load lane may write tables only (W121: the lineage stewardship lane), and so may a beat lane the catalog
-            # grants a table to write (W135: the map-edit folds append to their ledger); a collector writes objects.
+            # grants a table to write ; a collector writes objects.
             if lane.get("started_by") != "inputs" and not declaration["lanes"].get(name, {}).get("write"):
                 self.assertTrue(lane["write_prefixes"], f"{name} has no write prefix")
             accepts = {parcel["prefix"]} if name == parcel["writer_lane"] else set()
@@ -281,16 +279,13 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
 
     def test_a_source_key_is_declared_once_and_named_by_a_lane(self) -> None:
         declared = aws_stack.contract()["collect"]["source_secrets"]
-        # W135: an observed source's token is the code server's (its sensor reads the store's head), no lane's.
-        observed = {entry["token_secret"] for entry in aws_stack.contract()["collect"].get("observed_sources", {}).values()
-                    if "token_secret" in entry}
-        # W130c: the staff task's own map-edit writer token (contract staff.map_edit_write_slot) is its own, no lane's.
-        staff = {name for name, slot in declared.items() if slot == aws_stack.contract()["staff"]["map_edit_write_slot"]}
+        # A value we make is its Worker's too, which checks it until it goes.
+        minted = set(aws_stack.contract()["collect"]["minted_source_secrets"])
         # W139b: a Worker's load-test token is the load task's (contract checks.load.load_tokens), no lane's.
         load = set(aws_stack.contract()["checks"]["load"].get("load_tokens", {}).values())
         # A business owner's claim: the member API's own read of the tax office's key (contract member_api).
         member = {aws_stack.contract()["member_api"]["business_registry_key"]}
-        named = {name for lane in lanes().values() for name in lane["secrets"]} | observed | staff | load | member
+        named = {name for lane in lanes().values() for name in lane["secrets"]} | minted | load | member
         self.assertEqual(named, set(declared), "a key no lane reads, or a lane reading an undeclared key")
 
 

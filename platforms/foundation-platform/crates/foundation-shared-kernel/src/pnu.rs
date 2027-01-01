@@ -28,7 +28,7 @@ static PATTERN: LazyLock<String> = LazyLock::new(|| {
 });
 
 /// The pattern, anchored, for the kernel's own checks; none when the pattern is empty or does not
-/// compile, so nothing is a PNU then (fail closed, as `map_edit`'s contract read).
+/// compile, so nothing is a PNU then (fail closed).
 static MATCHER: LazyLock<Option<regex::Regex>> = LazyLock::new(|| {
     if pattern().is_empty() {
         return None;

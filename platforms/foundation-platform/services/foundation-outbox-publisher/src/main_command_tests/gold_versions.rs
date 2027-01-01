@@ -13,7 +13,6 @@ fn build_versions_commands_are_explicit() -> anyhow::Result<()> {
         ),
         ("export-scoring-pairs", Command::ExportScoringPairs),
         ("run-tile-step", Command::RunTileStep),
-        ("run-map-edit-fold", Command::RunMapEditFold),
     ] {
         assert_eq!(
             parse_command(["foundation-outbox-publisher", name])?,

@@ -12,9 +12,6 @@ pub mod errors;
 /// Industrial complex aggregate.
 pub mod industrial_complex;
 
-/// Polygon edits held until the next bake folds them into the tiles.
-pub mod map_edit;
-
 /// Manufacturer metadata assigned to parcels.
 pub mod manufacturer;
 
@@ -45,7 +42,6 @@ pub use industrial_complex::{
     ParseIndustrialComplexLotSalesStatusError, ParseIndustrialComplexStatusError,
 };
 pub use manufacturer::Manufacturer;
-pub use map_edit::{check_unit_takes_edits, MapEditError, MapEditGeometry, MapEditOperation};
 pub use mutation_idempotency::{
     CatalogMutationKind, RequestFingerprint, RequestFingerprintBuilder,
     CATALOG_MUTATION_FINGERPRINT_SCHEMA_VERSION,

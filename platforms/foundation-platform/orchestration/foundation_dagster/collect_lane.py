@@ -1171,11 +1171,6 @@ def tile_environment(lane, credentials, refresh):
     return env
 
 
-# The map edit gateway's writer token as a lane names it (contract collect.source_secrets): a tile release that holds
-# it records its fold.
-MAP_EDIT_WRITE_TOKEN = env_name("MAP_EDIT_WRITE_TOKEN")
-
-
 def work_environment(platform, lane):
     """The work store for a lane with a place in it (contract collect.work_store.prefixes, a tile lane's
     tiles.work_prefix): the S3 bucket in the account's Region, reached with its task role (infra/aws collect.tf)."""
@@ -1185,17 +1180,6 @@ def work_environment(platform, lane):
         return {}
     return {env_name("WORK_BUCKET"): store["bucket"],
             env_name("WORK_REGION"): platform["region"]}
-
-
-def map_edit_environment(lane):
-    """The map edit gateway's address the contract gives (r2-connections map_edit_gateway: its host and path prefix), for a lane that holds a
-    token the gateway mints (collect.minted_source_secrets: the tile releases' writer, the ledger lane's reader);
-    nothing for any other lane."""
-    minted = json.loads(CONTRACT.read_text(encoding="utf-8"))["collect"].get("minted_source_secrets", {})
-    if not any(minted.get(name, {}).get("gateway") == "map_edit_gateway" for name in lane.get("secrets", [])):
-        return {}
-    gateway = json.loads(R2_CONNECTIONS.read_text(encoding="utf-8"))["map_edit_gateway"]
-    return {env_name("MAP_EDIT_GATEWAY_BASE_URL"): f"https://{gateway['public_hostname']}{gateway['request_path']['prefix']}"}
 
 
 def environment(lane, credentials, url, keys, work, refresh, reader_refresh=None):
@@ -1287,7 +1271,6 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
                                  credential_process(job_id, run_id, "reader")),
                    **tile_environment(lane, credentials,
                                       {role: credential_process(job_id, run_id, role) for role in TILE_ROLES}),
-                   **map_edit_environment(lane),
                    **work_environment(platform, lane),
                    **disk_environment(job_id),
                    ALLOWED_TABLES_ENV: tables_setting(job_id),

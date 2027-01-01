@@ -203,8 +203,6 @@ services:
       IDENTITY_AUDIT_READER: ${SECRET:?run.sh sets it}
       ZITADEL_ISSUER_URL: https://${ISSUER_HOST}
       FOUNDATION_PLATFORM_ZITADEL_AUDIENCE: ${PROJECT_ID:-}
-      FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL: https://${API_HOST}
-      FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN: ${SECRET:?run.sh sets it}
   console: &console
     <<: *service
     image: e2e-console:local

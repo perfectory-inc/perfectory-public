@@ -78,10 +78,6 @@ fn canonical_route_label_bounds_dynamic_metric_cardinality() {
         "/catalog/v1/complexes/{id}"
     );
     assert_eq!(
-        super::canonical_route_label("/catalog/v1/map-edits/complex"),
-        "/catalog/v1/map-edits/{unit}"
-    );
-    assert_eq!(
         super::canonical_route_label("/catalog/v1/parcels/by-pnu/9999900101100090000/buildings"),
         "/catalog/v1/parcels/by-pnu/{pnu}"
     );

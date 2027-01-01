@@ -4,14 +4,13 @@ use foundation_contracts::catalog::{
     BuildingResponse, IndustrialComplexDevelopmentStageValue, IndustrialComplexGoldPointerResponse,
     IndustrialComplexKindValue, IndustrialComplexListResponse,
     IndustrialComplexLotSalesStatusValue, IndustrialComplexResponse,
-    IndustrialComplexSidoFacetEntry, ManufacturerResponse, MapEditRequest, MapEditResponse,
-    ParcelCharacteristicResponse, ParcelForestLedgerResponse, ParcelLandRightResponse,
-    ParcelPriceResponse, ParcelResponse, ParcelTransferEventResponse, ParcelYearPriceResponse,
-    ParcelZoningResponse, UnitOfficialPriceResponse, UnitResponse,
-    VectorTileDynamicPostgisResponse, VectorTilePublicationUnitResponse,
-    VectorTileRuntimeLayerResponse, VectorTileRuntimeLineageResponse,
-    VectorTileRuntimeManifestResponse, VectorTileRuntimeSourceResponse,
-    VectorTileStaticPmtilesResponse,
+    IndustrialComplexSidoFacetEntry, ManufacturerResponse, ParcelCharacteristicResponse,
+    ParcelForestLedgerResponse, ParcelLandRightResponse, ParcelPriceResponse, ParcelResponse,
+    ParcelTransferEventResponse, ParcelYearPriceResponse, ParcelZoningResponse,
+    UnitOfficialPriceResponse, UnitResponse, VectorTileDynamicPostgisResponse,
+    VectorTilePublicationUnitResponse, VectorTileRuntimeLayerResponse,
+    VectorTileRuntimeLineageResponse, VectorTileRuntimeManifestResponse,
+    VectorTileRuntimeSourceResponse, VectorTileStaticPmtilesResponse,
 };
 use utoipa::openapi::info::LicenseBuilder;
 use utoipa::openapi::security::{Http, HttpAuthScheme, SecurityScheme};
@@ -32,8 +31,7 @@ use super::{HealthResponse, ReadinessResponse};
         super::health,
         super::ready,
         super::catalog::get_complex,
-        super::catalog::complex_search::list_complexes,
-        super::catalog::map_edits::append_map_edit
+        super::catalog::complex_search::list_complexes
     ),
     components(schemas(
         // The industrial-complex value lists, so a consumer generates them from this document.
@@ -47,8 +45,6 @@ use super::{HealthResponse, ReadinessResponse};
         IndustrialComplexSidoFacetEntry,
         IndustrialComplexResponse,
         ManufacturerResponse,
-        MapEditRequest,
-        MapEditResponse,
         ParcelCharacteristicResponse,
         ParcelForestLedgerResponse,
         ParcelLandRightResponse,

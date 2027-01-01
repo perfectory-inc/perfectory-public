@@ -10,7 +10,6 @@ mod environment;
 mod identity_authorization;
 mod identity_http_client;
 use foundation_identity_token as identity_token_verifier;
-mod map_edit_http_store;
 mod routes;
 mod staff_rights_audit;
 mod state;

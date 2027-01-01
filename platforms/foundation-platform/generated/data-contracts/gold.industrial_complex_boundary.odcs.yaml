@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "산업단지 경계 Silver 의 가장 새 판의 공식 경계에 지도 편집 원장의 적용되는 complex 편집을 모두 얹은 서빙본을 판을 쌓는 표로: 내용이 바뀐 단지만 덧붙인다. 한 코드에 두 단지를 서빙하지 않는다(짓기의 막는 검사). 산업단지 타일 레인과 접기 레인이 이 표의 머리를 읽는다."
+  purpose: "산업단지 경계 Silver 의 가장 새 판의 공식 경계의 서빙본을 판을 쌓는 표로: 내용이 바뀐 단지만 덧붙인다. 한 코드에 두 단지를 서빙하지 않는다(짓기의 막는 검사). 산업단지 타일 레인이 이 표의 머리를 읽는다."
 team:
   name: "foundation-platform"
 servers:
@@ -121,6 +121,5 @@ customProperties:
     value:
       - "silver.industrial_complex"
       - "silver.industrial_complex_boundary"
-      - "silver.map_edit_ledger"
   - property: "currentRowsSql"
     value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY complex_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')"

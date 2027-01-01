@@ -33,7 +33,7 @@ pub(crate) const COMPLEX_CATALOG_BUILD: KindBuild = KindBuild {
 };
 
 /// The served administrative boundaries: one partition,
-/// keyed by the 읍면동 unit. The admin tile lane and the map-edit fold lane read its current rows.
+/// keyed by the 읍면동 unit. The admin tile lane reads its current rows.
 pub(crate) const ADMINISTRATIVE_BOUNDARY_BUILD: KindBuild = KindBuild {
     table: "gold.administrative_boundary",
     job: "build-administrative-boundary-versions",

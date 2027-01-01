@@ -12,9 +12,7 @@ workspace = true
 
 [dependencies]
 chrono = { workspace = true }
-geo = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
 # Request fingerprints for the Catalog mutation idempotency ledger. A domain crate
 # computing a digest is not new in this workspace — another one already derives its dedup keys the
 # same way. Named without the package, because the boundary test over this tree forbids Catalog
@@ -24,3 +22,6 @@ thiserror = { workspace = true }
 foundation-shared-kernel = { workspace = true }
 uuid = { workspace = true }
 foundation-workspace-hack.workspace = true
+
+[dev-dependencies]
+serde_json = { workspace = true }

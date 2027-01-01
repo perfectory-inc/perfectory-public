@@ -1,7 +1,6 @@
 //! Catalog HTTP handler.
 /// `GET /catalog/v1/complexes` — the paged, filtered industrial-complex collection.
 pub mod complex_search;
-pub mod map_edits;
 use std::{collections::HashMap, sync::Arc};
 
 use axum::extract::{Path, State};

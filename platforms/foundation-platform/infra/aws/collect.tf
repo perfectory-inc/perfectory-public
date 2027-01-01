@@ -101,9 +101,6 @@ locals {
     lanes = [for id, lane in local.collect.lanes : id if contains(lane.secrets, name)]
     # A slot the Workers deploy mints (contract collect.minted_source_secrets): nobody places it.
     minted = contains(keys(try(local.collect.minted_source_secrets, {})), name)
-    # An observed source's token (contract collect.observed_sources, W135): the code server's sensor reads it. A source
-    # read from the database (database_head) has none.
-    code_server = contains([for entry in values(try(local.collect.observed_sources, {})) : try(entry.token_secret, null)], name)
     # A Worker's load-test token (contract checks.load.load_tokens, W139b): the load task reads it.
     load = contains(values(try(local.contract.checks.load.load_tokens, {})), name)
     # The data API's engine key (contract data_api.engine_key_source): data-api.tf makes its value, its execution role
@@ -158,7 +155,7 @@ resource "aws_secretsmanager_secret_policy" "r2_mint_token" {
 resource "aws_secretsmanager_secret" "source" {
   for_each    = local.source_secrets
   name        = "${local.project}/source/${each.value.slot}"
-  description = "${each.key} of ${join(", ", concat([for id in each.value.lanes : "lane ${id}"], each.value.code_server ? ["the Dagster code server's observer"] : [], each.value.load ? ["the load test's task"] : []))}. ${each.value.data_api ? "the data API task. Made by infra/aws data-api.tf" : each.value.gongzzang ? "the Gongzzang task. Made by infra/aws gongzzang.tf" : each.value.minted ? "Minted by the Workers deploy" : "Put by the owner"}; read only by those roles."
+  description = "${each.key} of ${join(", ", concat([for id in each.value.lanes : "lane ${id}"], each.value.load ? ["the load test's task"] : []))}. ${each.value.data_api ? "the data API task. Made by infra/aws data-api.tf" : each.value.gongzzang ? "the Gongzzang task. Made by infra/aws gongzzang.tf" : each.value.minted ? "Minted by the Workers deploy" : "Put by the owner"}; read only by those roles."
 }
 
 data "aws_iam_policy_document" "source_secret" {
@@ -175,19 +172,17 @@ data "aws_iam_policy_document" "source_secret" {
     condition {
       test     = "ArnNotEquals"
       variable = "aws:PrincipalArn"
-      values = concat(
+      # One nobody reads any more names no role there is: an empty list is not a condition.
+      values = coalescelist(concat(
         [for id in each.value.lanes : aws_iam_role.lane[id].arn],
         [for id in each.value.lanes : aws_iam_role.task_lane[id].arn if contains(keys(local.task_lanes), id)],
-        each.value.code_server ? [aws_iam_role.code_server.arn] : [],
         each.value.load ? [aws_iam_role.load.arn] : [],
-        # The staff task's own map-edit writer token (contract staff.map_edit_write_slot): its execution role injects it.
-        each.value.slot == local.contract.staff.map_edit_write_slot ? ["arn:aws:iam::${local.contract.account.id}:role/${local.project}-staff-execution"] : [],
         each.value.data_api ? [aws_iam_role.data_api_execution.arn] : [],
         # The members' import task asks an old business's standing with the same key, and the daily standing run every
         # business's.
         each.value.member_api ? [aws_iam_role.member_api_execution.arn, "arn:aws:iam::${local.contract.account.id}:role/${local.project}-identity-member_import-execution", aws_iam_role.member_standing.arn] : [],
         each.value.gongzzang ? [aws_iam_role.gongzzang_execution.arn] : [],
-      )
+      ), ["arn:aws:iam::${local.contract.account.id}:role/${local.project}-nobody"])
     }
   }
 }

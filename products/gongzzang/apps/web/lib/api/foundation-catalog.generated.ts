@@ -36,22 +36,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/catalog/v1/map-edits/{unit}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["appendMapEdit"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -395,37 +379,6 @@ export interface components {
              * @description UTC timestamp of the last canonical Catalog update.
              */
             updated_at: string;
-        };
-        /**
-         * @description An administrator's polygon edit, shown to customers before the next bake folds it into the
-         *     tiles.
-         */
-        MapEditRequest: {
-            /** @description The feature id the unit's tiles carry, e.g. a `complex_id`. */
-            feature_id: string;
-            /**
-             * @description `GeoJSON` `Polygon` or `MultiPolygon` in EPSG:4326; required for `upsert`, absent for
-             *     `delete`.
-             */
-            geometry?: Record<string, never> | null;
-            /** @description Retry identity: the same key with the same edit is answered, not repeated. */
-            idempotency_key: string;
-            /** @description `upsert` (replace or add the polygon) or `delete` (remove it from the map). */
-            op: string;
-            /** @description The unit's public tile properties; required for `upsert`, absent for `delete`. */
-            properties?: Record<string, never> | null;
-        };
-        /** @description The edit store's answer for a saved edit. */
-        MapEditResponse: {
-            /**
-             * Format: int64
-             * @description The store's order for the edit; bakes fold edits through this sequence.
-             */
-            change_seq: number;
-            /** @description Whether this answers an earlier request with the same idempotency key. */
-            replayed: boolean;
-            /** @description The publication unit the edit belongs to. */
-            unit: string;
         };
         /** @description One parcel's newest cadastral characteristics. */
         ParcelCharacteristicResponse: {
@@ -883,63 +836,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["IndustrialComplexResponse"];
                 };
-            };
-        };
-    };
-    appendMapEdit: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Polygon publication unit, e.g. complex */
-                unit: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MapEditRequest"];
-            };
-        };
-        responses: {
-            /** @description The same idempotency key and edit were already saved */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MapEditResponse"];
-                };
-            };
-            /** @description Saved; customers see it on their next overlay read */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MapEditResponse"];
-                };
-            };
-            /** @description Idempotency key reused for a different edit, or the unit needs a bake first */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The edit is invalid: operation, topology, bounds, id or properties */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The edit store is not configured or not reachable; nothing was saved */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };

@@ -58,11 +58,6 @@ class WhoIsHeld(unittest.TestCase):
         self.assertEqual(current_tables.held_reads({"bake": ["gold.t"]}, {"gold.t": never}, {"gold.t": {"first"}},
                                                    {"first", "build", "bake"}, {"bake": {"build"}, "build": {"first"}}), [])
 
-    def test_a_read_pinned_at_a_snapshot_asks_for_no_current_table(self):
-        # map_edit_ledger reads the served boundaries at the snapshot an edit was made over.
-        found = current_tables.check(lambda table: None if table.endswith("__current") else history(), {"map_edit_ledger"}, {})
-        self.assertNotIn("gold.administrative_boundary", {each["table"] for each in found["held"]})
-
     def test_the_declared_inputs_of_a_lane_are_read_from_the_catalog(self):
         lane = "gold_parcel_real_transaction_versions_build"
         found = current_tables.check(lambda table: None if table.endswith("__current") else history(), {lane}, {})
