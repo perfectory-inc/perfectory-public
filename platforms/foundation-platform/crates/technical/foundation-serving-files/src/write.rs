@@ -10,6 +10,7 @@ use std::future::Future;
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::ops::Bound;
 use std::path::{Path, PathBuf};
+use std::pin::pin;
 use std::sync::Arc;
 
 use anyhow::{anyhow, bail, ensure, Context as _};
@@ -29,6 +30,7 @@ use tokio::sync::mpsc;
 use tokio::task::spawn_blocking;
 
 use crate::check::{self, Checked};
+use crate::customer::{self, Asked, Service};
 use crate::datasets::PARCEL_NUMBER;
 use crate::read::{self, Files};
 use crate::shape::{
@@ -64,11 +66,8 @@ const KEPT_BYTES: u64 = 64 << 20;
 /// What stands for the 시도 of rows that none parts.
 const NATION: &str = "00";
 
-/// Where the writer puts what it makes: S3 for a lane, memory for a test.
-pub trait Store: Send + Sync {
-    /// The bytes of a file or a list. One that is not there is an error: only what the pointer names is asked for.
-    fn get(&self, key: &str) -> impl Future<Output = anyhow::Result<Bytes>> + Send;
-
+/// Where the writer puts what it makes, and finds what is there: S3 for a lane, memory for a test.
+pub trait Store: read::Store {
     /// Puts a file or a list, which is named by its own content and run: one that lies there already is the same.
     fn put(&self, key: &str, bytes: Bytes) -> impl Future<Output = anyhow::Result<()>> + Send;
 
@@ -177,23 +176,25 @@ pub struct Release<'a> {
     pub table: &'a str,
     /// The version this one is of.
     pub snapshot: i64,
-    /// How many parcels stand in it, by the first two digits of their numbers.
-    pub standing: &'a BTreeMap<String, u64>,
     /// The datasets that no edition is without.
     pub datasets: &'a [&'a str],
+    /// Those whose rows no customer can ask for: they are held against nothing.
+    pub unasked: &'a [&'a str],
+    /// It does not come into service: what is there of it is only looked at, be it one 시도.
+    pub rehearsal: bool,
 }
 
 /// What came of asking for an edition to be put in service.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Switched {
-    /// It is now, and what it was found to hold.
-    Now(Checked),
-    /// It was before.
-    Already,
-    /// Not all of it is there yet, and why.
+    /// It is now: what it was found to hold, and what customers were found to be told.
+    Now(Checked, Asked),
+    /// It would be, were it not a [rehearsal](Release::rehearsal).
+    Rehearsed(Checked, Asked),
+    /// It was before, and what customers are told.
+    Already(Asked),
+    /// Not all of it is there yet, or a person took something back and has not let it go.
     Waits(String),
-    /// A person took something back and has not let it go.
-    Held(String),
 }
 
 impl Held {
@@ -371,7 +372,7 @@ impl<S: Store> Writer<S> {
 
     async fn list(&self, dataset: &str, name: &Name) -> anyhow::Result<List> {
         let key = list_key(dataset, name);
-        let bytes = self.store.get(&key).await?;
+        let bytes = self.store.read(&key, None).await?;
         serde_json::from_slice(&bytes).with_context(|| format!("{key} is no list"))
     }
 
@@ -541,7 +542,7 @@ impl<S: Store> Writer<S> {
     ) -> anyhow::Result<Done> {
         let read = lines.iter().filter(|_| reads).map(|line| async move {
             let key = file_key(dataset, &line.name);
-            self.store.get(&key).await
+            self.store.read(&key, None).await
         });
         let present = try_join_all(read).await?;
         let Town { start, given } = town;
@@ -659,74 +660,120 @@ impl<S: Store> Writer<S> {
     }
 }
 
-impl<S: Store + read::Store + Clone> Writer<S> {
-    /// Puts the edition of a `release` in service, once all of it is there: from then on every answer is from it.
+impl<S: Store + Clone> Writer<S> {
+    /// Puts the edition of a `release` in service, once all of it is there and the `service` tells of it what was given:
+    /// from then on every answer is from it. Of one that is in service what it tells is looked at again. `standing` counts
+    /// the parcels that stand in the registry, by the first two digits of their numbers, once that is what is left to know.
     ///
     /// # Errors
     ///
-    /// Its files are not of the parcels the registry has, or the store fails.
-    pub async fn switch(&self, release: &Release<'_>) -> anyhow::Result<Switched> {
+    /// Its files are not of the parcels the registry has, customers are told otherwise than lanes gave it, or the store or
+    /// the service fails.
+    pub async fn switch(
+        &self,
+        release: &Release<'_>,
+        standing: impl Future<Output = anyhow::Result<BTreeMap<String, u64>>> + Send,
+        service: &impl Service,
+    ) -> anyhow::Result<Switched> {
         let files = Files::new(self.store.clone(), &check::DATASETS, KEPT_BYTES).patient();
-        let mut checked = None;
+        let mut standing = pin!(standing);
+        let (mut counted, mut checked) = (None, None);
         for _ in 0..TRIES {
             let (now, version) = self.pointer().await?;
-            if now.edition.edition == release.edition {
-                return Ok(Switched::Already);
-            }
-            if !now.taken_back.is_empty() {
+            let in_service = now.edition.edition == release.edition;
+            if !in_service && !now.taken_back.is_empty() {
                 let why = format!("a person took back {:?}", now.taken_back);
-                return Ok(Switched::Held(why));
+                return Ok(Switched::Waits(why));
             }
-            if !now.names(release.edition) {
+            let then = if in_service {
+                Some(now.edition.clone())
+            } else {
+                now.coming().filter(|of| of.edition == release.edition)
+            };
+            let Some(then) = then else {
                 let why = format!("nothing of edition {} is there", release.edition);
                 return Ok(Switched::Waits(why));
+            };
+            let lists = self.lists(&then).await?;
+            if !in_service {
+                let behind = behind(&lists, release);
+                if !behind.is_empty() {
+                    let why = format!("not there of this release: {}", behind.join(", "));
+                    return Ok(Switched::Waits(why));
+                }
             }
-            let then = now.clone().switched(Utc::now());
-            let behind = self.behind(&then.edition, release).await?;
-            if !behind.is_empty() {
-                let why = format!("not there of this release: {}", behind.join(", "));
+            let state = then.state();
+            if !service.opens(&state).await? {
+                let why = format!("the service has not opened edition {}", release.edition);
                 return Ok(Switched::Waits(why));
             }
-            // Lanes go on while the files are read. What of the parcels moved since is read again.
-            let list = |of: &Edition, dataset: &str| Some(of.datasets.get(dataset)?.list.clone());
-            let read = (
-                check::DATASETS.map(|dataset| list(&then.edition, dataset)),
-                list(&now.edition, PARCEL_NUMBER),
-            );
-            if checked.as_ref().is_none_or(|(of, _)| *of != read) {
-                let found = check::check(&files, &then.edition, &now.edition, release.standing);
-                checked = Some((read, found.await?));
+            if !in_service {
+                // Lanes go on while the files are read. What of the parcels moved since is read again.
+                let list =
+                    |of: &Edition, dataset: &str| Some(of.datasets.get(dataset)?.list.clone());
+                let read = (
+                    check::DATASETS.map(|dataset| list(&then, dataset)),
+                    list(&now.edition, PARCEL_NUMBER),
+                );
+                if checked.as_ref().is_none_or(|(of, _)| *of != read) {
+                    let standing = if let Some(counted) = &counted {
+                        counted
+                    } else {
+                        counted.insert(standing.as_mut().await?)
+                    };
+                    let found =
+                        check::check(&files, &then, &now.edition, standing, release.rehearsal);
+                    checked = Some((read, found.await?));
+                    continue;
+                }
+            }
+            let asked = customer::ask(service, &state, &lists, release.unasked).await;
+            if asked.is_err() && self.pointer().await?.0 != now {
+                // It was asked for as it was before another run went on.
                 continue;
             }
+            let asked = asked?;
+            if in_service {
+                return Ok(Switched::Already(asked));
+            }
+            let (_, found) = checked.clone().context("nothing was compared")?;
+            if release.rehearsal {
+                return Ok(Switched::Rehearsed(found, asked));
+            }
+            let then = now.switched(Utc::now());
             if self.move_to(&then, version.as_deref()).await? {
-                let (_, found) = checked.context("nothing was compared")?;
-                return Ok(Switched::Now(found));
+                return Ok(Switched::Now(found, asked));
             }
         }
         bail!("others moved the pointer {TRIES} times")
     }
 
-    /// What of a `release` is not in the lists of its `edition`: datasets, and sections of a 시도 of another version.
-    async fn behind(
-        &self,
-        edition: &Edition,
-        release: &Release<'_>,
-    ) -> anyhow::Result<Vec<String>> {
-        let there = |dataset: &str| edition.datasets.contains_key(dataset);
-        let missing = release.datasets.iter().filter(|dataset| !there(dataset));
-        let mut behind: Vec<String> = missing.map(|dataset| (*dataset).to_owned()).collect();
-        for (dataset, named) in &edition.datasets {
-            for (section, fact) in self.list(dataset, &named.list).await?.facts() {
-                let other = |built: &Built| {
-                    let at = built.tables.get(release.table);
-                    at.is_some_and(|at| *at != release.snapshot)
-                };
-                let of_others = fact.built.iter().filter(|(_, built)| other(built));
-                behind.extend(of_others.map(|(sido, _)| format!("{dataset}/{section}/{sido}")));
-            }
+    /// The list of each dataset of an edition.
+    async fn lists(&self, edition: &Edition) -> anyhow::Result<BTreeMap<String, List>> {
+        let mut lists = BTreeMap::new();
+        for (dataset, of) in &edition.datasets {
+            lists.insert(dataset.clone(), self.list(dataset, &of.list).await?);
         }
-        Ok(behind)
+        Ok(lists)
     }
+}
+
+/// What of a `release` is not in the lists of its edition: datasets, and sections of a 시도 of another version.
+fn behind(lists: &BTreeMap<String, List>, release: &Release<'_>) -> Vec<String> {
+    let missing = release.datasets.iter();
+    let missing = missing.filter(|dataset| !lists.contains_key(**dataset));
+    let mut behind: Vec<String> = missing.map(|dataset| (*dataset).to_owned()).collect();
+    for (dataset, list) in lists {
+        for (section, fact) in list.facts() {
+            let other = |built: &Built| {
+                let at = built.tables.get(release.table);
+                at.is_some_and(|at| *at != release.snapshot)
+            };
+            let of_others = fact.built.iter().filter(|(_, built)| other(built));
+            behind.extend(of_others.map(|(sido, _)| format!("{dataset}/{section}/{sido}")));
+        }
+    }
+    behind
 }
 
 /// The files in a folder by their names, which are their keys and begin with `under`.

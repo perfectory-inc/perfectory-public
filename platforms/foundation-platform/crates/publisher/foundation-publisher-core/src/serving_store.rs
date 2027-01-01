@@ -3,6 +3,7 @@
 //! What goes into a file, what it is called and when the pointer moves is the writer's to say
 //! (`foundation_serving_files::write`).
 
+use std::ops::Range;
 use std::path::Path;
 
 use bytes::Bytes;
@@ -11,7 +12,7 @@ use foundation_outbox::object_storage::{
 };
 use foundation_outbox::{ObjectStorageService as _, PublishError, R2ObjectStorage};
 use foundation_serving_files::shape::EDITION_KEY;
-use foundation_serving_files::write::Store;
+use foundation_serving_files::{read, write};
 
 #[cfg(test)]
 mod tests;
@@ -39,11 +40,17 @@ impl ServingStore {
     }
 }
 
-impl Store for ServingStore {
-    async fn get(&self, key: &str) -> anyhow::Result<Bytes> {
-        Ok(self.0.get_object_bytes(key).await?.into())
+impl read::Store for ServingStore {
+    async fn read(&self, key: &str, range: Option<Range<u64>>) -> anyhow::Result<Bytes> {
+        let bytes = match range {
+            Some(Range { start, end }) => self.0.get_object_range(key, start, end - 1).await?,
+            None => self.0.get_object_bytes(key).await?,
+        };
+        Ok(bytes.into())
     }
+}
 
+impl write::Store for ServingStore {
     async fn put(&self, key: &str, bytes: Bytes) -> anyhow::Result<()> {
         let request = PutObjectRequest {
             key: key.to_owned(),

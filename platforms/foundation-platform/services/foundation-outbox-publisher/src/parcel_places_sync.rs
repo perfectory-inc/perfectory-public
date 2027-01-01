@@ -400,4 +400,4 @@ async fn put<S: Store>(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

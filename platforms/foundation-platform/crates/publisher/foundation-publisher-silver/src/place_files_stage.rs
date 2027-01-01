@@ -429,6 +429,43 @@ pub fn tied(
     )?)
 }
 
+/// How many lands stand in each 시도, by the first two digits of the numbers they go by today.
+///
+/// # Errors
+/// Returns an error when `source` does not pin the registry or `DuckDB` fails.
+pub fn standing(
+    connection: &Connection,
+    source: &Source<'_>,
+) -> anyhow::Result<BTreeMap<String, u64>> {
+    counted(connection, &standing_sql(connection, source, 2)?)
+}
+
+/// How many lands stand under each `code` of so many `digits`, by the numbers they go by today.
+fn standing_sql(
+    connection: &Connection,
+    source: &Source<'_>,
+    digits: u8,
+) -> anyhow::Result<String> {
+    let lands = current_lines_sql(
+        connection,
+        source,
+        PLACES_SOURCE,
+        &["status", "current_code"],
+        "unit = 'parcel'",
+    )?;
+    Ok(format!(
+        "SELECT substr(current_code, 1, {digits}) AS code, count(*)::UBIGINT AS lands FROM ({lands}) \
+         WHERE status = 'current' AND current_code IS NOT NULL GROUP BY code"
+    ))
+}
+
+/// What `query` counts under each code.
+fn counted(connection: &Connection, query: &str) -> anyhow::Result<BTreeMap<String, u64>> {
+    let mut statement = connection.prepare(query)?;
+    let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 /// How many standing lands are shown in a 동 no name is known of, by its code.
 ///
 /// # Errors
@@ -437,13 +474,7 @@ pub fn nameless(
     connection: &Connection,
     source: &Source<'_>,
 ) -> anyhow::Result<BTreeMap<String, u64>> {
-    let standing = current_lines_sql(
-        connection,
-        source,
-        PLACES_SOURCE,
-        &["status", "current_code"],
-        "unit = 'parcel'",
-    )?;
+    let lands = standing_sql(connection, source, 10)?;
     let names = REFERENCE_LEGAL_DONG_CODE_SNAPSHOT
         .newest_edition_sql(
             &source.of(NAMES_SOURCE.as_str())?,
@@ -451,15 +482,11 @@ pub fn nameless(
             "TRUE",
         )
         .context("the names of the 동 come in no editions")?;
-    Ok(connection
-        .prepare(&format!(
-            "SELECT code, lands FROM ( \
-               SELECT substr(current_code, 1, 10) AS code, count(*)::UBIGINT AS lands FROM ({standing}) \
-               WHERE status = 'current' AND current_code IS NOT NULL GROUP BY code) \
-             ANTI JOIN (SELECT region_cd AS code FROM ({names}) WHERE trim(full_name) <> '') USING (code)"
-        ))?
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<Result<_, _>>()?)
+    let unnamed = format!(
+        "SELECT code, lands FROM ({lands}) \
+         ANTI JOIN (SELECT region_cd AS code FROM ({names}) WHERE trim(full_name) <> '') USING (code)"
+    );
+    counted(connection, &unnamed)
 }
 
 #[cfg(test)]

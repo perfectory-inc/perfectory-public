@@ -687,7 +687,11 @@ async fn serving_routes(work_store: &WorkStoreSettings) -> anyhow::Result<Router
     let bucket = serving::Bucket::open(work_store).await?;
     let (keeper, serving) = serving::Keeper::new(bucket, closed::object_key()?);
     in_background(keeper.keep());
-    let named = HeaderName::from_bytes(serving_edition::policy()?.header.as_bytes())?;
+    let policy = serving_edition::policy()?;
+    let named = routes::Named {
+        served: HeaderName::from_bytes(policy.header.as_bytes())?,
+        coming: HeaderName::from_bytes(policy.next_header.as_bytes())?,
+    };
     Ok(routes::router(serving, named))
 }
 

@@ -1,12 +1,14 @@
 //! A few lands from the registry to an answer: the lane writes them, the edition is put in service, the reader finds them.
 
+use std::future::ready;
 use std::sync::Arc;
 
 use foundation_publisher_silver::duckdb::params;
 use foundation_publisher_silver::duckdb_parquet_stage::create_contract_table;
 use foundation_serving_files::read::{Files, Keys};
 use foundation_serving_files::shape::{texts, DOCUMENT, EDITION_KEY};
-use foundation_serving_files::shelf::Shelf;
+use foundation_serving_files::shelf::{Answers, Shelf};
+use foundation_serving_files::write::{Release, Switched};
 use tempfile::TempDir;
 
 use super::*;
@@ -20,28 +22,28 @@ fn town(sido: &str) -> String {
 }
 
 /// The number of a lot of that 동.
-fn pnu(sido: &str, lot: u32) -> String {
+pub(crate) fn pnu(sido: &str, lot: u32) -> String {
     format!("{}1{lot:04}0000", town(sido))
 }
 
 /// The id of the land first registered as that lot.
-fn id(sido: &str, lot: u32) -> String {
+pub(crate) fn id(sido: &str, lot: u32) -> String {
     format!("{lot:02x}000000-0000-5000-8000-0000000000{sido}")
 }
 
 /// The tables of the lands and the bucket their files go to.
-struct Lands {
-    connection: Connection,
-    shelf: Arc<Shelf>,
-    work: TempDir,
+pub(crate) struct Lands {
+    pub(crate) connection: Connection,
+    pub(crate) shelf: Arc<Shelf>,
+    pub(crate) work: TempDir,
     /// The last version of each of the stage's tables, which is its snapshot here.
-    tables: BTreeMap<String, i64>,
-    code: &'static str,
+    pub(crate) tables: BTreeMap<String, i64>,
+    pub(crate) code: &'static str,
 }
 
 impl Lands {
     /// `lots` lands of each of the 시도 98 and 99, which stand since the first day.
-    fn new(lots: u32) -> anyhow::Result<Self> {
+    pub(crate) fn new(lots: u32) -> anyhow::Result<Self> {
         let connection = Connection::open_in_memory()?;
         for table in stage::SOURCES.into_iter().chain([stage::NAMES_SOURCE]) {
             let name = table.as_str().replace('.', "_");
@@ -117,17 +119,20 @@ impl Lands {
         Ok(())
     }
 
-    fn writer(&self) -> Writer<Arc<Shelf>> {
+    pub(crate) fn writer(&self) -> Writer<Arc<Shelf>> {
         Writer::new(Arc::clone(&self.shelf), "0a1b")
     }
 
     /// The edition the registry is of.
-    fn edition(&self) -> String {
+    pub(crate) fn edition(&self) -> String {
         edition_of(self.tables[PLACES_SOURCE.as_str()])
     }
 
     /// One run of the lane, narrowed to `named`: its outcome, its summary and what it put.
-    async fn run(&self, named: &[&str]) -> anyhow::Result<(&'static str, Value, Vec<String>)> {
+    pub(crate) async fn run(
+        &self,
+        named: &[&str],
+    ) -> anyhow::Result<(&'static str, Value, Vec<String>)> {
         self.shelf.put_since().await;
         let reading = Reading {
             edition: self.edition(),
@@ -156,15 +161,20 @@ impl Lands {
     }
 
     /// Puts the edition of the registry in service.
-    async fn switch(&self) -> anyhow::Result<()> {
+    pub(crate) async fn switch(&self) -> anyhow::Result<()> {
         let registry = PLACES_SOURCE.as_str();
-        let snapshot = self.tables[registry];
-        ensure!(
-            self.writer()
-                .switch(&self.edition(), registry, snapshot)
-                .await?,
-            "it was in service already"
-        );
+        let release = Release {
+            edition: &self.edition(),
+            table: registry,
+            snapshot: self.tables[registry],
+            datasets: &DATASETS,
+            unasked: &DATASETS,
+            rehearsal: false,
+        };
+        let standing = ready(stage::standing(&self.connection, &Source::Local));
+        let service = Answers::default();
+        let switched = self.writer().switch(&release, standing, &service).await?;
+        ensure!(matches!(switched, Switched::Now(..)), "{switched:?}");
         Ok(())
     }
 
@@ -182,8 +192,8 @@ impl Lands {
     /// The point of the land a customer finds by `number` or, given none, by `id`, and the edition it is of.
     async fn found(&self, number: Option<&str>, id: &str) -> anyhow::Result<Option<(f64, String)>> {
         let files = Files::new(Arc::clone(&self.shelf), &DATASETS, 1 << 20);
-        let edition = files.edition_after(None).await?;
-        let edition = edition.context("no edition is in service")?;
+        let edition = files.pointer().await?.edition;
+        let edition = files.open_edition(edition, &[]).await?;
         let (dataset, asked) = number.map_or((PARCEL_ID, id), |number| (PARCEL_NUMBER, number));
         let one = |key: &str| vec![Keys::One(key.to_owned())];
         let ways = files
@@ -371,17 +381,20 @@ async fn one_region_alone_is_listed_and_the_rest_follows() -> anyhow::Result<()>
         summary["lands"].as_object().map(serde_json::Map::len),
         Some(1)
     );
-    lands.switch().await?;
-    let (here, there) = (id("99", 1), id("98", 1));
-    assert!(lands.found(None, &here).await?.is_some());
-    assert_eq!(lands.found(None, &there).await?, None);
-    assert_eq!(lands.found(Some(&pnu("98", 1)), &there).await?, None);
+    let alone = lands.switch().await.err();
+    let alone = alone.context("the nation is not there")?.to_string();
+    assert!(
+        alone.contains("stand in 98") && !alone.contains("stand in 99"),
+        "{alone}"
+    );
     let (outcome, _, put) = lands.run(&["99"]).await?;
     assert_eq!((outcome, put), ("unchanged", Vec::new()));
 
     let (_, summary, _) = lands.run(&[]).await?;
     let given = |sido: &str| summary["lands"][sido]["given"].as_u64();
     assert_eq!((given("98"), given("99")), (Some(2), Some(0)));
+    lands.switch().await?;
+    let there = id("98", 1);
     assert!(lands.found(None, &there).await?.is_some());
     let other = (pnu("99", 2), id("99", 2));
     assert!(lands.found(Some(&other.0), &other.1).await?.is_some());
