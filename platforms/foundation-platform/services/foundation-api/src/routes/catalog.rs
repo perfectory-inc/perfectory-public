@@ -7,8 +7,7 @@ use std::time::Duration;
 
 use axum::extract::State;
 use foundation_contracts::catalog::{
-    BuildingResponse, IndustrialComplexDevelopmentStageValue, IndustrialComplexKindValue,
-    IndustrialComplexLotSalesStatusValue, ParcelCharacteristicResponse, ParcelForestLedgerResponse,
+    BuildingResponse, ParcelCharacteristicResponse, ParcelForestLedgerResponse,
     ParcelLandRightResponse, ParcelPriceResponse, ParcelResponse, ParcelTransferEventResponse,
     ParcelYearPriceResponse, ParcelZoningResponse, UnitOfficialPriceResponse, UnitResponse,
     VectorTilePublicationUnitResponse, VectorTileRuntimeLayerResponse,
@@ -47,9 +46,6 @@ pub(super) fn api() -> Api<AppState> {
         license(name = "LicenseRef-Proprietary", identifier = "LicenseRef-Proprietary")
     ),
     components(schemas(
-        IndustrialComplexKindValue,
-        IndustrialComplexDevelopmentStageValue,
-        IndustrialComplexLotSalesStatusValue,
         BuildingResponse,
         ParcelCharacteristicResponse,
         ParcelForestLedgerResponse,

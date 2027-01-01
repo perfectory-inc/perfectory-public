@@ -35,18 +35,6 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: true
-      - name: "kind"
-        physicalType: "string"
-        logicalType: "string"
-        required: true
-      - name: "status"
-        physicalType: "string"
-        logicalType: "string"
-        required: true
-      - name: "development_stage"
-        physicalType: "string"
-        logicalType: "string"
-        required: false
       - name: "kind_raw"
         physicalType: "string"
         logicalType: "string"
@@ -98,10 +86,6 @@ schema:
       - name: "development_progress_percent"
         physicalType: "decimal(5,2)"
         logicalType: "number"
-        required: false
-      - name: "lot_sales_status"
-        physicalType: "string"
-        logicalType: "string"
         required: false
       - name: "lot_sales_status_raw"
         physicalType: "string"

@@ -5,15 +5,13 @@ import { queryOptions, skipToken, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import type { DawneerClient } from "../api/client";
-import { COMPLEX_KIND_LABEL, DEVELOPMENT_STAGE_LABEL, LOT_SALES_LABEL, label, sourceWord } from "../lib/catalogLabels";
-import { type ComplexFilter, complexesFound, sidosOf } from "../lib/complexes";
+import { type ComplexFilter, complexesFound, sidosOf, statusesOf } from "../lib/complexes";
 import { Failed } from "../parts/Failed";
 import { ListAndOne, One } from "../parts/ListAndOne";
 import { PageButtons } from "../parts/PageButtons";
 import { noRight, refusal } from "../lib/refusal";
 
 const PAGE_SIZE = 50;
-const STAGES = Object.entries(DEVELOPMENT_STAGE_LABEL).map(([value, label]) => ({ value, label }));
 
 const complexRefusal = (error: Error) => refusal(error, { 403: noRight("산업단지를 볼") });
 const areaText = (area: string | null | undefined) => area && formatArea(Number(area));
@@ -38,6 +36,7 @@ function ComplexList({ client, openedId }: { client: DawneerClient; openedId: st
   const [page, setPage] = useState(0);
   const list = useQuery(complexesRead(client));
   const sidos = sidosOf(list.data ?? []);
+  const statuses = statusesOf(list.data ?? []);
   const found = list.data && complexesFound(list.data, filter);
   const shown = found?.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
   const show = (change: ComplexFilter) => {
@@ -57,9 +56,9 @@ function ComplexList({ client, openedId }: { client: DawneerClient; openedId: st
           <Select
             label="조성 단계"
             none="모두"
-            value={filter.developmentStage}
-            options={STAGES}
-            onChange={(developmentStage) => show({ developmentStage })}
+            value={filter.status}
+            options={statuses}
+            onChange={(status) => show({ status })}
           />
           <Select
             label="정렬"
@@ -90,9 +89,9 @@ function ComplexList({ client, openedId }: { client: DawneerClient; openedId: st
                 cell: (one) => <TextButton href={`/complexes/${one.complex_id}`}>{one.name}</TextButton>,
               },
               { title: "단지 번호", nowrap: true, cell: (one) => one.official_complex_code },
-              { title: "유형", nowrap: true, cell: (one) => label(COMPLEX_KIND_LABEL, one.kind) },
+              { title: "유형", nowrap: true, cell: (one) => one.kind_raw },
               { title: "시도", nowrap: true, cell: (one) => one.sido_name },
-              { title: "조성 단계", nowrap: true, cell: (one) => label(DEVELOPMENT_STAGE_LABEL, one.development_stage) },
+              { title: "조성 단계", nowrap: true, cell: (one) => one.status_raw },
               { title: "면적", align: "end", nowrap: true, cell: (one) => areaText(one.official_area_sqm) },
             ]}
           />
@@ -142,12 +141,12 @@ function ComplexView({ client, complexId }: { client: DawneerClient; complexId: 
             <InfoList
               rows={[
                 ["단지 번호", one.official_complex_code],
-                ["유형", sourceWord(one.kind_raw, COMPLEX_KIND_LABEL, one.kind)],
+                ["유형", one.kind_raw],
                 ["주소", one.address_text],
                 ["면적", areaText(one.official_area_sqm)],
-                ["조성 단계", sourceWord(one.status_raw, DEVELOPMENT_STAGE_LABEL, one.development_stage)],
+                ["조성 단계", one.status_raw],
                 ["조성 진행률", one.development_progress_percent && `${one.development_progress_percent}%`],
-                ["분양", sourceWord(one.lot_sales_status_raw, LOT_SALES_LABEL, one.lot_sales_status)],
+                ["분양", one.lot_sales_status_raw],
                 ["유치업종", one.invited_industries_raw && <Lines key="industries">{one.invited_industries_raw}</Lines>],
                 ["관리기관", one.management_agency_name],
                 ["시행자", one.developer_name],

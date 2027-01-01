@@ -32,7 +32,7 @@ vi.mock("@/lib/api/complexes", async (original) => ({
         complex_id: id,
         official_complex_code: id,
         name: `가상단지 ${id}`,
-        kind: "national",
+        kind_raw: "국가",
         official_area_sqm: "1000000",
       })),
     }),

@@ -6,10 +6,8 @@ use lakehouse_domain::{
     bronze_industrial_complexes_raw_jsonl_columns, industrial_complex_lakehouse_contracts,
     ChangedSource, LakehouseEditionRead, LakehouseLoadUnit, LakehouseRowKey, LakehouseRowVersions,
     LakehouseTableContract, BRONZE_INDUSTRIAL_COMPLEXES_RAW_JSONL, COMPUTED_DAY_CRON,
-    COMPUTED_DAY_TIMEZONE, INDUSTRIAL_COMPLEX_DEVELOPMENT_STAGE_WIRE_VALUES,
-    INDUSTRIAL_COMPLEX_KIND_WIRE_VALUES, INDUSTRIAL_COMPLEX_LOT_SALES_STATUS_WIRE_VALUES,
-    INDUSTRIAL_COMPLEX_PARENT_METHOD_WIRE_VALUES, INDUSTRIAL_COMPLEX_SILVER_JOB_DERIVED_COLUMNS,
-    INDUSTRIAL_COMPLEX_STATUS_WIRE_VALUES,
+    COMPUTED_DAY_TIMEZONE, INDUSTRIAL_COMPLEX_PARENT_METHOD_WIRE_VALUES,
+    INDUSTRIAL_COMPLEX_SILVER_JOB_DERIVED_COLUMNS,
 };
 use serde_json::Value;
 
@@ -108,10 +106,6 @@ fn spark_artifact_exports_the_industrial_complex_value_domains() -> TestResult {
             .get("silver.industrial_complex")
             .ok_or("missing exported value domains")?,
         &serde_json::json!({
-            "complex_kind": INDUSTRIAL_COMPLEX_KIND_WIRE_VALUES,
-            "status": INDUSTRIAL_COMPLEX_STATUS_WIRE_VALUES,
-            "development_stage": INDUSTRIAL_COMPLEX_DEVELOPMENT_STAGE_WIRE_VALUES,
-            "lot_sales_status": INDUSTRIAL_COMPLEX_LOT_SALES_STATUS_WIRE_VALUES,
             "parent_method": INDUSTRIAL_COMPLEX_PARENT_METHOD_WIRE_VALUES,
         }),
         "value domain artifact drifted for silver.industrial_complex"

@@ -103,12 +103,6 @@ export interface components {
              */
             updated_at: string;
         };
-        /** @enum {string} */
-        IndustrialComplexDevelopmentStageValue: "site_completed" | "site_in_progress" | "preparing" | "compensating";
-        /** @enum {string} */
-        IndustrialComplexKindValue: "national" | "general" | "agricultural" | "urban_high_tech";
-        /** @enum {string} */
-        IndustrialComplexLotSalesStatusValue: "planned" | "in_progress" | "completed";
         /**
          * @description An administrator's polygon edit, shown to customers before the next bake folds it into the
          *     tiles.

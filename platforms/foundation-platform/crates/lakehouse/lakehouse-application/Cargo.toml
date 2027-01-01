@@ -25,4 +25,3 @@ foundation-workspace-hack.workspace = true
 [dev-dependencies]
 lakehouse-domain = { workspace = true, features = ["fixtures"] }
 anyhow = { workspace = true }
-catalog-domain = { workspace = true }

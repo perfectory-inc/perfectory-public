@@ -2,21 +2,13 @@
 
 #![allow(clippy::err_expect, clippy::expect_used)]
 
-use catalog_domain::{
-    IndustrialComplexDevelopmentStage, IndustrialComplexKind, IndustrialComplexLotSalesStatus,
-    IndustrialComplexStatus,
-};
 use chrono::{DateTime, Utc};
 use lakehouse_application::{
     industrial_complex_bronze_raw_row_to_jsonl, normalize_industrial_complex_bronze_raw_rows,
     IndustrialComplexAddress, IndustrialComplexAddressBook, IndustrialComplexBronzeRawPlanError,
     IndustrialComplexBronzeRawRowsInput, IndustrialComplexBronzeSourceRecord,
 };
-use lakehouse_domain::{
-    bronze_industrial_complexes_raw_jsonl_columns,
-    INDUSTRIAL_COMPLEX_DEVELOPMENT_STAGE_WIRE_VALUES, INDUSTRIAL_COMPLEX_KIND_WIRE_VALUES,
-    INDUSTRIAL_COMPLEX_LOT_SALES_STATUS_WIRE_VALUES, INDUSTRIAL_COMPLEX_STATUS_WIRE_VALUES,
-};
+use lakehouse_domain::bronze_industrial_complexes_raw_jsonl_columns;
 use serde_json::Value;
 
 // The reserved 20991231DS9999x synthetic range; a captured provider object id is private
@@ -91,8 +83,6 @@ fn bronze_rows_emit_exactly_the_exported_transport_columns() -> TestResult {
     );
     assert_eq!(record["official_complex_code"], "111010");
     assert_eq!(record["complex_name"], "구로디지털단지");
-    assert_eq!(record["complex_kind"], "national");
-    assert_eq!(record["status"], "operating");
     assert_eq!(record["complex_kind_raw"], "국가");
     assert_eq!(record["status_raw"], "조성완료");
     assert_eq!(record["lot_sales_status_raw"], "분양완료");
@@ -107,7 +97,6 @@ fn bronze_rows_emit_exactly_the_exported_transport_columns() -> TestResult {
     assert_eq!(record["completion_date"], Value::Null);
     assert_eq!(record["official_area_sqm"], "1925368.70");
     assert_eq!(record["development_progress_percent"], "100.00");
-    assert_eq!(record["lot_sales_status"], "completed");
     assert_eq!(record["business_period_raw"], "1964-04~1974-11");
     assert_eq!(record["business_period_start_month"], "1964-04");
     assert_eq!(record["business_period_end_month"], "1974-11");
@@ -393,17 +382,18 @@ fn mixed_snapshot_months_fail_instead_of_picking_one() -> TestResult {
     Ok(())
 }
 
-/// Two source words share the `planned` code; only the kept word says which one the source
-/// stated. The word is trimmed and otherwise verbatim, and a blank lot-sales
-/// cell leaves both the code and the word absent.
+/// The source's word is trimmed and otherwise verbatim, one no snapshot has stated before
+/// included, and a blank lot-sales cell is absent.
 #[test]
-fn the_source_word_survives_beside_the_code_it_maps_to() -> TestResult {
+fn the_source_words_reach_the_row_as_they_are() -> TestResult {
     let mut compensating = source_record("111010");
     compensating.status_label = " 보상중 ".to_owned();
     compensating.lot_sales_status_label = Some("   ".to_owned());
-    let mut preparing = source_record("222020");
-    preparing.status_label = "준비중".to_owned();
-    let records = vec![compensating, preparing];
+    let mut unseen = source_record("222020");
+    unseen.complex_kind_label = "복합".to_owned();
+    unseen.status_label = "지정해제".to_owned();
+    unseen.lot_sales_status_label = Some("재분양".to_owned());
+    let records = vec![compensating, unseen];
     let mut addresses = address_book("111010")?;
     addresses.insert(
         "222020",
@@ -419,20 +409,18 @@ fn the_source_word_survives_beside_the_code_it_maps_to() -> TestResult {
             ingested_at_utc: ingested_at()?,
         })?;
 
-    assert_eq!(rows[0].status, "planned");
-    assert_eq!(rows[0].status_raw.as_deref(), Some("보상중"));
-    assert_eq!(rows[0].lot_sales_status, None);
+    assert_eq!(rows[0].complex_kind_raw, "국가");
+    assert_eq!(rows[0].status_raw, "보상중");
     assert_eq!(rows[0].lot_sales_status_raw, None);
-    assert_eq!(rows[1].status, "planned");
-    assert_eq!(rows[1].status_raw.as_deref(), Some("준비중"));
-    assert_eq!(rows[1].complex_kind_raw.as_deref(), Some("국가"));
+    assert_eq!(rows[1].complex_kind_raw, "복합");
+    assert_eq!(rows[1].status_raw, "지정해제");
+    assert_eq!(rows[1].lot_sales_status_raw.as_deref(), Some("재분양"));
     Ok(())
 }
 
 #[test]
-fn unmapped_source_labels_fail_instead_of_defaulting_to_unknown() -> TestResult {
-    for (kind_label, status_label) in [("국가", "미상"), ("복합", "조성완료"), ("국가", "")]
-    {
+fn a_complex_without_a_kind_or_a_status_fails() -> TestResult {
+    for (kind_label, status_label) in [("국가", "  "), ("", "조성완료")] {
         let mut record = source_record("111010");
         record.complex_kind_label = kind_label.to_owned();
         record.status_label = status_label.to_owned();
@@ -447,7 +435,7 @@ fn unmapped_source_labels_fail_instead_of_defaulting_to_unknown() -> TestResult 
                 source_slug: SOURCE_SLUG,
                 ingested_at_utc: ingested_at()?,
             })
-            .expect_err("an unmapped label must fail");
+            .expect_err("a blank cell must fail");
 
         assert!(
             matches!(error, IndustrialComplexBronzeRawPlanError::InvalidInput(_)),
@@ -723,243 +711,5 @@ fn long_free_text_reaches_the_row_whole() -> TestResult {
         rows[0].invited_industries_raw.as_deref(),
         Some(long_industries.as_str())
     );
-    Ok(())
-}
-
-#[test]
-fn every_measured_lot_sales_label_maps_and_anything_else_fails() -> TestResult {
-    let addresses = address_book("111010")?;
-    for (label, expected) in [
-        // The three labels the 202506 Bronze object produced, all 1,442 rows.
-        ("분양완료", "completed"),
-        ("분양중", "in_progress"),
-        ("분양계획", "planned"),
-    ] {
-        let mut record = source_record("111010");
-        record.lot_sales_status_label = Some(label.to_owned());
-        let records = vec![record];
-        let rows =
-            normalize_industrial_complex_bronze_raw_rows(&IndustrialComplexBronzeRawRowsInput {
-                records: &records,
-                addresses: &addresses,
-                bronze_object_key: BRONZE_OBJECT_KEY,
-                source_slug: SOURCE_SLUG,
-                ingested_at_utc: ingested_at()?,
-            })?;
-        assert_eq!(rows[0].lot_sales_status.as_deref(), Some(expected));
-        assert!(INDUSTRIAL_COMPLEX_LOT_SALES_STATUS_WIRE_VALUES.contains(&expected));
-    }
-
-    // A fourth label is a fact about the source worth failing over. There is no `unknown` bucket
-    // on this column to hide it in.
-    for unmapped in ["분양", "미분양", "분양 완료", "completed"] {
-        let mut record = source_record("111010");
-        record.lot_sales_status_label = Some(unmapped.to_owned());
-        let records = vec![record];
-        let error =
-            normalize_industrial_complex_bronze_raw_rows(&IndustrialComplexBronzeRawRowsInput {
-                records: &records,
-                addresses: &addresses,
-                bronze_object_key: BRONZE_OBJECT_KEY,
-                source_slug: SOURCE_SLUG,
-                ingested_at_utc: ingested_at()?,
-            })
-            .expect_err("an unmapped lot-sales label must fail");
-        assert!(
-            matches!(error, IndustrialComplexBronzeRawPlanError::InvalidInput(_)),
-            "{unmapped:?} produced {error}"
-        );
-    }
-    Ok(())
-}
-
-#[test]
-fn exported_lot_sales_domain_matches_the_catalog_domain() -> TestResult {
-    let statuses = [
-        IndustrialComplexLotSalesStatus::Planned,
-        IndustrialComplexLotSalesStatus::InProgress,
-        IndustrialComplexLotSalesStatus::Completed,
-    ];
-    for status in statuses {
-        // Adding a variant breaks this match, which is the point: the exported domain below must
-        // be extended in the same change.
-        match status {
-            IndustrialComplexLotSalesStatus::Planned
-            | IndustrialComplexLotSalesStatus::InProgress
-            | IndustrialComplexLotSalesStatus::Completed => {}
-        }
-    }
-
-    let mut expected = statuses
-        .iter()
-        .map(|status| status.wire_name())
-        .collect::<Vec<_>>();
-    expected.sort_unstable();
-    let mut exported = INDUSTRIAL_COMPLEX_LOT_SALES_STATUS_WIRE_VALUES.to_vec();
-    exported.sort_unstable();
-    assert_eq!(exported, expected);
-
-    for wire in INDUSTRIAL_COMPLEX_LOT_SALES_STATUS_WIRE_VALUES {
-        assert_eq!(
-            IndustrialComplexLotSalesStatus::from_wire(wire)?.wire_name(),
-            *wire
-        );
-    }
-    Ok(())
-}
-
-#[test]
-fn exported_status_domain_matches_the_catalog_lifecycle() -> TestResult {
-    let statuses = [
-        IndustrialComplexStatus::Planned,
-        IndustrialComplexStatus::Developing,
-        IndustrialComplexStatus::Operating,
-        IndustrialComplexStatus::Changed,
-        IndustrialComplexStatus::Abolished,
-        IndustrialComplexStatus::Unknown,
-    ];
-    for status in statuses {
-        // Adding a variant to IndustrialComplexStatus breaks this match, which is the point:
-        // the exported domain below must be extended in the same change.
-        match status {
-            IndustrialComplexStatus::Planned
-            | IndustrialComplexStatus::Developing
-            | IndustrialComplexStatus::Operating
-            | IndustrialComplexStatus::Changed
-            | IndustrialComplexStatus::Abolished
-            | IndustrialComplexStatus::Unknown => {}
-        }
-    }
-
-    let mut expected = statuses
-        .iter()
-        .map(|status| status.wire_name())
-        .collect::<Vec<_>>();
-    expected.sort_unstable();
-    let mut exported = INDUSTRIAL_COMPLEX_STATUS_WIRE_VALUES.to_vec();
-    exported.sort_unstable();
-    assert_eq!(exported, expected);
-
-    for wire in INDUSTRIAL_COMPLEX_STATUS_WIRE_VALUES {
-        assert_eq!(IndustrialComplexStatus::from_wire(wire)?.wire_name(), *wire);
-    }
-    Ok(())
-}
-
-#[test]
-fn exported_kind_domain_matches_the_catalog_classification() -> TestResult {
-    let kinds = [
-        IndustrialComplexKind::National,
-        IndustrialComplexKind::General,
-        IndustrialComplexKind::Agricultural,
-        IndustrialComplexKind::UrbanHighTech,
-    ];
-    for kind in kinds {
-        // Adding a variant to IndustrialComplexKind breaks this match, which is the point:
-        // the exported domain below must be extended in the same change.
-        match kind {
-            IndustrialComplexKind::National
-            | IndustrialComplexKind::General
-            | IndustrialComplexKind::Agricultural
-            | IndustrialComplexKind::UrbanHighTech => {}
-        }
-    }
-
-    let mut expected = kinds
-        .iter()
-        .map(|kind| kind.wire_name())
-        .collect::<Vec<_>>();
-    expected.sort_unstable();
-    let mut exported = INDUSTRIAL_COMPLEX_KIND_WIRE_VALUES.to_vec();
-    exported.sort_unstable();
-    assert_eq!(exported, expected);
-
-    for wire in INDUSTRIAL_COMPLEX_KIND_WIRE_VALUES {
-        assert_eq!(IndustrialComplexKind::from_wire(wire)?.wire_name(), *wire);
-    }
-    Ok(())
-}
-
-#[test]
-fn every_mapped_status_stays_inside_the_exported_domain() -> TestResult {
-    // The four labels the 202506 Bronze object actually produced, all 1,442 rows, and nothing
-    // else: a label no snapshot has produced is not mapped at all.
-    for (label, expected, stage) in [
-        ("조성완료", "operating", "site_completed"),
-        ("조성중", "developing", "site_in_progress"),
-        ("준비중", "planned", "preparing"),
-        ("보상중", "planned", "compensating"),
-    ] {
-        let mut record = source_record("111010");
-        record.status_label = label.to_owned();
-        let records = vec![record];
-        let addresses = address_book("111010")?;
-        let rows =
-            normalize_industrial_complex_bronze_raw_rows(&IndustrialComplexBronzeRawRowsInput {
-                records: &records,
-                addresses: &addresses,
-                bronze_object_key: BRONZE_OBJECT_KEY,
-                source_slug: SOURCE_SLUG,
-                ingested_at_utc: ingested_at()?,
-            })?;
-        assert_eq!(rows[0].status, expected);
-        assert!(INDUSTRIAL_COMPLEX_STATUS_WIRE_VALUES.contains(&expected));
-        assert_eq!(rows[0].development_stage, stage);
-        assert!(INDUSTRIAL_COMPLEX_DEVELOPMENT_STAGE_WIRE_VALUES.contains(&stage));
-    }
-    Ok(())
-}
-
-/// A word the source has never been seen to state stops the export instead of being guessed at.
-/// These are exactly the spellings the label tables once mapped by presumption.
-#[test]
-fn a_word_never_measured_stops_the_export_instead_of_being_guessed() -> TestResult {
-    for (kind_label, status_label) in [
-        ("국가", "개발완료"),
-        ("국가", "계획"),
-        ("국가", "폐지"),
-        ("국가산업단지", "조성완료"),
-        ("농공단지", "조성완료"),
-    ] {
-        let mut record = source_record("111010");
-        record.complex_kind_label = kind_label.to_owned();
-        record.status_label = status_label.to_owned();
-        let records = vec![record];
-        let addresses = address_book("111010")?;
-        let result =
-            normalize_industrial_complex_bronze_raw_rows(&IndustrialComplexBronzeRawRowsInput {
-                records: &records,
-                addresses: &addresses,
-                bronze_object_key: BRONZE_OBJECT_KEY,
-                source_slug: SOURCE_SLUG,
-                ingested_at_utc: ingested_at()?,
-            });
-        assert!(
-            matches!(
-                result,
-                Err(IndustrialComplexBronzeRawPlanError::InvalidInput(_))
-            ),
-            "{kind_label:?}/{status_label:?} was mapped without a measurement"
-        );
-    }
-    Ok(())
-}
-
-#[test]
-fn exported_development_stage_domain_matches_the_catalog_stages() -> TestResult {
-    let mut expected = IndustrialComplexDevelopmentStage::ALL
-        .iter()
-        .map(|stage| stage.wire_name())
-        .collect::<Vec<_>>();
-    expected.sort_unstable();
-    let mut exported = INDUSTRIAL_COMPLEX_DEVELOPMENT_STAGE_WIRE_VALUES.to_vec();
-    exported.sort_unstable();
-    assert_eq!(exported, expected);
-    for wire in INDUSTRIAL_COMPLEX_DEVELOPMENT_STAGE_WIRE_VALUES {
-        assert_eq!(
-            IndustrialComplexDevelopmentStage::from_wire(wire)?.wire_name(),
-            *wire
-        );
-    }
     Ok(())
 }

@@ -74,11 +74,10 @@ pub use industrial_complex_boundary_silver_plan::{
     BOUNDARY_KIND_OFFICIAL, INDUSTRIAL_COMPLEX_BOUNDARY_SRID,
 };
 pub use industrial_complex_bronze_raw_plan::{
-    industrial_complex_bronze_raw_row_to_jsonl, industrial_complex_labels_measured_for,
-    normalize_industrial_complex_bronze_raw_rows, IndustrialComplexAddress,
-    IndustrialComplexAddressBook, IndustrialComplexBronzeRawPlanError,
+    industrial_complex_bronze_raw_row_to_jsonl, normalize_industrial_complex_bronze_raw_rows,
+    IndustrialComplexAddress, IndustrialComplexAddressBook, IndustrialComplexBronzeRawPlanError,
     IndustrialComplexBronzeRawRow, IndustrialComplexBronzeRawRowsInput,
-    IndustrialComplexBronzeSourceRecord, INDUSTRIAL_COMPLEX_LABELS_MEASURED_SNAPSHOT_PERIOD,
+    IndustrialComplexBronzeSourceRecord,
 };
 pub use industrial_complex_hierarchy_plan::{
     resolve_complex_hierarchy, ComplexHierarchy, ParentMethod, SourceHierarchyRecord,

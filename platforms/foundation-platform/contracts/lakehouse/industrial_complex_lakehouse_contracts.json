@@ -3922,21 +3922,6 @@
           "required": true
         },
         {
-          "name": "complex_kind",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "status",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "development_stage",
-          "logical_type": "string",
-          "required": false
-        },
-        {
           "name": "complex_kind_raw",
           "logical_type": "string",
           "required": false
@@ -3999,11 +3984,6 @@
         {
           "name": "development_progress_percent",
           "logical_type": "decimal(5,2)",
-          "required": false
-        },
-        {
-          "name": "lot_sales_status",
-          "logical_type": "string",
           "required": false
         },
         {
@@ -4098,9 +4078,8 @@
       "quality_gates": [
         "(official_complex_code, source_snapshot_id, ingested_at_utc) unique",
         "complex_name non-empty",
-        "complex_kind is a supported domain wire value",
+        "complex_kind_raw and status_raw are stated",
         "official_area_sqm > 0 when present",
-        "lot_sales_status is a supported domain wire value when present",
         "development_progress_percent is between 0 and 100 when present",
         "business_period_start_month and business_period_end_month are present together",
         "business_period months are yyyy-MM",
@@ -8647,21 +8626,6 @@
           "required": true
         },
         {
-          "name": "kind",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "status",
-          "logical_type": "string",
-          "required": true
-        },
-        {
-          "name": "development_stage",
-          "logical_type": "string",
-          "required": false
-        },
-        {
           "name": "kind_raw",
           "logical_type": "string",
           "required": false
@@ -8724,11 +8688,6 @@
         {
           "name": "development_progress_percent",
           "logical_type": "decimal(5,2)",
-          "required": false
-        },
-        {
-          "name": "lot_sales_status",
-          "logical_type": "string",
           "required": false
         },
         {
@@ -20461,9 +20420,6 @@
       "columns": [
         "official_complex_code",
         "complex_name",
-        "complex_kind",
-        "status",
-        "development_stage",
         "complex_kind_raw",
         "status_raw",
         "sido_code",
@@ -20477,7 +20433,6 @@
         "completion_date",
         "official_area_sqm",
         "development_progress_percent",
-        "lot_sales_status",
         "lot_sales_status_raw",
         "business_period_raw",
         "business_period_start_month",
@@ -20498,31 +20453,6 @@
   },
   "value_domains": {
     "silver.industrial_complex": {
-      "complex_kind": [
-        "national",
-        "general",
-        "agricultural",
-        "urban_high_tech"
-      ],
-      "status": [
-        "planned",
-        "developing",
-        "operating",
-        "changed",
-        "abolished",
-        "unknown"
-      ],
-      "development_stage": [
-        "site_completed",
-        "site_in_progress",
-        "preparing",
-        "compensating"
-      ],
-      "lot_sales_status": [
-        "planned",
-        "in_progress",
-        "completed"
-      ],
       "parent_method": [
         "official",
         "inferred_code_scheme"

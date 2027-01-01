@@ -1066,16 +1066,10 @@ export interface components {
             document_facts?: null | components["schemas"]["ComplexFacts"];
             /** @description The industries it is made for, in its source's words. */
             invited_industries_raw?: string | null;
-            /** @description Its source's own word for `kind`. */
-            kind_raw?: string | null;
-            /** @description Its source's own word for `lot_sales_status`. */
-            lot_sales_status_raw?: string | null;
             /** @description Who manages it. */
             management_agency_name?: string | null;
             /** @description How `parent_official_complex_code` is known: `official`, its source says it; `inferred_code_scheme`, by its own number. */
             parent_method?: string | null;
-            /** @description Its source's own word for `development_stage`. */
-            status_raw?: string | null;
         };
         /**
          * @description What the notices of an industrial complex say, each by the newest notice that says it.
@@ -1093,15 +1087,14 @@ export interface components {
             address_text?: string | null;
             /** @description Its id. */
             complex_id: string;
-            development_stage?: null | components["schemas"]["IndustrialComplexDevelopmentStageValue"];
             /**
              * Format: int64
              * @description Its level in the tree of 산업입지정보시스템: 0 a complex, 1 or 2 a part of one. Who counts or sums complexes takes
              *     those of 0 and null, for a complex counts its parts.
              */
             hierarchy_level?: number | null;
-            /** @description What kind of complex it is. */
-            kind: components["schemas"]["IndustrialComplexKindValue"];
+            /** @description What kind of complex it is, in its source's words. */
+            kind_raw?: string | null;
             /**
              * Format: double
              * @description Latitude of the same point.
@@ -1112,7 +1105,8 @@ export interface components {
              * @description Longitude of the middle of its boundary; null without one.
              */
             lon?: number | null;
-            lot_sales_status?: null | components["schemas"]["IndustrialComplexLotSalesStatusValue"];
+            /** @description How far the sale of its lots is, in its source's words. */
+            lot_sales_status_raw?: string | null;
             /** @description Its name. */
             name: string;
             /** @description Its area in square metres, as exact decimal text. */
@@ -1129,6 +1123,8 @@ export interface components {
             sido_name?: string | null;
             /** @description The code of its 시군구. */
             sigungu_code?: string | null;
+            /** @description How far the making of its site is, in its source's words. */
+            status_raw?: string | null;
         };
         /** @description Every industrial complex. */
         ComplexList: {
@@ -1885,12 +1881,6 @@ export interface components {
             /** @description How many there are. */
             total: number;
         };
-        /** @enum {string} */
-        IndustrialComplexDevelopmentStageValue: "site_completed" | "site_in_progress" | "preparing" | "compensating";
-        /** @enum {string} */
-        IndustrialComplexKindValue: "national" | "general" | "agricultural" | "urban_high_tech";
-        /** @enum {string} */
-        IndustrialComplexLotSalesStatusValue: "planned" | "in_progress" | "completed";
         /** @description The industries. */
         IndustriesResponse: {
             /** @description The two-digit divisions by code. */

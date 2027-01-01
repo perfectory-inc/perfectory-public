@@ -38,13 +38,13 @@ WITH carried AS (
     FROM shapes
   )
 )
-SELECT p.complex_id, p.official_complex_code, p.complex_name AS name, p.complex_kind AS kind, p.status,
-       p.development_stage, p.complex_kind_raw AS kind_raw, p.status_raw,
+SELECT p.complex_id, p.official_complex_code, p.complex_name AS name,
+       p.complex_kind_raw AS kind_raw, p.status_raw,
        p.sido_now AS sido_code, p.sigungu_now AS sigungu_code, n.name AS sido_name,
        p.address_text, p.management_agency_name, p.developer_name,
        p.designated_date, p.construction_start_date, p.completion_date,
        p.official_area_sqm, p.development_progress_percent,
-       p.lot_sales_status, p.lot_sales_status_raw, p.business_period_raw,
+       p.lot_sales_status_raw, p.business_period_raw,
        p.business_period_start_month, p.business_period_end_month, p.designation_basis_law_raw,
        p.development_method_raw, p.development_purpose_raw, p.invited_industries_raw,
        p.hierarchy_level, p.parent_official_complex_code, p.parent_method,

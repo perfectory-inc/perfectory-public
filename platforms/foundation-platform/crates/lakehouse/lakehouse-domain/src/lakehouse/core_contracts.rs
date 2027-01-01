@@ -43,9 +43,8 @@ pub const SILVER_INDUSTRIAL_COMPLEXES: LakehouseTableContract = LakehouseTableCo
     quality_gates: &[
         "(official_complex_code, source_snapshot_id, ingested_at_utc) unique",
         "complex_name non-empty",
-        "complex_kind is a supported domain wire value",
+        "complex_kind_raw and status_raw are stated",
         "official_area_sqm > 0 when present",
-        "lot_sales_status is a supported domain wire value when present",
         "development_progress_percent is between 0 and 100 when present",
         "business_period_start_month and business_period_end_month are present together",
         "business_period months are yyyy-MM",
