@@ -1,4 +1,3 @@
-use collection_domain::BronzeObject;
 use foundation_outbox::FileObjectStorage;
 use foundation_publisher_core::legal_dong_table::CONTRACT_JSON;
 use serde_json::Value as JsonValue;
@@ -8,7 +7,7 @@ use wiremock::{
 };
 
 use super::*;
-use crate::{recording_ledger::RecordingLedger, sources, spec::Spec};
+use crate::{received::lines_of, sources, spec::Spec};
 
 const FORM: &str = "/stdcode/regCodeL.do";
 
@@ -39,8 +38,7 @@ struct Rig {
     server: MockServer,
     spec: Spec,
     storage: FileObjectStorage,
-    ledger: RecordingLedger,
-    seen: Option<Seen>,
+    seen: Seen,
     _root: tempfile::TempDir,
 }
 
@@ -52,16 +50,15 @@ impl Rig {
         let root = tempfile::tempdir()?;
         Ok(Self {
             server,
-            seen: Some(Seen::nothing("codegokr__legal_dong_code")),
+            seen: Seen::default(),
             storage: FileObjectStorage::new(root.path())?,
-            ledger: RecordingLedger::default(),
             spec,
             _root: root,
         })
     }
 
     async fn regions(&self, seen: Seen) -> anyhow::Result<Regions> {
-        regions_of(&self.spec, seen, &self.ledger, &self.storage, Utc::now()).await
+        regions_of(&self.spec, seen, &self.storage, Utc::now()).await
     }
 
     /// One run at `at` against a site that answers `changes` and `table`: whether each was asked, and what failed.
@@ -99,13 +96,12 @@ impl Rig {
         let mut out = Bronze::new(
             &self.spec,
             dataset,
-            self.seen.take().context("the run before")?,
-            &self.ledger,
+            std::mem::take(&mut self.seen),
             &self.storage,
             DateTime::parse_from_rfc3339(at)?.to_utc(),
-        );
+        )?;
         let failed = crate::run::collect(&of_dataset(dataset)?, &http, &mut out).await;
-        self.seen = Some(out.seen);
+        self.seen = out.seen;
         let posts = self
             .server
             .received_requests()
@@ -117,8 +113,11 @@ impl Rig {
         Ok((posts, failed.is_empty()))
     }
 
-    fn landed(&self) -> anyhow::Result<Vec<BronzeObject>> {
-        Ok(self.ledger.objects()?)
+    /// The files that came, without what the runs noted.
+    async fn landed(&self) -> anyhow::Result<Vec<JsonValue>> {
+        let mut came = lines_of(&self.storage, "codegokr__legal_dong_code").await?;
+        came.retain(|line| !line["object"].is_null());
+        Ok(came)
     }
 }
 
@@ -132,14 +131,14 @@ async fn the_table_lands_once_and_its_changes_confirm_it_for_a_week() -> anyhow:
         rig.run("2099-03-01T05:15:00Z", &changes, &table).await?,
         (2, true)
     );
-    let landed = rig.landed()?;
+    let landed = rig.landed().await?;
     assert_eq!(landed.len(), 1);
     let sha256 = format!("{:x}", Sha256::digest(table.as_bytes()));
     assert_eq!(
-        landed[0].object_key.as_str(),
+        landed[0]["object"]["key"],
         format!("bronze/source=codegokr__legal_dong_code/operation=regCodeL/regcode--sha256-{sha256}.html")
     );
-    assert_eq!(landed[0].provider_file_id.as_deref(), Some("regcode"));
+    assert_eq!(landed[0]["item"], "regcode");
     // The same changes confirm it alone, for as long as their first day is kept.
     for day in ["02", "07"] {
         let at = format!("2099-03-{day}T05:15:00Z");
@@ -151,7 +150,7 @@ async fn the_table_lands_once_and_its_changes_confirm_it_for_a_week() -> anyhow:
         rig.run("2099-03-08T05:15:00Z", &changes, &later).await?,
         (2, true)
     );
-    assert_eq!(rig.landed()?.len(), 1);
+    assert_eq!(rig.landed().await?.len(), 1);
     assert_eq!(
         rig.run("2099-03-09T05:15:00Z", &changes, "").await?,
         (1, true)
@@ -172,12 +171,12 @@ async fn another_answer_reads_the_table_and_a_shrunk_one_is_refused() -> anyhow:
             .await?,
         (2, false)
     );
-    assert_eq!(rig.landed()?.len(), 1);
+    assert_eq!(rig.landed().await?.len(), 1);
     assert_eq!(
         rig.run("2099-03-02T06:15:00Z", &one, &grown).await?,
         (2, true)
     );
-    assert_eq!(rig.landed()?.len(), 2);
+    assert_eq!(rig.landed().await?.len(), 2);
     Ok(())
 }
 
@@ -199,13 +198,15 @@ fn the_day_asked_from_is_the_site_s_and_is_kept_a_week() -> anyhow::Result<()> {
 #[tokio::test]
 async fn the_regions_are_the_last_landed_table_s() -> anyhow::Result<()> {
     let mut rig = Rig::new().await?;
-    let none = Seen::nothing("codegokr__legal_dong_code");
-    assert!(rig.regions(none).await.is_err(), "no table was received");
+    assert!(
+        rig.regions(Seen::default()).await.is_err(),
+        "no table was received"
+    );
     // One code of the 시군구 level and a 동 of it.
     let table = page(100_000..100_002, "09:00")?;
     rig.run("2026-10-29T00:10:00Z", &page(0..1, "09:00")?, &table)
         .await?;
-    let seen = rig.seen.take().context("the run before")?;
+    let seen = std::mem::take(&mut rig.seen);
     assert_eq!(rig.regions(seen).await?.sigungu, ["99001"]);
     Ok(())
 }

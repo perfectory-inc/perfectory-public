@@ -8,14 +8,13 @@
 //! ([`crate::bronze_ledger_objects`]): each with when its run collected it, which the plan hands
 //! the load as the object's snapshot (never parsed from the key), and when it
 //! landed. So a load needs no queue beside them: it takes the sources' objects, takes away what the
-//! table records under the object's key or a key the object had before (an in-place re-key keeps
-//! the object's row and bytes), and fetches the rest into a directory of its
+//! table records under the object's landing or a key the object had before, and fetches the rest into a directory of its
 //! own run, which the load reads and the script removes.
 //!
 //! Two bounds. The horizon ([`horizon`]) is how far back a table's record can be believed: an expired snapshot
 //! takes its record with it, so an unrecorded object that landed before the oldest snapshot the table keeps may
 //! have been loaded, and would be appended again. One that landed since was not, however long no run came for it.
-//! An object landed when its ledger row was written, which a re-key keeps (R2's
+//! An object landed when its record was written (R2's
 //! own modification time would restart with a copy). The window is how late an object may arrive in
 //! a healthy pipeline. An unrecorded object inside the horizon but older than the window is still
 //! owed and loaded, and is named `late` in the plan: the lane reports it beside what it loaded, a warning of its
@@ -120,7 +119,7 @@ pub(crate) fn select(
     for object in listed {
         let slug = object.source_slug.as_str();
         let held = newest.entry(slug).or_insert(object);
-        if (object.landed_at, &object.key) > (held.landed_at, &held.key) {
+        if (object.landed_at, &object.landing) > (held.landed_at, &held.landing) {
             *held = object;
         }
         if !object.is_owed(recorded, None) {
@@ -132,7 +131,7 @@ pub(crate) fn select(
         let slug = object.source_slug.as_str();
         newest
             .get(slug)
-            .is_some_and(|newest| newest.key == object.key)
+            .is_some_and(|newest| newest.landing == object.landing)
             && oldest_recorded
                 .get(slug)
                 .is_some_and(|oldest| *oldest < object.landed_at)
@@ -151,21 +150,21 @@ pub(crate) fn select(
             owed.push(object);
         }
     }
-    owed.sort_by(|a, b| (a.landed_at, &a.key).cmp(&(b.landed_at, &b.key)));
+    owed.sort_by(|a, b| (a.landed_at, &a.landing).cmp(&(b.landed_at, &b.landing)));
     selection.beyond_bound = owed.len().saturating_sub(max_objects);
     for object in owed.into_iter().take(max_objects) {
         let window_end = object.landed_at + Duration::days(window_days);
         if object.landed_at < late_before && born_at.is_some_and(|born| born <= window_end) {
-            selection.late.insert(object.key.clone(), window_end);
+            selection.late.insert(object.landing.clone(), window_end);
         }
-        selection.owed.push(object.key.clone());
+        selection.owed.push(object.landing.clone());
     }
     selection
 }
 
 /// What a re-derivation owes: what `new` owes (`select`'s
 /// answer without its bound: the objects no commit records at all), and the newest upload of each
-/// provider file ([`LedgerObject::file`]) that no commit records under the lane's code version
+/// provider file (`LedgerObject::file`) that no commit records under the lane's code version
 /// `version`, oldest first, at most `max_objects` of them.
 ///
 /// The new objects stay in: one loaded under the version alone counts as loaded for every later
@@ -180,39 +179,39 @@ pub(crate) fn select_derived(
     new: Selection,
     max_objects: usize,
 ) -> Selection {
-    let mut newest: BTreeMap<(&str, String), &LedgerObject> = BTreeMap::new();
+    let mut newest: BTreeMap<(&str, &str), &LedgerObject> = BTreeMap::new();
     for object in listed {
         let held = newest
-            .entry((object.source_slug.as_str(), object.file()))
+            .entry((object.source_slug.as_str(), object.file.as_str()))
             .or_insert(object);
-        if (object.landed_at, &object.key) > (held.landed_at, &held.key) {
+        if (object.landed_at, &object.landing) > (held.landed_at, &held.landing) {
             *held = object;
         }
     }
     let rederived: BTreeSet<&str> = newest
         .values()
         .filter(|object| object.is_owed(recorded, Some(version)))
-        .map(|object| object.key.as_str())
+        .map(|object| object.landing.as_str())
         .collect();
     let fresh: BTreeSet<&str> = new.owed.iter().map(String::as_str).collect();
     let mut owed: Vec<&LedgerObject> = listed
         .iter()
         .filter(|object| {
-            fresh.contains(object.key.as_str()) || rederived.contains(object.key.as_str())
+            fresh.contains(object.landing.as_str()) || rederived.contains(object.landing.as_str())
         })
         .collect();
-    owed.sort_by(|a, b| (a.landed_at, &a.key).cmp(&(b.landed_at, &b.key)));
-    owed.dedup_by(|a, b| a.key == b.key);
+    owed.sort_by(|a, b| (a.landed_at, &a.landing).cmp(&(b.landed_at, &b.landing)));
+    owed.dedup_by(|a, b| a.landing == b.landing);
     let taken: Vec<String> = owed
         .iter()
         .take(max_objects)
-        .map(|object| object.key.clone())
+        .map(|object| object.landing.clone())
         .collect();
     Selection {
         late: new
             .late
             .into_iter()
-            .filter(|(key, _)| taken.contains(key))
+            .filter(|(landing, _)| taken.contains(landing))
             .collect(),
         beyond_bound: owed.len().saturating_sub(max_objects),
         owed: taken,
@@ -280,7 +279,7 @@ pub(crate) struct PlanRequest<'a> {
     pub(crate) left_in_bronze: Option<&'a str>,
 }
 
-/// What a plan owes: the objects fetched (and their keys), and those of them that are late.
+/// What a plan owes: the objects fetched (and their landings), and those of them that are late.
 pub(crate) struct Planned {
     pub(crate) owed: usize,
     pub(crate) late: BTreeMap<String, DateTime<Utc>>,
@@ -326,13 +325,14 @@ pub async fn run() -> anyhow::Result<()> {
 
 /// One object's entry in `plan.json`.
 ///
-/// Its key and source, when it was collected and landed, the provider's id and update day of the
+/// Its key, what the table records of it and its source, when it was collected and landed, the provider's id and update day of the
 /// file (null when the collector recorded none; the 필지고유번호변동연혁 load names its edition by
 /// them), whether the provider had replaced it before it was received, the year it is of when the
 /// collector recorded one, where the plan put it and its size.
 fn plan_entry(object: &LedgerObject, local_path: &str, size_bytes: usize) -> JsonValue {
     json!({
         "object_key": object.key,
+        "landing": object.landing,
         "source_slug": object.source_slug,
         "collected_at": object.collected_at.to_rfc3339(),
         "landed_at": object.landed_at.to_rfc3339(),
@@ -374,7 +374,7 @@ pub(crate) async fn plan(request: &PlanRequest<'_>) -> anyhow::Result<Planned> {
     let ledger = ledger_from_env().await?;
     let mut listed = objects_of(&ledger, slugs).await?;
     listed.retain(|object| {
-        !held.contains(&object.key)
+        !held.contains(&object.landing)
             && !left_in_bronze
                 .as_ref()
                 .is_some_and(|keys| keys.is_match(&object.key))
@@ -410,7 +410,14 @@ pub(crate) async fn plan(request: &PlanRequest<'_>) -> anyhow::Result<Planned> {
     };
 
     let mut objects = Vec::new();
-    for key in &selection.owed {
+    for landing in &selection.owed {
+        // What the ledger knows of it: when its run collected it (the object's snapshot) and when it
+        // landed (the edition of a source whose key names no run).
+        let object = listed
+            .iter()
+            .find(|object| &object.landing == landing)
+            .with_context(|| format!("{landing} left the ledger while planned"))?;
+        let key = &object.key;
         let path = local_path(output_dir, key)?;
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
@@ -422,12 +429,6 @@ pub(crate) async fn plan(request: &PlanRequest<'_>) -> anyhow::Result<Planned> {
             .with_context(|| format!("failed to read {key}"))?;
         std::fs::write(&path, &bytes)
             .with_context(|| format!("failed to write {}", path.display()))?;
-        // What the ledger knows of it: when its run collected it (the object's snapshot) and when it
-        // landed (the edition of a source whose key names no run).
-        let object = listed
-            .iter()
-            .find(|object| &object.key == key)
-            .with_context(|| format!("{key} left the ledger while planned"))?;
         ensure!(
             object.source_slug == source_of(key)?,
             "{key} is a row of {} in the ledger",
@@ -512,6 +513,8 @@ mod tests {
         LedgerObject {
             source_slug: "datagokr__onbid_real_estate_item".to_owned(),
             key: format!("bronze/source=datagokr__onbid_real_estate_item/{leaf}"),
+            landing: format!("bronze/source=datagokr__onbid_real_estate_item/{leaf}"),
+            file: leaf.split("--sha256-").next().unwrap_or(leaf).to_owned(),
             size_bytes: 1,
             collected_at: at(when),
             landed_at: at(when),
@@ -573,22 +576,13 @@ mod tests {
         recorded.extend([4, 5].map(|index| format!("{}@c0de", listed[index].key)));
         let plain = select(&listed, &recorded, now, 7, retained(now), 10, born);
         assert!(plain.owed.is_empty(), "{:?}", plain.owed);
-        // An earlier edition received after the one shown now does not take its place.
-        let mut listed = listed.clone();
-        listed[3].earlier_edition = true;
-        let past = upload("m-209903", '9', "2098-02-15T00:00:00Z");
+        // An edition that is a file of its own does not take the place of the one shown now.
+        let mut past = upload("m-209903", '9', "2098-03-15T00:00:00Z");
+        past.file.clone_from(&past.key);
         let listed = [&listed[3..4], &[past]].concat();
         let loaded = listed.iter().map(|object| object.key.clone()).collect();
         let new = select(&listed, &loaded, now, 7, retained(now), usize::MAX, born);
         let selection = select_derived(&listed, &loaded, "c0de", new, 10);
-        assert_eq!((selection.superseded, selection.rederived), (0, 2));
-        // Nor does the next year's edition take the place of this year's.
-        let mut years = listed;
-        years[0].earlier_edition = false;
-        years[0].edition_year = Some("2098".to_owned());
-        years[1].edition_year = Some("2099".to_owned());
-        let new = select(&years, &loaded, now, 7, retained(now), usize::MAX, born);
-        let selection = select_derived(&years, &loaded, "c0de", new, 10);
         assert_eq!((selection.superseded, selection.rederived), (0, 2));
     }
 

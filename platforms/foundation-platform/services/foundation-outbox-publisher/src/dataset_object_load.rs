@@ -312,7 +312,7 @@ async fn load(
     let mut passes = Passes::new();
     let mut loaded = Vec::with_capacity(objects.len());
     let mut deferred = 0_u64;
-    for (folder, object) in &objects {
+    for ((folder, object), planned) in objects.iter().zip(&planned) {
         if started.elapsed() >= budget {
             // Not in the pass, so unrecorded: the next pass's plan owes it.
             deferred += 1;
@@ -329,7 +329,11 @@ async fn load(
         };
         // Recorded with the pass even when it holds no row; an object the table records already
         // is not taken, its rows are at the head.
-        let appended = pass.add(&stage, &[object.object_key.to_owned()], Some(CHANGES))?;
+        let appended = pass.add(
+            &stage,
+            std::slice::from_ref(&planned.landing),
+            Some(CHANGES),
+        )?;
         pass.asked(object.source_snapshot_id, &read.cells)?;
         loaded.push(json!({
             "object": object.object_key, "table": table,
@@ -400,6 +404,7 @@ mod tests {
                     let object = PlannedObject {
                         source_snapshot_id: "20990102T030405Z".to_owned(),
                         object_key: "an object".to_owned(),
+                        landing: "an object".to_owned(),
                         table: (*table).to_owned(),
                         source: (*source).to_owned(),
                         path: "a.gz".into(),

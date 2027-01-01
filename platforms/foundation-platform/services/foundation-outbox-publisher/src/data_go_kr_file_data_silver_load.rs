@@ -218,11 +218,7 @@ impl Run {
         };
         // The records of blank cells the file holds: read, and no row (the table's row account).
         pass.said().unkept(&unkept);
-        pass.add(
-            stage,
-            std::slice::from_ref(&planned.object_key),
-            Some(CHANGES),
-        )?;
+        pass.add(stage, std::slice::from_ref(&planned.landing), Some(CHANGES))?;
         line["seconds"] = json!(seconds(started));
         Ok(line)
     }
@@ -256,7 +252,7 @@ impl Run {
             pass.asked(&snapshot, &found.cells)?;
             pass.add(
                 stage,
-                std::slice::from_ref(&planned.object_key),
+                std::slice::from_ref(&planned.landing),
                 Some(changed_relation(relation).as_str()),
             )?;
             tables.push(json!({"table": table, "rows": found.rows, "appended": found.appended}));
@@ -292,7 +288,7 @@ impl Run {
                     name: file.slug.clone(),
                     why: format!("{error:#}"),
                 };
-                held.insert(planned.object_key.clone(), reason);
+                held.insert(planned.landing.clone(), reason);
                 Ok(())
             };
             if file.json_lines()? {
@@ -306,7 +302,7 @@ impl Run {
             let pass = self.pass(passes, stage, &file.table()).await?;
             // A file whose rows are not wanted is recorded with none: the plan owes it no more.
             if file.recorded_without_rows(table_contract, planned) {
-                pass.add(stage, std::slice::from_ref(&planned.object_key), None)?;
+                pass.add(stage, std::slice::from_ref(&planned.landing), None)?;
                 editions.push(json!({"dataset": file.slug, "object": planned.object_key, "recorded_without_rows": true}));
                 continue;
             }

@@ -3,13 +3,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{bail, ensure, Context};
-use chrono::{DateTime, NaiveDate, Utc};
-use collection_domain::{source_slug, SourceAuthKind, SourceCatalogEntry, SourcePayloadFormat};
+use chrono::NaiveDate;
+use collection_domain::source_slug;
 use foundation_publisher_core::provider_outcome::Unanswered;
-use foundation_shared_kernel::ids::SourceCatalogId;
 use serde::Deserialize;
 use serde_json::Value as JsonValue;
-use uuid::Uuid;
 
 use crate::sources::court_auction::Site;
 
@@ -406,66 +404,6 @@ impl Spec {
     pub fn bronze_source(&self, dataset: &Dataset) -> anyhow::Result<String> {
         Ok(source_slug(&self.provider, &dataset.slug)?)
     }
-
-    /// The catalog row of `dataset`'s Bronze source.
-    ///
-    /// # Errors
-    /// As [`Self::bronze_source`].
-    pub fn catalog_entry(
-        &self,
-        dataset: &Dataset,
-        at: DateTime<Utc>,
-    ) -> anyhow::Result<SourceCatalogEntry> {
-        Ok(SourceCatalogEntry {
-            id: SourceCatalogId::new(Uuid::new_v4()),
-            slug: self.bronze_source(dataset)?,
-            name: dataset.name_ko.clone(),
-            provider: self.provider.clone(),
-            dataset_name: dataset.slug.clone(),
-            base_url: Some(self.base_url.clone()),
-            auth_kind: match &dataset.mode {
-                Mode::Listing(_) | Mode::Posts(_) if self.provider == "data.go.kr" => {
-                    SourceAuthKind::ServiceKey
-                }
-                Mode::Files(_)
-                | Mode::Listing(_)
-                | Mode::Pages(_)
-                | Mode::Posts(_)
-                | Mode::Rows(_)
-                | Mode::Screens(_)
-                | Mode::Table(_) => SourceAuthKind::NoAuth,
-                Mode::Answers(_) | Mode::Months(_) | Mode::Windows(_) => SourceAuthKind::ServiceKey,
-                Mode::Releases(_) => SourceAuthKind::Manual,
-            },
-            payload_format: match &dataset.mode {
-                Mode::Files(files) => files.format.into(),
-                Mode::Answers(_)
-                | Mode::Listing(_)
-                | Mode::Months(_)
-                | Mode::Pages(_)
-                | Mode::Posts(_)
-                | Mode::Rows(_)
-                | Mode::Screens(_) => SourcePayloadFormat::Json,
-                Mode::Table(_) => SourcePayloadFormat::Html,
-                Mode::Windows(_) => SourcePayloadFormat::Zip,
-                Mode::Releases(_) => self
-                    .releases
-                    .and_then(|releases| releases.format)
-                    .map_or(SourcePayloadFormat::Unknown, Into::into),
-            },
-            license_name: None,
-            license_url: None,
-            terms_url: self.terms_url.clone(),
-            collection_frequency: dataset
-                .published
-                .as_ref()
-                .map(|published| format!("checked daily, published {published}")),
-            is_active: true,
-            created_at: at,
-            updated_at: at,
-            version: 1,
-        })
-    }
 }
 
 impl Dataset {
@@ -575,16 +513,6 @@ impl Dataset {
         match &self.mode {
             Mode::Releases(releases) => Ok(releases),
             _ => bail!("{} is not received by its releases", self.slug),
-        }
-    }
-}
-
-impl From<FileFormat> for SourcePayloadFormat {
-    fn from(format: FileFormat) -> Self {
-        match format {
-            FileFormat::Zip => Self::Zip,
-            FileFormat::Csv => Self::Csv,
-            FileFormat::Html => Self::Html,
         }
     }
 }

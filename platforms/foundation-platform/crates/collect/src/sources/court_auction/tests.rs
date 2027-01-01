@@ -11,7 +11,7 @@ use wiremock::{matchers::path, Mock, MockServer, ResponseTemplate};
 use super::{due::Listed, *};
 use crate::{
     media_store::MediaStore,
-    recording_ledger::RecordingLedger,
+    received::lines_of,
     seen::{Seen, Told},
     sources::named,
 };
@@ -135,7 +135,6 @@ fn ordinary(path: &str, body: &JsonValue) -> Option<JsonValue> {
 
 struct Rig {
     spec: Spec,
-    ledger: RecordingLedger,
     storage: FileObjectStorage,
     _root: tempfile::TempDir,
 }
@@ -149,25 +148,23 @@ impl Rig {
         session.failure_wait_seconds = 0;
         Ok(Self {
             spec,
-            ledger: RecordingLedger::default(),
             storage: FileObjectStorage::new(root.path())?,
             _root: root,
         })
     }
 
     /// Every dataset of the source, knowing what `seen` says of it.
-    async fn outs(&self, seen: &[(&str, &str, &str)]) -> anyhow::Result<Outs<'_>> {
+    fn outs(&self, seen: &[(&str, &str, &str)]) -> anyhow::Result<Outs<'_>> {
         let mut outs = Outs::default();
         for (slug, dataset) in &self.spec.datasets {
-            let mut known = Seen::nothing(slug);
+            let mut known = Seen::default();
             // The day before, in Korea.
             let before = night() - chrono::Duration::days(1);
             for (_, item, told) in seen.iter().filter(|(of, _, _)| of == slug) {
-                known.note(item, told, before).await?;
+                known.give(item, told, before);
             }
-            let (ledger, storage) = (&self.ledger, &self.storage);
-            let mut out = Bronze::new(&self.spec, dataset, known, ledger, storage, night());
-            out.media = Some(MediaStore::of(storage));
+            let mut out = Bronze::new(&self.spec, dataset, known, &self.storage, night())?;
+            out.media = Some(MediaStore::of(&self.storage));
             outs.all.insert(slug.clone(), out);
         }
         Ok(outs)
@@ -175,37 +172,39 @@ impl Rig {
 
     /// The datasets as the next run opens them: knowing what the landed details say.
     async fn next_outs(&self) -> anyhow::Result<Outs<'_>> {
-        let mut outs = self.outs(&[]).await?;
+        let mut outs = self.outs(&[])?;
         for slug in ["item_detail", "case_detail"] {
-            let of = format!("source=courtauctiongokr__{slug}/");
-            for object in self.ledger.objects()? {
-                let key = object.object_key.as_str();
-                if !key.contains(&of) {
-                    continue;
-                }
-                let bytes = self.storage.read_object_bytes(key).await?;
-                let out = outs.all.get_mut(slug).context("a dataset")?;
-                let rule = rule(&self.spec.datasets[slug]).context("it is told")?;
-                out.seen.count(&bytes, rule.told, night())?;
+            let dataset = &self.spec.datasets[slug];
+            let told = rule(dataset).context("it is told")?.told;
+            let out = outs.all.get_mut(slug).context("a dataset")?;
+            for key in self.keys(dataset).await? {
+                let bytes = self.storage.read_object_bytes(&key).await?;
+                out.seen.count(&bytes, told, night())?;
             }
         }
         Ok(outs)
     }
 
     /// The names of the landed objects, without the bytes' hash.
-    fn landed(&self) -> anyhow::Result<Vec<String>> {
-        let mut names: Vec<_> = self
-            .ledger
-            .objects()?
-            .iter()
-            .filter_map(|object| {
-                let key = object.object_key.as_str();
+    async fn landed(&self) -> anyhow::Result<Vec<String>> {
+        let mut names = Vec::new();
+        for dataset in self.spec.datasets.values() {
+            let keys = self.keys(dataset).await?;
+            names.extend(keys.iter().filter_map(|key| {
                 let leaf = key.rsplit('/').next()?;
                 Some(leaf.split("--sha256-").next()?.to_owned())
-            })
-            .collect();
+            }));
+        }
         names.sort();
         Ok(names)
+    }
+
+    async fn keys(&self, dataset: &Dataset) -> anyhow::Result<Vec<String>> {
+        let came = lines_of(&self.storage, &self.spec.bronze_source(dataset)?).await?;
+        let keys = came
+            .iter()
+            .filter_map(|line| line["object"]["key"].as_str());
+        Ok(keys.map(str::to_owned).collect())
     }
 }
 
@@ -241,11 +240,11 @@ fn a_night_s_detail_objects_fit_one_silver_load() -> anyhow::Result<()> {
 async fn a_run_lands_every_screen() -> anyhow::Result<()> {
     let rig = Rig::new()?;
     let site = Screens::new(ordinary);
-    let mut outs = rig.outs(&[]).await?;
+    let mut outs = rig.outs(&[])?;
     let failed = collect(&rig.spec, &site, &mut outs, night(), night).await;
     assert!(failed.is_empty(), "{failed:?}");
     assert_eq!(
-        rig.landed()?,
+        rig.landed().await?,
         [
             "case-appraisal-part0001",
             "case-detail-part0001",
@@ -298,11 +297,11 @@ async fn a_block_renews_the_session_and_the_page_is_asked_again() -> anyhow::Res
         }
         ordinary(path, body)
     });
-    let mut outs = rig.outs(&[]).await?;
+    let mut outs = rig.outs(&[])?;
     let failed = collect(&rig.spec, &site, &mut outs, night(), night).await;
     assert!(failed.is_empty(), "{failed:?}");
     assert_eq!(*site.renewed.lock().unwrap(), 7);
-    assert_eq!(rig.landed()?.len(), 11);
+    assert_eq!(rig.landed().await?.len(), 11);
     Ok(())
 }
 
@@ -317,14 +316,14 @@ async fn an_empty_country_is_no_list_and_the_rest_lands() -> anyhow::Result<()> 
         ("case_detail", "B999999|20990130000001", "p open"),
         ("case_detail", "B999999|20990130000001|1", "D/1 20990101"),
     ];
-    let mut outs = rig.outs(&gone).await?;
+    let mut outs = rig.outs(&gone)?;
     let failed = collect(&rig.spec, &site, &mut outs, night(), night).await;
     let said: Vec<_> = failed.iter().map(|(_, error)| error.to_string()).collect();
     assert!(
         said.iter().any(|said| said.contains("no property")),
         "{said:?}"
     );
-    let landed = rig.landed()?;
+    let landed = rig.landed().await?;
     assert!(!landed.contains(&"item".to_owned()) && landed.contains(&"sale-result".to_owned()));
     assert!(
         site.asked(CASE).is_empty(),
@@ -345,7 +344,7 @@ async fn a_page_that_keeps_failing_fails_the_run_and_the_next_asks_only_what_it_
         ("case_detail", "B999999|20990130009999", "p open"),
         ("case_detail", "B999999|20990130009999|1", "D/1 20990101"),
     ];
-    let mut outs = rig.outs(&gone).await?;
+    let mut outs = rig.outs(&gone)?;
     let failed = collect(&rig.spec, &site, &mut outs, night(), night).await;
     let names: Vec<_> = failed.iter().map(|(what, _)| what.as_str()).collect();
     assert_eq!(names, ["item_search"]);
@@ -377,14 +376,14 @@ async fn a_screen_that_answers_none_of_its_questions_fails_the_run() -> anyhow::
             }
             ordinary(path, body)
         });
-        let mut outs = rig.outs(&[]).await?;
+        let mut outs = rig.outs(&[])?;
         let failed = collect(&rig.spec, &site, &mut outs, night(), night).await;
         let [(_, error)] = failed.as_slice() else {
             anyhow::bail!("{screen}: {failed:?}");
         };
         let why = "none of its 51 questions was answered";
         assert!(error.to_string().contains(why) && is_stop(error), "{error}");
-        assert!(rig.landed()?.contains(&"item".to_owned()), "{screen}");
+        assert!(rig.landed().await?.contains(&"item".to_owned()), "{screen}");
 
         // None of them is taken as read: the next day asks them all.
         let mut outs = rig.next_outs().await?;
@@ -401,7 +400,7 @@ async fn a_screen_that_answers_none_of_its_questions_fails_the_run() -> anyhow::
 async fn a_site_that_answers_nothing_fails_the_run() -> anyhow::Result<()> {
     let rig = Rig::new()?;
     let site = Screens::new(|_: &str, _: &JsonValue| None);
-    let mut outs = rig.outs(&[]).await?;
+    let mut outs = rig.outs(&[])?;
     let failed = collect(&rig.spec, &site, &mut outs, night(), night).await;
     let last = failed.last().context("a failure")?.1.to_string();
     assert!(last.contains("answered nothing"), "{last}");
@@ -412,26 +411,26 @@ async fn a_site_that_answers_nothing_fails_the_run() -> anyhow::Result<()> {
 async fn what_is_not_known_is_not_asked_and_the_lists_land() -> anyhow::Result<()> {
     let rig = Rig::new()?;
     let site = Screens::new(ordinary);
-    let mut outs = rig.outs(&[]).await?;
+    let mut outs = rig.outs(&[])?;
     outs.unknown
         .extend(["item_detail", "case_detail"].map(str::to_owned));
     let failed = collect(&rig.spec, &site, &mut outs, night(), night).await;
     assert!(failed.is_empty(), "{failed:?}");
     assert!(site.asked(DETAIL).is_empty() && site.asked(CASE).is_empty());
-    assert!(rig.landed()?.contains(&"item".to_owned()));
+    assert!(rig.landed().await?.contains(&"item".to_owned()));
     Ok(())
 }
 
 /// The cases that left the list and are asked, of what was last read as `seen` says, and the properties that wait for the
 /// result of a sale.
-async fn left(
+fn left(
     seen: &[(&str, &str, &str)],
     whole: bool,
     today: &str,
 ) -> anyhow::Result<(Vec<String>, Vec<String>)> {
     let rig = Rig::new()?;
     let court = Court::of(&rig.spec)?;
-    let outs = rig.outs(seen).await?;
+    let outs = rig.outs(seen)?;
     let listed = [Listed {
         key: "B999999|C1|1".to_owned(),
         ..Listed::default()
@@ -458,8 +457,8 @@ async fn left(
     ))
 }
 
-#[tokio::test]
-async fn a_case_off_the_list_is_asked_until_the_results_of_its_sales_came_and_it_closed(
+#[test]
+fn a_case_off_the_list_is_asked_until_the_results_of_its_sales_came_and_it_closed(
 ) -> anyhow::Result<()> {
     // Read on 2099-01-01 in Korea. A sale is named until its result came.
     let cases = [
@@ -503,17 +502,17 @@ async fn a_case_off_the_list_is_asked_until_the_results_of_its_sales_came_and_it
     let on = |today| left(&seen, true, today);
     let named = |names: &[&str]| -> Vec<String> { names.iter().map(|&name| name.into()).collect() };
     // On the day of a sale it has no result yet.
-    assert_eq!(on("2099-01-04").await?, (named(&[]), named(&[])));
+    assert_eq!(on("2099-01-04")?, (named(&[]), named(&[])));
     let waiting = named(&["C1|10", "C2|1", "C7|1"]);
     let asked = named(&["C1", "C2", "C7"]);
-    assert_eq!(on("2099-01-06").await?, (asked.clone(), waiting.clone()));
+    assert_eq!(on("2099-01-06")?, (asked.clone(), waiting.clone()));
     // A list not read whole says of nothing that it left.
-    let unknown = left(&seen, false, "2099-01-06").await?;
+    let unknown = left(&seen, false, "2099-01-06")?;
     assert_eq!(unknown, (named(&[]), named(&[])));
     // Past the days of every day it is still asked once: none ran since the sale.
-    assert_eq!(on("2099-01-25").await?, (asked, waiting));
+    assert_eq!(on("2099-01-25")?, (asked, waiting));
     // Every open case off the list is asked every 30 days, whatever it waits for.
-    let (asked, waiting) = on("2099-02-01").await?;
+    let (asked, waiting) = on("2099-02-01")?;
     assert_eq!(
         asked,
         named(&["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C9"])
@@ -532,8 +531,8 @@ fn listed(case: &str, sale: &str) -> Listed {
     }
 }
 
-#[tokio::test]
-async fn what_failed_is_due_the_next_day_and_what_is_new_goes_first() -> anyhow::Result<()> {
+#[test]
+fn what_failed_is_due_the_next_day_and_what_is_new_goes_first() -> anyhow::Result<()> {
     let rig = Rig::new()?;
     let site = rig.spec.site.as_ref().context("site")?;
     let cases = || {
@@ -550,7 +549,7 @@ async fn what_failed_is_due_the_next_day_and_what_is_new_goes_first() -> anyhow:
         ("case_detail", "B999999|FAILED", "p open failed"),
         ("case_detail", "B999999|SAME", "p open"),
     ];
-    let outs = rig.outs(&seen).await?;
+    let outs = rig.outs(&seen)?;
     let known = &outs.all["case_detail"].seen;
     let due = |today: &str| -> anyhow::Result<Vec<String>> {
         let due = due::cases(cases(), known, &site.recrawl, today.parse()?);
@@ -568,8 +567,8 @@ async fn what_failed_is_due_the_next_day_and_what_is_new_goes_first() -> anyhow:
 }
 
 /// Its photos come with every answer: a sale that nears, passes or moves asks a property's case again, not the property.
-#[tokio::test]
-async fn a_property_is_asked_again_only_for_new_papers_or_a_resale() -> anyhow::Result<()> {
+#[test]
+fn a_property_is_asked_again_only_for_new_papers_or_a_resale() -> anyhow::Result<()> {
     let rig = Rig::new()?;
     // Read on 2099-01-01 in Korea.
     let seen = [
@@ -579,7 +578,7 @@ async fn a_property_is_asked_again_only_for_new_papers_or_a_resale() -> anyhow::
         ("item_detail", "B999999|SAME|1", "D/1"),
         ("item_detail", "B999999|SPEC|1", "D/1"),
     ];
-    let outs = rig.outs(&seen).await?;
+    let outs = rig.outs(&seen)?;
     let details = &outs.all["item_detail"].seen;
     let property = |case: &str, sale: &str| listed(&format!("{case}|1"), sale);
     let properties = || {
@@ -599,12 +598,10 @@ async fn a_property_is_asked_again_only_for_new_papers_or_a_resale() -> anyhow::
         let case = |one: Listed| one.key.split(PARTS).nth(1).map(str::to_owned);
         Ok(due.into_iter().filter_map(case).collect())
     };
-    let mut cases = Seen::nothing("case_detail");
+    let mut cases = Seen::default();
     for (name, papers) in [("PRICE", "D/2"), ("SAME", "D/1"), ("SPEC", "E/1")] {
         let property = format!("B999999|{name}|1");
-        cases
-            .note(&property, &format!("{papers} 20990120"), night())
-            .await?;
+        cases.give(&property, &format!("{papers} 20990120"), night());
     }
     let all = ["NEW", "SPEC", "PRICE", "RESALE", "FAILED"];
     assert_eq!(due(Some(&cases), "2099-01-02")?, all);
@@ -612,11 +609,9 @@ async fn a_property_is_asked_again_only_for_new_papers_or_a_resale() -> anyhow::
     // Nothing asks again on the day of its read.
     assert_eq!(due(None, "2099-01-01")?, ["NEW"]);
     // A case that said it before the property was read says nothing new.
-    let mut earlier = Seen::nothing("case_detail");
+    let mut earlier = Seen::default();
     let before = night() - chrono::Duration::days(2);
-    earlier
-        .note("B999999|SPEC|1", "E/1 20990120", before)
-        .await?;
+    earlier.give("B999999|SPEC|1", "E/1 20990120", before);
     assert_eq!(
         due(Some(&earlier), "2099-01-02")?,
         ["NEW", "RESALE", "FAILED"]
@@ -644,7 +639,7 @@ async fn new_papers_a_case_names_are_read_the_same_night() -> anyhow::Result<()>
             ("case_detail", "B999999|20990130000001", "before open"),
             ("item_detail", "B999999|20990130000001|1", read),
         ];
-        let mut outs = rig.outs(&seen).await?;
+        let mut outs = rig.outs(&seen)?;
         let failed = collect(
             &rig.spec,
             &site,
@@ -664,7 +659,7 @@ async fn new_papers_a_case_names_are_read_the_same_night() -> anyhow::Result<()>
 #[test]
 fn the_landed_lines_tell_what_was_asked() -> anyhow::Result<()> {
     let court = Court::compiled()?;
-    let known = Seen::nothing("a");
+    let known = Seen::default();
     let tell = |told: Told, lines: Vec<JsonValue>| -> anyhow::Result<Vec<(String, String)>> {
         let mut lines = lines.into_iter().map(Ok);
         Ok(told(&known, &mut lines)?.into_iter().collect())
@@ -734,16 +729,19 @@ fn the_landed_lines_tell_what_was_asked() -> anyhow::Result<()> {
             of("4", "-"),
         ]
     );
-    let closed = json!({"dma_csBasInf": {"ultmtDvsCd": "001"}});
+    let closed = json!({"dma_csBasInf": {"ultmtDvsCd": "001"}, "dlt_dspslGdsDspslObjctLst": [lot(1, "20990215")]});
     let closed = answer("read", closed);
     assert_eq!(
         tell(told::cases, vec![closed.clone()])?,
-        said(case, "bb closed")
+        [(case.to_owned(), "bb closed".to_owned()), of("1", "-")]
     );
     let failed = answer("failed", json!({}));
     assert_eq!(
         tell(told::cases, vec![closed, failed.clone()])?,
-        said(case, "bb closed failed")
+        [
+            (case.to_owned(), "bb closed failed".to_owned()),
+            of("1", "-")
+        ]
     );
     assert_eq!(
         tell(told::cases, vec![failed])?,
@@ -816,14 +814,14 @@ async fn a_viewer_that_refuses_ends_the_specifications_of_the_run() -> anyhow::R
         ),
         _ => ordinary(path, body),
     });
-    let mut outs = rig.outs(&[]).await?;
+    let mut outs = rig.outs(&[])?;
     let failed = collect(&rig.spec, &site, &mut outs, night(), night).await;
     let names: Vec<_> = failed.iter().map(|(what, _)| what.as_str()).collect();
     assert_eq!(names, ["sale_specifications"]);
     assert!(is_blocked(&failed[0].1));
     let asked = viewer.received_requests().await.unwrap_or_default().len();
     assert!((1..=4).contains(&asked), "{asked} of 51 versions");
-    let landed = rig.landed()?;
+    let landed = rig.landed().await?;
     assert!(landed.contains(&"sale-specification-part0001".to_owned()));
     Ok(())
 }

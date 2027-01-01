@@ -1,5 +1,4 @@
 use chrono::{DateTime, Utc};
-use collection_domain::BronzeObject;
 use foundation_outbox::FileObjectStorage;
 use foundation_publisher_core::provider_outcome::{is_blocked, is_stop};
 use serde_json::json;
@@ -9,7 +8,7 @@ use wiremock::{
 };
 
 use super::*;
-use crate::{recording_ledger::RecordingLedger, run::collect, seen::Seen, sources};
+use crate::{received::lines_of, run::collect, seen::Seen, sources};
 
 const SLUG: &str = "real_transaction_land_trade";
 /// 01:10 on 2026-12-25 in Korea.
@@ -27,7 +26,6 @@ fn of(sigungu: &[&str]) -> Regions {
 
 struct Rig {
     spec: Spec,
-    ledger: RecordingLedger,
     storage: FileObjectStorage,
     _root: tempfile::TempDir,
 }
@@ -37,22 +35,16 @@ impl Rig {
         let root = tempfile::tempdir()?;
         Ok(Self {
             spec: sources::named("real-transaction-open-api")?.0,
-            ledger: RecordingLedger::default(),
             storage: FileObjectStorage::new(root.path())?,
             _root: root,
         })
     }
 
-    fn bronze(&self, seen: Seen) -> Bronze<'_> {
+    /// The run `days` after the first.
+    fn bronze(&self, seen: Seen, days: i64) -> anyhow::Result<Bronze<'_>> {
         let dataset = &self.spec.datasets[SLUG];
-        Bronze::new(
-            &self.spec,
-            dataset,
-            seen,
-            &self.ledger,
-            &self.storage,
-            at(NOW),
-        )
+        let at = at(NOW) + chrono::Duration::days(days);
+        Bronze::new(&self.spec, dataset, seen, &self.storage, at)
     }
 
     fn kind(&self, regions: &Regions) -> anyhow::Result<Kind> {
@@ -66,7 +58,7 @@ impl Rig {
         asked_for: Option<&Regions>,
         now_for: &Regions,
     ) -> anyhow::Result<Vec<String>> {
-        let mut seen = Seen::nothing("datagokr__real_transaction_land_trade");
+        let mut seen = Seen::default();
         let first = Month::of("2006-01-01".parse()?).0;
         for month in first..Month::of("2026-12-01".parse()?).0 {
             let month = Month(month).name();
@@ -75,14 +67,16 @@ impl Rig {
                 .find(|(name, _)| *name == month)
                 .map_or("2026-12-24T01:00:00Z", |(_, when)| when);
             let item = format!("real-transaction-land-trade-{month}");
-            seen.note(&item, "sha", at(when)).await?;
+            seen.give(&item, "sha", at(when));
             if let Some(regions) = asked_for {
-                seen.note(&sigungu_of(&month), &regions.digest(), at(when))
-                    .await?;
+                seen.give(&sigungu_of(&month), &regions.digest(), at(when));
             }
         }
         let http = Http::new(&self.spec, "http://127.0.0.1:9")?;
-        let tasks = self.kind(now_for)?.plan(&self.bronze(seen), &http).await?;
+        let tasks = self
+            .kind(now_for)?
+            .plan(&self.bronze(seen, 0)?, &http)
+            .await?;
         Ok(tasks.into_iter().map(|task| task.0).collect())
     }
 }
@@ -190,14 +184,13 @@ async fn only_the_regions_a_month_lacks_are_asked_and_it_lands_whole() -> anyhow
             &["97001 4", "99002 3", "99003 3"],
         ),
     ];
-    let mut seen = Seen::nothing("datagokr__real_transaction_land_trade");
+    let mut seen = Seen::default();
     let mut landed = Vec::new();
     for (run, (regions, asked, holds)) in runs.into_iter().enumerate() {
         let server = a_row_each(&run.to_string()).await;
         let http = Http::new(&rig.spec, &server.uri())?;
         let kind = rig.kind(&of(regions))?;
-        let mut out = rig.bronze(seen);
-        out.at += chrono::Duration::days(i64::try_from(run)?);
+        let mut out = rig.bronze(seen, i64::try_from(run)?)?;
         kind.fetch(&Task("200601".to_owned()), &http, &mut out)
             .await?;
         let requests = server.received_requests().await.unwrap_or_default();
@@ -242,7 +235,7 @@ async fn only_the_regions_a_month_lacks_are_asked_and_it_lands_whole() -> anyhow
 async fn a_month_that_answers_the_same_does_not_land_again() -> anyhow::Result<()> {
     let rig = Rig::new()?;
     let kind = rig.kind(&of(&["98001", "99001"]))?;
-    let mut seen = Seen::nothing("datagokr__real_transaction_land_trade");
+    let mut seen = Seen::default();
     let mut landed = Vec::new();
     // What the provider answers each day, and whether it is asked at all: twice on the second. On the last the month held
     // does not read back.
@@ -255,12 +248,11 @@ async fn a_month_that_answers_the_same_does_not_land_again() -> anyhow::Result<(
     ] {
         if days == 3 {
             let item = "real-transaction-land-trade-202612";
-            seen.note(item, "no object", at(NOW)).await?;
+            seen.give(item, "no object", at(NOW));
         }
         let server = a_row_each(says).await;
         let http = Http::new(&rig.spec, &server.uri())?;
-        let mut out = rig.bronze(seen);
-        out.at += chrono::Duration::days(days);
+        let mut out = rig.bronze(seen, days)?;
         assert_eq!(kind.owed(Month::named("202612")?, &out), is_asked, "{days}");
         if is_asked {
             kind.fetch(&Task("202612".to_owned()), &http, &mut out)
@@ -296,7 +288,7 @@ async fn a_month_empty_everywhere_fails_and_no_month_is_told_empty() -> anyhow::
     let kind = rig.kind(&of(&["98001", "99001"]))?;
     let nothing = always("03").await;
     let nothing = Http::new(&rig.spec, &nothing.uri())?;
-    let mut out = rig.bronze(Seen::nothing("datagokr__real_transaction_land_trade"));
+    let mut out = rig.bronze(Seen::default(), 0)?;
     let task = |month: &str| Task(month.to_owned());
 
     let fetched = kind.fetch(&task("202611"), &nothing, &mut out).await;
@@ -312,10 +304,11 @@ async fn a_month_empty_everywhere_fails_and_no_month_is_told_empty() -> anyhow::
     let some = a_row_each("a").await;
     let some = Http::new(&rig.spec, &some.uri())?;
     kind.fetch(&task("202612"), &some, &mut out).await?;
-    out.at += chrono::Duration::days(1);
+    assert_eq!(out.landed(), 1);
+    let mut out = rig.bronze(out.seen, 1)?;
     let fetched = kind.fetch(&task("202612"), &nothing, &mut out).await;
     assert!(fetched.is_err_and(|error| is_stop(&error)));
-    assert_eq!(out.landed(), 1);
+    assert_eq!(out.landed(), 0);
     assert!(kind.owed(Month::named("202612")?, &out));
     Ok(())
 }
@@ -326,7 +319,7 @@ async fn a_refused_key_ends_the_kind_at_its_first_question() -> anyhow::Result<(
     let rig = Rig::new()?;
     let server = always("30").await;
     let http = Http::new(&rig.spec, &server.uri())?;
-    let mut out = rig.bronze(Seen::nothing("datagokr__real_transaction_land_trade"));
+    let mut out = rig.bronze(Seen::default(), 0)?;
     let kind = rig.kind(&of(&["99001", "99002"]))?;
     let failed = collect(&[Box::new(kind)], &http, &mut out).await;
     let [(_, error)] = failed.as_slice() else {
@@ -381,7 +374,7 @@ async fn a_month_lands_whole_and_a_spent_quota_ends_the_kind() -> anyhow::Result
     let server = provider().await;
     let http = Http::new(&rig.spec, &server.uri())?;
     let regions = of(&["99001", "99002"]);
-    let mut out = rig.bronze(Seen::nothing("datagokr__real_transaction_land_trade"));
+    let mut out = rig.bronze(Seen::default(), 0)?;
     let failed = collect(&[Box::new(rig.kind(&regions)?)], &http, &mut out).await;
     // December and November landed; October met the quota, and nothing older was asked.
     let names: Vec<&str> = failed.iter().map(|(what, _)| what.as_str()).collect();
@@ -391,18 +384,19 @@ async fn a_month_lands_whole_and_a_spent_quota_ends_the_kind() -> anyhow::Result
         server.received_requests().await.unwrap_or_default().len(),
         7
     );
-    let objects: Vec<BronzeObject> = rig.ledger.objects()?;
-    assert_eq!(objects.len(), 2);
-    let december = &objects[0];
+    let mut came = lines_of(&rig.storage, "datagokr__real_transaction_land_trade").await?;
+    came.retain(|line| !line["object"].is_null());
+    assert_eq!(came.len(), 2);
+    let december = &came[0];
     assert_eq!(
-        december.object_key.as_str(),
+        december["object"]["key"],
         format!(
             "bronze/source=datagokr__real_transaction_land_trade/\
              real-transaction-land-trade-202612--sha256-{}.gz",
-            december.checksum_sha256
+            december["now"].as_str().unwrap_or_default()
         )
     );
-    assert_eq!(december.request_params["deal_ymd"], "202612");
+    assert_eq!(december["said"]["deal_ymd"], "202612");
     assert_eq!(out.received_at("202612"), Some(at(NOW)));
     let digest = regions.digest();
     assert_eq!(out.seen.get(&sigungu_of("202612")), Some(digest.as_str()));

@@ -1,40 +1,44 @@
-# Bronze collection lanes write raw objects only through BronzeCommitter and take no catalog fact
-# from the object key.
+# Bronze collection lanes write raw objects only through crates/collect `Bronze` and take no catalog
+# fact from the object key.
 #
 # Prevents: a lane calling ObjectStorageService::put_object / put_streaming_object itself, which
-# skips the committer's checksum, append-only key and catalog row, so an object lands in R2 that the
-# Bronze catalog never recorded; and a lane reading source, period or run identity back out of the
-# human-readable key, which turns a physical location label into catalog truth. The only Bronze
-# write points are the committer's adapters (crates/collect/src/bronze_object_storage.rs,
-# bulk_streaming_bronze.rs), which these paths leave out. The lanes' unit
-# tests live in their sibling tests.rs, outside these paths; an inline test module in a lane file
-# would be held to the rule too (the engine cannot exclude a `#[cfg(test)] mod`), so tests stay there.
+# skips the checksum and the append-only key, and leaves an object in R2 with no record beside it that
+# it came; and a lane reading source, period or run identity back out of the human-readable key, which
+# turns a physical location label into catalog truth. The only Bronze write points are `put.rs` (the
+# files), `received.rs` (the records that they came) and `media_store.rs` (the files the answers name),
+# which these paths leave out.
 rules:
-  - id: bronze-lanes-write-through-the-committer
+  - id: bronze-lanes-write-through-one-way
     languages: [rust]
     severity: ERROR
     message: >-
       A Bronze lane calls object-storage put directly; every Bronze raw write goes through
-      BronzeCommitter and its write adapters.
+      crates/collect `Bronze`, which writes down that the object came.
     paths:
       include:
-        - /platforms/foundation-platform/crates/collect/src/bronze.rs
+        - "/platforms/foundation-platform/crates/collect/src/**"
+      exclude:
+        - /platforms/foundation-platform/crates/collect/src/put.rs
+        - /platforms/foundation-platform/crates/collect/src/received.rs
+        - /platforms/foundation-platform/crates/collect/src/media_store.rs
+        - "tests.rs"
     patterns:
       - pattern-either:
           - pattern: $STORAGE.put_object(...)
           - pattern: $STORAGE.put_streaming_object(...)
+          - pattern: $STORAGE.copy_object_create_only(...)
 
   # Widened by the Bronze epoch to the lanes it fixed: the court, onbid
   # and notice collectors put a run stamp in each leaf and their Silver stages parsed it back as the
-  # object's snapshot (3,969 rows in 24 sources, F12); the snapshot is the ledger's collected_at, which
+  # object's snapshot (3,969 rows in 24 sources, F12); the snapshot is the record's collected_at, which
   # the plan carries (foundation-publisher-silver silver_load_plan).
   - id: bronze-lanes-take-no-catalog-fact-from-the-object-key
     languages: [rust]
     severity: ERROR
     message: >-
       A Bronze lane parses object_key; the key is a location label only. Carry source,
-      period, checksum and lineage through the plan, the committer and the catalog record; when a
-      run collected an object is its ledger row's collected_at.
+      period, checksum and lineage through the plan and the record that it came; when a
+      run collected an object is that record's collected_at.
     paths:
       include:
         - /platforms/foundation-platform/crates/collect/src/bronze.rs

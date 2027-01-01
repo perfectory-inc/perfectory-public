@@ -9,7 +9,7 @@ use wiremock::{
 };
 
 use super::*;
-use crate::{recording_ledger::RecordingLedger, sources, spec::Spec};
+use crate::{received::lines_of, sources, spec::Spec};
 
 // Synthetic only: made-up post ids, titles and file ids (public repository).
 
@@ -37,8 +37,8 @@ impl Rig {
             source,
             slug,
             root: tempfile::tempdir()?,
-            seen: Seen::nothing("posts"),
-            listed: Seen::nothing("list"),
+            seen: Seen::default(),
+            listed: Seen::default(),
             keys: Vec::new(),
         })
     }
@@ -62,12 +62,11 @@ impl Rig {
         let dataset = &self.spec.datasets[self.slug];
         let http = Http::new(&self.spec, &self.spec.base_url)?;
         let storage = FileObjectStorage::new(self.root.path())?;
-        let ledger = RecordingLedger::default();
-        let seen = std::mem::replace(&mut self.seen, Seen::nothing(""));
-        let out = Bronze::new(&self.spec, dataset, seen, &ledger, &storage, at);
+        let seen = std::mem::take(&mut self.seen);
+        let out = Bronze::new(&self.spec, dataset, seen, &storage, at)?;
         let owed = count(board, dataset.posts()?, &http, &out).await;
+        assert_eq!(out.landed(), 0, "a count lands nothing");
         self.seen = out.seen;
-        assert!(ledger.objects()?.is_empty(), "a count lands nothing");
         owed
     }
 
@@ -80,21 +79,22 @@ impl Rig {
         let posts = dataset.posts()?;
         let http = Http::new(&self.spec, &self.spec.base_url)?;
         let storage = FileObjectStorage::new(self.root.path())?;
-        let (ledger, list_ledger) = (RecordingLedger::default(), RecordingLedger::default());
-        let seen = std::mem::replace(&mut self.seen, Seen::nothing(""));
-        let mut out = Bronze::new(&self.spec, dataset, seen, &ledger, &storage, at);
+        let source = self.spec.bronze_source(dataset)?;
+        let before = lines_of(&storage, &source).await?.len();
+        let seen = std::mem::take(&mut self.seen);
+        let mut out = Bronze::new(&self.spec, dataset, seen, &storage, at)?;
         out.media = Some(MediaStore::of(&storage));
-        let listed = std::mem::replace(&mut self.listed, Seen::nothing(""));
+        let listed = std::mem::take(&mut self.listed);
         let list = posts.kept_in.as_ref().unwrap_or(&dataset.slug);
         let list = &self.spec.datasets[list];
-        let mut kept = Bronze::new(&self.spec, list, listed, &list_ledger, &storage, at);
+        let mut kept = Bronze::new(&self.spec, list, listed, &storage, at)?;
         let lists = posts.kept_in.is_some().then_some(&mut kept);
         let walked = walk(board, posts, &http, &mut out, lists).await;
         (self.seen, self.listed) = (out.seen, kept.seen);
 
         let mut lines = Vec::new();
-        for object in ledger.objects()? {
-            let key = object.object_key.as_str();
+        for came in &lines_of(&storage, &source).await?[before..] {
+            let key = came["object"]["key"].as_str().context("a file")?;
             let object = storage.read_object_bytes(key).await?;
             self.seen.count(&object, told, at)?;
             let mut text = String::new();
@@ -104,11 +104,13 @@ impl Rig {
             }
             self.keys.push(key.to_owned());
         }
-        let lists = list_ledger.objects()?;
-        let lists = lists
-            .iter()
-            .map(|object| object.object_key.as_str().to_owned());
-        self.keys.extend(lists);
+        if posts.kept_in.is_some() {
+            let lists = lines_of(&storage, &self.spec.bronze_source(list)?).await?;
+            let keys = lists
+                .iter()
+                .filter_map(|came| came["object"]["key"].as_str());
+            self.keys.extend(keys.map(str::to_owned));
+        }
         Ok((walked, lines))
     }
 }
