@@ -39,8 +39,7 @@
         "gold-parcel-marker-to-search-name-index",
         "gold-industrial-complex-boundary-to-search-name-index",
         "gold-industrial-complex-profile-to-search-name-index",
-        "silver-legal-dong-code-to-search-name-index",
-        "silver-registered-factory-to-search-name-index"
+        "silver-legal-dong-code-to-search-name-index"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -276,14 +275,6 @@
       "status": "implemented",
       "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync/complexes.rs"],
       "description": "소재지에 적힌 이름을 법정동 코드로 읽는다. 폐지된 이름도 읽는다."
-    },
-    {
-      "from": "silver-registered-factory",
-      "to": "search-name-index",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync/complexes.rs"],
-      "description": "소재지에 법정동이 없는 단지는 그 단지에 등록된 공장의 법정동을 쓴다."
     },
     {
       "from": "silver-real-transaction",
