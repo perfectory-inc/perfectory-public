@@ -7,6 +7,7 @@
 use anyhow::{ensure, Context};
 use chrono::{NaiveDate, Utc};
 use duckdb::Connection;
+use lakehouse_domain::FolderChanges;
 
 use super::{
     cell, cells_of, mapping_select, member_as_utf8, provider_csv, sql_path, write_handoff,
@@ -16,50 +17,38 @@ use crate::duckdb_parquet_stage::DuckDbParquetStage;
 use crate::silver_changes::{self, REMOVED};
 use foundation_publisher_core::lakehouse_data_commit::Reason;
 
-/// How a lane's daily change files differ from its full ones.
-pub(super) struct Changes {
-    pub member_prefix: &'static str,
-    /// The one column the change files name otherwise: the full files' name, theirs.
-    pub renamed: Option<(&'static str, &'static str)>,
-    /// A row the full files leave out, over the table's columns: a line that gives one ends its key.
-    pub ended_when: &'static str,
-    /// What an ending line names its row by, for a provider that leaves the key out of it.
-    pub named_by: &'static [&'static str],
-}
-
 /// What a required text of an ended row holds that its line leaves out: of its key, the compare finds it by
-/// [`Changes::named_by`]; the rest of such a row is not read.
+/// [`FolderChanges::named_by`]; the rest of such a row is not read.
 pub const KEY_NOT_GIVEN: &str = "-";
 const CHANGE_COLUMNS: [&str; 2] = ["변동순번", "입력구분"];
 
-impl Changes {
-    pub(super) fn matches(&self, member: &str) -> bool {
-        member.starts_with(self.member_prefix) && member.ends_with(".csv")
-    }
+fn is_change(changes: &FolderChanges, member: &str) -> bool {
+    member.starts_with(changes.member_prefix) && member.ends_with(".csv")
+}
 
-    /// The day the one change member of a ZIP is of: `CH_D003_00_20991202.csv`.
-    pub(super) fn day(&self, members: &[String]) -> Option<NaiveDate> {
-        let mut changes = members.iter().filter(|name| self.matches(name));
-        let (Some(name), None) = (changes.next(), changes.next()) else {
-            return None;
-        };
-        let day = name.strip_suffix(".csv")?.rsplit('_').next()?;
-        NaiveDate::parse_from_str(day, "%Y%m%d").ok()
-    }
+/// The day the one change member of a ZIP is of: `CH_D003_00_20991202.csv`.
+pub(super) fn day(changes: &FolderChanges, members: &[String]) -> Option<NaiveDate> {
+    let mut members = members.iter().filter(|name| is_change(changes, name));
+    let (Some(name), None) = (members.next(), members.next()) else {
+        return None;
+    };
+    let day = name.strip_suffix(".csv")?.rsplit('_').next()?;
+    NaiveDate::parse_from_str(day, "%Y%m%d").ok()
+}
 
-    fn header(&self, lane: &Lane) -> Vec<&'static str> {
-        let mut header: Vec<&str> = lane
-            .expected_header
-            .iter()
-            .map(|name| match self.renamed {
-                Some((full, change)) if full == *name => change,
-                _ => name,
-            })
-            .collect();
-        let before_last = header.len() - 1;
-        header.splice(before_last..before_last, CHANGE_COLUMNS);
-        header
-    }
+/// The header of a change file: the full file's, in its own names, with the change's two cells before the last.
+fn header(changes: &FolderChanges, lane: &Lane) -> Vec<&'static str> {
+    let mut header: Vec<&str> = lane
+        .expected_header
+        .iter()
+        .map(|name| match changes.renamed {
+            Some((full, change)) if full == *name => change,
+            _ => name,
+        })
+        .collect();
+    let before_last = header.len() - 1;
+    header.splice(before_last..before_last, CHANGE_COLUMNS);
+    header
 }
 
 /// The change files' records as the full file's: the change's two cells out of the row, under their own names.
@@ -99,13 +88,12 @@ pub(super) fn convert(
     let started = std::time::Instant::now();
     let changes = lane
         .changes
-        .as_ref()
         .with_context(|| format!("{} reads no daily changes", lane.contract.table_name))?;
     let stage = DuckDbParquetStage::open(&std::env::temp_dir())?;
     let connection = stage.connection();
     let ingested_at_utc = Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
     let member = stage.directory().join("changes.csv");
-    let header = changes.header(lane);
+    let header = header(changes, lane);
     let mut transcode_milliseconds = 0;
     let days = sources.len();
     for (day, (record, source)) in sources.into_iter().enumerate() {
@@ -114,7 +102,7 @@ pub(super) fn convert(
             &stage,
             source,
             &member,
-            |name| changes.matches(name),
+            |name| is_change(changes, name),
             &header,
             lane,
         )
@@ -154,7 +142,7 @@ pub(super) fn convert(
 /// The last change of each key of `lines`, written to `handoff`: the row it leaves, or its key marked removed.
 fn write_last(
     connection: &Connection,
-    changes: &Changes,
+    changes: &FolderChanges,
     lane: &Lane,
     handoff: &str,
 ) -> anyhow::Result<ExportReport> {

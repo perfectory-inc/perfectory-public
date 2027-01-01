@@ -1,10 +1,7 @@
 //! Land-attribute ZIP to Silver Parquet handoff commands.
 //!
-//! Seven lanes share this module: the D155 per-parcel land-use plan attribute CSV (`silver.land_use_plan`), the LMIS zone code table
-//! (`silver.land_use_zone_code`), and the D151 per-parcel official land price CSV (`silver.land_individual_price`), plus the named
-//! AL_D003 forest ledger CSV (`silver.land_forest_register`), and the AL_D157 event
-//! timeline and AL_D006 land rights, and the AL_D401 land ownership (`silver.land_ownership`), and the AL_D171 register of brokerage
-//! offices (`silver.real_estate_broker_office`) and the AL_D172 roster of their people (`silver.real_estate_broker_member`). Either
+//! Every dataset folder whose file has a header is a lane here (`lakehouse_domain::FOLDER_LANES`): the folder says the file, its header
+//! and the column each cell of it is. Either
 //! end may be a local path or an R2 object key; an R2 source is read by ranged request. The member is made UTF-8 by `encoding_rs` into
 //! the stage's directory (`provider_csv`, W126), and `DuckDB` maps its records onto the contract in one `SELECT` on every thread the
 //! engine has and writes the handoff as Parquet (W138, 2026-12-11: a land-use plan edition took four hours, its records mapped and
@@ -25,7 +22,9 @@ use anyhow::{bail, ensure, Context};
 use chrono::Utc;
 use foundation_outbox::{object_storage::WorkStoreSettings, R2ObjectStorage};
 use foundation_publisher_core::lakehouse_data_commit::{row_account::UNREAD_VALUES, Cells};
-use lakehouse_domain::{FolderLane, LakehouseColumn, LakehouseTableContract, FOLDER_LANES};
+use lakehouse_domain::{
+    FolderChanges, FolderLane, LakehouseColumn, LakehouseTableContract, FOLDER_LANES,
+};
 use serde_json::json;
 
 use crate::duckdb_parquet_stage::{literal, sql_path, DuckDbParquetStage};
@@ -98,7 +97,7 @@ struct Lane {
     /// Defaults to comma; provider-specific separators only change field boundaries.
     delimiter: Option<u8>,
     /// The provider's daily change files, for a lane that lays them on its full ones.
-    changes: Option<land_changes::Changes>,
+    changes: Option<&'static FolderChanges>,
 }
 
 #[path = "land_changes.rs"]
@@ -119,7 +118,7 @@ pub struct ExportCommand {
     pub reads_every_member: bool,
     /// Its table keeps what an ended key last was, so the changes are read from the source's first day.
     pub keeps_ended: bool,
-    changes: Option<&'static land_changes::Changes>,
+    changes: Option<&'static FolderChanges>,
 }
 
 impl ExportCommand {
@@ -147,7 +146,8 @@ impl ExportCommand {
 
     /// The day a ZIP of these members changes, when it is one of the lane's daily change files.
     pub fn change_day(&self, members: &[String]) -> Option<chrono::NaiveDate> {
-        self.changes.and_then(|changes| changes.day(members))
+        self.changes
+            .and_then(|changes| land_changes::day(changes, members))
     }
 
     /// Whether the export would convert a ZIP member of this name.
@@ -193,7 +193,7 @@ pub fn export_command(command: &str) -> Option<ExportCommand> {
         member: lane.member,
         reads_every_member: false,
         keeps_ended: false,
-        changes: lane.changes.as_ref(),
+        changes: lane.changes,
     })
 }
 
@@ -212,7 +212,7 @@ fn folder_lane(export: &str) -> Option<&'static Lane> {
     lanes.find(|(of, _)| *of == export).map(|(_, lane)| lane)
 }
 
-fn of_folder(lane: &FolderLane) -> Lane {
+fn of_folder(lane: &'static FolderLane) -> Lane {
     Lane {
         env_prefix: lane.env_prefix,
         contract: lane.table,
@@ -224,12 +224,7 @@ fn of_folder(lane: &FolderLane) -> Lane {
             .iter()
             .position(|column| *column == Some("pnu")),
         delimiter: lane.delimiter.bytes().next(),
-        changes: lane.changes.as_ref().map(|changes| land_changes::Changes {
-            member_prefix: changes.member_prefix,
-            renamed: changes.renamed,
-            ended_when: changes.ended_when,
-            named_by: changes.named_by,
-        }),
+        changes: lane.changes.as_ref(),
     }
 }
 

@@ -91,9 +91,8 @@ TABLES = "contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
 HUB_EXPORT = ("crates/publisher/foundation-publisher-silver", ("hub_register_silver_export",))
 HUB_LISTS = {("crates/publisher/foundation-publisher-silver", (module,))
              for module in ("hub_register_lanes", "hub_family_silver_export")}
-# The export of the land files: its lanes say the header of a file and the column each field of it is.
+# The export of the files with a header: the folder of each says it and the column each field of it is.
 LAND_MODULE = ("crates/publisher/foundation-publisher-silver", ("land_use_silver_export",))
-LAND_EXPORT = f"{LAND_MODULE[0]}/src/{LAND_MODULE[1][0]}.rs"
 DECLARED = re.compile(r'\bpub(?:\([^)]*\))?\s+const\s+CODE_VERSION\s*:\s*&(?:\'static\s+)?str\s*=\s*"([^"]+)"\s*;')
 MOD_DECL = re.compile(r'^(\s*(?:#\[[^\]]*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?mod\s+([a-z_][a-z0-9_]*)\s*;', re.M)
 PATH = re.compile(r'\b(?:crate|super|self|[a-z_][a-z0-9_]*)(?:::[A-Za-z_][A-Za-z0-9_]*)+')
@@ -462,28 +461,6 @@ def _families(platform: pathlib.Path) -> dict[str, dict]:
 
 
 @functools.cache
-def _land_files(platform: pathlib.Path) -> dict[str, dict]:
-    """{export command: how it reads the land files}: the `header`, each field of it with the column that reads it or None,
-    and `changes`, how the daily files are laid on the full ones, of a source that has them."""
-    crate, name = LAND_EXPORT.split("/src/")
-    text = _code(platform, LAND_EXPORT)
-    found = {}
-    for command, lane in re.findall(r'"(export-[a-z-]+)"\s*=>\s*&([A-Z_]+)', text):
-        defining = _definitions(platform).get(lane)
-        at = _code(platform, _module_file(platform, *defining)) if defining else text
-        said = re.search(rf'\bconst {lane}: Lane = Lane \{{.*?expected_header: &\[(.*?)\],.*?csv_columns: &\[(.*?)\],\n', at, re.S)
-        fields = re.findall(r'"([^"]*)"', said[1])
-        columns = [column or None for column in re.findall(r'\bNone\b|Some\(\s*"([^"]+)"', said[2])]
-        found[command] = {"header": dict(zip(fields, columns, strict=True))}
-        if changes := re.search(rf'\bconst {lane}: Lane = Lane \{{(?:(?!\n\}};).)*?\bchanges: Some\([\w:]+ \{{(.*?)\n    \}}\),', at, re.S):
-            said = dict(re.findall(r"^ +(\w+): (.*?),$", changes[1], re.M | re.S))
-            texts = {name: re.findall(r'"((?:[^"\\]|\\.)*)"', value) for name, value in said.items()}
-            found[command]["changes"] = {"member_prefix": texts["member_prefix"][0], "renamed": dict([texts["renamed"]] if texts["renamed"] else []),
-                                         "ended_when": texts["ended_when"][0], "named_by": texts["named_by"]}
-    return found
-
-
-@functools.cache
 def _refreshes(platform: pathlib.Path) -> dict[str, tuple[dict, set]]:
     """{the LANE of a refresh, or the table of one of the HUB families: (what its source contract says of its rows, the
     (crate, module) pairs that export them)}. What it says is in one form, whichever file says it: without what is no row
@@ -493,7 +470,7 @@ def _refreshes(platform: pathlib.Path) -> dict[str, tuple[dict, set]]:
     said = {(refresh["lane"], None): document for path in sorted(platform.glob(SOURCE_CONTRACTS))
             if (refresh := (document := json.loads(path.read_text(encoding="utf-8"))).get("silver_refresh"))}
     said |= {(table, HUB_EXPORT): document for table, document in _families(platform).items()}
-    files = dict(_land_files(platform))
+    files = {}
     for folder in _said(platform)["folders"].values():
         if source := folder.get("source"):
             refresh = source["document"]["silver_refresh"]
