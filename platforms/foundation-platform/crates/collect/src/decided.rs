@@ -25,6 +25,8 @@ use crate::bronze_line_objects::{JsonLinesWriter, LineObjects, Target};
 
 /// Our own domain, as the naming registry has it (`config/naming.contract.json` providers).
 const PROVIDER: &str = "perfectory.io";
+/// What a decision's file is named, before the digest of its bytes.
+const FILE: &str = "decision";
 const FILES_AT_ONCE: usize = 16;
 
 /// Writes `line`, decided `at`, as a file of `dataset` named by its bytes, and the ledger's row of it. Written again it is
@@ -65,7 +67,7 @@ where
         source,
         operation: dataset,
         collected_at: at,
-        file_id: Box::new(|_| "decision".to_owned()),
+        file_id: Box::new(|_| FILE.to_owned()),
         content_qualified: true,
         params: Box::new(|| JsonValue::Null),
     };
@@ -79,12 +81,18 @@ where
     Ok(())
 }
 
+/// Where the decisions of `dataset` lie, and nothing else its source may keep beside them.
+fn files(dataset: &str) -> anyhow::Result<String> {
+    let source = source_slug(PROVIDER, dataset)?;
+    Ok(format!("bronze/source={source}/{FILE}--"))
+}
+
 /// Every line `dataset` holds, in no order. The store is asked and not the ledger, which may be the one that was lost.
 ///
 /// # Errors
 /// The store cannot be listed or read, or a file is none of [`write`]'s.
 pub async fn read(storage: &R2ObjectStorage, dataset: &str) -> anyhow::Result<Vec<String>> {
-    let prefix = format!("bronze/source={}/", source_slug(PROVIDER, dataset)?);
+    let prefix = files(dataset)?;
     let listed = storage
         .inventory_audit(R2InventoryRequest::new(Some(&prefix), None)?)
         .await?;
@@ -140,9 +148,12 @@ mod tests {
             .map(|object| object.object_key.as_str().to_owned())
             .collect();
         assert_eq!(keys.len(), 2);
-        assert!(keys.iter().all(
-            |key| key.starts_with("bronze/source=perfectory__public_closing/decision--sha256-")
-        ));
+        let prefix = files("public_closing")?;
+        assert_eq!(
+            prefix,
+            "bronze/source=perfectory__public_closing/decision--"
+        );
+        assert!(keys.iter().all(|key| key.starts_with(&prefix)));
         let mut read = lines(&store, keys).await?;
         read.sort();
         assert_eq!(read, [LINE, another.as_str()]);
