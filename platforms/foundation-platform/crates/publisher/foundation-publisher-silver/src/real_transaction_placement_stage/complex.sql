@@ -2,7 +2,7 @@
 -- a project's 대표지번 the 지적 does not hold yet, or a block lot. Evidence only, no place: the place
 -- registry holds no project (사업지) yet, so `placed.sql` carries the link and places nothing by it.
 --
--- `resolved` (resolve.sql), `permits` (mgmt_key, pnu, cmplx_nm: the projects' current rows), both under the codes in force
+-- `resolved` (resolve.sql), `permits` (mgm_hsrgst_pk, pnu, cmplx_nm: the projects' current rows), both under the codes in force
 -- (`crosswalk`). The keys, in order; the first that names any project decides, and it links only when it names exactly one:
 --   lot                the deal's lot is the project's 대표지번;
 --   district_lot_name  the same 시군구, lot and 단지명 (a 택지지구 block lot named under another 법정동);
@@ -21,7 +21,7 @@ WITH asked AS (
                          'real_transaction_apartment_trade')
 ),
 projects AS (
-  SELECT DISTINCT p.mgmt_key, coalesce(x.current_code, substr(p.pnu, 1, 10)) || substr(p.pnu, 11) AS pnu,
+  SELECT DISTINCT p.mgm_hsrgst_pk AS mgmt_key, coalesce(x.current_code, substr(p.pnu, 1, 10)) || substr(p.pnu, 11) AS pnu,
          rt_complex_name(p.cmplx_nm) AS name
   FROM permits p LEFT JOIN crosswalk x ON x.old_code = substr(p.pnu, 1, 10) WHERE p.pnu IS NOT NULL
 ),
