@@ -38,7 +38,7 @@ async fn others(lands: &Lands) -> anyhow::Result<()> {
     for dataset in [&UNASKED[..], &[COMPLEX]].concat() {
         let rows = lands.work.path().join(dataset);
         lands.connection.execute_batch(&format!(
-            "COPY (SELECT 'c1' AS key, '{LINE}' AS summary, '{WHOLE}' AS document) TO '{}' (FORMAT parquet)",
+            "COPY (SELECT 'c1' AS key, '{LINE}' AS summary, '{WHOLE}' AS document) TO '{}' (FORMAT parquet, COMPRESSION zstd)",
             rows.display()
         ))?;
         let writer = lands.writer();
