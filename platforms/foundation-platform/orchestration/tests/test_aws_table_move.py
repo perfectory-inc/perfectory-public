@@ -6,13 +6,18 @@ that may take away more than a trial's table. The tables' metadata are synthetic
 
 import copy
 import gzip
+import http.server
 import io
 import json
+import os
+import threading
 import types
 import unittest
+import uuid
 from unittest import mock
 
 import aws_stack
+import boto3
 from foundation_dagster import collect_lane, table_move
 
 CONTRACT = collect_lane.contract()
@@ -161,7 +166,8 @@ class Compared(unittest.TestCase):
 
     def test_a_table_glue_answers_as_its_file_is_there(self):
         line, wrong, glue = self.moved(differs=["last-updated-ms", "metadata-log"])
-        self.assertEqual((wrong, line["rows"], line["refs"], line["answered"], glue.tables), ([], 3, 2, {}, {TABLE: AT}))
+        self.assertEqual((wrong, line["snapshot"], line["rows"], line["refs"], line["answered"], glue.tables),
+                         ([], 11, 3, 2, {}, {TABLE: AT}))
 
     def test_a_table_whose_file_is_not_what_the_old_catalog_says_is_not_registered(self):
         line, wrong, glue = self.moved(differs=["refs", "last-updated-ms"])
@@ -215,6 +221,48 @@ class Compared(unittest.TestCase):
         earlier = f"{HOME}/metadata/00006-zero.gz.metadata.json"
         line, wrong, _ = self.moved(held={TABLE: earlier}, files={earlier: metadata(**{"metadata-log": []})})
         self.assertEqual((wrong, "written_at_glue" in line), ([], False))
+
+
+class Refusing(http.server.BaseHTTPRequestHandler):
+    """Glue's two doors, which refuse each thing the first time it is asked, as one asked too often (429)."""
+
+    def do_POST(self):  # noqa: N802 - the http.server name
+        self.rfile.read(int(self.headers["Content-Length"]))
+        asked = self.headers["X-Amz-Target"].removeprefix("AWSGlue.")
+        self.answer(asked, *((400, {"__type": "EntityNotFoundException"}) if asked == "GetTable" else (200, {})))
+
+    def do_GET(self):  # noqa: N802 - the http.server name
+        self.answer("the table", 200, {"metadata": metadata()})
+
+    def answer(self, asked, status, body):
+        if asked not in self.server.asked:
+            status, body = 429, {"__type": "ThrottlingException"}
+        self.server.asked.append(asked)
+        text = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(text)))
+        self.end_headers()
+        self.wfile.write(text)
+
+    def log_message(self, *_):
+        pass
+
+
+class AskedTooOften(unittest.TestCase):
+    def test_what_glue_refuses_is_asked_again_and_the_table_is_there(self):
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Refusing)
+        server.asked = []
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        door = f"http://127.0.0.1:{server.server_address[1]}"
+        session = boto3.Session(uuid.uuid4().hex, uuid.uuid4().hex, region_name=CONTRACT["region"])
+        with mock.patch.dict(os.environ, {"AWS_ENDPOINT_URL_GLUE": door}), \
+                mock.patch.object(collect_lane, "glue_client", return_value={collect_lane.env_name("LAKEHOUSE_CATALOG_URI"): door}):
+            line, wrong = table_move.move(TABLE, {"table": TABLE, "metadata_location": AT, "differs": []}, session,
+                                          table_move.entries(session), Files({AT: metadata()}), CONTRACT)
+        self.assertEqual((wrong, line["was"], line["answered"], line["rows"]), ([], None, {}, 3))
+        self.assertEqual(server.asked, ["GetTable"] * 2 + ["CreateTable"] * 2 + ["the table"] * 2)
 
 
 class ARunMovesEveryTableItCan(unittest.TestCase):
