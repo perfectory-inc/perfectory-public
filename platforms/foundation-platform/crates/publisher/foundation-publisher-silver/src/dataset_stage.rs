@@ -22,7 +22,7 @@ use serde_json::Value;
 
 use self::section::wholly_ordered;
 pub(crate) use self::section::ROWS_A_GROUP;
-pub use self::section::{DocumentFile, Section, SectionRows};
+pub use self::section::{no_rows, DocumentFile, Section, SectionRows};
 use crate::{
     duckdb_parquet_stage::{open_engine, with_contract_columns},
     input_source::Source,
