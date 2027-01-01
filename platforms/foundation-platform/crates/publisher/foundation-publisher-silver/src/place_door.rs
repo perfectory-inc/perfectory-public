@@ -80,8 +80,7 @@ pub(crate) const DOOR_NAMES: [&str; 10] = [
 ];
 
 /// The tables the door is read from.
-pub(crate) const TABLES: [lakehouse_domain::TableName; 3] =
-    [PLACES_SOURCE, NUMBERS_SOURCE, CODES_SOURCE];
+pub const TABLES: [lakehouse_domain::TableName; 3] = [PLACES_SOURCE, NUMBERS_SOURCE, CODES_SOURCE];
 
 /// Whether `table` is one the door is read from.
 pub(crate) fn is_of_door(table: &str) -> bool {
@@ -391,6 +390,27 @@ pub(crate) fn leave_door(
         spooled(dir_text, &format!("{NUMBERS}{suffix}")),
         spooled(dir_text, &format!("{SERVED}{suffix}"))
     ))?)
+}
+
+/// The 시도 of the numbers that the places born in each 시도 show, over the standing places [`spool_places`] left in `dir`: a
+/// source tells of a place under the 시도 of its number, whichever 시도 it was born in.
+///
+/// # Errors
+/// Returns an error when `DuckDB` cannot read the spool.
+pub fn shown_in(
+    connection: &Connection,
+    dir: &Path,
+) -> anyhow::Result<BTreeMap<String, BTreeSet<String>>> {
+    let served = spooled(&sql_dir(dir)?, SERVED);
+    let mut shown: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut statement = connection.prepare(&format!(
+        "SELECT DISTINCT scope, substr(pnu, 1, 2) FROM {served}"
+    ))?;
+    for row in statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))? {
+        let (born, now) = row?;
+        shown.entry(born).or_default().insert(now);
+    }
+    Ok(shown)
 }
 
 /// Loads the places born in `sido` of what `spool` (`kind_versions_stage`) left in `dir` under `suffix`, with their rows.

@@ -975,6 +975,25 @@ impl IcebergRestCatalog {
         }))
     }
 
+    /// The properties of the table whose names begin with `prefix`, by the rest of their names.
+    /// Returns `Ok(None)` when the table does not exist.
+    ///
+    /// # Errors
+    ///
+    /// Returns `LakehouseError` when the catalog cannot be reached.
+    pub async fn load_properties_under(
+        &self,
+        table_name: lakehouse_domain::TableName,
+        prefix: &str,
+    ) -> Result<Option<BTreeMap<String, String>>, LakehouseError> {
+        Ok(self.load_table_response(table_name).await?.map(|payload| {
+            let properties = payload.metadata.properties.into_iter();
+            properties
+                .filter_map(|(name, value)| Some((name.strip_prefix(prefix)?.to_owned(), value)))
+                .collect()
+        }))
+    }
+
     /// The table as this run sees it: as stored, but for a table whose declared rebuild or candidate
     /// this run writes, whose branch is its `main` (`rebuild.rs`, `candidate.rs`).
     async fn load_table_response(
