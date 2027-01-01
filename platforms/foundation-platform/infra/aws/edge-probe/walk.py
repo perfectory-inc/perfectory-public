@@ -47,7 +47,9 @@ def getter(within: float, opener=None):
     opener = opener or urllib.request.build_opener(_NoRedirect)
 
     def get(url: str, form: bytes | None = None) -> tuple[int | None, str | None, str]:
-        request = urllib.request.Request(url, form, headers={"User-Agent": "perfectory-edge-probe"})
+        # The site takes a form only from a page of its own, which a browser says by this header.
+        of_its_own = {"Sec-Fetch-Site": "same-origin"} if form is not None else {}
+        request = urllib.request.Request(url, form, headers={"User-Agent": "perfectory-edge-probe", **of_its_own})
         try:
             with opener.open(request, timeout=within) as response:
                 return response.status, response.headers.get("Location"), response.read().decode(errors="replace")
