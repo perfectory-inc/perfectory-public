@@ -29,11 +29,31 @@ pub(super) fn write(
     into: &str,
 ) -> anyhow::Result<()> {
     shapes_into(connection, copy, &source(&copy.shapes)?)?;
+    edges_into(connection, &format!("{into}.{}", copy.table))?;
+    let regions = format!("{into}.{}", copy.regions_table);
+    regions_into(connection, copy, source, codes, parcels, &regions)?;
+    connection.execute_batch("DROP TABLE complex_shapes;")?;
+    Ok(())
+}
+
+/// `target`: the edges of the boundaries [`shapes_into`] left ([`write_edges`]).
+pub(super) fn edges_into(connection: &Connection, target: &str) -> anyhow::Result<()> {
     let shapes = connection
         .prepare("SELECT complex_id, wkb FROM complex_shapes")?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<Result<Vec<(String, Vec<u8>)>, _>>()?;
-    write_edges(connection, &format!("{into}.{}", copy.table), &shapes)?;
+    write_edges(connection, target, &shapes)
+}
+
+/// `target`: the 법정동 of each complex, from the boundaries [`shapes_into`] left and the tables of [`write`].
+pub(super) fn regions_into(
+    connection: &Connection,
+    copy: &ComplexCopy,
+    source: &dyn Fn(&str) -> anyhow::Result<String>,
+    codes: &str,
+    parcels: &str,
+    target: &str,
+) -> anyhow::Result<()> {
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE complex_inside AS \
            WITH inside AS ( \
@@ -61,11 +81,11 @@ pub(super) fn write(
     )?;
     write_regions(
         connection,
-        &format!("{into}.{}", copy.regions_table),
+        target,
         "SELECT * FROM complex_inside",
         &complexes,
     )?;
-    connection.execute_batch("DROP TABLE complex_shapes; DROP TABLE complex_inside;")?;
+    connection.execute_batch("DROP TABLE complex_inside;")?;
     Ok(())
 }
 
@@ -90,7 +110,7 @@ pub fn shapes_into(
 }
 
 /// The rows of `table` (read from `source`) in force: each key's newest, or its newest edition's.
-fn newest_rows(table: &str, source: &str, columns: &[&str]) -> anyhow::Result<String> {
+pub(super) fn newest_rows(table: &str, source: &str, columns: &[&str]) -> anyhow::Result<String> {
     let contract = table_contract(table)?;
     contract
         .newest_edition_sql(source, columns, "TRUE")

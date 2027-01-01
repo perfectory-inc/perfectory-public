@@ -1025,6 +1025,18 @@
         "serving/parcel/",
         "serving/parcel-number/",
         "serving/parcel-id/",
+        "serving/region/",
+        "serving/region-move/",
+        "serving/other-code/",
+        "serving/complex-edge/",
+        "serving/complex-region/",
+        "serving/road-address/",
+        "serving/facility/",
+        "serving/highway-access/",
+        "serving/store/",
+        "serving/factory-region/",
+        "serving/factory-points/",
+        "serving/complex/",
         "serving/closed.json",
         "control/by-pnu-gate-sample/"
       ],
@@ -1210,7 +1222,9 @@
         "work_dirs": [],
         "write_prefixes": [
           "serving/industrial_complex/index/",
-          "serving/industrial_complex/profile/"
+          "serving/industrial_complex/profile/",
+          "serving/edition.json",
+          "serving/complex/"
         ],
         "read_prefixes": []
       },
@@ -1587,7 +1601,15 @@
           "ENGINE_IMAGE": "@config/aws-platform.contract.json#/data_api/engine_image"
         },
         "work_dirs": [],
-        "write_prefixes": [],
+        "write_prefixes": [
+          "serving/edition.json",
+          "serving/region/",
+          "serving/region-move/",
+          "serving/other-code/",
+          "serving/complex-edge/",
+          "serving/complex-region/",
+          "serving/road-address/"
+        ],
         "read_prefixes": []
       },
       "deals_sync": {
@@ -1621,7 +1643,12 @@
           "COPY_PREFIX": "@config/aws-platform.contract.json#/data_api/copy_prefix"
         },
         "work_dirs": [],
-        "write_prefixes": [],
+        "write_prefixes": [
+          "serving/edition.json",
+          "serving/facility/",
+          "serving/highway-access/",
+          "serving/store/"
+        ],
         "read_prefixes": []
       },
       "factory_points_sync": {
@@ -1638,7 +1665,11 @@
           "COPY_PREFIX": "@config/aws-platform.contract.json#/data_api/copy_prefix"
         },
         "work_dirs": [],
-        "write_prefixes": [],
+        "write_prefixes": [
+          "serving/edition.json",
+          "serving/factory-region/",
+          "serving/factory-points/"
+        ],
         "read_prefixes": []
       },
       "parcel_places_sync": {
@@ -1682,7 +1713,19 @@
         "read_prefixes": [
           "serving/parcel/",
           "serving/parcel-number/",
-          "serving/parcel-id/"
+          "serving/parcel-id/",
+          "serving/region/",
+          "serving/region-move/",
+          "serving/other-code/",
+          "serving/complex-edge/",
+          "serving/complex-region/",
+          "serving/road-address/",
+          "serving/facility/",
+          "serving/highway-access/",
+          "serving/store/",
+          "serving/factory-region/",
+          "serving/factory-points/",
+          "serving/complex/"
         ],
         "rebuilds": false,
         "rebuilds_reason": "It builds nothing: other lanes built what it puts in service, each held for its own code. Held for its own, every edition after a change of this code would wait for a person."

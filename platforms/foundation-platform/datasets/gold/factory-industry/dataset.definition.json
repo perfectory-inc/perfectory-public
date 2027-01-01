@@ -25,7 +25,8 @@
       "id": "factory_points_sync",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "The registered factories as points, for GET /v1/factories/points and GET /v1/industries/regions: the publisher's sync-factory-points writes how many factories of each reported industry and size band stand on each parcel, at its marker point, and how many of each 법정동 report no industry or stand at no point, into one DuckDB file in the work store when one of its tables moved; the data API's running tasks take it by themselves.",
+      "commits": "at_end",
+      "description": "The registered factories as points, for GET /v1/factories/points and GET /v1/industries/regions: the publisher's sync-factory-points writes how many factories of each reported industry and size band stand on each parcel, at its marker point, and how many of each 법정동 report no industry or stand at no point, into one DuckDB file in the work store when one of its tables moved; the data API's running tasks take it by themselves. The same it gives the customers' edition as files (edition_tables): the points as the finished answer.",
       "pipeline_graph_edges": [
         "gold-factory-industry-to-factory-point-file",
         "gold-parcel-marker-to-factory-point-file",

@@ -110,12 +110,17 @@ async fn the_edition_being_built_and_the_one_before_stay_whole() -> anyhow::Resu
 
     let writer = lane.writer("second");
     let next = "202701-8";
+    let of_next = release(next, 7);
     let held = writer.held(next, LAND).await?;
     let named = sections(&[PLACE, ENERGY, OWNERSHIP]);
     let energy = lane.part(ENERGY, false, &say(&here[..1], "next"), 2)?;
     writer.documents(&held, HERE, &named, vec![energy]).await?;
     lane.clear(&[LAND], later(1)).await?;
-    assert!(writer.switch(next, REGISTRY, 7).await?);
+    assert!(came(
+        &writer
+            .switch(&of_next, no_parcels(), &Answers::default())
+            .await?
+    ));
     let after = lane.documents().await?;
     assert_ne!(after, before);
 
@@ -125,7 +130,11 @@ async fn the_edition_being_built_and_the_one_before_stay_whole() -> anyhow::Resu
     assert_eq!(lane.documents().await?, before);
     lane.clear(&[LAND], later(5)).await?;
     assert!(writer.turn(|pointer| Ok(pointer.let_go())).await?);
-    assert!(writer.switch(next, REGISTRY, 7).await?);
+    assert!(came(
+        &writer
+            .switch(&of_next, no_parcels(), &Answers::default())
+            .await?
+    ));
     assert_eq!(lane.documents().await?, after);
     Ok(())
 }
