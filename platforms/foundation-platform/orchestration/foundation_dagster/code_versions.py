@@ -440,8 +440,9 @@ def _families(platform: pathlib.Path) -> dict[str, dict]:
 
 
 @functools.cache
-def _headers(platform: pathlib.Path) -> dict[str, dict[str, str | None]]:
-    """{export command: {each field of its file's header: the column that reads it, or None}} of the land files."""
+def _land_files(platform: pathlib.Path) -> dict[str, dict]:
+    """{export command: how it reads the land files}: the `header`, each field of it with the column that reads it or None,
+    and `changes`, how the daily files are laid on the full ones, of a source that has them."""
     crate, name = LAND_EXPORT.split("/src/")
     text = _code(platform, LAND_EXPORT)
     found = {}
@@ -451,7 +452,12 @@ def _headers(platform: pathlib.Path) -> dict[str, dict[str, str | None]]:
         said = re.search(rf'\bconst {lane}: Lane = Lane \{{.*?expected_header: &\[(.*?)\],.*?csv_columns: &\[(.*?)\],\n', at, re.S)
         fields = re.findall(r'"([^"]*)"', said[1])
         columns = [column or None for column in re.findall(r'\bNone\b|Some\(\s*"([^"]+)"', said[2])]
-        found[command] = dict(zip(fields, columns, strict=True))
+        found[command] = {"header": dict(zip(fields, columns, strict=True))}
+        if changes := re.search(rf'\bconst {lane}: Lane = Lane \{{(?:(?!\n\}};).)*?\bchanges: Some\([\w:]+ \{{(.*?)\n    \}}\),', at, re.S):
+            said = dict(re.findall(r"^ +(\w+): (.*?),$", changes[1], re.M | re.S))
+            texts = {name: re.findall(r'"((?:[^"\\]|\\.)*)"', value) for name, value in said.items()}
+            found[command]["changes"] = {"member_prefix": texts["member_prefix"][0], "renamed": dict([texts["renamed"]] if texts["renamed"] else []),
+                                         "ended_when": texts["ended_when"][0], "named_by": texts["named_by"]}
     return found
 
 
@@ -459,7 +465,7 @@ def _headers(platform: pathlib.Path) -> dict[str, dict[str, str | None]]:
 def _refreshes(platform: pathlib.Path) -> dict[str, tuple[dict, set]]:
     """{the LANE of a refresh, or the table of one of the HUB families: (what its source contract says of its rows, the
     (crate, module) pairs that export them)}. What it says is in one form, whichever file says it: without what is no row
-    (REFRESH_SOURCE), and with the types of the table's columns, its key and the header its export reads the file by."""
+    (REFRESH_SOURCE), and with the types of the table's columns, its key and how its export reads the land files."""
     rule = (json.loads(_read(platform, job_code_version.REBUILD_CONTRACT)).get("code_version") or {}).get("row_neutral") or {}
     tables = json.loads(_read(platform, TABLES))["contracts"]
     said = {(refresh["lane"], None): document for path in sorted(platform.glob(SOURCE_CONTRACTS))
@@ -473,8 +479,7 @@ def _refreshes(platform: pathlib.Path) -> dict[str, tuple[dict, set]]:
         table = tables[refresh["table"]]
         form["types"] = {column["name"]: column["logical_type"] for column in table["columns"]}
         form["key"] = table["current_row_latest"]["key"]
-        if header := _headers(platform).get(refresh["export"]):
-            form["header"] = header
+        form |= _land_files(platform).get(refresh["export"], {})
         found[name] = (form, {HUB_EXPORT if each in HUB_LISTS else each for each in modules})
     return found
 
