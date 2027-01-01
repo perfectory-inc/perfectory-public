@@ -38,6 +38,51 @@ pub struct Stands {
     pub current: Option<i64>,
 }
 
+/// What a table's rows were built from, as far as a run finished.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Built {
+    /// The newest day the rows of each group are as of: a 시도, or the whole of a table without a code column.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub as_of: BTreeMap<String, String>,
+    /// The snapshot of each table they were read from.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub tables: BTreeMap<String, i64>,
+    /// The newest received record of each source that is in them.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub received: BTreeMap<String, String>,
+    /// The code version every row was last judged under; empty where no run said it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub version: String,
+}
+
+impl Built {
+    /// What `self`, all a run found said, makes of `was`: what it does not say stands, and no day goes back.
+    #[must_use]
+    pub fn over(mut self, was: Option<&Self>) -> Self {
+        let Some(was) = was else {
+            return self;
+        };
+        for (group, day) in &was.as_of {
+            let newest = self.as_of.entry(group.clone()).or_default();
+            if *newest < *day {
+                newest.clone_from(day);
+            }
+        }
+        for (source, record) in &was.received {
+            let said = self.received.entry(source.clone());
+            said.or_insert_with(|| record.clone());
+        }
+        if self.tables.is_empty() {
+            self.tables.clone_from(&was.tables);
+        }
+        if self.version.is_empty() {
+            self.version.clone_from(&was.version);
+        }
+        self
+    }
+}
+
 /// The tables of a set as one run left them.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct ReleasedEdition {
@@ -45,6 +90,9 @@ pub struct ReleasedEdition {
     pub run: String,
     /// Each table that has a snapshot.
     pub tables: BTreeMap<String, Stands>,
+    /// What each was built from, so readers taken back to an edition are told what it holds.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub built: BTreeMap<String, Built>,
     /// Some regions of a table built a region at a time stand at another code or edition than the rest: what each reads
     /// is whole, the table is not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -74,8 +122,8 @@ impl Release {
     /// The mark once a run left the set's tables at `now`; `None` when it stays as it is.
     ///
     /// It stays when no table moved, and while it is held. Rows in other files, a first build of a
-    /// current table and the last region of a table make no edition where no row moved: the edition says
-    /// so in place. The edition before is the last whole one: neither one this run made and moved on
+    /// current table, the last region of a table and what more it was built from make no edition where no row moved:
+    /// the edition says so in place. The edition before is the last whole one: neither one this run made and moved on
     /// from, nor one built in part, nor the one a set is born with, which names no table, nor one that
     /// names a table the set no longer has, renamed or removed since.
     #[must_use]
@@ -264,6 +312,8 @@ pub struct Stored {
     /// A branch whose rows are on their way to `main`: a rebuild's that is not published, or, for a client
     /// that writes no candidate, a run's candidate. To a run that writes one, another run's is a dead one's.
     pub unpublished: Option<String>,
+    /// Its properties.
+    pub properties: BTreeMap<String, String>,
 }
 
 /// Whether the table still holds `snapshot`.
@@ -303,6 +353,7 @@ impl IcebergRestCatalog {
             Stored {
                 history: main_history(metadata),
                 unpublished: unpublished.map(str::to_owned),
+                properties: metadata.properties.clone(),
             }
         }))
     }
@@ -341,6 +392,21 @@ impl IcebergRestCatalog {
         table: TableName,
     ) -> Result<Arc<Option<Release>>, LakehouseError> {
         self.release_of(table, None).await
+    }
+
+    /// What the rows this client reads of `table` were built from; `None` where the mark does not say it.
+    ///
+    /// # Errors
+    /// [`Self::load_release`]'s.
+    pub async fn load_built(&self, table: TableName) -> Result<Option<Built>, LakehouseError> {
+        let release = self.load_release(table).await?;
+        Ok((*release).as_ref().and_then(|release| {
+            release
+                .edition
+                .built
+                .get(history_of(table).as_str())
+                .cloned()
+        }))
     }
 
     /// [`Self::load_release`], from `loaded` when it is the table that carries the mark.

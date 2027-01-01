@@ -29,6 +29,7 @@ fn edition(run: &str, tables: BTreeMap<String, Stands>) -> ReleasedEdition {
     ReleasedEdition {
         run: run.to_owned(),
         tables,
+        built: BTreeMap::new(),
         part: false,
     }
 }

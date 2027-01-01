@@ -1385,16 +1385,20 @@ def contract_checks(job_id, tables, parameters_client, latest, program=None, acc
     return found
 
 
-def settle_candidates(job_id, candidates, passed, parameters_client, settings=None, program=None, run=subprocess.run):
+def settle_candidates(job_id, candidates, passed, parameters_client, settings=None, finished=None, program=None,
+                      run=subprocess.run):
     """What becomes of the candidates a run of lane `job_id` wrote (`candidates`, candidate_setting), once its contract
     step judged them: with `passed`, the lane's rebuilds and then every candidate are their tables' `main`; otherwise the
     candidates are removed. Either way the current tables follow and the one mark that says where readers read the lane's
-    tables moves to what is published (asked again, it goes on from where one was cut off), under the load's `settings`
+    tables moves to what is published (asked again, it goes on from where one was cut off) and says what code version a
+    load that `finished` judged every row of a table under ({table: version}), under the load's `settings`
     and its disk, for as long as the run may take: a current table's first build. The command's JSON records, one of each
     set of tables `released` or `behind` (foundation_publisher_core table_release::Settled); RunFailed when it refused."""
     if candidates == NO_TABLES:
         return []
-    return branch_command([PUBLISH_CANDIDATES if passed else DISCARD_CANDIDATES], job_id, parameters_client,
+    command = [PUBLISH_CANDIDATES if passed else DISCARD_CANDIDATES,
+               *(f"--finished={table}={version}" for table, version in sorted((finished or {}).items()))]
+    return branch_command(command, job_id, parameters_client,
                           {CANDIDATE_BRANCHES_ENV: candidates, **disk_environment(job_id), **(settings or {})}, program, run)
 
 

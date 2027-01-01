@@ -16,11 +16,17 @@ use lakehouse_domain::{
     TableName,
 };
 use lakehouse_infrastructure::{
-    iceberg_rest_catalog::{Release, ReleasedEdition, Stands},
+    iceberg_rest_catalog::{Built, Release, ReleasedEdition, Stands, Stored},
     rows_head, same_rows, IcebergRestCatalog, IcebergSnapshotSummary,
 };
 
-use crate::partition_states::PartitionStates;
+use crate::{
+    lakehouse_data_commit::row_account::AS_OF, partition_states::PartitionStates,
+    received_through::RECEIVED_THROUGH_PROPERTY,
+};
+
+/// The code version a run that finished judged every row of a table under ([`Built::version`]), by the table's name.
+pub type Finished = BTreeMap<String, String>;
 
 /// What the readers of a set read once its mark was settled: `{"released": {…}}` or `{"behind": {…}}`.
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
@@ -77,7 +83,7 @@ fn ids(history: &[IcebergSnapshotSummary]) -> Vec<i64> {
 }
 
 /// Publishes the candidates of `catalog`'s run, once every blocking check of its tables passed, a commit a table, and
-/// [brings](bring_along) their readers to them.
+/// [brings](bring_along) their readers to them: the mark says what each was `finished` under.
 ///
 /// stdout: one JSON line a table, `{"published": {…}}`, and one a set, [`Settled`].
 ///
@@ -85,16 +91,17 @@ fn ids(history: &[IcebergSnapshotSummary]) -> Vec<i64> {
 /// When the catalog refuses a commit, or a current table cannot follow.
 pub async fn publish<Followed: Future<Output = anyhow::Result<()>>>(
     catalog: &IcebergRestCatalog,
+    finished: &Finished,
     follow: impl Fn(&'static LakehouseTableContract) -> Followed,
 ) -> anyhow::Result<()> {
     for table in catalog.publish_candidates().await? {
         println!("{}", serde_json::json!({ "published": table }));
     }
-    bring_along(catalog, follow).await
+    bring_along(catalog, finished, follow).await
 }
 
 /// Removes the candidates of `catalog`'s run, which a check refused or none judged, and [brings](bring_along) readers to
-/// what a run before it published.
+/// what a run before it published: the mark says what each was `finished` under, by a run that found nothing to write.
 ///
 /// stdout: one JSON line a table, `{"discarded": "<table>"}`, and one a set, [`Settled`].
 ///
@@ -102,12 +109,13 @@ pub async fn publish<Followed: Future<Output = anyhow::Result<()>>>(
 /// [`publish`]'s.
 pub async fn discard<Followed: Future<Output = anyhow::Result<()>>>(
     catalog: &IcebergRestCatalog,
+    finished: &Finished,
     follow: impl Fn(&'static LakehouseTableContract) -> Followed,
 ) -> anyhow::Result<()> {
     for table in catalog.discard_candidates().await? {
         println!("{}", serde_json::json!({ "discarded": table }));
     }
-    bring_along(catalog, follow).await
+    bring_along(catalog, finished, follow).await
 }
 
 /// Brings the current table of each table `catalog`'s run writes to its published rows (`follow`), and then the mark of
@@ -116,6 +124,7 @@ pub async fn discard<Followed: Future<Output = anyhow::Result<()>>>(
 /// What a run cut off in between left, its next try or the lane's next run goes on from.
 async fn bring_along<Followed: Future<Output = anyhow::Result<()>>>(
     catalog: &IcebergRestCatalog,
+    finished: &Finished,
     follow: impl Fn(&'static LakehouseTableContract) -> Followed,
 ) -> anyhow::Result<()> {
     let candidates = catalog.candidate_branches();
@@ -136,7 +145,7 @@ async fn bring_along<Followed: Future<Output = anyhow::Result<()>>>(
         for first in sets {
             println!(
                 "{}",
-                serde_json::to_string(&settle(catalog, first, run).await?)?
+                serde_json::to_string(&settle_under(catalog, first, run, finished).await?)?
             );
         }
     }
@@ -156,12 +165,23 @@ pub async fn settle(
     table: TableName,
     run: &str,
 ) -> anyhow::Result<Settled> {
+    settle_under(catalog, table, run, &Finished::new()).await
+}
+
+/// [`settle`] for a run that `finished` the tables it names.
+async fn settle_under(
+    catalog: &IcebergRestCatalog,
+    table: TableName,
+    run: &str,
+    finished: &Finished,
+) -> anyhow::Result<Settled> {
     let set = released_with(table)?;
     let table = set.first().copied().unwrap_or(table);
     let behind = |because: String| Ok(Settled::Behind { table, because });
     let mut now = ReleasedEdition {
         run: run.to_owned(),
         tables: BTreeMap::new(),
+        built: BTreeMap::new(),
         part: false,
     };
     let mut commits = BTreeMap::new();
@@ -194,9 +214,23 @@ pub async fn settle(
         now.part |= !PartitionStates::of(&stored.history)?.settled();
         let current = followed.and_then(|followed| followed.current);
         now.tables.insert(name.to_string(), Stands { log, current });
+        let mut built = said(name, &stored)?;
+        if built.received.is_empty() {
+            built.received = inherited(catalog, &built.tables, &now.built).await?;
+        }
+        if let Some(version) = finished.get(name.as_str()) {
+            built.version.clone_from(version);
+        }
+        now.built.insert(name.to_string(), built);
     }
     let (mark, moved) = catalog
-        .move_release(table, |was| Ok(Release::after(was, now)))
+        .move_release(table, |was| {
+            let before = was.as_ref().map(|was| &was.edition.built);
+            for (name, built) in &mut now.built {
+                *built = std::mem::take(built).over(before.and_then(|built| built.get(name)));
+            }
+            Ok(Release::after(was, now))
+        })
         .await?;
     let mark = mark.with_context(|| format!("{table} has no release mark after one was set"))?;
     if mark.held {
@@ -204,6 +238,80 @@ pub async fn settle(
         return behind(format!("readers are held at the edition of {run}"));
     }
     Ok(released(table, mark.edition, moved, commits))
+}
+
+/// What the commits of `name`, as `stored`, say its rows were built from: of each source and input the newest that names
+/// it, and of each day the newest, which a table loaded before its commits said it keeps as a property.
+fn said(name: TableName, stored: &Stored) -> anyhow::Result<Built> {
+    let object = |commit: &IcebergSnapshotSummary, field: &str| match commit.summary.get(field) {
+        None => Ok(BTreeMap::new()),
+        Some(text) => serde_json::from_str::<BTreeMap<String, String>>(text)
+            .with_context(|| format!("{name}: {field} of commit {}", commit.snapshot_id)),
+    };
+    let mut built = Built::default();
+    for (property, day) in &stored.properties {
+        if let Some(group) = property
+            .strip_prefix(AS_OF)
+            .and_then(|of| of.strip_prefix('.'))
+        {
+            built.as_of.insert(group.to_owned(), day.clone());
+        }
+    }
+    for commit in &stored.history {
+        let days = Built {
+            as_of: object(commit, AS_OF)?,
+            tables: commit.source_snapshots(),
+            received: object(commit, RECEIVED_THROUGH_PROPERTY)?,
+            ..Built::default()
+        };
+        built = built.over(Some(&days));
+    }
+    Ok(built)
+}
+
+/// How far what was received is in a table built from `tables`: of each source the oldest record of those its inputs
+/// say. Of an input whose rows moved since it was read, and with it of all, nothing: the mark keeps what it said. `here`
+/// are the tables of its own set already told.
+async fn inherited(
+    catalog: &IcebergRestCatalog,
+    tables: &BTreeMap<String, i64>,
+    here: &BTreeMap<String, Built>,
+) -> anyhow::Result<BTreeMap<String, String>> {
+    let mut oldest = BTreeMap::<String, String>::new();
+    for (name, pin) in tables {
+        let received = if let Some(built) = here.get(name) {
+            built.received.clone()
+        } else {
+            let Some(contract) = industrial_complex_lakehouse_contract_by_table_name(name) else {
+                continue;
+            };
+            let input = contract.table_name;
+            let release = catalog.load_release(input).await?;
+            let Some(edition) = (*release).as_ref().map(|release| &release.edition) else {
+                continue;
+            };
+            let Some(stands) = edition.tables.get(name) else {
+                continue;
+            };
+            if stands.log != *pin {
+                let history = catalog.load_main_snapshot_history(input).await?;
+                if !same_rows(&history.unwrap_or_default(), *pin, stands.log) {
+                    return Ok(BTreeMap::new());
+                }
+            }
+            edition
+                .built
+                .get(name)
+                .map_or_else(BTreeMap::new, |built| built.received.clone())
+        };
+        for (source, record) in received {
+            let held = oldest.entry(source).or_insert_with(|| record.clone());
+            if record < *held {
+                *held = record;
+            }
+        }
+    }
+    Ok(oldest)
 }
 
 /// Takes the readers of `table`'s set back to the edition before the one they read, in one commit, and holds them there:

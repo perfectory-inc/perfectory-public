@@ -616,7 +616,6 @@ impl LakehouseDataCommitter {
         if keep_record {
             table_properties.extend(durable_records(&table, &batch));
         }
-        table_properties.extend(account.newer_days(table.metadata().properties()));
         let location = table.metadata().location().trim_end_matches('/').to_owned();
         let mut data_files = Vec::with_capacity(request.files.len());
         let mut uploads = Vec::with_capacity(request.files.len());
@@ -665,6 +664,7 @@ impl LakehouseDataCommitter {
         let added_records = data_files.iter().map(DataFile::record_count).sum();
         let parent_snapshot_id = table.metadata().current_snapshot().map(|s| s.snapshot_id());
         let mut summary: HashMap<String, String> = request.summary.into_iter().collect();
+        summary.extend(account.days());
         summary.insert(INGEST_BATCH_TOKEN_KEY.to_owned(), batch_token(&batch));
         summary.insert(
             INGEST_BATCH_OBJECTS_KEY.to_owned(),

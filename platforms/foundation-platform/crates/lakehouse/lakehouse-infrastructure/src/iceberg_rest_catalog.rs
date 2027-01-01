@@ -21,7 +21,7 @@ pub use rebuild::{
     onto_branch, rebuild_branch, stale_durable_copies, RebuildBranches, RebuildBranchesSetting,
     RebuildPublished, RebuildStart, REBUILD_BRANCHES_ENV, REBUILD_BRANCH_KEEPS, REBUILD_MARK,
 };
-pub use release::{Release, ReleasedEdition, Stands, Stored};
+pub use release::{Built, Release, ReleasedEdition, Stands, Stored};
 pub use table_source::TableMetadataSource;
 
 use std::collections::BTreeMap;
@@ -950,25 +950,6 @@ impl IcebergRestCatalog {
                 )
                 .filter(|edition| !edition.is_empty())
                 .map(str::to_owned)
-                .collect()
-        }))
-    }
-
-    /// The properties of the table whose names begin with `prefix`, by the rest of their names.
-    /// Returns `Ok(None)` when the table does not exist.
-    ///
-    /// # Errors
-    ///
-    /// Returns `LakehouseError` when the catalog cannot be reached.
-    pub async fn load_properties_under(
-        &self,
-        table_name: lakehouse_domain::TableName,
-        prefix: &str,
-    ) -> Result<Option<BTreeMap<String, String>>, LakehouseError> {
-        Ok(self.load_table_response(table_name).await?.map(|payload| {
-            let properties = payload.metadata.properties.into_iter();
-            properties
-                .filter_map(|(name, value)| Some((name.strip_prefix(prefix)?.to_owned(), value)))
                 .collect()
         }))
     }

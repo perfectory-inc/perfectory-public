@@ -313,9 +313,9 @@ enum Command {
     #[command(name = "copy-lakehouse-tables")]
     CopyLakehouseTables(lakehouse_table_copy::Asked),
     #[command(name = "lakehouse-candidate-publish")]
-    LakehouseCandidatePublish,
+    LakehouseCandidatePublish(lakehouse_candidate::Judged),
     #[command(name = "lakehouse-candidate-discard")]
-    LakehouseCandidateDiscard,
+    LakehouseCandidateDiscard(lakehouse_candidate::Judged),
     #[command(name = "lakehouse-release")]
     LakehouseRelease(lakehouse_release::Asked),
     #[command(name = "verify-lakehouse-engine-extensions")]
@@ -666,8 +666,12 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::LakehouseQuery(answers) => Box::pin(lakehouse_query::run(answers)),
         Command::LakehouseAsk(answers) => Box::pin(lakehouse_ask::run(answers)),
         Command::CopyLakehouseTables(asked) => Box::pin(lakehouse_table_copy::run(asked)),
-        Command::LakehouseCandidatePublish => Box::pin(lakehouse_candidate::publish()),
-        Command::LakehouseCandidateDiscard => Box::pin(lakehouse_candidate::discard()),
+        Command::LakehouseCandidatePublish(judged) => {
+            Box::pin(lakehouse_candidate::publish(judged))
+        }
+        Command::LakehouseCandidateDiscard(judged) => {
+            Box::pin(lakehouse_candidate::discard(judged))
+        }
         Command::LakehouseRelease(asked) => Box::pin(lakehouse_release::run(asked)),
         Command::VerifyLakehouseEngineExtensions => {
             Box::pin(async { foundation_publisher_silver::duckdb_extensions::verify() })
