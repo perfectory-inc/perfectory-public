@@ -41,38 +41,6 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "gongzzang" {
   }
 }
 
-# An Access service token nothing sends any more, a policy of it and its pair in a secret nothing reads: the deploy after
-# the one that stopped reading it takes them out, as a deleted secret's name cannot be made again for thirty days.
-# The state keeps its client_secret: the Cloudflare provider has no write-only field for it; move it to one when it has (contract secrets.in_state).
-resource "cloudflare_zero_trust_access_service_token" "gongzzang_load" {
-  account_id = var.account_id
-  name       = "${local.gongzzang.tunnel}-load-test"
-  duration   = "forever"
-}
-
-resource "cloudflare_zero_trust_access_policy" "gongzzang_load" {
-  account_id = var.account_id
-  name       = "${local.gongzzang.tunnel}-load-test"
-  decision   = "non_identity"
-  include    = [{ service_token = { token_id = cloudflare_zero_trust_access_service_token.gongzzang_load.id } }]
-  # Cloudflare refuses to delete a policy an application holds: the application lets go first.
-  lifecycle { create_before_destroy = true }
-}
-
-resource "aws_secretsmanager_secret" "gongzzang_load_access" {
-  name        = local.gongzzang.load_access_secret
-  description = "The load test's Access service token to the Gongzzang site (${local.gongzzang_hostname}); written by infra/identity-edge only."
-}
-
-resource "aws_secretsmanager_secret_version" "gongzzang_load_access" {
-  secret_id = aws_secretsmanager_secret.gongzzang_load_access.id
-  secret_string_wo = jsonencode({
-    client_id     = cloudflare_zero_trust_access_service_token.gongzzang_load.client_id
-    client_secret = cloudflare_zero_trust_access_service_token.gongzzang_load.client_secret
-  })
-  secret_string_wo_version = 1
-}
-
 # The public hostname's record is the Seoul front's now (infra/cdn takes it as it is and points it at the front), so no
 # moment is without it. One-time: this block goes once both stacks have applied, and the tunnel's public hostname with it.
 removed {
