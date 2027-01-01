@@ -273,9 +273,9 @@ fn the_registers_write_the_rows_they_wrote() -> anyhow::Result<()> {
             ("floor", floor()?),
         ],
         [
-            ("unit", "588 rows, 14 refusals, fc3ffcf05a5e3aefe9a93d1793aaddcdb92de74549868c444796a77dcd06dcfc".to_owned()),
+            ("unit", "588 rows, 14 refusals, 50770ef10b0c9ca9067bbac7ee7e5b9f5b979f9ecc2c4265637b953359aefa67".to_owned()),
             ("unit area", "1176 rows, 14 refusals, f337c8814e5bc3ccfbb48e68d0e8c85cc52ba6a912ae2fcce456afc367b0a677".to_owned()),
-            ("title", "588 rows, 14 refusals, 0241c5a1b1262696fb55496958deb1995a210fcdd81638b17021b522db65cf6b".to_owned()),
+            ("title", "588 rows, 14 refusals, 166b40c9b9d3ef5175ca16f6356d42bd7beed6f478051f2909e6f44d14ab69e4".to_owned()),
             ("floor", "589 rows, 14 refusals, ca4ccef3e22ac41b5c041e7fb598c5def76b6948a863f14b470c34d1c4cae1b9".to_owned()),
         ]
     );
