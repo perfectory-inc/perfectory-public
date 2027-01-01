@@ -17,9 +17,25 @@ pub const UNIT: &str = "unit";
 pub const UNIT_PRICE: &str = "unit-price";
 /// Each industrial complex, by its id: its line in the list, and the whole.
 pub const COMPLEX: &str = "complex";
-/// The names of the regions in force, by code.
+/// The regions in force, by code: their names and their centres.
 pub const REGION: &str = "region";
+/// The codes no longer in force, each with the one it became, if it became one, and the last name of its own.
+pub const REGION_MOVE: &str = "region-move";
 /// The other codes the same 동 is under, by code.
 pub const OTHER_CODE: &str = "other-code";
 /// The edges of the industrial complexes' boundaries, by the complex's id.
 pub const COMPLEX_EDGE: &str = "complex-edge";
+/// The 법정동 whose deals are shown for each industrial complex, by its id.
+pub const COMPLEX_REGION: &str = "complex-region";
+/// The parcel of each building number of a road, by the number and then the road's name.
+pub const ROAD_ADDRESS: &str = "road-address";
+/// The 공항, 철도역, 도시철도역, 초중등학교 and 대학 of the country, by the place of their kind in an answer.
+pub const FACILITY: &str = "facility";
+/// The 고속도로 출입시설, by 시군구.
+pub const HIGHWAY_ACCESS: &str = "highway-access";
+/// How many stores (상가) stand at each point of the country, by bands of latitude and in each from west to east.
+pub const STORE: &str = "store";
+/// How many registered factories of each 법정동 report no known industry, and how many are not on the map, by code.
+pub const FACTORY_REGION: &str = "factory-region";
+/// Every registered factory as a point: one finished answer, under `all`.
+pub const FACTORY_POINTS: &str = "factory-points";

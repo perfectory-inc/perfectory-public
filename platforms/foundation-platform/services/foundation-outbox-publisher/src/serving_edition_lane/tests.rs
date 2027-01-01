@@ -3,7 +3,6 @@
 use std::future::ready;
 
 use foundation_publisher_silver::place_files_stage;
-use foundation_serving_files::datasets::{COMPLEX, COMPLEX_EDGE, OTHER_CODE, REGION};
 use foundation_serving_files::shape::{Built, Section};
 use foundation_serving_files::shelf::{Answers, Shelf};
 use foundation_serving_files::write::{Cut, Part};
@@ -36,7 +35,7 @@ fn answers(lots: u32) -> Answers {
 
 /// Puts the datasets other lanes write of the edition, a row of each.
 async fn others(lands: &Lands) -> anyhow::Result<()> {
-    for dataset in [REGION, OTHER_CODE, COMPLEX_EDGE, COMPLEX] {
+    for dataset in [&UNASKED[..], &[COMPLEX]].concat() {
         let rows = lands.work.path().join(dataset);
         lands.connection.execute_batch(&format!(
             "COPY (SELECT 'c1' AS key, '{LINE}' AS summary, '{WHOLE}' AS document) TO '{}' (FORMAT parquet)",
@@ -89,7 +88,10 @@ async fn an_edition_comes_into_service_once_all_of_it_is_there() -> anyhow::Resu
     assert_eq!(early, waits("nothing of edition 1 is there"));
     lands.run(&[]).await?;
     let early = look(&lands, &service, false).await?;
-    let missing = "not there of this release: region, other-code, complex-edge, complex";
+    let missing =
+        "not there of this release: complex, region, region-move, other-code, complex-edge, \
+                   complex-region, road-address, facility, highway-access, store, factory-region, \
+                   factory-points";
     assert_eq!(early, waits(missing));
 
     others(&lands).await?;

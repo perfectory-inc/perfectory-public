@@ -65,9 +65,9 @@ pub use deals::{
     ZoneGroup, ZoneGroupDeals,
 };
 pub use factory_points::{
-    FactoryPoints, IndustriesResponse, Industry, IndustryDivision, IndustryRegion,
-    IndustryRegionsResponse, PopularIndustry,
+    IndustriesResponse, IndustryDivision, IndustryRegion, IndustryRegionsResponse, PopularIndustry,
 };
+pub use foundation_contracts::factories::{FactoryPoints, Industry};
 pub use init::{init, InitSettings};
 pub use nearby::{HighwayAccessPoint, HighwayAccessPoints, Nearby, NearestFacility, StoresWithin};
 pub use places::{Place, PlaceVersion, NO_PLACE_ID, SIDO_NOT_COVERED};

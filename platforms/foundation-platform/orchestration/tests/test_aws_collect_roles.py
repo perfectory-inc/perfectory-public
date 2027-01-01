@@ -310,7 +310,7 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
     def test_the_lane_that_puts_an_edition_in_service_reads_all_that_is_written_of_it(self) -> None:
         # It reads the list of every dataset, and comes after the lanes that write them (collect_lane.producers).
         written = {prefix for lane in lanes().values() if EDITION in lane["write_prefixes"]
-                   for prefix in lane["write_prefixes"]} - {EDITION}
+                   for prefix in lane["write_prefixes"]} & dataset_folders()
         self.assertTrue(written)
         self.assertEqual(set(lanes()["serving_edition_switch"]["read_prefixes"]), written)
 

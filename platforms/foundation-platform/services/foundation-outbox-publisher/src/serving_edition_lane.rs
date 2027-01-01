@@ -25,7 +25,11 @@ use foundation_publisher_silver::{
 };
 use foundation_serving_files::{
     customer::Service,
-    datasets::{COMPLEX, COMPLEX_EDGE, OTHER_CODE, PARCEL, PARCEL_ID, PARCEL_NUMBER, REGION},
+    datasets::{
+        COMPLEX, COMPLEX_EDGE, COMPLEX_REGION, FACILITY, FACTORY_POINTS, FACTORY_REGION,
+        HIGHWAY_ACCESS, OTHER_CODE, PARCEL, PARCEL_ID, PARCEL_NUMBER, REGION, REGION_MOVE,
+        ROAD_ADDRESS, STORE,
+    },
     read::Files,
     write::{Release, Store, Switched, Writer},
 };
@@ -40,18 +44,22 @@ mod data_api;
 /// The lane's environment prefix (contract `collect.command_env_prefixes`).
 const PREFIX: &str = "FOUNDATION_PLATFORM_SERVING_EDITION";
 
-/// The datasets no edition is without: the parcels and the ways to them, and what the data API holds of it in memory.
-const EVERY: [&str; 7] = [
-    PARCEL,
-    PARCEL_ID,
-    PARCEL_NUMBER,
+/// The datasets whose kept rows are held against what a customer is told of them.
+const ASKED: [&str; 4] = [PARCEL, PARCEL_ID, PARCEL_NUMBER, COMPLEX];
+/// Those no question asks for by itself yet: their rows are held against nothing. No edition is without one of either.
+const UNASKED: [&str; 11] = [
     REGION,
+    REGION_MOVE,
     OTHER_CODE,
     COMPLEX_EDGE,
-    COMPLEX,
+    COMPLEX_REGION,
+    ROAD_ADDRESS,
+    FACILITY,
+    HIGHWAY_ACCESS,
+    STORE,
+    FACTORY_REGION,
+    FACTORY_POINTS,
 ];
-/// Those that no answer tells by itself: their rows are held against nothing.
-const UNASKED: [&str; 3] = [REGION, OTHER_CODE, COMPLEX_EDGE];
 
 /// A run's outcome and what it says of it.
 type Ended = (&'static str, Value);
@@ -173,7 +181,7 @@ async fn switch<S: Store + Clone>(
         edition: &edition,
         table: PLACES_SOURCE.as_str(),
         snapshot: registry,
-        datasets: &EVERY,
+        datasets: &[&ASKED[..], &UNASKED].concat(),
         unasked: &UNASKED,
         rehearsal,
     };
