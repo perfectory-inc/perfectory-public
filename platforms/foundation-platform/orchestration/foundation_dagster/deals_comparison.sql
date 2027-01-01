@@ -68,7 +68,7 @@ CREATE TABLE land_history AS SELECT pnu, land_category, area_m2, moved_at, erase
 CREATE TABLE sub_parcels AS SELECT mgmt_key, pnu, sub_pnu FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank
   FROM lakehouse.silver.building_register_sub_parcel WHERE @pnu@)
   WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed');
-CREATE TABLE permits AS SELECT mgm_hsrgst_pk AS mgmt_key, pnu, cmplx_nm FROM (SELECT *, rank() OVER (PARTITION BY mgm_hsrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank
+CREATE TABLE permits AS SELECT mgm_hsrgst_pk AS complex_key, pnu, cmplx_nm FROM (SELECT *, rank() OVER (PARTITION BY mgm_hsrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank
   FROM lakehouse.silver.housing_permit_act_outline WHERE @pnu@)
   WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed');
 CREATE TABLE ownership AS SELECT pnu, ownership_changed_on, ownership_change_reason, max(data_reference_date) AS data_reference_date
@@ -1003,24 +1003,24 @@ WITH asked AS (
                          'real_transaction_apartment_trade')
 ),
 projects AS (
-  SELECT DISTINCT mgmt_key, pnu, rt_complex_name(cmplx_nm) AS name FROM permits WHERE pnu IS NOT NULL
+  SELECT DISTINCT complex_key, pnu, rt_complex_name(cmplx_nm) AS name FROM permits WHERE pnu IS NOT NULL
 ),
 one_dong AS (
   SELECT substr(pnu, 1, 5) AS district, name FROM projects WHERE name IS NOT NULL
   GROUP BY 1, 2 HAVING count(DISTINCT substr(pnu, 1, 10)) = 1
 ),
 hits AS (
-  SELECT a.row_id, 1 AS rank, 'lot' AS via, p.mgmt_key
+  SELECT a.row_id, 1 AS rank, 'lot' AS via, p.complex_key
   FROM asked a JOIN projects p ON p.pnu = a.lot
   UNION ALL
-  SELECT a.row_id, 2, 'district_lot_name', p.mgmt_key
+  SELECT a.row_id, 2, 'district_lot_name', p.complex_key
   FROM asked a JOIN projects p
     ON substr(p.pnu, 1, 5) = substr(a.lot, 1, 5) AND substr(p.pnu, 11) = substr(a.lot, 11) AND p.name = a.name
   UNION ALL
-  SELECT a.row_id, 3, 'dong_name', p.mgmt_key
+  SELECT a.row_id, 3, 'dong_name', p.complex_key
   FROM asked a JOIN projects p ON substr(p.pnu, 1, 10) = a.legal_dong AND p.name = a.name
   UNION ALL
-  SELECT a.row_id, 4, 'district_name', p.mgmt_key
+  SELECT a.row_id, 4, 'district_name', p.complex_key
   FROM asked a
   JOIN one_dong o ON o.district = substr(a.legal_dong, 1, 5) AND o.name = a.name
   JOIN projects p ON substr(p.pnu, 1, 5) = o.district AND p.name = o.name
@@ -1028,10 +1028,10 @@ hits AS (
 deciding AS (
   SELECT row_id, min(rank) AS rank FROM hits GROUP BY row_id
 )
-SELECT h.row_id, min(h.mgmt_key) AS place_complex_key, min(h.via) AS place_complex_via
+SELECT h.row_id, min(h.complex_key) AS place_complex_key, min(h.via) AS place_complex_via
 FROM hits h JOIN deciding d USING (row_id, rank)
 GROUP BY h.row_id
-HAVING count(DISTINCT h.mgmt_key) = 1;
+HAVING count(DISTINCT h.complex_key) = 1;
 CREATE OR REPLACE TABLE placed AS
 WITH linked AS (
   SELECT r.* EXCLUDE (pnu, place_identity_grade),
@@ -1160,7 +1160,7 @@ WITH asked AS (
                          'real_transaction_apartment_trade')
 ),
 projects AS (
-  SELECT DISTINCT p.mgmt_key, coalesce(x.current_code, substr(p.pnu, 1, 10)) || substr(p.pnu, 11) AS pnu,
+  SELECT DISTINCT p.complex_key, coalesce(x.current_code, substr(p.pnu, 1, 10)) || substr(p.pnu, 11) AS pnu,
          rt_complex_name(p.cmplx_nm) AS name
   FROM permits p LEFT JOIN crosswalk x ON x.old_code = substr(p.pnu, 1, 10) WHERE p.pnu IS NOT NULL
 ),
@@ -1169,17 +1169,17 @@ one_dong AS (
   GROUP BY 1, 2 HAVING count(DISTINCT substr(pnu, 1, 10)) = 1
 ),
 hits AS (
-  SELECT a.row_id, 1 AS rank, 'lot' AS via, p.mgmt_key
+  SELECT a.row_id, 1 AS rank, 'lot' AS via, p.complex_key
   FROM asked a JOIN projects p ON p.pnu = a.lot
   UNION ALL
-  SELECT a.row_id, 2, 'district_lot_name', p.mgmt_key
+  SELECT a.row_id, 2, 'district_lot_name', p.complex_key
   FROM asked a JOIN projects p
     ON substr(p.pnu, 1, 5) = substr(a.lot, 1, 5) AND substr(p.pnu, 11) = substr(a.lot, 11) AND p.name = a.name
   UNION ALL
-  SELECT a.row_id, 3, 'dong_name', p.mgmt_key
+  SELECT a.row_id, 3, 'dong_name', p.complex_key
   FROM asked a JOIN projects p ON substr(p.pnu, 1, 10) = a.legal_dong AND p.name = a.name
   UNION ALL
-  SELECT a.row_id, 4, 'district_name', p.mgmt_key
+  SELECT a.row_id, 4, 'district_name', p.complex_key
   FROM asked a
   JOIN one_dong o ON o.district = substr(a.legal_dong, 1, 5) AND o.name = a.name
   JOIN projects p ON substr(p.pnu, 1, 5) = o.district AND p.name = o.name
@@ -1187,10 +1187,10 @@ hits AS (
 deciding AS (
   SELECT row_id, min(rank) AS rank FROM hits GROUP BY row_id
 )
-SELECT h.row_id, min(h.mgmt_key) AS place_complex_key, min(h.via) AS place_complex_via
+SELECT h.row_id, min(h.complex_key) AS place_complex_key, min(h.via) AS place_complex_via
 FROM hits h JOIN deciding d USING (row_id, rank)
 GROUP BY h.row_id
-HAVING count(DISTINCT h.mgmt_key) = 1;
+HAVING count(DISTINCT h.complex_key) = 1;
 CREATE OR REPLACE TABLE placed AS
 WITH shown AS (SELECT DISTINCT place_id, shown_pnu FROM place_numbers),
 bundles AS (
