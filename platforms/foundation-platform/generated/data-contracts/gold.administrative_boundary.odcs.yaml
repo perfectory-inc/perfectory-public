@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "최신 읍면동 경계 판(silver.administrative_boundary)에 지도 편집 원장(silver.map_edit_ledger)의 적용되는 편집을 모두 얹은 서빙본을 판을 쌓는 표로: 내용이 바뀐 행정구역만 덧붙인다. 발행기 안의 DuckDB 가 표 전체를 한 번에 짓는다. 행정경계 타일 레인과 접기 레인이 이 표의 머리를 읽는다."
+  purpose: "최신 읍면동 경계 판(silver.administrative_boundary)의 서빙본을 판을 쌓는 표로: 내용이 바뀐 행정구역만 덧붙인다. 발행기 안의 DuckDB 가 표 전체를 한 번에 짓는다. 행정경계 타일 레인이 이 표의 머리를 읽는다."
 team:
   name: "foundation-platform"
 servers:
@@ -127,6 +127,5 @@ customProperties:
     value:
       - "silver.administrative_boundary"
       - "silver.legal_dong_code"
-      - "silver.map_edit_ledger"
   - property: "currentRowsSql"
     value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY administrative_unit_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')"

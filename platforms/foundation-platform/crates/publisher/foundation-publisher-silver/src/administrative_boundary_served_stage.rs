@@ -1,11 +1,8 @@
 //! The served administrative boundaries in `DuckDB` inside the publisher, on the
 //! shared Gold versions driver as a whole-table lane.
 //!
-//! It was the Spark job `administrative_boundary_served_gold.py`: the newest round of
-//! `silver.administrative_boundary` with every applied `admin` edit of `silver.map_edit_ledger`
-//! (the judgment is [`crate::map_edit_fold_stage`]'s, shared with the fold lane), and the matching
-//! gate of the administrative layer (`map_matching_gate.check_admin_units`) as the
-//! build's blocking checks.
+//! The newest round of `silver.administrative_boundary`, and the matching gate of the administrative
+//! layer as the build's blocking checks.
 
 use std::collections::BTreeMap;
 
@@ -13,13 +10,13 @@ use anyhow::{ensure, Context};
 use duckdb::Connection;
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
 
+use crate::boundary_served_build::build_served;
 use crate::duckdb_parquet_stage::{table_at, with_contract_columns};
 use crate::kind_versions_stage::ResultCheck;
 use crate::legal_dong_code_snapshot_stage::EXISTS;
-use crate::map_edit_fold_stage::{self, LEDGER_TABLE};
 use crate::whole_table_stage::{WholeBuilt, WholeTableStage};
 
-/// The unit the tiles serve the administrative boundaries as, and its edits' unit.
+/// The unit the tiles serve the administrative boundaries as.
 pub const UNIT: &str = "admin";
 /// The 읍면동 boundaries.
 pub const SILVER: lakehouse_domain::TableName =
@@ -30,12 +27,8 @@ pub const CODE_LIST_TABLE: lakehouse_domain::TableName =
 /// The boundaries' one CRS (the Silver and served contracts declare it).
 pub const GEOMETRY_SRID: i32 = 4326;
 /// What a build reads, each at its pin.
-pub const INPUTS: [&str; 3] = [
-    SILVER.as_str(),
-    LEDGER_TABLE.as_str(),
-    CODE_LIST_TABLE.as_str(),
-];
-/// The tile properties besides the id; an upsert carries each.
+pub const INPUTS: [&str; 2] = [SILVER.as_str(), CODE_LIST_TABLE.as_str()];
+/// The tile properties besides the id.
 pub const TILE_PROPERTIES: [&str; 3] = ["scope_kind", "canonical_code", "display_name"];
 const BUILD_SQL: &str = include_str!("administrative_boundary_served_stage/build.sql");
 /// The Silver columns a build reads.
@@ -56,8 +49,8 @@ fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
         .with_context(|| format!("no lakehouse contract for {table}"))
 }
 
-/// Reads the inputs at their pins: `admin_source` (the newest round's rows), `fold_source`,
-/// `edit_ledger` and `official_codes` (the newest code list snapshot's codes and status).
+/// Reads the inputs at their pins: `admin_source` (the newest round's rows) and `official_codes`
+/// (the newest code list snapshot's codes and status).
 ///
 /// # Errors
 /// Returns an error when an input cannot be read, or a Silver row is not in the layer's CRS.
@@ -90,8 +83,6 @@ pub fn load(connection: &Connection, pins: &BTreeMap<String, i64>) -> anyhow::Re
              SELECT administrative_unit_id, scope_kind, canonical_code, display_name, geometry_wkb, \
                     geometry_srid, geometry_checksum_sha256, \
                     CAST(source_snapshot_id AS VARCHAR) AS source_snapshot_id FROM ({current});\n\
-             CREATE OR REPLACE TEMP VIEW fold_source AS \
-             SELECT administrative_unit_id AS feature_id, geometry_checksum_sha256 FROM admin_source;\n\
              CREATE OR REPLACE TEMP TABLE official_codes AS \
              SELECT DISTINCT region_cd AS code, status FROM {codes} \
              WHERE snapshot_date = (SELECT max(snapshot_date) FROM {codes});"
@@ -106,40 +97,22 @@ pub fn load(connection: &Connection, pins: &BTreeMap<String, i64>) -> anyhow::Re
         other_crs == 0,
         "{other_crs} rows of {SILVER} are not EPSG:{GEOMETRY_SRID}"
     );
-    // Born empty, the ledger is unpinned while it holds no snapshot (`input_pins`).
-    map_edit_fold_stage::load_ledger(connection, UNIT, pins.get(LEDGER_TABLE.as_str()).copied())
+    Ok(())
 }
 
 /// Builds `built` from what [`load`] left and returns its rows.
 ///
 /// # Errors
-/// Returns an error when `DuckDB` refuses a statement, an applied upsert lacks a tile property, or an
-/// applied edit is not in the layer's CRS.
+/// Returns an error when `DuckDB` refuses a statement or nothing would be served.
 pub fn build(connection: &Connection, silver: i64, published_at_utc: &str) -> anyhow::Result<u64> {
-    ensure!(
-        published_at_utc
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || b"-:TZ".contains(&byte)),
-        "{published_at_utc:?} is not an instant"
-    );
-    map_edit_fold_stage::judge(connection)?;
-    map_edit_fold_stage::check_applied(connection, &TILE_PROPERTIES, GEOMETRY_SRID)?;
-    let through = map_edit_fold_stage::through(connection)?;
-    connection
-        .execute_batch(
-            &BUILD_SQL
-                .replace("@srid@", &GEOMETRY_SRID.to_string())
-                .replace("@silver@", &silver.to_string())
-                .replace("@through@", &through.to_string())
-                .replace("@published@", published_at_utc),
-        )
-        .context("DuckDB failed to build the served administrative boundaries")?;
-    let rows: i64 = connection.query_row("SELECT count(*) FROM built", [], |row| row.get(0))?;
-    ensure!(
-        rows > 0,
-        "the served set is empty; a bake of nothing would erase the layer"
-    );
-    Ok(u64::try_from(rows)?)
+    build_served(
+        connection,
+        BUILD_SQL,
+        GEOMETRY_SRID,
+        silver,
+        published_at_utc,
+    )
+    .context("the served administrative boundaries")
 }
 
 fn check(name: &'static str, sql: &str, samples_sql: &str) -> ResultCheck {
@@ -154,7 +127,7 @@ fn check(name: &'static str, sql: &str, samples_sql: &str) -> ResultCheck {
 /// The matching gate of the administrative layer (`check_admin_units`).
 ///
 /// Every code is one the official list holds in force, no id and no code is served twice, every 시도
-/// in force has a unit, and no id the head serves is gone but one an applied edit deleted.
+/// in force has a unit, and no id the head serves is gone.
 #[must_use]
 pub fn matching_checks() -> Vec<ResultCheck> {
     let unofficial = format!(
@@ -165,12 +138,8 @@ pub fn matching_checks() -> Vec<ResultCheck> {
         "FROM official_codes o WHERE o.status = '{EXISTS}' AND o.code LIKE '__00000000' \
          AND substr(o.code, 1, 2) NOT IN (SELECT substr(canonical_code, 1, 2) FROM built)"
     );
-    let deleted = "SELECT l.feature_id FROM edit_ledger l JOIN edit_outcomes o USING (change_seq) \
-         WHERE o.reason IS NULL AND l.op = 'delete'";
-    let vanished = format!(
-        "FROM current_rows c WHERE c.administrative_unit_id NOT IN (SELECT administrative_unit_id FROM built) \
-         AND c.administrative_unit_id NOT IN ({deleted})"
-    );
+    let vanished =
+        "FROM current_rows c WHERE c.administrative_unit_id NOT IN (SELECT administrative_unit_id FROM built)";
     vec![
         check(
             "admin_code_not_in_official_list",

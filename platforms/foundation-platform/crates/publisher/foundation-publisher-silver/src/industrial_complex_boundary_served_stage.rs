@@ -1,11 +1,9 @@
 //! The served industrial-complex boundaries in `DuckDB` inside the publisher, on
 //! the shared Gold versions driver as a whole-table lane.
 //!
-//! It was the Spark job `industrial_complex_boundary_served_gold.py`: the current official boundaries of
-//! the newest edition of `silver.industrial_complex_boundary`, each joined to its complex's code in
-//! `silver.industrial_complex`, with every applied `complex` edit of `silver.map_edit_ledger` (the
-//! judgment is [`crate::map_edit_fold_stage`]'s, shared with the fold lane). No two complexes are
-//! served under one code: the build's blocking check.
+//! The current official boundaries of the newest edition of `silver.industrial_complex_boundary`, each
+//! joined to its complex's code in `silver.industrial_complex`. No two complexes are served under one
+//! code: the build's blocking check.
 
 use std::collections::BTreeMap;
 
@@ -16,12 +14,12 @@ use lakehouse_domain::{
     CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE,
 };
 
+use crate::boundary_served_build::build_served;
 use crate::duckdb_parquet_stage::{table_at, with_contract_columns};
 use crate::kind_versions_stage::ResultCheck;
-use crate::map_edit_fold_stage::{self, LEDGER_TABLE};
 use crate::whole_table_stage::{WholeBuilt, WholeTableStage};
 
-/// The unit the tiles serve the complex boundaries as, and its edits' unit.
+/// The unit the tiles serve the complex boundaries as.
 pub const UNIT: &str = "complex";
 /// The complex boundaries, one edition per provider file.
 pub const SILVER: lakehouse_domain::TableName =
@@ -32,8 +30,8 @@ pub const COMPLEXES: lakehouse_domain::TableName =
 /// The boundaries' one CRS (the Silver and served contracts declare it).
 pub const GEOMETRY_SRID: i32 = 5186;
 /// What a build reads, each at its pin.
-pub const INPUTS: [&str; 3] = [SILVER.as_str(), COMPLEXES.as_str(), LEDGER_TABLE.as_str()];
-/// The tile properties besides the id; an upsert carries each.
+pub const INPUTS: [&str; 2] = [SILVER.as_str(), COMPLEXES.as_str()];
+/// The tile properties besides the id.
 pub const TILE_PROPERTIES: [&str; 1] = ["official_complex_code"];
 /// ILIS's level of a complex in its tree: 0 or null a complex, above it a part of one.
 pub const LEVEL_COLUMN: &str = "hierarchy_level";
@@ -57,9 +55,8 @@ fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
         .with_context(|| format!("no lakehouse contract for {table}"))
 }
 
-/// Reads the inputs at their pins: `complex_source` (each current official boundary with its code and
-/// its level in ILIS's tree),
-/// `fold_source` and `edit_ledger`.
+/// Reads the inputs at their pins: `complex_source`, each current official boundary with its code and
+/// its level in ILIS's tree.
 ///
 /// # Errors
 /// Returns an error when an input cannot be read, a Silver row is not in the layer's CRS, or a
@@ -107,9 +104,7 @@ pub fn load(connection: &Connection, pins: &BTreeMap<String, i64>) -> anyhow::Re
              SELECT b.complex_id, c.official_complex_code, b.geometry_wkb, b.geometry_srid, \
                     b.geometry_checksum_sha256, CAST(b.source_snapshot_id AS VARCHAR) AS source_snapshot_id, \
                     c.hierarchy_level \
-             FROM official_boundaries b JOIN ({codes}) c USING (complex_id);\n\
-             CREATE OR REPLACE TEMP VIEW fold_source AS \
-             SELECT complex_id AS feature_id, geometry_checksum_sha256 FROM complex_source;"
+             FROM official_boundaries b JOIN ({codes}) c USING (complex_id);"
         ))
         .context("DuckDB failed to read the complex boundaries' inputs")?;
     let (selected, joined, other_crs): (i64, i64, i64) = connection.query_row(
@@ -132,44 +127,25 @@ pub fn load(connection: &Connection, pins: &BTreeMap<String, i64>) -> anyhow::Re
         other_crs == 0,
         "{other_crs} rows of {SILVER} are not EPSG:{GEOMETRY_SRID}"
     );
-    // Born empty, the ledger is unpinned while it holds no snapshot (`input_pins`).
-    map_edit_fold_stage::load_ledger(connection, UNIT, pins.get(LEDGER_TABLE.as_str()).copied())
+    Ok(())
 }
 
 /// Builds `built` from what [`load`] left and returns its rows.
 ///
 /// # Errors
-/// Returns an error when `DuckDB` refuses a statement, an applied upsert lacks the complex's code,
-/// or an applied edit is not in the layer's CRS.
+/// Returns an error when `DuckDB` refuses a statement or nothing would be served.
 pub fn build(connection: &Connection, silver: i64, published_at_utc: &str) -> anyhow::Result<u64> {
-    ensure!(
-        published_at_utc
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || b"-:TZ".contains(&byte)),
-        "{published_at_utc:?} is not an instant"
-    );
-    map_edit_fold_stage::judge(connection)?;
-    map_edit_fold_stage::check_applied(connection, &TILE_PROPERTIES, GEOMETRY_SRID)?;
-    let through = map_edit_fold_stage::through(connection)?;
-    connection
-        .execute_batch(
-            &BUILD_SQL
-                .replace("@srid@", &GEOMETRY_SRID.to_string())
-                .replace("@silver@", &silver.to_string())
-                .replace("@through@", &through.to_string())
-                .replace("@published@", published_at_utc),
-        )
-        .context("DuckDB failed to build the served complex boundaries")?;
-    let rows: i64 = connection.query_row("SELECT count(*) FROM built", [], |row| row.get(0))?;
-    ensure!(
-        rows > 0,
-        "the served set is empty; a bake of nothing would erase the layer"
-    );
-    Ok(u64::try_from(rows)?)
+    build_served(
+        connection,
+        BUILD_SQL,
+        GEOMETRY_SRID,
+        silver,
+        published_at_utc,
+    )
+    .context("the served complex boundaries")
 }
 
-/// No complex is served twice, and no code by two complexes: an edit gave two complexes one code
-/// (the Spark job refused it the same way).
+/// No complex is served twice, and no code by two complexes.
 #[must_use]
 pub fn result_checks() -> Vec<ResultCheck> {
     vec![

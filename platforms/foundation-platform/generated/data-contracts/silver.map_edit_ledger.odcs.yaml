@@ -5,10 +5,10 @@ kind: "DataContract"
 id: "silver.map_edit_ledger"
 name: "지도 편집 원장"
 version: "1.0.0"
-status: "active"
+status: "draft"
 domain: "foundation-platform"
 description:
-  purpose: "관리자 폴리곤 편집을 덧붙이기만 하는 원장이다. 접기가 편집 저장소를 비워도 편집은 여기 남는다."
+  purpose: "짓는 레인도 읽는 코드도 없고, 담긴 줄도 없다. 표의 모양만 적어 둔다."
 team:
   name: "foundation-platform"
 servers:
@@ -104,7 +104,7 @@ customProperties:
   - property: "pipelineGraphNode"
     value: "silver-map-edit-ledger"
   - property: "declaredStatus"
-    value: "implemented"
+    value: "contract_only"
   - property: "servingRole"
     value: "Canonical"
   - property: "physicalFormat"
@@ -115,10 +115,4 @@ customProperties:
       - "change_seq"
   - property: "upstreamDatasets"
     value:
-      - "gold.administrative_boundary"
-      - "gold.industrial_complex_boundary"
       - "map-edit-store"
-      - "silver.administrative_boundary"
-      - "silver.industrial_complex"
-      - "silver.industrial_complex_boundary"
-      - "silver.legal_dong_code"

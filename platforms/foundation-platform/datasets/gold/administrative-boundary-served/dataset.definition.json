@@ -1,0 +1,142 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "administrative-boundary-served",
+  "assets": [
+    {
+      "id": "admin-tiles",
+      "type": "serving_surface",
+      "title": "행정경계 지도 타일",
+      "description": "읍면동 경계를 제공한다. 최초 통합 매니페스트 세대는 3이다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [],
+      "surface_kind": "tiles",
+      "publication_unit": {
+        "key": "admin",
+        "snapshot_table": "gold.administrative_boundary"
+      }
+    },
+    {
+      "id": "gold-administrative-boundary",
+      "type": "gold_table",
+      "title": "행정경계 서빙본 (판을 쌓는 표)",
+      "description": "최신 읍면동 경계 판(silver.administrative_boundary)의 서빙본을 판을 쌓는 표로: 내용이 바뀐 행정구역만 덧붙인다. 발행기 안의 DuckDB 가 표 전체를 한 번에 짓는다. 행정경계 타일 레인이 이 표의 머리를 읽는다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/administrative_boundary_served_stage.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "catalog": "lakekeeper"
+    },
+    {
+      "id": "silver-map-edit-ledger",
+      "type": "silver_table",
+      "title": "지도 편집 원장",
+      "description": "짓는 레인도 읽는 코드도 없고, 담긴 줄도 없다. 표의 모양만 적어 둔다.",
+      "status": "contract_only",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
+      ],
+      "catalog": "lakekeeper"
+    },
+    {
+      "id": "gold-stale-map-edit",
+      "type": "gold_table",
+      "title": "적용되지 않은 지도 편집",
+      "description": "짓는 레인도 읽는 코드도 없고, 담긴 줄도 없다. 표의 모양만 적어 둔다.",
+      "status": "contract_only",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
+      ],
+      "catalog": "lakekeeper"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "silver-administrative-boundary",
+      "to": "gold-administrative-boundary",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/administrative_boundary_served_stage.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
+      ],
+      "description": "가장 새 읍면동 경계 판을 고정해 읽는다. 판이 바뀌면 표 전체를 다시 짓고 내용이 바뀐 행정구역만 덧붙인다."
+    },
+    {
+      "from": "silver-legal-dong-code",
+      "to": "gold-administrative-boundary",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/administrative_boundary_served_stage.rs"
+      ],
+      "description": "현재 효력 있는 법정동 코드만 서빙한다."
+    },
+    {
+      "from": "gold-administrative-boundary",
+      "to": "admin-tiles",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/tile_assets.rs",
+        "platforms/foundation-platform/orchestration/foundation_dagster/tile_lane.py"
+      ],
+      "description": "AWS 타일 레인 admin_tile_bake 가 머리의 현재 행 전체를 한 접두(all)로 굽고, 머리의 내용 지문을 입력 버전으로 본다."
+    },
+    {
+      "from": "map-edit-store",
+      "to": "silver-map-edit-ledger",
+      "relation": "feeds",
+      "status": "disabled",
+      "via": [
+        "platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/lakehouse/map_edit_and_boundaries.rs"
+      ],
+      "description": "멈춤: 짓던 레인이 없어졌다."
+    },
+    {
+      "from": "silver-map-edit-ledger",
+      "to": "gold-stale-map-edit",
+      "relation": "feeds",
+      "status": "disabled",
+      "via": [
+        "platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/lakehouse/map_edit_and_boundaries.rs"
+      ],
+      "description": "멈춤: 짓던 레인이 없어졌다."
+    }
+  ],
+  "aws_jobs": [
+    {
+      "id": "gold_administrative_boundary_versions_build",
+      "dagster_group": "gold",
+      "started_by": "inputs",
+      "description": "The served administrative boundaries as a table of appended row versions (W135; publisher build-administrative-boundary-versions through run-gold-versions): gold.administrative_boundary, the newest 읍면동 boundary round, computed whole by DuckDB inside the publisher on the shared Gold versions driver and appended as the units whose row_digest changed, its commit recording its pins. Its reader is the admin tile lane. Nothing to do when the base commit was built from the same pins and code.",
+      "pipeline_graph_edges": [
+        "silver-administrative-boundary-to-gold-administrative-boundary",
+        "silver-legal-dong-code-to-gold-administrative-boundary"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when its inputs moved (a new round, a code list). That it is not behind them is the asset reconciler's lag."
+      }
+    },
+    {
+      "id": "admin_tile_bake",
+      "dagster_group": "gold",
+      "started_by": "inputs",
+      "description": "The admin boundary tiles as the four tile assets on AWS (W135; publisher run-tile-step, tiles unit admin): one prefix, all, whose input version is gold.administrative_boundary's content fingerprint at its head; its bake reads the head's current rows as the v1 handoff (polygon_handoff_export), the merge gates it and the release publishes it.",
+      "pipeline_graph_edges": [
+        "gold-administrative-boundary-to-admin-tiles"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when gold.administrative_boundary moved; its lane's behind-inputs bound measures the lag."
+      }
+    }
+  ]
+}

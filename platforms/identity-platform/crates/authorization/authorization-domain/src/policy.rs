@@ -15,7 +15,7 @@ const STAFF_EXTERNAL_ACCOUNT_LINK_ACTION: &str = "link";
 pub struct StaffRoleGrant {
     /// Role code holding the grant.
     pub role: &'static str,
-    /// Resource namespace, e.g. `foundation.spatial`.
+    /// Resource namespace, e.g. `foundation.lineage`.
     pub resource: &'static str,
     /// Action within the resource.
     pub action: &'static str,
@@ -35,7 +35,6 @@ const fn grant(role: &'static str, resource: &'static str, action: &'static str)
 /// policy must be granted here — `tests/route_policy_contract.rs` checks this list against
 /// Foundation's `config/identity-route-policies.contract.json`.
 pub const STAFF_ROLE_GRANTS: &[StaffRoleGrant] = &[
-    grant("VECTOR_TILE_ADMIN", "foundation.spatial", "map_edit"),
     // Parcel-lineage stewardship: a steward decides review items; an
     // adjudicator also rules on decisions that need a second person.
     grant("LINEAGE_STEWARD", "foundation.lineage", "review"),

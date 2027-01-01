@@ -6,9 +6,6 @@
 
 #![deny(missing_docs)]
 
-/// Use case for saving an administrator's polygon edit before the next bake.
-pub mod append_map_edit;
-
 /// Outbound ports implemented by Catalog infrastructure.
 pub mod ports;
 
@@ -24,9 +21,6 @@ pub mod verify_real_estate_broker;
 /// Use cases for the static vector tile build lifecycle.
 pub mod vector_tile_build_lifecycle;
 
-pub use append_map_edit::{
-    AppendMapEdit, AppendMapEditError, AppendMapEditInput, RuntimeManifestReleases,
-};
 pub use promote_tile_layer_static::PromoteTileLayerStatic;
 pub use record_operator_action::{
     RecordOperatorAction, RecordOperatorActionError, RecordOperatorActionInput,

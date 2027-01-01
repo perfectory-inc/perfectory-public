@@ -61,8 +61,8 @@ fn the_staff_role_matrix_grants_exactly_the_foundation_staff_routes() -> Result<
     }
     let nobody = PolicyInput::resource_action(
         vec![RoleCode::parse("DATA_CATALOG_READER")?],
-        "foundation.spatial",
-        "map_edit",
+        "foundation.lineage",
+        "review",
     );
     assert!(!evaluate_policy(&nobody).is_allowed());
     Ok(())

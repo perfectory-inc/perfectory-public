@@ -7,7 +7,6 @@ and `release`. Only the merge and the release are in the lane's pool: they write
 """
 from __future__ import annotations
 
-import json
 import pathlib
 import sys
 import unittest
@@ -215,8 +214,6 @@ class ItsKeysAndSettingsAreDerivedNeverPlaced(unittest.TestCase):
         self.assertIn('const CACHE_ROOT: &str = "tiles";', cache)
         self.assertIn('&format!("partitions/{prefix}/', cache)
         self.assertIn('&format!("merged/', cache)
-        edited = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))[
-            "map_edit_gateway"]["units"]
         for job_id, lane in CONTRACT["collect"]["lanes"].items():
             if "tiles" in lane:
                 unit = lane["tiles"]["unit"]
@@ -224,13 +221,9 @@ class ItsKeysAndSettingsAreDerivedNeverPlaced(unittest.TestCase):
                     self.assertEqual(lane["tiles"]["r2_prefixes"],
                                      [f"{self.collect_lane.TILE_RELEASE_ROOT}/{unit}-", f"tiles/{unit}/merged/"])
                     self.assertEqual(lane["tiles"]["work_prefix"], f"tiles/{unit}/partitions/")
-                    # The gateway's lane token for a unit the gateway takes edits of (map_edit_gateway.units), minted
-                    # by OpenTofu (collect.minted_source_secrets): nothing a person places. A unit nobody edits (the
-                    # regulation zones) holds none, so its release records no fold.
-                    self.assertEqual(lane["secrets"], [self.collect_lane.MAP_EDIT_WRITE_TOKEN] if unit in edited else [])
-                    self.assertIn(self.collect_lane.MAP_EDIT_WRITE_TOKEN, CONTRACT["collect"]["minted_source_secrets"])
+                    self.assertEqual(lane["secrets"], [])
 
-    def test_the_run_gets_both_pairs_with_their_renewal_the_gateways_and_the_actor(self):
+    def test_the_run_gets_both_pairs_with_their_renewal_and_the_actor(self):
         refresh = {role: f"renew {role}" for role in self.collect_lane.TILE_ROLES}
         env = self.collect_lane.tile_environment(self.lane, self.CREDENTIALS, refresh)
         self.assertEqual(env["FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_BUCKET"], "foundation-platform-tile-derivatives-prod")
@@ -241,14 +234,6 @@ class ItsKeysAndSettingsAreDerivedNeverPlaced(unittest.TestCase):
                           env["FOUNDATION_PLATFORM_TILE_DERIVATIVES_WRITER_CREDENTIAL_PROCESS"]), ("w", "wt", "renew tile_writer"))
         self.assertEqual((env["FOUNDATION_PLATFORM_TILE_DERIVATIVES_READER_ACCESS_KEY_ID"],
                           env["FOUNDATION_PLATFORM_TILE_DERIVATIVES_READER_CREDENTIAL_PROCESS"]), ("r", "renew tile_reader"))
-        self.assertEqual(self.collect_lane.map_edit_environment(self.lane)["FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL"],
-                         "https://api.perfectory.io/v1/map-edits")
-        self.assertEqual(self.collect_lane.map_edit_environment({"secrets": []}), {})
-        # The ledger lane holds the gateway's reader token, not its writer, and reads the edits there too.
-        lanes = CONTRACT["collect"]["lanes"]
-        self.assertEqual(self.collect_lane.map_edit_environment(lanes["map_edit_ledger"]),
-                         {"FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL": "https://api.perfectory.io/v1/map-edits"})
-        self.assertEqual(self.collect_lane.map_edit_environment(lanes["map_edit_stale"]), {})
         self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_OPERATOR_STAFF_ID"],
                          CONTRACT["collect"]["tile_lane_actor_id"])
         with self.assertRaises(self.collect_lane.RunFailed):

@@ -53,12 +53,19 @@ class EverySecretIsDeclared(unittest.TestCase):
 # branch is planned before infra/aws-base is applied.
 READ_NEXT = {"perfectory-platform/foundation-reader"}
 
+# Nothing reads the map edit tokens since this deploy. The one after it drops them, so this one can still be undone.
+READ_LAST = {
+    "perfectory-platform/source/map-edit-lane-observe-token",
+    "perfectory-platform/source/map-edit-lane-read-token",
+    "perfectory-platform/source/map-edit-lane-write-token",
+}
+
 
 class NoTwoSecretsShareTheirWriterAndReaders(unittest.TestCase):
     def test_each_writer_and_reader_set_is_one_secret(self) -> None:
         seen: dict[tuple, str] = {}
         for secret, declared in DECLARED.items():
-            if secret in READ_NEXT:
+            if secret in READ_NEXT | READ_LAST:
                 continue
             key = (frozenset(declared["writers"]), frozenset(declared["readers"]) | stacks.derived()[secret])
             with self.subTest(secret):

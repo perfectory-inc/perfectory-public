@@ -6,7 +6,6 @@
     { "resource": "foundation.lineage", "action": "review" },
     { "resource": "foundation.metadata", "action": "read" },
     { "resource": "foundation.operations", "action": "audit_read" },
-    { "resource": "foundation.operations", "action": "operate" },
-    { "resource": "foundation.spatial", "action": "map_edit" }
+    { "resource": "foundation.operations", "action": "operate" }
   ]
 }

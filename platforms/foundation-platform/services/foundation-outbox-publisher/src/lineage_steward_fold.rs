@@ -1,5 +1,4 @@
-//! Moves steward decisions from the database into the lakehouse, the same
-//! round trip the map-edit fold makes:
+//! Moves steward decisions from the database into the lakehouse and back:
 //!
 //! 1. `export-lineage-steward-fold` writes the standing, unfolded decisions as lineage rows;
 //! 2. `append-lineage-steward-fold` checks the file, stages the rows with `DuckDB` and appends them

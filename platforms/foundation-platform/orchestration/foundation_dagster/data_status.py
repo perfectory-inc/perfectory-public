@@ -52,7 +52,7 @@ GRAPH_WORDS = re.compile(r"\s*(\((판을 쌓는 표|Meilisearch|데이터 API|�
 DOES = {"run-gold-versions": " 모으기"}
 # The lanes that write no node of the graph, or whose nodes it names in its own words alone.
 NAMES = {"gongzzang_member_import": "옛 공짱 회원 옮기기", "gongzzang_listing_import": "옛 공짱 매물 옮기기",
-         "industrial_complex_edge_export": "산업단지 화면에 싣기", "map_edit_ledger": "지도에서 고친 기록 모으기",
+         "industrial_complex_edge_export": "산업단지 화면에 싣기",
          "gold_place_id_versions_build": "장소 번호 모으기", "parcel_registry": "필지 번호 모으기",
          "search_name_index_sync": "검색에 싣기", "lineage_stewardship": "바뀐 법정동 코드 모으기",
          "lineage_review_queue": "사람이 볼 필지·주소 목록 만들기",

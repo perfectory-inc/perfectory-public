@@ -10,7 +10,7 @@
 # (contract staff.serving): Dawneer reads the issuer's discovery document when it starts and stops without it, and the
 # issuer's DNS is the cloudflare apply's, which may land after this apply. Until the window (W130 P3) nothing outside the VPC
 # reaches it: no tunnel, no port; staff reach it through ECS Exec port forwarding. The window adds the console tunnel,
-# the map-edit token and the operator switches' Dagster path.
+# and the operator switches' Dagster path.
 
 locals {
   staff         = local.contract.staff
@@ -27,13 +27,12 @@ locals {
   staff_database = "${data.aws_db_instance.platform.address}:${data.aws_db_instance.platform.port}/${local.foundation.name}"
   # identity-api on the task's loopback (the container "identity" below).
   staff_identity_api = "http://127.0.0.1:${local.identity_service.api_port}"
-  # The console's cutover (contract staff.console_cutover, W130c): the task joins the console tunnel and writes map edits
-  # with its own token; the host's deploy stops its console in the same release.
-  staff_cutover          = local.staff_runs && local.staff.console_cutover
-  staff_map_edit_slot    = "FOUNDATION_PLATFORM_MAP_EDIT_STAFF_WRITE_TOKEN"
-  staff_map_edit_gateway = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).map_edit_gateway
-  staff_map_edit_url     = "https://${local.staff_map_edit_gateway.public_hostname}${local.staff_map_edit_gateway.request_path.prefix}"
-  staff_cutover_secrets  = local.staff_cutover ? [data.aws_secretsmanager_secret.staff_tunnel.arn, aws_secretsmanager_secret.source[local.staff_map_edit_slot].arn] : []
+  # The console's cutover (contract staff.console_cutover, W130c): the task joins the console tunnel; the host's deploy
+  # stops its console in the same release.
+  staff_cutover = local.staff_runs && local.staff.console_cutover
+  # The map edit token is read by the task of the release before alone, which starts with it when this one is undone.
+  staff_map_edit_slot   = "FOUNDATION_PLATFORM_MAP_EDIT_STAFF_WRITE_TOKEN"
+  staff_cutover_secrets = local.staff_cutover ? [data.aws_secretsmanager_secret.staff_tunnel.arn, aws_secretsmanager_secret.source[local.staff_map_edit_slot].arn] : []
 }
 
 # The console tunnel's token: infra/identity-edge owns the secret and writes it.
@@ -212,7 +211,7 @@ resource "aws_ecs_task_definition" "staff" {
       name      = "api"
       image     = var.runtime_image
       essential = true
-      environment = concat([
+      environment = [
         { name = "MALLOC_ARENA_MAX", value = "2" },
         # Its own role (contract database.foundation.staff_username): the runtime role's rights and alone the operator ledger's INSERT.
         { name = "DATABASE_URL", value = "postgres://${local.foundation.staff_username}@${local.staff_database}?sslmode=verify-full&sslrootcert=${module.database_trust.file}&application_name=foundation-api" },
@@ -222,17 +221,12 @@ resource "aws_ecs_task_definition" "staff" {
         { name = "IDENTITY_API_BASE_URL", value = local.staff_identity_api },
         { name = "ZITADEL_ISSUER_URL", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
         { name = "RUST_LOG", value = local.contract.logs.level },
-        ], local.staff_cutover ? [
-        # The map-edit gateway, with this caller's own token (contract staff.map_edit_write_slot).
-        { name = "FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL", value = local.staff_map_edit_url },
-      ] : [])
-      secrets = concat([
+      ]
+      secrets = [
         { name = "PGPASSWORD", valueFrom = "${data.aws_secretsmanager_secret.foundation_staff.arn}:password::" },
         { name = "FOUNDATION_PLATFORM_ZITADEL_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" },
         { name = "IDENTITY_AUDIT_READER", valueFrom = aws_ssm_parameter.identity_audit_reader.arn },
-        ], local.staff_cutover ? [
-        { name = "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN", valueFrom = aws_secretsmanager_secret.source[local.staff_map_edit_slot].arn },
-      ] : [])
+      ]
       dependsOn        = [{ containerName = "identity", condition = "HEALTHY" }]
       mountPoints      = [module.database_trust.mount]
       linuxParameters  = { initProcessEnabled = true }
