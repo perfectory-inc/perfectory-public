@@ -4,7 +4,6 @@ use std::io::Write as _;
 
 use super::super::{
     export_changes, folder_lane, handoff_body, InputSource, OutputSink, LAND_FOREST_LANE,
-    LAND_TRANSFER_LANE,
 };
 use super::*;
 
@@ -131,7 +130,7 @@ async fn an_event_ended_by_its_own_number_alone_is_handed_on_by_that_number() ->
         format!("9999938029200010000,9999938029,가상리,2,임야대장,산1,{event},000,05,임야,10,01,신규,2099-12-01,,00{event},2099-12-01,{number},{kind},99999")
     };
     let (report, rows) = last_changes(
-        &LAND_TRANSFER_LANE,
+        folder_lane("export-land-transfer-history-silver-handoff").unwrap(),
         ("CH_D157_", TRANSFER),
         &[
             // Ended and given again the same day; ended for good; given and then ended.

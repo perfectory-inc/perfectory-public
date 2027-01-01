@@ -1,0 +1,43 @@
+title: 필지별 토지이동이력
+row: "필지가 한 번 바뀐 일 하나. 그때의 지목과 면적, 분할·합병·지번 변경 같은 까닭, 바뀐 날이다"
+absent:
+  - {what: 분할·합병의 상대 필지. 까닭의 글에 있고 읽어 낸 것만 따로 둔다, table: silver.land_transfer_relation}
+  - {what: 소유가 바뀐 일, table: silver.land_ownership}
+  - {what: 필지의 모양, table: silver.parcel_boundary}
+covers: {since: 1910년 무렵의 일, file: whole, every: 달마다 전체본과 날마다의 변동}
+# 토지이력순번이 한 필지의 일을 차례로 센다. 토지이동이력순번은 시군구 안에서 매긴 그 일의 번호다.
+key: [pnu, parcel_history_seq]
+sort: [pnu, transfer_history_seq]
+rules: [pnu_not_null, transfer_history_seq_not_null]
+as_of: data_reference_date
+stamps: vworld_release
+reads:
+  full:
+    bronze: vworldkr__land_transfer_history
+    delimited: ","
+    # 같은 자리에 도형도 온다. 읽지 않는다.
+    member: AL_D157_{region}_{vintage}.csv
+  changes: {bronze: vworldkr__land_transfer_history, member: "CH_D157_{region}_{vintage}.csv"}
+# 원천은 없어진 일을 필지 없이 시군구와 그 일의 번호로만 적는다.
+named_by: [source_sigungu_code, transfer_history_seq]
+columns:
+  pnu: {from: 고유번호, meaning: 필지고유번호}
+  legal_dong_code: {from: 법정동코드, meaning: 법정동코드}
+  legal_dong_name: {from: 법정동명, meaning: 법정동 이름}
+  ledger_kind_code: {from: 대장구분코드, meaning: 대장구분코드, codes: ledger_kind_name}
+  ledger_kind_name: {from: 대장구분명, meaning: 대장구분}
+  jibun: {from: 지번, meaning: 지번}
+  transfer_history_seq: {from: 토지이동이력순번, type: long, meaning: 토지이동이력순번, required: true}
+  closure_seq: {from: 폐쇄순번, meaning: 폐쇄순번}
+  land_category_code: {from: 지목코드, meaning: 지목코드, codes: land_category}
+  land_category: {from: 지목, meaning: 지목}
+  area_m2: {from: 토지면적, type: double, meaning: 토지면적, unit: ㎡}
+  reason_code: {from: 토지이동사유코드, meaning: 토지이동사유코드, codes: reason}
+  reason: {from: 토지이동사유, meaning: 토지이동사유}
+  moved_at: {from: 토지이동일자, meaning: 토지이동일자}
+  erased_at: {from: 토지이동말소일자, meaning: 토지이동 말소일자}
+  parcel_history_seq: {from: 토지이력순번, meaning: 토지이력순번}
+  data_reference_date: {from: 데이터기준일자, meaning: 데이터기준일자}
+  source_sigungu_code: {from: 원천시도시군구코드, meaning: 원천 시군구코드}
+# 전국 전체본은 2026-07-24 부터 달마다 온다. 그 뒤로 가장 길게 비운 것이 49일, 받아 싣는 데 사흘.
+run: {called: land_transfer_history, changes_within_hours: 1248}

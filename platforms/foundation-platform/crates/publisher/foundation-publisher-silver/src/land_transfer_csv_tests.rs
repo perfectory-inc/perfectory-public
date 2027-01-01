@@ -40,7 +40,8 @@ async fn export_csv(
         source_snapshot_id: "SYNTHETIC-test".into(),
     };
     let result = async {
-        let report = export_handoff(&config, &LAND_TRANSFER_LANE, None).await?;
+        let lane = folder_lane("export-land-transfer-history-silver-handoff").unwrap();
+        let report = export_handoff(&config, lane, None).await?;
         let body = handoff_body(&output)?;
         Ok((report, body))
     }
@@ -94,14 +95,15 @@ async fn land_transfer_csv_preserves_every_event_and_named_field() -> anyhow::Re
     assert_eq!(
         keys,
         // Every column but the removal marker's, which the release compare writes.
-        SILVER_LAND_TRANSFER
+        lakehouse_domain::SILVER_LAND_TRANSFER
             .columns
             .iter()
             .map(|c| c.name)
             .filter(|name| *name != "row_state")
             .collect()
     );
-    let mapped: Vec<_> = LAND_TRANSFER_LANE
+    let mapped: Vec<_> = folder_lane("export-land-transfer-history-silver-handoff")
+        .unwrap()
         .csv_columns
         .iter()
         .flatten()
@@ -110,7 +112,7 @@ async fn land_transfer_csv_preserves_every_event_and_named_field() -> anyhow::Re
         .collect();
     assert_eq!(
         mapped,
-        SILVER_LAND_TRANSFER
+        lakehouse_domain::SILVER_LAND_TRANSFER
             .columns
             .iter()
             .map(|c| c.name)

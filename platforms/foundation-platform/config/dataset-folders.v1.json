@@ -10157,6 +10157,211 @@
       },
       "table": "silver.land_right_registration"
     },
+    "silver/land_transfer": {
+      "definition": {
+        "absent": [
+          {
+            "table": "silver.land_transfer_relation",
+            "what": "분할·합병의 상대 필지. 까닭의 글에 있고 읽어 낸 것만 따로 둔다"
+          },
+          {
+            "table": "silver.land_ownership",
+            "what": "소유가 바뀐 일"
+          },
+          {
+            "table": "silver.parcel_boundary",
+            "what": "필지의 모양"
+          }
+        ],
+        "as_of": "data_reference_date",
+        "columns": {
+          "area_m2": {
+            "from": "토지면적",
+            "meaning": "토지면적",
+            "type": "double",
+            "unit": "㎡"
+          },
+          "closure_seq": {
+            "from": "폐쇄순번",
+            "meaning": "폐쇄순번"
+          },
+          "data_reference_date": {
+            "from": "데이터기준일자",
+            "meaning": "데이터기준일자"
+          },
+          "erased_at": {
+            "from": "토지이동말소일자",
+            "meaning": "토지이동 말소일자"
+          },
+          "jibun": {
+            "from": "지번",
+            "meaning": "지번"
+          },
+          "land_category": {
+            "from": "지목",
+            "meaning": "지목"
+          },
+          "land_category_code": {
+            "codes": "land_category",
+            "from": "지목코드",
+            "meaning": "지목코드"
+          },
+          "ledger_kind_code": {
+            "codes": "ledger_kind_name",
+            "from": "대장구분코드",
+            "meaning": "대장구분코드"
+          },
+          "ledger_kind_name": {
+            "from": "대장구분명",
+            "meaning": "대장구분"
+          },
+          "legal_dong_code": {
+            "from": "법정동코드",
+            "meaning": "법정동코드"
+          },
+          "legal_dong_name": {
+            "from": "법정동명",
+            "meaning": "법정동 이름"
+          },
+          "moved_at": {
+            "from": "토지이동일자",
+            "meaning": "토지이동일자"
+          },
+          "parcel_history_seq": {
+            "from": "토지이력순번",
+            "meaning": "토지이력순번"
+          },
+          "pnu": {
+            "from": "고유번호",
+            "meaning": "필지고유번호"
+          },
+          "reason": {
+            "from": "토지이동사유",
+            "meaning": "토지이동사유"
+          },
+          "reason_code": {
+            "codes": "reason",
+            "from": "토지이동사유코드",
+            "meaning": "토지이동사유코드"
+          },
+          "source_sigungu_code": {
+            "from": "원천시도시군구코드",
+            "meaning": "원천 시군구코드"
+          },
+          "transfer_history_seq": {
+            "from": "토지이동이력순번",
+            "meaning": "토지이동이력순번",
+            "required": true,
+            "type": "long"
+          }
+        },
+        "covers": {
+          "every": "달마다 전체본과 날마다의 변동",
+          "file": "whole",
+          "since": "1910년 무렵의 일"
+        },
+        "key": [
+          "pnu",
+          "parcel_history_seq"
+        ],
+        "named_by": [
+          "source_sigungu_code",
+          "transfer_history_seq"
+        ],
+        "reads": {
+          "changes": {
+            "bronze": "vworldkr__land_transfer_history",
+            "member": "CH_D157_{region}_{vintage}.csv"
+          },
+          "full": {
+            "bronze": "vworldkr__land_transfer_history",
+            "delimited": ",",
+            "member": "AL_D157_{region}_{vintage}.csv"
+          }
+        },
+        "row": "필지가 한 번 바뀐 일 하나. 그때의 지목과 면적, 분할·합병·지번 변경 같은 까닭, 바뀐 날이다",
+        "rules": [
+          "pnu_not_null",
+          "transfer_history_seq_not_null"
+        ],
+        "run": {
+          "called": "land_transfer_history",
+          "changes_within_hours": 1248
+        },
+        "sort": [
+          "pnu",
+          "transfer_history_seq"
+        ],
+        "stamps": "vworld_release",
+        "title": "필지별 토지이동이력"
+      },
+      "files": [],
+      "lane": {
+        "export": "export-land-transfer-history-silver-handoff",
+        "handoff": "work/vworldkr__land_transfer_history",
+        "job": "silver_refresh_land_transfer_history",
+        "reads": [
+          "silver.legal_dong_code",
+          "silver.legal_dong_code_change"
+        ],
+        "sources": [
+          "vworldkr__land_transfer_history"
+        ]
+      },
+      "source": {
+        "changes": {
+          "ended_when": "false",
+          "member_prefix": "CH_D157_",
+          "named_by": [
+            "source_sigungu_code",
+            "transfer_history_seq"
+          ],
+          "renamed": {}
+        },
+        "document": {
+          "handoff_prefix": "work/vworldkr__land_transfer_history",
+          "handoff_suffix": ".parquet",
+          "schema_version": 1,
+          "silver_refresh": {
+            "changes_source": "vworldkr__land_transfer_history",
+            "compare": {
+              "bucket_prefix_length": 2
+            },
+            "completeness": {
+              "load_granularity": "sido",
+              "regions_from": "silver.legal_dong_code"
+            },
+            "export": "export-land-transfer-history-silver-handoff",
+            "lane": "land-transfer-history",
+            "member_name": "^AL_D157_(?P<region>[0-9]{2})_(?P<vintage>[0-9]{8})\\.csv$",
+            "source": "vworldkr__land_transfer_history",
+            "table": "silver.land_transfer"
+          },
+          "source": "bronze/source=vworldkr__land_transfer_history"
+        },
+        "header": {
+          "고유번호": "pnu",
+          "대장구분명": "ledger_kind_name",
+          "대장구분코드": "ledger_kind_code",
+          "데이터기준일자": "data_reference_date",
+          "법정동명": "legal_dong_name",
+          "법정동코드": "legal_dong_code",
+          "원천시도시군구코드": "source_sigungu_code",
+          "지목": "land_category",
+          "지목코드": "land_category_code",
+          "지번": "jibun",
+          "토지면적": "area_m2",
+          "토지이동말소일자": "erased_at",
+          "토지이동사유": "reason",
+          "토지이동사유코드": "reason_code",
+          "토지이동이력순번": "transfer_history_seq",
+          "토지이동일자": "moved_at",
+          "토지이력순번": "parcel_history_seq",
+          "폐쇄순번": "closure_seq"
+        }
+      },
+      "table": "silver.land_transfer"
+    },
     "silver/land_use_plan": {
       "definition": {
         "absent": [
@@ -12119,6 +12324,21 @@
       },
       "handover": "none",
       "role": "silver-land-right-registration",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
+    "silver_refresh_land_transfer_history": {
+      "command": "run-silver-refresh",
+      "editions": true,
+      "environment": {
+        "LANE": "land-transfer-history"
+      },
+      "handover": "none",
+      "role": "silver-land-transfer-history",
       "secrets": [],
       "size": "xlarge",
       "state": "table",
