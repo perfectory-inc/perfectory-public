@@ -1,0 +1,53 @@
+# What the listing service's reads, writes and a crowd cost before its answers were kept and since, on this branch's images
+# and synthetic listings. This branch is not landed.
+name: answers-measured
+on:
+  push:
+    branches: [w/t8-answers-measured-2]
+permissions:
+  contents: read
+concurrency:
+  group: answers-measured
+  cancel-in-progress: true
+jobs:
+  ask:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    env:
+      SCCACHE_R2_ENDPOINT: ${{ secrets.SCCACHE_R2_ENDPOINT }}
+      CI_SCCACHE_ACCESS_KEY_ID: ${{ secrets.CI_SCCACHE_ACCESS_KEY_ID }}
+      CI_SCCACHE_SECRET_ACCESS_KEY: ${{ secrets.CI_SCCACHE_SECRET_ACCESS_KEY }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - run: bash scripts/ci/generate-declared.sh
+      - run: bash scripts/ci/release-build-runner-room.sh
+      - uses: ./.github/actions/pinned-cache
+        with:
+          mode: restore
+      - run: python3 scripts/deploy/images.py check "$RUNNER_TEMP/images.json"
+      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093  # v6.0.8 (SHA pin)
+        with:
+          version: 12.21.0
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e  # v6.4.0 (SHA pin)
+        with:
+          node-version: "24.24.0"
+      # The build before, in the base the release builds in (services/foundation-api/Dockerfile): its glibc is the image's.
+      - run: |
+          set -o pipefail
+          was="$RUNNER_TEMP/was"
+          git worktree add --detach "$was" 0089525c79f587df7af18f7328283de7d5e27261
+          bash "$was/scripts/ci/generate-declared.sh"
+          docker run --rm --volume "$was/platforms/foundation-platform:/workspace" --workdir /workspace \
+            "$(grep -oE 'rust:[^ ]+' platforms/foundation-platform/services/foundation-api/Dockerfile | head -1)" \
+            cargo build --locked --release -p foundation-listing-api --bin foundation-listing-api 2>&1 | tail -20
+          echo "BEFORE=$was/platforms/foundation-platform/target/release/foundation-listing-api" >>"$GITHUB_ENV"
+      - run: python3 measure/crowd/prepare.py
+      - run: bash e2e/measured.sh "$RUNNER_TEMP/images.json"
+      - if: failure()
+        run: |
+          docker ps --all --format '{{.Names}} {{.Status}}'
+          for name in $(docker ps --all --format '{{.Names}}'); do echo "=== $name"; docker logs --tail 25 "$name" 2>&1 | cut -c1-400; done
