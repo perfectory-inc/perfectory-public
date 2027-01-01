@@ -12,15 +12,17 @@ use std::{
     },
 };
 
-use anyhow::Context as _;
+use anyhow::{ensure, Context as _};
 use chrono::{DateTime, NaiveDate, NaiveDateTime, SecondsFormat, TimeDelta, Utc};
+use collection_domain::bronze_content_object_key_checksum;
 use foundation_outbox::{
     object_storage::{ObjectWriteMode, PutObjectRequest},
-    ObjectStorageService, PublishError,
+    ObjectStorageService, ObjectStorageStreamingService, PublishError,
 };
 use foundation_publisher_core::pipes;
 use foundation_shared_kernel::Sha256Hex;
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
+use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
@@ -31,6 +33,9 @@ use crate::{
     sources,
 };
 
+/// What the fields of a record mean, which each says of itself. Bronze never changes one, so a field that comes to mean
+/// something else makes another form, and this code reads none it does not know.
+const FORM: i64 = 1;
 /// How a record's name says when it was written.
 const WRITTEN: &str = "%Y%m%dT%H%M%S%6fZ";
 /// How long before the newest record of the table one it lacks may have been written: runs write at the same time, and one
@@ -93,11 +98,37 @@ pub struct Landed {
     pub new: bool,
 }
 
+/// A file Bronze holds that no record tells of: a run was cut between the two.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Untold {
+    pub key: String,
+    pub bytes: i64,
+    /// Since when the store has it.
+    pub since: DateTime<Utc>,
+    /// The day it is of, when its name says it.
+    pub day: Option<NaiveDate>,
+}
+
 /// One written record: its name and its text.
 type Record = (String, String);
 
 fn sha256_of(body: &str) -> String {
     Sha256Hex::of(body.as_bytes()).into()
+}
+
+/// The text of the record at `key`.
+fn text_of(key: &str, body: Vec<u8>) -> anyhow::Result<String> {
+    #[derive(Deserialize)]
+    struct Formed {
+        form: Option<i64>,
+    }
+    let Formed { form } =
+        serde_json::from_slice(&body).with_context(|| format!("{key} is no record"))?;
+    ensure!(
+        form == Some(FORM),
+        "{key} is a record of the form {form:?}, and this code knows {FORM} alone"
+    );
+    String::from_utf8(body).with_context(|| format!("{key} is no text"))
 }
 
 /// Puts a record where none stands.
@@ -244,12 +275,21 @@ impl Ledger<'_> {
     async fn write(&self, mut line: JsonValue) -> anyhow::Result<Record> {
         line["run"] = json!(run());
         line["collected_at"] = json!(to_the_microsecond(self.at));
+        self.write_at(line, moment).await
+    }
+
+    /// As [`Self::write`], at the first of the moments `next` gives that no other record of the run is named by.
+    async fn write_at(
+        &self,
+        mut line: JsonValue,
+        mut next: impl FnMut() -> DateTime<Utc> + Send,
+    ) -> anyhow::Result<Record> {
         loop {
-            let at = moment();
+            let at = next();
             line["at"] = json!(to_the_microsecond(at));
             let name = format!("{}-{}", at.format(WRITTEN), run());
             let key = format!("{}{name}.json", self.prefix());
-            let body = json!({"received": [without_nulls(&line)]}).to_string();
+            let body = json!({"form": FORM, "received": [without_nulls(&line)]}).to_string();
             match put(self.storage, &key, &body).await {
                 Ok(()) => return Ok((name, body)),
                 Err(PublishError::ObjectAlreadyExists { .. }) => {
@@ -267,8 +307,7 @@ impl Ledger<'_> {
         let key = format!("{}{name}.json", self.prefix());
         let body = self.storage.read_object_bytes(&key).await;
         let body = body.with_context(|| format!("failed to read {key}"))?;
-        let body = String::from_utf8(body).with_context(|| format!("{key} is no text"))?;
-        Ok((name, body))
+        Ok((name, text_of(&key, body)?))
     }
 
     /// Reads `records` into the tables and counts the answers of every file that is not counted, returning how many files
@@ -481,6 +520,59 @@ pub async fn index(
         ledger.read_in(tables, &names).await?;
     }
     Ok(count)
+}
+
+/// Writes down each of `files`, which Bronze holds of `source` and no record tells of. Its record stands where the store got
+/// the file, before those of what came since: an edition that was left behind never takes a newer one's place.
+///
+/// # Errors
+/// The store or the database refuses, or a file is there no more.
+pub async fn tell(
+    tables: &PgPool,
+    storage: &dyn ObjectStorageService,
+    files_in: &dyn ObjectStorageStreamingService,
+    source: &str,
+    files: &[Untold],
+) -> anyhow::Result<()> {
+    let ledger = Ledger {
+        source: source.to_owned(),
+        storage,
+        tables: Some(tables.clone()),
+        rule: sources::rule_of(source)?,
+        at: Utc::now(),
+    };
+    let mut names = Vec::new();
+    for Untold {
+        key,
+        bytes,
+        since,
+        day,
+    } in files
+    {
+        let mut sha256 = bronze_content_object_key_checksum(key).map(str::to_owned);
+        if sha256.is_none() {
+            sha256 = storage.read_object_sha256(key).await?;
+        }
+        if sha256.is_none() {
+            let read = files_in.read_object_sha256_and_size_by_rehash(key).await?;
+            sha256 = read.map(|read| read.checksum_sha256);
+        }
+        let sha256 = sha256.with_context(|| format!("{key} is there no more"))?;
+        let mut next = *since - TimeDelta::microseconds(1);
+        let moments = || {
+            next += TimeDelta::microseconds(1);
+            next
+        };
+        // Neither what the provider called it nor the run that received it is known.
+        let line = json!({
+            "day": day, "object": {"key": key, "sha256": sha256, "bytes": bytes},
+            "collected_at": to_the_microsecond(*since), "told_at": to_the_microsecond(ledger.at),
+        });
+        names.push(ledger.write_at(line, moments).await?.0);
+    }
+    names.sort();
+    ledger.read_in(tables, &names).await?;
+    Ok(())
 }
 
 /// The source whose record lies at `key` of Bronze, and its name; none of a file the source gave.

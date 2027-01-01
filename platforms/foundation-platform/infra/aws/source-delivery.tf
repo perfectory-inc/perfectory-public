@@ -1,4 +1,4 @@
-# The role of the runs that read how long each source has delivered nothing and what Bronze holds beyond the ledger
+# The role of the runs that read how long each source has delivered nothing and tell the ledger what Bronze holds beyond it
 # (orchestration source_delivery.py), under the run path Dagster may pass (dagster.tf): it reads the foundation database's
 # runtime secret and asks the credential vendor through its own alias, on Bronze alone (collect.tf vendor_lanes).
 
