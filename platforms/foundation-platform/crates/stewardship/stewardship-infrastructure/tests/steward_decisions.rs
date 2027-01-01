@@ -2,6 +2,7 @@
 
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
+use foundation_shared_kernel::ReviewItemId;
 use sqlx::PgPool;
 use stewardship_application::{
     DecideCommand, DecideOutcome, LineageStewardshipStore, ReviewItemFilter,
@@ -35,8 +36,8 @@ async fn item(
     subject: &str,
     status: ReviewStatus,
     in_effect: bool,
-) -> TestResult<(Uuid, String)> {
-    let id = Uuid::new_v4();
+) -> TestResult<(ReviewItemId, String)> {
+    let id = ReviewItemId::new(Uuid::new_v4());
     let json = candidates(in_effect);
     let etag = evidence_etag(status, &json);
     let wire = status.to_string();
@@ -56,7 +57,13 @@ async fn item(
     Ok((id, etag))
 }
 
-fn decide(item_id: Uuid, etag: &str, decider: &str, key: &str, outcome: Outcome) -> DecideCommand {
+fn decide(
+    item_id: ReviewItemId,
+    etag: &str,
+    decider: &str,
+    key: &str,
+    outcome: Outcome,
+) -> DecideCommand {
     DecideCommand {
         item_id,
         draft: DecisionDraft {
@@ -312,7 +319,9 @@ async fn a_handoff_replaces_the_queue_whole_and_never_goes_back() -> TestResult 
             (first.previous, first.loaded, first.added, first.removed),
             (0, 2, 2, 0)
         );
-        store.claim(Uuid::from_u128(102), "1", now()).await?;
+        store
+            .claim(ReviewItemId::new(Uuid::from_u128(102)), "1", now())
+            .await?;
         let second = store
             .replace_review_items(&parse_handoff(&handoff_text(
                 "2099-09-02T00:00:00Z",
@@ -385,12 +394,12 @@ async fn only_standing_decisions_in_effect_fold_and_each_folds_once() -> TestRes
         let row = stewardship_domain::fold::lineage_row(&foldable[0])?;
         assert_eq!((row.grade.as_str(), row.from_snapshot_id.as_str()), ("official", "s1"));
 
-        let ids = [foldable[0].decision_id];
+        let ids = [foldable[0].decision_id.as_uuid()];
         assert_eq!(store.record_folds(&ids, "steward-fold-test").await?, 1);
         assert_eq!(store.record_folds(&ids, "steward-fold-test").await?, 0, "recording twice changes nothing");
         // A fold record does not withhold it: a table rebuilt from Bronze lost the rows earlier folds put
         // in it, so the decision comes back, and the append leaves out the ones the table holds (W121g).
-        assert_eq!(store.foldable_decisions().await?.iter().map(|d| d.decision_id).collect::<Vec<_>>(), ids);
+        assert_eq!(store.foldable_decisions().await?.iter().map(|d| d.decision_id.as_uuid()).collect::<Vec<_>>(), ids);
         Ok(())
     })
     .await
@@ -521,7 +530,7 @@ async fn legal_dong_pairs_are_decided_on_the_same_tables_and_exported_for_the_pa
         assert_eq!((parcel_decision.reason_code, parcel_decision.decided_by.as_str()), (None, alice));
         assert!(store.foldable_decisions().await?.is_empty(), "a 법정동 decision never folds into parcel lineage");
 
-        assert_eq!(store.record_folds(&[decision.decision_id], "legal-dong-pairing-test").await?, 1);
+        assert_eq!(store.record_folds(&[decision.decision_id.as_uuid()], "legal-dong-pairing-test").await?, 1);
         // Exported again: the pairing leaves out every change_key the table holds, and a table rebuilt
         // from Bronze gets the pair back (W121g, 2026-12-08: four 인천 steward rows).
         assert_eq!(store.legal_dong_decisions().await?.decision_count, 1, "a recorded pair is still exported");

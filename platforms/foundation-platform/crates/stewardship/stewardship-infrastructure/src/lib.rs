@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use foundation_shared_kernel::{ReviewDecisionId, ReviewItemId};
 use sqlx::{postgres::PgRow, PgPool, Postgres, Row, Transaction};
 use stewardship_application::{
     DecideCommand, DecideOutcome, DecisionRecord, LineageStewardshipStore, ReviewItemFilter,
@@ -220,12 +221,16 @@ impl PgLineageStewardshipStore {
                 handoff.published_at_utc
             )));
         }
-        let previous: Vec<Uuid> = loaded
-            .try_get::<Option<Vec<Uuid>>, _>("ids")
+        let previous: Vec<ReviewItemId> = loaded
+            .try_get::<Option<Vec<ReviewItemId>>, _>("ids")
             .map_err(map_sqlx)?
             .unwrap_or_default();
-        let incoming: HashSet<Uuid> = handoff.items.iter().map(|item| item.item_id).collect();
-        let removed: Vec<Uuid> = previous
+        let incoming: HashSet<ReviewItemId> = handoff
+            .items
+            .iter()
+            .map(|item| ReviewItemId::new(item.item_id))
+            .collect();
+        let removed: Vec<ReviewItemId> = previous
             .iter()
             .filter(|id| !incoming.contains(id))
             .copied()
@@ -406,7 +411,7 @@ fn row_to_decision(row: &PgRow) -> Result<DecisionRecord, StewardshipError> {
 
 async fn live_claim<'e, E>(
     executor: E,
-    item_id: Uuid,
+    item_id: ReviewItemId,
     now: DateTime<Utc>,
 ) -> Result<Option<Claim>, StewardshipError>
 where
@@ -432,7 +437,7 @@ where
 
 async fn decisions_of<'e, E>(
     executor: E,
-    item_ids: &[Uuid],
+    item_ids: &[ReviewItemId],
 ) -> Result<Vec<DecisionRecord>, StewardshipError>
 where
     E: sqlx::Executor<'e, Database = Postgres>,
@@ -453,7 +458,7 @@ where
 
 async fn decision_by_id(
     tx: &mut Transaction<'_, Postgres>,
-    decision_id: Uuid,
+    decision_id: ReviewDecisionId,
 ) -> Result<Option<DecisionRecord>, StewardshipError> {
     let row = sqlx::query(&format!(
         "SELECT {DECISION_COLUMNS}
@@ -551,7 +556,11 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
         for item in items {
             let mut claim = None;
             for row in &claims {
-                if row.try_get::<Uuid, _>("item_id").map_err(map_sqlx)? == item.item_id {
+                if row
+                    .try_get::<ReviewItemId, _>("item_id")
+                    .map_err(map_sqlx)?
+                    == item.item_id
+                {
                     claim = Some(Claim {
                         claimed_by: row.try_get("claimed_by").map_err(map_sqlx)?,
                         expires_at: row.try_get("expires_at").map_err(map_sqlx)?,
@@ -574,7 +583,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
 
     async fn get_item(
         &self,
-        item_id: Uuid,
+        item_id: ReviewItemId,
         now: DateTime<Utc>,
     ) -> Result<ReviewItemView, StewardshipError> {
         let row = sqlx::query(&format!(
@@ -594,7 +603,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
 
     async fn claim(
         &self,
-        item_id: Uuid,
+        item_id: ReviewItemId,
         steward: &str,
         now: DateTime<Utc>,
     ) -> Result<Claim, StewardshipError> {
@@ -629,7 +638,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
         Ok(claim)
     }
 
-    async fn release(&self, item_id: Uuid, steward: &str) -> Result<(), StewardshipError> {
+    async fn release(&self, item_id: ReviewItemId, steward: &str) -> Result<(), StewardshipError> {
         sqlx::query(
             "DELETE FROM catalog.lineage_review_claim WHERE item_id = $1 AND claimed_by = $2",
         )
@@ -675,7 +684,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
             return Ok(DecideOutcome::WouldRecord { requires_approval });
         }
 
-        let decision_id = Uuid::now_v7();
+        let decision_id = ReviewDecisionId::now_v7();
         let draft = &command.draft;
         let inserted = sqlx::query(
             "INSERT INTO catalog.lineage_steward_decision
@@ -737,7 +746,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
 
     async fn approve(
         &self,
-        decision_id: Uuid,
+        decision_id: ReviewDecisionId,
         approver: &str,
         accept: bool,
         note: String,
@@ -835,7 +844,7 @@ async fn check_references(
 
 async fn lock_item(
     tx: &mut Transaction<'_, Postgres>,
-    item_id: Uuid,
+    item_id: ReviewItemId,
 ) -> Result<ReviewItem, StewardshipError> {
     let row = sqlx::query(&format!(
         "SELECT {ITEM_COLUMNS} FROM catalog.lineage_review_item i WHERE i.item_id = $1 FOR UPDATE"

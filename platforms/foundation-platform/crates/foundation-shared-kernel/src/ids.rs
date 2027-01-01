@@ -135,16 +135,8 @@ id_newtype!(
     "Catalog static vector tile build job identifier."
 );
 id_newtype!(
-    PrincipalId,
-    "Opaque Foundation-local identifier for an authorized principal.\n\n\
-     A Catalog entity identifier cannot be used where a principal is required.\n\n\
-     ```compile_fail,E0308\n\
-     use foundation_shared_kernel::{ComplexId, PrincipalId};\n\
-     use uuid::Uuid;\n\n\
-     fn requires_principal(_: PrincipalId) {}\n\n\
-     let complex_id = ComplexId::new(Uuid::nil());\n\
-     requires_principal(complex_id);\n\
-     ```"
+    ReviewItemId,
+    "One subject a steward decides, the same id in every list that names the subject."
 );
 id_newtype!(StaffId, "Legacy-named Foundation audit staff identifier.");
 
@@ -165,6 +157,10 @@ minted_id! {
     ClaimId, "A member's claim to an organization.";
     DocumentId, "A paper a member handed in.";
     DocumentReadingId, "One reading of a paper.";
+    ReviewDecisionId, "A steward's decision on a review item.";
+    OperatorActionId, "A staff member's request to run a lane.";
+    AuditEventId, "One row of the audit record.";
+    AuditChangeId, "What every audit event of one change shares.";
     TermsDraftId, "A draft of the terms members agree to.";
     NotificationId, "A notification to a member.";
     LaneRunId, "A run of a lane. What it writes is named after it.";

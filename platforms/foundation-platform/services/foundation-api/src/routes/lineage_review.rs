@@ -17,6 +17,7 @@ use foundation_contracts::lineage_review::{
     LineageReasonCode, LineageReviewCandidate, LineageReviewClaim, LineageReviewItem,
     LineageReviewItemPage, LineageReviewKind, LineageReviewStatus, LineageStewardDecision,
 };
+use foundation_shared_kernel::{ReviewDecisionId, ReviewItemId};
 use serde::Deserialize;
 use service_shell::{routes, Api, At, Caller, Json, Path, Problem, Query, Staff};
 use stewardship_application::{
@@ -150,7 +151,7 @@ async fn list_items(
 )]
 async fn get_item(
     State(state): State<AppState>,
-    Path(item_id): Path<Uuid>,
+    Path(item_id): Path<ReviewItemId>,
 ) -> Answer<Json<LineageReviewItem>> {
     let view = state
         .lineage_stewardship
@@ -170,7 +171,7 @@ async fn get_item(
 )]
 async fn claim_item(
     State(state): State<AppState>,
-    Path(item_id): Path<Uuid>,
+    Path(item_id): Path<ReviewItemId>,
     caller: Caller<Staff>,
 ) -> Answer<Json<LineageReviewClaim>> {
     let claim = state
@@ -194,7 +195,7 @@ async fn claim_item(
 )]
 async fn release_item(
     State(state): State<AppState>,
-    Path(item_id): Path<Uuid>,
+    Path(item_id): Path<ReviewItemId>,
     caller: Caller<Staff>,
 ) -> Answer<StatusCode> {
     state
@@ -219,7 +220,7 @@ async fn release_item(
 )]
 async fn decide_item(
     State(state): State<AppState>,
-    Path(item_id): Path<Uuid>,
+    Path(item_id): Path<ReviewItemId>,
     Query(query): Query<DecideQuery>,
     headers: HeaderMap,
     caller: Caller<Staff>,
@@ -240,7 +241,7 @@ async fn decide_item(
     let supersedes_decision_id = body
         .supersedes_decision_id
         .as_deref()
-        .map(Uuid::parse_str)
+        .map(str::parse::<ReviewDecisionId>)
         .transpose()
         .map_err(|_| bad_decision("supersedes_decision_id 가 UUID 가 아닙니다."))?;
     let outcome = state
@@ -288,7 +289,7 @@ async fn decide_item(
 )]
 async fn rule_on_decision(
     State(state): State<AppState>,
-    Path(decision_id): Path<Uuid>,
+    Path(decision_id): Path<ReviewDecisionId>,
     caller: Caller<Staff>,
     Json(body): Json<LineageApprovalRequest>,
 ) -> Answer<Json<LineageStewardDecision>> {

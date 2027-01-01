@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use anyhow::anyhow;
 use chrono::{DateTime, TimeDelta, Utc};
-use foundation_shared_kernel::{settings::non_blank, staff_address};
+use foundation_shared_kernel::{settings::non_blank, staff_address, AuditChangeId};
 use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -547,7 +547,7 @@ fn entry(
     reason: String,
 ) -> Entry {
     Entry {
-        change_id: Uuid::now_v7(),
+        change_id: AuditChangeId::now_v7(),
         actor,
         action,
         operation,

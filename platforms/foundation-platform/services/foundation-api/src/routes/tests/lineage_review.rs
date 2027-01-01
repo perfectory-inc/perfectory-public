@@ -3,6 +3,7 @@
 
 use super::*;
 use chrono::{TimeZone, Utc};
+use foundation_shared_kernel::{ReviewDecisionId, ReviewItemId};
 use stewardship_application::{
     DecideCommand, DecideOutcome, DecisionRecord, LineageStewardshipStore, ReviewItemFilter,
     ReviewItemView,
@@ -24,8 +25,8 @@ const ADJUDICATOR: &str = "900000000000000002";
 
 fn record() -> DecisionRecord {
     DecisionRecord {
-        decision_id: uuid::Uuid::from_u128(9),
-        item_id: uuid::Uuid::from_u128(1),
+        decision_id: ReviewDecisionId::new(uuid::Uuid::from_u128(9)),
+        item_id: ReviewItemId::new(uuid::Uuid::from_u128(1)),
         subject_code: PNU.to_owned(),
         outcome: Outcome::NotALink,
         candidate_code: None,
@@ -47,7 +48,7 @@ fn record() -> DecisionRecord {
 struct RecordingStewardStore {
     filters: Mutex<Vec<ReviewItemFilter>>,
     decisions: Mutex<Vec<DecideCommand>>,
-    approvals: Mutex<Vec<(uuid::Uuid, String, bool)>>,
+    approvals: Mutex<Vec<(ReviewDecisionId, String, bool)>>,
     error: Mutex<Option<StewardshipError>>,
 }
 
@@ -73,7 +74,7 @@ impl LineageStewardshipStore for RecordingStewardStore {
     ) -> Result<Vec<ReviewItemView>, StewardshipError> {
         self.configured().await?;
         let parcel = ReviewItem {
-            item_id: uuid::Uuid::from_u128(1),
+            item_id: ReviewItemId::new(uuid::Uuid::from_u128(1)),
             kind: ItemKind::Parcel,
             subject_code: PNU.to_owned(),
             status: ReviewStatus::Pending,
@@ -81,7 +82,7 @@ impl LineageStewardshipStore for RecordingStewardStore {
             evidence_json: None,
         };
         let dong = ReviewItem {
-            item_id: uuid::Uuid::from_u128(2),
+            item_id: ReviewItemId::new(uuid::Uuid::from_u128(2)),
             kind: ItemKind::LegalDong,
             subject_code: OLD_DONG.to_owned(),
             status: ReviewStatus::Steward,
@@ -114,7 +115,7 @@ impl LineageStewardshipStore for RecordingStewardStore {
 
     async fn get_item(
         &self,
-        _item_id: uuid::Uuid,
+        _item_id: ReviewItemId,
         _now: chrono::DateTime<Utc>,
     ) -> Result<ReviewItemView, StewardshipError> {
         self.configured().await?;
@@ -123,7 +124,7 @@ impl LineageStewardshipStore for RecordingStewardStore {
 
     async fn claim(
         &self,
-        _item_id: uuid::Uuid,
+        _item_id: ReviewItemId,
         steward: &str,
         now: chrono::DateTime<Utc>,
     ) -> Result<Claim, StewardshipError> {
@@ -134,7 +135,11 @@ impl LineageStewardshipStore for RecordingStewardStore {
         })
     }
 
-    async fn release(&self, _item_id: uuid::Uuid, _steward: &str) -> Result<(), StewardshipError> {
+    async fn release(
+        &self,
+        _item_id: ReviewItemId,
+        _steward: &str,
+    ) -> Result<(), StewardshipError> {
         self.configured().await
     }
 
@@ -146,7 +151,7 @@ impl LineageStewardshipStore for RecordingStewardStore {
 
     async fn approve(
         &self,
-        decision_id: uuid::Uuid,
+        decision_id: ReviewDecisionId,
         approver: &str,
         accept: bool,
         _note: String,
@@ -344,7 +349,11 @@ async fn only_an_adjudicator_rules_and_never_on_their_own_decision() -> Result<(
     assert_eq!(ruled.status(), StatusCode::OK);
     assert_eq!(
         store.approvals.lock().await.as_slice(),
-        [(uuid::Uuid::parse_str(ITEM)?, ADJUDICATOR.to_owned(), true)]
+        [(
+            ITEM.parse::<ReviewDecisionId>()?,
+            ADJUDICATOR.to_owned(),
+            true
+        )]
     );
 
     let own = Arc::new(RecordingStewardStore::failing(

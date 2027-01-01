@@ -15,9 +15,9 @@ pub mod handoff;
 pub mod fold;
 
 use chrono::{DateTime, Duration, Utc};
+use foundation_shared_kernel::{ReviewDecisionId, ReviewItemId};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use uuid::Uuid;
 
 /// How long a claim holds an item for one steward.
 pub const CLAIM_TTL_MINUTES: i64 = 30;
@@ -289,7 +289,7 @@ pub struct LegalDongEvidence {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReviewItem {
     /// Stable per subject: `UUIDv5` of `lineage-review:<unit>:<subject_code>`.
-    pub item_id: Uuid,
+    pub item_id: ReviewItemId,
     /// What the item decides.
     pub kind: ItemKind,
     /// The parcel (newer PNU) or the abolished 법정동 code to decide.
@@ -399,7 +399,7 @@ pub struct DecisionDraft {
     /// The fingerprint of the item the steward decided on.
     pub evidence_etag: String,
     /// The decision this one replaces, if any.
-    pub supersedes_decision_id: Option<Uuid>,
+    pub supersedes_decision_id: Option<ReviewDecisionId>,
 }
 
 impl DecisionDraft {
