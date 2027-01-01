@@ -3,12 +3,15 @@
 //! It was the Spark job `parcel_registry_to_silver.py` over `parcel_registry_frames.py`. The
 //! registry is append-only and every row names the edition it registered, so it is read **as of
 //! an edition**: the rows of that edition and of the ones before it. From what that holds for a
-//! region the step is one of three: `bootstrap` (nothing yet: every parcel of the edition gets
-//! its id), `advance` (no row registers the edition yet: ids are carried across the strong
+//! region the step is one of two: `bootstrap` (nothing yet: every parcel of the edition gets
+//! its id) or `advance` (ids are carried across the strong
 //! identity links of `silver.parcel_lineage`, other new parcels get fresh ids, vanished ones
-//! close; the parcels both editions hold write nothing) or `upgrade` (the edition is registered:
-//! a lineage that got stronger redirects the interim ids). Before anything is appended the result
+//! close; the parcels both editions hold write nothing). Before anything is appended the result
 //! is folded and checked: every parcel of the edition must carry exactly one current id.
+//!
+//! An id is computed ([`crate::place_number_rule`]); what an advance decides is which parcel of the one edition is which
+//! of the other, and which ended. That is written to a file before any row says it, and the rows follow the file alone:
+//! a region whose file is there is registered over it, whatever the lineage and its rules say by then.
 //!
 //! The joins are `parcel_registry_stage/step.sql`. What is not a set rule is here: the
 //! lineage rows of the parcels a steward decided (`steward_resolved`), the run's id, and which
@@ -18,7 +21,10 @@
 //! only [`ID_RULES_VERSION`]'s rows, and so does every reader of the registry. The rows of rules
 //! before it stay in the table and nothing reads them.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
@@ -31,7 +37,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::duckdb_parquet_stage::{
-    column_names, count, epoch, literal, with_contract_columns, DuckDbParquetStage,
+    column_names, count, epoch, literal, sql_path, with_contract_columns, DuckDbParquetStage,
 };
 use crate::lineage_steward_read::GRADES;
 use crate::place_number_rule::{first_map, of_parcels};
@@ -725,12 +731,28 @@ pub fn advance_groups(
     out
 }
 
+/// The 시도 `links` join, but those of a `decided` region as it was read.
+fn joined(links: Vec<(String, String)>, decided: &[Vec<String>]) -> Vec<(String, String)> {
+    let of_decided = |sido: &String| decided.iter().any(|region| region.contains(sido));
+    links
+        .into_iter()
+        .filter(|(a, b)| !of_decided(a) && !of_decided(b))
+        .chain(
+            decided
+                .iter()
+                .flat_map(|region| region.windows(2))
+                .map(|pair| (pair[0].clone(), pair[1].clone())),
+        )
+        .collect()
+}
+
 /// The regions of `snapshot` no registry row registers yet, smallest first
 /// (`--probe-advance`).
 ///
 /// A region advances from the newest edition registered in it, over the lineage pair from that
 /// edition. A region whose pair has no lineage yet is left out: advancing it would issue every
-/// renumbered parcel a fresh id.
+/// renumbered parcel a fresh id. `decided`: the 시도 of each region whose links are decided; they are read together as
+/// they were then, whatever the lineage joins now.
 ///
 /// # Errors
 /// `DuckDB` fails a read.
@@ -740,6 +762,7 @@ pub fn advance_regions(
     pins: Pins,
     snapshot: &str,
     through: &[String],
+    decided: &[Vec<String>],
 ) -> anyhow::Result<Vec<AdvanceRegion>> {
     let Some(lineage_pin) = pins.lineage else {
         return Ok(Vec::new());
@@ -819,6 +842,7 @@ pub fn advance_regions(
             .filter(|(from, _, _)| *from == source)
             .map(|(_, a, b)| (a.clone(), b.clone()))
             .collect::<Vec<_>>();
+        let links = joined(links, decided);
         for (to, read) in advance_groups(&links, &to_sido, &from_sido) {
             if to.split(',').any(|sido| held.contains(sido)) || !pairs.contains(&source) {
                 continue;
@@ -995,15 +1019,13 @@ pub fn steward_resolved(rows: &[LineageRow]) -> anyhow::Result<Vec<LineageRow>> 
 
 // --- the step ------------------------------------------------------------------------------------
 
-/// Which of the three steps a region takes, from what the registry as of the edition holds for it.
+/// Which step a region takes, from what the registry as of the edition holds for it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Mode {
     /// Nothing yet.
     Bootstrap,
     /// Something, but no row of this edition.
     Advance,
-    /// Rows of this edition.
-    Upgrade,
 }
 
 impl Mode {
@@ -1013,7 +1035,6 @@ impl Mode {
         match self {
             Self::Bootstrap => "bootstrap",
             Self::Advance => "advance",
-            Self::Upgrade => "upgrade",
         }
     }
 }
@@ -1029,10 +1050,8 @@ pub struct StepRequest {
     pub to_sido: Vec<String>,
     /// 시도 the registry held before, when they differ (29, 46 → 12).
     pub from_sido: Option<Vec<String>>,
-    /// The edition the lineage runs from (advance, upgrade).
+    /// The edition the region advances from; none when it is its first.
     pub from_snapshot: Option<String>,
-    /// Whether the first registration of the region is allowed.
-    pub bootstrap: bool,
 }
 
 /// What a step staged.
@@ -1044,21 +1063,23 @@ pub struct Step {
     pub rows: u64,
     /// The edition's parcels in the region.
     pub snapshot_parcels: u64,
-    /// The changelog counts of the step (`kept`, `carried`, `issued`, `retired`, `missing`,
-    /// `redirected`); after a lineage is read, `lineage_predecessors_unregistered`: its official predecessors the registry has no
+    /// The changelog counts of an advance (`kept`, `carried`, `issued`, `retired`, `missing`); after a lineage is
+    /// read, `lineage_predecessors_unregistered`: its official predecessors the registry has no
     /// row of (step `carry`).
     pub counts: BTreeMap<String, u64>,
+    /// Whether the links it follows were chosen by it, and are in no file but the one it left.
+    pub chose: bool,
     /// The run's id: the same inputs give the same id.
     pub derivation_run_id: String,
 }
 
 /// `"parcel-registry-"` and the first 24 hex digits of the SHA-256 of what the run read, as
-/// Python's `json.dumps(..., sort_keys=True)` wrote it.
+/// Python's `json.dumps(..., sort_keys=True)` wrote it. `lineage`: the digest of the links' file.
 fn run_id(
     request: &StepRequest,
     region: &[String],
     mode: Mode,
-    lineage_runs: &[String],
+    lineage: &[String],
     registry_rows: u64,
 ) -> anyhow::Result<String> {
     let text = |value: &str| serde_json::to_string(value);
@@ -1078,7 +1099,7 @@ fn run_id(
     };
     let seed = format!(
         "{{\"from\": {from}, \"lineage\": {}, \"mode\": {}, \"registry_rows\": {registry_rows}, \"rules\": {}, \"sido\": {}, \"to\": {}}}",
-        list(lineage_runs)?,
+        list(lineage)?,
         text(mode.name())?,
         text(ID_RULES_VERSION)?,
         list(region)?,
@@ -1149,13 +1170,14 @@ fn resolve_stewarded(stage: &DuckDbParquetStage) -> anyhow::Result<()> {
 /// Builds one region's step: `registry_staged` holds the rows to append (the table's columns),
 /// checked so that every parcel of the edition carries exactly one current id.
 ///
-/// `through` are the edition's snapshot id and the ones before it ([`editions_through`]).
+/// `through` are the edition's snapshot id and the ones before it ([`editions_through`]). `links` is where the region's
+/// links are, gzip JSON Lines: an advance follows the ones that are there, and chooses and leaves them when none are.
 ///
 /// # Errors
-/// The request is malformed, the region has no parcels in the edition, the registry holds nothing
-/// for the region and a bootstrap was not allowed, an advance has no lineage pair to read, the
-/// lineage holds identity conflicts, the result would leave a parcel without one current id, or
-/// `DuckDB` fails.
+/// The request is malformed, the region has no parcels in the edition, the registry holds something
+/// for a region's first edition or nothing (or the edition already) for a later one, an advance has no lineage pair to
+/// choose from, the lineage holds identity conflicts, the links are of other maps, the result would leave a parcel
+/// without one current id, or `DuckDB` fails.
 pub fn build_step(
     stage: &DuckDbParquetStage,
     contract: &LakehouseTableContract,
@@ -1163,6 +1185,7 @@ pub fn build_step(
     request: &StepRequest,
     through: &[String],
     recorded_at: DateTime<Utc>,
+    links: &Path,
 ) -> anyhow::Result<Step> {
     ensure!(
         is_day(&request.to_date),
@@ -1183,26 +1206,40 @@ pub fn build_step(
         .into_iter()
         .collect::<Vec<_>>();
     let read = read_inputs(stage, contract, pins, request, &region, through)?;
-    let mode = if read.registry_rows == 0 {
+    let mut counts = BTreeMap::new();
+    let (mut lineage, mut chose) = (Vec::new(), false);
+    let mode = if let Some(from) = &request.from_snapshot {
         ensure!(
-            request.bootstrap,
-            "the registry holds nothing for this region; allow a bootstrap for the first registration"
+            read.registry_rows > 0 && !read.holds_snapshot,
+            "{} advances from {from}: the registry holds {} rows of it and is to hold none of {} yet",
+            region.join(","),
+            read.registry_rows,
+            request.to_snapshot
         );
-        Mode::Bootstrap
-    } else if read.holds_snapshot {
-        Mode::Upgrade
-    } else {
-        ensure!(
-            request.from_snapshot.is_some(),
-            "advancing to a new snapshot reads its lineage: name the snapshot it runs from"
-        );
+        run_step(stage, "current", &request.to_date)?;
+        chose = !links.try_exists()?;
+        if chose {
+            read_lineage(stage, pins, from, &request.to_snapshot)?;
+            carry(stage, &request.to_date)?;
+            counts.insert(
+                "lineage_predecessors_unregistered".to_owned(),
+                count(stage, "lineage_unregistered")?,
+            );
+            on_ledger(stage, pins, request)?;
+            choose(stage, &request.to_date, links)?;
+        }
+        counts.extend(follow(stage, &request.to_date, links)?);
+        let held = std::fs::read(links).context("the links' file cannot be read")?;
+        lineage.push(hex(&Sha256::digest(held)));
         Mode::Advance
-    };
-    let (lineage_runs, counts) = if mode == Mode::Bootstrap {
-        run_step(stage, "bootstrap", &request.to_date)?;
-        (Vec::new(), BTreeMap::new())
     } else {
-        carried_step(stage, pins, request, mode)?
+        ensure!(
+            read.registry_rows == 0,
+            "the registry holds {}: its first edition is not registered again",
+            region.join(",")
+        );
+        run_step(stage, "bootstrap", &request.to_date)?;
+        Mode::Bootstrap
     };
     run_step(stage, "check", &request.to_date)?;
     let problems = text_rows(stage, PROBLEMS)?;
@@ -1214,7 +1251,7 @@ pub fn build_step(
             .collect::<Vec<_>>();
         bail!("refusing to register: {}", first.join("; "));
     }
-    let derivation_run_id = run_id(request, &region, mode, &lineage_runs, read.registry_rows)?;
+    let derivation_run_id = run_id(request, &region, mode, &lineage, read.registry_rows)?;
     stage
         .connection()
         .execute_batch(&format!(
@@ -1233,6 +1270,7 @@ pub fn build_step(
         rows: count(stage, "registry_staged")?,
         snapshot_parcels: read.snapshot_parcels,
         counts,
+        chose,
         derivation_run_id,
     })
 }
@@ -1353,7 +1391,7 @@ fn on_ledger(stage: &DuckDbParquetStage, pins: Pins, request: &StepRequest) -> a
         &SILVER_LAND_FOREST_LEDGER,
         pin,
         &["pnu"],
-        "pnu IN (SELECT pnu FROM registry_current WHERE pnu NOT IN (SELECT pnu FROM registry_after))",
+        "pnu IN (SELECT pnu FROM registry_gone)",
     )?;
     stage
         .connection()
@@ -1363,47 +1401,40 @@ fn on_ledger(stage: &DuckDbParquetStage, pins: Pins, request: &StepRequest) -> a
         .context("DuckDB failed to read the ledger")
 }
 
-/// An advance or an upgrade: `registry_rows` from the lineage pair. Returns the pair's derivation
-/// runs and the step's changelog counts.
-fn carried_step(
+/// `lineage_pair`: the lineage rows of the pair from `from` to `to`.
+fn read_lineage(
     stage: &DuckDbParquetStage,
     pins: Pins,
-    request: &StepRequest,
-    mode: Mode,
-) -> anyhow::Result<(Vec<String>, BTreeMap<String, u64>)> {
-    let connection = stage.connection();
-    // An upgrade without a snapshot to run from has no lineage pair to read: nothing grew stronger.
-    let from = request.from_snapshot.as_deref().unwrap_or("");
+    from: &str,
+    to: &str,
+) -> anyhow::Result<()> {
     let Some(pin) = pins.lineage else {
         bail!("{LINEAGE_TABLE} has no snapshot to read the pair from");
     };
-    connection
+    stage
+        .connection()
         .execute_batch(&format!(
-            "CREATE OR REPLACE TEMP TABLE lineage_read AS SELECT {LINEAGE_COLUMNS}, derivation_run_id \
-             FROM {pinned} \
-             WHERE from_snapshot_id = {} AND to_snapshot_id = {};
-             CREATE OR REPLACE TEMP TABLE lineage_pair AS SELECT {LINEAGE_COLUMNS} FROM lineage_read;",
+            "CREATE OR REPLACE TEMP TABLE lineage_pair AS SELECT {LINEAGE_COLUMNS} FROM {pinned} \
+             WHERE from_snapshot_id = {} AND to_snapshot_id = {};",
             literal(from),
-            literal(&request.to_snapshot),
+            literal(to),
             pinned = current_lineage_at(pin, pins)?
         ))
         .context("DuckDB failed to read the lineage pair")?;
-    let lineage_runs = text_rows(
-        stage,
-        "SELECT derivation_run_id, count(*) FROM lineage_read GROUP BY 1 ORDER BY 1",
-    )?
-    .into_iter()
-    .map(|(run, _)| run)
-    .collect::<Vec<_>>();
     ensure!(
-        mode != Mode::Advance || !lineage_runs.is_empty(),
-        "no lineage from {from} to {}: advancing would issue every renumbered parcel a fresh id",
-        request.to_snapshot
+        count(stage, "lineage_pair")? > 0,
+        "no lineage from {from} to {to}: advancing would issue every renumbered parcel a fresh id"
     );
-    run_step(stage, "lineage", &request.to_date)?;
+    Ok(())
+}
+
+/// The lineage as the registry reads it, from `lineage_pair`: `registry_carry`, and refuses one that names two parcels
+/// for one.
+fn carry(stage: &DuckDbParquetStage, to_date: &str) -> anyhow::Result<()> {
+    run_step(stage, "lineage", to_date)?;
     // A steward's standing decision replaces the derived rows of its parcel.
     resolve_stewarded(stage)?;
-    run_step(stage, "carry", &request.to_date)?;
+    run_step(stage, "carry", to_date)?;
     let conflicts = text_rows(
         stage,
         "SELECT successor_pnu, 0 FROM lineage_conflicts ORDER BY 1 LIMIT 20",
@@ -1419,36 +1450,67 @@ fn carried_step(
             count(stage, "lineage_conflicts")?
         );
     }
-    run_step(stage, "current", &request.to_date)?;
-    let names: &[&str] = if mode == Mode::Advance {
-        on_ledger(stage, pins, request)?;
-        run_step(stage, "advance", &request.to_date)?;
-        &[
-            "kept",
-            "carried",
-            "issued",
-            "retired",
-            "missing",
-            "redirected",
-        ]
-    } else {
-        run_step(stage, "closed", &request.to_date)?;
-        run_step(stage, "upgrade", &request.to_date)?;
-        &["redirected"]
-    };
-    let mut counts = BTreeMap::new();
-    for name in names {
+    Ok(())
+}
+
+/// Leaves at `links` what the lineage and the ledger say of the region's parcels: `{"edition", "from", "to", "of",
+/// "method"}` a line, `edition` being the day of the edition registered and `of` that of the one the link is of.
+fn choose(stage: &DuckDbParquetStage, to_date: &str, links: &Path) -> anyhow::Result<()> {
+    run_step(stage, "choose", to_date)?;
+    let day = literal(to_date);
+    stage
+        .connection()
+        .execute_batch(&format!(
+            "COPY (SELECT {day} AS edition, \"from\", \"to\", {day} AS \"of\", method FROM registry_links \
+                   ORDER BY \"from\", \"to\") TO '{}' (FORMAT json, COMPRESSION gzip)",
+            sql_path(links)?
+        ))
+        .context("DuckDB failed to write the links")
+}
+
+/// `registry_rows` of the links at `links`, and the step's changelog counts.
+fn follow(
+    stage: &DuckDbParquetStage,
+    to_date: &str,
+    links: &Path,
+) -> anyhow::Result<BTreeMap<String, u64>> {
+    let connection = stage.connection();
+    connection
+        .execute_batch(&format!(
+            "CREATE OR REPLACE TEMP TABLE registry_links AS SELECT * FROM read_json('{}', format = 'newline_delimited', \
+             compression = 'gzip', columns = {{'edition': 'VARCHAR', 'from': 'VARCHAR', 'to': 'VARCHAR', \
+             'of': 'VARCHAR', 'method': 'VARCHAR'}})",
+            sql_path(links)?
+        ))
+        .context("DuckDB failed to read the links")?;
+    let of_others = count(
+        stage,
+        &format!(
+            "registry_links WHERE edition IS DISTINCT FROM {}",
+            literal(to_date)
+        ),
+    )?;
+    ensure!(
+        of_others == 0,
+        "{of_others} links are of an edition other than {to_date}'s"
+    );
+    run_step(stage, "advance", to_date)?;
+    let of = |name: &str| -> anyhow::Result<u64> {
         let value: i64 =
             connection.query_row(&format!("SELECT {name} FROM registry_counts"), [], |row| {
                 row.get(0)
             })?;
-        counts.insert((*name).to_owned(), u64::try_from(value)?);
-    }
-    counts.insert(
-        "lineage_predecessors_unregistered".to_owned(),
-        count(stage, "lineage_unregistered")?,
+        Ok(u64::try_from(value)?)
+    };
+    let strays = of("strays")?;
+    ensure!(
+        strays == 0,
+        "{strays} links join no two parcels of the editions and end none"
     );
-    Ok((lineage_runs, counts))
+    ["kept", "carried", "issued", "retired", "missing"]
+        .into_iter()
+        .map(|name| Ok((name.to_owned(), of(name)?)))
+        .collect()
 }
 
 #[cfg(test)]
