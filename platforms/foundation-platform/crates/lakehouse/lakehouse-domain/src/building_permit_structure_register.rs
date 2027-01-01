@@ -36,8 +36,8 @@ const COLUMNS: [LakehouseColumn; 31] = hub_release_columns([
 ///
 /// A row is its own key: a monthly release appends only rows it has not held and a removal
 /// marker per row it no longer holds. Repeated rows stay one key's set.
-pub const SILVER_BUILDING_PERMIT_STRUCTURE_LEDGER: LakehouseTableContract = hub_release_table(
-    crate::TableName::new("silver.building_permit_structure_ledger"),
+pub const SILVER_BUILDING_PERMIT_STRUCTURE_REGISTER: LakehouseTableContract = hub_release_table(
+    crate::TableName::new("silver.building_permit_structure_register"),
     &["mgmt_key"],
     &["pnu", "mgmt_key"],
     &COLUMNS,

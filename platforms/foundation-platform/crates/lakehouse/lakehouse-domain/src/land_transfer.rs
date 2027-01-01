@@ -7,7 +7,7 @@ use crate::lakehouse::{
     LakehouseWriteDistribution,
 };
 
-const SILVER_LAND_TRANSFER_HISTORY_COLUMNS: &[LakehouseColumn] = &[
+const SILVER_LAND_TRANSFER_COLUMNS: &[LakehouseColumn] = &[
     LakehouseColumn {
         name: "pnu",
         logical_type: "string",
@@ -122,8 +122,8 @@ const SILVER_LAND_TRANSFER_HISTORY_COLUMNS: &[LakehouseColumn] = &[
 ];
 
 /// Canonical source attributes without a second parcel geometry.
-pub const SILVER_LAND_TRANSFER_HISTORY: LakehouseTableContract = LakehouseTableContract {
-    table_name: crate::TableName::new("silver.land_transfer_history"),
+pub const SILVER_LAND_TRANSFER: LakehouseTableContract = LakehouseTableContract {
+    table_name: crate::TableName::new("silver.land_transfer"),
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
     serving_role: LakehouseServingRole::Canonical,
@@ -140,7 +140,7 @@ pub const SILVER_LAND_TRANSFER_HISTORY: LakehouseTableContract = LakehouseTableC
         not_content: &[],
         keep_ties: true,
     }),
-    columns: SILVER_LAND_TRANSFER_HISTORY_COLUMNS,
+    columns: SILVER_LAND_TRANSFER_COLUMNS,
     partition_spec: &[],
     sort_order: &["pnu", "transfer_history_seq"],
     write_distribution: LakehouseWriteDistribution::Hash,

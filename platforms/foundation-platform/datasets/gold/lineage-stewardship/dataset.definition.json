@@ -93,7 +93,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/land_transfer_history.rs",
+        "platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/land_transfer.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/land_transfer_relation_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/lineage_stewardship_lane.rs"
       ],
@@ -252,7 +252,7 @@
       ]
     },
     {
-      "from": "silver-land-transfer-history",
+      "from": "silver-land-transfer",
       "to": "silver-land-transfer-relation",
       "relation": "feeds",
       "status": "implemented",
@@ -487,7 +487,7 @@
       "started_by": "inputs",
       "description": "The parcel lineage on AWS: the publisher's run-lineage-stewardship with STEPS=lineage builds silver.land_transfer_relation (the relation lines of the land transfer history) when the history or its rules moved, derives silver.parcel_lineage per sido group within its deadline from the official links alone (rules v3) and folds the steward decisions into it. What it leaves open is lineage_review_queue's.",
       "pipeline_graph_edges": [
-        "silver-land-transfer-history-to-silver-land-transfer-relation",
+        "silver-land-transfer-to-silver-land-transfer-relation",
         "silver-parcel-boundary-to-silver-parcel-lineage",
         "silver-legal-dong-code-change-to-silver-parcel-lineage",
         "silver-land-transfer-relation-to-silver-parcel-lineage",

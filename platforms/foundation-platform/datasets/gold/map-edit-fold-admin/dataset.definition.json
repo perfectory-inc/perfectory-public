@@ -30,7 +30,7 @@
       "catalog": "lakekeeper"
     },
     {
-      "id": "gold-map-edit-stale",
+      "id": "gold-stale-map-edit",
       "type": "gold_table",
       "title": "적용되지 않은 지도 편집",
       "description": "원천이 바뀌어 서빙 Gold 가 적용하지 않은 관리자 편집이다. 편집의 결과가 바뀔 때만 행이 붙는다. 손님은 그 자리에서 공식 폴리곤을 보고, 직원은 이 목록을 보고 다시 그린다.",
@@ -45,7 +45,7 @@
       "id": "map-edit-stale-alert",
       "type": "serving_surface",
       "title": "적용되지 않은 지도 편집 알림",
-      "description": "접기 레인의 요약 검사 newly_stale 이 실패하면(새로 stale 이 된 편집이 있으면) 공용 '자산 검사 실패' 경보 길이 Slack 에 그 자산과 검사 이름을 한 번 알린다. 직원은 gold.map_edit_stale 을 보고 편집 API 로 다시 그린다.",
+      "description": "접기 레인의 요약 검사 newly_stale 이 실패하면(새로 stale 이 된 편집이 있으면) 공용 '자산 검사 실패' 경보 길이 Slack 에 그 자산과 검사 이름을 한 번 알린다. 직원은 gold.stale_map_edit 을 보고 편집 API 로 다시 그린다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -82,7 +82,7 @@
     },
     {
       "from": "silver-map-edit-ledger",
-      "to": "gold-map-edit-stale",
+      "to": "gold-stale-map-edit",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -92,7 +92,7 @@
       "description": "접기 레인이 서빙 판 머리의 편집을 그 머리가 지어진 고정값으로 판정해, 결과가 바뀐 편집마다 한 행을 붙인다."
     },
     {
-      "from": "gold-map-edit-stale",
+      "from": "gold-stale-map-edit",
       "to": "map-edit-stale-alert",
       "relation": "feeds",
       "status": "implemented",
@@ -147,7 +147,7 @@
     },
     {
       "from": "gold-administrative-boundary",
-      "to": "gold-map-edit-stale",
+      "to": "gold-stale-map-edit",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -157,7 +157,7 @@
     },
     {
       "from": "silver-administrative-boundary",
-      "to": "gold-map-edit-stale",
+      "to": "gold-stale-map-edit",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -168,7 +168,7 @@
     },
     {
       "from": "silver-legal-dong-code",
-      "to": "gold-map-edit-stale",
+      "to": "gold-stale-map-edit",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -232,16 +232,16 @@
       "id": "map_edit_stale",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "The served heads' outcomes of both polygon units into gold.map_edit_stale as the AWS lane of this id (W135; publisher run-map-edit-fold, step stale): each unit's served versions table at its head, judged as that head was built (the pins its commit records, map_edit_fold_stage); an edit whose outcome changed gets one row. It starts after a served versions build moved. Its newly stale edits are its lane's summary check newly_stale, which the shared check alarm sends (alerts.py).",
+      "description": "The served heads' outcomes of both polygon units into gold.stale_map_edit as the AWS lane of this id (W135; publisher run-map-edit-fold, step stale): each unit's served versions table at its head, judged as that head was built (the pins its commit records, map_edit_fold_stage); an edit whose outcome changed gets one row. It starts after a served versions build moved. Its newly stale edits are its lane's summary check newly_stale, which the shared check alarm sends (alerts.py).",
       "pipeline_graph_edges": [
-        "silver-map-edit-ledger-to-gold-map-edit-stale",
-        "gold-map-edit-stale-to-map-edit-stale-alert",
-        "gold-administrative-boundary-to-gold-map-edit-stale",
-        "silver-administrative-boundary-to-gold-map-edit-stale",
-        "silver-legal-dong-code-to-gold-map-edit-stale",
-        "gold-industrial-complex-boundary-to-gold-map-edit-stale",
-        "silver-industrial-complex-boundary-to-gold-map-edit-stale",
-        "silver-industrial-complex-to-gold-map-edit-stale"
+        "silver-map-edit-ledger-to-gold-stale-map-edit",
+        "gold-stale-map-edit-to-map-edit-stale-alert",
+        "gold-administrative-boundary-to-gold-stale-map-edit",
+        "silver-administrative-boundary-to-gold-stale-map-edit",
+        "silver-legal-dong-code-to-gold-stale-map-edit",
+        "gold-industrial-complex-boundary-to-gold-stale-map-edit",
+        "silver-industrial-complex-boundary-to-gold-stale-map-edit",
+        "silver-industrial-complex-to-gold-stale-map-edit"
       ],
       "expected_outcome": {
         "changes_within_hours": null,

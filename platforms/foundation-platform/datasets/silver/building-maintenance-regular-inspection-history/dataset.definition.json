@@ -4,7 +4,7 @@
   "group": "silver-refresh-building-maintenance-regular-inspection-history",
   "assets": [
     {
-      "id": "silver-building-maintenance-regular-inspection-history",
+      "id": "silver-building-regular-inspection",
       "type": "silver_table",
       "title": "건축물 정기점검이력",
       "description": "정기점검이 다룬 건물마다 한 행: 점검실시PK, 관리건축물대장PK, 점검기관, 점검시작일, 처리일자. 대지구분 칸이 없어 pnu 를 짓지 않는다; 읽는 쪽이 관리건축물대장PK 로 표제부(silver.building_register_title) 현재 행에 이어 그 pnu 를 쓴다. 원문 11칸 보존. 필지 by-PNU 종류 parcel-building-permits 가 그 표제부의 PNU 로 필지 문서의 목록 하나로 싣는다.",
@@ -19,7 +19,7 @@
   "dependencies": [
     {
       "from": "source-building-hub-bulk",
-      "to": "silver-building-maintenance-regular-inspection-history",
+      "to": "silver-building-regular-inspection",
       "relation": "feeds",
       "status": "partial",
       "via": [
@@ -33,7 +33,7 @@
     },
     {
       "from": "silver-legal-dong-code-change",
-      "to": "silver-building-maintenance-regular-inspection-history",
+      "to": "silver-building-regular-inspection",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -43,7 +43,7 @@
     },
     {
       "from": "silver-sigungu-crosswalk",
-      "to": "silver-building-maintenance-regular-inspection-history",
+      "to": "silver-building-regular-inspection",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -53,7 +53,7 @@
     },
     {
       "from": "silver-legal-dong-code",
-      "to": "silver-building-maintenance-regular-inspection-history",
+      "to": "silver-building-regular-inspection",
       "relation": "feeds",
       "status": "implemented",
       "via": [
@@ -67,12 +67,12 @@
       "id": "silver_refresh_building_maintenance_regular_inspection_history",
       "dagster_group": "silver",
       "started_by": "inputs",
-      "description": "Silver refresh of the 건축물 정기점검이력 lane `building-maintenance-regular-inspection-history` : take each complete hub.go.kr release in the Bronze ledger newer than the newest silver.building_maintenance_regular_inspection_history records, oldest first and one commit each (`unchanged` when there is none), export it, compare it, in the publisher's DuckDB, with the table's current rows in one piece and append to main only the new rows and a removal marker per vanished one (lane contract compare.content_columns), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback. Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit.",
+      "description": "Silver refresh of the 건축물 정기점검이력 lane `building-maintenance-regular-inspection-history` : take each complete hub.go.kr release in the Bronze ledger newer than the newest silver.building_regular_inspection records, oldest first and one commit each (`unchanged` when there is none), export it, compare it, in the publisher's DuckDB, with the table's current rows in one piece and append to main only the new rows and a removal marker per vanished one (lane contract compare.content_columns), and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback. Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit.",
       "pipeline_graph_edges": [
-        "source-building-hub-bulk-to-silver-building-maintenance-regular-inspection-history",
-        "silver-legal-dong-code-change-to-silver-building-maintenance-regular-inspection-history",
-        "silver-sigungu-crosswalk-to-silver-building-maintenance-regular-inspection-history",
-        "silver-legal-dong-code-to-silver-building-maintenance-regular-inspection-history"
+        "source-building-hub-bulk-to-silver-building-regular-inspection",
+        "silver-legal-dong-code-change-to-silver-building-regular-inspection",
+        "silver-sigungu-crosswalk-to-silver-building-regular-inspection",
+        "silver-legal-dong-code-to-silver-building-regular-inspection"
       ],
       "expected_outcome": {
         "changes_within_hours": 912,

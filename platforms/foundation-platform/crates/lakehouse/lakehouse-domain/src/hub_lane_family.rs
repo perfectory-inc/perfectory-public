@@ -7,7 +7,7 @@
 //! lane lines:
 //!
 //! - the lane id is the entry's name, the Bronze source `hubgokr__<id with _>`, the Silver table
-//!   `silver.<id with _>`, the export `export-<id>-silver-handoff`;
+//!   `silver.<id with _>` unless the entry names it (`table`), the export `export-<id>-silver-handoff`;
 //! - the Silver table contract: `mgmt_key`, the named columns in file order, then the PNU, the
 //!   lineage every HUB part lane writes and the removal marker;
 //! - the source contract the shared engine and the Silver refresh read, in the schema of a hand
@@ -83,6 +83,9 @@ struct Defaults {
 #[serde(deny_unknown_fields)]
 struct Entry {
     title: String,
+    /// The Silver table, where it is not named as the lane is.
+    #[serde(default)]
+    table: Option<String>,
     /// The Silver table's description in the pipeline graph (`declared_definitions.py`).
     description: String,
     /// The first run's computed estimate, for the job (`declared_definitions.py`).
@@ -230,7 +233,11 @@ fn lane(
 ) -> Result<HubFamilyLane, String> {
     let named = checked_columns(id, entry)?;
     let snake = id.replace('-', "_");
-    let table = table_contract(&snake, &named);
+    let table_name = entry
+        .table
+        .clone()
+        .unwrap_or_else(|| format!("silver.{snake}"));
+    let table = table_contract(table_name, &named);
     let source_slug = format!("hubgokr__{snake}");
     let export = format!("export-{id}-silver-handoff");
     let document = source_document(
@@ -325,7 +332,7 @@ fn checked_columns<'e>(id: &str, entry: &'e Entry) -> Result<Vec<&'e str>, Strin
 }
 
 /// The Silver table: `mgmt_key`, the named columns, the lineage and the removal marker.
-fn table_contract(snake: &str, named: &[&str]) -> LakehouseTableContract {
+fn table_contract(table_name: String, named: &[&str]) -> LakehouseTableContract {
     let mut columns = vec![column("mgmt_key", "string", false)];
     columns.extend(
         named
@@ -339,7 +346,7 @@ fn table_contract(snake: &str, named: &[&str]) -> LakehouseTableContract {
     );
     columns.push(column(REMOVAL, "string", false));
     hub_release_table(
-        crate::TableName::new(leak(format!("silver.{snake}"))),
+        crate::TableName::new(leak(table_name)),
         &["mgmt_key"],
         &["pnu", "mgmt_key"],
         Box::leak(columns.into_boxed_slice()),
@@ -567,6 +574,18 @@ mod tests {
             "hubgokr__synthetic_lane"
         );
         assert!(document.get("row_key").is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn an_entry_may_name_its_table() -> Result<(), String> {
+        let text = entry("sha256_of_row", "", &[0, 1, 7, 8]).replace(
+            r#""title": "t""#,
+            r#""title": "t", "table": "silver.synthetic_register""#,
+        );
+        let lanes = derive(&[("f.json", family(&text))])?;
+        assert_eq!(lanes[0].table.table_name, "silver.synthetic_register");
+        assert_eq!(lanes[0].source_slug, "hubgokr__synthetic_lane");
         Ok(())
     }
 

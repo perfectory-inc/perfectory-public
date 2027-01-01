@@ -4,7 +4,7 @@
 //! and leaves `fold_source` (what its current Silver serves: `feature_id`, `geometry_checksum_sha256`);
 //! [`judge`] then leaves `edit_outcomes` (each edit and why it is stale, `reason` null for an applied
 //! one) and `edit_last_applied` (each edited feature's newest applied edit). The served edition is
-//! built from those, and the map-edit fold lane records the same outcomes in `gold.map_edit_stale`.
+//! built from those, and the map-edit fold lane records the same outcomes in `gold.stale_map_edit`.
 
 use anyhow::{ensure, Context};
 use duckdb::Connection;
@@ -23,7 +23,7 @@ pub const LEDGER_TABLE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_MAP_EDIT_LEDGER.table_name;
 /// The edits a build left out, appended when an edit's outcome changes.
 pub const STALE_TABLE: lakehouse_domain::TableName =
-    lakehouse_domain::lakehouse::GOLD_MAP_EDIT_STALE.table_name;
+    lakehouse_domain::lakehouse::GOLD_STALE_MAP_EDIT.table_name;
 /// The judgment ([`judge`]).
 pub const JUDGE_SQL: &str = include_str!("map_edit_fold_stage/judge.sql");
 /// Why a standing edit is not applied; an applied edit has no reason.
