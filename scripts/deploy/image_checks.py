@@ -47,17 +47,22 @@ INSTANCE_ENVIRONMENT = {
     "DAGSTER_LOG_GROUP": "/stand-in/dagster",
 }
 INSTANCE_CHECK = """
+import importlib
 import os
 import yaml
 from dagster._core.instance.config import dagster_instance_config
 from dagster._core.launcher import RunLauncher
+from dagster._core.storage.base_storage import DagsterStorage
 from dagster._serdes.config_class import ConfigurableClassData
 config, _ = dagster_instance_config(os.environ["DAGSTER_HOME"])
 launcher = config["run_launcher"]
 built = ConfigurableClassData(launcher["module"], launcher["class"], yaml.dump(launcher.get("config") or {})).rehydrate(as_type=RunLauncher)
 assert built.secrets_tags == [], "the launcher would list the account's secrets"
 assert built.task_role_arn == os.environ["DAGSTER_RUN_TASK_ROLE_ARN"], "a run would carry the service's role"
-print("images: the instance loads and its run launcher builds:", type(built).__name__)
+# Found and no more: made, it asks its database.
+storage = config["storage"]["custom"]
+assert issubclass(getattr(importlib.import_module(storage["module"]), storage["class"]), DagsterStorage), storage
+print("images: the instance loads, its storage is here and its run launcher builds:", type(built).__name__)
 """
 
 

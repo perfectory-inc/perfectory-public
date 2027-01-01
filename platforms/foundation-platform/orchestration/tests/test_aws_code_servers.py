@@ -66,6 +66,10 @@ class EveryLocationIsItsOwnCodeServer(unittest.TestCase):
         self.assertIn("COPY orchestration/deploy/dagster.yaml /opt/dagster/home/dagster.yaml\n", dockerfile)
         self.assertNotIn("definitions", dockerfile.split("FROM", 1)[1].replace("definitions.py", ""),
                          "the Dagster image holds no location's code")
+        # The one module of it the instance itself is made of, by the name the code location's image has it.
+        module = aws_stack.yaml_file(aws_stack.INSTANCE)["storage"]["custom"]["module"].replace(".", "/") + ".py"
+        self.assertIn(f"ENV PYTHONPATH=/opt/dagster\nCOPY orchestration/{module} /opt/dagster/{module}\n", dockerfile)
+        self.assertTrue((aws_stack.PLATFORM / "orchestration" / module).is_file())
 
     def test_a_code_server_may_publish_to_the_alarm_topic_and_nothing_else(self):
         self.assertEqual([(statement["actions"], statement["resources"])

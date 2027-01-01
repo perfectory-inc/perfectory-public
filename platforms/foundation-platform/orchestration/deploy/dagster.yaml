@@ -1,22 +1,27 @@
 # The Dagster instance on AWS. The image puts this file in DAGSTER_HOME
 # (Dockerfile.aws); infra/aws/dagster.tf gives the database's address and the password, which RDS keeps
 # in Secrets Manager and ECS injects, and every name a run task needs.
+# Its class is Dagster's own Postgres storage, whose daemon keeps its connections; a run, the code server and the web
+# server read this file too and have it as Dagster made it (foundation_dagster/daemon_storage.py, in both images).
 storage:
-  postgres:
-    postgres_db:
-      hostname:
-        env: DAGSTER_PG_HOST
-      port:
-        env: DAGSTER_PG_PORT
-      db_name:
-        env: DAGSTER_PG_DB
-      username:
-        env: DAGSTER_PG_USERNAME
-      password:
-        env: DAGSTER_PG_PASSWORD
-      params:
-        # The roots the server's certificate is checked against: PGSSLROOTCERT, which both images set.
-        sslmode: verify-full
+  custom:
+    module: foundation_dagster.daemon_storage
+    class: DaemonPostgresStorage
+    config:
+      postgres_db:
+        hostname:
+          env: DAGSTER_PG_HOST
+        port:
+          env: DAGSTER_PG_PORT
+        db_name:
+          env: DAGSTER_PG_DB
+        username:
+          env: DAGSTER_PG_USERNAME
+        password:
+          env: DAGSTER_PG_PASSWORD
+        params:
+          # The roots the server's certificate is checked against: PGSSLROOTCERT, which both images set.
+          sslmode: verify-full
 
 run_coordinator:
   module: dagster._core.run_coordinator

@@ -287,11 +287,13 @@ locals {
 
 locals {
   # What each always-on process runs and how its service deploys; the contract's dagster.services names each
-  # one and its size, under the same key. Both run the same container settings (local.dagster_container) and
-  # roles: the webserver too stops a run's task when an operator terminates it (EcsRunLauncher.terminate).
+  # one and its size, under the same key. Both run the same container settings (local.dagster_container, with what
+  # the process alone is told) and roles: the webserver too stops a run's task when an operator terminates it
+  # (EcsRunLauncher.terminate).
   dagster_processes = {
     webserver = {
-      command = ["dagster-webserver", "-h", "0.0.0.0", "-p", "3000", "-w", local.dagster.workspace]
+      command     = ["dagster-webserver", "-h", "0.0.0.0", "-p", "3000", "-w", local.dagster.workspace]
+      environment = []
       healthCheck = {
         command     = ["CMD", "bash", "-c", format(local.http_health, 3000, "/server_info")]
         interval    = 30
@@ -308,9 +310,12 @@ locals {
     }
     daemon = {
       command = ["dagster-daemon", "run", "-w", local.dagster.workspace]
+      # How many connections it keeps (orchestration/foundation_dagster/daemon_storage.py); no other process is told.
+      environment = [{ name = "DAGSTER_DAEMON_PG_CONNECTIONS", value = tostring(local.contract.database.connection_budget.clients.dagster_daemon.per_task) }]
       healthCheck = {
-        command     = ["CMD", "python", "-c", file("${path.module}/daemon-check.py")]
-        interval    = 60
+        command = ["CMD", "python", "-c", file("${path.module}/daemon-check.py")]
+        # ECS's longest: each check starts a Python and a connection of its own, and a heartbeat is late after 30 minutes.
+        interval    = 300
         timeout     = 30
         retries     = 3
         startPeriod = 180
@@ -345,10 +350,29 @@ resource "aws_ecs_task_definition" "dagster" {
     merge(local.dagster_container, {
       name        = each.key
       command     = local.dagster_processes[each.key].command
+      environment = concat(local.dagster_container.environment, local.dagster_processes[each.key].environment)
       healthCheck = local.dagster_processes[each.key].healthCheck
     }),
   ])
   # The role's secret has its value before a task reads it.
+}
+
+# A new Dagster brings its database to its tables before a service of it starts, as a process of the instance like the
+# webserver (pre-deploy.sh); a failed one stays tainted and the next apply runs it again.
+resource "terraform_data" "dagster_migrate" {
+  triggers_replace = var.dagster_service_image
+  provisioner "local-exec" {
+    interpreter = ["bash"]
+    command     = "${path.module}/../aws-base/pre-deploy.sh"
+    environment = merge(local.one_off_run_environment, {
+      TASK_DEFINITION = "${aws_ecs_task_definition.dagster["webserver"].family}:${aws_ecs_task_definition.dagster["webserver"].revision}"
+      OVERRIDES = jsonencode({ containerOverrides = [{
+        name    = "webserver"
+        command = ["python", "-c", file("${path.module}/dagster-migrate.py")]
+      }] })
+    })
+  }
+  depends_on = [aws_iam_role_policy.dagster_execution]
 }
 
 # Until 2026-11-27 one service (`dagster`) ran both processes in one task. It moves to the daemon's address,
@@ -407,9 +431,9 @@ resource "aws_ecs_service" "dagster" {
   triggers = {
     database_password = local.database.password_versions.dagster_database
   }
-  # The base stack, applied before this one, has migrated the database. The runs ask for the
+  # The base stack, applied before this one, has migrated the platform's database. The runs ask for the
   # contract's run capacity (dagster.yaml run_task_kwargs), so the cluster offers it first.
-  depends_on = [aws_ecs_cluster_capacity_providers.platform]
+  depends_on = [aws_ecs_cluster_capacity_providers.platform, terraform_data.dagster_migrate]
   # One daemon; the webserver starts at its scaling's minimum, then Application Auto Scaling sets its count within the
   # contract's bounds (autoscaling.tf), so no apply resets it. A new capacity provider replaces the service: ECS does
   # not move a service from the Fargate launch type to a Fargate capacity provider in place (UpdateService's valid

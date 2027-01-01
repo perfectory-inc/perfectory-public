@@ -51,6 +51,28 @@ class EveryProcessIsItsOwnService(unittest.TestCase):
         self.assertEqual(self.processes["webserver"]["command"][0], "dagster-webserver")
         self.assertEqual(self.processes["daemon"]["command"][:2], ["dagster-daemon", "run"])
 
+    def test_the_daemon_alone_keeps_connections_as_many_as_the_budget_counts_for_it(self):
+        # foundation_dagster/daemon_storage.py: who has the setting keeps them, and a run reads the same dagster.yaml.
+        name = "DAGSTER_DAEMON_PG_CONNECTIONS"
+        self.assertEqual([address for address, value in aws_stack.blocks() if name in str(value)], ["local.dagster_processes"])
+        self.assertEqual({process: each["environment"] for process, each in self.processes.items()}, {
+            "webserver": [],
+            "daemon": [{"name": name, "value": "${tostring(local.contract.database.connection_budget.clients.dagster_daemon.per_task)}"}]})
+        self.assertIn("local.dagster_processes[each.key].environment", body("aws_ecs_task_definition.dagster")["container_definitions"])
+        self.assertNotIn(name, aws_stack.INSTANCE.read_text(encoding="utf-8"), "the launcher hands it to no run")
+        self.assertIn(f'os.environ.get("{name}")', (aws_stack.PLATFORM / "orchestration" / "foundation_dagster" / "daemon_storage.py").read_text(encoding="utf-8"))
+
+    def test_a_new_dagster_brings_the_database_to_its_tables_before_any_service_of_it_starts(self):
+        # What the step does: test_dagster_aws_daemon_storage.py.
+        step = body("terraform_data.dagster_migrate")
+        self.assertEqual(step["triggers_replace"], "${var.dagster_service_image}")
+        [run] = step["provisioner"]["local-exec"]
+        self.assertIn("pre-deploy.sh", run["command"])
+        self.assertIn('command = ["python", "-c", file("${path.module}/dagster-migrate.py")]', run["environment"])
+        self.assertIn('aws_ecs_task_definition.dagster["webserver"].revision', run["environment"])
+        for service in ("aws_ecs_service.dagster", "aws_ecs_service.code_server"):
+            self.assertIn("${terraform_data.dagster_migrate}", body(service)["depends_on"], service)
+
     def test_one_daemon_at_a_time_and_the_webserver_starts_its_new_task_first(self):
         daemon, webserver = self.processes["daemon"], self.processes["webserver"]
         self.assertEqual((daemon["minimum_healthy_percent"], daemon["maximum_percent"]), (0, 100))
