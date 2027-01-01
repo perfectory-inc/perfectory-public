@@ -1918,49 +1918,6 @@
           "reason": "Once the command has reported the copies (names and counts only), the run hands both databases to the member import task (contract member_import, restored_database.hand_off): their addresses in that task's source secret as one JSON object, the import's state machine started and followed, the secret emptied however it ends, all before the copies are deleted. Only while member_import.active: the import's one switch turns this off with its token and key permissions."
         }
       },
-      "silver_refresh_building_register_units": {
-        "role": "silver-building-register-units",
-        "command": "run-silver-refresh",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "LANE": "building-register-units"
-        },
-        "work_dirs": [
-          "DUCKDB_ROOT"
-        ]
-      },
-      "building_register_floor": {
-        "$comment": "The floor Silver's load: run-silver-refresh for the lane building-register-floor, the floor and title ZIPs of one ledger release exported in the run and compared like the units; the host's floor cycle is off.",
-        "role": "silver-building-register-floor",
-        "command": "run-silver-refresh",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "LANE": "building-register-floor"
-        },
-        "work_dirs": [
-          "DUCKDB_ROOT"
-        ]
-      },
-      "silver_refresh_building_register_unit_areas": {
-        "role": "silver-building-register-unit-areas",
-        "command": "run-silver-refresh",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "LANE": "building-register-unit-areas"
-        },
-        "work_dirs": [
-          "DUCKDB_ROOT"
-        ]
-      },
       "silver_refresh_building_register_apartment_price": {
         "role": "silver-building-register-apartment-price",
         "command": "run-silver-refresh",

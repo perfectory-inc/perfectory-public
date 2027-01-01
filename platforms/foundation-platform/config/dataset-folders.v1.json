@@ -7644,6 +7644,216 @@
       },
       "table": "silver.building_permit_parking"
     },
+    "silver/building_register_floor": {
+      "definition": {
+        "absent": [
+          {
+            "table": "silver.building_register_title",
+            "what": "건물 전체의 연면적과 층수"
+          },
+          {
+            "table": "silver.building_register_unit_area",
+            "what": "집합건물의 호실마다 면적"
+          },
+          {
+            "what": "층을 쓰는 사람이나 회사"
+          },
+          {
+            "what": "층고"
+          },
+          {
+            "what": "바뀌기 전의 값"
+          }
+        ],
+        "columns": {
+          "area_excluded_raw": {
+            "meaning": "면적제외여부. 1 인 줄을 빼고 더해야 표제부의 연면적과 맞는다"
+          },
+          "area_m2": {
+            "meaning": "면적. area_m2_raw 를 수로 읽은 것이고 음수나 수가 아닌 글이면 비어 있다",
+            "type": "double",
+            "unit": "㎡"
+          },
+          "area_m2_raw": {
+            "meaning": "면적. 적힌 글 그대로다"
+          },
+          "bronze_object_key": {
+            "required": true
+          },
+          "floor_display_ko": {
+            "meaning": "층의 갈래와 번호로 지은 층의 이름"
+          },
+          "floor_index": {
+            "meaning": "층의 높이. 지상은 1부터, 지하는 -1부터이고 다른 갈래는 비어 있다",
+            "type": "int",
+            "unit": "층"
+          },
+          "floor_kind": {
+            "codes": {
+              "above_ground": "지상",
+              "all_floors": "각층",
+              "basement": "지하",
+              "multi_floor_lower": "복수층의 아래",
+              "multi_floor_upper": "복수층의 위",
+              "rooftop": "옥탑",
+              "unknown": "적히지 않음"
+            },
+            "meaning": "층의 갈래. 층구분코드에서 읽는다",
+            "required": true
+          },
+          "floor_label_raw": {
+            "meaning": "층번호명. 대장이 적은 층의 이름이다(지1층, 옥탑1층)"
+          },
+          "floor_number": {
+            "meaning": "층번호를 수로 읽은 것",
+            "type": "int",
+            "unit": "층"
+          },
+          "floor_number_raw": {
+            "meaning": "층번호. 적힌 글 그대로다"
+          },
+          "floor_row_id": {
+            "meaning": "대장의 번호와 그 층의 내용으로 지은 줄의 이름",
+            "required": true
+          },
+          "floor_type_code_raw": {
+            "codes": "floor_type_name_raw",
+            "meaning": "층구분코드"
+          },
+          "floor_type_name_raw": {
+            "meaning": "층구분"
+          },
+          "ingested_at_utc": {
+            "required": true,
+            "type": "timestamp"
+          },
+          "main_or_annex_name_raw": {
+            "meaning": "주부속구분명"
+          },
+          "mgm_bldrgst_pk": {
+            "meaning": "관리건축물대장PK. 표제부의 건물과 같은 번호다",
+            "required": true
+          },
+          "normalization_reason": {
+            "meaning": "그 결과의 까닭",
+            "required": true
+          },
+          "normalization_status": {
+            "meaning": "층을 읽은 결과",
+            "required": true
+          },
+          "pnu": {
+            "meaning": "대지의 필지고유번호. 블록으로만 적힌 땅은 비어 있다"
+          },
+          "row_state": {},
+          "source_line_number": {
+            "type": "long"
+          },
+          "source_record_id": {
+            "required": true
+          },
+          "source_snapshot_id": {
+            "required": true
+          },
+          "structure_code_raw": {
+            "codes": "structure_name_raw",
+            "meaning": "구조코드"
+          },
+          "structure_detail_raw": {
+            "meaning": "기타구조. 구조를 사람이 글로 더 적은 것이다"
+          },
+          "structure_name_raw": {
+            "meaning": "구조"
+          },
+          "usage_code_raw": {
+            "codes": "usage_name_raw",
+            "meaning": "주용도코드"
+          },
+          "usage_detail_raw": {
+            "meaning": "기타용도. 주용도를 사람이 글로 더 적은 것이다"
+          },
+          "usage_name_raw": {
+            "meaning": "주용도"
+          },
+          "valid_from_utc": {
+            "meaning": "그 달 파일의 달 첫날",
+            "required": true,
+            "type": "timestamp"
+          },
+          "valid_to_utc": {
+            "meaning": "늘 비어 있다",
+            "type": "timestamp"
+          }
+        },
+        "command": "export-building-register-floor-silver-handoff",
+        "covers": {
+          "every": "달마다",
+          "file": "day",
+          "since": "2026년 3월 치"
+        },
+        "key": [
+          "mgm_bldrgst_pk"
+        ],
+        "loads": {
+          "run": "source_snapshot_id"
+        },
+        "partition": [
+          "bucket(16, mgm_bldrgst_pk)"
+        ],
+        "pnu_from": "대장의 시군구·법정동·대지구분·번·지를 잇는다. 그 뒤에 바뀐 번호는 장소 번호의 다리가 잇는다",
+        "reads": {
+          "floor": {
+            "bronze": "hubgokr__building_register_floor_overview"
+          },
+          "title": {
+            "bronze": "hubgokr__building_register_main"
+          }
+        },
+        "row": "건물 한 동의 층 하나가 한 쓰임으로 쓰는 몫. 한 층에 쓰임이 여럿이면 여러 줄이고, 똑같은 줄 둘은 방 둘이므로 접지 않는다",
+        "rules": [
+          "floor_row_id_not_null",
+          "normalization_status_in_allowed_values",
+          "proposal_required_rows_preserved"
+        ],
+        "run": {
+          "changes_within_hours": 912,
+          "disk_max": "8G",
+          "job": "building_register_floor",
+          "rows_per_part": 250000
+        },
+        "sort": [
+          "pnu",
+          "mgm_bldrgst_pk",
+          "floor_index",
+          "floor_row_id"
+        ],
+        "title": "건물 층별 정보",
+        "versions": {
+          "latest": {
+            "newest_first": [
+              "valid_from_utc",
+              "ingested_at_utc"
+            ],
+            "not_content": [
+              "floor_row_id"
+            ],
+            "removal": "row_state"
+          }
+        }
+      },
+      "files": [],
+      "lane": {
+        "command": "export-building-register-floor-silver-handoff",
+        "handoff": null,
+        "job": "building_register_floor",
+        "refreshes": true,
+        "sources": [
+          "hubgokr__building_register_floor_overview",
+          "hubgokr__building_register_main"
+        ]
+      },
+      "table": "silver.building_register_floor"
+    },
     "silver/building_register_title": {
       "definition": {
         "absent": [
@@ -7922,6 +8132,469 @@
         ]
       },
       "table": "silver.building_register_title"
+    },
+    "silver/building_register_unit": {
+      "definition": {
+        "absent": [
+          {
+            "table": "silver.building_register_unit_area",
+            "what": "호실의 면적과 용도"
+          },
+          {
+            "table": "silver.building_register_apartment_price",
+            "what": "호실마다의 공시가격"
+          },
+          {
+            "table": "silver.building_register_title",
+            "what": "건물의 용도와 구조"
+          },
+          {
+            "what": "일반건축물을 나눠 쓰는 칸. 대장이 호실로 적지 않는다"
+          },
+          {
+            "what": "호실의 소유자"
+          },
+          {
+            "what": "바뀌기 전의 값"
+          }
+        ],
+        "columns": {
+          "bronze_object_key": {
+            "required": true
+          },
+          "building_link_input_sha256": {
+            "meaning": "속한 건물을 정할 때 본 값들의 지문"
+          },
+          "building_link_method": {
+            "codes": {
+              "parent_key": "대장이 적은 상위 대장의 번호로",
+              "unresolved": "못 찾음"
+            },
+            "meaning": "속한 건물을 어떻게 찾았는지",
+            "required": true
+          },
+          "building_link_reason": {
+            "meaning": "속한 건물을 못 찾은 까닭"
+          },
+          "building_link_source_record_id": {
+            "meaning": "상위 대장의 번호를 적은 기본개요의 줄"
+          },
+          "building_main_or_annex": {
+            "meaning": "속한 건물의 주부속구분명"
+          },
+          "building_mgm_bldrgst_pk": {
+            "meaning": "이 호실이 속한 건물의 표제부 번호"
+          },
+          "dong_join_name": {
+            "meaning": "동명칭의 앞뒤 빈칸을 뗀 것"
+          },
+          "dong_name_raw": {
+            "meaning": "동명칭"
+          },
+          "floor_index": {
+            "meaning": "층의 높이. 지상은 1부터, 지하는 -1부터이고 다른 갈래는 비어 있다",
+            "type": "int",
+            "unit": "층"
+          },
+          "floor_kind": {
+            "codes": {
+              "above_ground": "지상",
+              "all_floors": "각층",
+              "basement": "지하",
+              "multi_floor_lower": "복수층의 아래",
+              "multi_floor_upper": "복수층의 위",
+              "rooftop": "옥탑",
+              "unknown": "적히지 않음"
+            },
+            "meaning": "층의 갈래. 층구분코드에서 읽는다",
+            "required": true
+          },
+          "floor_number": {
+            "meaning": "층번호. 적지 않은 호실은 비어 있다",
+            "type": "int",
+            "unit": "층"
+          },
+          "ingested_at_utc": {
+            "required": true,
+            "type": "timestamp"
+          },
+          "mgm_bldrgst_pk": {
+            "meaning": "관리건축물대장PK. 호실 하나의 대장 번호이고 건물의 번호가 아니다",
+            "required": true
+          },
+          "normalization_application_id": {
+            "meaning": "늘 비어 있다"
+          },
+          "normalization_reason": {
+            "meaning": "그 결과의 까닭",
+            "required": true
+          },
+          "normalization_status": {
+            "meaning": "호명칭을 읽은 결과",
+            "required": true
+          },
+          "pnu": {
+            "meaning": "대지의 필지고유번호. 블록으로만 적힌 땅은 비어 있다"
+          },
+          "register_parcel_key": {
+            "meaning": "대장이 적은 그대로의 시군구·법정동·대지구분·번·지",
+            "required": true
+          },
+          "row_state": {},
+          "source_line_number": {
+            "type": "long"
+          },
+          "source_record_id": {},
+          "source_snapshot_id": {
+            "required": true
+          },
+          "unit_designation": {
+            "meaning": "호명칭에서 빈칸을 뺀 것"
+          },
+          "unit_designation_normalized": {
+            "meaning": "호명칭에서 동의 이름과 층의 말을 뺀 것"
+          },
+          "unit_label_ko": {
+            "meaning": "호명칭이 번호가 아닐 때의 이름"
+          },
+          "unit_name_raw": {
+            "meaning": "호명칭. 적힌 그대로다"
+          },
+          "unit_number": {
+            "meaning": "호명칭에서 읽은 번호",
+            "type": "int"
+          },
+          "unit_row_id": {
+            "meaning": "대장의 번호로 지은 줄의 이름",
+            "required": true
+          },
+          "valid_from_utc": {
+            "meaning": "그 달 파일의 달 첫날",
+            "required": true,
+            "type": "timestamp"
+          }
+        },
+        "command": "export-building-register-unit-silver-handoff",
+        "covers": {
+          "every": "달마다",
+          "file": "day",
+          "since": "2026년 3월 치"
+        },
+        "key": [
+          "mgm_bldrgst_pk"
+        ],
+        "loads": {
+          "run": "source_snapshot_id"
+        },
+        "pnu_from": "대장의 시군구·법정동·대지구분·번·지를 잇고, 바뀐 시군구는 지금의 코드로 옮긴다. 그 뒤에 합치거나 나뉜 필지는 장소 번호의 다리가 잇는다",
+        "reads": {
+          "basis": {
+            "bronze": "hubgokr__building_register_basis_outline"
+          },
+          "code_changes": {
+            "table": "silver.legal_dong_code_change"
+          },
+          "codes": {
+            "table": "silver.legal_dong_code"
+          },
+          "sigungu": {
+            "table": "silver.sigungu_crosswalk"
+          },
+          "title": {
+            "bronze": "hubgokr__building_register_main"
+          },
+          "unit": {
+            "bronze": "hubgokr__building_register_exclusive_unit"
+          }
+        },
+        "row": "집합건물의 호실 하나. 동과 호의 이름, 층, 그 호실이 속한 건물을 말한다",
+        "rules": [
+          "building_link_evidence_valid",
+          "unit_row_id_not_null",
+          "register_parcel_key_not_null",
+          "normalization_status_in_allowed_values",
+          "proposal_required_rows_preserved",
+          "building_link_method_in_allowed_values",
+          "ordinary_land_pnu_null_share <= 0.0005 and increase <= 0.001"
+        ],
+        "run": {
+          "called": "building_register_units",
+          "changes_within_hours": 912,
+          "rows_per_part": 250000
+        },
+        "sort": [
+          "pnu",
+          "building_mgm_bldrgst_pk",
+          "floor_index",
+          "unit_number",
+          "unit_row_id"
+        ],
+        "title": "건물 호별 정보",
+        "versions": {
+          "latest": {
+            "newest_first": [
+              "valid_from_utc",
+              "ingested_at_utc"
+            ],
+            "not_content": [
+              "unit_row_id",
+              "building_link_source_record_id",
+              "building_link_input_sha256"
+            ],
+            "removal": "row_state"
+          }
+        }
+      },
+      "files": [],
+      "lane": {
+        "command": "export-building-register-unit-silver-handoff",
+        "handoff": null,
+        "job": "silver_refresh_building_register_units",
+        "refreshes": true,
+        "sources": [
+          "hubgokr__building_register_basis_outline",
+          "hubgokr__building_register_main",
+          "hubgokr__building_register_exclusive_unit"
+        ]
+      },
+      "table": "silver.building_register_unit"
+    },
+    "silver/building_register_unit_area": {
+      "definition": {
+        "absent": [
+          {
+            "table": "silver.building_register_unit",
+            "what": "호실이 속한 건물"
+          },
+          {
+            "table": "silver.building_register_floor",
+            "what": "일반건축물의 층마다 면적"
+          },
+          {
+            "table": "silver.land_right_registration",
+            "what": "호실의 땅 몫(대지권)"
+          },
+          {
+            "what": "바뀌기 전의 값"
+          }
+        ],
+        "columns": {
+          "area_kind": {
+            "codes": {
+              "common": "공용",
+              "exclusive": "전유",
+              "unknown": "모름"
+            },
+            "meaning": "전유인지 공용인지. 전유공용구분의 코드와 이름이 어긋나면 unknown 이다",
+            "required": true
+          },
+          "area_kind_name_raw": {
+            "meaning": "전유공용구분명"
+          },
+          "area_m2": {
+            "meaning": "면적. area_m2_raw 를 수로 읽은 것이고 음수나 수가 아닌 글이면 비어 있다",
+            "type": "double",
+            "unit": "㎡"
+          },
+          "area_m2_raw": {
+            "meaning": "면적. 적힌 글 그대로다"
+          },
+          "area_row_id": {
+            "meaning": "대장의 번호와 그 몫의 내용으로 지은 줄의 이름",
+            "required": true
+          },
+          "bronze_object_key": {
+            "required": true
+          },
+          "created_date_raw": {
+            "meaning": "생성일자"
+          },
+          "dong_name_raw": {
+            "meaning": "동명칭"
+          },
+          "floor_index": {
+            "meaning": "층의 높이. 지상은 1부터, 지하는 -1부터이고 다른 갈래는 비어 있다",
+            "type": "int",
+            "unit": "층"
+          },
+          "floor_kind": {
+            "codes": {
+              "above_ground": "지상",
+              "all_floors": "각층",
+              "basement": "지하",
+              "multi_floor_lower": "복수층의 아래",
+              "multi_floor_upper": "복수층의 위",
+              "rooftop": "옥탑",
+              "unknown": "적히지 않음"
+            },
+            "meaning": "층의 갈래. 층구분코드에서 읽는다",
+            "required": true
+          },
+          "floor_label_raw": {
+            "meaning": "층번호명. 대장이 적은 층의 이름이다(4층, 각층)"
+          },
+          "floor_number": {
+            "meaning": "층번호. 적지 않은 몫은 비어 있다",
+            "type": "int",
+            "unit": "층"
+          },
+          "ingested_at_utc": {
+            "required": true,
+            "type": "timestamp"
+          },
+          "main_or_annex_name_raw": {
+            "meaning": "주부속구분명"
+          },
+          "mgm_bldrgst_pk": {
+            "meaning": "관리건축물대장PK. 전유부의 호실과 같은 번호다",
+            "required": true
+          },
+          "normalization_reason": {
+            "codes": {
+              "accepted_common_area": "공용 면적",
+              "accepted_exclusive_area": "전유 면적",
+              "area_kind_code_name_mismatch": "전유공용구분의 코드와 이름이 어긋남",
+              "invalid_area": "면적이 수가 아니거나 음수",
+              "unknown_area_kind": "전유공용구분이 적히지 않음"
+            },
+            "meaning": "그 결과의 까닭",
+            "required": true
+          },
+          "normalization_status": {
+            "codes": {
+              "accepted": "셀 수 있음",
+              "proposal_required": "면적이나 전유공용구분을 읽지 못함"
+            },
+            "meaning": "이 몫을 면적으로 셀 수 있는지",
+            "required": true
+          },
+          "pnu": {
+            "meaning": "대지의 필지고유번호. 블록으로만 적힌 땅은 비어 있다"
+          },
+          "register_kind_name_raw": {
+            "meaning": "대장구분명(집합, 일반)"
+          },
+          "register_parcel_key": {
+            "meaning": "대장이 적은 그대로의 시군구·법정동·대지구분·번·지",
+            "required": true
+          },
+          "register_type_name_raw": {
+            "meaning": "대장종류명(전유부, 표제부)"
+          },
+          "row_state": {},
+          "source_line_number": {
+            "type": "long"
+          },
+          "source_part_id": {
+            "required": true
+          },
+          "source_record_id": {},
+          "source_snapshot_id": {
+            "required": true
+          },
+          "structure_name_raw": {
+            "meaning": "구조"
+          },
+          "unit_designation": {
+            "meaning": "호명칭에서 빈칸을 뺀 것"
+          },
+          "unit_name_raw": {
+            "meaning": "호명칭. 적힌 그대로다"
+          },
+          "usage_code_raw": {
+            "codes": "usage_name_raw",
+            "meaning": "주용도코드"
+          },
+          "usage_detail_raw": {
+            "meaning": "기타용도. 주용도를 사람이 글로 더 적은 것이다"
+          },
+          "usage_name_raw": {
+            "meaning": "주용도"
+          },
+          "valid_from_utc": {
+            "meaning": "그 달 파일의 달 첫날",
+            "required": true,
+            "type": "timestamp"
+          }
+        },
+        "command": "export-building-register-unit-area-silver-handoff",
+        "covers": {
+          "every": "달마다",
+          "file": "day",
+          "since": "2026년 3월 치"
+        },
+        "key": [
+          "mgm_bldrgst_pk"
+        ],
+        "loads": {
+          "object": "source_part_id"
+        },
+        "partition": [
+          "bucket(32, mgm_bldrgst_pk)"
+        ],
+        "pnu_from": "대장의 시군구·법정동·대지구분·번·지를 잇고, 바뀐 시군구는 지금의 코드로 옮긴다. 그 뒤에 합치거나 나뉜 필지는 장소 번호의 다리가 잇는다",
+        "reads": {
+          "code_changes": {
+            "table": "silver.legal_dong_code_change"
+          },
+          "codes": {
+            "table": "silver.legal_dong_code"
+          },
+          "sigungu": {
+            "table": "silver.sigungu_crosswalk"
+          },
+          "unit_area": {
+            "bronze": "hubgokr__building_register_exclusive_common_area"
+          }
+        },
+        "row": "호실 하나가 가진 면적 한 몫. 전유인지 공용인지, 어느 층의 무엇으로 쓰는 몇 ㎡ 인지를 말한다. 호실마다 여러 줄이다",
+        "rules": [
+          "area_row_id_not_null",
+          "register_parcel_key_not_null",
+          "area_kind_in_allowed_values",
+          "normalization_status_in_allowed_values",
+          "proposal_required_rows_preserved",
+          "ordinary_land_pnu_null_share <= 0.0005 and increase <= 0.001"
+        ],
+        "run": {
+          "called": "building_register_unit_areas",
+          "changes_within_hours": 912,
+          "compared_by": 3,
+          "keeps": true,
+          "rows_per_part": 1000000
+        },
+        "sort": [
+          "pnu",
+          "mgm_bldrgst_pk",
+          "area_kind",
+          "floor_index",
+          "area_row_id"
+        ],
+        "title": "호별 전유·공용 면적",
+        "versions": {
+          "latest": {
+            "newest_first": [
+              "valid_from_utc",
+              "ingested_at_utc"
+            ],
+            "not_content": [
+              "area_row_id"
+            ],
+            "removal": "row_state"
+          }
+        }
+      },
+      "files": [],
+      "lane": {
+        "command": "export-building-register-unit-area-silver-handoff",
+        "handoff": "work/hubgokr__building_register_exclusive_common_area",
+        "job": "silver_refresh_building_register_unit_areas",
+        "refreshes": true,
+        "sources": [
+          "hubgokr__building_register_exclusive_common_area"
+        ]
+      },
+      "table": "silver.building_register_unit_area"
     },
     "silver/court-auction-appraisal": {
       "definition": {
@@ -9412,6 +10085,20 @@
     }
   },
   "lanes": {
+    "building_register_floor": {
+      "command": "run-silver-refresh",
+      "environment": {
+        "LANE": "building-register-floor"
+      },
+      "handover": "none",
+      "role": "silver-building-register-floor",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
     "gold_parcel_marker_versions_build": {
       "command": "run-gold-versions",
       "environment": {
@@ -9474,6 +10161,34 @@
       },
       "handover": "none",
       "role": "silver-building-register-titles",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
+    "silver_refresh_building_register_unit_areas": {
+      "command": "run-silver-refresh",
+      "environment": {
+        "LANE": "building-register-unit-areas"
+      },
+      "handover": "none",
+      "role": "silver-building-register-unit-areas",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
+    "silver_refresh_building_register_units": {
+      "command": "run-silver-refresh",
+      "environment": {
+        "LANE": "building-register-units"
+      },
+      "handover": "none",
+      "role": "silver-building-register-units",
       "secrets": [],
       "size": "xlarge",
       "state": "table",

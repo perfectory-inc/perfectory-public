@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "층 한 줄에 쓰임·구조·면적이 있다. 층 면적을 더할 때는 `area_excluded_raw` 가 `1` 인 줄(면적 제외)을 빼야 표제부 연면적과 맞고, 똑같은 줄 둘은 방 둘이므로 접지 않는다."
+  purpose: "건물 한 동의 층 하나가 한 쓰임으로 쓰는 몫. 한 층에 쓰임이 여럿이면 여러 줄이고, 똑같은 줄 둘은 방 둘이므로 접지 않는다"
 team:
   name: "foundation-platform"
 servers:

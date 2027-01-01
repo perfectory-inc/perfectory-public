@@ -1,0 +1,60 @@
+title: 건물 층별 정보
+row: 건물 한 동의 층 하나가 한 쓰임으로 쓰는 몫. 한 층에 쓰임이 여럿이면 여러 줄이고, 똑같은 줄 둘은 방 둘이므로 접지 않는다
+absent:
+  - {what: 건물 전체의 연면적과 층수, table: silver.building_register_title}
+  - {what: 집합건물의 호실마다 면적, table: silver.building_register_unit_area}
+  - {what: 층을 쓰는 사람이나 회사}
+  - {what: 층고}
+  - {what: 바뀌기 전의 값}
+covers: {since: 2026년 3월 치, file: day, every: 달마다}
+key: [mgm_bldrgst_pk]
+sort: [pnu, mgm_bldrgst_pk, floor_index, floor_row_id]
+partition: ["bucket(16, mgm_bldrgst_pk)"]
+command: export-building-register-floor-silver-handoff
+versions:
+  latest:
+    newest_first: [valid_from_utc, ingested_at_utc]
+    removal: row_state
+    not_content: [floor_row_id]
+loads: {run: source_snapshot_id}
+pnu_from: 대장의 시군구·법정동·대지구분·번·지를 잇는다. 그 뒤에 바뀐 번호는 장소 번호의 다리가 잇는다
+rules:
+  - "floor_row_id_not_null"
+  - "normalization_status_in_allowed_values"
+  - "proposal_required_rows_preserved"
+reads:
+  floor: {bronze: hubgokr__building_register_floor_overview}
+  title: {bronze: hubgokr__building_register_main}
+columns:
+  floor_row_id: {meaning: 대장의 번호와 그 층의 내용으로 지은 줄의 이름, required: true}
+  mgm_bldrgst_pk: {meaning: 관리건축물대장PK. 표제부의 건물과 같은 번호다, required: true}
+  pnu: {meaning: 대지의 필지고유번호. 블록으로만 적힌 땅은 비어 있다}
+  floor_type_code_raw: {meaning: 층구분코드, codes: floor_type_name_raw}
+  floor_type_name_raw: {meaning: 층구분}
+  floor_number_raw: {meaning: 층번호. 적힌 글 그대로다}
+  floor_label_raw: {meaning: "층번호명. 대장이 적은 층의 이름이다(지1층, 옥탑1층)"}
+  structure_code_raw: {meaning: 구조코드, codes: structure_name_raw}
+  structure_name_raw: {meaning: 구조}
+  structure_detail_raw: {meaning: 기타구조. 구조를 사람이 글로 더 적은 것이다}
+  usage_code_raw: {meaning: 주용도코드, codes: usage_name_raw}
+  usage_name_raw: {meaning: 주용도}
+  usage_detail_raw: {meaning: 기타용도. 주용도를 사람이 글로 더 적은 것이다}
+  area_m2: {type: double, meaning: 면적. area_m2_raw 를 수로 읽은 것이고 음수나 수가 아닌 글이면 비어 있다, unit: ㎡}
+  area_m2_raw: {meaning: 면적. 적힌 글 그대로다}
+  area_excluded_raw: {meaning: 면적제외여부. 1 인 줄을 빼고 더해야 표제부의 연면적과 맞는다}
+  main_or_annex_name_raw: {meaning: 주부속구분명}
+  floor_kind: {meaning: 층의 갈래. 층구분코드에서 읽는다, required: true, codes: {basement: 지하, above_ground: 지상, multi_floor_lower: 복수층의 아래, multi_floor_upper: 복수층의 위, rooftop: 옥탑, all_floors: 각층, unknown: 적히지 않음}}
+  floor_number: {type: int, meaning: 층번호를 수로 읽은 것, unit: 층}
+  floor_index: {type: int, meaning: "층의 높이. 지상은 1부터, 지하는 -1부터이고 다른 갈래는 비어 있다", unit: 층}
+  floor_display_ko: {meaning: 층의 갈래와 번호로 지은 층의 이름}
+  normalization_status: {meaning: 층을 읽은 결과, required: true}
+  normalization_reason: {meaning: 그 결과의 까닭, required: true}
+  source_record_id: {required: true}
+  source_snapshot_id: {required: true}
+  bronze_object_key: {required: true}
+  source_line_number: {type: long}
+  valid_from_utc: {type: timestamp, meaning: 그 달 파일의 달 첫날, required: true}
+  valid_to_utc: {type: timestamp, meaning: 늘 비어 있다}
+  ingested_at_utc: {type: timestamp, required: true}
+  row_state: {}
+run: {job: building_register_floor, rows_per_part: 250000, disk_max: 8G, changes_within_hours: 912}

@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "저장소에 변환 실행 경로가 있다. 운영 적재량·최신 성공 여부는 실행 원장에서 확인한다."
+  purpose: "호실 하나가 가진 면적 한 몫. 전유인지 공용인지, 어느 층의 무엇으로 쓰는 몇 ㎡ 인지를 말한다. 호실마다 여러 줄이다"
 team:
   name: "foundation-platform"
 servers:

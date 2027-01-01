@@ -19,18 +19,6 @@ use super::land::{Completeness, LandRule};
 /// either. A new hand lane is a line here (its export's environment is code).
 const HAND_FILES: &[(&str, &str)] = &[
     (
-        "hub-building-register-unit-source-objects.json",
-        include_str!("../../../../../../datasets/silver/building-register-units/hub-building-register-unit-source-objects.json"),
-    ),
-    (
-        "hub-building-register-unit-area-source-objects.json",
-        include_str!("../../../../../../datasets/silver/building-register-unit-areas/hub-building-register-unit-area-source-objects.json"),
-    ),
-    (
-        "hub-building-register-floor-source-objects.json",
-        include_str!("../../../../../../datasets/silver/building-register-floor/hub-building-register-floor-source-objects.json"),
-    ),
-    (
         "hub-building-register-apartment-price-source-objects.json",
         crate::hub_register_lanes::APARTMENT_PRICE.contract,
     ),

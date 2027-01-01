@@ -1,0 +1,70 @@
+title: 건물 호별 정보
+row: 집합건물의 호실 하나. 동과 호의 이름, 층, 그 호실이 속한 건물을 말한다
+absent:
+  - {what: 호실의 면적과 용도, table: silver.building_register_unit_area}
+  - {what: 호실마다의 공시가격, table: silver.building_register_apartment_price}
+  - {what: 건물의 용도와 구조, table: silver.building_register_title}
+  - {what: 일반건축물을 나눠 쓰는 칸. 대장이 호실로 적지 않는다}
+  - {what: 호실의 소유자}
+  - {what: 바뀌기 전의 값}
+covers: {since: 2026년 3월 치, file: day, every: 달마다}
+key: [mgm_bldrgst_pk]
+sort: [pnu, building_mgm_bldrgst_pk, floor_index, unit_number, unit_row_id]
+command: export-building-register-unit-silver-handoff
+versions:
+  latest:
+    newest_first: [valid_from_utc, ingested_at_utc]
+    removal: row_state
+    not_content: [unit_row_id, building_link_source_record_id, building_link_input_sha256]
+loads: {run: source_snapshot_id}
+pnu_from: 대장의 시군구·법정동·대지구분·번·지를 잇고, 바뀐 시군구는 지금의 코드로 옮긴다. 그 뒤에 합치거나 나뉜 필지는 장소 번호의 다리가 잇는다
+rules:
+  - "building_link_evidence_valid"
+  - "unit_row_id_not_null"
+  - "register_parcel_key_not_null"
+  - "normalization_status_in_allowed_values"
+  - "proposal_required_rows_preserved"
+  - "building_link_method_in_allowed_values"
+  # 시도 하나의 번호가 통째로 빈 판이 실린 적이 있다. 바로 실린 판은 1만에 하나쯤이고, 가장 작은 시군구 하나만 비어도 0.2% 다.
+  - "ordinary_land_pnu_null_share <= 0.0005 and increase <= 0.001"
+reads:
+  unit: {bronze: hubgokr__building_register_exclusive_unit}
+  title: {bronze: hubgokr__building_register_main}
+  # 호실이 속한 건물은 전유부에 없다. 같은 달의 기본개요가 대장마다 적는 상위 대장의 번호로 찾는다.
+  basis: {bronze: hubgokr__building_register_basis_outline}
+  # 시군구가 바뀐 땅의 번호를 잇는 셋.
+  code_changes: {table: silver.legal_dong_code_change}
+  sigungu: {table: silver.sigungu_crosswalk}
+  codes: {table: silver.legal_dong_code}
+columns:
+  unit_row_id: {meaning: 대장의 번호로 지은 줄의 이름, required: true}
+  mgm_bldrgst_pk: {meaning: 관리건축물대장PK. 호실 하나의 대장 번호이고 건물의 번호가 아니다, required: true}
+  pnu: {meaning: 대지의 필지고유번호. 블록으로만 적힌 땅은 비어 있다}
+  register_parcel_key: {meaning: 대장이 적은 그대로의 시군구·법정동·대지구분·번·지, required: true}
+  dong_join_name: {meaning: 동명칭의 앞뒤 빈칸을 뗀 것}
+  dong_name_raw: {meaning: 동명칭}
+  unit_name_raw: {meaning: 호명칭. 적힌 그대로다}
+  unit_number: {type: int, meaning: 호명칭에서 읽은 번호}
+  unit_label_ko: {meaning: 호명칭이 번호가 아닐 때의 이름}
+  unit_designation: {meaning: 호명칭에서 빈칸을 뺀 것}
+  unit_designation_normalized: {meaning: 호명칭에서 동의 이름과 층의 말을 뺀 것}
+  floor_kind: {meaning: 층의 갈래. 층구분코드에서 읽는다, required: true, codes: {basement: 지하, above_ground: 지상, multi_floor_lower: 복수층의 아래, multi_floor_upper: 복수층의 위, rooftop: 옥탑, all_floors: 각층, unknown: 적히지 않음}}
+  floor_index: {type: int, meaning: "층의 높이. 지상은 1부터, 지하는 -1부터이고 다른 갈래는 비어 있다", unit: 층}
+  floor_number: {type: int, meaning: 층번호. 적지 않은 호실은 비어 있다, unit: 층}
+  building_mgm_bldrgst_pk: {meaning: 이 호실이 속한 건물의 표제부 번호}
+  building_link_method: {meaning: 속한 건물을 어떻게 찾았는지, required: true, codes: {parent_key: 대장이 적은 상위 대장의 번호로, unresolved: 못 찾음}}
+  building_link_source_record_id: {meaning: 상위 대장의 번호를 적은 기본개요의 줄}
+  building_link_input_sha256: {meaning: 속한 건물을 정할 때 본 값들의 지문}
+  building_link_reason: {meaning: 속한 건물을 못 찾은 까닭}
+  building_main_or_annex: {meaning: 속한 건물의 주부속구분명}
+  normalization_status: {meaning: 호명칭을 읽은 결과, required: true}
+  normalization_reason: {meaning: 그 결과의 까닭, required: true}
+  normalization_application_id: {meaning: 늘 비어 있다}
+  source_record_id: {}
+  source_snapshot_id: {required: true}
+  bronze_object_key: {required: true}
+  source_line_number: {type: long}
+  valid_from_utc: {type: timestamp, meaning: 그 달 파일의 달 첫날, required: true}
+  ingested_at_utc: {type: timestamp, required: true}
+  row_state: {}
+run: {called: building_register_units, rows_per_part: 250000, changes_within_hours: 912}

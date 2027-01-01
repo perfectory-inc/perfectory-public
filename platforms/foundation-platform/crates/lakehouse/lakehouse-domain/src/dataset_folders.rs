@@ -88,6 +88,63 @@ pub const SILVER_BUILDING_PERMIT_PARKING: LakehouseTableContract = hub_release_t
     ]),
 );
 
+/// 건물 층별 정보.
+pub const SILVER_BUILDING_REGISTER_FLOOR: LakehouseTableContract = loaded_table(
+    TableName::new("silver.building_register_floor"),
+    None,
+    LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
+        key: &["mgm_bldrgst_pk"],
+        newest_first: &["valid_from_utc", "ingested_at_utc"],
+        removal_column: Some("row_state"),
+        not_content: &["floor_row_id"],
+        keep_ties: true,
+    }),
+    &["bucket(16, mgm_bldrgst_pk)"],
+    &["pnu", "mgm_bldrgst_pk", "floor_index", "floor_row_id"],
+    LakehouseWriteDistribution::Hash,
+    &[
+        "floor_row_id_not_null",
+        "normalization_status_in_allowed_values",
+        "proposal_required_rows_preserved",
+    ],
+    LakehouseLoadUnit::Run {
+        column: "source_snapshot_id",
+    },
+    &[
+        column(("floor_row_id", "string", true)),
+        column(("mgm_bldrgst_pk", "string", true)),
+        column(("pnu", "string", false)),
+        column(("floor_type_code_raw", "string", false)),
+        column(("floor_type_name_raw", "string", false)),
+        column(("floor_number_raw", "string", false)),
+        column(("floor_label_raw", "string", false)),
+        column(("structure_code_raw", "string", false)),
+        column(("structure_name_raw", "string", false)),
+        column(("structure_detail_raw", "string", false)),
+        column(("usage_code_raw", "string", false)),
+        column(("usage_name_raw", "string", false)),
+        column(("usage_detail_raw", "string", false)),
+        column(("area_m2", "double", false)),
+        column(("area_m2_raw", "string", false)),
+        column(("area_excluded_raw", "string", false)),
+        column(("main_or_annex_name_raw", "string", false)),
+        column(("floor_kind", "string", true)),
+        column(("floor_number", "int", false)),
+        column(("floor_index", "int", false)),
+        column(("floor_display_ko", "string", false)),
+        column(("normalization_status", "string", true)),
+        column(("normalization_reason", "string", true)),
+        column(("source_record_id", "string", true)),
+        column(("source_snapshot_id", "string", true)),
+        column(("bronze_object_key", "string", true)),
+        column(("source_line_number", "long", false)),
+        column(("valid_from_utc", "timestamp", true)),
+        column(("valid_to_utc", "timestamp", false)),
+        column(("ingested_at_utc", "timestamp", true)),
+        column(("row_state", "string", false)),
+    ],
+);
+
 /// 건물 표제부.
 pub const SILVER_BUILDING_REGISTER_TITLE: LakehouseTableContract = loaded_table(
     TableName::new("silver.building_register_title"),
@@ -155,6 +212,146 @@ pub const SILVER_BUILDING_REGISTER_TITLE: LakehouseTableContract = loaded_table(
         column(("valid_from_utc", "timestamp", true)),
         column(("ingested_at_utc", "timestamp", true)),
         column(("row_state", "string", false)),
+    ],
+);
+
+/// 건물 호별 정보.
+pub const SILVER_BUILDING_REGISTER_UNIT: LakehouseTableContract = loaded_table(
+    TableName::new("silver.building_register_unit"),
+    None,
+    LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
+        key: &["mgm_bldrgst_pk"],
+        newest_first: &["valid_from_utc", "ingested_at_utc"],
+        removal_column: Some("row_state"),
+        not_content: &[
+            "unit_row_id",
+            "building_link_source_record_id",
+            "building_link_input_sha256",
+        ],
+        keep_ties: true,
+    }),
+    &[],
+    &[
+        "pnu",
+        "building_mgm_bldrgst_pk",
+        "floor_index",
+        "unit_number",
+        "unit_row_id",
+    ],
+    LakehouseWriteDistribution::Hash,
+    &[
+        "building_link_evidence_valid",
+        "unit_row_id_not_null",
+        "register_parcel_key_not_null",
+        "normalization_status_in_allowed_values",
+        "proposal_required_rows_preserved",
+        "building_link_method_in_allowed_values",
+        "ordinary_land_pnu_null_share <= 0.0005 and increase <= 0.001",
+    ],
+    LakehouseLoadUnit::Run {
+        column: "source_snapshot_id",
+    },
+    &[
+        column(("unit_row_id", "string", true)),
+        column(("mgm_bldrgst_pk", "string", true)),
+        column(("pnu", "string", false)),
+        column(("register_parcel_key", "string", true)),
+        column(("dong_join_name", "string", false)),
+        column(("dong_name_raw", "string", false)),
+        column(("unit_name_raw", "string", false)),
+        column(("unit_number", "int", false)),
+        column(("unit_label_ko", "string", false)),
+        column(("unit_designation", "string", false)),
+        column(("unit_designation_normalized", "string", false)),
+        column(("floor_kind", "string", true)),
+        column(("floor_index", "int", false)),
+        column(("floor_number", "int", false)),
+        column(("building_mgm_bldrgst_pk", "string", false)),
+        column(("building_link_method", "string", true)),
+        column(("building_link_source_record_id", "string", false)),
+        column(("building_link_input_sha256", "string", false)),
+        column(("building_link_reason", "string", false)),
+        column(("building_main_or_annex", "string", false)),
+        column(("normalization_status", "string", true)),
+        column(("normalization_reason", "string", true)),
+        column(("normalization_application_id", "string", false)),
+        column(("source_record_id", "string", false)),
+        column(("source_snapshot_id", "string", true)),
+        column(("bronze_object_key", "string", true)),
+        column(("source_line_number", "long", false)),
+        column(("valid_from_utc", "timestamp", true)),
+        column(("ingested_at_utc", "timestamp", true)),
+        column(("row_state", "string", false)),
+    ],
+);
+
+/// 호별 전유·공용 면적.
+pub const SILVER_BUILDING_REGISTER_UNIT_AREA: LakehouseTableContract = loaded_table(
+    TableName::new("silver.building_register_unit_area"),
+    None,
+    LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
+        key: &["mgm_bldrgst_pk"],
+        newest_first: &["valid_from_utc", "ingested_at_utc"],
+        removal_column: Some("row_state"),
+        not_content: &["area_row_id"],
+        keep_ties: true,
+    }),
+    &["bucket(32, mgm_bldrgst_pk)"],
+    &[
+        "pnu",
+        "mgm_bldrgst_pk",
+        "area_kind",
+        "floor_index",
+        "area_row_id",
+    ],
+    LakehouseWriteDistribution::Hash,
+    &[
+        "area_row_id_not_null",
+        "register_parcel_key_not_null",
+        "area_kind_in_allowed_values",
+        "normalization_status_in_allowed_values",
+        "proposal_required_rows_preserved",
+        "ordinary_land_pnu_null_share <= 0.0005 and increase <= 0.001",
+    ],
+    LakehouseLoadUnit::Object {
+        column: "source_part_id",
+        object_prefix: None,
+        object_suffix_separator: None,
+    },
+    &[
+        column(("area_row_id", "string", true)),
+        column(("mgm_bldrgst_pk", "string", true)),
+        column(("register_kind_name_raw", "string", false)),
+        column(("register_type_name_raw", "string", false)),
+        column(("pnu", "string", false)),
+        column(("register_parcel_key", "string", true)),
+        column(("dong_name_raw", "string", false)),
+        column(("unit_name_raw", "string", false)),
+        column(("unit_designation", "string", false)),
+        column(("floor_kind", "string", true)),
+        column(("floor_index", "int", false)),
+        column(("floor_number", "int", false)),
+        column(("floor_label_raw", "string", false)),
+        column(("area_kind", "string", true)),
+        column(("area_kind_name_raw", "string", false)),
+        column(("main_or_annex_name_raw", "string", false)),
+        column(("structure_name_raw", "string", false)),
+        column(("usage_code_raw", "string", false)),
+        column(("usage_name_raw", "string", false)),
+        column(("usage_detail_raw", "string", false)),
+        column(("area_m2", "double", false)),
+        column(("area_m2_raw", "string", false)),
+        column(("created_date_raw", "string", false)),
+        column(("normalization_status", "string", true)),
+        column(("normalization_reason", "string", true)),
+        column(("source_record_id", "string", false)),
+        column(("source_snapshot_id", "string", true)),
+        column(("bronze_object_key", "string", true)),
+        column(("source_line_number", "long", false)),
+        column(("valid_from_utc", "timestamp", true)),
+        column(("ingested_at_utc", "timestamp", true)),
+        column(("row_state", "string", false)),
+        column(("source_part_id", "string", true)),
     ],
 );
 
@@ -245,7 +442,10 @@ pub const SILVER_PARCEL_BOUNDARY: LakehouseTableContract = loaded_table(
 /// Those that take a source's files.
 pub const FOLDER_TABLES: &[LakehouseTableContract] = &[
     SILVER_BUILDING_PERMIT_PARKING,
+    SILVER_BUILDING_REGISTER_FLOOR,
     SILVER_BUILDING_REGISTER_TITLE,
+    SILVER_BUILDING_REGISTER_UNIT,
+    SILVER_BUILDING_REGISTER_UNIT_AREA,
     SILVER_LAND_CHARACTERISTIC,
     SILVER_PARCEL_BOUNDARY,
 ];
@@ -332,8 +532,20 @@ pub const FOLDER_LANES: &[FolderLane] = &[
 /// The Silver refresh's lanes whose export is a command of its own.
 pub const FOLDER_REFRESHES: &[FolderRefresh] = &[
     FolderRefresh {
+        table: "silver.building_register_floor",
+        source_document: "{\"schema_version\":1,\"silver_refresh\":{\"compare\":{\"bucket_prefix_length\":2},\"export\":\"export-building-register-floor-silver-handoff\",\"export_chunk_rows\":250000,\"lane\":\"building-register-floor\",\"roles\":{\"floor\":\"hubgokr__building_register_floor_overview\",\"title\":\"hubgokr__building_register_main\"},\"table\":\"silver.building_register_floor\"}}",
+    },
+    FolderRefresh {
         table: "silver.building_register_title",
         source_document: "{\"schema_version\":1,\"silver_refresh\":{\"compare\":{\"bucket_prefix_length\":2},\"export\":\"export-building-register-title-silver-handoff\",\"lane\":\"building-register-titles\",\"roles\":{\"title\":\"hubgokr__building_register_main\"},\"table\":\"silver.building_register_title\"}}",
+    },
+    FolderRefresh {
+        table: "silver.building_register_unit",
+        source_document: "{\"schema_version\":1,\"silver_refresh\":{\"compare\":{\"bucket_prefix_length\":2},\"export\":\"export-building-register-unit-silver-handoff\",\"export_chunk_rows\":250000,\"lane\":\"building-register-units\",\"roles\":{\"basis\":\"hubgokr__building_register_basis_outline\",\"title\":\"hubgokr__building_register_main\",\"unit\":\"hubgokr__building_register_exclusive_unit\"},\"table\":\"silver.building_register_unit\"}}",
+    },
+    FolderRefresh {
+        table: "silver.building_register_unit_area",
+        source_document: "{\"handoff_prefix\":\"work/hubgokr__building_register_exclusive_common_area\",\"schema_version\":1,\"silver_refresh\":{\"compare\":{\"bucket_prefix_length\":3},\"export\":\"export-building-register-unit-area-silver-handoff\",\"export_chunk_rows\":1000000,\"lane\":\"building-register-unit-areas\",\"roles\":{\"unit_area\":\"hubgokr__building_register_exclusive_common_area\"},\"table\":\"silver.building_register_unit_area\"}}",
     },
 ];
 

@@ -1,0 +1,68 @@
+title: 호별 전유·공용 면적
+row: 호실 하나가 가진 면적 한 몫. 전유인지 공용인지, 어느 층의 무엇으로 쓰는 몇 ㎡ 인지를 말한다. 호실마다 여러 줄이다
+absent:
+  - {what: 호실이 속한 건물, table: silver.building_register_unit}
+  - {what: 일반건축물의 층마다 면적, table: silver.building_register_floor}
+  - {what: 호실의 땅 몫(대지권), table: silver.land_right_registration}
+  - {what: 바뀌기 전의 값}
+covers: {since: 2026년 3월 치, file: day, every: 달마다}
+key: [mgm_bldrgst_pk]
+sort: [pnu, mgm_bldrgst_pk, area_kind, floor_index, area_row_id]
+partition: ["bucket(32, mgm_bldrgst_pk)"]
+command: export-building-register-unit-area-silver-handoff
+versions:
+  latest:
+    newest_first: [valid_from_utc, ingested_at_utc]
+    removal: row_state
+    not_content: [area_row_id]
+loads: {object: source_part_id}
+pnu_from: 대장의 시군구·법정동·대지구분·번·지를 잇고, 바뀐 시군구는 지금의 코드로 옮긴다. 그 뒤에 합치거나 나뉜 필지는 장소 번호의 다리가 잇는다
+rules:
+  - "area_row_id_not_null"
+  - "register_parcel_key_not_null"
+  - "area_kind_in_allowed_values"
+  - "normalization_status_in_allowed_values"
+  - "proposal_required_rows_preserved"
+  - "ordinary_land_pnu_null_share <= 0.0005 and increase <= 0.001"
+reads:
+  unit_area: {bronze: hubgokr__building_register_exclusive_common_area}
+  # 시군구가 바뀐 땅의 번호를 잇는 셋.
+  code_changes: {table: silver.legal_dong_code_change}
+  sigungu: {table: silver.sigungu_crosswalk}
+  codes: {table: silver.legal_dong_code}
+columns:
+  area_row_id: {meaning: 대장의 번호와 그 몫의 내용으로 지은 줄의 이름, required: true}
+  mgm_bldrgst_pk: {meaning: 관리건축물대장PK. 전유부의 호실과 같은 번호다, required: true}
+  register_kind_name_raw: {meaning: "대장구분명(집합, 일반)"}
+  register_type_name_raw: {meaning: "대장종류명(전유부, 표제부)"}
+  pnu: {meaning: 대지의 필지고유번호. 블록으로만 적힌 땅은 비어 있다}
+  register_parcel_key: {meaning: 대장이 적은 그대로의 시군구·법정동·대지구분·번·지, required: true}
+  dong_name_raw: {meaning: 동명칭}
+  unit_name_raw: {meaning: 호명칭. 적힌 그대로다}
+  unit_designation: {meaning: 호명칭에서 빈칸을 뺀 것}
+  floor_kind: {meaning: 층의 갈래. 층구분코드에서 읽는다, required: true, codes: {basement: 지하, above_ground: 지상, multi_floor_lower: 복수층의 아래, multi_floor_upper: 복수층의 위, rooftop: 옥탑, all_floors: 각층, unknown: 적히지 않음}}
+  floor_index: {type: int, meaning: "층의 높이. 지상은 1부터, 지하는 -1부터이고 다른 갈래는 비어 있다", unit: 층}
+  floor_number: {type: int, meaning: 층번호. 적지 않은 몫은 비어 있다, unit: 층}
+  floor_label_raw: {meaning: "층번호명. 대장이 적은 층의 이름이다(4층, 각층)"}
+  area_kind: {meaning: 전유인지 공용인지. 전유공용구분의 코드와 이름이 어긋나면 unknown 이다, required: true, codes: {exclusive: 전유, common: 공용, unknown: 모름}}
+  area_kind_name_raw: {meaning: 전유공용구분명}
+  main_or_annex_name_raw: {meaning: 주부속구분명}
+  structure_name_raw: {meaning: 구조}
+  usage_code_raw: {meaning: 주용도코드, codes: usage_name_raw}
+  usage_name_raw: {meaning: 주용도}
+  usage_detail_raw: {meaning: 기타용도. 주용도를 사람이 글로 더 적은 것이다}
+  area_m2: {type: double, meaning: 면적. area_m2_raw 를 수로 읽은 것이고 음수나 수가 아닌 글이면 비어 있다, unit: ㎡}
+  area_m2_raw: {meaning: 면적. 적힌 글 그대로다}
+  created_date_raw: {meaning: 생성일자}
+  normalization_status: {meaning: 이 몫을 면적으로 셀 수 있는지, required: true, codes: {accepted: 셀 수 있음, proposal_required: 면적이나 전유공용구분을 읽지 못함}}
+  normalization_reason: {meaning: 그 결과의 까닭, required: true, codes: {accepted_exclusive_area: 전유 면적, accepted_common_area: 공용 면적, invalid_area: 면적이 수가 아니거나 음수, area_kind_code_name_mismatch: 전유공용구분의 코드와 이름이 어긋남, unknown_area_kind: 전유공용구분이 적히지 않음}}
+  source_record_id: {}
+  source_snapshot_id: {required: true}
+  bronze_object_key: {required: true}
+  source_line_number: {type: long}
+  valid_from_utc: {type: timestamp, meaning: 그 달 파일의 달 첫날, required: true}
+  ingested_at_utc: {type: timestamp, required: true}
+  row_state: {}
+  source_part_id: {required: true}
+# 두 자리로 나누면 가장 큰 묶음 하나가 6,900만 줄이라 세 자리로 견준다. 한 달 치가 커서 부분마다 남겨 두고 다음 실행이 잇는다.
+run: {called: building_register_unit_areas, rows_per_part: 1000000, compared_by: 3, keeps: true, changes_within_hours: 912}
