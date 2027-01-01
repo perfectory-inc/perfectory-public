@@ -177,6 +177,12 @@ impl Photos {
             .map_err(|error| anyhow!("{}", aws_sdk_s3::error::DisplayErrorContext(error)))
     }
 
+    /// Which `url_seconds` since 1970 it is now: every pass made in one ends at the same time, and holds at least as long
+    /// again after it. So an answer with passes in it is the same within one, and is not given after it.
+    pub(crate) fn turn(&self) -> i64 {
+        Utc::now().timestamp() / i64::from(self.rules.url_seconds)
+    }
+
     /// What passes are signed with: one private object, which the parcel edge reads too. Every task that signs asks the store
     /// to make it, and the store keeps the first alone.
     async fn pass_key(&self) -> anyhow::Result<&String> {
@@ -609,9 +615,8 @@ pub async fn signed(
         return Ok(None);
     };
     let signed_with = photos.pass_key().await.map_err(Problem::unavailable)?;
-    let (now, life) = (Utc::now(), i64::from(photos.rules.url_seconds));
-    // One end for a whole `life`, so a screen opened again asks for the address its browser still holds.
-    let ends = (now.timestamp() / life + 2) * life;
+    // One end for a whole turn, so a screen opened again asks for the address its browser still holds.
+    let ends = (photos.turn() + 2) * i64::from(photos.rules.url_seconds);
     let items = keys
         .into_iter()
         .map(|key| {
@@ -624,7 +629,7 @@ pub async fn signed(
         .collect::<anyhow::Result<_>>()?;
     Ok(Some(SignedPhotos {
         items,
-        expires_at: now + TimeDelta::seconds(life),
+        expires_at: DateTime::from_timestamp(ends, 0).context("the end of a pass")?,
     }))
 }
 
@@ -641,6 +646,8 @@ pub async fn with_files(state: &AppState, photos: &mut SignedPhotos) -> Answer<(
             .await;
         photo.url = Some(url.map_err(|error| failed("signing a photo", error))?);
     }
+    // A file's address ends before the pass does.
+    photos.expires_at = Utc::now() + TimeDelta::seconds(store.rules.url_seconds.into());
     Ok(())
 }
 

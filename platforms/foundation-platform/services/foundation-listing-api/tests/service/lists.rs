@@ -125,7 +125,7 @@ async fn a_listing_is_seen_while_its_organization_is_open_and_someone_acts_for_i
 }
 
 /// Puts each listing on a land and in a complex of its own: the map's point and the complex's count are of it alone.
-async fn apart(stage: &Stage) -> TestResult {
+pub async fn apart(stage: &Stage) -> TestResult {
     sqlx::query(
         "UPDATE listing.listing SET now_at = ARRAY[listing_id::text], enclosing_complex_id = listing_id::text, \
              point = public.ST_SetSRID(public.ST_MakePoint(127.1231, 36.123), 4326)",
@@ -733,7 +733,7 @@ async fn what_was_known_of_the_land_stays_when_the_registry_tells_none() -> Test
 }
 
 /// Whether the map tile `tile` tells `value`.
-fn holds(tile: &[u8], value: &str) -> bool {
+pub fn holds(tile: &[u8], value: &str) -> bool {
     tile.windows(value.len())
         .any(|bytes| bytes == value.as_bytes())
 }

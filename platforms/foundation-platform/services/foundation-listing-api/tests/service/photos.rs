@@ -194,6 +194,12 @@ async fn a_photo_not_everyone_sees_opens_to_a_pass() -> TestResult {
                 &[1, 2][..],
             ),
             (
+                As::Member(buyer),
+                "/v1/listings".to_owned(),
+                "/items/1/photos",
+                &[1],
+            ),
+            (
                 As::Member(owner),
                 format!("/v1/listings/{quiet}?view=mine"),
                 "/photos",

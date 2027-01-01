@@ -47,6 +47,8 @@ GRANT EXECUTE ON FUNCTION member.address_head(), member.staff_waiting_counts(jso
 GRANT USAGE ON SCHEMA listing TO foundation_listing;
 GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_listing;
 GRANT SELECT, INSERT, UPDATE ON TABLE listing.listing TO foundation_listing;
+-- Which answers about the listings that are out still stand: what changes them is written by the tables' own triggers.
+GRANT SELECT ON TABLE listing.out_edition TO foundation_listing;
 -- What staff wrote as they decided on it, appended with their version; and why review rejected it, for its owner.
 GRANT SELECT, INSERT ON TABLE listing.staff_act TO foundation_listing;
 GRANT SELECT ON TABLE listing.rejection TO foundation_listing;

@@ -1,13 +1,13 @@
 //! How many listings the public's list has, how many the caller is only told of, and how many stand in each complex.
 
-use axum::extract::State as Shared;
+use axum::{extract::State as Shared, response::Response};
 use serde::{Deserialize, Serialize};
-use service_shell::{Caller, GuestOrMember, Json, Query};
+use service_shell::{Json, Query};
 use sqlx::QueryBuilder;
 use utoipa::{IntoParams, ToSchema};
 
-use super::{bounds, in_box, narrowed, read};
-use crate::{visible, Answer, AppState};
+use super::{bounds, in_box, read, Narrowed};
+use crate::{edition::Asks, visible, Answer, AppState};
 
 /// Where the count stops: a screen says `999+`.
 const MOST: i64 = 1000;
@@ -55,25 +55,34 @@ pub(crate) struct ListingCount {
 )]
 pub(crate) async fn count(
     Shared(state): Shared<AppState>,
-    caller: Caller<GuestOrMember>,
+    asks: Asks,
     Query(Counted { bbox, filter }): Query<Counted>,
-) -> Answer<Json<ListingCount>> {
-    let reader = caller.member.as_ref().map(|member| member.member_id);
+) -> Answer<Response> {
     let filter = read(filter.as_deref(), &state.properties)?;
     let within = bounds(bbox.as_deref())?;
-    let mut sql = QueryBuilder::new("SELECT count, count >= ");
-    sql.push_bind(MOST).push(
-        " AS more, locked_count FROM (SELECT count(*) FROM (SELECT FROM listing.listing l WHERE ",
-    );
-    visible::to(reader, visible::OUT_ONE_BY_ONE, &mut sql);
-    narrowed(None, within, filter.as_ref(), &mut sql);
-    sql.push(" LIMIT ")
-        .push_bind(MOST)
-        .push(") s) seen, (SELECT count(*) AS locked_count FROM listing.listing l WHERE ");
-    visible::locked(reader, &mut sql);
-    in_box(within.map(squares), &mut sql);
-    sql.push(") locked");
-    Ok(Json(sql.build_query_as().fetch_one(&state.pool).await?))
+    let pool = &state.pool;
+    asks.answered(&state, |eye| async move {
+        let mut sql = QueryBuilder::new("SELECT count, count >= ");
+        sql.push_bind(MOST).push(
+            " AS more, locked_count FROM (SELECT count(*) FROM (SELECT FROM listing.listing l WHERE ",
+        );
+        visible::to(eye, &mut sql);
+        let narrowed = Narrowed {
+            within,
+            filter,
+            ..Narrowed::default()
+        };
+        narrowed.condition(&mut sql);
+        sql.push(" LIMIT ")
+            .push_bind(MOST)
+            .push(") s) seen, (SELECT count(*) AS locked_count FROM listing.listing l WHERE ");
+        visible::locked(eye, &mut sql);
+        in_box(within.map(squares), &mut sql);
+        sql.push(") locked");
+        let count: ListingCount = sql.build_query_as().fetch_one(pool).await?;
+        Ok(Json(count))
+    })
+    .await
 }
 
 /// 어느 매물을 단지마다 셀까.
@@ -103,21 +112,27 @@ pub(crate) struct ComplexListingCount {
 )]
 pub(crate) async fn by_complex(
     Shared(state): Shared<AppState>,
-    caller: Caller<GuestOrMember>,
+    asks: Asks,
     Query(CountedByComplex { filter }): Query<CountedByComplex>,
-) -> Answer<Json<Vec<ComplexListingCount>>> {
-    let reader = caller.member.as_ref().map(|member| member.member_id);
+) -> Answer<Response> {
     let filter = read(filter.as_deref(), &state.properties)?;
-    let mut sql = QueryBuilder::new(format!(
-        "WITH near AS MATERIALIZED (SELECT {}, l.enclosing_complex_id FROM listing.listing l \
-         WHERE l.publication = 'published' AND l.enclosing_complex_id IS NOT NULL",
-        visible::SAID
-    ));
-    narrowed(None, None, filter.as_ref(), &mut sql);
-    sql.push(") SELECT l.enclosing_complex_id, count(*) AS count FROM near l WHERE ");
-    visible::to(reader, visible::OUT_OF_NEAR, &mut sql);
-    sql.push(" GROUP BY 1 ORDER BY 1");
-    Ok(Json(sql.build_query_as().fetch_all(&state.pool).await?))
+    let pool = &state.pool;
+    asks.answered(&state, |eye| async move {
+        let mut sql = QueryBuilder::new(
+            "SELECT l.enclosing_complex_id, count(*) AS count FROM listing.listing l \
+             WHERE l.enclosing_complex_id IS NOT NULL AND ",
+        );
+        visible::to(eye, &mut sql);
+        let narrowed = Narrowed {
+            filter,
+            ..Narrowed::default()
+        };
+        narrowed.condition(&mut sql);
+        sql.push(" GROUP BY 1 ORDER BY 1");
+        let counts: Vec<ComplexListingCount> = sql.build_query_as().fetch_all(pool).await?;
+        Ok(Json(counts))
+    })
+    .await
 }
 
 #[cfg(test)]
