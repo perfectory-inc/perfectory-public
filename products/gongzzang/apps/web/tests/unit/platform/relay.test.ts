@@ -48,7 +48,7 @@ const sentBody = async (call: number) =>
 
 beforeEach(() => {
   vi.resetAllMocks();
-  checkRate.mockResolvedValue({ allowed: true, remaining: 1 });
+  checkRate.mockReturnValue(true);
   signedInAs(heldBy("user_1"));
   upstream.mockImplementation(async () => Response.json({ ok: true }));
   vi.stubGlobal("fetch", upstream);
@@ -243,14 +243,14 @@ describe("a call that is refused", () => {
   });
 
   it("counts reads, writes and the map's tiles a member at a time", async () => {
-    checkRate.mockResolvedValue({ allowed: false, remaining: 0 });
+    checkRate.mockReturnValue(false);
     expect(await codeOf(await ask("GET", "/v1/me"))).toEqual([429, "too-many-requests"]);
     expect(await codeOf(await ask("POST", "/v1/me/claims"))).toEqual([429, "too-many-requests"]);
     expect((await ask("GET", "/v1/listings/tiles/10/873/396")).status).toBe(429);
-    expect(checkRate.mock.calls.map(([key, limit, seconds]) => [key, limit, seconds])).toEqual([
-      ["api-proxy:authenticated-read:user_1", 1200, 60],
-      ["api-proxy:privileged-write:user_1", 300, 60],
-      ["api-proxy:map-tile-read:user_1", 720, 60],
+    expect(checkRate.mock.calls.map(([key, perMinute]) => [key, perMinute])).toEqual([
+      ["api-proxy:authenticated-read:user_1", 1200],
+      ["api-proxy:privileged-write:user_1", 300],
+      ["api-proxy:map-tile-read:user_1", 720],
     ]);
   });
 
@@ -297,6 +297,22 @@ describe("a call that is refused", () => {
     );
     expect(await codeOf(await ask("GET", "/v1/me"))).toEqual([502, "service-unavailable"]);
     expect(web.end).not.toHaveBeenCalled();
+  });
+
+  it("answers what anyone may read while nobody can say whose session it is, and says no refusal of it", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    web.open.mockResolvedValue({ state: "unavailable" });
+    expect((await ask("GET", "/v1/listings")).status).toBe(200);
+    expect(new Headers(upstream.mock.lastCall?.[1]?.headers).get("authorization")).toBeNull();
+    // The member might be let in: it is not said to be missing.
+    upstream.mockResolvedValueOnce(Response.json({ code: "not_found" }, { status: 404 }));
+    expect(await codeOf(await ask("GET", "/v1/listings/x"))).toEqual([502, "service-unavailable"]);
+
+    upstream.mockClear();
+    const own = await ask("GET", "/v1/me");
+    expect(own.headers.get("set-cookie")).toBeNull();
+    expect(await codeOf(own)).toEqual([502, "service-unavailable"]);
+    expect(upstream).not.toHaveBeenCalled();
   });
 });
 

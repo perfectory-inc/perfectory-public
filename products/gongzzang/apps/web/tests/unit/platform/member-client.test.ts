@@ -3,7 +3,7 @@
 import { myStanding } from "@perfectory/platform/member";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { env } from "@/lib/env";
-import { heldBy, signedInAs } from "../../web-session";
+import { heldBy, signedInAs, web } from "../../web-session";
 
 const jar = vi.hoisted(() => ({ get: vi.fn() }));
 const page = vi.hoisted(() => new Headers({ "x-request-id": "mine", "cf-ray": "9f1c0d-ICN" }));
@@ -12,7 +12,7 @@ vi.mock("@perfectory/web-session", async (original) =>
   (await import("../../web-session")).mocked(original),
 );
 
-const { memberClient, sendAsNobody } = await import("@/lib/platform/server");
+const { memberClient, sendFor } = await import("@/lib/platform/server");
 
 const upstream = vi.fn<typeof fetch>(async () => Response.json({ is_member: true }));
 beforeEach(() => {
@@ -38,14 +38,20 @@ it("is no client at all when nobody is signed in", async () => {
   expect(await memberClient()).toBeNull();
 });
 
+it("does not take one whose session cannot be read for nobody", async () => {
+  jar.get.mockReturnValue({ value: "cookie_1" });
+  web.open.mockResolvedValue({ state: "unavailable" });
+  await expect(memberClient()).rejects.toThrow("not known");
+});
+
 it("holds nothing of a call once its answer is read, or none came", async () => {
   vi.useFakeTimers();
-  const answer = await sendAsNobody("http://service.invalid/", {});
+  const answer = await sendFor(null, "http://service.invalid/", {});
   expect(vi.getTimerCount()).toBe(1);
   await answer.text();
   await vi.waitFor(() => expect(vi.getTimerCount()).toBe(0));
 
   upstream.mockRejectedValueOnce(new TypeError("fetch failed"));
-  await expect(sendAsNobody("http://service.invalid/", {})).rejects.toThrow("fetch failed");
+  await expect(sendFor(null, "http://service.invalid/", {})).rejects.toThrow("fetch failed");
   expect(vi.getTimerCount()).toBe(0);
 });

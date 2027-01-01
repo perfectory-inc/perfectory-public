@@ -12,7 +12,6 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ../../../../packages/web-session/session.sql:/docker-entrypoint-initdb.d/00-session.sql:ro
-      - ../../apps/web/db/limits.sql:/docker-entrypoint-initdb.d/01-limits.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-gongzzang}"]
       interval: 5s
