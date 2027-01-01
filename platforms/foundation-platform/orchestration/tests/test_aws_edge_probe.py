@@ -365,7 +365,7 @@ class TheStack(unittest.TestCase):
 
 class SignInOpener:
     """Answers each URL by the first matching prefix in `answers`: (status, Location, the page); a missing one raises
-    URLError."""
+    URLError. A form that does not say it is from the site's own page is refused, as the site refuses one."""
 
     def __init__(self, answers, clock=None, step=0.0):
         self.answers, self.opened, self.clock, self.step = answers, [], clock, step
@@ -374,6 +374,8 @@ class SignInOpener:
         self.opened.append(request.full_url)
         if self.clock is not None:
             self.clock.now += self.step
+        if request.data is not None and request.get_header("Sec-fetch-site") != "same-origin":
+            raise walk.urllib.error.HTTPError(request.full_url, 403, "", {}, None)
         for prefix, (status, location, *page) in self.answers.items():
             if request.full_url.startswith(prefix):
                 headers = {"Location": location} if location else {}
