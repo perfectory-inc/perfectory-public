@@ -224,6 +224,7 @@ def through(lane: str, runs: list[dict], images: dict, platform: dict, work: pat
                                                   for run in runs]), encoding="utf-8")
     given = ("--network", NETWORK, *trust, "--volume", f"{shared}:/shared", "--volume", f"{work / 'credentials'}:/credentials:ro",
              "--volume", f"{work / 'contract.json'}:{CURRENT}/{CONTRACT}:ro")
+    passed = True
     for number, run in enumerate(runs, 1):
         named, host = run.get("lane", lane), f"e2e-lane-{lane}"
         task = platform["collect"]["lanes"][named].get("task")
@@ -250,9 +251,8 @@ def through(lane: str, runs: list[dict], images: dict, platform: dict, work: pat
                 asked.with_suffix(".ended").write_text(str(ended), encoding="utf-8")
             time.sleep(1)
         print(f"lanes: {named} run {number}: ended with {job.returncode}", flush=True)
-        if job.returncode != (137 if "dies_after" in run else 0):
-            return False
-    return True
+        passed = passed and job.returncode == (137 if "dies_after" in run else 0)
+    return passed
 
 
 if __name__ == "__main__":
