@@ -88,8 +88,6 @@ mod lineage_review_queue_lane;
 mod lineage_steward_fold;
 #[cfg(test)]
 mod main_tests;
-mod map_edit_fold_lane;
-mod map_edit_handoff_export;
 mod nearby_facilities_sync;
 mod parcel_boundary_handoff_export;
 mod parcel_lineage_derive;
@@ -244,8 +242,6 @@ enum Command {
     ExportRealEstateBrokerOfficeSilverHandoff,
     #[command(name = "export-real-estate-broker-member-silver-handoff")]
     ExportRealEstateBrokerMemberSilverHandoff,
-    #[command(name = "run-map-edit-fold")]
-    RunMapEditFold,
     /// A tile lane's asset step (`tile_assets`).
     #[command(name = "run-tile-step")]
     RunTileStep,
@@ -614,7 +610,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::RunSilverRefresh => {
             Box::pin(foundation_publisher_silver::remote_lakehouse_job::run_silver_refresh())
         }
-        Command::RunMapEditFold => Box::pin(map_edit_fold_lane::run()),
         Command::RunTileStep => Box::pin(tile_assets::run_step()),
         Command::LoadRealEstateBrokerLookup => Box::pin(real_estate_broker_lookup_load::run()),
         Command::ImportGongzzangListings => Box::pin(gongzzang_listing_import::run()),

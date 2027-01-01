@@ -5,10 +5,10 @@ kind: "DataContract"
 id: "gold.stale_map_edit"
 name: "적용되지 않은 지도 편집"
 version: "1.0.0"
-status: "active"
+status: "draft"
 domain: "foundation-platform"
 description:
-  purpose: "원천이 바뀌어 서빙 Gold 가 적용하지 않은 관리자 편집이다. 편집의 결과가 바뀔 때만 행이 붙는다. 손님은 그 자리에서 공식 폴리곤을 보고, 직원은 이 목록을 보고 다시 그린다."
+  purpose: "짓는 레인도 읽는 코드도 없고, 담긴 줄도 없다. 표의 모양만 적어 둔다."
 team:
   name: "foundation-platform"
 servers:
@@ -73,7 +73,7 @@ customProperties:
   - property: "pipelineGraphNode"
     value: "gold-stale-map-edit"
   - property: "declaredStatus"
-    value: "implemented"
+    value: "contract_only"
   - property: "servingRole"
     value: "Projection"
   - property: "physicalFormat"
@@ -84,10 +84,4 @@ customProperties:
       - "change_seq"
   - property: "upstreamDatasets"
     value:
-      - "gold.administrative_boundary"
-      - "gold.industrial_complex_boundary"
-      - "silver.administrative_boundary"
-      - "silver.industrial_complex"
-      - "silver.industrial_complex_boundary"
-      - "silver.legal_dong_code"
       - "silver.map_edit_ledger"

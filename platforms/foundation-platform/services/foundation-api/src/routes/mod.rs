@@ -10,7 +10,7 @@ use axum::extract::{Path, State};
 use axum::http::{header, HeaderValue, Method, Request, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, MethodRouter};
+use axum::routing::{get, MethodRouter};
 use axum::{Json, Router};
 use serde::Serialize;
 use tower_http::catch_panic::CatchPanicLayer;
@@ -95,7 +95,6 @@ fn request_span(request: &Request<Body>) -> tracing::Span {
 fn application_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
     Router::new()
         .merge(system_routes())
-        .merge(map_catalog_routes(state))
         .merge(lineage_review::routes(state))
         .merge(data_catalog::routes(state))
 }
@@ -110,28 +109,12 @@ fn system_routes() -> Router<Arc<AppState>> {
         )
 }
 
-fn map_catalog_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
-    Router::new().route(
-        "/catalog/v1/map-edits/{unit}",
-        protected_route(
-            post(catalog::map_edits::append_map_edit),
-            state,
-            STAFF_SPATIAL_MAP_EDIT,
-            Some("unit"),
-        ),
-    )
-}
-
 #[derive(Clone, Copy)]
 struct IdentityRoutePolicy {
     resource: &'static str,
     action: &'static str,
 }
 
-const STAFF_SPATIAL_MAP_EDIT: IdentityRoutePolicy = IdentityRoutePolicy {
-    resource: "foundation.spatial",
-    action: "map_edit",
-};
 /// Reading the data catalog.
 const STAFF_METADATA_READ: IdentityRoutePolicy = IdentityRoutePolicy {
     resource: "foundation.metadata",
@@ -160,8 +143,7 @@ const STAFF_AUDIT_READ: IdentityRoutePolicy = IdentityRoutePolicy {
 /// `config/identity-route-policies.contract.json` (checked by `routes::tests::route_policies`), and
 /// Identity checks its staff role matrix and workload policy against that file.
 #[cfg(test)]
-const ROUTE_POLICIES: [IdentityRoutePolicy; 6] = [
-    STAFF_SPATIAL_MAP_EDIT,
+const ROUTE_POLICIES: [IdentityRoutePolicy; 5] = [
     STAFF_METADATA_READ,
     STAFF_LINEAGE_REVIEW,
     STAFF_LINEAGE_ADJUDICATE,
@@ -363,7 +345,6 @@ fn canonical_route_label(path: &str) -> String {
         // arrive (old clients, scanners) and 404. Keep the PNU normalized so those 404s stay one
         // log label instead of one per PNU — this normalizer bounds cardinality, it does not route.
         ["catalog", "v1", "parcels", "by-pnu", ..] => "/catalog/v1/parcels/by-pnu/{pnu}".to_owned(),
-        ["catalog", "v1", "map-edits", _] => "/catalog/v1/map-edits/{unit}".to_owned(),
         ["catalog", "v1", "lineage-review", "items"] => {
             "/catalog/v1/lineage-review/items".to_owned()
         }

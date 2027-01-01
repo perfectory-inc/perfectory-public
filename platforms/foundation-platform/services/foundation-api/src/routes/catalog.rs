@@ -1,5 +1,4 @@
 //! Catalog HTTP handler.
-pub mod map_edits;
 use catalog_domain::CatalogError;
 
 use super::ApiError;

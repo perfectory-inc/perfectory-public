@@ -7,7 +7,6 @@ merge is in a pool, its map's: two lanes make the one map of the two boundaries.
 """
 from __future__ import annotations
 
-import json
 import pathlib
 import sys
 import unittest
@@ -188,8 +187,7 @@ class TheThreeAssets(unittest.TestCase):
 
 
 class ItsKeysAndSettingsAreDerivedNeverPlaced(unittest.TestCase):
-    """What a tile lane writes is its map's place in the work store, which its run role reaches (infra/aws collect.tf); the
-    map edit gateway's address is from its contract."""
+    """What a tile lane writes is its map's place in the work store, which its run role reaches (infra/aws collect.tf)."""
 
     def setUp(self):
         from foundation_dagster import collect_lane
@@ -201,27 +199,13 @@ class ItsKeysAndSettingsAreDerivedNeverPlaced(unittest.TestCase):
     def test_a_lane_writes_its_map_and_the_edition_and_nothing_else(self):
         from foundation_dagster import tile_lane
 
-        edited = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))[
-            "map_edit_gateway"]["units"]
         for job_id, lane in tile_lane.tile_lanes(CONTRACT["collect"]["lanes"]).items():
-            dataset, unit = tile_lane.map_of(lane), lane["tiles"]["unit"]
+            dataset = tile_lane.map_of(lane)
             with self.subTest(lane=job_id):
                 self.assertEqual(lane["write_prefixes"],
                                  ["serving/edition.json", f"serving/{dataset}/", f"serving/{dataset}_baked/"])
                 self.assertIn("FOUNDATION_PLATFORM_WORK_BUCKET", self.collect_lane.work_environment(CONTRACT, lane))
-                # The gateway's lane token for a unit it takes edits of (map_edit_gateway.units), minted by OpenTofu
-                # (collect.minted_source_secrets): nothing a person places. A unit nobody edits holds none.
-                self.assertEqual(lane["secrets"], [self.collect_lane.MAP_EDIT_WRITE_TOKEN] if unit in edited else [])
-                self.assertIn(self.collect_lane.MAP_EDIT_WRITE_TOKEN, CONTRACT["collect"]["minted_source_secrets"])
-
-    def test_only_a_lane_with_a_token_of_the_map_edit_gateway_gets_its_address(self):
-        address = {"FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL": "https://api.perfectory.io/v1/map-edits"}
-        lanes = CONTRACT["collect"]["lanes"]
-        self.assertEqual(self.collect_lane.map_edit_environment(self.lane), address)
-        self.assertEqual(self.collect_lane.map_edit_environment({"secrets": []}), {})
-        # The ledger lane holds the gateway's reader token, not its writer, and reads the edits there too.
-        self.assertEqual(self.collect_lane.map_edit_environment(lanes["map_edit_ledger"]), address)
-        self.assertEqual(self.collect_lane.map_edit_environment(lanes["map_edit_stale"]), {})
+                self.assertEqual(lane["secrets"], [])
 
 
 @unittest.skipIf(dagster is None, "Dagster is not installed here")

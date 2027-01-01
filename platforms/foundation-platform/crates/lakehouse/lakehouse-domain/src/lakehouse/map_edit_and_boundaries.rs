@@ -126,13 +126,9 @@ pub const SILVER_MAP_EDIT_LEDGER: LakehouseTableContract = LakehouseTableContrac
 /// Their lane appends only events (a commit refuses an empty append), so the first commit is the
 /// first event and a table that holds no snapshot holds no event yet, which is how Iceberg reads it.
 /// A build reads one as empty then and pins it from its first commit; any other input that holds no
-/// snapshot is one whose load has not run, and the build waits for it. The map-edit ledger: the store
-/// held no edit when the fold moved to AWS (W135, its first ledger run on 2026-12-10 found nothing
-/// pending in either unit). The closings: nothing is closed until a person first asks for it.
-pub const BORN_EMPTY_TABLES: [&str; 2] = [
-    SILVER_MAP_EDIT_LEDGER.table_name.as_str(),
-    crate::SILVER_PUBLIC_CLOSING.table_name.as_str(),
-];
+/// snapshot is one whose load has not run, and the build waits for it. The closings: nothing is closed
+/// until a person first asks for it.
+pub const BORN_EMPTY_TABLES: [&str; 1] = [crate::SILVER_PUBLIC_CLOSING.table_name.as_str()];
 
 pub(super) const GOLD_STALE_MAP_EDIT_COLUMNS: &[LakehouseColumn] = &[
     LakehouseColumn {
@@ -290,7 +286,7 @@ pub const GOLD_INDUSTRIAL_COMPLEX_BOUNDARY: LakehouseTableContract = LakehouseTa
         "origin is source or edit",
         "geometry_checksum_sha256 is 64 lowercase hex",
     ],
-    // silver.industrial_complex_boundary 와 silver.map_edit_ledger 에서 파생.
+    // silver.industrial_complex_boundary 에서 파생.
     load: LakehouseLoadUnit::Derived,
 };
 
@@ -476,7 +472,7 @@ pub const GOLD_ADMINISTRATIVE_BOUNDARY: LakehouseTableContract = LakehouseTableC
         "origin is source or edit",
         "geometry_checksum_sha256 is 64 lowercase hex",
     ],
-    // silver.administrative_boundary 와 silver.map_edit_ledger 에서 파생.
+    // silver.administrative_boundary 에서 파생.
     load: LakehouseLoadUnit::Derived,
 };
 
@@ -562,6 +558,6 @@ pub const GOLD_PARCEL_BOUNDARY: LakehouseTableContract = LakehouseTableContract 
         "origin is source or edit",
         "geometry_checksum_sha256 is 64 lowercase hex",
     ],
-    // silver.parcel_boundary 의 한 판과 silver.map_edit_ledger 에서 파생.
+    // silver.parcel_boundary 의 한 판에서 파생.
     load: LakehouseLoadUnit::Derived,
 };

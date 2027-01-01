@@ -45,6 +45,8 @@ pub mod process_memory;
 
 pub mod lakehouse_engine_contract;
 
+mod boundary_served_build;
+
 /// Keeps a versioned table's `<table>__current` after the publisher's commit.
 mod chosen_rows;
 pub mod current_rows_follow;
@@ -84,8 +86,6 @@ pub mod industrial_complex_boundary_stage;
 /// The code change table's views a `DuckDB` stage reads.
 pub mod legal_dong_code_change_stage;
 pub mod legal_dong_code_snapshot_stage;
-/// What every polygon unit's served edition shares: the judgment of the ledgered edits.
-pub mod map_edit_fold_stage;
 
 pub mod closed_sales;
 /// The connected groups of a graph by its edges (petgraph's union-find).

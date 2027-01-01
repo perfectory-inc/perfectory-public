@@ -3,10 +3,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use catalog_application::{
-    ports::MapEditStore, AppendMapEdit, RecordOperatorAction, RuntimeManifestReleases,
-};
-use catalog_infrastructure::{PgAuditEventStore, PgCatalogRepository, PgOperatorActionLedger};
+use catalog_application::RecordOperatorAction;
+use catalog_infrastructure::{PgAuditEventStore, PgOperatorActionLedger};
 use sqlx::migrate::Migrate;
 use sqlx::postgres::PgPoolOptions;
 use stewardship_application::LineageStewardshipStore;
@@ -15,7 +13,6 @@ use stewardship_infrastructure::PgLineageStewardshipStore;
 use crate::identity_authorization::{HttpIdentityAuthorization, IdentityAuthorization};
 use crate::identity_http_client::HttpIdentityClient;
 use crate::identity_token_verifier::IdentityTokenVerifier;
-use crate::map_edit_http_store::{HttpMapEditStore, MapEditStoreConfig, UnconfiguredMapEditStore};
 use crate::traffic::TrafficConfig;
 
 /// What the schema probe found, in the three states a probe can honestly report.
@@ -147,8 +144,6 @@ pub struct AppConfig {
     pub zitadel_issuer_url: String,
     pub zitadel_audience: String,
     pub identity_authorization_timeout_ms: u64,
-    /// The edit store for admin polygon edits; `None` answers every edit with 503.
-    pub map_edit_store: Option<MapEditStoreConfig>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -201,7 +196,6 @@ impl AppConfig {
                 foundation_shared_kernel::settings::names::IDENTITY_AUTHORIZATION_TIMEOUT_MS,
                 DEFAULT_IDENTITY_AUTHORIZATION_TIMEOUT_MS,
             )?,
-            map_edit_store: MapEditStoreConfig::from_vars(&lookup)?,
         })
     }
 
@@ -293,7 +287,6 @@ async fn wait_for_first_connection(pool: &sqlx::PgPool, budget: Duration) -> any
 
 pub struct AppState {
     database_pool: sqlx::PgPool,
-    pub append_map_edit: AppendMapEdit,
     /// Review items, claims, decisions and approvals of parcel lineage.
     pub lineage_stewardship: Arc<dyn LineageStewardshipStore>,
     /// Run-now requests of the AWS lanes, into the append-only ledger.
@@ -433,12 +426,7 @@ impl AppState {
             Duration::from_millis(config.identity_authorization_timeout_ms),
         )?);
 
-        let state = Self::from_pool(pool, identity_authorization);
-        let state = match config.map_edit_store {
-            Some(store) => state.with_map_edit_store(Arc::new(HttpMapEditStore::new(store)?)),
-            None => state,
-        };
-        Ok(state)
+        Ok(Self::from_pool(pool, identity_authorization))
     }
 
     /// Uses this steward store instead of the database one (route tests).
@@ -474,37 +462,10 @@ impl AppState {
         self
     }
 
-    /// Sends admin polygon edits to this store instead of refusing them.
-    #[must_use]
-    pub fn with_map_edit_store(mut self, store: Arc<dyn MapEditStore>) -> Self {
-        self.append_map_edit = self.append_map_edit.with_store(store);
-        self
-    }
-
-    /// Pins admin polygon edits to the releases this names instead of the catalog's runtime
-    /// manifest. Tests only: a deployment reads the catalog.
-    #[cfg(test)]
-    #[must_use]
-    pub fn with_served_releases(
-        mut self,
-        releases: Arc<dyn catalog_application::ports::ServedReleases>,
-    ) -> Self {
-        self.append_map_edit = self.append_map_edit.with_releases(releases);
-        self
-    }
-
     fn from_pool(
         pool: sqlx::PgPool,
         identity_authorization: Arc<dyn IdentityAuthorization>,
     ) -> Self {
-        let catalog_repo = Arc::new(PgCatalogRepository::new(pool.clone()));
-        // Fail closed: without a configured store an edit is refused,
-        // never silently dropped. An edit is pinned to the release the runtime manifest names
-        // for its unit.
-        let append_map_edit = AppendMapEdit::new(
-            Arc::new(UnconfiguredMapEditStore),
-            Arc::new(RuntimeManifestReleases::new(catalog_repo)),
-        );
         let lineage_stewardship = Arc::new(PgLineageStewardshipStore::new(pool.clone()));
         // The ledger row is the request: the AWS Dagster's sensor `operator_run_now` starts it.
         let record_operator_action =
@@ -513,7 +474,6 @@ impl AppState {
 
         Self {
             database_pool: pool,
-            append_map_edit,
             lineage_stewardship,
             record_operator_action,
             audit_events,

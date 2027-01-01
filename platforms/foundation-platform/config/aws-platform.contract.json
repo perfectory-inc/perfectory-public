@@ -89,7 +89,7 @@
       "perfectory-platform/source/data-go-kr-service-key": {"writers": ["person:owner"], "readers": ["aws:identity_execution[member_import]", "aws:member_api_execution", "aws:member_standing"]},
       "perfectory-platform/source/gongzzang-load-token": {"writers": ["terraform:aws"], "readers": ["aws:gongzzang_execution", "aws:load"]},
       "perfectory-platform/source/juso-app-key": {"writers": ["person:owner"], "readers": []},
-      "perfectory-platform/source/map-edit-lane-observe-token": {"writers": ["aws-ci:cloudflare"], "readers": ["aws:code_server"]},
+      "perfectory-platform/source/map-edit-lane-observe-token": {"writers": ["aws-ci:cloudflare"], "readers": []},
       "perfectory-platform/source/map-edit-lane-read-token": {"writers": ["aws-ci:cloudflare"], "readers": []},
       "perfectory-platform/source/map-edit-lane-write-token": {"writers": ["aws-ci:cloudflare"], "readers": []},
       "perfectory-platform/source/map-edit-staff-write-token": {"writers": ["aws-ci:cloudflare"], "readers": ["aws:staff_execution"]},
@@ -934,9 +934,7 @@
     },
     "access_reason": "The console's Cloudflare Access signs staff in through Zitadel (coordinator 2026-12-10, decision B: the list lives only in Zitadel, nothing is copied). Access's OIDC-claims rule matches a root claim's value and Zitadel's role claim is a nested map, so the standard 'assignment required' shape: a Zitadel project of its own whose 'Check authorization on Authentication' (project_role_check) refuses anyone without its role, the role staff granted in Zitadel, and the Access policy allowing that identity provider's logins. callback is Access's (the team domain, as the console's login redirect names it); the client's id and secret go to client_secret alone, the one secret the Cloudflare apply reads.",
     "console_cutover": true,
-    "console_cutover_reason": "The console's move to AWS in one release (W130c): the staff task's cloudflared joins the console tunnel (perfectory-console, its token in tunnel_secret, infra/identity-edge) and its foundation-api writes map edits with its own token (map_edit_write_slot, minted by the Workers deploy and bound to the gateway's write_token_binding, which takes it from the host's foundation-api), and the host's deploy stops its console (dawneer, console-tunnel; scripts/deploy/foundation-release.sh). The flip also adds the slot's minted entry (collect.minted_source_secrets). Before it: the owner's password on the AWS Zitadel, staff.serving true and its task steady.",
-    "map_edit_write_slot": "map-edit-staff-write-token",
-    "map_edit_write_slot_reason": "foundation-api's own map-edit writer token (the gateway's write_token_binding; each caller its own, coordinator 2026-12-09). The console cutover mints it into this source slot (collect.minted_source_secrets), which takes the binding over from the host's foundation-api; the cloudflare role may put it from before then.",
+    "console_cutover_reason": "The console's move to AWS in one release (W130c): the staff task's cloudflared joins the console tunnel (perfectory-console, its token in tunnel_secret, infra/identity-edge), and the host's deploy stops its console (dawneer, console-tunnel; scripts/deploy/foundation-release.sh). Before it: the owner's password on the AWS Zitadel, staff.serving true and its task steady.",
     "session_username": "dawneer_session",
     "console_name": "dawneer",
     "public_base_url": "https://console.perfectory.io",
@@ -1129,14 +1127,6 @@
     },
     "minted_source_secrets_reason": "A source slot whose value we make, not a provider's (W135, coordinator 2026-12-09), for a Worker that checks it: the Workers deploy (scripts/deploy/worker_autodeploy.py ci, as ci.cloudflare.role) makes a value of length characters, puts it in the slot and sets it as the Worker secret the gateway block's binding field names, before it uploads the version that carries it, and marks that version with the slot's version id. A later deploy reads only that id (DescribeSecret) and mints again when the slot has none or the serving version's mark differs; no CI role reads a value (the ceiling's NoWorkloadData), as the identity tunnel secret is written and never read back. Read by the lanes that name it (secrets). Nobody places it. An entry with minted_by is made by that OpenTofu stack instead (the API edge is not a Wrangler Worker): a random value of length characters in its state, written to the slot write-only and bound to the Worker as the secret its block's binding field names.",
     "observed_sources": {
-      "map_edit_store": {
-        "$comment": "The map-edit gateway's store (W135, coordinator 2026-12-09): a sensor in the code server reads GET /head/<unit> of each unit (its newest change_seq, no edit) every interval_seconds with the token in token_secret, and records an observation of asset observed/map_edit_store whose data version is the units' heads, only when they moved. A lane that observes it starts on that change (lanes.py INPUTS_CHANGED), never on a clock. The tick is the code server's, no run: it costs nothing while nobody edits.",
-        "gateway": "map_edit_gateway",
-        "path": "/head",
-        "token_secret": "FOUNDATION_PLATFORM_MAP_EDIT_OBSERVE_TOKEN",
-        "interval_seconds": 120,
-        "interval_reason": "A staff edit reaches the ledger within minutes, the served build and its tiles after it; a tick is two small authenticated reads of a D1 index."
-      },
       "listing_store": {
         "$comment": "The listing service's store (0658 piece 6): a sensor in the code server executes database_head, the count and newest time of the store's versions, as the operator requests role, which may execute that function and read no listing (infra/aws-base/foundation-runtime-grants-aws.sql), every interval_seconds, and records an observation of asset observed/listing_store only when it moved. customer_photo_copy observes it, so a version written through the listing API reaches the photos' second copy without a clock and without a run while nothing is written.",
         "database_head": "listing.listing_version_head",
@@ -1180,7 +1170,6 @@
       "run-legal-dong-code-snapshot-silver": "FOUNDATION_PLATFORM_LEGAL_DONG_CODE_SNAPSHOT_SILVER",
       "run-lineage-stewardship": "FOUNDATION_PLATFORM_LINEAGE_STEWARDSHIP",
       "run-lineage-review-queue": "FOUNDATION_PLATFORM_LINEAGE_REVIEW_QUEUE",
-      "run-map-edit-fold": "FOUNDATION_PLATFORM_MAP_EDIT_FOLD",
       "run-onbid-public-auction-silver": "FOUNDATION_PLATFORM_ONBID_PUBLIC_AUCTION_SILVER",
       "run-parcel-boundaries-silver": "FOUNDATION_PLATFORM_PARCEL_BOUNDARIES_SILVER",
       "run-parcel-registry": "FOUNDATION_PLATFORM_PARCEL_REGISTRY",
@@ -1238,7 +1227,7 @@
         "size": "small",
         "handover": "none",
         "state": "table",
-        "secrets": ["FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN"],
+        "secrets": [],
         "environment": {
           "CONFIRM": "1",
           "UNIT": "parcels",
@@ -1265,63 +1254,6 @@
           "max_cost_reason": "One run's most cost (its ceiling on time, collect_lane.run_tags), in the approved plan and after it (coordinator 2026-12-23: no run without a ceiling): about 2 h 11 min of the 4 vCPU task and the small one that waits for it. The largest 시도 is about 12% of the parcels, about 45 minutes; the longest merge took 36 (2026-12-16). A run cut there lists nothing (the map stays as it was) and a prefix that ended is not baked again (its archive is listed under its rows and recipe).",
           "retry": {"every": "6 hours"},
           "retry_reason": "After a failed bake or merge, asked again every six hours: a parcel bake is the lane's largest task, so a failure that comes back is not met sooner. Its inputs are observed once the served table it reads was materialized (the sensor parcel_tile_bake_inputs), and a 시도 whose version did not move starts nothing."
-        }
-      },
-      "map_edit_ledger": {
-        "$comment": "The store's new edits of both polygon units into silver.map_edit_ledger (W135; map_edit_fold_lane.rs, step ledger): the gateway's unfolded edits the ledger does not hold, each pinned to the source state it was made over, appended once. It starts when the store's head moves (observes map_edit_store: a sensor tick, no run), so a staff edit is in the ledger within minutes and nothing runs without one. Its runs connect as the publisher, which reads the publication ledger for the release each edit was saved over. Its one writer of the ledger, as map_edit_stale is of the stale table.",
-        "role": "map-edit-ledger",
-        "command": "run-map-edit-fold",
-        "observes": [
-          "map_edit_store"
-        ],
-        "pinned_reads": {
-          "gold.administrative_boundary": "An edit is pinned to the served snapshot its release was built from, read from the table's snapshot history, never its head: the build reads the ledger, so the head's change is not this lane's input.",
-          "gold.industrial_complex_boundary": "As gold.administrative_boundary: the snapshot the edit's release was built from.",
-          "silver.administrative_boundary": "Read at the Silver snapshot the pinned build recorded, for the target's checksum there, never at its head.",
-          "silver.industrial_complex_boundary": "As silver.administrative_boundary.",
-          "silver.industrial_complex": "As silver.administrative_boundary.",
-          "silver.legal_dong_code": "As silver.administrative_boundary: the code snapshot the pinned admin build recorded."
-        },
-        "size": "small",
-        "handover": "none",
-        "state": "table",
-        "database": "publisher",
-        "secrets": [
-          "FOUNDATION_PLATFORM_MAP_EDIT_READ_TOKEN"
-        ],
-        "environment": {
-          "STEP": "ledger"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": []
-      },
-      "map_edit_stale": {
-        "$comment": "The served heads' outcomes of both polygon units into gold.stale_map_edit (W135; map_edit_fold_lane.rs, step stale): each unit's served versions table at its head, judged as that head was built (the pins its commit records); an edit whose outcome changed gets one row. It starts after a versions build it reads moved (collect_lane.producers: the loads that write its inputs). The newly stale edits are its summary check newly_stale, which the shared check alarm sends (alerts.py).",
-        "role": "map-edit-stale",
-        "command": "run-map-edit-fold",
-        "pinned_reads": {
-          "silver.map_edit_ledger": "Judged as the served head was built: read at the ledger snapshot that build recorded, never at its head; a new edit moves an outcome only through the build that folds it.",
-          "silver.administrative_boundary": "As silver.map_edit_ledger: the snapshot the served head recorded.",
-          "silver.industrial_complex_boundary": "As silver.map_edit_ledger.",
-          "silver.industrial_complex": "As silver.map_edit_ledger.",
-          "silver.legal_dong_code": "As silver.map_edit_ledger."
-        },
-        "size": "small",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "STEP": "stale"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": [],
-        "summary_checks": {
-          "newly_stale": {
-            "field": "newly_stale",
-            "description": "No edit of either unit became stale in this run: an edit whose source state moved is served as the official polygon, so staff redraw it from gold.stale_map_edit. A failure reaches the alarm channel once through the shared check route (alerts.py)."
-          }
         }
       },
       "gold_administrative_boundary_versions_build": {
@@ -1592,15 +1524,13 @@
         ]
       },
       "admin_tile_bake": {
-        "$comment": "The admin boundary tiles as the three tile assets (orchestration/foundation_dagster/tile_lane.py), one prefix (all) whose input version is the served versions table's content fingerprint at its head; its bake reads the head's current rows as the v1 handoff (polygon_handoff_export.rs), the merge puts it in the one map of the two boundaries and tells the map-edit gateway which edits are in it, with the lanes' writer token.",
+        "$comment": "The admin boundary tiles as the three tile assets (orchestration/foundation_dagster/tile_lane.py), one prefix (all) whose input version is the served versions table's content fingerprint at its head; its bake reads the head's current rows as the v1 handoff (polygon_handoff_export.rs), the merge puts it in the one map of the two boundaries.",
         "role": "admin-tiles",
         "command": "run-tile-step",
         "size": "small",
         "handover": "none",
         "state": "table",
-        "secrets": [
-          "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN"
-        ],
+        "secrets": [],
         "environment": {
           "CONFIRM": "1",
           "UNIT": "admin",
@@ -1632,15 +1562,13 @@
         }
       },
       "complex_tile_bake": {
-        "$comment": "The complex boundary tiles as the three tile assets (orchestration/foundation_dagster/tile_lane.py), one prefix (all) whose input version is the served versions table's content fingerprint at its head; its bake reads the head's current rows as the v1 handoff (polygon_handoff_export.rs), the merge puts it in the one map of the two boundaries and tells the map-edit gateway which edits are in it, with the lanes' writer token.",
+        "$comment": "The complex boundary tiles as the three tile assets (orchestration/foundation_dagster/tile_lane.py), one prefix (all) whose input version is the served versions table's content fingerprint at its head; its bake reads the head's current rows as the v1 handoff (polygon_handoff_export.rs), the merge puts it in the one map of the two boundaries.",
         "role": "complex-tiles",
         "command": "run-tile-step",
         "size": "small",
         "handover": "none",
         "state": "table",
-        "secrets": [
-          "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN"
-        ],
+        "secrets": [],
         "environment": {
           "CONFIRM": "1",
           "UNIT": "complex",
@@ -1749,7 +1677,7 @@
         "read_prefixes": []
       },
       "zoning_tile_bake": {
-        "$comment": "The regulation-zone tiles as the three tile assets (orchestration/foundation_dagster/tile_lane.py), one prefix per layer of silver.regulation_zone, which the tiles show as is (no Gold copy): a layer's input version is its current rows' count and digest sum at the head, so a month's change bakes only the layers it touched; its bake reads that layer's current zones as the v1 handoff (zoning_handoff_export.rs), the merge makes the squares of the map the changed layers lie in. No edits: it holds no map-edit token.",
+        "$comment": "The regulation-zone tiles as the three tile assets (orchestration/foundation_dagster/tile_lane.py), one prefix per layer of silver.regulation_zone, which the tiles show as is (no Gold copy): a layer's input version is its current rows' count and digest sum at the head, so a month's change bakes only the layers it touched; its bake reads that layer's current zones as the v1 handoff (zoning_handoff_export.rs), the merge makes the squares of the map the changed layers lie in.",
         "role": "zoning-tiles",
         "command": "run-tile-step",
         "size": "small",

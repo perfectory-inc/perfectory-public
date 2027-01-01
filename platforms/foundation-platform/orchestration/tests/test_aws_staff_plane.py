@@ -104,8 +104,7 @@ if __name__ == "__main__":
 
 
 class TheConsoleCutover(unittest.TestCase):
-    # W130c: one contract flag moves the console: the staff task joins the console tunnel and writes map edits with its
-    # own token, and the host's deploy stops its console. On since the cutover release.
+    # W130c: one contract flag moves the console: the staff task joins the console tunnel, and the host's deploy stops its console. On since the cutover release.
     def test_one_flag_turns_every_part_on(self) -> None:
         self.assertTrue(aws_stack.contract()["staff"]["console_cutover"])
         self.assertEqual(body("local.staff_cutover"), "${local.staff_runs && local.staff.console_cutover}")
@@ -114,7 +113,6 @@ class TheConsoleCutover(unittest.TestCase):
         definitions = body("aws_ecs_task_definition.staff")["container_definitions"]
         self.assertIn("local.staff_cutover ? [", definitions)
         self.assertIn('{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.staff_tunnel.arn }', definitions)
-        self.assertIn("aws_secretsmanager_secret.source[local.staff_map_edit_slot].arn", definitions)
 
     def test_the_one_time_wait_for_the_first_mint_is_gone(self) -> None:
         # The bridge of #2269 (cleanup ledger 2026-12-11): the slot holds its value since 17:41Z 2026-12-10 and later
@@ -122,14 +120,6 @@ class TheConsoleCutover(unittest.TestCase):
         self.assertNotIn("staff_token_minted", (PLATFORM / "infra" / "aws" / "staff.tf").read_text(encoding="utf-8"))
         self.assertFalse((PLATFORM / "infra" / "aws" / "wait-for-minted-slot.sh").exists())
         self.assertNotIn("depends_on", body("aws_ecs_task_definition.staff"))
-
-    def test_its_token_slot_is_the_contract_s_and_only_the_staff_execution_role_reads_it(self) -> None:
-        collect = aws_stack.contract()["collect"]
-        self.assertEqual(collect["source_secrets"][body("local.staff_map_edit_slot")], aws_stack.contract()["staff"]["map_edit_write_slot"])
-        self.assertIn("${local.project}-staff-execution", json.dumps(body("data.aws_iam_policy_document.source_secret")))
-        # Minted by the flip, and so bound to the gateway's write_token_binding, which it takes from the host.
-        self.assertEqual(collect["minted_source_secrets"][body("local.staff_map_edit_slot")],
-                         {"length": 48, "gateway": "map_edit_gateway", "binding": "write_token_binding"})
 
     def test_a_run_now_is_its_ledger_row_and_the_task_reaches_no_part_of_dagster(self) -> None:
         # The code location's sensor operator_run_now starts it.

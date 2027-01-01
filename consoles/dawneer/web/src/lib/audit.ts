@@ -93,8 +93,6 @@ export const ACTION_LABELS: Record<string, string> = {
   "operator_action.promote_edition": "새 판을 내보냄",
   "operator_action.approve_cutover": "새 판으로 바꾸기 승인",
   "operator_action.force_full": "처음부터 다시 만들기",
-  "map_edit.upsert": "지도 고침",
-  "map_edit.delete": "지도에서 지움",
   "audit.exported": "감사 기록 내려받음",
   "audit.import_gap": "가져온 기록에 빈 곳 있음",
   "github.pull_request_merged": "코드 변경 합침",

@@ -199,7 +199,7 @@ fn versioned_columns(shape: &LakehouseTableContract) -> (Vec<LakehouseColumn>, b
 /// document and by the filters over them. The place-id release's registry and bridge are keyed by (unit, scope,
 /// id); its numbers are the door of the place, read by every
 /// table of the parcels. The industrial-complex profile is read whole by the edge export. The
-/// administrative and complex boundaries are read by their tile bakes and the map-edit fold lane.
+/// administrative and complex boundaries are read by their tile bakes.
 /// The search names are read by the search index's sync alone, the parcels' marker points by the
 /// listings' map, and the factories' industries by their file's sync.
 const VERSIONED: &[&LakehouseTableContract] = &[

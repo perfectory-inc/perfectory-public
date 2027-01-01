@@ -167,9 +167,6 @@ def _secrets(name: str, texts: list[str]) -> set[str]:
                 keys = [evaluate("${" + index + "}", {"locals": stack(name)["locals"], "each": {}})]
             elif listed := re.search(r"for name in values\((local\.[\w.]+)\)", text):
                 keys = list(evaluate("${" + listed.group(1) + "}", {"locals": stack(name)["locals"], "each": {}}).values())
-            elif "secret.code_server" in text:
-                collect = aws_stack.contract()["collect"]
-                keys = [entry["token_secret"] for entry in collect.get("observed_sources", {}).values() if entry.get("token_secret")]
             else:
                 raise Unknown(text)
             found |= {addresses[f"aws_secretsmanager_secret.source[{key}]"] for key in keys}

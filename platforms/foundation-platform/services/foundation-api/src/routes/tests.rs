@@ -28,7 +28,6 @@ mod audit;
 mod cors_and_labels;
 mod health;
 mod lineage_review;
-mod map_edits;
 mod route_policies;
 mod routing;
 mod run_now;

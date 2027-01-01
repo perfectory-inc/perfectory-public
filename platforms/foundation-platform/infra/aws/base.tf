@@ -90,10 +90,6 @@ data "aws_secretsmanager_secret" "foundation_operator_requests" {
   name = local.foundation.operator_requests_secret
 }
 
-data "aws_secretsmanager_secret" "foundation_publisher" {
-  name = local.foundation.publisher_secret
-}
-
 data "aws_secretsmanager_secret" "foundation_runtime" {
   name = local.foundation.runtime_secret
 }

@@ -2,10 +2,9 @@
 
 use foundation_contracts::catalog::{
     BuildingResponse, IndustrialComplexDevelopmentStageValue, IndustrialComplexKindValue,
-    IndustrialComplexLotSalesStatusValue, MapEditRequest, MapEditResponse,
-    ParcelCharacteristicResponse, ParcelForestLedgerResponse, ParcelLandRightResponse,
-    ParcelPriceResponse, ParcelResponse, ParcelTransferEventResponse, ParcelYearPriceResponse,
-    ParcelZoningResponse, UnitOfficialPriceResponse, UnitResponse,
+    IndustrialComplexLotSalesStatusValue, ParcelCharacteristicResponse, ParcelForestLedgerResponse,
+    ParcelLandRightResponse, ParcelPriceResponse, ParcelResponse, ParcelTransferEventResponse,
+    ParcelYearPriceResponse, ParcelZoningResponse, UnitOfficialPriceResponse, UnitResponse,
     VectorTilePublicationUnitResponse, VectorTileRuntimeLayerResponse,
     VectorTileRuntimeLineageResponse, VectorTileRuntimeManifestResponse,
     VectorTileRuntimeSourceResponse, VectorTileStaticPmtilesResponse,
@@ -27,8 +26,7 @@ use super::{HealthResponse, ReadinessResponse};
     ),
     paths(
         super::health,
-        super::ready,
-        super::catalog::map_edits::append_map_edit
+        super::ready
     ),
     components(schemas(
         // The industrial-complex value lists, so a consumer generates them from this document.
@@ -37,8 +35,6 @@ use super::{HealthResponse, ReadinessResponse};
         IndustrialComplexLotSalesStatusValue,
         BuildingResponse,
         HealthResponse,
-        MapEditRequest,
-        MapEditResponse,
         ParcelCharacteristicResponse,
         ParcelForestLedgerResponse,
         ParcelLandRightResponse,
