@@ -1,6 +1,6 @@
 //! Authorization use cases execute policy outside HTTP routes.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -163,6 +163,24 @@ async fn bootstrap_master_admin_builds_self_granted_master_admin_transaction(
     Ok(())
 }
 
+#[tokio::test]
+async fn a_copy_that_comes_second_to_the_first_administrator_has_nothing_to_do() {
+    for made_by_another in [true, false] {
+        let uow = Arc::new(RefusingBootstrapUnitOfWork {
+            made_by_another,
+            exists: AtomicBool::new(false),
+        });
+        let outcome = BootstrapMasterAdmin::new(uow)
+            .execute(bootstrap_input())
+            .await;
+        assert_eq!(
+            matches!(outcome, Ok(BootstrapMasterAdminOutcome::AlreadyPresent)),
+            made_by_another
+        );
+        assert_eq!(outcome.is_err(), !made_by_another);
+    }
+}
+
 fn bootstrap_input() -> BootstrapMasterAdminInput {
     BootstrapMasterAdminInput {
         zitadel_subject: "bootstrap-subject".to_owned(),
@@ -205,6 +223,28 @@ impl RoleGrantUnitOfWork for DuplicateRoleGrantUnitOfWork {
         _granted_by: StaffId,
     ) -> Result<RoleGrant, RoleGrantPersistenceError> {
         Err(RoleGrantPersistenceError::DuplicateRole)
+    }
+}
+
+/// Refuses to make one; when `made_by_another`, because another copy has made one by then.
+struct RefusingBootstrapUnitOfWork {
+    made_by_another: bool,
+    exists: AtomicBool,
+}
+
+#[async_trait]
+impl IdentityBootstrapUnitOfWork for RefusingBootstrapUnitOfWork {
+    async fn master_admin_exists(&self) -> Result<bool, StaffIdentityError> {
+        Ok(self.exists.load(Ordering::SeqCst))
+    }
+
+    async fn create_first_master_admin(
+        &self,
+        _staff: &Staff,
+        _role_grant: &RoleGrant,
+    ) -> Result<(), StaffIdentityError> {
+        self.exists.store(self.made_by_another, Ordering::SeqCst);
+        Err(StaffIdentityError::Infrastructure("refused".to_owned()))
     }
 }
 
