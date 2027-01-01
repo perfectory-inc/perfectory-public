@@ -1,13 +1,21 @@
 //! Whose deals a request asks for: one 법정동, or the 법정동 industrial complexes stand in.
 
+use std::collections::BTreeSet;
+
+use anyhow::Context as _;
+use arrow_array::cast::AsArray as _;
 use axum::http::StatusCode;
+use foundation_serving_files::{
+    read::Keys,
+    shape::{texts, KEY},
+};
 use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::{
-    places::{holds, holds_column, with_copy},
     refusal::Refusal,
-    AppState, RegionCopy,
+    regions::Regions,
+    serving::{Reading, COMPLEX_REGION},
 };
 
 /// How many complexes one request takes: one drawn by its parts is asked for by all of theirs.
@@ -42,8 +50,8 @@ pub enum RegionChoice {
 
 /// Whose deals are asked for.
 pub enum Asked {
-    /// The 법정동 of the complexes of these ids, which came separated by commas.
-    Complexes(String),
+    /// The 법정동 of the complexes of these ids.
+    Complexes(BTreeSet<String>),
     /// The 법정동 of this code.
     Dong(String),
 }
@@ -64,7 +72,8 @@ pub fn asked_for(
                     "complex_ids must be 1 to {COMPLEXES} complex ids separated by commas"
                 ));
             }
-            Ok(Asked::Complexes(ids))
+            let ids = ids.split(',').map(str::to_owned);
+            Ok(Asked::Complexes(ids.collect()))
         }
         (None, Some(code)) => {
             if code.len() != 10 || !code.bytes().all(|byte| byte.is_ascii_digit()) {
@@ -76,106 +85,68 @@ pub fn asked_for(
     }
 }
 
-/// The 법정동 of `code`: the one in force, or the one a code that moved became. None when it is neither.
-///
-/// # Errors
-/// The registry copy cannot be read.
-fn region_of(
-    connection: &duckdb::Connection,
-    regions: &RegionCopy,
-    code: &str,
-) -> anyhow::Result<Vec<DealRegion>> {
-    let region = connection
-        .prepare(&format!(
-            "SELECT code, name, full_name FROM {} WHERE code = coalesce( \
-               (SELECT current_code FROM {} WHERE code = $1 AND status = '{}'), $1)",
-            regions.table, regions.moves_table, regions.current_status
-        ))?
-        .query_map([code], |row| region(row, RegionChoice::Request))?
-        .collect::<Result<_, _>>()?;
-    Ok(region)
-}
-
-/// A row of a code, a name and a full name, chosen by `chosen_by`.
-fn region(row: &duckdb::Row<'_>, chosen_by: RegionChoice) -> duckdb::Result<DealRegion> {
-    Ok(DealRegion {
-        legal_dong_code: row.get(0)?,
-        name: row.get(1)?,
-        full_name: row.get(2)?,
-        chosen_by,
-    })
-}
-
-/// The 법정동 the complexes `ids` (separated by commas) are in, in the copy's order, and whether they are in more than
-/// those: the copy says so of one of them, or has no 법정동 of one.
-///
-/// # Errors
-/// The registry copy cannot be read.
-fn regions_of(
-    connection: &duckdb::Connection,
-    state: &AppState,
-    ids: &str,
-) -> anyhow::Result<(Vec<DealRegion>, bool)> {
-    let table = state.complex_region_table.as_ref();
-    if !holds(connection, table)? {
-        return Ok((Vec::new(), false));
+impl DealRegion {
+    /// That of `code`, named as the one in force.
+    fn of(regions: &Regions, code: &str, chosen_by: RegionChoice) -> Self {
+        let region = regions.named(code);
+        Self {
+            legal_dong_code: code.to_owned(),
+            name: region.map(|region| region.name.clone()),
+            full_name: region.map(|region| region.full_name.clone()),
+            chosen_by,
+        }
     }
-    // The service is deployed before the lane writes a copy that says it.
-    let said_by = |column: &'static str| -> anyhow::Result<&str> {
-        Ok(if holds_column(connection, table, column)? {
-            column
-        } else {
-            "false"
-        })
-    };
-    let (said, drawn) = (said_by("partial")?, said_by("drawn")?);
-    let partial = connection.query_row(
-        &format!(
-            "SELECT bool_or({said}) OR count(DISTINCT complex_id) < len(list_distinct(string_split($1, ','))) \
-             FROM {table} WHERE list_contains(string_split($1, ','), complex_id)"
-        ),
-        [ids],
-        |row| row.get::<_, Option<bool>>(0),
-    )?;
-    let regions = connection
-        .prepare(&format!(
-            "SELECT c.code, any_value(r.name), any_value(r.full_name), bool_or({drawn}) \
-             FROM {table} c LEFT JOIN {} r ON r.code = c.code \
-             WHERE list_contains(string_split(?, ','), c.complex_id) \
-             GROUP BY c.code ORDER BY min(c.rowid)",
-            state.regions.table
-        ))?
-        .query_map([ids], |row| {
-            let chosen_by = if row.get(3)? {
-                RegionChoice::Boundary
-            } else {
-                RegionChoice::OfficialSource
-            };
-            region(row, chosen_by)
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    let partial = !regions.is_empty() && partial.unwrap_or_default();
-    Ok((regions, partial))
 }
 
-/// `regions` with those of `codes` that none of them is or holds, as [`RegionChoice::InsideDeals`].
+/// The 법정동 the complexes `ids` are in, in the order the files tell them, and whether they are in more than those: the
+/// files say so of one of them, or have no 법정동 of one.
+async fn regions_of(
+    reading: &Reading,
+    ids: &BTreeSet<String>,
+) -> anyhow::Result<(Vec<DealRegion>, bool)> {
+    let wanted = ids.iter().cloned().map(Keys::One).collect();
+    let columns = [KEY, "code", "partial", "drawn"];
+    let rows = reading.rows(COMPLEX_REGION, wanted, &columns).await?;
+    let (mut found, mut partial) = (BTreeSet::new(), false);
+    let mut regions: Vec<(&str, bool)> = Vec::new();
+    for rows in &rows {
+        let truths = |column: &str| {
+            let truths = rows.column_by_name(column);
+            truths
+                .and_then(|column| column.as_boolean_opt())
+                .with_context(|| format!("no truths {column}"))
+        };
+        let (keys, codes) = (texts(rows, KEY)?, texts(rows, "code")?);
+        let (said, drawn) = (truths("partial")?, truths("drawn")?);
+        for row in 0..rows.num_rows() {
+            found.insert(keys.value(row));
+            partial |= said.value(row);
+            let (code, drawn) = (codes.value(row), drawn.value(row));
+            match regions.iter_mut().find(|(held, _)| *held == code) {
+                Some((_, held)) => *held |= drawn,
+                None => regions.push((code, drawn)),
+            }
+        }
+    }
+    let partial = !regions.is_empty() && (partial || found.len() < ids.len());
+    let named = regions.into_iter().map(|(code, drawn)| {
+        let chosen_by = if drawn {
+            RegionChoice::Boundary
+        } else {
+            RegionChoice::OfficialSource
+        };
+        DealRegion::of(&reading.open().regions, code, chosen_by)
+    });
+    Ok((named.collect(), partial))
+}
+
+/// Adds to `found` those of `codes` that none of them is or holds, as [`RegionChoice::InsideDeals`].
 ///
 /// The figures of the 법정동 are then never less than those inside the complexes: a complex reaches past what its
 /// official words name.
-///
-/// # Errors
-/// The registry copy cannot be read.
-pub fn with_dongs(
-    connection: &duckdb::Connection,
-    table: &str,
-    mut regions: Vec<DealRegion>,
-    codes: &[String],
-) -> anyhow::Result<Vec<DealRegion>> {
-    let mut named = connection.prepare(&format!(
-        "SELECT CAST($1 AS VARCHAR), any_value(name), any_value(full_name) FROM {table} WHERE code = $1"
-    ))?;
+pub fn with_dongs(regions: &Regions, found: &mut Vec<DealRegion>, codes: &[String]) {
     for code in codes {
-        let held = regions.iter().any(|region| {
+        let held = found.iter().any(|region| {
             region.legal_dong_code == *code
                 || region
                     .legal_dong_code
@@ -183,55 +154,112 @@ pub fn with_dongs(
                     .is_some_and(|town| code.starts_with(town))
         });
         if !held {
-            regions.push(named.query_row([code], |row| region(row, RegionChoice::InsideDeals))?);
+            found.push(DealRegion::of(regions, code, RegionChoice::InsideDeals));
         }
     }
-    Ok(regions)
 }
 
-/// The codes a deal under the 법정동 `codes` (separated by commas) can have: a 읍 or 면 is all its 리.
+/// The codes the deals of the 법정동 `asked` were reported under, each once and with the code in force: theirs, and those
+/// that became one of them. A code that moved away is not theirs, whoever's it was.
+pub fn reported_under(regions: &Regions, asked: &[DealRegion]) -> Vec<(String, String)> {
+    let codes: BTreeSet<String> = asked
+        .iter()
+        .flat_map(|region| codes_under(&region.legal_dong_code))
+        .collect();
+    let mut reported = Vec::new();
+    for code in codes {
+        let became = regions.became(&code);
+        reported.extend(became.map(|former| (former.clone(), code.clone())));
+        if !regions.moved_away(&code) {
+            reported.push((code.clone(), code));
+        }
+    }
+    reported
+}
+
+/// The codes a deal under the 법정동 `code` can have: a 읍 or 면 is all its 리.
 ///
 /// Spelled out, so the deals are joined by their code: comparing each deal of the country with the list took a second,
 /// and a few such requests at once held every other one past its limit.
-pub fn codes_under(codes: &str) -> String {
-    codes
-        .split(',')
-        .flat_map(|code| {
-            code.strip_suffix("00").map_or_else(
-                || vec![code.to_owned()],
-                |whole| (0..100).map(|ri| format!("{whole}{ri:02}")).collect(),
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(",")
+fn codes_under(code: &str) -> Vec<String> {
+    code.strip_suffix("00").map_or_else(
+        || vec![code.to_owned()],
+        |whole| (0..100).map(|ri| format!("{whole}{ri:02}")).collect(),
+    )
 }
 
 impl Asked {
-    /// The 법정동 asked for, and whether the complexes are in more than those.
+    /// The 법정동 asked for, and whether the complexes are in more than those. A code is the one in force, or the one that
+    /// became; none when it is neither.
     ///
     /// # Errors
-    /// The registry copy is missing or did not answer (503).
-    pub async fn regions(self, state: &AppState) -> Result<(Vec<DealRegion>, bool), Refusal> {
-        with_copy(state, move |state, connection| match &self {
-            Self::Complexes(ids) => regions_of(connection, state, ids),
-            Self::Dong(code) => Ok((region_of(connection, &state.regions, code)?, false)),
-        })
-        .await
+    /// The files cannot be read.
+    pub async fn regions(&self, reading: &Reading) -> anyhow::Result<(Vec<DealRegion>, bool)> {
+        match self {
+            Self::Complexes(ids) => regions_of(reading, ids).await,
+            Self::Dong(code) => {
+                let regions = &reading.open().regions;
+                let today = regions.today(code);
+                let today = today.iter().map(|region| {
+                    DealRegion::of(regions, &region.legal_dong_code, RegionChoice::Request)
+                });
+                Ok((today.collect(), false))
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::codes_under;
+    use serde_json::{json, Value};
+
+    use super::*;
+    use crate::serving::{
+        shelf::{dataset, reading},
+        REGION_MOVE,
+    };
+
+    fn of(code: &str) -> DealRegion {
+        DealRegion::of(&Regions::default(), code, RegionChoice::Request)
+    }
 
     #[test]
     fn a_town_is_all_its_ri_and_a_ri_itself() {
-        let codes = codes_under("9999925300,9999925021");
-        let codes: Vec<&str> = codes.split(',').collect();
-        assert_eq!(codes.len(), 101);
-        assert_eq!(
-            [codes[0], codes[99], codes[100]],
-            ["9999925300", "9999925399", "9999925021"]
-        );
+        let codes = codes_under("9999925300");
+        assert_eq!(codes.len(), 100);
+        assert_eq!([&codes[0], &codes[99]], ["9999925300", "9999925399"]);
+        assert_eq!(codes_under("9999925021"), ["9999925021"]);
+    }
+
+    /// A deal is once in its 법정동, under whichever code it was reported, however the 법정동 is asked for.
+    #[tokio::test]
+    async fn a_deal_is_of_the_code_in_force_alone() -> anyhow::Result<()> {
+        let became = |code: &str, now: &str| -> Value {
+            json!({ "key": code, "now": now, "full_name": "" })
+        };
+        let reading = reading(vec![dataset(
+            REGION_MOVE,
+            &[
+                became("9999920102", "9999910102"),
+                became("9999910103", "9999940100"),
+                became("9999930100", ""),
+            ],
+        )?])
+        .await?;
+        let regions = &reading.open().regions;
+        // The 면 whole and one of its 리: asked for twice.
+        let reported = reported_under(regions, &[of("9999910100"), of("9999910102")]);
+        assert_eq!(reported.len(), 100);
+        let held = |former: &str, now: &str| {
+            let pair = (former.to_owned(), now.to_owned());
+            reported.iter().filter(|held| **held == pair).count()
+        };
+        assert_eq!(held("9999910102", "9999910102"), 1);
+        assert_eq!(held("9999920102", "9999910102"), 1);
+        assert!(!reported.iter().any(|(code, _)| code == "9999910103"));
+        // One that split is still whose deals were reported under it.
+        let split = reported_under(regions, &[of("9999930101"), of("9999930100")]);
+        assert_eq!(split.len(), 100);
+        Ok(())
     }
 }

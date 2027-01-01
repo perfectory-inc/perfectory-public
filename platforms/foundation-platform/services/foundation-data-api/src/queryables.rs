@@ -5,16 +5,13 @@
 //! is already the JSON Schema object, so the document is that section less what only the platform
 //! reads (`$comment`, each property's `x-filter`).
 
-use std::sync::Arc;
-
 use anyhow::Context;
 use axum::{
-    extract::State,
     http::header,
     response::{IntoResponse, Response},
 };
 
-use crate::AppState;
+use crate::refusal::Refusal;
 
 /// The one filter catalog.
 const FILTER_CATALOG: &str = include_str!("../../../config/filter-catalog.contract.json");
@@ -23,11 +20,11 @@ const SCHEMA_DIALECT: &str = "https://json-schema.org/draft/2020-12/schema";
 /// The media type of a queryables document (OGC API Features Part 3).
 const SCHEMA_MEDIA_TYPE: &str = "application/schema+json";
 
-/// The queryables document, made once from the catalog.
+/// The queryables document, made of the catalog.
 ///
 /// # Errors
 /// The catalog has no `places` object with `properties`.
-pub fn document() -> anyhow::Result<Arc<[u8]>> {
+fn document() -> anyhow::Result<Vec<u8>> {
     let catalog: serde_json::Value = serde_json::from_str(FILTER_CATALOG)
         .context("config/filter-catalog.contract.json is not JSON")?;
     let mut places = catalog
@@ -49,7 +46,7 @@ pub fn document() -> anyhow::Result<Arc<[u8]>> {
         "$schema".to_owned(),
         serde_json::Value::String(SCHEMA_DIALECT.to_owned()),
     );
-    Ok(serde_json::to_vec(&places)?.into())
+    Ok(serde_json::to_vec(&places)?)
 }
 
 /// The attributes the places routes filter on.
@@ -61,12 +58,9 @@ pub fn document() -> anyhow::Result<Arc<[u8]>> {
         (status = 200, description = "A JSON Schema object, one property per CQL2 attribute", content_type = "application/schema+json", body = Object)
     )
 )]
-pub async fn queryables(State(state): State<AppState>) -> Response {
-    (
-        [(header::CONTENT_TYPE, SCHEMA_MEDIA_TYPE)],
-        state.queryables.to_vec(),
-    )
-        .into_response()
+pub async fn queryables() -> Result<Response, Refusal> {
+    let document = document().map_err(|error| Refusal::unread(&error))?;
+    Ok(([(header::CONTENT_TYPE, SCHEMA_MEDIA_TYPE)], document).into_response())
 }
 
 #[cfg(test)]

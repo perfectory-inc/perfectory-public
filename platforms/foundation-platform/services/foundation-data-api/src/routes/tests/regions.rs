@@ -23,10 +23,10 @@ async fn service(more: &[(&str, &str, &str)]) -> Result<Router> {
         dataset(
             REGION_MOVE,
             &[
-                json!({ "key": "9999920000", "now": "9999910000" }),
-                json!({ "key": "9999930000", "now": null }),
-                json!({ "key": "9999940001", "now": "9999910001" }),
-                json!({ "key": "9999940002", "now": "9999910001" }),
+                json!({ "key": "9999920000", "now": "9999910000", "full_name": "" }),
+                json!({ "key": "9999930000", "now": null, "full_name": "" }),
+                json!({ "key": "9999940001", "now": "9999910001", "full_name": "" }),
+                json!({ "key": "9999940002", "now": "9999910001", "full_name": "" }),
             ],
         )?,
         dataset(

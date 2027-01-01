@@ -10,7 +10,6 @@ use axum::{
     extract::{Path, Query},
     http::StatusCode,
     response::Response,
-    Extension,
 };
 use foundation_serving_files::read::Keys;
 use foundation_serving_files::shape::{texts, Document, DOCUMENT, KEY};
@@ -23,14 +22,14 @@ use utoipa::IntoParams;
 use super::{Around, Parcel, Place, Section, Standing};
 use crate::{
     refusal::Refusal,
-    routes::{told, Named},
+    routes::told,
     serving::{
         column, listed, Reading, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, UNIT, UNIT_PRICE,
     },
 };
 
 /// The digits of a number (PNU) that name its 동.
-const DONG_DIGITS: usize = 10;
+pub const DONG_DIGITS: usize = 10;
 
 /// One parcel: where it is, and what every official source says of it.
 ///
@@ -51,13 +50,9 @@ const DONG_DIGITS: usize = 10;
         (status = 503, description = "The files cannot be read now")
     )
 )]
-pub async fn parcel(
-    reading: Reading,
-    Extension(named): Extension<Named>,
-    Path(asked): Path<String>,
-) -> Result<Response, Refusal> {
+pub async fn parcel(reading: Reading, Path(asked): Path<String>) -> Result<Response, Refusal> {
     let asked = Asked::read(&asked)?;
-    let answer = answer_of(&reading, &asked, named).await;
+    let answer = answer_of(&reading, &asked).await;
     answer
         .map_err(|error| Refusal::unread(&error))?
         .ok_or_else(no_such_parcel)
@@ -79,13 +74,9 @@ pub async fn parcel(
         (status = 503, description = "The files cannot be read now")
     )
 )]
-pub async fn units(
-    reading: Reading,
-    Extension(named): Extension<Named>,
-    Path(asked): Path<String>,
-) -> Result<Response, Refusal> {
+pub async fn units(reading: Reading, Path(asked): Path<String>) -> Result<Response, Refusal> {
     let asked = Asked::read(&asked)?;
-    let answer = units_of(&reading, &asked, named).await;
+    let answer = units_of(&reading, &asked).await;
     answer
         .map_err(|error| Refusal::unread(&error))?
         .ok_or_else(no_such_parcel)
@@ -121,12 +112,11 @@ pub struct PricedBuilding {
 )]
 pub async fn unit_prices(
     reading: Reading,
-    Extension(named): Extension<Named>,
     Path(asked): Path<String>,
     Query(building): Query<PricedBuilding>,
 ) -> Result<Response, Refusal> {
     let asked = Asked::read(&asked)?;
-    let answer = prices_of(&reading, &asked, building.register_pk.as_deref(), named).await;
+    let answer = prices_of(&reading, &asked, building.register_pk.as_deref()).await;
     answer
         .map_err(|error| Refusal::unread(&error))?
         .ok_or_else(no_such_parcel)
@@ -175,11 +165,7 @@ struct Rows {
     daily: Option<String>,
 }
 
-async fn answer_of(
-    reading: &Reading,
-    asked: &Asked,
-    named: Named,
-) -> anyhow::Result<Option<Response>> {
+async fn answer_of(reading: &Reading, asked: &Asked) -> anyhow::Result<Option<Response>> {
     let Some(key) = key_of(reading, asked).await? else {
         return Ok(None);
     };
@@ -208,8 +194,7 @@ async fn answer_of(
         region: place
             .pnu
             .get(..DONG_DIGITS)
-            .and_then(|code| open.regions.named(code))
-            .map(|region| region.full_name.as_str()),
+            .and_then(|code| open.regions.full_name(code)),
         complex: place
             .lon
             .zip(place.lat)
@@ -224,7 +209,7 @@ async fn answer_of(
         reading.closed(),
         &around,
     )?;
-    Ok(Some(told(reading, named, parcel)))
+    Ok(Some(told(parcel)))
 }
 
 /// The number the parcel asked for has today, and its point when that is known; none when no such parcel stands.
@@ -249,23 +234,18 @@ pub async fn standing(
     Ok(Some((place.pnu.to_owned(), point)))
 }
 
-async fn units_of(
-    reading: &Reading,
-    asked: &Asked,
-    named: Named,
-) -> anyhow::Result<Option<Response>> {
+async fn units_of(reading: &Reading, asked: &Asked) -> anyhow::Result<Option<Response>> {
     let Some(key) = key_of(reading, asked).await? else {
         return Ok(None);
     };
     let wanted = Keys::One(key.clone());
-    section_apart(reading, &key, UNIT, wanted, only, named).await
+    section_apart(reading, &key, UNIT, wanted, only).await
 }
 
 async fn prices_of(
     reading: &Reading,
     asked: &Asked,
     building: Option<&str>,
-    named: Named,
 ) -> anyhow::Result<Option<Response>> {
     let Some(key) = key_of(reading, asked).await? else {
         return Ok(None);
@@ -274,7 +254,7 @@ async fn prices_of(
         || Keys::Under(key.clone()),
         |register_pk| Keys::One(format!("{key}{register_pk}")),
     );
-    section_apart(reading, &key, UNIT_PRICE, wanted, listed, named).await
+    section_apart(reading, &key, UNIT_PRICE, wanted, listed).await
 }
 
 /// The text a section has in its one row.
@@ -291,7 +271,6 @@ async fn section_apart(
     dataset: &str,
     wanted: Keys,
     value: fn(&[&str]) -> anyhow::Result<Option<Box<RawValue>>>,
-    named: Named,
 ) -> anyhow::Result<Option<Response>> {
     let (document, rows) = tokio::try_join!(
         reading.text(PARCEL, key, DOCUMENT),
@@ -315,14 +294,18 @@ async fn section_apart(
     let value = value(&texts)?;
     let said = value.as_deref().map(|value| (value, other));
     let section = place.section(name, fact, born_in(key), said, reading.closed());
-    Ok(Some(told(reading, named, section)))
+    Ok(Some(told(section)))
 }
 
-/// The key of the parcel asked for; none when nothing has that name.
+/// The key of the parcel asked for, its 동 of birth and then its id; none when nothing has that name.
 ///
 /// A number the registry does not know may be the lot's under a code its 동 also has. It is taken when all of those that
 /// are known name one parcel.
-async fn key_of(reading: &Reading, asked: &Asked) -> anyhow::Result<Option<String>> {
+///
+/// # Errors
+///
+/// The files cannot be read.
+pub async fn key_of(reading: &Reading, asked: &Asked) -> anyhow::Result<Option<String>> {
     match asked {
         Asked::Id(id) => key_by(reading, PARCEL_ID, vec![id.clone()]).await,
         Asked::Number(pnu) => {
@@ -330,12 +313,16 @@ async fn key_of(reading: &Reading, asked: &Asked) -> anyhow::Result<Option<Strin
             if key.is_some() {
                 return Ok(key);
             }
-            let (dong, lot) = pnu.split_at(DONG_DIGITS);
-            let others = reading.open().regions.registered(dong);
-            let others = others.map(|code| format!("{code}{lot}")).collect();
-            key_by(reading, PARCEL_NUMBER, others).await
+            key_by(reading, PARCEL_NUMBER, other_numbers(reading, pnu)).await
         }
     }
+}
+
+/// The numbers of the same lot under the other codes its 동 is registered by.
+pub fn other_numbers(reading: &Reading, pnu: &str) -> Vec<String> {
+    let (dong, lot) = pnu.split_at(DONG_DIGITS);
+    let others = reading.open().regions.registered(dong);
+    others.map(|code| format!("{code}{lot}")).collect()
 }
 
 /// The key of the one parcel that `names` name in `dataset`: the 동 it was born in, then its id.
@@ -366,7 +353,7 @@ async fn key_by(
 }
 
 /// The 시도 of the parcel at `key`, by which the lists tell their sources' dates.
-fn born_in(key: &str) -> &str {
+pub fn born_in(key: &str) -> &str {
     key.get(..2).unwrap_or_default()
 }
 

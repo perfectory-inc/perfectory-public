@@ -7,14 +7,14 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use arrow_array::{Array as _, Float64Array, RecordBatch};
-use axum::{extract::Query, http::StatusCode, response::Response, Extension};
+use axum::{extract::Query, http::StatusCode, response::Response};
 use foundation_serving_files::shape::{texts, KEY};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
 use crate::{
     refusal::Refusal,
-    routes::{told, Named},
+    routes::told,
     serving::{numbers, Of, Reading, Table, OTHER_CODE, REGION, REGION_MOVE},
 };
 
@@ -181,18 +181,27 @@ pub struct Regions {
     in_force: BTreeMap<String, Region>,
     /// The 시도, and a single-tier city (세종) among them, which has a 시군구 row alone.
     sidos: Vec<Region>,
-    /// What each code no longer in force became; none when it split into several.
-    moved: HashMap<String, Option<String>>,
+    /// What became of each code no longer in force.
+    moved: HashMap<String, Moved>,
     /// The codes that became each one in force.
     became: HashMap<String, BTreeSet<String>>,
     /// The other codes the parcels of a code's 동 are registered under.
     registered: HashMap<String, BTreeSet<String>>,
 }
 
+/// A code no longer in force.
+#[derive(Debug)]
+struct Moved {
+    /// The one it became; none when it split into several.
+    now: Option<String>,
+    /// The whole name of its last region.
+    full_name: String,
+}
+
 impl Table<3> for Regions {
     const OF: [Of; 3] = [
         (REGION, &[KEY, "name", "full_name", "lat", "lon"]),
-        (REGION_MOVE, &[KEY, "now"]),
+        (REGION_MOVE, &[KEY, "now", "full_name"]),
         (OTHER_CODE, &[KEY, "code"]),
     ];
 
@@ -219,15 +228,16 @@ impl Table<3> for Regions {
             }
         }
         regions.sidos = regions.sidos();
-        for (code, now) in pairs(&moves, "now")? {
+        let former_names = pairs(&moves, "full_name")?;
+        for ((code, now), (_, full_name)) in pairs(&moves, "now")?.into_iter().zip(former_names) {
             let now = Some(now).filter(|now| !now.is_empty());
             if let Some(now) = now {
                 let became = regions.became.entry(now.to_owned()).or_default();
                 became.insert(code.to_owned());
             }
-            regions
-                .moved
-                .insert(code.to_owned(), now.map(str::to_owned));
+            let (now, full_name) = (now.map(str::to_owned), full_name.to_owned());
+            let code = code.to_owned();
+            regions.moved.insert(code, Moved { now, full_name });
         }
         for (code, other) in pairs(&others, "code")? {
             let registered = regions.registered.entry(code.to_owned()).or_default();
@@ -253,6 +263,48 @@ impl Regions {
     #[must_use]
     pub fn named(&self, code: &str) -> Option<&Region> {
         self.in_force.get(code)
+    }
+
+    /// The region in force that `code` is or became; none when it split.
+    #[must_use]
+    pub fn today(&self, code: &str) -> Option<&Region> {
+        let moved = self.moved.get(code);
+        let today = moved.map_or(Some(code), |moved| moved.now.as_deref());
+        today.and_then(|code| self.named(code))
+    }
+
+    /// The whole name of the region in force that `code` is or became, else its own last one.
+    #[must_use]
+    pub fn full_name(&self, code: &str) -> Option<&str> {
+        let today = self.today(code).map(|region| &region.full_name);
+        let last = || self.moved.get(code).map(|moved| &moved.full_name);
+        let name = today.or_else(last)?;
+        Some(name.as_str()).filter(|name| !name.is_empty())
+    }
+
+    /// Whether `code` became another: a deal reported under it is that one's.
+    #[must_use]
+    pub fn moved_away(&self, code: &str) -> bool {
+        self.moved
+            .get(code)
+            .is_some_and(|moved| moved.now.is_some())
+    }
+
+    /// Every code that became another, with that one.
+    pub fn moves(&self) -> impl Iterator<Item = (&String, &String)> {
+        let moved = self.moved.iter();
+        moved.filter_map(|(code, moved)| Some((code, moved.now.as_ref()?)))
+    }
+
+    /// The codes that became `code`, in order.
+    pub fn became(&self, code: &str) -> impl Iterator<Item = &String> {
+        self.became.get(code).into_iter().flatten()
+    }
+
+    /// The 시군구 in force, by code.
+    pub fn sigungu(&self) -> impl Iterator<Item = &Region> {
+        let regions = self.in_force.values();
+        regions.filter(|region| Level::of_code(&region.legal_dong_code) == Level::Sigungu)
     }
 
     /// The other codes the parcels of the 동 `code` are registered under, in order.
@@ -289,7 +341,7 @@ impl Regions {
         };
         let resolved = match self.moved.get(&padded(asked)) {
             None => None,
-            Some(now) => Some(level.prefix_of(now.as_ref()?)),
+            Some(moved) => Some(level.prefix_of(moved.now.as_ref()?)),
         };
         let prefix = resolved.as_deref().unwrap_or(asked);
         let held = self.in_force.contains_key(&padded(prefix))
@@ -307,9 +359,7 @@ impl Regions {
 
     /// What `asked` stands for today.
     fn found(&self, asked: String) -> FoundRegion {
-        let moved = self.moved.get(&asked);
-        let today = moved.map_or(Some(&asked), Option::as_ref);
-        let region = today.and_then(|code| self.in_force.get(code));
+        let region = self.today(&asked);
         let former = region
             .and_then(|region| self.became.get(&region.legal_dong_code))
             .filter(|codes| codes.len() == 1);
@@ -340,7 +390,6 @@ impl Regions {
 )]
 pub async fn regions(
     reading: Reading,
-    Extension(named): Extension<Named>,
     Query(params): Query<RegionParams>,
 ) -> Result<Response, Refusal> {
     let parent = params
@@ -363,7 +412,7 @@ pub async fn regions(
         resolved_parent,
         regions,
     };
-    Ok(told(&reading, named, answer))
+    Ok(told(answer))
 }
 
 /// The level of a parent asked for.
@@ -399,7 +448,6 @@ fn level_of(parent: &str) -> Result<Level, Refusal> {
 )]
 pub async fn region_lookup(
     reading: Reading,
-    Extension(named): Extension<Named>,
     Query(params): Query<RegionLookupParams>,
 ) -> Result<Response, Refusal> {
     let mut codes: Vec<String> = Vec::new();
@@ -417,7 +465,7 @@ pub async fn region_lookup(
     }
     let regions = &reading.open().regions;
     let found = codes.into_iter().map(|code| regions.found(code)).collect();
-    Ok(told(&reading, named, RegionLookupResponse { found }))
+    Ok(told(RegionLookupResponse { found }))
 }
 
 #[cfg(test)]

@@ -4,12 +4,15 @@
 //! A deal is inside when every parcel it may be on is. The count and the prices are of the parcels the government's own
 //! record says are industrial complex land; those a boundary alone takes in are counted apart: a drawn boundary is not trusted alone.
 
+use std::collections::BTreeSet;
+
 use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::{
+    complexes::Complexes,
+    copy::holds,
     deals::{deals_of, years_of, Deal, YearDeals, ZoneGroup},
-    places::{crosses, holds},
 };
 
 /// The deals inside the complexes, the cancelled ones left out, each once.
@@ -32,42 +35,58 @@ pub struct InsideDeals {
     pub undrawn_complex_ids: Vec<String>,
 }
 
-/// The deals of `kind` inside the complexes `ids` (separated by commas), from the part `placed` of the deals' copy and
-/// the boundaries' `edges`; those of the year `listed` names or the newest listed, and of its zoning alone when it names
-/// one, the figures too. With them the 법정동 codes of the deals inside, of every kind and zoning. `None` before the
-/// deals' lane has written the part, or when none of the complexes has a boundary.
+/// The boundaries of the complexes asked for.
+pub struct Drawn {
+    edges: Vec<(String, [f64; 4])>,
+    /// Those without one.
+    undrawn: Vec<String>,
+}
+
+impl Drawn {
+    /// Those of the complexes `ids`; none when none of them has a boundary.
+    pub fn of(complexes: &Complexes, ids: &BTreeSet<String>) -> Option<Self> {
+        let (mut edges, mut undrawn) = (Vec::new(), Vec::new());
+        for id in ids {
+            match complexes.edges(id) {
+                Some(of_one) => edges.extend(of_one.iter().map(|edge| (id.clone(), *edge))),
+                None => undrawn.push(id.clone()),
+            }
+        }
+        (!edges.is_empty()).then_some(Self { edges, undrawn })
+    }
+}
+
+/// Whether a line east from the point `lon`, `lat` crosses an edge, as SQL: by the even-odd rule it crosses the boundary it
+/// is inside of an odd number of times. An edge holds its south end and not its north, so a point on the line two
+/// complexes share is never in both.
+fn crosses(lon: &str, lat: &str) -> String {
+    format!("y1 <= {lat} AND y2 > {lat} AND x1 + ({lat} - y1) / (y2 - y1) * (x2 - x1) > {lon}")
+}
+
+/// The deals of `kind` inside the boundaries `drawn`, from the part `placed` of the deals' copy; those of `year` or the
+/// newest listed, and of `zone` alone when it is given, the figures too. With them the 법정동 codes of the deals inside,
+/// of every kind and zoning. `None` before the deals' lane has written the part.
 ///
 /// # Errors
-/// A copy cannot be read.
+/// The copy cannot be read.
 pub fn inside(
     connection: &duckdb::Connection,
-    [placed, edges]: [&str; 2],
+    placed: &str,
+    drawn: Drawn,
     kind: &str,
-    ids: &str,
     (year, zone): (Option<i32>, Option<ZoneGroup>),
 ) -> anyhow::Result<Option<(InsideDeals, Vec<String>)>> {
     if !holds(connection, placed)? {
         return Ok(None);
     }
-    connection.execute(
-        &format!(
-            "CREATE OR REPLACE TEMP TABLE asked_edges AS SELECT e.* FROM {edges} e \
-             WHERE list_contains(string_split(?, ','), e.complex_id)"
-        ),
-        [ids],
+    connection.execute_batch(
+        "CREATE TEMP TABLE asked_edges (complex_id VARCHAR, x1 DOUBLE, y1 DOUBLE, x2 DOUBLE, y2 DOUBLE);",
     )?;
-    let undrawn = connection
-        .prepare(
-            "SELECT DISTINCT id FROM (SELECT unnest(string_split(?, ',')) AS id) \
-             WHERE id NOT IN (SELECT complex_id FROM asked_edges) ORDER BY id",
-        )?
-        .query_map([ids], |row| row.get(0))?
-        .collect::<Result<Vec<String>, _>>()?;
-    let drawn: bool =
-        connection.query_row("SELECT count(*) > 0 FROM asked_edges", [], |row| row.get(0))?;
-    if !drawn {
-        return Ok(None);
+    let mut edges = connection.appender("asked_edges")?;
+    for (id, [x1, y1, x2, y2]) in &drawn.edges {
+        edges.append_row(duckdb::params![id, x1, y1, x2, y2])?;
     }
+    drop(edges);
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE standing AS \
            SELECT place AS deal, legal_dong_code AS code, * EXCLUDE (legal_dong_code) FROM {placed}; \
@@ -113,7 +132,7 @@ pub fn inside(
         deals: deals_of(connection, "asked", year, "true")?,
         boundary_only_count,
         unknown_place_count,
-        undrawn_complex_ids: undrawn,
+        undrawn_complex_ids: drawn.undrawn,
     };
     Ok(Some((inside, dongs)))
 }

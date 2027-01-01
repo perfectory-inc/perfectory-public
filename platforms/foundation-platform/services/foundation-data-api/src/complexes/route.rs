@@ -1,6 +1,6 @@
 //! `GET /v1/complexes` and `/v1/complexes/{complex_id}`: the industrial complexes, read from the serving files.
 
-use axum::{extract::Path, http::StatusCode, response::Response, Extension};
+use axum::{extract::Path, http::StatusCode, response::Response};
 use foundation_contracts::complexes::{Complex, ComplexLine};
 use serde::Serialize;
 use serde_json::value::RawValue;
@@ -8,7 +8,7 @@ use utoipa::ToSchema;
 
 use crate::{
     refusal::Refusal,
-    routes::{told, Named},
+    routes::told,
     serving::{Reading, COMPLEX},
 };
 
@@ -33,9 +33,9 @@ pub struct ComplexList<'a> {
         (status = 503, description = "The files cannot be read now")
     )
 )]
-pub async fn complexes(reading: Reading, Extension(named): Extension<Named>) -> Response {
+pub async fn complexes(reading: Reading) -> Response {
     let complexes = &reading.open().complex_lines.0;
-    told(&reading, named, ComplexList { complexes })
+    told(ComplexList { complexes })
 }
 
 /// One industrial complex, with all that is known of it.
@@ -55,7 +55,6 @@ pub async fn complexes(reading: Reading, Extension(named): Extension<Named>) -> 
 )]
 pub async fn complex(
     reading: Reading,
-    Extension(named): Extension<Named>,
     Path(complex_id): Path<String>,
 ) -> Result<Response, Refusal> {
     let document = reading
@@ -69,6 +68,6 @@ pub async fn complex(
                 "no such industrial complex".to_owned(),
             ))
         },
-        |document| Ok(told(&reading, named, document)),
+        |document| Ok(told(document)),
     )
 }

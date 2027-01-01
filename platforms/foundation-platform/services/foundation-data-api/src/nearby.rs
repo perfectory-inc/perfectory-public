@@ -9,7 +9,6 @@ use axum::{
     extract::{Path, Query},
     http::StatusCode,
     response::Response,
-    Extension,
 };
 use foundation_serving_files::shape::{texts, KEY};
 use geo::{Distance as _, Geodesic, Point};
@@ -19,7 +18,7 @@ use utoipa::{IntoParams, ToSchema};
 use crate::{
     parcel::route::{no_such_parcel, standing, Asked},
     refusal::Refusal,
-    routes::{told, Named},
+    routes::told,
     serving::{numbers, Of, Reading, Table, FACILITY, HIGHWAY_ACCESS, STORE},
 };
 
@@ -386,7 +385,6 @@ impl Surroundings {
 )]
 pub async fn nearby(
     reading: Reading,
-    Extension(named): Extension<Named>,
     Path(asked): Path<String>,
     Query(params): Query<NearbyParams>,
 ) -> Result<Response, Refusal> {
@@ -400,7 +398,7 @@ pub async fn nearby(
         .map_err(|error| Refusal::unread(&error))?
         .ok_or_else(no_such_parcel)?;
     let near = reading.open().surroundings.near(&pnu, here, &reaches);
-    Ok(told(&reading, named, near))
+    Ok(told(near))
 }
 
 /// The one reach asked for. Written one way only (no sign, no leading zero), as each spelling is an address of its own

@@ -18,11 +18,11 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
 use crate::{
-    complex_deals::{inside, InsideDeals},
-    deal_regions::{asked_for, codes_under, with_dongs, DealRegion},
-    places::{with, with_copy},
+    complex_deals::{inside, Drawn, InsideDeals},
+    deal_regions::{asked_for, reported_under, with_dongs, Asked, DealRegion},
+    deal_years::Deals,
     refusal::Refusal,
-    AppState,
+    serving::Reading,
 };
 
 /// How many of the newest deals the answer lists when no year is asked for.
@@ -362,11 +362,12 @@ pub struct Deal {
     responses(
         (status = 200, description = "The deals of the 법정동; no `regions` when it is not known, no `years` when no deal was reported", body = DealsResponse),
         (status = 400, description = "Not a kind with one of 1 to 100 complex ids separated by commas and a 10-digit legal-dong code, or both a zone and a land_use"),
-        (status = 503, description = "The registry copy or the deals' files are missing or did not answer")
+        (status = 503, description = "The files are missing or did not answer")
     )
 )]
 pub async fn deals(
-    State(state): State<AppState>,
+    State(deals): State<Deals>,
+    reading: Reading,
     params: Result<Query<DealsParams>, QueryRejection>,
 ) -> Result<Json<DealsResponse>, Refusal> {
     let Query(params) =
@@ -379,63 +380,40 @@ pub async fn deals(
                 "ask by zone or by land_use, not both".to_owned(),
             ))
         }
-        (zone, land_use) => {
-            zone.or_else(|| land_use.as_deref().map(|words| state.deal_zones.of(words)))
-        }
+        (zone, land_use) => zone.or_else(|| land_use.as_deref().map(|words| deals.zones.of(words))),
     };
-    let complex_ids = params.complex_ids.clone();
     let asked = asked_for(params.complex_ids, params.legal_dong_code)?;
-    let inside = match (complex_ids, state.copy.now()) {
-        (Some(ids), Some(registry)) if state.deal_years.now().is_some() => {
-            with(&state, &state.deal_years, move |state, connection| {
-                let edges = registry.table(&state.complex_table);
-                inside(
-                    connection,
-                    [&state.placed_table, &edges],
-                    kind.table(),
-                    &ids,
-                    (year, zone),
-                )
-            })
-            .await?
+    let open = reading.open();
+    let drawn = match &asked {
+        Asked::Complexes(ids) => Drawn::of(&open.complexes, ids),
+        Asked::Dong(_) => None,
+    };
+    let inside = match drawn {
+        Some(drawn) => {
+            let placed = deals.placed.clone();
+            let read = move |connection: &duckdb::Connection| {
+                inside(connection, &placed, drawn, kind.table(), (year, zone))
+            };
+            deals.years.read(read).await?
         }
-        _ => None,
+        None => None,
     };
     let (inside, dongs) = inside.unzip();
-    let (regions, regions_partial) = asked.regions(&state).await?;
-    let regions = match dongs {
-        Some(dongs) => {
-            with_copy(&state, move |state, connection| {
-                with_dongs(connection, &state.regions.table, regions, &dongs)
-            })
-            .await?
-        }
-        None => regions,
-    };
+    let (mut regions, regions_partial) = asked
+        .regions(&reading)
+        .await
+        .map_err(|error| Refusal::unread(&error))?;
+    with_dongs(&open.regions, &mut regions, &dongs.unwrap_or_default());
     // A missing file refuses, as an empty answer would say no deal was reported.
     let found = if regions.is_empty() {
         Found::default()
     } else {
-        let under = regions
-            .iter()
-            .map(|region| region.legal_dong_code.as_str())
-            .collect::<Vec<_>>()
-            .join(",");
-        let codes = with_copy(&state, move |state, connection| {
-            let regions = &state.regions;
-            codes_of(
-                connection,
-                &regions.moves_table,
-                &regions.current_status,
-                &under,
-            )
-        })
-        .await?;
+        let codes = reported_under(&open.regions, &regions);
         let today = days(SystemTime::now());
-        with(&state, &state.deal_years, move |_, connection| {
+        let read = move |connection: &duckdb::Connection| {
             find(connection, kind.table(), &codes, (year, zone), today)
-        })
-        .await?
+        };
+        deals.years.read(read).await?
     };
     Ok(Json(DealsResponse {
         kind,
@@ -454,25 +432,6 @@ pub async fn deals(
 pub fn days(at: SystemTime) -> u64 {
     let since = at.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
     (since + KST_SECONDS) / (24 * 60 * 60)
-}
-
-/// The codes the deals of the 법정동 `under` (separated by commas) were reported under, each once and with the code in
-/// force: theirs, and those `moves` says became one of them. A code that moved away is not theirs, whoever's it was.
-fn codes_of(
-    connection: &duckdb::Connection,
-    moves: &str,
-    moved_status: &str,
-    under: &str,
-) -> anyhow::Result<Vec<(String, String)>> {
-    Ok(connection
-        .prepare(&format!(
-            "WITH asked AS (SELECT DISTINCT unnest(string_split($1, ',')) AS code), \
-                  moves AS (SELECT code, current_code FROM {moves} WHERE status = '{moved_status}') \
-             SELECT code, code FROM asked WHERE code NOT IN (SELECT code FROM moves) \
-             UNION ALL SELECT m.code, m.current_code FROM moves m JOIN asked ON asked.code = m.current_code"
-        ))?
-        .query_map([codes_under(under)], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<Result<_, _>>()?)
 }
 
 /// What the answer says of the deals.
@@ -873,13 +832,8 @@ mod tests {
              ('9999910103', '2099-01-03', 3, 10, 7, NULL), \
              ('9999930100', '2099-01-04', 4, 10, 7, NULL)",
         )?;
-        connection.execute_batch(
-            "CREATE TABLE moves AS SELECT * FROM (VALUES \
-               ('9999920102', '9999910102', 'current'), ('9999910103', '9999940100', 'current'), \
-               ('9999930100', NULL, 'split')) AS t(code, current_code, status);",
-        )?;
-        // The 면 whole and one of its 리: asked for twice.
-        let codes = codes_of(&connection, "moves", "current", "9999910100,9999910102")?;
+        let codes = [("9999910101", "9999910101"), ("9999920102", "9999910102")];
+        let codes = codes.map(|(reported, code)| (reported.to_owned(), code.to_owned()));
         let answer = find(&connection, "land", &codes, (Some(2099), None), TODAY)?;
         let listed: Vec<(&str, i64)> = answer
             .deals

@@ -20,8 +20,9 @@ use bytes::Bytes;
 use foundation_outbox::object_storage::{R2ObjectStorage, WorkStoreSettings};
 use foundation_outbox::PublishError;
 pub use foundation_serving_files::datasets::{
-    COMPLEX, COMPLEX_EDGE, FACILITY, FACTORY_POINTS, FACTORY_REGION, HIGHWAY_ACCESS, OTHER_CODE,
-    PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, REGION, REGION_MOVE, STORE, UNIT, UNIT_PRICE,
+    COMPLEX, COMPLEX_EDGE, COMPLEX_REGION, FACILITY, FACTORY_POINTS, FACTORY_REGION,
+    HIGHWAY_ACCESS, OTHER_CODE, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, REGION,
+    REGION_MOVE, ROAD_ADDRESS, STORE, UNIT, UNIT_PRICE,
 };
 use foundation_serving_files::read::{Files, Keys, Served, Store};
 use foundation_serving_files::shape::{file_key, texts, Edition, Fact, List, Name};
@@ -55,11 +56,13 @@ pub const DATASETS: &[&str] = &[
     REGION_MOVE,
     OTHER_CODE,
     COMPLEX_EDGE,
+    COMPLEX_REGION,
     FACILITY,
     HIGHWAY_ACCESS,
     STORE,
     FACTORY_REGION,
     FACTORY_POINTS,
+    ROAD_ADDRESS,
 ];
 
 /// How often the edition and the closed list are looked at.
@@ -288,7 +291,7 @@ impl Serving {
 }
 
 /// One edition and one closed list. No answer is made of two.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Reading {
     files: Arc<Files<Bucket>>,
     open: Arc<Open>,
@@ -300,6 +303,12 @@ impl Reading {
     #[must_use]
     pub fn edition(&self) -> &str {
         &self.open.served.edition.edition
+    }
+
+    /// Which state of it, to tell it from any other.
+    #[must_use]
+    pub fn state(&self) -> String {
+        self.open.served.edition.state()
     }
 
     /// Whether the edition has this dataset: the first comes into service before every lane has run.
@@ -395,7 +404,8 @@ impl Reading {
 /// What keeps a [`Serving`] on the edition in service.
 #[derive(Debug)]
 pub struct Keeper {
-    files: Arc<Files<Bucket>>,
+    /// Another reader than the service's: nobody waits for an edition to be opened, and its tables are read whole.
+    files: Files<Bucket>,
     closed_key: String,
     now: watch::Sender<Now>,
     wanted: watch::Receiver<Option<String>>,
@@ -406,17 +416,17 @@ impl Keeper {
     /// nothing before the first [`look`](Self::look).
     #[must_use]
     pub fn new(bucket: Bucket, closed_key: String) -> (Self, Serving) {
-        let files = Arc::new(Files::new(bucket, DATASETS, KEPT_BYTES));
+        let files = Files::new(bucket.clone(), DATASETS, 0).patient();
         let (sender, now) = watch::channel(Now::default());
         let (asked, wanted) = watch::channel(None);
         let keeper = Self {
-            files: Arc::clone(&files),
+            files,
             closed_key,
             now: sender,
             wanted,
         };
         let serving = Serving {
-            files,
+            files: Arc::new(Files::new(bucket, DATASETS, KEPT_BYTES)),
             now,
             wanted: asked,
         };
