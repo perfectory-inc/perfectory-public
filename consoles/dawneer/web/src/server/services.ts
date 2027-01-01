@@ -18,6 +18,7 @@ export function asStaff(request: Pick<Request, "headers">, token: string): Heade
 export async function note(event: "sign_in" | "sign_out", request: Request, token: string): Promise<void> {
   const headers = asStaff(request, token);
   headers.set("content-type", "application/json");
+  headers.set("idempotency-key", crypto.randomUUID());
   try {
     const answer = await fetch(`${settings().edge}/v1/staff/sessions`, {
       method: "POST",

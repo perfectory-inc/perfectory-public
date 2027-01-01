@@ -40,6 +40,7 @@ const server = createServer(async (request, response) => {
   const json = (answer: unknown) => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(answer));
   if (url === "/identity/v1/staff/password") return json({ changed_at: services.changedAt });
   if (url === "/v1/staff/sessions") {
+    if (!headers["idempotency-key"]) return response.writeHead(400).end();
     services.noted.push({ ...JSON.parse(body), address: headers["x-staff-address"], token: headers.authorization });
     return json({});
   }
