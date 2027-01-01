@@ -41,7 +41,7 @@ locals {
   # What each lane's policies let it read, fifty tables in one: one has no room for the names of more.
   lane_reads = merge([for id, lane in local.lakekeeper_lanes : {
     for part, tables in coalescelist(chunklist(tolist(setsubtract(concat(try(lane.select, []), try(lane.mark, [])), local.lane_changes[id])), 50), [[]]) :
-    part == 0 ? id : "${id}-${part + 1}" => { lane = id, tables = tables, suffix = part == 0 ? "" : "-${part + 1}", changes = part == 0 ? local.lane_changes_named[id] : [] }
+    part == 0 ? id : "${id}-${part + 1}" => { lane = id, tables = tables, name = "${local.lane_role_suffix[id]}-tables${part == 0 ? "" : "-${part + 1}"}", changes = part == 0 ? local.lane_changes_named[id] : [] }
   }]...)
 }
 
@@ -78,7 +78,7 @@ data "aws_iam_policy_document" "lane_tables" {
 # a lane has take them: its run's, and its task's where its command runs in one (task-lanes.tf).
 resource "aws_iam_policy" "lane_tables" {
   for_each = data.aws_iam_policy_document.lane_tables
-  name     = "${local.project}-${local.lane_role_suffix[local.lane_reads[each.key].lane]}-tables${local.lane_reads[each.key].suffix}"
+  name     = "${local.project}-${local.lane_reads[each.key].name}"
   policy   = each.value.json
 }
 
