@@ -104,7 +104,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "title": "토지·상가·공장 실거래 파일(데이터 API)",
-      "description": "해제되지 않은 토지, 상업·업무, 공장·창고 실거래를 종류마다 DuckDB 파일 셋(가장 새 계약 해, 그 앞 해, 그보다 앞의 모든 해)으로 둔다. 필지를 찾지 못한 거래도 한 번씩 담는다. 신고나 해제가 바뀐 해의 파일만 다시 짓고, GET /v1/deals 가 읽는다. 산업단지 안 필지의 거래는 있을 수 있는 필지와 함께 파일 하나에 따로 모은다. 원천이 지번을 다 준 거래는 필지의 점과 함께 같은 해로 나눈 파일에 더 담고, 지도가 GET /v1/deals/cells 로 읽는다.",
+      "description": "해제되지 않은 토지, 상업·업무, 공장·창고 실거래를 종류마다 DuckDB 파일 셋(가장 새 계약 해, 그 앞 해, 그보다 앞의 모든 해)으로 둔다. 필지를 찾지 못한 거래도 한 번씩 담는다. 신고나 해제가 바뀐 해의 파일만 다시 짓는다. 산업단지 안 필지의 거래는 있을 수 있는 필지와 함께 파일 하나에 따로 모은다. 원천이 지번을 다 준 거래는 필지의 점과 함께 같은 해로 나눈 파일에 더 담는다. 손님이 읽는 판에는 동마다의 거래(GET /v1/deals), 산업단지 안의 거래, 지도 한 칸과 지역마다의 답(GET /v1/deals/cells, /v1/deals/regions)을 서빙 파일로 낸다.",
       "evidence_refs": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/deals_sync.rs",
         "platforms/foundation-platform/services/foundation-data-api/src/deals.rs",
@@ -284,7 +284,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/deals_sync.rs"],
-      "description": "해제되지 않은 토지, 상업·업무, 공장·창고 실거래를 신고된 법정동 코드로 싣는다 — 바뀐 코드는 GET /v1/deals 가 물을 때 지금 코드로 읽는다."
+      "description": "해제되지 않은 토지, 상업·업무, 공장·창고 실거래를 싣는다. 손님의 판에는 지금 법정동 코드로 낸다."
     },
     {
       "from": "silver-legal-dong-code-current",
@@ -308,7 +308,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/deals_sync/placed.sql"],
-      "description": "필지 문서에 실린 거래 가운데 산업단지 경계가 품은 필지의 거래를, 있을 수 있는 필지와 함께 한 번씩 싣는다 — GET /v1/deals 가 단지 안의 거래를 물을 때 셈한다."
+      "description": "필지 문서에 실린 거래 가운데 산업단지 경계가 품은 필지의 거래를, 있을 수 있는 필지와 함께 한 번씩 싣는다. 손님의 판에는 그 필지를 품은 단지마다 낸다."
     },
     {
       "from": "silver-land-use-plan",

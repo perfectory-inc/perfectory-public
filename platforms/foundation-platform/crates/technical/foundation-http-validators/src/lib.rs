@@ -8,9 +8,7 @@
 //! publish) is a new tag at the next request: nothing to purge, nothing stale. Any other status is
 //! `no-store` unless the handler said otherwise, so no error is kept.
 //!
-//! An answer decided by its address and by data whose edition is known needs no body to be tagged:
-//! under [`validate_edition`] a request that names the edition's tag is answered before the handler runs. An answer whose
-//! headers say which edition it is of goes under [`validate_in`]: with the edition's change its tag changes too.
+//! An answer whose headers say which edition it is of goes under [`validate_in`]: with the edition's change its tag changes too.
 
 use axum::{
     body::{to_bytes, Body},
@@ -63,28 +61,6 @@ pub async fn validate_in(edition: &str, request: Request, next: Next) -> Respons
         return Response::from_parts(parts, Body::empty());
     }
     Response::from_parts(parts, Body::from(bytes))
-}
-
-/// Tags the answer to a `GET` by `edition`, everything but the request's address that decides it, and answers a request
-/// that names that tag without running the handler. It goes inside [`validate`].
-///
-/// `edition` is what it was before the handler reads: an answer made of newer data than its tag says is only asked
-/// for once more, one made of older data would stay.
-pub async fn validate_edition(edition: &str, request: Request, next: Next) -> Response {
-    if request.method() != Method::GET {
-        return next.run(request).await;
-    }
-    let tag = tag(edition, format!("\n{}", request.uri()).as_bytes());
-    let asked = request.headers().get(header::IF_NONE_MATCH);
-    let mut response = if asked.is_some_and(|asked| names(asked, &tag)) {
-        StatusCode::NOT_MODIFIED.into_response()
-    } else {
-        next.run(request).await
-    };
-    if matches!(response.status(), StatusCode::OK | StatusCode::NOT_MODIFIED) {
-        set(response.headers_mut(), &tag);
-    }
-    response
 }
 
 /// The strong tag of `body` in `edition`: the first half of the SHA-256 of the two, quoted.

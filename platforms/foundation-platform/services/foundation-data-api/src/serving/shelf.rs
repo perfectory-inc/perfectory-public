@@ -74,7 +74,12 @@ pub fn dataset(name: &'static str, rows: &[Value]) -> Result<Dataset> {
         };
         (column, column_of)
     });
-    let (bytes, line) = file_of(&RecordBatch::try_from_iter(columns)?, 16, RUN)?;
+    dataset_of(name, &RecordBatch::try_from_iter(columns)?)
+}
+
+/// A dataset of `rows`, which are in the order of their keys.
+pub fn dataset_of(name: &'static str, rows: &RecordBatch) -> Result<Dataset> {
+    let (bytes, line) = file_of(rows, 16, RUN)?;
     Ok(Dataset {
         name,
         files: vec![(line, bytes)],

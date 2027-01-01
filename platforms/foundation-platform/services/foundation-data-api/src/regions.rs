@@ -282,20 +282,6 @@ impl Regions {
         Some(name.as_str()).filter(|name| !name.is_empty())
     }
 
-    /// Whether `code` became another: a deal reported under it is that one's.
-    #[must_use]
-    pub fn moved_away(&self, code: &str) -> bool {
-        self.moved
-            .get(code)
-            .is_some_and(|moved| moved.now.is_some())
-    }
-
-    /// Every code that became another, with that one.
-    pub fn moves(&self) -> impl Iterator<Item = (&String, &String)> {
-        let moved = self.moved.iter();
-        moved.filter_map(|(code, moved)| Some((code, moved.now.as_ref()?)))
-    }
-
     /// The codes that became `code`, in order.
     pub fn became(&self, code: &str) -> impl Iterator<Item = &String> {
         self.became.get(code).into_iter().flatten()

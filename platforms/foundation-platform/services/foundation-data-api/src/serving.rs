@@ -14,15 +14,15 @@ use std::time::Duration;
 
 use anyhow::Context as _;
 use arrow_array::cast::AsArray as _;
-use arrow_array::{ArrowPrimitiveType, PrimitiveArray, RecordBatch};
+use arrow_array::{ArrowPrimitiveType, BooleanArray, PrimitiveArray, RecordBatch};
 use axum::http::HeaderValue;
 use bytes::Bytes;
 use foundation_outbox::object_storage::{R2ObjectStorage, WorkStoreSettings};
 use foundation_outbox::PublishError;
 pub use foundation_serving_files::datasets::{
-    COMPLEX, COMPLEX_EDGE, COMPLEX_REGION, FACILITY, FACTORY_POINTS, FACTORY_REGION,
-    HIGHWAY_ACCESS, OTHER_CODE, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, REGION,
-    REGION_MOVE, ROAD_ADDRESS, STORE, UNIT, UNIT_PRICE,
+    COMPLEX, COMPLEX_DEAL, COMPLEX_EDGE, COMPLEX_REGION, DEAL, DEAL_CELL, DEAL_REGIONS, FACILITY,
+    FACTORY_POINTS, FACTORY_REGION, HIGHWAY_ACCESS, OTHER_CODE, PARCEL, PARCEL_DAILY, PARCEL_ID,
+    PARCEL_NUMBER, REGION, REGION_MOVE, ROAD_ADDRESS, STORE, UNIT, UNIT_PRICE,
 };
 use foundation_serving_files::read::tiles::Maps;
 use foundation_serving_files::read::{Files, Keys, Served, Store};
@@ -64,6 +64,10 @@ pub const DATASETS: &[&str] = &[
     FACTORY_REGION,
     FACTORY_POINTS,
     ROAD_ADDRESS,
+    DEAL,
+    COMPLEX_DEAL,
+    DEAL_CELL,
+    DEAL_REGIONS,
 ];
 
 /// How often the edition and the closed list are looked at.
@@ -229,6 +233,17 @@ pub fn numbers<'a, T: ArrowPrimitiveType>(
         .with_context(|| format!("no numbers {column}"))
 }
 
+/// The truths of a column.
+///
+/// # Errors
+///
+/// The rows have no such column of truths.
+pub fn truths<'a>(rows: &'a RecordBatch, column: &str) -> anyhow::Result<&'a BooleanArray> {
+    rows.column_by_name(column)
+        .and_then(|column| column.as_boolean_opt())
+        .with_context(|| format!("no truths {column}"))
+}
+
 /// What was read last, as a request finds it.
 #[derive(Clone, Debug, Default)]
 struct Now {
@@ -314,12 +329,6 @@ impl Reading {
     #[must_use]
     pub fn edition(&self) -> &str {
         &self.open.served.edition.edition
-    }
-
-    /// Which state of it, to tell it from any other.
-    #[must_use]
-    pub fn state(&self) -> String {
-        self.open.served.edition.state()
     }
 
     /// Whether the edition has this dataset: the first comes into service before every lane has run.

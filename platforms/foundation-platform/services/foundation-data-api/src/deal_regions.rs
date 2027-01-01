@@ -2,9 +2,8 @@
 
 use std::collections::BTreeSet;
 
-use anyhow::Context as _;
-use arrow_array::cast::AsArray as _;
 use axum::http::StatusCode;
+use foundation_contracts::deals::DealKind;
 use foundation_serving_files::{
     read::Keys,
     shape::{texts, KEY},
@@ -15,7 +14,7 @@ use utoipa::ToSchema;
 use crate::{
     refusal::Refusal,
     regions::Regions,
-    serving::{Reading, COMPLEX_REGION},
+    serving::{truths, Reading, COMPLEX_REGION},
 };
 
 /// How many complexes one request takes: one drawn by its parts is asked for by all of theirs.
@@ -96,6 +95,14 @@ impl DealRegion {
             chosen_by,
         }
     }
+
+    /// Where its deals of `kind` lie (`deal`): a 읍 or 면 is all its 리.
+    #[must_use]
+    pub fn deals_of(&self, kind: DealKind) -> Keys {
+        let (town, ri) = self.legal_dong_code.split_at(8);
+        let ri = if ri == "00" { "" } else { ri };
+        Keys::Under(format!("{town}{}{ri}", kind.letter()))
+    }
 }
 
 /// The 법정동 the complexes `ids` are in, in the order the files tell them, and whether they are in more than those: the
@@ -110,14 +117,8 @@ async fn regions_of(
     let (mut found, mut partial) = (BTreeSet::new(), false);
     let mut regions: Vec<(&str, bool)> = Vec::new();
     for rows in &rows {
-        let truths = |column: &str| {
-            let truths = rows.column_by_name(column);
-            truths
-                .and_then(|column| column.as_boolean_opt())
-                .with_context(|| format!("no truths {column}"))
-        };
         let (keys, codes) = (texts(rows, KEY)?, texts(rows, "code")?);
-        let (said, drawn) = (truths("partial")?, truths("drawn")?);
+        let (said, drawn) = (truths(rows, "partial")?, truths(rows, "drawn")?);
         for row in 0..rows.num_rows() {
             found.insert(keys.value(row));
             partial |= said.value(row);
@@ -159,35 +160,6 @@ pub fn with_dongs(regions: &Regions, found: &mut Vec<DealRegion>, codes: &[Strin
     }
 }
 
-/// The codes the deals of the 법정동 `asked` were reported under, each once and with the code in force: theirs, and those
-/// that became one of them. A code that moved away is not theirs, whoever's it was.
-pub fn reported_under(regions: &Regions, asked: &[DealRegion]) -> Vec<(String, String)> {
-    let codes: BTreeSet<String> = asked
-        .iter()
-        .flat_map(|region| codes_under(&region.legal_dong_code))
-        .collect();
-    let mut reported = Vec::new();
-    for code in codes {
-        let became = regions.became(&code);
-        reported.extend(became.map(|former| (former.clone(), code.clone())));
-        if !regions.moved_away(&code) {
-            reported.push((code.clone(), code));
-        }
-    }
-    reported
-}
-
-/// The codes a deal under the 법정동 `code` can have: a 읍 or 면 is all its 리.
-///
-/// Spelled out, so the deals are joined by their code: comparing each deal of the country with the list took a second,
-/// and a few such requests at once held every other one past its limit.
-fn codes_under(code: &str) -> Vec<String> {
-    code.strip_suffix("00").map_or_else(
-        || vec![code.to_owned()],
-        |whole| (0..100).map(|ri| format!("{whole}{ri:02}")).collect(),
-    )
-}
-
 impl Asked {
     /// The 법정동 asked for, and whether the complexes are in more than those. A code is the one in force, or the one that
     /// became; none when it is neither.
@@ -211,55 +183,15 @@ impl Asked {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{json, Value};
-
     use super::*;
-    use crate::serving::{
-        shelf::{dataset, reading},
-        REGION_MOVE,
-    };
-
-    fn of(code: &str) -> DealRegion {
-        DealRegion::of(&Regions::default(), code, RegionChoice::Request)
-    }
 
     #[test]
     fn a_town_is_all_its_ri_and_a_ri_itself() {
-        let codes = codes_under("9999925300");
-        assert_eq!(codes.len(), 100);
-        assert_eq!([&codes[0], &codes[99]], ["9999925300", "9999925399"]);
-        assert_eq!(codes_under("9999925021"), ["9999925021"]);
-    }
-
-    /// A deal is once in its 법정동, under whichever code it was reported, however the 법정동 is asked for.
-    #[tokio::test]
-    async fn a_deal_is_of_the_code_in_force_alone() -> anyhow::Result<()> {
-        let became = |code: &str, now: &str| -> Value {
-            json!({ "key": code, "now": now, "full_name": "" })
+        let of = |code: &str| {
+            let region = DealRegion::of(&Regions::default(), code, RegionChoice::Request);
+            region.deals_of(DealKind::Factory)
         };
-        let reading = reading(vec![dataset(
-            REGION_MOVE,
-            &[
-                became("9999920102", "9999910102"),
-                became("9999910103", "9999940100"),
-                became("9999930100", ""),
-            ],
-        )?])
-        .await?;
-        let regions = &reading.open().regions;
-        // The 면 whole and one of its 리: asked for twice.
-        let reported = reported_under(regions, &[of("9999910100"), of("9999910102")]);
-        assert_eq!(reported.len(), 100);
-        let held = |former: &str, now: &str| {
-            let pair = (former.to_owned(), now.to_owned());
-            reported.iter().filter(|held| **held == pair).count()
-        };
-        assert_eq!(held("9999910102", "9999910102"), 1);
-        assert_eq!(held("9999920102", "9999910102"), 1);
-        assert!(!reported.iter().any(|(code, _)| code == "9999910103"));
-        // One that split is still whose deals were reported under it.
-        let split = reported_under(regions, &[of("9999930101"), of("9999930100")]);
-        assert_eq!(split.len(), 100);
-        Ok(())
+        assert_eq!(of("9999925300"), Keys::Under("99999253f".to_owned()));
+        assert_eq!(of("9999925021"), Keys::Under("99999250f21".to_owned()));
     }
 }

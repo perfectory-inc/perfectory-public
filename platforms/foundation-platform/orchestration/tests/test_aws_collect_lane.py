@@ -1341,7 +1341,6 @@ class ARunThatChangedNamesRedeploysItsService(unittest.TestCase):
             self.assertEqual(len(self.calls), 1, summary)
 
     def test_a_new_copy_alone_or_no_redeploy_asks_nothing(self):
-        # A running task takes a newer copy itself (foundation-data-api copy.rs, coordinator 2026-12-22).
         for left in (None, "serving/data-api/28/parcels-ab.duckdb"):
             report = collect_lane.Report(outcome="changed", summary={"copy": left, "upserted": 0, "deleted": 0})
             self.assertIsNone(service_redeploy.after(self.platform, self.lane, report, self.ecs))
