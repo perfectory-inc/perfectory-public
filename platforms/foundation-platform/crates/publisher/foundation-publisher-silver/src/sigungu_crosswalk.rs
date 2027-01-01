@@ -56,9 +56,7 @@ use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotRegistry};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
-use crate::duckdb_parquet_stage::{
-    scan_shaped_select, table_at, DuckDbParquetStage, LakehouseRead,
-};
+use crate::duckdb_parquet_stage::{json_select, table_at, DuckDbParquetStage, LakehouseRead};
 use crate::vworld_parcel_editions::cadastral_sido;
 
 const BASELINE_JSON: &str =
@@ -224,7 +222,7 @@ impl CrosswalkPins {
         })?;
         let mut rows: Vec<Map<String, Value>> = Vec::new();
         stage.each_json_row(
-            &scan_shaped_select(
+            &json_select(
                 &SILVER_SIGUNGU_CROSSWALK,
                 &table_at(
                     CROSSWALK_TABLE.as_str(),

@@ -74,7 +74,6 @@ foundation-http-validators = { path = "crates/technical/foundation-http-validato
 service-shell = { path = "crates/technical/service-shell" }
 aes-gcm = "0.10"
 anyhow = "1"
-apache-avro = "0.21.0"
 aws-lc-rs = "1"
 base64 = "0.22"
 # 비동기·웹
@@ -168,19 +167,9 @@ iceberg-storage-opendal = { version = "=0.11.0", default-features = false, featu
 arrow-array = "60"
 arrow-schema = "60"
 arrow-select = "60"
-# Every codec Iceberg's `write.parquet.compression-codec` can name, because a reader is handed
-# whatever a writer chose and a missing one fails only at the first record batch: zstd is what the
-# Gold tables are written with, but `silver.legal_dong_code_change` carries gzip files, and the
-# missing `flate2` stopped every Silver refresh plan from 2026-11-04 (incident W19). Default-off
-# stays so `cli`/`async` are not pulled in; the gzip backend is miniz_oxide, already in the tree.
-parquet = { version = "60", default-features = false, features = [
-    "arrow",
-    "brotli",
-    "flate2-rust_backend",
-    "lz4",
-    "snap",
-    "zstd",
-] }
+# It reads only files this workspace wrote, and every one of them is zstd; an Iceberg table's own files are
+# DuckDB's to read.
+parquet = { version = "60", default-features = false, features = ["arrow", "zstd"] }
 
 # DB
 sqlx = { version = "0.8", default-features = false, features = [
