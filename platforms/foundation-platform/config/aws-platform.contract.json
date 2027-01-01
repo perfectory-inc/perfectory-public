@@ -894,7 +894,7 @@
     "reason": "The data contract checks of named tables as they stand, by hand (orchestration/foundation_dagster/contract_check.py): a lane's contract step judges only what its run changed, so rows a run published unjudged stay so until they change. Its role, under the run path, reads the client of checks.catalog_principal alone, which writes nothing; size is a collect size class, the one the largest table's own lane runs in."
   },
   "lakehouse": {
-    "catalog": "lakekeeper",
+    "catalog": "glue",
     "folders": {},
     "reason": "Where every table is: `lakekeeper`, the Lakekeeper catalog over R2, or `glue`, AWS Glue's catalog over its bucket in this Region (infra/aws-ci-root/tables.tf), which knows a run by its task's role alone. What reads and writes the tables takes it from here: a run's client (orchestration/foundation_dagster/collect_lane.py catalog_client), the tasks the stacks define (infra/aws/lakehouse-tables.tf), the maintenance's plan, the checks of production, and which of the two reconcilers a deployment runs. `folders` says under which name a table's folder was made where that is not the table's: one named anew keeps its folder, and a lane's rights over files go by the folder."
   },
