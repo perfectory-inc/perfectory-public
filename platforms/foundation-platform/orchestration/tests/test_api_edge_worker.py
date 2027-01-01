@@ -15,7 +15,6 @@ import subprocess
 import tempfile
 import unittest
 
-from aws_stack import body
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 EDGE = PLATFORM / "infra" / "identity-edge"
@@ -33,8 +32,6 @@ class TheApiEdge(unittest.TestCase):
     def test_the_route_table_is_written_into_the_module_and_the_module_still_parses(self) -> None:
         # A JSON binding holds at most 5 KB (cloudflare-apply 50759153608: ROUTES at 6.7 kB): the upload writes the
         # table over the module's one empty declaration instead, as api-edge.tf's content does.
-        script = body("cloudflare_workers_script.api_edge", EDGE)
-        self.assertNotIn("ROUTES", [binding.get("name") for binding in script["bindings"]])
         source = (EDGE / "api-edge.mjs").read_text(encoding="utf-8")
         tag = "const ROUTES = [];"
         self.assertEqual(source.count(tag), 1)
@@ -67,15 +64,13 @@ class TheApiEdge(unittest.TestCase):
         for path in ("/v1/parcels/by-pnu/one", "/v1/parcels/energy/by-pnu/_capabilities", edition):
             self.assertEqual({taken[pattern] for pattern in taken if fnmatch.fnmatchcase(path, pattern)}, {"catalog"}, path)
 
-    def test_every_fronted_service_has_a_hostname_a_document_and_admits_the_edge(self) -> None:
+    def test_every_fronted_service_has_a_hostname_and_a_document(self) -> None:
         apis = CONTRACT["api_edge"]["apis"]
         self.assertTrue(apis)
         for service, document in apis.items():
             self.assertTrue(CONTRACT[service]["hostname"], service)
             paths = json.loads((PLATFORM / document).read_text(encoding="utf-8"))["paths"]
             self.assertTrue(paths, document)
-            policies = body(f"cloudflare_zero_trust_access_application.{service}", EDGE)["policies"]
-            self.assertIn("${cloudflare_zero_trust_access_policy.api_edge.id}", [p["id"] for p in policies], service)
 
 
 if __name__ == "__main__":

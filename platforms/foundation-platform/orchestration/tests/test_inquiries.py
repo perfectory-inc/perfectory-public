@@ -35,9 +35,7 @@ class CustomersMail(unittest.TestCase):
         self.assertIn(address.split("@")[1], contract["ci"]["cloudflare"]["zones"])
 
     def test_the_inquiry_domain_sends_no_mail(self) -> None:
-        record = json.dumps(body("cloudflare_dns_record.inquiries_sends_no_mail", EDGE))
-        for value in ('v=spf1 -all', 'v=DMARC1; p=reject', '_dmarc.'):
-            self.assertIn(value, record)
+        # Its records refuse whoever does (infra/identity-edge/tests); ours is sent in another name.
         contract = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
         receiving = contract["member_api"]["inquiry"]["address"].split("@")[1]
         self.assertNotEqual(contract["identity"]["smtp"]["sender_address"].split("@")[1], receiving)
