@@ -116,7 +116,7 @@ def definitions(collectors, condition, platform=None):
     tags = run_tags(platform)
     sensor = AutomationConditionSensorDefinition(
         f"{KIND}_automation", target=[key], run_tags=tags,
-        default_status=instigators.default_status(platform),
+        default_status=instigators.job_status(platform["source_delivery"]),
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description="Starts the read when a collector's data version changes, with its run's tags.")
     job = define_asset_job(JOB, selection=[key], run_tags=tags, description="The sources' delivery read, by hand.")

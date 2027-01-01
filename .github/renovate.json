@@ -354,7 +354,7 @@
       "groupName": "python runtime"
     },
     {
-      "description": "Each in a ready pull request of its own that a person merges. A new GDAL bakes every tile again; Spark's Iceberg runtime is built for one Spark minor (Dockerfile.maintenance); a new scrapling brings a browser whose sum Dockerfile.raon-batch names (ci.yml aws-raon-check).",
+      "description": "Each in a ready pull request of its own that a person merges. A new GDAL bakes every tile again; Spark's Iceberg runtime is built for one Spark minor (Dockerfile.maintenance); a new scrapling brings a browser whose sum the provider acquisition worker's Dockerfile names (ci.yml aws-raon-check).",
       "matchPackageNames": ["ghcr.io/osgeo/gdal", "apache/spark", "scrapling", "browserforge"],
       "matchUpdateTypes": ["major", "minor", "patch", "digest", "pinDigest"],
       "groupName": null,

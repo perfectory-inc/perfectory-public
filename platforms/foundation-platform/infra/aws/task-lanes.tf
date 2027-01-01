@@ -1,15 +1,13 @@
-# The lanes whose files run partly in an ECS task of their own (orchestration/foundation_dagster/task_lane.py,
-# 2026-12-03 W123h note): the contract's collect.lanes.<id>.files.task; and the lanes whose whole run does (the contract's
-# collect.lanes.<id>.task, W135: the map tile bakes, whose GDAL and tippecanoe only the tiles image holds). The one there is the V-World sweep's, whose
-# RAON archives run on X86_64 because the vendor's RAON K agent is amd64 only (coordinator 2026-12-03 option B: a step
-# of the lane, not a lane); the contract names that exception with its reason, and orchestration/tests/test_task_lane.py
-# allows no other architecture but ARM64 in these stacks. The lane's files run (its role, collect.tf) starts the task
-# through Dagster Pipes and waits for it. The task carries the lane's role too, so the lane's keys are vended in the
-# task and never pass through RunTask's overrides. A task definition only once the apply names the
-# task's image.
+# The ECS tasks a lane has of its own (orchestration/foundation_dagster/task_lane.py): its whole run's (the contract's
+# collect.lanes.<id>.task: the map tile bakes, whose GDAL and tippecanoe only the tiles image holds, and the document readers),
+# whose keys are vended in the task and never pass through RunTask's overrides; or its files' (collect.lanes.<id>.files.task), which
+# only brings files to the work store: the V-World sweep's RAON archives, on X86_64 because the vendor's RAON K agent is amd64
+# only. The contract names that exception with its reason, and orchestration/tests/test_task_lane.py allows no other
+# architecture but ARM64 in these stacks. The lane's run (its role, collect.tf) starts the task through Dagster Pipes and waits
+# for it. A task definition only once the apply names the task's image.
 
 variable "raon_image" {
-  description = "The release's RAON archives task image (orchestration/deploy/Dockerfile.aws-raon, linux/amd64: the vendor's agent, the browser, the worker and the release's amd64 publisher); null: nothing runs it, and there is no task definition yet."
+  description = "The release's RAON archives task image (services/foundation-provider-acquisition-worker/Dockerfile, linux/amd64: the vendor's agent, the browser and the program that brings the files); null: nothing runs it, and there is no task definition yet."
   type        = string
   default     = null
   validation {
@@ -52,6 +50,7 @@ locals {
     role                  = task.role
     ephemeral_storage_gib = try(task.ephemeral_storage_gib, null)
     agent                 = try(task.agent, null)
+    whole_run             = can(local.collect.lanes[id].task)
   } }
   # Each task's image, by the name the contract gives it.
   task_lane_images = { raon = var.raon_image, tiles = var.tiles_image, documents = var.documents_image }
@@ -146,13 +145,12 @@ resource "aws_ecs_task_definition" "task_lane" {
   } if agent != null]))
 }
 
-# The task's own role (W123m, a security review of #1935/#1950: the task ran as the lane's role, whose files step may
-# start tasks and pass roles): what the task's command asks AWS, and nothing more. It asks the lane's vend alias for
-# the lane's R2 keys (the vendor scopes them to the lane's write_prefixes) and renews them through it, and reads the
-# database role's secret and the lane's source keys (collect_lane.collect with task=True), and reaches the lane's places
-# in the work store (collect.tf lane_work). The source slots' own
-# policies admit it beside the lane's role (collect.tf). Its log is the execution role's; it starts, tags, watches and
-# passes nothing (orchestration/tests/test_task_lane.py refuses ecs: and iam: here).
+# The task's own role: what the task's command asks AWS, and nothing more. It reads the lane's source keys and reaches the
+# lane's places in the work store (collect.tf lane_work); one that holds the lane's whole run also asks the lane's vend alias
+# for the lane's R2 keys (the vendor scopes them to the lane's write_prefixes), renews them through it, and reads the database
+# role's secret (collect_lane.collect). The source slots' own policies admit it beside the lane's role (collect.tf). Its log is
+# the execution role's; it starts, tags, watches and passes nothing (orchestration/tests/test_task_lane.py refuses ecs: and
+# iam: here).
 resource "aws_iam_role" "task_lane" {
   for_each             = local.task_lanes
   name                 = "${local.project}-${each.value.role}-task"
@@ -165,16 +163,22 @@ data "aws_iam_policy_document" "task_lane" {
   for_each = local.task_lanes
   source_policy_documents = concat([data.aws_iam_policy_document.lane_work[each.key].json],
   [for id, tables in data.aws_iam_policy_document.lane_tables : tables.json if id == each.key])
-  statement {
-    sid       = "AskTheVendorForThisLane"
-    actions   = ["lambda:InvokeFunction"]
-    resources = [aws_lambda_alias.lane[each.key].arn]
+  dynamic "statement" {
+    for_each = each.value.whole_run ? [each.key] : []
+    content {
+      sid       = "AskTheVendorForThisLane"
+      actions   = ["lambda:InvokeFunction"]
+      resources = [aws_lambda_alias.lane[each.key].arn]
+    }
   }
   # The lane's database role (collect.tf), which its command connects as in the task.
-  statement {
-    sid       = "ReadTheDatabaseRole"
-    actions   = ["secretsmanager:GetSecretValue"]
-    resources = [local.lane_database_secret[each.key]]
+  dynamic "statement" {
+    for_each = each.value.whole_run ? [each.key] : []
+    content {
+      sid       = "ReadTheDatabaseRole"
+      actions   = ["secretsmanager:GetSecretValue"]
+      resources = [local.lane_database_secret[each.key]]
+    }
   }
   dynamic "statement" {
     for_each = length(local.collect.lanes[each.key].secrets) > 0 ? [local.collect.lanes[each.key].secrets] : []
@@ -184,8 +188,8 @@ data "aws_iam_policy_document" "task_lane" {
       resources = [for name in statement.value : aws_secretsmanager_secret.source[name].arn]
     }
   }
-  # The lane's catalog client, as its run role reads it (collect.tf): the task's command reads the catalog (W135: the
-  # tile steps read the served table through it).
+  # The lane's catalog client, as its run role reads it (collect.tf): the task's command reads the catalog (the tile steps
+  # read the served table through it).
   dynamic "statement" {
     for_each = contains(keys(local.lakekeeper_lanes), each.key) ? [each.key] : []
     content {

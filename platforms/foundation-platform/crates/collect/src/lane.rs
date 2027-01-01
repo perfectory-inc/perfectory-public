@@ -10,10 +10,15 @@ use std::{
 use anyhow::{ensure, Context as _};
 use async_trait::async_trait;
 use chrono::Utc;
+use collection_domain::CollectionError;
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
-use foundation_outbox::R2ObjectStorage;
+use foundation_outbox::{
+    object_storage::{R2InventoryRequest, WorkStoreSettings},
+    R2ObjectStorage,
+};
 use foundation_publisher_core::{ledger_pool, pipes};
 use foundation_shared_kernel::settings;
+use futures_util::{stream, StreamExt as _};
 use serde_json::{json, Value as JsonValue};
 use sqlx::PgPool;
 
@@ -25,7 +30,7 @@ use crate::{
         live_write_bronze_streaming_object_storage_from_env,
     },
     content_spool::SpoolDir,
-    mode::releases::{distinct, newest_first, receive, within, Catalogue, Listed, Spool},
+    mode::releases::{distinct, newest_first, receive, within, Body, Catalogue, Listed, Spool},
     run::waits_for_the_owner,
     seen::Seen,
     sources,
@@ -34,32 +39,107 @@ use crate::{
 
 /// The settings of the engine's commands: `FOUNDATION_PLATFORM_COLLECT_<name>`.
 const PREFIX: &str = "FOUNDATION_PLATFORM_COLLECT";
-/// What a release the provider no longer lists reports.
-const UNLISTED: &str = "the provider no longer lists the release";
+/// The status of a release the provider no longer lists: no run can receive it, so its partition is dropped (lanes.py).
+const UNLISTED: &str = "unlisted";
+/// The status of a release only the provider's own agent gives and has not brought yet: the run starts the agent's task
+/// for it and asks again (task_lane.py).
+const FOR_THE_AGENT: &str = "for_the_agent";
 
 /// One listed file and the dataset that lists it.
 #[derive(Clone, Copy)]
-pub struct Named<'a> {
-    pub spec: &'a Spec,
-    pub dataset: &'a Dataset,
-    pub file: &'a Listed,
+struct Named<'a> {
+    dataset: &'a Dataset,
+    file: &'a Listed,
 }
 
-/// The provider's own download agent, for the files it gives no other way. It lands what it receives itself.
+/// The files a provider gives only through its own download agent, as that agent's task left them in the work store: one
+/// object a release, under the lane's `AGENT_PREFIX`.
+struct Brought {
+    store: R2ObjectStorage,
+    prefix: String,
+    releases: BTreeSet<String>,
+}
+
+impl Brought {
+    async fn from_env() -> anyhow::Result<Self> {
+        let prefix = settings::required(&format!("{PREFIX}_AGENT_PREFIX"))?;
+        let store = R2ObjectStorage::work_store(&WorkStoreSettings::from_env()?).await?;
+        let releases = store
+            .inventory_audit(R2InventoryRequest::new(Some(&prefix), None)?)
+            .await?
+            .objects()
+            .iter()
+            .filter_map(|object| object.key.strip_prefix(&prefix).map(str::to_owned))
+            .collect();
+        Ok(Self {
+            store,
+            prefix,
+            releases,
+        })
+    }
+}
+
 #[async_trait]
-pub trait Agent: Send + Sync {
-    /// Receives `files` and returns, by release, the SHA-256 it landed or why it did not.
-    async fn receive(&self, files: &[Named<'_>]) -> anyhow::Result<Received>;
-}
+impl Catalogue for Brought {
+    /// It lists nothing of its own: the provider's list names what it holds.
+    async fn list(&self, _dataset: &Dataset) -> anyhow::Result<Vec<Listed>> {
+        Ok(Vec::new())
+    }
 
-/// What became of each release a run asked for: the SHA-256 that landed, or why none did.
-pub type Received = BTreeMap<String, Result<String, String>>;
+    async fn open(&self, file: &Listed) -> anyhow::Result<Body> {
+        let object = self
+            .store
+            .open_object(&format!("{}{}", self.prefix, file.release()))
+            .await?;
+        Ok(Body {
+            name: file.name.clone(),
+            content_type: object.content_type,
+            bytes: object.bytes,
+            stream: stream::try_unfold(object.body, |mut body| async move {
+                body.try_next()
+                    .await
+                    .map(|chunk| chunk.map(|chunk| (chunk, body)))
+                    .map_err(|error| {
+                        CollectionError::Infrastructure(format!(
+                            "the work store's object broke off: {error}"
+                        ))
+                    })
+            })
+            .boxed(),
+        })
+    }
+}
 
 /// One dataset with what its provider lists and what Bronze holds of it.
 struct Shelf<'a> {
     dataset: &'a Dataset,
     files: Vec<Listed>,
     seen: Seen,
+}
+
+impl Shelf<'_> {
+    fn lacks_an_agents_file(&self) -> bool {
+        self.files
+            .iter()
+            .any(|file| file.by_agent && file.held(&self.seen).is_none())
+    }
+
+    /// Takes out the files Bronze lacks that only the provider's agent gives and that are not among the `brought`; returns
+    /// their releases.
+    fn set_aside(&mut self, brought: Option<&BTreeSet<String>>) -> Vec<String> {
+        let mut aside = Vec::new();
+        self.files.retain(|file| {
+            let release = file.release();
+            let here = !file.by_agent
+                || file.held(&self.seen).is_some()
+                || brought.is_some_and(|brought| brought.contains(&release));
+            if !here {
+                aside.push(release);
+            }
+            here
+        });
+        aside
+    }
 }
 
 struct Lane {
@@ -146,7 +226,6 @@ fn planned(
                 .iter()
                 .filter(|file| file.held(&shelf.seen).is_none())
                 .map(|file| Named {
-                    spec,
                     dataset: shelf.dataset,
                     file,
                 })
@@ -212,12 +291,13 @@ fn planned(
     }))
 }
 
-/// `collect-files`: receives the releases `FOUNDATION_PLATFORM_COLLECT_FILE_IDS` names, by download or by `agent`, and
-/// measures what is inside the new ZIPs. A release that failed is in the report, not an error: the step fails the run.
+/// `collect-files`: receives the releases `FOUNDATION_PLATFORM_COLLECT_FILE_IDS` names, from the provider or, those only
+/// its own agent gives, from where that agent's task left them, and measures what is inside the new ZIPs. A release that
+/// failed is in the report, not an error: the step fails the run.
 ///
 /// # Errors
 /// The settings are wrong, a list cannot be read, or the ledger or the store is out of reach.
-pub async fn files(agent: Option<&dyn Agent>) -> anyhow::Result<()> {
+pub async fn files() -> anyhow::Result<()> {
     let lane = Lane::from_env().await?;
     let wanted: BTreeSet<String> = settings::required(&format!("{PREFIX}_FILE_IDS"))?
         .split(',')
@@ -229,26 +309,30 @@ pub async fn files(agent: Option<&dyn Agent>) -> anyhow::Result<()> {
     for shelf in &mut shelves {
         shelf.files.retain(|file| wanted.contains(&file.release()));
     }
+    let mut report: BTreeMap<String, JsonValue> = wanted
+        .into_iter()
+        .map(|release| (release, json!({"status": UNLISTED})))
+        .collect();
+    let brought = if shelves.iter().any(Shelf::lacks_an_agents_file) {
+        Some(Brought::from_env().await?)
+    } else {
+        None
+    };
+    for shelf in &mut shelves {
+        for release in shelf.set_aside(brought.as_ref().map(|brought| &brought.releases)) {
+            report.insert(release, json!({"status": FOR_THE_AGENT}));
+        }
+    }
     shelves.retain(|shelf| !shelf.files.is_empty());
-    let received = match received(&lane, &shelves, agent).await {
-        Ok(received) => received,
+    let failed = match received(&lane, &shelves, brought.as_ref()).await {
+        Ok(failed) => failed,
         Err(error) if waits_for_the_owner(&error) => return Ok(()),
         Err(error) => return Err(error),
     };
-    let mut report: BTreeMap<String, JsonValue> = wanted
-        .into_iter()
-        .map(|release| (release, json!({"status": "failed", "error": UNLISTED})))
-        .collect();
     let mut sources = BTreeSet::new();
     for shelf in &shelves {
         let source = lane.spec.bronze_source(shelf.dataset)?;
-        let mut seen = Seen::load(&lane.pool, &source).await?;
-        for file in &shelf.files {
-            // Bytes Bronze held already land no new row to load.
-            if let Some(Ok(sha256)) = received.get(&file.release()) {
-                seen.note(&file.item(), sha256, Utc::now()).await?;
-            }
-        }
+        let seen = Seen::load(&lane.pool, &source).await?;
         let objects = objects_of(
             &lane.pool,
             &source,
@@ -262,10 +346,9 @@ pub async fn files(agent: Option<&dyn Agent>) -> anyhow::Result<()> {
             let release = file.release();
             let result = held.map_or_else(
                 || {
-                    let why = match received.get(&release) {
-                        Some(Err(why)) => why.as_str(),
-                        _ => "the release did not land",
-                    };
+                    let why = failed
+                        .get(&release)
+                        .map_or("the release did not land", String::as_str);
                     json!({"status": "failed", "error": why})
                 },
                 |(sha256, object)| {
@@ -293,53 +376,31 @@ pub async fn files(agent: Option<&dyn Agent>) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Receives the files of `shelves` Bronze lacks.
+/// Receives the files of `shelves` Bronze lacks, the agent's from `brought`, and returns why one did not land, by release.
 async fn received(
     lane: &Lane,
     shelves: &[Shelf<'_>],
-    agent: Option<&dyn Agent>,
-) -> anyhow::Result<Received> {
-    if let Some(agent) = agent {
-        let files: Vec<Named<'_>> = shelves
-            .iter()
-            .flat_map(|shelf| {
-                let lacked = |file: &&Listed| file.held(&shelf.seen).is_none();
-                shelf.files.iter().filter(lacked).map(|file| Named {
-                    spec: &lane.spec,
-                    dataset: shelf.dataset,
-                    file,
-                })
-            })
-            .collect();
-        return if files.is_empty() {
-            Ok(Received::new())
-        } else {
-            agent.receive(&files).await
-        };
-    }
+    brought: Option<&Brought>,
+) -> anyhow::Result<BTreeMap<String, String>> {
     let work = PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT_DIR"))?);
-    let mut failed = Received::new();
+    let mut failed = BTreeMap::new();
     for shelf in shelves {
-        let lacked: Vec<Listed> = shelf
+        let (by_agent, direct): (Vec<Listed>, Vec<Listed>) = shelf
             .files
             .iter()
             .filter(|file| file.held(&shelf.seen).is_none())
             .cloned()
-            .collect();
-        let missed = release_files(
-            &lane.spec,
-            lane.from.as_ref(),
-            shelf.dataset,
-            &lacked,
-            &lane.pool,
-            &work,
-        )
-        .await?;
-        failed.extend(
-            missed
-                .into_iter()
-                .map(|(release, error)| (release, Err(format!("{error:#}")))),
-        );
+            .partition(|file| file.by_agent);
+        let brought = brought.map(|brought| (brought as &dyn Catalogue, by_agent));
+        for (from, lacked) in [(lane.from.as_ref(), direct)].into_iter().chain(brought) {
+            let missed =
+                release_files(&lane.spec, from, shelf.dataset, &lacked, &lane.pool, &work).await?;
+            failed.extend(
+                missed
+                    .into_iter()
+                    .map(|(release, error)| (release, format!("{error:#}"))),
+            );
+        }
     }
     Ok(failed)
 }
