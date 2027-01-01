@@ -24,6 +24,12 @@ test("로그인하지 않은 사람: 첫 화면은 매물, 회원 화면은 로�
   await page.goto("/forbidden");
   await expect(page.getByRole("heading", { name: "볼 수 없는 화면이에요" })).toBeVisible();
   await accessible(page);
+  await page.goto("/company");
+  await expect(page.getByRole("heading", { name: "회사 정보" })).toBeVisible();
+  await accessible(page);
+  await page.getByRole("link", { name: "자료 출처" }).click();
+  await expect(page.getByRole("heading", { name: "대법원" })).toBeVisible();
+  await accessible(page);
 });
 
 test("패널: 주소 그대로 열리고, 뒤로 가기·새로 고침·닫기가 주소를 따른다", async ({ page, isMobile }) => {

@@ -19,6 +19,7 @@ import { DATA_API_SERVING } from "@/lib/search/data-api";
 import { useSignedIn } from "@/lib/session/signed-in";
 import { Shell } from "@/parts/shell";
 import { useRecentListings } from "@/stores/recent";
+import { LegalLinks } from "../legal/links";
 import { useOffice } from "../me/use-business";
 import { HeldInstead } from "./held";
 import { useMembership } from "./member";
@@ -95,6 +96,7 @@ function Menu(): React.ReactElement {
         { title: t(whose === "office" ? "office" : "sell"), items: sell.map(here) },
         { title: t("recent"), items: recent },
       ]}
+      foot={<LegalLinks />}
     />
   );
 }

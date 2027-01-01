@@ -45,6 +45,14 @@
   background-color: var(--bg-surface);
 }
 
+.gate__card--wide {
+  width: var(--width-page);
+}
+
+.gate__foot {
+  margin: 20px 20px 0;
+}
+
 @media (max-width: 1023px) {
   .gate {
     padding: 24px 0;

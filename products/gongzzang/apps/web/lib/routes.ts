@@ -35,6 +35,11 @@ export const ROUTES = {
   comeBack: "/come-back",
   /** 본인인증 창이 끝나고 돌아오는 화면 (`(onboarding)/identity-return/page.tsx`): 거래 번호를 연 화면에 알리고 닫혀요. */
   identityReturn: "/identity-return",
+  /** 누구나 보는 글 (`(legal)`). 앞의 둘은 `?of=` 가 지난 판이나 예정된 판을 골라요. */
+  terms: "/terms",
+  privacy: "/privacy",
+  company: "/company",
+  sources: "/sources",
   listings: {
     index: "/listings",
     new: "/listings/new",

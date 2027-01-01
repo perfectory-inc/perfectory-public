@@ -4,10 +4,15 @@ import type { ReactNode } from "react";
 export function Gate({
   brand,
   home,
+  wide = false,
+  foot,
   children,
 }: {
   brand: string;
   home: string;
+  /** 읽는 글의 폭. */
+  wide?: boolean;
+  foot: ReactNode;
   children: ReactNode;
 }): React.ReactElement {
   return (
@@ -18,7 +23,8 @@ export function Gate({
           {brand}
         </a>
       </header>
-      <main className="gate__card">{children}</main>
+      <main className={wide ? "gate__card gate__card--wide" : "gate__card"}>{children}</main>
+      <div className="gate__foot">{foot}</div>
     </div>
   );
 }

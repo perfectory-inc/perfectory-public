@@ -1,0 +1,25 @@
+{
+  "legal": {
+    "terms": "이용약관",
+    "privacy": "개인정보 처리방침",
+    "company": "회사 정보",
+    "sources": "자료 출처",
+    "soon": "아직 준비하고 있어요",
+    "version": {
+      "now": "{day}부터 적용하고 있어요",
+      "next": "{day}부터 적용돼요",
+      "past": "{day}부터 적용했던 지난 글이에요",
+      "others": "지난 글과 예정된 글",
+      "from": "{day}부터",
+      "today": "지금"
+    },
+    "about": {
+      "name": { "label": "상호", "is": "" },
+      "representative": { "label": "대표자", "is": "" },
+      "address": { "label": "주소", "is": "" },
+      "phone": { "label": "전화번호", "is": "" },
+      "business": { "label": "사업자등록번호", "is": "" }
+    },
+    "madeOf": "공짱의 땅, 건물, 거래, 경매 자료는 아래 기관이 공개한 자료로 만들어요."
+  }
+}

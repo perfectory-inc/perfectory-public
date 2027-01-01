@@ -448,6 +448,7 @@ export type ClassName =
   | "sheet-window-scrim"
   | "sheet-window__in"
   | "side-nav"
+  | "side-nav__foot"
   | "side-nav__group"
   | "side-nav__groups"
   | "side-nav__item"

@@ -1,13 +1,14 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { Button, Panel, Result } from "@perfectory/ui";
+import { Button, Panel, PanelSection, Result, useNarrow } from "@perfectory/ui";
 import type { Route } from "next";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { usePostPage } from "@/lib/http/post-page";
 import { API, ROUTES } from "@/lib/routes";
 import { Slot } from "@/parts/board";
+import { LegalLinks } from "../legal/links";
 import { MapBoard } from "./map-board";
 
 const PLACES = [
@@ -29,6 +30,7 @@ export function NeedLogin(): React.ReactElement {
   const router = useRouter();
   const path = usePathname();
   const { sending, post } = usePostPage();
+  const narrow = useNarrow();
   const place =
     PLACES.find(({ under }) => path === under || path.startsWith(`${under}/`))?.name ?? "me";
   return (
@@ -52,6 +54,11 @@ export function NeedLogin(): React.ReactElement {
               </Button>
             }
           />
+          {narrow && (
+            <PanelSection>
+              <LegalLinks />
+            </PanelSection>
+          )}
         </Panel>
       </Slot>
     </MapBoard>
