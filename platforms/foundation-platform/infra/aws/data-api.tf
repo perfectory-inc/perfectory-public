@@ -7,8 +7,9 @@
 #   meilisearch  the engine (engine_image, mirrored by digest), started from that snapshot.
 #   api          foundation-data-api, once the init succeeded.
 #   cloudflared  the tunnel infra/identity-edge makes (data-api-edge.tf), healthy only while connected.
-# The tunnel is the public's one way in; the services that call it reach the port (internal-apis.tf). The index lane fills
-# an engine of its own. Each task holds its own engine, so the lane restarts them all after a run that changed names.
+# The public comes by the load balancer (load-balancer.tf) or, until its front sends its paths there, by the tunnel; the
+# services that call it reach the port (internal-apis.tf). The index lane fills an engine of its own. Each task holds its
+# own engine, so the lane restarts them all after a run that changed names.
 
 locals {
   data_api              = local.contract.data_api
@@ -88,6 +89,7 @@ module "data_api" {
   source            = "../service"
   name              = "data-api"
   service           = local.data_api_service
+  door              = module.doors.services["data-api"]
   platform          = local.service_platform
   group_description = "Data API task: the search engine port from the platform tasks only"
   image             = var.dagster_image
