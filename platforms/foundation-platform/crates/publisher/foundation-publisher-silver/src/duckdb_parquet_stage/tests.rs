@@ -1,6 +1,6 @@
 //! The publisher's data commit against a real Iceberg table: `DuckDB` stages,
-//! `lakehouse_data_commit` appends through apache/iceberg-rust, and the publisher's own snapshot
-//! scan reads the rows back. The catalog is the library's in-memory one over local files, so the
+//! `lakehouse_data_commit` appends through apache/iceberg-rust, and `DuckDB`'s Iceberg reader reads
+//! the rows back. The catalog is the library's in-memory one over local files, so the
 //! metadata, manifest lists and manifests are the real formats; the REST catalog and R2 are not
 //! in it (the scratch-table probe covered those).
 //!
@@ -8,18 +8,13 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
-    ops::Range,
     path::Path,
     sync::Arc,
 };
 
 use anyhow::Context;
-use async_trait::async_trait;
-use foundation_publisher_core::{
-    lakehouse_data_commit::{
-        AppendOutcome, DataAppend, LakehouseDataCommitter, RowAccount, StagedFile, TableShape, Unit,
-    },
-    lakehouse_snapshot_scan::{scan_snapshot_rows, LakehouseByteReader},
+use foundation_publisher_core::lakehouse_data_commit::{
+    AppendOutcome, DataAppend, LakehouseDataCommitter, RowAccount, StagedFile, TableShape, Unit,
 };
 use iceberg::{
     io::LocalFsStorageFactory,
@@ -38,6 +33,7 @@ mod checkpoint;
 mod complex_boundary_first_load;
 mod engine_config;
 mod first_load;
+mod json_select;
 mod kept_records;
 mod legal_dong_first_load;
 mod lineage_run_first_load;
@@ -47,26 +43,34 @@ mod pinned_head;
 mod r2_read;
 mod read_only;
 mod reshape;
-mod scan_shaped;
 mod table_at;
 
-/// Reads the objects of a table whose location is a local directory.
-struct LocalFiles;
+/// The path of a table's file, its location a local directory.
+fn local(location: &str) -> &str {
+    location.strip_prefix("file://").unwrap_or(location)
+}
 
-#[async_trait]
-impl LakehouseByteReader for LocalFiles {
-    async fn read(&self, location: &str) -> anyhow::Result<Vec<u8>> {
-        let path = location.strip_prefix("file://").unwrap_or(location);
-        std::fs::read(path).with_context(|| format!("failed to read {location}"))
-    }
+/// A reader of the warehouse's files, which a stage (its own folder only) may not open.
+fn reader() -> anyhow::Result<duckdb::Connection> {
+    let duckdb = duckdb::Connection::open_in_memory()?;
+    duckdb.execute_batch("INSTALL avro; LOAD avro; INSTALL iceberg; LOAD iceberg;")?;
+    Ok(duckdb)
+}
 
-    async fn read_range(&self, location: &str, range: Range<u64>) -> anyhow::Result<Vec<u8>> {
-        let body = self.read(location).await?;
-        let (start, end) = (usize::try_from(range.start)?, usize::try_from(range.end)?);
-        body.get(start..end)
-            .map(<[u8]>::to_vec)
-            .with_context(|| format!("{location} has no bytes {start}..{end}"))
+/// The rows of `snapshot` of the table `metadata` is the file of, and how many data files hold them.
+fn read_back(metadata: &str, snapshot: i64) -> anyhow::Result<(Vec<serde_json::Value>, usize)> {
+    let duckdb = reader()?;
+    let mut query = duckdb.prepare(&format!(
+        "SELECT filename, to_json(r)::VARCHAR FROM iceberg_scan('{}', snapshot_from_id => {snapshot}) r",
+        local(metadata)
+    ))?;
+    let (mut rows, mut files) = (Vec::new(), BTreeSet::new());
+    let mut found = query.query([])?;
+    while let Some(row) = found.next()? {
+        files.insert(row.get::<_, String>(0)?);
+        rows.push(serde_json::from_str(&row.get::<_, String>(1)?)?);
     }
+    Ok((rows, files.len()))
 }
 
 fn contract(name: &str) -> anyhow::Result<&'static LakehouseTableContract> {
@@ -282,18 +286,12 @@ async fn duckdb_staged_rows_are_appended_with_their_record_and_read_back() -> an
     let (snapshot_a, parent, added) = appended(lineage.append(&[first], "run-a", &[]).await?)?;
     assert_eq!((parent, added), (None, 500));
 
-    let scanned = scan_snapshot_rows(lineage.contract, &LocalFiles, &snapshot_a).await?;
-    scanned.ensure_complete()?;
-    assert_eq!(scanned.rows.len(), 500);
-    assert_eq!(
-        (scanned.data_file_count, scanned.deleted_record_count),
-        (1, 0)
-    );
-    let row = scanned
-        .rows
+    let (rows, files) = read_back(&snapshot_a.metadata_location, snapshot_a.snapshot_id)?;
+    assert_eq!((rows.len(), files), (500, 1));
+    let row = rows
         .iter()
         .find(|row| row["successor_pnu"] == "9999900000000005001")
-        .context("the staged row is in the scan")?;
+        .context("the staged row is in the table")?;
     assert_eq!(row["predecessor_pnu"], "9999900000000000001");
     assert_eq!(row["derivation_run_id"], "run-a");
     assert!(row["cardinality"].is_null());
@@ -328,11 +326,11 @@ async fn duckdb_staged_rows_are_appended_with_their_record_and_read_back() -> an
     let (snapshot_b, parent, added) =
         appended(lineage.append(&[second], "run-b", &["run-a"]).await?)?;
     assert_eq!((parent, added), (Some(snapshot_a.snapshot_id), 300));
-    let both = scan_snapshot_rows(lineage.contract, &LocalFiles, &snapshot_b).await?;
-    both.ensure_complete()?;
-    assert_eq!((both.rows.len(), both.data_file_count), (800, 2));
-    let pinned = scan_snapshot_rows(lineage.contract, &LocalFiles, &snapshot_a).await?;
-    assert_eq!(pinned.rows.len(), 500);
+    let now = &snapshot_b.metadata_location;
+    let (both, files) = read_back(now, snapshot_b.snapshot_id)?;
+    assert_eq!((both.len(), files), (800, 2));
+    let (pinned, files) = read_back(now, snapshot_a.snapshot_id)?;
+    assert_eq!((pinned.len(), files), (500, 1));
     Ok(())
 }
 
@@ -365,16 +363,8 @@ async fn a_batch_main_already_records_is_not_appended_again() -> anyhow::Result<
         .load_table(&TableIdent::from_strs(["silver", "parcel_lineage"])?)
         .await?;
     let head = table.metadata().current_snapshot().context("head")?;
-    let snapshot = IcebergSnapshotManifestList {
-        table_name: lineage.contract.table_name.as_str().to_owned(),
-        snapshot_id: head.snapshot_id(),
-        snapshot_timestamp_ms: head.timestamp_ms(),
-        manifest_list_location: head.manifest_list().to_owned(),
-        metadata_location: String::new(),
-    };
-    let scanned = scan_snapshot_rows(lineage.contract, &LocalFiles, &snapshot).await?;
-    scanned.ensure_complete()?;
-    assert_eq!(scanned.rows.len(), 10);
+    let at = table.metadata_location().context("a metadata file")?;
+    assert_eq!(read_back(at, head.snapshot_id())?.0.len(), 10);
     Ok(())
 }
 
@@ -573,9 +563,8 @@ async fn a_partitioned_file_is_one_partition_or_refused() -> anyhow::Result<()> 
     ];
     let (snapshot, _, added) = appended(append(files, "two-partitions").await?)?;
     assert_eq!(added, 1500);
-    let scanned = scan_snapshot_rows(contract, &LocalFiles, &snapshot).await?;
-    scanned.ensure_complete()?;
-    assert_eq!((scanned.rows.len(), scanned.data_file_count), (1500, 2));
+    let (rows, files) = read_back(&snapshot.metadata_location, snapshot.snapshot_id)?;
+    assert_eq!((rows.len(), files), (1500, 2));
     Ok(())
 }
 
@@ -1139,10 +1128,9 @@ async fn a_notice_object_is_the_first_append_into_each_empty_table_and_one_with_
                 .await?,
         )?;
         assert_eq!((parent, added), (None, 1), "{short}");
-        let scanned = scan_snapshot_rows(table, &LocalFiles, &snapshot).await?;
-        scanned.ensure_complete()?;
-        assert_eq!(scanned.rows.len(), 1, "{short}");
-        assert_eq!(scanned.rows[0][key], value, "{short}");
+        let (landed, _) = read_back(&snapshot.metadata_location, snapshot.snapshot_id)?;
+        assert_eq!(landed.len(), 1, "{short}");
+        assert_eq!(landed[0][key], value, "{short}");
 
         // The next object holds no row of this table: its commit only records it.
         let second = "bronze/source=synthetic/detail-20990102t030405z-001.gz".to_owned();
@@ -1177,8 +1165,8 @@ async fn a_notice_object_is_the_first_append_into_each_empty_table_and_one_with_
             recorded["foundation.ingest-batch-objects"], second,
             "{short}"
         );
-        let still = scan_snapshot_rows(table, &LocalFiles, &empty).await?;
-        assert_eq!(still.rows.len(), 1, "{short}: the empty commit adds no row");
+        let (still, _) = read_back(&empty.metadata_location, empty.snapshot_id)?;
+        assert_eq!(still.len(), 1, "{short}: the empty commit adds no row");
 
         // Recorded objects are not appended again.
         let both = BTreeSet::from([first.clone(), second.clone()]);
@@ -1281,11 +1269,9 @@ async fn an_industrial_complex_export_is_the_first_append_into_the_empty_table(
         .map(|(_, value)| value.as_str())
         .collect::<Vec<_>>();
     assert_eq!(durable, [inputs[0].as_str()]);
-    let scanned = scan_snapshot_rows(table, &LocalFiles, &snapshot).await?;
-    scanned.ensure_complete()?;
-    assert_eq!(scanned.rows.len(), 2);
-    let codes = scanned
-        .rows
+    let (rows, _) = read_back(&snapshot.metadata_location, snapshot.snapshot_id)?;
+    assert_eq!(rows.len(), 2);
+    let codes = rows
         .iter()
         .map(|row| {
             row["official_complex_code"]

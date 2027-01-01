@@ -287,7 +287,7 @@ impl LakehouseDataCommitter {
     /// Commits through the configured lakehouse REST catalog (`lakehouse_catalog::CatalogSettings`).
     /// In Lakekeeper mode with the lane's client and the credential the catalog vends per table, at AWS Glue
     /// with the task's role, and no storage key; on the current catalog with the writer token and the
-    /// writer key pair — the same variables `IcebergRestCatalog` and `LakehouseObjectReader` read.
+    /// writer key pair — the same variables `IcebergRestCatalog` and `R2ObjectStorageConfig` read.
     ///
     /// # Errors
     /// Returns an error when a variable is missing or the catalog refuses the configuration.

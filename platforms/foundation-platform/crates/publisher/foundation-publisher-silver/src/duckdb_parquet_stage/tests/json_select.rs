@@ -1,17 +1,15 @@
-//! A frontier read through `DuckDB` renders its rows as the snapshot scan does (`scan_shaped_select`).
+//! How a table's values are written in rows read on as JSON (`json_select`).
 
-use crate::duckdb_parquet_stage::{scan_shaped_select, DuckDbParquetStage};
+use crate::duckdb_parquet_stage::{json_select, DuckDbParquetStage};
 use lakehouse_domain::LakehouseTableContract;
 
-/// A collector on the Lakekeeper catalog reads its frontier through `DuckDB`; its rows must be the
-/// snapshot scan's, value for value, or its frontier would read every instant as unparseable.
+/// What reads these rows parses their texts: written another way, every instant would be unparseable.
 #[test]
-fn a_scan_shaped_select_renders_dates_instants_and_decimals_as_the_scan_does() -> anyhow::Result<()>
-{
+fn dates_instants_and_decimals_are_read_on_as_texts() -> anyhow::Result<()> {
     use lakehouse_domain::LakehouseColumn;
 
-    const SHAPED: LakehouseTableContract = LakehouseTableContract {
-        table_name: lakehouse_domain::TableName::fixture("silver.scan_shaped"),
+    const READ_ON: LakehouseTableContract = LakehouseTableContract {
+        table_name: lakehouse_domain::TableName::fixture("silver.read_on"),
         columns: &[
             LakehouseColumn {
                 name: "court_office_code",
@@ -47,20 +45,20 @@ fn a_scan_shaped_select_renders_dates_instants_and_decimals_as_the_scan_does() -
             logical_type: "string",
             required: true,
         }],
-        ..SHAPED
+        ..READ_ON
     };
     let root = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(&root.path().join("stage"))?;
     stage.connection().execute_batch(
-        "CREATE TABLE shaped (court_office_code VARCHAR, requested_at_utc TIMESTAMP, decided_on DATE,
+        "CREATE TABLE read_on (court_office_code VARCHAR, requested_at_utc TIMESTAMP, decided_on DATE,
                               amount DECIMAL(18, 2), photo_count INTEGER);
-         INSERT INTO shaped VALUES ('B000210', TIMESTAMP '2026-12-02 05:46:39', DATE '2026-12-01', 12.50, 3),
+         INSERT INTO read_on VALUES ('B000210', TIMESTAMP '2026-12-02 05:46:39', DATE '2026-12-01', 12.50, 3),
                                    ('B000211', TIMESTAMP '2026-12-02 00:00:00', NULL, NULL, NULL);",
     )?;
     let rows = stage
         .json_rows(&format!(
             "{} ORDER BY court_office_code",
-            scan_shaped_select(&SHAPED, "shaped")?
+            json_select(&READ_ON, "read_on")?
         ))?
         .iter()
         .map(|row| serde_json::from_str::<serde_json::Value>(row))
@@ -74,6 +72,6 @@ fn a_scan_shaped_select_renders_dates_instants_and_decimals_as_the_scan_does() -
                                "decided_on": null, "amount": null, "photo_count": null}),
         ]
     );
-    assert!(scan_shaped_select(&QUOTED, "shaped").is_err());
+    assert!(json_select(&QUOTED, "read_on").is_err());
     Ok(())
 }

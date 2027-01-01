@@ -11,6 +11,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use async_trait::async_trait;
 use foundation_publisher_core::lakehouse_data_commit::{data_file_name, HeadMoved};
 use iceberg::{table::Table, Namespace, TableCommit};
 
@@ -119,9 +120,8 @@ async fn rows_diffed_against_a_head_are_appended_only_while_main_is_that_head() 
             .await?,
     )?;
     assert_eq!((parent, added), (Some(snapshot_c.snapshot_id), 100));
-    let scanned = scan_snapshot_rows(lineage.contract, &LocalFiles, &snapshot_b).await?;
-    scanned.ensure_complete()?;
-    assert_eq!(scanned.rows.len(), 650);
+    let (rows, _) = read_back(&snapshot_b.metadata_location, snapshot_b.snapshot_id)?;
+    assert_eq!(rows.len(), 650);
     Ok(())
 }
 
@@ -320,9 +320,8 @@ async fn an_append_of_no_file_records_the_summary_and_changes_no_row() -> anyhow
         Some("pins-2")
     );
     assert!(properties.contains_key("foundation.source-iceberg-snapshots"));
-    let scanned = scan_snapshot_rows(lineage.contract, &LocalFiles, &recorded).await?;
-    scanned.ensure_complete()?;
-    assert_eq!((scanned.rows.len(), scanned.data_file_count), (500, 1));
+    let (rows, files) = read_back(&recorded.metadata_location, recorded.snapshot_id)?;
+    assert_eq!((rows.len(), files), (500, 1));
 
     // A blind append still names its rows: a batch with none has nothing to say on any head.
     let message = format!(
@@ -410,9 +409,8 @@ async fn a_file_is_one_truncated_partition_or_refused() -> anyhow::Result<()> {
     ];
     let (snapshot, _, added) = appended(append(files, "two-files").await?)?;
     assert_eq!(added, 500);
-    let scanned = scan_snapshot_rows(contract, &LocalFiles, &snapshot).await?;
-    scanned.ensure_complete()?;
-    assert_eq!((scanned.rows.len(), scanned.data_file_count), (500, 2));
+    let (rows, files) = read_back(&snapshot.metadata_location, snapshot.snapshot_id)?;
+    assert_eq!((rows.len(), files), (500, 2));
     // The manifest carries the 시도 as the file's partition.
     let table = catalog
         .load_table(&TableIdent::from_strs(["gold", "parcel_real_transaction"])?)

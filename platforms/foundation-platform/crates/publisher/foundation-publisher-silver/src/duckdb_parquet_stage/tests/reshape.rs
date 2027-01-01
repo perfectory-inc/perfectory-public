@@ -17,10 +17,6 @@ use super::*;
 
 const ADDED: &str = "w_reshape_probe";
 
-fn local(location: &str) -> &str {
-    location.strip_prefix("file://").unwrap_or(location)
-}
-
 /// `SELECT count(*), count(column)` of `metadata`'s table pinned at `snapshot`, or `DuckDB`'s refusal.
 fn pinned_count(
     duckdb: &duckdb::Connection,
@@ -36,13 +32,6 @@ fn pinned_count(
         [],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )
-}
-
-/// A reader of the warehouse's files, which a stage (its own folder only) may not open.
-fn reader() -> anyhow::Result<duckdb::Connection> {
-    let duckdb = duckdb::Connection::open_in_memory()?;
-    duckdb.execute_batch("INSTALL avro; LOAD avro; INSTALL iceberg; LOAD iceberg;")?;
-    Ok(duckdb)
 }
 
 /// `metadata` after `updates` (the REST spec's), as the catalog applies them.

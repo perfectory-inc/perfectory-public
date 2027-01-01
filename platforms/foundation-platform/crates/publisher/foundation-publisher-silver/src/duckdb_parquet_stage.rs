@@ -714,9 +714,8 @@ pub fn table_at(
 ///
 /// The read is the run's lakehouse read (`LakehouseRead::from_env`: on Lakekeeper the lane's client
 /// and the credential the catalog vends, on the host's catalog the read-only token and key pair), and
-/// the rows are rendered as [`scan_shaped_select`] renders them. The reader every snapshot read of a
-/// whole table goes through (closed 2026-12-16: `DuckDB` reads the
-/// Iceberg tables, no hand-written scan).
+/// the rows are rendered as [`json_select`] renders them. The reader every snapshot read of a whole
+/// table goes through.
 ///
 /// # Errors
 /// The stage cannot open, the table is outside the run's list, or `DuckDB` fails the read.
@@ -729,7 +728,7 @@ pub fn rows_at(
         &LakehouseRead::from_env()?,
     )?;
     stage
-        .json_rows(&scan_shaped_select(
+        .json_rows(&json_select(
             contract,
             &table_at(contract.table_name.as_str(), snapshot)?,
         )?)?
@@ -738,20 +737,15 @@ pub fn rows_at(
         .collect()
 }
 
-/// `SELECT` of every column of `contract` from `relation`, each as the snapshot scan renders it.
+/// `SELECT` of every column of `contract` from `relation`, for rows read on as JSON.
 ///
-/// The publisher's hand-written snapshot scan handed on a date as `YYYY-MM-DD`, an instant as
-/// `YYYY-MM-DDTHH:MM:SSZ` and a decimal as its exact text; other values as `DuckDB` gives them. A
-/// reader written against the scan's rows takes these unchanged, so moving it to `DuckDB` changes no
-/// parsing: the court auction collector's frontier reads, on either catalog. An instant is read as
-/// its microseconds: no time zone database is loaded in the stage.
+/// A date is `YYYY-MM-DD`, an instant `YYYY-MM-DDTHH:MM:SSZ` and a decimal its exact text; other values
+/// are as `DuckDB` gives them. An instant is read as its microseconds: no time zone database is loaded
+/// in the stage.
 ///
 /// # Errors
 /// A column name that is not a plain lower-case name.
-pub fn scan_shaped_select(
-    contract: &LakehouseTableContract,
-    relation: &str,
-) -> anyhow::Result<String> {
+pub fn json_select(contract: &LakehouseTableContract, relation: &str) -> anyhow::Result<String> {
     let columns = contract
         .columns
         .iter()
