@@ -9,7 +9,7 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
-use foundation_outbox::object_storage::{names_index, PARCEL_COPY};
+use foundation_outbox::object_storage::{names_index, search_only_key, SaidNames, PARCEL_COPY};
 use meilisearch_sdk::client::Client;
 use serde_json::json;
 use tokio::process::{Child, Command};
@@ -17,8 +17,6 @@ use tokio::process::{Child, Command};
 use crate::{
     search_index_contract::index_contract,
     search_name_index_sync::{finished, search_key, settings_saying, ENGINE_IMAGE_ENV},
-    search_said_names::SaidNames,
-    search_serving_init::search_only_key,
 };
 
 /// The engine's program in the code location image.

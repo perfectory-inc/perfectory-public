@@ -2,8 +2,9 @@
 # One member's way through the images a release ships: sign in, list with a photo, staff approve, the public sees it, and
 # leave, until nothing of theirs is anywhere. Then the way of each lane of lanes/ through them (lanes/run.py). Not beside
 # it: a container that starts changes the host's network, and Chrome drops the requests it has open (ERR_NETWORK_CHANGED).
-#   e2e/run.sh <images.json>     name -> image reference of runtime, code-location, identity, identity-config, console,
-#                                gongzzang-web, matching and documents (scripts/deploy/images.py writes it)
+#   e2e/run.sh <images.json>     name -> image reference of runtime, code-location, member-api, listing-api, identity,
+#                                identity-config, console, gongzzang-web, matching and documents (scripts/deploy/images.py
+#                                writes it)
 # Every setting's value comes from the contract AWS runs on. Leaves the stack up when a step fails, for its logs.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; root="$(dirname "$here")"
@@ -25,7 +26,7 @@ name_image() {
   [[ "$2" != *@* ]] || bash "$root/scripts/ci/docker-pull.sh" "$2"
   docker tag "$2" "e2e-$1:local"
 }
-for name in runtime code-location identity identity-config console gongzzang-web; do
+for name in runtime code-location member-api listing-api identity identity-config console gongzzang-web; do
   reference="$(image "$name")"
   name_image "$name" "$reference"
 done

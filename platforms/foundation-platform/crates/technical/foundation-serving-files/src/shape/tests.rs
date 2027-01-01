@@ -10,10 +10,11 @@ use parquet::DecodeResult;
 use serde_json::json;
 
 use super::{
-    file_key, file_of, files_of, list_key, Document, Edition, FileLine, List, Name, Pointer,
-    EDITION_KEY, KEYS_A_FILE,
+    dataset_of, file_key, file_of, files_of, list_key, Document, Edition, FileLine, List, Name,
+    Pointer, EDITION_KEY, KEYS_A_FILE,
 };
-use crate::synthetic::{lands, rows, RUN};
+use crate::shelf::RUN;
+use crate::synthetic::{lands, rows};
 
 /// What a reader knows after its first read of a file, and where that read began.
 fn first_read(bytes: &Bytes, line: &FileLine) -> anyhow::Result<(ParquetMetaData, u64)> {
@@ -448,6 +449,31 @@ fn second() -> Pointer {
         .with("e2", "unit", name("u3"), hour(60))
 }
 
+/// Who asks before the switch and who answers must mean the same lists.
+#[test]
+fn the_edition_to_come_is_the_one_a_switch_puts_in_service() -> anyhow::Result<()> {
+    let first = first();
+    assert_eq!(first.coming(), None);
+    let building = |list: &str| first.clone().with("e2", "land", name(list), hour(1));
+    let coming = |pointer: &Pointer| pointer.coming().context("none is being built");
+    let there = coming(&building("b1"))?;
+    assert_eq!(there, building("b1").switched(hour(2)).edition);
+
+    let daily = first.clone().with("e1", "unit", name("u2"), hour(1));
+    let renamed = first.clone().with("e3", "land", name("b1"), hour(1));
+    let states = [
+        first.edition.state(),
+        there.state(),
+        coming(&building("b2"))?.state(),
+        daily.edition.state(),
+        coming(&renamed)?.state(),
+    ];
+    let different: BTreeSet<&String> = states.iter().collect();
+    assert_eq!(different.len(), states.len(), "{states:?}");
+    assert_eq!(coming(&building("b1"))?.state(), states[1]);
+    Ok(())
+}
+
 #[test]
 fn a_step_back_puts_the_edition_before_in_service_as_it_was() -> anyhow::Result<()> {
     let left = second();
@@ -521,6 +547,26 @@ fn a_dataset_alone_steps_back_to_a_list_of_the_same_edition() -> anyhow::Result<
 }
 
 #[test]
+fn a_dataset_that_is_gone_is_in_no_edition_and_its_lists_are_named_for_a_day() -> anyhow::Result<()>
+{
+    let day = second().with("e3", "unit", name("c1"), hour(60));
+    let day = day.back_to_list("unit", &name("u2"), hour(61))?;
+    let gone = |dataset: &str, _: &Name| dataset == "unit";
+
+    let after = day.without(gone, hour(62));
+    assert!(after.edition.datasets.keys().eq(["land"]));
+    assert_eq!(after.list_of("e3", "unit"), None);
+    assert!(after.taken_back.is_empty(), "it holds no edition back");
+    let there = ["land a1", "land b1", "land b2", "unit u2", "unit u3"];
+    assert_eq!(named(&after), there);
+    assert_eq!(after.clone().without(gone, hour(62)), after);
+
+    let next_day = after.without(gone, hour(86));
+    assert_eq!(named(&next_day), there[..3], "the last of it goes too");
+    Ok(())
+}
+
+#[test]
 fn a_reader_sees_of_the_pointer_what_is_in_service_alone() -> anyhow::Result<()> {
     let before = first();
     let after = before.clone().with("e2", "land", name("b1"), hour(1)).with(
@@ -554,6 +600,25 @@ fn everything_lies_under_one_prefix_and_no_two_runs_write_one_name() {
     let (one, other) = (Name::of(b"same", "r1"), Name::of(b"same", "r2"));
     assert_eq!(one.sha256, other.sha256);
     assert_ne!(file_key("land", &one), file_key("land", &other));
+}
+
+#[test]
+fn a_dataset_is_known_by_where_its_files_and_lists_lie_and_by_nothing_else() {
+    let name = Name::of(b"rows", RUN);
+    for key in [file_key("land", &name), list_key("land", &name)] {
+        assert_eq!(dataset_of(&key), Some("land"));
+    }
+    let others = [
+        EDITION_KEY.to_owned(),
+        "serving/land/packs/99.bin".to_owned(),
+        "serving/land/files/no-name".to_owned(),
+        format!("serving/land/lists/{name}"),
+        format!("serving/land/of/files/{name}"),
+        format!("tables/land/files/{name}"),
+    ];
+    for key in others {
+        assert_eq!(dataset_of(&key), None, "{key}");
+    }
 }
 
 #[test]

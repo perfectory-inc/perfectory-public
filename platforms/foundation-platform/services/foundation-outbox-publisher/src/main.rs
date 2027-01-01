@@ -56,7 +56,6 @@ mod search_engine;
 mod search_index_contract;
 mod search_name_index_sync;
 mod search_said_names;
-mod search_serving_init;
 mod silver_load_lane;
 mod silver_load_objects;
 #[cfg(test)]
@@ -91,6 +90,7 @@ mod gold_versions_support;
 mod handoff_object_support;
 mod industrial_complex_silver_load;
 mod kind_versions_build;
+mod land_documents;
 mod lineage_review_items_load;
 mod lineage_review_queue_lane;
 mod lineage_review_queue_versions_build;
@@ -101,6 +101,7 @@ mod nearby_facilities_sync;
 mod parcel_boundary_handoff_export;
 mod parcel_lineage_derive;
 mod parcel_number_gate;
+mod parcel_places_sync;
 mod place_id_versions_build;
 mod polygon_handoff_export;
 use foundation_publisher_collection::provider_acquisition_import;
@@ -125,6 +126,8 @@ mod real_estate_broker_lookup_load;
 mod rt_molit_silver_load;
 mod scoring_pairs_export;
 mod served_handoff;
+mod serving_edition_lane;
+mod serving_inputs;
 mod shapefile_polygon_reader;
 mod tile_assets;
 mod unit_official_price_versions_build;
@@ -174,6 +177,16 @@ enum Command {
     /// Closes or opens one thing the public could see.
     #[command(name = "close-public")]
     ClosePublic,
+    /// Takes away the files customers read from that no edition names any more.
+    #[command(name = "clear-serving-files")]
+    ClearServingFiles {
+        /// A dataset that a lane makes.
+        #[arg(long = "dataset", required = true)]
+        datasets: Vec<String>,
+        /// Says what would go, and takes nothing away.
+        #[arg(long)]
+        preview: bool,
+    },
     #[command(name = "export-building-register-floor-silver-handoff")]
     ExportBuildingRegisterFloorSilverHandoff,
     #[command(name = "run-silver-refresh")]
@@ -303,8 +316,10 @@ enum Command {
     SyncNearbyFacilities,
     #[command(name = "sync-factory-points")]
     SyncFactoryPoints,
-    #[command(name = "init-search-serving")]
-    InitSearchServing,
+    #[command(name = "sync-parcel-places")]
+    SyncParcelPlaces,
+    #[command(name = "switch-serving-edition")]
+    SwitchServingEdition,
     #[command(name = "build-unit-official-price-versions")]
     BuildUnitOfficialPriceVersions,
     #[command(name = "export-gold-versions-change-set")]
@@ -547,6 +562,12 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::RunComplexDocumentFacts => Box::pin(complex_document_facts_lane::run()),
         Command::CheckMediaPapers => Box::pin(media_paper_check_lane::run()),
         Command::ClosePublic => Box::pin(public_closing_lane::run()),
+        Command::ClearServingFiles { datasets, preview } => {
+            let made = datasets.into_iter().collect();
+            Box::pin(foundation_publisher_core::serving_store::clear(
+                made, preview,
+            ))
+        }
         Command::ExportBuildingRegisterFloorSilverHandoff => {
             Box::pin(building_register_floor_silver_export::run())
         }
@@ -690,7 +711,8 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::SyncDeals => Box::pin(deals_sync::run()),
         Command::SyncNearbyFacilities => Box::pin(nearby_facilities_sync::run()),
         Command::SyncFactoryPoints => Box::pin(factory_points_sync::run()),
-        Command::InitSearchServing => Box::pin(search_serving_init::run()),
+        Command::SyncParcelPlaces => Box::pin(parcel_places_sync::run()),
+        Command::SwitchServingEdition => Box::pin(serving_edition_lane::run()),
         Command::BuildUnitOfficialPriceVersions => {
             Box::pin(unit_official_price_versions_build::run())
         }

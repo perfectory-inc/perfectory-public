@@ -1070,6 +1070,16 @@ class LoadsAfterLoads(unittest.TestCase):
         self.assertEqual(self.producers("a_load", self.world(pinned)), ([], None))
         self.assertEqual(self.producers("c_load", self.world(pinned))[0], ["a_load", "b_load"])
 
+    def test_a_load_follows_the_loads_whose_files_it_reads(self):
+        # No table says that the lane which puts an edition in service reads what the others wrote of it.
+        platform, job_list, declaration = self.world({"gold.c": "reads the snapshot its rows were made over"})
+        lanes = platform["collect"]["lanes"]
+        lanes["a_load"]["read_prefixes"] = ["serving/parcel/"]
+        lanes["b_load"]["write_prefixes"] = ["serving/edition.json", "serving/parcel/"]
+        lanes["c_load"]["write_prefixes"] = ["serving/parcel-number/"]
+        self.assertEqual(self.producers("a_load", (platform, job_list, declaration)),
+                         (["b_load"], ["a_load", "b_load", "a_load"]))
+
     def test_a_table_only_a_check_reads_is_not_an_input_and_breaks_the_cycle(self):
         # W134, coordinator 2026-12-10: the boundary load's region rule reads the code tables the pairing writes, and
         # the pairing reads the boundaries. A table the lane reads only along a `validates` edge is granted (its

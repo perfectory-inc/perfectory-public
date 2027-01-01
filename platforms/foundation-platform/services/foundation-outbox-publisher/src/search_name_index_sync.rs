@@ -14,7 +14,7 @@
 //!
 //! It leaves the data API's task two files in the work store, one of each per scope: the engine's snapshot, and the
 //! service's `DuckDB` copy (`write_parcel_copy`) when the snapshots it is written from moved or a code change asks it
-//! whole: written once here, not by every start of the task (`search_serving_init`).
+//! whole: written once here, not by every start of the task (`foundation-data-api init`).
 //!
 //! A run on a newer place registry than the edition's in service builds another edition (`edition_place`): a copy at a place
 //! of its own and an index of its own, both beside those in service, which stand as they are until the switch. The one
@@ -27,8 +27,10 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
-use foundation_outbox::object_storage::{names_index, names_snapshot, PARCEL_COPY};
-use foundation_publisher_core::{acceptance_gates, code_change};
+use foundation_outbox::object_storage::{
+    names_index, names_snapshot, NamesAbout, SaidNames, PARCEL_COPY,
+};
+use foundation_publisher_core::code_change;
 use foundation_publisher_silver::duckdb::Connection;
 use foundation_publisher_silver::duckdb_parquet_stage::{
     table_at, with_contract_columns, DuckDbParquetStage, LakehouseRead,
@@ -51,17 +53,17 @@ use crate::{
     gold_versions_support::contract as table_contract,
     search_engine::OwnEngine,
     search_index_contract::{
-        beside_the_last, copy_pin, index_contract, serving_store, IndexContract, ParcelCopy,
-        PlaceCopy, WORK_ENV,
+        beside_the_last, copy_pin, index_contract, points_are_held, scope_from, serving_store,
+        IndexContract, ParcelCopy, PlaceCopy, WORK_ENV,
     },
-    search_said_names::{said_names, Region, SaidNames},
+    search_said_names::{said_names, Region},
 };
 
 /// The engine image the data API's task runs (contract `data_api.engine_image`): the run builds the names on an engine
 /// of its own of that release and leaves its snapshot in the work store.
 pub const ENGINE_IMAGE_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_ENGINE_IMAGE";
 /// The engine's key that may write documents and settings.
-pub const KEY_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_API_KEY";
+const KEY_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_API_KEY";
 /// The 시도 the index holds, two digits each, comma-separated; unset: every 시도.
 const SIDO_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_SIDO";
 /// How long one engine task may take before the run gives up.
@@ -139,30 +141,6 @@ pub struct CopyRows {
     places: usize,
 }
 
-/// What the names' snapshot says about itself: the table's commit the index the run filled holds, how many names, and the
-/// words said for the regions as its engine holds them (none in a record written before the lane said them).
-#[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct NamesAbout {
-    version_seq: i64,
-    snapshot_id: i64,
-    pub names: usize,
-    #[serde(default)]
-    said: SaidNames,
-    /// Those words of each index of names it holds, by the index (none in a record of the days it held one).
-    #[serde(default)]
-    indexes: BTreeMap<String, SaidNames>,
-}
-
-impl NamesAbout {
-    /// The words said for the regions in each index the snapshot holds, `index` being the one of no edition.
-    pub fn said_by_index(self, index: &str) -> BTreeMap<String, SaidNames> {
-        if self.indexes.is_empty() {
-            return BTreeMap::from([(index.to_owned(), self.said)]);
-        }
-        self.indexes
-    }
-}
-
 /// What the sync index remembers: the table's commit the index holds, over which 시도.
 #[derive(Debug, Deserialize, Serialize)]
 pub struct SyncState {
@@ -208,26 +186,6 @@ fn document_id(name_id: &str) -> String {
         .take(16)
         .map(|byte| format!("{byte:02x}"))
         .collect()
-}
-
-/// The 시도 of `SIDO_ENV`, sorted; empty for every 시도.
-fn scope_from(value: Option<&str>) -> anyhow::Result<Vec<String>> {
-    let mut scope: Vec<String> = value
-        .unwrap_or_default()
-        .split(',')
-        .map(str::trim)
-        .filter(|sido| !sido.is_empty())
-        .map(str::to_owned)
-        .collect();
-    for sido in &scope {
-        ensure!(
-            sido.len() == 2 && sido.bytes().all(|byte| byte.is_ascii_digit()),
-            "{SIDO_ENV}: {sido:?} is not a 시도 (two digits)"
-        );
-    }
-    scope.sort();
-    scope.dedup();
-    Ok(scope)
 }
 
 /// The names of `scope` as a key filter: a filter keeps whole keys, never some versions of a key.
@@ -599,33 +557,17 @@ fn write_parcels(
     Ok(())
 }
 
-/// Refuses the copy's parcels `table` when more of a 시도's have no point than the gate [`POINT_GATE`] admits.
+/// Refuses the copy's parcels `table` when more of a 시도's have no point than the gate of points admits.
 fn parcels_have_points(connection: &Connection, table: &str) -> anyhow::Result<()> {
-    let bound = acceptance_gates::threshold(POINT_GATE, "parcels_without_a_point")?;
-    let refused = connection
+    let counted = connection
         .prepare(&format!(
-            "SELECT left(pnu, {PLACE_PART_DIGITS}), count(*) FILTER (lat IS NULL), \
-               count(*) FILTER (lat IS NULL) / count(*) FROM {table} GROUP BY 1 ORDER BY 1"
+            "SELECT left(pnu, {PLACE_PART_DIGITS}), count(*) FILTER (lat IS NULL)::UBIGINT, count(*)::UBIGINT \
+             FROM {table} GROUP BY 1 ORDER BY 1"
         ))?
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, i64>(1)?,
-                row.get::<_, f64>(2)?,
-            ))
-        })?
-        .collect::<Result<Vec<_>, _>>()?
-        .into_iter()
-        .filter(|(_, _, share)| !bound.admits(*share))
-        .map(|(sido, missing, share)| format!("{missing} parcels of 시도 {sido} ({share:.4})"))
-        .collect::<Vec<_>>();
-    ensure!(
-        refused.is_empty(),
-        "no point is held for {} (the acceptance gate {POINT_GATE} admits a share {bound}): the last copy serves; build \
-         the markers again first (gold_parcel_marker_versions_build), a parcel newer than their last build has none",
-        refused.join(", ")
-    );
-    Ok(())
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<Result<Vec<(String, u64, u64)>, _>>()?;
+    let counted = counted.iter();
+    points_are_held(counted.map(|(sido, missing, all)| (sido.as_str(), *missing, *all)))
 }
 
 /// The bridge read from `source` under the name `place_id_join::place_ids_sql` reads it by
@@ -649,8 +591,6 @@ fn hold_bridge(connection: &Connection, places: &PlaceCopy, source: &str) -> any
 /// nation's codes at once ran out of 15.2 GiB (runs 5ec36462, 93f71378, 2026-12-22); a statement
 /// of several blocking operators runs over one part (`duckdb_parquet_stage::open_engine`).
 const PLACE_PART_DIGITS: usize = 2;
-/// The acceptance gate the copy's parcels are held to: the share of a 시도's that have no point.
-const POINT_GATE: &str = "search_parcel_point";
 
 /// The first `digits` of every `column` of `source`, in order: the parts a nation is built in. Whatever the codes are:
 /// a run does not stop at one it did not expect.
@@ -1142,8 +1082,8 @@ pub async fn fill(
 ///
 /// # Errors
 /// The setting is blank or names something that is not a 시도.
-pub fn run_scope() -> anyhow::Result<Vec<String>> {
-    scope_from(settings::one(SIDO_ENV)?.as_deref())
+fn run_scope() -> anyhow::Result<Vec<String>> {
+    scope_from(SIDO_ENV, settings::one(SIDO_ENV)?.as_deref())
 }
 
 /// Runs the index lane (`sync-search-names`).

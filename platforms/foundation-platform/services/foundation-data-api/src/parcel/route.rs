@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use anyhow::Context as _;
 use axum::{
-    extract::{Path, Query, State},
+    extract::{Path, Query},
     http::StatusCode,
     response::Response,
     Extension,
@@ -24,8 +24,7 @@ use crate::{
     refusal::Refusal,
     routes::{told, Named},
     serving::{
-        column, listed, Reading, Serving, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, UNIT,
-        UNIT_PRICE,
+        column, listed, Reading, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, UNIT, UNIT_PRICE,
     },
 };
 
@@ -52,12 +51,11 @@ const DONG_DIGITS: usize = 10;
     )
 )]
 pub async fn parcel(
-    State(serving): State<Serving>,
+    reading: Reading,
     Extension(named): Extension<Named>,
     Path(asked): Path<String>,
 ) -> Result<Response, Refusal> {
     let asked = Asked::read(&asked)?;
-    let reading = serving.reading().ok_or_else(Refusal::opening)?;
     let answer = answer_of(&reading, &asked, named).await;
     answer
         .map_err(|error| Refusal::unread(&error))?
@@ -81,12 +79,11 @@ pub async fn parcel(
     )
 )]
 pub async fn units(
-    State(serving): State<Serving>,
+    reading: Reading,
     Extension(named): Extension<Named>,
     Path(asked): Path<String>,
 ) -> Result<Response, Refusal> {
     let asked = Asked::read(&asked)?;
-    let reading = serving.reading().ok_or_else(Refusal::opening)?;
     let answer = units_of(&reading, &asked, named).await;
     answer
         .map_err(|error| Refusal::unread(&error))?
@@ -122,13 +119,12 @@ pub struct PricedBuilding {
     )
 )]
 pub async fn unit_prices(
-    State(serving): State<Serving>,
+    reading: Reading,
     Extension(named): Extension<Named>,
     Path(asked): Path<String>,
     Query(building): Query<PricedBuilding>,
 ) -> Result<Response, Refusal> {
     let asked = Asked::read(&asked)?;
-    let reading = serving.reading().ok_or_else(Refusal::opening)?;
     let answer = prices_of(&reading, &asked, building.register_pk.as_deref(), named).await;
     answer
         .map_err(|error| Refusal::unread(&error))?
@@ -209,7 +205,7 @@ async fn answer_of(
             .and_then(|(lon, lat)| open.complexes.around(lon, lat)),
         instead_of: ended.as_ref(),
     };
-    let facts = reading.facts(&[PARCEL, PARCEL_DAILY])?;
+    let facts = reading.facts(&[PARCEL, PARCEL_DAILY]);
     let parcel: Parcel<'_> = place.answer(
         [&daily, &document],
         born_in(&rows.key),
@@ -273,7 +269,7 @@ async fn section_apart(
     if matches!(place.status, Standing::Ended) {
         return Ok(None);
     }
-    let facts = reading.facts(&[dataset])?;
+    let facts = reading.facts(&[dataset]);
     let (name, fact) = facts
         .first_key_value()
         .with_context(|| format!("the files of {dataset} name no section"))?;
@@ -342,10 +338,13 @@ fn born_in(key: &str) -> &str {
 }
 
 async fn rows_of(reading: &Reading, key: String) -> anyhow::Result<Rows> {
-    let (document, daily) = tokio::try_join!(
-        reading.text(PARCEL, &key, DOCUMENT),
-        reading.text(PARCEL_DAILY, &key, DOCUMENT),
-    )?;
+    let daily = async {
+        if !reading.has(PARCEL_DAILY) {
+            return Ok(None);
+        }
+        reading.text(PARCEL_DAILY, &key, DOCUMENT).await
+    };
+    let (document, daily) = tokio::try_join!(reading.text(PARCEL, &key, DOCUMENT), daily)?;
     let document = document.context("no row for a parcel that has a name")?;
     Ok(Rows {
         key,

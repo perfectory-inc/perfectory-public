@@ -413,7 +413,7 @@
         "applied_by": "ci",
         "after": "base",
         "after_reason": "After the base, and only when it was applied: the base migrates the database this stack's services read, and holds what this stack finds by name. Beside the catalog, not after it (W136, 2026-12-16), as the catalog's canary runs beside it. Until then it ran after Lakekeeper prod, as the switch runbook orders the switch, because on 2026-12-01 21:24Z platform went first and ILIS's new load lane, started only by its inputs, found its slot empty (written 21:26Z) and never ran again until a person started it (W109g). A load lane that meets its slot not yet written now waits for it (collect.waiting_load_cron) instead of failing, and the catalog's prod apply runs on every release (the reconciler runs the release's image), so the order held every platform apply 6-11 min (the canary, a database snapshot and the apply) for a case the wait already covers. The catalog stacks read only what the base and the platform already hold (the VPC, security groups), and a slot's policy names the lane's run role by ARN in a condition, so a role the platform adds later is no obstacle.",
-        "variables": ["dagster_image", "dagster_service_image", "maintenance_image", "runtime_image", "raon_image", "console_image", "identity_image", "tiles_image", "documents_image", "matching_image", "gongzzang_web_image", "identity_config_image", "ai_node_commit", "source_commit"]
+        "variables": ["dagster_image", "dagster_service_image", "maintenance_image", "runtime_image", "raon_image", "console_image", "identity_image", "tiles_image", "documents_image", "matching_image", "gongzzang_web_image", "identity_config_image", "service_images", "ai_node_commit", "source_commit"]
       },
       "ci": {
         "dir": "infra/aws-ci",
@@ -499,7 +499,7 @@
       "login": ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/ui/v2/login/ready"],
       "identity-api": ["CMD", "/usr/local/bin/identity-api", "--healthcheck"],
       "foundation-api": ["CMD", "/usr/local/bin/foundation-api", "--healthcheck"],
-      "member-api": ["CMD", "/opt/foundation-platform/release/foundation-member-api", "--healthcheck"],
+      "member-api": ["CMD", "/usr/local/bin/foundation-member-api", "--healthcheck"],
       "listing-api": ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '"],
       "gongzzang-web": ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3000 && printf 'GET /robots.txt HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '"],
       "console": ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3120 && printf 'GET /api/session HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 401 '"]
@@ -559,7 +559,7 @@
       "worker_connections": 2,
       "maintenance_connections": 2,
       "concurrent_lanes": { "building_register_titles_collect": 8, "building_hub_bulk_sweep": 8, "vworld_dataset_sweep": 8 },
-      "ledgerless_lanes": ["by_pnu_building_bake", "by_pnu_court_auction_bake", "by_pnu_parcel_bake", "by_pnu_parcel_building_permits_bake", "by_pnu_parcel_demolitions_bake", "by_pnu_parcel_energy_bake", "by_pnu_parcel_factories_bake", "by_pnu_parcel_ownership_bake", "by_pnu_parcel_real_transaction_bake", "by_pnu_parcel_register_masters_bake", "by_pnu_parcel_sub_parcels_bake", "by_pnu_public_auction_bake", "by_pnu_unit_price_bake", "complex_document_facts", "customer_photo_copy", "deals_sync", "factory_points_sync", "gold_administrative_boundary_versions_build", "gold_building_profile_versions_build", "gold_complex_catalog_versions_build", "gold_court_auction_versions_build", "gold_factory_industry_versions_build", "gold_industrial_complex_boundary_versions_build", "gold_parcel_boundary_served_versions_build", "gold_parcel_building_permits_versions_build", "gold_parcel_demolitions_versions_build", "gold_parcel_energy_versions_build", "gold_parcel_factories_versions_build", "gold_parcel_marker_versions_build", "gold_parcel_ownership_versions_build", "gold_parcel_panel_versions_build", "gold_parcel_real_transaction_versions_build", "gold_parcel_register_masters_versions_build", "gold_parcel_sub_parcels_versions_build", "gold_place_id_versions_build", "gold_public_auction_versions_build", "gold_search_name_versions_build", "gold_unit_price_versions_build", "industrial_complex_edge_export", "legal_dong_code_current", "media_paper_check", "nearby_facilities_sync", "number_without_place", "parcel_boundaries_silver", "parcel_registry", "public_closing", "search_name_index_sync", "silver_unit_official_price_versions_build"],
+      "ledgerless_lanes": ["by_pnu_building_bake", "by_pnu_court_auction_bake", "by_pnu_parcel_bake", "by_pnu_parcel_building_permits_bake", "by_pnu_parcel_demolitions_bake", "by_pnu_parcel_energy_bake", "by_pnu_parcel_factories_bake", "by_pnu_parcel_ownership_bake", "by_pnu_parcel_real_transaction_bake", "by_pnu_parcel_register_masters_bake", "by_pnu_parcel_sub_parcels_bake", "by_pnu_public_auction_bake", "by_pnu_unit_price_bake", "complex_document_facts", "customer_photo_copy", "deals_sync", "factory_points_sync", "gold_administrative_boundary_versions_build", "gold_building_profile_versions_build", "gold_complex_catalog_versions_build", "gold_court_auction_versions_build", "gold_factory_industry_versions_build", "gold_industrial_complex_boundary_versions_build", "gold_parcel_boundary_served_versions_build", "gold_parcel_building_permits_versions_build", "gold_parcel_demolitions_versions_build", "gold_parcel_energy_versions_build", "gold_parcel_factories_versions_build", "gold_parcel_marker_versions_build", "gold_parcel_ownership_versions_build", "gold_parcel_panel_versions_build", "gold_parcel_real_transaction_versions_build", "gold_parcel_register_masters_versions_build", "gold_parcel_sub_parcels_versions_build", "gold_place_id_versions_build", "gold_public_auction_versions_build", "gold_search_name_versions_build", "gold_unit_price_versions_build", "industrial_complex_edge_export", "legal_dong_code_current", "media_paper_check", "nearby_facilities_sync", "number_without_place", "parcel_boundaries_silver", "parcel_places_sync", "parcel_registry", "public_closing", "search_name_index_sync", "serving_edition_switch", "silver_unit_official_price_versions_build"],
       "reason": "What every lane's run at once holds of the database: each run of a lane, one at a time by its pool, holds its Dagster worker's worker_connections (dagster-postgres 0.29.27, NullPool: one or two at a time) and its command's pool, sized by config/ledger-database.contract.json: publisher_pool.sequential, or for a lane named in concurrent_lanes its width plus one up to publisher_pool.concurrent_max (a member measurement, 8: the building-hub lanes and the vworld sweep), or none for a lane named in ledgerless_lanes (its command opens no ledger pool). What each lane's command opens is what its code calls (orchestration/tests/test_publisher_pool.py holds each declaration to the code). The lakehouse maintenance run holds maintenance_connections (its Spark task talks to the catalog, not to this database). max_concurrent_runs in orchestration/deploy/dagster.yaml stays where the worst case of that many runs (the costliest lanes' runs, the maintenance among them) fits within database.max_connections beside database.reserved_connections and every other client at its most (database.connection_budget; orchestration/tests/test_dagster_aws_connection_budget.py holds it). It is 8, below the 12 that fit: 8 lanes at the same moment is what the catalog's authorizer was measured to answer at its size (lakekeeper-prod contract authz.reason), and the most runs seen at once in production were 6 (2026-12-10, 12-16), when this database's CPU averaged 25-31 % of a 20 % baseline. A further run waits in the queue."
     },
     "reason": "Owner approval 2026-11-25: Dagster always on, on Fargate ARM; first the webserver and the daemon in one task of 0.5 vCPU and 2 GB, since 2026-11-27 each its own service (services). Their image is the release's Dagster image by digest, given at apply time; the workspace is the AWS code locations, which hold no job until A2 moves collectors one at a time. Runs are tasks of their own (EcsRunLauncher), sized per run. No inbound rule and no public address of its own beyond the task's IPv4 for egress; the UI is reached by SSM port forwarding (ECS Exec). EcsRunLauncher registers every run's task definition in the family <run_task_definition_prefix>_<hashes> (dagster-aws get_task_definition_family; dagster-aws 0.29.27 refuses a prefix over 16 characters when it builds the launcher), and Dagster's role may start only that family: never the database bootstrap, which carries the master user's secret."
@@ -887,6 +887,12 @@
     "vend_alias": "source_delivery",
     "reason": "whether every source still delivers: an asset of the AWS code location downstream of every collector here (orchestration/foundation_dagster/source_delivery.py), started when one's data version changes. Its run runs the publisher's read-source-delivery, which reads the Bronze ledger's newest object of each source and lists Bronze (about 47,000 objects, 48 list calls). The check sources_delivered warns, naming them, when a collected source is past its published release; bronze_ledgered warns, naming the sources, when Bronze holds a file older than a day that the ledger does not name, which no lane reads. Its role, under the run path, reads the database role's secret and invokes the credential vendor's alias vend_alias, read-only on Bronze (infra/aws collect.tf vendor_lanes); size is a collect size class."
   },
+  "serving_clearing": {
+    "beat": { "every": "day" },
+    "role": "serving-clearing",
+    "size": "small",
+    "reason": "Takes away the files customers read from that no edition names any more (orchestration/foundation_dagster/serving_clearing.py). Every run of a lane puts files of new names and names them last, so what a failed run, an older list or a lane that is gone left would lie there for good. One run a day lists serving/ and keeps what the pointer's lists name, what is younger than a day, and every other place. Its sensor waits for the data lanes' pause; by hand it is checks.launch.jobs."
+  },
   "contract_check": {
     "role": "contract-check",
     "size": "xlarge",
@@ -1015,6 +1021,10 @@
         "serving/buildings/",
         "serving/unit-prices/",
         "serving/parcel-edition.json",
+        "serving/edition.json",
+        "serving/parcel/",
+        "serving/parcel-number/",
+        "serving/parcel-id/",
         "serving/closed.json",
         "control/by-pnu-gate-sample/"
       ],
@@ -1180,7 +1190,9 @@
       "sync-search-names": "FOUNDATION_PLATFORM_SEARCH_INDEX",
       "sync-deals": "FOUNDATION_PLATFORM_SEARCH_INDEX",
       "sync-nearby-facilities": "FOUNDATION_PLATFORM_SEARCH_INDEX",
-      "sync-factory-points": "FOUNDATION_PLATFORM_SEARCH_INDEX"
+      "sync-factory-points": "FOUNDATION_PLATFORM_SEARCH_INDEX",
+      "sync-parcel-places": "FOUNDATION_PLATFORM_PARCEL_PLACES",
+      "switch-serving-edition": "FOUNDATION_PLATFORM_SERVING_EDITION"
     },
     "command_env_prefixes_reason": "SSOT item 35: the beginning of every environment name a publisher command reads (<prefix>_OUTPUT_DIR, _STATE_DIR, a lane's work_dirs and environment), once per command. It is the command's, not the lane's: every lane that runs one command reads the same names, so the 132 lanes no longer repeat it. collect_lane.contract fills each lane's env_prefix from here and refuses a lane whose command has none.",
     "lanes": {
@@ -1628,6 +1640,52 @@
         "work_dirs": [],
         "write_prefixes": [],
         "read_prefixes": []
+      },
+      "parcel_places_sync": {
+        "$comment": "where every land is, for the land documents of the data API: the publisher's sync-parcel-places writes the documents' section `place` and the two ways to a land, by every number it has had and by an id it goes by no more, under serving/ of the work store, of the release of the registry it read (serving/edition.json names the lists of the edition in service and of the one being built beside it; crates/technical/foundation-serving-files). It lists each part once its files are there, so a run that is cut leaves what it listed to the next. It may be narrowed to one 시도 (config `sido`, sido_partitions.RunScope), whose lands are then listed beside the others'. large: a 시도 of 6,260,000 synthetic lands took 2.6 GB at most and 167 s on two threads, and twice the cores of medium cost less than twice its price; the whole country is computed, not measured: change it from its first run.",
+        "role": "parcel-places-sync",
+        "command": "sync-parcel-places",
+        "size": "large",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {},
+        "work_dirs": [],
+        "write_prefixes": [
+          "serving/edition.json",
+          "serving/parcel/",
+          "serving/parcel-number/",
+          "serving/parcel-id/"
+        ],
+        "read_prefixes": [],
+        "summary_checks": {
+          "unnamed": {"field": "unnamed", "description": "Every standing land's 동 has a name: its number begins with a 법정동 code silver.legal_dong_code names, in force or abolished. A land without one would be shown without its address. The run's summary names the first 동 (unnamed_towns). A failure reaches the alarm channel once through the shared check route (alerts.py)."}
+        }
+      },
+      "serving_edition_switch": {
+        "$comment": "which edition every answer is from: the publisher's switch-serving-edition moves serving/edition.json to the edition the lanes built beside the one in service, once every part of it is there, its numbers and its documents are of one set of parcels, and the data API, asked for that edition by a header the door does not pass on, tells of it what the lanes gave (crates/technical/foundation-serving-files). Where none is built beside it, what customers are told of the edition in service is looked at again. A person's launch-run looks without switching, goes back, or lets go (serving_edition.py). It reads every folder a lane writes files of an edition under, so it follows those lanes.",
+        "role": "serving-edition",
+        "command": "switch-serving-edition",
+        "size": "medium",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "DATA_API": "@config/aws-platform.contract.json#/data_api/internal/name",
+          "DATA_API_DOMAIN": "@config/aws-platform.contract.json#/dagster/namespace",
+          "DATA_API_PORT": "@config/aws-platform.contract.json#/data_api/service/api_port"
+        },
+        "work_dirs": [],
+        "write_prefixes": [
+          "serving/edition.json"
+        ],
+        "read_prefixes": [
+          "serving/parcel/",
+          "serving/parcel-number/",
+          "serving/parcel-id/"
+        ],
+        "rebuilds": false,
+        "rebuilds_reason": "It builds nothing: other lanes built what it puts in service, each held for its own code. Held for its own, every edition after a change of this code would wait for a person."
       },
       "complex_boundary_release": {
         "$comment": "W135: the host's complex-boundary-release.sh up to its Spark load as one publisher command, run-complex-boundary-release: every boundary ZIP of the Bronze ledger silver.industrial_complex_boundary does not record, oldest first, joined to the complexes' current rows and appended as its own edition. Not paused: Bronze holds the one ZIP the table was loaded from, so its first run, at this release, builds the table again from Bronze (coordinator 2026-12-09).",
@@ -3680,6 +3738,8 @@
           "approved": "coordinator 2026-12-31: one small table with those its lane reads, end to end before every table moves (thread 4): copied, registered at AWS Glue, and a trial entry of it written again without a column; at most 0.10 USD a run, about 0.02 in all"},
         "source_delivery": {"scope": "whole", "block": "source_delivery", "max_cost_usd": 0.05,
           "approved": "coordinator 2026-12-26: one run after its deployment, while automation is paused, shows that sources_delivered is judged in production"},
+        "serving_clearing": {"scope": "whole", "jobs": ["job", "rehearsal"], "block": "serving_clearing", "max_cost_usd": 0.05,
+          "approved": "coordinator 2026-12-31: one function takes away what no edition names, by hand while automation is paused; coordinator 2027-01-01: on the first day its `rehearsal` alone, which says of each dataset how many files would go and how large they are and takes none, and the clearing itself from the day after those numbers were read"},
         "event_log_cleanup": {"scope": "whole", "block": "dagster.event_log_cleanup", "max_cost_usd": 0.1,
           "approved": "coordinator 2026-12-22: one run that counts Dagster's event log and deletes nothing (dagster.event_log_cleanup.delete is false), then the coordinator turns the delete on"},
         "lakehouse_maintenance": {"scope": "whole", "block": "maintenance.check", "max_cost_usd": 0.1,
@@ -3737,6 +3797,8 @@
         "silver_refresh_building_permit_annex_parking": { "scope": "whole", "max_cost_usd": 0.08, "per_day": { "succeeded": 3 }, "approved": "coordinator 2026-12-31: the lane whose tables are at AWS Glue first (contract lakehouse.glue_lanes, thread 4), twice: the rows of its new code, then the same edition again, which must add none; about 0.04 USD the first" },
         "silver_refresh_building_energy_monthly_gas": { "scope": "whole", "max_cost_usd": 0.02, "approved": "coordinator 2026-12-29 (a small whole lane, coordinator 2026-12-18): the first build of its current table, which the energy documents of 세종 and 인천 read (thread 3)" },
         "silver_refresh_building_energy_monthly_electricity": { "scope": "whole", "max_cost_usd": 0.04, "approved": "coordinator 2026-12-20: the January readiness check, one run of the new code before the freeze — its last runs failed (2026-12-16); the refresh now also reads the editions the catalog recorded" },
+        "parcel_places_sync": { "scope": "whole", "one_sido": true, "max_cost_usd": 0.15, "per_day": { "succeeded": 4, "failed": 3 }, "approved": "coordinator 2027-01-01: where every land is, for the first edition the data API reads from files (thread 1): one 시도, the same again, then the country, at most 0.60 USD together. Three quarters of it is the putting of about 80,000 files, which no time bounds, so a run's time is held to this" },
+        "serving_edition_switch": { "scope": "whole", "max_cost_usd": 0.05, "per_day": { "succeeded": 12, "failed": 6 }, "approved": "coordinator 2027-01-01: looking at an edition before it comes into service, putting it there, and going back (thread 1): minutes of one task a run; its day has room for a look at each 시도 the first edition begins with" },
         "public_closing": { "scope": "whole", "max_cost_usd": 0.02, "per_day": { "succeeded": 40, "failed": 10 }, "approved": "coordinator 2026-12-29: one thing is closed or opened a run, minutes of one task, under 0.01 USD; its day has room for every closing a day may ask for" },
         "media_paper_check": { "scope": "whole", "max_cost_usd": 0.38, "per_day": { "succeeded": 6 }, "approved": "coordinator 2026-12-27: every paper of the open sales, in six runs of 450 (MAX_PAPERS) by the first 200's time; its own task (4 vCPU, 8 GiB) is in the price" },
         "complex_document_facts": { "scope": "whole", "max_cost_usd": 0.18, "per_day": { "succeeded": 4 }, "approved": "coordinator 2026-12-29: every complex read again in four runs of 360 (MAX_COMPLEXES), 0.72 USD for the four with what they send, each started once the one before it was checked and published; the longest of the last four took 31 minutes, about 46 with the excerpts read as they are drawn too, and 0.18 is 55; its own task (4 vCPU, 8 GiB) is in the price" },
@@ -3828,10 +3890,10 @@
     "tunnel": "perfectory-data-api",
     "tunnel_secret": "perfectory-platform/data-api-tunnel",
     "internal": {"name": "data-api", "callers": ["listing_api", "member_api", "runs"]},
-    "internal_reason": "As listing_api.internal: the listing API asks which place each parcel of a listing is, and the run of collect.serving_edition_lane asks every task whether it has the next edition open (`runs`, the group a Dagster run carries).",
+    "internal_reason": "As listing_api.internal: the listing API asks which place each parcel of a listing is, and a Dagster run (`runs`, the group each carries) of collect.serving_edition_lane or of serving_edition_switch asks every task whether it has the next edition open, the latter what it tells of it too.",
     "hostname": "data-api.perfectory.io",
     "hostname_reason": "The tunnel's hostname (infra/identity-edge data-api-edge.tf), on the platform's domain, behind Cloudflare Access: staff (the console's policy) and the API edge Worker (api_edge, its Access service token) alone reach it. The public reaches the data API through the edge (api.perfectory.io) only, as the listing API, and partners' keys are checked there (config/api-keys.contract.json).",
-    "reason": "The domain-1 data API is one always-on task of four containers: its init (the code location's foundation-outbox-publisher init-search-serving, once: it takes the copy and the names' snapshot index_lane left under copy_prefix), Meilisearch (engine_image, pinned and mirrored like every image AWS runs, on engine_port of the loopback, started from that snapshot; an engine release the lane has not run yet starts from the release before's, which it moves to its own as it imports it), foundation-data-api on api_port and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret). Meilisearch's master key is the source slot engine_key_source (collect.source_secrets), made by infra/aws data-api.tf (no one puts it) and read by the task's execution role (the init) and the Dagster lane's role alone; the service gets the search-only key from the init. The task reads no catalog. Nothing comes in to the task but by the tunnel."
+    "reason": "The domain-1 data API is one always-on task of four containers: its init (foundation-data-api init, once: it takes the copy and the names' snapshot index_lane left under copy_prefix), Meilisearch (engine_image, pinned and mirrored like every image AWS runs, on engine_port of the loopback, started from that snapshot; an engine release the lane has not run yet starts from the release before's, which it moves to its own as it imports it), foundation-data-api on api_port (both in the service's own image, ci.images) and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret). Meilisearch's master key is the source slot engine_key_source (collect.source_secrets), made by infra/aws data-api.tf (no one puts it) and read by the task's execution role (the init) and the Dagster lane's role alone; the service gets the search-only key from the init. The task reads no catalog. Nothing comes in to the task but by the tunnel."
   },
   "listing_api": {
     "health": {
@@ -3878,7 +3940,7 @@
     "internal": {"name": "listing-api", "callers": ["gongzzang_app"]},
     "internal_reason": "As member_api.internal (infra/aws internal-apis.tf makes every rule from callers): Gongzzang's server asks for its members by the private name, so they do not share the public edge's allowance of one address, and the call does not leave the VPC. The browser's reads stay on the edge.",
     "hostname": "listing-api.perfectory.io",
-    "reason": "The domain-2 listing API (services/foundation-listing-api) is one always-on task of two containers: foundation-listing-api on api_port (the code location's image) and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret), as the data API's (data_api). It reads and writes the listings in the store as database.foundation.listing_username, and learns of the places they stand on from the data API and the served documents. Nothing comes in to the task: the tunnel is its one way in."
+    "reason": "The domain-2 listing API (services/foundation-listing-api) is one always-on task of two containers: foundation-listing-api on api_port (the service's own image, ci.images) and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret), as the data API's (data_api). It reads and writes the listings in the store as database.foundation.listing_username, and learns of the places they stand on from the data API and the served documents. Nothing comes in to the task: the tunnel is its one way in."
   },
   "member_import": {
     "family": "perfectory-platform-member-import",
@@ -3970,7 +4032,7 @@
     "identity_agency_secret_reason": "The identity verification agency's client the member API redeems a 본인인증 with (NICE 통합인증 API v1.0, services/foundation-member-api src/nice.rs; scale-ledger S89): a JSON object {client_id, client_secret} from the owner's NICE contract, written once as {} by infra/aws/member-api.tf, so before the contract the service answers every verification 503 and a claim that needs one is refused, never passed. Only the member task's execution role reads it (its resource policy), and its values are put in the secret, never in this repository (NICE's guide forbids a public one). NICE also takes requests only from the addresses registered with it: the tasks' NAT address (scale-ledger S20). 0.40 USD a month.",
     "business_registry_key_reason": "The data.go.kr service key the member API asks the National Tax Service's 사업자등록 진위확인 with (a business owner's claim, owner 2026-12-20): the source slot of collect.source_secrets the collect lanes read, its execution role a reader besides, and the members' import task's for an old business's standing (collect.tf source_secret).",
     "hostname": "member-api.perfectory.io",
-    "reason": "The domain-3 member API (services/foundation-member-api) is one always-on task of two containers, as the listing API's (listing_api): foundation-member-api on api_port (the tunnel's on the loopback, and the internal callers'; the code location's image) and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret). It reads the store as its own database role (database.foundation.member_username) and verifies members' tokens against the public issuer for the platform project (identity.secrets.results project_id). It reads no lakehouse table, so it has no catalog principal. Access admits staff and the API edge Worker (api_edge.apis), which forwards a member's sign-in token and never keeps an answer to one."
+    "reason": "The domain-3 member API (services/foundation-member-api) is one always-on task of two containers, as the listing API's (listing_api): foundation-member-api on api_port (the tunnel's on the loopback, and the internal callers'; the service's own image, ci.images) and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret). It reads the store as its own database role (database.foundation.member_username) and verifies members' tokens against the public issuer for the platform project (identity.secrets.results project_id). It reads no lakehouse table, so it has no catalog principal. Access admits staff and the API edge Worker (api_edge.apis), which forwards a member's sign-in token and never keeps an answer to one."
   },
   "gongzzang_app": {
     "service": {

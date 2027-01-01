@@ -291,13 +291,18 @@ class IdentityOnAws(unittest.TestCase):
                               and value["security_group_id"] == f"${{aws_security_group.{api}.id}}"])
             self.assertEqual(json.dumps(body(f"aws_ecs_service.{api}")["service_registries"]).replace('\\"', '"'),
                              f'[{{"registry_arn": "${{aws_service_discovery_service.internal["{api}"].arn}}"}}]')
-            self.assertIn(f"0.0.0.0:${{local.{api}_service.api_port}}", body(f"aws_ecs_task_definition.{api}")["container_definitions"])
+            settings = body("local.data_api_settings") if api == "data_api" else body(f"aws_ecs_task_definition.{api}")["container_definitions"]
+            self.assertIn(f"0.0.0.0:${{local.{api}_service.api_port}}", settings)
         # Each caller asks by the private name, never through the public edge, which counts a task as one visitor.
         for caller, task in (("gongzzang_app", "gongzzang"), ("listing_api", "listing_api")):
             definitions = body(f"aws_ecs_task_definition.{task}")["container_definitions"]
             asked = {api for api in ("data_api", "listing_api", "member_api") if re.search(rf'local\.internal_urls\[\\*"{api}', definitions)}
             self.assertEqual(asked, {api for api in ("data_api", "listing_api", "member_api") if caller in contract[api]["internal"]["callers"]})
             self.assertNotIn("api_edge.hostname", definitions)
+        # A Dagster run asks as `runs`, by the name its lane's environment carries.
+        lanes = json.dumps([lane["environment"] for lane in contract["collect"]["lanes"].values()])
+        self.assertEqual({api for api in ("data_api", "listing_api", "member_api") if f"#/{api}/internal/name" in lanes},
+                         {api for api in ("data_api", "listing_api", "member_api") if "runs" in contract[api]["internal"]["callers"]})
 
     def test_the_listing_api_asks_the_member_api_with_a_secret_the_two_alone_hold(self) -> None:
         api = body("aws_ecs_task_definition.member_api")["container_definitions"]
