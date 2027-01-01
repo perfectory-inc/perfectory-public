@@ -154,6 +154,7 @@ impl<'a> Behind<'a> {
                 whole: true,
                 rows: at,
                 built,
+                least: 0,
             };
             Ok(Given {
                 held,

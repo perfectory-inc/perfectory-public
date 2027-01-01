@@ -48,6 +48,7 @@ async fn others(lands: &Lands) -> anyhow::Result<()> {
             whole: true,
             rows,
             built: Built::default(),
+            least: 0,
         };
         let cut = Cut {
             group: 0,
