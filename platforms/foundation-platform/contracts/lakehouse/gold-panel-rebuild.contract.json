@@ -51,6 +51,7 @@
           "max_row_bytes": "The longest row the export reads before it refuses the file.",
           "parcel_link": "How a reader joins the rows to a lot, in words.",
           "silver_refresh.lane": "What the lane is called.",
+          "silver_refresh.export": "What the command that exports it is called: what it does is counted by the modules it runs.",
           "silver_refresh.export_chunk_rows": "How many rows a working file holds.",
           "silver_refresh.compare": "Which of a release's rows are written again, and in how many pieces: the rows themselves are the export's."
         },
