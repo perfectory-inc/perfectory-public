@@ -1184,6 +1184,7 @@
       "sync-nearby-facilities": "FOUNDATION_PLATFORM_SEARCH_INDEX",
       "sync-factory-points": "FOUNDATION_PLATFORM_SEARCH_INDEX",
       "sync-parcel-places": "FOUNDATION_PLATFORM_PARCEL_PLACES",
+      "sync-land-sections": "FOUNDATION_PLATFORM_LAND_SECTIONS",
       "switch-serving-edition": "FOUNDATION_PLATFORM_SERVING_EDITION"
     },
     "command_env_prefixes_reason": "SSOT item 35: the beginning of every environment name a publisher command reads (<prefix>_OUTPUT_DIR, _STATE_DIR, a lane's work_dirs and environment), once per command. It is the command's, not the lane's: every lane that runs one command reads the same names, so the 132 lanes no longer repeat it. collect_lane.contract fills each lane's env_prefix from here and refuses a lane whose command has none.",

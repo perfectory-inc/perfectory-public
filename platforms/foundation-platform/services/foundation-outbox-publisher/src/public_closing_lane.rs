@@ -589,7 +589,7 @@ struct Last {
 }
 
 /// The last revision of the closings' `rows`, 0 of none.
-fn last_sql(rows: &str) -> String {
+pub(crate) fn last_sql(rows: &str) -> String {
     format!("SELECT coalesce(max(revision), 0) AS revision FROM {rows}")
 }
 

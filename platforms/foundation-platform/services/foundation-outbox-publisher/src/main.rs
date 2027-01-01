@@ -83,6 +83,7 @@ mod handoff_object_support;
 mod industrial_complex_silver_load;
 mod kind_versions_build;
 mod land_documents;
+mod land_sections_sync;
 mod lineage_review_items_load;
 mod lineage_review_queue_lane;
 mod lineage_steward_fold;
@@ -291,6 +292,8 @@ enum Command {
     SyncFactoryPoints,
     #[command(name = "sync-parcel-places")]
     SyncParcelPlaces,
+    #[command(name = "sync-land-sections")]
+    SyncLandSections,
     #[command(name = "switch-serving-edition")]
     SwitchServingEdition,
     #[command(name = "export-legal-dong-steward-decisions")]
@@ -637,6 +640,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::SyncNearbyFacilities => Box::pin(nearby_facilities_sync::run()),
         Command::SyncFactoryPoints => Box::pin(factory_points_sync::run()),
         Command::SyncParcelPlaces => Box::pin(parcel_places_sync::run()),
+        Command::SyncLandSections => Box::pin(land_sections_sync::run()),
         Command::SwitchServingEdition => Box::pin(serving_edition_lane::run()),
         Command::ExportLegalDongStewardDecisions => {
             Box::pin(lineage_steward_fold::export_legal_dong())
