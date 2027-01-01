@@ -49,6 +49,8 @@ locals {
   inquiry_bucket = "arn:aws:s3:::${local.contract.member_api.inquiry.bucket}"
   # The web's static files of the releases a window may still have open (infra/aws-ci-root kept-static.tf).
   kept_static = "arn:aws:s3:::${local.contract.gongzzang_app.kept_static.bucket}/${local.contract.gongzzang_app.kept_static.prefix}*"
+  # Which release moved production and when (infra/aws-ci-root said.tf, contract says).
+  moves = "arn:aws:s3:::${local.contract.says.bucket}/${local.contract.says.moves_prefix}*"
   # The workload boundary, the fixed layer's (infra/aws-ci-root), by the name it keeps.
   workload_boundary = "arn:aws:iam::${local.account}:policy${local.ci.path}${local.ci.boundary}"
 }

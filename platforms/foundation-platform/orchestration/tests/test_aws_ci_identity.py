@@ -146,8 +146,6 @@ def resolve(text: str, stack_dir: pathlib.Path, environment: str | None = None) 
         roots["name"] = lakekeeper(environment)["name"]
     if (stack_dir / "collect.tf").exists():
         roots["project"] = contract()["tags"]["project"]
-    if (stack_dir / "chatbot.tf").exists():
-        roots["chatbot"] = contract()["alarms"]["chatbot"]
 
     def value(expression: str) -> str:
         expression = expression.strip()
@@ -164,6 +162,10 @@ def resolve(text: str, stack_dir: pathlib.Path, environment: str | None = None) 
         if node is None:
             local = aws_stack.stack(stack_dir)["locals"].get(path[1])
             node = aws_stack.of_a_contract(local, stack_dir)
+        # A local that only names a part of another (`says = local.contract.says`).
+        named = re.fullmatch(r"\$\{(local(?:\.\w+)+)\}", local) if node is None and isinstance(local, str) else None
+        if named:
+            return value(".".join([named[1], *path[2:]]))
         if node is None:
             if not isinstance(local, str) or len(path) > 2:
                 raise AssertionError(f"cannot resolve `{expression}` in {stack_dir.name}")
@@ -247,25 +249,26 @@ class TheFixedLayer(unittest.TestCase):
             "aws_glue_catalog_database": {"tables"},
             "aws_iam_openid_connect_provider": {"github"},
             "aws_iam_outbound_web_identity_federation": {"account"},
-            "aws_iam_policy": {"ai_node", "ai_node_guard", "ceiling", "check_guard", "check_runner", "deployer_guard", "iam", "reads", "workload_boundary"},
-            "aws_iam_role": {"ai_node", "alarm", "apply", "audit", "canary", "check", "check_runner", "cloudflare", "deployer", "iam", "images", "plan"},
-            "aws_iam_role_policy_attachment": {"ai_node", "ai_node_guard", "check_guard", "check_runner", "deployer_guard", "iam", "reads"},
+            "aws_iam_policy": {"ai_node", "ai_node_guard", "ceiling", "check_guard", "check_runner", "deployer_guard", "iam", "reads", "records_lift", "say", "workload_boundary"},
+            "aws_iam_role": {"ai_node", "alarm", "apply", "audit", "canary", "check", "check_runner", "cloudflare", "deployer", "iam", "images", "plan", "records_lift", "say"},
+            "aws_iam_role_policy_attachment": {"ai_node", "ai_node_guard", "check_guard", "check_runner", "deployer_guard", "iam", "reads", "records_lift", "say"},
             "aws_kms_alias": {"edge_state", "mail_state", "sso_secrets_state"},
             "aws_kms_key": {"edge_state", "mail_state"},
-            "aws_s3_bucket": {"kept_static", "member_papers", "tables", "trail"},
-            "aws_s3_bucket_lifecycle_configuration": {"kept_static", "tables", "trail"},
+            "aws_s3_bucket": {"kept_static", "member_papers", "said", "tables", "trail"},
+            "aws_s3_bucket_lifecycle_configuration": {"kept_static", "said", "tables", "trail"},
+            "aws_s3_bucket_object_lock_configuration": {"said"},
             "aws_s3_bucket_ownership_controls": {"trail"},
-            "aws_s3_bucket_policy": {"kept_static", "member_keys_guard", "tls_only", "trail"},
-            "aws_s3_bucket_public_access_block": {"kept_static", "member_papers", "tables", "trail"},
+            "aws_s3_bucket_policy": {"kept_static", "member_keys_guard", "said", "tls_only", "trail"},
+            "aws_s3_bucket_public_access_block": {"kept_static", "member_papers", "said", "tables", "trail"},
             "aws_s3_bucket_server_side_encryption_configuration": {"trail"},
-            "aws_s3_bucket_versioning": {"tables", "trail"},
+            "aws_s3_bucket_versioning": {"said", "tables", "trail"},
             "aws_secretsmanager_secret": {"canary_r2"},
             "aws_secretsmanager_secret_policy": {"canary_r2"},
             "aws_ssm_document": {"ai_node_converge"},
         })
         # What a plan never shows: a bucket kept from a destroy, and a runner that waits for GitHub to accept the
         # connection. Never a precondition on it: one failed every plan of the layer while it was PENDING (12-15).
-        for kept in (made["aws_s3_bucket"]["trail"], made["aws_s3_bucket"]["tables"], made["aws_glue_catalog_database"]["tables"]):
+        for kept in (made["aws_s3_bucket"]["trail"], made["aws_s3_bucket"]["tables"], made["aws_s3_bucket"]["said"], made["aws_glue_catalog_database"]["tables"]):
             self.assertEqual(kept["lifecycle"], [{"prevent_destroy": True}])
         for kind in ("aws_codebuild_project", "aws_codebuild_webhook"):
             self.assertEqual(made[kind]["check_runner"]["count"], "${local.runner_connected ? 1 : 0}")

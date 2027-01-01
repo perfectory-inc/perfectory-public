@@ -810,13 +810,45 @@ class WhatAReleaseAsksOfAStack(unittest.TestCase):
                                  [push, daily, by_hand])
 
     def test_it_runs_that_command_with_the_release_s_commit(self) -> None:
-        with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "push"}), mock.patch.object(self.module, "run", return_value=0) as ran:
+        with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "push"}), mock.patch.object(self.module, "run", return_value=0) as ran, \
+                mock.patch.object(self.module, "aws", return_value=""):
             self.assertEqual(self.module.main(["deploy", "platform", "--commit", "1" * 40, "--github-output", "--summary", "s.md"]), 0)
         asked = ran.call_args.args[0]
         self.assertEqual((asked.command, asked.stack, asked.commit, asked.skip_unchanged, asked.github_output, asked.summary),
                          ("apply", "platform", "1" * 40, True, True, "s.md"))
         with self.assertRaises(SystemExit):
             self.module.main(["deploy", "gone", "--commit", "1" * 40])
+
+    def written(self, stack: str, event: str, run, refuse: bool = False) -> list[tuple[str, dict]]:
+        """What a deploy of `stack` writes down of itself, whatever became of it."""
+        wrote = []
+
+        def aws(*asked: str) -> str:
+            self.assertEqual(asked[:2] + asked[asked.index("--if-none-match"):], ("s3api", "put-object", "--if-none-match", "*", "--checksum-algorithm", "CRC32"))
+            self.assertEqual(asked[asked.index("--bucket") + 1], aws_stack.contract()["says"]["bucket"])
+            wrote.append((asked[asked.index("--key") + 1], json.loads(pathlib.Path(asked[asked.index("--body") + 1]).read_text(encoding="utf-8"))))
+            if refuse:
+                raise SystemExit("no such bucket")
+            return ""
+
+        with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": event}), mock.patch.object(self.module, "run", side_effect=run), \
+                mock.patch.object(self.module, "aws", side_effect=aws), redirect_stdout(io.StringIO()):
+            try:
+                self.code = self.module.main(["deploy", stack, "--commit", "1" * 40])
+            except SystemExit as stopped:
+                self.code = str(stopped)
+        return wrote
+
+    def test_an_apply_of_the_services_stack_is_written_down_with_how_it_ended(self) -> None:
+        for run, ended, code in (([0], "success", 0), ([3], "failure", 3), (SystemExit("x"), "failure", "x")):
+            with self.subTest(ended=ended, code=code):
+                [(began_as, began), (ended_as, how)] = self.written("platform", "push", run)
+                self.assertRegex(began_as, r"^moved/\d{4}-\d\d-\d\dT\d{6}Z-1{40}\.json$")
+                self.assertEqual((ended_as, how, self.code), (began_as.removesuffix(".json") + ".done.json", {"ended": ended}, code))
+                self.assertEqual((began["commit"], len(began["database"]), began["began"].replace(":", "")), ("1" * 40, 64, began_as[6:24]))
+        # One that cannot be written stops no deploy, and a stack that runs no service of the people's writes none.
+        self.assertEqual((len(self.written("platform", "schedule", [0], refuse=True)), self.code), (2, 0))
+        self.assertEqual(self.written("base", "push", [0]) + self.written("ci-root", "push", [0]), [])
 
     def again(self, attempt: str, started: str) -> int:
         runs = [{"id": 9, "created_at": "2026-12-21T10:00:00Z", "head_sha": "b" * 40, "html_url": "u"},

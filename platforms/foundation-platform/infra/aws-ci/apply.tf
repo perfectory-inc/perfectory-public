@@ -303,6 +303,13 @@ data "aws_iam_policy_document" "apply_serving" {
     actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutEncryptionConfiguration", "s3:PutLifecycleConfiguration"]
     resources = [local.inquiry_bucket, local.member_papers_bucket]
   }
+  # Each apply of the platform writes down which release it moves production to (scripts/deploy/aws-stack.py moving): added,
+  # never read or written over.
+  statement {
+    sid       = "WriteDownWhatItMoves"
+    actions   = ["s3:PutObject"]
+    resources = [local.moves]
+  }
   statement {
     sid       = "KeepTheInquiryReceipt"
     actions   = ["ses:CreateReceiptRule", "ses:CreateReceiptRuleSet", "ses:DeleteReceiptRule", "ses:DeleteReceiptRuleSet", "ses:DescribeActiveReceiptRuleSet", "ses:DescribeReceiptRule", "ses:DescribeReceiptRuleSet", "ses:SetActiveReceiptRuleSet", "ses:UpdateReceiptRule"]

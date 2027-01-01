@@ -76,6 +76,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import datetime
+import functools
 import io
 import json
 import os
@@ -95,6 +96,8 @@ from redact import redact  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import images  # noqa: E402
 from inputs import files_digest, files_under  # noqa: E402
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "ci"))
+import release_before  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PLATFORM = ROOT / "platforms" / "foundation-platform"
@@ -1320,6 +1323,34 @@ def asked(stack: dict, event: str) -> list[str]:
     return ["apply", "--skip-unchanged"] if event == "push" else ["apply"]
 
 
+def moving(c: dict, commit: str, apply: Callable[[], int]) -> int:
+    """`apply`, written down where the word `back` finds it (contract says): that release `commit` moves production, since
+    when, the digest of what makes its database, and how it ended. A record that cannot be written is told and stops no
+    deploy: that release is then none to go back to."""
+    began = datetime.datetime.now(datetime.timezone.utc)
+    name = f"{c['says']['moves_prefix']}{began:%Y-%m-%dT%H%M%SZ}-{commit}"
+    database = hashlib.sha256(release_before.run("git", "ls-files", "--stage", "--", *release_before.DATABASE, root=ROOT).encode()).hexdigest()
+
+    def write(key: str, body: dict) -> None:
+        path = work_root() / "moved.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(body), encoding="utf-8")
+        try:
+            aws("s3api", "put-object", "--bucket", c["says"]["bucket"], "--key", key, "--body", str(path),
+                "--content-type", "application/json", "--if-none-match", "*", "--checksum-algorithm", "CRC32")
+        except SystemExit as refused:
+            print(f"::warning::{key} was not written down: {refused}", flush=True)
+
+    write(f"{name}.json", {"commit": commit, "began": f"{began:%Y-%m-%dT%H:%M:%SZ}", "database": database})
+    ended = "failure"
+    try:
+        code = apply()
+        ended = "failure" if code else "success"
+        return code
+    finally:
+        write(f"{name}.done.json", {"ended": ended})
+
+
 def deploy(arguments: argparse.Namespace) -> int:
     stack = stacks(contract()).get(arguments.stack)
     if stack is None:
@@ -1327,7 +1358,9 @@ def deploy(arguments: argparse.Namespace) -> int:
     command, *options = asked(stack, os.environ.get("GITHUB_EVENT_NAME", ""))
     options += ["--summary", arguments.summary] if arguments.summary else []
     options += ["--github-output"] if arguments.github_output else []
-    return main([command, arguments.stack, "--commit", arguments.commit, *options])
+    ran = functools.partial(main, [command, arguments.stack, "--commit", arguments.commit, *options])
+    # The stack of the services that answer people.
+    return moving(contract(), arguments.commit, ran) if (command, arguments.stack) == ("apply", "platform") else ran()
 
 
 def last_change(c: dict, stack: dict, commit: str) -> str:

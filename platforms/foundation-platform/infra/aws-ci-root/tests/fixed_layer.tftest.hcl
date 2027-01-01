@@ -71,6 +71,14 @@ override_resource {
   values = { arn = "arn:aws:iam::000000000000:policy/made/reads" }
 }
 override_resource {
+  target = aws_iam_policy.records_lift
+  values = { arn = "arn:aws:iam::000000000000:policy/made/records_lift" }
+}
+override_resource {
+  target = aws_iam_policy.say
+  values = { arn = "arn:aws:iam::000000000000:policy/made/say" }
+}
+override_resource {
   target = aws_s3_bucket.kept_static
   values = { arn = "arn:aws:s3:::perfectory-platform-web-static" }
 }
@@ -96,6 +104,7 @@ run "the_fixed_layer" {
       for name, role in merge(aws_iam_role.deployer, {
         plan  = aws_iam_role.plan, apply = aws_iam_role.apply, canary = aws_iam_role.canary, cloudflare = aws_iam_role.cloudflare, alarm = aws_iam_role.alarm,
         audit = aws_iam_role.audit, check = aws_iam_role.check, images = aws_iam_role.images, iam = aws_iam_role.iam, runner = aws_iam_role.check_runner, node = aws_iam_role.ai_node,
+        say   = aws_iam_role.say, lift = aws_iam_role.records_lift,
       }) : name => "${role.path}${role.name} under ${role.permissions_boundary}, ${coalesce(role.max_session_duration, 3600) / 60} minutes"
       } == {
       plan       = "/perfectory-ci/perfectory-ci-plan under ${aws_iam_policy.ceiling.arn}, 60 minutes"
@@ -111,6 +120,8 @@ run "the_fixed_layer" {
       iam        = "/perfectory-ci-root/perfectory-ci-iam under ${aws_iam_policy.ceiling.arn}, 60 minutes"
       runner     = "/perfectory-ci-root/perfectory-check-runner under ${aws_iam_policy.workload_boundary.arn}, 60 minutes"
       node       = "/perfectory-ai-node/perfectory-ai-node under ${aws_iam_policy.workload_boundary.arn}, 60 minutes"
+      say        = "/perfectory-ci-root/perfectory-say under ${aws_iam_policy.workload_boundary.arn}, 60 minutes"
+      lift       = "/perfectory-ci-root/perfectory-records-lift under ${aws_iam_policy.workload_boundary.arn}, 60 minutes"
     }
     error_message = "A role is not where this layer keeps it, not under its boundary or held for longer."
   }
@@ -267,11 +278,12 @@ run "the_fixed_layer" {
       (local.contract.trail.bucket)                     = aws_s3_bucket_policy.trail
       (local.contract.member_api.contact_keys.bucket)   = aws_s3_bucket_policy.member_keys_guard
       (local.contract.gongzzang_app.kept_static.bucket) = aws_s3_bucket_policy.kept_static
+      (local.contract.says.bucket)                      = aws_s3_bucket_policy.said
       }) : bucket => [for statement in jsondecode(each.policy).Statement : { for key, value in statement : key => value if key != "Sid" } if can(statement.Condition.Bool)] } == {
       for bucket in [
         local.contract.audit.bucket, local.contract.checks.load.results.bucket, local.contract.collect.work_store.bucket, local.contract.customer_photos.copy_bucket,
         local.contract.member_api.inquiry.bucket, local.contract.member_api.papers.bucket, local.contract.trail.bucket, local.contract.member_api.contact_keys.bucket,
-        local.contract.gongzzang_app.kept_static.bucket, "foundation-platform-lakehouse-prod",
+        local.contract.gongzzang_app.kept_static.bucket, "foundation-platform-lakehouse-prod", local.contract.says.bucket,
         ] : bucket => [{
           Effect    = "Deny", Action = "s3:*", Principal = "*", Resource = ["arn:aws:s3:::${bucket}/*", "arn:aws:s3:::${bucket}"]
           Condition = { Bool = { "aws:SecureTransport" = "false" } }
@@ -346,6 +358,32 @@ run "the_fixed_layer" {
     error_message = "The tables' bucket stands open, does not keep a deleted file for seven days, or misses a namespace."
   }
 
+  # What was said to production: a name is written once, kept its days, and ended sooner by one role, which a person assumes.
+  assert {
+    condition = jsonencode({
+      policy = [for each in jsondecode(aws_s3_bucket_policy.said.policy).Statement : each if !can(each.Condition.Bool)]
+      closed = [for each in [aws_s3_bucket_public_access_block.said] : each.block_public_acls && each.block_public_policy && each.ignore_public_acls && each.restrict_public_buckets]
+      locked = [aws_s3_bucket.said.object_lock_enabled, aws_s3_bucket_versioning.said.versioning_configuration[0].status, [for each in aws_s3_bucket_object_lock_configuration.said.rule : each.default_retention[0].mode], [for each in aws_s3_bucket_object_lock_configuration.said.rule : each.default_retention[0].days]]
+      lifted = jsondecode(aws_iam_role.records_lift.assume_role_policy).Statement
+      said   = jsondecode(aws_iam_role.say.assume_role_policy).Statement
+      }) == jsonencode({
+      policy = [
+        { Sid = "ANameIsWrittenOnce", Effect = "Deny", Action = "s3:PutObject", Principal = "*", Resource = "arn:aws:s3:::${local.contract.says.bucket}/*", Condition = { Null = { "s3:if-none-match" = "true" } } },
+        { Sid = "OneRoleEndsARecord", Effect = "Deny", Action = ["s3:PutObjectRetention", "s3:DeleteObjectVersion", "s3:DeleteObject", "s3:BypassGovernanceRetention"], Principal = "*", Resource = "arn:aws:s3:::${local.contract.says.bucket}/*",
+        Condition = { ArnNotEquals = { "aws:PrincipalArn" = "arn:aws:iam::${local.account}:role/perfectory-ci-root/perfectory-records-lift" } } },
+      ]
+      closed = [true]
+      locked = [true, "Enabled", ["GOVERNANCE"], [1096]]
+      lifted = [{ Effect = "Allow", Action = "sts:AssumeRole", Principal = { AWS = "arn:aws:iam::${local.account}:root" }, Condition = { ArnLike = { "aws:PrincipalArn" = [for each in local.contract.account.people : "arn:aws:iam::${local.account}:${each}"] } } }]
+      said = [{ Effect = "Allow", Action = "sts:AssumeRoleWithWebIdentity", Principal = { Federated = aws_iam_openid_connect_provider.github.arn }, Condition = { StringEquals = {
+        "token.actions.githubusercontent.com:aud"              = "sts.amazonaws.com"
+        "token.actions.githubusercontent.com:sub"              = "repo:perfectory-inc@306911903/perfectory-ops@1421644466:ref:refs/heads/main"
+        "token.actions.githubusercontent.com:job_workflow_ref" = "perfectory-inc/perfectory-ops/.github/workflows/say.yml@refs/heads/main"
+      } } }]
+    })
+    error_message = "A record of what was said may be written over, ended by another or sooner, or a word said by another workflow."
+  }
+
   # Data events are paid per event: the buckets of what members gave us, and no other.
   assert {
     condition = [
@@ -410,6 +448,8 @@ run "the_fixed_layer" {
       runner   = jsondecode(aws_iam_policy.check_runner.policy).Statement
       iam      = jsondecode(aws_iam_policy.iam.policy).Statement
       node     = jsondecode(aws_iam_policy.ai_node.policy).Statement
+      lift     = jsondecode(aws_iam_policy.records_lift.policy).Statement
+      say      = jsondecode(aws_iam_policy.say.policy).Statement
       } : who => {
       grants = [for each in statements : { for key, value in each : key => value if !contains(["Sid", "Effect"], key) } if each.Effect == "Allow"]
       leaves_out = { for sid, left in { for each in statements : each.Sid => concat(
@@ -521,6 +561,15 @@ run "the_fixed_layer" {
           NoOtherDocument = ["arn:aws:ssm:ap-northeast-2:${local.account}:document/perfectory-ai-node-converge"]
         }
       }
+      lift = { leaves_out = {}, grants = [
+        { Action = ["s3:PutObjectRetention", "s3:GetObjectVersion", "s3:GetObjectRetention", "s3:GetObject", "s3:DeleteObjectVersion", "s3:DeleteObject", "s3:BypassGovernanceRetention"]
+        Resource = "arn:aws:s3:::${local.contract.says.bucket}/*" },
+        { Action = ["s3:ListBucketVersions", "s3:ListBucket"], Resource = "arn:aws:s3:::${local.contract.says.bucket}" },
+      ] }
+      say = { leaves_out = {}, grants = [
+        { Action = "states:StartExecution", Resource = "arn:aws:states:ap-northeast-2:${local.account}:stateMachine:perfectory-platform-say-back" },
+        { Action = "states:DescribeExecution", Resource = "arn:aws:states:ap-northeast-2:${local.account}:execution:perfectory-platform-say-back:*" },
+      ] }
     }
     error_message = "A policy grants more, or a refusal leaves out more, than this layer means."
   }
@@ -844,6 +893,14 @@ run "the_fixed_layer" {
       ["iam", ["sns:Publish"], "arn:aws:sns:ap-northeast-2:@:synthetic", {}, "open"],
       ["iam", ["access-analyzer:ValidatePolicy"], "*", {}, "allowed"],
       ["iam", ["secretsmanager:GetSecretValue", "kms:Decrypt", "ssm:GetParameter", "ecs:RunTask", "iam:CreateUser"], "*", {}, "open"],
+
+      # A word is said by its machine alone, and a record ended by its role alone.
+      ["say", ["states:StartExecution"], "arn:aws:states:ap-northeast-2:@:stateMachine:perfectory-platform-say-back", {}, "allowed"],
+      ["say", ["states:StartExecution"], "arn:aws:states:ap-northeast-2:@:stateMachine:perfectory-platform-check", {}, "open"],
+      ["say", ["ecs:RunTask", "ecs:UpdateService", "s3:PutObject", "states:UpdateStateMachine"], "*", {}, "open"],
+      ["lift", ["s3:BypassGovernanceRetention", "s3:DeleteObjectVersion"], "arn:aws:s3:::perfectory-platform-said-@/said/synthetic", {}, "allowed"],
+      ["lift", ["s3:DeleteObject"], "arn:aws:s3:::perfectory-platform-audit-@/synthetic", {}, "open"],
+      ["lift", ["s3:PutObject", "s3:DeleteBucket", "s3:PutBucketPolicy"], "arn:aws:s3:::perfectory-platform-said-@", {}, "open"],
       ] : [for call in each[1] : { who = each[0], call = call, on = replace(each[2], "@", local.account), with = { for key, value in each[3] : key => replace(value, "@", local.account) }, said = each[4] }]]) :
       "${asked.who}: ${asked.call} on ${asked.on} with ${jsonencode(asked.with)} is not ${asked.said}" if asked.said != one([for effects in [[
         for statement in jsondecode({
@@ -858,6 +915,8 @@ run "the_fixed_layer" {
           runner   = aws_iam_policy.check_runner.policy
           iam      = aws_iam_policy.iam.policy
           node     = aws_iam_policy.ai_node.policy
+          lift     = aws_iam_policy.records_lift.policy
+          say      = aws_iam_policy.say.policy
         }[asked.who]).Statement : statement.Effect
         if can(statement.Action) == anytrue([for each in flatten([try(statement.Action, statement.NotAction)]) : can(regex("^${replace(lower(each), "*", ".*")}$", lower(asked.call)))])
         && can(statement.Resource) == anytrue([for each in flatten([try(statement.Resource, statement.NotResource)]) : can(regex("^${replace(each, "*", ".*")}$", asked.on))])

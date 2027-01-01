@@ -1,6 +1,6 @@
 # The buckets of the stacks CI applies answer over TLS only (AWS S3 security best practices, Security Hub S3.5): here and
 # not beside each bucket, because a bucket's policy is this layer's to set. The state bucket (infra/aws-base main.tf),
-# the trail's (trail.tf) and the members' keys' (member-keys-guard.tf) say it in the policy they already have.
+# the trail's (trail.tf), the records' of what is said (said.tf) and the members' keys' (member-keys-guard.tf) say it in the policy they already have.
 
 locals {
   tls_only_buckets = toset([

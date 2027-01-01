@@ -16,7 +16,7 @@ ROOT_STACK = Path(STACK).parent / "aws-ci-root"
 LEDGER = json.loads((Path(STACK).parents[1] / "config" / "privacy-retention.contract.json").read_text(encoding="utf-8"))["ledger"]
 # The buckets whose own policy says it.
 OWN_POLICY = {contract()["state"]["bucket"], contract()["trail"]["bucket"], contract()["member_api"]["contact_keys"]["bucket"],
-              contract()["gongzzang_app"]["kept_static"]["bucket"]}
+              contract()["gongzzang_app"]["kept_static"]["bucket"], contract()["says"]["bucket"]}
 
 
 def value(expression: str, directory: Path):

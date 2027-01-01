@@ -85,6 +85,7 @@
       "platforms/foundation-platform/orchestration/foundation_dagster/privacy.py",
       "platforms/foundation-platform/orchestration/foundation_dagster/restore_sign_in.py",
       "platforms/foundation-platform/orchestration/foundation_dagster/restore_validation.py",
+      "platforms/foundation-platform/orchestration/foundation_dagster/service_back.py",
       "platforms/foundation-platform/orchestration/foundation_dagster/tile_edge.py",
       "platforms/foundation-platform/scripts/ops/by-pnu-edge-probe.py",
       "platforms/foundation-platform/services/edge-worker/visitor-address.mjs",
