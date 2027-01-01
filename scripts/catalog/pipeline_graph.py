@@ -46,6 +46,17 @@ COLLECTION_CLASSES = ("served", "collected", "not_collected", "deliberate")
 # No reference_table: the namespace is the layer, and the code lists are Silver tables.
 NODE_TYPES = {"source_group", "silver_table", "gold_table", "serving_group", "serving_surface"}
 TABLE_TYPES = {"silver_table", "gold_table"}
+# Where product code names a table, and how each language does: in quotes, in a statement, or on a dataset's `table:`.
+CODE = ("crates/**/src/**/*", "services/*/src/**/*", "datasets/**/*", "orchestration/foundation_dagster/**/*",
+        "scripts/**/*", "infra/**/*")
+TABLE_NAME = r"((?:silver|gold)\.[a-z][a-z0-9_]*)"
+# suffix -> (what is not product code, a table's name)
+NAMED_IN = {
+    ".rs": (re.compile(r"//[^\n]*|#\[cfg\(test\)\]\s*(?:#\[[^\n]*\]\s*)*mod \w+ \{(?s:.*)"), re.compile(rf'"{TABLE_NAME}"')),
+    ".py": (re.compile(r"(?m)^\s*#[^\n]*|\s#\s[^\n]*"), re.compile(rf"""["']{TABLE_NAME}["']|lakehouse\.{TABLE_NAME}""")),
+    ".sql": (re.compile(r"--[^\n]*"), re.compile(rf"\b{TABLE_NAME}")),
+    ".yaml": (re.compile(r"#[^\n]*"), re.compile(rf"\btable:\s*{TABLE_NAME}")),
+}
 
 
 def load_json(path: Path) -> dict:
@@ -170,6 +181,21 @@ def migration_tables(root: Path) -> set[str]:
     return tables
 
 
+def undeclared_tables(root: Path, declared: set[str]) -> list[str]:
+    """Each table product code names that no contract declares: a name inside a string is read only when it runs."""
+    problems = []
+    for path in sorted({path for folder in CODE for path in (root / FOUNDATION).glob(folder)}):
+        if path.suffix not in NAMED_IN or "tests" in path.parts or path.stem.endswith("tests") or not path.is_file():
+            continue
+        not_code, named = NAMED_IN[path.suffix]
+        code = not_code.sub("", path.read_text(encoding="utf-8"))
+        for table in sorted({next(filter(None, found.groups())) for found in named.finditer(code)}):
+            # The contract of a table is its current table's too; a smoke table lives as long as the check that makes it.
+            if table.removesuffix("__current") not in declared and "_smoke" not in table:
+                problems.append(f"{path.relative_to(root).as_posix()} names {table}, which no contract declares")
+    return problems
+
+
 def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
     graph = load_json(root / GRAPH) if graph is None else graph
     endpoint_doc = load_json(root / ENDPOINTS)
@@ -205,6 +231,7 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
     compare("source groups", [n.get("endpoint_catalog_group", "") for n in nodes if n["type"] == "source_group"], expected_groups)
     compare("lakehouse tables", [n.get("table_name", "") for n in nodes if n["type"] in TABLE_TYPES], expected_contracts)
     compare("serving tables", [t for n in nodes if n["type"] == "serving_group" for t in n["tables"]], expected_serving)
+    problems.extend(undeclared_tables(root, expected_contracts))
     by_id = {n["id"]: n for n in nodes}
     if any("silver" in e for e in endpoints):
         problems.append("endpoint silver duplicates the graph edges")
