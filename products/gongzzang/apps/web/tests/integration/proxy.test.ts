@@ -61,7 +61,7 @@ describe("proxy", () => {
       const res = await proxy(new NextRequest(address, { method: "POST", headers }));
       return res.headers.get("x-request-id");
     };
-    const made = { "x-request-id": "made-up" };
+    const made = { "sec-fetch-site": "same-origin", "x-request-id": "made-up" };
     expect(await numbered({ ...made, "cf-ray": "8f1c2ab-ICN" })).toBe("8f1c2ab-ICN");
     expect(await numbered(made)).toMatch(/^[0-9a-f-]{36}$/);
   });
@@ -84,7 +84,7 @@ describe("proxy", () => {
       proxy(
         new NextRequest("http://localhost:3000/api/auth/sign-in/password/new", {
           method: "POST",
-          headers: { "x-forwarded-for": "1.2.3.4" },
+          headers: { "sec-fetch-site": "same-origin", "x-forwarded-for": "1.2.3.4" },
         }),
       );
     for (let i = 0; i < 30; i++) expect((await post()).status).not.toBe(429);

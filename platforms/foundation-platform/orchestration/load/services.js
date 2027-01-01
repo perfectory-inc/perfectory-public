@@ -42,8 +42,9 @@ const catalogHeaders = { Accept: "application/json", Authorization: "Bearer " + 
 const identity = JSON.parse(__ENV.IDENTITY_LOAD || "null");
 const signIn = JSON.parse(__ENV.SIGN_IN_APP || "null");
 const gongzzang = JSON.parse(__ENV.GONGZZANG_LOAD || "null");
-// The site's load token goes on every site request, but the screens' flow stands under the site's limits as its members do.
-const siteHeaders = {};
+// Every site request, as a page of the site sends it (the site takes a write from nowhere else). The site's load token goes
+// with it, but the screens' flow stands under the site's limits as its members do.
+const siteHeaders = { "Sec-Fetch-Site": "same-origin" };
 const siteToken = JSON.parse(__ENV.LOAD_TOKENS || "{}").gongzzang_app;
 if (siteToken && scenario.flow !== "gongzzang_stream") siteHeaders[connections.visitor_rate_limit.load_token_header] = siteToken;
 
@@ -250,7 +251,7 @@ function signInMember(member, answers) {
   if (!callback.startsWith(gongzzang.site + "/")) throw new Error("the sign-in was refused: " + ((/[?&]error=([a-z_]+)/.exec(callback) || [])[1] || "no callback"));
   signInStep("GET", callback, null, siteHeaders, jar, "setup callback");
   const cookies = Object.entries(jar.cookiesForURL(gongzzang.site)).map(([name, values]) => name + "=" + values[0]).join("; ");
-  const answered = Object.assign({ "Content-Type": "application/json", Origin: gongzzang.site }, siteHeaders);
+  const answered = Object.assign({ "Content-Type": "application/json" }, siteHeaders);
   // The site asks this first of whoever signs in, and at that first look a load member becomes a member.
   signInStep("GET", gongzzang.site + STANDING, null, Object.assign({ Accept: "application/json" }, siteHeaders), jar, "setup standing");
   for (const answer of answers) signInStep("POST", gongzzang.site + "/api/platform/v1/me/consents", JSON.stringify(answer), answered, jar, "setup consent");
@@ -354,7 +355,7 @@ export function login_page() {
 // new listing refused for the one reason a load member has, a business it has no seat in. No listing is written.
 function listAsMember(cookies) {
   // The site's relay takes a write from its own pages alone.
-  const headers = Object.assign({ "Content-Type": "application/json", Cookie: cookies, Origin: gongzzang.site }, siteHeaders);
+  const headers = Object.assign({ "Content-Type": "application/json", Cookie: cookies }, siteHeaders);
   const jar = new http.CookieJar();
   const photos = gongzzang.site + flow.member_photos;
   const file = JSON.stringify({ sha256: crypto.sha256(PHOTO, "hex"), media_type: "image/png", size_bytes: PHOTO.byteLength });
@@ -371,7 +372,7 @@ function listAsMember(cookies) {
 // What a member's conversations stand on, with nobody written to: the words kept to send again are read back as kept, the
 // conversations are listed and searched, and one nobody has is not found.
 function talkAsMember(cookies) {
-  const headers = Object.assign({ "Content-Type": "application/json", Cookie: cookies, Origin: gongzzang.site }, siteHeaders);
+  const headers = Object.assign({ "Content-Type": "application/json", Cookie: cookies }, siteHeaders);
   const jar = new http.CookieJar();
   const kept = gongzzang.site + flow.member_saved_replies;
   const talks = gongzzang.site + flow.member_talks;

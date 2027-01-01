@@ -15,7 +15,6 @@ const { env } = await import("@/lib/env");
 const relay = await import("@/app/api/platform/[...path]/route");
 const { inPlace } = await import("@/lib/platform/body");
 const { siteOrigin } = await import("@/lib/site-origin");
-const { config } = await import("@/proxy");
 
 const upstream = vi.fn<typeof fetch>();
 
@@ -29,7 +28,7 @@ function ask(method: Method, path: string, { signedIn = true, headers = {}, body
       method,
       ...(body === undefined ? {} : { body, duplex: "half" }),
       headers: {
-        ...(method === "GET" ? {} : { origin: siteOrigin(), "content-length": String(size) }),
+        ...(method === "GET" ? {} : { "content-length": String(size) }),
         ...(signedIn ? { cookie: COOKIE } : {}),
         ...headers,
       },
@@ -222,12 +221,6 @@ describe("a call that is let by", () => {
 describe("a call that is refused", () => {
   const codeOf = async (answer: Response) => [answer.status, (await answer.json()).code];
 
-  it.each(["https://elsewhere.invalid", "null", ""])("refuses a write from %j", async (origin) => {
-    const answer = await ask("POST", "/v1/me/notifications/read", { headers: { origin } });
-    expect(await codeOf(answer)).toEqual([403, "other-origin"]);
-    expect(upstream).not.toHaveBeenCalled();
-  });
-
   it("clears the cookie of a session that is over", async () => {
     signedInAs(null);
     const answer = await ask("GET", "/v1/me");
@@ -403,12 +396,4 @@ describe("large files", () => {
       vi.useRealTimers();
     }
   });
-});
-
-it("is the one path proxy.ts does not run on", () => {
-  const [matcher] = config.matcher;
-  const runs = (path: string) => new RegExp(`^${matcher}$`).test(path);
-  expect(runs("/api/platform/v1/me")).toBe(false);
-  for (const path of ["/listings", "/me", "/api/auth/sign-in", "/api/platforms"])
-    expect([path, runs(path)]).toEqual([path, true]);
 });

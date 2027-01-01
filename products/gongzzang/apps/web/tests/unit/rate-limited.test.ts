@@ -16,7 +16,12 @@ const SITE = "https://web.example.test";
 const TAB = { "sec-fetch-dest": "document" };
 
 function ask(path: string, method: string, headers: Record<string, string>) {
-  return proxy(new NextRequest(`${SITE}${path}`, { method, headers }));
+  return proxy(
+    new NextRequest(`${SITE}${path}`, {
+      method,
+      headers: { "sec-fetch-site": "same-origin", ...headers },
+    }),
+  );
 }
 
 beforeEach(() => {

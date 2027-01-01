@@ -18,12 +18,10 @@ const { POST: signOut } = await import("@/app/api/auth/logout/everywhere/route")
 const { POST: start } = await import("@/app/api/auth/sign-in/identity/route");
 const { POST: set } = await import("@/app/api/auth/sign-in/password/new/route");
 
-const SITE = "http://localhost:3000";
-
-function signedInRequest(origin = SITE) {
+function signedInRequest() {
   return new NextRequest("http://localhost:3000/api/auth/withdraw", {
     method: "POST",
-    headers: { cookie: COOKIE, origin, "cf-ray": "8f1c2ab-ICN" },
+    headers: { cookie: COOKIE, "cf-ray": "8f1c2ab-ICN" },
   });
 }
 
@@ -98,18 +96,6 @@ describe("withdraw route", () => {
     }
     expect(fetchMock).not.toHaveBeenCalled();
     expect(web.endAll).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["withdraw", POST],
-    ["sign out everywhere", signOut],
-  ])("does not %s for a page of another address", async (_what, route) => {
-    const response = await route(signedInRequest("http://other.localhost:3000"));
-
-    expect(response.status).toBe(403);
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(web.endAll).not.toHaveBeenCalled();
-    expect(response.headers.get("set-cookie")).toBeNull();
   });
 
   it("signs a member out of every device and leaves the member as they are", async () => {

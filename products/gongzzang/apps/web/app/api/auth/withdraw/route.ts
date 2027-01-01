@@ -4,7 +4,6 @@ import { numberOf } from "@/lib/platform/request-number";
 import { SERVICE_ORIGIN, sendAs } from "@/lib/platform/server";
 import { signOutEverywhere } from "@/lib/session/everywhere";
 import { type Member, memberOf, members } from "@/lib/session/members";
-import { fromOurSite } from "@/lib/site-origin";
 
 /** 회원 서비스가 탈퇴에 답한 상태. 답하지 못했으면 null 이에요. */
 async function askToLeave(member: Member): Promise<number | null> {
@@ -21,10 +20,9 @@ async function askToLeave(member: Member): Promise<number | null> {
  * 탈퇴가 접수되지 않았는데 로그아웃만 되면 회원은 탈퇴한 줄 안다.
  */
 export async function POST(req: NextRequest) {
-  const refused = (type: string, title: string, status: 401 | 403 | 502) =>
+  const refused = (type: string, title: string, status: 401 | 502) =>
     problem({ type, title, status }).toResponse();
 
-  if (!fromOurSite(req)) return refused("auth/other-origin", "이 화면에서 할 수 없습니다.", 403);
   const cookie = req.cookies.get(members.cookieName)?.value;
   // 토큰을 지금 새로 받을 수 없으면 로그인이 끝난 게 아니라 접수하지 못한 거예요.
   const member = await memberOf(cookie);

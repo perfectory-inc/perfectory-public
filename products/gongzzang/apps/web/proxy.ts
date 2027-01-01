@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
+import { RELAY_BASE } from "@perfectory/platform";
 import { REQUEST_ID } from "@perfectory/web-session/request-id";
-import { type NextRequest, NextResponse } from "next/server";
+import { type NextRequest, NextResponse, type ProxyConfig } from "next/server";
 import { readDataOrigins } from "@/lib/browser-data-origins";
 import { env } from "@/lib/env";
 import { clientAddress } from "@/lib/http/client-address";
@@ -10,6 +11,7 @@ import { numberOf } from "@/lib/platform/request-number";
 import { checkRate } from "@/lib/ratelimit";
 import { API, AUTH_PATH_PREFIX, INVITE_PATH_PREFIX, ROUTES } from "@/lib/routes";
 import { members } from "@/lib/session/members";
+import { fromOurSite } from "@/lib/site-origin";
 import { HERE_HEADER, sanitizeReturnTo } from "@/lib/url";
 
 // foundation-platform manifest 채택 후 — 우리 origin 의 PMTiles/SW prefix
@@ -98,6 +100,13 @@ function isPublic(pathname: string): boolean {
     PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))
   );
 }
+
+/**
+ * Whether it asks to change something and no page of ours sent it. A browser sends the session's cookie along whoever
+ * asks, so this is refused at every address, one of a route yet to be written too.
+ */
+const writesFromElsewhere = (req: NextRequest): boolean =>
+  req.method !== "GET" && req.method !== "HEAD" && !fromOurSite(req);
 
 /** Where a person tries again: the address they opened, or the page their form was on (a referrer gives only its path). */
 function tryAgainAt(req: NextRequest): string {
@@ -199,7 +208,7 @@ function redirectToLogin(req: NextRequest): NextResponse {
 }
 
 /**
- * Next.js 16 `proxy` — *모든 request* 의 auth gate + CSP nonce + rate limit.
+ * Next.js 16 `proxy` — *모든 request* 의 출처 + rate limit + CSP nonce + auth gate.
  *
  * Next.js 16 부터 `middleware.ts` → `proxy.ts` 로 rename (deprecated).
  * runtime = `nodejs` (configurable 안 됨) — `node:crypto` / Postgres 직접 사용 가능.
@@ -209,11 +218,23 @@ function redirectToLogin(req: NextRequest): NextResponse {
 export async function proxy(req: NextRequest) {
   const url = req.nextUrl;
 
-  // 1. Rate limit
+  // 1. 출처
+  if (writesFromElsewhere(req)) {
+    return problem({
+      type: "page/other-origin",
+      title: tStatic("server.proxy.routeNotAllowedTitle"),
+      status: 403,
+      instance: url.pathname,
+    }).toResponse();
+  }
+  // The relay does the rest itself (its route.ts).
+  if (url.pathname.startsWith(`${RELAY_BASE}/`)) return NextResponse.next();
+
+  // 2. Rate limit
   const rate = rateOf(req);
   if (rate && !checkRate(rate.key, rate.limit, req.headers)) return rateLimited(req, rate.type);
 
-  // 2. CSP nonce 주입
+  // 3. CSP nonce 주입
   const nonce = randomBytes(16).toString("base64");
   const cspHeader = buildCspHeader(nonce);
   const reqHeaders = new Headers(req.headers);
@@ -222,7 +243,7 @@ export async function proxy(req: NextRequest) {
   reqHeaders.set("Content-Security-Policy", cspHeader);
   reqHeaders.set(HERE_HEADER, hereOf(req));
 
-  // 3. Auth gate
+  // 4. Auth gate
   if (url.pathname === ROUTES.home) {
     return redirectWithSecurityHeaders(new URL(ROUTES.listings.index, req.url), cspHeader);
   }
@@ -245,6 +266,12 @@ export async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  // `/api/platform` guards itself (its route.ts): run here, Next.js would hold each uploaded file once more.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/platform/).*)"],
-};
+  matcher: [
+    "/((?!_next/static|_next/image|favicon.ico|api/platform/).*)",
+    // Of the relay's, what a page of ours sent goes by: run here, Next.js would hold each uploaded file once more.
+    {
+      source: "/api/platform/:path*",
+      missing: [{ type: "header", key: "sec-fetch-site", value: "same-origin" }],
+    },
+  ],
+} satisfies ProxyConfig;
