@@ -2985,6 +2985,7 @@ dependencies = [
  "foundation-workspace-hack",
  "futures-util",
  "jsonschema",
+ "moka",
  "outbound-http-infrastructure",
  "reqwest 0.12.28",
  "serde",

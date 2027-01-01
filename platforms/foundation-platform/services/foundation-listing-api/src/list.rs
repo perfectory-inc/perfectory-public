@@ -6,19 +6,24 @@ pub mod tile;
 
 use std::str::FromStr;
 
-use axum::extract::State as Shared;
+use axum::{
+    extract::State as Shared,
+    response::{IntoResponse, Response},
+};
 use chrono::{DateTime, Utc};
 use foundation_shared_kernel::pnu::is_pnu;
 use serde::Deserialize;
-use service_shell::{Caller, GuestOrMember, Json, Page, PageQuery, Query};
+use service_shell::{Json, Page, PageQuery, Query};
 use sqlx::{Postgres, QueryBuilder};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::{
+    edition::Asks,
     listing::view::{self, ListingView, OwnRow, PublicRow},
     refusal::Reason,
-    visible, Answer, AppState,
+    visible::{self, Eye},
+    Answer, AppState,
 };
 use filter::{Filter, Properties};
 
@@ -157,20 +162,28 @@ fn in_box(within: Option<[f64; 4]>, sql: &mut QueryBuilder<'_, Postgres>) {
     }
 }
 
-/// Narrows the listings `l` to those with a parcel at one of `places`, in the box `within`, that `filter` keeps.
-fn narrowed(
+/// Which listings a caller asks for, of those they see.
+#[derive(Debug, Default)]
+struct Narrowed {
+    /// With a parcel at one of these.
     places: Option<Vec<String>>,
+    /// In this box.
     within: Option<[f64; 4]>,
-    filter: Option<&Filter>,
-    sql: &mut QueryBuilder<'_, Postgres>,
-) {
-    in_box(within, sql);
-    if let Some(places) = places {
-        sql.push(" AND l.now_at && ").push_bind(places);
-    }
-    if let Some(filter) = filter {
-        sql.push(" AND ");
-        filter.condition(sql);
+    /// That this keeps.
+    filter: Option<Filter>,
+}
+
+impl Narrowed {
+    /// Narrows the listings `l` to these.
+    fn condition(self, sql: &mut QueryBuilder<'_, Postgres>) {
+        in_box(self.within, sql);
+        if let Some(places) = self.places {
+            sql.push(" AND l.now_at && ").push_bind(places);
+        }
+        if let Some(filter) = self.filter {
+            sql.push(" AND ");
+            filter.condition(sql);
+        }
     }
 }
 
@@ -223,11 +236,10 @@ fn of_member(
 )]
 pub(crate) async fn list(
     Shared(state): Shared<AppState>,
-    caller: Caller<GuestOrMember>,
+    asks: Asks,
     Query(asked): Query<Asked>,
     Query(page): Query<PageQuery>,
-) -> Answer<Json<Page<ListingView>>> {
-    let reader = caller.member.as_ref().map(|member| member.member_id);
+) -> Answer<Response> {
     let filter = read(asked.filter.as_deref(), &state.properties)?;
     let within = bounds(asked.bbox.as_deref())?;
     if asked.view.is_some() && asked.sort.is_some() {
@@ -241,30 +253,66 @@ pub(crate) async fn list(
         Some(_) => return Err(Reason::BadFilter("pnu 는 숫자 19자리입니다.".to_owned()).into()),
         None => None,
     };
-    let mut sql = QueryBuilder::new("");
+    let narrowed = Narrowed {
+        places,
+        within,
+        filter,
+    };
     if let Some(whose) = asked.view {
-        let member = reader.ok_or(Reason::NotAMember)?;
-        view::select_own(Some(member), &mut sql);
-        of_member(whose, member, page.after_as(read_time)?, &mut sql);
-        narrowed(places, within, filter.as_ref(), &mut sql);
-        sql.push(" ORDER BY l.updated_at DESC, l.listing_id DESC LIMIT ")
-            .push_bind(page.read());
-        let rows: Vec<OwnRow> = sql.build_query_as().fetch_all(&state.pool).await?;
-        let page = page.page(rows, |row| at(row.updated_at, row.listing_id));
-        let mut items = Vec::with_capacity(page.items.len());
-        for row in page.items {
-            items.push(row.view(&state, 1).await?);
-        }
-        return Ok(Json(Page {
-            items,
-            next_page_token: page.next_page_token,
-        }));
+        let member = asks.reader.ok_or(Reason::NotAMember)?;
+        let own = own(&state, whose, member, narrowed, &page).await?;
+        return Ok(own.into_response());
     }
+    let sort = asked.sort.unwrap_or_default();
+    // Where a parcel is now, the registry says; and the photo of a listing not everyone sees has an address for a while.
+    if asked.pnu.is_some() || asks.reader.is_some() {
+        let eye = asks.reader.map_or(Eye::Anyone, Eye::Own);
+        let seen = public(&state, eye, narrowed, sort, &page).await?;
+        return Ok(seen.into_response());
+    }
+    asks.answered(&state, |eye| public(&state, eye, narrowed, sort, &page))
+        .await
+}
+
+/// A page of `member`'s own, the last changed first.
+async fn own(
+    state: &AppState,
+    whose: Whose,
+    member: Uuid,
+    narrowed: Narrowed,
+    page: &PageQuery,
+) -> Answer<Json<Page<ListingView>>> {
+    let mut sql = QueryBuilder::new("");
+    view::select_own(Some(member), &mut sql);
+    of_member(whose, member, page.after_as(read_time)?, &mut sql);
+    narrowed.condition(&mut sql);
+    sql.push(" ORDER BY l.updated_at DESC, l.listing_id DESC LIMIT ")
+        .push_bind(page.read());
+    let rows: Vec<OwnRow> = sql.build_query_as().fetch_all(&state.pool).await?;
+    let page = page.page(rows, |row| at(row.updated_at, row.listing_id));
+    let mut items = Vec::with_capacity(page.items.len());
+    for row in page.items {
+        items.push(row.view(state, 1).await?);
+    }
+    Ok(Json(Page {
+        items,
+        next_page_token: page.next_page_token,
+    }))
+}
+
+/// A page of what `eye` sees of the listings that are out, in the order of `sort`.
+async fn public(
+    state: &AppState,
+    eye: Eye,
+    narrowed: Narrowed,
+    sort: Sort,
+    page: &PageQuery,
+) -> Answer<Json<Page<ListingView>>> {
+    let mut sql = QueryBuilder::new("");
     view::select_public(&mut sql);
     sql.push("WHERE ");
-    visible::to(reader, visible::OUT_ONE_BY_ONE, &mut sql);
-    narrowed(places, within, filter.as_ref(), &mut sql);
-    let sort = asked.sort.unwrap_or_default();
+    visible::to(eye, &mut sql);
+    narrowed.condition(&mut sql);
     let (by, way) = sort.by();
     let past = format!(
         " AND ({by}, l.listing_id) {} (",
@@ -285,7 +333,7 @@ pub(crate) async fn list(
     let page = page.page(rows, |row| sort.at(row));
     let mut items = Vec::with_capacity(page.items.len());
     for row in page.items {
-        items.push(row.view(&state, 1).await?);
+        items.push(row.view(state, 1).await?);
     }
     Ok(Json(Page {
         items,

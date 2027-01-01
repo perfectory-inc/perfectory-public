@@ -212,6 +212,7 @@ resource "aws_ecs_task_definition" "listing_api" {
       # The password reaches sqlx as PGPASSWORD (the URL names none), as the staff task's (staff.tf).
       environment = [
         { name = "FOUNDATION_PLATFORM_LISTING_API_LISTEN", value = "0.0.0.0:${local.listing_api_service.api_port}" },
+        { name = "FOUNDATION_PLATFORM_LISTING_API_RELEASE", value = var.dagster_image },
         { name = "FOUNDATION_PLATFORM_LISTING_API_DB_MAX_CONNECTIONS", value = tostring(local.contract.database.connection_budget.clients.listing_api.per_task) },
         { name = "FOUNDATION_PLATFORM_LISTING_API_DATABASE_URL", value = "postgres://${local.foundation.listing_username}@${data.aws_db_instance.platform.address}:${data.aws_db_instance.platform.port}/${local.foundation.name}?sslmode=verify-full&application_name=foundation-listing-api" },
         # Writes: a member's token is verified against the public issuer, and the member API answers who they are and

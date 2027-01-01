@@ -6,113 +6,113 @@
 use sqlx::{Postgres, QueryBuilder};
 use uuid::Uuid;
 
-/// Whether the listing's lister may have a listing out. One of no office or business (imported before anyone said whose
-/// it is) is its owner's, while they are a member who may act; no new one is ever out so (`rules::may_be_public`).
+/// Whether the listing's lister may have a listing out, never null. One of no office or business (imported before anyone said
+/// whose it is) is its owner's, while they are a member who may act; no new one is ever out so (`rules::may_be_public`).
 macro_rules! listed_by_someone {
-    ($exists:literal) => {
-        listed_by_someone!(
-            $exists "(SELECT true FROM member.organization_open o WHERE o.organization_id = l.organization_id)",
-            $exists
-        )
+    () => {
+        "(CASE WHEN l.organization_id IS NOT NULL THEN \
+             (SELECT true FROM member.organization_open o WHERE o.organization_id = l.organization_id) \
+           ELSE l.owner_member_id IS NULL OR \
+             (SELECT true FROM member.acting_member a WHERE a.member_id = l.owner_member_id) END) IS TRUE"
     };
-    ($($open:literal)+, $exists:literal) => {
+}
+
+macro_rules! out {
+    () => {
         concat!(
-            "CASE WHEN l.organization_id IS NOT NULL THEN ",
-            $($open,)+
-            " ELSE l.owner_member_id IS NULL OR ",
-            $exists,
-            "(SELECT true FROM member.acting_member a WHERE a.member_id = l.owner_member_id) END"
+            "l.publication = 'published' AND ",
+            listed_by_someone!(),
+            // One whose contract is over is its owner's again once the daily run gives it back, and until then no one's to
+            // be sold through the brokerage.
+            " AND (l.contract_ends_on IS NULL OR l.contract_ends_on >= listing.today())",
+            // Its lister answered for it in time (`crate::validity`).
+            " AND (l.lapses_on IS NULL OR l.lapses_on >= listing.today())"
         )
     };
 }
 
 /// Whether the listing's lister may have a listing out.
-pub const LISTED_BY_SOMEONE: &str = listed_by_someone!("EXISTS ");
-
-/// Whether the brokerage may show the listing still: one whose contract is over is its owner's again once the daily run
-/// gives it back, and until then no one's to be sold through it.
-macro_rules! under_contract {
-    () => {
-        " AND (l.contract_ends_on IS NULL OR l.contract_ends_on >= listing.today())"
-    };
-}
-
-/// Whether its lister answered for it in time (`crate::validity`).
-macro_rules! answered_for {
-    () => {
-        " AND (l.lapses_on IS NULL OR l.lapses_on >= listing.today())"
-    };
-}
+///
+/// Each listing's is asked by its key. An `EXISTS` says the same, and the planner answers it by finding all the
+/// organizations that are open first, which a page of fifty waits for as long as the whole country does.
+pub const LISTED_BY_SOMEONE: &str = listed_by_someone!();
 
 /// Whether the listing is out.
-pub const OUT: &str = concat!(
-    "l.publication = 'published' AND ",
-    listed_by_someone!("EXISTS "),
-    under_contract!(),
-    answered_for!()
-);
-
-/// [`OUT`], asked of one listing after another: for a list that stops at its first ones.
-///
-/// The planner answers an `EXISTS`
-/// by asking which of all the organizations are open first, quicker for a whole map and some 50 ms too many for a page.
-pub const OUT_ONE_BY_ONE: &str = concat!(
-    "l.publication = 'published' AND ",
-    listed_by_someone!(""),
-    under_contract!(),
-    answered_for!()
-);
-
-/// [`OUT`], asked of the many listings of `near`: each of their organizations is asked about once.
-///
-/// The question defines `near` itself, its listings with their [`SAID`]. With an organization asked about for each of ten
-/// thousand listings, nearly all of the time of the country's map went to that, and it took twice as long.
-pub const OUT_OF_NEAR: &str = concat!(
-    "l.publication = 'published' AND ",
-    listed_by_someone!(
-        "l.organization_id IN (SELECT o.organization_id FROM member.organization_open o \
-         WHERE o.organization_id IN (SELECT near.organization_id FROM near))",
-        "EXISTS "
-    ),
-    under_contract!(),
-    answered_for!()
-);
-
-/// What whether a listing is seen goes by, of the listing's own.
-pub const SAID: &str = "l.publication, l.visibility, l.organization_id, l.owner_member_id, \
-    l.contract_ends_on, l.lapses_on";
+pub const OUT: &str = out!();
 
 /// Whether anyone at all sees the listing: its photos are open at the edge.
-pub const PUBLIC: &str = concat!(
-    "l.publication = 'published' AND l.visibility = 'public' AND ",
-    listed_by_someone!("EXISTS "),
-    under_contract!(),
-    answered_for!()
-);
+pub const PUBLIC: &str = concat!(out!(), " AND l.visibility = 'public'");
 
-/// Whether the listing is out ([`OUT`], [`OUT_ONE_BY_ONE`] or [`OUT_OF_NEAR`]) and `reader` sees it.
+/// Whose eyes an answer is for, by what they see of the listings that are out.
 ///
-/// Anyone sees a public one, a representative of a business a `verified_business` one (a member of an office alone is not one: a rival office would read what an owner sells
-/// quietly), and its own lister any.
-pub fn to(reader: Option<Uuid>, out: &'static str, sql: &mut QueryBuilder<'_, Postgres>) {
-    sql.push(out);
-    let Some(member) = reader else {
-        sql.push(" AND l.visibility = 'public'");
-        return;
-    };
-    sql.push(" AND (l.visibility = 'public' OR (l.visibility = 'verified_business' AND ");
-    of_a_business(member, sql);
-    sql.push(") OR ");
-    held_by(member, sql);
-    sql.push(")");
+/// What is asked for the first two names no one, so an answer made for one member is right for every other.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum Eye {
+    /// Anyone's: the public ones.
+    Anyone,
+    /// A representative's of a business: the `verified_business` ones too. A member of an office alone is not one, or a
+    /// rival office would read what an owner sells quietly.
+    Business,
+    /// This member's, who sees what is theirs besides.
+    Own(Uuid),
 }
 
-/// Whether the listing is out for businesses alone and `reader`, who is of none, does not see it: they are told how many
+/// Adds the columns `business` and `own` that tell whose eyes `member`'s are ([`Eye::of`]).
+pub fn eye(member: Uuid, sql: &mut QueryBuilder<'_, Postgres>) {
+    sql.push("b.business, EXISTS (SELECT FROM listing.listing l WHERE (l.organization_id = ANY (ARRAY( \
+                  SELECT h.organization_id FROM member.membership_current h WHERE h.member_id = ")
+        .push_bind(member)
+        .push(")) OR l.organization_id IS NULL AND l.owner_member_id = ")
+        .push_bind(member)
+        .push(") AND l.visibility <> 'public' AND NOT (b.business AND l.visibility = 'verified_business') AND ")
+        .push(OUT)
+        .push(") AS own FROM (SELECT ");
+    of_a_business(member, sql);
+    sql.push(" AS business) b");
+}
+
+impl Eye {
+    /// `member`'s, who is of a `business` or not and has a listing of their `own` out that they would not see otherwise.
+    #[must_use]
+    pub const fn of(member: Uuid, business: bool, own: bool) -> Self {
+        match (business, own) {
+            (_, true) => Self::Own(member),
+            (true, false) => Self::Business,
+            (false, false) => Self::Anyone,
+        }
+    }
+}
+
+/// Whether the listing is out and `eye` sees it.
+pub fn to(eye: Eye, sql: &mut QueryBuilder<'_, Postgres>) {
+    sql.push(OUT);
+    match eye {
+        Eye::Anyone => {
+            sql.push(" AND l.visibility = 'public'");
+        }
+        Eye::Business => {
+            sql.push(" AND l.visibility IN ('public', 'verified_business')");
+        }
+        Eye::Own(member) => {
+            sql.push(" AND (l.visibility = 'public' OR (l.visibility = 'verified_business' AND ");
+            of_a_business(member, sql);
+            sql.push(") OR ");
+            held_by(member, sql);
+            sql.push(")");
+        }
+    }
+}
+
+/// Whether the listing is out for businesses alone and `eye`, which is of none, does not see it: they are told how many
 /// such there are, and nothing of any one.
-pub fn locked(reader: Option<Uuid>, sql: &mut QueryBuilder<'_, Postgres>) {
+pub fn locked(eye: Eye, sql: &mut QueryBuilder<'_, Postgres>) {
+    if eye == Eye::Business {
+        sql.push("false");
+        return;
+    }
     sql.push(OUT)
         .push(" AND l.visibility = 'verified_business'");
-    if let Some(member) = reader {
+    if let Eye::Own(member) = eye {
         sql.push(" AND NOT ");
         of_a_business(member, sql);
         sql.push(" AND (");
@@ -136,10 +136,10 @@ fn of_a_business(member: Uuid, sql: &mut QueryBuilder<'_, Postgres>) {
 /// temporary member keeps private (`member.shown_listing`, the member service's), which no list and no map has.
 pub fn opened_by(reader: Option<Uuid>, sql: &mut QueryBuilder<'_, Postgres>) {
     let Some(member) = reader else {
-        return to(None, OUT, sql);
+        return to(Eye::Anyone, sql);
     };
     sql.push("((");
-    to(reader, OUT, sql);
+    to(Eye::Own(member), sql);
     sql.push(") OR (")
         .push(OUT)
         .push(
