@@ -1135,6 +1135,13 @@ def read_definitions(root):
         definitions[group] = definition
     definitions["parcel-sections"] = section_definitions(folders)
     read = {edge["from"] for definition in definitions.values() for edge in definition.get("dependencies", ())}
+    for folder in folders.values():
+        # What another table's run makes beside it is only a contract while nothing reads it.
+        node = kebab(folder["table"].replace(".", "-")) if "with" in folder else None
+        if node and node not in read:
+            definitions[node]["assets"][0]["status"] = "contract_only"
+            for edge in definitions[node]["dependencies"]:
+                edge["status"] = "partial"
     for group, definition in family_definitions(root / FAMILY_CONTRACTS, read).items():
         if group in definitions:
             raise DefinitionError(f"{group}{SUFFIX}: a HUB family lane's definition is derived from its family "

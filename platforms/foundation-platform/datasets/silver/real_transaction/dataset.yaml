@@ -1,0 +1,124 @@
+title: 실거래가
+row: 신고된 매매나 임대 계약 하나. 내용이 바뀌거나 해제되면 같은 이름의 줄이 새로 쌓인다
+absent:
+  - {what: 가려진 지번이 어느 필지인지, table: gold.parcel_real_transaction}
+  - {what: 싣지 못한 줄과 그 까닭, table: silver.real_transaction_rejected}
+  - {what: 사고판 사람의 이름. 개인인지 법인인지만 있다}
+  - {what: 단독·다가구 전월세의 지번. 원천이 주지 않는다}
+covers: {since: "매매는 2006년 1월, 전월세는 2011년 1월 계약", file: whole, every: 날마다}
+key: [dataset_slug, deal_ym, row_key]
+sort: [deal_ym, row_key]
+# 한 종류의 한 해가 한 조각이다. 한 번의 적재는 제 달이 든 조각만 읽는다.
+partition: [dataset_slug, "truncate(4, deal_ym)"]
+command: run-rt-molit-real-transaction-silver
+versions:
+  latest:
+    newest_first: [source_snapshot_id, ingested_at_utc]
+    removal: row_state
+    one_row: true
+loads: {object: source_record_id}
+pnu_from: 시군구와 법정동의 이름으로 법정동 코드를 찾아 지번을 잇고, 바뀐 코드는 지금의 것으로 옮긴다. 지금 있는 필지일 때만 적는다
+rules:
+  - "append_only"
+  - "pnu is null or a current parcel at load"
+  - "(dataset_slug, deal_ym, row_key, source_snapshot_id) unique"
+reads:
+  # 실거래가 API 가 주는 열두 가지. 공개시스템에서 달마다 내려받던 파일은 더 받지 않고, 적재도 읽지 않는다.
+  apartment_presale: {bronze: datagokr__real_transaction_apartment_presale}
+  apartment_rent: {bronze: datagokr__real_transaction_apartment_rent}
+  apartment_trade: {bronze: datagokr__real_transaction_apartment_trade}
+  commercial_trade: {bronze: datagokr__real_transaction_commercial_trade}
+  detached_house_rent: {bronze: datagokr__real_transaction_detached_house_rent}
+  detached_house_trade: {bronze: datagokr__real_transaction_detached_house_trade}
+  industrial_trade: {bronze: datagokr__real_transaction_industrial_trade}
+  land_trade: {bronze: datagokr__real_transaction_land_trade}
+  officetel_rent: {bronze: datagokr__real_transaction_officetel_rent}
+  officetel_trade: {bronze: datagokr__real_transaction_officetel_trade}
+  row_house_rent: {bronze: datagokr__real_transaction_row_house_rent}
+  row_house_trade: {bronze: datagokr__real_transaction_row_house_trade}
+  # 옛 법정동의 번호를 지금의 것으로 잇는다.
+  codes_now: {table: silver.legal_dong_code_current}
+  # 거래의 주소가 말하는 법정동.
+  codes: {table: silver.legal_dong_code}
+  # 그 번호의 필지가 지금 있는지.
+  parcels: {table: silver.parcel_boundary}
+  # 어느 필지 판으로 찾을지.
+  places: {table: gold.place_id_registry, head_only: true}
+contracts:
+  source_contract: datasets/sources/rt-molit/rt-molit-real-transaction.contract.json
+  api_contract: datasets/sources/real-transaction-open-api/data-go-kr-rtms.contract.json
+columns:
+  dataset_slug: {meaning: 거래의 종류, required: true, codes: {real_transaction_apartment_presale: 아파트 분양권·입주권 전매, real_transaction_apartment_rent: 아파트 전월세, real_transaction_apartment_trade: 아파트 매매, real_transaction_commercial_trade: 상업·업무용 매매, real_transaction_detached_house_rent: 단독·다가구 전월세, real_transaction_detached_house_trade: 단독·다가구 매매, real_transaction_industrial_trade: 공장·창고 매매, real_transaction_land_trade: 토지 매매, real_transaction_officetel_rent: 오피스텔 전월세, real_transaction_officetel_trade: 오피스텔 매매, real_transaction_row_house_rent: 연립·다세대 전월세, real_transaction_row_house_trade: 연립·다세대 매매}}
+  deal_ym: {meaning: "계약한 달(YYYYMM)", required: true}
+  row_key: {meaning: 그 달 그 종류에서 거래의 내용으로 지은 이름. 내용이 똑같은 거래는 차례를 붙여 가른다, required: true}
+  deal_date: {type: date, meaning: 계약일}
+  deal_amount_10k_krw: {type: long, meaning: 거래금액, unit: 만원}
+  deposit_10k_krw: {type: long, meaning: 보증금, unit: 만원}
+  monthly_rent_10k_krw: {type: long, meaning: 월세, unit: 만원}
+  pre_deposit_10k_krw: {type: long, meaning: 종전계약 보증금, unit: 만원}
+  pre_monthly_rent_10k_krw: {type: long, meaning: 종전계약 월세, unit: 만원}
+  rent_kind: {meaning: 전세인지 월세인지. API 에는 없어 월세가 0이면 전세로 적는다}
+  contract_term: {meaning: 계약기간}
+  contract_type: {meaning: 신규인지 갱신인지}
+  use_rr_right: {meaning: 갱신요구권을 썼는지}
+  address_raw: {meaning: 시군구와 법정동의 이름}
+  jibun_raw: {meaning: 원천이 적은 지번. 가려진 자리는 * 그대로}
+  jibun_masked: {type: boolean, meaning: 지번이 가려졌는지}
+  bonbun: {meaning: 본번}
+  bubun: {meaning: 부번}
+  road_address: {meaning: 도로명}
+  building_name: {meaning: 단지나 건물의 이름}
+  apt_dong: {meaning: 아파트의 동}
+  building_type: {meaning: 집합건물인지 일반건물인지}
+  house_type: {meaning: 주택유형}
+  building_use: {meaning: 건축물주용도}
+  building_area_m2: {type: double, meaning: 건물의 면적. 무엇의 면적인지는 building_area_kind, unit: ㎡}
+  building_area_kind: {meaning: building_area_m2 가 무엇의 면적인지, codes: {exclusive: 전용면적, exclusive_or_total_floor: 전용면적이나 연면적, total_floor: 연면적, contract: 계약면적}}
+  land_area_m2: {type: double, meaning: 땅의 면적. 무엇의 면적인지는 land_area_kind, unit: ㎡}
+  land_area_kind: {meaning: land_area_m2 가 무엇의 면적인지, codes: {plottage: 대지면적, land_right: 대지권면적, deal: 거래한 땅의 면적}}
+  floor: {meaning: 층}
+  build_year: {type: int, meaning: 건축년도}
+  land_use: {meaning: 용도지역}
+  jimok: {meaning: 지목}
+  road_condition: {meaning: 도로조건. API 에는 없어 내려받은 파일로 실은 줄에만 있다}
+  dealing_gbn: {meaning: 중개거래인지 직거래인지}
+  buyer_gbn: {meaning: 산 쪽이 개인인지 법인인지}
+  seller_gbn: {meaning: 판 쪽이 개인인지 법인인지}
+  estate_agent_sgg_nm: {meaning: 중개사소재지의 시군구}
+  share_dealing_type: {meaning: 지분만 거래했는지}
+  ownership_gbn: {meaning: 분양권인지 입주권인지}
+  registration_date: {type: date, meaning: 등기일자}
+  cancel_date: {type: date, meaning: 해제사유발생일}
+  cancelled: {type: boolean, meaning: 계약이 해제되었는지. 해제일의 글자가 날짜로 읽히지 않아도 참이다}
+  provider_fields_json: {meaning: 원천이 준 칸을 받은 그대로 모두 담은 JSON. 줄 번호만 뺐다}
+  legal_dong_code: {meaning: 지금의 법정동 코드. 여럿으로 갈라져 하나로 정해지지 않으면 빔}
+  pnu: {meaning: 필지고유번호. 지번이 가려졌거나 지금 없는 필지이면 빔}
+  place_identity_grade:
+    meaning: 필지를 어떻게 찾았는지
+    codes: {code_exact: 적힌 코드 그대로, code_superseded: 바뀐 코드를 지금의 것으로 옮겨서, code_superseded_parcel_absent: 코드는 옮겼지만 그 필지가 지금 없음, code_served_edition: 지금 쓰는 필지 판의 코드로 옮겨서, unresolved: 못 찾음}
+  pnu_unresolved_reason:
+    meaning: 필지를 못 찾은 까닭
+    codes:
+      no_address: 주소가 없음
+      legal_dong_not_found: 주소의 법정동을 못 찾음
+      jibun_masked: 지번이 가려짐
+      block_lot: 개발지구의 블록 번호
+      provisional_lot: 구획정리의 가지번
+      no_jibun: 지번이 없음
+      unparsed: 지번으로 읽히지 않음
+      no_source_code: 필지고유번호를 지을 수 없음
+      code_subdivision_ambiguous: 법정동이 여럿으로 갈라짐
+      parcel_absent: 그 필지가 지금 없음
+  source_record_id: {required: true}
+  source_line_number: {type: int, required: true}
+  source_snapshot_id: {required: true}
+  ingested_at_utc: {type: timestamp, required: true}
+  row_state: {}
+run:
+  called: rt_molit
+  job: rt_molit_real_transaction_silver
+  size: xlarge
+  changes_within_hours: 30
+  # 전국을 다시 지으면 달마다의 가장 새 파일을 읽는다. 수집기는 새로 생긴 시군구를 가진 달 모두에 더하므로,
+  # 그것이 끝나기 전에 시작하면 같은 달들을 다시 읽게 된다.
+  after_whole: data_go_kr_rtms_collect

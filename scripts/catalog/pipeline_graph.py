@@ -26,8 +26,8 @@ DATA_RELATION = "feeds"
 RESOLVER_VIA = {
     "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs",
 }
-# The stable place id is the join key of every parcel source. A Gold of parcels that a resolver-placed Silver
-# feeds carries `place_id`, read by a feeds edge from the door of the place, or from the bridge while its key is the PNU.
+# The stable place id is the join key of every parcel source. A Gold of parcels that a parcel source feeds
+# carries `place_id`, read by a feeds edge from the door of the place, or from the bridge while its key is the PNU.
 # 2026-11-11 (read-only): no Gold carried one, so a join across a 법정동 code change fell back to the PNU.
 PLACE_ID_COLUMN = "place_id"
 PLACE_ID_SOURCES = ("gold.place_number", "gold.place_id_bridge")
@@ -349,21 +349,21 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
 
 
 def place_id_problems(nodes: list[dict], edges: list[dict], columns_by_table: dict[str, set[str]]) -> list[str]:
-    """every Gold of parcels a resolver-placed parcel source feeds carries `place_id` and reads it
-    from the place release (PLACE_ID_SOURCES). A parcel source is a Silver whose source edge goes through the resolver
-    (RESOLVER_VIA), the set held here; a Gold without `pnu` (a region's statistics) is keyed by
-    something else and is not held here."""
+    """every Gold of parcels a parcel source feeds carries `place_id` and reads it from the place release
+    (PLACE_ID_SOURCES), but the release itself. A parcel source is a Silver whose source edge goes through the resolver
+    (RESOLVER_VIA) or says how its pnu comes to be a parcel's (`pnu_resolution`); a Gold without `pnu` (a region's
+    statistics) is keyed by something else and is not held here."""
     by_id = {n["id"]: n for n in nodes}
     live = [e for e in edges if e.get("relation") == DATA_RELATION and e.get("status") != "disabled"
             and e["from"] in by_id and e["to"] in by_id]
     placed = {e["to"] for e in live if by_id[e["from"]]["type"] == "source_group"
-              and isinstance(e.get("via"), list) and set(e["via"]) & RESOLVER_VIA}
+              and (e.get("pnu_resolution") or isinstance(e.get("via"), list) and set(e["via"]) & RESOLVER_VIA)}
     doors = {n["id"] for n in nodes if n.get("table_name") in PLACE_ID_SOURCES}
     problems = []
     for gold_id in sorted({e["to"] for e in live if e["from"] in placed and by_id[e["to"]]["type"] == "gold_table"}):
         table = by_id[gold_id].get("table_name", "")
         columns = columns_by_table.get(table, set())
-        if "pnu" not in columns:
+        if "pnu" not in columns or gold_id in doors:
             continue
         if PLACE_ID_COLUMN not in columns:
             problems.append(f"parcel source Gold carries no {PLACE_ID_COLUMN}: {table}")

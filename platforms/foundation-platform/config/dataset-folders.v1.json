@@ -9860,6 +9860,498 @@
         ]
       },
       "table": "silver.parcel_boundary"
+    },
+    "silver/real_transaction": {
+      "definition": {
+        "absent": [
+          {
+            "table": "gold.parcel_real_transaction",
+            "what": "가려진 지번이 어느 필지인지"
+          },
+          {
+            "table": "silver.real_transaction_rejected",
+            "what": "싣지 못한 줄과 그 까닭"
+          },
+          {
+            "what": "사고판 사람의 이름. 개인인지 법인인지만 있다"
+          },
+          {
+            "what": "단독·다가구 전월세의 지번. 원천이 주지 않는다"
+          }
+        ],
+        "columns": {
+          "address_raw": {
+            "meaning": "시군구와 법정동의 이름"
+          },
+          "apt_dong": {
+            "meaning": "아파트의 동"
+          },
+          "bonbun": {
+            "meaning": "본번"
+          },
+          "bubun": {
+            "meaning": "부번"
+          },
+          "build_year": {
+            "meaning": "건축년도",
+            "type": "int"
+          },
+          "building_area_kind": {
+            "codes": {
+              "contract": "계약면적",
+              "exclusive": "전용면적",
+              "exclusive_or_total_floor": "전용면적이나 연면적",
+              "total_floor": "연면적"
+            },
+            "meaning": "building_area_m2 가 무엇의 면적인지"
+          },
+          "building_area_m2": {
+            "meaning": "건물의 면적. 무엇의 면적인지는 building_area_kind",
+            "type": "double",
+            "unit": "㎡"
+          },
+          "building_name": {
+            "meaning": "단지나 건물의 이름"
+          },
+          "building_type": {
+            "meaning": "집합건물인지 일반건물인지"
+          },
+          "building_use": {
+            "meaning": "건축물주용도"
+          },
+          "buyer_gbn": {
+            "meaning": "산 쪽이 개인인지 법인인지"
+          },
+          "cancel_date": {
+            "meaning": "해제사유발생일",
+            "type": "date"
+          },
+          "cancelled": {
+            "meaning": "계약이 해제되었는지. 해제일의 글자가 날짜로 읽히지 않아도 참이다",
+            "type": "boolean"
+          },
+          "contract_term": {
+            "meaning": "계약기간"
+          },
+          "contract_type": {
+            "meaning": "신규인지 갱신인지"
+          },
+          "dataset_slug": {
+            "codes": {
+              "real_transaction_apartment_presale": "아파트 분양권·입주권 전매",
+              "real_transaction_apartment_rent": "아파트 전월세",
+              "real_transaction_apartment_trade": "아파트 매매",
+              "real_transaction_commercial_trade": "상업·업무용 매매",
+              "real_transaction_detached_house_rent": "단독·다가구 전월세",
+              "real_transaction_detached_house_trade": "단독·다가구 매매",
+              "real_transaction_industrial_trade": "공장·창고 매매",
+              "real_transaction_land_trade": "토지 매매",
+              "real_transaction_officetel_rent": "오피스텔 전월세",
+              "real_transaction_officetel_trade": "오피스텔 매매",
+              "real_transaction_row_house_rent": "연립·다세대 전월세",
+              "real_transaction_row_house_trade": "연립·다세대 매매"
+            },
+            "meaning": "거래의 종류",
+            "required": true
+          },
+          "deal_amount_10k_krw": {
+            "meaning": "거래금액",
+            "type": "long",
+            "unit": "만원"
+          },
+          "deal_date": {
+            "meaning": "계약일",
+            "type": "date"
+          },
+          "deal_ym": {
+            "meaning": "계약한 달(YYYYMM)",
+            "required": true
+          },
+          "dealing_gbn": {
+            "meaning": "중개거래인지 직거래인지"
+          },
+          "deposit_10k_krw": {
+            "meaning": "보증금",
+            "type": "long",
+            "unit": "만원"
+          },
+          "estate_agent_sgg_nm": {
+            "meaning": "중개사소재지의 시군구"
+          },
+          "floor": {
+            "meaning": "층"
+          },
+          "house_type": {
+            "meaning": "주택유형"
+          },
+          "ingested_at_utc": {
+            "required": true,
+            "type": "timestamp"
+          },
+          "jibun_masked": {
+            "meaning": "지번이 가려졌는지",
+            "type": "boolean"
+          },
+          "jibun_raw": {
+            "meaning": "원천이 적은 지번. 가려진 자리는 * 그대로"
+          },
+          "jimok": {
+            "meaning": "지목"
+          },
+          "land_area_kind": {
+            "codes": {
+              "deal": "거래한 땅의 면적",
+              "land_right": "대지권면적",
+              "plottage": "대지면적"
+            },
+            "meaning": "land_area_m2 가 무엇의 면적인지"
+          },
+          "land_area_m2": {
+            "meaning": "땅의 면적. 무엇의 면적인지는 land_area_kind",
+            "type": "double",
+            "unit": "㎡"
+          },
+          "land_use": {
+            "meaning": "용도지역"
+          },
+          "legal_dong_code": {
+            "meaning": "지금의 법정동 코드. 여럿으로 갈라져 하나로 정해지지 않으면 빔"
+          },
+          "monthly_rent_10k_krw": {
+            "meaning": "월세",
+            "type": "long",
+            "unit": "만원"
+          },
+          "ownership_gbn": {
+            "meaning": "분양권인지 입주권인지"
+          },
+          "place_identity_grade": {
+            "codes": {
+              "code_exact": "적힌 코드 그대로",
+              "code_served_edition": "지금 쓰는 필지 판의 코드로 옮겨서",
+              "code_superseded": "바뀐 코드를 지금의 것으로 옮겨서",
+              "code_superseded_parcel_absent": "코드는 옮겼지만 그 필지가 지금 없음",
+              "unresolved": "못 찾음"
+            },
+            "meaning": "필지를 어떻게 찾았는지"
+          },
+          "pnu": {
+            "meaning": "필지고유번호. 지번이 가려졌거나 지금 없는 필지이면 빔"
+          },
+          "pnu_unresolved_reason": {
+            "codes": {
+              "block_lot": "개발지구의 블록 번호",
+              "code_subdivision_ambiguous": "법정동이 여럿으로 갈라짐",
+              "jibun_masked": "지번이 가려짐",
+              "legal_dong_not_found": "주소의 법정동을 못 찾음",
+              "no_address": "주소가 없음",
+              "no_jibun": "지번이 없음",
+              "no_source_code": "필지고유번호를 지을 수 없음",
+              "parcel_absent": "그 필지가 지금 없음",
+              "provisional_lot": "구획정리의 가지번",
+              "unparsed": "지번으로 읽히지 않음"
+            },
+            "meaning": "필지를 못 찾은 까닭"
+          },
+          "pre_deposit_10k_krw": {
+            "meaning": "종전계약 보증금",
+            "type": "long",
+            "unit": "만원"
+          },
+          "pre_monthly_rent_10k_krw": {
+            "meaning": "종전계약 월세",
+            "type": "long",
+            "unit": "만원"
+          },
+          "provider_fields_json": {
+            "meaning": "원천이 준 칸을 받은 그대로 모두 담은 JSON. 줄 번호만 뺐다"
+          },
+          "registration_date": {
+            "meaning": "등기일자",
+            "type": "date"
+          },
+          "rent_kind": {
+            "meaning": "전세인지 월세인지. API 에는 없어 월세가 0이면 전세로 적는다"
+          },
+          "road_address": {
+            "meaning": "도로명"
+          },
+          "road_condition": {
+            "meaning": "도로조건. API 에는 없어 내려받은 파일로 실은 줄에만 있다"
+          },
+          "row_key": {
+            "meaning": "그 달 그 종류에서 거래의 내용으로 지은 이름. 내용이 똑같은 거래는 차례를 붙여 가른다",
+            "required": true
+          },
+          "row_state": {},
+          "seller_gbn": {
+            "meaning": "판 쪽이 개인인지 법인인지"
+          },
+          "share_dealing_type": {
+            "meaning": "지분만 거래했는지"
+          },
+          "source_line_number": {
+            "required": true,
+            "type": "int"
+          },
+          "source_record_id": {
+            "required": true
+          },
+          "source_snapshot_id": {
+            "required": true
+          },
+          "use_rr_right": {
+            "meaning": "갱신요구권을 썼는지"
+          }
+        },
+        "command": "run-rt-molit-real-transaction-silver",
+        "contracts": {
+          "api_contract": "datasets/sources/real-transaction-open-api/data-go-kr-rtms.contract.json",
+          "source_contract": "datasets/sources/rt-molit/rt-molit-real-transaction.contract.json"
+        },
+        "covers": {
+          "every": "날마다",
+          "file": "whole",
+          "since": "매매는 2006년 1월, 전월세는 2011년 1월 계약"
+        },
+        "key": [
+          "dataset_slug",
+          "deal_ym",
+          "row_key"
+        ],
+        "loads": {
+          "object": "source_record_id"
+        },
+        "partition": [
+          "dataset_slug",
+          "truncate(4, deal_ym)"
+        ],
+        "pnu_from": "시군구와 법정동의 이름으로 법정동 코드를 찾아 지번을 잇고, 바뀐 코드는 지금의 것으로 옮긴다. 지금 있는 필지일 때만 적는다",
+        "reads": {
+          "apartment_presale": {
+            "bronze": "datagokr__real_transaction_apartment_presale"
+          },
+          "apartment_rent": {
+            "bronze": "datagokr__real_transaction_apartment_rent"
+          },
+          "apartment_trade": {
+            "bronze": "datagokr__real_transaction_apartment_trade"
+          },
+          "codes": {
+            "table": "silver.legal_dong_code"
+          },
+          "codes_now": {
+            "table": "silver.legal_dong_code_current"
+          },
+          "commercial_trade": {
+            "bronze": "datagokr__real_transaction_commercial_trade"
+          },
+          "detached_house_rent": {
+            "bronze": "datagokr__real_transaction_detached_house_rent"
+          },
+          "detached_house_trade": {
+            "bronze": "datagokr__real_transaction_detached_house_trade"
+          },
+          "industrial_trade": {
+            "bronze": "datagokr__real_transaction_industrial_trade"
+          },
+          "land_trade": {
+            "bronze": "datagokr__real_transaction_land_trade"
+          },
+          "officetel_rent": {
+            "bronze": "datagokr__real_transaction_officetel_rent"
+          },
+          "officetel_trade": {
+            "bronze": "datagokr__real_transaction_officetel_trade"
+          },
+          "parcels": {
+            "table": "silver.parcel_boundary"
+          },
+          "places": {
+            "head_only": true,
+            "table": "gold.place_id_registry"
+          },
+          "row_house_rent": {
+            "bronze": "datagokr__real_transaction_row_house_rent"
+          },
+          "row_house_trade": {
+            "bronze": "datagokr__real_transaction_row_house_trade"
+          }
+        },
+        "row": "신고된 매매나 임대 계약 하나. 내용이 바뀌거나 해제되면 같은 이름의 줄이 새로 쌓인다",
+        "rules": [
+          "append_only",
+          "pnu is null or a current parcel at load",
+          "(dataset_slug, deal_ym, row_key, source_snapshot_id) unique"
+        ],
+        "run": {
+          "after_whole": "data_go_kr_rtms_collect",
+          "called": "rt_molit",
+          "changes_within_hours": 30,
+          "job": "rt_molit_real_transaction_silver",
+          "size": "xlarge"
+        },
+        "sort": [
+          "deal_ym",
+          "row_key"
+        ],
+        "title": "실거래가",
+        "versions": {
+          "latest": {
+            "newest_first": [
+              "source_snapshot_id",
+              "ingested_at_utc"
+            ],
+            "one_row": true,
+            "removal": "row_state"
+          }
+        }
+      },
+      "files": [
+        "datasets/sources/real-transaction-open-api/data-go-kr-rtms.contract.json",
+        "datasets/sources/rt-molit/rt-molit-real-transaction.contract.json"
+      ],
+      "lane": {
+        "command": "run-rt-molit-real-transaction-silver",
+        "handoff": null,
+        "job": "rt_molit_real_transaction_silver",
+        "refreshes": false,
+        "sources": [
+          "datagokr__real_transaction_apartment_presale",
+          "datagokr__real_transaction_apartment_rent",
+          "datagokr__real_transaction_apartment_trade",
+          "datagokr__real_transaction_commercial_trade",
+          "datagokr__real_transaction_detached_house_rent",
+          "datagokr__real_transaction_detached_house_trade",
+          "datagokr__real_transaction_industrial_trade",
+          "datagokr__real_transaction_land_trade",
+          "datagokr__real_transaction_officetel_rent",
+          "datagokr__real_transaction_officetel_trade",
+          "datagokr__real_transaction_row_house_rent",
+          "datagokr__real_transaction_row_house_trade"
+        ]
+      },
+      "table": "silver.real_transaction"
+    },
+    "silver/real_transaction_rejected": {
+      "definition": {
+        "absent": [
+          {
+            "table": "silver.real_transaction",
+            "what": "실은 거래"
+          }
+        ],
+        "columns": {
+          "dataset_slug": {
+            "codes": {
+              "real_transaction_apartment_presale": "아파트 분양권·입주권 전매",
+              "real_transaction_apartment_rent": "아파트 전월세",
+              "real_transaction_apartment_trade": "아파트 매매",
+              "real_transaction_commercial_trade": "상업·업무용 매매",
+              "real_transaction_detached_house_rent": "단독·다가구 전월세",
+              "real_transaction_detached_house_trade": "단독·다가구 매매",
+              "real_transaction_industrial_trade": "공장·창고 매매",
+              "real_transaction_land_trade": "토지 매매",
+              "real_transaction_officetel_rent": "오피스텔 전월세",
+              "real_transaction_officetel_trade": "오피스텔 매매",
+              "real_transaction_row_house_rent": "연립·다세대 전월세",
+              "real_transaction_row_house_trade": "연립·다세대 매매"
+            },
+            "meaning": "거래의 종류",
+            "required": true
+          },
+          "deal_ym": {
+            "meaning": "그 파일이 담은 계약한 달(YYYYMM)",
+            "required": true
+          },
+          "ingested_at_utc": {
+            "required": true,
+            "type": "timestamp"
+          },
+          "raw_line": {
+            "meaning": "그 줄의 원문"
+          },
+          "reason": {
+            "meaning": "싣지 않은 까닭",
+            "required": true
+          },
+          "source_line_number": {
+            "required": true,
+            "type": "int"
+          },
+          "source_record_id": {
+            "required": true
+          },
+          "source_snapshot_id": {
+            "required": true
+          }
+        },
+        "command": "run-rt-molit-real-transaction-silver",
+        "covers": {
+          "every": "날마다",
+          "file": "whole",
+          "since": "매매는 2006년 1월, 전월세는 2011년 1월 계약"
+        },
+        "key": [
+          "source_record_id",
+          "source_line_number"
+        ],
+        "loads": {
+          "object": "source_record_id"
+        },
+        "reads": {
+          "apartment_presale": {
+            "bronze": "datagokr__real_transaction_apartment_presale"
+          },
+          "apartment_rent": {
+            "bronze": "datagokr__real_transaction_apartment_rent"
+          },
+          "apartment_trade": {
+            "bronze": "datagokr__real_transaction_apartment_trade"
+          },
+          "commercial_trade": {
+            "bronze": "datagokr__real_transaction_commercial_trade"
+          },
+          "detached_house_rent": {
+            "bronze": "datagokr__real_transaction_detached_house_rent"
+          },
+          "detached_house_trade": {
+            "bronze": "datagokr__real_transaction_detached_house_trade"
+          },
+          "industrial_trade": {
+            "bronze": "datagokr__real_transaction_industrial_trade"
+          },
+          "land_trade": {
+            "bronze": "datagokr__real_transaction_land_trade"
+          },
+          "officetel_rent": {
+            "bronze": "datagokr__real_transaction_officetel_rent"
+          },
+          "officetel_trade": {
+            "bronze": "datagokr__real_transaction_officetel_trade"
+          },
+          "row_house_rent": {
+            "bronze": "datagokr__real_transaction_row_house_rent"
+          },
+          "row_house_trade": {
+            "bronze": "datagokr__real_transaction_row_house_trade"
+          }
+        },
+        "row": "실거래가 파일에서 싣지 않은 줄 하나. 줄 번호가 0이면 파일을 통째로 싣지 않은 것이다",
+        "rules": [
+          "append_only",
+          "(source_record_id, source_line_number) unique",
+          "line 0 is an export refused whole"
+        ],
+        "run": {
+          "with": "real_transaction"
+        },
+        "title": "실거래가 적재 거부 줄",
+        "versions": "events"
+      },
+      "files": [],
+      "table": "silver.real_transaction_rejected",
+      "with": "silver.real_transaction"
     }
   },
   "lanes": {
@@ -9939,6 +10431,39 @@
         "control/parcel-editions/accepted/"
       ],
       "role": "silver-parcel-boundaries",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [],
+      "write_prefixes": []
+    },
+    "rt_molit_real_transaction_silver": {
+      "after_whole": {
+        "collector": "data_go_kr_rtms_collect",
+        "reason": "datasets/silver/real_transaction/dataset.yaml"
+      },
+      "command": "run-rt-molit-real-transaction-silver",
+      "environment": {},
+      "handover": "none",
+      "platform_files": {
+        "API_CONTRACT": "datasets/sources/real-transaction-open-api/data-go-kr-rtms.contract.json",
+        "SOURCE_CONTRACT": "datasets/sources/rt-molit/rt-molit-real-transaction.contract.json"
+      },
+      "read_prefixes": [
+        "bronze/source=datagokr__real_transaction_apartment_presale/",
+        "bronze/source=datagokr__real_transaction_apartment_rent/",
+        "bronze/source=datagokr__real_transaction_apartment_trade/",
+        "bronze/source=datagokr__real_transaction_commercial_trade/",
+        "bronze/source=datagokr__real_transaction_detached_house_rent/",
+        "bronze/source=datagokr__real_transaction_detached_house_trade/",
+        "bronze/source=datagokr__real_transaction_industrial_trade/",
+        "bronze/source=datagokr__real_transaction_land_trade/",
+        "bronze/source=datagokr__real_transaction_officetel_rent/",
+        "bronze/source=datagokr__real_transaction_officetel_trade/",
+        "bronze/source=datagokr__real_transaction_row_house_rent/",
+        "bronze/source=datagokr__real_transaction_row_house_trade/"
+      ],
+      "role": "silver-rt-molit",
       "secrets": [],
       "size": "xlarge",
       "state": "table",
