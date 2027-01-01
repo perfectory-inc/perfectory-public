@@ -6,6 +6,7 @@ SELECT
   mode_cd_nm,
   unit_gb_cd_nm,
   capa_psper,
-  capa_lube
+  capa_lube,
+  odd
 FROM register_sewage JOIN titles USING (mgm_bldrgst_pk)
 WHERE regexp_full_match(trim(purpose_name_raw), '공장|창고시설|.*근린생활시설|판매시설|판매및영업시설')

@@ -156,6 +156,29 @@ class TheVersionIsTheLogicNotEveryByte(unittest.TestCase):
                            for meaning in ("면적", "연면적(㎡)")))
         self.assertNotEqual(*(version("a.json", json.dumps({"columns": {"unit": {"index": index}}})) for index in (3, 4)))
 
+    def test_a_range_moves_who_is_given_its_column_and_not_the_lane_that_writes_the_table(self):
+        from foundation_dagster import job_code_version
+
+        rebuild = (PLATFORM / job_code_version.REBUILD_CONTRACT).read_text(encoding="utf-8")
+
+        def versions(most, read="columns: [area]"):
+            """The version of the table's own folder, and of a section whose step reads the table."""
+            with tempfile.TemporaryDirectory() as directory:
+                root = tree(pathlib.Path(directory), {
+                    job_code_version.REBUILD_CONTRACT: rebuild, "datasets/silver/title/dataset.yaml":
+                        f"table: silver.title\ncolumns:\n  area: {{from: 1, range: [0, {most}], step: beside.sql}}\n",
+                    "datasets/parcel/buildings/dataset.yaml":
+                        f"title: 건물\nsteps:\n  cards:\n    reads:\n      titles: {{table: silver.title, {read}}}\n"})
+                with mock.patch.object(code_versions, "_folders", return_value=["parcel/buildings"]):
+                    given = code_versions._folder_files(root, {})
+                return [job_code_version.lane_version(sorted(files), root)
+                        for files in ({"datasets/silver/title/dataset.yaml"}, given)]
+
+        (table, given), (table_then, given_then) = versions(100), versions(200)
+        self.assertEqual(table, table_then)
+        self.assertNotEqual(given, given_then)
+        self.assertEqual(*(versions(most, "columns: [name], as_written: [area]")[1] for most in (100, 200)))
+
     def test_a_contract_it_includes_counts_without_its_row_neutral_fields(self):
         base = self.version()
         self.assertEqual(self.version(table={"column": "pnu", "reason": "reworded", "$comment": "new"}), base,
@@ -240,6 +263,7 @@ class EveryLaneHasItsVersion(unittest.TestCase):
             named |= functions
             if folder == "parcel/buildings":
                 self.assertIn("contracts/lakehouse/building-unit-handoff.json", files)
+                self.assertIn("datasets/parcel/units/units.sql", files, "a step's SQL that is another folder's")
         self.assertEqual(named, {path.relative_to(PLATFORM).as_posix()
                                  for path in (PLATFORM / "datasets" / "functions").iterdir()}, "a function no folder names")
 
