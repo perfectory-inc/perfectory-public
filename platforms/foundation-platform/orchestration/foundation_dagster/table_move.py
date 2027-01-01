@@ -148,6 +148,13 @@ def entry_of(name, location, metadata):
                     "iceberg.field.current": "true"}} for each in schema["fields"]]}}
 
 
+def entries(session):
+    """Glue's own door to its entries. One that refuses for being asked too often is asked again, and more slowly."""
+    from botocore.config import Config
+
+    return session.client("glue", config=Config(retries={"mode": "adaptive", "max_attempts": 10}))
+
+
 def register(glue, name, location, metadata):
     """Sets the entry `name` to the metadata file at `location`: the file it named until now, or None for a new one. It is
     set as it was read or not at all (its version), so a commit in between is refused and not undone."""
@@ -207,7 +214,8 @@ def move(name, copied, session, glue, s3, platform):
     wrong += [f"Glue answers {part} otherwise" for part, (held, seen) in line["answered"].items()
               if not told_only(part, held, seen, metadata)]
     newest = shape(metadata).get(f"snapshots.{metadata.get('current-snapshot-id')}", {"summary": {}})
-    line |= {"rows": int(newest["summary"].get("total-records", 0)), "refs": len(metadata.get("refs") or {})}
+    line |= {"snapshot": metadata.get("current-snapshot-id"), "rows": int(newest["summary"].get("total-records", 0)),
+             "refs": len(metadata.get("refs") or {})}
     return line, wrong
 
 
@@ -220,11 +228,9 @@ def told(line):
 def copy(words, platform, log):
     """The move of `words`: what is wrong, one line a table."""
     import boto3
-    from botocore.config import Config
 
     session = boto3.Session(region_name=platform["region"])
-    glue = session.client("glue", config=Config(retries={"mode": "adaptive", "max_attempts": 10}))
-    s3, names = session.client("s3"), placed(words, platform)
+    glue, s3, names = entries(session), session.client("s3"), placed(words, platform)
     at_glue = collect_lane.glue_client(platform)
     # That Glue takes what our writer does, asked of the check's own tables. The tables come all the same, and the run fails
     # at its end.
