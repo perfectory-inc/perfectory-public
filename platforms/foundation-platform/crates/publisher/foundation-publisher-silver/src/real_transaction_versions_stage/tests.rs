@@ -100,6 +100,7 @@ fn spool_side(
         assert!(name == DEALS || without == 0, "{name}");
         unkeyed += without;
     }
+    place_door::keep_other_numbers(connection, dir, &[], suffix, suffix)?;
     Ok(unkeyed)
 }
 
@@ -243,8 +244,8 @@ fn built_from_the_change(
     dir: &Path,
     base: &Path,
 ) -> anyhow::Result<Vec<String>> {
-    let compared = [SERVED, place_door::NUMBERS].map(str::to_owned);
-    targets_from_spools(&TEST, connection, dir, &compared)?;
+    place_door::leave_moved_places(connection, dir, true)?;
+    targets_from_spools(&TEST, connection, dir, &[])?;
     let targets = connection
         .prepare("SELECT substr(place_id, 3) FROM targets ORDER BY 1")?
         .query_map([], |row| row.get::<_, String>(0))?

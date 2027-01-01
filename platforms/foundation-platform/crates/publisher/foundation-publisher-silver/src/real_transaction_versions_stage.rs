@@ -35,7 +35,7 @@ use serde_json::Value;
 
 use crate::input_source::Source;
 use crate::kind_versions_stage::{
-    elapsed, is_plain, spool_by, KindVersionsStage, RowSet, BASE_SUFFIX, PART_DIGITS,
+    elapsed, is_plain, spool_anew, KindVersionsStage, RowSet, BASE_SUFFIX, PART_DIGITS,
 };
 use crate::place_door::{self, DOOR, SERVED};
 use crate::real_transaction_gold_stage as gold;
@@ -173,13 +173,12 @@ fn spool_by_part(
         "CREATE OR REPLACE TABLE rt_shape_{name} AS \
          SELECT * EXCLUDE (node), node AS part FROM ({query}) LIMIT 0;"
     ))?;
-    spool_by(
+    spool_anew(
         connection,
         &SPOOL_SQL.replace("@query@", query),
         "part",
         dir_text,
         &format!("{name}{suffix}"),
-        "data",
     )?;
     count(
         connection,
