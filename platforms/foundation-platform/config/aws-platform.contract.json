@@ -887,6 +887,12 @@
     "vend_alias": "source_delivery",
     "reason": "whether every source still delivers: an asset of the AWS code location downstream of every collector here (orchestration/foundation_dagster/source_delivery.py), started when one's data version changes. Its run runs the publisher's read-source-delivery, which reads the Bronze ledger's newest object of each source and lists Bronze (about 47,000 objects, 48 list calls). The check sources_delivered warns, naming them, when a collected source is past its published release; bronze_ledgered warns, naming the sources, when Bronze holds a file older than a day that the ledger does not name, which no lane reads. Its role, under the run path, reads the database role's secret and invokes the credential vendor's alias vend_alias, read-only on Bronze (infra/aws collect.tf vendor_lanes); size is a collect size class."
   },
+  "serving_clearing": {
+    "beat": { "every": "day" },
+    "role": "serving-clearing",
+    "size": "small",
+    "reason": "Takes away the files customers read from that no edition names any more (orchestration/foundation_dagster/serving_clearing.py). Every run of a lane puts files of new names and names them last, so what a failed run, an older list or a lane that is gone left would lie there for good. One run a day lists serving/ and keeps what the pointer's lists name, what is younger than a day, and every other place. Its sensor waits for the data lanes' pause; by hand it is checks.launch.jobs."
+  },
   "contract_check": {
     "role": "contract-check",
     "size": "xlarge",
@@ -3775,6 +3781,8 @@
           "approved": "coordinator 2026-12-31: one small table with those its lane reads, end to end before every table moves (thread 4): copied, registered at AWS Glue, and a trial entry of it written again without a column; at most 0.10 USD a run, about 0.02 in all"},
         "source_delivery": {"scope": "whole", "block": "source_delivery", "max_cost_usd": 0.05,
           "approved": "coordinator 2026-12-26: one run after its deployment, while automation is paused, shows that sources_delivered is judged in production"},
+        "serving_clearing": {"scope": "whole", "jobs": ["job", "rehearsal"], "block": "serving_clearing", "max_cost_usd": 0.05,
+          "approved": "coordinator 2026-12-31: one function takes away what no edition names, by hand while automation is paused; coordinator 2027-01-01: on the first day its `rehearsal` alone, which says of each dataset how many files would go and how large they are and takes none, and the clearing itself from the day after those numbers were read"},
         "event_log_cleanup": {"scope": "whole", "block": "dagster.event_log_cleanup", "max_cost_usd": 0.1,
           "approved": "coordinator 2026-12-22: one run that counts Dagster's event log and deletes nothing (dagster.event_log_cleanup.delete is false), then the coordinator turns the delete on"},
         "lakehouse_maintenance": {"scope": "whole", "block": "maintenance.check", "max_cost_usd": 0.1,
