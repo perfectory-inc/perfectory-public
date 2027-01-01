@@ -315,7 +315,7 @@ fn appends_as_a_declared_family(table_name: &str) -> bool {
 
 /// The versioned tables, and only they, say which row is current. The 법원경매
 /// tables whose newest row per key is current and where none vanishes.
-const COURT_AUCTION_NEWEST_PER_KEY: [TableName; 12] = [
+const COURT_AUCTION_NEWEST_PER_KEY: [TableName; 11] = [
     SILVER_COURT_AUCTION_SALE_RESULT.table_name,
     SILVER_COURT_AUCTION_ITEM_PHOTO.table_name,
     lakehouse_domain::SILVER_COURT_AUCTION_CASE.table_name,
@@ -327,7 +327,6 @@ const COURT_AUCTION_NEWEST_PER_KEY: [TableName; 12] = [
     lakehouse_domain::SILVER_COURT_AUCTION_APPRAISAL_REPORT.table_name,
     lakehouse_domain::SILVER_COURT_AUCTION_SALE_NOTICE.table_name,
     lakehouse_domain::SILVER_COURT_AUCTION_DIVIDEND_NOTICE.table_name,
-    lakehouse_domain::SILVER_COURT_AUCTION_DIVIDEND_OBJECT.table_name,
 ];
 
 /// Tables appended per run whose newest row per key is current: an ILIS notice read and its

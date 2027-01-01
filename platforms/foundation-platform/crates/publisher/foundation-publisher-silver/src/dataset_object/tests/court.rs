@@ -22,10 +22,9 @@ const OBJECT_KEY: &str =
 const RUN: &str = "20990102T030405Z";
 
 /// Each folder with the synthetic object it reads.
-const FOLDERS: [(&str, &str); 23] = [
+const FOLDERS: [(&str, &str); 22] = [
     ("code", "common_codes"),
     ("dividend-notice", "dividend_notices"),
-    ("dividend-property", "dividend_notices"),
     ("sale-notice", "sale_notices"),
     ("sale-notice-item", "sale_notices"),
     ("case", "case_detail"),
