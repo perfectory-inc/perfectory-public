@@ -225,8 +225,6 @@ enum Command {
     /// Exports the further lots of the road addresses, from the same files.
     #[command(name = "export-juso-related-lot-silver-handoff")]
     ExportJusoRelatedLotSilverHandoff,
-    #[command(name = "export-land-forest-silver-handoff")]
-    ExportLandForestSilverHandoff,
     #[command(name = "run-map-edit-fold")]
     RunMapEditFold,
     /// A tile lane's asset step (`tile_assets`).
@@ -575,9 +573,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         }
         Command::ExportJusoRoadAddressSilverHandoff => Box::pin(juso::run(&juso::ROAD_ADDRESS)),
         Command::ExportJusoRelatedLotSilverHandoff => Box::pin(juso::run(&juso::RELATED_LOT)),
-        Command::ExportLandForestSilverHandoff => {
-            Box::pin(foundation_publisher_silver::land_use_silver_export::run_land_forest())
-        }
         Command::RunSilverRefresh => {
             Box::pin(foundation_publisher_silver::remote_lakehouse_job::run_silver_refresh())
         }

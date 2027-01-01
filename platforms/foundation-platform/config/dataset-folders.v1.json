@@ -9576,6 +9576,191 @@
       },
       "table": "silver.land_characteristic"
     },
+    "silver/land_forest_register": {
+      "definition": {
+        "absent": [
+          {
+            "table": "silver.land_transfer",
+            "what": "지난 지목과 면적"
+          },
+          {
+            "table": "silver.land_ownership",
+            "what": "소유가 바뀐 날"
+          },
+          {
+            "table": "silver.parcel_boundary",
+            "what": "필지의 모양"
+          }
+        ],
+        "as_of": "data_reference_date",
+        "columns": {
+          "area_m2": {
+            "from": "면적",
+            "meaning": "면적",
+            "type": "double",
+            "unit": "㎡"
+          },
+          "co_owner_count": {
+            "from": "소유(공유)인수",
+            "meaning": "소유(공유)인 수",
+            "type": "int",
+            "unit": "명"
+          },
+          "data_reference_date": {
+            "from": "데이터기준일자",
+            "meaning": "데이터기준일자"
+          },
+          "jibun": {
+            "from": "지번",
+            "meaning": "지번"
+          },
+          "land_category": {
+            "from": [
+              "지목명",
+              "지목"
+            ],
+            "meaning": "지목"
+          },
+          "land_category_code": {
+            "codes": "land_category",
+            "from": "지목코드",
+            "meaning": "지목코드"
+          },
+          "ledger_kind_code": {
+            "codes": "ledger_kind_name",
+            "from": "대장구분코드",
+            "meaning": "대장구분코드"
+          },
+          "ledger_kind_name": {
+            "from": "대장구분명",
+            "meaning": "대장구분"
+          },
+          "legal_dong_code": {
+            "from": "법정동코드",
+            "meaning": "법정동코드"
+          },
+          "legal_dong_name": {
+            "from": "법정동명",
+            "meaning": "법정동 이름"
+          },
+          "ownership_kind_code": {
+            "codes": "ownership_kind_name",
+            "from": "소유구분코드",
+            "meaning": "소유구분코드"
+          },
+          "ownership_kind_name": {
+            "from": "소유구분명",
+            "meaning": "소유구분"
+          },
+          "pnu": {
+            "from": "고유번호",
+            "meaning": "필지고유번호"
+          },
+          "scale_code": {
+            "codes": "scale_name",
+            "from": "축척구분코드",
+            "meaning": "축척구분코드"
+          },
+          "scale_name": {
+            "from": "축척구분명",
+            "meaning": "축척"
+          },
+          "source_sigungu_code": {
+            "from": "원천시도시군구코드",
+            "meaning": "원천 시군구코드"
+          }
+        },
+        "covers": {
+          "every": "달마다 전체본과 날마다의 변동",
+          "file": "day",
+          "since": "2025년 6월 판"
+        },
+        "key": [
+          "pnu"
+        ],
+        "reads": {
+          "changes": {
+            "bronze": "vworldkr__land_forest",
+            "member": "CH_D003_{region}_{vintage}.csv"
+          },
+          "full": {
+            "bronze": "vworldkr__land_forest",
+            "delimited": ",",
+            "member": "AL_D003_{region}_{vintage}.csv"
+          }
+        },
+        "row": "필지 하나의 지금 토지(임야)대장. 지목, 면적, 소유구분, 공유인 수, 축척이다",
+        "run": {
+          "called": "land_forest_ledger",
+          "changes_within_hours": 1752
+        },
+        "stamps": "vworld_release",
+        "title": "필지별 임야대장"
+      },
+      "files": [],
+      "lane": {
+        "export": "export-land-forest-ledger-silver-handoff",
+        "handoff": "work/vworldkr__land_forest_ledger",
+        "job": "silver_refresh_land_forest_ledger",
+        "reads": [
+          "silver.legal_dong_code",
+          "silver.legal_dong_code_change"
+        ],
+        "sources": [
+          "vworldkr__land_forest"
+        ]
+      },
+      "source": {
+        "changes": {
+          "ended_when": "false",
+          "member_prefix": "CH_D003_",
+          "named_by": [],
+          "renamed": {
+            "지목명": "지목"
+          }
+        },
+        "document": {
+          "handoff_prefix": "work/vworldkr__land_forest_ledger",
+          "handoff_suffix": ".parquet",
+          "schema_version": 1,
+          "silver_refresh": {
+            "changes_source": "vworldkr__land_forest",
+            "compare": {
+              "bucket_prefix_length": 2
+            },
+            "completeness": {
+              "load_granularity": "sido",
+              "regions_from": "silver.legal_dong_code"
+            },
+            "export": "export-land-forest-ledger-silver-handoff",
+            "lane": "land-forest-ledger",
+            "member_name": "^AL_D003_(?P<region>[0-9]{2})_(?P<vintage>[0-9]{8})\\.csv$",
+            "source": "vworldkr__land_forest",
+            "table": "silver.land_forest_register"
+          },
+          "source": "bronze/source=vworldkr__land_forest"
+        },
+        "header": {
+          "고유번호": "pnu",
+          "대장구분명": "ledger_kind_name",
+          "대장구분코드": "ledger_kind_code",
+          "데이터기준일자": "data_reference_date",
+          "면적": "area_m2",
+          "법정동명": "legal_dong_name",
+          "법정동코드": "legal_dong_code",
+          "소유(공유)인수": "co_owner_count",
+          "소유구분명": "ownership_kind_name",
+          "소유구분코드": "ownership_kind_code",
+          "원천시도시군구코드": "source_sigungu_code",
+          "지목명": "land_category",
+          "지목코드": "land_category_code",
+          "지번": "jibun",
+          "축척구분명": "scale_name",
+          "축척구분코드": "scale_code"
+        }
+      },
+      "table": "silver.land_forest_register"
+    },
     "silver/land_individual_price": {
       "definition": {
         "absent": [
@@ -12279,6 +12464,21 @@
       },
       "handover": "none",
       "role": "silver-land-characteristic",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
+    "silver_refresh_land_forest_ledger": {
+      "command": "run-silver-refresh",
+      "editions": true,
+      "environment": {
+        "LANE": "land-forest-ledger"
+      },
+      "handover": "none",
+      "role": "silver-land-forest-ledger",
       "secrets": [],
       "size": "xlarge",
       "state": "table",

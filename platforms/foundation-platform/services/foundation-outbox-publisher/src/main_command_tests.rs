@@ -365,9 +365,11 @@ fn forest_ledger_commands_are_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
             "foundation-outbox-publisher",
-            "export-land-forest-silver-handoff"
+            "export-land-forest-ledger-silver-handoff"
         ])?,
-        Command::ExportLandForestSilverHandoff
+        Command::ExportFolderSilverHandoff(Table(FolderExport(
+            "export-land-forest-ledger-silver-handoff"
+        )))
     );
     Ok(())
 }

@@ -2,9 +2,7 @@
 
 use std::io::Write as _;
 
-use super::super::{
-    export_changes, folder_lane, handoff_body, InputSource, OutputSink, LAND_FOREST_LANE,
-};
+use super::super::{export_changes, folder_lane, handoff_body, InputSource, OutputSink};
 use super::*;
 
 const FOREST: &str = "고유번호,법정동코드,법정동명,지번,대장구분코드,대장구분명,지목코드,지목,면적,소유구분코드,소유구분명,소유(공유)인수,축척구분코드,축척구분명,데이터기준일자,변동순번,입력구분,원천시도시군구코드";
@@ -50,7 +48,12 @@ async fn last_changes(
 
 /// `(key, content, removal marker, the kind of the first change)`.
 fn told(row: &serde_json::Value, key: &str, content: &str) -> (String, String, bool, String) {
-    let removal = silver_changes::removal_column(LAND_FOREST_LANE.contract).unwrap_or_default();
+    let removal = silver_changes::removal_column(
+        folder_lane("export-land-forest-ledger-silver-handoff")
+            .unwrap()
+            .contract,
+    )
+    .unwrap_or_default();
     let text = |name: &str| {
         row[name]
             .as_str()
@@ -82,7 +85,7 @@ async fn the_last_change_of_a_parcel_stands_by_its_number_not_by_its_line() -> a
         )
     };
     let (report, rows) = last_changes(
-        &LAND_FOREST_LANE,
+        folder_lane("export-land-forest-ledger-silver-handoff").unwrap(),
         ("CH_D003_", FOREST),
         &[
             // The file lists the later change first, and writes a number with commas.

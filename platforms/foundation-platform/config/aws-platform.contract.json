@@ -2156,21 +2156,6 @@
           "DUCKDB_ROOT"
         ]
       },
-      "silver_refresh_land_forest_ledger": {
-        "role": "silver-land-forest-ledger",
-        "command": "run-silver-refresh",
-        "editions": true,
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "LANE": "land-forest-ledger"
-        },
-        "work_dirs": [
-          "DUCKDB_ROOT"
-        ]
-      },
       "silver_refresh_juso_related_lot": {
         "role": "silver-juso-related-lot",
         "command": "run-silver-refresh",

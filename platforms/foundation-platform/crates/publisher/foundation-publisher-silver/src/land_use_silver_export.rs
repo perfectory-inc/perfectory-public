@@ -25,9 +25,7 @@ use anyhow::{bail, ensure, Context};
 use chrono::Utc;
 use foundation_outbox::{object_storage::WorkStoreSettings, R2ObjectStorage};
 use foundation_publisher_core::lakehouse_data_commit::{row_account::UNREAD_VALUES, Cells};
-use lakehouse_domain::{
-    FolderLane, LakehouseColumn, LakehouseTableContract, FOLDER_LANES, SILVER_LAND_FOREST_REGISTER,
-};
+use lakehouse_domain::{FolderLane, LakehouseColumn, LakehouseTableContract, FOLDER_LANES};
 use serde_json::json;
 
 use crate::duckdb_parquet_stage::{literal, sql_path, DuckDbParquetStage};
@@ -103,64 +101,6 @@ struct Lane {
     changes: Option<land_changes::Changes>,
 }
 
-const LAND_FOREST_LANE: Lane = Lane {
-    env_prefix: "FOUNDATION_PLATFORM_LAND_FOREST",
-    contract: &SILVER_LAND_FOREST_REGISTER,
-    expected_header: &[
-        "고유번호",
-        "법정동코드",
-        "법정동명",
-        "지번",
-        "대장구분코드",
-        "대장구분명",
-        "지목코드",
-        "지목명",
-        "면적",
-        "소유구분코드",
-        "소유구분명",
-        "소유(공유)인수",
-        "축척구분코드",
-        "축척구분명",
-        "데이터기준일자",
-        "원천시도시군구코드",
-    ],
-    csv_columns: &[
-        Some("pnu"),
-        Some("legal_dong_code"),
-        Some("legal_dong_name"),
-        Some("jibun"),
-        Some("ledger_kind_code"),
-        Some("ledger_kind_name"),
-        Some("land_category_code"),
-        Some("land_category"),
-        Some("area_m2"),
-        Some("ownership_kind_code"),
-        Some("ownership_kind_name"),
-        Some("co_owner_count"),
-        Some("scale_code"),
-        Some("scale_name"),
-        Some("data_reference_date"),
-        Some("source_sigungu_code"),
-    ],
-    member: Member::Named("AL_D003_{region}_{vintage}.csv"),
-    pnu_position: Some(0),
-    delimiter: None,
-    changes: Some(land_changes::Changes {
-        member_prefix: "CH_D003_",
-        renamed: Some(("지목명", "지목")),
-        ended_when: "false",
-        named_by: &[],
-    }),
-};
-
-/// Runs the full forest-ledger CSV export using the shared handoff transport.
-///
-/// # Errors
-/// Refuses header drift and failed IO; invalid rows are counted by reason.
-pub async fn run_land_forest() -> anyhow::Result<()> {
-    run_lane(&LAND_FOREST_LANE).await
-}
-
 #[path = "land_changes.rs"]
 mod land_changes;
 pub use land_changes::KEY_NOT_GIVEN;
@@ -219,7 +159,6 @@ impl ExportCommand {
 /// The export behind a publisher command name, when it is one of this module's lanes.
 pub fn export_command(command: &str) -> Option<ExportCommand> {
     let lane: &'static Lane = match command {
-        "export-land-forest-silver-handoff" => &LAND_FOREST_LANE,
         // The 용도지역지구 layers are shapefiles, not CSV: their own export, same environment
         // names and summary, so the Silver refresh runs them as it runs these.
         "export-land-use-zone-area-silver-handoff" => {
@@ -1063,10 +1002,7 @@ mod tests {
     /// column added without a mapping (or the reverse) refuses here rather than at load time.
     #[test]
     fn lane_mappings_cover_their_contracts_exactly() {
-        for lane in [&LAND_FOREST_LANE]
-            .into_iter()
-            .chain(of_folders().iter().map(|(_, lane)| lane))
-        {
+        for (_, lane) in of_folders() {
             assert_eq!(lane.expected_header.len(), lane.csv_columns.len());
             let mapped: Vec<&str> = lane
                 .csv_columns

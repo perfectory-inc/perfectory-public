@@ -95,10 +95,6 @@ const HAND_FILES: &[(&str, &str)] = &[
         crate::hub_register_lanes::MAINTENANCE_REGULAR_INSPECTION.contract,
     ),
     (
-        "vworld-land-forest-source-objects.json",
-        include_str!("../../../../../../datasets/silver/land-forest-ledger/vworld-land-forest-source-objects.json"),
-    ),
-    (
         "vworld-land-use-zone-area-source-objects.json",
         include_str!("../../../../../../datasets/silver/land-use-zone-area/vworld-land-use-zone-area-source-objects.json"),
     ),

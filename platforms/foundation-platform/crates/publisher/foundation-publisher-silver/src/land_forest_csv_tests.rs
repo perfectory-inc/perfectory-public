@@ -26,7 +26,8 @@ async fn export_csv(
         source_snapshot_id: "SYNTHETIC-test".into(),
     };
     let result = async {
-        let report = export_handoff(&config, &LAND_FOREST_LANE, None).await?;
+        let lane = folder_lane("export-land-forest-ledger-silver-handoff").unwrap();
+        let report = export_handoff(&config, lane, None).await?;
         let body = handoff_body(&output)?;
         Ok((report, body))
     }
@@ -76,7 +77,7 @@ async fn land_forest_csv_preserves_every_named_field_and_numeric_values() -> any
         .collect();
     assert_eq!(
         keys,
-        SILVER_LAND_FOREST_REGISTER
+        lakehouse_domain::SILVER_LAND_FOREST_REGISTER
             .columns
             .iter()
             .map(|c| c.name)

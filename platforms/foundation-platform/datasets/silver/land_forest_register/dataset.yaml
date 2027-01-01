@@ -1,0 +1,37 @@
+title: 필지별 임야대장
+row: "필지 하나의 지금 토지(임야)대장. 지목, 면적, 소유구분, 공유인 수, 축척이다"
+absent:
+  - {what: 지난 지목과 면적, table: silver.land_transfer}
+  - {what: 소유가 바뀐 날, table: silver.land_ownership}
+  - {what: 필지의 모양, table: silver.parcel_boundary}
+covers: {since: 2025년 6월 판, file: day, every: 달마다 전체본과 날마다의 변동}
+key: [pnu]
+as_of: data_reference_date
+stamps: vworld_release
+reads:
+  full:
+    bronze: vworldkr__land_forest
+    delimited: ","
+    # 같은 자리에 도형도 온다. 읽지 않는다.
+    member: AL_D003_{region}_{vintage}.csv
+  changes: {bronze: vworldkr__land_forest, member: "CH_D003_{region}_{vintage}.csv"}
+columns:
+  pnu: {from: 고유번호, meaning: 필지고유번호}
+  legal_dong_code: {from: 법정동코드, meaning: 법정동코드}
+  legal_dong_name: {from: 법정동명, meaning: 법정동 이름}
+  jibun: {from: 지번, meaning: 지번}
+  ledger_kind_code: {from: 대장구분코드, meaning: 대장구분코드, codes: ledger_kind_name}
+  ledger_kind_name: {from: 대장구분명, meaning: 대장구분}
+  land_category_code: {from: 지목코드, meaning: 지목코드, codes: land_category}
+  # 전체본과 변동의 머리줄이 다르다.
+  land_category: {from: [지목명, 지목], meaning: 지목}
+  area_m2: {from: 면적, type: double, meaning: 면적, unit: ㎡}
+  ownership_kind_code: {from: 소유구분코드, meaning: 소유구분코드, codes: ownership_kind_name}
+  ownership_kind_name: {from: 소유구분명, meaning: 소유구분}
+  co_owner_count: {from: 소유(공유)인수, type: int, meaning: 소유(공유)인 수, unit: 명}
+  scale_code: {from: 축척구분코드, meaning: 축척구분코드, codes: scale_name}
+  scale_name: {from: 축척구분명, meaning: 축척}
+  data_reference_date: {from: 데이터기준일자, meaning: 데이터기준일자}
+  source_sigungu_code: {from: 원천시도시군구코드, meaning: 원천 시군구코드}
+# 전국 전체본의 목록에서 가장 길게 비운 것이 70일(2025-01~2026-12), 받아 싣는 데 사흘.
+run: {called: land_forest_ledger, changes_within_hours: 1752}
