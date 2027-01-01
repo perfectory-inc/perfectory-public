@@ -4,7 +4,7 @@
 //! what is out and what is being changed, and every step between them is one table ([`listing::state`]) under one set
 //! of rules ([`listing::rules`]). The `listing` schema of the platform's `foundation` database keeps every version;
 //! one row a listing says what it is now, and whether it is seen is asked of the member service's own views each time
-//! ([`visible`]).
+//! ([`visible`]). An answer about what is out is made once until that changes ([`edition`]).
 
 use std::{sync::Arc, time::Duration};
 
@@ -21,6 +21,7 @@ use sqlx::PgPool;
 pub mod audit;
 mod charge;
 mod co_brokerage;
+mod edition;
 pub mod entrust;
 pub mod erase;
 pub mod fields;
@@ -41,6 +42,7 @@ pub mod validity;
 pub mod visible;
 pub mod wind_up;
 
+pub use edition::Kept;
 pub use refusal::Reason;
 pub use routes::{openapi_document, router};
 
@@ -73,6 +75,8 @@ pub struct AppState {
     pub places: Option<Arc<Places>>,
     /// The photo store; without it no photo is taken.
     pub photos: Option<Arc<Photos>>,
+    /// What was answered of the listings that are out.
+    pub kept: Kept,
 }
 
 /// Where the service listens: the server's own setting, and all its health check reads.
@@ -89,6 +93,9 @@ pub struct ListingApiSettings {
     /// Where it listens.
     #[command(flatten)]
     pub at: Listen,
+    /// The release this runs, by its image: another may say the same listings otherwise, so an answer's tag names it.
+    #[arg(long = "release", env = "FOUNDATION_PLATFORM_LISTING_API_RELEASE", value_parser = non_blank)]
+    pub release: String,
     /// The `foundation` database, whose `listing` schema is the store.
     #[arg(long = "database-url", env = names::LISTING_API_DATABASE_URL, value_parser = non_blank)]
     pub database_url: String,
@@ -233,6 +240,7 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
             .map(|data_api| Places::new(data_api, settings.documents_url.as_deref()).map(Arc::new))
             .transpose()?,
         photos: photos(settings).await,
+        kept: Kept::new(&settings.release),
         pool: pool.clone(),
     };
     if let Some(places) = state.places.clone() {
