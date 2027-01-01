@@ -298,13 +298,12 @@ jobs:
         uses: ./.github/actions/rust-setup
         with:
           workspaces: |
-            platforms/foundation-platform
+            .
             tools/xtask
           shared-key: rust-quality-dependencies
           save: never
       - name: Run this change's migrations
         if: ${{ steps.before.outputs.commit }}
-        working-directory: platforms/foundation-platform
         run: FOUNDATION_MIGRATOR_DATABASE_URL="$DATABASE_URL" cargo run --locked --quiet -p foundation-api --bin foundation-migrate
       - name: Run the release's tests that need a database
         if: ${{ steps.before.outputs.commit }}

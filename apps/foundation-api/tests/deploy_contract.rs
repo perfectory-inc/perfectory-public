@@ -24,7 +24,7 @@ fn images_build_from_the_lock_and_run_as_no_root() -> TestResult {
         "apps/foundation-api/Dockerfile",
         "apps/foundation-outbox-publisher/Dockerfile.lakehouse-control",
     ] {
-        let contents = read_area_file(dockerfile)?;
+        let contents = read_repo_file(dockerfile)?;
         assert!(contents.contains("--locked"), "{dockerfile}");
         assert!(contents.contains("USER 10001:10001"), "{dockerfile}");
     }
@@ -302,13 +302,8 @@ fn foundation_baseline_migration_set_is_complete() -> TestResult {
     Ok(())
 }
 
-/// Reads a path relative to the **area** root, `platforms/foundation-platform`.
-///
-/// It was named `read_repo_file`, which reads as the repository root. Sibling tests do resolve
-/// against the repository root, so the two conventions sit side by side and the wrong name made
-/// this file's paths look like repository paths — `scripts/deploy/...` here is
-/// `scripts/deploy/...`, a different file from the one at the root.
-fn read_area_file(relative: &str) -> Result<String, std::io::Error> {
+/// Reads a path relative to the repository root.
+fn read_repo_file(relative: &str) -> Result<String, std::io::Error> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     fs::read_to_string(root.join(relative))
 }
