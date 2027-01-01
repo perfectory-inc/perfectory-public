@@ -58,6 +58,14 @@ fn an_export_is_a_lane_of_the_refresh_which_reads_what_its_folder_says() -> anyh
         assert!(constant.contains(said), "{said}\n{constant}");
     }
 
+    assert!(!constant.contains("IS NULL"), "{constant}");
+    let current = EXPORTED.replace(
+        "row_state}\nloads",
+        "row_state, current: pk IS NULL}\nloads",
+    );
+    let Made { constant, .. } = made(&current)?;
+    assert!(constant.contains(r#"Some("pk IS NULL")"#), "{constant}");
+
     let whole =
         "{called: units, job: units, compared_by: 3, rows_per_part: 9, keeps: true, disk_max: 8G}";
     let Made { lane, document, .. } = made(&EXPORTED.replace("run: {}", &format!("run: {whole}")))?;

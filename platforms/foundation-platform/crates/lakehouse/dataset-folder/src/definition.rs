@@ -287,6 +287,8 @@ pub struct Latest {
     /// Whether a key has one row alone.
     #[serde(default)]
     pub one_row: bool,
+    /// What else holds of a current row.
+    pub current: Option<String>,
 }
 
 /// How a table's editions are told apart and ordered.

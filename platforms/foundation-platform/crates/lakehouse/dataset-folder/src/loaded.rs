@@ -320,7 +320,8 @@ impl<'a> Loaded<'a> {
         } = self.definition;
         let current = match self.versions {
             Versions::Edition(edition) => edition.current.as_deref(),
-            Versions::Latest(_) | Versions::Events => None,
+            Versions::Latest(latest) => latest.current.as_deref(),
+            Versions::Events => None,
         };
         let mut said = String::new();
         for (name, column) in columns {
