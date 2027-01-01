@@ -66,16 +66,22 @@ pub fn named(
     roles: &[&str],
     staff_name: Option<&str>,
 ) -> TestResult<String> {
+    use base64::Engine as _;
+
     let roles: serde_json::Map<String, Value> = roles
         .iter()
         .map(|role| ((*role).to_owned(), json!({ "1": "example.test" })))
         .collect();
+    let name = staff_name.map(|name| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(name));
     signed(
         issuer,
         audience,
         subject,
         300,
-        json!({ "urn:zitadel:iam:org:project:roles": roles, "staff_name": staff_name }),
+        json!({
+            "urn:zitadel:iam:org:project:roles": roles,
+            "urn:zitadel:iam:user:metadata": { "staff_name": name },
+        }),
     )
 }
 

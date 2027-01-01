@@ -188,7 +188,6 @@ TF_VAR_admin_token="$ADMIN_TOKEN"
   TF_VAR_staff_grants="$(jq '.grants += ["BrokerVerifier", "DealAgent" | {who: "owner", role: .}]' "$config/staff-grants.v1.json")"
   TF_VAR_login_policy="$(<"$config/staff-login-policy.v1.json")"
   TF_VAR_member_login_policy="$(<"$config/member-login-policy.v1.json")"
-  TF_VAR_principal_kind_action="$(<"$identity/infra/zitadel/actions/principal-kind.js")"
 }
 passed=(--env PG_CONN_STR)
 for name in $(compgen -v TF_VAR_); do export "${name?}"; passed+=(--env "$name"); done
