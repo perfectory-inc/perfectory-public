@@ -107,30 +107,40 @@ impl IndexDocument {
     }
 }
 
-/// Gives each complex the ids of its parts. A part's code is its complex's five leading characters and one of its own
-/// (`126011` and `12601A` of `126010`): of a part's part that names the complex though not the part it is under, so
-/// `parent_official_complex_code` is empty there.
+/// Gives each complex the ids of its parts ([`parts_of`]).
 fn name_parts(complexes: &mut [IndexEntry]) {
-    let mut parts: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for part in complexes.iter().filter(|entry| is_part(entry)) {
-        if let Some((family, _)) = part.official_complex_code.split_at_checked(5) {
-            parts
-                .entry(family.to_owned())
-                .or_default()
-                .push(part.complex_id.clone());
+    let mut parts = parts_of(complexes.iter().map(|entry| {
+        let code = entry.official_complex_code.as_str();
+        (code, entry.complex_id.as_str(), entry.hierarchy_level)
+    }));
+    for complex in complexes {
+        if !is_part(complex.hierarchy_level) {
+            let parts = parts.remove(&complex.official_complex_code);
+            complex.part_complex_ids = parts.unwrap_or_default();
         }
-    }
-    for complex in complexes.iter_mut().filter(|entry| !is_part(entry)) {
-        complex.part_complex_ids = complex
-            .official_complex_code
-            .strip_suffix('0')
-            .and_then(|family| parts.get(family).cloned())
-            .unwrap_or_default();
     }
 }
 
-fn is_part(entry: &IndexEntry) -> bool {
-    entry.hierarchy_level.is_some_and(|level| level > 0)
+/// The ids of the parts among `complexes` (each its code, its id and its level), by the code of the complex they are of.
+///
+/// A part's code is its complex's five leading characters and one of its own (`126011` and `12601A` of `126010`): of a
+/// part's part that names the complex though not the part it is under, so `parent_official_complex_code` is empty there.
+pub(super) fn parts_of<'a>(
+    complexes: impl Iterator<Item = (&'a str, &'a str, Option<i64>)>,
+) -> BTreeMap<String, Vec<String>> {
+    let mut parts: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (code, id, level) in complexes {
+        if let Some((family, _)) = code.split_at_checked(5).filter(|_| is_part(level)) {
+            let of = parts.entry(format!("{family}0")).or_default();
+            of.push(id.to_owned());
+        }
+    }
+    parts
+}
+
+/// Whether one of this level is a part of a complex.
+pub(super) fn is_part(level: Option<i64>) -> bool {
+    level.is_some_and(|level| level > 0)
 }
 
 /// The hash of a Gold row without its run columns. `serde_json`'s map is ordered by key here (no

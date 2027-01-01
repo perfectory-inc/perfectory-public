@@ -1,6 +1,7 @@
 //! `GET /v1/complexes` and `/v1/complexes/{complex_id}`: the industrial complexes, read from the serving files.
 
 use axum::{extract::Path, http::StatusCode, response::Response, Extension};
+use foundation_contracts::complexes::{Complex, ComplexLine};
 use serde::Serialize;
 use serde_json::value::RawValue;
 use utoipa::ToSchema;
@@ -15,7 +16,7 @@ use crate::{
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ComplexList<'a> {
     /// A line each, by its id.
-    #[schema(value_type = Vec<Object>)]
+    #[schema(value_type = Vec<ComplexLine>)]
     complexes: &'a RawValue,
 }
 
@@ -47,7 +48,7 @@ pub async fn complexes(reading: Reading, Extension(named): Extension<Named>) -> 
     security(()),
     params(("complex_id" = String, Path, description = "The complex's id, as the list and a parcel's answer have it")),
     responses(
-        (status = 200, description = "The industrial complex", body = Object),
+        (status = 200, description = "The industrial complex", body = Complex),
         (status = 404, description = "No industrial complex has the id"),
         (status = 503, description = "The files cannot be read now")
     )

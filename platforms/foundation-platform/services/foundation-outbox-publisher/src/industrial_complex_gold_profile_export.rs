@@ -10,6 +10,7 @@
 //! summary, so a run that reached the wrong one says so in its own output.
 
 mod complex_index;
+mod complexes;
 mod document_facts;
 mod profile_document;
 mod verify;
@@ -113,6 +114,7 @@ pub async fn run() -> anyhow::Result<()> {
         return Ok(());
     }
     let summary = export(&config, &output, &snapshot, &facts).await?;
+    let told = complexes::give(&snapshot, facts_snapshot.as_ref(), &facts).await?;
 
     if let Some(summary_path) = &config.summary_path {
         write_summary(summary_path, &summary)?;
@@ -134,7 +136,7 @@ pub async fn run() -> anyhow::Result<()> {
     );
     // The run's outcome (the host script read it from the summary): a new index generation changed
     // what the edge serves. Under a Dagster Pipes session, the lane's report.
-    let word = if summary.index_generation.is_some() {
+    let word = if summary.index_generation.is_some() || told != serde_json::json!({}) {
         "changed"
     } else {
         "unchanged"
@@ -145,11 +147,9 @@ pub async fn run() -> anyhow::Result<()> {
             summary.unnamed_excerpt_count
         )
     });
-    foundation_publisher_core::pipes::outcome_warned(
-        word,
-        serde_json::to_value(&summary).ok().as_ref(),
-        left_out.as_deref(),
-    );
+    let mut said = serde_json::to_value(&summary)?;
+    said["edition"] = told;
+    foundation_publisher_core::pipes::outcome_warned(word, Some(&said), left_out.as_deref());
     Ok(())
 }
 

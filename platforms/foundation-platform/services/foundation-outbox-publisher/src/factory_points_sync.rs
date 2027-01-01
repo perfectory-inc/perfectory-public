@@ -4,17 +4,23 @@
 //!
 //! Anyone may read what it holds: no company's name, and a size band, not a number of workers. A run writes it when a
 //! table it is written from moved or a code change asks it whole (`factory_points_sync.sql`).
+//!
+//! The customers' edition is given the same as the finished answer of every point and the counts of the regions
+//! (`edition_tables`).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context as _};
+use flate2::{write::GzEncoder, Compression};
+use foundation_contracts::factories::{FactoryPoints, Industry};
 use foundation_outbox::object_storage::FACTORY_POINTS;
-use foundation_publisher_core::code_change;
+use foundation_publisher_core::{code_change, serving_store::edition_of};
 use foundation_publisher_silver::duckdb::Connection;
 use foundation_publisher_silver::duckdb_parquet_stage::{
     table_at, with_contract_columns, DuckDbParquetStage, LakehouseRead,
 };
+use foundation_serving_files::datasets;
 use foundation_shared_kernel::{industry_codes::industry_codes, settings};
 use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE};
 use serde::{Deserialize, Serialize};
@@ -22,6 +28,8 @@ use serde_json::{json, Value};
 
 use crate::{
     edition_place::EditionPlace,
+    edition_tables::{self, Behind, Says, Table, FILE, WHOLE},
+    gold_versions_commit::code_version,
     gold_versions_support::contract as table_contract,
     search_name_index_sync::{
         beside_the_last, copy_pin, index_contract, serving_store, IndexContract, WORK_ENV,
@@ -53,7 +61,79 @@ fn inputs(contract: &IndexContract) -> [&str; 3] {
     ]
 }
 
-/// Writes the file when it is behind its tables.
+/// What the customers' edition is given of the file: the counts, for the edition `in_service`, and the points, which hold
+/// the parcels' numbers, for the `registry`'s.
+fn tables<'a>(
+    contract: &'a IndexContract,
+    in_service: &'a str,
+    registry: &'a str,
+) -> Vec<Table<'a>> {
+    let copy = &contract.factory_points;
+    vec![
+        Table {
+            dataset: datasets::FACTORY_REGION,
+            edition: in_service,
+            of: vec![&copy.factories, &contract.parcels.markers],
+            from: None,
+            // Those whose address says no region are under a code of none.
+            says: Says::Rows(
+                WHOLE,
+                format!(
+                    "SELECT coalesce(code, '0000000000') AS key, unknown_industry::BIGINT AS unknown_industry, \
+                            unplaced::BIGINT AS unplaced FROM {FILE}.{} ORDER BY key",
+                    copy.regions_table
+                ),
+            ),
+        },
+        Table {
+            dataset: datasets::FACTORY_POINTS,
+            edition: registry,
+            of: inputs(contract).to_vec(),
+            from: None,
+            says: Says::Answers(answer),
+        },
+    ]
+}
+
+/// Leaves in `folder` the one answer of every point.
+fn answer(connection: &Connection, folder: &Path) -> anyhow::Result<()> {
+    let (contract, codes) = (index_contract()?, industry_codes()?);
+    let mut points = FactoryPoints::default();
+    let mut statement = connection.prepare(&format!(
+        "SELECT industry, lon, lat, pnu, size, factories, in_complex FROM {FILE}.{} \
+         ORDER BY industry NULLS FIRST, pnu, size, in_complex",
+        contract.factory_points.points_table
+    ))?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        if let Some(code) = row.get::<_, Option<String>>(0)? {
+            if points
+                .industries
+                .last()
+                .is_none_or(|last| last.code != code)
+            {
+                let name = codes.codes.get(&code);
+                let name = name.with_context(|| format!("no industry {code}"))?.clone();
+                points.industries.push(Industry { code, name });
+            }
+        }
+        let industry = i32::try_from(points.industries.len())? - 1;
+        points.industry.push(industry);
+        points.lon.push(row.get(1)?);
+        points.lat.push(row.get(2)?);
+        points.pnu.push(row.get(3)?);
+        points.size.push(row.get(4)?);
+        points.count.push(row.get(5)?);
+        points.in_complex.push(row.get(6)?);
+    }
+    let file = std::fs::File::create(folder.join("all"))?;
+    let mut file = GzEncoder::new(file, Compression::best());
+    serde_json::to_writer(&mut file, &points)?;
+    file.finish()?;
+    Ok(())
+}
+
+/// Writes the file, and gives the edition its tables, where they are behind what they are read from.
 ///
 /// # Errors
 /// A setting is missing, the lakehouse or the work store refuses, or the file would hold no point, or fewer factories
@@ -71,16 +151,23 @@ pub async fn run() -> anyhow::Result<()> {
     let place = EditionPlace::of(FACTORY_POINTS, heads[&contract.parcels.registry]).await?;
     let store = serving_store::<PointsAbout>(&[], place.own.clone()).await?;
     let last = store.record().await?;
-    if !code_change::whole(code_change::rebuild()?.as_deref())
-        && last.as_ref().is_some_and(|last| last.about.heads == heads)
-    {
+    let is_last = !code_change::whole(code_change::rebuild()?.as_deref())
+        && last.as_ref().is_some_and(|last| last.about.heads == heads);
+    let writer = edition_tables::writer().await?;
+    let (in_service, registry) = (
+        writer.in_service().await?,
+        edition_of(heads[&contract.parcels.registry]),
+    );
+    let behind = tables(&contract, &in_service, &registry);
+    let behind = Behind::of(&writer, behind, &heads, &code_version()?).await?;
+    if is_last && behind.is_empty() {
         println!("factory-points {}", json!({"heads": heads, "copy": null}));
         foundation_publisher_core::pipes::outcome("unchanged", Some(&json!({"heads": heads})));
         return Ok(());
     }
     let work = settings::one(WORK_ENV)?.map_or_else(std::env::temp_dir, PathBuf::from);
     let path = work.join(&contract.serving_files.factory_points);
-    let about = {
+    let (about, told) = {
         let duck = DuckDbParquetStage::open_reading_lakehouse(&work, &LakehouseRead::from_env()?)?;
         let connection = duck.connection();
         let pinned = |table: &str| -> anyhow::Result<String> {
@@ -90,13 +177,18 @@ pub async fn run() -> anyhow::Result<()> {
             let at = table_at(table, lakehouse_infrastructure::SnapshotPin::head(*head))?;
             with_contract_columns(connection, table_contract(table)?, &at)
         };
-        write_file(connection, &contract, &pinned, heads.clone(), &path)?
+        let about = write_file(connection, &contract, &pinned, heads.clone(), &path)?;
+        (about, behind.spool_of(connection, &path, &work)?)
     };
     let before = place.before(last.clone()).await?;
     let beside = held_to_the_last(&contract, &about, before.as_ref().map(|file| &file.about))?;
-    let key = store.publish(&path, about.clone(), last.as_ref()).await?;
-    place.clear().await?;
-    let summary = json!({"about": about, "beside_the_last": beside, "copy": key});
+    let mut key = None;
+    if !is_last {
+        key = Some(store.publish(&path, about.clone(), last.as_ref()).await?);
+        place.clear().await?;
+    }
+    let told = told.put(&writer).await?;
+    let summary = json!({"about": about, "beside_the_last": beside, "copy": key, "edition": told});
     println!("factory-points {summary}");
     foundation_publisher_core::pipes::outcome("changed", Some(&summary));
     Ok(())
@@ -207,9 +299,13 @@ pub fn write_file(
 
 #[cfg(test)]
 pub mod tests {
+    use std::io::Read as _;
+
+    use flate2::read::GzDecoder;
     use foundation_publisher_silver::duckdb_parquet_stage::create_contract_table;
 
     use super::*;
+    use crate::edition_tables::tests::given;
 
     /// Each of the file's inputs, empty, in `connection`, and the name it is read by.
     pub fn empty_inputs(
@@ -325,6 +421,60 @@ pub mod tests {
                 "SELECT concat_ws(' ', coalesce(code, '-'), unknown_industry, unplaced) FROM factory_regions"
             )?,
             ["9999900000 1 1", "9999910100 1 1", "- 1 1"]
+        );
+        Ok(())
+    }
+
+    /// The points as one answer, the industries told once, and each region's counts under its code.
+    #[tokio::test]
+    async fn the_edition_is_given_what_the_file_holds() -> anyhow::Result<()> {
+        let contract = index_contract()?;
+        let connection = Connection::open_in_memory()?;
+        let names = empty_inputs(&connection, &contract)?;
+        register(&connection, &contract, &names)?;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("points.duckdb");
+        let source = |table: &str| Ok(names[table].clone());
+        write_file(&connection, &contract, &source, BTreeMap::new(), &path)?;
+        let tables = tables(&contract, "", "7");
+        let editions: Vec<_> = tables
+            .iter()
+            .map(|table| (table.dataset, table.edition))
+            .collect();
+        let points = (datasets::FACTORY_POINTS, "7");
+        assert_eq!(
+            editions,
+            [(datasets::FACTORY_REGION, ""), points],
+            "the points name parcels"
+        );
+        let edition = given(&connection, tables, Some(&path)).await?;
+        let mut answer = String::new();
+        let told = edition.answer(datasets::FACTORY_POINTS, "all").await?;
+        GzDecoder::new(told.as_slice()).read_to_string(&mut answer)?;
+        let codes = industry_codes()?.codes;
+        assert_eq!(
+            serde_json::from_str::<Value>(&answer)?,
+            json!({
+                "industries": [
+                    {"code": "25922", "name": codes["25922"]},
+                    {"code": "29293", "name": codes["29293"]},
+                ],
+                "industry": [-1, 0, 0, 1],
+                "pnu": [
+                    "9999910100100010000", "9999910100100010000",
+                    "9999910100100020000", "9999910100100020000",
+                ],
+                "lon": [127.1231, 127.1231, 127.1232, 127.1232],
+                "lat": [36.1235, 36.1235, 36.1235, 36.1235],
+                "size": [0, 1, 4, 4],
+                "count": [1, 3, 1, 1],
+                "in_complex": [true, true, false, false],
+            })
+        );
+        let counts = ["key", "unknown_industry", "unplaced"];
+        assert_eq!(
+            edition.rows(datasets::FACTORY_REGION, &counts).await?,
+            ["0000000000 1 1", "9999900000 1 1", "9999910100 1 1"]
         );
         Ok(())
     }
