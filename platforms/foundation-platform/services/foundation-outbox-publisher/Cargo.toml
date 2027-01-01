@@ -25,7 +25,7 @@ base64 = { workspace = true }
 bytes = { workspace = true }
 catalog-domain = { workspace = true }
 clap = { workspace = true }
-collect = { workspace = true }
+collect = { workspace = true, features = ["court-auction-browser"] }
 collection-domain = { workspace = true }
 chrono = { workspace = true }
 stewardship-domain = { workspace = true }

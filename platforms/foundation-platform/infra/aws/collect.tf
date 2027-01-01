@@ -49,6 +49,11 @@ locals {
       write_prefixes = local.listing_photo_prefixes
       read_prefixes  = []
     }
+    # What staff decide (staff.tf): each kind a source of our own in Bronze, which its service reads back when it starts.
+    (local.staff.decisions.vend_alias) = {
+      write_prefixes = local.staff.decisions.write_prefixes
+      read_prefixes  = []
+    }
     # The erasure run (privacy.tf): deletes the photos of a listing past its period, on the prefix the copy lane reads,
     # and the markers of the photos no shown version names.
     (local.contract.privacy.erase.vend_alias) = {

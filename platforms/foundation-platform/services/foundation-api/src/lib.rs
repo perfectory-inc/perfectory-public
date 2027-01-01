@@ -5,11 +5,14 @@ use std::{sync::Arc, time::Duration};
 
 use anyhow::anyhow;
 use foundation_identity_token::IdentityTokenVerifier;
+use foundation_outbox::R2ObjectStorage;
 use foundation_shared_kernel::{
     panics::in_background,
     settings::{names, non_blank},
 };
 use service_shell::{audit::InTheLog, Identities};
+use sqlx::PgPool;
+use stewardship_infrastructure::PgLineageStewardshipStore;
 
 mod map_edit_http_store;
 mod release;
@@ -64,6 +67,13 @@ pub struct StaffApiSettings {
     /// The token this service writes edits with.
     #[arg(long = "map-edit-write-token", env = names::MAP_EDIT_WRITE_TOKEN, hide_env_values = true, value_parser = non_blank, requires = "map_edit_gateway")]
     pub map_edit_write_token: Option<String>,
+    /// The R2 credential vendor's function name; with the alias, what staff decide is kept in Bronze. Without them every
+    /// decision is refused.
+    #[arg(long = "storage-vendor", env = "FOUNDATION_PLATFORM_API_STORAGE_VENDOR", value_parser = non_blank, requires = "storage_vendor_alias")]
+    pub storage_vendor: Option<String>,
+    /// The vendor's alias of this service (`staff.decisions.vend_alias` of the AWS contract).
+    #[arg(long = "storage-vendor-alias", env = "FOUNDATION_PLATFORM_API_STORAGE_VENDOR_ALIAS", value_parser = non_blank, requires = "storage_vendor")]
+    pub storage_vendor_alias: Option<String>,
     /// The pipeline graph the release ships, when it is not the build tree's.
     #[arg(long = "pipeline-graph", env = names::PIPELINE_GRAPH_REGISTRY_PATH, value_parser = non_blank)]
     pub pipeline_graph: Option<String>,
@@ -100,6 +110,19 @@ pub async fn serve(settings: StaffApiSettings) -> anyhow::Result<()> {
     )?);
     in_background(Arc::clone(&staff_accounts).look_daily());
     let mut state = state::AppState::new(pool.clone(), release, staff_accounts);
+    if let Some(reviews) = kept_reviews(&settings, &pool).await {
+        state.lineage_stewardship = Arc::new(reviews.clone());
+        in_background(async move {
+            match reviews.reconcile().await {
+                Ok((rows, files)) => {
+                    tracing::info!(rows, files, "what staff decided was read from Bronze");
+                }
+                Err(error) => {
+                    tracing::error!(%error, "what staff decided was not read from Bronze");
+                }
+            }
+        });
+    }
     if let (Some(gateway), Some(token)) = (settings.map_edit_gateway, settings.map_edit_write_token)
     {
         let store = map_edit_http_store::HttpMapEditStore::new(&gateway, token)?;
@@ -120,6 +143,36 @@ pub async fn serve(settings: StaffApiSettings) -> anyhow::Result<()> {
         ..Identities::default()
     };
     service_shell::serve(&settings.at.listen, routes::router(&state, identities)?).await
+}
+
+/// The lineage reviews with the place their decisions are kept, or none when the service was given none or the vendor did
+/// not answer: the service then starts and refuses every decision.
+async fn kept_reviews(
+    settings: &StaffApiSettings,
+    pool: &PgPool,
+) -> Option<PgLineageStewardshipStore> {
+    let (vendor, alias) = settings
+        .storage_vendor
+        .as_ref()
+        .zip(settings.storage_vendor_alias.as_ref())?;
+    match foundation_storage_keys::lent(vendor, alias, "foundation-api").await {
+        Ok(lent) => {
+            let kept = R2ObjectStorage::from_provider(
+                lent.bucket,
+                lent.endpoint,
+                lent.keys,
+                Duration::from_secs(60),
+            );
+            Some(PgLineageStewardshipStore::new(
+                pool.clone(),
+                Some(Arc::new(kept)),
+            ))
+        }
+        Err(error) => {
+            tracing::error!(error = format!("{error:#}"), "no place to keep a decision");
+            None
+        }
+    }
 }
 
 #[cfg(test)]

@@ -7,15 +7,15 @@
       "id": "serving-lineage-stewardship",
       "type": "serving_group",
       "title": "스튜어드 결정 (필지 계보·법정동 짝)",
-      "description": "검토 목록의 투영과 스튜어드의 맡기·결정·승인·접힘 기록이다. 항목은 두 종류다: 필지 계보와 법정동 코드 짝. 정본은 레이크하우스 행이고, 이 표는 그 앞의 작은 입구다.",
+      "description": "레인이 통째로 바꿔 넣는 검토 목록과, 스튜어드의 맡기·결정·승인이다. 항목은 두 종류다: 필지 계보와 법정동 코드 짝. 결정과 승인의 정본은 Bronze 의 perfectory__lineage_decision·perfectory__lineage_approval 이고, 표는 그것을 찾는 색인이다.",
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [],
       "tables": [
-        "catalog.lineage_review_claim",
-        "catalog.lineage_review_item",
-        "catalog.lineage_steward_approval",
-        "catalog.lineage_steward_decision",
+        "lineage.review_item",
+        "staff.lineage_review_claim",
+        "staff.lineage_steward_approval",
+        "staff.lineage_steward_decision",
         "catalog.lineage_steward_fold"
       ]
     },
@@ -311,7 +311,7 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/lineage_steward_fold.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/legal_dong_pairing_rules.rs"
       ],
-      "description": "서 있는 법정동 짝 승인을 export-legal-dong-steward-decisions 가 내보내고, 짝 맞추기가 표와 목록으로 다시 검사해 steward:<결정자> 행으로 쌓은 뒤 record-lineage-steward-folds 가 접힘을 기록한다."
+      "description": "서 있는 법정동 짝 승인을 export-legal-dong-steward-decisions 가 내보내고, 짝 맞추기가 표와 목록으로 다시 검사해 steward:<결정자> 행으로 쌓는다."
     },
     {
       "from": "serving-lineage-stewardship",

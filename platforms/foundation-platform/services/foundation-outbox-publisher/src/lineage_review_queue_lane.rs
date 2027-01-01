@@ -31,7 +31,7 @@ use foundation_shared_kernel::settings;
 use lakehouse_infrastructure::{AllowedTables, IcebergRestCatalog};
 use serde_json::json;
 use stewardship_domain::{handoff::ReviewHandoff, ItemKind};
-use stewardship_infrastructure::PgLineageStewardshipStore;
+use stewardship_infrastructure::PgLineageReviewLists;
 
 use crate::{
     gold_versions_commit::{current_pins, NOT_LOADED},
@@ -50,7 +50,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
     let whole = code_change::whole(code_change::rebuild()?.as_deref());
     let published_at_utc = chrono::Utc::now();
     let catalog = CatalogSettings::from_env()?.rest_catalog().await?;
-    let store = PgLineageStewardshipStore::new(
+    let store = PgLineageReviewLists::new(
         ledger_pool::connect(&settings::required("DATABASE_URL")?)
             .await
             .context("cannot connect to the Foundation database")?,

@@ -18,6 +18,7 @@ members = [
     "crates/catalog/catalog-infrastructure",
     "crates/technical/outbound-http-infrastructure",
     "crates/technical/foundation-provider-pace",
+    "crates/technical/foundation-storage-keys",
     "crates/technical/foundation-serving-files",
     "crates/technical/foundation-shapefile",
     "crates/technical/foundation-media-originals",
@@ -240,6 +241,7 @@ catalog-infrastructure           = { path = "crates/catalog/catalog-infrastructu
 outbound-http-infrastructure = { path = "crates/technical/outbound-http-infrastructure" }
 foundation-provider-pace = { path = "crates/technical/foundation-provider-pace" }
 foundation-serving-files = { path = "crates/technical/foundation-serving-files" }
+foundation-storage-keys = { path = "crates/technical/foundation-storage-keys" }
 foundation-publisher-silver = { path = "crates/publisher/foundation-publisher-silver" }
 foundation-shapefile = { path = "crates/technical/foundation-shapefile" }
 foundation-media-originals = { path = "crates/technical/foundation-media-originals" }

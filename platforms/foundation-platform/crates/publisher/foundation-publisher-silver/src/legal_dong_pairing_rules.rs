@@ -32,8 +32,8 @@ pub use plan::{
     crosswalk_of_changes, plan_derivation, Plan, PlanCounts, PlanInputs, PlanReview, SupersededPair,
 };
 pub use steward::{
-    fold_steward_decisions, projection_document, review_handoff, steward_rows, ProjectionDocument,
-    StewardDecision,
+    fold_steward_decisions, offered_now, projection_document, review_handoff, steward_rows,
+    ProjectionDocument, StewardDecision,
 };
 pub use validate::{judge_run, judgement_summary, validate_summary, Judgement, ValidateInputs};
 

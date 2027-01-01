@@ -137,13 +137,6 @@ fn lineage_steward_fold_commands_are_explicit() -> anyhow::Result<()> {
         ])?,
         Command::ExportLegalDongStewardDecisions
     );
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "record-lineage-steward-folds"
-        ])?,
-        Command::RecordLineageStewardFolds
-    );
     Ok(())
 }
 

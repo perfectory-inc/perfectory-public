@@ -44,7 +44,8 @@ impl<D> FromRef<Behind<D, Self>> for AppState {
 }
 
 impl AppState {
-    /// The state over `pool`. It refuses every map edit until [`Self::with_map_edit_store`] names where they go; an edit
+    /// The state over `pool`. It refuses every lineage decision until the store of those knows where they are kept, and
+    /// every map edit until [`Self::with_map_edit_store`] names where they go; an edit
     /// is pinned to the release the runtime manifest names for its unit.
     pub fn new(pool: PgPool, release: Release, staff_accounts: Arc<StaffAccounts>) -> Self {
         let catalog_repo = Arc::new(PgCatalogRepository::new(pool.clone()));
@@ -54,7 +55,7 @@ impl AppState {
                 Arc::new(UnconfiguredMapEditStore),
                 Arc::new(RuntimeManifestReleases::new(catalog_repo)),
             ),
-            lineage_stewardship: Arc::new(PgLineageStewardshipStore::new(pool.clone())),
+            lineage_stewardship: Arc::new(PgLineageStewardshipStore::new(pool.clone(), None)),
             record_operator_action: RecordOperatorAction::new(Arc::new(
                 PgOperatorActionLedger::new(pool.clone()),
             )),
@@ -74,7 +75,7 @@ impl AppState {
 
 /// What the staff data status reads (`routes/data_catalog/data_status.rs`): Dagster's one judged row. Public so the schema
 /// test runs it on the migrated database.
-pub const DATA_STATUS_SQL: &str = "SELECT judged_at, document FROM catalog.data_status";
+pub const DATA_STATUS_SQL: &str = "SELECT judged_at, document FROM staff.data_status";
 
 #[cfg(test)]
 pub use testing::MemoryAuditStore;

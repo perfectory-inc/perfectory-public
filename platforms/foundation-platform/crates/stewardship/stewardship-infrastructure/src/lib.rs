@@ -1,313 +1,201 @@
 //! `PostgreSQL` store for review items, claims, decisions and approvals.
 //!
-//! Every write runs in one transaction that locks the review item first, then reruns the domain
-//! rules against the rows stored at that instant. The tables enforce what must hold even if a
-//! future caller skips this crate: decisions, approvals and folds are append-only, and the approver
-//! of a decision cannot be its decider (`20260930120000_lineage_stewardship.sql`).
+//! Every decision runs in one transaction that nothing else is decided beside, takes the rows that Bronze alone has, then
+//! reruns the domain rules against what is stored at that instant. Its row is checked by the table, then its line goes to
+//! Bronze under its number, unless a line is there, and only then is the transaction kept: where that was cut short,
+//! whoever decides next has the line in the table, and the same answer sent again is that line. The tables enforce what
+//! must hold even if a future caller skips this crate: decisions and approvals are append-only, and the approver of a
+//! decision cannot be its decider.
 
-use std::collections::{BTreeMap, HashSet};
+mod lanes;
+
+use std::sync::Arc;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, SubsecRound as _, Utc};
+use collect::decided;
+use foundation_outbox::ObjectStorageService;
 use sqlx::{postgres::PgRow, PgPool, Postgres, Row, Transaction};
 use stewardship_application::{
     DecideCommand, DecideOutcome, DecisionRecord, LineageStewardshipStore, ReviewItemFilter,
     ReviewItemView,
 };
-use stewardship_domain::fold::{
-    FoldableDecision, LegalDongDecision, LegalDongDecisionExport,
-    LEGAL_DONG_DECISIONS_SCHEMA_VERSION,
-};
-use stewardship_domain::handoff::ReviewHandoff;
 use stewardship_domain::{
     check_approval, check_decision, check_idempotency_key, claim_expiry, status_from_wire, Claim,
     ItemKind, Outcome, ReviewItem, StewardshipError,
 };
 use uuid::Uuid;
 
-/// The `PostgreSQL` implementation of [`LineageStewardshipStore`].
+pub use lanes::{LoadVerdict, PgLineageReviewLists};
+
+/// The `PostgreSQL` implementation of [`LineageStewardshipStore`]: a decision or an approval stands once Bronze has it, and
+/// its row is how the service finds it again.
 #[derive(Clone)]
 pub struct PgLineageStewardshipStore {
     pool: PgPool,
+    originals: Option<Arc<dyn ObjectStorageService>>,
 }
+
+/// What staff decide here: its source in Bronze, its table, its number there and when it was made.
+struct Made {
+    dataset: &'static str,
+    table: &'static str,
+    id: &'static str,
+    at: &'static str,
+}
+
+/// What everyone who decides locks first. A person decides, so one at a time is enough.
+const DECIDING: &str = "deciding";
+
+const DECISION: Made = Made {
+    dataset: "lineage_decision",
+    table: "staff.lineage_steward_decision",
+    id: "decision_id",
+    at: "decided_at",
+};
+const APPROVAL: Made = Made {
+    dataset: "lineage_approval",
+    table: "staff.lineage_steward_approval",
+    id: "approval_id",
+    at: "approved_at",
+};
 
 impl PgLineageStewardshipStore {
-    /// Creates a store over the Foundation database pool.
+    /// The review in `pool`, signed in as staff's service, and where what they decide is kept: without it nothing is
+    /// decided.
     #[must_use]
-    pub const fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub const fn new(pool: PgPool, originals: Option<Arc<dyn ObjectStorageService>>) -> Self {
+        Self { pool, originals }
     }
 
-    /// Every standing decision that writes lineage: lineage-writing, standing (not
-    /// superseded), in effect (no second person needed, or approved), and on an item whose
-    /// snapshots are known. Oldest first, so a correction folds after what it corrects.
-    ///
-    /// A fold record is not read: a table rebuilt from Bronze lost every row an earlier fold put in
-    /// it, so the decisions come back from here and the append leaves out those the table holds
-    /// (coordinator 2026-12-08, W121g).
+    /// Gives each side what only the other has: rows from Bronze after the database was lost or an answer was cut short
+    /// between the two, and Bronze the rows made before it was written first. Returns how many rows and how many files were
+    /// added.
     ///
     /// # Errors
-    /// Returns a persistence failure.
-    pub async fn foldable_decisions(&self) -> Result<Vec<FoldableDecision>, StewardshipError> {
-        let rows = sqlx::query(
-            "SELECT d.decision_id, d.subject_code, d.outcome, d.predecessor_code, d.reason_code,
-                    d.decided_by, d.decided_at, d.evidence_etag, d.idempotency_key,
-                    i.candidates_json, i.from_snapshot_id, i.to_snapshot_id
-             FROM catalog.lineage_steward_decision d
-             JOIN catalog.lineage_review_item i USING (item_id)
-             LEFT JOIN catalog.lineage_steward_approval a USING (decision_id)
-             WHERE d.unit = 'parcel' AND d.outcome IN ('link', 'not_a_link')
-               AND (NOT d.requires_approval OR a.verdict = 'approved')
-               AND NOT EXISTS (SELECT 1 FROM catalog.lineage_steward_decision s
-                               WHERE s.supersedes_decision_id = d.decision_id)
-               AND i.from_snapshot_id IS NOT NULL AND i.to_snapshot_id IS NOT NULL
-               -- A decision on evidence that has since changed has lapsed.
-               AND d.evidence_etag = i.evidence_etag
-             ORDER BY d.decided_at, d.decision_id",
-        )
-        .fetch_all(&self.pool)
-        .await
-        .map_err(map_sqlx)?;
-        rows.iter()
-            .map(|row| {
-                let reason: Option<String> = row.try_get("reason_code").map_err(map_sqlx)?;
-                Ok(FoldableDecision {
-                    decision_id: row.try_get("decision_id").map_err(map_sqlx)?,
-                    subject_code: row.try_get("subject_code").map_err(map_sqlx)?,
-                    outcome: parse_outcome(
-                        &row.try_get::<String, _>("outcome").map_err(map_sqlx)?,
-                    )?,
-                    predecessor_code: row.try_get("predecessor_code").map_err(map_sqlx)?,
-                    reason_code: reason.as_deref().map(parse_reason).transpose()?,
-                    decided_by: row.try_get("decided_by").map_err(map_sqlx)?,
-                    decided_at: row.try_get("decided_at").map_err(map_sqlx)?,
-                    evidence_etag: row.try_get("evidence_etag").map_err(map_sqlx)?,
-                    idempotency_key: row.try_get("idempotency_key").map_err(map_sqlx)?,
-                    candidates_json: row.try_get("candidates_json").map_err(map_sqlx)?,
-                    from_snapshot_id: row.try_get("from_snapshot_id").map_err(map_sqlx)?,
-                    to_snapshot_id: row.try_get("to_snapshot_id").map_err(map_sqlx)?,
-                })
-            })
-            .collect()
-    }
-
-    /// The 법정동 pairs a steward approved: approvals (`link`) that stand — not
-    /// superseded, the latest lineage-writing decision of their item, on the item's current evidence.
-    /// A decision whose item left the list (the change was paired since) or whose evidence changed has
-    /// lapsed and is not exported. Oldest first.
-    ///
-    /// A fold record is not read: the change table rebuilt from Bronze lost the steward rows earlier
-    /// runs appended, and the pairing leaves out every `change_key` the table holds, so exporting
-    /// them again is idempotent (coordinator 2026-12-08, W121g: 4 such rows of 인천).
-    ///
-    /// # Errors
-    /// Returns a persistence failure.
-    pub async fn legal_dong_decisions(&self) -> Result<LegalDongDecisionExport, StewardshipError> {
-        let review_items: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM catalog.lineage_review_item WHERE unit = 'legal_dong'",
-        )
-        .fetch_one(&self.pool)
-        .await
-        .map_err(map_sqlx)?;
-        let rows = sqlx::query(
-            "SELECT d.decision_id, d.subject_code, d.predecessor_code, d.decided_by, d.decided_at,
-                    d.reason_code, d.note
-             FROM catalog.lineage_steward_decision d
-             JOIN catalog.lineage_review_item i USING (item_id)
-             LEFT JOIN catalog.lineage_steward_approval a USING (decision_id)
-             WHERE d.unit = 'legal_dong' AND d.outcome = 'link'
-               AND (NOT d.requires_approval OR a.verdict = 'approved')
-               AND d.evidence_etag = i.evidence_etag
-               AND NOT EXISTS (SELECT 1 FROM catalog.lineage_steward_decision s
-                               WHERE s.supersedes_decision_id = d.decision_id)
-               AND NOT EXISTS (SELECT 1 FROM catalog.lineage_steward_decision l
-                               WHERE l.item_id = d.item_id
-                                 AND l.outcome IN ('link', 'not_a_link')
-                                 AND (l.decided_at, l.decision_id) > (d.decided_at, d.decision_id))
-             ORDER BY d.decided_at, d.decision_id",
-        )
-        .fetch_all(&self.pool)
-        .await
-        .map_err(map_sqlx)?;
-        let decisions = rows
-            .iter()
-            .map(|row| {
-                let reason: Option<String> = row.try_get("reason_code").map_err(map_sqlx)?;
-                Ok(LegalDongDecision {
-                    decision_id: row.try_get("decision_id").map_err(map_sqlx)?,
-                    old_code: row.try_get("subject_code").map_err(map_sqlx)?,
-                    new_code: row
-                        .try_get::<Option<String>, _>("predecessor_code")
-                        .map_err(map_sqlx)?
-                        .unwrap_or_default(),
-                    decided_by: row.try_get("decided_by").map_err(map_sqlx)?,
-                    decided_at: row.try_get("decided_at").map_err(map_sqlx)?,
-                    reason_code: reason.as_deref().map(parse_reason).transpose()?,
-                    note: row.try_get("note").map_err(map_sqlx)?,
-                })
-            })
-            .collect::<Result<Vec<_>, StewardshipError>>()?;
-        Ok(LegalDongDecisionExport {
-            schema_version: LEGAL_DONG_DECISIONS_SCHEMA_VERSION.to_owned(),
-            review_items: usize::try_from(review_items).unwrap_or_default(),
-            decision_count: decisions.len(),
-            decisions,
-        })
-    }
-
-    /// Records that the lakehouse holds these decisions (after the fold job appended them).
-    /// Recording one twice changes nothing.
-    ///
-    /// # Errors
-    /// Returns [`StewardshipError::InvalidInput`] for a blank run id, or a persistence failure.
-    pub async fn record_folds(
-        &self,
-        decision_ids: &[Uuid],
-        derivation_run_id: &str,
-    ) -> Result<u64, StewardshipError> {
-        if derivation_run_id.trim().is_empty() {
-            return Err(StewardshipError::InvalidInput(
-                "derivation_run_id is blank".to_owned(),
-            ));
-        }
-        let inserted = sqlx::query(
-            "INSERT INTO catalog.lineage_steward_fold (decision_id, derivation_run_id)
-             SELECT id, $2 FROM UNNEST($1::uuid[]) AS t(id)
-             ON CONFLICT (decision_id) DO NOTHING",
-        )
-        .bind(decision_ids)
-        .bind(derivation_run_id)
-        .execute(&self.pool)
-        .await
-        .map_err(map_sqlx)?;
-        Ok(inserted.rows_affected())
-    }
-
-    /// Replaces a list's review items with the whole list a run handed off.
-    ///
-    /// One transaction: the list's items are deleted and the handoff's inserted, so a reader sees
-    /// the old list or the new one, never half of each. A `place_reference` list is one source's:
-    /// every other source's items stay. Claims on items that left the queue go
-    /// with them; decisions stay (they are history, keyed by item id, not by queue membership).
-    /// A handoff older than the one loaded is refused — the projection never moves back in time.
-    ///
-    /// # Errors
-    /// Returns [`StewardshipError::InvalidState`] for an older handoff, or a persistence failure.
-    pub async fn replace_review_items(
-        &self,
-        handoff: &ReviewHandoff,
-    ) -> Result<LoadVerdict, StewardshipError> {
+    /// Bronze or the database refuses, or a line is no row.
+    pub async fn reconcile(&self) -> Result<(u64, usize), StewardshipError> {
         let mut tx = self.pool.begin().await.map_err(map_sqlx)?;
-        // Serialize concurrent loads of the unit before reading what is loaded.
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtext('lineage_review_item:' || $1))")
-            .bind(&handoff.unit)
-            .execute(&mut *tx)
-            .await
-            .map_err(map_sqlx)?;
-        let loaded = sqlx::query(&format!(
-            "SELECT max(queue_published_at) AS published, array_agg(item_id) AS ids
-             FROM catalog.lineage_review_item WHERE {OF_THE_LIST}"
-        ))
-        .bind(&handoff.unit)
-        .bind(&handoff.source)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(map_sqlx)?;
-        let published: Option<DateTime<Utc>> = loaded.try_get("published").map_err(map_sqlx)?;
-        if let Some(at) = published.filter(|at| *at > handoff.published_at_utc) {
-            return Err(StewardshipError::InvalidState(format!(
-                "the loaded queue was published at {at} and this handoff at {}; refusing to go back",
-                handoff.published_at_utc
-            )));
-        }
-        let previous: Vec<Uuid> = loaded
-            .try_get::<Option<Vec<Uuid>>, _>("ids")
-            .map_err(map_sqlx)?
-            .unwrap_or_default();
-        let incoming: HashSet<Uuid> = handoff.items.iter().map(|item| item.item_id).collect();
-        let removed: Vec<Uuid> = previous
-            .iter()
-            .filter(|id| !incoming.contains(id))
-            .copied()
-            .collect();
-
-        sqlx::query("DELETE FROM catalog.lineage_review_claim WHERE item_id = ANY($1)")
-            .bind(&removed)
-            .execute(&mut *tx)
-            .await
-            .map_err(map_sqlx)?;
-        sqlx::query(&format!(
-            "DELETE FROM catalog.lineage_review_item WHERE {OF_THE_LIST}"
-        ))
-        .bind(&handoff.unit)
-        .bind(&handoff.source)
-        .execute(&mut *tx)
-        .await
-        .map_err(map_sqlx)?;
-        let items = &handoff.items;
-        sqlx::query(
-            "INSERT INTO catalog.lineage_review_item
-             (item_id, unit, subject_code, status, candidates_json, evidence_etag,
-              from_snapshot_id, to_snapshot_id, evidence_json, queue_published_at)
-             SELECT id, $1, code, status, candidates, etag, from_id, to_id, evidence, $2
-             FROM UNNEST($3::uuid[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[],
-                         $10::text[])
-                  AS t(id, code, status, candidates, etag, from_id, to_id, evidence)",
-        )
-        .bind(&handoff.unit)
-        .bind(handoff.published_at_utc)
-        .bind(items.iter().map(|i| i.item_id).collect::<Vec<_>>())
-        .bind(items.iter().map(|i| i.subject_code.clone()).collect::<Vec<_>>())
-        .bind(items.iter().map(|i| i.status.to_string()).collect::<Vec<_>>())
-        .bind(items.iter().map(|i| i.candidates_json.clone()).collect::<Vec<_>>())
-        .bind(items.iter().map(|i| i.evidence_etag.clone()).collect::<Vec<_>>())
-        .bind(items.iter().map(|i| i.from_snapshot_id.clone()).collect::<Vec<_>>())
-        .bind(items.iter().map(|i| i.to_snapshot_id.clone()).collect::<Vec<_>>())
-        .bind(items.iter().map(|i| i.evidence_json.clone()).collect::<Vec<_>>())
-        .execute(&mut *tx)
-        .await
-        .map_err(map_sqlx)?;
+        lock(&mut tx, DECIDING).await?;
+        let added = self.even(&mut tx).await?;
         tx.commit().await.map_err(map_sqlx)?;
-        let kept = previous.len() - removed.len();
-        Ok(LoadVerdict {
-            previous: previous.len(),
-            loaded: items.len(),
-            added: items.len() - kept,
-            removed: removed.len(),
+        Ok(added)
+    }
+
+    /// As [`Self::reconcile`], in `tx`, which holds the lock [`DECIDING`]. A file is called by its row's number, so only
+    /// what the table lacks is read.
+    async fn even(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+    ) -> Result<(u64, usize), StewardshipError> {
+        let (mut rows, mut files) = (0, 0);
+        for made in [DECISION, APPROVAL] {
+            let Made {
+                dataset,
+                table,
+                id,
+                at,
+            } = made;
+            let originals = self.originals()?;
+            let named = decided::names(originals, dataset)
+                .await
+                .map_err(|error| lost(&error))?;
+            let lacked: Vec<String> = sqlx::query_scalar(&format!(
+                "SELECT name FROM UNNEST($1::text[]) AS file(name)
+                 WHERE NOT EXISTS (SELECT 1 FROM {table} t WHERE t.{id}::text = file.name)"
+            ))
+            .bind(&named)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(map_sqlx)?;
+            let lines = decided::read_named(originals, dataset, &lacked)
+                .await
+                .map_err(|error| lost(&error))?;
+            // One statement: a decision may name another of them that it replaces.
+            rows += sqlx::query(&format!(
+                "INSERT INTO {table}
+                 SELECT (jsonb_populate_record(NULL::{table}, file.text::jsonb)).*
+                 FROM UNNEST($1::text[]) AS file(text)"
+            ))
+            .bind(&lines)
+            .execute(&mut **tx)
+            .await
+            .map_err(map_sqlx)?
+            .rows_affected();
+            let unwritten: Vec<(Uuid, String, DateTime<Utc>)> = sqlx::query_as(&format!(
+                "SELECT t.{id}, to_jsonb(t)::text, t.{at} FROM {table} t
+                 WHERE t.{id}::text <> ALL($1::text[])"
+            ))
+            .bind(&named)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(map_sqlx)?;
+            files += unwritten.len();
+            for (number, line, when) in unwritten {
+                self.keep(dataset, number, &line, when).await?;
+            }
+        }
+        Ok((rows, files))
+    }
+
+    fn originals(&self) -> Result<&dyn ObjectStorageService, StewardshipError> {
+        self.originals.as_deref().ok_or_else(|| {
+            StewardshipError::Persistence(
+                "this service was given no place to keep a decision".to_owned(),
+            )
         })
     }
 
-    /// The sources whose `place_reference` lists hold an item, each with the snapshot every item of its
-    /// list was read at; `None` where they were not read at one.
-    ///
-    /// # Errors
-    /// Returns a persistence failure.
-    pub async fn sources_read(&self) -> Result<BTreeMap<String, Option<String>>, StewardshipError> {
-        let read: Vec<(String, Option<String>)> = sqlx::query_as(
-            "SELECT split_part(subject_code, '|', 1),
-                    CASE WHEN count(*) = count(to_snapshot_id)
-                          AND min(to_snapshot_id) = max(to_snapshot_id) THEN min(to_snapshot_id) END
-             FROM catalog.lineage_review_item WHERE unit = $1 GROUP BY 1",
-        )
-        .bind(ItemKind::PlaceReference.wire())
-        .fetch_all(&self.pool)
-        .await
-        .map_err(map_sqlx)?;
-        Ok(read.into_iter().collect())
+    /// A transaction that nothing else is decided beside, in this service or another, and that sees all Bronze has.
+    async fn deciding(&self) -> Result<Transaction<'static, Postgres>, StewardshipError> {
+        loop {
+            let mut tx = self.pool.begin().await.map_err(map_sqlx)?;
+            lock(&mut tx, DECIDING).await?;
+            if self.even(&mut tx).await? == (0, 0) {
+                return Ok(tx);
+            }
+            // Kept whatever is decided next, which may be refused.
+            tx.commit().await.map_err(map_sqlx)?;
+        }
+    }
+
+    /// Writes `line` to Bronze as number `id` and then keeps its row in `tx`. Returns false, and keeps neither, when Bronze
+    /// has another line of that number: one sent before arrived after this looked.
+    async fn keep_both(
+        &self,
+        tx: Transaction<'_, Postgres>,
+        dataset: &str,
+        id: Uuid,
+        line: &str,
+        at: DateTime<Utc>,
+    ) -> Result<bool, StewardshipError> {
+        let kept = self.keep(dataset, id, line, at).await?;
+        if kept {
+            tx.commit().await.map_err(map_sqlx)?;
+        }
+        Ok(kept)
+    }
+
+    async fn keep(
+        &self,
+        dataset: &str,
+        id: Uuid,
+        line: &str,
+        at: DateTime<Utc>,
+    ) -> Result<bool, StewardshipError> {
+        decided::write_once(self.originals()?, dataset, &id.to_string(), line, at)
+            .await
+            .map_err(|error| lost(&error))
     }
 }
 
-/// What a load changed.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct LoadVerdict {
-    /// Items before the load.
-    pub previous: usize,
-    /// Items after it.
-    pub loaded: usize,
-    /// Items that were not there before.
-    pub added: usize,
-    /// Items that left the queue.
-    pub removed: usize,
+/// A number made of what names it, so an answer sent again is the same one.
+fn number(named: &str) -> Uuid {
+    Uuid::new_v5(&Uuid::NAMESPACE_URL, named.as_bytes())
+}
+
+fn lost(error: &anyhow::Error) -> StewardshipError {
+    StewardshipError::Persistence(format!("{error:#}"))
 }
 
 #[allow(clippy::needless_pass_by_value)]
@@ -318,10 +206,6 @@ fn map_sqlx(error: sqlx::Error) -> StewardshipError {
 const DECISION_COLUMNS: &str = "d.decision_id, d.item_id, d.subject_code, d.outcome, \
      d.predecessor_code, d.reason_code, d.note, d.decided_by, d.decided_at, d.requires_approval, \
      d.supersedes_decision_id, a.verdict";
-
-/// The items of one list: a unit's (`$1`), or of `place_reference` one source's (`$2`).
-const OF_THE_LIST: &str =
-    "unit = $1 AND ($2::text IS NULL OR split_part(subject_code, '|', 1) = $2)";
 
 const ITEM_COLUMNS: &str =
     "i.item_id, i.unit, i.subject_code, i.status, i.candidates_json, i.evidence_json";
@@ -413,7 +297,7 @@ where
     E: sqlx::Executor<'e, Database = Postgres>,
 {
     let row = sqlx::query(
-        "SELECT claimed_by, expires_at FROM catalog.lineage_review_claim
+        "SELECT claimed_by, expires_at FROM staff.lineage_review_claim
          WHERE item_id = $1 AND expires_at > $2",
     )
     .bind(item_id)
@@ -439,8 +323,8 @@ where
 {
     let rows = sqlx::query(&format!(
         "SELECT {DECISION_COLUMNS}
-         FROM catalog.lineage_steward_decision d
-         LEFT JOIN catalog.lineage_steward_approval a USING (decision_id)
+         FROM staff.lineage_steward_decision d
+         LEFT JOIN staff.lineage_steward_approval a USING (decision_id)
          WHERE d.item_id = ANY($1)
          ORDER BY d.decided_at DESC, d.decision_id DESC"
     ))
@@ -457,8 +341,8 @@ async fn decision_by_id(
 ) -> Result<Option<DecisionRecord>, StewardshipError> {
     let row = sqlx::query(&format!(
         "SELECT {DECISION_COLUMNS}
-         FROM catalog.lineage_steward_decision d
-         LEFT JOIN catalog.lineage_steward_approval a USING (decision_id)
+         FROM staff.lineage_steward_decision d
+         LEFT JOIN staff.lineage_steward_approval a USING (decision_id)
          WHERE d.decision_id = $1"
     ))
     .bind(decision_id)
@@ -476,7 +360,7 @@ async fn replay(
     request_sha256: &str,
 ) -> Result<Option<DecisionRecord>, StewardshipError> {
     let row = sqlx::query(
-        "SELECT decision_id, request_sha256 FROM catalog.lineage_steward_decision
+        "SELECT decision_id, request_sha256 FROM staff.lineage_steward_decision
          WHERE decided_by = $1 AND idempotency_key = $2",
     )
     .bind(decider)
@@ -503,21 +387,21 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
         // not superseded, and not refused by a second person.
         let rows = sqlx::query(&format!(
             "SELECT {ITEM_COLUMNS}
-             FROM catalog.lineage_review_item i
+             FROM lineage.review_item i
              WHERE ($1::text IS NULL OR i.status = $1)
                AND ($6::text IS NULL OR i.unit = $6)
                AND ($2::text IS NULL OR starts_with(i.subject_code, $2))
                AND ($3::text IS NULL OR i.subject_code > $3)
                AND i.status <> ALL($7::text[])
                AND (NOT $4 OR NOT EXISTS (
-                    SELECT 1 FROM catalog.lineage_steward_decision d
-                    LEFT JOIN catalog.lineage_steward_approval a USING (decision_id)
+                    SELECT 1 FROM staff.lineage_steward_decision d
+                    LEFT JOIN staff.lineage_steward_approval a USING (decision_id)
                     WHERE d.item_id = i.item_id
                       AND d.evidence_etag = i.evidence_etag
                       AND d.outcome IN ('link', 'not_a_link')
                       AND a.verdict IS DISTINCT FROM 'rejected'
                       AND NOT EXISTS (
-                          SELECT 1 FROM catalog.lineage_steward_decision s
+                          SELECT 1 FROM staff.lineage_steward_decision s
                           WHERE s.supersedes_decision_id = d.decision_id)))
              ORDER BY i.subject_code
              LIMIT $5"
@@ -539,7 +423,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
         let ids = items.iter().map(|item| item.item_id).collect::<Vec<_>>();
         let decisions = decisions_of(&self.pool, &ids).await?;
         let claims = sqlx::query(
-            "SELECT item_id, claimed_by, expires_at FROM catalog.lineage_review_claim
+            "SELECT item_id, claimed_by, expires_at FROM staff.lineage_review_claim
              WHERE item_id = ANY($1) AND expires_at > $2",
         )
         .bind(&ids)
@@ -578,7 +462,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
         now: DateTime<Utc>,
     ) -> Result<ReviewItemView, StewardshipError> {
         let row = sqlx::query(&format!(
-            "SELECT {ITEM_COLUMNS} FROM catalog.lineage_review_item i WHERE i.item_id = $1"
+            "SELECT {ITEM_COLUMNS} FROM lineage.review_item i WHERE i.item_id = $1"
         ))
         .bind(item_id)
         .fetch_optional(&self.pool)
@@ -607,12 +491,17 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
                 });
             }
         }
+        sqlx::query("DELETE FROM staff.lineage_review_claim WHERE expires_at <= $1")
+            .bind(now)
+            .execute(&mut *tx)
+            .await
+            .map_err(map_sqlx)?;
         let claim = Claim {
             claimed_by: steward.to_owned(),
             expires_at: claim_expiry(now),
         };
         sqlx::query(
-            "INSERT INTO catalog.lineage_review_claim (item_id, claimed_by, claimed_at, expires_at)
+            "INSERT INTO staff.lineage_review_claim (item_id, claimed_by, claimed_at, expires_at)
              VALUES ($1, $2, $3, $4)
              ON CONFLICT (item_id) DO UPDATE
              SET claimed_by = EXCLUDED.claimed_by, claimed_at = EXCLUDED.claimed_at,
@@ -631,7 +520,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
 
     async fn release(&self, item_id: Uuid, steward: &str) -> Result<(), StewardshipError> {
         sqlx::query(
-            "DELETE FROM catalog.lineage_review_claim WHERE item_id = $1 AND claimed_by = $2",
+            "DELETE FROM staff.lineage_review_claim WHERE item_id = $1 AND claimed_by = $2",
         )
         .bind(item_id)
         .bind(steward)
@@ -646,7 +535,11 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
         if !command.dry_run {
             check_idempotency_key(&command.idempotency_key)?;
         }
-        let mut tx = self.pool.begin().await.map_err(map_sqlx)?;
+        let mut tx = if command.dry_run {
+            self.pool.begin().await.map_err(map_sqlx)?
+        } else {
+            self.deciding().await?
+        };
         if !command.dry_run {
             if let Some(previous) = replay(
                 &mut tx,
@@ -675,53 +568,30 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
             return Ok(DecideOutcome::WouldRecord { requires_approval });
         }
 
-        let decision_id = Uuid::now_v7();
+        let decision_id = number(&format!(
+            "lineage-decision:{}:{}",
+            command.decider, command.idempotency_key
+        ));
         let draft = &command.draft;
-        let inserted = sqlx::query(
-            "INSERT INTO catalog.lineage_steward_decision
-             (decision_id, item_id, unit, subject_code, outcome, predecessor_code, reason_code, note,
-              evidence_etag, idempotency_key, request_sha256, decided_by, decided_at,
-              supersedes_decision_id, requires_approval)
-             SELECT $1, i.item_id, i.unit, i.subject_code, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12
-             FROM catalog.lineage_review_item i WHERE i.item_id = $13",
+        let candidates = item.candidates()?;
+        let relation = candidates
+            .iter()
+            .find(|c| Some(c.predecessor_pnu.as_str()) == draft.candidate_code.as_deref())
+            .map(|c| c.relation.as_str());
+        let decided_at = command.now.trunc_subsecs(6);
+        let line = insert_decision(
+            &mut tx,
+            &command,
+            decision_id,
+            relation,
+            &request_sha256,
+            decided_at,
+            requires_approval,
         )
-        .bind(decision_id)
-        .bind(outcome_wire(draft.outcome))
-        .bind(draft.candidate_code.as_deref())
-        .bind(draft.reason_code.map(reason_wire))
-        .bind(draft.note.trim())
-        .bind(&draft.evidence_etag)
-        .bind(&command.idempotency_key)
-        .bind(&request_sha256)
-        .bind(&command.decider)
-        .bind(command.now)
-        .bind(draft.supersedes_decision_id)
-        .bind(requires_approval)
-        .bind(command.item_id)
-        .execute(&mut *tx)
-        .await;
-        if let Err(error) = inserted {
-            // A concurrent request with the same key won the unique index; answer with its result.
-            if error
-                .as_database_error()
-                .is_some_and(sqlx::error::DatabaseError::is_unique_violation)
-            {
-                drop(tx);
-                let mut retry = self.pool.begin().await.map_err(map_sqlx)?;
-                return replay(
-                    &mut retry,
-                    &command.decider,
-                    &command.idempotency_key,
-                    &request_sha256,
-                )
-                .await?
-                .map(DecideOutcome::Replayed)
-                .ok_or_else(|| map_sqlx(error));
-            }
-            return Err(map_sqlx(error));
-        }
+        .await
+        .map_err(map_sqlx)?;
         sqlx::query(
-            "DELETE FROM catalog.lineage_review_claim WHERE item_id = $1 AND claimed_by = $2",
+            "DELETE FROM staff.lineage_review_claim WHERE item_id = $1 AND claimed_by = $2",
         )
         .bind(command.item_id)
         .bind(&command.decider)
@@ -731,8 +601,24 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
         let record = decision_by_id(&mut tx, decision_id).await?.ok_or_else(|| {
             StewardshipError::Persistence("inserted decision is not readable".to_owned())
         })?;
-        tx.commit().await.map_err(map_sqlx)?;
-        Ok(DecideOutcome::Recorded(record))
+        if self
+            .keep_both(tx, DECISION.dataset, decision_id, &line, decided_at)
+            .await?
+        {
+            return Ok(DecideOutcome::Recorded(record));
+        }
+        let mut tx = self.deciding().await?;
+        replay(
+            &mut tx,
+            &command.decider,
+            &command.idempotency_key,
+            &request_sha256,
+        )
+        .await?
+        .map(DecideOutcome::Replayed)
+        .ok_or_else(|| {
+            StewardshipError::Persistence(format!("Bronze has another decision {decision_id}"))
+        })
     }
 
     async fn approve(
@@ -742,47 +628,87 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
         accept: bool,
         note: String,
     ) -> Result<DecisionRecord, StewardshipError> {
-        let mut tx = self.pool.begin().await.map_err(map_sqlx)?;
-        sqlx::query(
-            "SELECT 1 FROM catalog.lineage_steward_decision WHERE decision_id = $1 FOR UPDATE",
-        )
-        .bind(decision_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(map_sqlx)?
-        .ok_or_else(|| StewardshipError::InvalidState("decision not found".to_owned()))?;
+        let mut tx = self.deciding().await?;
         let decision = decision_by_id(&mut tx, decision_id)
             .await?
             .ok_or_else(|| StewardshipError::InvalidState("decision not found".to_owned()))?;
         check_approval(&decision.decided_by, decision.requires_approval, approver)?;
         if decision.approval.is_some() {
-            return Err(StewardshipError::InvalidState(
-                "decision already has a verdict".to_owned(),
-            ));
+            return Err(has_a_verdict());
         }
         if note.chars().count() > stewardship_domain::NOTE_MAX_CHARS {
             return Err(StewardshipError::InvalidInput(
                 "note is too long".to_owned(),
             ));
         }
-        sqlx::query(
-            "INSERT INTO catalog.lineage_steward_approval (approval_id, decision_id, verdict, note, approved_by)
-             VALUES ($1, $2, $3, $4, $5)",
+        let approved_at = Utc::now().trunc_subsecs(6);
+        let approval_id = number(&format!("lineage-approval:{decision_id}"));
+        let line: String = sqlx::query_scalar(
+            "INSERT INTO staff.lineage_steward_approval
+             (approval_id, decision_id, verdict, note, approved_by, approved_at)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             RETURNING to_jsonb(lineage_steward_approval)::text",
         )
-        .bind(Uuid::now_v7())
+        .bind(approval_id)
         .bind(decision_id)
         .bind(if accept { "approved" } else { "rejected" })
         .bind(note.trim())
         .bind(approver)
-        .execute(&mut *tx)
+        .bind(approved_at)
+        .fetch_one(&mut *tx)
         .await
         .map_err(map_sqlx)?;
         let record = decision_by_id(&mut tx, decision_id).await?.ok_or_else(|| {
             StewardshipError::Persistence("approved decision is not readable".to_owned())
         })?;
-        tx.commit().await.map_err(map_sqlx)?;
-        Ok(record)
+        if self
+            .keep_both(tx, APPROVAL.dataset, approval_id, &line, approved_at)
+            .await?
+        {
+            return Ok(record);
+        }
+        self.reconcile().await?;
+        Err(has_a_verdict())
     }
+}
+
+/// Adds the decision with what its item says now, and returns its row as the line Bronze keeps.
+async fn insert_decision(
+    tx: &mut Transaction<'_, Postgres>,
+    command: &DecideCommand,
+    decision_id: Uuid,
+    relation: Option<&str>,
+    request_sha256: &str,
+    decided_at: DateTime<Utc>,
+    requires_approval: bool,
+) -> Result<String, sqlx::Error> {
+    let draft = &command.draft;
+    sqlx::query_scalar(
+        "INSERT INTO staff.lineage_steward_decision
+         (decision_id, item_id, unit, subject_code, outcome, predecessor_code, reason_code, note,
+          evidence_etag, idempotency_key, request_sha256, decided_by, decided_at,
+          supersedes_decision_id, requires_approval, relation, from_snapshot_id, to_snapshot_id)
+         SELECT $1, i.item_id, i.unit, i.subject_code, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+                $13, i.from_snapshot_id, i.to_snapshot_id
+         FROM lineage.review_item i WHERE i.item_id = $14
+         RETURNING to_jsonb(lineage_steward_decision)::text",
+    )
+    .bind(decision_id)
+    .bind(outcome_wire(draft.outcome))
+    .bind(draft.candidate_code.as_deref())
+    .bind(draft.reason_code.map(reason_wire))
+    .bind(draft.note.trim())
+    .bind(&draft.evidence_etag)
+    .bind(&command.idempotency_key)
+    .bind(request_sha256)
+    .bind(&command.decider)
+    .bind(decided_at)
+    .bind(draft.supersedes_decision_id)
+    .bind(requires_approval)
+    .bind(relation)
+    .bind(command.item_id)
+    .fetch_one(&mut **tx)
+    .await
 }
 
 /// The rules that need other stored decisions: a superseded decision belongs to this item, and
@@ -809,12 +735,12 @@ async fn check_references(
     ) {
         // One older parcel cannot be the same land as two newer ones.
         let taken = sqlx::query(
-            "SELECT d.subject_code FROM catalog.lineage_steward_decision d
-             LEFT JOIN catalog.lineage_steward_approval a USING (decision_id)
+            "SELECT d.subject_code FROM staff.lineage_steward_decision d
+             LEFT JOIN staff.lineage_steward_approval a USING (decision_id)
              WHERE d.unit = 'parcel' AND d.outcome = 'link' AND d.predecessor_code = $1
                AND d.subject_code <> $2
                AND a.verdict IS DISTINCT FROM 'rejected'
-               AND NOT EXISTS (SELECT 1 FROM catalog.lineage_steward_decision s
+               AND NOT EXISTS (SELECT 1 FROM staff.lineage_steward_decision s
                                WHERE s.supersedes_decision_id = d.decision_id)
              LIMIT 1",
         )
@@ -833,12 +759,28 @@ async fn check_references(
     Ok(())
 }
 
+fn has_a_verdict() -> StewardshipError {
+    StewardshipError::InvalidState("decision already has a verdict".to_owned())
+}
+
+/// Takes what `of` names for the rest of the transaction. A lock by number: staff's service may read an item and may only
+/// add a decision, and a row's own lock asks for the right to change it.
+async fn lock(tx: &mut Transaction<'_, Postgres>, of: &str) -> Result<(), StewardshipError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('lineage_review:' || $1, 0))")
+        .bind(of)
+        .execute(&mut **tx)
+        .await
+        .map_err(map_sqlx)?;
+    Ok(())
+}
+
 async fn lock_item(
     tx: &mut Transaction<'_, Postgres>,
     item_id: Uuid,
 ) -> Result<ReviewItem, StewardshipError> {
+    lock(tx, &item_id.to_string()).await?;
     let row = sqlx::query(&format!(
-        "SELECT {ITEM_COLUMNS} FROM catalog.lineage_review_item i WHERE i.item_id = $1 FOR UPDATE"
+        "SELECT {ITEM_COLUMNS} FROM lineage.review_item i WHERE i.item_id = $1"
     ))
     .bind(item_id)
     .fetch_optional(&mut **tx)

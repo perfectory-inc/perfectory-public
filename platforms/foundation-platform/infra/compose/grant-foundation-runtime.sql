@@ -22,13 +22,37 @@ ALTER DEFAULT PRIVILEGES FOR ROLE foundation_migrator IN SCHEMA catalog
 ALTER DEFAULT PRIVILEGES FOR ROLE foundation_migrator IN SCHEMA catalog
     GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO foundation_api;
 
--- The operator ledger is append-only by grant as well as by trigger. The blanket grant above gave `foundation_api` UPDATE and DELETE on it, and only the
--- trigger stood in the way; the table owner can disable a trigger. The API only ever inserts a
--- request (`PgOperatorActionLedger::record`); nothing in the tree fills `consumed_at` yet
--- (2026-11-19), and the door that does will get a column grant on `consumed_at, outcome` alone.
-REVOKE UPDATE, DELETE, TRUNCATE ON TABLE catalog.operator_action FROM foundation_api;
--- The console's data status is the judge's to write (infra/aws/foundation-runtime-grants-aws.sql); the API reads it.
-REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE catalog.data_status FROM foundation_api;
+-- staff: what staff ask for, decide and are told. A run-now starts a lane's job, so no lane may ask for one, and what a
+-- person decided is theirs: the lanes read the decisions they fold into the lineage and write nothing here. A request is
+-- answered and a decision stands; neither is rewritten or removed. The row of data status is its judge's
+-- (infra/aws-base/foundation-runtime-grants-aws.sql). One transaction, so a running service is never without its rights.
+BEGIN;
+GRANT USAGE ON SCHEMA staff TO foundation_staff, foundation_api;
+REVOKE ALL ON ALL TABLES IN SCHEMA staff FROM foundation_staff, foundation_api;
+GRANT SELECT ON ALL TABLES IN SCHEMA staff TO foundation_staff;
+GRANT INSERT ON TABLE staff.operator_action, staff.lineage_steward_decision, staff.lineage_steward_approval
+    TO foundation_staff;
+GRANT INSERT, UPDATE, DELETE ON TABLE staff.lineage_review_claim TO foundation_staff;
+GRANT SELECT ON TABLE staff.lineage_steward_decision, staff.lineage_steward_approval TO foundation_api;
+-- lineage: what the lineage leaves to a person, which the lanes put in place anew and the console reads.
+GRANT USAGE ON SCHEMA lineage TO foundation_staff, foundation_api;
+GRANT SELECT, INSERT, DELETE ON TABLE lineage.review_item TO foundation_api;
+GRANT SELECT ON TABLE lineage.review_item TO foundation_staff;
+
+-- The old names, for the release before this one: they go with the next. The line above for every table of the catalog gave
+-- the lanes' role all of each.
+REVOKE ALL ON TABLE catalog.operator_action, catalog.data_status, catalog.lineage_steward_decision,
+    catalog.lineage_steward_approval, catalog.lineage_review_claim FROM foundation_api;
+GRANT SELECT ON TABLE catalog.operator_action, catalog.data_status, catalog.lineage_steward_decision,
+    catalog.lineage_steward_approval TO foundation_api, foundation_staff;
+GRANT INSERT ON TABLE catalog.operator_action, catalog.lineage_steward_decision, catalog.lineage_steward_approval
+    TO foundation_staff;
+-- Its console locks the decision it approves by its row.
+GRANT UPDATE (decision_id) ON TABLE catalog.lineage_steward_decision TO foundation_staff;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE catalog.lineage_review_claim TO foundation_staff;
+-- Its lane ends the claims on the items that left the list.
+GRANT SELECT, DELETE ON TABLE catalog.lineage_review_claim TO foundation_api;
+COMMIT;
 
 -- The audit record: both roles read it and write it through its two
 -- doors only. No application role holds INSERT, UPDATE, DELETE or TRUNCATE on any audit table, and

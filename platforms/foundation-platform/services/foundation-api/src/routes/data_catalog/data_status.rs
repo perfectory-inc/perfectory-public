@@ -1,6 +1,6 @@
 //! What each source's data is like now.
 //!
-//! Dagster's incident sensor judges and writes one row, `catalog.data_status`
+//! Dagster's incident sensor judges and writes one row, `staff.data_status`
 //! (`orchestration/foundation_dagster/data_status.py`); this reads it and judges only whether the row is recent. An old
 //! one says nothing of now, so it is not shown as if it did.
 

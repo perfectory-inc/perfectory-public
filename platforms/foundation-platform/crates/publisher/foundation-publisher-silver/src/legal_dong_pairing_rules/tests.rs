@@ -330,6 +330,7 @@ fn the_steward_fold_answers_what_the_python_rules_answered() -> anyhow::Result<(
             &decisions,
             &review,
             &table_codes,
+            &BTreeMap::new(),
             now,
         ))?;
         let expected = plain(&case["output"]);
@@ -635,7 +636,8 @@ fn the_runs_other_inputs_are_read_as_the_python_rules_read_them() -> anyhow::Res
     let export = serde_json::json!({
         "schema_version": super::DECISION_EXPORT_SCHEMA, "decision_count": 1,
         "decisions": [{"decision_id": 7, "decided_by": "steward-a", "note": "확인",
-                       "old_code": "9711010100", "new_code": "9711010300"}]});
+                       "old_code": "9711010100", "new_code": "9711010300",
+                       "evidence_etag": "what it offered"}]});
     let [(name, decision)] = &super::db_decisions(&export)?[..] else {
         bail!("one decision");
     };
@@ -652,6 +654,7 @@ fn the_runs_other_inputs_are_read_as_the_python_rules_read_them() -> anyhow::Res
             &["9711010100=9711010300".to_owned()][..]
         )
     );
+    assert_eq!(decision.evidence_etag.as_deref(), Some("what it offered"));
     let mut torn = export;
     torn["decision_count"] = 2.into();
     assert!(super::db_decisions(&torn).is_err());
@@ -662,6 +665,40 @@ fn the_runs_other_inputs_are_read_as_the_python_rules_read_them() -> anyhow::Res
         super::pairing_run_id("bronze/record", now),
         "code-go-kr-pairing:bronze/record:20990102T030405Z"
     );
+    Ok(())
+}
+
+#[test]
+fn a_decision_made_on_other_candidates_is_left_to_decide_again() -> anyhow::Result<()> {
+    let review: Vec<PlanReview> = serde_json::from_value(serde_json::json!([{
+        "as_of": "20990701", "candidates": ["9711010300"], "jibun": "", "kind": "pair", "level": "eupmyeondong",
+        "name": "합성동", "old_code": "9711010100", "reason": "ambiguous", "split_into": {}, "status": "steward",
+        "waiting_for": ""}]))?;
+    let named = |name: &str| {
+        [TableRow {
+            region_cd: "9711010300".to_owned(),
+            full_name: name.to_owned(),
+            ..TableRow::default()
+        }]
+    };
+    let now = chrono::DateTime::UNIX_EPOCH;
+    let then = super::offered_now(&review, &named("합성새동"))?;
+    let handed = review_handoff(&review, &named("합성새동"), true, &BTreeMap::new(), now)?;
+    assert_eq!(then["9711010100"], handed.items[0].evidence_etag);
+
+    let decision = StewardDecision {
+        steward: "steward-a".to_owned(),
+        approve: vec!["9711010100=9711010300".to_owned()],
+        evidence_etag: then.get("9711010100").cloned(),
+        ..StewardDecision::default()
+    };
+    let decisions = [("db:d-1".to_owned(), decision)];
+    let codes = BTreeSet::from(["9711010300".to_owned()]);
+    let (rows, verdicts) = fold_steward_decisions(&decisions, &review, &codes, &then, now);
+    assert_eq!((rows.len(), verdicts["db:d-1"].as_str()), (1, "recorded"));
+    let since = super::offered_now(&review, &named("다른새동"))?;
+    let (rows, verdicts) = fold_steward_decisions(&decisions, &review, &codes, &since, now);
+    assert!(rows.is_empty() && verdicts["db:d-1"].starts_with("rejected: "));
     Ok(())
 }
 

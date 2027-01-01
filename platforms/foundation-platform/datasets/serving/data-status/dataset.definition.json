@@ -14,7 +14,7 @@
         "platforms/foundation-platform/migrations/20270101135000_the_console_reads_each_sources_state_from_one_row.sql"
       ],
       "tables": [
-        "catalog.data_status"
+        "staff.data_status"
       ]
     }
   ]

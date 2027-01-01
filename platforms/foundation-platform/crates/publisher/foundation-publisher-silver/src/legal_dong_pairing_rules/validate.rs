@@ -8,8 +8,8 @@ use chrono::{DateTime, Utc};
 use serde_json::{json, Map, Value};
 
 use super::{
-    fold_steward_decisions, pairing_run_id, plan_derivation, Evidence, OfficialLink, Plan,
-    PlanInputs, StewardDecision, TableRow,
+    fold_steward_decisions, offered_now, pairing_run_id, plan_derivation, Evidence, OfficialLink,
+    Plan, PlanInputs, StewardDecision, TableRow,
 };
 use crate::{legal_dong_code_change_stage::ChangeRow, vworld_parcel_editions::cadastral_sido};
 use foundation_publisher_core::legal_dong_table::CONTRACT_JSON;
@@ -99,8 +99,9 @@ pub fn judge_run(
         .iter()
         .map(|row| row.region_cd.clone())
         .collect();
+    let offered = offered_now(&plan.review, inputs.rows)?;
     let (steward, verdicts) =
-        fold_steward_decisions(inputs.decisions, &plan.review, &codes, inputs.now);
+        fold_steward_decisions(inputs.decisions, &plan.review, &codes, &offered, inputs.now);
     let known: BTreeSet<&str> = inputs
         .recorded
         .iter()

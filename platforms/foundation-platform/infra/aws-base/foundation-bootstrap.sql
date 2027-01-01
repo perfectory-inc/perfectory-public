@@ -71,8 +71,8 @@ ALTER ROLE foundation_audit_importer WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROL
 SELECT pg_temp.set_password('foundation_audit_importer', $1) \bind :audit_importer_password \g
 
 -- The AWS staff task's foundation-api (contract database.foundation.staff_username):
--- the runtime role's rights through its membership, as the publisher's, and alone the operator ledger's INSERT
--- (foundation-runtime-grants-aws.sql), so no lane run, which connects as the runtime role, can ask for a run-now.
+-- the runtime role's rights through its membership, as the publisher's, and alone what staff ask for and decide
+-- (schema staff, infra/compose/grant-foundation-runtime.sql), which no lane run, connected as the runtime role, may write.
 SELECT 'CREATE ROLE foundation_staff'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_staff') \gexec
 ALTER ROLE foundation_staff WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
@@ -82,7 +82,7 @@ ALTER ROLE foundation_staff SET idle_in_transaction_session_timeout = '60s';
 GRANT foundation_api TO foundation_staff WITH INHERIT TRUE, SET FALSE;
 
 -- The code location's reader of the console's run-now requests (contract database.foundation.operator_requests_username):
--- SELECT on catalog.operator_action alone (foundation-runtime-grants-aws.sql).
+-- SELECT on staff.operator_action alone (foundation-runtime-grants-aws.sql).
 SELECT 'CREATE ROLE foundation_operator_requests'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_operator_requests') \gexec
 ALTER ROLE foundation_operator_requests WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;

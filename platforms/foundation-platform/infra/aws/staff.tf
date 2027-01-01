@@ -131,7 +131,19 @@ resource "aws_iam_role" "staff" {
   }
 }
 
+# foundation-api asks the R2 credential vendor through its own alias for the keys it keeps what staff decide with.
+resource "aws_lambda_alias" "staff_decisions" {
+  name             = local.staff.decisions.vend_alias
+  function_name    = aws_lambda_function.r2_vend.function_name
+  function_version = aws_lambda_function.r2_vend.version
+}
+
 data "aws_iam_policy_document" "staff" {
+  statement {
+    sid       = "AskTheVendorForTheDecisionsKeys"
+    actions   = ["lambda:InvokeFunction"]
+    resources = [aws_lambda_alias.staff_decisions.arn]
+  }
   statement {
     sid = "EcsExec"
     actions = [
@@ -181,7 +193,7 @@ resource "aws_ecs_task_definition" "staff" {
       essential = true
       environment = concat([
         { name = "MALLOC_ARENA_MAX", value = "2" },
-        # Its own role (contract database.foundation.staff_username): the runtime role's rights and alone the operator ledger's INSERT.
+        # Its own role (contract database.foundation.staff_username): the runtime role's rights and alone what staff ask for and decide.
         { name = "DATABASE_URL", value = "postgres://${local.foundation.staff_username}@${local.staff_database}?sslmode=verify-full&sslrootcert=${module.database_trust.file}&application_name=foundation-api" },
         { name = "FOUNDATION_PLATFORM_API_BIND_ADDR", value = "127.0.0.1:${local.staff_service.api_port}" },
         # Its pool, from the instance's one connection budget (contract database.connection_budget).
@@ -189,6 +201,8 @@ resource "aws_ecs_task_definition" "staff" {
         { name = "ZITADEL_ISSUER_URL", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
         # Staff accounts are changed over Zitadel's private name.
         { name = "FOUNDATION_PLATFORM_ZITADEL_INTERNAL_URL", value = local.identity_internal_url },
+        { name = "FOUNDATION_PLATFORM_API_STORAGE_VENDOR", value = aws_lambda_function.r2_vend.function_name },
+        { name = "FOUNDATION_PLATFORM_API_STORAGE_VENDOR_ALIAS", value = aws_lambda_alias.staff_decisions.name },
         { name = "RUST_LOG", value = local.contract.logs.level },
         ], local.staff_cutover ? [
         # The map-edit gateway, with this caller's own token (contract staff.map_edit_write_slot).

@@ -373,11 +373,11 @@ resource "aws_secretsmanager_secret_version" "foundation_listing_holder" {
 }
 
 # The code location's reader of the console's run-now requests (contract database.foundation.operator_requests_*): SELECT
-# on catalog.operator_action alone. Only the code servers' execution role injects it.
+# on staff.operator_action alone. Only the code servers' execution role injects it.
 resource "aws_secretsmanager_secret" "foundation_operator_requests" {
   provider    = aws.shared
   name        = local.foundation.operator_requests_secret
-  description = "The foundation database's reader of the console's run-now requests (catalog.operator_action only)."
+  description = "The foundation database's reader of the console's run-now requests (staff.operator_action only)."
 }
 
 ephemeral "aws_secretsmanager_random_password" "foundation_operator_requests" {
