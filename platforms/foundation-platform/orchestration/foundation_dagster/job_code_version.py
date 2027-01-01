@@ -117,15 +117,16 @@ def without_row_neutral(document, rule: dict, name: str):
     """`document` (the contract `name`) without its row-neutral fields, and without a mapping they
     alone filled, so moving a block out whole is no change either."""
     fields = set(rule.get("fields", {}).get(name, {}))
-    keys, words = list(rule.get("keys", {})), set(rule.get("columns", {}))
+    keys, words = list(rule.get("keys", {})), {each: set(rule.get(each, {})) for each in ("columns", "properties")}
 
     def strip(node, path: str):
         if isinstance(node, list):
             return [strip(item, f"{path}[]") for item in node]
         if not isinstance(node, dict):
             return node
-        # What a column means is said on its line: an entry of a `columns` mapping.
-        neutral = words if path.split(".")[-2:-1] == ["columns"] else ()
+        # What a column, or a field of a document, means is said on its line: an entry of a `columns` or `properties`
+        # mapping.
+        neutral = words.get("".join(path.split(".")[-2:-1]), ())
         kept = {}
         for key, value in node.items():
             at = f"{path}.{key}" if path else key
