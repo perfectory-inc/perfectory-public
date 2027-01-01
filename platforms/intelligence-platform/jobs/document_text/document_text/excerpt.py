@@ -13,7 +13,7 @@ import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
-from . import person
+from . import person, personal
 from .extract import drawn, read_scan
 
 CUT_SECONDS = 60
@@ -33,7 +33,7 @@ HOME = re.compile(r"\d{2,4}\s?동\s?\d{3,4}\s?호")
 # A gazette prints the next notice on the same page; a plan only says how it would serve one (공시송달방법).
 SERVED = re.compile(r"공\s*시\s*송\s*달\s*공\s*고|청\s*문\s*통\s*지")
 # A gazette's next notice may be a table of people by the year they were born in, the day masked.
-BORN = re.compile(r"생\s*년\s*월\s*일|(?:19|20)\d\d\s?[.\-]\s?\*")
+BORN = re.compile(rf"{personal.spaced(personal.DATA['labels'])}|(?:19|20)\d\d\s?[.\-]\s?\*")
 
 
 # On a page as it is drawn a table of roads reads as such a list (its width, 도로, its length), and a count of kinds as two rows.

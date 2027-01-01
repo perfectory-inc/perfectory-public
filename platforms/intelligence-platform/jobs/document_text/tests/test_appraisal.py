@@ -77,10 +77,23 @@ class PagesTest(unittest.TestCase):
             "예금주 홍길동",
             "국민은행 : 000-000-000000",
             "송 금 처 가상은행(합성인) 000-0000-0000-00",
+            "HP ０１０－９９９９－０００１",
+            "Phone010.9999.0001",
             "권리자 및 기타사항\n채무자 김합성\n 경기도 합성시 합성동 99, 999동 999호",
         ):
             self.assertTrue(tells_of_a_person(said), said)
             self.assertEqual(self.shown(OPINION + "\n" + said, OPINION), [2], said)
+
+    def test_a_long_number_no_one_knows_holds_its_page_back_unless_it_is_the_papers_own(self):
+        said, other = OPINION + "\n99-9999-9-99999", OPINION + "\n(99)9999-99999-9"
+        self.assertEqual(self.shown(said, OPINION), [2])
+        # An appraiser prints the number of their paper on each page.
+        self.assertEqual(self.shown(said, said, OPINION), [1, 2, 3])
+        self.assertEqual(self.shown(said, said, other), [1, 2])
+        # One a page calls a person's, or that may be a mobile telephone, is not the paper's however often it is printed.
+        self.assertEqual(self.shown(said, said, OPINION + "\n계좌번호 99-9999-9-99999", OPINION), [4])
+        said = OPINION + "\nPhone010-9999-9999"
+        self.assertEqual(self.shown(said, said, OPINION), [3])
 
     def test_an_offices_telephone_and_a_papers_number_are_not_a_persons(self):
         for said in (

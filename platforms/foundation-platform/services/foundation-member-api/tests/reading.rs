@@ -10,6 +10,7 @@ use foundation_disposable_database::TestResult;
 use foundation_member_api::{
     document::{fields, values::Values, Field, Kind},
     papers::{
+        numbers,
         reader::Word,
         rows::{rows, Row},
     },
@@ -490,7 +491,10 @@ fn no_photo_is_read_wrong_without_saying_it_is_to_be_checked() -> TestResult {
                 corners: corners.map(|(x, y)| (x / 10_000.0, y / 10_000.0)),
             })
             .collect();
-        let values = fields::read(answer.kind, &[rows(words, answer.size)], &[]);
+        let page = rows(words, answer.size);
+        // No photo waits for staff because the rule every platform hides by sees what this service does not.
+        assert!(!numbers::look(&page).missed, "{}", answer.name);
+        let values = fields::read(answer.kind, &[page], &[]);
         let taken = answer.name.split_once('-').map_or("", |(_, taken)| taken);
         for (field, says) in &answer.says {
             let field: Field = serde_json::from_value(field.as_str().into())?;

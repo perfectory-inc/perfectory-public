@@ -15,9 +15,11 @@ import ctypes
 import re
 import tempfile
 import unicodedata
+from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 
+from . import personal
 from .extract import draw_page, read_image
 from .page_kind import NOTICE, TITLES, is_a_drawing, is_photographs, kinds, solid
 from .person import at_home, beside_a_name, named
@@ -36,14 +38,9 @@ LEASES = re.compile(r"임대|임차|보증금|월세|전입")
 A_LITTLE = 0.02
 MOST_OF_A_PICTURE = 0.85
 # The words the numbers stand beside, where the number itself may be drawn.
-SPOKEN_OF = re.compile(r"생년월일|주민(?:등록)?번호|주민법인등록번호")
+SPOKEN_OF = re.compile("|".join(personal.DATA["labels"]))
 MONEY = re.compile(r"계좌|예금주|통장|입금|송금처")
-# An account with its bank before it and nothing that calls it one.
-ACCOUNT = re.compile(
-    r"(?:은행|농협|신협|수협|금고|새마을|우체국|국민|우리|신한|하나|기업)[^\d가-힣]{0,6}\d{2,6}-\d{2,6}-\d{2,8}"
-)
-# An office answers at a number of its district; one of these is a person's own.
-MOBILE = re.compile(r"(?<!\d)01[016789][\s.\-–—)]{0,3}\d{3,4}[\s.\-–—]{0,3}\d{4}(?!\d)")
+MOBILE = re.compile(r"(?:^|[^0-9])01[016789]")
 
 
 # What is drawn on most pages: the firm's mark and the page's own title.
@@ -75,26 +72,41 @@ INK = 110
 WIDE = 0.3
 
 
-def tells_of_a_person(text: str, is_told_everyone: bool = False) -> bool:
-    """A notice says where its office takes the money, which is no one's own account."""
+def tells_of_a_person(text: str, is_told_everyone: bool = False, of_the_paper: frozenset[str] = frozenset()) -> bool:
+    """A notice says where its office takes the money, which is no one's own account. `of_the_paper` are the numbers the
+    paper prints on its pages as its own."""
     return (
         named(text)
         or beside_a_name(text)
         or at_home(text)
         or RESIDENTS.search(re.sub(r"[^가-힣]", "", text)) is not None
-        or has_an_own_telephone(text)
-        or ACCOUNT.search(text) is not None
+        or has_an_own_number(text, of_the_paper)
         or SPOKEN_OF.search(solid(text)) is not None
         or not is_told_everyone
         and MONEY.search(solid(text)) is not None
     )
 
 
-def has_an_own_telephone(text: str) -> bool:
-    """A form's blank and the tax office's code have zeros where its first figures stand."""
+def has_an_own_number(text: str, of_the_paper: frozenset[str]) -> bool:
+    """A telephone, an account or a long number of no shape we know. A form's blank and the tax office's code have zeros
+    where a telephone's first figures stand."""
     return any(
-        re.sub(r"\D", "", found.group())[3:6] != "000" for found in MOBILE.finditer(text)
+        what == "account"
+        or what == "long" and personal.digits(piece) not in of_the_paper
+        or what == "telephone" and personal.digits(piece)[3:6] != "000"
+        for what, _, piece in personal.found(text)
     )
+
+
+def numbers_of_the_paper(texts: list[str]) -> frozenset[str]:
+    """The long numbers on two pages and more: an appraiser prints the number of their paper on each. One that may be a
+    mobile telephone, or that a page calls a person's, is none, however often it is printed."""
+    pages, a_persons = Counter[str](), set[str]()
+    for text in texts:
+        pieces = [piece for what, _, piece in personal.found(text) if what == "long"]
+        pages.update({personal.digits(piece) for piece in pieces})
+        a_persons |= {personal.digits(piece) for piece in pieces if MOBILE.search(piece) or personal.NEVER.search(piece)}
+    return frozenset(number for number, count in pages.items() if count > 1) - a_persons
 
 
 def pictures_on(page) -> list[tuple[float, float, float, float]]:
@@ -210,12 +222,13 @@ def tells_of_a_door(text: str) -> bool:
     )
 
 
-def tells_of_a_lease(drawn: str) -> bool:
-    return LEASES.search(solid(drawn)) is not None or tells_of_a_person(drawn)
+def tells_of_a_lease(drawn: str, of_the_paper: frozenset[str] = frozenset()) -> bool:
+    return LEASES.search(solid(drawn)) is not None or tells_of_a_person(drawn, of_the_paper=of_the_paper)
 
 
 def pages_to_show(texts: list[str], pictures: list[float]) -> list[int]:
     """The numbers of the pages that may be shown, as far as their texts say."""
+    own = numbers_of_the_paper(texts)
     return [
         number
         for number, (text, picture, kind) in enumerate(
@@ -231,7 +244,7 @@ def pages_to_show(texts: list[str], pictures: list[float]) -> list[int]:
             else A_LITTLE
         )
         and not (picture > A_LITTLE and is_photographs(text) and tells_of_a_door(text))
-        and not tells_of_a_person(text, kind == NOTICE)
+        and not tells_of_a_person(text, kind == NOTICE, own)
     ]
 
 
@@ -251,24 +264,24 @@ def shown_pages(pdf: Path, texts: list[str]) -> list[int]:
 
     with pypdfium2.PdfDocument(pdf) as document:
         pictures = [picture_share(page) for page in document]
-        of = kinds(texts)
+        of, own = kinds(texts), numbers_of_the_paper(texts)
         with tempfile.TemporaryDirectory(prefix="unsaid-") as scratch:
             image = Path(scratch) / "page.png"
 
             def may_be_shown(number: int) -> bool:
                 text = texts[number - 1]
                 drawn, is_hiding = unsaid(document[number - 1], is_a_drawing(text), image)
-                if is_hiding or tells_of_a_person(drawn, of[number - 1] == NOTICE):
+                if is_hiding or tells_of_a_person(drawn, of[number - 1] == NOTICE, own):
                     return False
                 if is_a_drawing(text):
                     return not says_more(drawn) and not tells_of_a_lease(
-                        words_of_a_drawing(document[number - 1], image)
+                        words_of_a_drawing(document[number - 1], image), own
                     )
                 if not is_photographs(text):
                     return not says_more(drawn)
                 # The words in a photograph of a place are those on signs.
                 return not any(
-                    len(words) >= WORDS_OF_A_PAPER or tells_of_a_person(" ".join(words))
+                    len(words) >= WORDS_OF_A_PAPER or tells_of_a_person(" ".join(words), of_the_paper=own)
                     for words in turned(image)
                 )
 

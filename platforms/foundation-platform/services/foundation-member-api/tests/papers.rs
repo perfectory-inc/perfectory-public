@@ -212,6 +212,7 @@ fn a_number_is_covered_or_kept_only_when_its_start_and_its_words_agree() {
         let mut read = rows::rows(words(says), (900.0, 1200.0));
         let page = numbers::look(&read);
         assert_eq!((page.whole.len(), page.doubtful.len()), found, "{says:?}");
+        assert!(!page.missed, "{says:?}");
         // The last number is the one asked about: what a reading of the paper keeps says a corporation's alone.
         let number = says
             .iter()
@@ -220,6 +221,24 @@ fn a_number_is_covered_or_kept_only_when_its_start_and_its_words_agree() {
             .unwrap_or_default();
         numbers::mask(&mut read, &page);
         assert_eq!(text(&read).contains(number), found == (0, 0), "{says:?}");
+    }
+}
+
+#[test]
+fn a_number_written_wide_is_one_and_a_longer_one_or_no_birth_dates_is_not() {
+    for (says, whole) in [
+        ("주민번호 ９００３０３－３２３４５６９", 1),
+        ("900303―3234569", 1),
+        // A digit more on either side, written wide too.
+        ("1900303-3234569", 0),
+        ("900303-32345691", 0),
+        ("１900303-3234569", 0),
+        // No birth date, its digits apart or without a dash.
+        ("999999 - 9999999", 0),
+        ("999999 9999999", 0),
+    ] {
+        let page = numbers::look(&rows::rows(words(&[says]), (900.0, 1200.0)));
+        assert_eq!((page.whole.len(), page.missed), (whole, false), "{says}");
     }
 }
 

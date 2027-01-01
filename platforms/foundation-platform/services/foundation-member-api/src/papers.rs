@@ -12,6 +12,7 @@
 
 pub mod numbers;
 pub mod open;
+pub mod personal;
 pub mod reader;
 pub mod rows;
 
@@ -299,7 +300,7 @@ impl Papers {
             numbers::mask(&mut rows, &read);
             paper.rows.push(rows);
             numbers += read.masked + read.whole.len() + read.doubtful.len();
-            unsure |= read.unsure || !read.doubtful.is_empty();
+            unsure |= read.unsure || read.missed || !read.doubtful.is_empty();
             let (page, fronts, why) = self.cover(kept, read.whole).await?;
             paper.pages.push(page);
             paper.fronts.extend(fronts);
@@ -358,7 +359,7 @@ impl Papers {
             rows = read;
             let again = numbers::look(&rows);
             // Read otherwise than before, what is left of a number may pass for a corporation's.
-            doubtful |= !again.doubtful.is_empty();
+            doubtful |= again.missed || !again.doubtful.is_empty();
             found = again.whole;
             if found.is_empty() {
                 break;

@@ -5,13 +5,9 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 
-DASH, MASK = "‐‑–—―−－~-", "*xX●○◯〇＊•·#"
-NUMBER = re.compile(rf"(?<![\d{DASH}])(\d\d)(\d\d)(\d\d)\s?[{DASH}]\s?(\d{{7}}(?!\d)|[1-8]?\s?[{MASK}])")
-BORN = re.compile(
-    r"(?:19[2-9]\d|20[01]\d)\s?[.\-/년]\s?\d{1,2}\s?[.\-/월]\s?\d{1,2}\s?[.일]?\s?생(?![가-힣])"
-    r"|(?<!\d)\d{6}\s?생(?![가-힣])"
-    r"|생\s?년\s?월\s?일\s?[:：)]?\s*\(?(?:\d{6}|(?:19|20)?\d\d\s?[.\-/년])"
-)
+from . import personal
+
+DASH = "‐‑–—―−－~-"
 # The figures of a birth date set before its words, as letters over them are told apart in some files.
 BORN_APART = re.compile(r"(?:19|20)\d\d\s+\d\d?\s+\d\d?\s*[^\n\d]{0,20}년\s*월\s*일\s*생")
 WEIGHTS = (1, 2) * 6
@@ -26,26 +22,16 @@ WRITTEN = re.compile(
 SIX = re.compile(_START + rf"(\d\d)\s?(\d\d)\s?(\d\d)(?![\dA-Za-z]|[.,]\d)(?:\s?[{DASH}]\s?(\d*))?")
 
 
-def _spaced(*words: str) -> str:
-    return "|".join(r"\s?".join(word) for word in words)
-
-
-BIRTH = re.compile(_spaced("생년월", "주민등록번호", "주민번호"))
-NAMES = re.compile(
-    _spaced(
-        *("성명", "이름", "소유자", "공유자", "채무자", "체납자", "임차인", "임대인", "대표자", "대표이사", "위탁자", "권리자", "의무자"),
-        *("점유자", "신청인", "상속인", "보증인", "배우자", "매도인", "매수인"),
-    )
-)
+BIRTH, NAMES = (re.compile(personal.spaced(personal.DATA[words])) for words in ("labels", "called"))
 # A register's column of who holds a right. In it a person's name stands after what they are, or ends its line; the home
 # they live in follows, a company's address follows a longer name or one that says what it is.
 HOLDERS = re.compile(r"권\s?리\s?자\s?및\s?기\s?타\s?사\s?항|등\s?기\s?명\s?의\s?인|【\s*[갑을]\s*구\s*】")
 _SURNAMES = "강고곽구권길김나남노도류마문민박방배백변봉서석선설성손송신심안양엄여염오옥우원위유육윤이인임장전정제조주지진차채천최추탁태하한함허현형홍황"
 _HOME = (
-    r"(?:(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충청|충북|충남|전라|전북|전남|경상|경북|경남|제주)[가-힣]{0,6}|[가-힣]{1,4}[시군])"
+    rf"(?:(?:{'|'.join(personal.DATA['regions'])})[가-힣]{{0,6}}|[가-힣]{{1,4}}[시군])"
     r"[ \t]+[가-힣\d]+[시군구읍면동로길](?![가-힣])"
 )
-_NUMBER = rf"(?:[ \t]+\d{{6}}\s?[{DASH}]\s?[\d{MASK}]+)?[ \t]*"
+_NUMBER = rf"(?:[ \t]+\d{{6}}\s?[{DASH}]\s?[\d{personal.DATA['mask']}]+)?[ \t]*"
 _NEXT_LINE = r"\n(?:[^\n]{0,24}[^\n가-힣])?"
 AT_HOME = re.compile(
     rf"(?:채\s?무\s?자|소\s?유\s?자|공\s?유\s?자|권\s?리\s?자|채\s?권\s?자|[가-힣]*권자|수익자|위탁자)[ \t]+[가-힣]{{2,4}}(?<!은행|회사|조합|금고|신탁|공사|공단|보험|.시|.군)"
@@ -80,12 +66,16 @@ def of_company(first: str, rest: str) -> bool:
 
 def named(text: str) -> bool:
     """A resident number, masked or whole, or a birth date: a register prints it beside the name and the home."""
-    for found in NUMBER.finditer(text):
-        year, month, day, rest = found.groups()
-        if _is_day(month, day) and not of_company(year + month + day, re.sub(r"\s", "", rest)):
+    for what, _, piece in personal.found(text):
+        if what == "born":
             return True
+        if what == "resident":
+            # The letter before it may be one that masks a name.
+            number = re.sub(rf"^[^0-9]+|[^0-9{personal.DATA['mask']}]", "", piece)
+            if _is_day(number[2:4], number[4:6]) and not of_company(number[:6], number[6:13]):
+                return True
     # Where a page speaks of birth dates, any day's shape may be one.
-    return BORN.search(text) is not None or BORN_APART.search(text) is not None or BIRTH.search(text) is not None and any(list(_days(line)) for line in text.split("\n"))
+    return BORN_APART.search(text) is not None or BIRTH.search(text) is not None and any(list(_days(line)) for line in text.split("\n"))
 
 
 def beside_a_name(text: str) -> bool:

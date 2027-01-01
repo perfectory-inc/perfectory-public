@@ -20,6 +20,10 @@ class PersonTest(unittest.TestCase):
             # Its last digit checks the others as a company's would, by chance.
             "990101-1234566",
             "990111-1234565",
+            # Written against a masked name, or with another mark between.
+            "합○○990101-1234568",
+            "합**990101-1234568",
+            "990101～1234568",
             "합성인(1999. 1. 1.생)",
             "생년월일: 990101",
             # Where birth dates are spoken of anywhere, any day may be one.
@@ -33,6 +37,7 @@ class PersonTest(unittest.TestCase):
             "합성주식회사 110111-1234569",
             "합성중공업주식회사 230111-0123453",
             "합성신탁 110111-1******",
+            "합성○○110111-1234569*",
             "계좌 990-990101-12-345",
             "문서번호 999999-9999999",
             "1999.01.01 생합성동 99-9",

@@ -38,7 +38,7 @@ sold AS (
 )
 SELECT
   place_id,
-  CAST(homes_hidden(personal_numbers_hidden(CAST(to_json(coalesce(cases, [])) AS VARCHAR))) AS JSON) AS cases,
-  CAST(homes_hidden(personal_numbers_hidden(CAST(to_json(coalesce(sales, [])) AS VARCHAR))) AS JSON) AS sale_results,
+  CAST(document_hidden(CAST(to_json(coalesce(cases, [])) AS VARCHAR)) AS JSON) AS cases,
+  CAST(document_hidden(CAST(to_json(coalesce(sales, [])) AS VARCHAR)) AS JSON) AS sale_results,
   coalesce(total, 0) AS sale_result_total
 FROM running FULL JOIN sold USING (place_id)

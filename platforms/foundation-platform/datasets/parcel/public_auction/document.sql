@@ -23,8 +23,8 @@ announcements AS (
 )
 SELECT
   place_id,
-  CAST(homes_hidden(personal_numbers_hidden(CAST(
-    to_json(list(announcement ORDER BY soonest, onbid_pbanc_no NULLS LAST)) AS VARCHAR))) AS JSON) AS announcements,
+  CAST(document_hidden(CAST(
+    to_json(list(announcement ORDER BY soonest, onbid_pbanc_no NULLS LAST)) AS VARCHAR)) AS JSON) AS announcements,
   flatten(list(disagrees)) AS disagrees
 FROM announcements
 GROUP BY place_id

@@ -9,7 +9,10 @@
 use image::{Rgb, RgbImage};
 use regex::Regex;
 
-use super::rows::{width, Row};
+use super::{
+    personal,
+    rows::{width, Row},
+};
 use crate::document::corporation::{is_corporate, starts_as_corporations, CORPORATE};
 
 /// How much of a number is kept: the birth date and the digit after it.
@@ -39,6 +42,8 @@ pub struct Page {
     pub masked: usize,
     /// It asks for a number (`주민등록번호`) and none was read beside or under it.
     pub unsure: bool,
+    /// The rule every platform hides by ([`personal`]) sees a number in a row none was read in.
+    pub missed: bool,
 }
 
 /// One character of a row and the word it is from.
@@ -54,17 +59,39 @@ struct Glyph {
 }
 
 /// What the reader takes a digit for, and a dash.
-const fn meant(read: char) -> char {
+fn meant(read: char) -> char {
     match read {
         'O' | 'o' | 'D' | 'Q' | '○' => '0',
         'l' | 'I' | '|' | 'i' | '!' => '1',
         'Z' | 'z' => '2',
         'S' | 's' => '5',
         'B' => '8',
-        '–' | '—' | '−' | '‐' | '‑' | '-' | '~' | '_' | 'ー' | 'ㅡ' | '·' | '.' => '-',
+        '–' | '—' | '−' | '‐' | '‑' | '-' | '~' | '～' | '_' | 'ー' | 'ㅡ' | '·' | '.' => {
+            '-'
+        }
         '＊' | '●' | '•' | '×' | 'X' | 'x' | '■' => '*',
-        other => other,
+        other => personal::folded(other),
     }
+}
+
+/// `letter`, a digit written wide as the digit it is: whether one more stands beside a number is asked of this.
+fn as_read(letter: char) -> char {
+    let folded = personal::folded(letter);
+    if folded.is_ascii_digit() {
+        folded
+    } else {
+        letter
+    }
+}
+
+/// Whether the rule every platform hides by sees a whole number of a person's in `text`.
+fn says_one(text: &str) -> bool {
+    personal::found(text).is_none_or(|pieces| {
+        pieces.iter().any(|piece| {
+            let digits: String = piece.says.chars().filter(char::is_ascii_digit).collect();
+            piece.what == "resident" && digits.len() == DIGITS && is_birth_date(&digits[..6])
+        })
+    })
 }
 
 /// `row`'s characters in order, a space between two words.
@@ -83,7 +110,7 @@ fn glyphs(row: &Row) -> Vec<Glyph> {
             });
         }
         glyphs.push(Glyph {
-            as_read: letter.says,
+            as_read: as_read(letter.says),
             as_meant: meant(letter.says),
             word: Some(letter.word),
             span: letter.span,
@@ -334,6 +361,8 @@ pub fn look(rows: &[Row]) -> Page {
         }
         if read > 0 {
             answered.push(at);
+        } else {
+            page.missed |= says_one(&text);
         }
     }
     // A number stands beside its label or under it.
