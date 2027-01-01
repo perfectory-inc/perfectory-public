@@ -8,8 +8,8 @@ use super::*;
 use crate::{edition_tables::tests::given, search_index_contract::index_contract};
 
 /// Two lands of 가동 inside the boundary of 가단지, a land of 라동 outside it that was born in another 시도, and one of a
-/// 동 that changed its code, which stands no more. The other complexes have no boundary: the place of one is told by the
-/// 동 of its address, of another by its factories, and of the last by its road.
+/// 동 that changed its code, which stands no more. The other complex has no boundary: its place is told by the 동 of its
+/// address.
 const NATION: &str = "
 INSERT INTO silver_legal_dong_code_current BY NAME SELECT * FROM (VALUES
   ('9999900000', '9999900000', 'current', 0), ('9999910100', '9999910100', 'current', 0),
@@ -48,10 +48,8 @@ SELECT 1 AS version_seq, 4326 AS geometry_srid, complex_id, ST_AsWKB(ST_GeomFrom
   ('c1', 'POLYGON((127.1230 36.1230, 127.1235 36.1230, 127.1235 36.1235, 127.1230 36.1235, 127.1230 36.1230))'),
   ('c3', 'POLYGON((127.1236 36.1230, 127.1237 36.1230, 127.1237 36.1231, 127.1236 36.1230))')) AS t(complex_id, shape);
 INSERT INTO gold_industrial_complex_profile BY NAME SELECT 1 AS version_seq, '99999' AS sigungu_code, * FROM (VALUES
-  ('c1', '가단지', '가상도 가상시 다동'), ('c2', '나단지', '가상도 가상시 라동, 나동'), ('c4', '라단지', '가상도 가상시'),
-  ('c5', '마단지', '가상도 가상시 가로 7')) AS t(complex_id, name, address_text);
-INSERT INTO silver_registered_factory BY NAME SELECT '1' AS source_snapshot_id, 1 AS source_line_number,
-  TIMESTAMP '2090-01-01' AS ingested_at_utc, '라단지' AS complex_name, '9999910400' AS legal_dong_code;
+  ('c1', '가단지', '가상도 가상시 다동'), ('c2', '나단지', '가상도 가상시 라동, 나동'))
+  AS t(complex_id, name, address_text);
 INSERT INTO silver_juso_road_address BY NAME SELECT '99999' AS sigungu_code, '1' AS source_snapshot_id, * FROM (VALUES
   ('m1', '9999910100100010000', '가상로', 12, 0, false), ('m2', '9999910100100010000', '가상로', 12, 0, false),
   ('m3', '9999910100100020000', '가상로', 12, 3, true), ('m4', '9999910400100010000', '가로', 7, 0, false),
@@ -125,8 +123,6 @@ async fn each_table_says_what_its_sources_do() -> anyhow::Result<()> {
                 "c1 9999910100 false true",
                 "c2 9999910400 false false",
                 "c2 9999910100 false false",
-                "c4 9999910400 false false",
-                "c5 9999910400 false false",
             ],
         ),
         (

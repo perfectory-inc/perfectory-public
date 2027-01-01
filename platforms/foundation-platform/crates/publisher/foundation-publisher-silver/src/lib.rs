@@ -162,6 +162,7 @@ pub mod parcel_boundary_served_stage;
 
 /// The one place-identity resolver every parcel source calls at ingestion.
 pub mod place_identity_stage;
+pub mod place_named;
 /// Each shared read part against a recording catalog with its jobs' lists.
 #[cfg(test)]
 mod shared_read_parts;

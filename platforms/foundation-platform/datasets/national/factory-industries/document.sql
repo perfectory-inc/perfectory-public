@@ -9,30 +9,9 @@ WITH said AS (
          -- 사업자번호가 없는 줄은 저마다 다른 사업자로 센다.
          coalesce(business_first_line, -source_line_number)
   FROM workplaces
-), sigungu_names AS (
-  -- 없어진 이름은 옮겨 간 코드가 하나일 때만 읽는다. 세종은 시도의 이름이 곧 시군구다.
-  SELECT d.full_name AS name, string_split(d.full_name, ' ')[1] AS sido,
-         any_value(left(coalesce(m.current_code, d.region_cd), 5)) AS sigungu
-  FROM dongs d LEFT JOIN dong_moves m ON m.code = d.region_cd
-  WHERE substr(d.region_cd, 6) = '00000' AND substr(d.region_cd, 3, 3) <> '000'
-    AND (d.status = '존재' OR m.current_code IS NOT NULL)
-  GROUP BY 1
-  HAVING count(DISTINCT coalesce(m.current_code, d.region_cd)) = 1
-), sigungus AS (
-  -- 시도를 줄여 쓴 주소도 읽는다: 경기도는 경기, 충청남도는 충남.
-  SELECT name, min(sigungu) AS sigungu
-  FROM (
-    SELECT name, sigungu FROM sigungu_names
-    UNION
-    SELECT CASE WHEN regexp_matches(sido, '^..[남북]도$') THEN sido[1] || sido[3] ELSE sido[1:2] END
-             || substr(name, length(sido) + 1), sigungu
-    FROM sigungu_names
-  )
-  GROUP BY 1
-  HAVING count(DISTINCT sigungu) = 1
 ), entries AS (
   SELECT s.* EXCLUDE (address), nullif(trim(address), '') AS address,
-         string_split_regex(trim(address), '\s+') AS words,
+         array_to_string(string_split_regex(trim(address), '\s+')[1:3], ' ') AS head,
          -- 회사 이름에서 회사의 종류와 괄호 안의 말(보험은 공장마다 "(안산공장)"처럼 덧붙인다)과 부호를 뺀 것.
          regexp_replace(regexp_replace(company_name, '^\s*주\)|\([^)]*\)|㈜|주식회사|유한회사|농업회사법인', '', 'g'),
                         '[\s().,·&-]', '', 'g') AS company,
@@ -41,20 +20,22 @@ WITH said AS (
                         '(\S*[가-힣]\S*(?:로|길))\s*(\d+(?:-\d+)?)', ['road', 'number']) AS door,
          regexp_extract_all(address, '([가-힣0-9]+(?:읍|면|동|가|리))(?:[\s,)]|$)', 1) AS dong_names
   FROM said s
+), heads AS (
+  -- 필지가 없는 줄의 주소가 앞 세 낱말에서 말하는 시군구(place_named).
+  SELECT address AS head, arg_max(left(code, 5), pos) AS sigungu
+  FROM place_named((SELECT list(DISTINCT head) FROM entries WHERE pnu IS NULL))
+  WHERE right(code, 5) = '00000' GROUP BY address
 ), placed AS (
   -- 필지의 동은 그 장소의 지금 번호가 말한다. 장소를 못 찾은 번호는 적힌 동을 지금 코드로 읽는다.
-  -- 필지가 없으면 주소의 앞 세 낱말이나 두 낱말이나 한 낱말이 이름인 시군구.
-  SELECT e.* EXCLUDE (pnu, words), n.place_id,
+  SELECT e.* EXCLUDE (pnu, head), n.place_id,
          -- 같은 땅인지는 장소로 본다. 장소를 못 찾은 번호는 적힌 그대로가 땅이다.
          coalesce(n.place_id, e.pnu) AS lot,
          coalesce(left(n.shown_pnu, 10), p.current_code, left(e.pnu, 10)) AS dong,
-         coalesce(left(dong, 5), a.sigungu, b.sigungu, c.sigungu) AS sigungu
+         coalesce(left(dong, 5), h.sigungu) AS sigungu
   FROM entries e
   LEFT JOIN door n ON n.pnu = e.pnu
   LEFT JOIN dong_moves p ON p.code = left(e.pnu, 10) AND p.current_code IS NOT NULL
-  LEFT JOIN sigungus a ON e.pnu IS NULL AND a.name = array_to_string(e.words[1:3], ' ') AND len(e.words) >= 3
-  LEFT JOIN sigungus b ON e.pnu IS NULL AND b.name = array_to_string(e.words[1:2], ' ') AND len(e.words) >= 2
-  LEFT JOIN sigungus c ON e.pnu IS NULL AND c.name = e.words[1]
+  LEFT JOIN heads h ON e.pnu IS NULL AND h.head = e.head
 ), register AS (
   SELECT concat_ws(':', coalesce(place_id, ''), trim(company_name), CASE WHEN place_id IS NULL THEN address END)
            AS factory_id,
