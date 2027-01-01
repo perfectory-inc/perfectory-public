@@ -1158,6 +1158,8 @@
       "industrial_complex_edge_export": {
         "role": "industrial-complex-edge-export",
         "command": "export-industrial-complex-gold-profiles",
+        "paused": true,
+        "paused_reason": "산단 고시에서 잘라 낸 쪽을 공개하는 레인이다: 글 층이 없어 읽는 규칙이 못 본 쪽에 사람의 이름과 집 주소가 없는지 다 본 뒤에 다시 돌린다",
         "handover": "none",
         "state": "table",
         "secrets": [],

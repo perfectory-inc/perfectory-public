@@ -851,7 +851,7 @@ class TheConditionStartsIt(Ticks):
         # a new release asks for the spent load alone, not for one a rule stopped or one that ended well; once.
         (first, collect_lane), (second, _), (third, _) = self.released("release-1", "release-2", "release-3")
         jobs = {"industrial_land_sale_notice_silver": ("changed", "failed", "failed"),
-                "industrial_complex_edge_export": ("changed", "rule"), "silver_industrial_complexes": ("changed",)}
+                "factory_points_sync": ("changed", "rule"), "silver_industrial_complexes": ("changed",)}
         spent, every, state = self.LOAD, list(jobs), {"instance": dagster.DagsterInstance.ephemeral()}
         for job, outcomes in jobs.items():
             for outcome in outcomes:
