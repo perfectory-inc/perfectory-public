@@ -1,4 +1,5 @@
 sha256,shown_sha256,shown_size_bytes
-paper-photo,paper-photo-shown,184
-paper-report,paper-report-shown,185
+paper-photo,paper-photo,184
+paper-report,paper-report,185
 paper-withheld,,
+paper-unread,paper-unread-cut,9

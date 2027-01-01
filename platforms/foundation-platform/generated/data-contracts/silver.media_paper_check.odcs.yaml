@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "감정평가서와 공고 첨부를 파일(sha256)마다 한 번 끝까지 읽은 결과(shown·withheld·unread)와 읽은 쪽 수, 스캔된 쪽 수, 규칙의 판을 쌓는다. shown 이면 화면이 여는 파일(shown_sha256)을 함께 적는다: 내도 되는 갈래로 확인된 쪽만 떼어 낸 파일이다. 화면에 싣는 문서는 그 파일의 주소만 적는다. 줄이 없는 파일은 아직 검사하지 않은 것이라 싣지 않는다."
+  purpose: "감정평가서와 공고 첨부를 파일(sha256)마다 한 번 본 결과를 쌓는다. 열세 자리가 다 보이는 주민등록번호가 있으면 withheld, 아니면 shown 이고 받은 파일 그대로 보여 준다(shown_sha256 이 sha256 과 같다). 쪽 수는 이 레인이 읽은 것이고, 앞서 보고 앞문에 이름을 적은 파일은 0 이다. paper-check.v8 까지의 shown 은 잘라 낸 사본을 적어 이름이 다르다. 줄이 없는 파일은 아직 보지 않은 것이라 싣지 않는다."
 team:
   name: "foundation-platform"
 servers:

@@ -78,15 +78,17 @@ describe("the parcel edge serves content-addressed media", () => {
 		expect((await get(`media/display/sha256/${HASH}.bmp`)).status).toBe(404);
 	});
 
-	// The court's sale-specification PDFs are public (the owner, 2026-11-28).
-	it("serves a court document by its hash path", async () => {
+	// What the lanes put there may be opened by anyone.
+	it("serves a document by its hash path, whatever its format", async () => {
 		if (runtime === undefined) throw new Error("Miniflare did not start");
 		const bucket = await runtime.getR2Bucket(BINDING);
-		const document = `media/document/sha256/${HASH}.pdf`;
-		await bucket.put(document, new Uint8Array([0x25, 0x50, 0x44, 0x46]), {
-			httpMetadata: { contentType: "application/pdf" },
-		});
-		expect((await get(document)).status).toBe(200);
+		for (const extension of ["pdf", "hwp", "hwpx"]) {
+			const document = `media/document/sha256/${HASH}.${extension}`;
+			await bucket.put(document, new Uint8Array([0x25, 0x50, 0x44, 0x46]), {
+				httpMetadata: { contentType: "application/pdf" },
+			});
+			expect((await get(document)).status, extension).toBe(200);
+		}
 		expect((await get(`media/document/sha256/${HASH}.jpg`)).status).toBe(404);
 	});
 

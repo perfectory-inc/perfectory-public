@@ -5,7 +5,7 @@
 //! auction). This module is the pure part — magic-byte format detection and the key scheme under the
 //! one media store `media/`: `<prefix>/display/sha256/<hash>.<ext>` for what the edge serves,
 //! `<prefix>/received/sha256/…` for a received file no screen reads, `<prefix>/document/sha256/…` for
-//! a court document, `<prefix>/rendition/ladder=<n>/…` for a display ladder — with no I/O. The
+//! a document anyone may open, `<prefix>/rendition/ladder=<n>/…` for a display ladder — with no I/O. The
 //! capture side differs per source (base64 decode for court auction, file-URL download for public
 //! auction). The write is a content-addressed write-once object (`put_object` CreateOnly + sha256
 //! metadata), NOT a per-object Bronze ledger row; the silver photo table is the reference index. Both
@@ -309,19 +309,20 @@ pub fn content_addressed_key(
     ))
 }
 
-/// The key of a court document: `<prefix>/document/sha256/<hash>.pdf`.
+/// The key of a document anyone may open: `<prefix>/document/sha256/<hash>.<ext>`.
 ///
 /// # Errors
 /// Returns [`ObjectKeyError`] when the composed key is not a valid object key.
 pub fn document_key(
     prefix: &ObjectKeyPrefix,
     hash: &Sha256Hex,
+    format: MediaFormat,
 ) -> Result<ObjectKey, ObjectKeyError> {
     let prefix = prefix.as_str().trim_end_matches('/');
     ObjectKey::parse(&format!(
         "{prefix}/document/sha256/{}.{}",
         hash.as_str(),
-        MediaFormat::Pdf.extension()
+        format.extension()
     ))
 }
 
@@ -429,8 +430,8 @@ mod tests {
         let source = Sha256Hex::of(b"source");
         assert_eq!(source, Sha256Hex::parse(source.as_str())?);
         assert_eq!(
-            super::document_key(&prefix, &source)?.as_str(),
-            format!("media/document/sha256/{}.pdf", source.as_str())
+            super::document_key(&prefix, &source, MediaFormat::Hwp)?.as_str(),
+            format!("media/document/sha256/{}.hwp", source.as_str())
         );
         for format in [
             MediaFormat::Jpeg,

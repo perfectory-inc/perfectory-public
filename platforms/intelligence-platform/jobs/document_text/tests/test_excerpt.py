@@ -70,12 +70,6 @@ class ExcerptTest(unittest.TestCase):
             self.assertEqual((apart["pages"], (Path(folder) / f"{apart['sha256']}.pdf").read_text()), ([1, 3], "[1, 3]()"))
             self.assertIsNone(excerpt.excerpt_of(Path("x"), [LEDGER], [1], Path(folder)))
             self.assertIsNone(excerpt.excerpt_of(Path("x"), ["제조업"], [], Path(folder)))
-            # The pages that come out, where some are enough.
-            same.side_effect = [[1], [1, 3], [1, 3]]
-            some = excerpt.cut_out(Path("x"), [1, 2, 3], Path(folder), some=True)
-            self.assertEqual((Path(folder) / f"{some}.pdf").read_text(), "[1, 3]()")
-            same.side_effect = [[], []]
-            self.assertIsNone(excerpt.cut_out(Path("x"), [1, 2], Path(folder), some=True))
 
     def test_a_crash_on_one_file_is_that_files_and_a_refusal_is_told(self) -> None:
         for code, told in ((-11, None), (1, subprocess.CalledProcessError)):

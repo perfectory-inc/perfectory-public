@@ -101,10 +101,8 @@ def come_out(pdf: Path, pages: list[int], cut_out: Path) -> list[int]:
     return same
 
 
-def cut_out(pdf: Path, pages: list[int], folder: Path, some: bool = False) -> str | None:
-    """The pages as a file in `folder` named by its hash, which is given; none when they do not come out as they were, or
-    with `some` those of them that do."""
-    most: list[int] = []
+def cut_out(pdf: Path, pages: list[int], folder: Path) -> str | None:
+    """The pages as a file in `folder` named by its hash, which is given; none when they do not come out as they were."""
     with tempfile.TemporaryDirectory(dir=folder) as scratch:
         part = Path(scratch) / "pages.pdf"
         for way in WAYS:
@@ -114,12 +112,10 @@ def cut_out(pdf: Path, pages: list[int], folder: Path, some: bool = False) -> st
                 if error.returncode < 0:  # it crashed on this file, which the other way may not
                     continue
                 raise
-            same = come_out(pdf, pages, part)
-            if same == pages:
+            if come_out(pdf, pages, part) == pages:
                 break
-            most = max(most, same, key=len)
         else:
-            return cut_out(pdf, most, folder) if some and most else None
+            return None
         digest = hashlib.sha256(part.read_bytes()).hexdigest()
         part.replace(folder / f"{digest}.pdf")
     return digest

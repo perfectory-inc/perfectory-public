@@ -11,6 +11,7 @@ DASH = "‐‑–—―−－~-"
 # The figures of a birth date set before its words, as letters over them are told apart in some files.
 BORN_APART = re.compile(r"(?:19|20)\d\d\s+\d\d?\s+\d\d?\s*[^\n\d]{0,20}년\s*월\s*일\s*생")
 WEIGHTS = (1, 2) * 6
+WEIGHTS_OF_A_PERSON = (2, 3, 4, 5, 6, 7, 8, 9, 2, 3, 4, 5)
 KINDS_OF_A_COMPANY = ("11", "12", "13", "14", "15", "21", "22", "31")
 # What is asked of a page is whether a birth date may stand beside a person, not in which words, so any day's shape counts.
 # Not inside a longer number, and not a year cut short ('99), which no birth date is.
@@ -22,40 +23,15 @@ WRITTEN = re.compile(
 SIX = re.compile(_START + rf"(\d\d)\s?(\d\d)\s?(\d\d)(?![\dA-Za-z]|[.,]\d)(?:\s?[{DASH}]\s?(\d*))?")
 
 
-BIRTH, NAMES = (re.compile(personal.spaced(personal.DATA[words])) for words in ("labels", "called"))
-# A register's column of who holds a right. In it a person's name stands after what they are, or ends its line; the home
-# they live in follows, a company's address follows a longer name or one that says what it is.
-HOLDERS = re.compile(r"권\s?리\s?자\s?및\s?기\s?타\s?사\s?항|등\s?기\s?명\s?의\s?인|【\s*[갑을]\s*구\s*】")
-_SURNAMES = "강고곽구권길김나남노도류마문민박방배백변봉서석선설성손송신심안양엄여염오옥우원위유육윤이인임장전정제조주지진차채천최추탁태하한함허현형홍황"
-_HOME = (
-    rf"(?:(?:{'|'.join(personal.DATA['regions'])})[가-힣]{{0,6}}|[가-힣]{{1,4}}[시군])"
-    r"[ \t]+[가-힣\d]+[시군구읍면동로길](?![가-힣])"
-)
-_NUMBER = rf"(?:[ \t]+\d{{6}}\s?[{DASH}]\s?[\d{personal.DATA['mask']}]+)?[ \t]*"
-_NEXT_LINE = r"\n(?:[^\n]{0,24}[^\n가-힣])?"
-AT_HOME = re.compile(
-    rf"(?:채\s?무\s?자|소\s?유\s?자|공\s?유\s?자|권\s?리\s?자|채\s?권\s?자|[가-힣]*권자|수익자|위탁자)[ \t]+[가-힣]{{2,4}}(?<!은행|회사|조합|금고|신탁|공사|공단|보험|.시|.군)"
-    # A name that ends the page has its home on the next.
-    rf"{_NUMBER}(?:(?:{_NEXT_LINE}|[ \t]+){_HOME}|\s*\Z)"
-    rf"|(?<![가-힣])(?!임야)[{_SURNAMES}][가-힣]{{1,3}}"
-    rf"(?<!은행|회사|조합|금고|신탁|공사|공단|보험|지점|설정|이전|계약|보존|소유|지분){_NUMBER}{_NEXT_LINE}{_HOME}"
-)
-# A notice of a taking lists whose the land is: their home first, and their name after it.
-OWNERS = re.compile(
-    r"소유자.{0,8}주소|주소.{0,4}성명(?!상호)|성명주소|토지(?:등의)?세목|토지조서|물건조서|소유자(?:명부|조서)|관계인의성명"
-)
-_NAME = rf"[ \t\n]+([{_SURNAMES}][가-힣]{{1,3}})(?![가-힣])"
-AFTER_A_HOME = re.compile(rf"{_HOME}[^\n]{{0,60}}?[\d)호지]{_NAME}")
-AFTER_A_UNIT = re.compile(rf"\d동\s*\d+호[^\n가-힣]{{0,3}}(?:\([^\n)]{{0,40}}\))?{_NAME}")
-# How far above and below its line a day's column of names is looked for.
-NEAR_LINES = 3
+BIRTH = re.compile(personal.spaced(personal.DATA["labels"]))
+WHOLE = re.compile(personal.DATA["whole"]["shape"])
 
 
 def of_company(first: str, rest: str) -> bool:
     """A company's registration number has the shape of a person's. Where a person's says the year it says which registry
-    office gave it, 11 to 23, and where the day what kind of company it is. Its last digit checks the others; masked, only
+    office gave it, 11 to 28, and where the day what kind of company it is. Its last digit checks the others; masked, only
     the kind nearly every company is, 11, is taken for one."""
-    if not "11" <= first[:2] <= "23":
+    if not "11" <= first[:2] <= "28":
         return False
     if len(rest) == 7 and rest.isdigit():
         digits = [int(digit) for digit in first + rest]
@@ -78,30 +54,25 @@ def named(text: str) -> bool:
     return BORN_APART.search(text) is not None or BIRTH.search(text) is not None and any(list(_days(line)) for line in text.split("\n"))
 
 
-def beside_a_name(text: str) -> bool:
-    """A day's shape near a column of names, which a sale's papers hold birth dates in. A notice is not asked this: beside
-    its developer's name stands the period it builds in."""
-    lines = text.split("\n")
-    for at, line in enumerate(lines):
-        for year in _days(line):
-            # Under a name alone, a day of the last years is a sale's or a register's.
-            grown = not 11 <= year % 100 <= 26 or year < 2000 and year > 99
-            if grown and NAMES.search("\n".join(lines[max(0, at - NEAR_LINES) : at + NEAR_LINES + 1])):
-                return True
+def whole(text: str, seen: bool = False) -> bool:
+    """A resident number that shows all its digits. Of a page `seen` by a machine a digit may be read wrong, so there the
+    registry office and the kind tell a company's, unless the last digit checks the rest as a person's does."""
+    for number in WHOLE.finditer(personal.folded(text)):
+        digits = personal.digits(number[0])
+        first, rest = digits[:6], digits[6:]
+        if len(rest) != 7:
+            continue
+        checks = (11 - sum(int(digit) * weight for digit, weight in zip(digits[:12], WEIGHTS_OF_A_PERSON, strict=True)) % 11) % 10 == int(digits[12])
+        # Without a hyphen a code may be as long.
+        if not checks and not re.search("[~-]", number[0]):
+            continue
+        # A mask's seven stars are read as one digit or two.
+        masked = len(set(rest)) <= 2
+        if seen and not checks and (masked or ("11" <= first[:2] <= "28" and first[4:] in KINDS_OF_A_COMPANY)):
+            continue
+        if not of_company(first, rest):
+            return True
     return False
-
-
-def at_home(text: str) -> bool:
-    """A person's name with their home: under it, as a register writes who holds a right, or before it, as a notice lists
-    whose the land is. A company's address and the property's own are not a home, and one word after the property's own is
-    no name: two are."""
-    return (
-        HOLDERS.search(text) is not None
-        and AT_HOME.search(text) is not None
-        or OWNERS.search(re.sub(r"[^가-힣]", "", text)) is not None
-        or AFTER_A_UNIT.search(text) is not None
-        or len(set(AFTER_A_HOME.findall(text))) > 1
-    )
 
 
 def _days(line: str) -> Iterator[int]:

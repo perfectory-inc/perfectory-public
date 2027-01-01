@@ -7,15 +7,14 @@
       "id": "silver-media-paper-check",
       "type": "silver_table",
       "title": "공매·경매 서류 검사",
-      "description": "감정평가서와 공고 첨부를 파일(sha256)마다 한 번 끝까지 읽은 결과(shown·withheld·unread)와 읽은 쪽 수, 스캔된 쪽 수, 규칙의 판을 쌓는다. shown 이면 화면이 여는 파일(shown_sha256)을 함께 적는다: 내도 되는 갈래로 확인된 쪽만 떼어 낸 파일이다. 화면에 싣는 문서는 그 파일의 주소만 적는다. 줄이 없는 파일은 아직 검사하지 않은 것이라 싣지 않는다.",
+      "description": "감정평가서와 공고 첨부를 파일(sha256)마다 한 번 본 결과를 쌓는다. 열세 자리가 다 보이는 주민등록번호가 있으면 withheld, 아니면 shown 이고 받은 파일 그대로 보여 준다(shown_sha256 이 sha256 과 같다). 쪽 수는 이 레인이 읽은 것이고, 앞서 보고 앞문에 이름을 적은 파일은 0 이다. paper-check.v8 까지의 shown 은 잘라 낸 사본을 적어 이름이 다르다. 줄이 없는 파일은 아직 보지 않은 것이라 싣지 않는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "catalog": "lakekeeper",
       "evidence_refs": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/media_paper_check_lane.rs",
         "platforms/intelligence-platform/jobs/document_text/document_text/paper_check.py",
-        "platforms/intelligence-platform/jobs/document_text/document_text/appraisal.py",
-        "platforms/intelligence-platform/jobs/document_text/document_text/page_kind.py",
+        "platforms/intelligence-platform/jobs/document_text/document_text/person.py",
         "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
       ]
     }
@@ -30,7 +29,7 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/media_paper_check_lane.rs",
         "platforms/intelligence-platform/jobs/document_text/document_text/paper_check.py"
       ],
-      "description": "입찰이 끝나지 않은 회차의 물건과 공고를 고른다."
+      "description": "회차의 물건과 공고를 고른다."
     },
     {
       "from": "silver-onbid-real-estate-item-photo",
@@ -74,7 +73,7 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/media_paper_check_lane.rs",
         "platforms/intelligence-platform/jobs/document_text/document_text/paper_check.py"
       ],
-      "description": "매각기일이 지나지 않은 진행 중 사건을 고른다."
+      "description": "진행 중인 사건을 고른다."
     },
     {
       "from": "silver-court-auction-item-photo",
@@ -104,7 +103,7 @@
       "id": "media_paper_check",
       "dagster_group": "silver",
       "started_by": "inputs",
-      "description": "Which papers of the sales still open may be shown (publisher check-media-papers): each appraisal and notice attachment of Onbid's open rounds and each appraisal report of a court auction still to be held is read once to its end and gets one appended row in silver.media_paper_check; the ones that may be shown are put where the edge serves from first, the pages that may be as a file of their own where they are not all of them. A row names the rules it was read by, so changed rules read them again unless they keep its answer; a stopped run goes on where it was.",
+      "description": "Puts the papers institutions published with their sales where the edge serves documents, as they were received (publisher check-media-papers): each appraisal and notice attachment of Onbid's rounds and each appraisal report of a running court auction gets one appended row in silver.media_paper_check. A paper nobody looked into before is read for a resident number that shows whole, and one that has it is withheld. A row names the rule it was read by, so a changed rule reads them again; a stopped run goes on where it was.",
       "pipeline_graph_edges": [
         "silver-onbid-real-estate-item-to-silver-media-paper-check",
         "silver-onbid-real-estate-item-photo-to-silver-media-paper-check",
@@ -116,7 +115,7 @@
       ],
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when an open sale names a paper not checked yet: `unchanged` otherwise."
+        "no_change_bound_reason": "Changes only when a sale names a paper not looked into yet: `unchanged` otherwise."
       }
     }
   ]

@@ -6,16 +6,18 @@
 //! document admits no kind is the record that the complex's facts left the panel, so it yields no
 //! entry here and the profile carries no `document_facts`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use anyhow::{ensure, Context};
-use foundation_shared_kernel::{decode_provider_html_text, Sha256Hex};
+use foundation_shared_kernel::decode_provider_html_text;
 use lakehouse_domain::GOLD_COMPLEX_DOCUMENT_FACTS;
 use lakehouse_infrastructure::IcebergSnapshotManifestList;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{json, Map as JsonMap, Value as JsonValue};
 
 use foundation_publisher_silver::duckdb_parquet_stage::rows_at;
+
+use crate::front_documents::FrontDocuments;
 
 /// One complex's admitted facts, as the profile carries them under `document_facts`.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -49,22 +51,12 @@ pub(super) fn current(
     )
 }
 
-/// The front's own list of the documents it serves: the first twelve digits of the SHA-256 of each one's name.
-#[derive(Deserialize)]
-struct Named {
-    files: HashSet<String>,
-}
-
-const NAMED: &str = include_str!("../../../foundation-by-pnu-gateway/src/documents.json");
-
 /// Leaves null for an excerpt of `kind` the front does not name: a link to it opens nothing.
-fn without_unnamed(kind: &mut JsonMap<String, JsonValue>, named: &Named) {
+fn without_unnamed(kind: &mut JsonMap<String, JsonValue>, front: &FrontDocuments) {
     if let Some(excerpt) = kind.get_mut("excerpt") {
-        let is_named = excerpt["sha256"].as_str().is_some_and(|name| {
-            named
-                .files
-                .contains(&Sha256Hex::of(name.as_bytes()).as_str()[..12])
-        });
+        let is_named = excerpt["sha256"]
+            .as_str()
+            .is_some_and(|name| front.names(name));
         if !is_named {
             *excerpt = JsonValue::Null;
         }
@@ -83,8 +75,7 @@ pub(super) fn newest_per_complex(
     }
     // Two rows of one complex from one run tie, and the rule refuses them.
     let current = GOLD_COMPLEX_DOCUMENT_FACTS.current_rows(rows)?;
-    let named: Named =
-        serde_json::from_str(NAMED).context("the front's list of documents it serves")?;
+    let front = FrontDocuments::read()?;
     let mut facts = HashMap::with_capacity(current.len());
     for row in current {
         let code = text(row, "official_complex_code")?.to_owned();
@@ -105,7 +96,7 @@ pub(super) fn newest_per_complex(
         }
         let mut kinds = kinds.clone();
         for kind in kinds.values_mut().filter_map(JsonValue::as_object_mut) {
-            without_unnamed(kind, &named);
+            without_unnamed(kind, &front);
         }
         facts.insert(
             code,

@@ -7,11 +7,11 @@ listed AS (
   FROM items ANTI JOIN closed_items USING (cltr_mng_no)
   WHERE bid_ends_at IS NOT NULL
 ),
--- 서류는 검사 표가 보여 주는 파일로 적은 것만 부른다(감정평가서는 내도 되는 쪽만 모은 파일). 사진 목록에 온 PDF 도 서류다.
+-- 서류는 검사 표가 받은 파일 그대로 보여 준다고 적은 것만 부른다. 예전 검사의 줄은 잘라 낸 사본을 적어 이름이 다르다.
 -- 앞문이 내지 않는 파일과 지금 싣지 않는 파일은 서류든 사진이든 부르지 않는다.
 shown_papers AS (
   SELECT sha256, shown_sha256, CAST(shown_size_bytes AS BIGINT) AS shown_size_bytes FROM paper_checks
-  WHERE shown_sha256 IS NOT NULL AND NOT not_served(shown_sha256) AND shown_sha256 NOT IN (FROM closed_files)
+  WHERE shown_sha256 = sha256 AND NOT not_served(shown_sha256) AND shown_sha256 NOT IN (FROM closed_files)
 ),
 paper_kinds AS (
   SELECT document ->> ('$.media.fields.list.' || field) AS paper_kind

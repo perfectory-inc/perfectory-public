@@ -1751,7 +1751,7 @@
         }
       },
       "media_paper_check": {
-        "$comment": "Which papers of the sales still open may be shown (media_paper_check_lane.rs): the appraisals and the attachments of Onbid's open rounds and the appraisal reports of the court auctions still to be held, each read once to its end by the same reader's image, and a row a paper appended to silver.media_paper_check. A paper it lets through is cut out as a file of its own under media/document/, where the edge serves from. The two sale bakes read the table.",
+        "$comment": "Puts the papers institutions published with their sales where the edge serves documents (media_paper_check_lane.rs): the appraisals and the attachments of Onbid's rounds and the appraisal reports of the court auctions, each as it was received. One that shows a resident number whole is left where it is: the reader's image looks for one in every paper the front neither names already nor keeps shut, once, and a row a paper is appended to silver.media_paper_check, which the two sale builds read. A copy is made inside the store with one key, which reads where the paper stands and writes where it is shown, so all three places are its write_prefixes.",
         "role": "media-paper-check",
         "command": "check-media-papers",
         "size": "small",
@@ -1766,7 +1766,7 @@
           "MAX_PAPERS": "450"
         },
         "work_dirs": ["WORK_ROOT"],
-        "write_prefixes": ["media/document/"],
+        "write_prefixes": ["media/display/", "media/document/", "media/received/"],
         "read_prefixes": ["media/display/sha256/", "media/received/sha256/"],
         "task": {
           "family": "perfectory-platform-media-paper-check",
@@ -1776,7 +1776,7 @@
           "cpu_architecture": "ARM64",
           "architecture_reason": "Graviton, as every AWS task: the documents image is built for linux/arm64 (Dockerfile.aws-documents), and every wheel and package of the reader has that architecture.",
           "cpu": 4096,
-          "cpu_reason": "4 vCPU and 8 GiB: one reader process a core, and Tesseract reads a scanned page in one to two seconds of a core. MAX_PAPERS holds a run to 450 papers, about 80 minutes: the first 200 (6,393 pages, 4,058 of them scans, 2026-12-27) took 35 minutes, and about 2,600 are owed at first. A run that is cut short publishes no row (its rows stand on a candidate until its checks), so what one run reads has to end well inside its time.",
+          "cpu_reason": "4 vCPU and 8 GiB: one reader process a core, and Tesseract reads a scanned page in one to two seconds of a core. MAX_PAPERS holds a run to 450 papers looked into, about 80 minutes: 200 (6,393 pages, 4,058 of them scans, 2026-12-27) took 35 minutes. The papers the front names are not among them: each is a copy inside the store. A run that is cut short publishes no row (its rows stand on a candidate until its checks), so what one run reads has to end well inside its time.",
           "memory": 8192
         }
       },
@@ -3399,7 +3399,7 @@
         "parcel_places_sync": { "scope": "whole", "one_sido": true, "max_cost_usd": 0.15, "per_day": { "succeeded": 4, "failed": 3 }, "approved": "coordinator 2027-01-01: where every land is, for the first edition the data API reads from files (thread 1): one 시도, the same again, then the country, at most 0.60 USD together. Three quarters of it is the putting of about 80,000 files, which no time bounds, so a run's time is held to this" },
         "serving_edition_switch": { "scope": "whole", "max_cost_usd": 0.05, "per_day": { "succeeded": 12, "failed": 6 }, "approved": "coordinator 2027-01-01: looking at an edition before it comes into service, putting it there, and going back (thread 1): minutes of one task a run; its day has room for a look at each 시도 the first edition begins with" },
         "public_closing": { "scope": "whole", "max_cost_usd": 0.02, "per_day": { "succeeded": 40, "failed": 10 }, "approved": "coordinator 2026-12-29: one thing is closed or opened a run, minutes of one task, under 0.01 USD; its day has room for every closing a day may ask for" },
-        "media_paper_check": { "scope": "whole", "max_cost_usd": 0.38, "per_day": { "succeeded": 6 }, "approved": "coordinator 2026-12-27: every paper of the open sales, in six runs of 450 (MAX_PAPERS) by the first 200's time; its own task (4 vCPU, 8 GiB) is in the price" },
+        "media_paper_check": { "scope": "whole", "max_cost_usd": 0.38, "per_day": { "succeeded": 2, "failed": 2 }, "approved": "coordinator 2027-01-02: every paper is put up as its institution published it, and only what nobody looked into is read, for a number that shows whole; a run holds 450 of those (MAX_PAPERS) in its own task (4 vCPU, 8 GiB)" },
         "complex_document_facts": { "scope": "whole", "max_cost_usd": 0.18, "per_day": { "succeeded": 4 }, "approved": "coordinator 2026-12-29: every complex read again in four runs of 360 (MAX_COMPLEXES), 0.72 USD for the four with what they send, each started once the one before it was checked and published; the longest of the last four took 31 minutes, about 46 with the excerpts read as they are drawn too, and 0.18 is 55; its own task (4 vCPU, 8 GiB) is in the price" },
         "data_go_kr_file_data_collect": { "scope": "whole", "max_cost_usd": 0.03, "approved": "coordinator 2026-12-22: one small real collection of the household counts (at most 0.10 USD) to see the portal's edition of 11-30 arrive now that each run reads the file's number from its page (thread 7); the lane asks for its 14 files together, about 0.01 USD (medium)" },
         "pension_workplace_collect": { "scope": "whole", "max_cost_usd": 0.03, "approved": "coordinator 2026-12-23: one small real collection beside data_go_kr_file_data_collect, to see that the workplaces of the national pension, stopped at October's edition by the same cause, take the portal's edition of 11-23 (thread 7); about 0.01 USD (medium)" },

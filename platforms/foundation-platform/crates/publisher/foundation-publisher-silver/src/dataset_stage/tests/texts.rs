@@ -1,5 +1,5 @@
-//! What a document hides of a person's, and the words it keeps of a text written in HTML: the functions the sale
-//! sections' SQL calls, each on what a site writes.
+//! The one number a document hides, and the words it keeps of a text written in HTML: the functions the sale sections' SQL
+//! calls, each on what a site writes.
 
 use anyhow::{bail, Context};
 use foundation_shared_kernel::{decode_provider_html_text, entity_references};
@@ -8,17 +8,14 @@ use serde_json::{json, Value};
 use crate::duckdb_parquet_stage::open_engine;
 
 /// Each after those it calls.
-const FUNCTIONS: [&str; 7] = [
-    include_str!("../../../../../../datasets/functions/digits_hidden.sql"),
-    include_str!("../../../../../../datasets/functions/known_numbers_hidden.sql"),
-    include_str!("../../../../../../datasets/functions/personal_numbers_hidden.sql"),
-    include_str!("../../../../../../datasets/functions/homes_hidden.sql"),
+const FUNCTIONS: [&str; 4] = [
+    include_str!("../../../../../../datasets/functions/resident_number.sql"),
+    include_str!("../../../../../../datasets/functions/whole_numbers_hidden.sql"),
     include_str!("../../../../../../datasets/functions/html_plain.sql"),
-    include_str!("../../../../../../datasets/functions/document_hidden.sql"),
     include_str!("../../../../../../datasets/functions/person_name.sql"),
 ];
 const PERSONAL_DATA: &str = include_str!("../../../../../../config/personal-data.contract.json");
-/// Lines every language that hides is held to.
+/// Lines every language that looks for a number is held to.
 const CASES: &str = include_str!("../../../../../../config/personal-data-cases.json");
 
 /// What the expression `called` makes of the text `said`.
@@ -30,93 +27,33 @@ fn made(called: &str, said: &str) -> anyhow::Result<Option<String>> {
     Ok(connection.query_row(&sql, [said], |row| row.get(0))?)
 }
 
-/// A document is hidden as the one JSON text it is. It shows `lines` of what a site wrote, each with what is shown of it:
-/// nothing, when all of it is.
-fn shows(lines: &[(&str, &str)]) -> anyhow::Result<()> {
-    let said = lines.iter().map(|(said, _)| *said).collect::<Vec<_>>();
-    let shown = lines
-        .iter()
-        .map(|(said, shown)| if shown.is_empty() { *said } else { *shown })
-        .collect::<Vec<_>>();
-    let document = json!({ "said": said.join("\n") }).to_string();
-    let hidden = made("document_hidden(said)", &document)?;
-    let hidden: Value = serde_json::from_str(&hidden.context("a text")?)?;
-    assert_eq!(hidden["said"], shown.join("\n"));
-    Ok(())
-}
-
-/// A person's numbers in what a site wrote lose their digits, as they do where Python and the member service read a paper.
+/// An auction's words show what the institution published, but for a resident number that shows all its digits.
 #[test]
-fn the_numbers_of_a_person_are_hidden() -> anyhow::Result<()> {
+fn a_resident_number_that_shows_whole_is_hidden_and_nothing_else_is() -> anyhow::Result<()> {
     let cases: Value = serde_json::from_str(CASES)?;
-    let cases: Vec<Vec<String>> = serde_json::from_value(cases["cases"].clone())?;
-    let lines = cases.iter().map(|case| match case.as_slice() {
-        [said, shown] => Ok((said.as_str(), shown.as_str())),
-        [said] => Ok((said.as_str(), "")),
-        _ => bail!("{case:?}"),
-    });
-    shows(&lines.collect::<anyhow::Result<Vec<_>>>()?)
-}
-
-/// A value that is no words stays whatever its digits look like, as an amount or a file's address does, and a person's
-/// number in one does not.
-#[test]
-fn a_value_that_is_no_text_is_kept() -> anyhow::Result<()> {
-    let document = json!({
-        "won": 9_909_091_999_999_i64,
-        "case": "20990130000001",
-        "address": "https://example.invalid/a?id=99999999999999&b=9999-9999-9999",
-        "escaped": "합성 \"공고\"\\n",
-        "of_a_person": "990909-1999999",
-        "none": null
-    });
-    let hidden = made("document_hidden(said)", &document.to_string())?;
-    let mut shown = document;
-    shown["of_a_person"] = json!("○○○○○○-○○○○○○○");
-    assert_eq!(
-        serde_json::from_str::<Value>(&hidden.context("a text")?)?,
-        shown
-    );
+    let cases: Vec<Vec<String>> = serde_json::from_value(cases["whole"].clone())?;
+    for case in &cases {
+        let (said, shown) = match case.as_slice() {
+            [said, shown] => (said, shown),
+            [said] => (said, said),
+            _ => bail!("{case:?}"),
+        };
+        // A document is looked into as the one JSON text it is, where a line ends in two letters.
+        let document =
+            |words: &str| json!({ "said": format!("앞\n{words}"), "won": 9_909_091_999_999_i64 });
+        let hidden = made("whole_numbers_hidden(said)", &document(said).to_string())?;
+        let hidden: Value = serde_json::from_str(&hidden.context("a text")?)?;
+        assert_eq!(hidden, document(shown));
+    }
     Ok(())
 }
 
-/// The home written after a person's name is left out, down to its floor and its unit. The name, what goes on after the home and
-/// an address that follows no name, as where a lot stands, stay.
+/// A name is shown with what its source wrote beside it, and an empty one is none.
 #[test]
-fn the_home_of_a_person_is_left_out() -> anyhow::Result<()> {
-    shows(&[
-        (
-            "임차인 홍길동 서울특별시 합성구 합성로 99, 101동 202호(합성동, 합성아파트) 보증금 9,000원",
-            "임차인 홍길동 (주소 생략) 보증금 9,000원",
-        ),
-        (
-            "채무자 홍길순 합성시 합성읍 합성리 산 99-9 합성주택 제1층 제101호",
-            "채무자 홍길순 (주소 생략)",
-        ),
-        // The line after the name holds it.
-        ("점유자 홍길동", ""),
-        (
-            "주소: 합성군 합성면 합성길 99에 거주",
-            "주소: (주소 생략)에 거주",
-        ),
-        ("물건 소재지 서울특별시 합성구 합성로 99, 101동 202호", ""),
-        ("임차인 홍길순이 합성시 합성동을 점유", ""),
-        (
-            "매수인: 홍길동 합성시 합성동 99",
-            "매수인: 홍길동 (주소 생략)",
-        ),
-    ])
-}
-
-/// A name stays, and a birth day or a number written beside it does not.
-#[test]
-fn a_name_is_shown_without_the_numbers_beside_it() -> anyhow::Result<()> {
+fn a_name_is_shown_as_it_was_published() -> anyhow::Result<()> {
     for (said, shown) in [
         ("주식회사 합성21", Some("주식회사 합성21")),
-        ("홍길동(1999.09.09)", Some("홍길동(○○○○.○○.○○)")),
-        ("홍○○ 990909-9", Some("홍○○ ○○○○○○-○")),
-        ("홍길동 99년 9월 9일", Some("홍길동 ○○년 ○월 ○일")),
-        ("홍길순(99년생)", Some("홍길순(○○년생)")),
+        (" 홍길동(1999.09.09) ", Some("홍길동(1999.09.09)")),
         (" ", None),
     ] {
         assert_eq!(made("person_name(said)", said)?.as_deref(), shown, "{said}");

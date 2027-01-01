@@ -414,7 +414,8 @@ pub async fn store_spooled_document(
     if !spooled.shown || spooled.format != MediaFormat::Pdf {
         return Ok(Stored::UnknownFormat);
     }
-    let key = document_key(prefix, &spooled.sha256).context("document object key is invalid")?;
+    let key = document_key(prefix, &spooled.sha256, MediaFormat::Pdf)
+        .context("document object key is invalid")?;
     store_spooled_at(spooled, &key, store).await
 }
 
@@ -539,7 +540,8 @@ pub async fn store_document(
         hash.as_str() == sha256 && MediaFormat::sniff(&bytes) == Some(MediaFormat::Pdf),
         "the document {sha256} is not the file it names"
     );
-    let key = document_key(prefix, &hash).context("document object key is invalid")?;
+    let key =
+        document_key(prefix, &hash, MediaFormat::Pdf).context("document object key is invalid")?;
     put_once(storage, &key, bytes, MediaFormat::Pdf, &hash).await?;
     Ok(())
 }

@@ -76,6 +76,7 @@ use foundation_publisher_silver::land_use_silver_export;
 mod customer_photo_copy;
 mod edge_copy;
 mod factory_points_sync;
+mod front_documents;
 mod gold_versions_commit;
 mod gold_versions_lane;
 mod gold_versions_support;

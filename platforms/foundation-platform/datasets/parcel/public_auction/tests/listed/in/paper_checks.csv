@@ -1,5 +1,6 @@
 sha256,shown_sha256,shown_size_bytes
-paper-appraisal,paper-appraisal-shown,395
-paper-photo,paper-photo-shown,396
-paper-attached,paper-attached-shown,397
+paper-appraisal,paper-appraisal,395
+paper-photo,paper-photo,396
+paper-attached,paper-attached,397
 paper-withheld,,
+paper-unread,paper-unread-cut,9

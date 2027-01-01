@@ -1,13 +1,15 @@
-//! `check-media-papers`: reads each paper a sale's page would open and says whether it may, as the Dagster lane
-//! `media_paper_check`.
+//! `check-media-papers`: puts the papers institutions published with their sales where the edge serves documents, as the
+//! Dagster lane `media_paper_check`.
 //!
-//! The papers are the appraisals and the notices' attachments of the Onbid rounds still open to bids, and the appraisal
-//! reports of the court auctions still to be held; a PDF among the photos of either is a paper too. One is owed a check when `silver.media_paper_check` has no row of it
-//! by these rules, the soonest sale first. The intelligence platform's reader (`document_text.paper_check`, a child
-//! process of this image) reads every page. What it lets through is put where the edge serves documents from before the row says so:
-//! the pages known to be ones that may be shown, cut out as a file of their own (`shown_sha256`).
-//! The paper itself stays where it was received. Each batch is one append, so a run that was stopped goes on where it
-//! was. A paper that did not come keeps no row and is named to a person (`findings.to_see`).
+//! The papers are the appraisals and the notices' attachments of the Onbid rounds and the appraisal reports of the court
+//! auctions; a PDF among the photos of either is a paper too. One is owed when `silver.media_paper_check` has no row of it
+//! by these rules, the soonest sale first. A paper is shown as it was received, whatever it says, but for one that shows a
+//! resident number whole: the intelligence platform's reader (`document_text.paper_check`, a child process of this image)
+//! looks for one in each paper nobody has looked into, and what it could not read keeps no paper back. The papers the front
+//! names (documents.json) were looked into before. One the front keeps shut (originals.json) is not looked into and keeps no
+//! row: no address would open it. It is owed once the front's list lets it go. What is shown is copied inside the store
+//! before its row says so. Each batch is one append, so a run that was stopped goes on where it was. A paper that did not come keeps no row and is named
+//! to a person (`findings.to_see`).
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -15,13 +17,18 @@ use std::{
 };
 
 use anyhow::{ensure, Context};
-use collect::{data_go_kr::kst_date, media_store::store_document};
-use foundation_outbox::object_storage::R2ObjectStorageConfig;
-use foundation_outbox::{ObjectStorageService, R2ObjectStorage};
+use foundation_outbox::errors::PublishError;
+use foundation_outbox::object_storage::{
+    CreateOnlyCopyObjectRequest, ObjectStorageStreamingService, R2ObjectStorageConfig,
+    SINGLE_COPY_MAX_BYTES,
+};
+use foundation_outbox::R2ObjectStorage;
 use foundation_publisher_core::code_change;
 use foundation_shared_kernel::{
-    content_addressed_key, settings, source_key, MediaFormat, ObjectKeyPrefix, Sha256Hex,
+    content_addressed_key, document_key, settings, source_key, MediaFormat, ObjectKeyPrefix,
+    Sha256Hex,
 };
+use futures_util::{stream, StreamExt as _, TryStreamExt as _};
 use lakehouse_domain::{
     LakehouseTableContract, SILVER_COURT_AUCTION_APPRAISAL_REPORT, SILVER_COURT_AUCTION_ITEM,
     SILVER_COURT_AUCTION_ITEM_PHOTO, SILVER_MEDIA_PAPER_CHECK, SILVER_ONBID_ANNOUNCEMENT_DETAIL,
@@ -31,17 +38,33 @@ use lakehouse_domain::{
 use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 
-use crate::intelligence_documents_load::{media_prefix, Lakehouse};
+use crate::{
+    front_documents::FrontDocuments,
+    intelligence_documents_load::{media_prefix, Lakehouse},
+};
 
-/// The version of the reader's rules (`document_text/paper_check.py` with `appraisal.py`, `page_kind.py`
-/// and `person.py`): raised with them, it checks every paper of an open sale again.
-const CODE_VERSION: &str = "paper-check.v8";
+/// The version of the rule (`document_text/paper_check.py` with `person.py` `whole`): raised with it, every paper is looked
+/// into again.
+const CODE_VERSION: &str = "paper-check.v9";
+/// What the edge opens: a paper of another format opens nothing.
+const OPENED: [MediaFormat; 8] = [
+    MediaFormat::Jpeg,
+    MediaFormat::Png,
+    MediaFormat::Gif,
+    MediaFormat::Webp,
+    MediaFormat::Avif,
+    MediaFormat::Pdf,
+    MediaFormat::Hwp,
+    MediaFormat::Hwpx,
+];
 /// The lane's environment prefix (contract `collect.command_env_prefixes`).
 const PREFIX: &str = "FOUNDATION_PLATFORM_MEDIA_PAPER_CHECK";
 /// An address outlives the batch it is read in.
 const ADDRESS_SECONDS: u64 = 3000;
 /// How many papers one append holds: about a quarter hour of four cores.
 const PAPERS_PER_BATCH: usize = 100;
+/// How many papers are copied inside the store at once.
+const COPIES_AT_ONCE: usize = 8;
 /// The tables whose rows name a paper or its sale, and the one that says what was checked.
 const TABLES: [&LakehouseTableContract; 8] = [
     &SILVER_ONBID_REAL_ESTATE_ITEM,
@@ -63,10 +86,18 @@ struct Paper {
 
 /// Where a paper may stand.
 struct Keys {
-    /// As it was received, which no address serves.
-    received: String,
     /// Among the photos, where a paper received before the two were kept apart may stand alone.
     photos: String,
+    /// As it was received, which no address serves.
+    received: String,
+    /// Where the edge serves it from: a picture among the pictures, every other among the documents.
+    shown: String,
+}
+
+/// A paper's file in the store.
+struct Held {
+    key: String,
+    size_bytes: u64,
 }
 
 impl Paper {
@@ -74,16 +105,37 @@ impl Paper {
         let hash = Sha256Hex::parse(&self.sha256)?;
         let format = MediaFormat::from_extension(&self.media_format)
             .with_context(|| format!("not a media format: {:?}", self.media_format))?;
+        let photos = content_addressed_key(prefix, &hash, format)?;
+        let shown = if format.is_image() {
+            photos.clone()
+        } else {
+            document_key(prefix, &hash, format)?
+        };
         Ok(Keys {
+            photos: photos.as_str().to_owned(),
             received: source_key(prefix, &hash, format)?.as_str().to_owned(),
-            photos: content_addressed_key(prefix, &hash, format)?
-                .as_str()
-                .to_owned(),
+            shown: shown.as_str().to_owned(),
         })
+    }
+
+    /// The paper's file, `None` when the store has none.
+    async fn held(
+        &self,
+        prefix: &ObjectKeyPrefix,
+        storage: &dyn ObjectStorageStreamingService,
+    ) -> anyhow::Result<Option<Held>> {
+        let keys = self.keys(prefix)?;
+        for key in [keys.photos, keys.received] {
+            if let Some(size_bytes) = storage.object_size(&key).await? {
+                return Ok(Some(Held { key, size_bytes }));
+            }
+        }
+        Ok(None)
     }
 }
 
-/// The papers owed a check at `now`, the soonest sale's first. `at` answers a table's rows by its name.
+/// The papers owed a check at `now`, the soonest sale's first and those of the sales that ended after them, the last to end
+/// first. `at` answers a table's rows by its name.
 fn owed_sql(
     now: chrono::DateTime<chrono::Utc>,
     at: &HashMap<&str, String>,
@@ -109,10 +161,10 @@ fn owed_sql(
     Ok(format!(
         "WITH rounds AS (
            SELECT cltr_mng_no, onbid_pbanc_no, epoch_ms(bid_ends_at) AS ends_at FROM ({items})
-           WHERE epoch_ms(bid_ends_at) >= {now_ms}
+           WHERE bid_ends_at IS NOT NULL
          ), hearings AS (
            SELECT court_office_code, case_no, epoch_ms(sale_date) AS ends_at FROM ({hearings})
-           WHERE item_in_progress_yn = 'Y' AND sale_date >= DATE '{today}'
+           WHERE item_in_progress_yn = 'Y' AND sale_date IS NOT NULL
          ), named AS (
            SELECT sha256, media_format, ends_at FROM ({photos}) JOIN rounds USING (cltr_mng_no)
            WHERE media_kind IN ('appraisal', 'announcement_attachment') OR media_format = 'pdf'
@@ -125,11 +177,14 @@ fn owed_sql(
            ) JOIN hearings USING (court_office_code, case_no)
          )
          SELECT sha256, min(media_format) AS media_format FROM named
-         WHERE sha256 IS NOT NULL
+         WHERE sha256 IS NOT NULL AND media_format IN ({opened})
            AND sha256 NOT IN (SELECT sha256 FROM ({checks}) WHERE checker_version = '{CODE_VERSION}')
-         GROUP BY sha256 ORDER BY min(ends_at), sha256",
+         GROUP BY sha256
+         ORDER BY min(ends_at) FILTER (WHERE ends_at >= {now_ms}) NULLS LAST, max(ends_at) DESC, sha256",
         now_ms = now.timestamp_millis(),
-        today = kst_date(now),
+        opened = OPENED
+            .map(|format| format!("'{}'", format.extension()))
+            .join(", "),
         items = current(
             &SILVER_ONBID_REAL_ESTATE_ITEM,
             &["cltr_mng_no", "onbid_pbanc_no", "bid_ends_at"]
@@ -170,16 +225,14 @@ fn owed_sql(
     ))
 }
 
-/// Runs the reader over a plan and returns its lines by paper; the pages it cuts out are files of `cut`.
-async fn check(plan: &Path, out: &Path, cut: &Path) -> anyhow::Result<HashMap<String, JsonValue>> {
+/// Runs the reader over a plan and returns its lines by paper.
+async fn check(plan: &Path, out: &Path) -> anyhow::Result<HashMap<String, JsonValue>> {
     let jobs = std::thread::available_parallelism()?;
     let status = tokio::process::Command::new(settings::required(&format!("{PREFIX}_PYTHON"))?)
         .args(["-m", "document_text.paper_check", "--plan"])
         .arg(plan)
         .arg("--out")
         .arg(out)
-        .arg("--cut")
-        .arg(cut)
         .args(["--jobs", &jobs.to_string()])
         .env(
             "PYTHONPATH",
@@ -204,31 +257,103 @@ async fn check(plan: &Path, out: &Path, cut: &Path) -> anyhow::Result<HashMap<St
         .collect()
 }
 
-/// Stores the pages a reader's line shows of `paper` where the edge serves documents from. A line that shows none
-/// stores nothing, and the paper as it was received is never what is shown.
-async fn store_shown(
-    paper: &Paper,
-    line: &JsonValue,
-    cut: &Path,
+/// Each of `papers` with its file. One the store has no file of is named in `unreachable`.
+async fn found(
+    papers: &[Paper],
     prefix: &ObjectKeyPrefix,
-    storage: &dyn ObjectStorageService,
+    storage: &dyn ObjectStorageStreamingService,
+    unreachable: &mut BTreeMap<String, String>,
+) -> anyhow::Result<Vec<(Paper, Held)>> {
+    // A loop, not a closure over borrowed papers: the lane's boxed run has to be `Send`, and rustc cannot tell that of one.
+    let mut asked = Vec::with_capacity(papers.len());
+    for paper in papers {
+        asked.push(paper.held(prefix, storage));
+    }
+    let held = stream::iter(asked)
+        .buffered(COPIES_AT_ONCE)
+        .try_collect::<Vec<_>>()
+        .await?;
+    let mut with_files = Vec::with_capacity(papers.len());
+    for (paper, held) in papers.iter().zip(held) {
+        match held {
+            Some(held) => with_files.push((paper.clone(), held)),
+            None => {
+                let because = "the store has no such file".to_owned();
+                unreachable.insert(paper.sha256.clone(), because);
+            }
+        }
+    }
+    Ok(with_files)
+}
+
+/// What the reader says of `papers`, each fetched by an address of its own.
+async fn read(
+    papers: &[(Paper, Held)],
+    directory: &Path,
+    number: usize,
+) -> anyhow::Result<HashMap<String, JsonValue>> {
+    // An address dies with the key pair that signed it, which lives an hour: each batch signs with one of its own.
+    let reader = R2ObjectStorage::from_config(R2ObjectStorageConfig::lakehouse_reader_from_env()?);
+    let mut plan = String::new();
+    for (paper, held) in papers {
+        let address = reader
+            .signed_get_address(&held.key, ADDRESS_SECONDS)
+            .await
+            .context("a paper's address could not be signed")?;
+        let line = json!({
+            "sha256": paper.sha256, "media_format": paper.media_format, "url": address,
+        });
+        plan.push_str(&format!("{line}\n"));
+    }
+    let plan_at = directory.join(format!("plan-{number}.jsonl"));
+    std::fs::write(&plan_at, plan)?;
+    check(&plan_at, &directory.join(format!("checked-{number}.jsonl"))).await
+}
+
+/// Copies a paper to where the edge serves it from, and keeps the one that is there: its name is its content.
+async fn show(
+    paper: &Paper,
+    held: &Held,
+    prefix: &ObjectKeyPrefix,
+    storage: &dyn ObjectStorageStreamingService,
 ) -> anyhow::Result<()> {
-    if line["outcome"] != "shown" {
+    let shown = paper.keys(prefix)?.shown;
+    if held.key == shown {
         return Ok(());
     }
-    let shown = line["shown_sha256"]
-        .as_str()
-        .context("a shown paper names no file")?;
-    ensure!(
-        shown != paper.sha256,
-        "the paper {shown} is shown whole, not as the pages cut of it"
-    );
-    let bytes = std::fs::read(cut.join(format!("{shown}.pdf")))?;
-    store_document(shown, bytes, prefix, storage).await
+    let copy = CreateOnlyCopyObjectRequest {
+        source_key: held.key.clone(),
+        destination_key: shown,
+        size_bytes: held.size_bytes,
+        single_copy_max_bytes: SINGLE_COPY_MAX_BYTES,
+    };
+    match storage.copy_object_create_only(copy).await {
+        Ok(()) | Err(PublishError::ObjectAlreadyExists { .. }) => Ok(()),
+        Err(error) => Err(error).with_context(|| format!("{} was not put up", paper.sha256)),
+    }
+}
+
+/// Copies every paper a reader's line shows to where the edge serves it from, and nothing else.
+async fn show_all(
+    papers: &[(Paper, Held, JsonValue)],
+    prefix: &ObjectKeyPrefix,
+    storage: &dyn ObjectStorageStreamingService,
+) -> anyhow::Result<()> {
+    let mut copies = Vec::with_capacity(papers.len());
+    for (paper, held, line) in papers {
+        if line["outcome"] == "shown" {
+            copies.push(show(paper, held, prefix, storage));
+        }
+    }
+    stream::iter(copies)
+        .buffer_unordered(COPIES_AT_ONCE)
+        .try_collect()
+        .await
 }
 
 /// The row of `silver.media_paper_check` a reader's line becomes.
-fn check_row(paper: &Paper, line: &JsonValue, now: &str) -> JsonValue {
+fn check_row(paper: &Paper, held: &Held, line: &JsonValue, now: &str) -> JsonValue {
+    let shown = line["outcome"] == "shown";
     json!({
         "sha256": paper.sha256,
         "media_format": paper.media_format,
@@ -237,8 +362,8 @@ fn check_row(paper: &Paper, line: &JsonValue, now: &str) -> JsonValue {
         "scan_count": line["scan_count"],
         "checker_version": CODE_VERSION,
         "checked_at_utc": now,
-        "shown_sha256": line["shown_sha256"],
-        "shown_size_bytes": line["shown_size_bytes"],
+        "shown_sha256": shown.then_some(&paper.sha256),
+        "shown_size_bytes": shown.then_some(held.size_bytes),
     })
 }
 
@@ -260,77 +385,73 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         let name = contract.table_name;
         at.insert(name.as_str(), lakehouse.at_head(name).await?);
     }
-    let mut owed: Vec<Paper> = lakehouse.rows(&owed_sql(chrono::Utc::now(), &at)?)?;
+    let front = FrontDocuments::read()?;
+    let (shut, owed): (Vec<Paper>, Vec<Paper>) = lakehouse
+        .rows::<Paper>(&owed_sql(chrono::Utc::now(), &at)?)?
+        .into_iter()
+        .partition(|paper| front.keeps_shut(&paper.sha256));
     let all = owed.len();
+    let (seen, mut unseen): (Vec<_>, Vec<_>) = owed
+        .into_iter()
+        .partition(|paper| front.names(&paper.sha256));
     if let Some(limit) = settings::one(&format!("{PREFIX}_MAX_PAPERS"))? {
-        owed.truncate(limit.parse().context("MAX_PAPERS is a whole number")?);
+        unseen.truncate(limit.parse().context("MAX_PAPERS is a whole number")?);
     }
+    let batches = std::iter::once((seen.as_slice(), true))
+        .chain(
+            unseen
+                .chunks(PAPERS_PER_BATCH)
+                .map(|papers| (papers, false)),
+        )
+        .filter(|(papers, _)| !papers.is_empty());
 
     let mut outcomes: BTreeMap<String, usize> = BTreeMap::new();
-    let mut unreachable: BTreeMap<&str, String> = BTreeMap::new();
-    let (mut pages, mut scans) = (0, 0);
-    for (number, batch) in owed.chunks(PAPERS_PER_BATCH).enumerate() {
-        // An address dies with the key pair that signed it, which lives an hour: each batch signs with one of its own.
-        let reader =
-            R2ObjectStorage::from_config(R2ObjectStorageConfig::lakehouse_reader_from_env()?);
-        let mut plan = String::new();
-        for paper in batch {
-            let keys = paper.keys(&prefix)?;
-            let key = if reader.object_exists(&keys.photos).await? {
-                keys.photos
-            } else {
-                keys.received
-            };
-            let address = reader
-                .signed_get_address(&key, ADDRESS_SECONDS)
-                .await
-                .context("a paper's address could not be signed")?;
-            let line = json!({
-                "sha256": paper.sha256, "media_format": paper.media_format,
-                "url": address,
-            });
-            plan.push_str(&format!("{line}\n"));
-        }
-        let plan_at = directory.join(format!("plan-{number}.jsonl"));
-        std::fs::write(&plan_at, plan)?;
-        let cut = directory.join(format!("cut-{number}"));
-        std::fs::create_dir(&cut)?;
-        let lines = check(
-            &plan_at,
-            &directory.join(format!("checked-{number}.jsonl")),
-            &cut,
-        )
-        .await?;
+    let mut unreachable: BTreeMap<String, String> = BTreeMap::new();
+    let (mut pages, mut scans, mut unread) = (0, 0, 0);
+    for (number, (batch, seen)) in batches.enumerate() {
         // Its key pair is made anew within the hour, so each batch asks for it.
         let storage = R2ObjectStorage::from_env()?;
-        let now = chrono::Utc::now();
-        let at = now.format("%Y-%m-%dT%H:%M:%SZ").to_string();
-        let mut rows = String::new();
-        for paper in batch {
-            let line = lines
-                .get(&paper.sha256)
-                .with_context(|| format!("the reader said nothing of {}", paper.sha256))?;
+        let papers = found(batch, &prefix, &storage, &mut unreachable).await?;
+        let mut lines = if seen {
+            HashMap::new()
+        } else {
+            read(&papers, &directory, number).await?
+        };
+        let mut told = Vec::new();
+        for (paper, held) in papers {
+            let line = if seen {
+                json!({ "outcome": "shown", "page_count": 0, "scan_count": 0 })
+            } else {
+                lines
+                    .remove(&paper.sha256)
+                    .with_context(|| format!("the reader said nothing of {}", paper.sha256))?
+            };
             let outcome = line["outcome"].as_str().context("a line has no outcome")?;
             // It keeps no row, so the next run owes it still.
             if outcome == "unreachable" {
                 let because = line["because"].as_str().unwrap_or("no reason said");
-                unreachable.insert(
-                    &paper.sha256,
-                    format!("a paper did not download: {because}"),
-                );
+                unreachable.insert(paper.sha256, format!("a paper did not download: {because}"));
                 continue;
             }
-            store_shown(paper, line, &cut, &prefix, &storage).await?;
-            *outcomes.entry(outcome.to_owned()).or_default() += 1;
+            let counted = if seen { "shown_before" } else { outcome };
+            *outcomes.entry(counted.to_owned()).or_default() += 1;
             pages += line["page_count"].as_u64().unwrap_or(0);
             scans += line["scan_count"].as_u64().unwrap_or(0);
-            rows.push_str(&format!("{}\n", check_row(paper, line, &at)));
+            unread += line["unread_count"].as_u64().unwrap_or(0);
+            told.push((paper, held, line));
         }
         // Nothing of a whole batch came: the way to the files is broken, not a file.
-        if rows.is_empty() {
+        if told.is_empty() {
             break;
         }
-        std::fs::remove_dir_all(&cut)?;
+        show_all(&told, &prefix, &storage).await?;
+        let now = chrono::Utc::now();
+        let at = now.format("%Y-%m-%dT%H:%M:%SZ").to_string();
+        let rows = told
+            .iter()
+            .fold(String::new(), |rows, (paper, held, line)| {
+                rows + &format!("{}\n", check_row(paper, held, line, &at))
+            });
         let path = directory.join(format!("rows-{number}.jsonl"));
         std::fs::write(&path, rows)?;
         let run_id = now.format("%Y%m%dT%H%M%SZ").to_string();
@@ -340,6 +461,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let mut summary = json!({
         "checker_version": CODE_VERSION,
         "owed": all, "read": read, "outcomes": outcomes, "pages": pages, "scans": scans,
+        "unread": unread, "kept_shut": shut.len(),
         "findings": { "to_see": unreachable },
     });
     // A row names the rules it was read with, so a code change that is not theirs owes nothing.
@@ -361,7 +483,6 @@ mod tests {
         duckdb_parquet_stage::DuckDbParquetStage,
         intelligence_documents_stage::{relation, stage_run_rows},
     };
-    use foundation_shared_kernel::document_key;
 
     use super::*;
 
@@ -389,7 +510,7 @@ mod tests {
     }
 
     #[test]
-    fn a_paper_of_a_sale_still_open_is_owed_once_until_it_is_checked_by_these_rules(
+    fn a_paper_is_owed_once_until_it_is_checked_by_these_rules_and_the_soonest_sale_first(
     ) -> anyhow::Result<()> {
         let root = tempfile::tempdir()?;
         let stage = DuckDbParquetStage::open(&root.path().join("stage"))?;
@@ -409,6 +530,7 @@ mod tests {
                 "'open' AS cltr_mng_no, 'a' AS sha256, 'pdf' AS media_format, 'appraisal' AS media_kind",
                 "'open' AS cltr_mng_no, 'p' AS sha256, 'jpg' AS media_format, 'photo' AS media_kind",
                 "'open' AS cltr_mng_no, 'q' AS sha256, 'pdf' AS media_format, 'photo' AS media_kind",
+                "'open' AS cltr_mng_no, 'z' AS sha256, 'zip' AS media_format, 'appraisal' AS media_kind",
                 "'closed' AS cltr_mng_no, 'c' AS sha256, 'pdf' AS media_format, 'appraisal' AS media_kind",
             ],
         );
@@ -427,7 +549,8 @@ mod tests {
             &SILVER_COURT_AUCTION_ITEM,
             &[
                 "'B' AS court_office_code, 'today' AS case_no, 'Y' AS item_in_progress_yn, DATE '2099-01-08' AS sale_date",
-                "'B' AS court_office_code, 'held' AS case_no, 'Y' AS item_in_progress_yn, DATE '2099-01-07' AS sale_date",
+                "'B' AS court_office_code, 'held' AS case_no, 'Y' AS item_in_progress_yn, DATE '2099-01-06' AS sale_date",
+                "'B' AS court_office_code, 'sold' AS case_no, 'N' AS item_in_progress_yn, DATE '2099-01-09' AS sale_date",
             ],
         );
         hold(
@@ -436,6 +559,7 @@ mod tests {
             &[
                 "'B' AS court_office_code, 'today' AS case_no, 'r' AS sha256, 'pdf' AS media_format",
                 "'B' AS court_office_code, 'held' AS case_no, 'h' AS sha256, 'pdf' AS media_format",
+                "'B' AS court_office_code, 'sold' AS case_no, 'x' AS sha256, 'pdf' AS media_format",
             ],
         );
         hold(
@@ -446,7 +570,6 @@ mod tests {
                 "'B' AS court_office_code, 'today' AS case_no, 't' AS sha256, 'jpg' AS media_format",
             ],
         );
-        // 00:30 of the 8th in Korea, where a sale is held.
         let now = "2099-01-07T15:30:00Z".parse()?;
         let owed = |at: &HashMap<&str, String>| -> anyhow::Result<Vec<String>> {
             stage
@@ -455,7 +578,7 @@ mod tests {
                 .map(|row| Ok(serde_json::from_str::<Paper>(row)?.sha256))
                 .collect()
         };
-        assert_eq!(owed(&at)?, ["r", "s", "a", "n", "q"]);
+        assert_eq!(owed(&at)?, ["r", "s", "a", "n", "q", "h", "c"]);
         let checked = [
             format!("'a' AS sha256, '{CODE_VERSION}' AS checker_version"),
             format!("'q' AS sha256, '{CODE_VERSION}' AS checker_version"),
@@ -466,7 +589,7 @@ mod tests {
             &SILVER_MEDIA_PAPER_CHECK,
             &checked.each_ref().map(String::as_str),
         );
-        assert_eq!(owed(&at)?, ["r", "s", "n"]);
+        assert_eq!(owed(&at)?, ["r", "s", "n", "h", "c"]);
         Ok(())
     }
 
@@ -478,14 +601,17 @@ mod tests {
             sha256: "a".to_owned(),
             media_format: "pdf".to_owned(),
         };
-        let row = |line: JsonValue| check_row(&paper, &line, "2099-01-01T00:00:00Z");
+        let held = Held {
+            key: "media/received/sha256/a.pdf".to_owned(),
+            size_bytes: 9,
+        };
+        let row = |line: JsonValue| check_row(&paper, &held, &line, "2099-01-01T00:00:00Z");
         let path = root.path().join("rows.jsonl");
         std::fs::write(
             &path,
             format!(
                 "{}\n{}\n",
-                row(json!({"outcome": "shown", "page_count": 3, "scan_count": 0,
-                           "shown_sha256": "b", "shown_size_bytes": 9})),
+                row(json!({"outcome": "shown", "page_count": 3, "scan_count": 0})),
                 row(json!({"outcome": "withheld", "page_count": 3, "scan_count": 0})),
             ),
         )?;
@@ -503,105 +629,120 @@ mod tests {
         assert_eq!(
             shown,
             [
-                json!({"outcome": "shown", "run_id": "r1", "shown_sha256": "b", "shown_size_bytes": 9}),
+                json!({"outcome": "shown", "run_id": "r1", "shown_sha256": "a", "shown_size_bytes": 9}),
                 json!({"outcome": "withheld", "run_id": "r1", "shown_sha256": null, "shown_size_bytes": null}),
             ]
         );
         Ok(())
     }
 
-    #[tokio::test]
-    async fn a_page_withheld_and_the_paper_itself_are_not_among_the_documents() -> anyhow::Result<()>
-    {
-        let root = tempfile::tempdir()?;
-        let store = root.path().join("store");
-        let storage = FileObjectStorage::new(&store)?;
-        let prefix = ObjectKeyPrefix::parse("media")?;
-        let left = |bytes: &[u8]| -> anyhow::Result<String> {
-            let name = Sha256Hex::of(bytes).as_str().to_owned();
-            std::fs::write(root.path().join(format!("{name}.pdf")), bytes)?;
-            Ok(name)
-        };
-        let shown = left(b"%PDF-1.7 the pages that may be shown")?;
-        let withheld = left(b"%PDF-1.7 withheld")?;
+    /// A paper of `bytes` standing at `place` of the store at `root`.
+    fn stands(root: &Path, place: &str, bytes: &[u8], format: &str) -> anyhow::Result<Paper> {
         let paper = Paper {
-            sha256: left(b"%PDF-1.7 a paper")?,
-            media_format: "pdf".to_owned(),
+            sha256: Sha256Hex::of(bytes).as_str().to_owned(),
+            media_format: format.to_owned(),
         };
-        for line in [
-            json!({"outcome": "shown", "shown_sha256": shown}),
-            json!({"outcome": "withheld", "shown_sha256": withheld}),
-            json!({"outcome": "unread"}),
-        ] {
-            store_shown(&paper, &line, root.path(), &prefix, &storage).await?;
-        }
-        let whole = json!({"outcome": "shown", "shown_sha256": paper.sha256});
-        assert!(store_shown(&paper, &whole, root.path(), &prefix, &storage)
-            .await
-            .is_err());
-        let documents = std::fs::read_dir(store.join("media/document/sha256"))?
+        let folder = root.join(format!("media/{place}/sha256"));
+        std::fs::create_dir_all(&folder)?;
+        std::fs::write(folder.join(format!("{}.{format}", paper.sha256)), bytes)?;
+        Ok(paper)
+    }
+
+    /// The names of the files standing at `place`.
+    fn standing(root: &Path, place: &str) -> anyhow::Result<Vec<String>> {
+        let mut names = std::fs::read_dir(root.join(format!("media/{place}/sha256")))?
             .map(|file| Ok(file?.file_name().to_string_lossy().into_owned()))
-            .collect::<anyhow::Result<Vec<String>>>()?;
-        assert_eq!(documents, [format!("{shown}.pdf")]);
-        Ok(())
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        names.sort();
+        Ok(names)
     }
 
     #[tokio::test]
-    async fn a_paper_shown_is_the_file_it_names_among_the_documents_the_lane_may_write(
+    async fn a_paper_shown_is_put_up_as_it_was_received_and_one_withheld_is_not(
     ) -> anyhow::Result<()> {
         let root = tempfile::tempdir()?;
-        let storage = FileObjectStorage::new(root.path().join("store"))?;
+        let storage = FileObjectStorage::new(root.path())?;
         let prefix = ObjectKeyPrefix::parse("media")?;
-        let bytes = b"%PDF-1.7 synthetic";
-        let paper = Paper {
-            sha256: Sha256Hex::of(bytes).as_str().to_owned(),
+        let papers = [
+            stands(root.path(), "received", b"%PDF-1.7 a paper", "pdf")?,
+            stands(root.path(), "display", b"HWP Document File a paper", "hwp")?,
+            stands(root.path(), "received", b"\xFF\xD8\xFF a picture", "jpg")?,
+            stands(root.path(), "received", b"%PDF-1.7 withheld", "pdf")?,
+        ];
+        let mut told = Vec::new();
+        for (paper, outcome) in papers.iter().zip(["shown", "shown", "shown", "withheld"]) {
+            let held = paper.held(&prefix, &storage).await?.context("it stands")?;
+            told.push((paper.clone(), held, json!({ "outcome": outcome })));
+        }
+        // The second time it is there.
+        for _ in 0..2 {
+            show_all(&told, &prefix, &storage).await?;
+        }
+        let name = |paper: &Paper| format!("{}.{}", paper.sha256, paper.media_format);
+        let mut documents = [name(&papers[0]), name(&papers[1])];
+        documents.sort();
+        assert_eq!(standing(root.path(), "document")?, documents);
+        assert!(standing(root.path(), "display")?.contains(&name(&papers[2])));
+        let shown = root
+            .path()
+            .join("media/document/sha256")
+            .join(name(&papers[0]));
+        assert_eq!(std::fs::read(shown)?, b"%PDF-1.7 a paper");
+        let gone = Paper {
+            sha256: "0".repeat(64),
             media_format: "pdf".to_owned(),
         };
-        let another = b"%PDF-1.7 another";
-        assert!(
-            store_document(&paper.sha256, another.to_vec(), &prefix, &storage)
-                .await
-                .is_err()
-        );
-        let shown = document_key(&prefix, &Sha256Hex::of(bytes))?;
-        assert!(storage.read_object_sha256(shown.as_str()).await?.is_none());
-        store_document(&paper.sha256, bytes.to_vec(), &prefix, &storage).await?;
-        assert!(storage.read_object_sha256(shown.as_str()).await?.is_some());
-        let keys = paper.keys(&prefix)?;
+        assert!(gone.held(&prefix, &storage).await?.is_none());
+        Ok(())
+    }
 
+    #[test]
+    fn the_lane_may_copy_a_paper_to_where_the_edge_opens_every_format_it_shows(
+    ) -> anyhow::Result<()> {
         let platform = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let contract: JsonValue = serde_json::from_slice(&std::fs::read(
-            platform.join("config/aws-platform.contract.json"),
-        )?)?;
-        let lane = &contract["collect"]["lanes"]["media_paper_check"];
-        for (may, key) in [
-            ("read_prefixes", keys.received.as_str()),
-            ("read_prefixes", keys.photos.as_str()),
-            ("write_prefixes", shown.as_str()),
-        ] {
-            assert!(
-                lane[may]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(JsonValue::as_str)
-                    .any(|prefix| key.starts_with(prefix)),
-                "{may} {key}"
-            );
-        }
-        // The edge serves every file among the documents, so only what checks a file first may write there.
-        let writers: Vec<&str> = contract["collect"]["lanes"]
+        let read = |file: &str| -> anyhow::Result<JsonValue> {
+            Ok(serde_json::from_slice(&std::fs::read(
+                platform.join(file),
+            )?)?)
+        };
+        let contract = read("config/aws-platform.contract.json")?;
+        let lanes = contract["collect"]["lanes"]
             .as_object()
-            .context("the contract names no lane")?
+            .context("the contract names no lane")?;
+        let may = |lane: &JsonValue, what: &str, key: &str| {
+            lane[what]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(JsonValue::as_str)
+                .any(|prefix| key.starts_with(prefix))
+        };
+        let connections = read("config/r2-connections.contract.json")?;
+        let pattern = connections["parcel_media"]["path_pattern"]
+            .as_str()
+            .context("the edge's paths")?;
+        let opens = regex::Regex::new(&format!("^(?:{pattern})$"))?;
+        let prefix = ObjectKeyPrefix::parse("media")?;
+        for format in OPENED {
+            let paper = Paper {
+                sha256: "0".repeat(64),
+                media_format: format.extension().to_owned(),
+            };
+            let keys = paper.keys(&prefix)?;
+            assert!(opens.is_match(&keys.shown), "{}", keys.shown);
+            let lane = &lanes["media_paper_check"];
+            for key in [&keys.received, &keys.photos] {
+                // The reader opens it, and the key that copies it reads it where it stands.
+                assert!(may(lane, "read_prefixes", key), "{key}");
+                assert!(may(lane, "write_prefixes", key), "{key}");
+            }
+            assert!(may(lane, "write_prefixes", &keys.shown), "{}", keys.shown);
+        }
+        // The edge serves every file among the documents, so only what looks into a file first may write there.
+        let document = format!("media/document/sha256/{}.pdf", "0".repeat(64));
+        let writers: Vec<&str> = lanes
             .iter()
-            .filter(|(_, lane)| {
-                lane["write_prefixes"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(JsonValue::as_str)
-                    .any(|may| shown.as_str().starts_with(may))
-            })
+            .filter(|(_, lane)| may(lane, "write_prefixes", &document))
             .map(|(name, _)| name.as_str())
             .collect();
         assert_eq!(

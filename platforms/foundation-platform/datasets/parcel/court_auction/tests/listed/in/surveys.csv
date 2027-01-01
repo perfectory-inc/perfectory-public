@@ -1,3 +1,3 @@
 court_office_code,case_no,round_seq,surveyed_raw,possession_summary,lease_text
 B000001,20990130000001,1,surveys.surveyed_raw,surveys.possession_summary,an earlier round
-B000001,20990130000001,2,surveys.surveyed_raw,surveys.possession_summary,"임차인 홍길동 서울특별시 합성구 합성로 99, 101동 202호 보증금 9,000원, 010-9999-9999로 통화"
+B000001,20990130000001,2,surveys.surveyed_raw,surveys.possession_summary,"임차인 홍길동 서울특별시 합성구 합성로 99, 101동 202호 보증금 9,000원, 010-9999-9999로 통화, 990909-1999999"
