@@ -1,0 +1,36 @@
+title: 중개사무소 소속 인원
+row: "중개사무소에 등록된 사람 하나. 종별과 직위, 자격증번호가 있으면 그것과 딴 날이다"
+absent:
+  - {what: 사무소의 주소와 영업 상태, table: silver.real_estate_broker_office}
+  - {what: 사람을 가리키는 번호. 중개보조원은 자격증번호도 없다}
+covers: {since: 2026년 10월 28일 판. 원천은 가장 새 판 하나만 보여 준다, file: day, every: 날마다}
+# 사람을 가리키는 번호가 없어 사무소의 명단 전체가 한 판이다.
+key: [sigungu_code, registration_no]
+sort: [sigungu_code, registration_no, position_code, license_no]
+rules: [sigungu_code_not_null, registration_no_not_null]
+as_of: data_reference_date
+stamps: vworld_release
+reads:
+  file:
+    bronze: vworldkr__real_estate_broker
+    delimited: ","
+    # 전국 파일 하나이고 이름의 지역이 늘 00 이다. 같은 자리에 중개사무소(AL_D171)와 도형(AL_D170)도 온다.
+    member: AL_D172_{region}_{vintage}.csv
+    regions: ["00"]
+columns:
+  sigungu_code: {from: 법정동코드, meaning: 등록한 시군구의 코드. 원천은 법정동코드라고 부른다, codes: sigungu_name, required: true}
+  sigungu_name: {from: 법정동명, meaning: 등록한 시군구}
+  registration_no: {from: 등록번호, meaning: 사무소의 등록번호, required: true}
+  office_name: {from: 사업자상호, meaning: 사업자상호}
+  member_name: {from: 중개업자명, meaning: 중개업자 이름, personal: true}
+  member_kind_code: {from: 중개업자종별코드, meaning: 중개업자종별코드, codes: member_kind_name}
+  member_kind_name: {from: 중개업자종별명, meaning: 중개업자종별}
+  license_no: {from: 자격증번호, meaning: 자격증번호. 중개보조원은 비어 있다}
+  license_acquired_on: {from: 자격증취득일, meaning: 자격증취득일}
+  position_code: {from: 직위구분코드, meaning: 직위구분코드, codes: position_name}
+  position_name: {from: 직위구분명, meaning: 직위}
+  data_reference_date: {from: 데이터기준일자, meaning: 데이터기준일자}
+  # 중개보조원을 가르는 칸이 원천에 없다. 똑같은 두 줄이 두 사람일 수 있어, 한 줄로 두고 몇 줄이었는지 센다.
+  source_row_count: {type: int}
+# 원천이 가장 새 판만 보여 줘, 같은 곳의 날마다 오는 다른 파일이 가장 길게 비운 8일에 받아 싣는 사흘을 더했다.
+run: {changes_within_hours: 264}

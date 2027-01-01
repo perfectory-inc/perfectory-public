@@ -9,6 +9,10 @@ fn office_lane() -> &'static Lane {
     folder_lane("export-real-estate-broker-office-silver-handoff").unwrap()
 }
 
+fn member_lane() -> &'static Lane {
+    folder_lane("export-real-estate-broker-member-silver-handoff").unwrap()
+}
+
 async fn export_csv(
     lane: &'static Lane,
     header: &str,
@@ -108,7 +112,7 @@ async fn a_roster_keeps_an_assistant_without_a_license_and_refuses_a_row_without
 ) -> anyhow::Result<()> {
     let officeless = BROKER_ROW.replace("99999-2026-00001", "");
     let (report, body) = export_csv(
-        &REAL_ESTATE_BROKER_MEMBER_LANE,
+        member_lane(),
         MEMBER_HEADER,
         &format!("{BROKER_ROW}\n{ASSISTANT_ROW}\n{officeless}"),
         "AL_D172_00_20261109.csv",

@@ -231,8 +231,6 @@ enum Command {
     ExportLandTransferHistorySilverHandoff,
     #[command(name = "export-land-right-registration-silver-handoff")]
     ExportLandRightRegistrationSilverHandoff,
-    #[command(name = "export-real-estate-broker-member-silver-handoff")]
-    ExportRealEstateBrokerMemberSilverHandoff,
     #[command(name = "run-map-edit-fold")]
     RunMapEditFold,
     /// A tile lane's asset step (`tile_assets`).
@@ -583,9 +581,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ExportJusoRelatedLotSilverHandoff => Box::pin(juso::run(&juso::RELATED_LOT)),
         Command::ExportLandRightRegistrationSilverHandoff => Box::pin(
             foundation_publisher_silver::land_use_silver_export::run_land_right_registration(),
-        ),
-        Command::ExportRealEstateBrokerMemberSilverHandoff => Box::pin(
-            foundation_publisher_silver::land_use_silver_export::run_real_estate_broker_member(),
         ),
         Command::ExportLandTransferHistorySilverHandoff => Box::pin(
             foundation_publisher_silver::land_use_silver_export::run_land_transfer_history(),

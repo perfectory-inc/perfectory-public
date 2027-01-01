@@ -292,12 +292,6 @@ pub async fn run_land_forest() -> anyhow::Result<()> {
 mod land_changes;
 pub use land_changes::KEY_NOT_GIVEN;
 
-// The 부동산중개업 lanes live beside this file; they are lanes of this module.
-#[path = "real_estate_broker_lanes.rs"]
-mod real_estate_broker_lanes;
-pub use real_estate_broker_lanes::run_real_estate_broker_member;
-use real_estate_broker_lanes::REAL_ESTATE_BROKER_MEMBER_LANE;
-
 /// What a caller that starts one of these commands as a child needs from it (the Silver refresh): the environment prefix the command reads, the Silver table it writes,
 /// and whether a ZIP member is the one it converts. Read from the lanes above, so the caller keeps
 /// no second copy of them.
@@ -355,7 +349,6 @@ pub fn export_command(command: &str) -> Option<ExportCommand> {
         "export-land-forest-silver-handoff" => &LAND_FOREST_LANE,
         "export-land-transfer-history-silver-handoff" => &LAND_TRANSFER_LANE,
         "export-land-right-registration-silver-handoff" => &LAND_RIGHT_LANE,
-        "export-real-estate-broker-member-silver-handoff" => &REAL_ESTATE_BROKER_MEMBER_LANE,
         // The 용도지역지구 layers are shapefiles, not CSV: their own export, same environment
         // names and summary, so the Silver refresh runs them as it runs these.
         "export-land-use-zone-area-silver-handoff" => {
@@ -1199,14 +1192,9 @@ mod tests {
     /// column added without a mapping (or the reverse) refuses here rather than at load time.
     #[test]
     fn lane_mappings_cover_their_contracts_exactly() {
-        for lane in [
-            &REAL_ESTATE_BROKER_MEMBER_LANE,
-            &LAND_RIGHT_LANE,
-            &LAND_FOREST_LANE,
-            &LAND_TRANSFER_LANE,
-        ]
-        .into_iter()
-        .chain(of_folders().iter().map(|(_, lane)| lane))
+        for lane in [&LAND_RIGHT_LANE, &LAND_FOREST_LANE, &LAND_TRANSFER_LANE]
+            .into_iter()
+            .chain(of_folders().iter().map(|(_, lane)| lane))
         {
             assert_eq!(lane.expected_header.len(), lane.csv_columns.len());
             let mapped: Vec<&str> = lane

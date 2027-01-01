@@ -509,6 +509,35 @@ pub const SILVER_PARCEL_BOUNDARY: LakehouseTableContract = loaded_table(
     ],
 );
 
+/// 중개사무소 소속 인원.
+pub const SILVER_REAL_ESTATE_BROKER_MEMBER: LakehouseTableContract = vworld_release_table(
+    TableName::new("silver.real_estate_broker_member"),
+    &["sigungu_code", "registration_no"],
+    &[
+        "sigungu_code",
+        "registration_no",
+        "position_code",
+        "license_no",
+    ],
+    &["source_snapshot_id", "ingested_at_utc"],
+    &["sigungu_code_not_null", "registration_no_not_null"],
+    None,
+    &vworld_release_columns::<12, 17>([
+        ("sigungu_code", "string", true),
+        ("sigungu_name", "string", false),
+        ("registration_no", "string", true),
+        ("office_name", "string", false),
+        ("member_name", "string", false),
+        ("member_kind_code", "string", false),
+        ("member_kind_name", "string", false),
+        ("license_no", "string", false),
+        ("license_acquired_on", "string", false),
+        ("position_code", "string", false),
+        ("position_name", "string", false),
+        ("data_reference_date", "string", false),
+    ]),
+);
+
 /// 중개사무소 등록.
 pub const SILVER_REAL_ESTATE_BROKER_OFFICE: LakehouseTableContract = vworld_release_table(
     TableName::new("silver.real_estate_broker_office"),
@@ -659,6 +688,7 @@ pub const FOLDER_TABLES: &[LakehouseTableContract] = &[
     SILVER_LAND_USE_ZONE_CODE,
     SILVER_LEGAL_DONG_CODE,
     SILVER_PARCEL_BOUNDARY,
+    SILVER_REAL_ESTATE_BROKER_MEMBER,
     SILVER_REAL_ESTATE_BROKER_OFFICE,
     SILVER_REAL_TRANSACTION,
     SILVER_REAL_TRANSACTION_REJECTED,
@@ -942,6 +972,42 @@ pub const FOLDER_LANES: &[FolderLane] = &[
         delimiter: ",",
         changes: None,
         source_document: "{\"handoff_prefix\":\"work/vworldkr__land_use_zone_code\",\"handoff_suffix\":\".parquet\",\"schema_version\":1,\"silver_refresh\":{\"compare\":{\"bucket_prefix_length\":0},\"completeness\":{\"count\":1,\"load_granularity\":\"national\"},\"export\":\"export-land-use-zone-code-silver-handoff\",\"lane\":\"land-use-zone-code\",\"member_name\":\"^LART_LMISZONE\\\\.csv$\",\"source\":\"vworldkr__land_use_zone_code\",\"table\":\"silver.land_use_zone_code\"},\"source\":\"bronze/source=vworldkr__land_use_zone_code\"}",
+    },
+    FolderLane {
+        id: "real-estate-broker-member",
+        table: &SILVER_REAL_ESTATE_BROKER_MEMBER,
+        export: "export-real-estate-broker-member-silver-handoff",
+        env_prefix: "FOUNDATION_PLATFORM_REAL_ESTATE_BROKER_MEMBER",
+        member: "AL_D172_{region}_{vintage}.csv",
+        header: &[
+            "법정동코드",
+            "법정동명",
+            "등록번호",
+            "사업자상호",
+            "중개업자명",
+            "중개업자종별코드",
+            "중개업자종별명",
+            "자격증번호",
+            "자격증취득일",
+            "직위구분코드",
+            "직위구분명",
+            "데이터기준일자",],
+        columns: &[
+            Some("sigungu_code"),
+            Some("sigungu_name"),
+            Some("registration_no"),
+            Some("office_name"),
+            Some("member_name"),
+            Some("member_kind_code"),
+            Some("member_kind_name"),
+            Some("license_no"),
+            Some("license_acquired_on"),
+            Some("position_code"),
+            Some("position_name"),
+            Some("data_reference_date"),],
+        delimiter: ",",
+        changes: None,
+        source_document: "{\"handoff_prefix\":\"work/vworldkr__real_estate_broker_member\",\"handoff_suffix\":\".parquet\",\"schema_version\":1,\"silver_refresh\":{\"compare\":{\"bucket_prefix_length\":2},\"completeness\":{\"load_granularity\":\"listed\",\"regions\":[\"00\"]},\"export\":\"export-real-estate-broker-member-silver-handoff\",\"lane\":\"real-estate-broker-member\",\"member_name\":\"^AL_D172_(?P<region>[0-9]{2})_(?P<vintage>[0-9]{8})\\\\.csv$\",\"source\":\"vworldkr__real_estate_broker\",\"table\":\"silver.real_estate_broker_member\"},\"source\":\"bronze/source=vworldkr__real_estate_broker\"}",
     },
     FolderLane {
         id: "real-estate-broker-office",

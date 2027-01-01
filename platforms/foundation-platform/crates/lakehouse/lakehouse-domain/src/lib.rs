@@ -39,7 +39,6 @@ mod land_transfer;
 mod onbid_public_auction;
 mod parcel_number_change_history;
 mod public_closing;
-mod real_estate_broker;
 mod registered_factory;
 mod regulation_zone;
 
@@ -148,4 +147,3 @@ pub use lakehouse::{
 };
 pub use media_paper_check::SILVER_MEDIA_PAPER_CHECK;
 pub use public_closing::SILVER_PUBLIC_CLOSING;
-pub use real_estate_broker::SILVER_REAL_ESTATE_BROKER_MEMBER;
