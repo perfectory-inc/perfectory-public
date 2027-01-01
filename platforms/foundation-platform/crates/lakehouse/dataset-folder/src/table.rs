@@ -535,7 +535,7 @@ impl<'a> Table<'a> {
             return "None".to_owned();
         };
         format!(
-            "Some(FolderChanges {{\n            member_prefix: {start:?},\n            renamed: {:?},\n            \
+            "Some(crate::FolderChanges {{\n            member_prefix: {start:?},\n            renamed: {:?},\n            \
              ended_when: {:?},\n            named_by: &{:?},\n        }})",
             self.renamed().next(),
             self.gone_when(),

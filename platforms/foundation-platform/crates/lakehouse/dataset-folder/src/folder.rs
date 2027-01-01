@@ -199,7 +199,7 @@ pub fn rust(folders: &[Folder]) -> anyhow::Result<String> {
         "//! The tables the dataset folders make, and their lanes. Written from `datasets/*/*/dataset.yaml` by\n\
          //! `crates/lakehouse/dataset-folder`; never edit.\n\n\
          use crate::{{\n    folder_lane::{{\n        built_table, column, loaded_table, vworld_release_columns, vworld_release_table, \
-         FolderBuild, FolderChanges, FolderLane, FolderRefresh,\n    }},\n    \
+         FolderBuild, FolderLane, FolderRefresh,\n    }},\n    \
          hub_lane_family::{{hub_release_columns, hub_release_table}},\n    \
          lakehouse::{{\n        LakehouseCurrentRowLatest, LakehouseEditionRead, LakehouseLoadUnit, LakehouseRowVersions, \
          LakehouseTableContract,\n        LakehouseWriteDistribution,\n    }},\n    TableName,\n}};\n\n\
