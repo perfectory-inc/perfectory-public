@@ -10,6 +10,7 @@ use std::sync::OnceLock;
 use anyhow::{bail, ensure, Context};
 
 use crate::{
+    dataset_columns::{held_by, Tables},
     dataset_object::ObjectDataset,
     dataset_stage::{DatasetStage, Definition, Split, NAMES_A_PERSON},
     dataset_whole::WholeDataset,
@@ -35,7 +36,8 @@ impl Dataset {
     /// The dataset `definition` (the text of `dataset.yaml`) with the folder's SQL `files`.
     ///
     /// # Errors
-    /// Its stage refuses it, or it reads a column that may name a person and nothing empties it there.
+    /// Its stage refuses it, it reads a column that may name a person or has a range and nothing empties it there, or it
+    /// only says what its table's columns mean.
     pub(crate) fn of(definition: &str, files: &[(&str, &'static str)]) -> anyhow::Result<Self> {
         let read = Definition::read(definition)?;
         let named = read.name_columns(PERSON_NAME_WORDS)?;
@@ -45,7 +47,19 @@ impl Dataset {
             "{named:?} may name a person: a section with the function {NAMES_A_PERSON} is given them empty there, and \
              no other folder reads them"
         );
+        let tables = tables()?;
+        ensure!(
+            read.split.is_none() || read.every_read().all(|read| read.held(tables).is_empty()),
+            "a section is given a column empty where its value is out of range, and no other folder: this one reads it \
+             `as_written`"
+        );
         Ok(match read.split {
+            None if !read.columns.is_empty() => {
+                bail!(
+                    "the folder only says what the columns of {} mean",
+                    read.table
+                )
+            }
             None => Self::Section(DatasetStage::of(definition, files)?),
             Some(Split::Whole) => Self::Whole(WholeDataset::of(definition, files)?),
             Some(Split::Object) => Self::Object(ObjectDataset::of(definition, files)?),
@@ -99,6 +113,28 @@ impl Folder {
 
 // `static FOLDERS: [Folder; N]`: every folder of `datasets/` that holds a `dataset.yaml`, listed by `build.rs`.
 include!(concat!(env!("OUT_DIR"), "/dataset_folders.rs"));
+
+/// The columns the folders give a range, read once a process.
+///
+/// # Errors
+/// As [`held_by`].
+pub(crate) fn tables() -> anyhow::Result<&'static Tables> {
+    static TABLES: OnceLock<Tables> = OnceLock::new();
+    if let Some(read) = TABLES.get() {
+        return Ok(read);
+    }
+    let read = FOLDERS
+        .iter()
+        .filter(|folder| {
+            let mut lines = folder.definition.lines();
+            lines.any(|line| line.starts_with("columns:"))
+        })
+        .map(|folder| {
+            held_by(folder.definition).with_context(|| format!("datasets/{}", folder.path))
+        })
+        .collect::<anyhow::Result<_>>()?;
+    Ok(TABLES.get_or_init(|| read))
+}
 
 /// The dataset folder `path`, its definition read once a process.
 ///
