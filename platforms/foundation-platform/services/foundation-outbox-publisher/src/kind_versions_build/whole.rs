@@ -69,7 +69,7 @@ pub(super) async fn run(
     let moved = base
         .as_ref()
         .map_or_else(std::collections::BTreeSet::new, |base| {
-            versions::moved(base, &pins)
+            versions::moved(&base.pins, &pins)
         });
     if let (Some(committer), true) = (
         &committer,
