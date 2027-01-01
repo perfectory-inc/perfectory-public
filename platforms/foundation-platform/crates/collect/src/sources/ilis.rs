@@ -27,7 +27,7 @@ use sqlx::PgPool;
 use crate::{
     bronze::{Bronze, NATIONAL, ONE_PAGE},
     complex_profile::read_profile,
-    http::Http,
+    http::{gone, refused, Http},
     mode::posts::{envelope, text, Board, File, Listed, Page, Post, Read as ReadPost},
     seen::Seen,
     source::{Source, Task, Whole},
@@ -186,9 +186,13 @@ impl Board for Sales {
         if !body["result"].is_object() {
             // A post taken down answers HTTP 200 with `code` 400 and no result.
             let code = whole(&body["code"]).and_then(|code| u16::try_from(code).ok());
-            return match code.filter(|code| (400..500).contains(code)) {
-                Some(code) => Ok(Post::Gone(code)),
-                None => bail!("no object at /result"),
+            let status = code.and_then(|code| StatusCode::from_u16(code).ok());
+            return match status {
+                Some(status) if gone(status) => Ok(Post::Gone(status.as_u16())),
+                Some(status) if refused(status) => {
+                    Err(http.refuse(format!("a post answered code {status}")))
+                }
+                _ => bail!("no object at /result"),
             };
         }
         let files = named(&body).iter().map(|file| File {
@@ -259,10 +263,10 @@ impl Board for Notices {
 async fn listed(posts: &Posts, id: &str, http: &Http) -> anyhow::Result<Page> {
     let served = list(&posts.list, posts.page_rows, http).await?;
     let served = String::from_utf8(served).context("the list is no text")?;
-    let answer: JsonValue = serde_json::from_str(&served)?;
+    let answer = json_of("the list", &served, http)?;
     let rows = rows(&answer, "/result/dataList")?;
     ensure!(
-        !rows.is_empty() && rows.len() < posts.page_rows as usize,
+        rows.len() < posts.page_rows as usize,
         "a list of {} posts, asked for {}, is no whole one",
         rows.len(),
         posts.page_rows
@@ -293,9 +297,14 @@ async fn post(
         .get(&format!("{}/{}", posts.post, listed.id))
         .header(ACCEPT, "application/json");
     match http.text_or_gone("a post", request).await? {
-        Ok(answer) => Ok(Ok(serde_json::from_str(&answer.body)?)),
+        Ok(answer) => json_of("a post", &answer.body, http).map(Ok),
         Err(status) => Ok(Err(status)),
     }
+}
+
+fn json_of(what: &str, answer: &str, http: &Http) -> anyhow::Result<JsonValue> {
+    let read = serde_json::from_str(answer).with_context(|| format!("{what} is no JSON"));
+    http.read_of(what, answer, read)
 }
 
 fn named(body: &JsonValue) -> &[JsonValue] {
@@ -347,7 +356,7 @@ impl Source for List {
         let rows = rows(&answer, &self.rows.rows_at)?;
         let received = rows.len() as u64;
         ensure!(
-            received > 0 && received < u64::from(self.page_rows),
+            received < u64::from(self.page_rows),
             "a list of {received} rows, asked for {}, is no whole one",
             self.page_rows
         );

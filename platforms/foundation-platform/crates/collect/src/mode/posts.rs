@@ -25,7 +25,7 @@ use crate::{
     media_store::{store_spooled_received, MediaStore, Stored},
     seen::Seen,
     sources::onbid,
-    spec::{Posts, Walked},
+    spec::{Extent, Posts, Walked},
 };
 
 /// How many posts in a row may fail before the site is taken not to answer.
@@ -282,6 +282,10 @@ async fn pages(
             .page(number, http)
             .await
             .with_context(|| format!("page {number} of the list"))?;
+        if number == 1 {
+            out.dataset
+                .check_rows(Extent::Whole, page.rows.len() as u64)?;
+        }
         total = page.total.or(total);
         if let (Some(lists), Some(served)) = (lists.as_deref_mut(), page.served) {
             lists.listing(number, served.into_bytes()).await?;

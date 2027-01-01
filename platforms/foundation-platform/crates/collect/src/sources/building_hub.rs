@@ -82,11 +82,10 @@ impl Site {
 
 #[async_trait]
 impl Catalogue for Site {
-    async fn list(&self, dataset: &Dataset) -> anyhow::Result<Vec<Listed>> {
+    async fn list(&self, dataset: &Dataset) -> anyhow::Result<(usize, Vec<Listed>)> {
         let task = dataset.releases()?;
-        let files: Vec<Listed> = self
-            .whole()
-            .await?
+        let whole = self.whole().await?;
+        let files: Vec<_> = whole
             .iter()
             .filter(|file| file.task_group_code == task.service && file.task_code == task.pk)
             .map(|file| Listed {
@@ -100,14 +99,7 @@ impl Catalogue for Site {
                 once: true,
             })
             .collect();
-        ensure!(
-            !files.is_empty(),
-            "the list has no file of {}, the task {}-{}",
-            dataset.slug,
-            task.service,
-            task.pk
-        );
-        Ok(files)
+        Ok((files.len(), files))
     }
 
     async fn open(&self, file: &Listed) -> anyhow::Result<Body> {

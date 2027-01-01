@@ -12,6 +12,7 @@ use outbound_http_infrastructure::{
 use reqwest::{header::HeaderMap, redirect::Policy, RequestBuilder, Response, StatusCode, Url};
 
 use crate::{
+    html::asks_to_sign_in,
     media_store::{spool_response, Spooled},
     spec::{MediaRules, Spec},
 };
@@ -131,6 +132,27 @@ impl Http {
         there(what, self.ask(what, request, read).await?)
     }
 
+    /// What the answer `page` to `what` was `read` as; one that does not read and asks to sign in is a refusal of the
+    /// collector, which asks nothing after it.
+    ///
+    /// # Errors
+    /// It does not read.
+    pub fn read_of<T>(&self, what: &str, page: &str, read: anyhow::Result<T>) -> anyhow::Result<T> {
+        read.map_err(|error| {
+            if asks_to_sign_in(page) {
+                self.refuse(format!("{what} answered a page that asks to sign in"))
+            } else {
+                error
+            }
+        })
+    }
+
+    /// The provider refuses the collector: it is asked nothing more.
+    pub fn refuse(&self, why: String) -> anyhow::Error {
+        let why = self.refused.get_or_init(|| why);
+        CollectionError::ProviderAcquisitionBlocked(why.clone()).into()
+    }
+
     /// Whether `url` is on the host the source's files are asked from.
     #[must_use]
     pub fn serves(&self, url: &str) -> bool {
@@ -156,6 +178,9 @@ impl Http {
             })
         };
         let answer = self.ask("a file", client.get(url), read).await?;
+        if answer.as_ref().is_ok_and(|file| file.body.is_refusal()) {
+            return Err(self.refuse("a file answered a page that asks to sign in".to_owned()));
+        }
         Ok(answer.map(|answer| answer.body))
     }
 
@@ -213,9 +238,7 @@ impl Http {
         .await?;
         match answer {
             Err(status) if refused(status) || self.stops_when_refused => {
-                let why = format!("{what} answered HTTP {status}");
-                let why = self.refused.get_or_init(|| why);
-                Err(CollectionError::ProviderAcquisitionBlocked(why.clone()).into())
+                Err(self.refuse(format!("{what} answered HTTP {status}")))
             }
             answer => Ok(answer),
         }
@@ -223,12 +246,12 @@ impl Http {
 }
 
 /// Whether `status` says there is no such thing: any refusal but one of who asks, or of how fast.
-fn gone(status: StatusCode) -> bool {
+pub fn gone(status: StatusCode) -> bool {
     status.is_client_error() && !refused(status) && !matches!(status.as_u16(), 408 | 429)
 }
 
 /// Whether `status` refuses who asks: any other request, or the same one later, only meets it again.
-const fn refused(status: StatusCode) -> bool {
+pub const fn refused(status: StatusCode) -> bool {
     matches!(status.as_u16(), 401 | 403 | 407)
 }
 

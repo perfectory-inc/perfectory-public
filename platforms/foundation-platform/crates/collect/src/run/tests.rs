@@ -1,4 +1,6 @@
+use collection_domain::CollectionError;
 use foundation_outbox::FileObjectStorage;
+use foundation_publisher_core::provider_outcome::{is_blocked, is_stop};
 
 use super::*;
 use crate::{recording_ledger::RecordingLedger, source::Whole};
@@ -54,6 +56,41 @@ fn a_run_whose_provider_s_day_is_spent_ends_well_and_any_other_failure_fails_it(
     assert!(left.is_some_and(|left| left.contains("2 did not land: a 209901")));
     let other = ("b 209901".to_owned(), anyhow::anyhow!("refused"));
     assert!(ended(vec![spent(), other]).is_err());
+}
+
+/// A provider that refuses us ends the run as a failure, beside a spent quota too, and what came before it is handed on.
+#[test]
+fn a_run_the_provider_refused_fails_and_says_what_bronze_holds() -> anyhow::Result<()> {
+    let refused = || {
+        let why = "the key is not registered".to_owned();
+        let error = CollectionError::ProviderAcquisitionBlocked(why);
+        ("b".to_owned(), anyhow::Error::new(error))
+    };
+    let spent = || {
+        (
+            "a".to_owned(),
+            Stopped("the quota is spent".to_owned()).into(),
+        )
+    };
+    let at = "2099-01-02T03:04:05Z".parse()?;
+    let held = Held {
+        landed: 1,
+        last: Some(at),
+    };
+    let error = end(&held, vec![spent(), refused()]).err();
+    let error = error.context("the provider refused")?;
+    assert!(is_stop(&error) && is_blocked(&error), "{error:#}");
+    let landed = error.downcast_ref::<Landed>().context("what it holds")?;
+    assert_eq!(
+        landed.0,
+        json!({"last_landed_at": "2099-01-02T03:04:05.000000Z"})
+    );
+    // A failure of ours beside it is asked again, which a refusal would not be.
+    let ours = ("c".to_owned(), anyhow::anyhow!("the store did not answer"));
+    let error = end(&Held::default(), vec![refused(), ours]).err();
+    let error = error.context("the run failed")?;
+    assert!(!is_stop(&error) && !error.is::<Landed>(), "{error:#}");
+    Ok(())
 }
 
 /// 도로명주소's loads refuse a whole file whose names inside are not read, and only the run that receives it reads them.

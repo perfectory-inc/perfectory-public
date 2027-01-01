@@ -22,6 +22,8 @@ use sha2::{Digest as _, Sha256};
 use std::sync::OnceLock;
 use tokio::io::AsyncWriteExt as _;
 
+use crate::html::asks_to_sign_in;
+
 const CONNECTIONS: &str = include_str!("../../../config/r2-connections.contract.json");
 
 /// What the store reads of the connection contract's `parcel_media`: the `Cache-Control` the edge
@@ -214,10 +216,17 @@ pub struct Spooled {
     pub oversize: bool,
     /// The answer calls itself a file (`Content-Disposition`), which a login or an error page does not.
     pub attached: bool,
+    asks_to_sign_in: bool,
     longest_px: Option<u32>,
 }
 
 impl Spooled {
+    /// Whether a page that asks to sign in came in the file's place: the provider refuses the collector its files.
+    #[must_use]
+    pub const fn is_refusal(&self) -> bool {
+        self.asks_to_sign_in && !self.attached
+    }
+
     /// Whether nothing or a page came: no signature names its format, and its start is empty or holds a page's mark.
     #[must_use]
     pub fn is_no_file(&self) -> bool {
@@ -304,7 +313,9 @@ impl Spool {
         };
         let sha256 = Sha256Hex::parse(&format!("{:x}", self.hasher.finalize()))
             .context("the spool's digest is not a sha256")?;
+        let is_page = format == MediaFormat::Binary;
         Ok(Spooled {
+            asks_to_sign_in: is_page && asks_to_sign_in(&String::from_utf8_lossy(&self.head)),
             path: self.path,
             sha256,
             size_bytes: self.size_bytes,

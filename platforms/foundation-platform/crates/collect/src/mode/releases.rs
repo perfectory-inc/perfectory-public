@@ -13,8 +13,12 @@ use futures_util::{
 };
 
 use crate::{
-    body_retry::asking_again_for_a_broken_body, bronze::Bronze, bronze_file_landing::Landed,
-    content_spool::SpoolDir, seen::Seen, spec::Dataset,
+    body_retry::asking_again_for_a_broken_body,
+    bronze::Bronze,
+    bronze_file_landing::Landed,
+    content_spool::SpoolDir,
+    seen::Seen,
+    spec::{Dataset, Extent},
 };
 
 /// How many files are received at once.
@@ -85,8 +89,8 @@ pub struct Body {
 /// Where a source's files are listed and given.
 #[async_trait]
 pub trait Catalogue: Send + Sync {
-    /// Every file the provider lists of `dataset` now.
-    async fn list(&self, dataset: &Dataset) -> anyhow::Result<Vec<Listed>>;
+    /// How many files the provider lists of `dataset` now, and those of them we receive. Asked for by [`listed`].
+    async fn list(&self, dataset: &Dataset) -> anyhow::Result<(usize, Vec<Listed>)>;
 
     /// Signs in, before any file is opened. A refused account is refused once, not once a file.
     async fn sign_in(&self) -> anyhow::Result<()> {
@@ -95,6 +99,16 @@ pub trait Catalogue: Send + Sync {
 
     /// Opens one file's body.
     async fn open(&self, file: &Listed) -> anyhow::Result<Body>;
+}
+
+/// Every file `from` lists of `dataset` that we receive.
+///
+/// # Errors
+/// The list does not come, or holds nothing where the dataset may not.
+pub async fn listed(from: &dyn Catalogue, dataset: &Dataset) -> anyhow::Result<Vec<Listed>> {
+    let (rows, files) = from.list(dataset).await?;
+    dataset.check_rows(Extent::Whole, rows as u64)?;
+    Ok(files)
 }
 
 /// The way a file larger than memory takes into Bronze: the store, and a disk it waits on when its SHA-256 names its key.

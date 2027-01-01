@@ -198,16 +198,29 @@ impl Source for Kind {
             self.standing(&task.0, out).await?
         };
         if !whole {
-            let mut lines = Vec::new();
+            let every = standing.is_empty();
+            let (mut lines, mut read) = (Vec::new(), Vec::new());
             for sigungu in &self.regions.sigungu {
                 if let Some(answers) = standing.remove(sigungu) {
                     lines.extend(answers);
                     continue;
                 }
                 let asked = [("LAWD_CD", sigungu.clone()), ("DEAL_YMD", task.0.clone())];
-                self.api
-                    .pages(&asked, self.rules.page_rows, out.at, http, &mut lines)
-                    .await?;
+                let pages = self
+                    .api
+                    .pages(&asked, self.rules.page_rows, out.at, http, &mut lines);
+                read.push(pages.await?);
+            }
+            // The few 시군구 new to the list say nothing of a month the others hold.
+            let read = if every {
+                Whole::of(out.dataset, read)?
+            } else {
+                Whole::body()
+            };
+            let running = Month::named(&task.0)?.0 == Month::of(kst_date(out.at)).0;
+            if running && read.rows() == Some(0) && !out.holds(&task.0) {
+                // A month's first days, before anybody told a deal of it: it is asked again tomorrow.
+                return Ok(());
             }
             // Each 시군구's pages held the count the provider gave, this time or when they landed.
             // One that does not read back lands again: the answers in hand cost more than the comparison saves.
@@ -219,7 +232,7 @@ impl Source for Kind {
                 let (day, at) = (kst_date(out.at).to_string(), out.at);
                 out.seen.note(&same_of(&task.0), &day, at).await?;
             } else {
-                out.month(&task.0, &lines, Whole::body()).await?;
+                out.month(&task.0, &lines, read).await?;
             }
         }
         let at = out.at;

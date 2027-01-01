@@ -14,8 +14,11 @@ use std::{
 use anyhow::{ensure, Context as _};
 use chrono::{DateTime, Utc};
 use collection_application::CourtAuctionSessions;
-use collection_domain::court_auction::{BlockSignals, PaceRule, RecrawlRule};
-use foundation_publisher_core::provider_outcome::Stopped;
+use collection_domain::{
+    court_auction::{BlockSignals, PaceRule, RecrawlRule},
+    CollectionError,
+};
+use foundation_publisher_core::provider_outcome::Unanswered;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
 use tokio::time::Instant;
@@ -269,7 +272,7 @@ async fn steps(
             .screen(&search.operation, &list.lines)
             .await?;
         if !list.whole {
-            failed.push(left_over(role, "the list was not read to its end"));
+            failed.push(unanswered(role, "the list was not read to its end"));
         }
     }
 
@@ -278,7 +281,7 @@ async fn steps(
         .screen(&court.common_codes.operation, &codes.lines)
         .await?;
     if let Some(why) = codes.failure {
-        failed.push(left_over("common_codes", &why));
+        failed.push(unanswered("common_codes", &why));
     }
 
     let until = (Instant::now() + seconds(budgets.notices)).min(end);
@@ -372,9 +375,10 @@ async fn steps(
         let read = specifications::read(spec, specs, &asking, &wanted, out, end).await?;
         report.steps.insert("sale_specifications", json!(read));
         if read.refused {
-            failed.push(left_over(
-                "sale_specifications",
-                "the court's document viewer refused the run",
+            let why = "courtauction.go.kr: the document viewer refused the run".to_owned();
+            failed.push((
+                "sale_specifications".to_owned(),
+                CollectionError::ProviderAcquisitionBlocked(why).into(),
             ));
         }
     }
@@ -382,6 +386,10 @@ async fn steps(
     let counts = asking.tally.counts();
     report.steps.insert("asking", json!(counts));
     report.steps.insert("sessions", json!(sessions.sessions()));
+    for (path, asked) in asking.unanswered() {
+        let why = format!("none of its {asked} questions was answered");
+        failed.push(unanswered(&path, &why));
+    }
     ensure!(
         counts.answered > 0,
         "the site answered nothing in this run ({} requests, {} blocks, {} renewals)",
@@ -396,11 +404,11 @@ async fn steps(
     Ok(())
 }
 
-/// What the next run asks again: nobody has to act, so the run ends with a warning.
-fn left_over(what: &str, why: &str) -> (String, anyhow::Error) {
+/// What the site did not answer whole. What was read lands, and the next run asks again.
+fn unanswered(what: &str, why: &str) -> (String, anyhow::Error) {
     (
         what.to_owned(),
-        Stopped(format!("courtauction.go.kr: {why}")).into(),
+        Unanswered(format!("courtauction.go.kr: {why}")).into(),
     )
 }
 

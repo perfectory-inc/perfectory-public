@@ -10,10 +10,15 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
-    sync::{Mutex, PoisonError},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex, PoisonError,
+    },
 };
 
 use anyhow::{ensure, Context as _};
+use collection_domain::CollectionError;
+use foundation_publisher_core::provider_outcome::is_blocked;
 use foundation_shared_kernel::{MediaFormat, ObjectKeyPrefix};
 use futures_util::StreamExt as _;
 use reqwest::Url;
@@ -21,7 +26,7 @@ use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 
 use crate::{
-    http::files_client,
+    http::{files_client, gone, refused},
     media_store::{
         spool_response, store_spooled_received, store_spooled_shown, MediaStore, Stored,
         StoredMedia,
@@ -173,6 +178,8 @@ pub struct Media {
     client: reqwest::Client,
     /// What became of the files asked for, by its name, and the bytes stored.
     became: Mutex<BTreeMap<&'static str, u64>>,
+    /// How many answers in a row had every file they name refused, and why the last was.
+    refused: Mutex<(usize, String)>,
 }
 
 impl Media {
@@ -184,7 +191,15 @@ impl Media {
             fields: contract.fields,
             rules,
             became: Mutex::default(),
+            refused: Mutex::default(),
         })
+    }
+
+    /// How many answers in a row had every file they name refused, and why the last was. One alone may be its files' own
+    /// matter; when they go on, the provider refuses the collector.
+    pub fn refused(&self) -> (usize, String) {
+        let refused = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
+        refused.clone()
     }
 
     /// What became of the files asked for so far, for the run's log.
@@ -253,16 +268,24 @@ impl Media {
                 }
             }
         }
-        futures_util::stream::iter(wanted)
+        let (refusal, came) = (Mutex::new(None), AtomicBool::new(false));
+        let (refused, came_one) = (&refusal, &came);
+        let files = futures_util::stream::iter(wanted)
             .map(|(url, thumbnail)| (papers.contains(&url), url, thumbnail))
             .map(|(is_paper, url, thumbnail)| async move {
                 let stored = self.store(&url, is_paper, held(seen, &url), store).await;
+                came_one.fetch_or(stored.is_ok(), Ordering::Relaxed);
                 let (became, file) = match stored {
                     Ok(Stored::New(file)) => ("stored", Some(file)),
                     Ok(Stored::Deduplicated(file)) => ("deduplicated", Some(file)),
                     Ok(Stored::Oversize) => ("oversize", None),
                     Ok(Stored::UnknownFormat) => ("no_file", None),
                     Ok(Stored::Gone) => ("gone", None),
+                    Err(error) if is_blocked(&error) => {
+                        let mut refused = refused.lock().unwrap_or_else(PoisonError::into_inner);
+                        *refused = Some(format!("{error}"));
+                        ("refused", None)
+                    }
                     Err(error) => {
                         tracing::warn!(error = %format!("{error:#}"), "a file did not come");
                         ("failed", None)
@@ -281,7 +304,14 @@ impl Media {
             .buffer_unordered(self.rules.at_once)
             .filter_map(|file| async { file })
             .collect()
-            .await
+            .await;
+        let mut in_a_row = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
+        match refusal.into_inner().unwrap_or_else(PoisonError::into_inner) {
+            _ if came.into_inner() => in_a_row.0 = 0,
+            Some(why) => *in_a_row = (in_a_row.0 + 1, why),
+            None => {}
+        }
+        files
     }
 
     /// Only the provider's own host is asked: an answer cannot send the collector elsewhere.
@@ -302,7 +332,11 @@ impl Media {
         let response = self.client.get(url).send().await;
         let response = response.map_err(|error| error.without_url())?;
         let status = response.status();
-        if status.is_client_error() {
+        let blocked = |why: String| CollectionError::ProviderAcquisitionBlocked(why);
+        if refused(status) {
+            return Err(blocked(format!("a file answered HTTP {status}")).into());
+        }
+        if gone(status) {
             return Ok(Stored::Gone);
         }
         ensure!(status.is_success(), "a file answered HTTP {status}");
@@ -316,6 +350,10 @@ impl Media {
             return Ok(Stored::Deduplicated(held));
         }
         let spooled = spool_response(response, cap).await?;
+        if spooled.is_refusal() {
+            let why = "a file answered a page that asks to sign in".to_owned();
+            return Err(blocked(why).into());
+        }
         if spooled.is_no_file() {
             return Ok(Stored::UnknownFormat);
         }

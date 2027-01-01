@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use collection_domain::BronzeObject;
 use foundation_outbox::FileObjectStorage;
-use foundation_publisher_core::provider_outcome::is_stop;
+use foundation_publisher_core::provider_outcome::{is_blocked, is_stop};
 use serde_json::json;
 use wiremock::{
     matchers::{method, query_param},
@@ -274,6 +274,68 @@ async fn a_month_that_answers_the_same_does_not_land_again() -> anyhow::Result<(
         seen = out.seen;
     }
     assert_eq!(landed, [1, 0, 0, 1, 1]);
+    Ok(())
+}
+
+/// The same answer to every question, and how often it was asked.
+async fn always(code: &str) -> MockServer {
+    let server = MockServer::start().await;
+    let answer = json!({"response": {"header": {"resultCode": code, "resultMsg": "synthetic"}}});
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+        .mount(&server)
+        .await;
+    server
+}
+
+/// Nobody told a deal of a whole month in the whole country: that is the provider not answering us. Only the running month
+/// starts so, and then nothing lands either.
+#[tokio::test]
+async fn a_month_empty_everywhere_fails_and_no_month_is_told_empty() -> anyhow::Result<()> {
+    let rig = Rig::new()?;
+    let kind = rig.kind(&of(&["98001", "99001"]))?;
+    let nothing = always("03").await;
+    let nothing = Http::new(&rig.spec, &nothing.uri())?;
+    let mut out = rig.bronze(Seen::nothing("datagokr__real_transaction_land_trade"));
+    let task = |month: &str| Task(month.to_owned());
+
+    let fetched = kind.fetch(&task("202611"), &nothing, &mut out).await;
+    let error = fetched.err().context("no month is empty")?;
+    assert!(is_stop(&error) && !is_blocked(&error), "{error:#}");
+    kind.fetch(&task("202612"), &nothing, &mut out).await?;
+    assert_eq!((out.landed(), out.seen.items().count()), (0, 0));
+    for month in ["202611", "202612"] {
+        assert!(kind.owed(Month::named(month)?, &out), "{month}");
+    }
+
+    // A month that held deals yesterday is not empty today, the running one neither.
+    let some = a_row_each("a").await;
+    let some = Http::new(&rig.spec, &some.uri())?;
+    kind.fetch(&task("202612"), &some, &mut out).await?;
+    out.at += chrono::Duration::days(1);
+    let fetched = kind.fetch(&task("202612"), &nothing, &mut out).await;
+    assert!(fetched.is_err_and(|error| is_stop(&error)));
+    assert_eq!(out.landed(), 1);
+    assert!(kind.owed(Month::named("202612")?, &out));
+    Ok(())
+}
+
+/// A refused key is asked once: no other 시군구, no other month.
+#[tokio::test]
+async fn a_refused_key_ends_the_kind_at_its_first_question() -> anyhow::Result<()> {
+    let rig = Rig::new()?;
+    let server = always("30").await;
+    let http = Http::new(&rig.spec, &server.uri())?;
+    let mut out = rig.bronze(Seen::nothing("datagokr__real_transaction_land_trade"));
+    let kind = rig.kind(&of(&["99001", "99002"]))?;
+    let failed = collect(&[Box::new(kind)], &http, &mut out).await;
+    let [(_, error)] = failed.as_slice() else {
+        anyhow::bail!("{failed:?}");
+    };
+    assert!(is_blocked(error), "{error:#}");
+    let asked = server.received_requests().await.unwrap_or_default();
+    assert_eq!(asked.len(), 1);
+    assert_eq!((out.landed(), out.seen.items().count()), (0, 0));
     Ok(())
 }
 

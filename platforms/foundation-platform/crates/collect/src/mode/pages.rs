@@ -53,7 +53,6 @@ impl<B: Book> Source for Pass<B> {
     async fn fetch(&self, _task: &Task, http: &Http, out: &mut Bronze<'_>) -> anyhow::Result<()> {
         let mut lines = Vec::new();
         let (table, announced) = self.book.table(http, &mut lines).await?;
-        ensure!(announced > 0, "the provider announces no rows");
         let pages = announced.div_ceil(B::PAGE_ROWS);
         ensure!(
             pages <= self.max_pages,

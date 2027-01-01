@@ -446,12 +446,15 @@ fn exit_if_stopped(error: anyhow::Error) -> anyhow::Error {
     if pipes::under_session() && provider_outcome::is_stop(&error) {
         eprintln!("Error: {error:?}");
         let warning = format!("{error:#}");
+        let landed = error.downcast_ref::<provider_outcome::Landed>();
+        let mut summary = landed.map_or_else(|| serde_json::json!({}), |landed| landed.0.clone());
         // The run's alarm says a block (`foundation_dagster/alerts.py`).
-        let blocked =
-            provider_outcome::is_blocked(&error).then(|| serde_json::json!({"blocked": true}));
+        if provider_outcome::is_blocked(&error) {
+            summary["blocked"] = true.into();
+        }
         pipes::outcome_warned(
             provider_outcome::STOPPED,
-            blocked.as_ref(),
+            Some(&summary),
             Some(warning.as_str()),
         );
         std::process::exit(0);

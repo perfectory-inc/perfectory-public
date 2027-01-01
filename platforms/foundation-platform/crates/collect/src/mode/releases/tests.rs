@@ -1,4 +1,36 @@
+use foundation_publisher_core::provider_outcome::{is_blocked, is_stop};
+
 use super::*;
+use crate::sources;
+
+/// A provider whose page lists this many files, none of which we receive.
+struct Closed(usize);
+
+#[async_trait]
+impl Catalogue for Closed {
+    async fn list(&self, _: &Dataset) -> anyhow::Result<(usize, Vec<Listed>)> {
+        Ok((self.0, Vec::new()))
+    }
+
+    async fn open(&self, _: &Listed) -> anyhow::Result<Body> {
+        anyhow::bail!("nothing is opened")
+    }
+}
+
+/// A page keeps what it listed, so an empty one is the provider not answering us, and no "nothing new"; one that lists only
+/// what we do not receive is.
+#[tokio::test]
+async fn a_page_that_lists_nothing_fails_the_run() -> anyhow::Result<()> {
+    for source in ["vworld-dataset", "building-hub"] {
+        let (spec, _) = sources::named(source)?;
+        let dataset = spec.datasets.values().next().context("a dataset")?;
+        assert!(super::listed(&Closed(2), dataset).await?.is_empty());
+        let nothing = super::listed(&Closed(0), dataset).await.err();
+        let error = nothing.context("it is refused")?;
+        assert!(is_stop(&error) && !is_blocked(&error), "{error:#}");
+    }
+    Ok(())
+}
 
 fn listed(id: &str, day: Option<u32>, bytes: u64) -> Listed {
     Listed {

@@ -1,4 +1,4 @@
-use foundation_publisher_core::provider_outcome::is_stop;
+use foundation_publisher_core::provider_outcome::{is_blocked, is_stop};
 use outbound_http_infrastructure::LOSSES_BEFORE_UNREACHABLE;
 use wiremock::{
     matchers::{method, path, query_param},
@@ -98,11 +98,36 @@ fn the_gateway_s_volume_answers_slow_down_or_stop_for_the_day() -> anyhow::Resul
         read_answer(&codes(), 200, &rows_naming_codes),
         Ok(Answer::Rows { .. })
     ));
-    // A blocked address (29) is neither: it fails the run, it never slows down to try again later.
-    let blocked = json!({"header": {"resultCode": "29", "resultMsg": "BLACKLIST_IP_ACCESS_ERROR"}})
-        .to_string();
-    assert_eq!(gateway_throttle(200, &blocked), None);
     Ok(())
+}
+
+/// A key the gateway does not serve, or an address it blocks, ends the run: it neither slows down to try again later nor
+/// reads as an answer without rows.
+#[test]
+fn a_refused_key_or_address_is_a_refusal_in_every_envelope() {
+    for code in GATEWAY_REFUSALS {
+        let reason = json!({"cmmMsgHeader": {"returnReasonCode": code}});
+        for said in [
+            json!({"header": {"resultCode": code, "resultMsg": "SYNTHETIC_ERROR"}}).to_string(),
+            json!({"result": {"resultCode": code}}).to_string(),
+            json!({ "OpenAPI_ServiceResponse": reason }).to_string(),
+            format!("<OpenAPI_ServiceResponse><cmmMsgHeader><returnReasonCode>{code}</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>"),
+        ] {
+            assert_eq!(gateway_throttle(200, &said), None, "{said}");
+            let read = read_answer(&codes(), 200, &said);
+            assert!(read.is_err_and(|error| is_blocked(&error)), "{said}");
+        }
+    }
+    for status in [401, 403, 407] {
+        let read = read_answer(&codes(), status, "Unauthorized");
+        assert!(read.is_err_and(|error| is_blocked(&error)), "{status}");
+    }
+    // What it says of the request, or of itself, is no refusal of who asks.
+    for code in ["01", "11", "12", "99"] {
+        let said = json!({"header": {"resultCode": code}}).to_string();
+        let read = read_answer(&codes(), 200, &said);
+        assert!(read.is_err_and(|error| !is_stop(&error)), "{said}");
+    }
 }
 
 #[test]
@@ -137,8 +162,6 @@ fn an_answer_is_rows_empty_quota_or_refused() -> anyhow::Result<()> {
         read_answer(&codes(), 200, &quota.to_string())?,
         Answer::QuotaRefused
     );
-    let blocked = json!({"header": {"resultCode": "29", "resultMsg": "BLACKLIST_IP_ACCESS_ERROR"}});
-    assert!(read_answer(&codes(), 200, &blocked.to_string()).is_err());
     // A missing parameter, an unregistered key (XML) and a server error must never read as "no items".
     let missing = json!({"result": {"resultCode": "11", "resultMsg": "NO_MANDATORY_REQUEST_PARAMETERS_ERROR"}});
     assert!(read_answer(&codes(), 200, &missing.to_string()).is_err());

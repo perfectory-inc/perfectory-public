@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use foundation_outbox::{FileObjectStorage, ObjectStorageService as _};
+use foundation_publisher_core::provider_outcome::{is_blocked, is_stop};
 use image::ImageFormat;
 use serde_json::{json, Value};
 use wiremock::{
@@ -12,7 +13,7 @@ use super::*;
 use crate::{media_store::MediaStore, recording_ledger::RecordingLedger, run::collect, sources};
 
 /// What the provider holds one day. Synthetic only: no real item number or address.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Provider {
     items: Vec<Value>,
     announcements: Vec<Value>,
@@ -24,6 +25,31 @@ struct Provider {
     attachments: Vec<&'static str>,
     /// The last bytes of every file.
     tail: &'static str,
+    /// The items whose files answer 403, and those whose files answer a login page.
+    refused: Vec<&'static str>,
+    signed_out: Vec<&'static str>,
+    /// The items whose own answers are empty.
+    hidden: Vec<&'static str>,
+    /// The code every question is refused with.
+    refuses_with: Option<&'static str>,
+}
+
+impl Default for Provider {
+    /// A round that stays open and an announcement without a file: neither list is ever empty.
+    fn default() -> Self {
+        Self {
+            items: vec![round("Z-1", 1, "20990101000000", "209912311000")],
+            announcements: vec![json!({"pbancMngNo": "Z-1"})],
+            results: Vec::new(),
+            broken: Vec::new(),
+            attachments: Vec::new(),
+            tail: "",
+            refused: Vec::new(),
+            signed_out: Vec::new(),
+            hidden: Vec::new(),
+            refuses_with: None,
+        }
+    }
 }
 
 fn round(item: &str, condition: i64, changed: &str, ends: &str) -> Value {
@@ -49,9 +75,17 @@ impl Provider {
         let file = |name: &str, kind: &str| {
             format!("{base}/x/dnldFile.do?atchSn={name}&downloadImageKind={kind}")
         };
+        let header = |code: &str| json!({"resultCode": code, "resultMsg": "synthetic"});
         let rows = match request.url.path().rsplit('/').next().unwrap_or_default() {
             "dnldFile.do" if self.broken.contains(&get("atchSn")) => {
                 return ResponseTemplate::new(503)
+            }
+            "dnldFile.do" if self.refused.contains(&get("atchSn")) => {
+                return ResponseTemplate::new(403)
+            }
+            "dnldFile.do" if self.signed_out.contains(&get("atchSn")) => {
+                let login = "<html><form><input type=\"password\"></form></html>";
+                return ResponseTemplate::new(200).set_body_string(login);
             }
             "dnldFile.do" => {
                 const OLE: &[u8] = b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1";
@@ -71,6 +105,13 @@ impl Provider {
             _ if get("serviceKey") != "the-key" || get("resultType") != "json" => {
                 return ResponseTemplate::new(200).set_body_string("no key")
             }
+            _ if self.refuses_with.is_some() => {
+                let refusal = json!({"result": self.refuses_with.map(header)});
+                return ResponseTemplate::new(200).set_body_json(refusal);
+            }
+            "getRlstDtlInf2" | "getCltrBidInf2" if self.hidden.contains(&get("cltrMngNo")) => {
+                Vec::new()
+            }
             "getRlstCltrList2" if get("prptDivCd") == "0007" && get("pvctTrgtYn") == "N" => {
                 self.items.clone()
             }
@@ -83,10 +124,10 @@ impl Provider {
             "getRlstDtlInf2" => vec![json!({
                 "cltrMngNo": get("cltrMngNo"),
                 "potoUrlList": [{"urlAdr": file(get("cltrMngNo"), "THNL_NM")}],
-                "apslEvlClgList": [{"urlAdr": file("appraisal", "PAPER")}],
+                "apslEvlClgList": [{"urlAdr": file(get("cltrMngNo"), "PAPER")}],
                 "lmapUrlAdrList": match get("cltrMngNo") {
-                    "E-1" => format!("{}|https://elsewhere.test/map.png", file("map", "MAP")),
-                    _ => file("map", "MAP"),
+                    "E-1" => format!("{}|https://elsewhere.test/map.png", file("E-1", "MAP")),
+                    item => file(item, "MAP"),
                 },
             })],
             "getCltrBidInf2" => vec![json!({"cltrMngNo": get("cltrMngNo")})],
@@ -99,7 +140,6 @@ impl Provider {
             }
             _ => Vec::new(),
         };
-        let header = |code: &str| json!({"resultCode": code, "resultMsg": "synthetic"});
         ResponseTemplate::new(200).set_body_json(if rows.is_empty() {
             json!({"result": header("03")})
         } else {
@@ -160,9 +200,7 @@ impl Rig {
             let seen = seen.context(slug)?;
             let mut out = Bronze::new(&self.spec, dataset, seen, &ledger, &storage, at);
             out.media = Some(MediaStore::of(&storage));
-            if let Some((_, error)) = collect(&[Box::new(api)], &http, &mut out).await.pop() {
-                return Err(error);
-            }
+            let failed = collect(&[Box::new(api)], &http, &mut out).await.pop();
             self.seen.insert(slug.to_owned(), out.seen);
             for object in ledger.objects()? {
                 let object = storage
@@ -175,6 +213,9 @@ impl Rig {
                     let names = told.keys().filter(|name| !name.starts_with("file "));
                     asked.extend(names.map(|name| format!("{operation} {name}")));
                 }
+            }
+            if let Some((_, error)) = failed {
+                return Err(error);
             }
         }
         Ok(asked)
@@ -229,6 +270,146 @@ async fn an_answer_is_asked_once_and_again_when_it_was_not_whole_or_the_provider
 
     // Everything is whole.
     assert_eq!(rig.run(&provider, "2099-01-03T15:10:00Z").await?, [""; 0]);
+    Ok(())
+}
+
+/// Thousands are on sale any day, so a list of none is the provider not answering us: no round has ended, and no result is
+/// asked for.
+#[tokio::test]
+async fn a_list_of_nothing_fails_the_run_and_ends_no_round() -> anyhow::Result<()> {
+    let mut rig = Rig::new().await?;
+    let provider = Provider {
+        items: vec![
+            round("A-1", 1, "20990101000000", "209901101000"),
+            round("B-1", 2, "20990101000000", "209901151000"),
+        ],
+        ..Provider::default()
+    };
+    rig.run(&provider, "2099-01-01T10:00:00Z").await?;
+    let nothing = |items: bool| Provider {
+        items: if items {
+            provider.items.clone()
+        } else {
+            Vec::new()
+        },
+        announcements: Vec::new(),
+        ..Provider::default()
+    };
+    for (day, items) in [(2, false), (3, true)] {
+        let empty = rig
+            .run(&nothing(items), &format!("2099-01-0{day}T10:00:00Z"))
+            .await;
+        let error = empty.err().context("a list is empty")?;
+        assert!(is_stop(&error) && !is_blocked(&error), "{error:#}");
+        let list = &rig.seen["onbid_real_estate_item"];
+        for round in ["A-1/1", "B-1/2"] {
+            assert!(list.get(round).is_some_and(|said| said != CLOSED));
+        }
+    }
+    // The next whole one goes on where the last whole one was.
+    assert_eq!(rig.run(&provider, "2099-01-04T10:00:00Z").await?, [""; 0]);
+    Ok(())
+}
+
+/// A key the provider does not serve: it is asked once, and nothing lands.
+#[tokio::test]
+async fn a_refused_key_ends_the_run_at_its_first_question() -> anyhow::Result<()> {
+    for code in ["20", "30", "31"] {
+        let mut rig = Rig::new().await?;
+        let provider = Provider {
+            refuses_with: Some(code),
+            ..Provider::default()
+        };
+        let refused = rig.run(&provider, "2099-01-01T10:00:00Z").await;
+        let error = refused.err().context("the key is refused")?;
+        assert!(is_blocked(&error), "{error:#}");
+        let asked = rig.site.received_requests().await.unwrap_or_default();
+        assert_eq!(asked.len(), 1, "{code}");
+        assert!(rig.seen.values().all(|seen| seen.items().count() == 0));
+    }
+    Ok(())
+}
+
+/// The listed item and its bids are there, so an answer of none is no reading of them: three days, not for ever.
+#[tokio::test]
+async fn a_listed_item_answered_with_nothing_is_asked_again() -> anyhow::Result<()> {
+    let mut rig = Rig::new().await?;
+    let (shown, hidden) = (
+        Provider {
+            items: vec![round("A-1", 1, "20990101000000", "209901101000")],
+            ..Provider::default()
+        },
+        vec!["A-1"],
+    );
+    let both = ["getRlstDtlInf2 A-1", "getCltrBidInf2 A-1"];
+    for day in 1..=4 {
+        let provider = Provider {
+            hidden: hidden.clone(),
+            ..shown.clone()
+        };
+        let asked = rig
+            .run(&provider, &format!("2099-01-0{day}T10:00:00Z"))
+            .await?;
+        for ask in both {
+            assert_eq!(asked.contains(&ask.to_owned()), day <= 3, "{ask} {day}");
+        }
+    }
+
+    // One that answers the second day is whole.
+    let mut rig = Rig::new().await?;
+    let provider = Provider {
+        hidden,
+        ..shown.clone()
+    };
+    rig.run(&provider, "2099-01-01T10:00:00Z").await?;
+    assert_eq!(rig.run(&shown, "2099-01-02T10:00:00Z").await?, both);
+    assert_eq!(rig.run(&shown, "2099-01-03T10:00:00Z").await?, [""; 0]);
+    Ok(())
+}
+
+/// One item's files refused are that item's own matter and it is asked again; when they go on, the provider refuses the
+/// collector, and the items it was asked for since are asked again as if they had not been.
+#[tokio::test]
+async fn files_refused_one_item_after_another_end_the_run() -> anyhow::Result<()> {
+    let names = ["A-1", "B-1", "C-1", "D-1", "E-2"];
+    let items = || {
+        let items = names.iter().zip(1..);
+        items.map(|(name, condition)| round(name, condition, "20990101000000", "209901101000"))
+    };
+    let details = |names: &[&str]| -> Vec<String> {
+        let details = names.iter().map(|name| format!("getRlstDtlInf2 {name}"));
+        details.collect()
+    };
+    for by_login in [false, true] {
+        let mut rig = Rig::new().await?;
+        let of = |refused: &[&'static str]| {
+            let (refused, signed_out) = if by_login {
+                (Vec::new(), refused.to_vec())
+            } else {
+                (refused.to_vec(), Vec::new())
+            };
+            Provider {
+                items: items().collect(),
+                refused,
+                signed_out,
+                ..Provider::default()
+            }
+        };
+        let refused = rig.run(&of(&names[1..]), "2099-01-01T10:00:00Z").await;
+        let error = refused.err().context("the files are refused")?;
+        assert!(is_blocked(&error), "{error:#}");
+        let asked = rig.site.received_requests().await.unwrap_or_default();
+        let asked = asked
+            .iter()
+            .filter(|request| request.url.path().ends_with("getRlstDtlInf2"));
+        assert_eq!(asked.count(), 4, "the last is not asked for");
+
+        // What came is kept, and one of the others alone does not end the run.
+        let second = rig.run(&of(&["C-1"]), "2099-01-02T10:00:00Z").await?;
+        assert_eq!(second[..4], details(&names[1..]));
+        let third = rig.run(&of(&[]), "2099-01-03T10:00:00Z").await?;
+        assert_eq!(third, details(&["C-1"]));
+    }
     Ok(())
 }
 

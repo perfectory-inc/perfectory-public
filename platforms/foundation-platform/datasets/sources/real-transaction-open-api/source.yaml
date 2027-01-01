@@ -14,6 +14,8 @@ months:
     - { up_to_months: 12, every_days: 7 }
     # 잰 것 가운데 가장 늦은 해제가 442일 뒤였다.
     - { up_to_months: 24, every_days: 30 }
+# 시군구 하나의 한 달은 거래가 없을 수 있다. 전국의 한 달이 비면 원천이 답을 못 준 것이다.
+may_be_empty: part
 datasets:
   real_transaction_industrial_trade:
     name_ko: 공장창고 실거래가

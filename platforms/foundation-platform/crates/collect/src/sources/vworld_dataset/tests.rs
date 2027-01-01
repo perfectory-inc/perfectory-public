@@ -1,4 +1,5 @@
 use foundation_outbox::FileObjectStorage;
+use foundation_publisher_core::provider_outcome::is_stop;
 use wiremock::{
     matchers::{method, path, query_param},
     Mock, MockServer, ResponseTemplate,
@@ -8,7 +9,7 @@ use super::*;
 use crate::{
     bronze::Bronze,
     content_spool::{SpoolDir, SPOOL_MIN_FREE_BYTES},
-    mode::releases::{receive, Spool},
+    mode::releases::{self, receive, Spool},
     recording_ledger::RecordingLedger,
     seen::Seen,
     sources,
@@ -106,7 +107,7 @@ async fn a_file_uploaded_again_under_its_number_lands_beside_the_one_before() ->
         .await;
         file(&site, "9001", bytes).await;
         let from = signed_in(&spec, &site)?;
-        let files = from.list(dataset).await?;
+        let files = releases::listed(&from, dataset).await?;
         assert_eq!(
             files[0].release(),
             format!("30001-9001-{}", day.replace('-', ""))
@@ -156,12 +157,11 @@ async fn a_name_the_contract_does_not_know_stops_the_list() -> anyhow::Result<()
     .await;
     let dataset = &spec.datasets["boundary_sido"];
     let mut from = signed_in(&spec, &site)?;
-    assert_eq!(from.list(dataset).await?.len(), 1);
+    assert_eq!(releases::listed(&from, dataset).await?.len(), 1);
     let names = known_names(PNU_CHANGE_CONTRACT)?;
     assert_eq!(names.len(), 2);
     from.names = BTreeMap::from([("boundary_sido", names)]);
-    let error = from
-        .list(dataset)
+    let error = releases::listed(&from, dataset)
         .await
         .err()
         .map(|error| error.to_string());
@@ -205,16 +205,29 @@ async fn of_the_past_files_only_the_yearly_tables_are_received() -> anyhow::Resu
         ],
     )
     .await;
-    let files = signed_in(&spec, &site)?.list(&dataset).await?;
+    let files = releases::listed(&signed_in(&spec, &site)?, &dataset).await?;
     let numbers: Vec<_> = files.iter().map(|file| file.id.as_str()).collect();
     assert_eq!(numbers, ["30001-1", "30001-3", "30001-5", "30001-6"]);
     // Of a dataset in two formats, the one named.
     if let Mode::Releases(page_of) = &mut dataset.mode {
         page_of.format = Some("CSV".to_owned());
     }
-    let files = signed_in(&spec, &site)?.list(&dataset).await?;
+    let files = releases::listed(&signed_in(&spec, &site)?, &dataset).await?;
     let numbers: Vec<_> = files.iter().map(|file| file.id.as_str()).collect();
     assert_eq!(numbers, ["30001-1", "30001-3"]);
+
+    // One whose every file waits for a decision receives none of a page that lists them; a page that lists none failed.
+    if let Mode::Releases(page_of) = &mut dataset.mode {
+        let past = page_of.past.as_mut().context("no past")?;
+        past.before = "9999-12-31".parse()?;
+        past.only.clear();
+    }
+    let from = signed_in(&spec, &site)?;
+    assert!(releases::listed(&from, &dataset).await?.is_empty());
+    site.reset().await;
+    page(&site, &[]).await;
+    let nothing = releases::listed(&signed_in(&spec, &site)?, &dataset).await;
+    assert!(nothing.is_err_and(|error| is_stop(&error)));
     Ok(())
 }
 

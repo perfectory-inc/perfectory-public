@@ -37,7 +37,7 @@ use crate::{
     },
     seen::Seen,
     source::Whole,
-    spec::{Dataset, FileFormat, Mode, Spec},
+    spec::{Dataset, Extent, FileFormat, Mode, Spec},
 };
 
 /// What an answer that is one page is called in its key.
@@ -364,11 +364,19 @@ impl<'a> Bronze<'a> {
         }
     }
 
+    /// Refuses a counted reading that holds nothing, where the dataset may not.
+    fn check(&self, whole: &Whole) -> anyhow::Result<()> {
+        whole
+            .rows()
+            .map_or(Ok(()), |rows| self.dataset.check_rows(Extent::Whole, rows))
+    }
+
     /// Lands one pass, which its rows call `id`: every answer's line in one gzip JSON Lines object.
     ///
     /// # Errors
-    /// A line holds a newline, or the ledger or the store refuses.
-    pub async fn pass(&mut self, id: &str, lines: &[String], _whole: Whole) -> anyhow::Result<()> {
+    /// It holds nothing where the dataset may not, a line holds a newline, or the ledger or the store refuses.
+    pub async fn pass(&mut self, id: &str, lines: &[String], whole: Whole) -> anyhow::Result<()> {
+        self.check(&whole)?;
         let item = self.dataset.edition_id(id);
         let params = json!({ "pass": item });
         let object = self.lines(self.dataset.leaf(), params, lines).await?;
@@ -383,8 +391,9 @@ impl<'a> Bronze<'a> {
         &mut self,
         month: &str,
         lines: &[String],
-        _whole: Whole,
+        whole: Whole,
     ) -> anyhow::Result<()> {
+        self.check(&whole)?;
         let item = self.dataset.edition_id(month);
         let params = json!({ "deal_ymd": month });
         let object = self.lines(item.clone(), params, lines).await?;
@@ -396,7 +405,8 @@ impl<'a> Bronze<'a> {
     ///
     /// # Errors
     /// As [`Self::pass`].
-    pub async fn answers(&mut self, lines: &[String], _whole: Whole) -> anyhow::Result<()> {
+    pub async fn answers(&mut self, lines: &[String], whole: Whole) -> anyhow::Result<()> {
+        self.check(&whole)?;
         let object = self
             .lines(self.dataset.leaf(), JsonValue::Null, lines)
             .await?;
@@ -527,8 +537,9 @@ impl<'a> Bronze<'a> {
         asked: u32,
         bytes: Vec<u8>,
         rows: u64,
-        _whole: Whole,
+        whole: Whole,
     ) -> anyhow::Result<Landed> {
+        self.check(&whole)?;
         let (operation, at) = (self.dataset.operation(), self.at);
         let source = self.spec.catalog_entry(self.dataset, at)?;
         let params = json!({"operation": operation, "pageNo": 1, "pageSize": asked});
