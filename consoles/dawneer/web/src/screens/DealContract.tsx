@@ -3,13 +3,14 @@ import { formatDay, koreaToday } from "@perfectory/korean";
 import { DatePicker, InfoList, RadioCards, Select, Stack, Text, TextField } from "@perfectory/ui";
 import { useState } from "react";
 
-import type { Deal, DealClosing, SessionInfo } from "../api/client";
+import type { DealClosing, StaffDealRequest } from "@perfectory/platform/member";
+import type { SessionInfo } from "../api/session";
 import { ConfirmAction } from "../components/ConfirmAction";
 import { cardTitle, CLOSING, dealRefusal, dealStatus, LISTING_REASON, listingIn, NOT_SHOWN, runs } from "../lib/deals";
 import type { EntrustListing, RecordWork } from "../lib/useDeal";
 import { Section } from "./Section";
 
-type Acts = { deal: Deal; record: RecordWork };
+type Acts = { deal: StaffDealRequest; record: RecordWork };
 
 /** What is signed for a request, and how it ends. Only for who acts on it. */
 export function DealContract({ deal, record, entrust }: Acts & { entrust: EntrustListing }) {
@@ -51,7 +52,7 @@ const OURS = { main: true, label: "계약 적기", title: "이 매물의 중개 
 const AGAIN = { label: "계약 기간 고치기", title: "중개 계약의 기간을 고칠까요?", said: "계약 기간을 고쳤습니다", effects: [] };
 
 /** Writes the contract with the seller, which makes their listing the brokerage's until it ends; or its days again. */
-function Entrust({ deal, entrust }: { deal: Deal; entrust: EntrustListing }) {
+function Entrust({ deal, entrust }: { deal: StaffDealRequest; entrust: EntrustListing }) {
   const { contract, listing } = deal;
   const [from, setFrom] = useState<string | undefined>(contract?.starts_on ?? koreaToday);
   const [to, setTo] = useState<string | undefined>(contract?.ends_on);
@@ -161,7 +162,7 @@ function Brokerage({ deal, record }: Acts) {
 }
 
 /** What may be sold for a request: what was sent to its buyer, or the listing of its seller once the brokerage holds it. */
-function sellable(deal: Deal): { value: string; label: string }[] {
+function sellable(deal: StaffDealRequest): { value: string; label: string }[] {
   if (deal.side === "sell")
     return deal.listing_id && deal.listing?.handled_by === "platform_brokerage"
       ? [{ value: deal.listing_id, label: cardTitle(deal.listing) }]

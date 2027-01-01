@@ -1,5 +1,5 @@
 // The names of the regions a screen holds only the codes of.
-import type { DawneerClient } from "../api/client";
+import { regionLookup } from "@perfectory/platform/data";
 import { useNames } from "./names";
 
 /** The 10-digit legal-dong code of a region's code, or of the parcel whose number starts with it. */
@@ -12,12 +12,11 @@ export type NameOf = (code: string) => string | undefined;
  * here. A code that no region has reads as itself, or as `unknown` says where the screen shows the code already.
  */
 export function useRegionNames(
-  client: DawneerClient,
   codes: readonly string[],
   unknown: NameOf = (code) => `지역 코드 ${code}`,
 ): NameOf {
   const { names, waits } = useNames("regions", codes.map(whole), 200, async (asked) =>
-    (await client.regions(asked)).map(({ asked: code, region }) => [code, region?.full_name]),
+    (await regionLookup({ query: { codes: asked.join(",") } })).data.found.map(({ asked: code, region }) => [code, region?.full_name]),
   );
   return (code) => names.get(whole(code)) ?? (waits && !names.has(whole(code)) ? undefined : unknown(code));
 }

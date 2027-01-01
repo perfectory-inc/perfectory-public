@@ -1,15 +1,20 @@
+import type {
+  VectorTilePublicationUnitResponse,
+  VectorTileRuntimeLayerResponse,
+  VectorTileRuntimeLineageResponse,
+  VectorTileRuntimeManifestResponse,
+  VectorTileRuntimeSourceResponse,
+} from "@perfectory/platform/catalog";
 import * as z from "zod/mini";
-import type { components } from "@/lib/api/foundation-catalog.generated";
 import platformHosts from "@/lib/platform-hosts.json";
 import { env } from "@/lib/public-env";
 
-type Contract = components["schemas"];
 type SameKeys<A, B> = [Exclude<keyof A, keyof B> | Exclude<keyof B, keyof A>] extends [never]
   ? unknown
   : never;
 
 /**
- * Ties a trust-boundary schema to its type generated from the pinned Catalog OpenAPI snapshot: the
+ * Ties a trust-boundary schema to its type generated from the Catalog's OpenAPI document: the
  * parsed output must be assignable to the contract type and name exactly its fields, so a contract
  * field added, removed or retyped fails `tsc` instead of drifting silently.
  */
@@ -77,7 +82,7 @@ export type VectorTileSource = {
   promoteId?: string;
 };
 
-const RuntimeTileLayerSchema = contract<Contract["VectorTileRuntimeLayerResponse"]>()(
+const RuntimeTileLayerSchema = contract<VectorTileRuntimeLayerResponse>()(
   z
     .strictObject({
       source_layer: z
@@ -111,7 +116,7 @@ const RuntimeTileLayerSchema = contract<Contract["VectorTileRuntimeLayerResponse
 );
 
 const StaticPmtilesSourceSchema = contract<
-  Extract<Contract["VectorTileRuntimeSourceResponse"], { kind: "static_pmtiles" }>
+  Extract<VectorTileRuntimeSourceResponse, { kind: "static_pmtiles" }>
 >()(
   z.strictObject({
     kind: z.literal("static_pmtiles"),
@@ -125,14 +130,14 @@ const StaticPmtilesSourceSchema = contract<
   }),
 );
 
-const RuntimeLineageSchema = contract<Contract["VectorTileRuntimeLineageResponse"]>()(
+const RuntimeLineageSchema = contract<VectorTileRuntimeLineageResponse>()(
   z.strictObject({
     source_record_id: uuidSchema,
     source_file_asset_ids: z.array(uuidSchema).check(z.minLength(1)),
   }),
 );
 
-const RuntimePublicationUnitSchema = contract<Contract["VectorTilePublicationUnitResponse"]>()(
+const RuntimePublicationUnitSchema = contract<VectorTilePublicationUnitResponse>()(
   z.strictObject({
     data_revision: uuidSchema,
     serving_generation: safeGenerationSchema,
@@ -148,7 +153,7 @@ const RuntimePublicationUnitSchema = contract<Contract["VectorTilePublicationUni
 
 // Not strict at this level: the manifest file the gateway serves keeps `refresh_after_seconds` until the next tile
 // release writes it again, and refusing it would leave the map without tiles.
-const VectorTileRuntimeManifestSchema = contract<Contract["VectorTileRuntimeManifestResponse"]>()(
+const VectorTileRuntimeManifestSchema = contract<VectorTileRuntimeManifestResponse>()(
   z
     .object({
       schema_version: z.literal(2),

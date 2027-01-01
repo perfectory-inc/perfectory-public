@@ -16,16 +16,29 @@ import {
   TextField,
   toast,
 } from "@perfectory/ui";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import type { DawneerClient, StaffAccount, StaffInvited, StaffRole } from "../api/client";
+import { releaseDealAssignee } from "@perfectory/platform/member";
+import { staffDealAssigneesOptions } from "@perfectory/platform/member/query";
+import {
+  changeStaffRoles,
+  deactivateStaff,
+  type InviteStaffResponse,
+  inviteStaff,
+  makeStaffPasswordLink,
+  renameStaff,
+  type StaffAccount,
+  type StaffRole,
+} from "@perfectory/platform/staff-accounts";
+import { listStaffAccountsOptions } from "@perfectory/platform/staff-accounts/query";
+import { useRead } from "@perfectory/ui/read";
 import { ActDialog, ConfirmAction } from "../components/ConfirmAction";
-import { accountRefusal, undone } from "../lib/staffAccounts";
-import { Failed } from "../parts/Failed";
+import { readAgain, readNow } from "../lib/asks";
+import { accountRefusal, oneLined, undone } from "../lib/staffAccounts";
+import { Screen } from "../parts/Screen";
+import { Shown } from "../parts/Shown";
 
-const ACCOUNTS = ["staff-accounts"];
-const ASSIGNEES = ["deal-assignees"];
 const REASON = { memo: "이유", memoHelp: "기록에 남습니다. 다른 사람이 부탁했으면 그 이름도 적어 주세요", memoMax: 300 };
 const NAME_HELP = "의뢰 담당은 중개사 명부에 있는 이름 그대로 적어 주세요";
 
@@ -33,38 +46,40 @@ const NAME_HELP = "의뢰 담당은 중개사 명부에 있는 이름 그대로 
 const person = ({ name, email }: Pick<StaffAccount, "name" | "email">) => `${name ?? email} 직원`;
 
 /** A link shown once: an invitation's, or a new password's. An invitation without one is for a password already set. */
-type Shown = { for: "invite" | "password"; who: string; link: string | null; until: string | null };
+type Link = { for: "invite" | "password"; who: string; link: string | null; until: string | null };
 
 /** The staff's accounts and the roles each holds. Every change asks why, and the reason goes on the audit record. */
-export function StaffPage({ client }: { client: DawneerClient }) {
+export function StaffPage() {
   const queries = useQueryClient();
-  const accounts = useQuery({ queryKey: ACCOUNTS, queryFn: () => client.staffAccounts() });
-  const roles = accounts.data?.roles ?? [];
-  const assignees = useQuery({ queryKey: ASSIGNEES, queryFn: () => client.dealAssignees() });
+  const read = useRead(listStaffAccountsOptions());
+  const accounts = readNow(read);
+  const roles = accounts?.roles ?? [];
+  const asked = useRead(staffDealAssigneesOptions());
+  const assignees = readNow(asked);
   /** How many requests the person has; nothing while it is not known. */
   const dealsOf = ({ user_id }: StaffAccount) =>
-    assignees.data && (assignees.data.find(({ staff_id }) => staff_id === user_id)?.open ?? 0);
+    assignees && (assignees.find(({ staff_id }) => staff_id === user_id)?.open ?? 0);
   const [turn, setTurn] = useState<{ account: StaffAccount; role: StaffRole; on: boolean }>();
   const [turning, setTurning] = useState(false);
   const [invited, setInvited] = useState<{ again: StaffAccount | null; at: number }>({ again: null, at: 0 });
   const [inviting, setInviting] = useState(false);
-  const [shown, setShown] = useState<Shown>();
+  const [shown, setShown] = useState<Link>();
   const [showing, setShowing] = useState(false);
 
   /** Does an act and reads the accounts again, whether it was done, refused or only partly done. */
-  const act = async <T,>(doing: Promise<T>): Promise<T> => {
+  const act = async <T,>(doing: Promise<{ data: T }>): Promise<T> => {
     try {
-      return await doing;
+      return (await doing).data;
     } finally {
-      await queries.invalidateQueries({ queryKey: ACCOUNTS });
+      await readAgain(queries, "listStaffAccounts");
     }
   };
   /** Leaves the person's requests to no one, for another agent to take. */
   const release = async (account: StaffAccount) => {
     try {
-      return await client.releaseDeals(account.user_id);
+      return (await releaseDealAssignee({ path: { staff_id: account.user_id } })).data;
     } finally {
-      await queries.invalidateQueries({ queryKey: ASSIGNEES });
+      await readAgain(queries, "staffDealAssignees");
     }
   };
   /** After the person's right is gone. Should it not go through, the table still shows the requests with a button for them. */
@@ -80,7 +95,7 @@ export function StaffPage({ client }: { client: DawneerClient }) {
     setInvited(({ at }) => ({ again, at: at + 1 }));
     setInviting(true);
   };
-  const show = (link: Shown) => {
+  const show = (link: Link) => {
     setShown(link);
     setShowing(true);
   };
@@ -89,176 +104,173 @@ export function StaffPage({ client }: { client: DawneerClient }) {
     setTurning(true);
   };
 
-  if (accounts.isError)
-    return <Failed title="직원을 불러오지 못했습니다" why={accountRefusal(accounts.error)} query={accounts} />;
   return (
-    <Stack as="section" gap="16">
-      <Stack row between align="end" gap="16" wrap>
-        <Stack gap="4">
-          <Text as="h1" typography="title">
-            권한 설정
-          </Text>
-          <Text as="p" typography="body-small" color="tertiary">
-            누가 누구에게 왜 주고 뺐는지 감사 기록에 남습니다.
-          </Text>
-        </Stack>
-        <Button disabled={!accounts.data} onPress={() => invite(null)}>
+    <Screen
+      title="권한 설정"
+      note="누가 누구에게 왜 주고 뺐는지 감사 기록에 남습니다."
+      beside={
+        <Button disabled={!accounts} onPress={() => invite(null)}>
           직원 초대
         </Button>
-      </Stack>
+      }
+    >
       <Card gap="16">
-        <Table
-          label="직원과 권한"
-          rows={accounts.data?.items}
-          rowKey={(account) => account.user_id}
-          columns={[
-            {
-              title: "직원",
-              rowHeader: true,
-              cell: (account) => (
-                <Stack gap="4" align="start">
-                  <Stack row gap="8" align="center">
-                    {account.name && <Text strong>{account.name}</Text>}
-                    <Rename
-                      key={account.name}
-                      account={account}
-                      onRename={async (name, reason) => {
-                        await act(client.renameStaff(account.user_id, name, reason));
-                        queries.removeQueries({ queryKey: ["staff-names"] });
-                        toast("이름을 저장했습니다");
-                      }}
-                    />
-                  </Stack>
-                  <Text typography="caption" color="tertiary">
-                    {account.email}
-                  </Text>
-                </Stack>
-              ),
-            },
-            { title: "상태", nowrap: true, cell: (account) => <State state={account.state} /> },
-            {
-              title: "권한",
-              wide: true,
-              drops: true,
-              cell: (account) =>
-                account.state === "inactive" ? (
-                  <Text color="tertiary">권한 없음</Text>
-                ) : (
-                  <Stack gap="4" align="start">
-                    <Stack row gap="16" wrap>
-                      {roles.map((role) => (
-                        <Checkbox
-                          key={role.key}
-                          label={role.display}
-                          checked={account.roles.includes(role.key)}
-                          disabled={account.last_admin && role.key === "Admin" && account.roles.includes(role.key)}
-                          onChange={(on) => flip(account, role, on)}
+        <Shown read={read} waiting="직원을 불러오는 중" lost={{ title: "직원을 불러오지 못했습니다", why: accountRefusal }}>
+          {({ items }) => (
+            <Table
+              label="직원과 권한"
+              rows={items}
+              rowKey={(account) => account.user_id}
+              columns={[
+                {
+                  title: "직원",
+                  rowHeader: true,
+                  cell: (account) => (
+                    <Stack gap="4" align="start">
+                      <Stack row gap="8" align="center">
+                        {account.name && <Text strong>{account.name}</Text>}
+                        <Rename
+                          key={account.name}
+                          account={account}
+                          onRename={async (name, reason) => {
+                            await act(renameStaff({ path: { user_id: account.user_id }, body: oneLined({ name, reason }) }));
+                            queries.removeQueries({ queryKey: ["staff-names"] });
+                            toast("이름을 저장했습니다");
+                          }}
                         />
-                      ))}
-                    </Stack>
-                    {account.last_admin && (
+                      </Stack>
                       <Text typography="caption" color="tertiary">
-                        마지막 관리자라 빼거나 내보낼 수 없습니다. 다른 관리자를 먼저 더하세요.
+                        {account.email}
                       </Text>
-                    )}
-                  </Stack>
-                ),
-            },
-            {
-              title: "맡은 의뢰",
-              nowrap: true,
-              cell: (account) => {
-                const open = dealsOf(account);
-                if (open === undefined) return assignees.isError && <Text color="tertiary">불러오지 못함</Text>;
-                if (open === 0) return <Text color="tertiary">없음</Text>;
-                return (
-                  <Stack gap="4" align="start">
-                    {`${open}건`}
-                    {(account.state === "inactive" || !account.roles.includes(AGENT)) && (
-                      <ConfirmAction
-                        size="s"
-                        label="돌려놓기"
-                        title={`${person(account)}이 맡은 의뢰를 돌려놓을까요?`}
-                        effects={[
-                          `의뢰 ${open}건이 「맡은 사람 없음」으로 돌아갑니다. 다른 담당자가 맡아야 합니다.`,
-                          "지금 의뢰 담당이 아니라서 이 의뢰들을 이어서 볼 사람이 없습니다.",
-                        ]}
-                        onConfirm={async () => {
-                          const { released } = await release(account);
-                          toast(`의뢰 ${released}건을 돌려놓았습니다`);
-                        }}
-                        refusal={(error) => accountRefusal(error, { unanswered: "다시 눌러도 됩니다. 남은 것만 돌려놓습니다." })}
-                      />
-                    )}
-                  </Stack>
-                );
-              },
-            },
-            {
-              title: "할 일",
-              untitled: true,
-              align: "end",
-              nowrap: true,
-              drops: true,
-              cell: (account) => (
-                <Stack row wrap gap="8" align="center">
-                  {account.state !== "active" && (
-                    <Button size="s" color="neutral" variant="weak" onPress={() => invite(account)}>
-                      다시 초대하기
-                    </Button>
-                  )}
-                  {account.state === "active" && (
-                    <ConfirmAction
-                      size="s"
-                      label="비밀번호 다시 정하기"
-                      title={`${person(account)}의 비밀번호 링크를 만들까요?`}
-                      confirm="링크 만들기"
-                      effects={[
-                        "비밀번호를 잊은 직원이 새로 정하는 링크입니다. 새 비밀번호는 직원만 압니다.",
-                        "한 시간 동안 쓸 수 있습니다. 메일은 가지 않으니 직접 전해 주세요.",
-                        "앞에 만든 링크는 못 쓰게 됩니다.",
-                        "이 직원은 모든 브라우저에서 로그아웃됩니다.",
-                      ]}
-                      {...REASON}
-                      onConfirm={async (reason) => {
-                        const { link, expires_at } = await act(client.staffPasswordLink(account.user_id, reason));
-                        show({ for: "password", who: person(account), link, until: expires_at });
-                      }}
-                      refusal={accountRefusal}
-                    />
-                  )}
-                  {!account.last_admin && account.state !== "inactive" && (
-                    <ConfirmAction
-                      size="s"
-                      danger
-                      label="내보내기"
-                      title={`${person(account)}을 내보낼까요?`}
-                      now={[
-                        ["이메일", account.email],
-                        ["권한", named(roles, account.roles)],
-                      ]}
-                      effects={[
-                        "로그아웃되고, 다시 로그인할 수 없습니다.",
-                        "더니어의 권한과 데이터 역할이 모두 지워집니다.",
-                        returned(dealsOf(account), account),
-                        "지금까지 한 일의 기록은 남습니다.",
-                      ].filter(Boolean)}
-                      {...REASON}
-                      seen={account.revision}
-                      onConfirm={async (reason) => {
-                        await act(client.deactivateStaff(account.user_id, reason));
-                        await releaseAfter(account, `${person(account)}을 내보냈습니다`);
-                      }}
-                      refusal={(error) =>
-                        accountRefusal(error, { unanswered: "일부만 됐을 수 있습니다. 다시 누르면 남은 것만 합니다." })
-                      }
-                    />
-                  )}
-                </Stack>
-              ),
-            },
-          ]}
-        />
+                    </Stack>
+                  ),
+                },
+                { title: "상태", nowrap: true, cell: (account) => <State state={account.state} /> },
+                {
+                  title: "권한",
+                  wide: true,
+                  drops: true,
+                  cell: (account) =>
+                    account.state === "inactive" ? (
+                      <Text color="tertiary">권한 없음</Text>
+                    ) : (
+                      <Stack gap="4" align="start">
+                        <Stack row gap="16" wrap>
+                          {roles.map((role) => (
+                            <Checkbox
+                              key={role.key}
+                              label={role.display}
+                              checked={account.roles.includes(role.key)}
+                              disabled={account.last_admin && role.key === "Admin" && account.roles.includes(role.key)}
+                              onChange={(on) => flip(account, role, on)}
+                            />
+                          ))}
+                        </Stack>
+                        {account.last_admin && (
+                          <Text typography="caption" color="tertiary">
+                            마지막 관리자라 빼거나 내보낼 수 없습니다. 다른 관리자를 먼저 더하세요.
+                          </Text>
+                        )}
+                      </Stack>
+                    ),
+                },
+                {
+                  title: "맡은 의뢰",
+                  nowrap: true,
+                  cell: (account) => {
+                    const open = dealsOf(account);
+                    if (open === undefined) return asked.match({ waiting: () => null, lost: () => <Text color="tertiary">불러오지 못함</Text>, read: () => null });
+                    if (open === 0) return <Text color="tertiary">없음</Text>;
+                    return (
+                      <Stack gap="4" align="start">
+                        {`${open}건`}
+                        {(account.state === "inactive" || !account.roles.includes(AGENT)) && (
+                          <ConfirmAction
+                            size="s"
+                            label="돌려놓기"
+                            title={`${person(account)}이 맡은 의뢰를 돌려놓을까요?`}
+                            effects={[
+                              `의뢰 ${open}건이 「맡은 사람 없음」으로 돌아갑니다. 다른 담당자가 맡아야 합니다.`,
+                              "지금 의뢰 담당이 아니라서 이 의뢰들을 이어서 볼 사람이 없습니다.",
+                            ]}
+                            onConfirm={async () => {
+                              const { released } = await release(account);
+                              toast(`의뢰 ${released}건을 돌려놓았습니다`);
+                            }}
+                            refusal={(error) => accountRefusal(error, { unanswered: "다시 눌러도 됩니다. 남은 것만 돌려놓습니다." })}
+                          />
+                        )}
+                      </Stack>
+                    );
+                  },
+                },
+                {
+                  title: "할 일",
+                  untitled: true,
+                  align: "end",
+                  nowrap: true,
+                  drops: true,
+                  cell: (account) => (
+                    <Stack row wrap gap="8" align="center">
+                      {account.state !== "active" && (
+                        <Button size="s" color="neutral" variant="weak" onPress={() => invite(account)}>
+                          다시 초대하기
+                        </Button>
+                      )}
+                      {account.state === "active" && (
+                        <ConfirmAction
+                          size="s"
+                          label="비밀번호 다시 정하기"
+                          title={`${person(account)}의 비밀번호 링크를 만들까요?`}
+                          confirm="링크 만들기"
+                          effects={[
+                            "비밀번호를 잊은 직원이 새로 정하는 링크입니다. 새 비밀번호는 직원만 압니다.",
+                            "한 시간 동안 쓸 수 있습니다. 메일은 가지 않으니 직접 전해 주세요.",
+                            "앞에 만든 링크는 못 쓰게 됩니다.",
+                            "이 직원은 모든 브라우저에서 로그아웃됩니다.",
+                          ]}
+                          {...REASON}
+                          onConfirm={async (reason) => {
+                            const { link, expires_at } = await act(makeStaffPasswordLink({ path: { user_id: account.user_id }, body: oneLined({ reason }) }));
+                            show({ for: "password", who: person(account), link, until: expires_at });
+                          }}
+                          refusal={accountRefusal}
+                        />
+                      )}
+                      {!account.last_admin && account.state !== "inactive" && (
+                        <ConfirmAction
+                          size="s"
+                          danger
+                          label="내보내기"
+                          title={`${person(account)}을 내보낼까요?`}
+                          now={[
+                            ["이메일", account.email],
+                            ["권한", named(roles, account.roles)],
+                          ]}
+                          effects={[
+                            "로그아웃되고, 다시 로그인할 수 없습니다.",
+                            "더니어의 권한과 데이터 역할이 모두 지워집니다.",
+                            returned(dealsOf(account), account),
+                            "지금까지 한 일의 기록은 남습니다.",
+                          ].filter(Boolean)}
+                          {...REASON}
+                          seen={account.revision}
+                          onConfirm={async (reason) => {
+                            await act(deactivateStaff({ path: { user_id: account.user_id }, body: oneLined({ reason }) }));
+                            await releaseAfter(account, `${person(account)}을 내보냈습니다`);
+                          }}
+                          refusal={(error) =>
+                            accountRefusal(error, { unanswered: "일부만 됐을 수 있습니다. 다시 누르면 남은 것만 합니다." })
+                          }
+                        />
+                      )}
+                    </Stack>
+                  ),
+                },
+              ]}
+            />
+          )}
+        </Shown>
         {roles.some(({ key }) => key === AGENT) && (
           <Text as="p" typography="caption" color="tertiary">
             의뢰 담당은 플랫폼중개법인의 공인중개사에게만 줍니다. 매수자에게 매물을 보내는 일은 의뢰 담당만 합니다.
@@ -279,15 +291,14 @@ export function StaffPage({ client }: { client: DawneerClient }) {
           }
           confirm={turn.on ? "권한 주기" : "권한 빼기"}
           {...REASON}
-          seen={accounts.data?.items.find(({ user_id }) => user_id === turn.account.user_id)?.revision}
+          seen={accounts?.items.find(({ user_id }) => user_id === turn.account.user_id)?.revision}
           onConfirm={async (reason) => {
             const { account, role, on } = turn;
             const kept = account.roles.filter((key) => key !== role.key);
             await act(
-              client.setStaffRoles(account.user_id, {
-                roles: on ? [...kept, role.key] : kept,
-                revision: account.revision,
-                reason,
+              changeStaffRoles({
+                path: { user_id: account.user_id },
+                body: oneLined({ roles: on ? [...kept, role.key] : kept, revision: account.revision, reason }),
               }),
             );
             const done = on ? `${person(account)}에게 ${role.display} 권한을 줬습니다` : `${person(account)}의 ${role.display} 권한을 뺐습니다`;
@@ -308,7 +319,6 @@ export function StaffPage({ client }: { client: DawneerClient }) {
       )}
       <Invite
         key={invited.at}
-        client={client}
         roles={roles}
         again={invited.again}
         open={inviting}
@@ -319,7 +329,7 @@ export function StaffPage({ client }: { client: DawneerClient }) {
         }
       />
       {shown && <OnceLink {...shown} open={showing} onClose={() => setShowing(false)} />}
-    </Stack>
+    </Screen>
   );
 }
 
@@ -379,7 +389,6 @@ function Rename({ account, onRename }: { account: StaffAccount; onRename: (name:
 class PartlyDone extends Error {}
 
 function Invite({
-  client,
   roles,
   again,
   open,
@@ -387,14 +396,13 @@ function Invite({
   act,
   onDone,
 }: {
-  client: DawneerClient;
   roles: StaffRole[];
   /** The one who is invited again. */
   again: StaffAccount | null;
   open: boolean;
   onClose: () => void;
-  act: <T>(doing: Promise<T>) => Promise<T>;
-  onDone: (invited: StaffInvited) => void;
+  act: <T>(doing: Promise<{ data: T }>) => Promise<T>;
+  onDone: (invited: InviteStaffResponse) => void;
 }) {
   const [name, setName] = useState(again?.name ?? "");
   const [email, setEmail] = useState(again?.email ?? "");
@@ -402,7 +410,7 @@ function Invite({
   const [left, setLeft] = useState<ReturnType<typeof undone>>(null);
   const writesName = !again?.name && !left;
   const invite = async (reason: string) => {
-    const invited = await act(client.inviteStaff({ email: email.trim(), name: name.trim(), roles: chosen, reason }));
+    const invited = await act(inviteStaff({ body: oneLined({ email: email.trim(), name: name.trim(), roles: chosen, reason }) }));
     const rest = undone(invited);
     setLeft(rest);
     if (rest) throw new PartlyDone();
@@ -474,7 +482,7 @@ function Invite({
   );
 }
 
-function OnceLink({ for: what, who, link, until, open, onClose }: Shown & { open: boolean; onClose: () => void }) {
+function OnceLink({ for: what, who, link, until, open, onClose }: Link & { open: boolean; onClose: () => void }) {
   if (!link)
     return (
       <Dialog

@@ -1,19 +1,18 @@
 // @vitest-environment happy-dom
-import { I18nProvider } from "@perfectory/ui";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import type { ListingCase } from "@perfectory/platform/listing";
+import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it, vi } from "vitest";
+import type { ReactElement } from "react";
+import { expect, it, vi } from "vitest";
 
-import type { DawneerClient, ListingCase } from "../api/client";
+import { id, serves, shows } from "../testing/serves";
 import { ListingReviewItemPage } from "./ListingReviewItemPage";
 import { ReportItemPage } from "./ReportItemPage";
 
-afterEach(cleanup);
-
+const L1 = id(1);
 const report = (report_id: string, decision: string, restrict_until: string | null, undone: object | null = null) => ({
   report_id,
-  listing_id: "l1",
+  listing_id: L1,
   listing_version: 1,
   reporter_member_id: "m1",
   owner_member_id: "m2",
@@ -26,7 +25,7 @@ const report = (report_id: string, decision: string, restrict_until: string | nu
 });
 const removed = { by_report: true, reason: null, report_reason: "other", removed_at: "2099-07-02T00:00:00Z" };
 const listing = {
-  listing_id: "l1",
+  listing_id: L1,
   version: 2,
   visibility: "public",
   transaction_method: "brokerage",
@@ -65,14 +64,13 @@ const down = {
   ],
 } as unknown as ListingCase;
 
-function show(page: (client: DawneerClient) => React.ReactNode, seen = down) {
+const listingPage = <ListingReviewItemPage listingId={L1} photos="https://api.example.test" />;
+const reportPage = (reportId: string) => <ReportItemPage listingId={L1} reportId={reportId} />;
+
+function show(page: ReactElement, seen = down) {
   const decideListingCase = vi.fn().mockResolvedValue({ ...down, actions: [] });
-  const client = { staffListingCase: async () => seen, staffNames: async () => [], decideListingCase };
-  render(
-    <I18nProvider locale="ko-KR">
-      <QueryClientProvider client={new QueryClient()}>{page(client as unknown as DawneerClient)}</QueryClientProvider>
-    </I18nProvider>,
-  );
+  serves({ staffListingCase: () => seen, decideListingCase });
+  shows(page);
   return decideListingCase;
 }
 
@@ -85,7 +83,7 @@ async function press(open: string, confirm: string) {
 }
 
 it("brings back what staff took down, with why, from the listing's own page", async () => {
-  const decide = show((client) => <ListingReviewItemPage client={client} listingId="l1" photos="https://api.example.test" />);
+  const decide = show(listingPage);
   await userEvent.click(await screen.findByRole("button", { name: "내린 매물 되돌리기" }));
   const dialog = within(screen.getByRole("alertdialog"));
   // Of its three reports one restricts still: one took it down, one was taken back.
@@ -94,9 +92,12 @@ it("brings back what staff took down, with why, from the listing's own page", as
   await userEvent.click(dialog.getByRole("button", { name: "취소" }));
   await press("내린 매물 되돌리기", "되돌리기");
   // Once: the first press had no reason yet.
-  expect(decide).toHaveBeenCalledExactlyOnceWith("l1", {
-    fingerprint: "seen",
-    decision: { action: "restore", reason: "잘못 봤습니다" },
+  expect(decide).toHaveBeenCalledExactlyOnceWith({
+    path: { listing_id: L1 },
+    body: {
+      fingerprint: "seen",
+      decision: { action: "restore", reason: "잘못 봤습니다" },
+    },
   });
   expect((await screen.findByRole("status")).textContent).toContain("되돌렸습니다");
   expect(screen.getAllByText("신고: 기타").length).toBeGreaterThan(0);
@@ -105,32 +106,35 @@ it("brings back what staff took down, with why, from the listing's own page", as
 
 it("takes a listing that is out down with why, which its lister reads, and offers that on no other", async () => {
   const out = { ...down, listing: { ...down.listing, state: { ...down.listing?.state, publication: "published", closed_reason: null, removed: null } }, actions: [{ action: "close", refused: null }] };
-  const decide = show((client) => <ListingReviewItemPage client={client} listingId="l1" photos="https://api.example.test" />, out as ListingCase);
+  const decide = show(listingPage, out as ListingCase);
   await userEvent.click(await screen.findByRole("button", { name: "매물 내리기" }));
   const dialog = within(screen.getByRole("alertdialog"));
   await userEvent.type(dialog.getByRole("textbox", { name: "내리는 이유 (매도자에게 그대로 보여요)" }), "같은 매물이 둘입니다");
   await userEvent.click(dialog.getByRole("button", { name: "매물 내리기" }));
-  expect(decide).toHaveBeenCalledExactlyOnceWith("l1", { fingerprint: "seen", decision: { action: "close", reason: "같은 매물이 둘입니다" } });
+  expect(decide).toHaveBeenCalledExactlyOnceWith({ path: { listing_id: L1 }, body: { fingerprint: "seen", decision: { action: "close", reason: "같은 매물이 둘입니다" } } });
   cleanup();
-  show((client) => <ListingReviewItemPage client={client} listingId="l1" photos="https://api.example.test" />);
+  show(listingPage);
   await screen.findByRole("button", { name: "내린 매물 되돌리기" });
   expect(screen.queryByRole("button", { name: "매물 내리기" })).toBeNull();
 });
 
 it("lifts the restriction of the report that holds one, and offers it on no other", async () => {
-  const decide = show((client) => <ReportItemPage client={client} listingId="l1" reportId="r2" />);
+  const decide = show(reportPage("r2"));
   await userEvent.click(await screen.findByRole("button", { name: "올리기 제한 풀기" }));
   const dialog = within(screen.getByRole("alertdialog"));
   expect(dialog.getByText(/2099. 8. 1/)).toBeTruthy();
   await userEvent.click(dialog.getByRole("button", { name: "취소" }));
   await press("올리기 제한 풀기", "풀기");
-  expect(decide).toHaveBeenCalledExactlyOnceWith("l1", {
-    fingerprint: "seen",
-    decision: { action: "lift_restriction", report_id: "r2", reason: "잘못 봤습니다" },
+  expect(decide).toHaveBeenCalledExactlyOnceWith({
+    path: { listing_id: L1 },
+    body: {
+      fingerprint: "seen",
+      decision: { action: "lift_restriction", report_id: "r2", reason: "잘못 봤습니다" },
+    },
   });
   for (const other of ["r1", "r3"]) {
     cleanup();
-    show((client) => <ReportItemPage client={client} listingId="l1" reportId={other} />);
+    show(reportPage(other));
     await screen.findByRole("button", { name: "내린 매물 되돌리기" });
     expect(screen.queryByRole("button", { name: "올리기 제한 풀기" })).toBeNull();
   }
@@ -142,7 +146,7 @@ it("lifts the restriction of the report that holds one, and offers it on no othe
 
 it("restricts for what staff found: what was reported until they change it, and never for nothing", async () => {
   const waits = { ...report("r4", "restrict", null), decision: null };
-  const decide = show((client) => <ReportItemPage client={client} listingId="l1" reportId="r4" />, {
+  const decide = show(reportPage("r4"), {
     ...down,
     reports: [waits],
   } as unknown as ListingCase);
@@ -163,16 +167,19 @@ it("restricts for what staff found: what was reported until they change it, and 
   await userEvent.click(dialog.getByRole("checkbox", { name: "가격이 달라요" }));
   await userEvent.click(dialog.getByRole("checkbox", { name: "기타" }));
   await userEvent.click(dialog.getByRole("button", { name: "올리기 제한" }));
-  expect(decide).toHaveBeenCalledExactlyOnceWith("l1", {
-    fingerprint: "seen",
-    note: "전화해 봄",
-    decision: {
-      action: "decide_report",
-      report_id: "r4",
-      decision: "restrict",
-      days: 7,
-      reasons: ["wrong_price", "other"],
-      told: "사진이 다른 곳입니다",
+  expect(decide).toHaveBeenCalledExactlyOnceWith({
+    path: { listing_id: L1 },
+    body: {
+      fingerprint: "seen",
+      note: "전화해 봄",
+      decision: {
+        action: "decide_report",
+        report_id: "r4",
+        decision: "restrict",
+        days: 7,
+        reasons: ["wrong_price", "other"],
+        told: "사진이 다른 곳입니다",
+      },
     },
   });
 });

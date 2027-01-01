@@ -1,6 +1,7 @@
 // Words for the 서류 screens: a member's uploaded document, what was read from it and what it was compared with.
-import type { FieldRead, StaffDocumentRow } from "../api/client";
+import type { FieldRead, StaffDocumentRow, StaffDocumentsData } from "@perfectory/platform/member";
 import type { BadgeColor } from "@perfectory/ui";
+import { said } from "./asks";
 import { noRight, refusal } from "./refusal";
 
 export type Tone = "bad" | "warn" | "ok" | "idle";
@@ -105,19 +106,9 @@ export function whyUnread(
 /** An id short enough for a table; the two ends tell ids made in the same minute apart. */
 export const shortId = (id: string) => `${id.slice(0, 4)}…${id.slice(-4)}`;
 
-const FILTERS = [
-	"show",
-	"kind",
-	"state",
-	"claim_id",
-	"listing_id",
-	"from",
-	"to",
-	"page_token",
-] as const;
-export type DocumentFilter = {
-	[name in (typeof FILTERS)[number]]?: string | undefined;
-};
+type Filter = NonNullable<StaffDocumentsData["query"]>;
+const FILTERS = ["show", "kind", "state", "claim_id", "listing_id", "from", "to"] as const;
+export type DocumentFilter = { [Name in (typeof FILTERS)[number]]?: NonNullable<Filter[Name]> | undefined };
 
 /** The list's filter in its address (`/documents?…`), so a link opens it and the browser's 뒤로 returns to it. */
 export function documentFilter(query: string): DocumentFilter {
@@ -131,14 +122,7 @@ export function documentFilter(query: string): DocumentFilter {
 }
 
 /** The filter as a query, without the parts that are empty. */
-export function documentQuery(filter: DocumentFilter): string {
-	const params = new URLSearchParams();
-	for (const name of FILTERS) {
-		const value = filter[name];
-		if (value) params.set(name, value);
-	}
-	return params.toString();
-}
+export const documentQuery = (filter: DocumentFilter): string => new URLSearchParams(said(filter)).toString();
 
 export const documentRefusal = (error: Error): string =>
 	refusal(error, { 403: noRight("서류를 볼"), 404: "없는 서류이거나 지웠습니다." });

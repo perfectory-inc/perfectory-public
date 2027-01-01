@@ -1,6 +1,6 @@
 // The terms versions screen: which version of each kind is in effect, which are announced, which are past.
 
-import type { ConsentTerms, ConsentTermsRow } from "../api/client";
+import type { ConsentTerms, ConsentTermsRow } from "@perfectory/platform/member";
 
 export const TERMS_KIND_LABEL: Record<ConsentTerms["kind"], string> = {
   terms_of_service: "이용약관",

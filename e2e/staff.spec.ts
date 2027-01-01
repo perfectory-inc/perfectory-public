@@ -204,7 +204,7 @@ test("관리자가 직원을 들이고, 권한을 바꾸고, 새 비밀번호의
 
   const tab = await (await browser.newContext()).newPage();
   /** What the console answers one request of that browser's. */
-  const relayed = async () => (await tab.request.get(`${consoleUrl}/api/identity/staff-names?ids=${user}`)).status();
+  const relayed = async () => (await tab.request.get(`${consoleUrl}/api/platform/identity/v1/staff-names?ids=${user}`)).status();
   await test.step("콘솔에 들어온다", async () => {
     await tab.goto(`${consoleUrl}/auth/login`);
     await enterConsole(tab, colleague.email, first);

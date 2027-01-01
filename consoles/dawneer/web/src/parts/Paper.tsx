@@ -1,5 +1,5 @@
 import { type KeyboardEvent, type PointerEvent, useState } from "react";
-import type { FieldRead, PageRegion } from "../api/client";
+import type { FieldRead, PageRegion } from "@perfectory/platform/member";
 import { AIM, dragged, moved, type Point } from "../lib/paperBox";
 import "./paper.css";
 

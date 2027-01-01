@@ -3,7 +3,8 @@ import { formatClock, formatDay, formatNumber, formatTime, koreaToday } from "@p
 import type { ChatBubble, ChatPhoto } from "@perfectory/ui";
 import { type Line, TALK_LIMITS } from "@perfectory/ui/talk";
 
-import { ApiError, type Conversation, type ConversationMessage } from "../api/client";
+import { PlatformError, RELAY_BASE } from "@perfectory/platform";
+import type { Conversation, ConversationMessage } from "@perfectory/platform/member";
 import { SIDE, sideOf } from "./deals";
 import { CATEGORY_LABEL } from "./listingReview";
 import { noRight, refusal } from "./refusal";
@@ -72,6 +73,11 @@ export function around(text: string, words: string): string {
 
 /** Where a photo is, small in the bubble and large when it is opened. */
 export type PhotoAt = (photo: string, size: "small" | "large") => string;
+/** The photos of a conversation, or of a reported message. Every look at a large one goes on the audit record. */
+export const photoIn =
+  (of: "conversations" | "conversation-reports", id: string): PhotoAt =>
+  (photo, size) =>
+    `${RELAY_BASE}/v1/staff/${of}/${id}/photos/${photo}?size=${size}`;
 export const photosOf = (photos: ConversationMessage["photos"], at: PhotoAt): ChatPhoto[] =>
   photos.map(({ photo_id, width, height }) => ({ id: photo_id, src: at(photo_id, "small"), large: at(photo_id, "large"), width, height }));
 
@@ -165,10 +171,10 @@ const REASON: Record<string, string> = {
 
 /** Why trying the same again would be refused the same; nothing when it may go through. `answers`: it was sent as an answer to another. */
 export function talkRefused(error: Error, answers = false): string | undefined {
-  if (!(error instanceof ApiError)) return undefined;
-  if (answers && error.reason === "no_such_message") return "답하려던 글이 지워져 보낼 수 없습니다.";
+  if (!(error instanceof PlatformError)) return undefined;
+  if (answers && error.code === "no_such_message") return "답하려던 글이 지워져 보낼 수 없습니다.";
   if (error.status === 413) return "사진이 너무 큽니다. 한 장에 10MB까지 보낼 수 있습니다.";
-  return REASON[error.reason ?? ""] ?? (error.status === 403 ? "의뢰 담당만 할 수 있습니다. 관리자에게 권한을 받아 주세요." : undefined);
+  return REASON[error.code ?? ""] ?? (error.status === 403 ? "의뢰 담당만 할 수 있습니다. 관리자에게 권한을 받아 주세요." : undefined);
 }
 
 export const talkRefusal = (error: Error): string => talkRefused(error) ?? refusal(error, { 404: "없는 대화입니다." });

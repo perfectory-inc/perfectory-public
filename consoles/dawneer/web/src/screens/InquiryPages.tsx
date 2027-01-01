@@ -1,14 +1,15 @@
 /** @jsxImportSource @perfectory/ui */
 import { formatNumber, formatTime } from "@perfectory/korean";
-import { Badge, Card, Result, Skeleton, Stack, Table, Text, TextButton } from "@perfectory/ui";
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { Badge, Card, Stack, Text, TextButton } from "@perfectory/ui";
 
-import type { DawneerClient, StaffInquiry, StaffInquiryPage } from "../api/client";
-import { Failed } from "../parts/Failed";
+import type { StaffInquiry, StaffInquiryPage } from "@perfectory/platform/member";
 import { ListAndOne, One } from "../parts/ListAndOne";
-import { PageButtons } from "../parts/PageButtons";
 import { noRight, refusal } from "../lib/refusal";
+import { staffInquiriesInfiniteOptions, staffInquiryOptions } from "@perfectory/platform/member/query";
+import { usePages, useRead } from "@perfectory/ui/read";
+import { paged, pagesOf, readNow } from "../lib/asks";
+import { Screen } from "../parts/Screen";
+import { Listed, Shown } from "../parts/Shown";
 
 type Head = StaffInquiryPage["inquiries"][number];
 
@@ -41,140 +42,110 @@ function Marks({ of: mail }: { of: Head }) {
 }
 
 /** Customers' mails to the inquiry address, with the one opened beside them. */
-export function InquiriesPage({ client, inquiryId }: { client: DawneerClient; inquiryId: string | null }) {
+export function InquiriesPage({ inquiryId }: { inquiryId: string | null }) {
   return (
     <ListAndOne
-      list={<InquiryList client={client} openedId={inquiryId} />}
-      one={inquiryId && <Inquiry key={inquiryId} client={client} inquiryId={inquiryId} />}
+      list={<InquiryList openedId={inquiryId} />}
+      one={inquiryId && <Inquiry key={inquiryId} inquiryId={inquiryId} />}
     />
   );
 }
 
 /** The mails newest first, page by page. */
-function InquiryList({ client, openedId }: { client: DawneerClient; openedId: string | null }) {
-  const [cursors, setCursors] = useState<string[]>([]);
-  const cursor = cursors.at(-1);
-  const page = useQuery({
-    queryKey: ["staff-inquiries", cursor ?? ""],
-    queryFn: () => client.staffInquiries(cursor),
-  });
-  const next = page.data?.next_before;
+function InquiryList({ openedId }: { openedId: string | null }) {
+  const read = usePages(paged(staffInquiriesInfiniteOptions(), ({ next_before }) => next_before));
 
   return (
-    <Stack as="section" gap="16">
-      <Stack gap="4">
-        <Text as="h1" typography="title">
-          문의함
-        </Text>
-        <Text as="p" typography="body-small" color="tertiary">
-          손님이 문의 주소로 보낸 메일입니다. 답장은 회사 메일로 합니다.
-        </Text>
-      </Stack>
+    <Screen title="문의함" note="손님이 문의 주소로 보낸 메일입니다. 답장은 회사 메일로 합니다.">
       <Card gap="16">
-        {page.isError ? (
-          <Failed title="문의를 불러오지 못했습니다" why={inquiryRefusal(page.error)} query={page} />
-        ) : page.data?.inquiries.length === 0 ? (
-          <Result title="받은 문의가 없습니다" />
-        ) : (
-          <Table
-            label="문의"
-            rows={page.data?.inquiries}
-            rowKey={(mail) => mail.inquiry_id}
-            current={(mail) => mail.inquiry_id === openedId}
-            columns={[
-              {
-                title: "제목",
-                rowHeader: true,
-                wide: true,
-                cell: (mail) => (
-                  <Stack row wrap gap="4">
-                    <TextButton href={`/inquiries/${mail.inquiry_id}`}>{subject(mail)}</TextButton>
-                    <Marks of={mail} />
-                  </Stack>
-                ),
-              },
-              { title: "보낸 사람", cell: sender },
-              { title: "받은 때", nowrap: true, cell: (mail) => formatTime(mail.received_at) },
-            ]}
-          />
-        )}
-        <PageButtons
-          previous={cursors.length > 0 && (() => setCursors(cursors.slice(0, -1)))}
-          next={Boolean(next) && (() => next && setCursors([...cursors, next]))}
+        <Listed
+          read={read}
+          rows={pagesOf(read)?.flatMap(({ inquiries }) => inquiries)}
+          lost={{ title: "문의를 불러오지 못했습니다", why: inquiryRefusal }}
+          none="받은 문의가 없습니다"
+          label="문의"
+          rowKey={(mail) => mail.inquiry_id}
+          current={(mail) => mail.inquiry_id === openedId}
+          columns={[
+            {
+              title: "제목",
+              rowHeader: true,
+              wide: true,
+              cell: (mail) => (
+                <Stack row wrap gap="4">
+                  <TextButton href={`/inquiries/${mail.inquiry_id}`}>{subject(mail)}</TextButton>
+                  <Marks of={mail} />
+                </Stack>
+              ),
+            },
+            { title: "보낸 사람", cell: sender },
+            { title: "받은 때", nowrap: true, cell: (mail) => formatTime(mail.received_at) },
+          ]}
         />
         <Text as="p" typography="caption" color="tertiary">
           받은 날부터 3년 뒤 지워집니다. 메일을 열 때마다 누가 보았는지 기록이 남습니다.
         </Text>
       </Card>
-    </Stack>
+    </Screen>
   );
 }
 
 /** One customer's mail, as text alone. */
-function Inquiry({ client, inquiryId }: { client: DawneerClient; inquiryId: string }) {
-  const mail = useQuery({
-    queryKey: ["staff-inquiry", inquiryId],
-    queryFn: () => client.staffInquiry(inquiryId),
-    // Every read is one audit event: only opening the mail reads it, not a window coming back.
-    refetchOnWindowFocus: false,
-  });
-
+function Inquiry({ inquiryId }: { inquiryId: string }) {
+  const read = useRead(staffInquiryOptions({ path: { inquiry_id: inquiryId } }));
+  const opened = readNow(read);
   return (
-    <One title={mail.data && subject(mail.data)} href="/inquiries">
-      {mail.isError ? (
-        <Failed title="문의를 불러오지 못했습니다" why={inquiryRefusal(mail.error)} query={mail} />
-      ) : !mail.data ? (
-        <div role="progressbar" aria-busy="true" aria-label="문의를 불러오는 중">
-          <Skeleton size="block" />
-        </div>
-      ) : (
-        <>
-          <Stack row wrap gap="8">
-            <Marks of={mail.data} />
-            <Text typography="body-small" color="tertiary">
-              {sender(mail.data)} · {formatTime(mail.data.received_at)}
-            </Text>
-          </Stack>
-          <Card gap="16">
-            {mail.data.blocked ? (
-              <Text as="p" typography="body-small" color="danger">
-                {BLOCKED[mail.data.blocked]}
+    <One title={opened && subject(opened)} href="/inquiries">
+      <Shown read={read} waiting="문의를 불러오는 중" lost={{ title: "문의를 불러오지 못했습니다", why: inquiryRefusal }}>
+        {(mail) => (
+          <>
+            <Stack row wrap gap="8">
+              <Marks of={mail} />
+              <Text typography="body-small" color="tertiary">
+                {sender(mail)} · {formatTime(mail.received_at)}
               </Text>
-            ) : (
-              <Text as="p" typography="body-small" lines>
-                {mail.data.text ?? "본문이 없습니다."}
+            </Stack>
+            <Card gap="16">
+              {mail.blocked ? (
+                <Text as="p" typography="body-small" color="danger">
+                  {BLOCKED[mail.blocked]}
+                </Text>
+              ) : (
+                <Text as="p" typography="body-small" lines>
+                  {mail.text ?? "본문이 없습니다."}
+                </Text>
+              )}
+            </Card>
+            {mail.from_address && (
+              <Text as="p" typography="body-small" color="tertiary">
+                <TextButton size="body-small" href={replyTo(mail.from_address, mail.subject)}>
+                  회사 메일로 답장
+                </TextButton>{" "}
+                회원의 이메일과 같다는 것만으로 본인이라고 보지 마세요.
               </Text>
             )}
-          </Card>
-          {mail.data.from_address && (
-            <Text as="p" typography="body-small" color="tertiary">
-              <TextButton size="body-small" href={replyTo(mail.data.from_address, mail.data.subject)}>
-                회사 메일로 답장
-              </TextButton>{" "}
-              회원의 이메일과 같다는 것만으로 본인이라고 보지 마세요.
-            </Text>
-          )}
-          {mail.data.attachments.length > 0 && (
-            <Card>
-              <Text as="h2" typography="body" strong>
-                첨부
-              </Text>
-              <Stack as="ul" gap="4">
-                {mail.data.attachments.map((file, at) => (
-                  <li key={at}>
-                    <Text typography="body-small">
-                      {file.name ?? "이름 없음"} · {kilobytes(file.size_bytes)}
-                    </Text>
-                  </li>
-                ))}
-              </Stack>
-              <Text as="p" typography="caption" color="tertiary">
-                첨부는 이름과 크기만 볼 수 있습니다.
-              </Text>
-            </Card>
-          )}
-        </>
-      )}
+            {mail.attachments.length > 0 && (
+              <Card>
+                <Text as="h2" typography="body" strong>
+                  첨부
+                </Text>
+                <Stack as="ul" gap="4">
+                  {mail.attachments.map((file, at) => (
+                    <li key={at}>
+                      <Text typography="body-small">
+                        {file.name ?? "이름 없음"} · {kilobytes(file.size_bytes)}
+                      </Text>
+                    </li>
+                  ))}
+                </Stack>
+                <Text as="p" typography="caption" color="tertiary">
+                  첨부는 이름과 크기만 볼 수 있습니다.
+                </Text>
+              </Card>
+            )}
+          </>
+        )}
+      </Shown>
     </One>
   );
 }

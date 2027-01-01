@@ -1,5 +1,6 @@
 // Who agreed to a direct listing: each owner of its title deed, and the papers another owner may have agreed by.
-import type { OwnerAgreed, StaffDocument } from "../api/client";
+import type { Owner as OwnerAgreed } from "@perfectory/platform/listing";
+import type { StaffDocument } from "@perfectory/platform/member";
 import { KIND_LABEL } from "./documents";
 
 const read = (document: StaffDocument, name: string): string[] =>

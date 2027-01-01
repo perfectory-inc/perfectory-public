@@ -7,9 +7,6 @@
     "apps/*": {},
     "apps/web": { "stylelint": { "config": ["parts/stylelint.config.mjs"] } }
   },
-  "ignoreFiles": [
-    "**/*.d.mts" // the types of the .mjs beside it
-  ],
   "ignoreDependencies": [
     "@types/navermaps", // the global `naver`
     "markdownlint-cli2" // lefthook and ci.yml call it

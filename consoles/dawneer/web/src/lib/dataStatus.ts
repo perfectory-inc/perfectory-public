@@ -2,7 +2,7 @@
 // judge's (`orchestration/foundation_dagster/data_status.py`); this only puts sources of one name on one line and counts.
 import { groupBy } from "es-toolkit";
 
-import type { DataState, DataStatus } from "../api/client";
+import type { DataState, DataStatus } from "@perfectory/platform/data-catalog";
 
 /** Worst first; a line of several sources has the worst state any of them has. */
 export const DATA_STATES: readonly DataState[] = ["failed", "late", "paused", "unjudged", "ok", "not_collected"];

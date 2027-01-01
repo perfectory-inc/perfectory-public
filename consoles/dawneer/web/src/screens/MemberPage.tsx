@@ -1,27 +1,28 @@
 /** @jsxImportSource @perfectory/ui */
 import { formatTime, koreaToday } from "@perfectory/korean";
-import {
-  Badge,
-  Button,
-  Card,
-  Checkbox,
-  DatePicker,
-  Form,
-  RadioCards,
-  SegmentedControl,
-  Select,
-  Skeleton,
-  Stack,
-  Table,
-  Text,
-  TextField,
-} from "@perfectory/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Badge, Button, Card, Checkbox, DatePicker, Form, RadioCards, SegmentedControl, Select, Stack, Table, Text, TextField } from "@perfectory/ui";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import type { DawneerClient, NewSuspension, SessionInfo, StaffMembership, StaffMemberships, StaffPlacement } from "../api/client";
+import {
+  type NewSuspension,
+  type StaffMembership,
+  type StaffMemberships,
+  type StaffPlacement,
+  staffBrokerOffices,
+  staffEndMembership,
+  staffEndSuspension,
+  staffMemberDocuments,
+  staffMemberLookup,
+  staffPlace,
+  staffSuspendMember,
+} from "@perfectory/platform/member";
+import { staffMembershipsOptions } from "@perfectory/platform/member/query";
+import { useRead } from "@perfectory/ui/read";
+import type { SessionInfo } from "../api/session";
 import { ConfirmAction } from "../components/ConfirmAction";
+import { readNow, whole } from "../lib/asks";
 import {
   ENDED_LABEL,
   KIND_LABEL,
@@ -34,7 +35,8 @@ import {
 } from "../lib/claims";
 import { shortId, TONE_COLOR } from "../lib/documents";
 import { type NameOf, useRegionNames } from "../lib/regions";
-import { Failed } from "../parts/Failed";
+import { Screen } from "../parts/Screen";
+import { Shown } from "../parts/Shown";
 import { DocumentCard, MemberLink } from "./DocumentCard";
 import { MemberTabs } from "./MemberTabs";
 
@@ -43,35 +45,27 @@ const MEMO = { memo: "확인한 서류와 이유", memoHelp: "직원만 봅니�
 /** A member found by e-mail or phone: their places in offices and businesses, which staff end, put back and add on the
  * documents they checked, and their suspension. Who does the one need not do the other. */
 export function MemberPage({
-  client,
   opened,
   me,
 }: {
-  client: DawneerClient;
   /** The member a link names. */
   opened: string | null;
   me: SessionInfo;
 }) {
-  const verifies = me.roles.includes("BrokerVerifier");
-  const suspends = me.roles.includes("Admin") || me.roles.includes("Operator");
+  const verifies = me.can.includes("staffPlace");
+  const suspends = me.can.includes("staffSuspendMember");
   const [contact, setContact] = useState("");
   const router = useRouter();
   const lookup = useMutation({
-    mutationFn: () => client.staffLookupMember(contact.trim()),
+    mutationFn: async () => (await staffMemberLookup({ body: { contact: contact.trim() } })).data,
     onSuccess: (found) => {
       const [only, ...others] = found;
       if (only && others.length === 0) router.push(`/members/${only.member_id}`);
     },
   });
   return (
-    <Stack as="section" gap="16">
-      {verifies ? (
-        <MemberTabs current="members" />
-      ) : (
-        <Text as="h1" typography="title">
-          회원
-        </Text>
-      )}
+    <Screen title={!verifies && "회원"}>
+      {verifies && <MemberTabs current="members" />}
       <Card>
         <Form onSubmit={lookup.mutate}>
           <Stack row>
@@ -111,33 +105,28 @@ export function MemberPage({
           </Text>
         )}
       </Card>
-      {opened && <OneMember key={opened} client={client} memberId={opened} verifies={verifies} suspends={suspends} />}
-    </Stack>
+      {opened && <OneMember key={opened} memberId={opened} verifies={verifies} suspends={suspends} />}
+    </Screen>
   );
 }
 
 function OneMember({
-  client,
   memberId,
   verifies,
   suspends,
 }: {
-  client: DawneerClient;
   memberId: string;
   verifies: boolean;
   suspends: boolean;
 }) {
   const queries = useQueryClient();
   const [done, setDone] = useState<string | null>(null);
-  const key = ["staff-memberships", memberId];
-  const places = useQuery({
-    queryKey: key,
-    queryFn: () => client.staffMemberships(memberId),
-    // Every read is one audit event.
-    refetchOnReconnect: false,
-    gcTime: 0,
-  });
-  const nameOf = useRegionNames(client, places.data?.memberships.flatMap(({ organization }) => organization.sigungu_code ?? []) ?? []);
+  const path = { member_id: memberId };
+  const asked = staffMembershipsOptions({ path });
+  // Every read is one audit event.
+  const read = useRead({ ...asked, refetchOnReconnect: false, gcTime: 0 });
+  const found = readNow(read);
+  const nameOf = useRegionNames(found?.memberships.flatMap(({ organization }) => organization.sigungu_code ?? []) ?? []);
   /** Does the act and reads the places again, whether it was taken or refused: a refusal says they moved. */
   const act = async (moved: Promise<unknown>, said: string) => {
     setDone(null);
@@ -145,79 +134,79 @@ function OneMember({
       await moved;
       setDone(said);
     } finally {
-      void queries.invalidateQueries({ queryKey: key });
+      void queries.invalidateQueries({ queryKey: asked.queryKey });
     }
   };
-  const place = (placement: StaffPlacement) => act(client.staffPlaceMember(memberId, placement), "소속으로 넣었습니다.");
+  const place = (placement: StaffPlacement) => act(staffPlace({ path, body: placement }), "소속으로 넣었습니다.");
   const end = (organizationId: string, note: string) =>
-    act(client.staffEndMembership(memberId, organizationId, note), "소속을 끝냈습니다.");
-  if (places.isError)
-    return <Failed title="회원을 불러오지 못했습니다" why={staffRefusal(places.error)} query={places} />;
+    act(staffEndMembership({ path: { ...path, organization_id: organizationId }, body: { note } }), "소속을 끝냈습니다.");
   return (
-    <>
-      <Card>
-        <Stack row wrap between gap="8">
-          <Text as="h2" typography="title-small" title={memberId}>
-            {places.data ? (places.data.member_name ?? "이름 모름") : <Skeleton />}{" "}
-            <Text typography="caption" color="tertiary">
-              {shortId(memberId)}
-            </Text>
-          </Text>
-          {verifies && <NewPlace client={client} onPlace={place} />}
-        </Stack>
-        {done && (
-          <Text as="p" typography="body-small" color="positive" role="status">
-            {done}
-          </Text>
-        )}
-        {places.data && (
-          <Suspension
-            of={places.data}
-            acts={suspends}
-            onSuspend={(suspension) => act(client.staffSuspendMember(memberId, suspension), "회원을 정지했습니다.")}
-            onLift={(note) => act(client.staffEndSuspension(memberId, note), "정지를 풀었습니다.")}
-          />
-        )}
-        {places.data?.memberships.length === 0 ? (
-          <Text as="p" typography="body-small" color="tertiary">
-            소속된 곳이 없습니다.
-          </Text>
-        ) : (
-          <Table
-            label="회원의 소속"
-            rows={places.data?.memberships}
-            rowKey={(one) => `${one.organization.organization_id}-${one.joined_at}`}
-            columns={[
-              {
-                title: "소속",
-                cell: (one) =>
-                  one.active ? (
-                    <Badge color="green">지금 소속</Badge>
-                  ) : (
-                    <Stack gap="4" align="start">
-                      <Badge>끝남</Badge>
-                      {one.ended_reason && <Text color="tertiary">{ENDED_LABEL[one.ended_reason]}</Text>}
-                    </Stack>
-                  ),
-              },
-              { title: "이름", rowHeader: true, wide: true, cell: (one) => <Organization of={one.organization} nameOf={nameOf} /> },
-              { title: "역할", nowrap: true, cell: (one) => ROLE_LABEL[one.role] },
-              { title: "확인한 방법", nowrap: true, cell: (one) => VERIFIED_LABEL[one.verified_through] },
-              { title: "들어온 때", nowrap: true, cell: (one) => formatTime(one.joined_at) },
-              { title: "끝난 때", nowrap: true, cell: (one) => one.ended_at && formatTime(one.ended_at) },
-              {
-                title: "할 일",
-                untitled: true,
-                drops: true,
-                nowrap: true,
-                cell: (one) => verifies && <EndOrReturn of={one} onEnd={end} onReturn={place} />,
-              },
-            ]}
-          />
-        )}
-      </Card>
-      {verifies && <MemberDocuments client={client} memberId={memberId} />}
-    </>
+    <Shown read={read} waiting="회원을 불러오는 중" lost={{ title: "회원을 불러오지 못했습니다", why: staffRefusal }}>
+      {(member) => (
+        <>
+          <Card>
+            <Stack row wrap between gap="8">
+              <Text as="h2" typography="title-small" title={memberId}>
+                {member.member_name ?? "이름 모름"}{" "}
+                <Text typography="caption" color="tertiary">
+                  {shortId(memberId)}
+                </Text>
+              </Text>
+              {verifies && <NewPlace onPlace={place} />}
+            </Stack>
+            {done && (
+              <Text as="p" typography="body-small" color="positive" role="status">
+                {done}
+              </Text>
+            )}
+            <Suspension
+              of={member}
+              acts={suspends}
+              onSuspend={(suspension) => act(staffSuspendMember({ path, body: suspension }), "회원을 정지했습니다.")}
+              onLift={(note) => act(staffEndSuspension({ path, body: { note } }), "정지를 풀었습니다.")}
+            />
+            {member.memberships.length === 0 ? (
+              <Text as="p" typography="body-small" color="tertiary">
+                소속된 곳이 없습니다.
+              </Text>
+            ) : (
+              <Table
+                label="회원의 소속"
+                rows={member.memberships}
+                rowKey={(one) => `${one.organization.organization_id}-${one.joined_at}`}
+                columns={[
+                  {
+                    title: "소속",
+                    cell: (one) =>
+                      one.active ? (
+                        <Badge color="green">지금 소속</Badge>
+                      ) : (
+                        <Stack gap="4" align="start">
+                          <Badge>끝남</Badge>
+                          {one.ended_reason && <Text color="tertiary">{ENDED_LABEL[one.ended_reason]}</Text>}
+                        </Stack>
+                      ),
+                  },
+                  { title: "이름", rowHeader: true, wide: true, cell: (one) => <Organization of={one.organization} nameOf={nameOf} /> },
+                  { title: "역할", nowrap: true, cell: (one) => ROLE_LABEL[one.role] },
+                  { title: "확인한 방법", nowrap: true, cell: (one) => VERIFIED_LABEL[one.verified_through] },
+                  { title: "들어온 때", nowrap: true, cell: (one) => formatTime(one.joined_at) },
+                  { title: "끝난 때", nowrap: true, cell: (one) => one.ended_at && formatTime(one.ended_at) },
+                  {
+                    title: "할 일",
+                    untitled: true,
+                    drops: true,
+                    nowrap: true,
+                    cell: (one) => verifies && <EndOrReturn of={one} onEnd={end} onReturn={place} />,
+                  },
+                ]}
+              />
+            )}
+          </Card>
+          {verifies && <MemberDocuments memberId={memberId} />}
+        </>
+      )}
+    </Shown>
   );
 }
 
@@ -383,10 +372,8 @@ const choices = <Value extends string>(labels: Record<Value, string>) =>
 /** Puts the member in an office or a business that is not in the list yet. An office is picked from the roster by its
  * registration number, so that staff see its name and address before they press. */
 function NewPlace({
-  client,
   onPlace,
 }: {
-  client: DawneerClient;
   onPlace: (placement: StaffPlacement) => Promise<void>;
 }) {
   const [kind, setKind] = useState<StaffPlacement["kind"]>("brokerage");
@@ -394,7 +381,7 @@ function NewPlace({
   const [role, setRole] = useState<StaffPlacement["role"]>("broker");
   const [picked, setPicked] = useState<string>();
   const find = useMutation({
-    mutationFn: () => client.staffBrokerOffices(number.trim()),
+    mutationFn: async () => (await staffBrokerOffices({ query: { registration_number: number.trim() } })).data,
     onSuccess: ([only, ...others]) => setPicked(only && others.length === 0 ? only.sigungu_code : undefined),
   });
   const office = kind === "brokerage";
@@ -499,8 +486,8 @@ function officeCheck(number: string, { data }: { data: unknown[] | undefined }) 
 }
 
 /** The member's documents, asked for only when staff open them: each look is audited and its links last minutes. */
-function MemberDocuments({ client, memberId }: { client: DawneerClient; memberId: string }) {
-  const documents = useMutation({ mutationFn: () => client.staffMemberDocuments(memberId) });
+function MemberDocuments({ memberId }: { memberId: string }) {
+  const documents = useMutation({ mutationFn: () => whole((page_token) => staffMemberDocuments({ path: { member_id: memberId }, query: { ...(page_token && { page_token }) } })) });
   return (
     <>
       <Card>
@@ -524,7 +511,6 @@ function MemberDocuments({ client, memberId }: { client: DawneerClient; memberId
       {documents.data?.map((document) => (
         <DocumentCard
           key={document.document_id}
-          client={client}
           document={document}
           onAgain={() => documents.mutate()}
         />

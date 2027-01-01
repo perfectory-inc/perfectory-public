@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ApiError } from "../api/client";
+import { PlatformError } from "@perfectory/platform";
 import {
 	ending,
 	organizationNumbers,
@@ -47,8 +47,8 @@ it("names a business by each workplace's number and an office by its own", () =>
 });
 
 it("names the role a refusal is about, and otherwise says the service's words", () => {
-	expect(staffRefusal(new ApiError(403, "no"))).toContain("권한");
-	expect(staffRefusal(new ApiError(409, "그 사이 바뀌었습니다."))).toBe(
+	expect(staffRefusal(new PlatformError(403, undefined, undefined))).toContain("권한");
+	expect(staffRefusal(new PlatformError(409, undefined, { detail: "그 사이 바뀌었습니다." }))).toBe(
 		"그 사이 바뀌었습니다.",
 	);
 });

@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { ApiError } from "../api/client";
+import { PlatformError } from "@perfectory/platform";
 import { daysLeft, dealRefusal, offers, stepText, waited, wanted } from "./deals";
 
 const ANYTHING = {
@@ -69,8 +69,8 @@ it("says who did what", () => {
 });
 
 it("says a refusal by the API's code, and by its status when it has none", () => {
-  expect(dealRefusal(new ApiError(409, "x", "called_too_few"))).toContain("세 번 전화");
-  expect(dealRefusal(new ApiError(403, "x", "no_role"))).toContain("의뢰 담당만");
-  expect(dealRefusal(new ApiError(502, "x"))).toContain("답하지 않았습니다");
+  expect(dealRefusal(new PlatformError(409, "called_too_few", undefined))).toContain("세 번 전화");
+  expect(dealRefusal(new PlatformError(403, "no_role", undefined))).toContain("의뢰 담당만");
+  expect(dealRefusal(new PlatformError(502, undefined, undefined))).toContain("답하지 않았습니다");
   expect(dealRefusal(new TypeError("Failed to fetch"))).toContain("닿지 못했습니다");
 });

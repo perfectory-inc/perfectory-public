@@ -1,12 +1,24 @@
 /** @jsxImportSource @perfectory/ui */
 import { formatClock, formatNumber, formatTime } from "@perfectory/korean";
-import { Badge, Button, Card, Grid, InfoList, Select, Skeleton, Stack, Table, Text, TextButton, TextField } from "@perfectory/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useRef, useState } from "react";
+import { Badge, Button, Card, Grid, InfoList, Select, Stack, Table, Text, TextField } from "@perfectory/ui";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { type ReactNode, useState } from "react";
 
-import { ApiError, type DawneerClient, type DecisionRequest, type ReviewItem, type StewardDecision } from "../api/client";
-import type { components } from "../api/foundation";
+import {
+  claimItem,
+  decideItem,
+  type LineageDecisionOutcome,
+  type LineageDecisionRequest,
+  type LineageReasonCode,
+  type LineageReviewItem,
+  type LineageStewardDecision,
+  releaseItem,
+  ruleOnDecision,
+} from "@perfectory/platform/lineage-review";
+import { getItemOptions } from "@perfectory/platform/lineage-review/query";
+import { useRead } from "@perfectory/ui/read";
 import { ConfirmAction } from "../components/ConfirmAction";
+import { once, readAgain, readNow } from "../lib/asks";
 import {
   codeTableDay,
   evidenceLabel,
@@ -31,20 +43,17 @@ import {
 } from "../lib/labels";
 import { type NameOf, useRegionNames } from "../lib/regions";
 import { useStaffNames } from "../lib/staffNames";
-import { Failed } from "../parts/Failed";
+import { Screen } from "../parts/Screen";
+import { Shown } from "../parts/Shown";
 
-type Outcome = components["schemas"]["LineageDecisionOutcome"];
-type Reason = components["schemas"]["LineageReasonCode"];
-
-const newKey = () => `dawneer-${crypto.randomUUID()}`;
-const REASONS = (Object.keys(REASON_LABEL) as Reason[]).map((value) => ({ value, label: REASON_LABEL[value] }));
-const outcomeLabels = (item: ReviewItem) => (item.kind === "legal_dong" ? LEGAL_DONG_OUTCOME_LABEL : OUTCOME_LABEL);
+const REASONS = (Object.keys(REASON_LABEL) as LineageReasonCode[]).map((value) => ({ value, label: REASON_LABEL[value] }));
+const outcomeLabels = (item: LineageReviewItem) => (item.kind === "legal_dong" ? LEGAL_DONG_OUTCOME_LABEL : OUTCOME_LABEL);
 
 /** Whether staff may write the lineage: a split, one awaiting data and an unplaced row are settled by the data. */
-const staffMayPair = (item: ReviewItem) => item.kind === "parcel" || (item.kind === "legal_dong" && item.status === "steward");
+const staffMayPair = (item: LineageReviewItem) => item.kind === "parcel" || (item.kind === "legal_dong" && item.status === "steward");
 
 /** The decision as sent. A 법정동 pair stands on the run's recorded evidence, so it never carries a reason. */
-export function decisionRequest(item: ReviewItem, outcome: Outcome, chosen: string, reason: Reason | undefined, note: string): DecisionRequest {
+export function decisionRequest(item: LineageReviewItem, outcome: LineageDecisionOutcome, chosen: string, reason: LineageReasonCode | undefined, note: string): LineageDecisionRequest {
   const writesLineage = outcome === "link" || outcome === "not_a_link";
   const reasonCode = writesLineage && item.kind !== "legal_dong" ? reason : undefined;
   return {
@@ -57,7 +66,7 @@ export function decisionRequest(item: ReviewItem, outcome: Outcome, chosen: stri
 }
 
 /** What a decision does, in the words of the item's kind. */
-function effectsOf(item: ReviewItem, outcome: Outcome): string[] {
+function effectsOf(item: LineageReviewItem, outcome: LineageDecisionOutcome): string[] {
   const again = "다시 결정하면 나중 것을 따릅니다. 앞의 결정도 기록에 남습니다.";
   if (outcome === "unsure") return ["모르겠다고 적습니다. 이어진 번호는 바뀌지 않습니다.", again];
   if (outcome === "escalate") return ["조정자가 정하도록 넘깁니다. 이어진 번호는 바뀌지 않습니다.", again];
@@ -76,61 +85,42 @@ function effectsOf(item: ReviewItem, outcome: Outcome): string[] {
   ];
 }
 
-type Decide = (outcome: Outcome, chosen: string, label?: string) => ReactNode;
+type Decide = (outcome: LineageDecisionOutcome, chosen: string, label?: string) => ReactNode;
 
 /** One item: what the data found, who holds it, the decisions staff may make and those already made. */
-export function ReviewItemPage({ client, itemId, me }: { client: DawneerClient; itemId: string; me: string }) {
+export function ReviewItemPage({ itemId, me }: { itemId: string; me: string }) {
+  const read = useRead(getItemOptions({ path: { id: itemId } }));
+  const found = readNow(read);
+  const codes = found?.kind === "parcel" ? [found.subject_code, ...found.candidates.map((one) => one.predecessor_pnu)] : [];
+  const nameOf = useRegionNames(codes, () => undefined);
+  return (
+    <Screen
+      back={{ href: "/lineage", label: "필지 계보 검토" }}
+      title={found && [formatCode(found.kind, found.subject_code), subjectName(found, found.legal_dong?.name, nameOf)].filter(Boolean).join(" ")}
+      state={found && <Badge color="yellow">{STATUS_LABEL[found.status]}</Badge>}
+      note={found && KIND_LABEL[found.kind]}
+    >
+      <Shown read={read} waiting="항목을 불러오는 중" lost={{ title: "항목을 불러오지 못했습니다", why: lineageUnread }}>
+        {(item) => <Opened item={item} nameOf={nameOf} me={me} />}
+      </Shown>
+    </Screen>
+  );
+}
+
+function Opened({ item, nameOf, me }: { item: LineageReviewItem; nameOf: NameOf; me: string }) {
   const queries = useQueryClient();
-  const item = useQuery({ queryKey: ["item", itemId], queryFn: () => client.getItem(itemId) });
-  const codes = item.data?.kind === "parcel" ? [item.data.subject_code, ...item.data.candidates.map((one) => one.predecessor_pnu)] : [];
-  const nameOf = useRegionNames(client, codes, () => undefined);
-  // One key per decision: a retry after a lost answer replays it instead of deciding twice.
-  const key = useRef(newKey());
+  const path = { id: item.item_id };
   const [outcome, setOutcome] = useState<string | null>(null);
-  const refresh = () => {
-    void queries.invalidateQueries({ queryKey: ["item", itemId] });
-    void queries.invalidateQueries({ queryKey: ["items"] });
-  };
+  const refresh = () => void readAgain(queries, "getItem", "listItems");
   const hold = useMutation({
-    mutationFn: async (take: boolean) => void (await (take ? client.claim(itemId) : client.release(itemId))),
+    mutationFn: async (take: boolean) => void (await (take ? claimItem({ path }) : releaseItem({ path }))),
     onSettled: refresh,
   });
-
-  const back = (
-    <Text typography="body-small">
-      <TextButton href="/lineage" back color="neutral">
-        필지 계보 검토
-      </TextButton>
-    </Text>
-  );
-  if (item.isError)
-    return (
-      <Stack as="section" gap="16">
-        {back}
-        <Failed title="항목을 불러오지 못했습니다" why={lineageUnread(item.error)} query={item} />
-      </Stack>
-    );
-  if (item.isPending)
-    return (
-      <Stack as="section" gap="16">
-        {back}
-        <div role="progressbar" aria-busy="true" aria-label="항목을 불러오는 중">
-          <Skeleton size="block" />
-        </div>
-      </Stack>
-    );
-
-  const data = item.data;
-  const heldByOther = Boolean(data.claim && data.claim.claimed_by !== me);
+  const heldByOther = Boolean(item.claim && item.claim.claimed_by !== me);
   const record = async (act: () => Promise<{ requires_approval: boolean }>) => {
     try {
       const { requires_approval } = await act();
-      key.current = newKey();
       setOutcome(requires_approval ? "적었습니다. 다른 직원이 승인하면 반영됩니다." : "적었습니다.");
-    } catch (error) {
-      // An answered request was not recorded; only a lost one is sent again under its own key.
-      if (error instanceof ApiError && error.status < 500) key.current = newKey();
-      throw error;
     } finally {
       refresh();
     }
@@ -138,56 +128,45 @@ export function ReviewItemPage({ client, itemId, me }: { client: DawneerClient; 
   const decide: Decide = (code, chosen, label) => (
     <DecideAction
       key={`${code}/${chosen}`}
-      client={client}
-      item={data}
+      item={item}
       nameOf={nameOf}
       outcome={code}
       chosen={chosen}
-      label={label ?? outcomeLabels(data)[code]}
+      label={label ?? outcomeLabels(item)[code]}
       disabled={heldByOther}
-      onDecide={(body) => record(() => client.decide(itemId, body, key.current))}
+      onDecide={(body) => record(() => once(["decide", path, body], (key) => decideItem({ path, body, headers: { "Idempotency-Key": key } })))}
     />
   );
 
   return (
-    <Stack as="section" gap="16">
-      {back}
-      <Stack row wrap gap="8">
-        <Text as="h1" typography="title">
-          {[formatCode(data.kind, data.subject_code), subjectName(data, nameOf)].filter(Boolean).join(" ")}
-        </Text>
-        <Text typography="body-small" color="secondary">
-          {KIND_LABEL[data.kind]}
-        </Text>
-        <Badge color="yellow">{STATUS_LABEL[data.status]}</Badge>
-      </Stack>
+    <>
       {outcome && (
         <Text as="p" role="status" typography="body-small" color="positive">
           {outcome}
         </Text>
       )}
       <Grid min="480">
-        {data.place_reference ? (
-          <PlaceReferencePanel item={data} />
-        ) : data.legal_dong ? (
-          <LegalDongPanel item={data} decide={decide} />
+        {item.place_reference ? (
+          <PlaceReferencePanel item={item} />
+        ) : item.legal_dong ? (
+          <LegalDongPanel item={item} decide={decide} />
         ) : (
-          <ParcelCandidates item={data} nameOf={nameOf} decide={decide} />
+          <ParcelCandidates item={item} nameOf={nameOf} decide={decide} />
         )}
         <Stack gap="16">
           <Card>
             <CardTitle>맡기</CardTitle>
             <Text as="p" typography="body-small">
-              {data.claim
-                ? `${heldByOther ? "다른 직원이" : "내가"} ${formatClock(data.claim.expires_at)}까지 맡고 있습니다.`
+              {item.claim
+                ? `${heldByOther ? "다른 직원이" : "내가"} ${formatClock(item.claim.expires_at)}까지 맡고 있습니다.`
                 : "맡은 직원이 없습니다. 맡으면 30분 동안 다른 직원이 결정하지 못합니다."}
             </Text>
             {!heldByOther && (
               <Stack row gap="8">
                 <Button size="s" color="neutral" variant="weak" loading={hold.isPending} onPress={() => hold.mutate(true)}>
-                  {data.claim ? "30분 더 맡기" : "맡기"}
+                  {item.claim ? "30분 더 맡기" : "맡기"}
                 </Button>
-                {data.claim && (
+                {item.claim && (
                   <Button size="s" color="neutral" variant="weak" disabled={hold.isPending} onPress={() => hold.mutate(false)}>
                     그만 맡기
                   </Button>
@@ -201,17 +180,17 @@ export function ReviewItemPage({ client, itemId, me }: { client: DawneerClient; 
             )}
           </Card>
           <Card>
-            <CardTitle>{staffMayPair(data) ? "고를 후보가 없을 때" : "결정"}</CardTitle>
-            {!staffMayPair(data) && (
+            <CardTitle>{staffMayPair(item) ? "고를 후보가 없을 때" : "결정"}</CardTitle>
+            {!staffMayPair(item) && (
               <Text as="p" typography="body-small">
-                {data.kind === "place_reference"
+                {item.kind === "place_reference"
                   ? "이 자료의 자리는 규칙이나 자료의 값을 고쳐야 정해집니다."
                   : "이 항목은 자료가 정합니다."}{" "}
                 직원은 모르겠다고 적거나 조정자에게 넘길 수 있습니다.
               </Text>
             )}
             <Stack row wrap gap="8">
-              {staffMayPair(data) && decide("not_a_link", "")}
+              {staffMayPair(item) && decide("not_a_link", "")}
               {decide("unsure", "")}
               {decide("escalate", "")}
             </Stack>
@@ -219,12 +198,11 @@ export function ReviewItemPage({ client, itemId, me }: { client: DawneerClient; 
           <Card>
             <CardTitle>지난 결정</CardTitle>
             <DecisionTrail
-              client={client}
-              item={data}
+              item={item}
               me={me}
               onRule={(decision, verdict) =>
                 record(async () => {
-                  await client.rule(decision.decision_id, { verdict, note: "" });
+                  await ruleOnDecision({ path: { id: decision.decision_id }, body: { verdict } });
                   return { requires_approval: false };
                 })
               }
@@ -232,7 +210,7 @@ export function ReviewItemPage({ client, itemId, me }: { client: DawneerClient; 
           </Card>
         </Stack>
       </Grid>
-    </Stack>
+    </>
   );
 }
 
@@ -246,7 +224,6 @@ function CardTitle({ children }: { children: string }) {
 
 /** One decision's button; its dialog says what is written and, asking the platform, whether another must approve. */
 function DecideAction({
-  client,
   item,
   nameOf,
   outcome,
@@ -255,23 +232,22 @@ function DecideAction({
   disabled,
   onDecide,
 }: {
-  client: DawneerClient;
-  item: ReviewItem;
+  item: LineageReviewItem;
   nameOf: NameOf;
-  outcome: Outcome;
+  outcome: LineageDecisionOutcome;
   chosen: string;
   label: string;
   disabled: boolean;
-  onDecide: (body: DecisionRequest) => Promise<void>;
+  onDecide: (body: LineageDecisionRequest) => Promise<void>;
 }) {
-  const [reason, setReason] = useState<Reason | undefined>();
+  const [reason, setReason] = useState<LineageReasonCode | undefined>();
   const asksReason = item.kind === "parcel" && (outcome === "link" || outcome === "not_a_link");
   return (
     <ConfirmAction
       label={label}
       title={`「${label}」, 이대로 적을까요?`}
       now={[
-        ["대상", [formatCode(item.kind, item.subject_code), subjectName(item, nameOf)].filter(Boolean).join(" ")],
+        ["대상", [formatCode(item.kind, item.subject_code), subjectName(item, item.legal_dong?.name, nameOf)].filter(Boolean).join(" ")],
         outcome === "link" && [
           item.kind === "legal_dong" ? "새 코드" : "옛 번호",
           [formatCode(item.kind, chosen), item.kind === "parcel" && nameOf(chosen)].filter(Boolean).join(" "),
@@ -279,7 +255,7 @@ function DecideAction({
       ]}
       effects={[
         ...effectsOf(item, outcome),
-        <Approval key="approval" client={client} item={item} body={decisionRequest(item, outcome, chosen, undefined, "")} />,
+        <Approval key="approval" item={item} body={decisionRequest(item, outcome, chosen, undefined, "")} />,
       ]}
       memo={reason === "other" ? "그렇게 정한 근거" : "메모"}
       memoHelp="직원만 봅니다."
@@ -300,19 +276,22 @@ function DecideAction({
 }
 
 /** The platform's own rules on the decision, asked when its dialog opens; nothing is stored. */
-function Approval({ client, item, body }: { client: DawneerClient; item: ReviewItem; body: DecisionRequest }) {
-  const check = useQuery({
-    queryKey: ["item-check", item.item_id, body],
-    queryFn: () => client.dryRun(item.item_id, body),
+function Approval({ item, body }: { item: LineageReviewItem; body: LineageDecisionRequest }) {
+  const asked = { path: { id: item.item_id }, body, query: { dry_run: true } };
+  const check = useRead({
+    queryKey: ["item-check", asked],
+    queryFn: async ({ signal }) => (await decideItem({ ...asked, signal })).data,
     gcTime: 0,
     retry: false,
   });
-  if (check.isPending) return "승인이 필요한지 확인하는 중입니다.";
-  if (check.isError) return lineageRefusal(check.error);
-  return check.data.requires_approval ? "다른 직원이 승인해야 반영됩니다." : "다른 직원의 승인 없이 반영됩니다.";
+  return check.match({
+    waiting: () => "승인이 필요한지 확인하는 중입니다.",
+    lost: ({ error }) => lineageRefusal(error as Error),
+    read: ({ requires_approval }) => (requires_approval ? "다른 직원이 승인해야 반영됩니다." : "다른 직원의 승인 없이 반영됩니다."),
+  });
 }
 
-function ParcelCandidates({ item, nameOf, decide }: { item: ReviewItem; nameOf: NameOf; decide: Decide }) {
+function ParcelCandidates({ item, nameOf, decide }: { item: LineageReviewItem; nameOf: NameOf; decide: Decide }) {
   return (
     <Card>
       <CardTitle>옛 번호 후보</CardTitle>
@@ -356,7 +335,7 @@ function ParcelCandidates({ item, nameOf, decide }: { item: ReviewItem; nameOf: 
 }
 
 /** What the place-reference queue recorded: which source, why, which 법정동, how many rows, a few keys. */
-export function PlaceReferencePanel({ item }: { item: ReviewItem }) {
+export function PlaceReferencePanel({ item }: { item: LineageReviewItem }) {
   const evidence = item.place_reference;
   if (!evidence) return null;
   return (
@@ -376,7 +355,7 @@ export function PlaceReferencePanel({ item }: { item: ReviewItem }) {
 }
 
 /** What the pairing run recorded for an abolished 법정동 code, and the new codes it offers. */
-export function LegalDongPanel({ item, decide }: { item: ReviewItem; decide: Decide }) {
+export function LegalDongPanel({ item, decide }: { item: LineageReviewItem; decide: Decide }) {
   const [written, setWritten] = useState("");
   const evidence = item.legal_dong;
   if (!evidence) return null;
@@ -445,36 +424,31 @@ export function LegalDongPanel({ item, decide }: { item: ReviewItem; decide: Dec
 
 /** Every decision on the item, newest first: what, which code, why, who and when; one that waits is ruled on here. */
 export function DecisionTrail({
-  client,
   item,
   me,
   onRule,
 }: {
-  client: DawneerClient;
-  item: ReviewItem;
+  item: LineageReviewItem;
   me: string;
-  onRule: (decision: StewardDecision, verdict: "approved" | "rejected") => Promise<void>;
+  onRule: (decision: LineageStewardDecision, verdict: "approved" | "rejected") => Promise<void>;
 }) {
-  const staffName = useStaffNames(
-    client,
-    item.decisions.map((one) => one.decided_by),
-  );
+  const staffName = useStaffNames(item.decisions.map((one) => one.decided_by));
   if (item.decisions.length === 0)
     return (
       <Text as="p" typography="body-small" color="tertiary">
         아직 결정이 없습니다.
       </Text>
     );
-  const said = (one: StewardDecision) =>
+  const said = (one: LineageStewardDecision) =>
     [outcomeLabels(item)[one.outcome], one.candidate_code && formatCode(item.kind, one.candidate_code)].filter(Boolean).join(": ");
-  const who = (one: StewardDecision) => (one.decided_by === me ? "나" : staffName(one.decided_by));
+  const who = (staff: string) => (staff === me ? "나" : staffName(staff));
   return (
     <Stack as="ul" gap="16">
       {item.decisions.map((one) => {
         const waits = one.requires_approval && !one.approval;
         const now: [string, ReactNode][] = [
           ["결정", said(one)],
-          ["결정한 직원", who(one)],
+          ["결정한 직원", who(one.decided_by)],
         ];
         return (
           <li key={one.decision_id}>
@@ -490,7 +464,7 @@ export function DecisionTrail({
                 )}
               </Stack>
               <Text typography="caption" color="tertiary">
-                {[who(one), formatTime(one.decided_at), one.reason_code && REASON_LABEL[one.reason_code]].filter(Boolean).join(" · ")}
+                {[who(one.decided_by), formatTime(one.decided_at), one.reason_code && REASON_LABEL[one.reason_code]].filter(Boolean).join(" · ")}
               </Text>
               {one.note && (
                 <Text as="p" typography="body-small" lines>

@@ -1,28 +1,22 @@
 // @vitest-environment happy-dom
-import { I18nProvider } from "@perfectory/ui";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import type { LineageReviewItem } from "@perfectory/platform/lineage-review";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { ApiError, type DawneerClient, type ReviewItem } from "../api/client";
 import { lotsSeen, PLACE_SOURCE_LABEL, waitsFor } from "../lib/labels";
+import { type Asked, refused, serves, shows } from "../testing/serves";
 import { decisionRequest, LegalDongPanel, PlaceReferencePanel, ReviewItemPage } from "./ReviewItemPage";
-import { ReviewTable } from "./ReviewListPage";
+import { ReviewListPage } from "./ReviewListPage";
 
-afterEach(cleanup);
-const show = (page: ReactElement) =>
-  render(page, {
-    wrapper: ({ children }) => (
-      <I18nProvider locale="ko-KR">
-        <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
-      </I18nProvider>
-    ),
-  }).container.textContent;
+const show = (page: ReactElement) => {
+  shows(page);
+  return document.body.textContent;
+};
 
 // Synthetic codes in the repository-reserved 99999 namespace (public-repository-safety).
-const parcel: ReviewItem = {
+const parcel: LineageReviewItem = {
   item_id: "00000000-0000-5000-8000-000000000001",
   kind: "parcel",
   subject_code: "9999930100200120003",
@@ -34,7 +28,7 @@ const parcel: ReviewItem = {
   decisions: [],
 };
 
-const dong: ReviewItem = {
+const dong: LineageReviewItem = {
   item_id: "00000000-0000-5000-8000-000000000002",
   kind: "legal_dong",
   subject_code: "9999910100",
@@ -68,14 +62,24 @@ const dong: ReviewItem = {
       decided_at: "2099-07-02T00:00:00Z",
       requires_approval: false,
       approval: null,
-      supersedes_decision_id: null,
     },
   ],
 };
 
+const listed = async (...items: LineageReviewItem[]) => {
+  serves({
+    list_items: () => ({ items: items, next_after: null }),
+    region_lookup: () => ({ found: [{ asked: "9999930100", region: { full_name: "합성시 지금동" } }] }),
+  });
+  shows(<ReviewListPage />);
+  await screen.findAllByRole("rowheader");
+  await waitFor(() => expect(document.body.textContent).not.toContain("불러오는 중"));
+  return document.body.textContent;
+};
+
 describe("the review list", () => {
-  it("shows a parcel and a 법정동 pair in one table, each read its own way", () => {
-    const text = show(<ReviewTable items={[dong, parcel]} nameOf={() => "합성시 지금동"} />);
+  it("shows a parcel and a 법정동 pair in one table, each read its own way", async () => {
+    const text = await listed(dong, parcel);
     for (const shown of ["필지 계보", "법정동 짝", "9999930100 산 12-3", "9999910100", "합성시 옛동", "합성시 지금동", "사람 확인", "후보 2개"])
       expect(text).toContain(shown);
     expect(screen.getByRole("link", { name: "9999910100" }).getAttribute("href")).toBe(`/lineage/${dong.item_id}`);
@@ -131,16 +135,22 @@ describe("a parcel item's page", () => {
     in_effect: true,
   };
   const me = "00000000-0000-0000-0000-000000000002";
-  const regions = async (codes: string[]) =>
-    codes.map((asked) => ({ asked, region: asked === "9999930100" ? { full_name: "합성시 지금동" } : null }));
-  const open = (item: ReviewItem, calls: object) => {
-    const client = { getItem: async () => item, dryRun: async () => ({ requires_approval: true }), regions, ...calls };
-    show(<ReviewItemPage client={client as unknown as DawneerClient} itemId={item.item_id} me={me} />);
+  const region_lookup = ({ query }: Asked) => ({
+    found: (query?.codes ?? "").split(",").map((asked) => ({ asked, region: asked === "9999930100" ? { full_name: "합성시 지금동" } : null })),
+  });
+  const open = (item: LineageReviewItem, { decide, rule_on_decision }: { decide?: (asked: Asked) => unknown; rule_on_decision?: (asked: Asked) => unknown } = {}) => {
+    serves({
+      get_item: () => item,
+      decide_item: (asked) => (asked.query?.dry_run ? { requires_approval: true } : decide?.(asked)),
+      region_lookup,
+      ...(rule_on_decision && { rule_on_decision }),
+    });
+    shows(<ReviewItemPage itemId={item.item_id} me={me} />);
   };
   const dialog = () => within(screen.getByRole("alertdialog"));
 
   it("names the place of the parcel, and leaves the bare number where no region has the code", async () => {
-    open({ ...parcel, candidates: [candidate] }, {});
+    open({ ...parcel, candidates: [candidate] });
     expect(await screen.findByRole("heading", { name: "9999930100 산 12-3 합성시 지금동" })).toBeTruthy();
     expect(screen.queryByText(/지역 코드/)).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "같은 땅" }));
@@ -150,8 +160,8 @@ describe("a parcel item's page", () => {
   it("decides on the candidate whose button was pressed, and sends a lost request again under the same key", async () => {
     const decide = vi
       .fn()
-      .mockRejectedValueOnce(new TypeError("lost"))
-      .mockRejectedValueOnce(new ApiError(409, "changed"))
+      .mockRejectedValueOnce(new Error("lost"))
+      .mockRejectedValueOnce(refused(409))
       .mockResolvedValue({ requires_approval: true });
     open({ ...parcel, candidates: [candidate] }, { decide });
     await userEvent.click(await screen.findByRole("button", { name: "같은 땅" }));
@@ -164,9 +174,9 @@ describe("a parcel item's page", () => {
     await press();
     expect((await screen.findByRole("status")).textContent).toBe("적었습니다. 다른 직원이 승인하면 반영됩니다.");
     const [lost, again, next] = decide.mock.calls;
-    expect(lost?.[1]).toMatchObject({ outcome: "link", candidate_code: old, evidence_etag: parcel.evidence_etag });
-    expect(again?.[2]).toBe(lost?.[2]);
-    expect(next?.[2]).not.toBe(lost?.[2]);
+    expect(lost?.[0].body).toMatchObject({ outcome: "link", candidate_code: old, evidence_etag: parcel.evidence_etag });
+    expect(again).toEqual(lost);
+    expect(next?.[0].headers).not.toEqual(lost?.[0].headers);
   });
 
   it("asks what was seen when the reason is none of the listed", async () => {
@@ -179,25 +189,32 @@ describe("a parcel item's page", () => {
     expect(decide).not.toHaveBeenCalled();
     await userEvent.type(dialog().getByRole("textbox", { name: "그렇게 정한 근거" }), "옛 도면");
     await userEvent.click(dialog().getByRole("button", { name: "원래 번호 없음" }));
-    expect(decide.mock.calls[0]?.[1]).toMatchObject({ outcome: "not_a_link", reason_code: "other", note: "옛 도면" });
+    expect(decide.mock.calls[0]?.[0].body).toMatchObject({ outcome: "not_a_link", reason_code: "other", note: "옛 도면" });
   });
 
   it("lets another staff member rule on a waiting decision, never the one who made it", async () => {
-    const waiting = { ...dong.decisions[0], candidate_code: old, requires_approval: true } as ReviewItem["decisions"][number];
-    const rule = vi.fn().mockResolvedValue({});
-    open({ ...parcel, decisions: [waiting] }, { rule });
+    const waiting = {
+      ...dong.decisions[0],
+      candidate_code: old,
+      requires_approval: true,
+    } as LineageReviewItem["decisions"][number];
+    const rule_on_decision = vi.fn().mockResolvedValue({});
+    open({ ...parcel, decisions: [waiting] }, { rule_on_decision });
     await userEvent.click(await screen.findByRole("button", { name: "승인" }));
     await userEvent.click(dialog().getByRole("button", { name: "승인" }));
-    expect(rule).toHaveBeenCalledExactlyOnceWith(waiting.decision_id, { verdict: "approved", note: "" });
+    expect(rule_on_decision).toHaveBeenCalledExactlyOnceWith({ path: { id: waiting.decision_id }, body: { verdict: "approved" } });
+    await userEvent.click(screen.getByRole("button", { name: "거절" }));
+    await userEvent.click(dialog().getByRole("button", { name: "거절" }));
+    expect(rule_on_decision).toHaveBeenLastCalledWith({ path: { id: waiting.decision_id }, body: { verdict: "rejected" } });
     cleanup();
-    open({ ...parcel, decisions: [{ ...waiting, decided_by: me }] }, {});
+    open({ ...parcel, decisions: [{ ...waiting, decided_by: me }] });
     expect(await screen.findByText("다른 직원이 승인해야 합니다.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "승인" })).toBeNull();
   });
 });
 
 // The rows a parcel source could not place stand on the same review list.
-const reference: ReviewItem = {
+const reference: LineageReviewItem = {
   item_id: "00000000-0000-5000-8000-000000000003",
   kind: "place_reference",
   subject_code: "silver.real_transaction|jibun_masked|9999910100",
@@ -217,8 +234,8 @@ const reference: ReviewItem = {
 };
 
 describe("a place-reference item", () => {
-  it("reads as its source, reason and 법정동, with its row count", () => {
-    const text = show(<ReviewTable items={[reference]} nameOf={() => undefined} />);
+  it("reads as its source, reason and 법정동, with its row count", async () => {
+    const text = await listed(reference);
     for (const shown of ["자리를 못 찾은 자료", "실거래가 · 지번이 가려져서 옴 · 9999910100", "12,345건", "자료를 기다림"])
       expect(text).toContain(shown);
     const panel = show(<PlaceReferencePanel item={reference} />);

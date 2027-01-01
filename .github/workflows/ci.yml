@@ -512,7 +512,7 @@ jobs:
       - name: Lint, typecheck and test what the webs share
         run: for script in lint typecheck test; do pnpm -r --filter "./packages/*" run "$script"; done
       - name: The console's lint, types, API types, tests and build
-        run: for script in lint typecheck api:check test build; do pnpm -C consoles/dawneer/web run "$script"; done
+        run: for script in lint typecheck test build; do pnpm -C consoles/dawneer/web run "$script"; done
       - *pnpm-save
 
   # A worker branch's push plans every stack with the plan role, which trusts only such a push (contract

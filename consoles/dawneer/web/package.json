@@ -10,15 +10,18 @@
     "pnpm": "12.21.0"
   },
   "scripts": {
+    "platform": "node ../../../packages/platform/generate.mjs",
+    "prelint": "pnpm run platform",
     "lint": "biome lint . && knip",
+    "prebuild": "pnpm run platform",
     "build": "next build",
+    "pretypecheck": "pnpm run platform",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "vitest run",
-    "api:generate": "node scripts/check-api-types.mjs write",
-    "api:check": "node scripts/check-api-types.mjs"
+    "test": "pnpm run platform && vitest run"
   },
   "dependencies": {
     "@perfectory/korean": "workspace:*",
+    "@perfectory/platform": "workspace:*",
     "@perfectory/ui": "workspace:*",
     "@perfectory/web-session": "workspace:*",
     "@tanstack/react-query": "^5.102.8",
@@ -40,7 +43,6 @@
     "@types/react-dom": "^19.2.7",
     "happy-dom": "^21.0.0",
     "knip": "^6.57.0",
-    "openapi-typescript": "^7.13.0",
     "typescript": "5.9.3",
     "vitest": "5.0.5"
   }

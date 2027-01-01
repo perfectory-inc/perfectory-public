@@ -1,12 +1,7 @@
 // Words for a claim to an office or a business, and for the places members hold in them.
 import { formatBusinessNo } from "@perfectory/korean";
 
-import type {
-	NewSuspension,
-	StaffClaim,
-	StaffClaimRow,
-	StaffMembership,
-} from "../api/client";
+import type { NewSuspension, StaffClaim, StaffClaimRow, StaffMembership } from "@perfectory/platform/member";
 import type { Tone } from "./documents";
 import { noRight, refusal } from "./refusal";
 

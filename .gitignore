@@ -64,7 +64,6 @@ docs/superpowers/
 /consoles/dawneer/web/src/lib/sido-lanes.json
 /packages/ui/generated/talk-limits.json
 /platforms/foundation-platform/contracts/schema-registry/registry.json
-/platforms/foundation-platform/docs/catalog/pipeline-graph.v1.example.json
 /docs/data-pipeline-map.md
 /platforms/foundation-platform/config/by-pnu-lane-index.v1.json
 
@@ -72,3 +71,5 @@ docs/superpowers/
 /packages/platform/generated/
 # The web's font, cut by packages/ui/fonts/build.mjs.
 /products/gongzzang/apps/web/fonts/
+/products/gongzzang/apps/web/**/*.generated.ts
+!/products/gongzzang/apps/web/lib/complexes/catalog-values.generated.ts

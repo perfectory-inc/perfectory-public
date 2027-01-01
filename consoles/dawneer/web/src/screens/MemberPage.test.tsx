@@ -1,15 +1,12 @@
 // @vitest-environment happy-dom
-import { I18nProvider } from "@perfectory/ui";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import type { StaffMemberships } from "@perfectory/platform/member";
+import { cleanup, screen } from "@testing-library/react";
+import { expect, it } from "vitest";
 
-import type { DawneerClient, SessionInfo, StaffMemberships } from "../api/client";
+import { id, serves, shows, staffWith } from "../testing/serves";
 import { MemberPage } from "./MemberPage";
 
-afterEach(cleanup);
-
-const ID = "00000000-0000-7000-8000-000000000009";
+const ID = id(9);
 const found: StaffMemberships = {
   member_name: "서보기",
   suspension: null,
@@ -27,14 +24,8 @@ const found: StaffMemberships = {
 };
 
 async function shownTo(role: string) {
-  const client = { staffMemberships: async () => found } as unknown as DawneerClient;
-  render(
-    <I18nProvider locale="ko-KR">
-      <QueryClientProvider client={new QueryClient()}>
-        <MemberPage client={client} opened={ID} me={{ roles: [role] } as unknown as SessionInfo} />
-      </QueryClientProvider>
-    </I18nProvider>,
-  );
+  serves({ staffMemberships: () => found });
+  shows(<MemberPage opened={ID} me={staffWith(role)} />);
   await screen.findByText("가람보기");
   return {
     acts: ["소속에 넣기", "끝내기", "서류 보기", "정지"].filter((name) => screen.queryByRole("button", { name })),
@@ -46,17 +37,11 @@ it("names an office's region, not its code", async () => {
   const [business] = found.memberships;
   if (!business) throw new Error("no place");
   const office = { ...business.organization, kind: "brokerage" as const, name: "솔안사무소", sigungu_code: "99999", registration_number: "99999-1" };
-  const client = {
-    staffMemberships: async () => ({ ...found, memberships: [{ ...business, organization: office }] }),
-    regions: async (codes: string[]) => codes.map((asked) => ({ asked, region: { full_name: "가람시 새벽구" } })),
-  } as unknown as DawneerClient;
-  render(
-    <I18nProvider locale="ko-KR">
-      <QueryClientProvider client={new QueryClient()}>
-        <MemberPage client={client} opened={ID} me={{ roles: ["Admin"] } as unknown as SessionInfo} />
-      </QueryClientProvider>
-    </I18nProvider>,
-  );
+  serves({
+    staffMemberships: () => ({ ...found, memberships: [{ ...business, organization: office }] }),
+    region_lookup: () => ({ found: [{ asked: "9999900000", region: { full_name: "가람시 새벽구" } }] }),
+  });
+  shows(<MemberPage opened={ID} me={staffWith("Admin")} />);
   expect(await screen.findByText(/가람시 새벽구/)).toBeTruthy();
   expect(screen.queryByText(/99999 /)).toBeNull();
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ListingState } from "../api/client";
+import type { ListingState } from "@perfectory/platform/listing";
 import { decidedText, decisionEffects, decisionOutcome, decisionRequest, removedText } from "./listingReport";
 
 const REPORT = "00000000-0000-7000-8000-000000000001";

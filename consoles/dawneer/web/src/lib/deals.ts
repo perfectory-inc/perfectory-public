@@ -2,19 +2,13 @@
 import { formatAreaM2, formatDay, formatPriceKrw, koreaToday } from "@perfectory/korean";
 import type { BadgeColor } from "@perfectory/ui";
 
-import type {
-  Deal,
-  DealCard,
-  DealClosing,
-  DealConditions,
-  DealStep,
-} from "../api/client";
+import type { DealClosing, DealConditions, DealListingCard, DealStep, StaffDealRequest } from "@perfectory/platform/member";
 import { CATEGORY_LABEL } from "./listingReview";
 import type { NameOf } from "./regions";
 import type { StaffNameOf } from "./staffNames";
 import { noRight, refusal, type Words } from "./refusal";
 
-export const DEAL_STATUS: Record<Deal["status"], [label: string, color: BadgeColor]> = {
+export const DEAL_STATUS: Record<StaffDealRequest["status"], [label: string, color: BadgeColor]> = {
   received: ["접수됨", "yellow"],
   working: ["찾는 중", "blue"],
   settling: ["계약함", "green"],
@@ -22,16 +16,16 @@ export const DEAL_STATUS: Record<Deal["status"], [label: string, color: BadgeCol
 };
 
 /** A request to sell looks for nothing once it is taken. */
-export const dealStatus = ({ side, status }: Pick<Deal, "side" | "status">): [label: string, color: BadgeColor] =>
+export const dealStatus = ({ side, status }: Pick<StaffDealRequest, "side" | "status">): [label: string, color: BadgeColor] =>
   side === "sell" && status === "working" ? ["맡음", "blue"] : DEAL_STATUS[status];
 
-export const SIDE: Record<Deal["side"], string> = { buy: "매수", sell: "매도" };
+export const SIDE: Record<StaffDealRequest["side"], string> = { buy: "매수", sell: "매도" };
 
 /** Where the API says only the purpose of a request: the last two are a seller's. */
-export const sideOf = (purpose: Deal["purpose"]): Deal["side"] =>
+export const sideOf = (purpose: StaffDealRequest["purpose"]): StaffDealRequest["side"] =>
   purpose === "plain" || purpose === "leaseback" ? "sell" : "buy";
 
-export const PURPOSE: Record<Deal["purpose"], string> = {
+export const PURPOSE: Record<StaffDealRequest["purpose"], string> = {
   own_use: "직접 쓸 공장이나 창고",
   rental_income: "월세 받을 공장",
   development: "개발할 땅",
@@ -40,7 +34,7 @@ export const PURPOSE: Record<Deal["purpose"], string> = {
   leaseback: "팔고 월세로 더 쓰기",
 };
 
-export const ANSWER: Record<NonNullable<Deal["listings"][number]["answer"]>, string> = {
+export const ANSWER: Record<NonNullable<StaffDealRequest["listings"][number]["answer"]>, string> = {
   visit: "보러 가겠습니다",
   known: "이미 보고 있습니다",
   no: "안 맞습니다",
@@ -48,13 +42,13 @@ export const ANSWER: Record<NonNullable<Deal["listings"][number]["answer"]>, str
   direct: "직접 연락했습니다",
 };
 
-export const HANDLED_BY: Record<DealCard["handled_by"], [label: string, color: BadgeColor]> = {
+export const HANDLED_BY: Record<DealListingCard["handled_by"], [label: string, color: BadgeColor]> = {
   platform_brokerage: ["플랫폼중개법인", "blue"],
   co_broker: ["공동중개", "grey"],
   direct: ["직거래", "grey"],
 };
 
-export const END_REASON: Record<NonNullable<Deal["end_reason"]>, string> = {
+export const END_REASON: Record<NonNullable<StaffDealRequest["end_reason"]>, string> = {
   traded: "거래됨",
   traded_elsewhere: "다른 곳에서 거래됨",
   withdrawn: "회원이 그만둠",
@@ -72,13 +66,13 @@ export const CLOSING: { value: DealClosing; label: string; note?: string }[] = [
 
 /** "10억~30억원", "1,000㎡부터", "20억원까지"; nothing when neither end is asked. */
 function between(
-  least: number | null,
-  most: number | null,
+  least: number | null | undefined,
+  most: number | null | undefined,
   say: (value: number) => string,
 ): string | undefined {
-  if (least !== null && most !== null) return least === most ? say(most) : `${say(least).replace(/(원|㎡)$/, "")}~${say(most)}`;
-  if (least !== null) return `${say(least)}부터`;
-  return most === null ? undefined : `${say(most)}까지`;
+  if (least != null && most != null) return least === most ? say(most) : `${say(least).replace(/(원|㎡)$/, "")}~${say(most)}`;
+  if (least != null) return `${say(least)}부터`;
+  return most == null ? undefined : `${say(most)}까지`;
 }
 
 /** The conditions a member gave, in words; what they left open is not there. */
@@ -90,7 +84,7 @@ export function wanted(conditions: DealConditions): {
 } {
   const c = conditions;
   return {
-    categories: c.categories.map((category) => CATEGORY_LABEL[category]).join(", ") || "공장, 창고, 토지 모두",
+    categories: (c.categories ?? []).map((category) => CATEGORY_LABEL[category]).join(", ") || "공장, 창고, 토지 모두",
     price: between(c.price_min_krw, c.price_max_krw, formatPriceKrw),
     land: between(c.land_area_min_m2, c.land_area_max_m2, formatAreaM2),
     building: between(c.building_area_min_m2, c.building_area_max_m2, formatAreaM2),
@@ -105,7 +99,7 @@ export function regionsText(regions: readonly string[], nameOf: NameOf): string 
 }
 
 /** What a buyer asked for, a row each; the member's own words are not among them. */
-export function asked({ conditions, purpose }: Deal, where: string): [string, string][] {
+export function asked({ conditions, purpose }: StaffDealRequest, where: string): [string, string][] {
   const { categories, price, land, building } = wanted(conditions);
   return [
     ["쓸 일", PURPOSE[purpose]],
@@ -123,7 +117,7 @@ export const toldOffices = ({ detail }: DealStep): number => (detail as { office
 const INSIDE = { yes: "안에 있음", no: "밖에 있음", unknown: "모름" };
 
 /** What a seller asked for, in words; what they left open is not there. */
-export function offers({ conditions: { site, leaseback, complex }, listing }: Pick<Deal, "conditions" | "listing">): [string, string][] {
+export function offers({ conditions: { site, leaseback, complex }, listing }: Pick<StaffDealRequest, "conditions" | "listing">): [string, string][] {
   const category = listing?.category ?? site?.category;
   const price = listing?.price_krw ?? site?.price_krw;
   const rows: [string, string | null | undefined | false][] = [
@@ -142,18 +136,18 @@ export function offers({ conditions: { site, leaseback, complex }, listing }: Pi
 export const NOT_SHOWN = "지금은 볼 수 없는 매물";
 
 /** The card of a listing a request knows of: its own, or one that was sent. */
-export const listingIn = (deal: Deal, id: string): DealCard | null | undefined =>
+export const listingIn = (deal: StaffDealRequest, id: string): DealListingCard | null | undefined =>
   id === deal.listing_id ? deal.listing : deal.listings.find(({ listing_id }) => listing_id === id)?.card;
 
 /** A listing as its address and what it is: "가람시 솔안리 300 공장". */
-export function cardTitle(card: DealCard): string {
+export function cardTitle(card: DealListingCard): string {
   return `${card.address ?? "주소 모름"} ${(card.category && CATEGORY_LABEL[card.category]) || "매물"}`;
 }
 
-export const cardPrice = (card: DealCard): string => (card.price_krw === null ? "가격 없음" : formatPriceKrw(card.price_krw));
+export const cardPrice = (card: DealListingCard): string => (card.price_krw === null ? "가격 없음" : formatPriceKrw(card.price_krw));
 
 /** The price and the area that says most of the place: "22억 1,500만원 · 토지 1,710㎡". */
-export function cardSize(card: DealCard): string {
+export function cardSize(card: DealListingCard): string {
   const area =
     card.land_area_m2 !== null
       ? `토지 ${formatAreaM2(card.land_area_m2)}`
@@ -162,7 +156,7 @@ export function cardSize(card: DealCard): string {
 }
 
 /** What it lifts, heaviest first: "5t 2대, 크레인 2.8t 1대". */
-export function cardHoists({ hoists }: DealCard): string {
+export function cardHoists({ hoists }: DealListingCard): string {
   return hoists
     .map(({ lifting_type, capacity_ton, count }) =>
       [lifting_type === "crane" && "크레인", capacity_ton === null ? "하중 모름" : `${capacity_ton}t`, `${count}대`].filter(Boolean).join(" "),
@@ -246,13 +240,13 @@ function whatText(
   }
 }
 
-const AGREE_AGAIN: Record<NonNullable<Deal["must_agree_again"]>, string> = {
+const AGREE_AGAIN: Record<NonNullable<StaffDealRequest["must_agree_again"]>, string> = {
   brokerage_changed: "의뢰를 맡는 중개법인이 바뀌어 회원이 다시 동의해야 합니다.",
   terms_changed: "중개법인에 정보를 넘기는 약관이 바뀌어 회원이 다시 동의해야 합니다.",
 };
 
 /** Why nothing may be sent for an open request now, one sentence or two for each reason; empty when it may. */
-export function onHold({ status, suspended, resting, must_agree_again: again }: Deal): string[] {
+export function onHold({ status, suspended, resting, must_agree_again: again }: StaffDealRequest): string[] {
   if (status === "ended") return [];
   return [
     ...(again

@@ -3,16 +3,15 @@
 import { Result } from "@perfectory/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePathname } from "next/navigation";
-import { createContext, type ReactNode, use, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { createContext, type ReactNode, use, useEffect, useState, useSyncExternalStore } from "react";
 
-import { DawneerClient, loadSession, type SessionInfo, signOut } from "../api/client";
-import { menuFor, under } from "../lib/routes";
+import { callAs, loadSession, type SessionInfo, signOut } from "../api/session";
+import { type MenuItem, menuFor, under } from "../lib/routes";
 import { Failed } from "./Failed";
 import { Frame } from "./Frame";
 import { SignedOut, SignIn } from "./Gate";
 
 interface Signed {
-  client: DawneerClient;
   me: SessionInfo;
   /** Where this person starts: their first menu. */
   home: string;
@@ -20,7 +19,7 @@ interface Signed {
 const never = () => () => {};
 const ConsoleContext = createContext<Signed | null>(null);
 
-/** Who is signed in, and their way to the platforms. */
+/** Who is signed in, and where they start. */
 export function useConsole(): Signed {
   const signed = use(ConsoleContext);
   if (!signed) throw new Error("useConsole outside <Console>");
@@ -51,11 +50,11 @@ export function Console({ first, children }: { first: SessionInfo | null | undef
     if (another) window.location.reload();
   }, [another]);
   const { csrf } = held ?? {};
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a session's CSRF value is its identity; the time it has left is not
-  const client = useMemo(() => (held ? new DawneerClient(held) : null), [csrf]);
   useEffect(() => {
+    if (!csrf) return;
+    callAs(csrf);
     // What was refused while signed out is asked again.
-    if (csrf) void queries.refetchQueries({ type: "active", predicate: (query) => query.state.status === "error" });
+    void queries.refetchQueries({ type: "active", predicate: (query) => query.state.status === "error" });
   }, [csrf, queries]);
 
   // The server makes the frame alone: the policy (proxy.ts) lets no `style` written in a page through, and the parts hide
@@ -64,24 +63,31 @@ export function Console({ first, children }: { first: SessionInfo | null | undef
 
   if (session.isPending || another) return <Result title="불러오는 중입니다" />;
   if (session.isError && !held)
-    return <Failed title="서버에 연결하지 못했습니다" why="인터넷 연결을 확인하고 다시 시도하세요." query={session} />;
-  if (!held || !client) return <SignIn />;
+    return <Failed title="서버에 연결하지 못했습니다" why="인터넷 연결을 확인하고 다시 시도하세요." again={() => void session.refetch()} />;
+  if (!held) return <SignIn />;
 
-  const menu = menuFor(held.roles);
   return (
     <>
       {!now && <SignedOut />}
       <div hidden={!now}>
-        <Frame
-          menu={menu.map((item) => ({ ...item, current: under(item, pathname) }))}
-          who={held.name || held.email}
-          onSignOut={async () => {
-            window.location.href = await signOut(held);
-          }}
-        >
-          <ConsoleContext value={{ client, me: held, home: menu[0]?.href ?? "/complexes" }}>{here && children}</ConsoleContext>
-        </Frame>
+        <Screens me={held} menu={menuFor(held.can)} pathname={pathname}>
+          {here && children}
+        </Screens>
       </div>
     </>
+  );
+}
+
+function Screens({ me, menu, pathname, children }: { me: SessionInfo; menu: MenuItem[]; pathname: string; children: ReactNode }) {
+  return (
+    <Frame
+      menu={menu.map((item) => ({ ...item, current: under(item, pathname) }))}
+      who={me.name || me.email}
+      onSignOut={async () => {
+        window.location.href = await signOut(me);
+      }}
+    >
+      <ConsoleContext value={{ me, home: menu[0]?.href ?? "/complexes" }}>{children}</ConsoleContext>
+    </Frame>
   );
 }

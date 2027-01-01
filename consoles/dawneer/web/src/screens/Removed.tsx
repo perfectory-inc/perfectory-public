@@ -2,7 +2,7 @@
 import { formatTime } from "@perfectory/korean";
 import { InfoList, Stack } from "@perfectory/ui";
 
-import type { ListingCase } from "../api/client";
+import type { ListingCase } from "@perfectory/platform/listing";
 import { ConfirmAction } from "../components/ConfirmAction";
 import { reasonText, removedText, restrictsUntil, staffOnly } from "../lib/listingReport";
 import { listingRefusal, listingTitle } from "../lib/listingReview";

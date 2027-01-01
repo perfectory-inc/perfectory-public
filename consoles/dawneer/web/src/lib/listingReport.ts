@@ -1,6 +1,6 @@
 // What the report screens say: the listing contract's reasons and decisions (x-listing.report) in its words, as
 // scripts/catalog/declared_definitions.py writes them into listing-report.json.
-import type { ListingDecision, ListingReport, ListingState } from "../api/client";
+import type { ListingState, NewDecision as ListingDecision, Report as ListingReport } from "@perfectory/platform/listing";
 import vocabulary from "./listing-report.json";
 
 /** A decision's name, as the contract lists them. */

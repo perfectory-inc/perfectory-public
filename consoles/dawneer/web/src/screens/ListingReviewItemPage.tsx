@@ -1,16 +1,20 @@
 /** @jsxImportSource @perfectory/ui */
 import { descriptionText, formatTime } from "@perfectory/korean";
-import { Badge, Button, Card, Checkbox, Grid, InfoList, Skeleton, Stack, Text, TextButton } from "@perfectory/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { Badge, Button, Card, Checkbox, Grid, InfoList, Stack, Text } from "@perfectory/ui";
+import { useMutation } from "@tanstack/react-query";
+import { Fragment, useState } from "react";
 
-import type { DawneerClient, ListingCase, ListingDecision, OwnerAgreed, ToMend } from "../api/client";
+import type { ListingCase, ListingState, NewDecision as ListingDecision, Owner as OwnerAgreed, ToMend } from "@perfectory/platform/listing";
+import { staffListingOwnership } from "@perfectory/platform/member";
 import { ConfirmAction } from "../components/ConfirmAction";
+import { readNow, whole } from "../lib/asks";
 import { documentRefusal } from "../lib/documents";
 import { leftOutText, listingRefusal, listingStatus, listingTitle, offeredText, PLACE_UNRESOLVED_LABEL, TO_MEND, VISIBILITY, whereText } from "../lib/listingReview";
 import { staffOnly, toldLister } from "../lib/listingReport";
 import { needsReason, ownersRead } from "../lib/ownership";
-import { Failed } from "../parts/Failed";
+import { type DecideCase, useCase } from "../lib/useCase";
+import { Screen } from "../parts/Screen";
+import { Shown } from "../parts/Shown";
 import { DocumentCard } from "./DocumentCard";
 import { ListingPhotos } from "./ListingPhotos";
 import { ListingReports } from "./ListingReports";
@@ -20,67 +24,75 @@ import { Removed } from "./Removed";
 
 /** One listing's newest version: what the seller wrote, and approve it or send it back exactly as it was seen. */
 export function ListingReviewItemPage({
-  client,
   listingId,
   photos,
 }: {
-  client: DawneerClient;
   listingId: string;
   /** Where a listing's photos are shown from. */
   photos: string;
 }) {
-  const queries = useQueryClient();
-  const view = useQuery({ queryKey: ["listing-case", listingId], queryFn: () => client.staffListingCase(listingId) });
+  const { read, again, decide } = useCase(listingId);
+  const found = readNow(read)?.listing;
+  return (
+    <Screen
+      back={{ href: "/listings", label: "매물 검토" }}
+      title={found && listingTitle(found.listing)}
+      state={found && <Status of={found.state} />}
+      note={found && formatTime(found.listing.updated_at)}
+    >
+      <Shown read={read} waiting="매물을 불러오는 중" lost={{ title: "매물을 불러오지 못했습니다", why: listingRefusal }}>
+        {(view) =>
+          view.listing ? (
+            <Opened view={view} seen={view.listing} photos={photos} again={again} onDecide={decide} />
+          ) : (
+            <Text as="p" color="tertiary">
+              보관 기간이 끝나 지워진 매물입니다.
+            </Text>
+          )
+        }
+      </Shown>
+    </Screen>
+  );
+}
+
+/** How a listing stands, a badge each. */
+export function Status({ of }: { of: ListingState | null | undefined }) {
+  return (of ? listingStatus(of) : []).map(([color, word]) => (
+    <Fragment key={word}>
+      <Badge color={color}>{word}</Badge>{" "}
+    </Fragment>
+  ));
+}
+
+function Opened({
+  view,
+  seen,
+  photos,
+  again,
+  onDecide,
+}: {
+  view: ListingCase;
+  seen: NonNullable<ListingCase["listing"]>;
+  photos: string;
+  again: () => void;
+  onDecide: DecideCase;
+}) {
   const [agreed, setAgreed] = useState<(OwnerAgreed | undefined)[]>();
+  const { left_out, fingerprint, actions, reports } = view;
+  const { listing, state } = seen;
   // Asked for only when staff open them: each look is audited, and opening the title deed here is what lets the
   // listing be published.
   const deeds = useMutation({
-    mutationFn: () => client.staffListingOwnership(listingId),
+    mutationFn: () => whole((page_token) => staffListingOwnership({ path: { listing_id: listing.listing_id }, query: { ...(page_token && { page_token }) } })),
     onSuccess: (papers) => {
       // A look at the papers again keeps what was picked.
       setAgreed((now) => now ?? Array(Math.max(1, ownersRead(papers).length)).fill(undefined));
       // What was opened decides what may be done now.
-      void view.refetch();
+      again();
     },
   });
   const [toMend, setToMend] = useState<readonly ToMend[]>([]);
   const [outcome, setOutcome] = useState<string | null>(null);
-
-  const back = (
-    <Text typography="body-small">
-      <TextButton href="/listings" back color="neutral">
-        매물 검토
-      </TextButton>
-    </Text>
-  );
-  if (view.isError)
-    return (
-      <Stack as="section" gap="16">
-        {back}
-        <Failed title="매물을 불러오지 못했습니다" why={listingRefusal(view.error)} query={view} />
-      </Stack>
-    );
-  if (view.isPending)
-    return (
-      <Stack as="section" gap="16">
-        {back}
-        <div role="progressbar" aria-busy="true" aria-label="매물을 불러오는 중">
-          <Skeleton size="block" />
-        </div>
-      </Stack>
-    );
-
-  const { listing: seen, left_out, fingerprint, actions, reports } = view.data;
-  if (!seen)
-    return (
-      <Stack as="section" gap="16">
-        {back}
-        <Text as="p" color="tertiary">
-          보관 기간이 끝나 지워진 매물입니다.
-        </Text>
-      </Stack>
-    );
-  const { listing, state } = seen;
   const direct = listing.transaction_method === "direct";
   const asksWhy = direct && agreed !== undefined && needsReason(deeds.data ?? [], agreed.length);
   const approve = actions.find(({ action }) => action === "approve");
@@ -89,35 +101,13 @@ export function ListingReviewItemPage({
   const refused = [...new Set([approve?.refused?.detail, reject?.refused?.detail])].filter(Boolean).join(" ");
   const unplaced = listing.parcels.find((parcel) => parcel.place_unresolved_reason)?.place_unresolved_reason;
   const decide = async (decision: ListingDecision["decision"], said: string, note = "") => {
-    try {
-      const next = await client.decideListingCase(listingId, { fingerprint, decision, ...(note && { note }) });
-      setOutcome(said);
-      setToMend([]);
-      queries.setQueryData<ListingCase>(["listing-case", listingId], next);
-      void queries.invalidateQueries({ queryKey: ["review-listings"] });
-    } catch (error) {
-      // What was seen may be no longer how it stands: it is read again under the refusal.
-      void view.refetch();
-      throw error;
-    }
+    await onDecide({ fingerprint, decision, ...(note && { note }) });
+    setOutcome(said);
+    setToMend([]);
   };
 
   return (
-    <Stack as="section" gap="16">
-      {back}
-      <Stack row wrap gap="8">
-        <Text as="h1" typography="title">
-          {listingTitle(listing)}
-        </Text>
-        {(state ? listingStatus(state) : []).map(([color, word]) => (
-          <Badge key={word} color={color}>
-            {word}
-          </Badge>
-        ))}
-        <Text typography="body-small" color="tertiary">
-          {formatTime(listing.updated_at)}
-        </Text>
-      </Stack>
+    <>
       <Grid min="480">
         <Card>
           <Text as="h2" typography="body" strong>
@@ -287,18 +277,18 @@ export function ListingReviewItemPage({
               </Stack>
             )}
             <Removed
-              view={view.data}
+              view={view}
               onRestore={(reason) => decide({ action: "restore", reason }, "내리기 전 모습으로 되돌렸습니다.")}
             />
           </Card>
-          <Removals client={client} removals={view.data.removals} />
+          <Removals removals={view.removals} />
           <ListingReports title="이 매물의 신고" reports={reports} />
         </Stack>
       </Grid>
       <ListingPhotos photos={seen.photos?.items ?? []} origin={photos} />
       {deeds.data?.map((document) => (
-        <DocumentCard key={document.document_id} client={client} document={document} onAgain={() => deeds.mutate()} />
+        <DocumentCard key={document.document_id} document={document} onAgain={() => deeds.mutate()} />
       ))}
-    </Stack>
+    </>
   );
 }

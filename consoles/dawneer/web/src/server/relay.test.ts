@@ -1,100 +1,94 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { addressOf } from "./relay";
+import { askedFor } from "./relay";
 
 const ID = "00000000-0000-5000-8000-000000000001";
+const asked = (method: string, path: string) => askedFor(method, `/api/platform${path}`)?.address;
 const passes = (route: string) => {
-  const [method = "", api = "", path = ""] = route.split(" ");
-  return addressOf(method, api, path) !== null;
+  const [method = "", path = ""] = route.split(" ");
+  return asked(method, path) !== undefined;
 };
 
 afterEach(() => vi.unstubAllEnvs());
 
 describe("what a signed-in browser may ask for", () => {
   it("is asked of the service that holds it", () => {
-    expect(addressOf("GET", "foundation", "pipeline-graph")).toBe("http://foundation.example.test/catalog/v1/pipeline-graph");
-    expect(addressOf("GET", "documents", "industrial-complexes/index/current.json")).toBe("https://api.example.test/v1/industrial-complexes/index/current.json");
-    expect(addressOf("GET", "data-catalog", "lanes")).toBe("http://foundation.example.test/data-catalog/v1/lanes");
-    expect(addressOf("GET", "identity", "staff-names")).toBe("http://foundation.example.test/identity/v1/staff-names");
-    expect(addressOf("GET", "listing", "staff/reports")).toBe("https://api.example.test/v1/staff/reports");
-    expect(addressOf("GET", "member", `staff/claims/${ID}`)).toBe(`https://api.example.test/v1/staff/claims/${ID}`);
+    expect(asked("GET", "/catalog/v1/pipeline-graph")).toBe("http://foundation.example.test/catalog/v1/pipeline-graph");
+    expect(asked("GET", "/v1/industrial-complexes/index/current.json")).toBe("https://api.example.test/v1/industrial-complexes/index/current.json");
+    expect(asked("GET", "/data-catalog/v1/lanes")).toBe("http://foundation.example.test/data-catalog/v1/lanes");
+    expect(asked("GET", "/identity/v1/staff-names")).toBe("http://foundation.example.test/identity/v1/staff-names");
+    expect(asked("GET", "/v1/staff/reports")).toBe("https://api.example.test/v1/staff/reports");
+    expect(asked("GET", `/v1/staff/claims/${ID}`)).toBe(`https://api.example.test/v1/staff/claims/${ID}`);
   });
 
   it("names a place by its own kind of id", () => {
     for (const route of [
-      "POST data-catalog lanes/admin_boundary_release/run-now",
-      "PUT identity staff-accounts/123/roles",
+      "POST /data-catalog/v1/lanes/admin_boundary_release/run-now",
+      "PUT /identity/v1/staff-accounts/123/roles",
       // The number we give a new account is longer than the login server's own.
-      "PUT identity staff-accounts/8123456789012345678901234567/name",
-      "GET member staff/inquiries/abc123",
-      `POST member staff/members/${ID}/memberships/${ID}/end`,
-      `DELETE member staff/conversations/${ID}/messages/12`,
-      `POST member staff/conversations/${ID}/visits/3/cancel`,
-      `POST member staff/conversations/${ID}/photos`,
-      "POST member staff/deal-assignees/123/release",
+      "PUT /identity/v1/staff-accounts/8123456789012345678901234567/name",
+      "GET /v1/staff/inquiries/abc123",
+      `POST /v1/staff/members/${ID}/memberships/${ID}/end`,
+      `DELETE /v1/staff/conversations/${ID}/messages/12`,
+      `POST /v1/staff/conversations/${ID}/visits/3/cancel`,
+      `POST /v1/staff/conversations/${ID}/photos`,
+      "POST /v1/staff/deal-assignees/123/release",
     ])
       expect(passes(route), route).toBe(true);
   });
 
   it.each([
     // Another method.
-    "DELETE foundation lineage-review/items",
-    "POST foundation lineage-review/items",
-    "POST foundation pipeline-graph",
-    "POST documents industrial-complexes/index/current.json",
-    "POST data-catalog lanes",
-    "GET data-catalog lanes/admin_boundary_release/run-now",
+    "DELETE /catalog/v1/lineage-review/items",
+    "POST /catalog/v1/lineage-review/items",
+    "POST /catalog/v1/pipeline-graph",
+    "POST /v1/industrial-complexes/index/current.json",
+    "POST /data-catalog/v1/lanes",
+    "GET /data-catalog/v1/lanes/admin_boundary_release/run-now",
     // The chain is written by the actions it records.
-    "POST data-catalog audit/events",
-    "DELETE data-catalog audit/events",
-    "POST member terms/versions",
-    "GET member terms/versions/../../staff/terms",
-    `GET member staff/members/${ID}/suspension`,
+    "POST /data-catalog/v1/audit/events",
+    "DELETE /data-catalog/v1/audit/events",
+    "POST /v1/terms/versions",
+    `GET /v1/staff/members/${ID}/suspension`,
     // A contact is opened, never fetched ahead.
-    `GET member staff/deal-requests/${ID}/contact`,
+    `GET /v1/staff/deal-requests/${ID}/contact`,
     // An account is turned off, never deleted.
-    "DELETE identity staff-accounts/123",
+    "DELETE /identity/v1/staff-accounts/123",
+    // The console's own server asks for these itself.
+    "POST /v1/staff/sessions",
+    "GET /identity/v1/staff/password",
     // Another route.
-    "GET documents industrial-complexes/index/currentxjson",
-    `POST foundation lineage-review/items/${ID}/delete`,
-    "GET data-catalog graphql",
-    "GET data-catalog audit",
-    "GET data-catalog audit/events/1",
-    `GET listing places/${ID}`,
-    `POST listing listings/${ID}/submit`,
-    `PUT listing listings/${ID}`,
-    "GET member me",
-    `POST member staff/conversations/${ID}/close`,
-    `PUT member staff/conversations/${ID}/messages`,
+    "GET /v1/industrial-complexes/index/currentxjson",
+    `POST /catalog/v1/lineage-review/items/${ID}/delete`,
+    "GET /data-catalog/v1/graphql",
+    "GET /data-catalog/v1/audit",
+    "GET /data-catalog/v1/audit/events/1",
+    `POST /v1/listings/${ID}/submit`,
+    `PUT /v1/listings/${ID}`,
+    "GET /v1/me",
+    `POST /v1/staff/conversations/${ID}/close`,
+    `PUT /v1/staff/conversations/${ID}/messages`,
     // One message is taken back, never the conversation.
-    `DELETE member staff/conversations/${ID}`,
-    `DELETE member staff/conversations/${ID}/messages`,
-    "POST identity staff-accounts/123/password",
-    "POST identity staff/sessions/revoke",
-    // Another service's.
-    "GET foundation staff/listings",
-    "GET foundation entity",
-    "GET nowhere pipeline-graph",
+    `DELETE /v1/staff/conversations/${ID}`,
+    `DELETE /v1/staff/conversations/${ID}/messages`,
+    "POST /identity/v1/staff-accounts/123/password",
+    "POST /identity/v1/staff/sessions/revoke",
     // Not an id, or something beside it.
-    "GET foundation lineage-review/items/../../internal",
-    "GET foundation lineage-review/items/%2e%2e/%2e%2e/internal",
-    "GET foundation //other.example.test/pipeline-graph",
-    `GET foundation lineage-review/items/${ID}/`,
-    `GET documents x/industrial-complexes/profile/${ID}.json`,
-    `GET foundation lineage-review/items/${ID}%0A`,
-    `GET foundation lineage-review/items/${ID}\n`,
-    "POST data-catalog lanes/Admin/run-now",
-    "POST data-catalog lanes/../run-now",
-    "POST data-catalog lanes//run-now",
-    "POST data-catalog lanes/1lane/run-now",
-    "POST identity staff-accounts/a1/deactivate",
-    "POST identity staff-accounts//deactivate",
-    `POST identity staff-accounts/${"1".repeat(41)}/deactivate`,
-    "GET member staff/inquiries/a%2Fb",
-    "GET member staff/inquiries/a.b",
-    "GET member staff/documents/not-an-id",
-    `DELETE member staff/conversations/${ID}/messages/`,
-    `DELETE member staff/conversations/${ID}/messages/x`,
-    "POST member staff/deal-assignees/../release",
+    "GET /catalog/v1/lineage-review/items/../../internal",
+    "GET /catalog/v1/lineage-review/items/%2e%2e/%2e%2e/internal",
+    "GET /catalog/v1///other.example.test/pipeline-graph",
+    `GET /catalog/v1/lineage-review/items/${ID}/`,
+    `GET /v1/x/industrial-complexes/profile/${ID}.json`,
+    `GET /catalog/v1/lineage-review/items/${ID}%0A`,
+    "POST /data-catalog/v1/lanes/../run-now",
+    "POST /data-catalog/v1/lanes//run-now",
+    "POST /identity/v1/staff-accounts//deactivate",
+    `POST /identity/v1/staff-accounts/${"1".repeat(129)}/deactivate`,
+    "GET /v1/staff/inquiries/a%2Fb",
+    "GET /v1/staff/inquiries/a.b",
+    "GET /v1/staff/documents/not-an-id",
+    `DELETE /v1/staff/conversations/${ID}/messages/`,
+    `DELETE /v1/staff/conversations/${ID}/messages/x`,
+    "POST /v1/staff/deal-assignees/../release",
   ])("is not %s", (route) => {
     expect(passes(route)).toBe(false);
   });

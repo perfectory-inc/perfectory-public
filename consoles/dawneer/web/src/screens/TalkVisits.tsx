@@ -4,9 +4,10 @@ import { Badge, Button, type ChatBubble, DatePicker, type MenuProps, Select, Sta
 import { TALK_LIMITS } from "@perfectory/ui/talk";
 import { type ReactNode, useState } from "react";
 
-import type { ConversationMessage, DawneerClient, Visit } from "../api/client";
+import { type ConversationMessage, type ConversationVisit, staffAgreeVisit, staffCancelVisit, staffProposeVisit } from "@perfectory/platform/member";
 import { ActDialog } from "../components/ConfirmAction";
 import { talkRefusal } from "../lib/talk";
+import { once } from "../lib/asks";
 
 /** How far off a visit may be. */
 const FARTHEST_MS = TALK_LIMITS.visitYears * 365 * 86_400_000;
@@ -18,13 +19,12 @@ const timeOf = (day: string, time: string) => new Date(`${day}T${time}:00+09:00`
 /** How a visit stands; a proposal nobody answered in time is still `proposed`. */
 const STATE = { agreed: "약속됨", cancelled: "취소됨", changed: "다른 약속으로 바뀜", proposed: "시간이 지남" } as const;
 
-type Asked = { act: "propose" } | { act: "refuse" | "cancel"; visit: Visit };
+type Asked = { act: "propose" } | { act: "refuse" | "cancel"; visit: ConversationVisit };
 
 /** The visits of a conversation: what each proposal shows and lets staff answer, the one ahead, and the dialog that asks. */
 export function useVisits(
-  client: DawneerClient,
   id: string,
-  visits: Visit[],
+  visits: ConversationVisit[],
   messages: ConversationMessage[],
   /** Whether something may be done here: by who answers, in an open conversation. */
   acts: boolean,
@@ -36,13 +36,13 @@ export function useVisits(
   const [picked, setPicked] = useState<string | undefined>("10:00");
   const [place, setPlace] = useState("");
   const now = Date.now();
-  const coming = ({ starts_at }: Visit) => Date.parse(starts_at) > now;
+  const coming = ({ starts_at }: ConversationVisit) => Date.parse(starts_at) > now;
   const placeOf = (number: number) => messages.find((message) => message.number === number)?.text;
 
   const agree = async (number: number) => {
     setAgreeing(true);
     try {
-      await client.answerVisit(id, number, "agree");
+      await staffAgreeVisit({ path: { conversation_id: id, number } });
       toast("방문 약속을 정했습니다");
     } catch (error) {
       toast(talkRefusal(error as Error), { done: false });
@@ -135,7 +135,8 @@ export function useVisits(
           ].filter(Boolean)}
           onConfirm={async () => {
             if (!day || !time) return;
-            await client.proposeVisit(id, { starts_at: timeOf(day, time).toISOString(), place: place.trim() });
+            const ask = { path: { conversation_id: id }, body: { starts_at: timeOf(day, time).toISOString(), place: place.trim() } };
+            await once(["visit", ask], (key) => staffProposeVisit({ ...ask, headers: { "Idempotency-Key": key } }));
             setDay(undefined);
             setPlace("");
             await reread();
@@ -171,7 +172,7 @@ export function useVisits(
           effects={["상대의 대화에도 그렇게 보입니다. 다시 만나려면 새로 제안해야 합니다."]}
           onConfirm={async () => {
             if (!answered) return;
-            await client.answerVisit(id, answered.visit.number, "cancel");
+            await staffCancelVisit({ path: { conversation_id: id, number: answered.visit.number } });
             await reread();
           }}
           refusal={talkRefusal}

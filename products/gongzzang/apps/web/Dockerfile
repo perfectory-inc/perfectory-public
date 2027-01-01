@@ -15,8 +15,10 @@ COPY packages/ui/package.json /repo/packages/ui/
 COPY packages/web-session/package.json /repo/packages/web-session/
 RUN corepack enable && pnpm install --frozen-lockfile --filter "@gongzzang/web..."
 COPY products/gongzzang/tsconfig.base.json /repo/products/gongzzang/
-# What packages/platform is generated from, which the build does first.
-COPY platforms/foundation-platform/generated/openapi/*.v1.json /repo/platforms/foundation-platform/generated/openapi/
+# What packages/platform and the web's schemas are generated from, which the build does first.
+COPY platforms/foundation-platform/generated/openapi /repo/platforms/foundation-platform/generated/openapi
+COPY platforms/foundation-platform/contracts/schema-registry /repo/platforms/foundation-platform/contracts/schema-registry
+COPY platforms/foundation-platform/config/r2-connections.contract.json /repo/platforms/foundation-platform/config/
 COPY packages /repo/packages
 COPY products/gongzzang/apps/web /repo/products/gongzzang/apps/web
 # lib/env.ts validates at import, which `next build` does: placeholders of the production shape, none of them inlined

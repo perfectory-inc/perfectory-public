@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { DataStatus } from "../api/client";
+import type { DataStatus } from "@perfectory/platform/data-catalog";
 import { countStates, DATA_STATE_WORD, DATA_STATES, dataLines } from "./dataStatus";
 
 const source = (name: string, state: DataStatus["sources"][string]["state"], more = {}) => ({ name, state, why: "", screens: [], ...more });

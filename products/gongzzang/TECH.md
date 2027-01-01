@@ -16,7 +16,7 @@
 | DB | **PostgreSQL 17** | 웹의 세션(`packages/web-session/session.sql`) 표만 |
 | 지도 | **Naver Maps SDK** (한국어/한국 시장) | |
 | 인증 IdP | **Zitadel** (Go, API-first, 가벼움) | |
-| API 계약 | **REST + OpenAPI 3.1** (플랫폼 문서 + openapi-typescript) | |
+| API 계약 | **REST + OpenAPI 3.1** (플랫폼 문서에서 `packages/platform` 이 만든 타입과 부름) | |
 | 검색 | **PostgreSQL FTS** (Phase 1) → **Meilisearch** (Phase 3) | |
 | 임베딩 | **Gemini Embedding 2 + pgvector** (Phase 3+) | |
 | 모노레포 | **pnpm workspace** | |

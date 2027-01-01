@@ -2,7 +2,7 @@
 import { formatAreaM2, formatPnu, formatPriceKrw } from "@perfectory/korean";
 import type { BadgeColor } from "@perfectory/ui";
 
-import type { LeftOut, Listing, ListingHead, ListingState, ListingView, ToMend } from "../api/client";
+import type { LeftOut, Listing, ListingHead, ListingState, ListingView, ToMend } from "@perfectory/platform/listing";
 import { noRight, refusal } from "./refusal";
 
 const CLOSED: Record<NonNullable<ListingState["closed_reason"]>, string> = {

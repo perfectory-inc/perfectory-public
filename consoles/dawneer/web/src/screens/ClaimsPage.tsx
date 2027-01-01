@@ -1,25 +1,21 @@
 /** @jsxImportSource @perfectory/ui */
 import { formatTime } from "@perfectory/korean";
-import {
-  Badge,
-  Button,
-  Card,
-  Grid,
-  InfoList,
-  Result,
-  SegmentedControl,
-  Select,
-  Skeleton,
-  Stack,
-  Table,
-  Text,
-  TextButton,
-} from "@perfectory/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Badge, Button, Card, Grid, InfoList, SegmentedControl, Select, Stack, Table, Text, TextButton } from "@perfectory/ui";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { ApiError, type DawneerClient, type StaffClaim, type StaffClaimRow, type StaffDecision } from "../api/client";
+import { PlatformError } from "@perfectory/platform";
+import {
+  type StaffClaim,
+  type StaffClaimRow,
+  type StaffDecision,
+  staffAskRepresentatives,
+  staffDecideClaim,
+} from "@perfectory/platform/member";
+import { staffClaimOptions, staffClaimsInfiniteOptions, staffDocumentsOptions } from "@perfectory/platform/member/query";
+import { usePages, useRead } from "@perfectory/ui/read";
 import { ConfirmAction } from "../components/ConfirmAction";
+import { paged, readAgain, readNow, rowsOf } from "../lib/asks";
 import {
   CLAIM_STATE,
   END_REASON_LABEL,
@@ -36,8 +32,8 @@ import {
 } from "../lib/claims";
 import { FIELD_LABEL, KIND_LABEL as PAPER_LABEL, STATE, TONE_COLOR } from "../lib/documents";
 import { useStaffNames } from "../lib/staffNames";
-import { Failed } from "../parts/Failed";
-import { PageButtons } from "../parts/PageButtons";
+import { Screen } from "../parts/Screen";
+import { Listed, Shown } from "../parts/Shown";
 import { MemberLink } from "./DocumentCard";
 import { DocumentView } from "./DocumentPages";
 import { MemberTabs } from "./MemberTabs";
@@ -53,13 +49,12 @@ function CardTitle({ children }: { children: string }) {
 }
 
 /** Members' claims to an office or a business, the ones waiting for staff first, or the one opened. */
-export function ClaimsPage({ client, claimId }: { client: DawneerClient; claimId: string | null }) {
-  // Kept while a claim is open, so its way back leads to the same page of the list.
+export function ClaimsPage({ claimId }: { claimId: string | null }) {
+  // Kept while a claim is open, so its way back leads to the same list.
   const [state, setState] = useState<State>("waiting");
-  const [token, setToken] = useState<string | undefined>();
-  if (claimId) return <ClaimView key={claimId} client={client} claimId={claimId} />;
+  if (claimId) return <ClaimView key={claimId} claimId={claimId} />;
   return (
-    <Stack as="section" gap="16">
+    <Screen>
       <MemberTabs current="claims" />
       <Card gap="16">
         <Stack row>
@@ -67,164 +62,125 @@ export function ClaimsPage({ client, claimId }: { client: DawneerClient; claimId
             label="볼 인증"
             value={state}
             items={(Object.keys(CLAIM_STATE) as State[]).map((value) => ({ value, label: CLAIM_STATE[value][1] }))}
-            onChange={(value) => {
-              setState(value);
-              setToken(undefined);
-            }}
+            onChange={setState}
           />
         </Stack>
-        <ClaimList client={client} state={state} token={token} onPage={setToken} />
+        <ClaimList state={state} />
         <Text as="p" typography="caption" color="tertiary">
           인증을 열 때마다 누가 보았는지 기록이 남습니다.
         </Text>
       </Card>
-    </Stack>
+    </Screen>
   );
 }
 
-function ClaimList({
-  client,
-  state,
-  token,
-  onPage,
-}: {
-  client: DawneerClient;
-  state: State;
-  token: string | undefined;
-  onPage: (token: string | undefined) => void;
-}) {
-  const page = useQuery({
-    queryKey: ["staff-claims", state, token],
-    queryFn: () => client.staffClaims(state, token),
-  });
-  const next = page.data?.next_page_token;
-  if (page.isError) return <Failed title="인증을 불러오지 못했습니다" why={staffRefusal(page.error)} query={page} />;
-  if (page.data?.items.length === 0)
-    return <Result title={state === "waiting" ? "직원 확인을 기다리는 인증이 없습니다" : "그런 인증이 없습니다"} />;
+function ClaimList({ state }: { state: State }) {
+  const read = usePages(paged(staffClaimsInfiniteOptions({ query: { state } })));
   return (
-    <>
-      <Table
-        label="인증"
-        rows={page.data?.items}
-        rowKey={(row) => row.claim_id}
-        columns={[
-          {
-            title: "이름",
-            rowHeader: true,
-            wide: true,
-            cell: (row) => (
-              <Stack row wrap gap="4">
-                <TextButton href={`/claims/${row.claim_id}`}>{row.name ?? "이름 모름"}</TextButton>
-                {row.test_member && <Badge>시험 회원</Badge>}
-              </Stack>
-            ),
-          },
-          ...(state === "waiting" || state === "refused"
-            ? [
-                {
-                  title: state === "waiting" ? "기다리는 이유" : "거절한 이유",
-                  nowrap: true,
-                  cell: (row: StaffClaimRow) =>
-                    row.waits_for ? WAITS_FOR[row.waits_for][0] : row.refusal_reason && REFUSAL_LABEL[row.refusal_reason],
-                },
-              ]
-            : []),
-          {
-            title: "서류의 번호",
-            nowrap: true,
-            cell: (row) => (row.masking_waits ? <Badge color="yellow">먼저 가려야 함</Badge> : null),
-          },
-          { title: "낸 때", nowrap: true, cell: (row) => formatTime(row.claimed_at) },
-        ]}
-      />
-      <PageButtons
-        first={token !== undefined && (() => onPage(undefined))}
-        next={Boolean(next) && (() => onPage(next ?? undefined))}
-      />
-    </>
+    <Listed
+      read={read}
+      rows={rowsOf(read)}
+      lost={{ title: "인증을 불러오지 못했습니다", why: staffRefusal }}
+      none={state === "waiting" ? "직원 확인을 기다리는 인증이 없습니다" : "그런 인증이 없습니다"}
+      label="인증"
+      rowKey={(row) => row.claim_id}
+      columns={[
+        {
+          title: "이름",
+          rowHeader: true,
+          wide: true,
+          cell: (row) => (
+            <Stack row wrap gap="4">
+              <TextButton href={`/claims/${row.claim_id}`}>{row.name ?? "이름 모름"}</TextButton>
+              {row.test_member && <Badge>시험 회원</Badge>}
+            </Stack>
+          ),
+        },
+        ...(state === "waiting" || state === "refused"
+          ? [
+              {
+                title: state === "waiting" ? "기다리는 이유" : "거절한 이유",
+                nowrap: true,
+                cell: (row: StaffClaimRow) =>
+                  row.waits_for ? WAITS_FOR[row.waits_for][0] : row.refusal_reason && REFUSAL_LABEL[row.refusal_reason],
+              },
+            ]
+          : []),
+        {
+          title: "서류의 번호",
+          nowrap: true,
+          cell: (row) => (row.masking_waits ? <Badge color="yellow">먼저 가려야 함</Badge> : null),
+        },
+        { title: "낸 때", nowrap: true, cell: (row) => formatTime(row.claimed_at) },
+      ]}
+    />
   );
 }
 
 /** One claim, with everything its decision is made on. */
-function ClaimView({ client, claimId }: { client: DawneerClient; claimId: string }) {
-  const claim = useQuery({
-    queryKey: ["staff-claim", claimId],
-    queryFn: () => client.staffClaim(claimId),
+function ClaimView({ claimId }: { claimId: string }) {
+  const read = useRead({
+    ...staffClaimOptions({ path: { claim_id: claimId } }),
     // Every read is one audit event, so only opening it, or an act on it, reads it.
     refetchOnReconnect: false,
     gcTime: 0,
   });
-  const back = (
-    <Text typography="body-small">
-      <TextButton href="/claims" back color="neutral">
-        인증 확인
-      </TextButton>
-    </Text>
-  );
-  if (claim.isError)
-    return (
-      <Stack as="section" gap="16">
-        {back}
-        <Failed title="인증을 불러오지 못했습니다" why={staffRefusal(claim.error)} query={claim} />
-      </Stack>
-    );
-  if (claim.isPending)
-    return (
-      <Stack as="section" gap="16">
-        {back}
-        <div role="progressbar" aria-busy="true" aria-label="인증을 불러오는 중">
-          <Skeleton size="block" />
-        </div>
-      </Stack>
-    );
-  const seen = claim.data;
-  const [tone, label] = CLAIM_STATE[seen.state];
+  const found = readNow(read);
+  const [tone, label] = found ? CLAIM_STATE[found.state] : [];
   return (
-    <Stack as="section" gap="16">
-      {back}
-      <Stack row wrap gap="8">
-        <Text as="h1" typography="title">
-          {seen.name ?? "이름 모름"}
-        </Text>
-        <Badge color={TONE_COLOR[tone]}>{label}</Badge>
-        {seen.test_member && <Badge>시험 회원</Badge>}
-        <Text typography="body-small" color="tertiary">
-          {formatTime(seen.claimed_at)}에 냄
-        </Text>
-      </Stack>
-      <Grid min="480">
-        <Stack gap="16">
-          <Card>
-            <CardTitle>인증</CardTitle>
-            <InfoList
-              rows={[
-                seen.waits_for && ["기다리는 이유", WAITS_FOR[seen.waits_for][1]],
-                seen.refusal_reason && ["거절한 이유", REFUSAL_LABEL[seen.refusal_reason]],
-                ["인증할 곳", KIND_LABEL[seen.kind]],
-                ["등록번호", seen.registration_number && registrationNumber(seen.kind, seen.registration_number)],
-                ["낸 회원", <MemberLink key="member" of={seen} />],
-                seen.roster_office && [
-                  "명부의 사무소",
-                  `${seen.roster_office.registration_number}: 같은 건물이고 대표 이름이 같습니다. ${
-                    seen.roster_office.units_compared
-                      ? "호수도 어긋나지 않습니다."
-                      : "호수는 한쪽에 없어 비교하지 못했습니다."
-                  }`,
-                ],
-              ]}
-            />
-          </Card>
-          {seen.joins && <Company of={seen.joins} />}
-          {seen.representatives.length > 0 && <Representatives claim={seen} />}
-          {seen.confirmed && <Confirmed of={seen.confirmed} />}
-        </Stack>
-        <Stack gap="16">
-          {seen.state === "waiting" && <Decide client={client} claim={seen} />}
-          <Decisions client={client} claim={seen} />
-        </Stack>
-      </Grid>
-      <Papers client={client} claimId={claimId} />
-    </Stack>
+    <Screen
+      back={{ href: "/claims", label: "인증 확인" }}
+      title={found && (found.name ?? "이름 모름")}
+      state={
+        found &&
+        tone && (
+          <>
+            <Badge color={TONE_COLOR[tone]}>{label}</Badge>
+            {found.test_member && <Badge>시험 회원</Badge>}
+          </>
+        )
+      }
+      note={found && `${formatTime(found.claimed_at)}에 냄`}
+    >
+      <Shown read={read} waiting="인증을 불러오는 중" lost={{ title: "인증을 불러오지 못했습니다", why: staffRefusal }}>
+        {(seen) => (
+          <>
+            <Grid min="480">
+              <Stack gap="16">
+                <Card>
+                  <CardTitle>인증</CardTitle>
+                  <InfoList
+                    rows={[
+                      seen.waits_for && ["기다리는 이유", WAITS_FOR[seen.waits_for][1]],
+                      seen.refusal_reason && ["거절한 이유", REFUSAL_LABEL[seen.refusal_reason]],
+                      ["인증할 곳", KIND_LABEL[seen.kind]],
+                      ["등록번호", seen.registration_number && registrationNumber(seen.kind, seen.registration_number)],
+                      ["낸 회원", <MemberLink key="member" of={seen} />],
+                      seen.roster_office && [
+                        "명부의 사무소",
+                        `${seen.roster_office.registration_number}: 같은 건물이고 대표 이름이 같습니다. ${
+                          seen.roster_office.units_compared
+                            ? "호수도 어긋나지 않습니다."
+                            : "호수는 한쪽에 없어 비교하지 못했습니다."
+                        }`,
+                      ],
+                    ]}
+                  />
+                </Card>
+                {seen.joins && <Company of={seen.joins} />}
+                {seen.representatives.length > 0 && <Representatives claim={seen} />}
+                {seen.confirmed && <Confirmed of={seen.confirmed} />}
+              </Stack>
+              <Stack gap="16">
+                {seen.state === "waiting" && <Decide claim={seen} />}
+                <Decisions claim={seen} />
+              </Stack>
+            </Grid>
+            <Papers claimId={claimId} />
+          </>
+        )}
+      </Shown>
+    </Screen>
   );
 }
 
@@ -322,11 +278,10 @@ function Confirmed({ of }: { of: NonNullable<StaffClaim["confirmed"]> }) {
 }
 
 /** The papers of a claim, each opened in this place as the 서류 screen shows it. */
-function Papers({ client, claimId }: { client: DawneerClient; claimId: string }) {
+function Papers({ claimId }: { claimId: string }) {
   const [opened, setOpened] = useState<string | null>(null);
-  const papers = useQuery({
-    queryKey: ["staff-documents", "claim", claimId],
-    queryFn: () => client.staffDocuments({ claim_id: claimId }),
+  const read = useRead({
+    ...staffDocumentsOptions({ query: { claim_id: claimId } }),
     refetchOnReconnect: false,
     gcTime: 0,
   });
@@ -334,48 +289,50 @@ function Papers({ client, claimId }: { client: DawneerClient; claimId: string })
     <>
       <Card>
         <CardTitle>낸 서류</CardTitle>
-        {papers.isError ? (
-          <Failed title="서류를 불러오지 못했습니다" why={staffRefusal(papers.error)} query={papers} />
-        ) : papers.data?.items.length === 0 ? (
-          <Text as="p" typography="body-small" color="tertiary">
-            서류 없이 직접 적어 낸 인증이거나, 서류를 이미 지웠습니다.
-          </Text>
-        ) : (
-          <Table
-            label="낸 서류"
-            fit
-            rows={papers.data?.items}
-            rowKey={(row) => row.document_id}
-            columns={[
-              {
-                title: "상태",
-                cell: (row) => {
-                  const [tone, label] = STATE[row.state];
-                  return <Badge color={TONE_COLOR[tone]}>{label}</Badge>;
-                },
-              },
-              { title: "서류 종류", rowHeader: true, nowrap: true, cell: (row) => PAPER_LABEL[row.kind] },
-              {
-                title: "주민등록번호",
-                nowrap: true,
-                cell: (row) => (row.masking === "waiting" ? <Badge color="yellow">먼저 가려야 함</Badge> : null),
-              },
-              {
-                title: "열기",
-                untitled: true,
-                drops: true,
-                nowrap: true,
-                cell: (row) => (
-                  <TextButton onPress={() => setOpened(opened === row.document_id ? null : row.document_id)}>
-                    {opened === row.document_id ? "닫기" : "열기"}
-                  </TextButton>
-                ),
-              },
-            ]}
-          />
-        )}
+        <Shown read={read} waiting="서류를 불러오는 중" lost={{ title: "서류를 불러오지 못했습니다", why: staffRefusal }}>
+          {({ items }) =>
+            items.length === 0 ? (
+              <Text as="p" typography="body-small" color="tertiary">
+                서류 없이 직접 적어 낸 인증이거나, 서류를 이미 지웠습니다.
+              </Text>
+            ) : (
+              <Table
+                label="낸 서류"
+                fit
+                rows={items}
+                rowKey={(row) => row.document_id}
+                columns={[
+                  {
+                    title: "상태",
+                    cell: (row) => {
+                      const [tone, label] = STATE[row.state];
+                      return <Badge color={TONE_COLOR[tone]}>{label}</Badge>;
+                    },
+                  },
+                  { title: "서류 종류", rowHeader: true, nowrap: true, cell: (row) => PAPER_LABEL[row.kind] },
+                  {
+                    title: "주민등록번호",
+                    nowrap: true,
+                    cell: (row) => (row.masking === "waiting" ? <Badge color="yellow">먼저 가려야 함</Badge> : null),
+                  },
+                  {
+                    title: "열기",
+                    untitled: true,
+                    drops: true,
+                    nowrap: true,
+                    cell: (row) => (
+                      <TextButton onPress={() => setOpened(opened === row.document_id ? null : row.document_id)}>
+                        {opened === row.document_id ? "닫기" : "열기"}
+                      </TextButton>
+                    ),
+                  },
+                ]}
+              />
+            )
+          }
+        </Shown>
       </Card>
-      {opened && <DocumentView key={opened} client={client} documentId={opened} />}
+      {opened && <DocumentView key={opened} documentId={opened} />}
     </>
   );
 }
@@ -384,24 +341,25 @@ const MEMO = { memo: "확인한 서류와 방법", memoHelp: "직원만 봅니�
 
 /** What staff may do with a claim that waits. Ending the earlier representatives stands beside keeping them only when
  * the tax office denied every one; otherwise asking it again comes first, and ending them needs a reason. */
-function Decide({ client, claim }: { client: DawneerClient; claim: StaffClaim }) {
+function Decide({ claim }: { claim: StaffClaim }) {
   const queries = useQueryClient();
   const [endReason, setEndReason] = useState<EndReason>();
   const [refusal, setRefusal] = useState<StaffClaim["refusal_choices"][number]>();
-  const key = ["staff-claim", claim.claim_id];
+  const path = { claim_id: claim.claim_id };
+  const { queryKey } = staffClaimOptions({ path });
   /** Does the act and shows the claim as it now stands; a claim that moved meanwhile is read again under the refusal. */
-  const act = async (moved: Promise<StaffClaim>) => {
+  const act = async (moved: Promise<{ data: StaffClaim }>) => {
     try {
-      queries.setQueryData(key, await moved);
+      queries.setQueryData(queryKey, (await moved).data);
     } catch (error) {
-      if (error instanceof ApiError && error.status === 409) void queries.invalidateQueries({ queryKey: key });
+      if (error instanceof PlatformError && error.status === 409) void queries.invalidateQueries({ queryKey });
       throw error;
     }
   };
-  const ask = useMutation({ mutationFn: () => act(client.staffAskRepresentatives(claim.claim_id)) });
+  const ask = useMutation({ mutationFn: () => act(staffAskRepresentatives({ path })) });
   const decide = async (decision: StaffDecision) => {
-    await act(client.staffDecideClaim(claim.claim_id, decision));
-    void queries.invalidateQueries({ queryKey: ["staff-claims"] });
+    await act(staffDecideClaim({ path, body: decision }));
+    void readAgain(queries, "staffClaims");
   };
   const blocked = ask.isPending || claim.masking_waits;
   const earlier = claim.representatives.length;
@@ -530,9 +488,8 @@ function Decide({ client, claim }: { client: DawneerClient; claim: StaffClaim })
 }
 
 /** Every move of a claim, the oldest first. */
-function Decisions({ client, claim }: { client: DawneerClient; claim: StaffClaim }) {
+function Decisions({ claim }: { claim: StaffClaim }) {
   const staffName = useStaffNames(
-    client,
     claim.decisions.map((move) => move.decided_by_staff_id),
   );
   return (

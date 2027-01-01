@@ -2,7 +2,7 @@
 import { formatTime } from "@perfectory/korean";
 import { Card, Stack, Text, TextButton } from "@perfectory/ui";
 
-import type { ListingReport } from "../api/client";
+import type { Report as ListingReport } from "@perfectory/platform/listing";
 import { decidedText, reasonText } from "../lib/listingReport";
 
 /** Reports of one listing, each with what was decided; nothing when there are none. */

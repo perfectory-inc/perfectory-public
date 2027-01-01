@@ -1,32 +1,34 @@
 /** @jsxImportSource @perfectory/ui */
 import { Button, Dialog, List, ListRow, type MenuProps, MultilineTextField, Result, Stack, Text, TextButton } from "@perfectory/ui";
 import { TALK_LIMITS } from "@perfectory/ui/talk";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 
-import type { DawneerClient } from "../api/client";
 import { talkRefusal, talkUnread } from "../lib/talk";
-import { Failed } from "../parts/Failed";
+import { staffChangeSavedReplies } from "@perfectory/platform/member";
+import { staffSavedRepliesOptions } from "@perfectory/platform/member/query";
+import { useRead } from "@perfectory/ui/read";
+import { readNow } from "../lib/asks";
+import { Shown } from "../parts/Shown";
 
 /** What the asker often writes: the menu item that opens the list, and the window to pick from it or change it whole. */
 export function useSaved(
-  client: DawneerClient,
   onPick: (text: string) => void,
 ): { more: NonNullable<MenuProps["items"]>; dialog: ReactNode } {
   const queries = useQueryClient();
   const [open, setOpen] = useState(false);
   /** The list as it is being changed; kept when the window closes. */
   const [draft, setDraft] = useState<string[]>();
-  const key = ["saved-replies"];
-  const saved = useQuery({ queryKey: key, queryFn: () => client.savedReplies(), enabled: open });
+  const asked = staffSavedRepliesOptions();
+  const read = useRead(open ? asked : null);
   const save = useMutation({
-    mutationFn: (texts: string[]) => client.changeSavedReplies(texts),
+    mutationFn: async (texts: string[]) => (await staffChangeSavedReplies({ body: { texts } })).data,
     onSuccess: (now) => {
-      queries.setQueryData(key, now);
+      queries.setQueryData(asked.queryKey, now);
       setDraft(undefined);
     },
   });
-  const texts = saved.data?.texts;
+  const texts = readNow(read)?.texts;
   const onClose = () => setOpen(false);
 
   const footer = draft ? (
@@ -80,31 +82,33 @@ export function useSaved(
               </Text>
             )}
           </Stack>
-        ) : saved.isError && !texts ? (
-          <Failed title="자주 쓰는 말을 불러오지 못했습니다" why={talkUnread(saved.error)} query={saved} />
-        ) : !texts ? (
-          <Result title="불러오는 중입니다" />
-        ) : texts.length === 0 ? (
-          <Result title="적어 둔 말이 없습니다" />
         ) : (
-          <Stack gap="8">
-            <Text as="p" typography="body-small" color="tertiary">
-              고르면 글 칸에 들어갑니다. 바로 보내지 않습니다. 이 목록은 나만 봅니다.
-            </Text>
-            <List>
-              {texts.map((text, at) => (
-                <ListRow
-                  key={at}
-                  title={text}
-                  side="넣기"
-                  onPress={() => {
-                    onPick(text);
-                    onClose();
-                  }}
-                />
-              ))}
-            </List>
-          </Stack>
+          <Shown read={read} waiting="자주 쓰는 말을 불러오는 중" lost={{ title: "자주 쓰는 말을 불러오지 못했습니다", why: talkUnread }}>
+            {() =>
+              !texts?.length ? (
+                <Result title="적어 둔 말이 없습니다" />
+              ) : (
+                <Stack gap="8">
+                  <Text as="p" typography="body-small" color="tertiary">
+                    고르면 글 칸에 들어갑니다. 바로 보내지 않습니다. 이 목록은 나만 봅니다.
+                  </Text>
+                  <List>
+                    {texts.map((text, at) => (
+                      <ListRow
+                        key={at}
+                        title={text}
+                        side="넣기"
+                        onPress={() => {
+                          onPick(text);
+                          onClose();
+                        }}
+                      />
+                    ))}
+                  </List>
+                </Stack>
+              )
+            }
+          </Shown>
         )}
       </Dialog>
     ),
