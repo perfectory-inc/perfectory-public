@@ -14,7 +14,6 @@ vi.mock("@aws-sdk/client-sts", () => ({
 }));
 const upstream = vi.fn<typeof fetch>();
 vi.stubEnv("AWS_REGION", "ap-northeast-2");
-vi.stubEnv("FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER", "the-old-secret");
 
 const bearers = () =>
   upstream.mock.calls.map(([, init]) => new Headers(init?.headers).get("authorization"));
@@ -53,23 +52,21 @@ it("asks for another when the held one is about to end", async () => {
   expect(aws).toHaveBeenCalledTimes(2);
 });
 
-it("comes by its secret when the role is not taken, and only then", async () => {
+it("gives the step's answer as it is, asked once", async () => {
   aws.mockResolvedValue(given(300_000));
-  const send = await web();
   upstream.mockResolvedValueOnce(Response.json({ code: "signed_out" }, { status: 401 }));
-  expect((await send("http://member.test/a", {})).status).toBe(200);
-  expect(bearers()).toEqual(["Bearer the-role", "Bearer the-old-secret"]);
-  // What a step itself answers is not asked twice.
-  upstream.mockClear();
-  upstream.mockResolvedValueOnce(Response.json({ code: "unavailable" }, { status: 503 }));
-  expect((await send("http://member.test/b", {})).status).toBe(503);
+  expect((await (await web())("http://member.test/a", {})).status).toBe(401);
   expect(upstream).toHaveBeenCalledTimes(1);
 });
 
-it("comes by its secret when AWS gives no token, and says nothing of why but its kind", async () => {
-  const said = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-  aws.mockRejectedValue(new Error("a synthetic reason"));
-  await (await web())("http://member.test/a", {});
-  expect(bearers()).toEqual(["Bearer the-old-secret"]);
-  expect(JSON.stringify(said.mock.calls)).not.toContain("synthetic");
+it("asks nothing of the service when AWS gives no token, says only its kind, and tries AWS again", async () => {
+  aws.mockRejectedValueOnce(new TypeError("a synthetic reason"));
+  aws.mockResolvedValue(given(300_000));
+  const send = await web();
+  const failed = await send("http://member.test/a", {}).catch(String);
+  expect(failed).toContain("TypeError");
+  expect(failed).not.toContain("synthetic");
+  expect(upstream).not.toHaveBeenCalled();
+  await send("http://member.test/b", {});
+  expect(bearers()).toEqual(["Bearer the-role"]);
 });

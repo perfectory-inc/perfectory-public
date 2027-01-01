@@ -46,7 +46,6 @@ fn service(issuer: &str) -> anyhow::Result<Router> {
             services: Some(Arc::new(Services {
                 tokens: Arc::new(tokens),
                 roles: [("web".to_owned(), ROLE.to_owned())].into(),
-                secrets: [].into(),
             })),
             ..Identities::default()
         },

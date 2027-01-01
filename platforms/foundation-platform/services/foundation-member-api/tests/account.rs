@@ -21,7 +21,7 @@ use foundation_member_api::{
 use serde_json::{json, Value};
 use shared::{
     rows,
-    service::{left, member, person, verified_as, Rig, GONGZZANG_SECRET, ORGANIZATION},
+    service::{left, member, person, verified_as, Rig, ORGANIZATION},
     MemoryLedger,
 };
 use wiremock::{
@@ -212,8 +212,8 @@ async fn a_provider_makes_no_one_new_before_the_sign_up_is_open() -> TestResult 
             if publish {
                 rows::publish(&rig.admin, &terms()).await?;
             }
-            assert_eq!(rig.post(GONGZZANG_SECRET, finished, enter("linked")).await?.0, 200);
-            assert_eq!(told(&rig.post(GONGZZANG_SECRET, finished, enter("new")).await?), wanted);
+            assert_eq!(rig.post(&rig.web()?, finished, enter("linked")).await?.0, 200);
+            assert_eq!(told(&rig.post(&rig.web()?, finished, enter("new")).await?), wanted);
             let asked = zitadel.received_requests().await.unwrap_or_default();
             let made = asked.iter().filter(|one| one.url.path() == "/v2/users/human").count();
             assert_eq!(made, usize::from(wanted.0 == 200));
@@ -230,7 +230,8 @@ async fn a_verification_is_not_used_up_while_the_store_does_not_answer() -> Test
     run_in_production_database("member_verify_kept", |admin| async move {
         let agency = Arc::new(Agency::default());
         let rig = Rig::new(admin, |state| state.identity = Some(agency.clone())).await?;
-        let asked = || rig.post(GONGZZANG_SECRET, FINISH, finish("ci-new", None));
+        let web = &rig.web()?;
+        let asked = || rig.post(web, FINISH, finish("ci-new", None));
         assert_eq!(told(&asked().await?), (404, "not_a_member"));
         assert_eq!(agency.0.load(Ordering::Relaxed), 1);
         rig.state.pool.close().await;
@@ -247,7 +248,7 @@ async fn a_person_joins_by_a_verification_and_signs_in_by_the_email_they_set() -
     run_in_production_database("member_account_join", |admin| async move {
         let zitadel = zitadel().await;
         let rig = rig(admin, &zitadel).await?;
-        let web = GONGZZANG_SECRET;
+        let web = &rig.web()?;
         rows::publish(&rig.admin, &terms()).await?;
         let holder = member(&rig.admin, "sub-other", "합성 다른 회원").await?;
         sqlx::query("UPDATE member.member SET sign_in_email = 'lookup:taken@example.com' WHERE member_id = $1")
@@ -334,7 +335,7 @@ async fn wrong_passwords_rest_a_name_and_not_the_browser_its_member_came_in_by()
     run_in_production_database("member_wrong_passwords", |admin| async move {
         let zitadel = zitadel().await;
         let rig = rig(admin, &zitadel).await?;
-        let web = GONGZZANG_SECRET;
+        let web = &rig.web()?;
         rows::publish(&rig.admin, &terms()).await?;
         let agreed: &[&str] = &["tos-now", "privacy-now"];
         let (_, joined) = rig.post(web, FINISH, finish("ci-new", Some(agreed))).await?;
@@ -394,7 +395,7 @@ async fn a_member_who_forgot_is_found_and_a_proof_is_good_for_ten_minutes_as_it_
     run_in_production_database("member_account_forgot", |admin| async move {
         let zitadel = zitadel().await;
         let rig = rig(admin, &zitadel).await?;
-        let web = GONGZZANG_SECRET;
+        let web = &rig.web()?;
         // As the import brings one: a CI, and no name a verification gave.
         let imported = member(&rig.admin, "sub-new", "옛 이름").await?;
         verified_as(&rig.admin, imported, "ci-old", None).await?;

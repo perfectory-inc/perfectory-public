@@ -232,8 +232,8 @@ impl<S: Clone + Send + Sync + 'static> Api<S> {
                 "직원의 로그인 토큰. 괄호 안은 이 가운데 하나를 가져야 하는 역할.",
             ),
             (
-                "serviceSecret",
-                "우리 서비스끼리 나눠 가진 비밀. 괄호 안은 부르는 서비스.",
+                "serviceToken",
+                "AWS 가 우리 서비스의 역할에 서명한 토큰. 괄호 안은 부르는 서비스.",
             ),
         ] {
             components.security_schemes.insert(

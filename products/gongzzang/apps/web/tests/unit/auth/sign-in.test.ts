@@ -5,7 +5,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 const upstream = vi.fn<typeof fetch>();
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
-vi.stubEnv("FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER", "the-web-itself");
+vi.mock("@/lib/platform/role-token", () => ({ roleToken: async () => "the-web-itself" }));
 const { env } = await import("@/lib/env");
 const { failureOf, KNOWN_BROWSER_COOKIE_NAME, signInStep } = await import("@/lib/auth/sign-in");
 const { POST } = await import("@/app/api/auth/sign-in/route");
@@ -15,7 +15,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", upstream);
 });
 
-it("asks the member service itself, by this web's secret", async () => {
+it("asks the member service itself, by this web's role", async () => {
   upstream.mockResolvedValue(Response.json({ callback_url: "https://app.test/" }));
   const answer = await signInStep("password", { login_name: "a", password: "b" });
   expect(answer).toEqual({ status: 200, body: { callback_url: "https://app.test/" } });

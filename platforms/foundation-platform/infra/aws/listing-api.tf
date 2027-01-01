@@ -231,8 +231,6 @@ resource "aws_ecs_task_definition" "listing_api" {
       ]
       secrets = [
         { name = "PGPASSWORD", valueFrom = "${data.aws_secretsmanager_secret.foundation_listing.arn}:password::" },
-        # Its bearer on the member API's routes only it asks when its role's token is not taken (member-api.tf member_listing_caller).
-        { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_CALLER", valueFrom = aws_ssm_parameter.member_listing_caller.arn },
         { name = "FOUNDATION_PLATFORM_LISTING_API_OIDC_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:listing_api_audience::" },
         # The staff project, for the console's staff routes alone (contract identity.audiences).
         { name = "FOUNDATION_PLATFORM_LISTING_API_STAFF_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" },

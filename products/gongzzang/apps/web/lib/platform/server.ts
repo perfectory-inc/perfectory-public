@@ -75,28 +75,9 @@ export async function sendAs(member: Member, address: string, call: Call): Promi
 
 export const sendAsNobody = (address: string, call: Call) => send(address, call);
 
-/** Whether the service let no one in: it refused the caller, or could not tell who it is. No handler of it ran. */
-async function notLetIn(answer: Response): Promise<boolean> {
-  if (answer.status !== 401 && answer.status !== 503) return false;
-  const said: { code?: string } | null = await answer
-    .clone()
-    .json()
-    .catch(() => null);
-  return said?.code === "signed_out" || said?.code === "sign_in_unavailable";
-}
-
-/**
- * Calls a step of signing in: the person has no token yet, so the service answers this web by the role it runs as.
- * shortcut: by its secret when the role is not taken, until the service has taken it for a day.
- */
-export async function sendAsWeb(address: string, call: Call): Promise<Response> {
-  const role = await roleToken();
-  if (role) {
-    const answer = await send(address, call, role);
-    if (!(await notLetIn(answer))) return answer;
-  }
-  return send(address, call, env.FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER);
-}
+/** Calls a step of signing in: the person has no token yet, so the service answers this web by the role it runs as. */
+export const sendAsWeb = async (address: string, call: Call): Promise<Response> =>
+  send(address, call, await roleToken());
 
 /** A page's client for what the member service answers anyone. */
 export const openClient = () =>

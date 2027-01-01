@@ -28,7 +28,7 @@ use foundation_member_api::{
 use serde_json::{json, Value};
 use shared::{
     rows,
-    service::{left, member, person, send, verified, Rig, TaxOffice, TestVault, LISTING_SECRET},
+    service::{left, member, person, send, verified, Rig, TaxOffice, TestVault},
     MemoryPapers, Sheet,
 };
 use sqlx::{postgres::PgPoolOptions, PgPool};
@@ -69,7 +69,10 @@ async fn staff_paint_the_paper_left_to_them_and_its_painted_pages_alone_are_kept
         rows::attach(&rig.admin, deed, listing).await?;
 
         let opened = format!("/v1/listings/{listing}/ownership/opened?since=2020-01-01T00:00:00Z");
-        assert_eq!(rig.get(LISTING_SECRET, &opened).await?.1["unpainted"], true);
+        assert_eq!(
+            rig.get(&rig.listing_service()?, &opened).await?.1["unpainted"],
+            true
+        );
         let mask = |paper: Uuid| format!("{STAFF_DOCUMENTS}/{paper}/mask");
         let whole = json!({ "page": 1, "left": 0.0, "top": 0.0, "width": 0.5, "height": 1.0 });
         for (field, wrong) in [
@@ -107,7 +110,7 @@ async fn staff_paint_the_paper_left_to_them_and_its_painted_pages_alone_are_kept
             assert_eq!(kept.get_pixel(kept.width() * 3 / 4, 5).0[0] < 32, black);
         }
         // Painted, and not opened from the listing yet.
-        let (_, listing_hears) = rig.get(LISTING_SECRET, &opened).await?;
+        let (_, listing_hears) = rig.get(&rig.listing_service()?, &opened).await?;
         assert_eq!(
             listing_hears,
             json!({ "title_deed": false, "unpainted": false, "owners": 0,
@@ -178,7 +181,7 @@ async fn a_deed_opened_from_its_listing_was_looked_at_when_it_had_a_page_to_show
             let opened =
                 format!("/v1/listings/{listing}/ownership/opened?since=2020-01-01T00:00:00Z");
             assert_eq!(
-                rig.get(LISTING_SECRET, &opened).await?.1["title_deed"],
+                rig.get(&rig.listing_service()?, &opened).await?.1["title_deed"],
                 looked
             );
         }
@@ -373,7 +376,7 @@ async fn a_title_deeds_owners_are_shown_beside_the_lister_and_the_business_that_
             (opened(listing, "2999-01-01T00:00:00Z"), false),
             (opened(Uuid::now_v7(), "2020-01-01T00:00:00Z"), false),
         ] {
-            let (_, said) = rig.get(LISTING_SECRET, &path).await?;
+            let (_, said) = rig.get(&rig.listing_service()?, &path).await?;
             assert_eq!((&said["title_deed"], &said["owners"]), (&json!(title_deed), &json!(if title_deed { 2 } else { 0 })));
         }
         // Another owner's 위임장 and 인감증명서 count once staff opened them, from this listing alone.
@@ -384,7 +387,7 @@ async fn a_title_deeds_owners_are_shown_beside_the_lister_and_the_business_that_
             papers.push(paper);
         }
         for given in [json!([[], []]), json!([[papers[0]], [papers[1]]])] {
-            let (_, said) = rig.get(LISTING_SECRET, &opened(listing, "2020-01-01T00:00:00Z")).await?;
+            let (_, said) = rig.get(&rig.listing_service()?, &opened(listing, "2020-01-01T00:00:00Z")).await?;
             assert_eq!(json!([said["powers_of_attorney"], said["seal_certificates"]]), given);
             assert_eq!(rig.get(&staff, &ownership).await?.0, 200);
         }
@@ -393,7 +396,7 @@ async fn a_title_deeds_owners_are_shown_beside_the_lister_and_the_business_that_
         assert_eq!(rig.get(&staff, &ownership).await?.1["items"], json!([]));
         sqlx::query("DELETE FROM member.listing_document").execute(&rig.admin).await?;
         let path = opened(listing, "2020-01-01T00:00:00Z");
-        assert_eq!(rig.get(LISTING_SECRET, &path).await?.1["title_deed"], false);
+        assert_eq!(rig.get(&rig.listing_service()?, &path).await?.1["title_deed"], false);
         Ok(())
     })
     .await

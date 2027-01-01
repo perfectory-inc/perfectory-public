@@ -30,6 +30,8 @@ const tell = (only: string[]) => writeFile(NAMES, only.map((line) => `${line}\n`
 const after = (milliseconds: number) => new Promise((done) => setTimeout(done, milliseconds));
 
 const FORM = "application/x-www-form-urlencoded";
+/** What AWS signs for the role the web runs as (role-tokens.mjs), by which the member service knows it. */
+const [, WEB_ROLE] = (await readFile(`${setting("RUN")}/roles/gongzzang-web.xml`, "utf8")).match(/<WebIdentityToken>(.+?)</) ?? [];
 /** How long another service may hold the address a private name gave. */
 const HELD = JSON.parse(await readFile("../platforms/foundation-platform/config/internal-names.contract.json", "utf8")).held_seconds * 1_000;
 /**
@@ -44,7 +46,7 @@ const SERVICES: Record<string, { port: number; named?: true; lingers?: true; hal
     lingers: true,
     half: {
       path: "/v1/sign-in/options",
-      headers: { "content-type": "application/json", authorization: `Bearer ${setting("SECRET")}` },
+      headers: { "content-type": "application/json", authorization: `Bearer ${WEB_ROLE}` },
       body: JSON.stringify({ auth_request: "V2_none" }),
       answers: [403, 404],
     },

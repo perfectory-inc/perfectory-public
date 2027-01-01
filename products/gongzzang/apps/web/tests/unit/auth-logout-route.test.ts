@@ -8,6 +8,7 @@ vi.mock("@perfectory/web-session", async (original) =>
   (await import("../web-session")).mocked(original),
 );
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("@/lib/platform/role-token", () => ({ roleToken: async () => "the-web-itself" }));
 
 const { POST } = await import("@/app/api/auth/logout/route");
 

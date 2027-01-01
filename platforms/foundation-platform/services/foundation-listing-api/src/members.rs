@@ -197,57 +197,37 @@ pub struct OwnershipPapers {
     pub seal_certificates: Vec<Uuid>,
 }
 
-/// Whether the member service refused the caller, or could not tell who it is.
-fn not_let_in(answer: &reqwest::Response) -> bool {
-    [
-        reqwest::StatusCode::UNAUTHORIZED,
-        reqwest::StatusCode::SERVICE_UNAVAILABLE,
-    ]
-    .contains(&answer.status())
-}
-
 /// The member service's routes for this service alone.
 pub struct MemberService {
     client: service_shell::Inward,
     origin: reqwest::Url,
     role: RoleToken,
-    // shortcut: what it sends when its role is not taken, until the member service has taken it for a day.
-    secret: String,
 }
 
 impl MemberService {
-    /// The member service at `origin`, which knows this service by its `role`, or by `secret`.
+    /// The member service at `origin`, which knows this service by its `role`.
     ///
     /// # Errors
     /// `origin` is not a URL, or the client cannot be built.
-    pub fn new(origin: &str, role: RoleToken, secret: String) -> anyhow::Result<Self> {
+    pub fn new(origin: &str, role: RoleToken) -> anyhow::Result<Self> {
         Ok(Self {
             client: service_shell::inward(crate::SERVICE, "member-api")?,
             origin: reqwest::Url::parse(origin)
                 .with_context(|| format!("{origin} is not the member service's URL"))?,
             role,
-            secret,
         })
     }
 
     async fn get(&self, path: &str) -> anyhow::Result<reqwest::Response> {
         let address = self.origin.join(path)?;
-        let ask = |proof: &str| self.client.get(address.clone()).bearer_auth(proof).send();
-        let by_role = match self.role.get().await {
-            Ok(token) => Some(ask(&token).await),
-            Err(error) => {
-                tracing::warn!(
-                    error = format!("{error:#}"),
-                    "this service has no role token"
-                );
-                None
-            }
-        };
-        let response = match by_role {
-            Some(answer) if !answer.as_ref().is_ok_and(not_let_in) => answer,
-            _ => ask(&self.secret).await,
-        }
-        .context("the member service did not answer")?;
+        let proof = self.role.get().await?;
+        let response = self
+            .client
+            .get(address)
+            .bearer_auth(proof)
+            .send()
+            .await
+            .context("the member service did not answer")?;
         if response.status() != reqwest::StatusCode::OK {
             bail!("the member service answered {}", response.status());
         }

@@ -31,7 +31,6 @@ RUN NEXT_TELEMETRY_DISABLED=1 \
     ZITADEL_REDIRECT_URI=https://gongzzang.invalid/api/auth/callback \
     DATABASE_URL=postgres://gongzzang@db.gongzzang.invalid:5432/gongzzang?sslmode=require \
     DB_POOL_MAX=2 \
-    FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER=image-build-sign-in-caller \
     pnpm -C products/gongzzang/apps/web build
 
 FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS runtime

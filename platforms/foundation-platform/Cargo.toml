@@ -104,7 +104,6 @@ serde_path_to_error = "0.1"
 regex = "1"
 rustix = { version = "=1.1.7", features = ["fs"] }
 sha2 = "0.10"
-subtle = "2"
 # The connected groups a chain of links joins (its union-find), instead of a hand-written one per
 # stage (foundation-publisher-silver connected_groups.rs). No default features: no graph types.
 petgraph = { version = "0.8.3", default-features = false }

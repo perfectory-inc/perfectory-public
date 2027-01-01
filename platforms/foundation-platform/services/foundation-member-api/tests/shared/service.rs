@@ -17,7 +17,7 @@ use axum::{
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
 use chrono::NaiveDate;
 use foundation_disposable_database::{
-    issuer::{issuer, named, token},
+    issuer::{issuer, named, role_token, token},
     login, TestResult,
 };
 use foundation_identity_token::IdentityTokenVerifier;
@@ -51,8 +51,6 @@ use super::{MemoryPapers, NoReader};
 pub const MEMBERS: &str = "member-project";
 pub const STAFF: &str = "staff-project";
 pub const ORGANIZATION: &str = "members-organization";
-pub const GONGZZANG_SECRET: &str = "a synthetic secret of the product's API";
-pub const LISTING_SECRET: &str = "a synthetic secret of the listing service";
 /// The audience of the tokens our services show this one.
 pub const ITSELF: &str = "member-api";
 /// The role the product's web runs as.
@@ -159,11 +157,6 @@ pub fn parts(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<(AppState,
             roles: [
                 (GONGZZANG.to_owned(), GONGZZANG_ROLE.to_owned()),
                 (LISTING.to_owned(), LISTING_ROLE.to_owned()),
-            ]
-            .into(),
-            secrets: [
-                (GONGZZANG.to_owned(), GONGZZANG_SECRET.to_owned()),
-                (LISTING.to_owned(), LISTING_SECRET.to_owned()),
             ]
             .into(),
         })),
@@ -360,6 +353,16 @@ impl Rig {
             state.standing = Some(office);
         })
         .await
+    }
+
+    /// The token the product's web shows of its role.
+    pub fn web(&self) -> TestResult<String> {
+        role_token(&self.issuer.uri(), ITSELF, GONGZZANG_ROLE, 300)
+    }
+
+    /// The token the listing service shows of its role.
+    pub fn listing_service(&self) -> TestResult<String> {
+        role_token(&self.issuer.uri(), ITSELF, LISTING_ROLE, 300)
     }
 
     /// The token the member who signs in as `sub` holds.
