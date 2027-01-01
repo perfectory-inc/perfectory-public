@@ -19,8 +19,8 @@ const USERS: &str = "zitadel.user.v2.UserService";
 const GRANTS: &str = "zitadel.authorization.v2.AuthorizationService";
 /// The most one answer lists (Zitadel's own ceiling): a longer list is a failure, never a cut one.
 const PAGE: u64 = 1000;
-/// Where an administrator's name for the person is kept. The profile's own is the person's to change; this one tokens
-/// carry (`infra/zitadel/actions/principal-kind.js`) and the console shows.
+/// Where an administrator's name for the person is kept. The profile's own is the person's to change; this one the
+/// console asks for in its tokens, and shows.
 const NAME: &str = "staff_name";
 /// How often, and how far apart, a change is looked for in what Zitadel lists, which follows what it was told.
 const LOOKS: (usize, Duration) = (20, Duration::from_millis(250));

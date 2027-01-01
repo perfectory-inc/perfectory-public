@@ -10,7 +10,6 @@ last_reviewed: 2026-12-23
 직원과 회원이 로그인하는 Zitadel 의 설정과 운영 안내입니다. 실행하는 프로그램은 없습니다.
 
 - [`config/`](./config) — 콘솔과 공짱의 OIDC 앱, 직원·회원 조직의 로그인 정책, 첫 관리자, 발급자 주소
-- [`infra/zitadel/actions/`](./infra/zitadel/actions) — 토큰에 직원 이름과 주체 종류를 싣는 Zitadel action
 - 이 설정을 Zitadel 에 넣는 것은 [`infra/identity-zitadel`](../foundation-platform/infra/identity-zitadel), 띄우는 것은 [`infra/aws/identity.tf`](../foundation-platform/infra/aws/identity.tf) 입니다.
 - 토큰 확인은 [`foundation-identity-token`](../foundation-platform/crates/technical/foundation-identity-token), 직원 계정과 역할을 바꾸는 API(`/identity/v1`)는 [`foundation-api`](../foundation-platform/services/foundation-api/README.md) 가 가집니다. 회원은 회원 API(`foundation-member-api`)가 가집니다.
 - 운영과 같은 이미지·역할·권한으로 Zitadel 과 서비스를 함께 띄우는 것은 저장소 루트의 [`e2e/run.sh`](../../e2e/run.sh) 하나입니다.

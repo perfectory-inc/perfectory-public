@@ -96,7 +96,11 @@ export async function fakeIssuer() {
       jti: randomUUID(),
       exp: now + 3600,
       [ROLES]: roleClaim(issuer.roles),
-      ...(issuer.staffName && { staff_name: issuer.staffName }),
+      ...(issuer.staffName && {
+        "urn:zitadel:iam:user:metadata": {
+          staff_name: Buffer.from(issuer.staffName).toString("base64url"),
+        },
+      }),
     });
     issuer.refresh = randomUUID();
     return {

@@ -62,7 +62,7 @@ async function tokensOf(
       client_id: setting("CONSOLE_CLIENT_ID"),
       redirect_uri: callback,
       response_type: "code",
-      scope: `openid profile urn:zitadel:iam:org:project:id:${setting("PROJECT_ID")}:aud urn:zitadel:iam:org:id:${setting("STAFF_ORG_ID")}${more}`,
+      scope: `openid profile urn:zitadel:iam:org:project:id:${setting("PROJECT_ID")}:aud urn:zitadel:iam:org:id:${setting("STAFF_ORG_ID")} urn:zitadel:iam:user:metadata${more}`,
       code_challenge: createHash("sha256").update(verifier).digest("base64url"),
       code_challenge_method: "S256",
     },
@@ -94,6 +94,12 @@ async function tokenOf(...asked: Parameters<typeof tokensOf>): Promise<string | 
 
 function claims(token: string): Record<string, unknown> {
   return JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString());
+}
+
+/** Their name as an administrator gave it, in the token the console would hold. */
+function nameIn(token: string): string {
+  const given = claims(token)["urn:zitadel:iam:user:metadata"] as { staff_name?: string } | undefined;
+  return Buffer.from(given?.staff_name ?? "", "base64url").toString();
 }
 
 async function choosePassword(page: Page, password: string): Promise<void> {
@@ -152,7 +158,7 @@ test("관리자가 직원을 들이고, 권한을 바꾸고, 새 비밀번호의
   let theirs = (await tokenOf(request, colleague.email, first)) ?? "";
 
   await test.step("토큰에 이름이 있고, 관리자가 아니면 이름만 읽는다", async () => {
-    expect(claims(theirs).staff_name).toBe(colleague.name);
+    expect(nameIn(theirs)).toBe(colleague.name);
     expect(Object.keys(claims(theirs)[roleClaim] as object)).toEqual(["Operator"]);
     expect((await ask(theirs, "GET", "staff-accounts")).status).toBe(403);
     const names = await ask(theirs, "GET", `staff-names?ids=${user},${owner},999999999999999999`);
@@ -193,7 +199,7 @@ test("관리자가 직원을 들이고, 권한을 바꾸고, 새 비밀번호의
     expect((await change("UpdateUser", { userId: user, human: { profile } })).status()).toBe(200);
     const metadata = [{ key: "staff_name", value: Buffer.from("남의 이름").toString("base64") }];
     expect((await change("SetUserMetadata", { userId: user, metadata })).ok()).toBe(false);
-    const nameNow = async () => claims((await tokenOf(request, colleague.email, first)) ?? "").staff_name;
+    const nameNow = async () => nameIn((await tokenOf(request, colleague.email, first)) ?? "");
     expect(await nameNow()).toBe(colleague.name);
     expect((await one(admin, user)).name).toBe(colleague.name);
     const renamed = await ask(admin, "PUT", `staff-accounts/${user}/name`, { name: "고친 이름", reason });
