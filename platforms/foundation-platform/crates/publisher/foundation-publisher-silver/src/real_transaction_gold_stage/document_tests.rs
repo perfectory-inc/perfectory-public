@@ -179,7 +179,7 @@ fn the_document_is_its_fields_in_order() -> anyhow::Result<()> {
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
     let expected = format!(
-        "{{\"transactions\":[{{\"dataset_slug\":\"{INDUSTRIAL}\",\
+        "{{\"transactions\":[{{\"row_key\":\"o-1\",\"dataset_slug\":\"{INDUSTRIAL}\",\
          \"deal_date\":\"2098-02-01\",\"deal_amount_10k_krw\":50000,\"deposit_10k_krw\":null,\
          \"monthly_rent_10k_krw\":null,\"rent_kind\":null,\"building_type\":\"일반\",\"building_use\":\"공장\",\
          \"building_name\":null,\"building_area_m2\":12345678.5,\"building_area_kind\":\"total_floor\",\
