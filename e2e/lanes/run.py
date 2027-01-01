@@ -176,11 +176,12 @@ for path in root.rglob("*"):
     def fill(lane: str, rows: dict) -> None:
         currents = {table: [rules[table]["current_table"], rules[table]["current_rows_sql"]] for table in rows
                     if getattr(said[lane], "CURRENTS", False) and "current_table" in rules[table]}
-        canary.docker(
+        said_by_put = canary.docker(
             "run", "--rm", "--interactive", "--network", NETWORK, *trust, "--volume", f"{HERE / 'put.py'}:/put.py:ro",
             "--volumes-from", f"{extensions}:ro", images["matching"], "python", "/put.py", EXTENSIONS,
             stdin=json.dumps({**catalog, "client_id": canary.client_id(operator), "client_secret": secrets["clients"][operator],
                               "rows": rows, "currents": currents}))
+        print("lanes: " + said_by_put.replace("\n", "\nlanes: "), flush=True)
 
     # The contract the images carry, with this run's settings of the lanes over it.
     for lane in lanes:
@@ -224,6 +225,7 @@ def through(lane: str, runs: list[dict], images: dict, platform: dict, work: pat
                                                   for run in runs]), encoding="utf-8")
     given = ("--network", NETWORK, *trust, "--volume", f"{shared}:/shared", "--volume", f"{work / 'credentials'}:/credentials:ro",
              "--volume", f"{work / 'contract.json'}:{CURRENT}/{CONTRACT}:ro")
+    passed = True
     for number, run in enumerate(runs, 1):
         named, host = run.get("lane", lane), f"e2e-lane-{lane}"
         task = platform["collect"]["lanes"][named].get("task")
@@ -250,9 +252,8 @@ def through(lane: str, runs: list[dict], images: dict, platform: dict, work: pat
                 asked.with_suffix(".ended").write_text(str(ended), encoding="utf-8")
             time.sleep(1)
         print(f"lanes: {named} run {number}: ended with {job.returncode}", flush=True)
-        if job.returncode != (137 if "dies_after" in run else 0):
-            return False
-    return True
+        passed = passed and job.returncode == (137 if "dies_after" in run else 0)
+    return passed
 
 
 if __name__ == "__main__":

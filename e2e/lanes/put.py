@@ -27,3 +27,18 @@ for table, (current, rule) in given["currents"].items():
                                        ).fetchone() for each in (table, current)]
     db.execute(f"CALL set_iceberg_table_properties(lake.{current}, {{'foundation.current-of-snapshot': '{head}', "
                f"'foundation.current-snapshot': '{stands}'}})")
+    if "land_forest" in table or "land_characteristic" in table:
+        for name, q in {
+            "history": f"SELECT source_snapshot_id, row_state, count(*), min(pnu), max(pnu) FROM lake.{table} GROUP BY ALL ORDER BY ALL",
+            "held": f"SELECT source_snapshot_id, count(*) FROM ({held}) GROUP BY ALL ORDER BY ALL",
+            "current": f"SELECT source_snapshot_id, count(*) FROM lake.{current} GROUP BY ALL ORDER BY ALL",
+            "at stands": f"SELECT source_snapshot_id, count(*) FROM lake.{current} AT (VERSION => {stands}) GROUP BY ALL ORDER BY ALL",
+            "snapshots of history": f"SELECT sequence_number, snapshot_id, timestamp_ms FROM iceberg_snapshots(lake.{table}) ORDER BY 1",
+            "snapshots of current": f"SELECT sequence_number, snapshot_id, timestamp_ms FROM iceberg_snapshots(lake.{current}) ORDER BY 1",
+            "files of current": f"SELECT * FROM iceberg_metadata(lake.{current})",
+            "properties": f"SELECT * FROM iceberg_table_properties(lake.{current})",
+        }.items():
+            try: said = db.execute(q).fetchall()
+            except Exception as error: said = repr(error)[:300]
+            print("DIAG", table, name, str(said)[:2500], flush=True)
+        print("DIAG", table, "head", head, "stands", stands, "given", len(given["rows"][table]), flush=True)

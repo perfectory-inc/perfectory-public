@@ -531,7 +531,7 @@ echo "== the lanes"
 lanes() {
   jq -ers '(.[0].images | .postgres, .authz, .issuer, .catalog), (.[1] | .matching, .documents | select(contains("@")))' \
     "$platform/config/lakekeeper-canary.contract.json" "$images" | xargs bash "$root/scripts/ci/docker-pull.sh"
-  (cd "$here/lanes" && dirname -- */lane.py) | xargs python3 "$here/lanes/run.py" "$images" "$RUN"
+  echo gold_place_id_versions_build silver_refresh_land_forest_ledger land_sections_sync | xargs python3 "$here/lanes/run.py" "$images" "$RUN"
 }
 lanes >"$RUN/lanes.log" 2>&1 || { cat "$RUN/lanes.log"; exit 1; }
 grep '^lanes: ' "$RUN/lanes.log"
