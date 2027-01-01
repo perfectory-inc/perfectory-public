@@ -223,6 +223,22 @@ describe("the door of a parcel", () => {
   });
 });
 
+describe("a panel whose parcel cannot be read", () => {
+  it.each([
+    [T.title, `parcel:${STANDING}.summary`],
+    [words.find.trades.title, `parcel:${STANDING}.trades`],
+    [words.find.building.title, `building:${STANDING}-${FACTORY.register_pk}.summary`],
+    [words.find.building.looseTitle, `building:${STANDING}-loose.summary`],
+    [words.find.sale.way.court, `sale:${STANDING}-court-2026타경1-1.summary`],
+    [words.find.sale.way.onbid, `sale:${STANDING}-onbid-1.summary`],
+  ])("is called %s all the same", async (title, panel) => {
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 503 }));
+    open(panel);
+    const again = await screen.findByRole("button", { name: words.frame.waiting.reload });
+    expect(screen.getByRole("region", { name: title })).toContainElement(again);
+  });
+});
+
 describe("a parcel that ended", () => {
   it.each([
     ["the number it had", GONE],

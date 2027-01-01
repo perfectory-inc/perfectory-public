@@ -85,7 +85,7 @@ test("화면의 파일을 못 받으면 어느 화면의 무엇인지 서버에 
   // As after a deployment that took this tab's files away.
   await page.route("**/_next/static/chunks/**", (route) => route.abort());
   const told = page.waitForRequest("**/api/faults");
-  await page.evaluate((opened) => history.pushState(null, "", `/listings?p=${opened}`), parcel);
+  await page.evaluate((opened) => history.pushState(null, "", `/listings?p=${opened}`), listing);
   await told;
   // What stands on the map may have been on its way still: losing that is another fault, and may be told first.
   const other = () => lines.map((line) => JSON.parse(line)).find(({ kind }) => kind !== "map_failed");
@@ -94,7 +94,7 @@ test("화면의 파일을 못 받으면 어느 화면의 무엇인지 서버에 
   expect(line).toMatchObject({ screen: "/listings", number: expect.stringMatching(/^\d{8}$/) });
   expect(["page_broken", "uncaught"]).toContain(line.kind);
   expect(line.at).toMatch(/^chunks\/.+\.js:\d+:\d+$/);
-  expect(lines.join()).not.toContain(parcel);
+  expect(lines.join()).not.toContain(listing);
 });
 
 /** The map program, as far as our layers ask: whatever else is called answers with itself. */

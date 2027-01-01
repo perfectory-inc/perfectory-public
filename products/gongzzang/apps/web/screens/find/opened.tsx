@@ -31,6 +31,15 @@ type View = {
 }[PanelStackEntry["kind"]];
 type One = ComponentType<{ readonly id: string }>;
 
+/** 판의 제목. 땅을 읽는 동안에도, 못 읽었을 때도 그 판의 이름이에요. */
+type Title =
+  | "parcel.title"
+  | "trades.title"
+  | "building.title"
+  | "building.looseTitle"
+  | "sale.way.court"
+  | "sale.way.onbid";
+
 type Load<Props> = () => Promise<{ default: ComponentType<Props> }>;
 
 /** 판의 코드와, 그 판이 읽는 필지 사실들의 말. */
@@ -55,12 +64,13 @@ function told<Props extends object>(load: Load<Props>): ComponentType<Props> {
  * 땅의 판과, 그 땅의 건물이나 거기서 파는 물건의 판으로 들어가는 문. 지도, 찾기, 매물, 받은 링크가 모두 여기를 지나요.
  * 주소는 땅을 장소로도 번호로도 부르고, 판은 그 땅의 답 하나를 받아 그려요.
  */
-function ofParcel(load: Load<OfParcel>): One {
+function ofParcel(load: Load<OfParcel>, titleOf: (of: string | undefined) => Title): One {
   const Told = told(load);
   return function Door({ id }) {
     const t = useTranslations("find");
     const way = usePanelWay();
     const [, name = "", of] = OF_PARCEL_PATTERN.exec(id) ?? [];
+    const title = t(titleOf(of));
     const read = useParcel(name);
     // 판의 코드는 땅과 나란히 받아요. 그릴 때 받으면 땅을 다 읽은 뒤예요.
     useEffect(() => {
@@ -72,16 +82,16 @@ function ofParcel(load: Load<OfParcel>): One {
     const panel = useMemo(
       () =>
         parcel && (
-          <Suspense fallback={<Reading />}>
+          <Suspense fallback={<Reading title={title} />}>
             <Told parcel={parcel} of={of} />
           </Suspense>
         ),
-      [parcel, of],
+      [parcel, of, title],
     );
     return (
       panel || (
         <ReadPanel
-          title={t("opened.title")}
+          title={title}
           way={way}
           read={read.map(() => null)}
           none={{ title: t("parcel.none"), what: t("parcel.noneWhat") }}
@@ -95,10 +105,22 @@ function ofParcel(load: Load<OfParcel>): One {
 
 /** 주소의 `?p=` 가 여는 판들. 연 것의 코드만 받아요. */
 export const PANELS: Record<View, One> = {
-  "parcel.summary": ofParcel(() => import("./parcel-panel")),
-  "parcel.trades": ofParcel(() => import("./trades-panel")),
-  "building.summary": ofParcel(() => import("./building-panel")),
-  "sale.summary": ofParcel(() => import("./sale-panel")),
+  "parcel.summary": ofParcel(
+    () => import("./parcel-panel"),
+    () => "parcel.title",
+  ),
+  "parcel.trades": ofParcel(
+    () => import("./trades-panel"),
+    () => "trades.title",
+  ),
+  "building.summary": ofParcel(
+    () => import("./building-panel"),
+    (of) => (of === "loose" ? "building.looseTitle" : "building.title"),
+  ),
+  "sale.summary": ofParcel(
+    () => import("./sale-panel"),
+    (of) => (of?.startsWith("court-") ? "sale.way.court" : "sale.way.onbid"),
+  ),
   "complex.summary": lazy(() => import("./complex-panel")),
   "town.summary": told(() => import("./town-panel")),
   "listing.summary": told(() => import("./listing-panel")),
@@ -156,10 +178,10 @@ export const Opened = memo(function Opened({
   );
 });
 
-function Reading() {
+function Reading({ title }: { readonly title?: string }) {
   const t = useTranslations("find.opened");
   return (
-    <Panel title={t("title")} {...usePanelWay()}>
+    <Panel title={title ?? t("title")} {...usePanelWay()}>
       <PanelSection>
         <Skeleton size="block" />
       </PanelSection>

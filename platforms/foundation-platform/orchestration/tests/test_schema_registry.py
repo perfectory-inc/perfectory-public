@@ -209,10 +209,11 @@ class Compatibility(unittest.TestCase):
 
     def test_a_field_dropped_that_a_consumer_requires_fails(self):
         schema = revision_three(self.v2)
-        round_of(schema)["properties"].pop("bid_ends_at")
-        round_of(schema)["required"].remove("bid_ends_at")
+        photo = schema["properties"]["public_auction"]["properties"]["items"]["items"]["properties"]["photos"]["items"]
+        photo["properties"].pop("sha256")
+        photo["required"].remove("sha256")
         self.fixture.register(schema)
-        self.assertRefused(self.fixture.check(self.base), "requires public_auction.rounds[].bid_ends_at")
+        self.assertRefused(self.fixture.check(self.base), "requires public_auction.items[].photos[].sha256")
 
     def test_a_registered_revision_carries_the_major_not_its_own_number(self):
         self.fixture.register(revision_three(self.v2), schema_version=f"{SUBJECT}.v3")
