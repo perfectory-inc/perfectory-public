@@ -118,7 +118,8 @@ jobs:
   # image, so it takes the images from the layers the builds just cached and not from the registry.
   flow:
     needs: [plan, images]
-    if: ${{ needs.plan.outputs.walks != '[]' }}
+    # Images already in the registry leave nothing to build, and a skipped build would skip the walk they have not passed.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.images.result) && needs.plan.outputs.walks != '[]' }}
     name: Go through the images (${{ matrix.walk }})
     strategy:
       fail-fast: false
