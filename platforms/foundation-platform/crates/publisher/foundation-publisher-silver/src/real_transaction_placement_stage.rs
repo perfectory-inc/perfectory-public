@@ -231,7 +231,7 @@ CREATE OR REPLACE TABLE inferred (row_id VARCHAR, lot VARCHAR, lots VARCHAR[],
 /// `approval_year`, `floor_area_m2`), `ownership` (every edition's `pnu`, `ownership_changed_on`,
 /// `ownership_change_reason`, `data_reference_date`: the sales), `land_history` (`pnu`, `land_category`, `area_m2`, `moved_at`,
 /// `erased_at`), `sub_parcels` (`mgmt_key`, `pnu`, `sub_pnu`: a register's site) and `permits`
-/// (`mgmt_key`, `pnu`, `cmplx_nm`: the housing projects, [`permit_rows_into`]). The registers are left with the `lot` of
+/// (`mgm_hsrgst_pk`, `pnu`, `cmplx_nm`: the housing projects, [`permit_rows_into`]). The registers are left with the `lot` of
 /// each row (`registers.sql`).
 ///
 /// # Errors
@@ -733,7 +733,7 @@ pub fn pnu_rows_into(
     Ok(())
 }
 
-/// Leaves `table` as the `permits` [`place`] reads: each housing project's current `mgmt_key`,
+/// Leaves `table` as the `permits` [`place`] reads: each housing project's current `mgm_hsrgst_pk`,
 /// `pnu` (its 대표지번) and `cmplx_nm`, of the rows `rows` keeps by their `pnu`.
 ///
 /// # Errors
@@ -748,7 +748,7 @@ pub fn permit_rows_into(
         connection,
         source,
         permit_source(),
-        &["mgmt_key", "pnu", "cmplx_nm"],
+        &["mgm_hsrgst_pk", "pnu", "cmplx_nm"],
         table,
         rows,
     )

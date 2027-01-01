@@ -68,7 +68,7 @@ CREATE TABLE land_history AS SELECT pnu, land_category, area_m2, moved_at, erase
 CREATE TABLE sub_parcels AS SELECT mgmt_key, pnu, sub_pnu FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank
   FROM lakehouse.silver.building_register_sub_parcel WHERE @pnu@)
   WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed');
-CREATE TABLE permits AS SELECT mgmt_key, pnu, cmplx_nm FROM (SELECT *, rank() OVER (PARTITION BY mgmt_key ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank
+CREATE TABLE permits AS SELECT mgm_hsrgst_pk AS mgmt_key, pnu, cmplx_nm FROM (SELECT *, rank() OVER (PARTITION BY mgm_hsrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon ORDER BY vintage DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank
   FROM lakehouse.silver.housing_permit_act_outline WHERE @pnu@)
   WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed');
 CREATE TABLE ownership AS SELECT pnu, ownership_changed_on, ownership_change_reason, max(data_reference_date) AS data_reference_date

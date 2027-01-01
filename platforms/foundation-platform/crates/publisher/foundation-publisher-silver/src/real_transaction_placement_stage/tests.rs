@@ -174,7 +174,7 @@ pub fn inputs(
            erased_at VARCHAR); \
          CREATE TABLE titles (pnu VARCHAR, approval_year INTEGER, floor_area_m2 DOUBLE); \
          CREATE TABLE sub_parcels (mgmt_key VARCHAR, pnu VARCHAR, sub_pnu VARCHAR); \
-         CREATE TABLE permits (mgmt_key VARCHAR, pnu VARCHAR, cmplx_nm VARCHAR); \
+         CREATE TABLE permits (mgm_hsrgst_pk VARCHAR, pnu VARCHAR, cmplx_nm VARCHAR); \
          CREATE TABLE ownership (pnu VARCHAR, ownership_changed_on VARCHAR, ownership_change_reason VARCHAR, \
            data_reference_date VARCHAR); \
          INSERT INTO ownership {ownership};",
@@ -983,5 +983,29 @@ fn an_apartment_deal_no_parcel_takes_is_linked_to_the_one_project_an_exact_key_n
             linked("k-8", None, None, None),
         ]
     );
+    Ok(())
+}
+
+/// Every register is read by columns its contract has: the other tests load what the readers leave, so
+/// a column a table gave up would first be missed by a run.
+#[test]
+fn each_register_is_read_from_a_table_of_its_contract() -> anyhow::Result<()> {
+    let connection = Connection::open_in_memory()?;
+    let stand_in = |table: &str| {
+        crate::duckdb_parquet_stage::create_contract_table(
+            &connection,
+            contract_of(table)?,
+            &table.replace('.', "_"),
+        )
+    };
+    for (input, table) in PNU_INPUTS {
+        stand_in(input)?;
+        pnu_rows_into(&connection, &Source::Local, input, table, "TRUE")
+            .with_context(|| input.to_owned())?;
+    }
+    stand_in(permit_source())?;
+    permit_rows_into(&connection, &Source::Local, "permits", "TRUE")?;
+    stand_in(RT_SOURCE.as_str())?;
+    deal_rows_into(&connection, &Source::Local, "deals_raw")?;
     Ok(())
 }
