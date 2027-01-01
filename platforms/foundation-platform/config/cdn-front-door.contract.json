@@ -16,7 +16,20 @@
     "services": ["listing-api"],
     "services_reason": "The services whose paths go to the load balancer; the others' go to the API edge's Worker. A service is named one deployment after its service.json names a door, for the two applies run side by side: its rules must stand before a front asks them. The list goes with the last of the three: the load balancer is then the front's default door.",
     "read_timeout_seconds": 35,
-    "reason": "The fronts' way to our own services (infra/aws load-balancer.tf). Five seconds past the longest answer of a service behind it (30 s, services/foundation-listing-api/src/routes.rs), so that the service says itself that it could not answer in time. A server that leaves keeps its last requests as long, since nobody waits longer."
+    "reason": "The fronts' way to our own services (infra/aws load-balancer.tf). Five seconds past the longest answer of a service behind it (30 s, services/foundation-listing-api/src/routes.rs), so that the service says itself that it could not answer in time. A server that leaves keeps its last requests as long, since nobody waits longer.",
+    "headers": [
+      "accept", "accept-encoding", "content-type", "authorization", "if-match", "if-none-match", "idempotency-key",
+      "origin", "access-control-request-method", "access-control-request-headers", "x-staff-address"
+    ],
+    "headers_reason": "What a front hands a service of what a visitor sent, with the visitor's address (r2-connections visitor_rate_limit.viewer_address_header) and a partner's key (api-keys.contract.json header, id_header); every other header stops at the front (infra/cdn front.js, which also names the five no function may take away, Host among them). accept-encoding: the service makes its own answers smaller, as CloudFront does none it does not keep. origin and access-control-*: which browsers may read. x-staff-address: what the staff console says of where a staff member works, which the service writes beside the address it was asked from. A header the public documents name is one of these (orchestration/tests/test_front_function.py)."
+  },
+  "closing": {
+    "store": "perfectory-closed",
+    "acts": {
+      "new-listing": { "operations": { "listing_api": ["createListing", "publishListing", "submitListing"] } },
+      "sign-up": { "operations": { "member_api": ["signUp"] }, "paths": ["/api/auth/sign-up/"] }
+    },
+    "reason": "What a person can close without a deployment: a service by its name (every path of its public document, and the web by its front's name), or an act, its operations in the public documents and the beginnings of the web's own paths for it. Its key in the store is what closes it, {why, until}: whoever asks for it is told both, with 503 and Retry-After, and everything else goes on. The words close and open alone write the store. Nothing here or in infra/cdn says what is closed, and the role that applies them may not write the store, so a deployment opens nothing."
   },
   "cache": {
     "min_ttl_seconds": 0,
@@ -42,6 +55,8 @@
     "gongzzang": {
       "application": "gongzzang",
       "default_door": "gongzzang",
+      "relay": "/api/platform",
+      "relay_reason": "Where the web passes a browser's calls on to the services under their own paths (packages/platform RELAY_BASE): what is closed is closed there too. Pages the web reads for a visitor by a service's private name go on.",
       "reason": "The product's web. Its public hostname is not written here: it is the host of the member application's first redirect URI (identity-platform config/member-applications.v1.json), and its zone is that host's. Measured 2026-12-28 from KT: the web answered at SEA, 145 ms for an empty request, while api answered at ICN in 21 ms."
     }
   },

@@ -40,7 +40,16 @@
         "cloudfront:GetVpcOrigin",
         "cloudfront:UpdateVpcOrigin",
         "cloudfront:DeleteVpcOrigin",
-        "cloudfront:ListVpcOrigins"
+        "cloudfront:ListVpcOrigins",
+        "cloudfront:CreateFunction",
+        "cloudfront:DescribeFunction",
+        "cloudfront:GetFunction",
+        "cloudfront:UpdateFunction",
+        "cloudfront:PublishFunction",
+        "cloudfront:DeleteFunction",
+        "cloudfront:CreateKeyValueStore",
+        "cloudfront:DescribeKeyValueStore",
+        "cloudfront:UpdateKeyValueStore"
       ],
       "Resource": "*"
     },

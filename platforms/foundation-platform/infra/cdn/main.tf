@@ -87,6 +87,7 @@ locals {
   contract = jsondecode(file("${path.module}/../../config/cdn-front-door.contract.json"))
   r2       = jsondecode(file("${path.module}/../../config/r2-connections.contract.json"))
   platform = jsondecode(file("${path.module}/../../config/aws-platform.contract.json"))
+  api_keys = jsondecode(file("${path.module}/../../config/api-keys.contract.json"))
   # The budget tells the platform's alarm topic, which AWS Chatbot carries to Slack;
   # the topic lets budgets.amazonaws.com publish for this account (infra/aws).
   alarm_topic = "arn:aws:sns:${local.platform.region}:${local.platform.account.id}:${local.platform.alarms.topic}"
@@ -149,6 +150,29 @@ locals {
     for query in try(local.r2[door.gateway].request_path.accepted_queries, local.r2[split(".", door.gateway)[0]][split(".", door.gateway)[1]].request_path.accepted_queries, []) :
     split("=", query)[0]
   ]])))
+  # What a person may close (contract closing), by the paths it has: each service, and each act.
+  closable = merge(
+    { for service, expressions in module.doors.closable : service => [[null, join("|", expressions)]] },
+    { for act, each in local.contract.closing.acts : act => concat(
+      [for one in flatten([for api, ids in try(each.operations, {}) : [for id in ids : module.doors.operations[api][id]]]) : [[one.method], one.expression]],
+      [for path in try(each.paths, []) : [null, "^${path}"]],
+    ) },
+  )
+  # {a function: its front, and the headers it hands on}: each front's own, and one for its paths that go to our services.
+  front_functions = merge(
+    { for name in keys(local.fronts) : name => { front = name, headers = [] } },
+    { for name in distinct([for service in local.balanced : service.front]) : "${name}-balanced" => { front = name, headers = local.service_headers } },
+  )
+  service_headers = [for name in concat(local.contract.load_balancer.headers, [local.r2.visitor_rate_limit.viewer_address_header, local.api_keys.header, local.api_keys.id_header]) : lower(name)]
+  front_source    = file("${path.module}/front.js")
+  front_tag       = "const FRONT = { closable: {}, relay: '', origins: [], headers: [] };"
+  front_code = { for name, each in local.front_functions : name => replace(local.front_source, local.front_tag, "const FRONT = ${jsonencode({
+    # The default door of a product's front is the product's web: closed whole by the front's name.
+    closable = merge(local.closable, try({ (local.contract.fronts[each.front].application) = [[null, "^"]] }, {}))
+    relay    = try(local.contract.fronts[each.front].relay, "")
+    origins  = local.r2.browser_origins.origins
+    headers  = each.headers
+  })};") }
   every_method = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
 }
 
@@ -309,8 +333,52 @@ data "aws_cloudfront_origin_request_policy" "all_viewer_except_host" {
   name = "Managed-AllViewerExceptHostHeader"
 }
 
-data "aws_cloudfront_origin_request_policy" "all_viewer_and_cloudfront" {
-  name = "Managed-AllViewerAndCloudFrontHeaders-2022-06"
+# Every header that front.js, which runs first, left: the named ones, more than the ten a policy may name. The visitor's
+# address is CloudFront's own.
+resource "aws_cloudfront_origin_request_policy" "service" {
+  name    = "perfectory-service"
+  comment = "What front.js leaves of a request, and the visitor's address, to our services"
+  cookies_config {
+    cookie_behavior = "none"
+  }
+  headers_config {
+    header_behavior = "allViewerAndWhitelistCloudFront"
+    headers {
+      items = [local.r2.visitor_rate_limit.viewer_address_header]
+    }
+  }
+  query_strings_config {
+    query_string_behavior = "all"
+  }
+}
+
+# What is closed now (contract closing). Its keys are a person's words, not this stack's: none is declared here. Made anew it
+# would be empty, and open what is closed.
+resource "aws_cloudfront_key_value_store" "closed" {
+  name    = local.contract.closing.store
+  comment = "What a person closed, by name: why, and until when"
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "aws_cloudfront_function" "front" {
+  for_each                     = local.front_functions
+  name                         = "perfectory-front-${each.key}"
+  comment                      = each.key == each.value.front ? "Says what is closed" : "Says what is closed, and hands our services the named headers alone"
+  runtime                      = "cloudfront-js-2.0"
+  key_value_store_associations = [aws_cloudfront_key_value_store.closed.arn]
+  code                         = local.front_code[each.key]
+  lifecycle {
+    precondition {
+      condition     = length(split(local.front_tag, local.front_source)) == 2
+      error_message = "front.js declares what it is told exactly once, as the line this stack writes over."
+    }
+    precondition {
+      condition     = length(base64encode(local.front_code[each.key])) * 3 / 4 <= 10240
+      error_message = "A CloudFront function holds 10 KB (CloudFront quotas; not adjustable)."
+    }
+  }
 }
 
 module "doors" {
@@ -467,13 +535,17 @@ resource "aws_cloudfront_distribution" "front" {
     cache_policy_id            = local.doors[each.value.default_door].caching == "origin" ? aws_cloudfront_cache_policy.kept["origin"].id : data.aws_cloudfront_cache_policy.disabled.id
     origin_request_policy_id   = local.doors[each.value.default_door].caching == "origin" ? aws_cloudfront_origin_request_policy.visitor.id : data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id
     response_headers_policy_id = aws_cloudfront_response_headers_policy.timing.id
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.front[each.key].arn
+    }
   }
 
   # cache none: a customer's listing photo is never kept here: Cloudflare keeps it
   # and its purge removes it when no published listing names it any longer (aws-platform listing_api.photo_purge).
   # cache origin: the origin's Cache-Control decides (the files). pass-through: every method, header and query
-  # reaches the Worker and nothing is kept (the edit store). balanced: the same to our services, with the visitor's Host,
-  # which the load balancer's certificate and rules are for, and CloudFront's own headers (the visitor's address).
+  # reaches the Worker and nothing is kept (the edit store). balanced: to our services, with the headers named for them (front.js),
+  # the visitor's Host among them, which the load balancer's certificate and rules are for.
   dynamic "ordered_cache_behavior" {
     for_each = local.behaviours[each.key]
     content {
@@ -484,8 +556,15 @@ resource "aws_cloudfront_distribution" "front" {
       allowed_methods            = contains(["pass-through", "balanced"], ordered_cache_behavior.value.cache) ? local.every_method : ordered_cache_behavior.value.cache == "origin" ? ["GET", "HEAD", "OPTIONS"] : ["GET", "HEAD"]
       cached_methods             = ordered_cache_behavior.value.cache == "origin" ? ["GET", "HEAD", "OPTIONS"] : ["GET", "HEAD"]
       cache_policy_id            = ordered_cache_behavior.value.cache == "origin" ? aws_cloudfront_cache_policy.kept[contains(local.media_paths, ordered_cache_behavior.value.path) ? "media" : "origin"].id : data.aws_cloudfront_cache_policy.disabled.id
-      origin_request_policy_id   = ordered_cache_behavior.value.cache == "origin" ? aws_cloudfront_origin_request_policy.visitor.id : ordered_cache_behavior.value.cache == "pass-through" ? data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id : ordered_cache_behavior.value.cache == "balanced" ? data.aws_cloudfront_origin_request_policy.all_viewer_and_cloudfront.id : null
+      origin_request_policy_id   = ordered_cache_behavior.value.cache == "origin" ? aws_cloudfront_origin_request_policy.visitor.id : ordered_cache_behavior.value.cache == "pass-through" ? data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id : ordered_cache_behavior.value.cache == "balanced" ? aws_cloudfront_origin_request_policy.service.id : null
       response_headers_policy_id = aws_cloudfront_response_headers_policy.timing.id
+      dynamic "function_association" {
+        for_each = ordered_cache_behavior.value.cache == "balanced" ? [aws_cloudfront_function.front["${each.key}-balanced"].arn] : []
+        content {
+          event_type   = "viewer-request"
+          function_arn = function_association.value
+        }
+      }
     }
   }
 

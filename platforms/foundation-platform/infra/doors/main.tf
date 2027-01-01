@@ -28,6 +28,20 @@ locals {
   expressions = { for name, patterns in local.patterns : name => [for pattern in patterns : "^${replace(replace(pattern, ".", "[.]"), "*", ".*")}$"] }
 }
 
+output "closable" {
+  description = "{service: the expressions its paths match}, of every public document."
+  value       = local.expressions
+}
+
+output "operations" {
+  description = "{api: {operationId: {method, expression}}} of the public documents."
+  value = { for api, document in local.platform.api_edge.apis : api => merge([
+    for path, methods in jsondecode(file("${path.module}/../../${document}")).paths : {
+      for method, operation in methods : operation.operationId => { method = upper(method), expression = "^${replace(path, "/\\{[^/}]+\\}/", "[^/]+")}$" }
+    }
+  ]...) }
+}
+
 output "services" {
   description = "{service: {front, paths}} of those whose service.json names a door: the front, and their path patterns there."
   value       = { for name, service in local.services : name => { front = service.door, paths = local.patterns[name] } if can(service.door) }
