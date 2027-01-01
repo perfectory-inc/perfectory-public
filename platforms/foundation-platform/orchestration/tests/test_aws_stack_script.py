@@ -195,6 +195,13 @@ class APlanHoldsEveryPolicyUnderItsLimit(unittest.TestCase):
             self.assertEqual(module.over_attached({"resource_changes": [
                 attach("a.one", "apply", None), attach("a.two", "apply", None, ("delete", "create"), {"role": "apply", "policy_arn": held[0]}),
             ]}), [])
+            # A role renamed is made again: IAM has none of the new name to ask about.
+            asked = module.aws.call_count
+            self.assertEqual(module.over_attached({"resource_changes": [
+                {"address": "r", "type": "aws_iam_role", "change": {"actions": ["delete", "create"], "before": {"name": "old"}, "after": {"name": "new"}}},
+                attach("a.one", "new", held[0], ("delete", "create"), {"role": "old", "policy_arn": held[0]}),
+            ]}), [])
+            self.assertEqual(module.aws.call_args_list[asked:], [mock.call("iam", "get-account-summary")])
         with mock.patch.object(module, "aws") as never:
             self.assertEqual(module.over_attached({"resource_changes": [policy_change("aws_iam_policy.x", "policy", policy(10))]}), [])
             never.assert_not_called()
