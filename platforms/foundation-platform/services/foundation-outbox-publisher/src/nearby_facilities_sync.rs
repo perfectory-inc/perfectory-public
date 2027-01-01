@@ -64,7 +64,7 @@ fn tables<'a>(contract: &'a IndexContract, edition: &'a str) -> Vec<Table<'a>> {
         dataset,
         edition,
         of,
-        from: None,
+        from: Vec::new(),
         says: Says::Rows(WHOLE, query),
     };
     let located = POINT_FILES.iter().map(|file| file.table).chain([
