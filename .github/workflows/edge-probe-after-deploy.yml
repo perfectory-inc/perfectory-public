@@ -3,6 +3,8 @@ name: edge-probe-after-deploy
 # topic when a service began to fail or the probe itself did not run (scripts/ci/edge_probe_after_deploy.py). A workflow
 # of its own: what it finds changes no deploy's result, reverts nothing and holds back no later deploy. It takes no
 # artifact of the deploy's run, only its name, start and address.
+# Beside it a browser walks the same ways in (e2e/walk.mjs). It asks as any visitor and takes no role: a red job is all
+# it tells.
 on:
   workflow_run:
     workflows: [aws-apply, cloudflare-apply]
@@ -54,3 +56,38 @@ jobs:
           DEPLOY_STARTED: ${{ github.event.workflow_run.run_started_at }}
           DEPLOY_URL: ${{ github.event.workflow_run.html_url }}
         run: python3 scripts/ci/edge_probe_after_deploy.py
+
+  walk:
+    name: Walk the site in a browser after the deploy
+    if: ${{ github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            e2e/package.json
+            e2e/pnpm-lock.yaml
+            e2e/walk.mjs
+            platforms/foundation-platform/config/aws-platform.contract.json
+            platforms/identity-platform/config/member-applications.v1.json
+          sparse-checkout-cone-mode: false
+      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
+        with:
+          version: 12.21.0
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: "24.24.0"
+      # In the runner's own Chrome.
+      - name: Walk the ways in
+        working-directory: e2e
+        run: |
+          set -euo pipefail
+          platform=../platforms/foundation-platform/config/aws-platform.contract.json
+          API_HOST="$(jq -er .api_edge.hostname "$platform")"
+          CONSOLE_HOST="$(jq -er '.staff.public_base_url | ltrimstr("https://")' "$platform")"
+          WEB_HOST="$(jq -er '.applications[0].login_base_uri | ltrimstr("https://")' ../platforms/identity-platform/config/member-applications.v1.json)"
+          export API_HOST CONSOLE_HOST WEB_HOST
+          pnpm install --frozen-lockfile
+          node walk.mjs
