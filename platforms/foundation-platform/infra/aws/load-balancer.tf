@@ -3,14 +3,15 @@
 # groups are the module's (../service).
 #
 # The times below only work together: whoever is asked must outwait whoever asks, or a request meets a closed connection.
-#   a service's longest answer          30 s   service-shell's longest route behind this door
-#   CloudFront's wait for an answer     35 s   so the service's own words arrive, not CloudFront's 504
-#   a leaving server's last requests    35 s   nobody waits for an answer longer (AWS's default is 300 s, added to every deploy)
-#   after SIGTERM, before SIGKILL       35 s   calls by the private name; the drain is over by then
-#   CloudFront's idle connection        60 s   the front contract's keepalive
-#   this balancer's idle connection     75 s   longer than CloudFront's, so CloudFront never sends on a closed one; and
-#                                              longer than the 15 s an open conversation stream may be silent
-#   the services' idle connection       none   axum never closes one first; a Node server is given more than 75 s
+#                                      API  web
+#   a service's longest answer          30   60   s   service-shell's longest route behind this door; the web asks a service twice
+#   CloudFront's wait for an answer     35   60   s   so the service's own words arrive, not CloudFront's 504
+#   a leaving server's last requests    35   60   s   nobody waits for an answer longer (AWS's default is 300 s, added to every deploy)
+#   after SIGTERM, before SIGKILL       35   60   s   calls by the private name; the drain is over by then
+#   CloudFront's idle connection        60   60   s   the front contract's keepalive
+#   this balancer's idle connection     75   75   s   longer than CloudFront's, so CloudFront never sends on a closed one; and
+#                                                     longer than the 15 s an open conversation stream may be silent
+#   the services' idle connection     none   80   s   axum never closes one first; Node would after 5 s
 # A stream longer than the drain is cut with its server; its screen joins again at a moment of its own (member-api live.rs).
 
 module "doors" {
@@ -20,13 +21,15 @@ module "doors" {
 locals {
   fronts = jsondecode(file("${path.module}/../../config/cdn-front-door.contract.json"))
   # The hostname of each front a service stands at.
-  door_hostnames = { for front in distinct([for service in module.doors.services : service.front]) : front => local.fronts.fronts[front].public_hostname }
+  door_hostnames = { for front in distinct([for service in module.doors.services : service.front]) : front => module.doors.fronts[front].public_hostname }
   # What the module makes a service's door of (local.service_platform).
   service_door = {
     listener       = aws_lb_listener.door.arn
     security_group = aws_security_group.door.id
     hostnames      = local.door_hostnames
-    drain_seconds  = local.fronts.load_balancer.read_timeout_seconds
+    # {front: the seconds it waits}: a server behind it is given as long to finish.
+    drain_seconds = { for name, front in module.doors.fronts : name => front.waits }
+    idle_seconds  = aws_lb.door.idle_timeout
     # A server that hangs is found in 30 s and one that is only busy is not lost to a burst: one that dies is ECS's to take
     # out, at once. A new one is asked within 5 s of its start and gets requests after its first answer.
     health_check = { path = "/healthz", interval = 5, timeout = 4, healthy_threshold = 2, unhealthy_threshold = 6 }

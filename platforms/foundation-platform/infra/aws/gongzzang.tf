@@ -1,9 +1,9 @@
 # Gongzzang on the platform account (owner 2026-12-19, decision 8; contract gongzzang_app and database.gongzzang_app): its own
 # database in the platform RDS, and one task of two containers:
-#   web          the Next server on the loopback: sessions and rate windows as the login
+#   web          the Next server: sessions and rate windows as the login
 #                gongzzang_web; it asks the platform's services by their names inside the VPC (internal-apis.tf).
 #   cloudflared  the tunnel infra/identity-edge makes for the public hostname, healthy only while connected.
-# Nothing comes in to the task: the tunnel is its one way in. The database's logins are one
+# In come the tunnel and the load balancer (load-balancer.tf), by the door its service.json names. The database's logins are one
 # generated secret; the values only the owner has (contract gongzzang_app.placed) are another, which this stack names
 # and never writes.
 
@@ -118,6 +118,7 @@ module "gongzzang" {
     NAVER_MAPS_CLIENT_ID    = "${local.gongzzang_placed}:${local.gongzzang.placed.NAVER_MAPS_CLIENT_ID}::"
   }
   tunnel     = { image = local.identity_images.cloudflared, token = data.aws_secretsmanager_secret.gongzzang_tunnel.arn }
+  door       = module.doors.services["gongzzang"]
   restart_on = { database_password = local.database.password_versions.gongzzang }
   # The identity configuration writes the results' <service>_audience its task reads; it runs first, and so does the
   # database's rollout.

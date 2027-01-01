@@ -39,7 +39,8 @@ run "a_misspelt_key_fails_the_plan" {
         listener       = "synthetic"
         security_group = "synthetic"
         hostnames      = {}
-        drain_seconds  = 1
+        drain_seconds  = { api = 1 }
+        idle_seconds   = 1
         variables      = {}
         health_check   = { path = "/", interval = 1, timeout = 1, healthy_threshold = 1, unhealthy_threshold = 1 }
       }

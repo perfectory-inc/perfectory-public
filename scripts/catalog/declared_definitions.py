@@ -1028,8 +1028,8 @@ def aws_contract(root):
         if "port" in service:  # an older commit's may say only whom it calls
             block = aws[{"gongzzang": "gongzzang_app"}.get(name, name.replace("-", "_"))]
             block |= {"service": service, "task": {**block.get("task", {}), "log_group": f"/{aws['tags']['project']}/{name}"}}
-            if "door" in service:
-                api = name.replace("-", "_")
+            api = name.replace("-", "_")
+            if "door" in service and api in aws["api_edge"]["apis"]:  # a product's web has no document
                 block["health"] = open_read(read_json(path.parents[2] / aws["api_edge"]["apis"][api]), api)
     sources = None
     for lane_id, lane in aws["collect"]["lanes"].items():

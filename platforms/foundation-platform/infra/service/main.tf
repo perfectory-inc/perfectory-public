@@ -31,7 +31,7 @@ variable "image" {
 }
 
 variable "next" {
-  description = "Whether it is a Next server: it reads its port, its database and whom it calls by other names, and its tunnel alone asks it, on the loopback."
+  description = "Whether it is a Next server: it reads its port, its database and whom it calls by other names, and without a door its tunnel alone asks it, on the loopback."
   type        = bool
   default     = false
 }
@@ -130,7 +130,8 @@ variable "platform" {
       listener       = string
       security_group = string
       hostnames      = map(string)
-      drain_seconds  = number
+      drain_seconds  = map(number)
+      idle_seconds   = number
       variables      = map(string)
       health_check   = object({ path = string, interval = number, timeout = number, healthy_threshold = number, unhealthy_threshold = number })
     })
@@ -146,11 +147,16 @@ locals {
   # A failed health check of a new task counts after this, and it is given up only when its retries fail too: the load
   # balancer waits for it as long.
   starts_within = var.next ? 30 : 15
+  # A service with no door is asked by its private name, for what the API's front waits for.
+  drain_seconds = var.platform.door.drain_seconds[var.door == null ? "api" : var.door.front]
   environment = merge(
     var.environment,
-    var.door == null ? {} : var.platform.door.variables,
+    # The shell reads what the front asks; the web asks its own (apps/web proxy.ts).
+    var.door == null || var.next ? {} : var.platform.door.variables,
     { for called, url in var.calls : "${local.prefix}${upper(replace(called, "-", "_"))}_URL" => url },
-    var.next ? tomap({ HOSTNAME = "127.0.0.1", PORT = tostring(var.service.port) }) : tomap({ "${local.prefix}LISTEN" = "0.0.0.0:${var.service.port}" }),
+    # Node closes an idle connection after 5 s, and a request the load balancer sends on it at that moment is lost.
+    var.next && var.door != null ? { KEEP_ALIVE_TIMEOUT = tostring((var.platform.door.idle_seconds + 5) * 1000) } : {},
+    var.next ? tomap({ HOSTNAME = var.door == null ? "127.0.0.1" : "0.0.0.0", PORT = tostring(var.service.port) }) : tomap({ "${local.prefix}LISTEN" = "0.0.0.0:${var.service.port}" }),
     { for database in var.database[*] : (var.next ? "DATABASE_URL" : "${local.prefix}DATABASE_URL") => database.url },
     { for database in lookup(var.service, "database", null)[*] : (var.next ? "DB_POOL_MAX" : "${local.prefix}DB_MAX_CONNECTIONS") => tostring(database.connections) },
   )
@@ -266,9 +272,10 @@ resource "aws_lb_target_group" "this" {
   port                 = var.service.port
   protocol             = "HTTP"
   vpc_id               = var.platform.vpc
-  deregistration_delay = var.platform.door.drain_seconds
+  deregistration_delay = local.drain_seconds
   health_check {
-    path                = var.platform.door.health_check.path
+    # A Next server's answers with no database and no session.
+    path                = var.next ? "/robots.txt" : var.platform.door.health_check.path
     interval            = var.platform.door.health_check.interval
     timeout             = var.platform.door.health_check.timeout
     healthy_threshold   = var.platform.door.health_check.healthy_threshold
@@ -323,7 +330,7 @@ resource "aws_ecs_task_definition" "this" {
       environment      = [for name, value in local.environment : { name = name, value = value }]
       secrets          = [for name, from in local.secrets : { name = name, valueFrom = from }]
       healthCheck      = merge(var.platform.health_check, { command = var.health, startPeriod = local.starts_within })
-      stopTimeout      = var.platform.door.drain_seconds
+      stopTimeout      = local.drain_seconds
       logConfiguration = local.logs
     }, [for beside in var.beside[*] : { dependsOn = [beside.after], mountPoints = [beside.mount] }]...),
     {
