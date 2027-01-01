@@ -387,7 +387,7 @@ impl<'a> Table<'a> {
         Ok(())
     }
 
-    fn says_no_changes(&self) -> bool {
+    const fn says_no_changes(&self) -> bool {
         self.definition.gone_when.is_none() && self.definition.named_by.is_empty()
     }
 
