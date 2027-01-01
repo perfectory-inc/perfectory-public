@@ -1,6 +1,6 @@
 """The pages of a sale's paper that a screen may open: those known to be an appraiser's own, whose every letter is known, that
-speak of no one living there and tell none of four things of a person: a resident number, a birth date, a telephone of
-their own and an account.
+tell none of four things of a person: a resident number, a birth date, a telephone of their own and an account. What a page
+tells of a person by name is asked after this (`second_look.py`).
 
 A page is shown for what it is known to be, never for want of a reason not to. The debtor's papers are bound in with an
 appraisal, and the appraiser copies what they say into a page of their own, so both are asked of every page. What is known
@@ -24,7 +24,7 @@ from .extract import draw_page, read_image
 from .page_kind import NOTICE, TITLES, is_a_drawing, is_photographs, kinds, solid
 from .person import at_home, beside_a_name, named
 
-# Who lives or holds a place is told in too many ways to tell a page that names them from one that does not. What a
+# Who lives or holds a place, in letters read off a picture: whether they are named there is not known. What a
 # neighbourhood is like to live in, and what is taken by a thing, is said in the same words.
 RESIDENTS = re.compile(
     r"전입(?!니|시)|(?<!다)세대주(?!택)|동거인|주민등록|임차인|임차자|임차권"
@@ -56,10 +56,10 @@ STROKES = re.compile(r"[에게네이기으그느어]+")
 # fewer than these, and of 292 scanned pages one in five, most of them blank or drawings.
 WORDS_OF_A_PAPER = 10
 # On a home's door, in its hall and at its entrance hang the papers left for who lives there, in letters too small to be read
-# surely: a sheet of photographs whose captions tell of one is not shown.
-DOORS = re.compile(
-    r"현관|출입문|입구|복도|승강기|엘리베이터|\d호|게시|우편|공고|경고|안내문|독촉|고지서|통지|알림"
-)
+# surely: a sheet of photographs whose captions tell of one is shown so coarsely that no one can.
+DOORS = re.compile(r"현관|출입문|입구|복도|승강기|엘리베이터|\d호")
+# A photograph of such a paper itself is not shown.
+PAPERS = re.compile(r"게시|우편|공고|경고|안내문|독촉|고지서|통지|알림")
 # The place a sheet is of, at its head, tells the unit too.
 ADDRESS = re.compile(r"소재지|[시군구]\s*\S+[읍면동리가로길]\s*\S*\d")
 # How sure Tesseract is of a word it read, of 100.
@@ -73,25 +73,23 @@ WIDE = 0.3
 
 
 def tells_of_a_person(text: str, is_told_everyone: bool = False, of_the_paper: frozenset[str] = frozenset()) -> bool:
-    """A notice says where its office takes the money, which is no one's own account. `of_the_paper` are the numbers the
-    paper prints on its pages as its own."""
+    """A notice says where its office takes the money, which is no one's own account, and what a bid puts down.
+    `of_the_paper` are the numbers the paper prints on its pages as its own."""
     return (
         named(text)
         or beside_a_name(text)
-        or at_home(text)
-        or RESIDENTS.search(re.sub(r"[^가-힣]", "", text)) is not None
-        or has_an_own_number(text, of_the_paper)
+        or has_an_own_number(text, is_told_everyone, of_the_paper)
         or SPOKEN_OF.search(solid(text)) is not None
         or not is_told_everyone
         and MONEY.search(solid(text)) is not None
     )
 
 
-def has_an_own_number(text: str, of_the_paper: frozenset[str]) -> bool:
+def has_an_own_number(text: str, is_told_everyone: bool, of_the_paper: frozenset[str]) -> bool:
     """A telephone, an account or a long number of no shape we know. A form's blank and the tax office's code have zeros
     where a telephone's first figures stand."""
     return any(
-        what == "account"
+        what == "account" and not is_told_everyone
         or what == "long" and personal.digits(piece) not in of_the_paper
         or what == "telephone" and personal.digits(piece)[3:6] != "000"
         for what, _, piece in personal.found(text)
@@ -215,15 +213,30 @@ def says_more(drawn: str) -> bool:
     )
 
 
-def tells_of_a_door(text: str) -> bool:
-    return any(
-        DOORS.search(solid(line)) and not ADDRESS.search(line)
+def is_captioned(text: str, of: re.Pattern[str]) -> bool:
+    """Whether a caption of a sheet of photographs tells of one of these."""
+    return is_photographs(text) and any(
+        of.search(solid(line)) and not ADDRESS.search(line)
         for line in text.splitlines()
     )
 
 
+def pages_of_doors(texts: list[str]) -> set[int]:
+    """The numbers of the sheets with a photograph of a door or a hall."""
+    return {number for number, text in enumerate(texts, 1) if is_captioned(text, DOORS)}
+
+
+def may_tell_of_a_person(drawn: str, is_told_everyone: bool = False, of_the_paper: frozenset[str] = frozenset()) -> bool:
+    """What is read off a picture is not read surely enough to find a name in: the words that stand beside one are enough."""
+    return (
+        tells_of_a_person(drawn, is_told_everyone, of_the_paper)
+        or at_home(drawn)
+        or RESIDENTS.search(re.sub(r"[^가-힣]", "", drawn)) is not None
+    )
+
+
 def tells_of_a_lease(drawn: str, of_the_paper: frozenset[str] = frozenset()) -> bool:
-    return LEASES.search(solid(drawn)) is not None or tells_of_a_person(drawn, of_the_paper=of_the_paper)
+    return LEASES.search(solid(drawn)) is not None or may_tell_of_a_person(drawn, of_the_paper=of_the_paper)
 
 
 def pages_to_show(texts: list[str], pictures: list[float]) -> list[int]:
@@ -243,7 +256,7 @@ def pages_to_show(texts: list[str], pictures: list[float]) -> list[int]:
             if is_a_drawing(text) or is_photographs(text)
             else A_LITTLE
         )
-        and not (picture > A_LITTLE and is_photographs(text) and tells_of_a_door(text))
+        and not (picture > A_LITTLE and is_captioned(text, PAPERS))
         and not tells_of_a_person(text, kind == NOTICE, own)
     ]
 
@@ -271,7 +284,7 @@ def shown_pages(pdf: Path, texts: list[str]) -> list[int]:
             def may_be_shown(number: int) -> bool:
                 text = texts[number - 1]
                 drawn, is_hiding = unsaid(document[number - 1], is_a_drawing(text), image)
-                if is_hiding or tells_of_a_person(drawn, of[number - 1] == NOTICE, own):
+                if is_hiding or may_tell_of_a_person(drawn, of[number - 1] == NOTICE, own):
                     return False
                 if is_a_drawing(text):
                     return not says_more(drawn) and not tells_of_a_lease(
@@ -281,7 +294,7 @@ def shown_pages(pdf: Path, texts: list[str]) -> list[int]:
                     return not says_more(drawn)
                 # The words in a photograph of a place are those on signs.
                 return not any(
-                    len(words) >= WORDS_OF_A_PAPER or tells_of_a_person(" ".join(words), of_the_paper=own)
+                    len(words) >= WORDS_OF_A_PAPER or may_tell_of_a_person(" ".join(words), of_the_paper=own)
                     for words in turned(image)
                 )
 

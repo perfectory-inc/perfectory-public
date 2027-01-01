@@ -116,6 +116,7 @@ subprocess.run(["foundation-outbox-publisher", "--help"], capture_output=True, c
 print("images: the tiles task holds GDAL, tippecanoe, the publisher and the lane runner", boto3.__version__)
 """
 
+# The reader loads and prints an HWP's filter, and the second reader's model answers of two made-up pages.
 DOCUMENTS_CHECK = """
 import json, subprocess, sys
 sys.path.insert(0, "/opt/foundation-platform/current/orchestration")
@@ -127,6 +128,12 @@ for name, reader in (("complex_document_facts", "area_run"), ("media_paper_check
     json.load(open(lane["environment"]["EXTRACTION"]))
     subprocess.run([sys.executable, "-m", f"document_text.{reader}", "--help"], capture_output=True, check=True,
                    env={"PATH": "/usr/bin", "PYTHONPATH": lane["environment"]["READER_DIR"]})
+asked = '''
+from document_text.second_look import tells_of_a_life
+assert tells_of_a_life("호별 보증금 101호 홍길동 45.20 2027.05.01 102호 김영희 38.10 2026.11.30")
+assert not tells_of_a_life("보증금 및 월세는 인근 시세를 참고하였으며 급배수설비 및 난방설비가 되어 있음.")
+'''
+subprocess.run([sys.executable, "-c", asked], check=True, env={"PATH": "/usr/bin", "PYTHONPATH": lane["environment"]["READER_DIR"]})
 assert "H2Orestart" in subprocess.run(["unopkg", "list", "--shared"], capture_output=True, text=True, check=True).stdout
 subprocess.run(["foundation-outbox-publisher", "--help"], capture_output=True, check=True)
 print("images: the documents task holds the reader, the publisher and the lane runner", boto3.__version__)

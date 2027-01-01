@@ -4,9 +4,11 @@ import unittest
 
 from document_text.appraisal import (
     is_a_letter_read,
+    pages_of_doors,
     pages_to_show,
     says_more,
     tells_of_a_lease,
+    may_tell_of_a_person,
     tells_of_a_person,
 )
 
@@ -34,7 +36,7 @@ class PagesTest(unittest.TestCase):
         for said in ("소유자 홍길동", "제시목록상 소유자가 임꺽*으로 등재되어 있음"):
             self.assertEqual(self.shown(OPINION + "\n" + said), [1], said)
 
-    def test_a_page_that_speaks_of_who_lives_there_is_left_out_named_or_not(self):
+    def test_what_is_drawn_of_who_lives_there_is_not_known_named_or_not(self):
         for said in (
             "세대주 임꺽정 전입일 2099. 1. 2",
             "전 입 세 대 : 없음",
@@ -45,8 +47,9 @@ class PagesTest(unittest.TestCase):
             "공유자(임꺽정)측이 토지 전체를 점유·사용하여 온 것으로 탐문 조사됨",
             "임차권자 임꺽정",
             "홍** 2099-01-02 동거인",
+            "권리자 및 기타사항\n채무자 김합성\n 경기도 합성시 합성동 99, 999동 999호",
         ):
-            self.assertEqual(self.shown(OPINION + "\n" + said, OPINION), [2], said)
+            self.assertTrue(may_tell_of_a_person(said), said)
 
     def test_a_neighbourhood_and_a_thing_are_not_who_lives_there(self):
         for said in (
@@ -79,7 +82,6 @@ class PagesTest(unittest.TestCase):
             "송 금 처 가상은행(합성인) 000-0000-0000-00",
             "HP ０１０－９９９９－０００１",
             "Phone010.9999.0001",
-            "권리자 및 기타사항\n채무자 김합성\n 경기도 합성시 합성동 99, 999동 999호",
         ):
             self.assertTrue(tells_of_a_person(said), said)
             self.assertEqual(self.shown(OPINION + "\n" + said, OPINION), [2], said)
@@ -132,11 +134,16 @@ class PagesTest(unittest.TestCase):
     def test_a_font_that_says_other_syllables_leaves_its_page_out(self):
         self.assertEqual(self.shown(OPINION + "\n임눀가계 위입쀸눀", OPINION), [2])
 
-    def test_a_photograph_of_a_homes_door_is_left_out_by_its_caption(self):
-        for caption in ("본건 현관문", "402호 출입문 전경", "공동 출입구", "3층 복도", "전기공급 제한 예정 알림", "제 1 7 층 제1701호"):
-            self.assertEqual(self.shown(f"사 진 용 지\n{caption}", picture=0.3), [], caption)
+    def test_a_photograph_of_a_door_is_known_by_its_caption_and_one_of_a_paper_is_left_out(self):
+        for caption in ("본건 현관문", "402호 출입문 전경", "공동 출입구", "3층 복도", "제 1 7 층 제1701호"):
+            sheet = f"사 진 용 지\n{caption}"
+            self.assertEqual(self.shown(sheet, picture=0.3), [1], caption)
+            self.assertEqual(pages_of_doors([OPINION, sheet]), {2}, caption)
+        self.assertEqual(self.shown("사 진 용 지\n전기공급 제한 예정 알림", picture=0.3), [])
         for caption in ("본건 전경", "주위 환경", "소 재 지  가상시 가상동 1 제601호", "가상시 가상구 가상동 12-3 가상타워 6층 601호", "본건 내부"):
-            self.assertEqual(self.shown(f"사 진 용 지\n{caption}", picture=0.3), [1], caption)
+            sheet = f"사 진 용 지\n{caption}"
+            self.assertEqual(self.shown(sheet, picture=0.3), [1], caption)
+            self.assertEqual(pages_of_doors([sheet]), set(), caption)
         # An opinion that only speaks of the sheet.
         self.assertEqual(self.shown(OPINION + "\n별첨 사진용지와 같이 현관문이 있음."), [1])
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 
 from . import personal
 
@@ -44,9 +44,30 @@ AT_HOME = re.compile(
 OWNERS = re.compile(
     r"소유자.{0,8}주소|주소.{0,4}성명(?!상호)|성명주소|토지(?:등의)?세목|토지조서|물건조서|소유자(?:명부|조서)|관계인의성명"
 )
+ADDRESSES = re.compile(r"(?:성명|이름|소유자|공유자|권리자|대상자|점유자|수령인).{0,12}(?<!이메일)(?<!인터넷)주소|주소.{0,4}(?:성명|이름|소유자)(?!상호)")
+# A company's head or clerk stands right after it, and the address after them is the company's.
+_COMPANY = r"㈜|\(주\)|주식회사|유한회사|법인|대표(?:이사|자)?(?!소유|토지|지번)|회사|상호|공사|공단|조합(?!원)|사무소|[시군구]청"
+_PARTY = re.compile("소유자|공유자|권리자|점유자|임차인|임차자|세입자")
+HOME_BY_ROAD = re.compile(rf"(?={_HOME})[^\n]*?(?:[로길]\s*\d+|\d\s*호|아파트|빌라)")
 _NAME = rf"[ \t\n]+([{_SURNAMES}][가-힣]{{1,3}})(?![가-힣])"
 AFTER_A_HOME = re.compile(rf"{_HOME}[^\n]{{0,60}}?[\d)호지]{_NAME}")
 AFTER_A_UNIT = re.compile(rf"\d동\s*\d+호[^\n가-힣]{{0,3}}(?:\([^\n)]{{0,40}}\))?{_NAME}")
+AN_ADDRESS = re.compile(rf"{_HOME}|[가-힣]{{2,}}[로길]\s?\d")
+# The rules above look for the common ones; what a model already takes for a name may start with a rarer one too.
+_RARER_SURNAMES = "갈감경공국금기단맹명모목반복빈사소승시어연예왕용은음좌편팽표피"
+# A lot, and no day, sum or unit.
+_LOT = r"[^\S\n]*(?:산\s*)?\d{1,4}(?:\s?-\s?\d{1,4})?(?![\d,.\-]|\s?[호동층세㎡%])"
+# What an office writes over the letters of a name it hides.
+_HIDDEN = "*＊ㅇ○◯〇●"
+# A name its office hides one letter of, and one it shows any part of.
+ALMOST_A_NAME = re.compile(rf"(?<![가-힣{_HIDDEN}])[{_SURNAMES}][ \t]?(?:[{_HIDDEN}][ \t]?[가-힣]|[가-힣][ \t]?[{_HIDDEN}])(?![가-힣{_HIDDEN}])")
+_PART_OF_A_NAME = re.compile(rf"(?<![가-힣{_HIDDEN}])[{_SURNAMES}][ \t]?[가-힣]?[{_HIDDEN}]{{1,3}}(?![{_HIDDEN}])[가-힣]?(?![가-힣])")
+# A row of a list of land: a lot, what the land is, or was and is, and how much of it.
+_KINDS = "(?:전|답|대|임야?|도로?|구거?|목|목장용지|잡|잡종지|장|공장용지|하?천|유지?|제방?|과|과수원|묘지?|종|창|창고용지|주|주차장|체|공원?|수|철|학|사|광|염|양)"
+_LAND = re.compile(rf"\d\s*{_KINDS}(?:\s+{_KINDS})?\s+[\d*]")
+_IN_A_TOWN = re.compile(rf"{_HOME}(?:[ \t]*(?:[가-힣\d]+[구읍면동리가]|산?\d|\(|$)|$)")
+_A_DOOR = re.compile(r"[가-힣][로길]\s?\d|\d\s*동\s*\d+\s*호|\d\s*[가-힣]{2,}(?:아파트|빌라|맨션)|\d\s*\([가-힣]{1,5}[동리가]\d?[,)]")
+_A_LOT_IN_A_TOWN = re.compile(rf"{_HOME}[^\n\d*]*(?<=[동리가])\s?산?\s?\d")
 # How far above and below its line a day's column of names is looked for.
 NEAR_LINES = 3
 
@@ -91,17 +112,102 @@ def beside_a_name(text: str) -> bool:
     return False
 
 
+def may_be_called(word: str) -> bool:
+    """Whether a word is one that a Korean name may be: a surname and as much again, or two of them."""
+    name = re.sub(r"\s+", "", word)
+    return re.fullmatch("[가-힣]{2,5}", name) is not None and name[0] in _SURNAMES + _RARER_SURNAMES
+
+
+def is_a_place(name: str, text: str) -> bool:
+    """Whether a name is one of a place: no one's ends as a town's does, and a village's has a lot after it wherever it stands,
+    one of them such as no other number is. A city's stands before the word for one."""
+    said = r"\s*".join(map(re.escape, name))
+    is_a_citys = re.search(rf"(?<![가-힣]){said}[ \t]*[시군][ \t]*(?:고\s?시|공\s?고|공\s?보)", text) is not None and re.search(
+        rf"(?:성\s*명|이\s*름|{_PARTY.pattern})[\s:]*{said}", text
+    ) is None
+    return name[-1] in "읍면" or is_a_citys or (
+        name[-1] in "동리로길" and re.search(rf"{said}[^\S\n]*(?:산\s*\d|\d+\s?-\s?\d)", text) is not None and re.search(rf"{said}(?!{_LOT})", text) is None
+    )
+
+
+def in_a_register(text: str) -> bool:
+    """A register writes a person's home under who holds a right."""
+    return HOLDERS.search(text) is not None and AT_HOME.search(text) is not None
+
+
 def at_home(text: str) -> bool:
-    """A person's name with their home: under it, as a register writes who holds a right, or before it, as a notice lists
-    whose the land is. A company's address and the property's own are not a home, and one word after the property's own is
-    no name: two are."""
+    """Whether a text that is not read surely may tell a person's home: under their name, as a register writes who holds a
+    right, or before it, as a notice lists whose the land is. A company's address and the property's own are not a home, and
+    one word after the property's own is no name: two are."""
     return (
-        HOLDERS.search(text) is not None
-        and AT_HOME.search(text) is not None
+        in_a_register(text)
         or OWNERS.search(re.sub(r"[^가-힣]", "", text)) is not None
         or AFTER_A_UNIT.search(text) is not None
         or len(set(AFTER_A_HOME.findall(text))) > 1
     )
+
+
+def may_have_an_address(text: str) -> bool:
+    return re.search(_HOME, text) is not None or ADDRESSES.search(re.sub(r"[^가-힣]", "", text)) is not None
+
+
+def lists_homes(text: str) -> bool:
+    """A list with a column of names and one of addresses, and two of them that are of a road or a unit."""
+    return ADDRESSES.search(re.sub(r"[^가-힣]", "", text)) is not None and len(HOME_BY_ROAD.findall(text)) > 1
+
+
+def lives_at(names: Collection[str], text: str) -> bool:
+    """Whether one of the people the page names stands with their home: after them on their line or the next, or, by its road
+    or its unit, before them. Land is told by its lot, and whose it is may be shown. A list of names with a column of addresses
+    is of homes, and one name's is on a line near it, as a narrow column breaks both."""
+    lines = text.split("\n")
+    theirs = [(at, found) for name in names for at, line in enumerate(lines) for found in re.finditer(r"\s*".join(map(re.escape, name)), line)]
+    theirs = [(at, found) for at, found in theirs if not is_of_a_company(lines[at], found.start())]
+    if theirs and ADDRESSES.search(re.sub(r"[^가-힣]", "", text)) and (
+        len(names) > 1 or HOME_BY_ROAD.search(text) or any(AN_ADDRESS.search("\n".join(lines[max(0, at - NEAR_LINES) : at + NEAR_LINES + 1])) for at, _ in theirs)
+    ):
+        return True
+    return any(
+        re.search(_HOME, lines[at][found.end() :])
+        or HOME_BY_ROAD.search(lines[at][: found.start()])
+        or not lines[at][found.end() :].strip()
+        and HOME_BY_ROAD.match("".join(lines[at + 1 : at + 2]).strip())
+        for at, found in theirs
+    )
+
+
+def lives_beside_land(names: Collection[str], text: str) -> bool:
+    """Whether a list of land shows an address, not the land's own, on a line near one of the people: its columns are narrow
+    and a page that goes on has no head, so nothing says whose the address is."""
+    if not _is_of_land(text):
+        return False
+    lines = text.split("\n")
+    said = re.compile("|".join(r"\s*".join(map(re.escape, name)) for name in names))
+    addresses = [_A_DOOR.search(line) is not None or _LAND.search(line) is None and _IN_A_TOWN.search(line) is not None for line in lines]
+    return any(any(addresses[max(0, at - NEAR_LINES) : at + NEAR_LINES + 1]) for at, line in enumerate(lines) if said.search(line))
+
+
+def lists_homes_of_the_half_named(text: str) -> bool:
+    """Whether a list of names or of land shows a home whole beside a name it shows a part of."""
+    if ADDRESSES.search(re.sub(r"[^가-힣]", "", text)) is None and not _is_of_land(text):
+        return False
+    lines = text.split("\n")
+    homes = [_A_DOOR.search(line) is not None or _LAND.search(line) is None and _A_LOT_IN_A_TOWN.search(line) is not None for line in lines]
+    return any(any(homes[max(0, at - NEAR_LINES) : at + NEAR_LINES + 1]) for at, line in enumerate(lines) if _PART_OF_A_NAME.search(line))
+
+
+def _is_of_land(text: str) -> bool:
+    return sum(_LAND.search(line) is not None for line in text.split("\n")) > 1
+
+
+def is_a_company(said: str) -> bool:
+    return re.search(r"㈜|\([주유재사]\)|주식회사|유한회사|법인|공사|공단|조합(?!원)|은행|금고|협회|[시군구]청", said) is not None
+
+
+def is_of_a_company(line: str, at: int) -> bool:
+    """Whether what stands at a place on the line stands right after a company."""
+    before = re.sub(r"\s", "", line[:at])
+    return re.search(rf"(?:{_COMPANY})[^\d]{{0,12}}$", before) is not None and _PARTY.search(before) is None
 
 
 def _days(line: str) -> Iterator[int]:

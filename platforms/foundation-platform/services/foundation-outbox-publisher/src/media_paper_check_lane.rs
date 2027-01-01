@@ -33,9 +33,9 @@ use serde_json::{json, Value as JsonValue};
 
 use crate::intelligence_documents_load::{media_prefix, Lakehouse};
 
-/// The version of the reader's rules (`document_text/paper_check.py` with `appraisal.py`, `page_kind.py`
+/// The version of the reader's rules (`document_text/paper_check.py` with `appraisal.py`, `second_look.py`, `page_kind.py`
 /// and `person.py`): raised with them, it checks every paper of an open sale again.
-const CODE_VERSION: &str = "paper-check.v8";
+const CODE_VERSION: &str = "paper-check.v9";
 /// The lane's environment prefix (contract `collect.command_env_prefixes`).
 const PREFIX: &str = "FOUNDATION_PLATFORM_MEDIA_PAPER_CHECK";
 /// An address outlives the batch it is read in.
