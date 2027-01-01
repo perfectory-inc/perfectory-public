@@ -66,64 +66,6 @@ resource "aws_secretsmanager_secret_policy" "member_api_identity_agency" {
   block_public_policy = true
 }
 
-# shortcut: nothing reads this secret or the listing API's below any longer; both, and the right to read them, go with
-# the next deploy, so that this one can be taken back.
-resource "aws_secretsmanager_secret" "member_sign_in_caller" {
-  name        = local.member_api.sign_in_caller_secret
-  description = "The secret Gongzzang's web sends on the member API's sign-in routes; minted by the stack."
-}
-
-ephemeral "aws_secretsmanager_random_password" "member_sign_in_caller" {
-  password_length     = 48
-  exclude_punctuation = true
-}
-
-resource "aws_secretsmanager_secret_version" "member_sign_in_caller" {
-  secret_id                = aws_secretsmanager_secret.member_sign_in_caller.id
-  secret_string_wo         = ephemeral.aws_secretsmanager_random_password.member_sign_in_caller.random_password
-  secret_string_wo_version = 1
-}
-
-data "aws_iam_policy_document" "member_sign_in_caller" {
-  statement {
-    sid       = "OnlyTheTwoTasksRead"
-    effect    = "Deny"
-    actions   = ["secretsmanager:GetSecretValue"]
-    resources = ["*"]
-    principals {
-      type        = "*"
-      identifiers = ["*"]
-    }
-    condition {
-      test     = "ArnNotEquals"
-      variable = "aws:PrincipalArn"
-      values = [for role in [local.member_api.task.execution_role, local.contract.gongzzang_app.task.execution_role] :
-      "arn:aws:iam::${local.contract.account.id}:role/${role}"]
-    }
-  }
-}
-
-resource "aws_secretsmanager_secret_policy" "member_sign_in_caller" {
-  secret_arn          = aws_secretsmanager_secret.member_sign_in_caller.arn
-  policy              = data.aws_iam_policy_document.member_sign_in_caller.json
-  block_public_policy = true
-}
-
-# The listing API's own (listing-api.tf): its bearer on the routes only it asks. A standard parameter costs nothing where a
-# secret is 0.40 USD a month; the account's own SSM key encrypts it, and the two tasks' execution roles read it.
-ephemeral "aws_secretsmanager_random_password" "member_listing_caller" {
-  password_length     = 48
-  exclude_punctuation = true
-}
-
-resource "aws_ssm_parameter" "member_listing_caller" {
-  name             = "/${local.project}/member-listing-caller"
-  description      = "The secret the listing API sends on the member API's routes only it asks; minted by the stack."
-  type             = "SecureString"
-  value_wo         = ephemeral.aws_secretsmanager_random_password.member_listing_caller.random_password
-  value_wo_version = 1
-}
-
 resource "aws_cloudwatch_log_group" "member_api" {
   name              = local.member_api.task.log_group
   retention_in_days = local.contract.logs.retention_days
@@ -149,13 +91,7 @@ data "aws_iam_policy_document" "member_api_execution" {
     actions = ["secretsmanager:GetSecretValue"]
     resources = [data.aws_secretsmanager_secret.foundation_member.arn, data.aws_secretsmanager_secret.member_api_tunnel.arn,
       aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.identity_member_link.arn,
-      aws_secretsmanager_secret.source[local.member_api.business_registry_key].arn, aws_secretsmanager_secret.member_api_identity_agency.arn,
-    aws_secretsmanager_secret.member_sign_in_caller.arn]
-  }
-  statement {
-    sid       = "InjectTheListingCaller"
-    actions   = ["ssm:GetParameters"]
-    resources = [aws_ssm_parameter.member_listing_caller.arn]
+    aws_secretsmanager_secret.source[local.member_api.business_registry_key].arn, aws_secretsmanager_secret.member_api_identity_agency.arn]
   }
 }
 

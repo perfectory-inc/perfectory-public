@@ -348,12 +348,6 @@ class IdentityOnAws(unittest.TestCase):
         for name in ("gongzzang", "listing_api"):
             self.assertEqual(body(f"aws_ecs_task_definition.{name}")["task_role_arn"], f"${{aws_iam_role.{name}.arn}}")
 
-    def test_the_listing_api_s_old_secret_is_the_two_s_alone(self) -> None:
-        self.assertEqual(body("aws_ssm_parameter.member_listing_caller")["type"], "SecureString")
-        readers = sorted(address for address, value in blocks() if address.startswith("data.aws_iam_policy_document.")
-                         and "aws_ssm_parameter.member_listing_caller" in json.dumps(value))
-        self.assertEqual(readers, ["data.aws_iam_policy_document.listing_api_execution", "data.aws_iam_policy_document.member_api_execution"])
-
     def test_the_member_link_user_manages_the_members_organization_alone(self) -> None:
         # Condition 3 and 4: the members' organization's user manager, nothing more, so the staff's is out of its reach
         # (Zitadel scopes an org member's writes to its organization; link.rs refuses another organization's user too).
@@ -388,17 +382,7 @@ class IdentityOnAws(unittest.TestCase):
     def test_the_sign_in_routes_answer_gongzzang_s_web_alone(self) -> None:
         # The API edge is public: the member API's sign-in routes answer only the role the web runs as
         # (test_a_caller_shows_the_member_api_the_role_it_runs_as), so no one checks a member's password past the web's
-        # per-address limits. No task is given a secret for them; the one it was is still the two tasks' alone.
-        only = statements("data.aws_iam_policy_document.member_sign_in_caller")["OnlyTheTwoTasksRead"]
-        self.assertEqual(only["effect"], "Deny")
-        self.assertIs(body("aws_secretsmanager_secret_policy.member_sign_in_caller")["block_public_policy"], True)
-        readers = json.dumps(only["condition"])
-        self.assertIn("local.member_api.task.execution_role", readers)
-        self.assertIn("local.contract.gongzzang_app.task.execution_role", readers)
-        for name in ("member_api", "listing_api", "gongzzang"):
-            given = body(f"aws_ecs_task_definition.{name}")["container_definitions"]
-            self.assertNotIn("member_sign_in_caller", given)
-            self.assertNotIn("member_listing_caller", given)
+        # per-address limits.
         gongzzang = body("aws_ecs_task_definition.gongzzang")["container_definitions"]
         # Its own client secret at the issuer, without which the issuer gives and renews no member's token.
         self.assertIn('${trimsuffix(local.gongzzang.client_result, "_id")}_secret::', gongzzang.replace('\\"', '"'))
