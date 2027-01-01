@@ -106,6 +106,7 @@ pub mod map_edit_fold_stage;
 pub mod closed_sales;
 /// The connected groups of a graph by its edges (petgraph's union-find).
 pub mod connected_groups;
+mod dataset_columns;
 /// The dataset folders built into the publisher.
 pub mod dataset_folders;
 /// A dataset folder whose rows are read from Bronze objects.

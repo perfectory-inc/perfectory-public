@@ -1,0 +1,351 @@
+{
+  "schema_version": "foundation-platform.by_pnu_lane_index.v1",
+  "generated_by": "scripts/catalog/declared_definitions.py; never edited, never committed",
+  "lanes": [
+    {
+      "lane": "parcel",
+      "gateway_block": "parcel_by_pnu_gateway",
+      "kind": null,
+      "section": null,
+      "env_prefix": "FOUNDATION_PLATFORM_PARCEL_BY_PNU_SERVING",
+      "serving_nodes": [
+        "parcel-by-pnu-section-packs"
+      ],
+      "gold_tables": [
+        "gold.parcel_profile",
+        "gold.place_number"
+      ],
+      "bake_jobs": [
+        {
+          "id": "by_pnu_parcel_bake"
+        }
+      ],
+      "rebuild_jobs": [
+        {
+          "id": "gold_parcel_panel_versions_build"
+        },
+        {
+          "id": "gold_place_id_versions_build"
+        }
+      ]
+    },
+    {
+      "lane": "building",
+      "gateway_block": "building_by_pnu_gateway",
+      "kind": null,
+      "section": null,
+      "env_prefix": "FOUNDATION_PLATFORM_BUILDING_BY_PNU_SERVING",
+      "serving_nodes": [
+        "building-by-pnu-section-packs"
+      ],
+      "gold_tables": [
+        "gold.building_profile"
+      ],
+      "bake_jobs": [
+        {
+          "id": "by_pnu_building_bake"
+        }
+      ],
+      "rebuild_jobs": [
+        {
+          "id": "gold_building_profile_versions_build"
+        }
+      ]
+    },
+    {
+      "lane": "parcel-public-auction",
+      "gateway_block": "parcel_by_pnu_gateway",
+      "kind": "public-auction",
+      "section": "public_auction",
+      "env_prefix": "FOUNDATION_PLATFORM_PARCEL_PUBLIC_AUCTION_BY_PNU_SERVING",
+      "serving_nodes": [
+        "parcel-public-auction-by-pnu-section-packs"
+      ],
+      "gold_tables": [
+        "gold.parcel_public_auction"
+      ],
+      "bake_jobs": [
+        {
+          "id": "by_pnu_public_auction_bake"
+        }
+      ],
+      "rebuild_jobs": [
+        {
+          "id": "gold_public_auction_versions_build"
+        }
+      ]
+    },
+    {
+      "lane": "parcel-ownership",
+      "gateway_block": "parcel_by_pnu_gateway",
+      "kind": "ownership",
+      "section": "ownership",
+      "env_prefix": "FOUNDATION_PLATFORM_PARCEL_OWNERSHIP_BY_PNU_SERVING",
+      "serving_nodes": [
+        "parcel-ownership-by-pnu-section-packs"
+      ],
+      "gold_tables": [
+        "gold.parcel_ownership"
+      ],
+      "bake_jobs": [
+        {
+          "id": "by_pnu_parcel_ownership_bake"
+        }
+      ],
+      "rebuild_jobs": [
+        {
+          "id": "gold_parcel_ownership_versions_build"
+        }
+      ]
+    },
+    {
+      "lane": "parcel-sub-parcels",
+      "gateway_block": "parcel_by_pnu_gateway",
+      "kind": "sub-parcels",
+      "section": "sub_parcels",
+      "env_prefix": "FOUNDATION_PLATFORM_PARCEL_SUB_PARCELS_BY_PNU_SERVING",
+      "serving_nodes": [
+        "parcel-sub-parcels-by-pnu-section-packs"
+      ],
+      "gold_tables": [
+        "gold.parcel_sub_parcel"
+      ],
+      "bake_jobs": [
+        {
+          "id": "by_pnu_parcel_sub_parcels_bake"
+        }
+      ],
+      "rebuild_jobs": [
+        {
+          "id": "gold_parcel_sub_parcels_versions_build"
+        }
+      ]
+    },
+    {
+      "lane": "parcel-energy",
+      "gateway_block": "parcel_by_pnu_gateway",
+      "kind": "energy",
+      "section": "energy",
+      "env_prefix": "FOUNDATION_PLATFORM_PARCEL_ENERGY_BY_PNU_SERVING",
+      "serving_nodes": [
+        "parcel-energy-by-pnu-section-packs"
+      ],
+      "gold_tables": [
+        "gold.parcel_energy_use"
+      ],
+      "bake_jobs": [
+        {
+          "id": "by_pnu_parcel_energy_bake"
+        }
+      ],
+      "rebuild_jobs": [
+        {
+          "id": "gold_parcel_energy_versions_build"
+        }
+      ]
+    },
+    {
+      "lane": "parcel-demolitions",
+      "gateway_block": "parcel_by_pnu_gateway",
+      "kind": "demolitions",
+      "section": "demolitions",
+      "env_prefix": "FOUNDATION_PLATFORM_PARCEL_DEMOLITIONS_BY_PNU_SERVING",
+      "serving_nodes": [
+        "parcel-demolitions-by-pnu-section-packs"
+      ],
+      "gold_tables": [
+        "gold.parcel_demolition"
+      ],
+      "bake_jobs": [
+        {
+          "id": "by_pnu_parcel_demolitions_bake"
+        }
+      ],
+      "rebuild_jobs": [
+        {
+          "id": "gold_parcel_demolitions_versions_build"
+        }
+      ]
+    },
+    {
+      "lane": "unit-price",
+      "gateway_block": "by_pnu_lanes.unit-price",
+      "kind": null,
+      "section": null,
+      "env_prefix": "FOUNDATION_PLATFORM_UNIT_PRICE_BY_PNU_SERVING",
+      "serving_nodes": [
+        "unit-price-by-pnu-section-packs"
+      ],
+      "gold_tables": [
+        "gold.unit_official_price"
+      ],
+      "bake_jobs": [
+        {
+          "id": "by_pnu_unit_price_bake"
+        }
+      ],
+      "rebuild_jobs": [
+        {
+          "id": "gold_unit_price_versions_build"
+        }
+      ]
+    },
+    {
+      "lane": "parcel-building-permits",
+      "gateway_block": "parcel_by_pnu_gateway",
+      "kind": "building-permits",
+      "section": "building_permits",
+      "env_prefix": "FOUNDATION_PLATFORM_PARCEL_BUILDING_PERMITS_BY_PNU_SERVING",
+      "serving_nodes": [
+        "parcel-building-permits-by-pnu-section-packs"
+      ],
+      "gold_tables": [
+        "gold.parcel_building_permit"
+      ],
+      "bake_jobs": [
+        {
+          "id": "by_pnu_parcel_building_permits_bake"
+        }
+      ],
+      "rebuild_jobs": [
+        {
+          "id": "gold_parcel_building_permits_versions_build"
+        }
+      ]
+    },
+    {
+      "lane": "parcel-court-auction",
+      "gateway_block": "parcel_by_pnu_gateway",
+      "kind": "court-auction",
+      "section": "court_auction",
+      "env_prefix": "FOUNDATION_PLATFORM_PARCEL_COURT_AUCTION_BY_PNU_SERVING",
+      "serving_nodes": [
+        "parcel-court-auction-by-pnu-section-packs"
+      ],
+      "gold_tables": [
+        "gold.parcel_court_auction"
+      ],
+      "bake_jobs": [
+        {
+          "id": "by_pnu_court_auction_bake"
+        }
+      ],
+      "rebuild_jobs": [
+        {
+          "id": "gold_court_auction_versions_build"
+        }
+      ]
+    },
+    {
+      "lane": "parcel-factories",
+      "gateway_block": "parcel_by_pnu_gateway",
+      "kind": "factories",
+      "section": "factories",
+      "env_prefix": "FOUNDATION_PLATFORM_PARCEL_FACTORIES_BY_PNU_SERVING",
+      "serving_nodes": [
+        "parcel-factories-by-pnu-section-packs"
+      ],
+      "gold_tables": [
+        "gold.parcel_factory"
+      ],
+      "bake_jobs": [
+        {
+          "id": "by_pnu_parcel_factories_bake"
+        }
+      ],
+      "rebuild_jobs": [
+        {
+          "id": "gold_parcel_factories_versions_build"
+        }
+      ]
+    },
+    {
+      "lane": "parcel-real-transaction",
+      "gateway_block": "parcel_by_pnu_gateway",
+      "kind": "real-transaction",
+      "section": "real_transaction",
+      "env_prefix": "FOUNDATION_PLATFORM_PARCEL_REAL_TRANSACTION_BY_PNU_SERVING",
+      "serving_nodes": [
+        "parcel-real-transaction-by-pnu-section-packs"
+      ],
+      "gold_tables": [
+        "gold.parcel_real_transaction"
+      ],
+      "bake_jobs": [
+        {
+          "id": "by_pnu_parcel_real_transaction_bake"
+        }
+      ],
+      "rebuild_jobs": [
+        {
+          "id": "gold_parcel_real_transaction_versions_build"
+        }
+      ]
+    },
+    {
+      "lane": "parcel-register-masters",
+      "gateway_block": "parcel_by_pnu_gateway",
+      "kind": "register-masters",
+      "section": "register_masters",
+      "env_prefix": "FOUNDATION_PLATFORM_PARCEL_REGISTER_MASTERS_BY_PNU_SERVING",
+      "serving_nodes": [
+        "parcel-register-masters-by-pnu-section-packs"
+      ],
+      "gold_tables": [
+        "gold.parcel_register_master"
+      ],
+      "bake_jobs": [
+        {
+          "id": "by_pnu_parcel_register_masters_bake"
+        }
+      ],
+      "rebuild_jobs": [
+        {
+          "id": "gold_parcel_register_masters_versions_build"
+        }
+      ]
+    }
+  ],
+  "tile_units": [
+    {
+      "unit": "parcels",
+      "serving_node": "parcel-tiles",
+      "snapshot_table": "gold.parcel_boundary",
+      "bake_jobs": [
+        {
+          "id": "parcel_tile_bake"
+        }
+      ]
+    },
+    {
+      "unit": "admin",
+      "serving_node": "admin-tiles",
+      "snapshot_table": "gold.administrative_boundary",
+      "bake_jobs": [
+        {
+          "id": "admin_tile_bake"
+        }
+      ]
+    },
+    {
+      "unit": "complex",
+      "serving_node": "complex-tiles",
+      "snapshot_table": "gold.industrial_complex_boundary",
+      "bake_jobs": [
+        {
+          "id": "complex_tile_bake"
+        }
+      ]
+    },
+    {
+      "unit": "zoning",
+      "serving_node": "zoning-overlay-tiles",
+      "snapshot_table": "silver.land_use_zone_area",
+      "bake_jobs": [
+        {
+          "id": "zoning_tile_bake"
+        }
+      ]
+    }
+  ]
+}

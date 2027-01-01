@@ -1,0 +1,6 @@
+# 오수정화시설의 칸이 뜻으로 가질 수 있는 값. 벗어난 값은 원천이 잘못 적은 것이라 읽는 쪽에는 비워 주고, 표에는 적힌 그대로 있다.
+# 자료를 보고 고른 문턱은 두지 않는다.
+table: silver.building_register_sewage_facility
+columns:
+  capa_psper: {range: [0, null]}
+  capa_lube: {range: [0, null]}
