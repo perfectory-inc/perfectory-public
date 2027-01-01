@@ -15,8 +15,8 @@ use serde_json::Value;
 
 use super::{
     advance_groups, choose, editions, editions_through, fingerprint, follow, joined, macros,
-    past_limits, resolve_stewarded, run_id, run_step, served, steward_resolved, text_rows,
-    LineageRow, Mode, StepRequest, ID_RULES_VERSION, PROBLEMS,
+    past_limits, recorded_late, resolve_stewarded, run_id, run_step, served, steward_resolved,
+    text_rows, LineageRow, Mode, StepRequest, ID_RULES_VERSION, PROBLEMS,
 };
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
@@ -68,7 +68,7 @@ fn stage() -> anyhow::Result<(tempfile::TempDir, DuckDbParquetStage)> {
     stage.connection().execute_batch(&macros()?)?;
     stage.connection().execute_batch(
         "CREATE TEMP TABLE registry_region (parcel_id VARCHAR, pnu VARCHAR, status VARCHAR, valid_from VARCHAR, \
-         valid_to VARCHAR, redirect_to VARCHAR, to_snapshot_id VARCHAR);
+         valid_to VARCHAR, redirect_to VARCHAR, to_snapshot_id VARCHAR, recorded_at_utc TIMESTAMPTZ);
          CREATE TEMP TABLE registry_after (pnu VARCHAR);
          CREATE TEMP TABLE registry_on_ledger (pnu VARCHAR);
          CREATE TEMP TABLE lineage_pair (predecessor_pnu VARCHAR, successor_pnu VARCHAR, relation VARCHAR, grade VARCHAR, \
@@ -88,7 +88,8 @@ fn put_registry(stage: &DuckDbParquetStage, rows: &BTreeSet<RegistryRow>) -> any
             valid_from,
             valid_to,
             redirect_to,
-            "synthetic__parcel-209906"
+            "synthetic__parcel-209906",
+            "2099-06-02"
         ])?;
     }
     appender.flush()?;
@@ -162,7 +163,7 @@ fn carry(stage: &DuckDbParquetStage, day: &str) -> anyhow::Result<()> {
 
 /// An advance over the links it chooses itself.
 fn advance(stage: &DuckDbParquetStage, day: &str) -> anyhow::Result<()> {
-    for part in ["current", "choose", "advance"] {
+    for part in ["current", "settle", "choose", "advance"] {
         run_step(stage, part, day)?;
     }
     Ok(())
@@ -418,6 +419,7 @@ fn two_maps() -> anyhow::Result<(tempfile::TempDir, DuckDbParquetStage)> {
     ];
     put_after(&stage, &serde_json::json!(drawn))?;
     run_step(&stage, "current", "2099-09-01")?;
+    run_step(&stage, "settle", "2099-09-01")?;
     Ok((directory, stage))
 }
 
@@ -449,7 +451,8 @@ fn the_rows_follow_the_links_file_whatever_the_lineage_says_later() -> anyhow::R
             ("issued", 1),
             ("kept", 1),
             ("missing", 0),
-            ("retired", 1)
+            ("retired", 1),
+            ("settled", 0)
         ]
         .map(|(name, count)| (name.to_owned(), count))
     );
@@ -497,6 +500,255 @@ fn links_of_other_maps_are_refused() -> anyhow::Result<()> {
     let line = r#"{"edition":"2099-09-01","from":"9999910100100070000","to":null,"of":"2099-09-01","method":"x"}"#;
     assert!(refused(line, "2099-09-01")?.contains("1 links join no two parcels"));
     assert!(refused(line, "2099-12-01")?.contains("1 links are of an edition other than"));
+    Ok(())
+}
+
+/// Registers the edition of `day`, whose map holds `drawn`, by a file of `lines` ("from", "to", "of"), and returns the
+/// id of each lot that has one from then on, with how many lines put an earlier edition right.
+fn register(
+    stage: &DuckDbParquetStage,
+    day: &str,
+    drawn: &[&str],
+    lines: &[(Option<&str>, Option<&str>, &str)],
+) -> anyhow::Result<(std::collections::BTreeMap<String, String>, u64)> {
+    let links = stage.directory().join(format!("{day}.json.gz"));
+    let mut file = flate2::write::GzEncoder::new(
+        std::fs::File::create(&links)?,
+        flate2::Compression::default(),
+    );
+    for (from, to, of) in lines {
+        let line =
+            serde_json::json!({"edition": day, "from": from, "to": to, "of": of, "method": "m"});
+        std::io::Write::write_all(&mut file, format!("{line}\n").as_bytes())?;
+    }
+    file.finish()?;
+    let connection = stage.connection();
+    connection.execute_batch("DELETE FROM registry_after")?;
+    put_after(stage, &serde_json::json!(drawn))?;
+    let counts = follow(stage, day, &links)?;
+    run_step(stage, "check", day)?;
+    assert_eq!(text_rows(stage, PROBLEMS)?, Vec::new());
+    connection.execute_batch(&format!(
+        "INSERT INTO registry_region SELECT parcel_id, pnu, status, valid_from, valid_to, redirect_to, \
+         'of-{day}', '{day}'::DATE + 1 FROM registry_rows"
+    ))?;
+    let ids = pairs(
+        stage,
+        "SELECT pnu, parcel_id FROM registry_current_ids('registry_region')",
+    )?;
+    let ids = ids
+        .into_iter()
+        .map(|pair| (pair[0].clone(), pair[1].clone()));
+    Ok((ids.collect(), counts["settled"]))
+}
+
+/// A lot that had number 1 and then, the map after, number 2.
+const LOTS: [&str; 4] = [
+    "9999910100100010000",
+    "9999910100100020000",
+    "9999910100100030000",
+    "9999910100100040000",
+];
+const DAYS: [&str; 5] = [
+    "2099-06-01",
+    "2099-07-01",
+    "2099-08-01",
+    "2099-09-01",
+    "2099-10-01",
+];
+
+/// A stage where the first map held lot 1 and a neighbour, and the second lot 2 and the neighbour: no record said what
+/// lot 2 had been. `ended` is whether lot 1 was told to have ended.
+fn unrecorded(ended: bool) -> anyhow::Result<(tempfile::TempDir, DuckDbParquetStage)> {
+    let (directory, stage) = stage()?;
+    let first = [LOTS[0], LOTS[3]].map(|pnu| {
+        let day = Some(DAYS[0].to_owned());
+        (
+            format!("id-{pnu}"),
+            pnu.to_owned(),
+            "current".to_owned(),
+            day,
+            None,
+            None,
+        )
+    });
+    put_registry(&stage, &first.into_iter().collect())?;
+    let end = [(Some(LOTS[0]), None, DAYS[1])];
+    let (ids, _) = register(
+        &stage,
+        DAYS[1],
+        &[LOTS[1], LOTS[3]],
+        if ended { &end } else { &[] },
+    )?;
+    assert_ne!(ids[LOTS[1]], format!("id-{}", LOTS[0]));
+    Ok((directory, stage))
+}
+
+/// The record of a renumbering that comes after its edition gives the lot the id it had, wherever the lot is by then:
+/// where it was, under a third number, ended, or missing from the map.
+#[test]
+fn a_link_recorded_late_gives_the_lot_its_first_id_back() -> anyhow::Result<()> {
+    let first = format!("id-{}", LOTS[0]);
+    let late = (Some(LOTS[0]), Some(LOTS[1]), DAYS[1]);
+    let renumbered = (Some(LOTS[1]), Some(LOTS[2]), DAYS[2]);
+    let ended = (Some(LOTS[1]), None, DAYS[2]);
+    for was_ended in [true, false] {
+        for (drawn, lines, at) in [
+            (vec![LOTS[1], LOTS[3]], vec![late], Some(LOTS[1])),
+            (
+                vec![LOTS[2], LOTS[3]],
+                vec![late, renumbered],
+                Some(LOTS[2]),
+            ),
+            (vec![LOTS[3]], vec![late, ended], None),
+            (vec![LOTS[3]], vec![late], Some(LOTS[1])),
+        ] {
+            let (_directory, stage) = unrecorded(was_ended)?;
+            let (ids, settled) = register(&stage, DAYS[2], &drawn, &lines)?;
+            let found = ids
+                .iter()
+                .filter(|(pnu, _)| *pnu != LOTS[3])
+                .collect::<Vec<_>>();
+            let at = at.map(str::to_owned);
+            assert_eq!(
+                found,
+                at.iter().map(|pnu| (pnu, &first)).collect::<Vec<_>>(),
+                "{lines:?}"
+            );
+            assert_eq!(settled, 1);
+        }
+    }
+    Ok(())
+}
+
+/// Two late records of one lot, in one edition or one after the other, lead to the id it had first; every id it had
+/// between is redirected straight to that one.
+#[test]
+fn late_links_one_after_another_lead_to_the_first_id() -> anyhow::Result<()> {
+    let first = format!("id-{}", LOTS[0]);
+    let (older, newer) = (
+        (Some(LOTS[0]), Some(LOTS[1]), DAYS[1]),
+        (Some(LOTS[1]), Some(LOTS[2]), DAYS[2]),
+    );
+    let drawn = [LOTS[2], LOTS[3]];
+    for editions in [vec![vec![older, newer]], vec![vec![newer], vec![older]]] {
+        let (_directory, stage) = unrecorded(true)?;
+        register(&stage, DAYS[2], &drawn, &[(Some(LOTS[1]), None, DAYS[2])])?;
+        let mut ids = std::collections::BTreeMap::new();
+        for (day, lines) in DAYS[3..].iter().zip(&editions) {
+            (ids, _) = register(&stage, day, &drawn, lines)?;
+        }
+        assert_eq!(ids[LOTS[2]], first);
+        let redirects: i64 = stage.connection().query_row(
+            "SELECT count(DISTINCT parcel_id) FROM registry_region WHERE status = 'redirected' AND redirect_to = ?",
+            [&first],
+            |row| row.get(0),
+        )?;
+        assert_eq!(redirects, 2, "{editions:?}");
+    }
+    Ok(())
+}
+
+/// Two lots that both stand are two parcels, whatever a record says: a file that joins them is refused, and the lineage's
+/// saying so chooses nothing.
+#[test]
+fn two_lots_that_both_stand_are_not_joined() -> anyhow::Result<()> {
+    let (_directory, stage) = unrecorded(false)?;
+    let late = (Some(LOTS[0]), Some(LOTS[1]), DAYS[1]);
+    let refused = register(&stage, DAYS[2], &[LOTS[0], LOTS[1], LOTS[3]], &[late]).err();
+    assert!(refused
+        .context("joined")?
+        .to_string()
+        .contains("1 links join no two parcels"));
+    Ok(())
+}
+
+/// What the lineage said of an edition after it was registered is chosen once; a steward's word that the link is none
+/// undoes it by new rows, and the lot has its own id again.
+#[test]
+fn what_was_recorded_after_an_edition_is_chosen_and_a_steward_undoes_it() -> anyhow::Result<()> {
+    let (_directory, stage) = unrecorded(true)?;
+    let connection = stage.connection();
+    let fresh: String =
+        connection.query_row("SELECT parcel_id_for(?, ?)", [LOTS[1], DAYS[1]], |row| {
+            row.get(0)
+        })?;
+    let snapshots = [
+        "synthetic__parcel-209906".to_owned(),
+        format!("of-{}", DAYS[1]),
+    ];
+    connection.execute_batch("CREATE TEMP TABLE said AS FROM lineage_pair LIMIT 0")?;
+    let say = |from: Option<&str>, grade: &str, kind: &str, evidence: &str, at: &str| {
+        connection.execute(
+            "INSERT INTO said VALUES (?, ?, 'jibun_change', ?, ?, ?, ?::TIMESTAMPTZ, ?, ?)",
+            duckdb::params![
+                from,
+                LOTS[1],
+                grade,
+                kind,
+                evidence,
+                at,
+                snapshots[0],
+                snapshots[1]
+            ],
+        )
+    };
+    let chosen = |day: &str| -> anyhow::Result<Vec<(Option<String>, String)>> {
+        let through = [snapshots.to_vec(), vec![format!("of-{day}")]].concat();
+        connection.execute_batch("DELETE FROM registry_after")?;
+        put_after(&stage, &serde_json::json!([LOTS[1], LOTS[3]]))?;
+        run_step(&stage, "current", day)?;
+        recorded_late(&stage, "said", &through)?;
+        run_step(&stage, "settle", day)?;
+        let rows = connection
+            .prepare(
+                "SELECT \"from\", \"to\" FROM registry_settling UNION ALL SELECT NULL, \"to\" FROM registry_parting",
+            )?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    };
+    let drawn = [LOTS[1], LOTS[3]];
+
+    // Known when the edition was registered, and not official: neither is a late record.
+    say(Some(LOTS[0]), "official", "text", "before", "2099-06-30")?;
+    assert_eq!(chosen(DAYS[2])?, []);
+    connection.execute_batch("DELETE FROM said")?;
+    say(
+        Some(LOTS[0]),
+        "evidence_strong",
+        "text",
+        "weaker",
+        "2099-07-20",
+    )?;
+    assert_eq!(chosen(DAYS[2])?, []);
+    connection.execute_batch("DELETE FROM said")?;
+
+    say(Some(LOTS[0]), "official", "text", "after", "2099-07-20")?;
+    assert_eq!(
+        chosen(DAYS[2])?,
+        [(Some(LOTS[0].to_owned()), LOTS[1].to_owned())]
+    );
+    let late = (Some(LOTS[0]), Some(LOTS[1]), DAYS[1]);
+    let (ids, _) = register(&stage, DAYS[2], &drawn, &[late])?;
+    assert_eq!(ids[LOTS[1]], format!("id-{}", LOTS[0]));
+    assert_eq!(chosen(DAYS[3])?, []);
+
+    let derived = super::lineage_rows(&stage, "said")?;
+    let etag = fingerprint(&derived.iter().collect::<Vec<_>>())?;
+    let decision =
+        serde_json::json!({"evidence_etag": etag, "decided_at": "2099-08-20", "decision_id": "1"});
+    say(
+        None,
+        "pending",
+        "steward",
+        &decision.to_string(),
+        "2099-08-21",
+    )?;
+    assert_eq!(chosen(DAYS[3])?, [(None, LOTS[1].to_owned())]);
+    let (ids, _) = register(&stage, DAYS[3], &drawn, &[(None, Some(LOTS[1]), DAYS[1])])?;
+    assert_eq!(ids[LOTS[1]], fresh);
+    assert_eq!(chosen(DAYS[4])?, []);
     Ok(())
 }
 

@@ -28,8 +28,10 @@ type RegistryRow = (
     &'static str,
 );
 
+const T0: &str = "2099-05-01 00:00:00+00";
 const T1: &str = "2099-06-01 00:00:00+00";
 const T2: &str = "2099-09-01 00:00:00+00";
+const T3: &str = "2099-10-01 00:00:00+00";
 
 /// The Spark test's rows, and a row of an edition the served one does not hold yet.
 const ROWS: &[RegistryRow] = &[
@@ -378,11 +380,50 @@ fn the_bridge_closes_a_period_and_carries_an_open_pnu_under_its_current_code() -
     );
     // Two merged old dongs with the same lot would give one new code two ids: neither is bridged.
     assert!(bridge.keys().all(|(_, code)| code != "9999920300100070000"));
-    // A redirected id's period closes on its redirect.
+    // A redirected id's period is that of the id it was redirected to.
     assert_eq!(
-        bridge[&pair("e", "9999910500100010000")],
-        (Some("2099-06-01".to_owned()), Some("2099-09-01".to_owned()))
+        bridge[&pair("a", "9999910500100010000")],
+        (Some("2099-06-01".to_owned()), None)
     );
+    assert!(bridge.keys().all(|(id, _)| id != "e"));
+    Ok(())
+}
+
+/// A lot that ended, came back under a fresh id, and was then found to be the first: every number either id had is the
+/// first's, from the day it had it. Undone, each id has its own again.
+#[test]
+fn what_a_redirected_id_held_is_the_first_ids_until_it_is_undone() -> anyhow::Result<()> {
+    let (old, new) = ("9999910900100010000", "9999910900100020000");
+    let (first, second, third) = (Some("2099-06-01"), Some("2099-07-01"), Some("2099-09-01"));
+    let mut rows = vec![
+        ("o", old, "current", first, None, None, T0, SERVED),
+        ("o", old, "historic", None, second, None, T1, SERVED),
+        ("n", new, "current", second, None, None, T1, SERVED),
+        ("n", new, "redirected", third, None, Some("o"), T2, SERVED),
+        ("o", new, "current", third, None, None, T2, SERVED),
+    ];
+    let day = |day: Option<&str>| day.map(str::to_owned);
+    let pair = |id: &str, code: &str| (id.to_owned(), code.to_owned());
+    let (registry, bridge) = parcel_release(&rows, &[])?;
+    assert_eq!(registry["o"].1, "current");
+    assert_eq!(registry["o"].2.as_deref(), Some(new));
+    assert_eq!(registry["n"].1, "redirected");
+    assert_eq!(registry["n"].3.as_deref(), Some("o"));
+    assert_eq!(
+        bridge.into_iter().collect::<Vec<_>>(),
+        [
+            (pair("o", old), (day(first), day(second))),
+            (pair("o", new), (day(second), None)),
+        ]
+    );
+    let undone = Some("2099-10-01");
+    rows.push(("n", new, "current", undone, None, None, T3, SERVED));
+    rows.push(("o", new, "historic", None, undone, None, T3, SERVED));
+    let (registry, bridge) = parcel_release(&rows, &[])?;
+    assert_eq!(registry["o"].1, "historic");
+    assert_eq!(registry["n"].1, "current");
+    assert_eq!(bridge[&pair("n", new)], (day(second), None));
+    assert_eq!(bridge[&pair("o", new)], (day(third), day(undone)));
     Ok(())
 }
 
