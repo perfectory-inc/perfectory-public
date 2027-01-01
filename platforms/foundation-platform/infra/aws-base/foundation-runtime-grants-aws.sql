@@ -340,7 +340,7 @@ GRANT EXECUTE ON FUNCTION audit.chain_service_events(integer) TO foundation_audi
 COMMIT;
 
 -- Counts only, for the deploy's log (prod-check logs-query, contains "unfilled rows"): what the tables no code fills
--- hold, up to 1,000 each. Goes with those tables.
+-- hold, up to 1,000 each, and how many decisions the steward tables hold before they move. Goes with those tables.
 SELECT 'unfilled rows: ' || string_agg(format('%s=%s', c.oid::regclass, (xpath('/row/n/text()',
            query_to_xml(format('SELECT count(*) AS n FROM (SELECT 1 FROM %s LIMIT 1000) AS s', c.oid::regclass), false, true, '')))[1]),
            ' ' ORDER BY c.oid::regclass::text) AS counted
@@ -349,10 +349,11 @@ WHERE c.relkind = 'r' AND (c.relnamespace::regnamespace::text = 'serving_postgis
     OR c.relnamespace::regnamespace::text = 'catalog' AND c.relname IN (
         'administrative_boundary_revision', 'administrative_unit', 'administrative_unit_identifier',
         'administrative_unit_parent', 'administrative_unit_transition', 'allowed_industry', 'blueprint', 'catalog_edit',
-        'collection_job', 'complex_attachment', 'complex_notice', 'digital_twin_asset', 'industrial_complex_retired_id',
-        'industry_group', 'industry_group_member', 'lakehouse_access_policy', 'lakehouse_batch_run',
-        'lakehouse_data_asset', 'lakehouse_dataset_version', 'lakehouse_lineage_edge', 'lakehouse_object_artifact',
-        'lakehouse_quality_check', 'lakehouse_storage_namespace', 'manufacturer', 'notice_attachment',
+        'collection_job', 'complex_attachment', 'complex_notice', 'digital_twin_asset', 'industrial_complex',
+        'industrial_complex_gold_pointer', 'industrial_complex_retired_id', 'industry_group', 'industry_group_member',
+        'lakehouse_access_policy', 'lakehouse_batch_run', 'lakehouse_data_asset', 'lakehouse_dataset_version',
+        'lakehouse_lineage_edge', 'lakehouse_object_artifact', 'lakehouse_quality_check', 'lakehouse_storage_namespace',
+        'lineage_steward_approval', 'lineage_steward_decision', 'lineage_steward_fold', 'manufacturer', 'notice_attachment',
         'parcel_administrative_unit', 'parcel_identifier', 'parcel_industry_assignment',
         'parcel_publication_source_evidence', 'schema_profile', 'spatial_layer', 'vector_tile_artifact',
         'vector_tile_artifact_source_file_asset', 'vector_tile_manifest', 'vector_tile_patch',
@@ -379,3 +380,5 @@ FROM (SELECT source_catalog_id, ingestion_run_id,
         FROM catalog.schema_profile GROUP BY source_catalog_id, ingestion_run_id
        HAVING count(*) BETWEEN 5 AND 60 ORDER BY max(profiled_at) DESC LIMIT 3) p
 JOIN catalog.source_catalog s ON s.id = p.source_catalog_id;
+-- The queue's own rows, whole: what each job asked for and which file it took in are kept nowhere else.
+SELECT 'unfilled rows: kept ' || to_jsonb(j)::text AS counted FROM catalog.collection_job j ORDER BY created_at LIMIT 10;
