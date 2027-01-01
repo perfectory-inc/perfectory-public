@@ -898,8 +898,17 @@
     "kept_prefix_reason": "Where an answer asked for with `keep` stays, in the work store under its expiring prefix (collect.work_store.expire_days), and where a lane leaves files a question compares with it: rows, which the run's log never holds."
   },
   "lakehouse": {
-    "catalog": "lakekeeper",
-    "folders": {},
+    "catalog": "glue",
+    "folders": {
+      "gold.stale_map_edit": "gold.map_edit_stale",
+      "silver.building_permit_road_register": "silver.building_permit_road_ledger",
+      "silver.building_permit_structure_register": "silver.building_permit_structure_ledger",
+      "silver.building_register_recap_title": "silver.building_register_master",
+      "silver.building_regular_inspection": "silver.building_maintenance_regular_inspection_history",
+      "silver.land_forest_register": "silver.land_forest_ledger",
+      "silver.land_transfer": "silver.land_transfer_history",
+      "silver.regulation_zone": "silver.land_use_zone_area"
+    },
     "reason": "Where every table is: `lakekeeper`, the Lakekeeper catalog over R2, or `glue`, AWS Glue's catalog over its bucket in this Region (infra/aws-ci-root/tables.tf), which knows a run by its task's role alone. What reads and writes the tables takes it from here: a run's client (orchestration/foundation_dagster/collect_lane.py catalog_client), the tasks the stacks define (infra/aws/lakehouse-tables.tf), the maintenance's plan, the checks of production, and which of the two reconcilers a deployment runs. `folders` says under which name a table's folder was made where that is not the table's: one named anew keeps its folder, and a lane's rights over files go by the folder."
   },
   "table_move": {
