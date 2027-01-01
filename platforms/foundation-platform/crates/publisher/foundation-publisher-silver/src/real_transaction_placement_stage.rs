@@ -81,26 +81,12 @@ pub const ADDRESS_KEY_MACRO: &str = "CREATE OR REPLACE MACRO rt_address_key(a) A
       replace(replace(coalesce(a, ''), '（', '('), '）', ')'), \
       '[\\s\\pZ]*\\([\\s\\pZ]*', '(', 'g'), '[\\s\\pZ]+\\)', ')', 'g'), '[\\s\\pZ]+', ' ', 'g'))";
 
-/// A deal's 본번 as the provider wrote it, and the group of lots it can name.
-///
-/// `rt_lot_number`: the 본번 (`312`, from the provider's column, else from its 지번 text) or its mask
-/// (`3**`); empty for a 지번 that names none. `deals.sql` and `masked.sql` both read it.
-///
-/// `rt_lot_group`: a 법정동, 산 or not, and the 본번's number of digits and first digit. A mask keeps
-/// both, so every parcel a masked deal may be placed on is in the deal's own group: that is what a
-/// build of the changed deals alone reads (`real_transaction_versions_stage`). `rt_pnu_lot_group` is a
-/// PNU's. The 법정동 is the caller's: its current code.
-pub const LOT_MACROS: &str = "CREATE OR REPLACE MACRO rt_lot_number(jibun, bon) AS \
-      CASE WHEN contains(coalesce(jibun, ''), '*') \
-           THEN regexp_extract(trim(jibun), '^(산\\s*)?([1-9]\\d*\\*+)$', 2) \
-           WHEN coalesce(TRY_CAST(regexp_extract(trim(coalesce(bon, '')), '^\\d+$') AS INTEGER), 0) > 0 \
-           THEN CAST(TRY_CAST(trim(bon) AS INTEGER) AS VARCHAR) \
-           ELSE coalesce(CAST(TRY_CAST(regexp_extract(trim(coalesce(jibun, '')), \
-             '^(산\\s*)?(\\d{1,4})(?:-(\\d{1,4}))?$', 2) AS INTEGER) AS VARCHAR), '') END; \
-    CREATE OR REPLACE MACRO rt_lot_group(dong, mountain, lot) AS \
-      CASE WHEN lot <> '' THEN dong || mountain || length(lot) || left(lot, 1) END; \
-    CREATE OR REPLACE MACRO rt_pnu_lot_group(dong, pnu) AS \
-      rt_lot_group(dong, substr(pnu, 11, 1), CAST(TRY_CAST(substr(pnu, 12, 4) AS INTEGER) AS VARCHAR))";
+/// A deal's lot and the group of lots it can name (`lot.sql`), after the lot functions it reads them with.
+pub const LOT_MACROS: &str = concat!(
+    include_str!("../../../../datasets/functions/lot_of.sql"),
+    include_str!("../../../../datasets/functions/lot_pnu.sql"),
+    include_str!("real_transaction_placement_stage/lot.sql"),
+);
 
 /// `deals.sql`: the deals with their address codes, `row_id` and source PNU.
 pub const DEALS_SQL: &str = include_str!("real_transaction_placement_stage/deals.sql");
@@ -493,7 +479,7 @@ fn log_tiers(connection: &duckdb::Connection, most: u32) -> anyhow::Result<()> {
            FROM deals LEFT JOIN (SELECT row_id, any_value(place_tier) AS tier,
                                         max(place_candidate_count) AS candidates FROM inferred GROUP BY row_id)
              USING (row_id)
-           WHERE contains(rt_lot_number(jibun_raw, bonbun), '*')
+           WHERE lot_of(jibun_raw).masked IS NOT NULL
          )
          SELECT dataset_slug, count(*), count(*) FILTER (WHERE tier = '{LINKED}'),
                 count(*) FILTER (WHERE tier = '{SOLE}'), count(*) FILTER (WHERE tier = '{CANDIDATE}'),

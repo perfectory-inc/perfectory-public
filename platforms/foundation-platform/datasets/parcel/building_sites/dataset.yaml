@@ -51,6 +51,8 @@ steps:
 functions:
   if_disagrees: datasets/functions/if_disagrees.sql
   if_unread: datasets/functions/if_unread.sql
+  lot_of: datasets/functions/lot_of.sql
+  lot_pnu: datasets/functions/lot_pnu.sql
   number_of: datasets/functions/number_of.sql
   one_value: datasets/functions/one_value.sql
 value:
