@@ -211,29 +211,8 @@ pub async fn run() -> anyhow::Result<()> {
         serde_json::from_str(&text).with_context(|| format!("{path} is not an events file"))?;
     check(&file, &vocabulary(Path::new(&contract))?)?;
     let mut conn = PgConnection::connect(&settings::required("DATABASE_URL")?).await?;
-    let chained = chain_service_events(&mut conn).await?;
-    let appended = chained + append(&mut conn, &file).await?;
+    let appended = append(&mut conn, &file).await?;
     finish(&mut conn, appended).await
-}
-
-/// Takes every unchained audit event of the listing and member services into the chain, a batch per call of
-/// `audit.chain_service_events` (which reads their tables; the importer holds no right on them).
-async fn chain_service_events(conn: &mut PgConnection) -> anyhow::Result<u64> {
-    let batch = i32::try_from(BATCH)?;
-    let mut appended = 0;
-    loop {
-        let (taken, added): (i64, i64) =
-            sqlx::query_as("SELECT taken, appended FROM audit.chain_service_events($1)")
-                .bind(batch)
-                .fetch_one(&mut *conn)
-                .await
-                .context("failed to chain the services' audit events")?;
-        appended += u64::try_from(added)?;
-        // Each table gives at most a batch; fewer than a batch from both means both are drained.
-        if taken < i64::from(batch) {
-            return Ok(appended);
-        }
-    }
 }
 
 /// The check every import ends with, and its one line.
