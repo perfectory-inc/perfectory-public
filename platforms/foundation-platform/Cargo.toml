@@ -7,6 +7,7 @@ members = [
     "crates/collection/collection-application",
     "crates/collection/collection-infrastructure",
     "crates/foundation-workspace-hack",
+    "crates/lakehouse/dataset-folder",
     "crates/lakehouse/lakehouse-domain",
     "crates/lakehouse/lakehouse-application",
     "crates/lakehouse/lakehouse-infrastructure",
@@ -128,7 +129,8 @@ thiserror = "1"
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 encoding_rs = "0.8"
-# A dataset folder's definition (`dataset.yaml`) is read by the publisher. Reading only.
+# A dataset folder's definition (`dataset.yaml`), its columns in the order it writes them, and a source's. Reading only.
+indexmap = { version = "2", features = ["serde"] }
 serde-saphyr = { version = "3.1", default-features = false, features = ["deserialize"] }
 # Every CSV our code reads or writes (W126): quoting, doubled quotes, line ends inside a quoted field
 # and the UTF-8 BOM are the crate's, not ours. A provider's Silver file is read by DuckDB's read_csv.
@@ -218,6 +220,7 @@ foundation-contracts      = { path = "crates/foundation-contracts" }
 collection-domain         = { path = "crates/collection/collection-domain" }
 collection-application    = { path = "crates/collection/collection-application" }
 collection-infrastructure = { path = "crates/collection/collection-infrastructure" }
+dataset-folder            = { path = "crates/lakehouse/dataset-folder" }
 lakehouse-domain         = { path = "crates/lakehouse/lakehouse-domain" }
 lakehouse-application    = { path = "crates/lakehouse/lakehouse-application" }
 lakehouse-infrastructure = { path = "crates/lakehouse/lakehouse-infrastructure" }

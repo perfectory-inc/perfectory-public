@@ -1,0 +1,384 @@
+//! `dataset.yaml`: every field a dataset folder may have, and the rules that hold of one folder alone.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use anyhow::{ensure, Context};
+use indexmap::IndexMap;
+use serde::Deserialize;
+use serde_json::Value;
+
+/// The function that tells a text names a person: a folder is given such a text empty.
+pub const NAMES_A_PERSON: &str = "names_a_person";
+/// The file of the words it tells by, and of the columns a source may write one in ([`Definition::name_columns`]).
+pub const PERSON_NAME_WORDS: &str = "config/person-name-words.contract.json";
+
+/// `dataset.yaml`. The list of its fields is closed: an unknown one is refused.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Definition {
+    /// The table the dataset writes, where the folder's place does not name it ([`Self::is_placed`]); a section of a
+    /// document ([`Self::value`]) lies in none.
+    #[serde(default)]
+    pub table: String,
+    /// The table's row key.
+    #[serde(default)]
+    pub key: Vec<String>,
+    /// How the table is built.
+    pub split: Option<Split>,
+    /// The table's columns by name, in its order; of a folder that names its table, those whose range it says.
+    #[serde(default)]
+    pub columns: IndexMap<String, Column>,
+    /// Each input by the name the SQL reads it under.
+    #[serde(default)]
+    pub reads: BTreeMap<String, Read>,
+    /// Each contract file the SQL takes a fact from, by the name it reads it under: one row, whose `document` is the
+    /// file. A fact a contract holds (a code list, a rule's number) is read there and spelled in no SQL.
+    #[serde(default)]
+    pub contracts: BTreeMap<String, String>,
+    /// Each function the folder's SQL calls, by its name: the file that makes it. A rule more than one SQL needs is
+    /// written there once. `@name@` in the file is the contract file `name`, a JSON literal.
+    #[serde(default)]
+    pub functions: BTreeMap<String, String>,
+    /// Each table made once, before the parts are cut, by the name the SQL reads it under.
+    #[serde(default)]
+    pub steps: BTreeMap<String, StepDefinition>,
+    /// The file of the statement that returns the table's own columns, or a section's row of each place.
+    #[serde(default = "document_sql")]
+    pub sql: String,
+    /// The file of the statement that says which part of the table an object read to its end: a key of that part the
+    /// object does not hold has left the source. It returns one row, `whole`, when the object is the whole list, and no
+    /// row when it is not. Only of a table cut by object whose contract names a removal column.
+    pub removed_when: Option<String>,
+    /// The file of the statement that tells what each row's parcel is found by, from the table's own columns alone
+    /// (`dataset_object`). Only of a table cut by object.
+    pub parcel: Option<String>,
+    /// The steps whose places are the section's, no more and no fewer (`input_places_check`): of one whose places leave
+    /// it when their source takes them off its list, which no count of values tells from a loss. Only of a section.
+    #[serde(default)]
+    pub documents_of: Vec<String>,
+    /// What the section, or the table, is called.
+    pub title: Option<String>,
+    /// What one row of the table is, and what can be known from it.
+    pub row: Option<String>,
+    /// What a reader may look for in the table and not find, each with the table that has it.
+    pub absent: Option<Vec<Absent>>,
+    /// Which days the table tells of.
+    pub covers: Option<Covers>,
+    /// The column that holds the day a row is of.
+    pub as_of: Option<String>,
+    /// The columns we add to the source's, and how the table's rows pile up by them.
+    pub stamps: Option<Stamps>,
+    /// What the source's file holds at each place no column reads, by the place from 0.
+    #[serde(default)]
+    pub unused: BTreeMap<usize, String>,
+    /// How the folder is run. A folder that has it is a lane.
+    pub run: Option<Run>,
+    /// The file of the document it goes to.
+    pub file: Option<DocumentFile>,
+    /// The JSON Schema of its value. The SQL returns an object's fields, each as a column, and any other value as `value`.
+    pub value: Option<Value>,
+    /// The inputs of a second source, whose word a place has where the first has no row of it: the SQL says so of each
+    /// row (`other_source`).
+    #[serde(default)]
+    pub other_sources: Vec<String>,
+    /// Whether its source has a row of every lot: one without is then not received yet, and not without any.
+    #[serde(default)]
+    pub every_parcel: bool,
+}
+
+fn document_sql() -> String {
+    "document.sql".to_owned()
+}
+
+impl Definition {
+    /// # Errors
+    /// The text is no definition, names a field that is none, or is neither a table's nor a section's.
+    pub fn read(text: &str) -> anyhow::Result<Self> {
+        let read: Self = serde_saphyr::from_str(text).context("dataset.yaml")?;
+        let section = read.value.is_some();
+        let built = read.split.is_some();
+        ensure!(
+            if section {
+                read.table.is_empty()
+                    && !built
+                    && read.columns.is_empty()
+                    && read.title.is_some()
+                    && read.file.is_some()
+            } else {
+                (built || !read.columns.is_empty())
+                    && read.file.is_none()
+                    && read.other_sources.is_empty()
+                    && !read.every_parcel
+                    && read.reads.values().all(|read| read.source.is_none())
+            },
+            "a folder writes a table, by its split or its file, says what a table's columns mean, or gives a section of a \
+             document by its title, file and value"
+        );
+        ensure!(
+            section || built || read.is_placed() || read.every_read().next().is_none(),
+            "a folder that only says what its table's columns mean reads nothing"
+        );
+        ensure!(
+            read.is_placed() || read.columns.values().all(|column| column.range.is_some()),
+            "a folder that names its table says of a column its range"
+        );
+        let said = [&read.title, &read.row]
+            .map(|text| text.as_ref().is_some_and(|text| !text.trim().is_empty()));
+        let told = [
+            read.row.is_some(),
+            read.absent.is_some(),
+            read.covers.is_some(),
+        ];
+        ensure!(
+            if read.is_placed() {
+                said == [true; 2] && told == [true; 3]
+            } else {
+                told == [false; 3]
+            },
+            "a table named by its folder's place says what it is: its title, what a row is, what is absent ([] when nothing \
+             is) and which days it covers"
+        );
+        ensure!(
+            read.reads.values().all(|read| !read.every_version),
+            "only a step reads every version of a table"
+        );
+        Ok(read)
+    }
+
+    /// The columns the folder reads, `<table>.<column>` each, that `words` ([`PERSON_NAME_WORDS`]) says may name a person.
+    ///
+    /// # Errors
+    /// `words` is not that file, or a lookup reads such a column: it is given its table's rows as they are.
+    pub fn name_columns(&self, words: &str) -> anyhow::Result<BTreeSet<String>> {
+        #[derive(Deserialize)]
+        struct Words {
+            columns: BTreeMap<String, BTreeSet<String>>,
+        }
+        let Words { columns } = serde_json::from_str(words).context(PERSON_NAME_WORDS)?;
+        let mut named = BTreeSet::new();
+        for read in self.every_read() {
+            let table = read.table.as_deref().unwrap_or_default();
+            let Some(held) = columns.get(table) else {
+                continue;
+            };
+            let columns = read.columns.iter().chain(&read.as_written);
+            for column in columns.filter(|column| held.contains(*column)) {
+                ensure!(
+                    read.lookup.is_none(),
+                    "{table}.{column} may name a person: no lookup reads it"
+                );
+                named.insert(format!("{table}.{column}"));
+            }
+        }
+        Ok(named)
+    }
+
+    /// Whether it writes the table its folder's place names.
+    #[must_use]
+    pub const fn is_placed(&self) -> bool {
+        self.value.is_none() && self.table.is_empty()
+    }
+
+    /// The table of the folder at `place` under `datasets/`, `<layer>/<table>`.
+    #[must_use]
+    pub fn table_at(&self, place: &str) -> String {
+        if self.is_placed() {
+            place.replacen('/', ".", 1)
+        } else {
+            self.table.clone()
+        }
+    }
+
+    /// Its inputs and its steps'.
+    pub fn every_read(&self) -> impl Iterator<Item = &Read> {
+        let of_steps = self.steps.values().flat_map(|step| step.reads.values());
+        self.reads.values().chain(of_steps)
+    }
+}
+
+/// How a folder's table is built.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Split {
+    /// Not cut: a table no PNU keys, built in one pass (`dataset_whole`).
+    Whole,
+    /// By the Bronze object its rows are read from (`dataset_object`).
+    Object,
+}
+
+/// One input: a table's current rows, or the lines of a Bronze object.
+///
+/// Of a table, `columns` are those the SQL reads beside `pnu`, and the parcels are the served ones, by their `pnu` alone.
+/// Of an object, they are the fields of a line it reads.
+///
+/// A section's SQL reads `place_id` in `pnu`'s stead, and a table whose key is the lot gives a place the rows of one
+/// number. An input that names `pnu` among its columns gives those of every number the place has held,
+/// each with the number its source wrote; the parcels have the one each place shows.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Read {
+    /// The table it reads.
+    pub table: Option<String>,
+    /// The Bronze source the lines are of, by its ledger's slug: only a table cut by object reads one.
+    pub bronze: Option<String>,
+    /// What parts the cells of a line of the source's file.
+    pub delimited: Option<String>,
+    /// The file's name within the ZIP the source gives, `{region}` and `{vintage}` where each file has its own.
+    pub member: Option<String>,
+    /// Those to show: one with a range is given empty where its value is out of it.
+    #[serde(default)]
+    pub columns: Vec<String>,
+    /// Those read whatever their range, to ask whether two rows are of one thing.
+    #[serde(default)]
+    pub as_written: Vec<String>,
+    /// The official name of the source it is of, by which a document says whose word a value is and as of which day: on one
+    /// input of each source of a section, the one whose as-of day is the source's.
+    pub source: Option<String>,
+    /// How a table of no parcel (a code list) becomes the one the SQL reads.
+    pub lookup: Option<LookupDefinition>,
+    /// Whether the SQL reads every version the table keeps of its rows, their removals too, and not the current ones
+    /// alone: only a step's, to tell what changed from one to the next.
+    #[serde(default)]
+    pub every_version: bool,
+}
+
+/// How a table of no parcel becomes a table of its key.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LookupDefinition {
+    /// Its key, by the name the parcels' rows also give it: a key whose row changed names the parcels to build again.
+    pub key: String,
+    /// The file of the statement that shapes it from `source`, the table's current rows.
+    pub sql: String,
+}
+
+/// A table of parcels no input holds as it is: a row that lies on two parcels, or one that reaches its parcel through
+/// another table. It holds a row once.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StepDefinition {
+    /// Each input by the name the step's SQL reads it under: the `columns` named here of a table's current rows, or of
+    /// [every version](Read::every_version) of them, the whole nation's.
+    pub reads: BTreeMap<String, Read>,
+    /// The file of the statement that returns `pnu` and `columns`.
+    pub sql: String,
+    /// The columns the dataset's SQL reads of it beside `pnu`.
+    pub columns: Vec<String>,
+}
+
+/// What a reader may look for in a table and not find.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Absent {
+    /// What is not there.
+    pub what: String,
+    /// The table that has it; none when we hold it nowhere.
+    pub table: Option<String>,
+}
+
+/// Which days a table tells of. The first and the last day it really holds are counted by its load.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Covers {
+    /// From when.
+    pub since: String,
+    /// What one file of the source holds.
+    pub file: FileCovers,
+    /// How often the source puts one up.
+    pub every: String,
+}
+
+/// What one file of a source holds.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum FileCovers {
+    /// The past too: the newest file tells all an older one did.
+    Whole,
+    /// How things stood on its day, and nothing of another.
+    Day,
+}
+
+/// The columns we add to a source's, by how its files come.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Stamps {
+    /// A national file a month of the building HUB, whose lot is composed from its parts.
+    HubRelease,
+    /// A file a 시도 of V-World, whose lot is a cell.
+    VworldRelease,
+}
+
+/// How a folder is run.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Run {
+    /// Within how many hours its source gives something new: the longest wait seen and the days to take it in.
+    pub changes_within_hours: u32,
+}
+
+/// A column of a table.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Column {
+    /// Where the source's file has it.
+    pub from: Option<Place>,
+    /// What its values are; text where it is not said.
+    #[serde(rename = "type")]
+    pub kind: Option<Kind>,
+    /// What it is, in the source's words.
+    pub meaning: Option<String>,
+    /// The unit of its numbers.
+    pub unit: Option<String>,
+    /// Where the names of its codes are: another column, or the codes with their names.
+    pub codes: Option<Value>,
+    /// Whether it may hold a person's name, telephone or home address.
+    #[serde(default)]
+    pub personal: bool,
+    /// The least and the most it can mean, null where it has no such end. A bound picked by looking at the data is none:
+    /// a value that only looks too large is shown as written.
+    pub range: Option<[Option<f64>; 2]>,
+    /// The SQL file of the step that sets it beside what another table says of the same thing.
+    pub step: Option<String>,
+}
+
+/// Where a source's file has a column.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(untagged)]
+pub enum Place {
+    /// The cell of a line, from 0: the file has no header.
+    At(usize),
+    /// The name its header gives it.
+    Named(String),
+}
+
+/// What a column's values are.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    /// Text, as the source wrote it.
+    String,
+    /// A number with a fraction.
+    Double,
+    /// A whole number.
+    Long,
+}
+
+/// The files a section goes to: what a day changes lies apart from what seldom does, and what a land may have thousands of
+/// from both.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
+#[serde(rename_all = "snake_case")]
+pub enum DocumentFile {
+    /// The land's document: what a month or a year changes.
+    Slow,
+    /// The land's document of what a day changes.
+    Daily,
+    /// The land's units.
+    Unit,
+    /// The prices of the units, by building.
+    UnitPrice,
+}
+
+impl DocumentFile {
+    /// Every one.
+    pub const ALL: [Self; 4] = [Self::Slow, Self::Daily, Self::Unit, Self::UnitPrice];
+}

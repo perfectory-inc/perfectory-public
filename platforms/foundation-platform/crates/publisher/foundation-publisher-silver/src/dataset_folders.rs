@@ -8,11 +8,12 @@
 use std::sync::OnceLock;
 
 use anyhow::{bail, ensure, Context};
+use dataset_folder::{Definition, Split, NAMES_A_PERSON};
 
 use crate::{
-    dataset_columns::{held_by, Tables},
+    dataset_columns::{held_by, held_of, Tables},
     dataset_object::ObjectDataset,
-    dataset_stage::{DatasetStage, Definition, Split, NAMES_A_PERSON},
+    dataset_stage::DatasetStage,
     dataset_whole::WholeDataset,
     kind_versions_stage::{KindVersionsStage, ResultCheck},
     whole_table_stage::WholeTableStage,
@@ -49,16 +50,13 @@ impl Dataset {
         );
         let tables = tables()?;
         ensure!(
-            read.split.is_none() || read.every_read().all(|read| read.held(tables).is_empty()),
+            read.split.is_none() || read.every_read().all(|read| held_of(read, tables).is_empty()),
             "a section is given a column empty where its value is out of range, and no other folder: this one reads it \
              `as_written`"
         );
         Ok(match read.split {
             None if !read.columns.is_empty() => {
-                bail!(
-                    "the folder only says what the columns of {} mean",
-                    read.table
-                )
+                bail!("the folder says what its table's columns are, and no stage is built of it")
             }
             None => Self::Section(DatasetStage::of(definition, files)?),
             Some(Split::Whole) => Self::Whole(WholeDataset::of(definition, files)?),
@@ -130,7 +128,8 @@ pub(crate) fn tables() -> anyhow::Result<&'static Tables> {
             lines.any(|line| line.starts_with("columns:"))
         })
         .map(|folder| {
-            held_by(folder.definition).with_context(|| format!("datasets/{}", folder.path))
+            held_by(folder.path, folder.definition)
+                .with_context(|| format!("datasets/{}", folder.path))
         })
         .collect::<anyhow::Result<_>>()?;
     Ok(TABLES.get_or_init(|| read))

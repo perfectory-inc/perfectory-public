@@ -23,6 +23,7 @@ arrow-array = { workspace = true }
 arrow-schema = { workspace = true }
 chrono = { workspace = true }
 collection-domain = { workspace = true }
+dataset-folder = { workspace = true }
 duckdb = { workspace = true }
 encoding_rs = { workspace = true }
 flate2 = { workspace = true }

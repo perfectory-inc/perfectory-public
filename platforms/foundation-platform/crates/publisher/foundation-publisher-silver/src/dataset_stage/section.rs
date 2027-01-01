@@ -14,12 +14,12 @@
 use std::{collections::BTreeMap, path::Path};
 
 use anyhow::{bail, ensure, Context};
+use dataset_folder::{Definition, DocumentFile};
 use duckdb::Connection;
 use foundation_shared_kernel::pnu::sido_range;
-use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{parsed, DatasetStage, Definition};
+use super::{parsed, DatasetStage};
 use crate::{
     dataset_columns::ODD,
     duckdb_parquet_stage::{each_json_row, open_engine},
@@ -112,26 +112,6 @@ fn end_orders(node: &mut Value) {
         }
         _ => {}
     }
-}
-
-/// The files a section goes to: what a day changes lies apart from what seldom does, and what a land may have thousands of
-/// from both.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
-#[serde(rename_all = "snake_case")]
-pub enum DocumentFile {
-    /// The land's document: what a month or a year changes.
-    Slow,
-    /// The land's document of what a day changes.
-    Daily,
-    /// The land's units.
-    Unit,
-    /// The prices of the units, by building.
-    UnitPrice,
-}
-
-impl DocumentFile {
-    /// Every one.
-    pub const ALL: [Self; 4] = [Self::Slow, Self::Daily, Self::Unit, Self::UnitPrice];
 }
 
 /// What a folder says of its section beside the SQL.

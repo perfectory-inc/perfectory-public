@@ -249,9 +249,10 @@ fn a_column_that_may_name_a_person_is_read_only_where_it_is_emptied() -> anyhow:
 #[test]
 fn a_range_is_of_a_column_its_table_has_and_has_an_end() {
     let of = |said: &str| {
-        held_by(&format!(
-            "table: silver.building_register_title\ncolumns:\n  {said}\n"
-        ))
+        held_by(
+            "columns/building-register-title",
+            &format!("table: silver.building_register_title\ncolumns:\n  {said}\n"),
+        )
     };
     let read = of("height_m: {range: [0, null]}");
     assert!(read.is_ok(), "{read:?}");

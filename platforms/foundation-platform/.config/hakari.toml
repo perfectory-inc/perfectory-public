@@ -12,6 +12,11 @@ platforms = [
     "x86_64-pc-windows-msvc",
 ]
 
+# The reader of the dataset folders stands outside the unified set: its program is a generator, run where nothing else
+# is built, and what it needs is five crates.
+[traversal-excludes]
+workspace-members = ["dataset-folder"]
+
 # Left out of the unified set, so every service still builds these with exactly the features its own
 # manifest asks for (measured with `cargo tree -p <service>` before and after):
 # - rustls and its backends: with both `ring` and `aws-lc-rs` on, rustls cannot pick a default

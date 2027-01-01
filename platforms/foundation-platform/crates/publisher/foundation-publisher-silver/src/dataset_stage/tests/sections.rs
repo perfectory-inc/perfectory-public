@@ -14,6 +14,7 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
+use dataset_folder::Definition;
 use duckdb::Connection;
 use serde_json::{json, Value};
 
@@ -21,7 +22,7 @@ use super::{contract, json_paths, schema_paths, DatasetStage, DEFINITION};
 use crate::{
     closed_sales::{closes_sql, Closes, Sale, COURT, LOT_RULE, ONBID, READS},
     dataset_folders::{dataset, Dataset},
-    dataset_stage::{section::wholly_ordered, Definition},
+    dataset_stage::section::wholly_ordered,
     duckdb_parquet_stage::{duckdb_type, each_json_row, open_engine},
     input_source::Source,
     kind_versions_stage::{
