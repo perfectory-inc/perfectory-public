@@ -143,6 +143,9 @@ class CiWaitTest(unittest.TestCase):
                                        *args], cwd=scratch, env=env, check=True, capture_output=True, text=True).stdout
             folder = Path(scratch, "area/migrations")
             folder.mkdir(parents=True)
+            (folded := Path(scratch, "folded/migrations")).mkdir(parents=True)
+            for version in "123":
+                (folded / f"2026122510000{version}_x.sql").write_text(f"select {version}0;\n", encoding="utf-8")
             gone = Path(scratch, "retired/migrations")
             gone.mkdir(parents=True)
             old, new = Path(scratch, "platforms/area/migrations"), Path(scratch, "migrations")
@@ -161,6 +164,10 @@ class CiWaitTest(unittest.TestCase):
             (new / "20261225100007_x.sql").write_text("select 8;\n", encoding="utf-8")
             (folder / "20261225100003_x.sql").rename(folder / "20261225100003_y.sql")
             (folder / "20261225100004_new.sql").write_text("select 4;\n", encoding="utf-8")
+            (folded / "20261225100001_x.sql").unlink()  # folded into the baseline with the next: not named
+            (folded / "20261225100002_x.sql").unlink()
+            (folded / "20261225100002_baseline.sql").write_text("select 1, 2;\n", encoding="utf-8")
+            (folded / "20261225100003_x.sql").unlink()  # past the baseline: named
             git("add", "-A"), git("commit", "-qm", "branch")
             real = subprocess.run
             with mock.patch.object(ci_wait.subprocess, "run", lambda args, **kw: real(args, **{**kw, "cwd": scratch, "env": env})), \
@@ -168,6 +175,7 @@ class CiWaitTest(unittest.TestCase):
                 ci_wait.keep_what_main_holds()
         self.assertEqual([name for name in str(refused.exception).split() if name.endswith(".sql")],
                          [*(f"area/migrations/2026122510000{version}_x.sql" for version in "123"),
+                          "folded/migrations/20261225100003_x.sql",
                           "platforms/area/migrations/20261225100007_x.sql"])
 
     def test_main_moving_three_times_stops(self) -> None:

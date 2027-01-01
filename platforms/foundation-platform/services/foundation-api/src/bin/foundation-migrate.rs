@@ -4,12 +4,10 @@
 //! `audit.copy`), and this puts them back before any service reads them.
 
 use anyhow::{ensure, Context as _};
+use foundation_api::migrations;
 use foundation_shared_kernel::settings::{self, non_blank};
 use service_shell::{commit, store_with};
 use sqlx::{PgPool, Postgres, Transaction};
-
-// The library's embedded migrator: defined once in `foundation_api` (`src/lib.rs`), which its tests run too.
-use foundation_api::MIGRATOR;
 
 /// The runner's settings: the database it migrates, as the migrator role, which owns the schema, and where the audit
 /// record's copy is.
@@ -33,7 +31,7 @@ async fn main() -> anyhow::Result<()> {
     // A migration that waits for a table a query holds makes every later query wait behind it, so it gives up and the
     // rollout stops with the release before it still serving.
     let pool = store_with(&database_url, 1, &[("lock_timeout", "10s")]).await?;
-    MIGRATOR.run(&pool).await?;
+    migrations::run(&pool).await?;
     if let Some(copy) = audit_copy {
         put_back(&pool, &copy)
             .await
