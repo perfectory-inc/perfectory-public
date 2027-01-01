@@ -1,25 +1,8 @@
 {
   "$schema": "scripts/catalog/definition.v1.schema.json",
   "definition": "foundation-platform.definition.v1",
-  "group": "admin-boundary-release",
+  "group": "gold-place-id-versions",
   "aws_jobs": [
-    {
-      "id": "admin_boundary_release",
-      "dagster_group": "gold",
-      "started_by": "inputs",
-      "description": "The newest 읍면동 boundary round into silver.administrative_boundary, forward only, as the AWS lane of this id (run-administrative-boundary, B4c of the Basin move): the host's rounds.py, convert.sh, merge.py and Spark handoff ported to the publisher. Its place ids are the place-id versions lane's and its admin tile fold map_edit_fold_admin's; the host's release script and its Spark place-id release are gone (W136, host retirement B2).",
-      "pipeline_graph_edges": [
-        "source-vworld-dataset-to-silver-administrative-boundary",
-        "silver-legal-dong-code-change-to-silver-administrative-boundary",
-        "silver-legal-dong-code-to-silver-administrative-boundary",
-        "silver-parcel-boundary-to-silver-administrative-boundary",
-        "gold-place-id-registry-to-silver-administrative-boundary"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Its provider publishes on no fixed day (expected_cadence `irregular` in contracts/public-source-endpoint-catalog.v1.json), so a run that finds nothing new is healthy. That it keeps finishing is the done bound."
-      }
-    },
     {
       "id": "gold_place_id_versions_build",
       "dagster_group": "gold",
@@ -53,18 +36,6 @@
     }
   ],
   "assets": [
-    {
-      "id": "silver-administrative-boundary",
-      "type": "silver_table",
-      "title": "행정경계(읍면동)",
-      "description": "수집한 읍면동 경계를 원천 스냅숏 단위로 덧붙인다. id 는 법정동 코드의 UUIDv5 라 레이크하우스가 정본이다.",
-      "status": "implemented",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "catalog": "lakekeeper"
-    },
     {
       "id": "gold-place-id-registry",
       "type": "gold_table",
@@ -215,59 +186,6 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_release_stage.rs"
       ],
       "description": "옛 번호를 지금 다른 땅이 다시 쓰고 있으면 잇지 않는다."
-    },
-    {
-      "from": "source-vworld-dataset",
-      "to": "silver-administrative-boundary",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/administrative_boundary_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/administrative_boundary_stage.rs"
-      ],
-      "source_slugs": [
-        "vworldkr__boundary_emd"
-      ]
-    },
-    {
-      "from": "silver-legal-dong-code-change",
-      "to": "silver-administrative-boundary",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/administrative_boundary_stage.rs"
-      ],
-      "description": "번호가 바뀐 읍면동이 옛 읍면동의 id 를 잇도록, 선행 코드를 변경표의 짝으로 읽는다. 손으로 만든 선행 코드 파일은 없다."
-    },
-    {
-      "from": "silver-legal-dong-code",
-      "to": "silver-administrative-boundary",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/administrative_boundary_stage.rs"
-      ],
-      "description": "가장 새 법정동 코드 목록이 회차가 덮어야 할 시도, 있는 코드, 시군구 이름을 정한다(merge.py 를 옮김)."
-    },
-    {
-      "from": "silver-parcel-boundary",
-      "to": "silver-administrative-boundary",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/administrative_boundary_load.rs"
-      ],
-      "description": "합쳐진 읍면동의 id 는 제공 판에서 지번을 가장 많이 가졌던 옛 코드가 잇는다(변경표는 지번 수를 적지 않는다)."
-    },
-    {
-      "from": "gold-place-id-registry",
-      "to": "silver-administrative-boundary",
-      "relation": "validates",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_versions_support.rs"
-      ],
-      "description": "어느 필지 판으로 자리를 찾을지 장소 표의 머리에서 읽는다. 줄은 읽지 않으므로 이 표가 바뀌어도 다시 돌지 않는다."
     },
     {
       "from": "silver-parcel-registry",

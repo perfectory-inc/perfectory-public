@@ -44,19 +44,19 @@ describe("zoning families", () => {
 });
 
 describe("zoning pending layers", () => {
-  // The Foundation lane contract is the one list of layers it does not load yet; the map's list
-  // must be the same, or a collected layer would still say 수집 대기 (or a missing one would not).
-  const contract = JSON.parse(
-    readFileSync(
-      resolve(
-        __dirname,
-        "../../../../../../../platforms/foundation-platform/datasets/silver/land-use-zone-area/vworld-land-use-zone-area-source-objects.json",
-      ),
-      "utf8",
+  // The table's folder is the one list of layers the map does not carry yet; the map's list must be
+  // the same, or a collected layer would still say 수집 대기 (or a missing one would not).
+  const folder = readFileSync(
+    resolve(
+      __dirname,
+      "../../../../../../../platforms/foundation-platform/datasets/silver/regulation_zone/dataset.yaml",
     ),
-  ) as { pending_regions: { region: string }[] };
-  it("matches the lane contract's pending_regions", () => {
-    const fromContract = contract.pending_regions.map((item) => `D${item.region}`).sort();
-    expect([...ZONING_PENDING_LAYER_CODES].sort()).toEqual(fromContract);
+    "utf8",
+  );
+  it("matches the folder's pending", () => {
+    const pending = /^ +pending: \[(.*)\]$/m.exec(folder)?.[1]?.match(/\d{3}/g) ?? [];
+    expect([...ZONING_PENDING_LAYER_CODES].sort()).toEqual(
+      pending.map((code) => `D${code}`).sort(),
+    );
   });
 });

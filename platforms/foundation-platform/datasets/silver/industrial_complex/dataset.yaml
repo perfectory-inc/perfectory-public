@@ -1,0 +1,76 @@
+title: 산업단지 기본 정보
+row: 산업단지 하나의 지금 모습. 단지의 일부가 제 코드를 가지면 그것도 한 줄이다
+absent:
+  - {what: 단지의 모양, table: silver.industrial_complex_boundary}
+  - {what: 지정하고 바꾼 고시, table: silver.industrial_complex_notice_detail}
+covers: {since: 2026년 4월 20일 판, file: day, every: 정한 날이 없다}
+key: [official_complex_code]
+sort: [complex_name_normalized, official_complex_code]
+partition: [source_snapshot_id]
+command: run-industrial-complex-silver
+versions:
+  latest:
+    newest_first: [valid_from_utc, ingested_at_utc]
+    one_row: true
+    current: valid_to_utc IS NULL
+# 값은 접두사와 객체의 열쇠와 `#` 와 단지코드다.
+loads: {object: source_record_id, before: "foundation-platform:bronze:", after: "#"}
+rules:
+  - "(official_complex_code, source_snapshot_id, ingested_at_utc) unique"
+  - "complex_name non-empty"
+  - "complex_kind is a supported domain wire value"
+  - "official_area_sqm > 0 when present"
+  - "lot_sales_status is a supported domain wire value when present"
+  - "development_progress_percent is between 0 and 100 when present"
+  - "business_period_start_month and business_period_end_month are present together"
+  - "business_period months are yyyy-MM"
+  - "current_row_latest leaves one current row per official_complex_code"
+reads:
+  profile: {bronze: vworldkr__industrial_complex_profile}
+  # 아래 넷은 단지의 주소와 상위 단지를 찾는다. 단지의 상세는 목록에 없는 단지만 받는다.
+  listed: {bronze: industrylandorkr__industrial_complex_list}
+  notices: {bronze: industrylandorkr__industrial_complex_notice}
+  details: {bronze: industrylandorkr__industrial_complex_detail}
+  districts: {bronze: vworldkr__boundary_sigungu}
+columns:
+  complex_id: {meaning: 우리가 붙인 단지의 번호. 단지코드에서 나온다, required: true}
+  official_complex_code: {meaning: 단지코드(krihs_irstt_code), required: true, codes: complex_name}
+  complex_name: {meaning: 단지명, required: true}
+  complex_name_normalized: {meaning: 띄어쓰기와 대소문자를 고른 단지명, required: true}
+  complex_kind: {meaning: 단지의 종류, required: true, codes: {national: 국가, general: 일반, urban_high_tech: 도시첨단, agricultural: 농공}}
+  # 준비중과 보상중을 가르지 못하고 조성완료를 운영으로 부른다. 가르는 것은 development_stage 다.
+  status: {meaning: 조성상태를 묶은 것, required: true, codes: {planned: "준비중, 보상중", developing: 조성중, operating: 조성완료}}
+  development_stage: {meaning: 조성상태, codes: {site_completed: 조성완료, site_in_progress: 조성중, preparing: 준비중, compensating: 보상중}}
+  complex_kind_raw: {meaning: 원천이 적은 단지의 종류}
+  status_raw: {meaning: 원천이 적은 조성상태}
+  # 어느 원천에도 주소가 없는 단지는 지역이 비어 있다.
+  sido_code: {meaning: 시도 코드}
+  sigungu_code: {meaning: 시군구 코드}
+  primary_bjdong_code: {meaning: 대표 법정동코드}
+  address_text: {meaning: 단지의 주소}
+  management_agency_name: {meaning: 관리기관}
+  developer_name: {meaning: 사업시행자}
+  designated_date: {type: date, meaning: 지정일}
+  construction_start_date: {type: date, meaning: 착공일}
+  completion_date: {type: date, meaning: 준공인가일}
+  official_area_sqm: {type: "decimal(18,2)", meaning: 지정면적, unit: ㎡}
+  development_progress_percent: {type: "decimal(5,2)", meaning: 조성률, unit: "%"}
+  lot_sales_status: {meaning: 분양상태, codes: {planned: 분양계획, in_progress: 분양중, completed: 분양완료}}
+  lot_sales_status_raw: {meaning: 원천이 적은 분양상태}
+  business_period_raw: {meaning: 원천이 적은 사업기간}
+  # 사업기간이 달까지 적힌 것만 읽는다. 둘이 같이 있거나 같이 비어 있다.
+  business_period_start_month: {meaning: 사업기간이 시작한 달}
+  business_period_end_month: {meaning: 사업기간이 끝나는 달}
+  designation_basis_law_raw: {meaning: 원천이 적은 지정근거법}
+  development_method_raw: {meaning: 원천이 적은 개발방식}
+  development_purpose_raw: {meaning: 원천이 적은 조성목적}
+  invited_industries_raw: {meaning: 원천이 적은 유치업종}
+  hierarchy_level: {type: int, meaning: "단지의 단계(sub_dan). 0 단지, 1 그 일부, 2 일부의 일부"}
+  parent_official_complex_code: {meaning: 상위 단지의 단지코드}
+  parent_method: {meaning: 상위 단지를 안 길, codes: {official: 원천이 적음, inferred_code_scheme: 단지코드의 규칙으로 추정}}
+  source_record_id: {required: true}
+  source_snapshot_id: {required: true}
+  valid_from_utc: {type: timestamp, meaning: 원천의 기준월 첫날, required: true}
+  valid_to_utc: {type: timestamp, meaning: 쓰임이 끝난 때. 늘 비어 있다}
+  ingested_at_utc: {type: timestamp, required: true}
+run: {called: industrial_complexes, job: silver_industrial_complexes}

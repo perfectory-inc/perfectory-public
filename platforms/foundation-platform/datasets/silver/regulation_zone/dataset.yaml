@@ -1,0 +1,63 @@
+title: 용도지역지구 구역
+row: 한 층의 구역 하나와 그 모양. 시군구 경계에서 잘린 구역은 시군구마다 한 줄이다
+absent:
+  - {what: 필지마다 걸린 규제, table: silver.land_use_plan}
+  - {what: 필지의 용도지역, table: silver.land_characteristic}
+  - {what: 규제가 생기고 풀린 날}
+  # 산업단지 층(060)은 단지의 경계가 정본이라 싣지 않는다.
+  - {what: 산업단지의 경계, table: silver.industrial_complex_boundary}
+covers: {since: 2025년 7월 판, file: day, every: 달마다}
+# A1 구역번호는 한 층 안에서도 시군구로 갈린 구역끼리 같다(20261009 판 D036 에서 308쌍).
+key: [layer_code, zone_feature_id, sigungu_code]
+command: export-land-use-zone-area-silver-handoff
+versions:
+  latest:
+    newest_first: [source_snapshot_id, ingested_at_utc]
+    removal: row_state
+    # 모양이 같은지는 checksum 이 말한다.
+    not_content: [geometry_wkb, geometry_srid, bbox_min_x, bbox_min_y, bbox_max_x, bbox_max_y]
+loads: {object: source_record_id}
+rules:
+  - "layer_code_not_null"
+  - "zone_feature_id_not_null"
+  - "geometry_wkb_not_null"
+reads:
+  zones:
+    bronze: vworldkr__land_use_zone
+    # 둘로 나뉜 층의 나머지(…(2).shp)는 명령이 첫 파일과 함께 읽는다. 변동분(CH_D…)은 읽지 않는다.
+    member: AL_D{region}_00_{vintage}.shp
+    regions: ['032', '036', '054', '124', '125', '126', '127', '142', '143', '144', '145', '146', '147', '148', '327', '335', '336']
+    # 054 보전·준보전산지, 125 관리지역: 타일에 실려 나간 뒤에 뺀다.
+    pending: ['054', '125']
+  # 판이 시도를 다 덮는지 보는 둘.
+  codes: {table: silver.legal_dong_code}
+  code_changes: {table: silver.legal_dong_code_change}
+columns:
+  layer_code: {meaning: 층번호. 파일 이름의 D 와 세 자리, required: true, codes: layer_name}
+  zone_feature_id: {meaning: 구역번호(A1), required: true}
+  layer_name: {meaning: 층의 이름(A2)}
+  sigungu_code: {meaning: 시군구 코드(A4)}
+  zone_code: {meaning: 용도지역지구 코드(A5), codes: zone_name}
+  zone_name: {meaning: 용도지역지구 이름(A6)}
+  field_a7: {meaning: 원천이 이름 없이 준 날(A7)}
+  field_a8: {meaning: 원천이 이름 없이 준 글(A8)}
+  field_a9: {meaning: 원천이 이름 없이 준 글(A9)}
+  geometry_wkb: {type: binary, meaning: 구역의 모양, required: true}
+  geometry_srid: {type: int, required: true}
+  bbox_min_x: {type: double, required: true}
+  bbox_min_y: {type: double, required: true}
+  bbox_max_x: {type: double, required: true}
+  bbox_max_y: {type: double, required: true}
+  geometry_checksum_sha256: {required: true}
+  source_record_id: {required: true}
+  source_snapshot_id: {required: true}
+  ingested_at_utc: {type: timestamp, required: true}
+  row_state: {}
+run:
+  called: land_use_zone_area
+  # 층(layer_code 네 글자)마다 견주고 쓴다.
+  compared_by: 4
+  # 판마다 모양이 한꺼번에 밀린다: 20260609 와 20261009 사이에 99%가 0.069m 안이었다.
+  same_within_metres: 0.1
+  # 가장 길게 비운 것이 39일, 받아 싣는 데 사흘.
+  changes_within_hours: 1008

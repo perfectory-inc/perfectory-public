@@ -6,7 +6,7 @@
 //! module is that single definition; the Spark-facing artifact exports it and
 //! `tests/lakehouse_contract_artifact.rs` fails when the export drifts.
 
-use crate::lakehouse::SILVER_INDUSTRIAL_COMPLEXES;
+use crate::SILVER_INDUSTRIAL_COMPLEXES;
 
 /// Dataset name of the JSONL input the Silver load reads (`run-industrial-complex-silver`).
 pub const BRONZE_INDUSTRIAL_COMPLEXES_RAW_JSONL: &str = "bronze.industrial_complexes_raw_jsonl";

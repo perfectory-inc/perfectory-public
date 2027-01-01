@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "ILIS 주소 근거와 브이월드 산업단지 프로필로 단지마다 한 행을 쌓는다. 입력이 바뀌면 발행기 안의 DuckDB 가 바뀐 단지만 붙인다."
+  purpose: "산업단지 하나의 지금 모습. 단지의 일부가 제 코드를 가지면 그것도 한 줄이다"
 team:
   name: "foundation-platform"
 servers:

@@ -1,0 +1,43 @@
+title: 산업단지 경계
+row: 한 판의 산업단지 하나와 그 모양
+absent:
+  - {what: 단지의 이름과 종류와 지정면적, table: silver.industrial_complex}
+covers: {since: 2026년 4월 7일 판, file: day, every: 정한 날이 없다}
+key: [source_snapshot_id, complex_id]
+sort: [complex_id, boundary_kind, valid_from_utc]
+command: run-complex-boundary-release
+versions:
+  edition: {column: source_snapshot_id, newest_first: [valid_from_utc], read: newest}
+loads: {object: source_record_id}
+rules:
+  - "geometry_srid = 5186"
+  - "bbox min/max ordering is valid"
+  - "centroid is inside bbox"
+  - "geometry_wkb is valid polygon or multipolygon"
+  - "active official boundary is at most one per complex_id"
+  - "geometry_checksum_sha256 is 64 lowercase hex"
+reads:
+  # 읽는 칸은 단지 코드(DAN_ID) 하나다.
+  shapes: {bronze: vworldkr__industrial_complex_boundary}
+  complexes: {table: silver.industrial_complex}
+columns:
+  boundary_id: {meaning: 그 판의 그 단지 모양의 이름, required: true}
+  complex_id: {meaning: 우리가 붙인 단지의 번호. 단지 목록에서 온다, required: true}
+  sido_code: {meaning: 단지가 있는 시도의 코드. 단지 목록에서 온다, required: true}
+  boundary_kind: {meaning: 경계의 종류, required: true, codes: {official: 원천이 그린 경계}}
+  geometry_wkb: {type: binary, meaning: 단지의 모양. 좌표는 EPSG:5186, required: true}
+  geometry_srid: {type: int, required: true}
+  bbox_min_x: {type: double, required: true}
+  bbox_min_y: {type: double, required: true}
+  bbox_max_x: {type: double, required: true}
+  bbox_max_y: {type: double, required: true}
+  centroid_x: {type: double, meaning: 무게중심의 동쪽 좌표, unit: m, required: true}
+  centroid_y: {type: double, meaning: 무게중심의 북쪽 좌표, unit: m, required: true}
+  area_sqm_calculated: {type: "decimal(18,2)", meaning: 모양에서 셈한 넓이. 지정면적이 아니다, unit: ㎡}
+  geometry_checksum_sha256: {required: true}
+  source_record_id: {required: true}
+  source_snapshot_id: {required: true}
+  valid_from_utc: {type: timestamp, meaning: 그 파일을 받은 때, required: true}
+  valid_to_utc: {type: timestamp, meaning: 쓰임이 끝난 때. 늘 비어 있다}
+  ingested_at_utc: {type: timestamp, required: true}
+run: {job: complex_boundary_release}

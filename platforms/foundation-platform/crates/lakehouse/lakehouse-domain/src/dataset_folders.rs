@@ -67,6 +67,41 @@ pub const GOLD_SEARCH_NAME: LakehouseTableContract = built_table(
     ],
 );
 
+/// 행정경계(읍면동).
+pub const SILVER_ADMINISTRATIVE_BOUNDARY: LakehouseTableContract = loaded_table(
+    TableName::new("silver.administrative_boundary"),
+    None,
+    LakehouseRowVersions::Editions {
+        edition_column: "source_snapshot_id",
+        newest_first: &["ingested_at_utc"],
+        per: &[],
+        read: LakehouseEditionRead::Newest,
+    },
+    &[],
+    &["source_snapshot_id", "canonical_code"],
+    LakehouseWriteDistribution::Hash,
+    &["geometry_srid = 4326", "(canonical_code, source_snapshot_id) unique", "administrative_unit_id is kept across renumbering; a new place gets the UUIDv5 of scope:legal-dong:<its first code>", "canonical_code is 10 digits", "geometry_checksum_sha256 is 64 lowercase hex", "append_only"],
+    LakehouseLoadUnit::Object {
+        column: "source_record_id",
+        object_prefix: None,
+        object_suffix_separator: None,
+    },
+    &[
+        column(("administrative_unit_id", "string", true)),
+        column(("scope_kind", "string", true)),
+        column(("canonical_code", "string", true)),
+        column(("display_name", "string", true)),
+        column(("parent_canonical_code", "string", true)),
+        column(("parent_display_name", "string", true)),
+        column(("geometry_wkb", "binary", true)),
+        column(("geometry_srid", "int", true)),
+        column(("geometry_checksum_sha256", "string", true)),
+        column(("source_record_id", "string", true)),
+        column(("source_snapshot_id", "string", true)),
+        column(("ingested_at_utc", "timestamp", true)),
+    ],
+);
+
 /// 건축인허가 주차장.
 pub const SILVER_BUILDING_PERMIT_PARKING: LakehouseTableContract = hub_release_table(
     TableName::new("silver.building_permit_parking"),
@@ -158,6 +193,126 @@ pub const SILVER_BUILDING_REGISTER_TITLE: LakehouseTableContract = loaded_table(
     ],
 );
 
+/// 산업단지 기본 정보.
+pub const SILVER_INDUSTRIAL_COMPLEX: LakehouseTableContract = loaded_table(
+    TableName::new("silver.industrial_complex"),
+    Some("valid_to_utc IS NULL"),
+    LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
+        key: &["official_complex_code"],
+        newest_first: &["valid_from_utc", "ingested_at_utc"],
+        removal_column: None,
+        not_content: &[],
+        keep_ties: false,
+    }),
+    &["source_snapshot_id"],
+    &["complex_name_normalized", "official_complex_code"],
+    LakehouseWriteDistribution::Hash,
+    &[
+        "(official_complex_code, source_snapshot_id, ingested_at_utc) unique",
+        "complex_name non-empty",
+        "complex_kind is a supported domain wire value",
+        "official_area_sqm > 0 when present",
+        "lot_sales_status is a supported domain wire value when present",
+        "development_progress_percent is between 0 and 100 when present",
+        "business_period_start_month and business_period_end_month are present together",
+        "business_period months are yyyy-MM",
+        "current_row_latest leaves one current row per official_complex_code",
+    ],
+    LakehouseLoadUnit::Object {
+        column: "source_record_id",
+        object_prefix: Some("foundation-platform:bronze:"),
+        object_suffix_separator: Some("#"),
+    },
+    &[
+        column(("complex_id", "string", true)),
+        column(("official_complex_code", "string", true)),
+        column(("complex_name", "string", true)),
+        column(("complex_name_normalized", "string", true)),
+        column(("complex_kind", "string", true)),
+        column(("status", "string", true)),
+        column(("development_stage", "string", false)),
+        column(("complex_kind_raw", "string", false)),
+        column(("status_raw", "string", false)),
+        column(("sido_code", "string", false)),
+        column(("sigungu_code", "string", false)),
+        column(("primary_bjdong_code", "string", false)),
+        column(("address_text", "string", false)),
+        column(("management_agency_name", "string", false)),
+        column(("developer_name", "string", false)),
+        column(("designated_date", "date", false)),
+        column(("construction_start_date", "date", false)),
+        column(("completion_date", "date", false)),
+        column(("official_area_sqm", "decimal(18,2)", false)),
+        column(("development_progress_percent", "decimal(5,2)", false)),
+        column(("lot_sales_status", "string", false)),
+        column(("lot_sales_status_raw", "string", false)),
+        column(("business_period_raw", "string", false)),
+        column(("business_period_start_month", "string", false)),
+        column(("business_period_end_month", "string", false)),
+        column(("designation_basis_law_raw", "string", false)),
+        column(("development_method_raw", "string", false)),
+        column(("development_purpose_raw", "string", false)),
+        column(("invited_industries_raw", "string", false)),
+        column(("hierarchy_level", "int", false)),
+        column(("parent_official_complex_code", "string", false)),
+        column(("parent_method", "string", false)),
+        column(("source_record_id", "string", true)),
+        column(("source_snapshot_id", "string", true)),
+        column(("valid_from_utc", "timestamp", true)),
+        column(("valid_to_utc", "timestamp", false)),
+        column(("ingested_at_utc", "timestamp", true)),
+    ],
+);
+
+/// 산업단지 경계.
+pub const SILVER_INDUSTRIAL_COMPLEX_BOUNDARY: LakehouseTableContract = loaded_table(
+    TableName::new("silver.industrial_complex_boundary"),
+    None,
+    LakehouseRowVersions::Editions {
+        edition_column: "source_snapshot_id",
+        newest_first: &["valid_from_utc"],
+        per: &[],
+        read: LakehouseEditionRead::Newest,
+    },
+    &[],
+    &["complex_id", "boundary_kind", "valid_from_utc"],
+    LakehouseWriteDistribution::Hash,
+    &[
+        "geometry_srid = 5186",
+        "bbox min/max ordering is valid",
+        "centroid is inside bbox",
+        "geometry_wkb is valid polygon or multipolygon",
+        "active official boundary is at most one per complex_id",
+        "geometry_checksum_sha256 is 64 lowercase hex",
+    ],
+    LakehouseLoadUnit::Object {
+        column: "source_record_id",
+        object_prefix: None,
+        object_suffix_separator: None,
+    },
+    &[
+        column(("boundary_id", "string", true)),
+        column(("complex_id", "string", true)),
+        column(("sido_code", "string", true)),
+        column(("boundary_kind", "string", true)),
+        column(("geometry_wkb", "binary", true)),
+        column(("geometry_srid", "int", true)),
+        column(("bbox_min_x", "double", true)),
+        column(("bbox_min_y", "double", true)),
+        column(("bbox_max_x", "double", true)),
+        column(("bbox_max_y", "double", true)),
+        column(("centroid_x", "double", true)),
+        column(("centroid_y", "double", true)),
+        column(("area_sqm_calculated", "decimal(18,2)", false)),
+        column(("geometry_checksum_sha256", "string", true)),
+        column(("source_record_id", "string", true)),
+        column(("source_snapshot_id", "string", true)),
+        column(("valid_from_utc", "timestamp", true)),
+        column(("valid_to_utc", "timestamp", false)),
+        column(("ingested_at_utc", "timestamp", true)),
+    ],
+);
+
 /// 필지별 토지특성.
 pub const SILVER_LAND_CHARACTERISTIC: LakehouseTableContract = vworld_release_table(
     TableName::new("silver.land_characteristic"),
@@ -242,12 +397,71 @@ pub const SILVER_PARCEL_BOUNDARY: LakehouseTableContract = loaded_table(
     ],
 );
 
+/// 용도지역지구 구역.
+pub const SILVER_REGULATION_ZONE: LakehouseTableContract = loaded_table(
+    TableName::new("silver.regulation_zone"),
+    None,
+    LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
+        key: &["layer_code", "zone_feature_id", "sigungu_code"],
+        newest_first: &["source_snapshot_id", "ingested_at_utc"],
+        removal_column: Some("row_state"),
+        not_content: &[
+            "geometry_wkb",
+            "geometry_srid",
+            "bbox_min_x",
+            "bbox_min_y",
+            "bbox_max_x",
+            "bbox_max_y",
+        ],
+        keep_ties: true,
+    }),
+    &[],
+    &["layer_code", "zone_feature_id", "sigungu_code"],
+    LakehouseWriteDistribution::Hash,
+    &[
+        "layer_code_not_null",
+        "zone_feature_id_not_null",
+        "geometry_wkb_not_null",
+    ],
+    LakehouseLoadUnit::Object {
+        column: "source_record_id",
+        object_prefix: None,
+        object_suffix_separator: None,
+    },
+    &[
+        column(("layer_code", "string", true)),
+        column(("zone_feature_id", "string", true)),
+        column(("layer_name", "string", false)),
+        column(("sigungu_code", "string", false)),
+        column(("zone_code", "string", false)),
+        column(("zone_name", "string", false)),
+        column(("field_a7", "string", false)),
+        column(("field_a8", "string", false)),
+        column(("field_a9", "string", false)),
+        column(("geometry_wkb", "binary", true)),
+        column(("geometry_srid", "int", true)),
+        column(("bbox_min_x", "double", true)),
+        column(("bbox_min_y", "double", true)),
+        column(("bbox_max_x", "double", true)),
+        column(("bbox_max_y", "double", true)),
+        column(("geometry_checksum_sha256", "string", true)),
+        column(("source_record_id", "string", true)),
+        column(("source_snapshot_id", "string", true)),
+        column(("ingested_at_utc", "timestamp", true)),
+        column(("row_state", "string", false)),
+    ],
+);
+
 /// Those that take a source's files.
 pub const FOLDER_TABLES: &[LakehouseTableContract] = &[
+    SILVER_ADMINISTRATIVE_BOUNDARY,
     SILVER_BUILDING_PERMIT_PARKING,
     SILVER_BUILDING_REGISTER_TITLE,
+    SILVER_INDUSTRIAL_COMPLEX,
+    SILVER_INDUSTRIAL_COMPLEX_BOUNDARY,
     SILVER_LAND_CHARACTERISTIC,
     SILVER_PARCEL_BOUNDARY,
+    SILVER_REGULATION_ZONE,
 ];
 
 /// What a current row is of each built from other tables.
@@ -334,6 +548,10 @@ pub const FOLDER_REFRESHES: &[FolderRefresh] = &[
     FolderRefresh {
         table: "silver.building_register_title",
         source_document: "{\"schema_version\":1,\"silver_refresh\":{\"compare\":{\"bucket_prefix_length\":2},\"export\":\"export-building-register-title-silver-handoff\",\"lane\":\"building-register-titles\",\"roles\":{\"title\":\"hubgokr__building_register_main\"},\"table\":\"silver.building_register_title\"}}",
+    },
+    FolderRefresh {
+        table: "silver.regulation_zone",
+        source_document: "{\"handoff_prefix\":\"work/vworldkr__land_use_zone\",\"handoff_suffix\":\".parquet\",\"schema_version\":1,\"silver_refresh\":{\"compare\":{\"bucket_prefix_length\":4,\"geometry_tolerance\":{\"checksum_column\":\"geometry_checksum_sha256\",\"geometry_column\":\"geometry_wkb\",\"metres\":0.1,\"reason\":\"datasets/silver/regulation_zone/dataset.yaml\"}},\"completeness\":{\"load_granularity\":\"listed\",\"regions\":[\"032\",\"036\",\"054\",\"124\",\"125\",\"126\",\"127\",\"142\",\"143\",\"144\",\"145\",\"146\",\"147\",\"148\",\"327\",\"335\",\"336\"]},\"export\":\"export-land-use-zone-area-silver-handoff\",\"lane\":\"land-use-zone-area\",\"member_name\":\"^AL_D(?P<region>[0-9]{3})_00_(?P<vintage>[0-9]{8})\\\\.shp$\",\"source\":\"vworldkr__land_use_zone\",\"table\":\"silver.regulation_zone\"}}",
     },
 ];
 

@@ -1565,21 +1565,6 @@
         "rebuilds": false,
         "rebuilds_reason": "It builds nothing: other lanes built what it puts in service, each held for its own code. Held for its own, every edition after a change of this code would wait for a person."
       },
-      "complex_boundary_release": {
-        "$comment": "W135: the host's complex-boundary-release.sh up to its Spark load as one publisher command, run-complex-boundary-release: every boundary ZIP of the Bronze ledger silver.industrial_complex_boundary does not record, oldest first, joined to the complexes' current rows and appended as its own edition. Not paused: Bronze holds the one ZIP the table was loaded from, so its first run, at this release, builds the table again from Bronze (coordinator 2026-12-09).",
-        "role": "silver-industrial-complex-boundary",
-        "command": "run-complex-boundary-release",
-        "size": "medium",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {},
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": [
-          "bronze/source=vworldkr__industrial_complex_boundary/"
-        ]
-      },
       "admin_tile_bake": {
         "$comment": "The admin boundary tiles as the four tile assets (orchestration/foundation_dagster/tile_lane.py), one prefix (all) whose input version is the served versions table's content fingerprint at its head; its bake reads the head's current rows as the v1 handoff (polygon_handoff_export.rs), the merge gates it and the release publishes it and records the fold in the map-edit gateway with the lanes' writer token.",
         "role": "admin-tiles",
@@ -2320,21 +2305,6 @@
           "DUCKDB_ROOT"
         ]
       },
-      "silver_refresh_land_use_zone_area": {
-        "role": "silver-land-use-zone-area",
-        "command": "run-silver-refresh",
-        "editions": true,
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "LANE": "land-use-zone-area"
-        },
-        "work_dirs": [
-          "DUCKDB_ROOT"
-        ]
-      },
       "silver_refresh_land_use_zone_code": {
         "role": "silver-land-use-zone-code",
         "command": "run-silver-refresh",
@@ -2794,39 +2764,6 @@
         "write_prefixes": [
           "bronze/source=industrylandorkr__industrial_complex_notice_detail/",
           "media/received/"
-        ]
-      },
-      "silver_industrial_complexes": {
-        "role": "silver-industrial-complexes",
-        "command": "run-industrial-complex-silver",
-        "size": "medium",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {},
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": [
-          "bronze/source=industrylandorkr__industrial_complex_detail/",
-          "bronze/source=industrylandorkr__industrial_complex_list/",
-          "bronze/source=industrylandorkr__industrial_complex_notice/",
-          "bronze/source=vworldkr__boundary_sigungu/",
-          "bronze/source=vworldkr__industrial_complex_profile/"
-        ]
-      },
-      "admin_boundary_release": {
-        "$comment": "B4c of the Basin move: steps 1-6 of the host's admin-boundary-release.sh (rounds.py, convert.sh, merge.py, the Spark handoff) as one publisher command, forward only: the newest 읍면동 boundary round the table does not hold, merged against the newest code list, ids across renumbering from the change table and the served parcel edition. Its place-id release is the place-id versions lane's and its tile fold the map-edit fold's.",
-        "role": "silver-administrative-boundary",
-        "command": "run-administrative-boundary",
-        "size": "medium",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {},
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": [
-          "bronze/source=vworldkr__boundary_emd/"
         ]
       },
       "parcel_registry": {

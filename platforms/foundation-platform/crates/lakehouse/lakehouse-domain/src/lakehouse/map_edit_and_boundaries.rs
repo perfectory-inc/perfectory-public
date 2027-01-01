@@ -2,9 +2,8 @@
 //! Moved out of `lakehouse.rs` unchanged.
 
 use super::{
-    LakehouseColumn, LakehouseEditionRead, LakehouseLayer, LakehouseLoadUnit,
-    LakehousePhysicalFormat, LakehouseRowKey, LakehouseRowVersions, LakehouseServingRole,
-    LakehouseTableContract, LakehouseWriteDistribution,
+    LakehouseColumn, LakehouseLayer, LakehouseLoadUnit, LakehousePhysicalFormat, LakehouseRowKey,
+    LakehouseRowVersions, LakehouseServingRole, LakehouseTableContract, LakehouseWriteDistribution,
 };
 
 pub(super) const SILVER_MAP_EDIT_LEDGER_COLUMNS: &[LakehouseColumn] = &[
@@ -292,103 +291,6 @@ pub const GOLD_INDUSTRIAL_COMPLEX_BOUNDARY: LakehouseTableContract = LakehouseTa
     ],
     // silver.industrial_complex_boundary 와 silver.map_edit_ledger 에서 파생.
     load: LakehouseLoadUnit::Derived,
-};
-
-pub(super) const SILVER_ADMINISTRATIVE_BOUNDARIES_COLUMNS: &[LakehouseColumn] = &[
-    LakehouseColumn {
-        name: "administrative_unit_id",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "scope_kind",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "canonical_code",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "display_name",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "parent_canonical_code",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "parent_display_name",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "geometry_wkb",
-        logical_type: "binary",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "geometry_srid",
-        logical_type: "int",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "geometry_checksum_sha256",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "source_record_id",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "source_snapshot_id",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "ingested_at_utc",
-        logical_type: "timestamp",
-        required: true,
-    },
-];
-
-/// Canonical Silver `GeoParquet` table for legal-dong administrative boundaries, one
-/// append-only snapshot per collected source.
-pub const SILVER_ADMINISTRATIVE_BOUNDARIES: LakehouseTableContract = LakehouseTableContract {
-    table_name: crate::TableName::new("silver.administrative_boundary"),
-    layer: LakehouseLayer::Silver,
-    physical_format: LakehousePhysicalFormat::GeoParquet,
-    serving_role: LakehouseServingRole::Canonical,
-    current_row_predicate: None,
-    row_versions: LakehouseRowVersions::Editions {
-        edition_column: "source_snapshot_id",
-        newest_first: &["ingested_at_utc"],
-        per: &[],
-        read: LakehouseEditionRead::Newest,
-    },
-    columns: SILVER_ADMINISTRATIVE_BOUNDARIES_COLUMNS,
-    partition_spec: &[],
-    sort_order: &["source_snapshot_id", "canonical_code"],
-    write_distribution: LakehouseWriteDistribution::Hash,
-    quality_gates: &[
-        "geometry_srid = 4326",
-        "(canonical_code, source_snapshot_id) unique",
-        "administrative_unit_id is kept across renumbering; a new place gets the UUIDv5 of scope:legal-dong:<its first code>",
-        "canonical_code is 10 digits",
-        "geometry_checksum_sha256 is 64 lowercase hex",
-        "append_only",
-    ],
-    // 한 번의 적재가 수집 원천 스냅숏 하나를 통째로 덧붙인다. 같은 source_snapshot_id 는 두 번 들어가지 않는다.
-    load: LakehouseLoadUnit::Object {
-        column: "source_record_id",
-        object_prefix: None,
-        object_suffix_separator: None,
-    },
 };
 
 pub(super) const GOLD_ADMINISTRATIVE_BOUNDARY_COLUMNS: &[LakehouseColumn] = &[

@@ -1,0 +1,40 @@
+title: 행정경계(읍면동)
+row: 한 판의 법정 읍면동 하나와 그 모양
+absent:
+  - {what: 시도와 시군구의 경계}
+  - {what: 리의 경계}
+  - {what: 법정동코드가 바뀐 날, table: silver.legal_dong_code_change}
+covers: {since: 2026년 6월 판, file: day, every: 두세 달에 한 번}
+key: [source_snapshot_id, canonical_code]
+command: run-administrative-boundary
+versions:
+  edition: {column: source_snapshot_id, newest_first: [ingested_at_utc], read: newest}
+loads: {object: source_record_id}
+rules:
+  - "geometry_srid = 4326"
+  - "(canonical_code, source_snapshot_id) unique"
+  - "administrative_unit_id is kept across renumbering; a new place gets the UUIDv5 of scope:legal-dong:<its first code>"
+  - "canonical_code is 10 digits"
+  - "geometry_checksum_sha256 is 64 lowercase hex"
+  - "append_only"
+reads:
+  dongs: {bronze: vworldkr__boundary_emd}
+  code_changes: {table: silver.legal_dong_code_change}
+  codes: {table: silver.legal_dong_code}
+  # 합쳐진 동은 필지가 많던 쪽의 번호를 잇는다.
+  parcels: {table: silver.parcel_boundary}
+  places: {table: gold.place_id_registry, head_only: true}
+columns:
+  administrative_unit_id: {meaning: 우리가 붙인 읍면동의 번호. 법정동코드가 바뀌어도 이어진다, required: true}
+  scope_kind: {meaning: 구역의 종류, required: true, codes: {legal_dong: 법정동}}
+  canonical_code: {meaning: 법정동코드 열 자리. 원천의 여덟 자리(EMD_CD)에 00 을 붙였다, required: true, codes: display_name}
+  display_name: {meaning: 읍면동 이름(EMD_NM), required: true}
+  parent_canonical_code: {meaning: 시군구 코드(COL_ADM_SE). 일반구의 동은 구가 아니라 시를 말한다, required: true, codes: parent_display_name}
+  parent_display_name: {meaning: 그 시군구의 이름, required: true}
+  geometry_wkb: {type: binary, meaning: 읍면동의 모양, required: true}
+  geometry_srid: {type: int, required: true}
+  geometry_checksum_sha256: {required: true}
+  source_record_id: {required: true}
+  source_snapshot_id: {required: true}
+  ingested_at_utc: {type: timestamp, required: true}
+run: {job: admin_boundary_release}

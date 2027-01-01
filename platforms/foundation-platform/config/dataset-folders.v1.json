@@ -7480,6 +7480,139 @@
         "datasets/parcel/units/units.sql"
       ]
     },
+    "silver/administrative_boundary": {
+      "definition": {
+        "absent": [
+          {
+            "what": "시도와 시군구의 경계"
+          },
+          {
+            "what": "리의 경계"
+          },
+          {
+            "table": "silver.legal_dong_code_change",
+            "what": "법정동코드가 바뀐 날"
+          }
+        ],
+        "columns": {
+          "administrative_unit_id": {
+            "meaning": "우리가 붙인 읍면동의 번호. 법정동코드가 바뀌어도 이어진다",
+            "required": true
+          },
+          "canonical_code": {
+            "codes": "display_name",
+            "meaning": "법정동코드 열 자리. 원천의 여덟 자리(EMD_CD)에 00 을 붙였다",
+            "required": true
+          },
+          "display_name": {
+            "meaning": "읍면동 이름(EMD_NM)",
+            "required": true
+          },
+          "geometry_checksum_sha256": {
+            "required": true
+          },
+          "geometry_srid": {
+            "required": true,
+            "type": "int"
+          },
+          "geometry_wkb": {
+            "meaning": "읍면동의 모양",
+            "required": true,
+            "type": "binary"
+          },
+          "ingested_at_utc": {
+            "required": true,
+            "type": "timestamp"
+          },
+          "parent_canonical_code": {
+            "codes": "parent_display_name",
+            "meaning": "시군구 코드(COL_ADM_SE). 일반구의 동은 구가 아니라 시를 말한다",
+            "required": true
+          },
+          "parent_display_name": {
+            "meaning": "그 시군구의 이름",
+            "required": true
+          },
+          "scope_kind": {
+            "codes": {
+              "legal_dong": "법정동"
+            },
+            "meaning": "구역의 종류",
+            "required": true
+          },
+          "source_record_id": {
+            "required": true
+          },
+          "source_snapshot_id": {
+            "required": true
+          }
+        },
+        "command": "run-administrative-boundary",
+        "covers": {
+          "every": "두세 달에 한 번",
+          "file": "day",
+          "since": "2026년 6월 판"
+        },
+        "key": [
+          "source_snapshot_id",
+          "canonical_code"
+        ],
+        "loads": {
+          "object": "source_record_id"
+        },
+        "reads": {
+          "code_changes": {
+            "table": "silver.legal_dong_code_change"
+          },
+          "codes": {
+            "table": "silver.legal_dong_code"
+          },
+          "dongs": {
+            "bronze": "vworldkr__boundary_emd"
+          },
+          "parcels": {
+            "table": "silver.parcel_boundary"
+          },
+          "places": {
+            "head_only": true,
+            "table": "gold.place_id_registry"
+          }
+        },
+        "row": "한 판의 법정 읍면동 하나와 그 모양",
+        "rules": [
+          "geometry_srid = 4326",
+          "(canonical_code, source_snapshot_id) unique",
+          "administrative_unit_id is kept across renumbering; a new place gets the UUIDv5 of scope:legal-dong:<its first code>",
+          "canonical_code is 10 digits",
+          "geometry_checksum_sha256 is 64 lowercase hex",
+          "append_only"
+        ],
+        "run": {
+          "job": "admin_boundary_release"
+        },
+        "title": "행정경계(읍면동)",
+        "versions": {
+          "edition": {
+            "column": "source_snapshot_id",
+            "newest_first": [
+              "ingested_at_utc"
+            ],
+            "read": "newest"
+          }
+        }
+      },
+      "files": [],
+      "lane": {
+        "command": "run-administrative-boundary",
+        "handoff": null,
+        "job": "admin_boundary_release",
+        "refreshes": false,
+        "sources": [
+          "vworldkr__boundary_emd"
+        ]
+      },
+      "table": "silver.administrative_boundary"
+    },
     "silver/building-register-master": {
       "definition": {
         "columns": {
@@ -8906,6 +9039,412 @@
         "datasets/silver/court-auction-survey-tenant/rows.sql"
       ]
     },
+    "silver/industrial_complex": {
+      "definition": {
+        "absent": [
+          {
+            "table": "silver.industrial_complex_boundary",
+            "what": "단지의 모양"
+          },
+          {
+            "table": "silver.industrial_complex_notice_detail",
+            "what": "지정하고 바꾼 고시"
+          }
+        ],
+        "columns": {
+          "address_text": {
+            "meaning": "단지의 주소"
+          },
+          "business_period_end_month": {
+            "meaning": "사업기간이 끝나는 달"
+          },
+          "business_period_raw": {
+            "meaning": "원천이 적은 사업기간"
+          },
+          "business_period_start_month": {
+            "meaning": "사업기간이 시작한 달"
+          },
+          "completion_date": {
+            "meaning": "준공인가일",
+            "type": "date"
+          },
+          "complex_id": {
+            "meaning": "우리가 붙인 단지의 번호. 단지코드에서 나온다",
+            "required": true
+          },
+          "complex_kind": {
+            "codes": {
+              "agricultural": "농공",
+              "general": "일반",
+              "national": "국가",
+              "urban_high_tech": "도시첨단"
+            },
+            "meaning": "단지의 종류",
+            "required": true
+          },
+          "complex_kind_raw": {
+            "meaning": "원천이 적은 단지의 종류"
+          },
+          "complex_name": {
+            "meaning": "단지명",
+            "required": true
+          },
+          "complex_name_normalized": {
+            "meaning": "띄어쓰기와 대소문자를 고른 단지명",
+            "required": true
+          },
+          "construction_start_date": {
+            "meaning": "착공일",
+            "type": "date"
+          },
+          "designated_date": {
+            "meaning": "지정일",
+            "type": "date"
+          },
+          "designation_basis_law_raw": {
+            "meaning": "원천이 적은 지정근거법"
+          },
+          "developer_name": {
+            "meaning": "사업시행자"
+          },
+          "development_method_raw": {
+            "meaning": "원천이 적은 개발방식"
+          },
+          "development_progress_percent": {
+            "meaning": "조성률",
+            "type": "decimal(5,2)",
+            "unit": "%"
+          },
+          "development_purpose_raw": {
+            "meaning": "원천이 적은 조성목적"
+          },
+          "development_stage": {
+            "codes": {
+              "compensating": "보상중",
+              "preparing": "준비중",
+              "site_completed": "조성완료",
+              "site_in_progress": "조성중"
+            },
+            "meaning": "조성상태"
+          },
+          "hierarchy_level": {
+            "meaning": "단지의 단계(sub_dan). 0 단지, 1 그 일부, 2 일부의 일부",
+            "type": "int"
+          },
+          "ingested_at_utc": {
+            "required": true,
+            "type": "timestamp"
+          },
+          "invited_industries_raw": {
+            "meaning": "원천이 적은 유치업종"
+          },
+          "lot_sales_status": {
+            "codes": {
+              "completed": "분양완료",
+              "in_progress": "분양중",
+              "planned": "분양계획"
+            },
+            "meaning": "분양상태"
+          },
+          "lot_sales_status_raw": {
+            "meaning": "원천이 적은 분양상태"
+          },
+          "management_agency_name": {
+            "meaning": "관리기관"
+          },
+          "official_area_sqm": {
+            "meaning": "지정면적",
+            "type": "decimal(18,2)",
+            "unit": "㎡"
+          },
+          "official_complex_code": {
+            "codes": "complex_name",
+            "meaning": "단지코드(krihs_irstt_code)",
+            "required": true
+          },
+          "parent_method": {
+            "codes": {
+              "inferred_code_scheme": "단지코드의 규칙으로 추정",
+              "official": "원천이 적음"
+            },
+            "meaning": "상위 단지를 안 길"
+          },
+          "parent_official_complex_code": {
+            "meaning": "상위 단지의 단지코드"
+          },
+          "primary_bjdong_code": {
+            "meaning": "대표 법정동코드"
+          },
+          "sido_code": {
+            "meaning": "시도 코드"
+          },
+          "sigungu_code": {
+            "meaning": "시군구 코드"
+          },
+          "source_record_id": {
+            "required": true
+          },
+          "source_snapshot_id": {
+            "required": true
+          },
+          "status": {
+            "codes": {
+              "developing": "조성중",
+              "operating": "조성완료",
+              "planned": "준비중, 보상중"
+            },
+            "meaning": "조성상태를 묶은 것",
+            "required": true
+          },
+          "status_raw": {
+            "meaning": "원천이 적은 조성상태"
+          },
+          "valid_from_utc": {
+            "meaning": "원천의 기준월 첫날",
+            "required": true,
+            "type": "timestamp"
+          },
+          "valid_to_utc": {
+            "meaning": "쓰임이 끝난 때. 늘 비어 있다",
+            "type": "timestamp"
+          }
+        },
+        "command": "run-industrial-complex-silver",
+        "covers": {
+          "every": "정한 날이 없다",
+          "file": "day",
+          "since": "2026년 4월 20일 판"
+        },
+        "key": [
+          "official_complex_code"
+        ],
+        "loads": {
+          "after": "#",
+          "before": "foundation-platform:bronze:",
+          "object": "source_record_id"
+        },
+        "partition": [
+          "source_snapshot_id"
+        ],
+        "reads": {
+          "details": {
+            "bronze": "industrylandorkr__industrial_complex_detail"
+          },
+          "districts": {
+            "bronze": "vworldkr__boundary_sigungu"
+          },
+          "listed": {
+            "bronze": "industrylandorkr__industrial_complex_list"
+          },
+          "notices": {
+            "bronze": "industrylandorkr__industrial_complex_notice"
+          },
+          "profile": {
+            "bronze": "vworldkr__industrial_complex_profile"
+          }
+        },
+        "row": "산업단지 하나의 지금 모습. 단지의 일부가 제 코드를 가지면 그것도 한 줄이다",
+        "rules": [
+          "(official_complex_code, source_snapshot_id, ingested_at_utc) unique",
+          "complex_name non-empty",
+          "complex_kind is a supported domain wire value",
+          "official_area_sqm > 0 when present",
+          "lot_sales_status is a supported domain wire value when present",
+          "development_progress_percent is between 0 and 100 when present",
+          "business_period_start_month and business_period_end_month are present together",
+          "business_period months are yyyy-MM",
+          "current_row_latest leaves one current row per official_complex_code"
+        ],
+        "run": {
+          "called": "industrial_complexes",
+          "job": "silver_industrial_complexes"
+        },
+        "sort": [
+          "complex_name_normalized",
+          "official_complex_code"
+        ],
+        "title": "산업단지 기본 정보",
+        "versions": {
+          "latest": {
+            "current": "valid_to_utc IS NULL",
+            "newest_first": [
+              "valid_from_utc",
+              "ingested_at_utc"
+            ],
+            "one_row": true
+          }
+        }
+      },
+      "files": [],
+      "lane": {
+        "command": "run-industrial-complex-silver",
+        "handoff": null,
+        "job": "silver_industrial_complexes",
+        "refreshes": false,
+        "sources": [
+          "industrylandorkr__industrial_complex_detail",
+          "vworldkr__boundary_sigungu",
+          "industrylandorkr__industrial_complex_list",
+          "industrylandorkr__industrial_complex_notice",
+          "vworldkr__industrial_complex_profile"
+        ]
+      },
+      "table": "silver.industrial_complex"
+    },
+    "silver/industrial_complex_boundary": {
+      "definition": {
+        "absent": [
+          {
+            "table": "silver.industrial_complex",
+            "what": "단지의 이름과 종류와 지정면적"
+          }
+        ],
+        "columns": {
+          "area_sqm_calculated": {
+            "meaning": "모양에서 셈한 넓이. 지정면적이 아니다",
+            "type": "decimal(18,2)",
+            "unit": "㎡"
+          },
+          "bbox_max_x": {
+            "required": true,
+            "type": "double"
+          },
+          "bbox_max_y": {
+            "required": true,
+            "type": "double"
+          },
+          "bbox_min_x": {
+            "required": true,
+            "type": "double"
+          },
+          "bbox_min_y": {
+            "required": true,
+            "type": "double"
+          },
+          "boundary_id": {
+            "meaning": "그 판의 그 단지 모양의 이름",
+            "required": true
+          },
+          "boundary_kind": {
+            "codes": {
+              "official": "원천이 그린 경계"
+            },
+            "meaning": "경계의 종류",
+            "required": true
+          },
+          "centroid_x": {
+            "meaning": "무게중심의 동쪽 좌표",
+            "required": true,
+            "type": "double",
+            "unit": "m"
+          },
+          "centroid_y": {
+            "meaning": "무게중심의 북쪽 좌표",
+            "required": true,
+            "type": "double",
+            "unit": "m"
+          },
+          "complex_id": {
+            "meaning": "우리가 붙인 단지의 번호. 단지 목록에서 온다",
+            "required": true
+          },
+          "geometry_checksum_sha256": {
+            "required": true
+          },
+          "geometry_srid": {
+            "required": true,
+            "type": "int"
+          },
+          "geometry_wkb": {
+            "meaning": "단지의 모양. 좌표는 EPSG:5186",
+            "required": true,
+            "type": "binary"
+          },
+          "ingested_at_utc": {
+            "required": true,
+            "type": "timestamp"
+          },
+          "sido_code": {
+            "meaning": "단지가 있는 시도의 코드. 단지 목록에서 온다",
+            "required": true
+          },
+          "source_record_id": {
+            "required": true
+          },
+          "source_snapshot_id": {
+            "required": true
+          },
+          "valid_from_utc": {
+            "meaning": "그 파일을 받은 때",
+            "required": true,
+            "type": "timestamp"
+          },
+          "valid_to_utc": {
+            "meaning": "쓰임이 끝난 때. 늘 비어 있다",
+            "type": "timestamp"
+          }
+        },
+        "command": "run-complex-boundary-release",
+        "covers": {
+          "every": "정한 날이 없다",
+          "file": "day",
+          "since": "2026년 4월 7일 판"
+        },
+        "key": [
+          "source_snapshot_id",
+          "complex_id"
+        ],
+        "loads": {
+          "object": "source_record_id"
+        },
+        "reads": {
+          "complexes": {
+            "table": "silver.industrial_complex"
+          },
+          "shapes": {
+            "bronze": "vworldkr__industrial_complex_boundary"
+          }
+        },
+        "row": "한 판의 산업단지 하나와 그 모양",
+        "rules": [
+          "geometry_srid = 5186",
+          "bbox min/max ordering is valid",
+          "centroid is inside bbox",
+          "geometry_wkb is valid polygon or multipolygon",
+          "active official boundary is at most one per complex_id",
+          "geometry_checksum_sha256 is 64 lowercase hex"
+        ],
+        "run": {
+          "job": "complex_boundary_release"
+        },
+        "sort": [
+          "complex_id",
+          "boundary_kind",
+          "valid_from_utc"
+        ],
+        "title": "산업단지 경계",
+        "versions": {
+          "edition": {
+            "column": "source_snapshot_id",
+            "newest_first": [
+              "valid_from_utc"
+            ],
+            "read": "newest"
+          }
+        }
+      },
+      "files": [],
+      "lane": {
+        "command": "run-complex-boundary-release",
+        "handoff": null,
+        "job": "complex_boundary_release",
+        "refreshes": false,
+        "sources": [
+          "vworldkr__industrial_complex_boundary"
+        ]
+      },
+      "table": "silver.industrial_complex_boundary"
+    },
     "silver/land_characteristic": {
       "definition": {
         "absent": [
@@ -9590,9 +10129,265 @@
         ]
       },
       "table": "silver.parcel_boundary"
+    },
+    "silver/regulation_zone": {
+      "definition": {
+        "absent": [
+          {
+            "table": "silver.land_use_plan",
+            "what": "필지마다 걸린 규제"
+          },
+          {
+            "table": "silver.land_characteristic",
+            "what": "필지의 용도지역"
+          },
+          {
+            "what": "규제가 생기고 풀린 날"
+          },
+          {
+            "table": "silver.industrial_complex_boundary",
+            "what": "산업단지의 경계"
+          }
+        ],
+        "columns": {
+          "bbox_max_x": {
+            "required": true,
+            "type": "double"
+          },
+          "bbox_max_y": {
+            "required": true,
+            "type": "double"
+          },
+          "bbox_min_x": {
+            "required": true,
+            "type": "double"
+          },
+          "bbox_min_y": {
+            "required": true,
+            "type": "double"
+          },
+          "field_a7": {
+            "meaning": "원천이 이름 없이 준 날(A7)"
+          },
+          "field_a8": {
+            "meaning": "원천이 이름 없이 준 글(A8)"
+          },
+          "field_a9": {
+            "meaning": "원천이 이름 없이 준 글(A9)"
+          },
+          "geometry_checksum_sha256": {
+            "required": true
+          },
+          "geometry_srid": {
+            "required": true,
+            "type": "int"
+          },
+          "geometry_wkb": {
+            "meaning": "구역의 모양",
+            "required": true,
+            "type": "binary"
+          },
+          "ingested_at_utc": {
+            "required": true,
+            "type": "timestamp"
+          },
+          "layer_code": {
+            "codes": "layer_name",
+            "meaning": "층번호. 파일 이름의 D 와 세 자리",
+            "required": true
+          },
+          "layer_name": {
+            "meaning": "층의 이름(A2)"
+          },
+          "row_state": {},
+          "sigungu_code": {
+            "meaning": "시군구 코드(A4)"
+          },
+          "source_record_id": {
+            "required": true
+          },
+          "source_snapshot_id": {
+            "required": true
+          },
+          "zone_code": {
+            "codes": "zone_name",
+            "meaning": "용도지역지구 코드(A5)"
+          },
+          "zone_feature_id": {
+            "meaning": "구역번호(A1)",
+            "required": true
+          },
+          "zone_name": {
+            "meaning": "용도지역지구 이름(A6)"
+          }
+        },
+        "command": "export-land-use-zone-area-silver-handoff",
+        "covers": {
+          "every": "달마다",
+          "file": "day",
+          "since": "2025년 7월 판"
+        },
+        "key": [
+          "layer_code",
+          "zone_feature_id",
+          "sigungu_code"
+        ],
+        "loads": {
+          "object": "source_record_id"
+        },
+        "reads": {
+          "code_changes": {
+            "table": "silver.legal_dong_code_change"
+          },
+          "codes": {
+            "table": "silver.legal_dong_code"
+          },
+          "zones": {
+            "bronze": "vworldkr__land_use_zone",
+            "member": "AL_D{region}_00_{vintage}.shp",
+            "pending": [
+              "054",
+              "125"
+            ],
+            "regions": [
+              "032",
+              "036",
+              "054",
+              "124",
+              "125",
+              "126",
+              "127",
+              "142",
+              "143",
+              "144",
+              "145",
+              "146",
+              "147",
+              "148",
+              "327",
+              "335",
+              "336"
+            ]
+          }
+        },
+        "row": "한 층의 구역 하나와 그 모양. 시군구 경계에서 잘린 구역은 시군구마다 한 줄이다",
+        "rules": [
+          "layer_code_not_null",
+          "zone_feature_id_not_null",
+          "geometry_wkb_not_null"
+        ],
+        "run": {
+          "called": "land_use_zone_area",
+          "changes_within_hours": 1008,
+          "compared_by": 4,
+          "same_within_metres": 0.1
+        },
+        "title": "용도지역지구 구역",
+        "versions": {
+          "latest": {
+            "newest_first": [
+              "source_snapshot_id",
+              "ingested_at_utc"
+            ],
+            "not_content": [
+              "geometry_wkb",
+              "geometry_srid",
+              "bbox_min_x",
+              "bbox_min_y",
+              "bbox_max_x",
+              "bbox_max_y"
+            ],
+            "removal": "row_state"
+          }
+        }
+      },
+      "files": [],
+      "lane": {
+        "command": "export-land-use-zone-area-silver-handoff",
+        "handoff": "work/vworldkr__land_use_zone",
+        "job": "silver_refresh_land_use_zone_area",
+        "refreshes": true,
+        "sources": [
+          "vworldkr__land_use_zone"
+        ]
+      },
+      "source": {
+        "document": {
+          "handoff_prefix": "work/vworldkr__land_use_zone",
+          "handoff_suffix": ".parquet",
+          "schema_version": 1,
+          "silver_refresh": {
+            "compare": {
+              "bucket_prefix_length": 4,
+              "geometry_tolerance": {
+                "checksum_column": "geometry_checksum_sha256",
+                "geometry_column": "geometry_wkb",
+                "metres": 0.1,
+                "reason": "datasets/silver/regulation_zone/dataset.yaml"
+              }
+            },
+            "completeness": {
+              "load_granularity": "listed",
+              "regions": [
+                "032",
+                "036",
+                "054",
+                "124",
+                "125",
+                "126",
+                "127",
+                "142",
+                "143",
+                "144",
+                "145",
+                "146",
+                "147",
+                "148",
+                "327",
+                "335",
+                "336"
+              ]
+            },
+            "export": "export-land-use-zone-area-silver-handoff",
+            "lane": "land-use-zone-area",
+            "member_name": "^AL_D(?P<region>[0-9]{3})_00_(?P<vintage>[0-9]{8})\\.shp$",
+            "source": "vworldkr__land_use_zone",
+            "table": "silver.regulation_zone"
+          }
+        }
+      },
+      "table": "silver.regulation_zone"
     }
   },
   "lanes": {
+    "admin_boundary_release": {
+      "command": "run-administrative-boundary",
+      "environment": {},
+      "handover": "none",
+      "read_prefixes": [
+        "bronze/source=vworldkr__boundary_emd/"
+      ],
+      "role": "silver-administrative-boundary",
+      "secrets": [],
+      "size": "medium",
+      "state": "table",
+      "work_dirs": [],
+      "write_prefixes": []
+    },
+    "complex_boundary_release": {
+      "command": "run-complex-boundary-release",
+      "environment": {},
+      "handover": "none",
+      "read_prefixes": [
+        "bronze/source=vworldkr__industrial_complex_boundary/"
+      ],
+      "role": "silver-industrial-complex-boundary",
+      "secrets": [],
+      "size": "medium",
+      "state": "table",
+      "work_dirs": [],
+      "write_prefixes": []
+    },
     "gold_parcel_marker_versions_build": {
       "command": "run-gold-versions",
       "environment": {
@@ -9634,6 +10429,24 @@
       "work_dirs": [],
       "write_prefixes": []
     },
+    "silver_industrial_complexes": {
+      "command": "run-industrial-complex-silver",
+      "environment": {},
+      "handover": "none",
+      "read_prefixes": [
+        "bronze/source=industrylandorkr__industrial_complex_detail/",
+        "bronze/source=industrylandorkr__industrial_complex_list/",
+        "bronze/source=industrylandorkr__industrial_complex_notice/",
+        "bronze/source=vworldkr__boundary_sigungu/",
+        "bronze/source=vworldkr__industrial_complex_profile/"
+      ],
+      "role": "silver-industrial-complexes",
+      "secrets": [],
+      "size": "medium",
+      "state": "table",
+      "work_dirs": [],
+      "write_prefixes": []
+    },
     "silver_refresh_building_permit_parking": {
       "command": "run-silver-refresh",
       "environment": {
@@ -9670,6 +10483,21 @@
       },
       "handover": "none",
       "role": "silver-land-characteristic",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [
+        "DUCKDB_ROOT"
+      ]
+    },
+    "silver_refresh_land_use_zone_area": {
+      "command": "run-silver-refresh",
+      "editions": true,
+      "environment": {
+        "LANE": "land-use-zone-area"
+      },
+      "handover": "none",
+      "role": "silver-land-use-zone-area",
       "secrets": [],
       "size": "xlarge",
       "state": "table",

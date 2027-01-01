@@ -25,8 +25,8 @@ export type ZoningFamilyKey = (typeof ZONING_FAMILIES)[number]["key"];
  * Layers a family names but the published tiles do not carry yet. A family with only such layers is
  * not offered; the others say which one is not on the map yet.
  *
- * A cross-area guard compares this list with `pending_regions` in
- * `platforms/foundation-platform/datasets/silver/land-use-zone-area/vworld-land-use-zone-area-source-objects.json`
+ * A test compares this list with `pending` in
+ * `platforms/foundation-platform/datasets/silver/regulation_zone/dataset.yaml`
  * (codes there are without the `D`), so keep it a literal array.
  */
 export const ZONING_PENDING_LAYER_CODES = ["D054", "D125"] as const;
