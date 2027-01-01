@@ -14,6 +14,8 @@ import { agreeToShare, type MyListing, sayStillOffered } from "@/lib/listings/mu
 import { ROUTES } from "@/lib/routes";
 import { isEntrustable } from "../deals/entrustable";
 import { useFirmName } from "../deals/terms";
+import { useMemberships } from "../me/use-business";
+import { mayShare } from "./in-charge";
 import { lacksAdvertised, useMissing } from "./missing";
 import { isAsked, standingOf } from "./standing";
 import { useReread } from "./use-act";
@@ -25,12 +27,13 @@ export const useDealOf = (listing: string, asked: boolean): DealRequest | undefi
     "deals",
   );
 
-/** 사무소의 보이는 매매를 우리 중개법인과 공동중개할지. 누르면 바로 바뀌어요. */
+/** 사무소의 보이는 매매를 우리 중개법인과 공동중개할지. 누르면 바로 바뀌어요. 정할 수 없는 분은 지금 어떤지만 봐요. */
 export function CoBrokerage({ held }: { readonly held: MyListing }) {
   const t = useTranslations("sell.manage.co");
   const firm = useFirmName();
   const { listing, state } = held;
   const reread = useReread();
+  const memberships = useAside(useMemberships(), "memberships");
   const share = useMutation({
     mutationFn: (agreed: boolean) => agreeToShare(listing.listing_id, agreed),
     onSuccess: (_, agreed) => toast(t(agreed ? "on" : "off")),
@@ -44,12 +47,14 @@ export function CoBrokerage({ held }: { readonly held: MyListing }) {
     standingOf(state) === "shown";
   if (!offered && !state.co_brokerage) return null;
   const on = share.isPending ? share.variables : state.co_brokerage;
+  const may = memberships && mayShare(memberships, state.organization_id);
   return (
     <PanelSection title={t("title")}>
       <Switch
         label={t("label", { firm })}
-        help={t(on ? "helpOn" : "helpOff")}
+        help={t(may === false ? "others" : on ? "helpOn" : "helpOff")}
         on={on}
+        disabled={!may}
         // 막아 두면 누른 스위치가 초점을 잃어요.
         onChange={(to) => share.isPending || share.mutate(to)}
       />

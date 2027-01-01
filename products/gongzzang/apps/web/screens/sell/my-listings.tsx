@@ -34,7 +34,7 @@ import { useOnMap } from "../frame/use-on-map";
 import { useMemberships } from "../me/use-business";
 import { useSellOut } from "../me/way-out";
 import { AskingBoard } from "./asking-board";
-import { representedIn, usePeople } from "./in-charge";
+import { usePeople, whereMay } from "./in-charge";
 import { lacksAdvertised, useMissing } from "./missing";
 import { isAsked, nextOf, STANDING_COLORS, STANDINGS, type Standing, standingOf } from "./standing";
 import { photosOf } from "./use-act";
@@ -154,7 +154,7 @@ function Mine({
       {...wayOut}
       actions={
         rows.length > 0 && (
-          <HeadAct handing={scope === "office" && representedIn(memberships).length > 0} />
+          <HeadAct handing={scope === "office" && whereMay(memberships, "oversee").length > 0} />
         )
       }
       cards={{

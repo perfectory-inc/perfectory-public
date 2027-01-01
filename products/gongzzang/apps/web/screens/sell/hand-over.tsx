@@ -34,7 +34,7 @@ import { OwnThumb } from "@/parts/photos";
 import { ReadPanel } from "../frame/read-panel";
 import { useMemberships } from "../me/use-business";
 import { useWayOut } from "../me/way-out";
-import { type InCharge, representedIn, usePeople } from "./in-charge";
+import { type InCharge, usePeople, whereMay } from "./in-charge";
 import { isOf, Pick, useEveryListing, useLine } from "./pick";
 import { photosOf } from "./use-act";
 
@@ -46,7 +46,7 @@ export function HandOver({ held }: { readonly held?: MyListing }): React.ReactEl
   const t = useTranslations("sell.handOver");
   const [picked, setPicked] = useState<string>();
   const read = useMemberships().map((memberships) => {
-    const mine = representedIn(memberships);
+    const mine = whereMay(memberships, "oversee");
     const at = (id: string | null | undefined) =>
       mine.find(({ organization }) => organization.organization_id === id);
     const of = held ? at(held.state.organization_id) : (at(picked) ?? mine[0]);

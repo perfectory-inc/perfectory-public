@@ -159,9 +159,9 @@ const writes = ["write_listings"];
 const answers = [...writes, "take_charge", "answer"];
 const brokers = [...answers, "offer"];
 export const canOf = (kind: string, role: string): readonly string[] => {
-  if (kind === "business") return answers;
+  if (kind === "business") return ["oversee", ...answers];
   if (role === "assistant") return writes;
-  return role === "broker" ? brokers : ["manage_people", ...brokers];
+  return role === "broker" ? brokers : ["oversee", "manage_people", ...brokers];
 };
 
 export const membership = (

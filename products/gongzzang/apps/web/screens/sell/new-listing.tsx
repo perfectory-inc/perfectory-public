@@ -43,6 +43,7 @@ import { useSellOut } from "../me/way-out";
 import { Asking, needsRegister } from "./asking";
 import { AskingBoard, BeforeAsking } from "./asking-board";
 import type { Asks } from "./check-step";
+import { mayShare } from "./in-charge";
 import { NotSaved } from "./not-saved";
 import { Resume } from "./resume";
 import { useUploads } from "./uploads";
@@ -78,7 +79,12 @@ export function NewListing(): React.ReactElement {
         const [member] = memberships;
         const [first] = listers;
         return first && member ? (
-          <Begin name={newDraft(member.member_id)} listers={listers} first={first} />
+          <Begin
+            name={newDraft(member.member_id)}
+            memberships={memberships}
+            listers={listers}
+            first={first}
+          />
         ) : (
           <BeforeAsking>
             <CannotYet memberships={memberships} held={held} />
@@ -189,6 +195,7 @@ function wordOf(last: boolean, lacks: boolean, fixing: boolean, spare: boolean) 
 
 interface Lists {
   readonly name: string;
+  readonly memberships: readonly Membership[];
   readonly listers: readonly Organization[];
   readonly first: Organization;
 }
@@ -262,7 +269,9 @@ function Steps({ start, ...lists }: Lists & { readonly start: Draft }) {
   const { asks, agreed } = useAgreed(last && lister.kind === "business");
   const [co, setCo] = useState(false);
   const shares =
-    lister.kind === "brokerage" && answers.deal_type === "sale" && answers.visibility !== "private";
+    mayShare(lists.memberships, lister.organization_id) &&
+    answers.deal_type === "sale" &&
+    answers.visibility !== "private";
   const send = useSend(writing, lister, { agreed, share: shares && co });
   const steps = stepsOf(answers);
   const at = steps.indexOf(step);
