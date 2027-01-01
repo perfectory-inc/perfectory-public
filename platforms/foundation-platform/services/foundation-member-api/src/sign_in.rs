@@ -515,7 +515,7 @@ impl std::error::Error for Unreachable {}
 
 /// Zitadel's session, OIDC, settings and user services as the login client.
 pub struct ZitadelDirectory {
-    api: crate::zitadel::Api,
+    pub(crate) api: crate::zitadel::Api,
 }
 
 impl ZitadelDirectory {
@@ -526,7 +526,7 @@ impl ZitadelDirectory {
     }
 
     /// Sends `request`: its JSON on success, `Err(body)` with Zitadel's error body on a 4xx.
-    async fn send(
+    pub(crate) async fn send(
         &self,
         request: reqwest::RequestBuilder,
         what: &str,
@@ -586,7 +586,7 @@ impl ZitadelDirectory {
 }
 
 /// Zitadel's error id (`COMMAND-…`), never its message: that is a sentence in the instance's language.
-fn error_id(body: &Value) -> String {
+pub(crate) fn error_id(body: &Value) -> String {
     body["details"][0]["id"]
         .as_str()
         .unwrap_or("no id")

@@ -53,5 +53,7 @@
   // ruleid: no-account-or-workstation-binding
   "contact": "someone@gmail.com",
   // ok: no-account-or-workstation-binding
-  "host": "http://127.0.0.1:8080", "contact": "someone@example.invalid"
+  "host": "http://127.0.0.1:8080", "contact": "someone@example.invalid",
+  // ok: no-account-or-workstation-binding
+  "denied": ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
 }

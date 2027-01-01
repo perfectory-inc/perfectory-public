@@ -205,7 +205,10 @@ async fn every_route_but_the_few_public_ones_refuses_a_caller_who_names_no_one()
     assert!(wrong.is_empty(), "{wrong:#?}");
 
     // The routes only the listing service asks are in no public document. They take its role and nobody else's.
-    let ours: Vec<&String> = served.difference(&described).collect();
+    // What Zitadel tells comes in by its signature instead (`hosted_sign_in.rs`).
+    let ours: Vec<&String> = (served.difference(&described))
+        .filter(|path| *path != "/internal/hosted-sign-in")
+        .collect();
     assert!(!ours.is_empty(), "the listing service's routes are served");
     let member = token(&issuer.uri(), MEMBERS, "member-sub", &[])?;
     let staff = token(&issuer.uri(), STAFF, "staff-sub", &["Admin"])?;
