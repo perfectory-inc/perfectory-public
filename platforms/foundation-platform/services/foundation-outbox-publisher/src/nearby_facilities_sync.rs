@@ -33,7 +33,7 @@ use crate::{
     edition_tables::{self, Behind, Says, Table, FILE, WHOLE},
     gold_versions_commit::code_version,
     gold_versions_support::contract as table_contract,
-    search_name_index_sync::{
+    search_index_contract::{
         beside_the_last, copy_pin, index_contract, serving_store, IndexContract, NearbyCopy,
         WORK_ENV,
     },

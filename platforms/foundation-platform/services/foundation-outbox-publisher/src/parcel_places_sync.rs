@@ -41,7 +41,7 @@ use crate::{
     gold_versions_commit::{code_version, version_at},
     gold_versions_support::served_edition,
     land_documents::{self, MAP},
-    search_name_index_sync::{beside_the_last, points_are_held, scope_from},
+    search_index_contract::{beside_the_last, points_are_held, scope_from},
     serving_inputs,
 };
 

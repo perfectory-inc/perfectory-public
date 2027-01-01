@@ -14,8 +14,8 @@ use foundation_publisher_silver::{
 
 use super::{places_at, points, read, told_of, YearAbout};
 use crate::{
-    gold_versions_support::contract as table_contract,
-    search_name_index_sync::{complexes::shapes_into, IndexContract},
+    gold_versions_support::contract as table_contract, search_index_contract::IndexContract,
+    search_name_index_sync::complexes::shapes_into,
 };
 
 const PLACED_SQL: &str = include_str!("placed.sql");
@@ -150,7 +150,7 @@ mod tests {
     use serde_json::{json, Value};
 
     use super::*;
-    use crate::{deals_sync::tests::empty_inputs, search_name_index_sync::index_contract};
+    use crate::{deals_sync::tests::empty_inputs, search_index_contract::index_contract};
 
     /// One complex about 127.1235, and three places: `a` and `b` in it, `c` beside it. The zoning lines of `b` are written
     /// under the number its 법정동's former code gave it, which only the codes tell. A document lists `deals` for each place
