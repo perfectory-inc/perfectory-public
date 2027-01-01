@@ -395,7 +395,7 @@
       "businessImpact": "A renumbered 시도 whose parcels lose their points is refused: a parcel without one is on no map and in no nearby search, and a listing on it is left off the map, with nothing said.",
       "implementation": {
         "evaluatedBy": [
-          "platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync.rs"
+          "platforms/foundation-platform/services/foundation-outbox-publisher/src/search_index_contract.rs"
         ],
         "thresholds": {
           "parcels_without_a_point": {
