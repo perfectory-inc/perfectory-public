@@ -19,7 +19,6 @@
       "tables": [
         "audit.event",
         "audit.digest",
-        "audit.digest_witness",
         "audit.import_cursor",
         "audit.source",
         "audit.chain_move"

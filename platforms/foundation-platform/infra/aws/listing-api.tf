@@ -112,11 +112,6 @@ data "aws_iam_policy_document" "listing_api_execution" {
     resources = [data.aws_secretsmanager_secret.foundation_listing.arn, data.aws_secretsmanager_secret.listing_api_edge.arn,
     aws_secretsmanager_secret.identity_results.arn, data.aws_secretsmanager_secret.listing_photo_purge.arn]
   }
-  statement {
-    sid       = "InjectItsSecretForTheMemberApi"
-    actions   = ["ssm:GetParameters"]
-    resources = [aws_ssm_parameter.member_listing_caller.arn]
-  }
 }
 
 # The task's own role: the API asks the R2 credential vendor for its photo keys through its own alias, and sends and
