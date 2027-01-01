@@ -10,7 +10,7 @@
 #   host. Each width is a unique transformation (https://developers.cloudflare.com/images/pricing/), and
 #   a URL is anyone's to write, so the cap is the edge's, not only the web's URL builder's: a month's
 #   unique transformations stay at most the originals viewed that month times the widths.
-# Applied with the front door by .github/workflows/cloudflare-apply.yml with the edge apply token
+# Applied with the front door by .github/workflows/release.yml with the edge apply token
 # perfectory-ci-edge-apply (Zone Settings Edit and Zone WAF Edit).
 
 locals {

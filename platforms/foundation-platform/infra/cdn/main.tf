@@ -2,7 +2,7 @@
 # Worker Korean visitors read, its ACM certificate (us-east-1, validated through the Cloudflare zone),
 # the DNS-only CNAME of each door config/cdn-front-door.contract.json has switched to CloudFront, and
 # the zero-spend budget of the front door's own CloudFront spend, and the zone's photo transformations
-# (photos.tf). GitHub Actions applies it (.github/workflows/cloudflare-apply.yml,
+# (photos.tf). GitHub Actions applies it (.github/workflows/release.yml,
 # scripts/deploy/aws-stack.py): AWS as the role perfectory-ci-cloudflare (in the platform
 # account, allowed only infra/cdn/apply-policy.json), the zone with the edge apply token.
 # The values are read from the files that decide them, never copied here: the doors, their origins,

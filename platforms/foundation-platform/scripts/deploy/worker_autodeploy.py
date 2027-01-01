@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The Cloudflare Workers' deploy, from GitHub Actions.
 
-`worker_autodeploy.py ci` is cloudflare-apply.yml's workers job (run_ci), from the release's checkout. It:
+`worker_autodeploy.py ci` is release.yml's workers job (run_ci), from the release's checkout. It:
 
 - deploys exactly the Workers config/worker-deploys.contract.json lists, and of those only the ones
   whose inputs changed since the commit production's serving version was uploaded from (Markdown is
@@ -672,7 +672,7 @@ def gate_samples(platform: pathlib.Path, directory: pathlib.Path) -> dict[str, s
 
 
 def run_ci(tree: pathlib.Path) -> int:
-    """cloudflare-apply.yml's workers job: every listed Worker whose inputs changed since the commit its production
+    """release.yml's workers job: every listed Worker whose inputs changed since the commit its production
     version was uploaded from, from this checkout. A failed Worker fails the job and is tried again by the next
     release (the serving version is the record: no state, no attempt count)."""
 

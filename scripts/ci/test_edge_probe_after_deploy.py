@@ -64,9 +64,9 @@ class TheVerdict(unittest.TestCase):
         self.assertEqual(self.judge(["tiles"], None), ((None, []), 1))
 
     def test_the_message_says_which_of_the_two_it_is(self) -> None:
-        self.assertIsNone(probe.message("aws-apply", "u", []))
-        self.assertIn("감시 못 함", probe.message("aws-apply", "u", None)[0])
-        down = probe.message("aws-apply", "u", ["tiles"])[0]
+        self.assertIsNone(probe.message("release", "u", []))
+        self.assertIn("감시 못 함", probe.message("release", "u", None)[0])
+        down = probe.message("release", "u", ["tiles"])[0]
         self.assertIn("서비스 고장", down)
         self.assertIn("tiles", down)
 

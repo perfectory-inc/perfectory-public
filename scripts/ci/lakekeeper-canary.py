@@ -481,7 +481,7 @@ def down() -> int:
     subprocess.run(["docker", "network", "rm", n["network"]], capture_output=True, check=False)
     account, key, secret = r2_parts()
     prefix = canary_root(c)
-    # Every canary run's prefix: one canary runs at a time (aws-apply's job concurrency), so this is the run's own and
+    # Every canary run's prefix: one canary runs at a time (one release at a time), so this is the run's own and
     # any an earlier run could not remove. With a short key to that prefix alone, signed as the vendor signs a lane's:
     # R2's answer here is the proof of the signing code on every canary.
     held = r2_credentials.sign(account, key, secret, c["warehouse"]["bucket"], "object-read-write", [f"{prefix}/"], 900)

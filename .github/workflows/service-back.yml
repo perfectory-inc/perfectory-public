@@ -1,0 +1,56 @@
+name: service-back
+run-name: Services back to ${{ inputs.back_to }}
+# Puts the platform's services back on what they ran under an earlier release, when people cannot wait for a revert:
+# minutes, no build and no plan. The database stays as it is. What else stays, and what comes next:
+# scripts/deploy/service_back.py.
+on:
+  workflow_dispatch:
+    inputs:
+      back_to:
+        description: "Put the services back on what they ran under this commit's release, the database as it is; then revert on main."
+        required: true
+        type: string
+permissions:
+  contents: read
+
+# The platform's own turn (aws-apply.yml): never while it is being applied.
+concurrency:
+  group: aws-apply-platform
+  cancel-in-progress: false
+
+jobs:
+  back:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    name: Put the services back
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    environment: aws-platform-prod
+    env:
+      GH_TOKEN: ${{ github.token }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          # main's history: what changed the database between two releases.
+          fetch-depth: 0
+          filter: blob:none
+      - name: Generate the declared artifacts
+        shell: bash
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
+      - name: Name the AWS roles from the platform contract (SSOT item 8)
+        id: aws
+        run: python3 scripts/ci/aws-role.py apply
+      - name: Assume the apply role
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ steps.aws.outputs.apply }}
+          aws-region: ${{ steps.aws.outputs.region }}
+          role-session-name: aws-apply-back-${{ github.run_id }}
+          role-duration-seconds: 3600
+      - name: Put the services back
+        env:
+          BACK_TO: ${{ inputs.back_to }}
+        run: python3 scripts/deploy/service_back.py "$BACK_TO"

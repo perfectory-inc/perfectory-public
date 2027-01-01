@@ -143,8 +143,8 @@ corepack pnpm@12.21.0 run build:check
 7. 배포 전에 `show-building-by-pnu-serving-state`로 묶음 세대가 실제로 구워져 있고 manifest 가 그
    세대를 가리키는지 확인한다 — manifest 가 없으면 Worker는 설계대로 503만 낸다.
 
-배포와 Dashboard 변경은 이 코드 작업의 범위 밖이다. 연결이 끝난 뒤의 코드 배포는 main 의 릴리스 빌드가
-끝나면 `cloudflare-apply` 워크플로가 레인마다 미리보기 → 운영 순서로 한다.
+배포와 Dashboard 변경은 이 코드 작업의 범위 밖이다. 연결이 끝난 뒤의 코드 배포는 main 의
+`release` 워크플로(`Deploy the Workers`)가 레인마다 미리보기 → 운영 순서로 한다.
 
 ## 되돌리기
 
@@ -221,7 +221,7 @@ AWS 에서는 운영 확인의 `launch-run` 이 이 명령의 문이다. 굽기 
 
 1. 신고를 받은 사람은 그 파일의 주소(`https://api.perfectory.io/media/display/sha256/<해시>.pdf`)를 main 에 올릴 수 있는 개발자에게 준다. 커밋 글과 이슈에는 주소를 적지 않는다.
 2. 개발자는 `printf %s <해시> | sha256sum | cut -c1-12` 의 값을 `src/originals.json` 의 `files` 에 정렬한 자리에 한 줄 더해 main 에 올린다.
-3. `cloudflare-apply` 가 초록이 되면(앞문의 사본도 이때 비운다) `curl -s -o /dev/null -w "%{http_code}" <주소>` 가 `404` 인지 본다. `200` 이면 아직 내려가지 않은 것이다.
+3. `release` 가 초록이 되면(앞문의 사본도 이때 비운다) `curl -s -o /dev/null -w "%{http_code}" <주소>` 가 `404` 인지 본다. `200` 이면 아직 내려가지 않은 것이다.
 4. 문서에는 그 파일의 이름이 다음에 지을 때 빠진다. 목록이 바뀌면 `gold_court_auction_versions_build`·`gold_public_auction_versions_build`·`industrial_complex_edge_export` 의 코드 판이 바뀌므로, 셋을 승인된 실행으로 다시 돌리고 경매·공매는 이어서 굽는다. 그 전까지는 문서의 링크가 `404` 로 열린다.
 
 ## Gold와 웹 계약 검증

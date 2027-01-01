@@ -1,11 +1,11 @@
 name: edge-probe-after-deploy
-# Once a deploy of main has finished, reads every public service with the edge probe's own Lambda and tells the alarm
+# Once a release of main has finished, reads every public service with the edge probe's own Lambda and tells the alarm
 # topic when a service began to fail or the probe itself did not run (scripts/ci/edge_probe_after_deploy.py). A workflow
-# of its own: what it finds changes no deploy's result, reverts nothing and holds back no later deploy. It takes no
-# artifact of the deploy's run, only its name, start and address.
+# of its own: what it finds changes no release's result, reverts nothing and holds back no later one. It takes no
+# artifact of the release's run, only its name, start and address.
 on:
   workflow_run:
-    workflows: [aws-apply, cloudflare-apply]
+    workflows: [release]
     types: [completed]
     branches: [main]
 permissions:
@@ -19,7 +19,7 @@ concurrency:
 jobs:
   probe:
     name: Read the public services after the deploy
-    # A failed deploy may have changed something before it failed; a skipped or cancelled one is no deploy.
+    # A failed release may have changed something before it failed; a cancelled one is none.
     if: ${{ github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure' }}
     runs-on: ubuntu-24.04
     # Two runs of the probe at its own time limit, and the wait between.

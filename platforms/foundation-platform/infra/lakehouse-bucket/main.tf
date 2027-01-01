@@ -1,6 +1,6 @@
 # The lakehouse bucket as code: the canonical R2 bucket the
 # lakehouse lives in, imported once, and its whole lifecycle list. GitHub Actions applies it
-# (.github/workflows/cloudflare-apply.yml, scripts/deploy/aws-stack.py) with the edge apply
+# (.github/workflows/release.yml, scripts/deploy/aws-stack.py) with the edge apply
 # token; nobody clicks through the dashboard. The bucket's name is read from the R2 connection contract
 # (connections.lakehouse); the lifecycle rules from config/lakehouse-bucket.contract.json, never copied here.
 #

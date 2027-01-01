@@ -8,7 +8,7 @@ Two things are told apart, because on 2026-12-22 a deploy broke the probe itself
   written in the run's summary: another deploy's, or its owner's.
 A read that found either is made once more, and only what the second read also finds is told.
 
-This is its own workflow, so what it finds never changes a deploy's result: a red aws-apply is no deploy in the audit
+This is its own workflow, so what it finds never changes a release's result: a red release is no deploy in the audit
 trail and holds back a password change. It keeps no state: CloudWatch's alarms do.
 """
 

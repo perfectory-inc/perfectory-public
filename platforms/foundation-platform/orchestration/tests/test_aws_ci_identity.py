@@ -21,9 +21,8 @@ infra/aws-ci, infra/aws-ci-root and the stacks the contract's `ci.stacks` names,
   states, never this stack's, never the state bucket's settings and never the CI identity; neither it nor a
   bounded role may open a resource to another principal; no stack makes a user or a key;
 - the contract lists every variable a ci stack declares without a default (the apply gives each one listed);
-- the workflows assume the contract's roles: the plan role in ci.yml's infra-plan job on a worker branch, the apply
-  role in aws-apply.yml's jobs, one per stack CI applies (and one that plans the CI identity), each in the
-  contract's environment, its own concurrency group, and a timeout below the apply role's session;
+- the workflows assume the contract's roles: the plan role in ci.yml's infra-plan job on a worker branch, and each
+  stack's own in aws-apply.yml's one job, which release.yml calls for every stack in the contract's environment;
 - the Lakekeeper canary: its job plans prod with the apply role, and only when prod changes reads its
   one secret with the canary role, which main's environment alone may assume and which reads that slot and nothing
   else, while the slot lets no one else read it; prod applies after the canary.
@@ -676,7 +675,7 @@ class TheApplyGivesEveryVariable(unittest.TestCase):
             self.assertLessEqual(set(stack["variables"]), set(declared), f"{name}: the stack declares no {sorted(set(stack['variables']) - set(declared))}")
 
     def test_after_names_a_ci_stack_that_comes_earlier(self) -> None:
-        # The IAM stack (applied_by iam) is applied first, by aws-apply's ci job, before every ci stack (ci.iam reason).
+        # The IAM stack (applied_by iam) is applied first, by the release's ci job, before every ci stack (ci.iam reason).
         order = [name for name, stack in ci()["stacks"].items() if stack["applied_by"] == "iam"] + list(ci_stacks())
         for name, stack in ci_stacks().items():
             if "after" in stack:
@@ -710,7 +709,18 @@ def resolved(job: dict, settings: dict) -> dict:
 
 
 def assumed(job: dict) -> list[dict]:
-    return [resolved(job, step["with"]) for step in job["steps"] if str(step.get("uses", "")).startswith(CONFIGURE)]
+    return [resolved(job, step["with"]) for step in job.get("steps", []) if str(step.get("uses", "")).startswith(CONFIGURE)]
+
+
+def applies() -> dict[str, tuple[str, dict]]:
+    """The stacks a release applies: each one's (job id, job), a matrix's job under every stack it names."""
+    found = {}
+    for job_id, job in workflow("release.yml")["jobs"].items():
+        if job.get("uses") == "./.github/workflows/aws-apply.yml":
+            named = job["with"]["stack"]
+            for stack in job["strategy"]["matrix"]["stack"] if named == "${{ matrix.stack }}" else [named]:
+                found[stack] = (job_id, job)
+    return found
 
 
 def role_arn(role: str) -> str:
@@ -750,36 +760,55 @@ class TheWorkflowsAssumeTheContractsRoles(unittest.TestCase):
             self.assertEqual(jobs[job_id]["environment"], "ci-alarm")
         self.assertEqual([job_id for job_id, job in jobs.items() if job_id not in ("check", "alert") and assumed(job)], [])
 
-    def test_each_stack_ci_applies_has_its_own_job_in_the_environment(self) -> None:
-        jobs = workflow("aws-apply.yml")["jobs"]
-        expected = {name: f"apply {name}" for name in ci_stacks()}
-        for job_id, stack in ci_stacks().items():
-            job = jobs[job_id]
-            [apply] = assumed(job)
-            environment = ci()["deployers"]["roles"][stack["deployer"]]["environment"] if "deployer" in stack else ci()["environment"]
-            self.assertEqual(job["environment"], environment, job_id)
-            self.assertEqual(apply["role-to-assume"], role_arn(deployer(stack)), job_id)
-            self.assertEqual(job["concurrency"], {"group": f"aws-apply-{job_id.removesuffix('-identity')}", "cancel-in-progress": False}, job_id)
-            self.assertLess(job["timeout-minutes"], ci()["apply"]["session_minutes"], job_id)
-            self.assertLessEqual(int(apply["role-duration-seconds"]), ci()["apply"]["session_minutes"] * 60, job_id)
-            runs = " ".join(str(step.get("run", "")) for step in job["steps"])
-            self.assertIn(f"aws-stack.py {expected[job_id]}", runs, job_id)
-        self.assertEqual({job_id for job_id, job in jobs.items() if assumed(job)},
-                         set(expected) | {"back", "lakekeeper-canary", "ci", "ci-check", "ci-rollback", "ci-root"})
+    def test_a_release_applies_every_stack_in_the_environment_its_role_trusts(self) -> None:
+        fronts = {name: ci()["cloudflare"]["environment"] for name in ci()["cloudflare"]["stacks"]}
+        applied = {name: ci()["deployers"]["roles"][stack["deployer"]]["environment"] if "deployer" in stack else ci()["environment"]
+                   for name, stack in ci_stacks().items()}
+        own = {"ci": ci()["iam"]["environment"], "ci-root": ci()["iam"]["environment"]}
+        self.assertEqual({name: job["with"]["environment"] for name, (_, job) in applies().items()}, fronts | applied | own)
+
+    def test_the_one_job_assumes_the_stack_s_role_for_as_long_as_its_session(self) -> None:
+        for stack, role in {**{name: role_arn(deployer(stack)) for name, stack in ci_stacks().items()},
+                            **{name: role_arn("cloudflare") for name in ci()["cloudflare"]["stacks"]},
+                            "ci": iam_role_arn(), "ci-root": iam_role_arn()}.items():
+            named = dict(line.split("=", 1) for line in aws_role().of_stack(contract(), stack))
+            self.assertEqual((named["role"], named["region"]), (role, contract()["region"]), stack)
+            self.assertLess(int(named["minutes"]) * 60, int(named["seconds"]), stack)
+        named = dict(line.split("=", 1) for line in aws_role().of_stack(contract(), "platform"))
+        self.assertEqual(int(named["seconds"]), ci()["apply"]["session_minutes"] * 60)
+        called = workflow("aws-apply.yml")
+        self.assertEqual(called["concurrency"], {"group": "aws-apply-${{ inputs.stack }}", "cancel-in-progress": False})
+        [(_, job)] = called["jobs"].items()
+        self.assertEqual(job["environment"], "${{ inputs.environment }}")
+        steps = {step.get("name"): step for step in job["steps"]}
+        self.assertEqual(steps["Name the stack's role from the platform contract"]["run"], 'python3 scripts/ci/aws-role.py --stack "$STACK"')
+        self.assertEqual(steps["Assume the stack's role"]["with"]["role-to-assume"], "${{ steps.aws.outputs.role }}")
+        self.assertEqual(steps["Assume the stack's role"]["with"]["role-duration-seconds"], "${{ steps.aws.outputs.seconds }}")
+        self.assertEqual(steps["Plan and apply"]["timeout-minutes"], "${{ fromJSON(steps.aws.outputs.minutes) }}")
+        # The release's own commit, with main's history the state's record is compared in.
+        self.assertEqual(job["steps"][0]["with"], {"persist-credentials": False, "fetch-depth": 0, "filter": "blob:none"})
+
+    def test_what_a_release_changes_it_changes_only_while_it_is_the_newest(self) -> None:
+        # GitHub keeps an old run's button. 2026-12-21: one pressed again put identity back on a five-connection pool.
+        [(_, one)] = workflow("aws-apply.yml")["jobs"].items()
+        jobs = workflow("release.yml")["jobs"]
+        for name, job in {"apply": one, "workers": jobs["workers"], "ci-rollback": jobs["ci-rollback"]}.items():
+            runs = [str(step.get("run", "")) for step in job["steps"]]
+            [asked] = [at for at, each in enumerate(runs) if "aws-stack.py current" in each]
+            [assumes] = [at for at, step in enumerate(job["steps"]) if str(step.get("uses", "")).startswith(CONFIGURE)]
+            self.assertLess(asked, assumes, name)
 
     def test_a_stack_runs_after_the_one_it_names(self) -> None:
-        jobs = workflow("aws-apply.yml")["jobs"]
         for name, stack in ci_stacks().items():
-            needs = jobs[name]["needs"]
-            self.assertIn("target", needs, name)
             if "after" in stack:
-                self.assertIn(stack["after"], needs, name)
+                self.assertIn(applies()[stack["after"]][0], applies()[name][1]["needs"], name)
 
-    def test_every_stack_runs_after_the_ci_s_own_permissions_and_only_when_what_it_stands_on_was_applied(self) -> None:
-        # The CI's permissions first, so a stack that needs a new grant gets it in the same run.
-        jobs = workflow("aws-apply.yml")["jobs"]
+    def test_every_stack_waits_for_what_it_stands_on_and_goes_only_when_that_was_applied(self) -> None:
+        # The images and their walks, then the CI's permissions, so a stack that needs a new grant gets it in the same run.
+        jobs = workflow("release.yml")["jobs"]
+        before = {"plan", "images", "flow", "ci", "ci-check", "ci-rollback", "ci-root"}
         for job_id, job in jobs.items():
-            if job_id in ("target", "back", "ci", "ci-check", "ci-rollback", "ci-root"):
+            if job_id in before:
                 continue
             ancestors, queue = set(), list(job["needs"])
             while queue:
@@ -787,9 +816,15 @@ class TheWorkflowsAssumeTheContractsRoles(unittest.TestCase):
                 if need not in ancestors:
                     ancestors.add(need)
                     queue.extend(jobs[need].get("needs", []))
-            self.assertIn("ci", ancestors, job_id)
-            # GitHub skips a job after a failed one, unless the job's `if` asks for a status itself.
-            self.assertNotIn("()", str(job.get("if", "")), job_id)
+            self.assertLessEqual({"plan", "images", "flow", "ci"}, ancestors, job_id)
+            # A build that had nothing to do is skipped, and a skipped job skips all after it, unless their `if` asks for a
+            # status itself. Then it has to ask for each job it needs.
+            self.assertIn("!cancelled()", job["if"], job_id)
+            for need in job["needs"]:
+                may_skip = need in ("images", "flow", "workers")
+                wanted = f"contains(fromJSON('[\"success\", \"skipped\"]'), needs.{need}.result)" if may_skip else f"needs.{need}.result == 'success'"
+                self.assertIn(wanted, job["if"], job_id)
+        self.assertEqual(jobs["front"]["needs"], ["platform"])
 
 
 def iam_role_arn() -> str:
@@ -802,55 +837,40 @@ class TheCiPipelineJobs(unittest.TestCase):
     as the plan role, and its failure rolls the CI's permissions back in a fresh job."""
 
     def jobs(self) -> dict:
-        return workflow("aws-apply.yml")["jobs"]
+        return workflow("release.yml")["jobs"]
 
     def runs(self, job: dict) -> str:
         return " ".join(str(step.get("run", "")) for step in job["steps"])
 
-    def test_the_iam_pipeline_s_jobs_assume_its_role_and_run_nothing_else(self) -> None:
-        commands = {"ci": ["aws-stack.py apply ci --github-output", "aws-stack.py notify ci "],
-                    "ci-rollback": ["aws-stack.py rollback ci --commit", "aws-stack.py notify ci "],
-                    "ci-root": ["aws-stack.py plan ci-root --no-lock --require-no-changes", "aws-stack.py notify ci-root "]}
-        jobs = self.jobs()
-        self.assertEqual({job_id for job_id, job in jobs.items() if job.get("environment") == ci()["iam"]["environment"]}, set(commands))
-        for job_id, wanted in commands.items():
-            job = jobs[job_id]
-            self.assertEqual([step["role-to-assume"] for step in assumed(job)], [iam_role_arn()], job_id)
-            self.assertLessEqual(int(assumed(job)[0]["role-duration-seconds"]), ci()["iam"]["session_minutes"] * 60, job_id)
-            self.assertLess(job["timeout-minutes"], ci()["iam"]["session_minutes"], job_id)
-            stack_calls = [step["run"] for step in job["steps"] if "aws-stack.py" in str(step.get("run", ""))]
-            for call in stack_calls:
-                self.assertTrue(any(command in call for command in wanted), f"{job_id}: {call}")
-            for command in wanted:
-                self.assertIn(command, self.runs(job), job_id)
-            # Nothing but this commit's own scripts (the declared artifacts) and those stacks: no other
-            # stack's providers or modules.
-            others = [step.get("uses") for step in job["steps"] if step.get("uses") and not str(step["uses"]).startswith(("actions/checkout@", CONFIGURE))]
-            self.assertEqual(others, [], job_id)
-        self.assertEqual(jobs["ci"]["outputs"], {"changes": "${{ steps.apply.outputs.changes }}",
-                                                 "previous": "${{ steps.apply.outputs.previous }}"})
-        # The CI's own permissions come from main's HEAD, never the release (W133, 2026-12-09: a release older than an
-        # applied fix put the older permissions back): no ref, and the history the record is compared against.
-        for job_id in ("ci", "ci-rollback"):
-            [checkout] = [step for step in jobs[job_id]["steps"] if str(step.get("uses", "")).startswith("actions/checkout@")]
-            self.assertNotIn("ref", checkout["with"], job_id)
-            self.assertEqual(checkout["with"]["fetch-depth"], 0, job_id)
-        self.assertIn("--github-output", self.runs(jobs["ci"]))
-        self.assertEqual(jobs["ci"]["concurrency"], jobs["ci-rollback"]["concurrency"])
+    def test_the_iam_pipeline_s_environment_runs_its_two_stacks_and_their_rollback_alone(self) -> None:
+        jobs, environment = self.jobs(), ci()["iam"]["environment"]
+        called = {name for name, (_, job) in applies().items() if job["with"]["environment"] == environment}
+        self.assertEqual(called, {"ci", "ci-root"})
+        self.assertEqual([job_id for job_id, job in jobs.items() if job.get("environment") == environment], ["ci-rollback"])
+        job = jobs["ci-rollback"]
+        self.assertEqual([step["role-to-assume"] for step in assumed(job)], [iam_role_arn()])
+        self.assertLessEqual(int(assumed(job)[0]["role-duration-seconds"]), ci()["iam"]["session_minutes"] * 60)
+        self.assertLess(job["timeout-minutes"], ci()["iam"]["session_minutes"])
+        calls = [step["run"] for step in job["steps"] if "aws-stack.py" in str(step.get("run", ""))]
+        for call in calls:
+            self.assertTrue(any(command in call for command in ("aws-stack.py current", "aws-stack.py rollback ci --commit", "aws-stack.py notify ci ")), call)
+        # Nothing but this commit's own scripts (the declared artifacts) and that stack: no other stack's providers or modules.
+        [(_, one)] = workflow("aws-apply.yml")["jobs"].items()
+        for each in (job, one):
+            self.assertEqual([step["uses"] for step in each["steps"] if step.get("uses") and not step["uses"].startswith(("actions/checkout@", CONFIGURE))], [])
 
-    def test_the_ci_s_own_jobs_run_on_every_run_of_main_whatever_release_applies(self) -> None:
-        # W133, 2026-12-09: runs 48203570093, 48203587351 and 48205438275 chose no release (the newest predated the
-        # workflow), so the CI's apply, gated on the release, was skipped, and an earlier run's rollback stayed applied.
-        # The CI's own permissions run no image: none of their jobs waits on the release or reads its commit.
+    def test_the_ci_s_own_permissions_wait_for_no_image(self) -> None:
+        # W133, 2026-12-09: the CI's apply, gated on a release's images, was skipped, and an earlier run's rollback stayed
+        # applied. They run no image: nothing they need builds one.
         jobs = self.jobs()
-        for job_id in ("ci", "ci-check", "ci-rollback", "ci-root"):
-            self.assertNotIn("target", jobs[job_id].get("needs", []), job_id)
-            self.assertNotIn("needs.target", json.dumps(jobs[job_id]), job_id)
-            [checkout] = [step for step in jobs[job_id]["steps"] if str(step.get("uses", "")).startswith("actions/checkout@")]
-            self.assertNotIn("ref", checkout["with"], f"{job_id} checks out main's HEAD")
+        self.assertEqual({name: jobs[name].get("needs", []) for name in ("ci", "ci-check", "ci-rollback", "ci-root")},
+                         {"ci": [], "ci-check": ["ci"], "ci-rollback": ["ci", "ci-check"], "ci-root": []})
         for job_id in ("ci", "ci-root"):
-            self.assertEqual(jobs[job_id]["if"], "${{ github.ref == 'refs/heads/main' && !inputs.back_to && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}", job_id)
-        # The self-check plans HEAD, as a worker branch's plan does.
+            self.assertEqual(jobs[job_id]["if"], "${{ github.ref == 'refs/heads/main' }}", job_id)
+        outputs = workflow("aws-apply.yml")["true"]["workflow_call"]["outputs"]
+        self.assertEqual({name: output["value"] for name, output in outputs.items()},
+                         {"changes": "${{ jobs.apply.outputs.changes }}", "previous": "${{ jobs.apply.outputs.previous }}"})
+        # The self-check plans this commit, as a worker branch's plan does.
         self.assertIn("aws-stack.py check-plans", self.runs(jobs["ci-check"]))
         self.assertEqual(jobs["ci-check"]["steps"][0]["with"]["fetch-depth"], 0)
 
@@ -876,17 +896,16 @@ class TheCiPipelineJobs(unittest.TestCase):
         self.assertTrue(rollback["run"].rstrip().endswith("exit 1"), "the rolled-back run fails, which the alarm tells")
         # No newer apply of infra/aws-ci can come between this run's apply and its rollback (2026-12-05 review): one run of
         # the workflow at a time on main, never cancelled while it runs.
-        whole = workflow("aws-apply.yml")["concurrency"]
-        self.assertEqual((whole["group"][:40], whole["cancel-in-progress"]), ("${{ github.workflow }}-${{ github.ref }}", "${{ github.event_name == 'pull_request' }}"))
+        whole = workflow("release.yml")["concurrency"]
+        self.assertEqual((whole["group"], whole["cancel-in-progress"]), ("${{ github.workflow }}-${{ github.ref }}", "${{ github.event_name == 'pull_request' }}"))
 
 
 class TheLakekeeperCanary(unittest.TestCase):
     """the dev rig's canary as a job of main's environment, with one role for its one secret."""
 
     def test_the_canary_job_plans_prod_then_reads_its_secret_only_when_prod_changes(self) -> None:
-        job = workflow("aws-apply.yml")["jobs"]["lakekeeper-canary"]
+        job = workflow("release.yml")["jobs"]["lakekeeper-canary"]
         self.assertEqual(job["environment"], ci()["environment"])
-        self.assertEqual(job["concurrency"], {"group": "aws-apply-lakekeeper-canary", "cancel-in-progress": False})
         steps = [step for step in job["steps"] if str(step.get("uses", "")).startswith(CONFIGURE)]
         roles = [resolved(job, step["with"])["role-to-assume"] for step in steps]
         self.assertEqual(roles, [role_arn("apply"), role_arn("canary"), role_arn("apply")])
@@ -905,16 +924,7 @@ class TheLakekeeperCanary(unittest.TestCase):
         self.assertIn("canary.sh", script)
 
     def test_prod_applies_after_the_canary(self) -> None:
-        jobs = workflow("aws-apply.yml")["jobs"]
-        self.assertIn("lakekeeper-canary", jobs["lakekeeper-prod"]["needs"])
-
-    def test_prod_applies_only_when_the_canary_s_plan_of_prod_changes_anything(self) -> None:
-        # W128b (2026-12-04): prod's apply took 6 minutes on every release (a snapshot and a reconcile run) although
-        # only the release image's digest had changed; the reconciler now takes an image only with the canary's inputs.
-        jobs = workflow("aws-apply.yml")["jobs"]
-        self.assertEqual(jobs["lakekeeper-canary"]["outputs"], {"prod_changes": "${{ steps.prod.outputs.changes }}"})
-        [applied] = [step for step in jobs["lakekeeper-prod"]["steps"] if "aws-stack.py apply lakekeeper-prod" in str(step.get("run", ""))]
-        self.assertEqual(applied["if"], "${{ needs.lakekeeper-canary.outputs.prod_changes == 'true' }}")
+        self.assertEqual(workflow("release.yml")["jobs"]["lakekeeper-prod"]["needs"], ["lakekeeper-canary"])
 
     def test_the_canary_role_reads_only_its_slot(self) -> None:
         reads, signs_in, pulls = body("data.aws_iam_policy_document.canary", CI_STACK)["statement"]

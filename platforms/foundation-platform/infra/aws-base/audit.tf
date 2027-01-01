@@ -2,7 +2,7 @@
 # under the run path Dagster may pass (dagster.tf), as the source delivery read's (source-delivery.tf). Made dark: no asset runs until
 # the contract's audit.enabled (the audit tables come to RDS in W130's staff-plane window).
 
-# The GitHub events (merged pull requests and aws-apply runs) the workflow audit-events writes as the apply role and
+# The GitHub events (merged pull requests and releases) the workflow audit-events writes as the apply role and
 # audit/import reads. Inputs, not the record: the chain (audit.event) is the record and its digests are witnessed. Kept
 # versioned so a rewritten object keeps its first version; no bucket policy (the CI may make none):
 # only the apply role's and the import role's IAM policies name it.

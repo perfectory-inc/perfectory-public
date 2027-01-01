@@ -4,7 +4,7 @@ What it may show is the point: this repository is public and so are its workflow
 terminal as addresses, actions and attribute NAMES only, never a value; each value read back from AWS is
 masked in GitHub Actions before anything else prints; a variable already given in the environment is left to
 OpenTofu; a variable nothing produces stops the run; the stack only SSO applies is refused in CI; the
-newest release is the newest commit whose release run succeeded; a pull request keeps one
+a release's run asks of each stack what its event means, and never for an older release again; a pull request keeps one
 comment, edited in place; the merge queue validates without credentials; a fork's pull request is refused; and
 the alarm names the stack, the commit and the run, nothing else. A stack with snapshot_before_apply snapshots its own database instance before a plan that changes it or runs work on
 it is applied, and holds the snapshots this step made, and only those, to the newest few, deleting first.
@@ -452,10 +452,6 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
                 self.module.variables(self.contract, stack, None)
         main = (self.module.PLATFORM / "infra" / "aws" / "main.tf").read_text(encoding="utf-8")
         self.assertIn('output "source_commit" {\n  value = var.source_commit\n}', main)
-        # The apply compares the record with this release in main's history, so its checkout holds that history.
-        workflow = (self.module.ROOT / ".github" / "workflows" / "aws-apply.yml").read_text(encoding="utf-8")
-        platform_job = workflow.split("aws-stack.py apply platform", 1)[0].rsplit("actions/checkout@", 1)[1]
-        self.assertIn("fetch-depth: 0", platform_job)
 
     def test_the_ai_node_runs_the_newest_commit_that_changed_its_files(self) -> None:
         git = ["git", "-C", str(self.module.ROOT)]
@@ -796,85 +792,61 @@ class RefusalsAndTheNewestRelease(unittest.TestCase):
             module.main(["plan", "platform", "--commit", "1" * 40])
         self.assertIn("286958704196", str(raised.exception))
 
-    def test_newest_is_the_newest_release_that_is_head_or_older(self) -> None:
-        module = load()
-        released = ["3" * 40, "2" * 40, "1" * 40]
 
-        def answer(command, **_):
-            if command[0] == "gh":
-                return mock.Mock(returncode=0, stdout="\n".join(released))
-            return mock.Mock(returncode=1 if released[0] in command else 0)
-
-        with mock.patch.object(module.subprocess, "run", side_effect=answer):
-            self.assertEqual(module.newest("HEAD"), released[1])
-
-
-class TheReleaseAnApplyRunApplies(unittest.TestCase):
-    """Every run applies the newest release, whichever release build started it
-    and however it ended, and only when that release carries the workflow that runs it. 2026-12-02 02:42Z: a failed
-    build's run replaced the waiting run of 342ebf86 and applied nothing. 03:13Z: release 9ceef878 finished late under
-    e5ddb8ab's workflow, whose jobs asked 9ceef878's scripts for a flag and a contract key they did not have; every
-    stack after the canary was skipped."""
+class WhatAReleaseAsksOfAStack(unittest.TestCase):
+    """A push plans what it changed, the daily run and a dispatch everything; a release run again once main had a newer one
+    changes nothing (2026-12-21: an old run's second try put identity back on a five-connection pool)."""
 
     def setUp(self) -> None:
         self.module = load()
-        self.work = pathlib.Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.work, True)
-        git = ["git", "-C", str(self.work), "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid"]
-        subprocess.run([*git[:3], "init", "-q"], check=True)
-        self.commits = []
-        for workflow, script in (("one", "one"), ("one", "two"), ("two", "two")):
-            (self.work / "workflow.yml").write_text(workflow, encoding="utf-8")
-            (self.work / "script.py").write_text(script, encoding="utf-8")
-            subprocess.run([*git, "add", "-A"], check=True)
-            subprocess.run([*git, "commit", "-q", "-m", f"{workflow} {script}"], check=True)
-            self.commits.append(subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip())
+        self.stacks = self.module.stacks(self.module.contract())
 
-    def choose(self, newest: str, ref: str = "HEAD") -> str | None:
-        with mock.patch.object(self.module, "ROOT", self.work), mock.patch.object(self.module, "newest", return_value=newest), \
-                redirect_stderr(io.StringIO()) as said:
-            chosen = self.module.target(ref, "workflow.yml")
-        self.said = said.getvalue()
-        return chosen
+    def test_each_event(self) -> None:
+        whole, changed, look = ["apply"], ["apply", "--skip-unchanged"], ["plan", "--no-lock", "--require-no-changes"]
+        for name, push, daily, by_hand in (("platform", changed, whole, whole), ("ci", changed, whole, whole),
+                                           ("cdn", changed, look, whole), ("ci-root", look, look, look)):
+            with self.subTest(stack=name):
+                self.assertEqual([self.module.asked(self.stacks[name], event) for event in ("push", "schedule", "workflow_dispatch")],
+                                 [push, daily, by_hand])
 
-    def test_the_newest_release_that_carries_the_workflow_applies(self) -> None:
-        self.assertEqual(self.choose(self.commits[2]), self.commits[2])
+    def test_it_runs_that_command_with_the_release_s_commit(self) -> None:
+        with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "push"}), mock.patch.object(self.module, "run", return_value=0) as ran:
+            self.assertEqual(self.module.main(["deploy", "platform", "--commit", "1" * 40, "--github-output", "--summary", "s.md"]), 0)
+        asked = ran.call_args.args[0]
+        self.assertEqual((asked.command, asked.stack, asked.commit, asked.skip_unchanged, asked.github_output, asked.summary),
+                         ("apply", "platform", "1" * 40, True, True, "s.md"))
+        with self.assertRaises(SystemExit):
+            self.module.main(["deploy", "gone", "--commit", "1" * 40])
 
-    def test_a_release_older_than_the_workflow_applies_nothing(self) -> None:
-        self.assertIsNone(self.choose(self.commits[1]))
-        self.assertIn("predates", self.said)
+    def again(self, attempt: str, started: str) -> int:
+        runs = [{"id": 9, "created_at": "2026-12-21T10:00:00Z", "head_sha": "b" * 40, "html_url": "u"},
+                {"id": 7, "created_at": "2026-12-21T09:00:00Z", "head_sha": "a" * 40, "html_url": "v"}]
 
-    def test_only_the_workflow_matters_not_the_other_files(self) -> None:
-        # The scripts changed between the first and second commit, the workflow did not: a release is its own code.
-        self.assertEqual(self.choose(self.commits[0], ref=self.commits[1]), self.commits[0])
+        def gh(path: str) -> str:
+            return json.dumps({"run_started_at": started} if path.endswith("/runs/7") else {"workflow_runs": runs})
 
-    def test_the_front_gets_the_release_the_services_run(self) -> None:
-        # The newest one's services were not applied, so its front is not either.
-        moves = iter([(self.commits[1], "", "failure"), (self.commits[0], "", "success")])
-        with mock.patch.object(self.module, "EDGE_WORKFLOW", "workflow.yml"), \
-                mock.patch.object(self.module.release_before, "applied_on_main", return_value=moves):
-            self.assertEqual(self.choose(self.commits[1], ref=self.commits[1]), self.commits[0])
+        with mock.patch.dict(os.environ, {"GITHUB_RUN_ATTEMPT": attempt, "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "7"}), \
+                mock.patch.object(self.module, "gh", side_effect=gh):
+            return self.module.main(["current"])
 
-    def test_no_run_can_strand_a_release(self) -> None:
-        # Whichever succeeded release build started the run, it applies the newest release: a run that replaced the
-        # waiting run of the newest release applies that release in its place. A build that did not succeed published no
-        # release and starts a run that waits in a group of its own and runs nothing, so it
-        # never replaces a waiting apply (2026-12-21: cancelled builds re-applied an older failing release each time).
-        self.assertNotIn("released", inspect.signature(self.module.target).parameters)
-        workflow = aws_stack.yaml_file(ROOT / ".github" / "workflows" / "aws-apply.yml")
-        self.assertEqual(workflow["jobs"]["target"]["if"], "${{ github.ref == 'refs/heads/main' && !inputs.back_to && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}")
-        self.assertIn("-unbuilt", workflow["concurrency"]["group"])
+    def test_an_older_release_is_refused_again_and_names_the_newer(self) -> None:
+        with self.assertRaises(SystemExit) as refused:
+            self.again("2", "2026-12-21T11:00:00Z")
+        self.assertIn("b" * 12, str(refused.exception))
+
+    def test_the_first_try_and_the_newest_release_go_on(self) -> None:
+        # A newer one that came while this attempt runs waits for it.
+        self.assertEqual([self.again("1", "2026-12-21T11:00:00Z"), self.again("2", "2026-12-21T09:30:00Z")], [0, 0])
 
     def test_releases_of_main_coalesce_and_the_running_one_finishes(self) -> None:
         concurrency = aws_stack.yaml_file(ROOT / ".github" / "workflows" / "release.yml")["concurrency"]
         self.assertEqual(concurrency["group"], "${{ github.workflow }}-${{ github.ref }}")
         self.assertEqual(concurrency["cancel-in-progress"], "${{ github.event_name == 'pull_request' }}")
 
-    def test_the_workflow_asks_the_script_and_the_workflow_is_in_the_release_scope(self) -> None:
-        workflow = (ROOT / ".github" / "workflows" / "aws-apply.yml").read_text(encoding="utf-8")
-        self.assertIn("aws-stack.py target --ref HEAD --workflow .github/workflows/aws-apply.yml", workflow)
+    def test_the_workflows_are_in_the_scope_their_tests_run_for(self) -> None:
         scope = json.loads((ROOT / "tools" / "ci" / "change-scope.json").read_text(encoding="utf-8"))
-        self.assertIn(".github/workflows/aws-apply.yml", scope["path_sets"]["foundation"])
+        for name in ("aws-apply.yml", "release.yml", "service-back.yml"):
+            self.assertIn(f".github/workflows/{name}", scope["path_sets"]["foundation"])
 
 
 class ThePresubmitAndTheAlarm(unittest.TestCase):
@@ -1149,11 +1121,11 @@ EDGE_LOCK = ("Error: Error acquiring the state lock\n\nError message: operation 
 EDGE_SECRETS = {"CLOUDFLARE_API_TOKEN": "edge-token-value", "CLOUDFLARE_ACCOUNT_ID": "0123456789abcdef",
                 "PERFECTORY_CI_TOFU_STATE_TOKEN_ID": "state-token-id", "PERFECTORY_CI_TOFU_STATE_TOKEN": "state-token-value"}
 IN_THE_WORKFLOW = {"GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "77",
-                   "GITHUB_WORKFLOW_REF": "o/r/.github/workflows/cloudflare-apply.yml@refs/heads/main"}
+                   "GITHUB_WORKFLOW_REF": "o/r/.github/workflows/release.yml@refs/heads/main"}
 
 
 class TheEdgeStacks(unittest.TestCase):
-    """the edge stacks run through the same script in the cloudflare-apply workflow, their state in R2
+    """the edge stacks run through the same script in a release, their state in R2
     with the bucket's key pair in a backend file, and W119's lock, memory and loud-failure rules."""
 
     def setUp(self) -> None:
@@ -1251,9 +1223,9 @@ class TheEdgeStacks(unittest.TestCase):
         for holder in ("admin@laptop", "root@d0cec4949e25"):
             with self.subTest(holder=holder), self.assertRaises(SystemExit):
                 self.run_edge(["apply", "cdn", "--commit", "1" * 40], [(1, EDGE_LOCK.format(who=holder))])
-        with mock.patch.dict(os.environ, {**IN_THE_WORKFLOW, "GITHUB_WORKFLOW_REF": "o/r/.github/workflows/aws-apply.yml@refs/heads/main"}), \
+        with mock.patch.dict(os.environ, {**IN_THE_WORKFLOW, "GITHUB_WORKFLOW_REF": "o/r/.github/workflows/ci.yml@refs/heads/main"}), \
                 mock.patch.object(self.module, "gh", side_effect=AssertionError("asked")):
-            self.assertIsNone(self.module.stale_lock(EDGE_LOCK.format(who="runner@fv-az123-456")), "only the edge workflow's own runs")
+            self.assertIsNone(self.module.stale_lock(EDGE_LOCK.format(who="runner@fv-az123-456")), "only a release's own runs")
         with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "false"}):
             self.assertIsNone(self.module.stale_lock(EDGE_LOCK.format(who="runner@fv-az123-456")), "never from a laptop")
 
@@ -1272,44 +1244,24 @@ class TheEdgeStacks(unittest.TestCase):
         self.assertEqual(status, 3)
         self.assertNotIn("SSO", errors.getvalue())
 
-    def test_the_front_follows_every_apply_of_the_aws_stacks_that_ran(self) -> None:
-        # A red one or the daily one may have moved the services too; one that ran no job (its release failed) has not.
-        workflow = aws_stack.yaml_file(ROOT / ".github" / "workflows" / "cloudflare-apply.yml")
-        self.assertEqual(workflow["jobs"]["target"]["if"], "${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion != 'skipped') }}")
-        self.assertIn("github.event.workflow_run.conclusion == 'skipped' && '-unbuilt'", workflow["concurrency"]["group"])
-
-    def test_the_workflow_runs_the_script_for_each_edge_stack_and_is_in_the_release_scope(self) -> None:
-        workflow = (ROOT / ".github" / "workflows" / "cloudflare-apply.yml").read_text(encoding="utf-8")
-        self.assertIn("aws-stack.py target --ref HEAD --workflow .github/workflows/cloudflare-apply.yml", workflow)
-        for name in self.contract["ci"]["cloudflare"]["stacks"]:
-            self.assertIn(f"aws-stack.py apply {name} ", workflow)
-            self.assertIn(f"aws-stack.py plan {name} ", workflow)
-        # Each stack's job and the workers job name the role from the contract by
-        # scripts/ci/aws-role.py (SSOT item 8) and assume that output.
-        jobs = len(self.contract["ci"]["cloudflare"]["stacks"]) + 1
-        self.assertEqual(workflow.count("run: python3 scripts/ci/aws-role.py cloudflare"), jobs)
-        self.assertEqual(workflow.count("role-to-assume: ${{ steps.aws.outputs.cloudflare }}"), jobs)
-        spec = importlib.util.spec_from_file_location("aws_role", ROOT / "scripts" / "ci" / "aws-role.py")
-        aws_role = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(aws_role)
-        named = dict(line.split("=", 1) for line in aws_role.outputs(self.contract, ["cloudflare"]))
-        self.assertTrue(named["cloudflare"].endswith(f"role/perfectory-ci/{self.contract['ci']['cloudflare']['role']}"), named)
-        self.assertIn(f"environment: {self.contract['ci']['cloudflare']['environment']}", workflow)
-        # The environment's secrets by their names; the edge apply token reaches OpenTofu as CLOUDFLARE_API_TOKEN.
-        for name, secret in {"CLOUDFLARE_API_TOKEN": "PERFECTORY_CI_EDGE_APPLY_TOKEN", "CLOUDFLARE_ACCOUNT_ID": "CLOUDFLARE_ACCOUNT_ID",
-                             "PERFECTORY_CI_TOFU_STATE_TOKEN_ID": "PERFECTORY_CI_TOFU_STATE_TOKEN_ID",
-                             "PERFECTORY_CI_TOFU_STATE_TOKEN": "PERFECTORY_CI_TOFU_STATE_TOKEN"}.items():
-            self.assertIn(name, self.module.EDGE_SECRETS)
-            # The workers job reads the account id too, with its own token.
-            self.assertEqual(workflow.count(f"{name}: ${{{{ secrets.{secret} }}}}"),
-                             len(self.contract["ci"]["cloudflare"]["stacks"]) + (name == "CLOUDFLARE_ACCOUNT_ID"))
-        self.assertEqual(workflow.count("CLOUDFLARE_API_TOKEN: ${{ secrets.PERFECTORY_CI_WORKERS_DEPLOY_TOKEN }}"), 1)
+    def test_the_one_job_gets_the_environment_s_secrets_by_their_names_when_it_applies_a_front(self) -> None:
+        called = aws_stack.yaml_file(ROOT / ".github" / "workflows" / "aws-apply.yml")
+        [step] = [step for step in called["jobs"]["apply"]["steps"] if step.get("id") == "apply"]
+        # The edge apply token reaches OpenTofu as CLOUDFLARE_API_TOKEN.
+        given = {"CLOUDFLARE_API_TOKEN": "PERFECTORY_CI_EDGE_APPLY_TOKEN", **{name: name for name in self.module.EDGE_SECRETS if name != "CLOUDFLARE_API_TOKEN"}}
+        for name, secret in given.items():
+            self.assertEqual(step["env"][name], f"${{{{ secrets.{secret} }}}}")
         # The alarm channel's webhook goes to the one stack that makes the alerts.
-        webhook = "PERFECTORY_CI_EDGE_SLACK_WEBHOOK: ${{ secrets.PERFECTORY_CI_EDGE_SLACK_WEBHOOK }}"
-        self.assertEqual(workflow.count(webhook), 1)
-        self.assertIn(webhook, workflow.split("\n  identity-edge:\n")[1].split("\n  shape-ledger:\n")[0])
-        scope = json.loads((ROOT / "tools" / "ci" / "change-scope.json").read_text(encoding="utf-8"))
-        self.assertIn(".github/workflows/cloudflare-apply.yml", scope["path_sets"]["foundation"])
+        webhook = "PERFECTORY_CI_EDGE_SLACK_WEBHOOK"
+        self.assertEqual(step["env"][webhook], f"${{{{ inputs.stack == 'identity-edge' && secrets.{webhook} || '' }}}}")
+        names = {*given.values(), webhook}
+        self.assertEqual(set(called["true"]["workflow_call"]["secrets"]), names)
+        jobs = aws_stack.yaml_file(ROOT / ".github" / "workflows" / "release.yml")["jobs"]
+        fronts = {job_id: job for job_id, job in jobs.items() if job.get("with", {}).get("environment") == self.contract["ci"]["cloudflare"]["environment"]}
+        for job_id, job in fronts.items():
+            self.assertLessEqual({f"{name}: ${{{{ secrets.{name} }}}}" for name in given.values()}, {f"{name}: {value}" for name, value in job["secrets"].items()}, job_id)
+        self.assertIn(webhook, fronts["front"]["secrets"])
+        self.assertEqual([job_id for job_id, job in jobs.items() if "secrets" in job], list(fronts))
 
 
 class OnlyTheStacksAReleaseChanges(unittest.TestCase):
@@ -1392,14 +1344,8 @@ class OnlyTheStacksAReleaseChanges(unittest.TestCase):
         for kept in (json.dumps({"files": "g", "variables": "v"}, sort_keys=True), "applying", None):
             self.assertTrue(self.run_apply(kept)[1].called, kept)
 
-    def test_release_runs_skip_and_the_daily_run_is_whole(self) -> None:
-        self.assertIn("\n  schedule:\n    - cron: ", (ROOT / ".github" / "workflows" / "aws-apply.yml").read_text(encoding="utf-8"))
-        for wf in ("aws-apply.yml", "cloudflare-apply.yml"):
-            text = (ROOT / ".github" / "workflows" / wf).read_text(encoding="utf-8")
-            self.assertIn("SCOPE: ${{ github.event_name == 'workflow_run' && '--skip-unchanged' || '' }}", text)
-            self.assertNotIn("--skip-unchanged\"", text)
-            self.assertEqual(aws_stack.yaml_file(ROOT / ".github" / "workflows" / wf)["env"]["INPUTS_RECORD"], "1")
-
+    def test_main_is_applied_whole_every_day(self) -> None:
+        self.assertIn("\n  schedule:\n    - cron: ", (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8"))
 
 
 class AResourceMovesWithItsState(unittest.TestCase):

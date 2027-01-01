@@ -238,7 +238,7 @@ SAMPLES = [f"{GATE}parcel/20261201T000000Z-aaaaaaaaaaaa.json", f"{GATE}parcel/20
 
 @unittest.skipUnless(os.name == "posix", "the stand-ins are executables on PATH")
 class TheWorkersDeployFromCi(unittest.TestCase):
-    """cloudflare-apply.yml's workers job: `worker_autodeploy.py ci` from the release's checkout."""
+    """release.yml's workers job: `worker_autodeploy.py ci` from the release's checkout."""
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="worker-autodeploy-")

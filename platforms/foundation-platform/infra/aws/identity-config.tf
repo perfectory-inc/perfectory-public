@@ -60,7 +60,7 @@ locals {
   # The SMTP credentials the fixed layer keeps (infra/aws-ci-root smtp.tf), by name: this stack never makes or reads it.
   identity_smtp_secret   = "arn:aws:secretsmanager:${local.contract.region}:${local.contract.account.id}:secret:${local.contract.identity.smtp.secret}"
   identity_configuration = sha256(jsonencode(local.identity_config_inputs))
-  # How many times token_months have passed since year 0: the daily apply (aws-apply.yml) meets each new one. A leaked
+  # How many times token_months have passed since year 0: the daily release meets each new one. A leaked
   # token goes after two raises of token_early, a deployment each: the first replaces it, the second deletes it.
   identity_token_period = floor((tonumber(formatdate("YYYY", plantimestamp())) * 12 + tonumber(formatdate("M", plantimestamp())) - 1) / local.zitadel.token_months) + local.zitadel.token_early
 }

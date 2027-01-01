@@ -578,7 +578,7 @@ jobs:
       - *pnpm-save
 
   # A worker branch's push plans every stack with the plan role, which trusts only such a push (contract
-  # ci.plan.branch_ref); any other event validates them without a role. A push to main has aws-apply.yml's own plan.
+  # ci.plan.branch_ref); any other event validates them without a role. A push to main has its release's own plan.
   infra-plan:
     needs: [plan]
     if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'infra-plan') }}

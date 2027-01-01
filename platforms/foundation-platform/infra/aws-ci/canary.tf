@@ -1,5 +1,5 @@
 # The Lakekeeper canary's role and its one secret. The canary is a GitHub Actions job of main's
-# environment (aws-apply.yml lakekeeper-canary): before Lakekeeper prod changes, it runs the pinned catalog, OpenFGA,
+# environment (release.yml lakekeeper-canary): before Lakekeeper prod changes, it runs the pinned catalog, OpenFGA,
 # PostgreSQL and a mock issuer on the runner, created and destroyed with the job, and its warehouse lives under a
 # prefix of the dev bucket of its own run. Lakekeeper hands out R2 credentials only from an account token (warehouse
 # credential, upstream storage-s3 "Cloudflare R2"), so the job needs the one the owner put for the dev rig: this role

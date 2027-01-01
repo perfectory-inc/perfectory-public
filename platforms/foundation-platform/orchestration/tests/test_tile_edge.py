@@ -71,9 +71,9 @@ class TheRule(unittest.TestCase):
                     contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(tile_edge.main(), code)
             self.assertRegex(get.call_args.args[0], r"^https://tiles-origin\..*/runtime-manifest$")
-        workflow = (PLATFORM.parents[1] / ".github/workflows/cloudflare-apply.yml").read_text(encoding="utf-8")
-        cdn = workflow[workflow.index("name: Apply cdn"):workflow.index("name: Deploy the Workers")]
-        self.assertLess(cdn.index("foundation_dagster/tile_edge.py"), cdn.index("name: Plan and apply"))
+        workflow = (PLATFORM.parents[1] / ".github/workflows/aws-apply.yml").read_text(encoding="utf-8")
+        self.assertIn("if: ${{ inputs.stack == 'cdn' }}\n        run: python3 platforms/foundation-platform/orchestration/foundation_dagster/tile_edge.py\n", workflow)
+        self.assertLess(workflow.index("foundation_dagster/tile_edge.py"), workflow.index("name: Plan and apply"))
 
 
 @unittest.skipIf(dagster is None, "Dagster is not installed here")

@@ -7,6 +7,7 @@ import contextlib
 import importlib.util
 import io
 import pathlib
+import re
 import tempfile
 import unittest
 import unittest.mock
@@ -51,6 +52,23 @@ class FailedJobsTest(unittest.TestCase):
             {"name": "Docs", "conclusion": "success", "steps": [{"conclusion": "success"}]},
         ]
         self.assertEqual(mh.failed_jobs(jobs), ["Rust quality", "required/docs"])
+
+    def test_a_release_s_apply_that_failed_blames_no_push(self) -> None:
+        # It tells the alarm itself, and what it changed is not undone by a revert of a commit that is not at fault.
+        step = [{"conclusion": "failure"}]
+        jobs = [{"name": name, "conclusion": "failure", "steps": step}
+                for name in ("Apply platform / Apply", "Deploy the Workers", "Build console", "Go through the images (lanes)")]
+        self.assertEqual(mh.failed_jobs(jobs, "release.yml"), ["Build console", "Go through the images (lanes)"])
+        text = (mh.ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        named = re.findall(r"^  ([a-z-]+):\n(?:    .*\n|\n)*?    name: (.+)$", text, re.MULTILINE)
+        judges = {job for job, name in named if mh.RELEASE_JUDGES.match(name)}
+        self.assertEqual(judges, {"plan", "images", "flow"})
+        for job in {job for job, _ in named} - judges - {"ci-check"}:  # ci-rollback tells its failure
+            body = text.split(f"\n  {job}:\n", 1)[1].split("\n\n", 1)[0]
+            self.assertTrue("aws-stack.py notify" in body or "uses: ./.github/workflows/aws-apply.yml" in body, job)
+
+    def test_a_job_of_a_called_workflow_may_run_as_long_as_that_file_says(self) -> None:
+        self.assertEqual(mh.job_limit_minutes(".github/workflows/release.yml"), 240)
 
 
 class RenderTest(unittest.TestCase):

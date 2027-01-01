@@ -19,7 +19,7 @@ CDN = PLATFORM / "infra" / "cdn"
 class EachReleasePutsItsWebsFiles(unittest.TestCase):
     def test_a_release_puts_them_whether_or_not_it_builds_the_web_and_stops_if_it_cannot(self) -> None:
         jobs = aws_stack.yaml_file(ROOT / ".github" / "workflows" / "release.yml")["jobs"]
-        puts = {name: [step for step in job["steps"] if step.get("run") == "python3 scripts/deploy/images.py static"] for name, job in jobs.items()}
+        puts = {name: [step for step in job.get("steps", []) if step.get("run") == "python3 scripts/deploy/images.py static"] for name, job in jobs.items()}
         [there], [built] = puts["plan"], puts["images"]
         self.assertEqual(there["if"], "${{ !contains(steps.missing.outputs.jobs, '\"gongzzang-web\"') }}")
         self.assertEqual(built["if"], "${{ matrix.job == 'gongzzang-web' }}")

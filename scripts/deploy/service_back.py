@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Put the platform's services back on what they ran before, with the database as it is.
 
-    service_back.py <commit>                    every service, on what it ran under that release (aws-apply.yml `back_to`)
+    service_back.py <commit>                    every service, on what it ran under that release (service-back.yml)
     service_back.py --since <time> <service>    one service, on what it ran until its first deployment after that time
                                                 (infra/aws identity.tf, when the sign-in it just deployed fails)
 

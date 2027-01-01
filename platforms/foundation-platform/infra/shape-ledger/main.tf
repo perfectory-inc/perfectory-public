@@ -1,7 +1,7 @@
 # The production shape ledger's bucket as code: the R2 bucket the host's shape ledger
 # check publishes production's table shapes to, the lock rules that make its objects and heads'
 # history append-only, and the custom domain CI reads it through anonymously. GitHub Actions applies
-# it (.github/workflows/cloudflare-apply.yml, scripts/deploy/aws-stack.py) with the
+# it (.github/workflows/release.yml, scripts/deploy/aws-stack.py) with the
 # edge apply token; nobody clicks through the dashboard. The bucket name and the public origin are read
 # from the R2 connection contract (generated from jobs/platform.definition.json).
 

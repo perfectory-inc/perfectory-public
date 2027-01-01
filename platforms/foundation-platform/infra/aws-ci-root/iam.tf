@@ -1,4 +1,4 @@
-# The IAM pipeline role (contract ci.iam): aws-apply's ci job assumes it in GitHub environment
+# The IAM pipeline role (contract ci.iam): the release's ci job assumes it in GitHub environment
 # aws-ci-iam, which only main may enter, with no reviewer (the merge queue is the approval), and applies
 # infra/aws-ci with it. It writes the CI roles' policies under ci.path, each role only while it carries the ceiling,
 # and that stack's state, and tells the alarm topic when its job fails; nothing else (the ceiling lets no other role
@@ -65,7 +65,7 @@ data "aws_iam_policy_document" "iam" {
     actions   = ["iam:CreatePolicy", "iam:CreatePolicyVersion", "iam:DeletePolicy", "iam:DeletePolicyVersion", "iam:SetDefaultPolicyVersion", "iam:TagPolicy", "iam:UntagPolicy"]
     resources = [local.ci_policies]
   }
-  # A failed job of aws-apply tells the platform's alarm topic (scripts/deploy/aws-stack.py notify), as every job there does.
+  # A failed job of a release tells the platform's alarm topic (scripts/deploy/aws-stack.py notify), as every job there does.
   statement {
     sid       = "TellTheAlarmTopic"
     actions   = ["sns:Publish"]

@@ -35,7 +35,7 @@ variable "code_location_image" {
 }
 
 variable "rebuild_request" {
-  description = "aws-apply's run id when it was dispatched: a new value runs the reconciler again. Empty on a release's apply."
+  description = "The release's run id when it was dispatched: a new value runs the reconciler again. Empty on any other."
   type        = string
   default     = ""
 }

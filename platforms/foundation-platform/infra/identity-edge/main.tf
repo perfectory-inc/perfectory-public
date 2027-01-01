@@ -2,7 +2,7 @@
 # remotely managed tunnel the identity task's cloudflared connects with, its one route to Zitadel's port in that task,
 # the DNS record of the public issuer once the service is serving, one rate-limiting rule on the login and token paths,
 # and the Secrets Manager secret that holds the tunnel's token. GitHub Actions applies it
-# (.github/workflows/cloudflare-apply.yml, scripts/deploy/aws-stack.py) with the edge apply token, which
+# (.github/workflows/release.yml, scripts/deploy/aws-stack.py) with the edge apply token, which
 # holds account Cloudflare Tunnel Edit for this (the tunnel's token is readable with Tunnel Write only: provider docs,
 # zero_trust_tunnel_cloudflared_token), and the role perfectory-ci-cloudflare, whose apply policy reaches that one
 # secret only. The host and issuer are read from the identity endpoints contract, never copied here.

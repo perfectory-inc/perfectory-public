@@ -1,561 +1,103 @@
 name: aws-apply
-# Main applies the AWS stacks of the platform account once a commit's release (release.yml) has
-# finished, with no person and no stored key. The commit is the newest commit of main whose release succeeded,
-# whichever release started the run: one run waits and
-# a newer one replaces it, so every run applies the newest (an older release that finished late, a failed build or
-# a commit with no release included) and none can strand the release that should apply; a release already applied
-# plans empty. A release that predates this file applies nothing (its jobs would run that release's older scripts
-# under this workflow; the commit that changed this file has its own release, tools/ci/change-scope.json). Each job
-# checks out that commit, so code and images are one commit, assumes its role, plans its stack and applies a plan that
-# is not empty. First the CI's own permissions (infra/aws-ci) with the IAM pipeline role, in environment
-# aws-ci-iam, from main's HEAD rather than the release and on every run whether or not a release applies (they run no
-# image; W133: an older release undid a newer fix, and runs that chose no release left a rollback applied), never older
-# than the commit its state recorded: when they changed, a job of aws-platform-prod plans every stack at main's HEAD
-# as the plan role and, if one fails, a fresh aws-ci-iam job applies infra/aws-ci as
-# it was last applied, so a merged change cannot leave every pull request unable to plan. Then, only when the CI's job
-# applied them, as the apply role (it trusts only environment aws-platform-prod; every environment lets only main in): the
-# Lakekeeper canary (a job, not a stack; it runs only when prod's plan changes its inputs,
-# terraform_data.canary_inputs), then Lakekeeper prod (a manual snapshot of its database first); beside them the base
-# (the network, the database and its migrations, the alarm channel) as its own role in aws-base-prod, then platform,
-# only when the base was applied. The front comes last (cloudflare-apply.yml, after this run).
-# The CI identity's fixed layer (infra/aws-ci-root) only SSO applies; its job plans main's HEAD on every run,
-# fails while that stack has changes, and stops nothing. One job per stack and one concurrency group per stack. A
-# failed job tells the platform's alarm topic, which AWS Chatbot carries to Slack. workflow_dispatch applies main's
-# newest release again, or with `back_to` only puts the services back. A release's run plans only the stacks whose
-# inputs differ from those of their last apply (aws-stack.py --skip-unchanged, contract ci.stack_inputs: files, contract
-# keys, images, the stacks they read); the daily run plans and applies every stack whole, so a judgement that missed a
-# change lasts at most a day.
+# Applies one stack, for release.yml: the one job through which a stack of config/aws-platform.contract.json (ci.stacks,
+# ci.root, ci.cloudflare.stacks) changes in CI. The caller says which, in which environment, and after what; the role
+# and its session are the contract's (scripts/ci/aws-role.py), and what the run's event asks of the stack is
+# scripts/deploy/aws-stack.py `deploy`. The base's and the members' roles trust this file by name (contract ci.deployers).
 on:
-  workflow_run:
-    workflows: [release]
-    types: [completed]
-    branches: [main]
-  schedule:
-    - cron: "29 19 * * *"
-  workflow_dispatch:
+  workflow_call:
     inputs:
-      back_to:
-        description: "Put the services back on what they ran under this commit's release, the database as it is; then revert on main. Empty: apply main's newest release."
+      stack:
+        required: true
         type: string
+      environment:
+        required: true
+        type: string
+    # Environment cloudflare-prod's, which the caller of an edge stack names and only the job below is given.
+    secrets:
+      PERFECTORY_CI_EDGE_APPLY_TOKEN:
+        required: false
+      CLOUDFLARE_ACCOUNT_ID:
+        required: false
+      PERFECTORY_CI_TOFU_STATE_TOKEN_ID:
+        required: false
+      PERFECTORY_CI_TOFU_STATE_TOKEN:
+        required: false
+      PERFECTORY_CI_EDGE_SLACK_WEBHOOK:
+        required: false
+    outputs:
+      changes:
+        description: Whether the plan changed anything
+        value: ${{ jobs.apply.outputs.changes }}
+      previous:
+        description: The commit the stack's state recorded before this apply
+        value: ${{ jobs.apply.outputs.previous }}
 permissions:
   contents: read
 
-# gh (run lookups) in any step reads the job's token from here, once: a step that calls gh
-# without it failed the apply and rolled the CI layer back (run 48170334175, 2026-12-08).
-env:
-  # aws-stack.py keeps each stack's inputs record (contract ci.stack_inputs) only here.
-  INPUTS_RECORD: "1"
-  GH_TOKEN: ${{ github.token }}
-
-# One run of this workflow at a time on main; a newer run that waits replaces an older one that waits (both apply
-# the newest release). Never cancelled while it runs. Each
-# stack's job also keeps its own group below.
-# Only a release build that succeeded starts an apply (its jobs' `if`, GitHub's workflow_run pattern): a whole release
-# is one whose every job succeeded, so a cancelled or failed one
-# brings nothing new. 2026-12-21: each waiting release build a newer push replaced ended cancelled, and each started a
-# run that applied the newest whole release again, an older one that failed at identity config every time. Such a run
-# waits in a group of its own and runs no job, so it never replaces the waiting run of a release that succeeded.
-# So does a run that puts the services back, which a newer release must not replace; its job waits for the platform's.
+# One apply of a stack at a time, never cancelled. service-back.yml takes the platform's too.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' && '-unbuilt' || '' }}${{ inputs.back_to && '-back' || '' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: aws-apply-${{ inputs.stack }}
+  cancel-in-progress: false
 
 jobs:
-  # Every job on the arm runner (W136, 2026-12-16): on x86 the first job waited 2-6 min for a runner the release
-  # build's x86 jobs hold, on arm about 15 s; OpenTofu, its provider locks (every platform's hashes), the AWS CLI and the
-  # stacks' bash steps are the same there, as the Lakekeeper canary's plan on arm shows.
-  target:
-    name: Choose the release to apply
-    if: ${{ github.ref == 'refs/heads/main' && !inputs.back_to && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
+  apply:
+    name: Apply
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
-    outputs:
-      commit: ${{ steps.newest.outputs.commit }}
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          filter: blob:none
-      - name: Choose the newest release
-        id: newest
-        run: |
-          commit="$(python3 scripts/deploy/aws-stack.py target --ref HEAD --workflow .github/workflows/aws-apply.yml)"
-          if [ -n "$commit" ]; then echo "commit=$commit" >>"$GITHUB_OUTPUT"; fi
-
-  base:
-    # What the other stacks stand on (infra/aws-base), the database's bootstrap and migrations with it. After the CI's own
-    # job, only when it applied: a stack that needs a new right would stop halfway without it.
-    needs: [target, ci]
-    if: ${{ needs.target.outputs.commit != '' }}
-    name: Apply base
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 230
-    environment: aws-base-prod
-    concurrency:
-      group: aws-apply-base
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          ref: ${{ needs.target.outputs.commit }}
-          # main's history: the state's recorded release is compared with this one (aws-stack.py source_verdict).
-          fetch-depth: 0
-      - name: Generate the declared artifacts
-        shell: bash
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      - name: Install OpenTofu
-        run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
-      - name: Name the AWS roles from the platform contract (SSOT item 8)
-        id: aws
-        run: python3 scripts/ci/aws-role.py base
-      - name: Assume the base role
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
-        with:
-          role-to-assume: ${{ steps.aws.outputs.base }}
-          aws-region: ${{ steps.aws.outputs.region }}
-          role-session-name: aws-apply-base-${{ github.run_id }}
-          role-duration-seconds: 14400
-      - name: Plan and apply
-        env:
-          COMMIT: ${{ needs.target.outputs.commit }}
-          SCOPE: ${{ github.event_name == 'workflow_run' && '--skip-unchanged' || '' }}
-        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py apply base --commit "$COMMIT" ${SCOPE:+"$SCOPE"} --summary "$GITHUB_STEP_SUMMARY"
-      - name: Tell the alarm channel the apply failed
-        if: ${{ failure() }}
-        env:
-          COMMIT: ${{ needs.target.outputs.commit }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python3 scripts/deploy/aws-stack.py notify base --commit "$COMMIT" --run "$RUN_URL"
-
-  platform:
-    # After the base, only when it was applied: its migrations come before the services that read what they made. Beside the
-    # catalog's, not after it (config/aws-platform.contract.json ci.stacks.platform after_reason; W136, 2026-12-16: the
-    # catalog's canary and its prod apply, which runs on every release, held every platform apply 6-11 min); a lane that
-    # meets a catalog slot not yet written waits for it (contract collect.waiting_load_cron).
-    needs: [target, base]
-    name: Apply platform
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 230
-    environment: aws-platform-prod
-    concurrency:
-      group: aws-apply-platform
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          ref: ${{ needs.target.outputs.commit }}
-          # main's history: the state's recorded release is compared with this one (aws-stack.py source_verdict).
-          fetch-depth: 0
-      - name: Generate the declared artifacts
-        shell: bash
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      - name: Install OpenTofu
-        run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
-      - name: Name the AWS roles from the platform contract (SSOT item 8)
-        id: aws
-        run: python3 scripts/ci/aws-role.py apply
-      - name: Assume the apply role
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
-        with:
-          role-to-assume: ${{ steps.aws.outputs.apply }}
-          aws-region: ${{ steps.aws.outputs.region }}
-          role-session-name: aws-apply-platform-${{ github.run_id }}
-          role-duration-seconds: 14400
-      - name: Plan and apply
-        env:
-          COMMIT: ${{ needs.target.outputs.commit }}
-          SCOPE: ${{ github.event_name == 'workflow_run' && '--skip-unchanged' || '' }}
-        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py apply platform --commit "$COMMIT" ${SCOPE:+"$SCOPE"} --summary "$GITHUB_STEP_SUMMARY"
-      - name: Tell the alarm channel the apply failed
-        if: ${{ failure() }}
-        env:
-          COMMIT: ${{ needs.target.outputs.commit }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python3 scripts/deploy/aws-stack.py notify platform --commit "$COMMIT" --run "$RUN_URL"
-
-  back:
-    # By hand, with `back_to`: minutes, no build and no plan. What stays, and what comes next: service_back.py.
-    if: ${{ github.ref == 'refs/heads/main' && inputs.back_to }}
-    name: Put the services back
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
-    environment: aws-platform-prod
-    concurrency:
-      group: aws-apply-platform
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          # main's history: what changed the database between two releases.
-          fetch-depth: 0
-          filter: blob:none
-      - name: Generate the declared artifacts
-        shell: bash
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      - name: Name the AWS roles from the platform contract (SSOT item 8)
-        id: aws
-        run: python3 scripts/ci/aws-role.py apply
-      - name: Assume the apply role
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
-        with:
-          role-to-assume: ${{ steps.aws.outputs.apply }}
-          aws-region: ${{ steps.aws.outputs.region }}
-          role-session-name: aws-apply-back-${{ github.run_id }}
-          role-duration-seconds: 3600
-      - name: Put the services back
-        env:
-          BACK_TO: ${{ inputs.back_to }}
-        run: python3 scripts/deploy/service_back.py "$BACK_TO"
-
-  lakekeeper-canary:
-    # The upgrade canary, before a Lakekeeper prod apply whose plan changes terraform_data.canary_inputs
-    # (infra/aws-lakekeeper canary-inputs.tf: the pins, prod's config, the reconciler and the canary itself; the release's
-    # image alone changes prod's plan on every release, and the canary then ran 12.5 min on every apply). The pinned catalog,
-    # OpenFGA and PostgreSQL with a mock OIDC issuer run as containers of this job, the release's reconciler makes the
-    # warehouse under this run's own prefix of the dev bucket, and canary.sh runs the contract's steps
-    # (config/lakekeeper-canary.contract.json); the job removes all of it, the prefix included. The R2 credential is
-    # the canary role's one secret (infra/aws-ci canary.tf), read after the plan says the inputs change and masked first.
-    # The arm runner, because the release's code-location image is arm64. After the CI's own job, only when it applied.
-    needs: [target, ci]
-    if: ${{ needs.target.outputs.commit != '' }}
-    name: Lakekeeper canary
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 90
-    environment: aws-platform-prod
-    concurrency:
-      group: aws-apply-lakekeeper-canary
-      cancel-in-progress: false
-    # Whether prod's plan changes anything: prod's job applies only then (W128b, 2026-12-04).
-    outputs:
-      prod_changes: ${{ steps.prod.outputs.changes }}
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          ref: ${{ needs.target.outputs.commit }}
-      - name: Generate the declared artifacts
-        shell: bash
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      - name: Install OpenTofu
-        run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
-      - name: Name the AWS roles from the platform contract (SSOT item 8)
-        id: aws
-        run: python3 scripts/ci/aws-role.py apply canary
-      - name: Assume the apply role
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
-        with:
-          role-to-assume: ${{ steps.aws.outputs.apply }}
-          aws-region: ${{ steps.aws.outputs.region }}
-          role-session-name: aws-apply-lakekeeper-canary-${{ github.run_id }}
-          role-duration-seconds: 3600
-      - name: Does Lakekeeper prod change?
-        id: prod
-        env:
-          COMMIT: ${{ needs.target.outputs.commit }}
-          # A dispatch runs the Lakekeeper reconciler again (reconciler.tf).
-          TF_VAR_rebuild_request: ${{ github.event_name == 'workflow_dispatch' && github.run_id || '' }}
-          SCOPE: ${{ github.event_name == 'workflow_run' && '--skip-unchanged' || '' }}
-        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py plan lakekeeper-prod --commit "$COMMIT" --no-lock --github-output ${SCOPE:+"$SCOPE"}
-      - name: Assume the canary role
-        if: ${{ contains(fromJSON(steps.prod.outputs.changed), 'terraform_data.canary_inputs') }}
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
-        with:
-          role-to-assume: ${{ steps.aws.outputs.canary }}
-          aws-region: ${{ steps.aws.outputs.region }}
-          role-session-name: aws-apply-lakekeeper-canary-${{ github.run_id }}
-          role-duration-seconds: 3600
-      - name: Run the canary
-        if: ${{ contains(fromJSON(steps.prod.outputs.changed), 'terraform_data.canary_inputs') }}
-        env:
-          RUN: ${{ github.run_id }}-${{ github.run_attempt }}
-          LAKEKEEPER_CANARY_WORK: ${{ runner.temp }}/lakekeeper-canary
-        run: |
-          secret="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["ci"]["canary"]["secret"])' \
-            platforms/foundation-platform/config/aws-platform.contract.json)"
-          credential="$(aws secretsmanager get-secret-value --secret-id "$secret" --query SecretString --output text)"
-          echo "::add-mask::$credential"
-          IFS=: read -r -a parts <<<"$credential"
-          for part in "${parts[@]}"; do if [ -n "$part" ]; then echo "::add-mask::$part"; fi; done
-          export LAKEKEEPER_CANARY_R2_CREDENTIAL="$credential"
-          trap 'python3 scripts/ci/lakekeeper-canary.py down' EXIT
-          python3 scripts/ci/lakekeeper-canary.py up --run "$RUN"
-          bash platforms/foundation-platform/infra/aws-lakekeeper/canary.sh
-      - name: Assume the apply role again (the canary role only reads its secret)
-        if: ${{ failure() }}
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
-        with:
-          role-to-assume: ${{ steps.aws.outputs.apply }}
-          aws-region: ${{ steps.aws.outputs.region }}
-          role-session-name: aws-apply-lakekeeper-canary-${{ github.run_id }}
-          role-duration-seconds: 3600
-      - name: Tell the alarm channel the apply failed
-        if: ${{ failure() }}
-        env:
-          COMMIT: ${{ needs.target.outputs.commit }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python3 scripts/deploy/aws-stack.py notify lakekeeper-canary --commit "$COMMIT" --run "$RUN_URL"
-
-  lakekeeper-prod:
-    # After the canary, which passes at once when prod's plan leaves its inputs as they are. It applies
-    # only when that plan changes anything (W128b, 2026-12-04). The reconciler runs the current release's image
-    # (infra/aws-lakekeeper reconciler.tf): it resolves the current declaration against the contracts compiled into that
-    # image (W129, 2026-12-04: an image held back to the last canary-input change refused a new contract name and failed
-    # every apply), so a release applies prod; only the canary waits for its own inputs.
-    needs: [target, lakekeeper-canary]
-    name: Apply lakekeeper-prod
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 230
-    environment: aws-platform-prod
-    concurrency:
-      group: aws-apply-lakekeeper-prod
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          ref: ${{ needs.target.outputs.commit }}
-      - name: Generate the declared artifacts
-        shell: bash
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      - name: Install OpenTofu
-        run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
-      - name: Name the AWS roles from the platform contract (SSOT item 8)
-        id: aws
-        run: python3 scripts/ci/aws-role.py apply
-      - name: Assume the apply role
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
-        with:
-          role-to-assume: ${{ steps.aws.outputs.apply }}
-          aws-region: ${{ steps.aws.outputs.region }}
-          role-session-name: aws-apply-lakekeeper-prod-${{ github.run_id }}
-          role-duration-seconds: 14400
-      - name: Plan and apply when prod's plan changes
-        if: ${{ needs.lakekeeper-canary.outputs.prod_changes == 'true' }}
-        env:
-          COMMIT: ${{ needs.target.outputs.commit }}
-          # A dispatch runs the Lakekeeper reconciler again (reconciler.tf).
-          TF_VAR_rebuild_request: ${{ github.event_name == 'workflow_dispatch' && github.run_id || '' }}
-        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py apply lakekeeper-prod --commit "$COMMIT" --summary "$GITHUB_STEP_SUMMARY"
-      - name: Tell the alarm channel the apply failed
-        if: ${{ failure() }}
-        env:
-          COMMIT: ${{ needs.target.outputs.commit }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python3 scripts/deploy/aws-stack.py notify lakekeeper-prod --commit "$COMMIT" --run "$RUN_URL"
-
-  ci:
-    # The CI's own permissions, first. From main's HEAD, never the release: they run no image, and a release
-    # older than an applied fix put the older permissions back (W133, 2026-12-09, run 48180917992). The stack's state
-    # records the commit it was applied from, and an older checkout applies nothing (aws-stack.py source_verdict);
-    # `previous` is that record before this apply, which the rollback returns to. The IAM pipeline role writes only the CI roles' policies, each under
-    # the ceiling of the fixed layer (infra/aws-ci-root), which no change here reaches. This job runs this commit's own
-    # scripts and infra/aws-ci alone (its one provider pinned by its lock file): every other stack's plan, with
-    # third-party providers and modules, runs in another environment, so no token they can mint is one the IAM pipeline
-    # role trusts.
-    # Every run of main, whether or not the target job chose a release: they need no image. Gated on the release, runs
-    # 48203570093, 48203587351 and 48205438275 (2026-12-09) chose none (the newest predated this workflow) and skipped
-    # this job, which left an earlier run's rollback applied (W133). A run of a build that did not succeed runs nothing;
-    # the next release build's run applies them.
-    if: ${{ github.ref == 'refs/heads/main' && !inputs.back_to && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
-    name: Apply the CI's own permissions
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 50
-    environment: aws-ci-iam
-    concurrency:
-      group: aws-apply-ci
-      cancel-in-progress: false
+    timeout-minutes: 240
+    environment: ${{ inputs.environment }}
     permissions:
       contents: read
       id-token: write
     outputs:
       changes: ${{ steps.apply.outputs.changes }}
       previous: ${{ steps.apply.outputs.previous }}
+    env:
+      STACK: ${{ inputs.stack }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-          # main's HEAD (this run's commit), with its history: which commit last changed infra/aws-ci, and whether the
-          # one the state recorded is older.
+          # main's history: the commit the state recorded is compared with this one (aws-stack.py source_verdict).
           fetch-depth: 0
           filter: blob:none
       - name: Generate the declared artifacts
-        shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
+      - name: Refuse an older release run again
+        run: python3 scripts/deploy/aws-stack.py current
       - name: Install OpenTofu
         run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
-      - name: Name the AWS roles from the platform contract (SSOT item 8)
+      - name: Name the stack's role from the platform contract
         id: aws
-        run: python3 scripts/ci/aws-role.py iam
-      - name: Assume the IAM pipeline role
+        run: python3 scripts/ci/aws-role.py --stack "$STACK"
+      - name: Assume the stack's role
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          role-to-assume: ${{ steps.aws.outputs.iam }}
+          role-to-assume: ${{ steps.aws.outputs.role }}
           aws-region: ${{ steps.aws.outputs.region }}
-          role-session-name: aws-apply-ci-${{ github.run_id }}
-          role-duration-seconds: 3600
+          role-session-name: aws-apply-${{ inputs.stack }}-${{ github.run_id }}
+          role-duration-seconds: ${{ steps.aws.outputs.seconds }}
+      - name: Refuse to drop a tile address the served manifest still names
+        if: ${{ inputs.stack == 'cdn' }}
+        run: python3 platforms/foundation-platform/orchestration/foundation_dagster/tile_edge.py
       - name: Plan and apply
         id: apply
+        # The credentials never run out inside an apply.
+        timeout-minutes: ${{ fromJSON(steps.aws.outputs.minutes) }}
         env:
-          SCOPE: ${{ github.event_name == 'workflow_run' && '--skip-unchanged' || '' }}
-        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py apply ci --github-output ${SCOPE:+"$SCOPE"} --summary "$GITHUB_STEP_SUMMARY"
+          # aws-stack.py keeps a stack's inputs record (contract ci.stack_inputs) only for main's runs.
+          INPUTS_RECORD: "1"
+          # A dispatch runs the Lakekeeper reconciler again (infra/aws-lakekeeper reconciler.tf).
+          TF_VAR_rebuild_request: ${{ github.event_name == 'workflow_dispatch' && github.run_id || '' }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PERFECTORY_CI_EDGE_APPLY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PERFECTORY_CI_TOFU_STATE_TOKEN_ID: ${{ secrets.PERFECTORY_CI_TOFU_STATE_TOKEN_ID }}
+          PERFECTORY_CI_TOFU_STATE_TOKEN: ${{ secrets.PERFECTORY_CI_TOFU_STATE_TOKEN }}
+          # The one stack that makes the alerts.
+          PERFECTORY_CI_EDGE_SLACK_WEBHOOK: ${{ inputs.stack == 'identity-edge' && secrets.PERFECTORY_CI_EDGE_SLACK_WEBHOOK || '' }}
+        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py deploy "$STACK" --commit "$GITHUB_SHA" --github-output --summary "$GITHUB_STEP_SUMMARY"
       - name: Tell the alarm channel the apply failed
         if: ${{ failure() }}
         env:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python3 scripts/deploy/aws-stack.py notify ci --commit "$GITHUB_SHA" --run "$RUN_URL"
-
-  ci-check:
-    # When the CI's permissions changed, the plan role (it trusts this environment, and reads only what
-    # the apply role here reads already) plans every stack, so a merged change that left pull requests unable to plan
-    # is found at once. Its failure is told by the rollback below (the plan role publishes nothing). It plans main's HEAD
-    # with the newest release's images, as a pull request's plan does (W133: not the release, which may be none).
-    needs: [ci]
-    if: ${{ needs.ci.outputs.changes == 'true' }}
-    name: Plan every stack as the plan role
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 50
-    environment: aws-platform-prod
-    concurrency:
-      group: aws-apply-ci-check
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          # The history the newest release is found in.
-          fetch-depth: 0
-          filter: blob:none
-      - name: Generate the declared artifacts
-        shell: bash
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      - name: Install OpenTofu
-        run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
-      - name: Name the AWS roles from the platform contract (SSOT item 8)
-        id: aws
-        run: python3 scripts/ci/aws-role.py plan
-      - name: Assume the plan role
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
-        with:
-          role-to-assume: ${{ steps.aws.outputs.plan }}
-          aws-region: ${{ steps.aws.outputs.region }}
-          role-session-name: aws-apply-ci-check-${{ github.run_id }}
-          role-duration-seconds: 3600
-      - name: Plan every stack
-        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py check-plans --summary "$GITHUB_STEP_SUMMARY"
-
-  ci-rollback:
-    # The plan role could not plan every stack after the CI's permissions changed. A fresh job of the
-    # IAM pipeline's environment applies infra/aws-ci as it was last applied (the commit its state recorded before this
-    # run's apply; before its last change when none was recorded) (that commit's files, the same
-    # state) and fails, which the alarm tells: revert or fix that change, which pull requests can plan again. No newer
-    # apply of infra/aws-ci runs between this run's ci job and this one: the workflow's concurrency group runs one run at
-    # a time on main (test_aws_ci_identity.py holds it).
-    needs: [ci, ci-check]
-    if: ${{ !cancelled() && needs.ci-check.result == 'failure' }}
-    name: Roll the CI's own permissions back
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 50
-    environment: aws-ci-iam
-    concurrency:
-      group: aws-apply-ci
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          # main's HEAD, as the ci job; the rollback reads infra/aws-ci as an earlier commit had it.
-          fetch-depth: 0
-          filter: blob:none
-      - name: Generate the declared artifacts
-        shell: bash
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      - name: Install OpenTofu
-        run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
-      - name: Name the AWS roles from the platform contract (SSOT item 8)
-        id: aws
-        run: python3 scripts/ci/aws-role.py iam
-      - name: Assume the IAM pipeline role
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
-        with:
-          role-to-assume: ${{ steps.aws.outputs.iam }}
-          aws-region: ${{ steps.aws.outputs.region }}
-          role-session-name: aws-apply-ci-rollback-${{ github.run_id }}
-          role-duration-seconds: 3600
-      - name: Apply infra/aws-ci as it was last applied
-        env:
-          PREVIOUS: ${{ needs.ci.outputs.previous }}
-        run: |
-          TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py rollback ci --commit "$GITHUB_SHA" --to "$PREVIOUS"
-          echo "FAIL aws-apply: the plan role could not plan every stack after infra/aws-ci changed; infra/aws-ci was rolled back to before its last change. Revert or fix that change." >&2
-          exit 1
-      - name: Tell the alarm channel the apply failed
-        if: ${{ failure() }}
-        env:
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python3 scripts/deploy/aws-stack.py notify ci --commit "$GITHUB_SHA" --run "$RUN_URL"
-
-  ci-root:
-    # main's HEAD on every run, as the ci job: the fixed layer runs no image, and the SSO apply is of a merged commit, not
-    # a release (W133).
-    if: ${{ github.ref == 'refs/heads/main' && !inputs.back_to && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
-    name: Check the CI identity's fixed layer needs no SSO apply
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
-    environment: aws-ci-iam
-    concurrency:
-      group: aws-apply-ci-root
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-      - name: Generate the declared artifacts
-        shell: bash
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      - name: Install OpenTofu
-        run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
-      - name: Name the AWS roles from the platform contract (SSOT item 8)
-        id: aws
-        run: python3 scripts/ci/aws-role.py iam
-      - name: Assume the IAM pipeline role
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
-        with:
-          role-to-assume: ${{ steps.aws.outputs.iam }}
-          aws-region: ${{ steps.aws.outputs.region }}
-          role-session-name: aws-apply-ci-root-${{ github.run_id }}
-          role-duration-seconds: 3600
-      - name: Plan the fixed layer, which only SSO applies
-        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py plan ci-root --no-lock --require-no-changes --summary "$GITHUB_STEP_SUMMARY"
-      - name: Tell the alarm channel the apply failed
-        if: ${{ failure() }}
-        env:
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python3 scripts/deploy/aws-stack.py notify ci-root --commit "$GITHUB_SHA" --run "$RUN_URL"
+        run: python3 scripts/deploy/aws-stack.py notify "$STACK" --commit "$GITHUB_SHA" --run "$RUN_URL"

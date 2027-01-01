@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write GitHub's record of merged pull requests and AWS applies for the audit chain.
+"""Write GitHub's record of merged pull requests and releases for the audit chain.
 
 The audit chain's importer runs on AWS (audit/import, orchestration/foundation_dagster/audit.py) and holds no GitHub
 credential. This runs in GitHub Actions (.github/workflows/audit-events.yml), reads with the workflow's own token and
@@ -7,9 +7,9 @@ writes as its own role (perfectory-ci-audit, not the apply role whose runs it re
 key), one object per event under the contract's audit.github_prefix of audit.bucket (config/aws-platform.contract.json):
 
 - github/pull_request/<number>.json: a merged pull request, who merged it and its merge commit;
-- github/deploy/<run id>-<attempt>.json: a completed aws-apply run (the platform's deploy), its
-  conclusion and the pull requests it shipped: the squash subjects `(#N)` between the head of the successful run
-  before it and its own head (main is linear).
+- github/deploy/<run id>-<attempt>.json: a completed run that changed production, a release whatever stack it got to or
+  the services put back (service-back.yml): its conclusion and the pull requests a release shipped, the squash subjects
+  `(#N)` between the head of the successful release before it and its own head (main is linear).
 
 Partial: it lists what the bucket holds and writes only what is missing, each object create-only (If-None-Match), so
 two runs never rewrite one. A normal run reads the newest page of each; --full reads everything (the first run, which
@@ -32,7 +32,11 @@ from redact import redact  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACT = ROOT / "platforms/foundation-platform/config/aws-platform.contract.json"
-APPLY_WORKFLOW = "aws-apply.yml"
+RELEASE, BACK = "release.yml", "service-back.yml"
+# The last releases applied by runs of their own, which the next deploy stops reading.
+APART = "aws-apply.yml"
+# A release's jobs that change production: a stack's (aws-apply.yml's job, inside the release's own), and two beside them.
+CHANGES = re.compile(r".+ / Apply|Deploy the Workers|Roll the CI's own permissions back")
 SUBJECT_PULL_REQUEST = re.compile(r"\(#([1-9][0-9]*)\)$")
 
 
@@ -73,17 +77,32 @@ def shipped(subjects: list[str]) -> list[int]:
     return [int(match.group(1)) for subject in subjects if (match := SUBJECT_PULL_REQUEST.search(subject))]
 
 
+def deploy_key(run: dict) -> str:
+    return f"deploy/{run['id']}-{run['run_attempt']}.json"
+
+
+def workflow_of(run: dict) -> str:
+    return run["path"].split("@")[0].rsplit("/", 1)[-1]
+
+
+def changed_production(repo: str, run: dict) -> bool:
+    """Whether the release began to change any of it. One replaced while it waited did not, and neither did a run from
+    before releases applied what they built."""
+    jobs = gh_json(f"repos/{repo}/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")["jobs"]
+    return any(CHANGES.fullmatch(job["name"]) and job["conclusion"] not in (None, "skipped") for job in jobs)
+
+
 def deploy_objects(runs: list[dict], compare, complete: bool) -> dict[str, dict]:
-    """Every run whose shipped pull requests can be told. A failed run ships nothing. A successful run ships the
+    """Every run whose shipped pull requests can be told. A failed run ships nothing, nor does one that puts the services back. A successful run ships the
     range from the head of the successful run before it (by creation) to its own. The earliest successful run read
     has its predecessor past what was read unless `complete` (every run was read): it is left for a --full run; with
-    `complete` it is the first apply ever, whose since_sha is null."""
+    `complete` it is the first release ever, whose since_sha is null."""
     ordered = sorted(runs, key=lambda run: (run["created_at"], run["id"], run["run_attempt"]))
     objects, previous = {}, None
     for run in ordered:
         body = {
             "kind": "deploy",
-            "workflow": "aws-apply",
+            "workflow": workflow_of(run).removesuffix(".yml"),
             "run_id": run["id"],
             "run_attempt": run["run_attempt"],
             "head_sha": run["head_sha"],
@@ -96,7 +115,7 @@ def deploy_objects(runs: list[dict], compare, complete: bool) -> dict[str, dict]
             "since_sha": None,
             "shipped": [],
         }
-        if run["conclusion"] == "success":
+        if run["conclusion"] == "success" and workflow_of(run) != BACK:
             if previous is None and not complete:
                 previous = run
                 continue
@@ -104,7 +123,7 @@ def deploy_objects(runs: list[dict], compare, complete: bool) -> dict[str, dict]
                 body["since_sha"] = previous["head_sha"]
                 body["shipped"] = shipped(compare(previous["head_sha"], run["head_sha"]))
             previous = run
-        objects[f"deploy/{run['id']}-{run['run_attempt']}.json"] = body
+        objects[deploy_key(run)] = body
     return objects
 
 
@@ -132,7 +151,7 @@ def put(bucket: str, key: str, body: dict, scratch: Path) -> bool:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("--repository", required=True, help="owner/name")
-    parser.add_argument("--full", action="store_true", help="read every merged pull request and every apply run")
+    parser.add_argument("--full", action="store_true", help="read every merged pull request and every release")
     parser.add_argument("--scratch", type=Path, required=True)
     arguments = parser.parse_args(argv)
     audit = json.loads(CONTRACT.read_text(encoding="utf-8"))["audit"]
@@ -141,8 +160,10 @@ def main(argv: list[str] | None = None) -> int:
     full = arguments.full or not any(key.startswith(f"{prefix}deploy/") for key in held)
     repo = arguments.repository
     pulls = gh_items(f"repos/{repo}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100", full)
-    runs = [run for run in gh_items(f"repos/{repo}/actions/workflows/{APPLY_WORKFLOW}/runs?branch=main"
-                                    "&status=completed&per_page=100", full, "workflow_runs") if run.get("conclusion")]
+    runs = [run for workflow in (RELEASE, BACK, APART)
+            for run in gh_items(f"repos/{repo}/actions/workflows/{workflow}/runs?branch=main&status=completed&per_page=100",
+                                full, "workflow_runs")
+            if run.get("conclusion") and (workflow != RELEASE or f"{prefix}{deploy_key(run)}" in held or changed_production(repo, run))]
 
     def compare(base: str, head: str) -> list[str]:
         commits = gh_json(f"repos/{repo}/compare/{base}...{head}").get("commits", [])

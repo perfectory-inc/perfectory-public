@@ -13,63 +13,59 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import release_before as before  # noqa: E402
 
-RELEASES = [
-    {"headSha": "third", "updatedAt": "2026-12-31T12:00:00Z"},
-    {"headSha": "second", "updatedAt": "2026-12-31T11:00:00Z"},
-    {"headSha": "first", "updatedAt": "2026-12-31T10:00:00Z"},
-]
 MIGRATIONS = f"{before.FOUNDATION}/migrations"
 GRANTS = f"{before.FOUNDATION}/infra/aws-base/grants.sql"
 OPENED = f"{before.FOUNDATION}/infra/compose/open.sql"
 LEFT_OUT, RUNNER = before.RUNS_THEM[0], f"{before.RUNS_THEM[1]}/src/main.rs"
 
 
-def apply(at: str, moved: str) -> list[dict]:
-    return [
-        {"name": before.CHOOSES, "started_at": at, "conclusion": "success"},
-        {"name": before.MOVES, "started_at": f"{at} moved", "conclusion": moved},
-        {"name": "Another stack", "conclusion": "failure"},
-    ]
+def release(number: int) -> dict:
+    return {"databaseId": number, "headSha": f"commit {number}"}
+
+
+def jobs_of(moved: str | None) -> list[dict]:
+    """A release's jobs, and how the one that moves the services ended; None while it waits or runs."""
+    return [{"name": "Build console", "started_at": "", "conclusion": "success"},
+            {"name": before.MOVES, "started_at": "then", "conclusion": moved},
+            {"name": "Apply cdn / Apply", "started_at": "", "conclusion": "failure"}]
 
 
 class TheReleaseProductionRuns(unittest.TestCase):
-    def test_it_is_the_one_the_last_apply_that_moved_the_services_chose(self) -> None:
-        jobs = {
-            3: apply("2026-12-31T12:01:00Z", "failure"),
-            2: apply("2026-12-31T11:01:00Z", "success"),
-            1: apply("2026-12-31T10:01:00Z", "success"),
-        }
-        moves = list(before.applied([3, 2, 1], jobs.__getitem__, RELEASES))
-        self.assertEqual(moves[0], ("third", "2026-12-31T12:01:00Z moved", "failure"))
-        self.assertEqual(before.running(moves), "second")
-        # A run whose release did not succeed runs no job, and one that put the services back skips this one.
-        jobs |= {4: [], 5: apply("2026-12-31T12:02:00Z", "skipped")}
-        self.assertEqual([commit for commit, _, _ in before.applied([5, 4, 1], jobs.__getitem__, RELEASES)], ["first"])
-
-    def test_an_apply_that_moved_the_services_counts_before_it_ends(self) -> None:
-        going = [*apply("2026-12-31T12:01:00Z", "success"), {"name": "The last stack", "conclusion": None}]
-        runs = {2: going, 1: apply("2026-12-31T11:01:00Z", "success")}
-
-        def answer(*command: str) -> str:
-            if "api" in command:
-                return json.dumps({"jobs": next(jobs for run, jobs in runs.items() if f"/runs/{run}/" in command[-1])})
-            if before.RELEASE in command:
-                return json.dumps(RELEASES)
-            return json.dumps([{"databaseId": run} for run in ([1] if "--status" in command else [2, 1])])
-
-        with mock.patch.object(before, "run", answer):
-            self.assertEqual(before.running(before.applied_on_main()), "third")
+    def test_it_is_the_last_one_that_moved_the_services(self) -> None:
+        # One that is still going, whatever comes after the services; one that stopped before them; one that failed there.
+        jobs = {5: jobs_of(None), 4: [{"name": "Apply platform", "conclusion": "skipped"}], 3: jobs_of("failure"), 2: jobs_of("success"), 1: jobs_of("success")}
+        moves = list(before.applied(map(release, (5, 4, 3, 2, 1)), jobs.__getitem__))
+        self.assertEqual([(commit, ended) for commit, _, ended in moves], [("commit 3", "failure"), ("commit 2", "success"), ("commit 1", "success")])
+        self.assertEqual((moves[0][1], before.running(moves)), ("then", "commit 2"))
 
     def test_none_found_is_a_failure(self) -> None:
         with self.assertRaises(SystemExit):
-            before.running(before.applied([1], {1: apply("2026-12-31T09:00:00Z", "success")}.__getitem__, RELEASES))
-        with self.assertRaises(SystemExit):
-            before.running([])
+            before.running(before.applied([release(1)], {1: jobs_of("failure")}.__getitem__))
 
-    def test_the_jobs_it_reads_are_the_workflows(self) -> None:
-        workflow = (before.ROOT / ".github/workflows" / before.APPLY).read_text(encoding="utf-8")
-        for name in (before.CHOOSES, before.MOVES):
-            self.assertIn(f"\n    name: {name}\n", workflow)
+    def test_before_the_first_release_of_one_run_it_is_what_a_run_apart_applied(self) -> None:
+        apart = [{"name": "Choose the release to apply", "started_at": "2026-12-31T11:01:00Z", "conclusion": "success"},
+                 {"name": "Apply platform", "started_at": "then", "conclusion": "success"}]
+        jobs = {3: jobs_of(None), 2: [{"name": "Build console", "conclusion": "success"}], 90: apart}
+
+        def answer(*command: str) -> str:
+            if "api" in command:
+                return json.dumps({"jobs": next(found for run, found in jobs.items() if f"/runs/{run}/" in command[-1])})
+            if "aws-apply.yml" in command:
+                return json.dumps([{"databaseId": 90}])
+            if "--status" in command:
+                return json.dumps([{"headSha": "later", "updatedAt": "2026-12-31T12:00:00Z"}, {"headSha": "commit 2", "updatedAt": "2026-12-31T11:00:00Z"}])
+            return json.dumps([release(3), release(2)])
+
+        with mock.patch.object(before, "run", answer):
+            self.assertEqual(before.running(before.applied_on_main()), "commit 2")
+            jobs[3] = jobs_of("success")
+            self.assertEqual(before.running(before.applied_on_main()), "commit 3")
+
+    def test_the_job_it_reads_is_the_workflows(self) -> None:
+        workflows = before.ROOT / ".github/workflows"
+        caller, called = before.MOVES.split(" / ")
+        self.assertIn(f"\n    name: {caller}\n", (workflows / before.RELEASE).read_text(encoding="utf-8"))
+        self.assertIn(f"\n    name: {called}\n", (workflows / "aws-apply.yml").read_text(encoding="utf-8"))
 
 
 class TheCheckout(unittest.TestCase):

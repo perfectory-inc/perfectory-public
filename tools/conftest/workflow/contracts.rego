@@ -9,8 +9,8 @@
 #   `contents: read`; four reviewed jobs add one named write,
 #   each only in its own file and on its own triggers. One job writes contents: main-health.yml's
 #   `revert` (main_revert_job below). The AWS workflows
-#   take an OIDC token in their named jobs only: ci.yml's `infra-plan` on a worker branch's push, release.yml's builds,
-#   aws-apply.yml's stack jobs after the release.
+#   take an OIDC token in their named jobs only: ci.yml's `infra-plan` on a worker branch's push, release.yml's builds
+#   and the jobs that apply, aws-apply.yml's one job.
 # - secrets/vars/OIDC: a public workflow reading a secret a fork pull request could exfiltrate. The
 #   exceptions are the R2 compiler cache's names in its two workflows and the edge environment's.
 # - triggers: a gate that never starts on a pull request.
@@ -41,8 +41,8 @@ sccache_secrets := {"SCCACHE_R2_ENDPOINT", "CI_SCCACHE_ACCESS_KEY_ID", "CI_SCCAC
 
 compiler_cache_workflows := {"ci.yml", "release.yml"}
 
-# The secrets of GitHub environment cloudflare-prod (main only, no admin bypass), which only the
-# edge workflow's jobs that enter that environment read.
+# The secrets of GitHub environment cloudflare-prod (main only, no admin bypass), which only a release's jobs that enter
+# that environment read: its own, or aws-apply.yml's when it is called for that environment.
 edge_secrets := {"PERFECTORY_CI_EDGE_APPLY_TOKEN", "PERFECTORY_CI_EDGE_SLACK_WEBHOOK", "PERFECTORY_CI_WORKERS_DEPLOY_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "PERFECTORY_CI_TOFU_STATE_TOKEN_ID", "PERFECTORY_CI_TOFU_STATE_TOKEN"}
 
 edge_environment := "cloudflare-prod"
@@ -92,34 +92,44 @@ schedule_only(document) if {
 	count(names - {"schedule", "workflow_dispatch"}) == 0
 }
 
+# release.yml builds and applies main: on its push, daily (every stack whole) and by hand, with nothing to choose.
 release_trigger(document) if {
-	trigger_names(document) - {"workflow_dispatch"} == {"push"}
+	trigger_names(document) == {"push", "schedule", "workflow_dispatch"}
 	triggers(document).push == {"branches": ["main"]}
 	object.get(triggers(document), "workflow_dispatch", null) == null
 }
 
-# aws-apply.yml runs once the release on main has finished, daily (every stack whole, the release runs plan only
-# the stacks they change) and by hand (after_release_trigger). The release build runs on no
-# pull request, and the apply takes none of its artifacts.
+# aws-apply.yml runs only as a job of another workflow, and only release.yml calls one (apply_call).
+called_trigger(document) if trigger_names(document) == {"workflow_call"}
+
+# service-back.yml is started by a person, who names the release the services go back to.
+by_hand_trigger(document) if {
+	trigger_names(document) == {"workflow_dispatch"}
+	object.keys(object.get(triggers(document), ["workflow_dispatch", "inputs"], {})) == {"back_to"}
+}
+
+apply_workflow := "./.github/workflows/aws-apply.yml"
+
+apply_call(path, job) if {
+	file_name(path) == "release.yml"
+	object.get(job, "uses", "") == apply_workflow
+}
+
 # W126f item 7, W126g: codeql.yml analyzes main by schedule or by hand, never on a push (a superseded analysis left
 # every main commit a cancelled check the host's deploy refused) nor a pull request (the shared runners are the bound).
 codeql_trigger(document) if {
 	trigger_names(document) == {"schedule", "workflow_dispatch"}
 }
 
-# After each release of main, by hand, and on a schedule: aws-apply.yml, and W123o's CI-health reports (main-health.yml,
-# security-alerts.yml), because GitHub runs this repository's schedules about once a day. By hand it
-# takes nothing but the release aws-apply.yml puts the services back on.
-after_release_trigger(document) if after_run_of("release", document)
-
-# cloudflare-apply.yml applies the edge stacks after the AWS stacks they stand on, and plans them daily to tell drift.
-after_aws_apply_trigger(document) if after_run_of("aws-apply", document)
-
-after_run_of(name, document) if {
+# After each release of main, by hand, and on a schedule: W123o's CI-health reports (main-health.yml,
+# security-alerts.yml), because GitHub runs this repository's schedules about once a day.
+after_release_trigger(document) if {
 	trigger_names(document) == {"workflow_run", "schedule", "workflow_dispatch"}
-	triggers(document).workflow_run == {"workflows": [name], "types": ["completed"], "branches": ["main"]}
-	object.keys(object.get(triggers(document), ["workflow_dispatch", "inputs"], {})) - {"back_to"} == set()
+	triggers(document).workflow_run == release_ended
+	object.get(triggers(document), "workflow_dispatch", null) == null
 }
+
+release_ended := {"workflows": ["release"], "types": ["completed"], "branches": ["main"]}
 
 # main-health.yml also runs after the gating workflows' runs on main, so a push run that
 # failed is read in minutes, not after the release build: the same trigger with more names in its list.
@@ -131,11 +141,9 @@ main_health_trigger(document) if {
 	object.get(triggers(document), "workflow_dispatch", null) == null
 }
 
-# edge-probe-after-deploy.yml reads the public services once either deploy of main has finished. The deploys run on no
-# pull request, and it takes none of their artifacts.
-after_deploy_trigger(document) if {
-	triggers(document) == {"workflow_run": {"workflows": ["aws-apply", "cloudflare-apply"], "types": ["completed"], "branches": ["main"]}}
-}
+# edge-probe-after-deploy.yml reads the public services once a release of main has finished. A release runs on no
+# pull request, and it takes none of its artifacts.
+after_deploy_trigger(document) if triggers(document) == {"workflow_run": release_ended}
 
 # The jobs of the AWS workflows that may take an OIDC token, by file, the edge stacks' jobs and
 # the Workers' deploy (perfectory-ci-cloudflare, environment cloudflare-prod, main only), and the
@@ -143,13 +151,14 @@ after_deploy_trigger(document) if {
 # only publish to the platform's alarm topic.
 aws_oidc_jobs(path) := {"infra-plan"} if {
 	file_name(path) == "ci.yml"
-} else := {"plan", "images"} if {
-	# The images' pusher (perfectory-ci-images, environment ci-cache-write, main only).
+} else := {"plan", "images", "ci-check", "ci-rollback", "lakekeeper-canary", "workers"} if {
+	# The images' pusher (perfectory-ci-images, environment ci-cache-write, main only), and what an apply of a stack does
+	# not do itself; the applies are calls (apply_call).
 	file_name(path) == "release.yml"
-} else := {"base", "platform", "back", "lakekeeper-canary", "lakekeeper-prod", "ci", "ci-check", "ci-rollback", "ci-root"} if {
+} else := {"apply"} if {
 	file_name(path) == "aws-apply.yml"
-} else := {"identity-edge", "shape-ledger", "lakehouse-bucket", "cdn", "workers"} if {
-	file_name(path) == "cloudflare-apply.yml"
+} else := {"back"} if {
+	file_name(path) == "service-back.yml"
 } else := {"alert"} if {
 	file_name(path) == "main-health.yml"
 } else := {"repository-alert"} if {
@@ -223,7 +232,7 @@ extra_writes(path, document) := {"id-token", "checks"} if {
 	file_name(path) == "security-alerts.yml"
 	after_release_trigger(document)
 } else := {"id-token", "pull-requests", "actions"} if {
-	# The audit events' writer reads merged pull requests and aws-apply's runs (only `read`) and
+	# The audit events' writer reads merged pull requests and the releases' runs (only `read`) and
 	# takes its own role's token (aws_oidc_jobs), on its daily schedule or by hand.
 	file_name(path) == "audit-events.yml"
 	schedule_only(document)
@@ -237,17 +246,17 @@ extra_writes(path, document) := {"id-token", "checks"} if {
 	"push" in trigger_names(document)
 } else := {"id-token"} if {
 	file_name(path) == "aws-apply.yml"
-	after_release_trigger(document)
+	called_trigger(document)
 } else := {"id-token"} if {
-	file_name(path) == "cloudflare-apply.yml"
-	after_aws_apply_trigger(document)
+	file_name(path) == "service-back.yml"
+	by_hand_trigger(document)
 } else := {"id-token"} if {
 	file_name(path) == "edge-probe-after-deploy.yml"
 	after_deploy_trigger(document)
 } else := set()
 
-# A report workflow (schedule and workflow_dispatch only), the release build and the
-# AWS apply after it gate no pull request, so they carry no PR trigger.
+# A report workflow (schedule and workflow_dispatch only), the release and what it calls gate no pull request, so they
+# carry no PR trigger.
 scheduled(path, document) if schedule_only(document)
 
 scheduled(path, document) if {
@@ -257,7 +266,12 @@ scheduled(path, document) if {
 
 scheduled(path, document) if {
 	file_name(path) == "aws-apply.yml"
-	after_release_trigger(document)
+	called_trigger(document)
+}
+
+scheduled(path, document) if {
+	file_name(path) == "service-back.yml"
+	by_hand_trigger(document)
 }
 
 scheduled(path, document) if {
@@ -268,11 +282,6 @@ scheduled(path, document) if {
 scheduled(path, document) if {
 	file_name(path) in {"main-health.yml", "rerun-runner-failures.yml", "security-alerts.yml"}
 	after_release_trigger(document)
-}
-
-scheduled(path, document) if {
-	file_name(path) == "cloudflare-apply.yml"
-	after_aws_apply_trigger(document)
 }
 
 scheduled(path, document) if {
@@ -332,6 +341,7 @@ deny contains msg if {
 	is_object(permissions)
 	"id-token" in object.keys(permissions)
 	not id in aws_oidc_jobs(path)
+	not apply_call(path, job)
 	msg := sprintf("%s: job %s: only the jobs %v take the AWS role's token", [path, id, aws_oidc_jobs(path)])
 }
 
@@ -483,7 +493,7 @@ deny contains msg if {
 }
 
 # Every mention of `secrets` in the expression is one of the file's admitted names: the compiler-cache names in
-# compiler_cache_workflows, the edge environment's in cloudflare-apply.yml.
+# compiler_cache_workflows, the edge environment's in release.yml and aws-apply.yml.
 admitted_secret_expression(path, expression) if {
 	admitted := admitted_secrets(path)
 	mentions := regex.find_all_string_submatch_n(`(^|[^A-Za-z0-9_])secrets([^A-Za-z0-9_]|$)`, expression, -1)
@@ -494,23 +504,26 @@ admitted_secret_expression(path, expression) if {
 	}
 }
 
-admitted_secrets(path) := sccache_secrets if {
+admitted_secrets(path) := sccache_secrets | edge_secrets if {
+	file_name(path) == "release.yml"
+} else := sccache_secrets if {
 	file_name(path) in compiler_cache_workflows
 } else := edge_secrets if {
-	file_name(path) == "cloudflare-apply.yml"
+	file_name(path) == "aws-apply.yml"
 }
 
 # An environment secret is read only by a job that enters its environment: elsewhere it is empty, and the run would
 # fail later and less clearly.
 deny contains msg if {
 	some [path, document] in workflows
-	file_name(path) == "cloudflare-apply.yml"
+	file_name(path) == "release.yml"
 	some id, job in jobs(document)
 	walk(job, [_, value])
 	is_string(value)
 	some expression in expressions(value)
-	regex.match(`(^|[^A-Za-z0-9_])secrets([^A-Za-z0-9_]|$)`, expression)
-	object.get(job, "environment", null) != edge_environment
+	some secret in edge_secrets
+	contains(expression, sprintf("secrets.%s", [secret]))
+	object.get(job, "environment", object.get(job, ["with", "environment"], null)) != edge_environment
 	msg := sprintf("%s: job %s reads the %s secrets without entering that environment", [path, id, edge_environment])
 }
 
@@ -542,6 +555,7 @@ deny contains msg if {
 	some [path, document] in workflows
 	some id, job in jobs(document)
 	not object.get(job, "runs-on", null) in trusted_runners
+	not apply_call(path, job)
 	msg := sprintf("%s: job %s must use a literal trusted hosted runner (%v)", [path, id, object.get(job, "runs-on", null)])
 }
 
@@ -592,6 +606,7 @@ deny contains msg if {
 	is_string(action)
 	startswith(action, "./")
 	not local_action_used(action)
+	action != apply_workflow
 	msg := sprintf("%s: a local Action is one of .github/actions/<name> (%v), not %s", [path, local_action_names, action])
 }
 
@@ -617,6 +632,15 @@ third_party_actions contains action if {
 	not startswith(action, "docker://")
 	not startswith(action, "actions/")
 	not startswith(action, "github/")
+}
+
+# A stack is applied by a release alone.
+deny contains msg if {
+	some [path, document] in workflows
+	some id, job in jobs(document)
+	object.get(job, "uses", "") != ""
+	not apply_call(path, job)
+	msg := sprintf("%s: job %s calls a workflow; only release.yml does, %s", [path, id, apply_workflow])
 }
 
 # One pin per Action across every workflow: two SHAs of one Action is two versions of it drifting apart.
@@ -756,6 +780,7 @@ deny contains msg if {
 	some [path, document] in workflows
 	some id, job in jobs(document)
 	not is_number(object.get(job, "timeout-minutes", null))
+	not apply_call(path, job)
 	msg := sprintf("%s: job %s has no timeout-minutes", [path, id])
 }
 

@@ -10,7 +10,7 @@
 # the prefix is checked empty in between.
 #
 # A tooling bucket, outside the data names (jobs/platform.definition.json
-# buckets_reason). It sits in this stack because this is the stack cloudflare-apply.yml applies to make R2
+# buckets_reason). It sits in this stack because this is the stack release.yml applies to make R2
 # buckets; the lakehouse bucket's resources do not read anything here, nor this anything of theirs.
 
 locals {

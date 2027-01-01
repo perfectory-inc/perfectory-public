@@ -13,7 +13,7 @@
 # and so must be the table contracts and naming registry it resolves that declaration against, which are compiled into
 # the image (W129, 2026-12-04: an image held back to the last canary-input change refused #2021's new contract name
 # gold.industrial_complex_profile, and every apply failed). Only the upgrade canary, the expensive part, runs when its
-# own inputs change (canary-inputs.tf, aws-apply).
+# own inputs change (canary-inputs.tf).
 locals {
   release_image = var.code_location_image
   reconciler    = local.env.reconciler

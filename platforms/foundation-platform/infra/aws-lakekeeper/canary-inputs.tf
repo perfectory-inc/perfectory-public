@@ -1,7 +1,7 @@
 # What the upgrade canary proves: the files config/lakekeeper-canary.contract.json
 # upgrade_canary.inputs names (Lakekeeper's and OpenFGA's pins, prod's config, the reconciler, the canary itself) and
 # PostgreSQL's pin. The release's image changes prod's plan on every release; this resource changes only when one of
-# those does, and aws-apply runs the canary before a prod apply only then (2026-12-03: 12.5 min on every apply).
+# those does, and a release runs the canary before a prod apply only then (2026-12-03: 12.5 min on every apply).
 locals {
   repository    = "${path.module}/../../../.."
   canary_inputs = jsondecode(file("${path.module}/../../config/lakekeeper-canary.contract.json")).upgrade_canary.inputs

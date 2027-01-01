@@ -87,12 +87,18 @@ def source(run: dict) -> str | None:
     return None
 
 
-def failed_jobs(jobs: list[dict]) -> list[str]:
-    """The jobs a step failed in."""
+# The jobs of a release that judge main's tree. Its others change production, and tell the alarm of a failure themselves:
+# no push is to blame for one, nor reverted.
+RELEASE_JUDGES = re.compile(r"What there is to build|Build |Go through the images ")
+
+
+def failed_jobs(jobs: list[dict], file: str = "") -> list[str]:
+    """The jobs a step failed in, of those that judge main's tree."""
     return sorted(
         job["name"]
         for job in jobs
         if job.get("conclusion") == "failure"
+        and (file != "release.yml" or RELEASE_JUDGES.match(job["name"]))
         and any(step.get("conclusion") == "failure" for step in job.get("steps") or [])
     )
 
@@ -214,7 +220,7 @@ def observe(repo: str, now: datetime, bounded: bool, gating: frozenset[str],
     for run in failed:
         if not counts(run):
             continue
-        for job in failed_jobs(jobs(run)):
+        for job in failed_jobs(jobs(run), PurePosixPath(run["path"]).name):
             workflow_ids[run["name"]] = run["workflow_id"]
             failures.setdefault((run["name"], job), []).append(
                 {"at": run["created_at"], "outcome": "fail", "source": source(run), "url": run["html_url"],
@@ -406,10 +412,12 @@ def revert_outputs(target: list[dict] | None, found: dict[tuple[str, str], list[
 
 
 def job_limit_minutes(path: str, root: Path = ROOT) -> int:
-    """The longest a job of this workflow file may run: its largest `timeout-minutes` (every job declares one,
-    tools/conftest/workflow). GitHub ends a job past its own, so one running longer is stuck."""
+    """The longest a job of this workflow file, or of one it calls, may run: its largest `timeout-minutes` (every job
+    declares one, tools/conftest/workflow). GitHub ends a job past its own, so one running longer is stuck."""
     text = (root / path).read_text(encoding="utf-8")
-    return max(int(minutes) for minutes in re.findall(r"^\s*timeout-minutes:\s*(\d+)\s*$", text, re.MULTILINE))
+    own = [int(minutes) for minutes in re.findall(r"^\s*timeout-minutes:\s*(\d+)\s*$", text, re.MULTILINE)]
+    called = set(re.findall(r"^    uses: \./(\.github/workflows/\S+)$", text, re.MULTILINE))
+    return max([*own, *(job_limit_minutes(each, root) for each in called)])
 
 
 def stuck(repo: str, now: datetime, gating: frozenset[str], root: Path = ROOT) -> dict[tuple[str, str], list[dict]]:

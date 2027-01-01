@@ -187,19 +187,20 @@ test_another_secret_in_ci_is_refused if {
 	refused(named("ci.yml", with_job("test", "steps", step)))
 }
 
-# The edge environment's secrets, only in the edge workflow, only in a job that enters cloudflare-prod.
-test_edge_secrets_are_admitted_only_in_the_edge_workflow_s_environment_jobs if {
+# The edge environment's secrets, only in the release, only in a job that enters cloudflare-prod.
+test_edge_secrets_are_admitted_only_in_the_release_s_environment_jobs if {
 	step := [{"env": {"CLOUDFLARE_API_TOKEN": "${{ secrets.PERFECTORY_CI_EDGE_APPLY_TOKEN }}"}, "run": "echo"}]
 	entering := json.patch(with_job("test", "steps", step), [{"op": "add", "path": "/jobs/test/environment", "value": "cloudflare-prod"}])
-	accepted(named("cloudflare-apply.yml", entering))
-	refused(named("cloudflare-apply.yml", with_job("test", "steps", step)))
-	refused(named("aws-apply.yml", entering))
+	accepted(named("release.yml", entering))
+	refused(named("release.yml", with_job("test", "steps", step)))
+	refused(named("ci.yml", entering))
 }
 
-test_another_secret_in_the_edge_workflow_is_refused if {
-	step := [{"env": {"KEY": "${{ secrets.CI_SCCACHE_ACCESS_KEY_ID }}"}, "run": "echo"}]
-	entering := json.patch(with_job("test", "steps", step), [{"op": "add", "path": "/jobs/test/environment", "value": "cloudflare-prod"}])
-	refused(named("cloudflare-apply.yml", entering))
+apply_reading(name) := json.patch(aws_apply, [{"op": "add", "path": "/jobs/apply/env", "value": {"KEY": sprintf("${{ secrets.%s }}", [name])}}])
+
+test_another_secret_in_the_apply_is_refused if {
+	accepted(array.concat(one(valid), named("aws-apply.yml", apply_reading("CLOUDFLARE_ACCOUNT_ID"))))
+	refused(array.concat(one(valid), named("aws-apply.yml", apply_reading("CI_SCCACHE_ACCESS_KEY_ID"))))
 }
 
 test_missing_pull_request_is_refused if {
@@ -257,7 +258,7 @@ test_the_audit_events_writer_takes_the_token_in_its_one_job_on_its_schedule if {
 }
 
 release := {
-	"true": {"push": {"branches": ["main"]}, "workflow_dispatch": null},
+	"true": {"push": {"branches": ["main"]}, "schedule": [{"cron": "29 19 * * *"}], "workflow_dispatch": null},
 	"permissions": {"contents": "read"},
 	"jobs": {"images": {"name": "Build", "runs-on": "ubuntu-24.04", "timeout-minutes": 5, "permissions": {"contents": "read", "id-token": "write"}, "steps": [{"run": "echo"}]}},
 }
@@ -328,9 +329,9 @@ test_security_alerts_read_the_alerts_and_only_their_alert_job_takes_the_alarm_to
 	refused(array.concat(one(valid), named("security-alerts.yml", after_release(alert))))
 }
 
-# The read after a deploy runs after the two deploys of main alone, and its one job takes the alarm role's token.
+# The read after a deploy runs after main's release alone, and its one job takes the alarm role's token.
 test_the_probe_after_a_deploy_runs_after_the_deploys_alone if {
-	after_deploy := {"workflow_run": {"workflows": ["aws-apply", "cloudflare-apply"], "types": ["completed"], "branches": ["main"]}}
+	after_deploy := {"workflow_run": {"workflows": ["release"], "types": ["completed"], "branches": ["main"]}}
 	probe := json.patch(advisory, [
 		{"op": "replace", "path": "/true", "value": after_deploy},
 		{"op": "replace", "path": "/jobs/issue/permissions", "value": {"contents": "read", "id-token": "write"}},
@@ -450,34 +451,46 @@ test_the_aws_plan_takes_a_token_only_in_its_plan_job if {
 }
 
 aws_apply := {
-	"true": {"workflow_run": {"workflows": ["release"], "types": ["completed"], "branches": ["main"]}, "schedule": [{"cron": "29 19 * * *"}], "workflow_dispatch": null},
+	"true": {"workflow_call": {"inputs": {"stack": {"type": "string"}, "environment": {"type": "string"}}}},
+	"permissions": {"contents": "read"},
+	"jobs": {"apply": {"name": "Apply", "runs-on": "ubuntu-24.04", "timeout-minutes": 5, "environment": "${{ inputs.environment }}",
+		"permissions": {"contents": "read", "id-token": "write"}, "steps": [{"run": "echo"}]}},
+}
+
+applying_release := {
+	"true": {"push": {"branches": ["main"]}, "schedule": [{"cron": "29 19 * * *"}], "workflow_dispatch": null},
 	"permissions": {"contents": "read"},
 	"jobs": {
-		"target": {"name": "Target", "runs-on": "ubuntu-24.04", "timeout-minutes": 5, "steps": [{"run": "echo"}]},
-		"platform": {"name": "Apply", "runs-on": "ubuntu-24.04", "timeout-minutes": 5, "environment": "aws-platform-prod",
-			"permissions": {"contents": "read", "id-token": "write"}, "steps": [{"run": "echo"}]},
-		"lakekeeper-prod": {"name": "Apply prod", "runs-on": "ubuntu-24.04", "timeout-minutes": 5, "environment": "aws-platform-prod",
-			"permissions": {"contents": "read", "id-token": "write"}, "steps": [{"run": "echo"}]},
+		"plan": {"name": "Plan", "runs-on": "ubuntu-24.04", "timeout-minutes": 5, "steps": [{"run": "echo"}]},
+		"cdn": {"name": "Apply cdn", "permissions": {"contents": "read", "id-token": "write"}, "uses": "./.github/workflows/aws-apply.yml",
+			"with": {"stack": "cdn", "environment": "cloudflare-prod"}, "secrets": {"CLOUDFLARE_ACCOUNT_ID": "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}"}},
 	},
 }
 
-test_the_aws_apply_runs_after_the_release_build_only_and_signs_nothing if {
-	accepted(array.concat(one(valid), named("aws-apply.yml", aws_apply)))
-	accepted(array.concat(one(valid), named("aws-apply.yml", json.patch(aws_apply, [{"op": "replace", "path": "/true/workflow_dispatch", "value": {"inputs": {"back_to": {"type": "string"}}}}]))))
-	refused(array.concat(one(valid), named("aws-apply.yml", json.patch(aws_apply, [{"op": "replace", "path": "/true/workflow_dispatch", "value": {"inputs": {"other": {"type": "string"}}}}]))))
-	refused(array.concat(one(valid), named("other.yml", aws_apply)))
-	refused(array.concat(one(valid), named("aws-apply.yml", object.union(aws_apply, {"true": {"workflow_run": {"workflows": ["gongzzang-ci"], "types": ["completed"], "branches": ["main"]}, "workflow_dispatch": null}}))))
-	refused(array.concat(one(valid), named("aws-apply.yml", json.patch(aws_apply, [{"op": "remove", "path": "/true/workflow_run/branches"}]))))
-	refused(array.concat(one(valid), named("aws-apply.yml", json.patch(aws_apply, [{"op": "add", "path": "/true/pull_request", "value": {"branches": ["main"]}}]))))
-	refused(array.concat(one(valid), named("aws-apply.yml", json.patch(aws_apply, [{"op": "add", "path": "/jobs/platform/permissions/attestations", "value": "write"}]))))
-	refused(array.concat(one(valid), named("aws-apply.yml", json.patch(aws_apply, [{"op": "add", "path": "/jobs/target/permissions", "value": {"contents": "read", "id-token": "write"}}]))))
+test_a_stack_is_applied_only_by_a_release if {
+	both := array.concat(one(valid), named("aws-apply.yml", aws_apply))
+	accepted(array.concat(both, named("release.yml", applying_release)))
+	refused(array.concat(both, named("other.yml", applying_release)))
+	refused(array.concat(both, named("release.yml", json.patch(applying_release, [{"op": "replace", "path": "/jobs/cdn/uses", "value": "./.github/workflows/other.yml"}]))))
+	refused(array.concat(both, named("release.yml", json.patch(applying_release, [{"op": "replace", "path": "/jobs/cdn/with/environment", "value": "aws-platform-prod"}]))))
+	refused(array.concat(both, named("release.yml", json.patch(applying_release, [{"op": "add", "path": "/jobs/plan/permissions", "value": {"contents": "write"}}]))))
+	refused(array.concat(both, named("release.yml", json.patch(applying_release, [{"op": "add", "path": "/true/pull_request", "value": {"branches": ["main"]}}]))))
+	refused(array.concat(both, named("release.yml", json.patch(applying_release, [{"op": "remove", "path": "/true/push/branches"}]))))
 }
 
-test_the_front_is_applied_after_the_aws_apply_only if {
-	front := json.patch(aws_apply, [{"op": "replace", "path": "/true/workflow_run/workflows", "value": ["aws-apply"]}, {"op": "move", "from": "/jobs/platform", "path": "/jobs/cdn"}, {"op": "remove", "path": "/jobs/lakekeeper-prod"}])
-	accepted(array.concat(one(valid), named("cloudflare-apply.yml", front)))
-	refused(array.concat(one(valid), named("cloudflare-apply.yml", json.patch(front, [{"op": "replace", "path": "/true/workflow_run/workflows", "value": ["release"]}]))))
-	refused(array.concat(one(valid), named("aws-apply.yml", json.patch(aws_apply, [{"op": "replace", "path": "/true/workflow_run/workflows", "value": ["aws-apply"]}]))))
+test_the_apply_runs_only_when_called if {
+	refused(array.concat(one(valid), named("other.yml", aws_apply)))
+	refused(array.concat(one(valid), named("aws-apply.yml", json.patch(aws_apply, [{"op": "add", "path": "/true/workflow_dispatch", "value": null}]))))
+	refused(array.concat(one(valid), named("aws-apply.yml", json.patch(aws_apply, [{"op": "add", "path": "/jobs/apply/permissions/attestations", "value": "write"}]))))
+	refused(array.concat(one(valid), named("aws-apply.yml", json.patch(aws_apply, [{"op": "add", "path": "/jobs/other", "value": aws_apply.jobs.apply}]))))
+}
+
+back(inputs) := json.patch(aws_apply, [{"op": "replace", "path": "/true", "value": {"workflow_dispatch": {"inputs": inputs}}}, {"op": "move", "from": "/jobs/apply", "path": "/jobs/back"}])
+
+test_the_services_go_back_by_hand_to_a_named_release_alone if {
+	accepted(array.concat(one(valid), named("service-back.yml", back({"back_to": {"type": "string"}}))))
+	refused(array.concat(one(valid), named("service-back.yml", back({"other": {"type": "string"}}))))
+	refused(array.concat(one(valid), named("other.yml", back({"back_to": {"type": "string"}}))))
 }
 
 # W123n: the alert job runs on its verdict whatever its ancestors' result (run 47215116513's skipped green-after-red).

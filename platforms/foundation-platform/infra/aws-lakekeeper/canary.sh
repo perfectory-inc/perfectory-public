@@ -3,7 +3,7 @@
 # order, each one probe run by PROBE_RUNNER (by default the CI canary's step, scripts/ci/lakekeeper-canary.py step, in
 # the run that `lakekeeper-canary.py up` started). A step with a known_failure is expected to fail, strictly: when it
 # passes, the canary fails too, so the version pin, the decision and the list move together. Prints one line per step
-# and exits 0 only when every step did what the list says. aws-apply.yml runs it before every Lakekeeper prod apply
+# and exits 0 only when every step did what the list says. release.yml runs it before every Lakekeeper prod apply
 # whose plan is not empty.
 set -euo pipefail
 export PYTHONUTF8=1 PYTHONIOENCODING=utf-8

@@ -110,14 +110,14 @@ class WhatGithubsEventsBecome(unittest.TestCase):
 
     def test_a_deploy_names_each_pull_request_it_shipped(self):
         events = audit.github_events("github/deploy/99999-1.json", {
-            "kind": "deploy", "workflow": "aws-apply", "run_id": 99999, "run_attempt": 1, "head_sha": "9" * 40,
+            "kind": "deploy", "workflow": "release", "run_id": 99999, "run_attempt": 1, "head_sha": "9" * 40,
             "conclusion": "success", "started_at": "2026-12-08T00:00:00Z", "finished_at": "2026-12-08T00:10:00Z",
             "event": "push", "actor": {"id": 99999, "login": "s"}, "url": "https://example.invalid/run",
             "since_sha": "8" * 40, "shipped": [99990, 99991]})
         self.assertEqual([each["source_event_id"] for each in events],
-                         ["aws-apply:99999-1", "aws-apply:99999-1:pr:99990", "aws-apply:99999-1:pr:99991"])
+                         ["release:99999-1", "release:99999-1:pr:99990", "release:99999-1:pr:99991"])
         self.assertEqual({each["action"] for each in events}, {"deploy.succeeded"})
-        failed = audit.github_events("k", {**{"kind": "deploy", "run_id": 1, "run_attempt": 2, "head_sha": "9" * 40,
+        failed = audit.github_events("k", {**{"kind": "deploy", "workflow": "release", "run_id": 1, "run_attempt": 2, "head_sha": "9" * 40,
                                                "finished_at": "2026-12-08T00:00:00Z", "url": "u", "actor": None},
                                             "conclusion": "failure"})
         self.assertEqual([(each["action"], each["result"]) for each in failed], [("deploy.failed", "failed")])

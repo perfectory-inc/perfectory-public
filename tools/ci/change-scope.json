@@ -67,6 +67,8 @@
       "platforms/foundation-platform/orchestration/redaction/redact.py"
     ],
     "infra": [
+      ".github/workflows/release.yml",
+      ".github/workflows/service-back.yml",
       "products/gongzzang/apps/web/service.json",
       "platforms/foundation-platform/services/*/service.json",
       "packages/web-session/session.sql",
@@ -125,7 +127,7 @@
       "platforms/intelligence-platform/infra/ai-node/**",
       "scripts/deploy/**",
       ".github/workflows/aws-apply.yml",
-      ".github/workflows/cloudflare-apply.yml",
+      ".github/workflows/service-back.yml",
       "scripts/github/**",
       "scripts/ci/fetch_pinned.py",
       "tools/*.json",

@@ -11,6 +11,7 @@ constraint on the column (`NOT NULL`, `CHECK`) refuses it, and then these tests 
 
 from __future__ import annotations
 
+import itertools
 import json
 import subprocess
 import sys
@@ -27,9 +28,9 @@ DATABASE = (
 )
 # The change's own way of running them: which tests this run leaves out (the profile `before`), and what runs the rest.
 RUNS_THEM = (f"{FOUNDATION}/.config/nextest.toml", "tools/xtask")
-RELEASE, APPLY = "release.yml", "aws-apply.yml"
-# aws-apply.yml's job that chooses the release, and the one that moves the services to it.
-CHOOSES, MOVES = "Choose the release to apply", "Apply platform"
+RELEASE = "release.yml"
+# The job of a release that moves the services to it: the stack's own, and aws-apply.yml's inside it.
+MOVES = "Apply platform / Apply"
 
 
 def run(*command: str, root: Path = ROOT, may_fail: bool = False) -> str:
@@ -39,42 +40,53 @@ def run(*command: str, root: Path = ROOT, may_fail: bool = False) -> str:
     return done.stdout
 
 
-def applied(
-    applies: Iterable[int], jobs: Callable[[int], list[dict]], releases: list[dict]
-) -> Iterator[tuple[str, str, str]]:
-    """The applies that reached the services, the newest first: the commit each chose (the newest release there was),
-    when it began to move them, and how that ended."""
-    for apply in applies:
-        named = {job["name"]: job for job in jobs(apply)}
-        moved = named.get(MOVES, {})
-        if moved.get("conclusion") in (None, "skipped"):
-            continue
-        chosen = named[CHOOSES]["started_at"]
-        found = next((release["headSha"] for release in releases if release["updatedAt"] <= chosen), None)
-        if not found:
-            return
-        yield found, moved["started_at"], moved["conclusion"]
+def moved(jobs: list[dict]) -> dict | None:
+    """The job of a release's run that moved the services, or None while none of it did."""
+    return next((job for job in jobs if job["name"] == MOVES and job["conclusion"] not in (None, "skipped")), None)
+
+
+def applied(releases: Iterable[dict], jobs: Callable[[int], list[dict]]) -> Iterator[tuple[str, str, str]]:
+    """The releases that reached the services, the newest first: each one's commit, when it began to move them, and how
+    that ended."""
+    for release in releases:
+        if job := moved(jobs(release["databaseId"])):
+            yield release["headSha"], job["started_at"], job["conclusion"]
 
 
 def applied_on_main() -> Iterator[tuple[str, str, str]]:
-    listed = ("gh", "run", "list", "--branch", "main", "--limit", "20", "--workflow")
     # One that has not ended counts too: the services may have moved while it still applies another stack.
-    applies = json.loads(run(*listed, APPLY, "--json", "databaseId"))
+    listed = run("gh", "run", "list", "--branch", "main", "--limit", "20", "--workflow", RELEASE, "--json", "databaseId,headSha")
+
+    def jobs(release: int) -> list[dict]:
+        return json.loads(run("gh", "api", f"repos/{{owner}}/{{repo}}/actions/runs/{release}/jobs?per_page=100"))["jobs"]
+
+    return itertools.chain(applied(json.loads(listed), jobs), applied_apart(jobs))
+
+
+def applied_apart(jobs: Callable[[int], list[dict]]) -> Iterator[tuple[str, str, str]]:
+    """The releases applied by runs of their own, before one run built and applied: each chose the newest release there
+    was. The next deploy takes this away, once a release of the one run is the one production runs."""
+    listed = ("gh", "run", "list", "--branch", "main", "--limit", "20", "--workflow")
     releases = json.loads(run(*listed, RELEASE, "--status", "success", "--json", "headSha,updatedAt"))
-
-    def jobs(apply: int) -> list[dict]:
-        return json.loads(run("gh", "api", f"repos/{{owner}}/{{repo}}/actions/runs/{apply}/jobs?per_page=100"))["jobs"]
-
-    return applied((apply["databaseId"] for apply in applies), jobs, releases)
+    for apply in json.loads(run(*listed, "aws-apply.yml", "--json", "databaseId")):
+        named = {job["name"]: job for job in jobs(apply["databaseId"])}
+        job = named.get("Apply platform", {})
+        if job.get("conclusion") in (None, "skipped"):
+            continue
+        chosen = named["Choose the release to apply"]["started_at"]
+        found = next((release["headSha"] for release in releases if release["updatedAt"] <= chosen), None)
+        if not found:
+            return
+        yield found, job["started_at"], job["conclusion"]
 
 
 def running(moves: Iterable[tuple[str, str, str]]) -> str:
-    """The commit the services run: the one the last apply that moved them chose. An apply that failed elsewhere still
-    moved them, and one that failed there left the release before."""
+    """The commit the services run: the last release's that moved them. One that failed elsewhere still moved them, and one
+    that failed there left the release before."""
     for commit, _, ended in moves:
         if ended == "success":
             return commit
-    sys.exit(f"::error::the last runs of {APPLY} and {RELEASE} do not say which release production runs")
+    sys.exit(f"::error::the last runs of {RELEASE} do not say which release production runs")
 
 
 def check_out(before: str, change: str = "HEAD", root: Path = ROOT) -> bool:

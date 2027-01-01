@@ -3,7 +3,7 @@
 
 - `audit/import`, daily (`audit.import.beat`): reads CloudTrail's event history (LookupEvents) in each of
   `audit.cloudtrail.regions` for write events by people and CI (§2), and the GitHub events the audit-events workflow
-  wrote under the bucket's `audit.github_prefix` (merged pull requests, aws-apply runs), from the last run's end less
+  wrote under the bucket's `audit.github_prefix` (merged pull requests, releases), from the last run's end less
   the overlap (90 days the first time), and hands them to the publisher's import-audit-events as one events file
   (FOUNDATION_AUDIT_EVENTS_FILE); the importer appends them through audit.append, each row once.
 - `audit/digest`, hourly (`audit.digest.beat`): prepare-audit-digest, then the pinned cosign
@@ -124,7 +124,7 @@ def cloudtrail_event(record, resources, ci_paths, access_events, quiet_roles=lam
 
 def github_events(key, body):
     """The chain's events for one object the audit-events workflow wrote (§2): a merged pull request is one `github`
-    event; an aws-apply run is one `deploy` event and one more for each pull request it shipped."""
+    event; a release is one `deploy` event and one more for each pull request it shipped."""
     if body.get("kind") == "pull_request":
         merger = body.get("merged_by")  # who merged it, or nobody named: never its author in its place
         return [{
@@ -145,7 +145,7 @@ def github_events(key, body):
         }]
     if body.get("kind") != "deploy":
         raise ValueError(f"{key} is neither a pull request nor a deploy")
-    run = f"aws-apply:{body['run_id']}-{body['run_attempt']}"
+    run = f"{body['workflow']}:{body['run_id']}-{body['run_attempt']}"
     result = {"success": "succeeded", "failure": "failed"}.get(body.get("conclusion"), "refused")
     action = {"succeeded": "deploy.succeeded", "failed": "deploy.failed"}.get(result, "deploy.refused")
     who = body.get("actor")
@@ -153,7 +153,7 @@ def github_events(key, body):
               "applied_via_kind": "deploy", "applied_via_ref": body["head_sha"], "result": result}
     events = [{**common, "source_event_id": run, "object_type": "commit", "object_id": body["head_sha"],
                "after": {"run": body["url"], "since": body.get("since_sha")},
-               "error": None if result == "succeeded" else f"aws-apply concluded {body.get('conclusion')}",
+               "error": None if result == "succeeded" else f"{body['workflow']} concluded {body.get('conclusion')}",
                "pull_request": None}]
     for number in body.get("shipped") or []:
         events.append({**common, "source_event_id": f"{run}:pr:{number}", "object_type": "pull_request",

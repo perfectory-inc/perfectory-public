@@ -4,7 +4,8 @@
     aws-stack.py plan  <stack> [--commit <sha>] [--no-lock] [--summary <file.md>] [--require-no-changes]
                        [--github-output]
     aws-stack.py apply <stack> [--commit <sha>] [--summary <file.md>]
-    aws-stack.py target [--ref <ref>] --workflow <path>
+    aws-stack.py deploy <stack> --commit <sha> [--summary <file.md>] [--github-output]
+    aws-stack.py current
     aws-stack.py presubmit
     aws-stack.py notify <stack> --commit <sha> --run <url>
 
@@ -33,7 +34,7 @@ asking AWS for each resource again. What was changed by hand shows in main's own
 `--require-no-changes`: exit 3 when the plan is not empty (CI's check of the stack only SSO applies).
 A change to a stack only SSO applies: once its branch's CI is green but for that difference, SSO applies it from the
 branch's commit and the branch lands at once, since every other branch's plan fails here until main has it (12-21).
-A password change lands only while main's last aws-apply is green: an apply that stops between the bootstrap and the
+A password change lands only while main's last release is green: an apply that stops between the bootstrap and the
 services leaves the database on the new password and the running tasks on the old (12-21).
 `--github-output`: write `changes=true|false` and `changed=<JSON list of the addresses that change>` to GITHUB_OUTPUT
 (the Lakekeeper canary runs only before a prod apply that changes terraform_data.canary_inputs).
@@ -43,26 +44,23 @@ A stack with `snapshot_before_apply` (Lakekeeper prod): a plan that changes the 
 runs work on it (`database_work`) is applied only after a manual RDS snapshot of that instance has become available, so
 a bad migration rolls back from it; before anything else the snapshots this step made are held to the newest `keep`,
 none older than `retention_days`.
-`target` (the aws-apply workflow's first job): print the release this run applies, or nothing. Every run applies the
-newest release of main that succeeded (release.yml), whichever one started it: the workflow keeps one waiting run
-and a newer one replaces it, so a run that applied only its own release could replace the run of the release that
-should apply and strand it (2026-12-02 02:42Z: a failed build's run replaced the waiting run of 342ebf86). A release
-already applied plans empty, so a repeat costs only its plans. Nothing when that release's <path> (the workflow
-running) is not <ref>'s: every job checks out the release, so main's workflow would run that release's older scripts
-and contracts (2026-12-02 03:13Z: release 9ceef878 under the workflow of e5ddb8ab, which asked its scripts for a flag
-and a contract key they did not have yet). The workflow is in the release's change scope, so the commit that changed
-it has a release of its own, and that one applies.
+`deploy` (aws-apply.yml): what the run's event asks of the stack. A push plans it only when its inputs changed and applies
+the plan; a dispatch and the daily run apply it whole. The daily run only plans an edge stack, and fails on drift, and the
+stack only SSO applies is planned on every run.
+`current` (every job of a release that changes something): refuse a run started again once main had a newer one. GitHub
+keeps an old run's button, and its checkout and images are as old (2026-12-21: identity went back to a five-connection
+pool).
 `presubmit` (ci.yml's infra-plan job): on a push to a worker branch (refs/heads/w/*) or the launch gate's merge-queue
 group (refs/heads/gh-readonly-queue/main/*), plan every stack
 of `ci.stacks` without the lock, with the images the branch names, and validate the edge stacks; the plans' names go
 to the job's summary. On any other event (the nightly run), where no plan role is given, validate every stack
 without credentials.
-`notify` (the aws-apply workflow, when a job fails): one custom notification to the platform's alarm topic, which
+`notify` (a release's job that failed): one custom notification to the platform's alarm topic, which
 AWS Chatbot carries to Slack. It names the stack, the commit and the run, nothing else (the topic's rule).
 Credentials are the caller's: in CI the role the workflow assumed, on the laptop AWS_PROFILE. `tofu` is the
-version contract's (on PATH, or TOFU). `target` asks `gh` for main's release runs (GH_TOKEN, or its login).
+version contract's (on PATH, or TOFU). `current` asks `gh` for main's release runs (GH_TOKEN).
 
-An edge stack (the cloudflare-apply workflow) is the same with three differences. Its state is in the
+An edge stack is the same with three differences. Its state is in the
 R2 bucket `ci.cloudflare.state_bucket` under the stack's `state_key`: the bucket's S3 key pair (the R2 token's id, and
 the SHA-256 of its value) goes in a backend config file in the work directory (0600, removed at the end), never in the
 AWS_ environment, which is the role's and which OpenTofu's aws_kms key provider encrypts the state with. The Cloudflare
@@ -97,19 +95,16 @@ from redact import redact  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import images  # noqa: E402
 from inputs import files_digest, files_under  # noqa: E402
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "ci"))
-import release_before  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PLATFORM = ROOT / "platforms" / "foundation-platform"
 CONTRACT = PLATFORM / "config" / "aws-platform.contract.json"
-RELEASE_WORKFLOW = "release.yml"
+RELEASE_WORKFLOW = ".github/workflows/release.yml"
 # A manual snapshot this script made before an apply: <instance>-pre-apply-<commit 12>-<UTC yyyymmddhhmm>.
 SNAPSHOT_MARK = "-pre-apply-"
 # An edge stack's credentials: the environment secrets of GitHub environment cloudflare-prod.
 EDGE_SECRETS = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "PERFECTORY_CI_TOFU_STATE_TOKEN_ID",
                 "PERFECTORY_CI_TOFU_STATE_TOKEN")
-EDGE_WORKFLOW = ".github/workflows/cloudflare-apply.yml"
 # Who applies a stack in CI: `ci` the apply role, `iam` the IAM pipeline role (infra/aws-ci). `sso` is the
 # laptop's only (infra/aws-ci-root, infra/aws-mail-root, infra/cloudflare-tokens).
 APPLIED_IN_CI = ("ci", "iam")
@@ -906,7 +901,7 @@ def run(arguments: argparse.Namespace) -> int:
             if tofu(stack_dir, env, "force-unlock", "-force", held, inputs=inputs) != 0:
                 raise fail(f"could not release the state lock {held} of {arguments.stack}")
             print(f"aws-stack: {arguments.stack}: released the state lock {held}, held by a runner of a finished run "
-                  f"of {EDGE_WORKFLOW} (W119)", flush=True)
+                  f"of {RELEASE_WORKFLOW} (W119)", flush=True)
             planned, errors = tofu_plan(stack_dir, env, work, plan_command)
         killed(planned, f"tofu plan of {arguments.stack}")
         if planned not in (0, 2):
@@ -1029,7 +1024,7 @@ def edge_backend(c: dict, stack: dict, path: pathlib.Path) -> None:
 
 
 def stale_lock(errors: str) -> str | None:
-    """The ID of an edge state lock that a finished run of the edge workflow left, from a failed plan's errors; None
+    """The ID of an edge state lock that a finished release run left, from a failed plan's errors; None
     for any other failure or holder. The holder is a GitHub runner (`runner@…`); this run is
     the workflow's, so it holds the workflow's concurrency group; and no other run of the workflow is in progress. Then
     the holder's run has finished: a killed or timed-out job leaves its lock, and nothing else releases it. A lock
@@ -1037,12 +1032,12 @@ def stale_lock(errors: str) -> str | None:
     found = LOCK_INFO.search(errors)
     if found is None or found.group(2) != "runner" or not in_actions():
         return None
-    if f"/{EDGE_WORKFLOW}@" not in os.environ.get("GITHUB_WORKFLOW_REF", ""):
+    if f"/{RELEASE_WORKFLOW}@" not in os.environ.get("GITHUB_WORKFLOW_REF", ""):
         return None
-    running = gh(f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/workflows/{pathlib.PurePosixPath(EDGE_WORKFLOW).name}/runs?status=in_progress",
+    running = gh(f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/workflows/{pathlib.PurePosixPath(RELEASE_WORKFLOW).name}/runs?status=in_progress",
                  "--jq", ".workflow_runs[].id").split()
     if set(running) - {os.environ.get("GITHUB_RUN_ID", "")}:
-        print(f"aws-stack: the state lock {found.group(1)} stays: another run of {EDGE_WORKFLOW} is in progress", flush=True)
+        print(f"aws-stack: the state lock {found.group(1)} stays: another run of {RELEASE_WORKFLOW} is in progress", flush=True)
         return None
     return found.group(1)
 
@@ -1296,40 +1291,43 @@ def notify(stack: str, commit: str, run_url: str) -> int:
     return 0
 
 
-# --- the newest release ----------------------------------------------------------------------------------
+# --- what a release asks of a stack ----------------------------------------------------------------------
 
 
-def newest(ref: str) -> str:
-    """The commit of the newest release of main that succeeded and is `ref` or older."""
-    listed = subprocess.run(["gh", "run", "list", "--workflow", RELEASE_WORKFLOW, "--branch", "main", "--status", "success", "--limit", "20",
-                             "--json", "headSha", "--jq", ".[].headSha"], cwd=ROOT, capture_output=True, text=True, check=False)
-    if listed.returncode != 0:
-        raise fail(f"gh could not list main's releases: {redact(listed.stderr).strip()[-300:]}")
-    for commit in listed.stdout.split():
-        if subprocess.run(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", commit, ref], capture_output=True, check=False).returncode == 0:
-            return commit
-    raise fail(f"none of main's newest releases is {ref} or older")
+def superseded(runs: list[dict], run_id: int, started: str) -> dict | None:
+    """The newest run of main's release that was there before this attempt of `run_id` started, when it is another."""
+    newest = max((run for run in runs if run["created_at"] <= started), key=lambda run: run["id"], default=None)
+    return newest if newest and newest["id"] > run_id else None
 
 
-def carries(commit: str, ref: str, path: str) -> bool:
-    """Whether `commit` holds the same `path` as `ref`."""
-    diff = subprocess.run(["git", "-C", str(ROOT), "diff", "--quiet", commit, ref, "--", path], check=False)
-    if diff.returncode not in (0, 1):
-        raise fail(f"git could not compare {path} between {commit} and {ref}")
-    return diff.returncode == 0
+def current() -> int:
+    if os.environ.get("GITHUB_RUN_ATTEMPT", "1") == "1":
+        return 0
+    repository, run_id = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_RUN_ID"]
+    started = json.loads(gh(f"repos/{repository}/actions/runs/{run_id}"))["run_started_at"]
+    listed = json.loads(gh(f"repos/{repository}/actions/workflows/{pathlib.PurePosixPath(RELEASE_WORKFLOW).name}/runs?branch=main&per_page=100"))
+    newer = superseded(listed["workflow_runs"], int(run_id), started)
+    if newer:
+        raise fail(f"this release is older than {newer['head_sha'][:12]}'s and would put its files and images back: run that one again "
+                   f"({newer['html_url']}), or dispatch release.yml for main as it is")
+    return 0
 
 
-def target(ref: str, workflow: str) -> str | None:
-    """The release this run of an apply workflow applies, or None: the newest, and for the front, which comes last, the one
-    whose services run."""
-    commit = release_before.running(release_before.applied_on_main()) if workflow == EDGE_WORKFLOW else newest(ref)
-    if not carries(commit, ref, workflow):
-        print(f"aws-apply: release {commit} predates this run's {workflow}, which changed after it: its jobs would run that "
-              f"release's scripts under this workflow. The commit that changed the workflow has its own release, which "
-              f"applies; nothing to apply", file=sys.stderr)
-        return None
-    print(f"aws-apply: applying {commit}", file=sys.stderr)
-    return commit
+def asked(stack: dict, event: str) -> list[str]:
+    """The command and the options `deploy` runs for `stack` in a run of this event."""
+    if stack["applied_by"] not in APPLIED_IN_CI or (stack.get("edge") and event == "schedule"):
+        return ["plan", "--no-lock", "--require-no-changes"]
+    return ["apply", "--skip-unchanged"] if event == "push" else ["apply"]
+
+
+def deploy(arguments: argparse.Namespace) -> int:
+    stack = stacks(contract()).get(arguments.stack)
+    if stack is None:
+        raise fail(f"no stack {arguments.stack} in ci.stacks, ci.root or ci.cloudflare.stacks")
+    command, *options = asked(stack, os.environ.get("GITHUB_EVENT_NAME", ""))
+    options += ["--summary", arguments.summary] if arguments.summary else []
+    options += ["--github-output"] if arguments.github_output else []
+    return main([command, arguments.stack, "--commit", arguments.commit, *options])
 
 
 def last_change(c: dict, stack: dict, commit: str) -> str:
@@ -1403,9 +1401,12 @@ def main(argv: list[str] | None = None) -> int:
         each.add_argument("--rollback", action="store_true", help=argparse.SUPPRESS)
         each.add_argument("--skip-unchanged", action="store_true",
                           help="plan nothing when the stack's inputs are those its record kept at its last apply (a release's run)")
-    chosen = sub.add_parser("target")
-    chosen.add_argument("--ref", default="HEAD", help="the commit whose workflow is running")
-    chosen.add_argument("--workflow", required=True, help="the running workflow's path")
+    release = sub.add_parser("deploy", help="what the run's event asks of a stack")
+    release.add_argument("stack")
+    release.add_argument("--commit", required=True, help="the release's commit")
+    release.add_argument("--summary", help="append the plan's names to this Markdown file")
+    release.add_argument("--github-output", action="store_true", help="as of plan and apply")
+    sub.add_parser("current", help="refuse a release started again once main had a newer one")
     sub.add_parser("presubmit")
     sub.add_parser("reads", help="the digest of the files each planned stack reads in this checkout, as JSON (presubmit's comparison)")
     check = sub.add_parser("check-plans", help="plan every AWS stack without the lock (the self-check after an apply of infra/aws-ci)")
@@ -1419,11 +1420,10 @@ def main(argv: list[str] | None = None) -> int:
     alarm.add_argument("--commit", required=True)
     alarm.add_argument("--run", required=True, help="the run's address")
     arguments = parser.parse_args(argv)
-    if arguments.command == "target":
-        commit = target(arguments.ref, arguments.workflow)
-        if commit:
-            print(commit)
-        return 0
+    if arguments.command == "deploy":
+        return deploy(arguments)
+    if arguments.command == "current":
+        return current()
     if arguments.command == "presubmit":
         return presubmit()
     if arguments.command == "reads":
