@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 
 use super::{contract, DatasetStage};
 use crate::{
+    dataset_columns::held_by,
     dataset_folders::Dataset,
     duckdb_parquet_stage::{contract_table, open_engine},
     input_source::Source,
@@ -243,6 +244,85 @@ fn a_column_that_may_name_a_person_is_read_only_where_it_is_emptied() -> anyhow:
         );
     }
     Ok(())
+}
+
+#[test]
+fn a_range_is_of_a_column_its_table_has_and_has_an_end() {
+    let of = |said: &str| {
+        held_by(&format!(
+            "table: silver.building_register_title\ncolumns:\n  {said}\n"
+        ))
+    };
+    let read = of("height_m: {range: [0, null]}");
+    assert!(read.is_ok(), "{read:?}");
+    for refused in [
+        "height_m: {range: [null, null]}",
+        "height_m: {range: [0]}",
+        "height_m: {range: [0, null], why: high}",
+        "no_such_column: {range: [0, null]}",
+        "pnu: {range: [0, null]}",
+        "height_m: {range: [0, null]}\nreads:\n  titles: {table: silver.building_register_title}",
+    ] {
+        assert!(of(refused).is_err(), "{refused}");
+    }
+}
+
+/// What the folder of a table says of a column holds wherever it is read to be shown: who cannot keep it is refused.
+#[test]
+fn a_column_with_a_range_is_read_to_show_only_where_it_is_held_to_it() {
+    let files = [
+        ("document.sql", "SELECT * FROM titles"),
+        ("shown.sql", "SELECT * FROM cards"),
+        (
+            "datasets/functions/number_of.sql",
+            include_str!("../../../../../datasets/functions/number_of.sql"),
+        ),
+    ];
+    let title = "table: silver.building_register_title, source: 건축물대장";
+    let section =
+        |reads: &str| format!("title: 건물\nfile: slow\nvalue: {{type: array}}\n{reads}\n");
+    let input = |columns: &str| section(&format!("reads:\n  titles: {{{title}, {columns}}}"));
+    let step = |given: &str| {
+        section(&format!(
+            "steps:\n  titles:\n    reads:\n      cards: {{{title}, columns: [pnu, height_m]}}\n    \
+             sql: shown.sql\n    columns: [{given}]"
+        ))
+    };
+    for (definition, refused) in [
+        (input("columns: [height_m]"), None),
+        (input("as_written: [floor_area_m2]"), None),
+        (input("columns: [floor_area_m2]"), Some("set beside another table")),
+        (
+            input("columns: [height_m], as_written: [height_m]"),
+            Some("either to show or as written"),
+        ),
+        (
+            input("columns: [height_m], lookup: {key: height_m, sql: shown.sql}"),
+            Some("no column with a range"),
+        ),
+        (step("height_m, odd"), None),
+        (step("height_m"), Some("returns the odd")),
+        (
+            "table: gold.search_name\nkey: [name_id]\nsplit: whole\nreads:\n  \
+             titles: {table: silver.building_register_title, columns: [height_m]}\n"
+                .to_owned(),
+            Some("no other folder"),
+        ),
+        // Of a number its source wrote as text, the range calls the function.
+        (
+            section(
+                "reads:\n  titles: {table: silver.building_register_master, source: 총괄표제부, \
+                 columns: [floor_area_ratio]}\nfunctions:\n  number_of: datasets/functions/number_of.sql",
+            ),
+            None,
+        ),
+    ] {
+        let said = Dataset::of(&definition, &files).err();
+        let said = said.map(|error| format!("{error:#}"));
+        assert_eq!(said.is_some(), refused.is_some(), "{definition}: {said:?}");
+        let said = said.unwrap_or_default();
+        assert!(said.contains(refused.unwrap_or_default()), "{definition}: {said}");
+    }
 }
 
 #[test]
