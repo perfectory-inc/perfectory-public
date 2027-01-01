@@ -154,7 +154,7 @@ module "listing_api" {
   execution_statements = [{
     sid = "InjectItsSecretForTheMemberApi", actions = ["ssm:GetParameters"], resources = [aws_ssm_parameter.member_listing_caller.arn]
   }]
-  policy   = data.aws_iam_policy_document.listing_api.json
+  policy   = { json = data.aws_iam_policy_document.listing_api.json }
   tunnel   = { image = local.identity_images.cloudflared, token = "${data.aws_secretsmanager_secret.listing_api_edge.arn}:tunnel_token::" }
   door     = module.doors.services["listing-api"]
   registry = aws_service_discovery_service.internal["listing_api"].arn

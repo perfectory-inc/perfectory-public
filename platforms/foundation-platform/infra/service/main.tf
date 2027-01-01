@@ -75,8 +75,8 @@ variable "execution_statements" {
 }
 
 variable "policy" {
-  description = "What the program itself may do, as a policy document; none: nothing."
-  type        = string
+  description = "What the program itself may do, {json: a policy document}; none: nothing. An object, so that a plan knows there is one while its text waits for a resource that changes."
+  type        = object({ json = string })
   default     = null
 }
 
@@ -219,7 +219,7 @@ resource "aws_iam_role_policy" "task" {
   count  = var.policy == null ? 0 : 1
   name   = var.name
   role   = aws_iam_role.task.id
-  policy = var.policy
+  policy = var.policy.json
 }
 
 # In, its callers' (internal-apis.tf) and the load balancer's alone; out, the tunnel's port. The tasks' group gives it HTTPS out, the catalog's

@@ -114,7 +114,7 @@ module "data_api" {
     FOUNDATION_PLATFORM_DATA_API_RELEASE     = var.dagster_image
   } : name => value if trimspace(value) != "" }
   secrets  = {}
-  policy   = data.aws_iam_policy_document.data_api.json
+  policy   = { json = data.aws_iam_policy_document.data_api.json }
   tunnel   = { image = local.identity_images.cloudflared, token = data.aws_secretsmanager_secret.data_api_tunnel.arn }
   registry = aws_service_discovery_service.internal["data_api"].arn
   after    = aws_secretsmanager_secret_version.data_api_engine_key.id
