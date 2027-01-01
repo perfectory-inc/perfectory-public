@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "foundation-platform.industrial_complex_index major 1 revision 4",
+  "title": "foundation-platform.industrial_complex_index major 1 revision 5",
   "description": "Every industrial complex's list fields and the key of its current Gold profile, one document at gold/industrial-complex/index.json on the parcel edge, complex_id order. generation counts the index's changes; each one is also kept create-only at gold/industrial-complex/index-history/<generation>.json. content_sha256 is the hash of the complex's Gold row without its run columns (iceberg_snapshot_id, published_at_utc): a complex whose hash did not change keeps its profile. source is the Gold snapshot the last change was read from. A field that is not required may be absent or null.",
   "type": "object",
   "properties": {
@@ -50,6 +50,20 @@
           },
           "status": {
             "type": "string"
+          },
+          "kind_raw": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The kind of the complex in the words of its source (국가, 일반, 도시첨단, 농공): what a person is shown."
+          },
+          "status_raw": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How far its site is made, in the words of its source (조성완료, 조성중): what a person is shown."
           },
           "development_stage": {
             "type": [
@@ -114,6 +128,13 @@
               null
             ],
             "description": "Whether its lots are on sale, as the source says it; null when it says nothing."
+          },
+          "lot_sales_status_raw": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Whether its lots are on sale, in the words of its source (분양중); null when it says nothing."
           },
           "hierarchy_level": {
             "type": [

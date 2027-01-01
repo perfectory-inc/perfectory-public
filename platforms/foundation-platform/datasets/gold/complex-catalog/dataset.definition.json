@@ -72,9 +72,9 @@
       },
       "revision": {
         "major": 1,
-        "revision": 4,
+        "revision": 5,
         "schema_version": "foundation-platform.industrial_complex_index.v1",
-        "reason": "lon and lat, optional: the middle of the complex's served boundary, the point search gives the same complex, so a list can put it on a map; lot_sales_status, optional: whether its lots are on sale"
+        "reason": "kind_raw, status_raw and lot_sales_status_raw, optional: the kind, the state of the site and the state of the sale in the words of the source, which is what a list shows and offers to pick from"
       },
       "consumers": [
         {
