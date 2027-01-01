@@ -132,7 +132,7 @@ for _ in 1 2; do
   sql "$DB_ADMIN" "$GONGZZANG_DB" <<<'GRANT USAGE, CREATE ON SCHEMA public TO gongzzang_migrator;'
   cat "$root/packages/web-session/session.sql" "$root/products/gongzzang/apps/web/db/limits.sql" "$aws/gongzzang-grants-aws.sql" | sql gongzzang_migrator "$GONGZZANG_DB"
 done
-for database in foundation identity; do sql "$DB_ADMIN" "$database" <"$here/roles.sql"; done
+[[ "$walk" != members ]] || for database in foundation identity; do sql "$DB_ADMIN" "$database" <"$here/roles.sql"; done
 
 echo "== AWS stand-ins"
 PURGE_QUEUE="$(contract .listing_api.photo_purge.queue)"
