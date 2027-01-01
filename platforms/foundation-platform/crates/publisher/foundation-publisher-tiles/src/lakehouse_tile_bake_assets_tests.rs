@@ -3,9 +3,10 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use foundation_serving_files::read;
 use foundation_serving_files::shape::{list_key, List};
-use foundation_serving_files::shelf::{Answers, Shelf};
-use foundation_serving_files::write::{Held, Release};
+use foundation_serving_files::shelf::Shelf;
+use foundation_serving_files::write::Held;
 use serde_json::json;
 
 use super::super::pmtiles_feature_ids::tests::{archive, tile, written};
@@ -74,10 +75,10 @@ async fn regions(
     dataset: &str,
     numbers: i64,
 ) -> anyhow::Result<BTreeMap<String, Vec<String>>> {
-    let pointer = shelf.pointer().await?;
+    let pointer = Shelf::pointer(shelf).await?;
     let name = pointer.list_of(&edition_of(numbers), dataset);
     let key = list_key(dataset, name.context("a list")?);
-    let list: List = serde_json::from_slice(&Store::read(shelf, &key, None).await?)?;
+    let list: List = serde_json::from_slice(&read::Store::read(shelf, &key, None).await?)?;
     let facts = list.facts().iter();
     Ok(facts
         .map(|(layer, fact)| (layer.clone(), fact.built.keys().cloned().collect()))
@@ -116,19 +117,7 @@ async fn two_lanes_draw_their_layers_into_one_map() -> anyhow::Result<()> {
     // Its edits are laid over the map before until its edition is in service.
     let drawn = head(&[("98", 7)]);
     assert!(!is_seen(&writer, &one, &drawn).await?);
-    let edition = edition_of(7);
-    let release = Release {
-        edition: &edition,
-        table: "gold.numbers",
-        snapshot: 7,
-        datasets: &[],
-        unasked: &[],
-        rehearsal: false,
-    };
-    let standing = std::future::ready(Ok(BTreeMap::new()));
-    writer
-        .switch(&release, standing, &Answers::default())
-        .await?;
+    shelf.publish(&edition_of(7), &[]).await;
     assert!(is_seen(&writer, &one, &drawn).await?);
     Ok(())
 }

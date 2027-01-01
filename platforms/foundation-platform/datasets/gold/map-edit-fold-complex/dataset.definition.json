@@ -163,6 +163,7 @@
       "pipeline_graph_edges": [
         "gold-industrial-complex-boundary-to-complex-tiles"
       ],
+      "commits": "at_end",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when gold.industrial_complex_boundary moved; its lane's behind-inputs bound measures the lag."

@@ -271,6 +271,7 @@
       "pipeline_graph_edges": [
         "gold-administrative-boundary-to-admin-tiles"
       ],
+      "commits": "at_end",
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when gold.administrative_boundary moved; its lane's behind-inputs bound measures the lag."

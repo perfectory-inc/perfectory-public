@@ -14,8 +14,8 @@ use super::{Baked, Squares};
 use crate::mvt::tests::{features, layer, mvt};
 use crate::read::tiles::Maps;
 use crate::shape::{file_key, Built, Fact, Layer, EDITION_KEY};
-use crate::shelf::Shelf;
-use crate::write::{Held, Writer, Written};
+use crate::shelf::{Answers, Shelf};
+use crate::write::{Held, Release, Switched, Writer, Written};
 
 const EDITION: &str = "202612-7";
 const BAKED: &str = "map_lands_baked";
@@ -240,6 +240,25 @@ async fn a_day_that_changes_no_tile_leaves_the_map_its_name() {
     assert_eq!(lane.held(MAP).await.name.unwrap(), before);
 }
 
+/// What the edition of the lands' version 2 waits for. The service has not opened it: that comes after its lists.
+async fn waits_for(lane: &mut Lane, edition: &str) -> Switched {
+    let release = Release {
+        edition,
+        table: "gold.lands",
+        snapshot: 2,
+        datasets: &[],
+        unasked: &[],
+        rehearsal: false,
+    };
+    let service = Answers {
+        shut: true.into(),
+        ..Answers::default()
+    };
+    let standing = std::future::ready(Ok(BTreeMap::new()));
+    let switched = lane.run().switch(&release, standing, &service).await;
+    switched.unwrap()
+}
+
 #[tokio::test]
 async fn an_edition_waits_for_its_own_map() {
     const NEXT: &str = "202701-8";
@@ -259,9 +278,11 @@ async fn an_edition_waits_for_its_own_map() {
         same.built.tables = BTreeMap::from([("gold.lands".to_owned(), 2)]);
         lane.run().baked(&held, &same).await.unwrap();
     }
-    let early = lane.run().switch(NEXT, "gold.lands", 2).await;
-    let early = format!("{:#}", early.unwrap_err());
-    assert!(early.contains("map_lands/lands/98"), "{early}");
+    let early = "not there of this release: map_lands/lands/98, map_lands/lands/99";
+    assert_eq!(
+        waits_for(&mut lane, NEXT).await,
+        Switched::Waits(early.to_owned())
+    );
 
     let (held, archives) = (
         lane.run().held(NEXT, MAP).await.unwrap(),
@@ -270,7 +291,8 @@ async fn an_edition_waits_for_its_own_map() {
     let run = lane.run();
     let made = run.squares(&held, &archives, &both(), &by_lands()).await;
     assert_eq!(made.unwrap(), Written::default(), "no square is another");
-    assert!(lane.run().switch(NEXT, "gold.lands", 2).await.unwrap());
+    let whole = format!("the service has not opened edition {NEXT}");
+    assert_eq!(waits_for(&mut lane, NEXT).await, Switched::Waits(whole));
 }
 
 #[tokio::test]

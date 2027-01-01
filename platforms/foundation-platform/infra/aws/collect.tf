@@ -269,9 +269,9 @@ resource "aws_lambda_function" "r2_vend" {
   memory_size      = 128
   environment {
     variables = {
-      MINT_SECRET             = aws_secretsmanager_secret.r2_mint_token.name
-      BUCKET                  = local.lakehouse_bucket
-      CREDENTIAL_TTL_SECONDS  = tostring(local.collect.credential_ttl_seconds)
+      MINT_SECRET            = aws_secretsmanager_secret.r2_mint_token.name
+      BUCKET                 = local.lakehouse_bucket
+      CREDENTIAL_TTL_SECONDS = tostring(local.collect.credential_ttl_seconds)
     }
   }
   logging_config {

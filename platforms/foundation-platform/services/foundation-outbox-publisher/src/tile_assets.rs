@@ -274,7 +274,6 @@ mod tests {
             ]),
             code_version: "c1".to_owned(),
             served_edition: "2099-12".to_owned(),
-            editions: BTreeMap::new(),
         };
         let states = PartitionStates {
             sidos: BTreeMap::from([

@@ -220,6 +220,11 @@ def map_prefixes(lane: dict) -> set[str]:
     return {f"serving/{dataset}/", f"serving/{dataset}_baked/"}
 
 
+def edition_folders() -> set[str]:
+    """Every folder a list of the edition lies in: the datasets', and the maps' of the tile lanes."""
+    return dataset_folders().union(*(map_prefixes(lane) for lane in lanes().values() if "tiles" in lane))
+
+
 class EachLaneHasItsOwnScope(unittest.TestCase):
     def test_every_lane_is_a_collector_or_a_load_of_the_job_list(self) -> None:
         jobs = {job["id"]: job for job in json.loads((PLATFORM / "orchestration" / "jobs.v1.json").read_text(encoding="utf-8"))["aws_jobs"]}
@@ -268,6 +273,8 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
             # one file that names them.
             if EDITION in lane["write_prefixes"]:
                 owned |= {EDITION} | (map_prefixes(lane) if "tiles" in lane else dataset_folders())
+            if lane["command"] == "switch-serving-edition":
+                owned |= edition_folders()
             # The closing lane writes what was decided and the one file every door reads what is closed from.
             if lane["command"] == "close-public":
                 connections = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
@@ -293,7 +300,7 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
     def test_the_lane_that_puts_an_edition_in_service_reads_all_that_is_written_of_it(self) -> None:
         # It reads the list of every dataset, the maps' among them, and comes after the lanes that write them (collect_lane.producers).
         written = {prefix for lane in lanes().values() if EDITION in lane["write_prefixes"]
-                   for prefix in lane["write_prefixes"]} - {EDITION}
+                   for prefix in lane["write_prefixes"]} & edition_folders()
         self.assertTrue(written)
         self.assertEqual(set(lanes()["serving_edition_switch"]["read_prefixes"]), written)
 
