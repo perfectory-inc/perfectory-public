@@ -1004,6 +1004,36 @@ export interface components {
             /** @description 1,000에서 멈췄나. 그러면 `999+` 로 보인다. */
             more: boolean;
         };
+        /** @description 매물 하나의 답과 목록의 줄이 똑같이 말하는 것. */
+        ListingFacts: {
+            /** @description 맨 앞 필지의 주소, 법정동 이름과 지번. 아직 읽지 않았으면 null. */
+            address: string | null;
+            /** @description 매물의 면적. */
+            area: components["schemas"]["Area"];
+            /** @description 대장에 적힌 건물. 토지 매물이면 셋 다 null. */
+            building: components["schemas"]["Building"];
+            /**
+             * @description 맨 앞 필지의 점을 경계 안에 둔 산업단지. 거기 서 있다는 것이고, 그 단지에 속한다는 기록은 아니다. 구역으로 나눠
+             *     그린 단지면 그 구역의 번호. 없으면 null.
+             */
+            enclosing_complex_id: string | null;
+            /** @description 설명의 앞 100자, 글만. 설명이 없으면 null. */
+            excerpt: string | null;
+            offered: null | components["schemas"]["Offered"];
+            /** @description 첫 사진의 키. 사진이 없으면 null. */
+            photo: string | null;
+            photos?: null | components["schemas"]["SignedPhotos"];
+            /** @description 맨 앞 필지의 지금 번호. 끝난 필지면 지금 그 자리에 선 필지의 것이다. 아직 읽지 않았으면 null. */
+            pnu: string | null;
+            /** @description 맨 앞 필지의 점, `[경도, 위도]`. 아직 찾는 중이거나 점이 없는 필지면 null. */
+            point: number[] | null;
+            state?: null | components["schemas"]["ListingState"];
+            unit_price: null | components["schemas"]["UnitPrice"];
+            /** @description 내놓은 것 가운데 대장에 위반건축물로 적힌 것이 있나. */
+            violation_on_register: boolean;
+            /** @description 맨 앞 필지의 주된 용도지역 이름. 모르면 null. */
+            zone_name: string | null;
+        };
         /**
          * ListingFields
          * @description 회원이 적는 매물의 칸. 서비스가 정하는 칸은 보내도 버리고 서비스의 값을 적는다.
@@ -1073,6 +1103,14 @@ export interface components {
             /** @description 회사째 넘긴다. 매매만. */
             whole_company?: boolean;
         } & (unknown & unknown & unknown & unknown & unknown);
+        /** @description 매물 목록의 한 쪽. */
+        ListingPage: {
+            count: null | components["schemas"]["ListingCount"];
+            /** @description 이 쪽의 매물. */
+            items: components["schemas"]["ListingView"][];
+            /** @description 다음 쪽을 부르는 말. 마지막 쪽이면 null. */
+            next_page_token: string | null;
+        };
         /** @description 매물이 지금 어디까지 왔나. */
         ListingState: {
             /**
@@ -1118,18 +1156,7 @@ export interface components {
             to_mend: components["schemas"]["ToMend"][];
         };
         /** @description 매물 하나. */
-        ListingView: {
-            /** @description 맨 앞 필지의 주소, 법정동 이름과 지번. 아직 읽지 않았으면 null. */
-            address: string | null;
-            /** @description 매물의 면적. */
-            area: components["schemas"]["Area"];
-            /** @description 대장에 적힌 건물. 토지 매물이면 셋 다 null. */
-            building: components["schemas"]["Building"];
-            /**
-             * @description 맨 앞 필지의 점을 경계 안에 둔 산업단지. 거기 서 있다는 것이고, 그 단지에 속한다는 기록은 아니다. 구역으로 나눠
-             *     그린 단지면 그 구역의 번호. 없으면 null.
-             */
-            enclosing_complex_id: string | null;
+        ListingView: components["schemas"]["ListingFacts"] & {
             /** @description 내놓은 것에 적힌 업종 코드(`industry_codes`)와 그 이름, 코드 차례로 한 번씩. 적은 것이 없으면 비어 있다. */
             industries: components["schemas"]["Industry"][];
             /** @description 매물에 적힌 것. */
@@ -1139,13 +1166,6 @@ export interface components {
              * @description 중개 매물을 올린 사무소. 직거래 매물이면 null: 올린 사업자는 올린 쪽과 직원만 안다(`state`).
              */
             organization_id: string | null;
-            photos?: null | components["schemas"]["SignedPhotos"];
-            /** @description 맨 앞 필지의 점, `[경도, 위도]`. 아직 찾는 중이거나 점이 없는 필지면 null. */
-            point: number[] | null;
-            state?: null | components["schemas"]["ListingState"];
-            unit_price: null | components["schemas"]["UnitPrice"];
-            /** @description 맨 앞 필지의 주된 용도지역 이름. 모르면 null. */
-            zone_name: string | null;
         };
         /** @description 한 회원이 담당하는 매물의 수. */
         ListingsInCharge: {
@@ -1228,6 +1248,23 @@ export interface components {
             /** @description 세입자의 월세 (원). */
             monthly_rent_krw?: number;
         };
+        /** @description 내놓은 건물, 호실이나 일부. */
+        Offered: {
+            /** @description 몇 곳인가. */
+            count: number;
+            /** @description 무엇인가. */
+            kind: components["schemas"]["OfferedKind"];
+            /**
+             * @description 맨 앞 것의 이름: 호실이면 대장에 적힌 그대로(`701`, 동이 있으면 `가동 701`), 대장에 없는 호면 올린 사람이 적은
+             *     그대로. 건물 통째이거나 이름을 모르면 null.
+             */
+            name: string | null;
+        };
+        /**
+         * @description 무엇을 내놓았나.
+         * @enum {string}
+         */
+        OfferedKind: "building" | "unit" | "part";
         /**
          * @description 매물을 올린 조직의 갈래.
          * @enum {string}
@@ -1251,18 +1288,7 @@ export interface components {
         /** @description One page of a list. */
         Page_ListingView: {
             /** @description 이 쪽의 줄. */
-            items: {
-                /** @description 맨 앞 필지의 주소, 법정동 이름과 지번. 아직 읽지 않았으면 null. */
-                address: string | null;
-                /** @description 매물의 면적. */
-                area: components["schemas"]["Area"];
-                /** @description 대장에 적힌 건물. 토지 매물이면 셋 다 null. */
-                building: components["schemas"]["Building"];
-                /**
-                 * @description 맨 앞 필지의 점을 경계 안에 둔 산업단지. 거기 서 있다는 것이고, 그 단지에 속한다는 기록은 아니다. 구역으로 나눠
-                 *     그린 단지면 그 구역의 번호. 없으면 null.
-                 */
-                enclosing_complex_id: string | null;
+            items: (components["schemas"]["ListingFacts"] & {
                 /** @description 내놓은 것에 적힌 업종 코드(`industry_codes`)와 그 이름, 코드 차례로 한 번씩. 적은 것이 없으면 비어 있다. */
                 industries: components["schemas"]["Industry"][];
                 /** @description 매물에 적힌 것. */
@@ -1272,14 +1298,7 @@ export interface components {
                  * @description 중개 매물을 올린 사무소. 직거래 매물이면 null: 올린 사업자는 올린 쪽과 직원만 안다(`state`).
                  */
                 organization_id: string | null;
-                photos?: null | components["schemas"]["SignedPhotos"];
-                /** @description 맨 앞 필지의 점, `[경도, 위도]`. 아직 찾는 중이거나 점이 없는 필지면 null. */
-                point: number[] | null;
-                state?: null | components["schemas"]["ListingState"];
-                unit_price: null | components["schemas"]["UnitPrice"];
-                /** @description 맨 앞 필지의 주된 용도지역 이름. 모르면 null. */
-                zone_name: string | null;
-            }[];
+            })[];
             /** @description 다음 쪽을 부르는 말. 마지막 쪽이면 null. */
             next_page_token: string | null;
         };
@@ -1688,13 +1707,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 한 쪽. 부른 사람만 쓰는 사진 주소는 첫 사진만 있다. */
+            /** @description 한 쪽. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_ListingView"];
+                    "application/json": components["schemas"]["ListingPage"];
                 };
             };
             /** @description 거절이나 실패. `code` 로 가른다. */

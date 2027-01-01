@@ -458,6 +458,7 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
         let at = stage.get(As::Guest, &format!("/v1/listings?pnu={PNU}")).await?;
         let said = &at.body["items"][0];
         assert_eq!((at.listed(), &said["point"]), (vec![cheap], &json!([127.1231, 36.123])));
+        assert_eq!(at.body["count"], Value::Null, "that there is a locked one at a parcel is told to no one");
         assert_eq!(said["address"], json!("가상시 가동 1"), "a parcel with no document has its address");
 
         // In every order; one that does not say what it goes by is last, and a page goes on where the one before ended.
@@ -469,15 +470,20 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
             ("unit_price_asc", [dear, cheap]),
         ] {
             let page = stage.get(As::Guest, &format!("/v1/listings?sort={sort}&page_size=1")).await?;
-            assert_eq!(page.listed(), [order[0]], "{sort}");
+            assert_eq!((page.listed(), &page.body["count"]["count"]), (vec![order[0]], &json!(2)), "{sort}");
             let after = page.body["next_page_token"].as_str().ok_or("no next page")?;
             let next = stage.get(As::Guest, &format!("/v1/listings?sort={sort}&page_size=1&page_token={after}")).await?;
             assert_eq!((next.listed(), &next.body["next_page_token"]), (vec![order[1]], &Value::Null), "{sort}");
+            assert_eq!(next.body["count"], Value::Null, "{sort}");
         }
         let within = stage.get(As::Guest, "/v1/listings?bbox=127.1235,36,128,37").await?;
         assert_eq!(within.listed(), [dear]);
         let said = &within.body["items"][0];
-        assert_eq!(said["organization_id"], json!(office), "whoever asks a broker knows whom");
+        let whole = stage.get(As::Guest, &format!("/v1/listings/{dear}")).await?.body;
+        for (name, value) in said.as_object().ok_or("no row")? {
+            assert_eq!(value, &whole[name], "a row says what the listing's own answer does: {name}");
+        }
+        assert_eq!(whole["organization_id"], json!(office), "whoever asks a broker knows whom");
         let price = said["listing"]["sale_price_krw"].as_f64().ok_or("no price")?;
         assert_eq!(
             (&said["address"], &said["area"], &said["unit_price"]),
@@ -542,6 +548,8 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
         ] {
             let told = stage.get(As::Guest, &format!("/v1/listings/count?{}", asked.trim_start_matches('&'))).await?;
             assert_eq!(told.body, json!({ "count": count, "more": false, "locked_count": locked }), "{asked}");
+            let first = stage.get(As::Guest, &format!("/v1/listings?{}", asked.trim_start_matches('&'))).await?;
+            assert_eq!(first.body["count"], told.body, "{asked}");
         }
         assert_eq!(stage.get(As::Guest, "/v1/listings/count?bbox=1,2,3").await?.refused(), (400, "bad_filter"));
 

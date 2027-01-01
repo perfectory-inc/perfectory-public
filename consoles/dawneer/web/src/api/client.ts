@@ -60,7 +60,7 @@ export interface PlaceParcel {
 	area_m2?: number | null;
 }
 /** Listings waiting for review, the longest waiting first. */
-export type ListingPage = ListingSchemas["Page_ListingView"];
+export type ListingPage = ListingSchemas["ListingPage"];
 /** Reports waiting for a decision, oldest first. */
 export type ReportPage = ListingSchemas["Page_Report"];
 

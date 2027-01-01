@@ -177,6 +177,7 @@ async fn no_one_is_given_what_was_made_for_other_eyes() -> TestResult {
                 json!({ "count": seen, "more": false, "locked_count": locked }),
                 "{who:?}"
             );
+            assert_eq!(list.body["count"], count.body, "{who:?}");
         }
         Ok(())
     })

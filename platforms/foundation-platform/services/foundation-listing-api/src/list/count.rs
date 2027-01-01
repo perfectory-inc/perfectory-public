@@ -3,11 +3,15 @@
 use axum::{extract::State as Shared, response::Response};
 use serde::{Deserialize, Serialize};
 use service_shell::{Json, Query};
-use sqlx::QueryBuilder;
+use sqlx::{PgPool, QueryBuilder};
 use utoipa::{IntoParams, ToSchema};
 
 use super::{bounds, in_box, read, Narrowed};
-use crate::{edition::Asks, visible, Answer, AppState};
+use crate::{
+    edition::Asks,
+    visible::{self, Eye},
+    Answer, AppState,
+};
 
 /// Where the count stops: a screen says `999+`.
 const MOST: i64 = 1000;
@@ -45,6 +49,25 @@ pub(crate) struct ListingCount {
     locked_count: i64,
 }
 
+impl ListingCount {
+    /// How many of `narrowed` `eye` sees, and how many it is only told of near there.
+    pub(super) async fn of(pool: &PgPool, eye: Eye, narrowed: &Narrowed) -> sqlx::Result<Self> {
+        let mut sql = QueryBuilder::new("SELECT count, count >= ");
+        sql.push_bind(MOST).push(
+            " AS more, locked_count FROM (SELECT count(*) FROM (SELECT FROM listing.listing l WHERE ",
+        );
+        visible::to(eye, &mut sql);
+        narrowed.condition(&mut sql);
+        sql.push(" LIMIT ")
+            .push_bind(MOST)
+            .push(") s) seen, (SELECT count(*) AS locked_count FROM listing.listing l WHERE ");
+        visible::locked(eye, &mut sql);
+        in_box(narrowed.within.map(squares), &mut sql);
+        sql.push(") locked");
+        sql.build_query_as().fetch_one(pool).await
+    }
+}
+
 /// 목록의 매물 수와, 잠겨서 보이지 않는 매물의 수.
 #[utoipa::path(
     get,
@@ -60,27 +83,14 @@ pub(crate) async fn count(
 ) -> Answer<Response> {
     let filter = read(filter.as_deref(), &state.properties)?;
     let within = bounds(bbox.as_deref())?;
-    let pool = &state.pool;
+    let narrowed = Narrowed {
+        within,
+        filter,
+        ..Narrowed::default()
+    };
+    let (pool, narrowed) = (&state.pool, &narrowed);
     asks.answered(&state, |eye| async move {
-        let mut sql = QueryBuilder::new("SELECT count, count >= ");
-        sql.push_bind(MOST).push(
-            " AS more, locked_count FROM (SELECT count(*) FROM (SELECT FROM listing.listing l WHERE ",
-        );
-        visible::to(eye, &mut sql);
-        let narrowed = Narrowed {
-            within,
-            filter,
-            ..Narrowed::default()
-        };
-        narrowed.condition(&mut sql);
-        sql.push(" LIMIT ")
-            .push_bind(MOST)
-            .push(") s) seen, (SELECT count(*) AS locked_count FROM listing.listing l WHERE ");
-        visible::locked(eye, &mut sql);
-        in_box(within.map(squares), &mut sql);
-        sql.push(") locked");
-        let count: ListingCount = sql.build_query_as().fetch_one(pool).await?;
-        Ok(Json(count))
+        Ok(Json(ListingCount::of(pool, eye, narrowed).await?))
     })
     .await
 }
