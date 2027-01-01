@@ -152,6 +152,12 @@ pub trait Door: sealed::Sealed + Clone + Send + Sync + 'static {
         None
     }
 
+    /// Whether a `POST` is refused without its `Idempotency-Key`. A person's is; what Zitadel or a web's own server sends is
+    /// sent once.
+    fn needs_key(&self) -> bool {
+        true
+    }
+
     /// Which staff member's look the answer is, by their number, when the door keeps looks: before it leaves, it is on
     /// record.
     fn looker(&self, _: &Self::Who) -> Option<String> {
@@ -230,6 +236,10 @@ impl Door for Public {
 
     fn because(&self) -> Option<&'static str> {
         Some(self.because)
+    }
+
+    fn needs_key(&self) -> bool {
+        false
     }
 
     fn name((): &()) -> Option<String> {
@@ -674,6 +684,10 @@ impl Door for Service {
 
     fn security(&self) -> Option<(&'static str, Vec<String>)> {
         Some(("serviceSecret", vec![self.0.to_owned()]))
+    }
+
+    fn needs_key(&self) -> bool {
+        false
     }
 
     fn name(who: &CallingService) -> Option<String> {

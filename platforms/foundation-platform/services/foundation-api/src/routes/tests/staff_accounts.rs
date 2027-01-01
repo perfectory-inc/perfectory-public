@@ -65,6 +65,7 @@ async fn ask(
         .uri(uri)
         .header(header::AUTHORIZATION, format!("Bearer {token}"))
         .header(header::CONTENT_TYPE, "application/json")
+        .header("idempotency-key", uuid::Uuid::now_v7().to_string())
         .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))?;
     let response = app(&state)?.oneshot(request).await?;
     let status = response.status();

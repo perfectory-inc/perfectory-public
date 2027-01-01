@@ -35,7 +35,8 @@ fn post(lane: &str, body: &str, role: Option<&str>) -> Result<Request<Body>, axu
     let mut request = Request::builder()
         .method(Method::POST)
         .uri(format!("/data-catalog/v1/lanes/{lane}/run-now"))
-        .header(header::CONTENT_TYPE, "application/json");
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("idempotency-key", uuid::Uuid::now_v7().to_string());
     if let Some(role) = role {
         request = request.header(header::AUTHORIZATION, format!("Bearer {OPERATOR}:{role}"));
     }

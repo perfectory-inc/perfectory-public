@@ -108,7 +108,7 @@ pub async fn serve(settings: StaffApiSettings) -> anyhow::Result<()> {
     let identities = Identities {
         staff_tokens: Some(Arc::new(staff)),
         answers: Some(service_shell::Answers {
-            store: pool.clone(),
+            store: Arc::new(pool.clone()),
             seal: None,
         }),
         looks: Some(Arc::new(InTheLog {

@@ -11,7 +11,8 @@ use axum::{
 use foundation_identity_token::{IdentityTokenVerificationError, VerifiedMember};
 use service_shell::{
     audit::{Look, Looks},
-    Identities, Tokens,
+    once::{Kept, Row},
+    Answers, Identities, Tokens,
 };
 use tokio::sync::Mutex;
 use tower::ServiceExt as _;
@@ -52,15 +53,29 @@ impl Looks for NoLog {
     }
 }
 
+/// Where no answer is found: what is kept, and given again, is the shell's to test.
+struct NoAnswers;
+
+#[async_trait]
+impl Kept for NoAnswers {
+    async fn row(&self, _: &[u8]) -> sqlx::Result<Option<Row>> {
+        Ok(None)
+    }
+
+    async fn keep(&self, _: &[u8], _: &[u8], _: &[u8]) -> sqlx::Result<()> {
+        Ok(())
+    }
+}
+
 /// The service over `state`, its callers [`SyntheticStaff`].
 fn app(state: &AppState) -> anyhow::Result<Router> {
     let identities = Identities {
         staff_tokens: Some(Arc::new(SyntheticStaff)),
         looks: Some(Arc::new(NoLog)),
-        // No request here brings a key, so nothing is asked of it.
-        answers: sqlx::PgPool::connect_lazy("postgres://nowhere.invalid/none")
-            .ok()
-            .map(|store| service_shell::Answers { store, seal: None }),
+        answers: Some(Answers {
+            store: Arc::new(NoAnswers),
+            seal: None,
+        }),
         ..Identities::default()
     };
     super::router(state, identities)

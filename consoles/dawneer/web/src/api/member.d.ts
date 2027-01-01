@@ -5652,9 +5652,9 @@ export interface operations {
     join: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 초대 코드. */
@@ -5744,9 +5744,9 @@ export interface operations {
     signUp: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path?: never;
             cookie?: never;
@@ -6009,9 +6009,9 @@ export interface operations {
     claimOrganization: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path?: never;
             cookie?: never;
@@ -6116,9 +6116,9 @@ export interface operations {
     replaceClaimPapers: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 claim_id: string;
@@ -6204,9 +6204,9 @@ export interface operations {
     consent: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path?: never;
             cookie?: never;
@@ -6447,9 +6447,9 @@ export interface operations {
     blockConversation: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 대화. */
@@ -6496,9 +6496,9 @@ export interface operations {
     closeConversation: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 대화. */
@@ -6753,9 +6753,9 @@ export interface operations {
     reportMessage: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 대화. */
@@ -6815,9 +6815,9 @@ export interface operations {
     uploadConversationPhoto: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 대화. */
@@ -6942,9 +6942,9 @@ export interface operations {
     readConversation: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 대화. */
@@ -6986,9 +6986,9 @@ export interface operations {
     reopenConversation: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 대화. */
@@ -7042,9 +7042,9 @@ export interface operations {
     sayTyping: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 대화. */
@@ -7096,9 +7096,9 @@ export interface operations {
     unblockConversation: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 대화. */
@@ -7219,9 +7219,9 @@ export interface operations {
     agreeVisit: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 대화. */
@@ -7284,9 +7284,9 @@ export interface operations {
     cancelVisit: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 대화. */
@@ -7376,9 +7376,9 @@ export interface operations {
     newDealRequest: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path?: never;
             cookie?: never;
@@ -7562,9 +7562,9 @@ export interface operations {
     agreeToDealBrokerage: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 의뢰. */
@@ -7622,9 +7622,9 @@ export interface operations {
     answerDealListing: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 의뢰. */
@@ -7689,9 +7689,9 @@ export interface operations {
     endDealRequest: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 의뢰. */
@@ -7731,9 +7731,9 @@ export interface operations {
     seeDealListings: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 의뢰. */
@@ -7771,9 +7771,9 @@ export interface operations {
     stillLooking: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 의뢰. */
@@ -7827,9 +7827,9 @@ export interface operations {
                 /** @description 위임장과 인감증명서에만, 꼭 있다. 회원이 확인하고 누른 글의 판. `2026-12-24`: "진짜 서류이고, 서류에 적힌 분이 맡긴 일이 맞아요. 사실과 다르면 제가 법적 책임을 져요." */
                 statement?: "2026-12-24";
             };
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path?: never;
             cookie?: never;
@@ -7931,9 +7931,9 @@ export interface operations {
     recordIdentityVerification: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path?: never;
             cookie?: never;
@@ -7979,9 +7979,9 @@ export interface operations {
     startIdentityVerification: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path?: never;
             cookie?: never;
@@ -8208,9 +8208,9 @@ export interface operations {
             query?: {
                 kind?: components["schemas"]["Notification"]["kind"];
             };
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path?: never;
             cookie?: never;
@@ -8276,9 +8276,9 @@ export interface operations {
     readNotification: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 notification_id: string;
@@ -8315,9 +8315,9 @@ export interface operations {
     comeBack: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path?: never;
             cookie?: never;
@@ -8468,9 +8468,9 @@ export interface operations {
     giveStreamPass: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path?: never;
             cookie?: never;
@@ -8733,9 +8733,9 @@ export interface operations {
     remakeInvite: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 organization_id: string;
@@ -9504,9 +9504,9 @@ export interface operations {
     staffDecideClaim: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 claim_id: string;
@@ -9563,9 +9563,9 @@ export interface operations {
     staffAskRepresentatives: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 claim_id: string;
@@ -9684,9 +9684,9 @@ export interface operations {
     staffDecideConversationReport: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 신고. */
@@ -10082,9 +10082,9 @@ export interface operations {
     staffUploadConversationPhoto: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 대화. */
@@ -10209,9 +10209,9 @@ export interface operations {
     staffReadConversation: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 대화. */
@@ -10253,9 +10253,9 @@ export interface operations {
     staffSayTyping: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 대화. */
@@ -10381,9 +10381,9 @@ export interface operations {
     staffAgreeVisit: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 대화. */
@@ -10446,9 +10446,9 @@ export interface operations {
     staffCancelVisit: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 대화. */
@@ -10504,9 +10504,9 @@ export interface operations {
     releaseDealAssignee: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 직원의 id. */
@@ -10649,9 +10649,9 @@ export interface operations {
     staffDealContact: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 의뢰. */
@@ -10760,9 +10760,9 @@ export interface operations {
     staffSellerContact: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 의뢰. */
@@ -10901,9 +10901,9 @@ export interface operations {
     sendDealListing: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 의뢰. */
@@ -10972,7 +10972,7 @@ export interface operations {
                 /** @description 담당자가 본 의뢰의 판, `"<version>"`. */
                 "If-Match": string;
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 /** @description 의뢰. */
@@ -11137,9 +11137,9 @@ export interface operations {
     staffMaskDocument: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 document_id: string;
@@ -11196,9 +11196,9 @@ export interface operations {
     staffReadDocumentAgain: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 document_id: string;
@@ -11436,9 +11436,9 @@ export interface operations {
     staffMemberLookup: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path?: never;
             cookie?: never;
@@ -11561,9 +11561,9 @@ export interface operations {
     staffPlace: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 member_id: string;
@@ -11620,9 +11620,9 @@ export interface operations {
     staffEndMembership: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 member_id: string;
@@ -11671,9 +11671,9 @@ export interface operations {
     staffSuspendMember: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 member_id: string;
@@ -11723,9 +11723,9 @@ export interface operations {
     staffEndSuspension: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 member_id: string;
@@ -11842,9 +11842,9 @@ export interface operations {
     staffSession: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path?: never;
             cookie?: never;
@@ -11953,9 +11953,9 @@ export interface operations {
     newTermsDraft: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path?: never;
             cookie?: never;
@@ -12034,9 +12034,9 @@ export interface operations {
     decideTermsDraft: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 draft_id: string;
@@ -12093,9 +12093,9 @@ export interface operations {
     reviseTermsDraft: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
-                "Idempotency-Key"?: string;
+                "Idempotency-Key": string;
             };
             path: {
                 draft_id: string;

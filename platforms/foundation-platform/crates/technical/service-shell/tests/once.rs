@@ -160,7 +160,7 @@ fn service(pool: &PgPool) -> anyhow::Result<Router> {
     let identities = Identities {
         member_tokens: Some(Arc::new(TestTokens)),
         answers: Some(Answers {
-            store: pool.clone(),
+            store: Arc::new(pool.clone()),
             seal: Some(Arc::new(TestSeal)),
         }),
         ..Identities::default()

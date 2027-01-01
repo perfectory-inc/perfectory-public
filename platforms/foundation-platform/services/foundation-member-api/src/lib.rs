@@ -1006,7 +1006,7 @@ fn identities(
         })),
         looks: Some(Arc::new(StaffLooks::of(pool.clone()))),
         answers: Some(Answers {
-            store: pool.clone(),
+            store: Arc::new(pool.clone()),
             seal: Some(Arc::new(vault::SealedAnswers(vault))),
         }),
     })

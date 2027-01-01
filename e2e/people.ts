@@ -78,10 +78,11 @@ export async function call(page: Page, method: string, path: string, sent: { jso
     async ({ method, path, sent }) => {
       const init = {
         method,
-        ...(sent.json !== undefined && {
-          headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
-          body: JSON.stringify(sent.json),
-        }),
+        headers: {
+          "Idempotency-Key": crypto.randomUUID(),
+          ...(sent.json !== undefined && { "Content-Type": "application/json" }),
+        },
+        ...(sent.json !== undefined && { body: JSON.stringify(sent.json) }),
         ...(sent.png && { body: new Blob([new Uint8Array(sent.png)], { type: "image/png" }) }),
       };
       const ask = async () => {

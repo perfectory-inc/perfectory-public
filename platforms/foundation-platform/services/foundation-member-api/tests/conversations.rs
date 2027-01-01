@@ -194,10 +194,8 @@ async fn a_message_is_kept_once_and_read_by_both_sides_alone() -> TestResult {
             .await?;
         assert_eq!(code(&other), (422, "idempotency_key_reused"));
         let new = json!({ "listing_id": talk.listing_id, "text": "합성" });
-        assert_eq!(
-            code(&rig.post(&talk.buyer, PATH, new).await?),
-            (400, "bad_idempotency_key")
-        );
+        let unnamed = written(rig, &talk.buyer, (Method::POST, PATH, None, None), &new).await?;
+        assert_eq!(code(&unnamed), (400, "bad_idempotency_key"));
         let empty = talk.start(&talk.buyer, talk.listing_id, Uuid::now_v7(), " ").await?;
         assert_eq!(code(&empty), (422, "message_invalid"));
         // Begun again, it is the same conversation.

@@ -157,7 +157,7 @@ fn identities(settings: &ListingApiSettings, pool: &PgPool) -> anyhow::Result<Id
         members: Some(Arc::new(StoredMembers(pool.clone()))),
         looks: Some(Arc::new(audit::looks(pool.clone()))),
         answers: Some(service_shell::Answers {
-            store: pool.clone(),
+            store: Arc::new(pool.clone()),
             seal: None,
         }),
         ..Identities::default()

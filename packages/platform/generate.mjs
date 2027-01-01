@@ -9,11 +9,26 @@ process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 /** The services a web calls as its member; each is a folder here and an entry of package.json `exports`. */
 const SERVICES = ["listing", "member"];
 const document = (service) =>
-  `../../platforms/foundation-platform/generated/openapi/${service}.v1.json`;
+  JSON.parse(
+    readFileSync(
+      `../../platforms/foundation-platform/generated/openapi/${service}.v1.json`,
+      "utf8",
+    ),
+  );
+
+/** As a caller here meets it: `through` names every write that does not name itself. */
+function forCallers(service) {
+  const given = document(service);
+  for (const { post } of Object.values(given.paths)) {
+    const key = post?.parameters?.find(({ name }) => name === "Idempotency-Key");
+    if (key) key.required = false;
+  }
+  return given;
+}
 
 for (const service of SERVICES) {
   await createClient({
-    input: document(service),
+    input: forCallers(service),
     output: { path: `generated/${service}` },
     logs: { level: "error" },
     plugins: [
@@ -35,17 +50,16 @@ for (const service of SERVICES) {
 // A staff's, a service's or an undeclared operation is not in the table, so no relay can reach it.
 const forWeb = (door) => "memberToken" in door || Object.keys(door).length === 0;
 const operations = SERVICES.flatMap((service) =>
-  Object.entries(JSON.parse(readFileSync(document(service), "utf8")).paths).flatMap(
-    ([path, methods]) =>
-      Object.entries(methods)
-        .filter(([, operation]) => operation.security?.some(forWeb))
-        .map(([method, { operationId, security }]) => ({
-          service,
-          operationId,
-          method: method.toUpperCase(),
-          path,
-          signedIn: security.every((door) => "memberToken" in door),
-        })),
+  Object.entries(document(service).paths).flatMap(([path, methods]) =>
+    Object.entries(methods)
+      .filter(([, operation]) => operation.security?.some(forWeb))
+      .map(([method, { operationId, security }]) => ({
+        service,
+        operationId,
+        method: method.toUpperCase(),
+        path,
+        signedIn: security.every((door) => "memberToken" in door),
+      })),
   ),
 );
 const twice = operations.find(
