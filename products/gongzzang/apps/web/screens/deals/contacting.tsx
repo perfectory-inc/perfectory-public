@@ -4,7 +4,7 @@
 import type { BrokerageNotice } from "@perfectory/platform/member";
 import { myMembershipsOptions } from "@perfectory/platform/member/query";
 import { Alert, Button, type PanelProps } from "@perfectory/ui";
-import { Read, useRead } from "@perfectory/ui/read";
+import { isWaiting, Read, useRead } from "@perfectory/ui/read";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -40,7 +40,7 @@ function useMayContact(organization_id: string | null): "yes" | "join" | "no" | 
 
 /**
  * 매물 하나에 연락하는 단추. 직거래 매매는 직접 할지 맡길지 먼저 묻고, 임대와 이미 이야기하는 매물은 바로 채팅이에요. 우리
- * 매물이거나 중개사무소 사람이면, 그런지 아직 모르는 동안에도 단추가 없어요.
+ * 매물이거나 중개사무소 사람이면 단추가 없어요. 그런지, 누르면 어디로 가는지 아직 모르는 동안에도 없어요.
  */
 export function useContacting(
   { listing, organization_id }: ListingView,
@@ -60,10 +60,13 @@ export function useContacting(
   const { listing_id: id } = listing;
   const direct = listing.transaction_method === "direct";
   const may = useMayContact(organization_id);
-  const talk = useAside(useRead(signedIn ? talkOfQuery(id) : null), "talk");
+  const talking = useRead(signedIn ? talkOfQuery(id) : null);
+  const talk = useAside(talking, "talk");
   const sale = direct && listing.deal_type === "sale";
-  const notice = useAside(useRead(sale ? dealNoticeQuery(id) : null), "firm");
-  if (may === undefined || may === "no") return { button: null, note: null, ask: undefined };
+  const firm = useRead(sale ? dealNoticeQuery(id) : null);
+  const notice = useAside(firm, "firm");
+  const unsure = may === undefined || isWaiting(talking) || isWaiting(firm);
+  if (unsure || may === "no") return { button: null, note: null, ask: undefined };
   const go = () => router.push(ROUTES.me.newTalk(id) as Route);
   const start = notice && !talk ? () => setAsking(true) : go;
   const press = may === "join" ? askToJoin : start;
