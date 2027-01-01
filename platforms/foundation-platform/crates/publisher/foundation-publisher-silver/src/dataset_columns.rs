@@ -7,23 +7,12 @@
 use std::collections::BTreeMap;
 
 use anyhow::{ensure, Context};
-use serde::Deserialize;
+use dataset_folder::{Column, Definition, Read};
 
-use crate::dataset_stage::{contract, Definition};
+use crate::dataset_stage::contract;
 
 /// The column in which a row names those it is given empty, their values out of range.
 pub const ODD: &str = "odd";
-
-/// What a folder says of a column of its table.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Column {
-    /// The least and the most it can mean, null where it has no such end. A bound picked by looking at the data is none:
-    /// a value that only looks too large is shown as written.
-    range: [Option<f64>; 2],
-    /// The SQL file of the step that sets it beside what another table says of the same thing.
-    step: Option<String>,
-}
 
 /// How the SQL is given a column with a range.
 #[derive(Debug)]
@@ -37,15 +26,27 @@ pub struct Held {
 /// The columns with a range, by table and name.
 pub type Tables = BTreeMap<&'static str, BTreeMap<&'static str, Held>>;
 
-/// The table of the folder's `definition` (the text of `dataset.yaml`), and those of its columns with a range.
+/// The table of the folder at `place` under `datasets/`, by its `definition` (the text of `dataset.yaml`), and those of its columns with a range.
 ///
 /// # Errors
-/// Refuses a range with no end, and a column the table has not. So is its number: an input that reads that is given the
+/// Refuses a range with no end, a step of a column without one, and a column the table has not. So is its number: an input that reads that is given the
 /// rows of every number the place has held.
-pub fn held_by(definition: &str) -> anyhow::Result<(&'static str, BTreeMap<&'static str, Held>)> {
-    let Definition { table, columns, .. } = Definition::read(definition)?;
+pub fn held_by(
+    place: &str,
+    definition: &str,
+) -> anyhow::Result<(&'static str, BTreeMap<&'static str, Held>)> {
+    let definition = Definition::read(definition)?;
+    let table = definition.table_at(place);
     let contract = contract(&table)?;
-    let held = columns.into_iter().map(|(name, Column { range, step })| {
+    let mut held = BTreeMap::new();
+    for (name, Column { range, step, .. }) in definition.columns {
+        let Some([least, most]) = range else {
+            ensure!(
+                step.is_none(),
+                "{table}.{name}: a step is of a column with a range"
+            );
+            continue;
+        };
         let mut own = contract.columns.iter().filter(|own| own.name != "pnu");
         let own = own
             .find(|own| own.name == name)
@@ -56,17 +57,22 @@ pub fn held_by(definition: &str) -> anyhow::Result<(&'static str, BTreeMap<&'sta
         } else {
             format!("m.{name}")
         };
-        let [least, most] = range;
         let ends = [
             least.map(|least| format!("{number} < {least}")),
             most.map(|most| format!("{number} > {most}")),
         ];
         let out = ends.into_iter().flatten().collect::<Vec<_>>().join(" OR ");
         ensure!(!out.is_empty(), "{table}.{name}: its range has no end");
-        Ok((own.name, Held { out, step }))
-    });
-    Ok((
-        contract.table_name.as_str(),
-        held.collect::<anyhow::Result<_>>()?,
-    ))
+        held.insert(own.name, Held { out, step });
+    }
+    Ok((contract.table_name.as_str(), held))
+}
+
+/// The columns `read` shows that have a range.
+pub fn held_of<'a>(read: &Read, tables: &'a Tables) -> BTreeMap<&'static str, &'a Held> {
+    let table = read.table.as_deref().unwrap_or_default();
+    let held = tables.get(table).into_iter().flatten();
+    held.filter(|(column, _)| read.columns.iter().any(|shown| shown == *column))
+        .map(|(column, held)| (*column, held))
+        .collect()
 }

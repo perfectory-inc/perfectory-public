@@ -11,20 +11,23 @@ use std::{
 };
 
 use anyhow::{ensure, Context};
+pub use dataset_folder::DocumentFile;
+use dataset_folder::{
+    Definition, LookupDefinition, Read, StepDefinition, NAMES_A_PERSON, PERSON_NAME_WORDS,
+};
 use duckdb::Connection;
 use lakehouse_domain::{
     industrial_complex_lakehouse_contract_by_table_name, LakehouseRowVersions,
     LakehouseTableContract,
 };
-use serde::Deserialize;
 use serde_json::json;
 use serde_json::Value;
 
 use self::section::wholly_ordered;
 pub(crate) use self::section::ROWS_A_GROUP;
-pub use self::section::{no_rows, DocumentFile, Section, SectionRows};
+pub use self::section::{no_rows, Section, SectionRows};
 use crate::{
-    dataset_columns::{Column, Held, Tables, ODD},
+    dataset_columns::{held_of, Held, Tables, ODD},
     dataset_folders::tables,
     duckdb_parquet_stage::{open_engine, with_contract_columns},
     input_source::Source,
@@ -51,210 +54,6 @@ const ASKED: &str = "documents_asked";
 /// The most rows a lookup holds: it is one table for the nation, in memory.
 // acceptance-gates: what a prepared table may hold in memory, not a bound on data.
 const LOOKUP_BOUND: i64 = 100_000;
-
-/// The function that tells a text names a person, and the file of its words. That file also says which columns a source
-/// may write such a text in ([`Definition::name_columns`]): a folder is given them empty there.
-pub(crate) const NAMES_A_PERSON: &str = "names_a_person";
-const PERSON_NAME_WORDS: &str = "config/person-name-words.contract.json";
-
-/// `dataset.yaml`. The list of its fields is closed: an unknown one is refused.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Definition {
-    /// The table the dataset writes; a section of a document ([`Self::value`]) lies in none.
-    #[serde(default)]
-    pub(crate) table: String,
-    /// The table's row key.
-    #[serde(default)]
-    pub(crate) key: Vec<String>,
-    /// How the table is built.
-    pub(crate) split: Option<Split>,
-    /// What its columns can mean, by name ([`crate::dataset_columns`]).
-    #[serde(default)]
-    pub(crate) columns: BTreeMap<String, Column>,
-    /// Each input by the name the SQL reads it under.
-    #[serde(default)]
-    pub(crate) reads: BTreeMap<String, Read>,
-    /// Each contract file the SQL takes a fact from, by the name it reads it under: one row, whose `document` is the
-    /// file. A fact a contract holds (a code list, a rule's number) is read there and spelled in no SQL.
-    #[serde(default)]
-    pub(crate) contracts: BTreeMap<String, String>,
-    /// Each function the folder's SQL calls, by its name: the file that makes it. A rule more than one SQL needs is
-    /// written there once. `@name@` in the file is the contract file `name`, a JSON literal.
-    #[serde(default)]
-    pub(crate) functions: BTreeMap<String, String>,
-    /// Each table made once, before the parts are cut, by the name the SQL reads it under.
-    #[serde(default)]
-    pub(crate) steps: BTreeMap<String, StepDefinition>,
-    /// The file of the statement that returns the table's own columns, or a section's row of each place.
-    #[serde(default = "document_sql")]
-    pub(crate) sql: String,
-    /// The file of the statement that says which part of the table an object read to its end: a key of that part the
-    /// object does not hold has left the source. It returns one row, `whole`, when the object is the whole list, and no
-    /// row when it is not. Only of a table cut by object whose contract names a removal column.
-    pub(crate) removed_when: Option<String>,
-    /// The file of the statement that tells what each row's parcel is found by, from the table's own columns alone
-    /// ([`crate::dataset_object`]). Only of a table cut by object.
-    pub(crate) parcel: Option<String>,
-    /// The steps whose places are the section's, no more and no fewer ([`input_places_check`]): of one whose places leave
-    /// it when their source takes them off its list, which no count of values tells from a loss. Only of a section.
-    #[serde(default)]
-    pub(crate) documents_of: Vec<String>,
-    /// What the section is called.
-    pub(crate) title: Option<String>,
-    /// The file of the document it goes to.
-    pub(crate) file: Option<DocumentFile>,
-    /// The JSON Schema of its value. The SQL returns an object's fields, each as a column, and any other value as `value`.
-    pub(crate) value: Option<Value>,
-    /// The inputs of a second source, whose word a place has where the first has no row of it: the SQL says so of each
-    /// row (`other_source`).
-    #[serde(default)]
-    pub(crate) other_sources: Vec<String>,
-    /// Whether its source has a row of every lot: one without is then not received yet, and not without any.
-    #[serde(default)]
-    pub(crate) every_parcel: bool,
-}
-
-fn document_sql() -> String {
-    "document.sql".to_owned()
-}
-
-impl Definition {
-    /// # Errors
-    /// The text is no definition, names a field that is none, or is neither a table's nor a section's.
-    pub(crate) fn read(text: &str) -> anyhow::Result<Self> {
-        let read: Self = serde_saphyr::from_str(text).context("dataset.yaml")?;
-        let section = read.value.is_some();
-        ensure!(
-            section == read.table.is_empty()
-                && section == (read.split.is_none() && read.columns.is_empty())
-                && section == read.title.is_some()
-                && section == read.file.is_some()
-                && (section
-                    || (read.other_sources.is_empty()
-                        && !read.every_parcel
-                        && read.reads.values().all(|read| read.source.is_none()))),
-            "a folder writes a table, by its split, says what a table's columns mean, or gives a section of a document by \
-             its title, file and value"
-        );
-        ensure!(
-            section || read.split.is_some() || read.every_read().next().is_none(),
-            "a folder that only says what its table's columns mean reads nothing"
-        );
-        ensure!(
-            read.reads.values().all(|read| !read.every_version),
-            "only a step reads every version of a table"
-        );
-        Ok(read)
-    }
-
-    /// The columns the folder reads, `<table>.<column>` each, that `words` ([`PERSON_NAME_WORDS`]) says may name a person.
-    ///
-    /// # Errors
-    /// `words` is not that file, or a lookup reads such a column: it is given its table's rows as they are.
-    pub(crate) fn name_columns(&self, words: &str) -> anyhow::Result<BTreeSet<String>> {
-        #[derive(Deserialize)]
-        struct Words {
-            columns: BTreeMap<String, BTreeSet<String>>,
-        }
-        let Words { columns } = serde_json::from_str(words).context(PERSON_NAME_WORDS)?;
-        let mut named = BTreeSet::new();
-        for read in self.every_read() {
-            let table = read.table.as_deref().unwrap_or_default();
-            let Some(held) = columns.get(table) else {
-                continue;
-            };
-            let columns = read.columns.iter().chain(&read.as_written);
-            for column in columns.filter(|column| held.contains(*column)) {
-                ensure!(
-                    read.lookup.is_none(),
-                    "{table}.{column} may name a person: no lookup reads it"
-                );
-                named.insert(format!("{table}.{column}"));
-            }
-        }
-        Ok(named)
-    }
-
-    /// Its inputs and its steps'.
-    pub(crate) fn every_read(&self) -> impl Iterator<Item = &Read> {
-        let of_steps = self.steps.values().flat_map(|step| step.reads.values());
-        self.reads.values().chain(of_steps)
-    }
-}
-
-/// How a folder's table is built.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum Split {
-    /// Not cut: a table no PNU keys, built in one pass ([`crate::dataset_whole`]).
-    Whole,
-    /// By the Bronze object its rows are read from ([`crate::dataset_object`]).
-    Object,
-}
-
-/// One input: a table's current rows, and the columns the SQL reads of them beside `pnu`. The parcels
-/// are the served ones, by their `pnu` alone. Or the lines of a Bronze object, and the fields of a line it reads.
-///
-/// A section's SQL reads `place_id` in `pnu`'s stead, and a table whose key is the lot gives a place the rows of one
-/// number. An input that names `pnu` among its columns gives those of every number the place has held,
-/// each with the number its source wrote; the parcels have the one each place shows.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Read {
-    pub(crate) table: Option<String>,
-    /// The Bronze source the lines are of, by its ledger's slug: only a table cut by object reads one.
-    pub(crate) bronze: Option<String>,
-    /// Those to show: one with a range is given empty where its value is out of it.
-    #[serde(default)]
-    pub(crate) columns: Vec<String>,
-    /// Those read whatever their range, to ask whether two rows are of one thing.
-    #[serde(default)]
-    pub(crate) as_written: Vec<String>,
-    /// The official name of the source it is of, by which a document says whose word a value is and as of which day: on one
-    /// input of each source of a section, the one whose as-of day is the source's.
-    pub(crate) source: Option<String>,
-    /// How a table of no parcel (a code list) becomes the one the SQL reads.
-    pub(crate) lookup: Option<LookupDefinition>,
-    /// Whether the SQL reads every version the table keeps of its rows, their removals too, and not the current ones
-    /// alone: only a step's, to tell what changed from one to the next.
-    #[serde(default)]
-    pub(crate) every_version: bool,
-}
-
-impl Read {
-    /// Its columns to show that have a range.
-    pub(crate) fn held<'a>(&self, tables: &'a Tables) -> BTreeMap<&'static str, &'a Held> {
-        let table = self.table.as_deref().unwrap_or_default();
-        let held = tables.get(table).into_iter().flatten();
-        held.filter(|(column, _)| self.columns.iter().any(|shown| shown == *column))
-            .map(|(column, held)| (*column, held))
-            .collect()
-    }
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct LookupDefinition {
-    /// Its key, by the name the parcels' rows also give it: a key whose row changed names the parcels to build again.
-    key: String,
-    /// The file of the statement that shapes it from `source`, the table's current rows.
-    sql: String,
-}
-
-/// A table of parcels no input holds as it is: a row that lies on two parcels, or one that reaches its parcel through
-/// another table. It holds a row once.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct StepDefinition {
-    /// Each input by the name the step's SQL reads it under: the `columns` named here of a table's current rows, or of
-    /// [every version](Read::every_version) of them, the whole nation's.
-    reads: BTreeMap<String, Read>,
-    /// The file of the statement that returns `pnu` and `columns`.
-    sql: String,
-    /// The columns the dataset's SQL reads of it beside `pnu`.
-    columns: Vec<String>,
-}
 
 /// [`StepDefinition`], its tables and columns held by their contracts.
 #[derive(Debug)]
@@ -559,7 +358,7 @@ impl DatasetStage {
         let tables = tables()?;
         let ranges: Vec<_> = definition
             .every_read()
-            .flat_map(|read| read.held(tables).into_values())
+            .flat_map(|read| held_of(read, tables).into_values())
             .map(|held| format!("SELECT {}", held.out))
             .collect();
         let Definition {
@@ -743,7 +542,7 @@ fn given_by(
     step: Option<&str>,
 ) -> anyhow::Result<(&'static str, Given)> {
     let (table, reads) = columns_of(read)?;
-    let held = read.held(tables);
+    let held = held_of(read, tables);
     ensure!(
         read.lookup.is_none() || held.is_empty(),
         "{table}: a lookup is given its rows as they are, and no column with a range"
@@ -819,7 +618,8 @@ fn step_of(
         );
         let (table, given) = given_by(&read, hidden, tables, Some(&definition.sql))?;
         ensure!(
-            read.held(tables).is_empty() || definition.columns.iter().any(|column| column == ODD),
+            held_of(&read, tables).is_empty()
+                || definition.columns.iter().any(|column| column == ODD),
             "{name}: a value out of range is counted, so the step returns the {ODD} it is given"
         );
         inputs.push(StepInput {

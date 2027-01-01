@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 
 use anyhow::{ensure, Context};
+use dataset_folder::{Definition, Split};
 use duckdb::Connection;
 use lakehouse_domain::{
     LakehouseRowVersions, LakehouseTableContract, GOLD_VERSIONS_REMOVAL_COLUMN,
@@ -15,7 +16,7 @@ use lakehouse_domain::{
 };
 
 use crate::{
-    dataset_stage::{columns_of, contract, folder_file, is_free, reads_only, Definition, Split},
+    dataset_stage::{columns_of, contract, folder_file, is_free, reads_only},
     duckdb_parquet_stage::{duckdb_type, with_contract_columns, LAKEHOUSE_CATALOG},
     input_source::{InputPins, Source},
     kind_versions_stage::is_plain,

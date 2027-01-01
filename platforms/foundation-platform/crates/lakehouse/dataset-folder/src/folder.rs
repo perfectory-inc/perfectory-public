@@ -1,0 +1,166 @@
+//! Every folder, and what is written of them all.
+
+use std::{
+    collections::BTreeSet,
+    fmt::Write as _,
+    fs,
+    path::{Path, PathBuf},
+};
+
+use anyhow::{ensure, Context};
+use serde_json::{json, Map, Value};
+
+use crate::{Definition, Table};
+
+/// A dataset folder.
+#[derive(Debug)]
+pub struct Folder {
+    /// Its path under `datasets/`.
+    pub place: String,
+    /// The text of its `dataset.yaml`.
+    pub text: String,
+    /// What that says.
+    pub definition: Definition,
+    /// Its own SQL files and the files it names, each by its path under the platform.
+    pub files: BTreeSet<String>,
+}
+
+/// Every dataset folder of `platform`, in the order of their places.
+///
+/// # Errors
+/// A definition is refused, or a file it names is not there.
+pub fn folders(platform: &Path) -> anyhow::Result<Vec<Folder>> {
+    let mut found = Vec::new();
+    for group in held(&platform.join("datasets"))? {
+        if !group.is_dir() {
+            continue;
+        }
+        for folder in held(&group)? {
+            let file = folder.join("dataset.yaml");
+            if file.is_file() {
+                let read = read_folder(platform, &folder, &file);
+                found.push(read.with_context(|| folder.display().to_string())?);
+            }
+        }
+    }
+    Ok(found)
+}
+
+fn read_folder(platform: &Path, folder: &Path, file: &Path) -> anyhow::Result<Folder> {
+    let text = fs::read_to_string(file)?;
+    let definition = Definition::read(&text)?;
+    let path = under(platform, folder)?;
+    let mut files = named_files(&definition);
+    for file in held(folder)? {
+        if file.extension().is_some_and(|kind| kind == "sql") {
+            files.insert(under(platform, &file)?);
+        }
+    }
+    for file in &files {
+        ensure!(platform.join(file).is_file(), "{file} is not there");
+    }
+    let place = path
+        .strip_prefix("datasets/")
+        .context("a folder of datasets/")?;
+    Ok(Folder {
+        place: place.to_owned(),
+        text,
+        definition,
+        files,
+    })
+}
+
+/// The files `definition` names by their paths under the platform: a name without one is of a file of the folder's own.
+fn named_files(definition: &Definition) -> BTreeSet<String> {
+    let of_columns = definition.columns.values().flat_map(|column| &column.step);
+    let of_steps = definition.steps.values().map(|step| &step.sql);
+    let lookups = definition.every_read().flat_map(|read| &read.lookup);
+    let files = definition
+        .functions
+        .values()
+        .chain(definition.contracts.values())
+        .chain(of_columns)
+        .chain(of_steps)
+        .chain(lookups.map(|lookup| &lookup.sql))
+        .chain([&definition.sql])
+        .chain(&definition.removed_when)
+        .chain(&definition.parcel);
+    files.filter(|file| file.contains('/')).cloned().collect()
+}
+
+/// What `directory` holds, by name: the same order on every disk.
+fn held(directory: &Path) -> anyhow::Result<Vec<PathBuf>> {
+    let mut held = fs::read_dir(directory)
+        .with_context(|| directory.display().to_string())?
+        .map(|entry| Ok(entry?.path()))
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    held.sort();
+    Ok(held)
+}
+
+/// `path` as the folders write it: under the platform, with `/`.
+fn under(platform: &Path, path: &Path) -> anyhow::Result<String> {
+    let parts = path.strip_prefix(platform)?.iter();
+    let parts = parts.map(|part| part.to_str().context("a name in UTF-8"));
+    Ok(parts.collect::<anyhow::Result<Vec<_>>>()?.join("/"))
+}
+
+/// What the folders say as one JSON document (`config/dataset-folders.v1.json`): of each its definition as written and the
+/// files that make it, and of each table named by its place the name, and its lane.
+///
+/// # Errors
+/// A table's folder is refused ([`Table::of`]).
+pub fn document(folders: &[Folder]) -> anyhow::Result<Value> {
+    let (mut all, mut lanes) = (Map::new(), Map::new());
+    for folder in folders {
+        let said: Value = serde_saphyr::from_str(&folder.text)?;
+        let mut entry = json!({"definition": said, "files": folder.files});
+        if let Some(table) = table_of(folder)? {
+            entry["table"] = json!(table.name());
+            if let Some((job, lane)) = table.lane() {
+                entry["lane"] = table.runs();
+                lanes.insert(job, lane);
+            }
+        }
+        all.insert(folder.place.clone(), entry);
+    }
+    Ok(json!({
+        "$comment": "Written from datasets/*/*/dataset.yaml by crates/lakehouse/dataset-folder; never edit. `lanes` are \
+                     entries of config/aws-platform.contract.json collect.lanes.",
+        "folders": all,
+        "lanes": lanes,
+    }))
+}
+
+/// The tables and the lanes of the folders as Rust (`lakehouse-domain/src/dataset_folders.rs`).
+///
+/// # Errors
+/// As [`document`].
+pub fn rust(folders: &[Folder]) -> anyhow::Result<String> {
+    let (mut constants, mut names, mut lanes) = (String::new(), String::new(), String::new());
+    for folder in folders {
+        if let Some(table) = table_of(folder)? {
+            constants += &table.constant();
+            writeln!(names, "    {},", table.constant_name())?;
+            lanes += &table.lane_constant();
+        }
+    }
+    Ok(format!(
+        "//! The tables the dataset folders make, and their lanes. Written from `datasets/*/*/dataset.yaml` by\n\
+         //! `crates/lakehouse/dataset-folder`; never edit.\n\n\
+         use crate::{{\n    folder_lane::{{vworld_release_columns, vworld_release_table, FolderLane}},\n    \
+         hub_lane_family::{{hub_release_columns, hub_release_table}},\n    \
+         lakehouse::LakehouseTableContract,\n    TableName,\n}};\n\n\
+         {constants}\
+         /// Every one of them.\npub(super) const TABLES: &[LakehouseTableContract] = &[\n{names}];\n\n\
+         /// The lanes that read a source's file into one.\npub(super) const LANES: &[FolderLane] = &[\n{lanes}];\n"
+    ))
+}
+
+fn table_of(folder: &Folder) -> anyhow::Result<Option<Table<'_>>> {
+    if !folder.definition.is_placed() {
+        return Ok(None);
+    }
+    let table = Table::of(&folder.place, &folder.definition);
+    Ok(Some(table.with_context(|| folder.place.clone())?))
+}

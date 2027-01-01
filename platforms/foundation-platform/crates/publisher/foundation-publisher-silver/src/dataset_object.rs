@@ -27,6 +27,7 @@ use std::{
 
 use anyhow::{ensure, Context};
 use chrono::{DateTime, Utc};
+use dataset_folder::{Definition, Split};
 use duckdb::Connection;
 use foundation_publisher_core::lakehouse_data_commit::Cells;
 use lakehouse_domain::{LakehouseRowVersions, LakehouseTableContract};
@@ -35,7 +36,6 @@ use serde::Serialize;
 use crate::{
     dataset_stage::{
         contract, contract_literals, contract_rows, folder_file, functions_of, is_free, reads_only,
-        Definition, Split,
     },
     dataset_whole::returned,
     duckdb_parquet_stage::{duckdb_type, sql_path, DuckDbParquetStage, PYTHON_VALUES_SQL},
