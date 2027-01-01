@@ -784,52 +784,34 @@ fn table_columns(versions: &lakehouse_domain::LakehouseTableContract, names: &[&
 fn a_moved_input_whose_base_pin_was_expired_is_lost_and_only_that_one() {
     // W129 2026-12-10: the land table no longer held the 실거래 build's pin; the code table moved
     // and still held its own, and the deal table did not move at all.
-    let base = Base {
-        snapshot_id: 1,
-        version_seq: 1,
-        pins: BTreeMap::from([
-            ("silver.land".to_owned(), 796),
-            ("silver.codes".to_owned(), 10),
-            ("silver.deals".to_owned(), 20),
-        ]),
-        currents: BTreeMap::new(),
-        code_version: "c".to_owned(),
-        served_edition: None,
-        current_records: 3,
-        fingerprint: (3, 6),
-    };
+    let read = BTreeMap::from([
+        ("silver.land".to_owned(), 796),
+        ("silver.codes".to_owned(), 10),
+        ("silver.deals".to_owned(), 20),
+    ]);
     let pins = BTreeMap::from([
         ("silver.land".to_owned(), 3573),
         ("silver.codes".to_owned(), 11),
         ("silver.deals".to_owned(), 20),
         ("silver.new".to_owned(), 5),
     ]);
-    let moved = moved(&base, &pins);
+    let moved = moved(&read, &pins);
     let held = BTreeMap::from([
         ("silver.land".to_owned(), BTreeSet::from([3573])),
         ("silver.codes".to_owned(), BTreeSet::from([10, 11])),
     ]);
     assert_eq!(
-        lost(&base, &moved, &BTreeMap::new(), &held),
+        lost(&read, &moved, &BTreeMap::new(), &held),
         BTreeMap::from([("silver.land".to_owned(), 796)])
     );
     // An input the base never pinned has no base side to lose.
-    assert!(!lost(&base, &moved, &BTreeMap::new(), &held).contains_key("silver.new"));
+    assert!(!lost(&read, &moved, &BTreeMap::new(), &held).contains_key("silver.new"));
 }
 
 #[test]
 fn a_moved_input_with_a_current_table_is_lost_without_the_one_its_base_read() {
     // The base side of an input that keeps a current table is read there only.
-    let mut base = Base {
-        snapshot_id: 1,
-        version_seq: 1,
-        pins: BTreeMap::from([("silver.land".to_owned(), 796)]),
-        currents: BTreeMap::new(),
-        code_version: "c".to_owned(),
-        served_edition: None,
-        current_records: 3,
-        fingerprint: (3, 6),
-    };
+    let mut read = BTreeMap::from([("silver.land".to_owned(), 796)]);
     let moved = BTreeSet::from(["silver.land".to_owned()]);
     let currents = BTreeMap::from([("silver.land".to_owned(), "silver.land__current".to_owned())]);
     let held = BTreeMap::from([
@@ -838,17 +820,17 @@ fn a_moved_input_with_a_current_table_is_lost_without_the_one_its_base_read() {
     ]);
     // A base from before the current tables recorded none.
     assert_eq!(
-        lost(&base, &moved, &currents, &held),
+        lost(&read, &moved, &currents, &held),
         BTreeMap::from([("silver.land".to_owned(), 796)])
     );
-    base.currents.insert("silver.land__current".to_owned(), 40);
+    read.insert("silver.land__current".to_owned(), 40);
     assert_eq!(
-        lost(&base, &moved, &currents, &held),
+        lost(&read, &moved, &currents, &held),
         BTreeMap::from([("silver.land".to_owned(), 796)]),
         "the current table no longer holds the snapshot the base read"
     );
-    base.currents.insert("silver.land__current".to_owned(), 41);
-    assert!(lost(&base, &moved, &currents, &held).is_empty());
+    read.insert("silver.land__current".to_owned(), 41);
+    assert!(lost(&read, &moved, &currents, &held).is_empty());
 }
 
 #[test]

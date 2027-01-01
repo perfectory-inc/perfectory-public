@@ -196,7 +196,7 @@ fn units_to_rebuild(
     if code_change::moved(Some(&base.code_version), code) {
         return every;
     }
-    let moved = versions::moved(base, pins);
+    let moved = versions::moved(&base.pins, pins);
     let mut units = BTreeSet::new();
     if moved.contains(CODE_CURRENT_SOURCE.as_str()) {
         return every;
