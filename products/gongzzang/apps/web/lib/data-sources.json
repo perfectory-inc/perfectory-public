@@ -290,18 +290,6 @@
     ]
   },
   {
-    "institution": "한국토지주택공사",
-    "sites": [
-      {
-        "site": "data.go.kr",
-        "datasets": [
-          "LH 토지 분양임대공고 목록",
-          "LH 토지 분양임대공고 상세·공급정보·첨부"
-        ]
-      }
-    ]
-  },
-  {
     "institution": "해양수산부",
     "sites": [
       {
