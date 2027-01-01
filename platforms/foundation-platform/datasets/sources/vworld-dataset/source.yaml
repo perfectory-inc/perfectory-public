@@ -1,5 +1,4 @@
 # V-World 데이터셋 파일: 무엇을 받는가. 어떻게 묻는지는 crates/collect/src/sources/vworld_dataset.rs 에 있다.
-# 얼마나 자주 나오는지는 contracts/public-source-endpoint-catalog.v1.json 의 expected_cadence 에 있다.
 provider: vworld.kr
 base_url: https://www.vworld.kr
 terms_url: https://www.vworld.kr/dtmk/dtmk_ntads_s001.do
@@ -15,6 +14,7 @@ datasets:
   boundary_sido:
     name_ko: VWorld 시도 경계
     institution_ko: 국토교통부
+    published: irregular  # provider_updated_at 2025-07-31·2026-09-11·09-21
     mode:
       releases:
         service: MK
@@ -22,6 +22,7 @@ datasets:
   boundary_sigungu:
     name_ko: VWorld 시군구 경계
     institution_ko: 국토교통부
+    published: irregular  # provider_updated_at 2025-07-31·2026-09-11·09-21
     mode:
       releases:
         service: MK
@@ -29,6 +30,7 @@ datasets:
   boundary_emd:
     name_ko: VWorld 읍면동 경계
     institution_ko: 국토교통부
+    published: bimonthly  # provider_updated_at 2026-06-14·08-13·10-14
     mode:
       releases:
         service: MK
@@ -36,6 +38,7 @@ datasets:
   boundary_census_emd:
     name_ko: VWorld 통계 읍면동 경계
     institution_ko: 국토교통부
+    published: irregular  # 통계청 센서스 경계: provider_updated_at 2026-02-19·04-10
     mode:
       releases:
         service: MK
@@ -43,6 +46,7 @@ datasets:
   boundary_census_sido:
     name_ko: VWorld 통계 시도 경계
     institution_ko: 국토교통부
+    published: irregular  # 통계청 센서스 경계: provider_updated_at 2026-02-19·04-10
     mode:
       releases:
         service: MK
@@ -50,6 +54,7 @@ datasets:
   boundary_census_sigungu:
     name_ko: VWorld 통계 시군구 경계
     institution_ko: 국토교통부
+    published: irregular  # 통계청 센서스 경계: provider_updated_at 2026-02-19·04-10
     mode:
       releases:
         service: MK
@@ -57,6 +62,7 @@ datasets:
   parcel:
     name_ko: VWorld 필지
     institution_ko: 국토교통부
+    published: monthly  # 연속지적도 월 갱신: provider_updated_at 2026-06-14·08-13·10-14·10-16
     mode:
       releases:
         service: MK
@@ -64,6 +70,7 @@ datasets:
   parcel_number_change_history:
     name_ko: VWorld 필지고유번호변동연혁
     institution_ko: 국토교통부
+    published: quarterly  # provider_updated_at 2026-06-14·09-15·10-14
     mode:
       releases:
         service: MK
@@ -71,6 +78,7 @@ datasets:
   parcel_cadastral_change:
     name_ko: VWorld 일별 연속지적도형정보
     institution_ko: 국토교통부
+    published: daily  # 공급자 변동데이터(CH_D002)는 전국 하루치가 매일, 전체데이터(AL_D002)는 시도마다 매월 나온다(제공자 페이지 '전체-월간, 변동-일간', 2026-11-21 목록: 변동 기준일 11-10~11-19 매일, 갱신은 하루~사흘 뒤)
     mode:
       releases:
         service: NA
@@ -79,6 +87,7 @@ datasets:
   land_characteristic:
     name_ko: VWorld 토지특성
     institution_ko: 국토교통부
+    published: yearly  # 토지특성 연 1 회 정기 공개와 수시 정정: provider_updated_at 2026-03-27~08-05 6 개
     mode:
       releases:
         service: NA
@@ -86,6 +95,7 @@ datasets:
   land_individual_price:
     name_ko: VWorld 개별공시지가
     institution_ko: 국토교통부
+    published: yearly  # 개별공시지가 연 1 회(5 월 말 결정·공시): provider_updated_at 2026-03-13·05-26
     mode:
       releases:
         service: NA
@@ -99,6 +109,7 @@ datasets:
   individual_house_price:
     name_ko: VWorld 개별주택가격
     institution_ko: 국토교통부
+    published: yearly  # 개별주택가격 연 1 회(4 월 말 결정·공시): V-World 목록의 갱신일 2026-03-30·05-26·11-23(2026-12-26 실측)
     mode:
       releases:
         service: NA
@@ -111,6 +122,7 @@ datasets:
   land_forest:
     name_ko: VWorld 임야
     institution_ko: 국토교통부
+    published: daily  # 공급자 일 변동분: provider_updated_at 이 매일 바뀐다
     mode:
       releases:
         service: NA
@@ -120,6 +132,7 @@ datasets:
   land_ownership:
     name_ko: VWorld 토지소유(월)
     institution_ko: 국토교통부
+    published: monthly  # 제공처의 목록이 2026-01 부터 달마다 한 판이다(기준일 1~8일, 갱신일은 그 이틀에서 아흐레 뒤, 2026-12-26 실측)
     mode:
       releases:
         service: NA
@@ -131,6 +144,7 @@ datasets:
   land_use_plan:
     name_ko: VWorld 토지이용계획
     institution_ko: 국토교통부
+    published: bimonthly  # 보통 달마다 나오지만 75일까지 벌어진 적이 있다(2025-01~2026-12 목록)
     mode:
       releases:
         service: NA
@@ -138,6 +152,7 @@ datasets:
   land_transfer_before_after:
     name_ko: VWorld 토지이동정리전/후
     institution_ko: 국토교통부
+    published: monthly  # 제공자 목록(2026-12-09 실측): 시도 zip(ABPD_LAND_MOV_ADJ_BEF_AFT_<시도>, SHP) 21개, 모두 기준일 2026-11·갱신일 2026-11-13 — 필지고유번호변동연혁(30527)·토지이동연혁(30587)과 같은 날 올라온다. 지번별 토지이동(분할·합병·지목변경 등)의 이동 전·후. 라이선스는 제공자 표기 CC BY-NC-ND
     mode:
       releases:
         service: MK
@@ -145,6 +160,7 @@ datasets:
   land_transfer_history:
     name_ko: VWorld 토지이동연혁
     institution_ko: 국토교통부
+    published: daily  # 공급자 일 변동분: provider_updated_at 이 매일 바뀐다
     mode:
       releases:
         service: NA
@@ -152,6 +168,7 @@ datasets:
   land_right_registration:
     name_ko: VWorld 토지권리등록
     institution_ko: 국토교통부
+    published: daily  # 공급자 일 변동분: provider_updated_at 이 매일 바뀐다
     mode:
       releases:
         service: NA
@@ -159,6 +176,7 @@ datasets:
   land_use_zone:
     name_ko: VWorld 토지이용구역
     institution_ko: 국토교통부
+    published: daily  # 공급자 일 변동분: provider_updated_at 이 매일 바뀐다
     mode:
       releases:
         service: NA
@@ -166,6 +184,7 @@ datasets:
   land_use_zone_code:
     name_ko: VWorld 토지이용구역 코드
     institution_ko: 국토교통부
+    published: monthly  # provider_updated_at 2026-08-13·09-15·10-14
     mode:
       releases:
         service: MK
@@ -173,6 +192,7 @@ datasets:
   real_estate_broker:
     name_ko: VWorld 공인중개사
     institution_ko: 국토교통부
+    published: daily  # 공급자 일 변동분: provider_updated_at 이 매일 바뀐다
     mode:
       releases:
         service: NA
@@ -180,6 +200,7 @@ datasets:
   industrial_complex_location:
     name_ko: VWorld 산업단지 위치
     institution_ko: 국토교통부
+    published: irregular  # 산업단지 자료: provider_updated_at 2023-08-13·2026-04-07
     mode:
       releases:
         service: MK
@@ -187,6 +208,7 @@ datasets:
   industrial_complex_boundary:
     name_ko: VWorld 산업단지 경계
     institution_ko: 국토교통부
+    published: irregular  # 산업단지 자료: provider_updated_at 2023-08-13·2026-04-07
     mode:
       releases:
         service: MK
@@ -194,6 +216,7 @@ datasets:
   industrial_complex_profile:
     name_ko: VWorld 산업단지 개요
     institution_ko: 국토교통부
+    published: irregular  # 산업단지 자료: provider_updated_at 2023-08-13·2026-04-07
     mode:
       releases:
         service: MK
@@ -201,6 +224,7 @@ datasets:
   industrial_complex_facility_land_use:
     name_ko: VWorld 산업단지 시설용지
     institution_ko: 국토교통부
+    published: irregular  # 산업단지 자료: provider_updated_at 2023-08-13·2026-04-07
     mode:
       releases:
         service: MK
@@ -208,6 +232,7 @@ datasets:
   industrial_complex_land_use_zone:
     name_ko: VWorld 산업단지 용도지역
     institution_ko: 국토교통부
+    published: irregular  # 산업단지 자료: provider_updated_at 2023-08-13·2026-04-07
     mode:
       releases:
         service: MK
@@ -215,6 +240,7 @@ datasets:
   industrial_complex_permitted_industry:
     name_ko: VWorld 산업단지 유치업종
     institution_ko: 국토교통부
+    published: irregular  # 산업단지 자료: provider_updated_at 2023-08-13·2026-04-07
     mode:
       releases:
         service: MK
@@ -222,6 +248,7 @@ datasets:
   industrial_complex_parcel:
     name_ko: VWorld 산업단지 필지
     institution_ko: 국토교통부
+    published: irregular  # 산업단지 자료: provider_updated_at 2023-08-13·2026-04-07
     mode:
       releases:
         service: MK

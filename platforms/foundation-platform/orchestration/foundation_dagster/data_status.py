@@ -20,7 +20,7 @@ import json
 import os
 import re
 
-from foundation_dagster import collect_lane
+from foundation_dagster import collect_lane, source_delivery
 
 FAILED, LATE, PAUSED, UNJUDGED, OK, NOT_COLLECTED = "failed", "late", "paused", "unjudged", "ok", "not_collected"
 # Worst first: the state of several is the first of these any of them has.
@@ -185,7 +185,7 @@ def refused(facts, name):
     return {each for names in found for each in names} or None
 
 
-def judge(facts, platform, catalog=None):
+def judge(facts, platform, catalog=None, releases=None):
     """{"paused": the pause's sentence or None, "sources": {slug: name, cadence, screens, newest_at, as_of, state, why, lane}, "steps": the lanes past the sources'
     own that failed or are late, and what a rule holds and no lane makes, "datasets": {pipeline graph node: state}} from one tick's `facts` (lane_states, `named`
     {check: (run id, names)}, `unowned` the assets of a rule and no lane, `silent`, the sources past their release, and `delivered` {slug: newest_at, as_of},
@@ -199,13 +199,14 @@ def judge(facts, platform, catalog=None):
         if collect_lane.started_by_inputs(lane):
             for slug in slugs(lane, "read_prefixes"):
                 readers.setdefault(slug, []).append(name)
+    releases = source_delivery.published() if releases is None else releases
     sources = {}
     for endpoint in catalog or endpoints():
-        slug, cadence = endpoint["bronze"]["source_slug"], endpoint.get("expected_cadence")
-        about = {"name": endpoint["display_name_ko"], "cadence": RELEASES[cadence["release"]] if cadence else None,
+        slug = endpoint["bronze"]["source_slug"]
+        about = {"name": endpoint["display_name_ko"], "cadence": RELEASES.get(releases.get(slug)),
                  "screens": screens().get(slug, []), **facts["delivered"].get(slug, {})}
-        if cadence is None or slug not in writers:
-            why = (endpoint.get("collection_decision") or {}).get("reason_ko") or (cadence or {}).get("basis_ko", "")
+        if slug not in releases or slug not in writers:
+            why = (endpoint.get("collection_decision") or {}).get("reason_ko") or endpoint.get("no_longer_received_ko", "")
             sources.setdefault(slug, {**about, "state": NOT_COLLECTED, "why": why, "lane": None})
             continue
         found = []

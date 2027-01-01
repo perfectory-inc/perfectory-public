@@ -63,11 +63,7 @@
         "source-vworld-dataset-to-silver-land-use-zone-code",
         "silver-legal-dong-code-to-silver-land-use-zone-code",
         "silver-legal-dong-code-change-to-silver-land-use-zone-code"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "The provider issues the code file again about once a month, and most issues carry the same codes, so an unchanged table is healthy. That it is not behind its files is the asset reconciler's lag."
-      }
+      ]
     }
   ]
 }

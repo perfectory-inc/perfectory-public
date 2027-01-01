@@ -19,8 +19,6 @@
         "source-data-go-kr-onbid-to-silver-onbid-item-bid-info"
       ],
       "expected_outcome": {
-        "changes_within_hours": 6,
-        "basis": "onbid lists change continuously (expected_cadence continuous, 6..24 h); measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): changed in all 437 runs. Six hourly runs that wrote nothing are a collector that stopped collecting.",
         "landed_within_hours": 30,
         "landed_basis": "Onbid lists only what is on sale now (endpoint catalog provider_retention, group onbid_open_api). On AWS the lane reads once a day (owner decision 2026-11-27, aws-platform.contract.json beat): 30 h is one daily turn, its run and room for a late start; a day unread is a collector that stopped. On the host it ran hourly and the bound was 12 h (the 11-23 scheduler outage left an 8.4 h gap)."
       }

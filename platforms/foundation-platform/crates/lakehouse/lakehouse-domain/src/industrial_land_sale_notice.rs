@@ -1,6 +1,6 @@
 //! 산업용지 분양·처분·공급 공고의 읽은 기록과 첨부 색인.
 //!
-//! Three sources (the ILIS sale-notice registry, the KICOX sale board, LH land notices) are collected
+//! Three sources (the ILIS sale-notice registry, the KICOX sale board, the factoryon.go.kr board) are collected
 //! the same way: the collector reads each owed notice's detail, stores every attachment once in the
 //! shared content-addressed media store, and lands the detail in Bronze with each attachment
 //! annotated by its hash. The Silver load appends one read row per notice read — the record the

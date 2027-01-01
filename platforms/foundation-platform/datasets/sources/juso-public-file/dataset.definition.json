@@ -10,11 +10,7 @@
       "description": "The public whole files of 주소기반산업지원서비스 (business.juso.go.kr, no login and no key), as datasets/sources/juso-public-file/source.yaml names them: 도로명주소 한글 전체분, one national zip a month with every road address and the other lots of each. A run asks the list of the year's months, takes the newest one whose file is out, and lands it byte for byte in Bronze (jusogokr__road_address_korean_full) when Bronze lacks that month. The earlier months are not asked: the daily changes (jusogokr__road_address_korean) are laid on the newest.",
       "pipeline_graph_edges": [
         "juso-public-file-collection-to-source-juso-public-file"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": 1104,
-        "basis": "the provider puts out one whole file a month (expected_cadence monthly, 1080 h, in the endpoint catalog; its list of 2026 has every month from January to November) plus one daily turn."
-      }
+      ]
     }
   ],
   "assets": [

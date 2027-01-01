@@ -18,11 +18,7 @@
         "silver-registered-factory-to-gold-search-name",
         "silver-juso-road-address-to-gold-search-name",
         "silver-legal-dong-code-current-to-gold-search-name"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag."
-      }
+      ]
     },
     {
       "id": "search_name_index_sync",
@@ -41,11 +37,7 @@
         "gold-industrial-complex-profile-to-search-name-index",
         "silver-legal-dong-code-to-search-name-index",
         "silver-registered-factory-to-search-name-index"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when gold.search_name appended. That it is not behind it is the asset reconciler's lag."
-      }
+      ]
     },
     {
       "id": "deals_sync",
@@ -62,11 +54,7 @@
         "gold-place-number-to-deal-year-files",
         "gold-place-id-registry-to-deal-year-files",
         "silver-legal-dong-code-to-deal-year-files"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its input moved. That it is not behind it is the asset reconciler's lag."
-      }
+      ]
     }
   ],
   "assets": [

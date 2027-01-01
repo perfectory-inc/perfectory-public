@@ -222,11 +222,7 @@
         "gold-industrial-complex-boundary-to-silver-map-edit-ledger",
         "silver-industrial-complex-boundary-to-silver-map-edit-ledger",
         "silver-industrial-complex-to-silver-map-edit-ledger"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when an operator edits the map: `unchanged` is its normal outcome. That it keeps finishing is the done bound."
-      }
+      ]
     },
     {
       "id": "map_edit_stale",
@@ -242,11 +238,7 @@
         "gold-industrial-complex-boundary-to-gold-map-edit-stale",
         "silver-industrial-complex-boundary-to-gold-map-edit-stale",
         "silver-industrial-complex-to-gold-map-edit-stale"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when a served build moved an edit's outcome: `unchanged` is its normal outcome."
-      }
+      ]
     },
     {
       "id": "gold_administrative_boundary_versions_build",
@@ -257,11 +249,7 @@
         "silver-administrative-boundary-to-gold-administrative-boundary",
         "silver-map-edit-ledger-to-gold-administrative-boundary",
         "silver-legal-dong-code-to-gold-administrative-boundary"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved (a new round, an edit, a code list). That it is not behind them is the asset reconciler's lag."
-      }
+      ]
     },
     {
       "id": "admin_tile_bake",
@@ -270,11 +258,7 @@
       "description": "The admin boundary tiles as the four tile assets on AWS (W135; publisher run-tile-step, tiles unit admin): one prefix, all, whose input version is gold.administrative_boundary's content fingerprint at its head; its bake reads the head's current rows as the v1 handoff (polygon_handoff_export), the merge gates it and the release publishes it and records the fold in the map-edit gateway, which retires the folded edits from the overlay.",
       "pipeline_graph_edges": [
         "gold-administrative-boundary-to-admin-tiles"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when gold.administrative_boundary moved; its lane's behind-inputs bound measures the lag."
-      }
+      ]
     }
   ]
 }

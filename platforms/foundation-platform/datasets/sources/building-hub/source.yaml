@@ -1,5 +1,4 @@
 # 건축HUB 대용량 파일: 무엇을 받는가. 어떻게 묻는지는 crates/collect/src/sources/building_hub.rs 에 있다.
-# 얼마나 자주 나오는지는 contracts/public-source-endpoint-catalog.v1.json 의 expected_cadence 에 있다.
 # 목록에 있는 업무는 모두 여기 있어야 한다. 하나라도 없으면 수집이 멈추고 그 번호를 알린다.
 provider: hub.go.kr
 base_url: https://www.hub.go.kr
@@ -12,6 +11,7 @@ datasets:
   building_permit_basis_outline:
     name_ko: 기본개요
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "01"
@@ -19,6 +19,7 @@ datasets:
   building_permit_building_outline:
     name_ko: 동별개요
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "01"
@@ -26,6 +27,7 @@ datasets:
   building_permit_floor_overview:
     name_ko: 층별개요
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "01"
@@ -33,6 +35,7 @@ datasets:
   building_permit_unit_outline:
     name_ko: 호별개요
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "01"
@@ -40,6 +43,7 @@ datasets:
   building_permit_major_repair:
     name_ko: 대수선
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "01"
@@ -47,6 +51,7 @@ datasets:
   building_permit_structure_ledger:
     name_ko: 공작물관리대장
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "01"
@@ -54,6 +59,7 @@ datasets:
   building_permit_demolition_loss:
     name_ko: 철거멸실관리대장
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "01"
@@ -61,6 +67,7 @@ datasets:
   building_permit_temporary_building:
     name_ko: 가설건축물
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "01"
@@ -68,6 +75,7 @@ datasets:
   building_permit_sewage_facility:
     name_ko: 오수정화시설
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "01"
@@ -75,6 +83,7 @@ datasets:
   building_permit_parking:
     name_ko: 주차장
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "01"
@@ -82,6 +91,7 @@ datasets:
   building_permit_annex_parking:
     name_ko: 부설주차장
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "01"
@@ -89,6 +99,7 @@ datasets:
   building_permit_exclusive_common_area:
     name_ko: 전유공용면적
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "01"
@@ -96,6 +107,7 @@ datasets:
   building_permit_unit_exclusive_common_area:
     name_ko: 호별전유공용면적
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "01"
@@ -103,6 +115,7 @@ datasets:
   building_permit_district_zone:
     name_ko: 지역지구구역
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "01"
@@ -110,6 +123,7 @@ datasets:
   building_permit_road_ledger:
     name_ko: 도로대장
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "01"
@@ -117,6 +131,7 @@ datasets:
   building_permit_site_location:
     name_ko: 대지위치
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "01"
@@ -124,6 +139,7 @@ datasets:
   building_permit_housing_type:
     name_ko: 주택유형
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "01"
@@ -131,6 +147,7 @@ datasets:
   housing_permit_basis_outline:
     name_ko: 기본개요
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "02"
@@ -138,6 +155,7 @@ datasets:
   housing_permit_building_outline:
     name_ko: 동별개요
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "02"
@@ -145,6 +163,7 @@ datasets:
   housing_permit_floor_overview:
     name_ko: 층별개요
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "02"
@@ -152,6 +171,7 @@ datasets:
   housing_permit_unit_outline:
     name_ko: 호별개요
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "02"
@@ -159,6 +179,7 @@ datasets:
   housing_permit_ancillary_facility:
     name_ko: 부대시설
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "02"
@@ -166,6 +187,7 @@ datasets:
   housing_permit_sewage_facility:
     name_ko: 오수정화시설
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "02"
@@ -173,6 +195,7 @@ datasets:
   housing_permit_parking:
     name_ko: 주차장
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "02"
@@ -180,6 +203,7 @@ datasets:
   housing_permit_annex_parking:
     name_ko: 부설주차장
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "02"
@@ -187,6 +211,7 @@ datasets:
   housing_permit_exclusive_common_area:
     name_ko: 전유공용면적
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "02"
@@ -194,6 +219,7 @@ datasets:
   housing_permit_act_unit_exclusive_common_area:
     name_ko: 행위호전유공용면적
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "02"
@@ -201,6 +227,7 @@ datasets:
   housing_permit_act_outline:
     name_ko: 행위개요
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "02"
@@ -208,6 +235,7 @@ datasets:
   housing_permit_managed_communal_type_outline:
     name_ko: 관리공동형별개요
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "02"
@@ -215,6 +243,7 @@ datasets:
   housing_permit_managed_communal_ancillary_welfare_facility:
     name_ko: 관리공동부대복리시설
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "02"
@@ -222,6 +251,7 @@ datasets:
   housing_permit_district_zone:
     name_ko: 지역지구구역
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "02"
@@ -229,6 +259,7 @@ datasets:
   housing_permit_site_location:
     name_ko: 대지위치
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "02"
@@ -236,6 +267,7 @@ datasets:
   housing_permit_welfare_sale_facility:
     name_ko: 복리분양시설
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "02"
@@ -243,6 +275,7 @@ datasets:
   building_register_basis_outline:
     name_ko: 건축물대장 기본 정보 파일
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "03"
@@ -250,6 +283,7 @@ datasets:
   building_register_master:
     name_ko: 건축물대장 총괄표제부 파일
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "03"
@@ -257,6 +291,7 @@ datasets:
   building_register_main:
     name_ko: 건축물대장 표제부 파일
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "03"
@@ -264,6 +299,7 @@ datasets:
   building_register_floor_overview:
     name_ko: 건축물대장 층별개요 파일
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "03"
@@ -271,6 +307,7 @@ datasets:
   building_register_sub_parcel:
     name_ko: 건축물대장 부속지번 파일
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "03"
@@ -278,6 +315,7 @@ datasets:
   building_register_exclusive_common_area:
     name_ko: 건축물대장 전유공용면적 파일
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "03"
@@ -285,6 +323,7 @@ datasets:
   building_register_sewage_facility:
     name_ko: 건축물대장 오수정화시설 파일
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "03"
@@ -292,6 +331,7 @@ datasets:
   building_register_apartment_price:
     name_ko: 건축물대장 공동주택 가격 파일
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "03"
@@ -299,6 +339,7 @@ datasets:
   building_register_exclusive_unit:
     name_ko: 건축물대장 전유부 파일
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "03"
@@ -306,6 +347,7 @@ datasets:
   building_register_district_zone:
     name_ko: 건축물대장 지역지구구역 파일
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "03"
@@ -313,6 +355,7 @@ datasets:
   building_register_closed_basis_outline:
     name_ko: 기본개요
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "04"
@@ -320,6 +363,7 @@ datasets:
   building_register_closed_master:
     name_ko: 총괄표제부
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "04"
@@ -327,6 +371,7 @@ datasets:
   building_register_closed_main:
     name_ko: 표제부
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "04"
@@ -334,6 +379,7 @@ datasets:
   building_register_closed_floor_overview:
     name_ko: 층별개요
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "04"
@@ -341,6 +387,7 @@ datasets:
   building_register_closed_sub_parcel:
     name_ko: 부속지번
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "04"
@@ -348,6 +395,7 @@ datasets:
   building_register_closed_exclusive_common_area:
     name_ko: 전유공용면적
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "04"
@@ -355,6 +403,7 @@ datasets:
   building_register_closed_sewage_facility:
     name_ko: 오수정화시설
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "04"
@@ -362,6 +411,7 @@ datasets:
   building_register_closed_exclusive_unit:
     name_ko: 전유부
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "04"
@@ -369,6 +419,7 @@ datasets:
   building_register_closed_apartment_price:
     name_ko: 공동주택가격
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "04"
@@ -376,6 +427,7 @@ datasets:
   building_register_closed_district_zone:
     name_ko: 지역지구구역
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "04"
@@ -383,6 +435,7 @@ datasets:
   building_maintenance_inspection_agency:
     name_ko: 점검기관
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "06"
@@ -390,6 +443,7 @@ datasets:
   building_maintenance_regular_inspection_history:
     name_ko: 정기점검이력
     institution_ko: 국토교통부
+    published: monthly
     mode:
       releases:
         service: "06"
@@ -397,6 +451,7 @@ datasets:
   building_energy_monthly_electricity:
     name_ko: 건물 전기 사용량 파일
     institution_ko: 국토교통부
+    published: bimonthly  # 달마다 나오지만 68일까지 늦은 적이 있다(2025-01~2026-12 목록)
     mode:
       releases:
         service: "08"
@@ -404,6 +459,7 @@ datasets:
   building_energy_monthly_gas:
     name_ko: 건물 가스 사용량 파일
     institution_ko: 국토교통부
+    published: bimonthly  # 달마다 나오지만 68일까지 늦은 적이 있다(2025-01~2026-12 목록)
     mode:
       releases:
         service: "08"
@@ -411,6 +467,7 @@ datasets:
   building_energy_yearly_electricity:
     name_ko: 건물 전기 사용량 연간 파일
     institution_ko: 국토교통부
+    published: yearly  # 건축HUB 목록의 연간 판: 2024년 치 2025-06, 2025년 치 2026-04 제공(2026-12-26 목록 실측)
     mode:
       releases:
         service: "05"
@@ -418,6 +475,7 @@ datasets:
   building_energy_yearly_gas:
     name_ko: 건물 가스 사용량 연간 파일
     institution_ko: 국토교통부
+    published: yearly  # 건축HUB 목록의 연간 판: 2024년 치 2025-06, 2025년 치 2026-04 제공(2026-12-26 목록 실측)
     mode:
       releases:
         service: "05"

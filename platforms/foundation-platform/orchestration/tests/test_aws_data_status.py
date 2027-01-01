@@ -17,9 +17,11 @@ PLATFORM = {"dagster": {"automation": {"paused": False}}, "collect": {"lanes": {
     "y_collect": {"beat": {"every": "day"}, "write_prefixes": ["bronze/source=y__case/"]},
     "x_load": {"started_by": "inputs", "read_prefixes": ["bronze/source=x__port/", "bronze/source=x__station/"]},
     "z_bake": {"started_by": "inputs"}}}}
-CATALOG = [{"bronze": {"source_slug": slug}, "display_name_ko": slug, "expected_cadence": {"release": "daily"}}
+CATALOG = [{"bronze": {"source_slug": slug}, "display_name_ko": slug}
            for slug in ("x__port", "x__station", "y__case")] + [
     {"bronze": {"source_slug": "x__api"}, "display_name_ko": "x__api", "collection_decision": {"reason_ko": "같은 파일이 있다."}}]
+
+RELEASES = dict.fromkeys(("x__port", "x__station", "y__case"), "daily")
 
 
 def facts(**changed):
@@ -31,7 +33,7 @@ class WhatEachSourceSays(unittest.TestCase):
     def judged(self, automation=None, **changed):
         platform = copy.deepcopy(PLATFORM)
         platform["dagster"]["automation"] = automation or {"paused": False}
-        answer = data_status.judge(facts(**changed), platform, CATALOG)
+        answer = data_status.judge(facts(**changed), platform, CATALOG, RELEASES)
         return {slug: each["state"] for slug, each in answer["sources"].items()}, answer
 
     def test_every_source_has_one_state_and_one_nothing_collects_says_why(self):
