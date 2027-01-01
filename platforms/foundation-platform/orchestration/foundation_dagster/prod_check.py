@@ -696,7 +696,8 @@ def code_changed_lanes(args, context):
         assets = sorted({"/".join(path) for path, _ in nodes_of})
         unbuilt = first.get(lane_id, set())
         # The code version an approval names (checks.code_changed.approved): the one code_change.awaited holds the lane at.
-        version = code_change.awaited([(version, None if "/".join(path) in unbuilt else "") for path, version in nodes_of])
+        version = code_change.awaited(code_change.together(declared[lane_id], [
+            (version, None if "/".join(path) in unbuilt else "") for path, version in nodes_of]))
         rows[lane_id] = {"lane": lane_id, "assets": assets, "version": version,
                          **({"first_build": sorted(unbuilt)} if unbuilt else {}),
                          **lane_price(context, lane_id, assets, url, partitions.get(lane_id, 1), lane_id in one_run)}

@@ -264,6 +264,7 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
         versions = command_source(findings.VERSIONS_COMMAND).read_text(encoding="utf-8")
         profiles = (PUBLISHER / "industrial_complex_gold_profile_export.rs").read_text(encoding="utf-8")
         builds = (PUBLISHER / "kind_versions_build.rs").read_text(encoding="utf-8")
+        lands = (PUBLISHER / "land_sections_sync.rs").read_text(encoding="utf-8")
         passes = (PUBLISHER / "silver_load_lane.rs").read_text(encoding="utf-8")
         roster = command_source(findings.ROSTER_COMMAND).read_text(encoding="utf-8")
         accounts = (REPOSITORY / "platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/"
@@ -304,7 +305,7 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
                         and '"to_see": unreachable' in children[lane["command"]]:
                     continue
                 elif spec.name == findings.LOAD_CLEAN and collect_lane.cut_into_sido(job_id, lane) \
-                        and '"held": held' in builds:
+                        and ('"held": self.refused' in lands if "sections" in lane else '"held": held' in builds):
                     continue
                 elif spec.name == findings.SERVED_MATCHES_GOLD and lane["command"] in findings.VERIFYING_COMMANDS \
                         and '"served_vs_gold": verified' in profiles:
@@ -312,8 +313,9 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
                 elif spec.name == findings.BASE_PINS_HELD and lane["command"] == findings.VERSIONS_COMMAND \
                         and '"lost_base_pins"' in versions and "with_findings(" in versions:
                     continue
-                elif spec.name == module.sido_partitions.CHECK \
-                        and lane["command"] == findings.VERSIONS_COMMAND and '"sidos": sidos' in builds:
+                elif spec.name == module.sido_partitions.CHECK and (
+                        '"sidos": self.shown.keys()' in lands if "sections" in lane
+                        else lane["command"] == findings.VERSIONS_COMMAND and '"sidos": sidos' in builds):
                     # The collector judges it from the build's summary `sidos` (sido_partitions.results).
                     continue
                 elif spec.name == module.court_sale_days.CHECK and "court_sale_days.check(read, publish)" in contract_step:

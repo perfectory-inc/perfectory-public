@@ -653,7 +653,8 @@ impl<'a> Making<'a> {
             .push(json!({"section": section, "sido": sido, "why": why}));
     }
 
-    /// What the run came to.
+    /// What the run came to: `sidos` is every 시도 a land was born in, asked or not, which is what the run's partitions
+    /// are held against.
     fn said(&self, sidos: &[String]) -> Value {
         let mut undated: BTreeMap<&str, BTreeSet<&String>> = BTreeMap::new();
         for asked in &self.reading.sections {
@@ -665,7 +666,7 @@ impl<'a> Making<'a> {
         }
         json!({
             "edition": self.reading.edition,
-            "sidos": sidos,
+            "sidos": self.shown.keys().collect::<Vec<_>>(),
             "sections": self.brought,
             "held": self.refused,
             "undated": undated,
