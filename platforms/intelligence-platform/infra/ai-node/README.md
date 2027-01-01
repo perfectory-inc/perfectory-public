@@ -17,7 +17,7 @@ intelligence-platform/
 ```
 
 - 읽은 것을 표에 싣는 것은 Foundation 의 레인이다
-  ([정의](../../datasets/intelligence/documents/dataset.definition.json)).
+  ([정의](../../../../datasets/intelligence/documents/dataset.definition.json)).
 - AI 노드의 실제 이름과 주소는 커밋하지 않는다.
 
 시험(표준 라이브러리만 쓴다):
