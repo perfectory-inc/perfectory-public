@@ -113,6 +113,29 @@ pub const GOLD_PARCEL_MARKER: LakehouseTableContract = built_table(
     ],
 );
 
+/// 필지의 실거래.
+pub const GOLD_PARCEL_REAL_TRANSACTION: LakehouseTableContract = built_table(
+    TableName::new("gold.parcel_real_transaction"),
+    &["pnu"],
+    &["pnu"],
+    LakehouseWriteDistribution::Range,
+    &[
+        "one row per pnu",
+        "pnu matches the cadastral grammar",
+        "every row has its section",
+        "published_at_utc is present",
+    ],
+    &[
+        column(("pnu", "string", true)),
+        column(("real_transaction_json", "string", true)),
+        column(("transaction_total", "long", false)),
+        column(("place_id", "string", false)),
+        column(("place_unit", "string", false)),
+        column(("source_snapshot_id", "string", true)),
+        column(("published_at_utc", "string", true)),
+    ],
+);
+
 /// 검색이 찾는 이름.
 pub const GOLD_SEARCH_NAME: LakehouseTableContract = built_table(
     TableName::new("gold.search_name"),
@@ -335,6 +358,7 @@ pub const FOLDER_SHAPES: &[&LakehouseTableContract] = &[
     &GOLD_FACTORY_INDUSTRY,
     &GOLD_INDUSTRIAL_COMPLEX_PROFILE,
     &GOLD_PARCEL_MARKER,
+    &GOLD_PARCEL_REAL_TRANSACTION,
     &GOLD_SEARCH_NAME,
 ];
 
@@ -445,6 +469,12 @@ pub const FOLDER_BUILDS: &[FolderBuild] = &[
         job: "build-parcel-marker-versions",
         folder: "gold/parcel_marker",
         stage: Some("parcel_marker"),
+    },
+    FolderBuild {
+        table: "gold.parcel_real_transaction",
+        job: "build-parcel-real-transaction-versions",
+        folder: "gold/parcel_real_transaction",
+        stage: Some("real_transaction_versions"),
     },
     FolderBuild {
         table: "gold.search_name",

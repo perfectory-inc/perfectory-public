@@ -557,6 +557,99 @@
       },
       "table": "gold.parcel_marker"
     },
+    "gold/parcel_real_transaction": {
+      "definition": {
+        "absent": [
+          {
+            "table": "silver.real_transaction",
+            "what": "어느 필지에도 놓지 못한 거래. 지번이 가려져 후보가 여럿이거나 주소가 어긋난 것이다"
+          },
+          {
+            "table": "silver.real_transaction",
+            "what": "문서의 크기를 넘겨 뺀 오래된 거래. 뺀 수는 문서에 적혀 있다"
+          }
+        ],
+        "columns": {
+          "place_id": {},
+          "place_unit": {},
+          "pnu": {
+            "required": true
+          },
+          "published_at_utc": {
+            "required": true
+          },
+          "real_transaction_json": {
+            "meaning": "그 장소의 실거래 문서(JSON). 거래마다 원천이 적은 값과 그 장소에 놓은 까닭이 있다",
+            "required": true
+          },
+          "source_snapshot_id": {
+            "required": true
+          },
+          "transaction_total": {
+            "meaning": "그 장소에 놓인 거래의 수. 문서에서 뺀 것도 센다",
+            "type": "long",
+            "unit": "건"
+          }
+        },
+        "key": [
+          "pnu"
+        ],
+        "reads": {
+          "deals": {
+            "table": "silver.real_transaction"
+          },
+          "dongs": {
+            "table": "silver.legal_dong_code"
+          },
+          "land": {
+            "table": "silver.land_characteristic"
+          },
+          "land_history": {
+            "table": "silver.land_transfer"
+          },
+          "ownership": {
+            "table": "silver.land_ownership"
+          },
+          "permits": {
+            "table": "silver.housing_permit_act_outline"
+          },
+          "sub_parcels": {
+            "table": "silver.building_register_sub_parcel"
+          },
+          "titles": {
+            "table": "silver.building_register_title"
+          }
+        },
+        "row": "거래가 놓인 장소 하나와 거기서 있은 실거래의 문서. 거래가 없는 장소는 줄이 없고, 공장·창고가 선 땅만 거래가 없어도 빈 문서가 있다",
+        "rules": [
+          "one row per pnu",
+          "pnu matches the cadastral grammar",
+          "every row has its section",
+          "published_at_utc is present"
+        ],
+        "run": {
+          "keeps": true,
+          "size": "xlarge"
+        },
+        "split": "sido",
+        "stage": "real_transaction_versions",
+        "title": "필지의 실거래"
+      },
+      "files": [
+        "crates/publisher/foundation-publisher-silver/src/real_transaction_versions_stage.rs"
+      ],
+      "lane": {
+        "build": "build-parcel-real-transaction-versions",
+        "job": "gold_parcel_real_transaction_versions_build",
+        "made_by": "crates/publisher/foundation-publisher-silver/src/real_transaction_versions_stage.rs",
+        "reads": [
+          "gold.place_id_registry",
+          "gold.place_number",
+          "silver.legal_dong_code_current"
+        ]
+      },
+      "table": "gold.parcel_real_transaction"
+    },
     "gold/search_name": {
       "build": {
         "key": [
@@ -9989,6 +10082,21 @@
       "state": "table",
       "work_dirs": [],
       "write_prefixes": []
+    },
+    "gold_parcel_real_transaction_versions_build": {
+      "command": "run-gold-versions",
+      "environment": {
+        "BUILD": "build-parcel-real-transaction-versions"
+      },
+      "handover": "none",
+      "role": "gold-parcel-real-transaction-versions",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [],
+      "write_prefixes": [
+        "work/build-parcel-real-transaction-versions/"
+      ]
     },
     "gold_search_name_versions_build": {
       "command": "run-gold-versions",

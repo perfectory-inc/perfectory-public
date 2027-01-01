@@ -1,0 +1,42 @@
+title: 필지의 실거래
+row: 거래가 놓인 장소 하나와 거기서 있은 실거래의 문서. 거래가 없는 장소는 줄이 없고, 공장·창고가 선 땅만 거래가 없어도 빈 문서가 있다
+absent:
+  - what: 어느 필지에도 놓지 못한 거래. 지번이 가려져 후보가 여럿이거나 주소가 어긋난 것이다
+    table: silver.real_transaction
+  - what: 문서의 크기를 넘겨 뺀 오래된 거래. 뺀 수는 문서에 적혀 있다
+    table: silver.real_transaction
+key: [pnu]
+split: sido
+stage: real_transaction_versions
+reads:
+  # 지금 줄만 읽는다. 바뀐 거래는 그 지번 묶음의 장소만 다시 짓게 한다.
+  deals: {table: silver.real_transaction}
+  # 거래의 주소가 말하는 법정동.
+  dongs: {table: silver.legal_dong_code}
+  # 아래는 지번이 가려진 거래의 필지를 짐작하는 데 읽는다.
+  land: {table: silver.land_characteristic}
+  titles: {table: silver.building_register_title}
+  ownership: {table: silver.land_ownership}
+  # 계약한 날의 면적과 지목.
+  land_history: {table: silver.land_transfer}
+  # 대장 하나의 터가 후보 하나다.
+  sub_parcels: {table: silver.building_register_sub_parcel}
+  # 어느 필지에도 놓지 못한 아파트 거래를 단지에 잇는 근거일 뿐이고, 장소를 정하지 않는다.
+  permits: {table: silver.housing_permit_act_outline}
+columns:
+  pnu: {required: true}
+  real_transaction_json: {meaning: "그 장소의 실거래 문서(JSON). 거래마다 원천이 적은 값과 그 장소에 놓은 까닭이 있다", required: true}
+  transaction_total: {type: long, meaning: "그 장소에 놓인 거래의 수. 문서에서 뺀 것도 센다", unit: 건}
+  # 장소마다 쌓기 전에 쓴 줄에서만 비어 있다.
+  place_id: {}
+  place_unit: {}
+  source_snapshot_id: {required: true}
+  published_at_utc: {required: true}
+rules:
+  - one row per pnu
+  - pnu matches the cadastral grammar
+  - every row has its section
+  - published_at_utc is present
+# 전국 열일곱 시도(1,668만 거래)를 읽어 한 시도를 쓰는 데 1,190초, 가장 많이 쓴 기억 10.3 GiB, 디스크 7.9 GB(2026-12-10).
+# 읽은 것을 남긴다: 같은 입력으로 다시 시작한 실행이 25분에서 50분 걸리는 읽기를 되풀이하지 않는다.
+run: {size: xlarge, keeps: true}

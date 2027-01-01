@@ -3,13 +3,6 @@ use super::*;
 mod explained;
 pub(crate) mod opening;
 
-/// The lane that builds `table`.
-fn build_of(table: &str) -> anyhow::Result<&'static KindBuild> {
-    kind_builds()
-        .find(|kind| kind.table == table)
-        .with_context(|| format!("no lane builds {table}"))
-}
-
 #[test]
 fn the_head_is_read_by_the_literal_ranges_of_the_changed_sigungu() -> anyhow::Result<()> {
     assert_eq!(
@@ -71,7 +64,7 @@ fn a_sido_s_range_bounds_its_keys_and_the_last_one_is_open() -> anyhow::Result<(
 /// the run.
 #[test]
 fn a_check_no_declaration_names_is_not_reported() -> anyhow::Result<()> {
-    let declared = declared(build_of("gold.factory_industry")?)?;
+    let declared = declared(named("build-factory-industry-versions").context("no such lane")?)?;
     let record = json!({"table": "gold.factory_industry", "check": "not_declared", "passed": true});
     assert!(checks::report("gold.factory_industry", &declared, &record).is_err());
     let counts = json!({"table": "gold.factory_industry", "check": "rows_and_keys",

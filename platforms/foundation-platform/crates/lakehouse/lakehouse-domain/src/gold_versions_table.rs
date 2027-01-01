@@ -176,13 +176,10 @@ pub fn gold_versions_table(
 }
 
 /// The shapes of the Golds no dataset folder builds. The parcel boundaries are
-/// read by the parcel tile bake through its handoff (with the geometry handoff). The deals of a place are read by its
-/// document and by the filters over them. The place-id release's registry and bridge are keyed by (unit, scope,
-/// id); its numbers are the door of the place, read by every
-/// table of the parcels. The administrative and complex boundaries are read by their tile bakes and the map-edit fold lane.
+/// read by the parcel tile bake through its handoff (with the geometry handoff). The place-id release's registry and
+/// bridge are keyed by (unit, scope, id); its numbers are the door of the place, read by every table of the parcels. The administrative and complex boundaries are read by their tile bakes and the map-edit fold lane.
 const VERSIONED: &[&LakehouseTableContract] = &[
     &crate::lakehouse::GOLD_PARCEL_BOUNDARY,
-    &crate::parcel_real_transaction::GOLD_PARCEL_REAL_TRANSACTION,
     &crate::lakehouse::GOLD_PLACE_ID_REGISTRY,
     &crate::lakehouse::GOLD_PLACE_ID_BRIDGE,
     &crate::lakehouse::GOLD_PLACE_NUMBER,

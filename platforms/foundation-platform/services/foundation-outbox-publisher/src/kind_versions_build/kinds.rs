@@ -6,14 +6,6 @@ use std::sync::LazyLock;
 #[allow(clippy::wildcard_imports)]
 use super::*;
 
-/// The 실거래 deals: a deal is placed by its address, so the stage reads its own inputs by the part that reads each
-/// row.
-pub(crate) const REAL_TRANSACTION_BUILD: KindBuild = KindBuild {
-    table: "gold.parcel_real_transaction",
-    job: "build-parcel-real-transaction-versions",
-    partitioning: Partitioning::Sido(&REAL_TRANSACTION),
-};
-
 /// The served parcel boundaries: one edition as the source holds it (parcel geometry takes no
 /// edits), read a 시도 at a time by its key ranges (the stage's ranged read). The tile bake's inputs are each 시도's
 /// state.
@@ -48,18 +40,24 @@ pub(crate) const COMPLEX_BOUNDARY_BUILD: KindBuild = KindBuild {
 };
 
 /// The lanes written here.
-const KIND_BUILDS: [&KindBuild; 4] = [
-    &REAL_TRANSACTION_BUILD,
+const KIND_BUILDS: [&KindBuild; 3] = [
     &BOUNDARY_SERVED_BUILD,
     &ADMINISTRATIVE_BOUNDARY_BUILD,
     &COMPLEX_BOUNDARY_BUILD,
 ];
 
 /// The stages the dataset folders name, each by its module's name less `_stage` (`dataset.yaml` `stage`).
-const STAGES: [(&str, Partitioning); 1] = [(
-    "parcel_marker",
-    Partitioning::Sido(&parcel_marker_stage::PARCEL_MARKERS),
-)];
+const STAGES: [(&str, Partitioning); 2] = [
+    (
+        "parcel_marker",
+        Partitioning::Sido(&parcel_marker_stage::PARCEL_MARKERS),
+    ),
+    // A deal is placed by its address, so the stage reads its own inputs by the part that reads each row.
+    (
+        "real_transaction_versions",
+        Partitioning::Sido(&REAL_TRANSACTION),
+    ),
+];
 
 /// The lanes the dataset folders make: a folder that builds its table from other tables is one, by its SQL or by a stage.
 /// One whose stage is not listed above is refused as a folder when it is opened.
