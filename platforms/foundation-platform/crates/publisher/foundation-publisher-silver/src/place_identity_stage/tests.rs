@@ -6,7 +6,7 @@
 
 use anyhow::Context;
 
-use super::{offers, read_served_from, ParcelsRead, PLACE_SQL, TITLE_TABLE};
+use super::{offers, read_served_from, ParcelsRead, LOT_SQL, PLACE_SQL, TITLE_TABLE};
 use crate::duckdb_parquet_stage::{DuckDbParquetStage, PYTHON_VALUES_SQL};
 
 /// The columns of `silver.juso_road_address` the stage reads.
@@ -19,6 +19,50 @@ fn stage() -> anyhow::Result<(tempfile::TempDir, DuckDbParquetStage)> {
     let stage = DuckDbParquetStage::open(directory.path())?;
     stage.connection().execute_batch(PYTHON_VALUES_SQL)?;
     Ok((directory, stage))
+}
+
+/// Each text a source writes for a lot, with the PNU it names and why it is no lot.
+#[test]
+fn a_lot_is_read_by_one_rule_however_its_source_wrote_it() -> anyhow::Result<()> {
+    let (_directory, stage) = stage()?;
+    let connection = stage.connection();
+    connection.execute_batch(LOT_SQL)?;
+    let cases = [
+        ("12", "9999900000100120000", ""),
+        ("0012-0003", "9999900000100120003", ""),
+        ("산 12-3", "9999900000200120003", ""),
+        ("산12", "9999900000200120000", ""),
+        (" 12 - 3 번지 ", "9999900000100120003", ""),
+        ("１２-３", "9999900000100120003", ""),
+        // Read, and no number a parcel can have.
+        ("0", "", ""),
+        ("12345", "", ""),
+        ("12-12345", "", ""),
+        ("", "", "no_jibun"),
+        ("산 3**", "", "jibun_masked"),
+        ("12-3*", "", "jibun_masked"),
+        ("BL-3", "", "block_lot"),
+        ("3블록 2롯트", "", "block_lot"),
+        ("가-12", "", "provisional_lot"),
+        ("12 3", "", "unparsed"),
+        ("12-3외 2필지", "", "unparsed"),
+        ("산업단지 12", "", "unparsed"),
+    ];
+    for (written, pnu, unread) in cases {
+        let found: (String, String) = connection.query_row(
+            "SELECT coalesce(lot_pnu('9999900000', lot), ''), coalesce(lot.unread, '') FROM (SELECT lot_of(?) AS lot)",
+            [written],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        assert_eq!(found, (pnu.to_owned(), unread.to_owned()), "{written:?}");
+    }
+    let masks: String = connection.query_row(
+        "SELECT lot_of('산 3**').masked || coalesce(lot_of('12-3*').masked, ' and none')",
+        [],
+        |row| row.get(0),
+    )?;
+    assert_eq!(masks, "3** and none");
+    Ok(())
 }
 
 #[test]

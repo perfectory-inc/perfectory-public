@@ -243,10 +243,10 @@ impl RealTransactionKind {
     /// or, of a code that became several, under it.
     fn deals_query(self) -> String {
         format!(
-            "SELECT d.*, substr(c.source_legal_dong, 1, {}) AS node, \
-               rt_lot_group(coalesce(c.legal_dong, c.source_legal_dong), CASE WHEN starts_with(trim(d.jibun_raw), '산') THEN '2' ELSE '1' END, \
-                            rt_lot_number(d.jibun_raw, d.bonbun)) AS lot \
-             FROM {DEALS_READ} d \
+            "SELECT d.* EXCLUDE (own), substr(c.source_legal_dong, 1, {}) AS node, \
+               rt_lot_group(coalesce(c.legal_dong, c.source_legal_dong), CASE WHEN own.mountain THEN '2' ELSE '1' END, \
+                            coalesce(own.masked, own.main::VARCHAR)) AS lot \
+             FROM (SELECT *, rt_lot(jibun_raw, bonbun, bubun) AS own FROM {DEALS_READ}) d \
              LEFT JOIN address_codes c ON c._address = rt_address_key(d.address_raw)",
             self.part_digits
         )

@@ -253,6 +253,23 @@ fn an_unmasked_lot_stays_on_its_current_parcel_and_a_masked_one_without_a_model_
     Ok(())
 }
 
+/// A development zone's block is no lot of the 법정동, though the provider's 본번 column holds its number.
+#[test]
+fn a_block_s_number_is_no_lot() -> anyhow::Result<()> {
+    let factory = pnu(OTHER, 5, 0);
+    let block = deal("b-1", OTHER_NAME, "BL-5", "2098-02-01", 800.0);
+    let numbered = block.replace("'BL-5', '', ''", "'BL-5', '5', '0'");
+    assert_ne!(numbered, block);
+    let land = [(factory.clone(), "공장용지", 800.0)];
+    let connection = inputs(&[numbered], &[], &[factory], &land, &[])?;
+    place(&connection, &inference(false))?;
+    assert_eq!(
+        placed(&connection)?,
+        [("b-1".to_owned(), None, Some("unresolved".to_owned()))]
+    );
+    Ok(())
+}
+
 /// A number the parcel had places the deal, and nothing else does.
 #[test]
 fn a_deal_at_a_number_its_parcel_once_had_is_on_the_parcel() -> anyhow::Result<()> {
