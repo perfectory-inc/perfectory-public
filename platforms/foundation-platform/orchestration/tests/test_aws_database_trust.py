@@ -74,10 +74,12 @@ class TheDatabaseProvesItself(unittest.TestCase):
 
     def test_every_task_that_connects_is_given_the_roots(self) -> None:
         # A container of the lanes' image or of a service's own has the file in it; every other mounts what the first one wrote.
-        for directory, count in ((None, 14), (INFRA / "aws-lakekeeper", 5)):
+        for directory, count in ((None, 15), (INFRA / "aws-lakekeeper", 5)):
             connecting = 0
+            # Zitadel beside a step is one container, written once (identity.tf): read as if each task wrote it.
+            beside = str(aws_stack.body("local.zitadel_beside")) if directory is None else ""
             for name, block in aws_stack.blocks(directory):
-                text = str(block)
+                text = str(block).replace("local.zitadel_beside", beside)
                 if not name.startswith("aws_ecs_task_definition.") or "local.database_address" in text:
                     connecting += name.startswith("aws_ecs_task_definition.")
                     continue
