@@ -6,6 +6,7 @@
 //! They were moved from `legal_dong_code_change_pairs.py` and `code_go_kr_legal_dong.py` one rule
 //! at a time; each still replays the answers those gave on their own synthetic tests (`golden/`),
 //! and a one-시도 shadow run of both matched pair for pair before the Python left.
+//! One answer is not theirs any more: they left a 면 made a 읍 to the official record, which goes back a few years only.
 
 use std::collections::{BTreeMap, BTreeSet};
 
