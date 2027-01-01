@@ -282,6 +282,9 @@ async fn every_route_refuses_whoever_it_is_not_for() -> TestResult {
             }
         }
     }
+    // With the keys held no request above waits, and the stand-in issuer's end blocks for good in a task that has used up
+    // its turn (tokio's cooperative budget).
+    tokio::task::yield_now().await;
     assert!(wrong.is_empty(), "{wrong:#?}");
     Ok(())
 }
