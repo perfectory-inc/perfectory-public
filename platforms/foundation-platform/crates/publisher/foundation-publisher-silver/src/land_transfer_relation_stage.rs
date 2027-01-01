@@ -20,6 +20,11 @@ use crate::{
 };
 
 const RELATIONS_SQL: &str = include_str!("land_transfer_relation_stage/relations.sql");
+/// The functions it reads a lot by.
+const LOT_SQL: &str = concat!(
+    include_str!("../../../../datasets/functions/lot_of.sql"),
+    include_str!("../../../../datasets/functions/lot_pnu.sql"),
+);
 /// The history's columns the lines are read from.
 const HISTORY_COLUMNS: [&str; 5] = [
     "pnu",
@@ -89,7 +94,7 @@ pub fn stage_relations(
     let snapshot = history_snapshot.to_string();
     ensure!(!build_id.contains('\''), "a build id holds a quote");
     let connection = stage.connection();
-    connection.execute_batch(crate::place_identity_stage::LOT_SQL)?;
+    connection.execute_batch(LOT_SQL)?;
     let history_removal = silver_changes::removal_column(&SILVER_LAND_TRANSFER)
         .context("the land movement history keeps removal markers")?;
     let removal = silver_changes::removal_column(&SILVER_LAND_TRANSFER_RELATION)
