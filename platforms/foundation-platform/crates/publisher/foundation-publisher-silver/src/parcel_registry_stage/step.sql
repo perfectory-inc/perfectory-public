@@ -11,8 +11,8 @@
 --   lineage_pair(predecessor_pnu, successor_pnu, relation, grade, evidence_kind, evidence_ref,
 --     derived_at_utc, from_snapshot_id, to_snapshot_id): the lineage rows of the edition pair. A lot
 --     renumbered with its 동 may have an earlier record of its past beside its code change (derive.sql).
--- Parts, split by `-- step:` lines. `lineage`, `carry` and `choose` decide which parcel is which; `advance` says what
---   follows of what was decided, whenever it was (registry_links).
+-- Parts, split by `-- step:` lines. `lineage`, `carry` and `choose` decide which parcel is which; `settle` and `advance`
+--   say what follows of what was decided, whenever it was (registry_late, registry_links).
 -- Parameters: {to_date} (YYYY-MM-DD, the day the edition reflects).
 
 -- step: macros
@@ -47,6 +47,80 @@ CREATE OR REPLACE TEMP MACRO registry_current_ids(source) AS TABLE
 
 -- step: current
 CREATE OR REPLACE TEMP TABLE registry_current AS SELECT * FROM registry_current_ids('registry_region');
+CREATE OR REPLACE TEMP TABLE registry_late ("from" VARCHAR, "to" VARCHAR, "of" VARCHAR, method VARCHAR);
+
+-- step: settle
+-- Earlier editions put right by what was recorded after them, before this edition's own changes. `registry_late`: "to" got a
+-- fresh id in the edition of the day "of" for want of a record, and the record there is now says it is "from"'s parcel
+-- ("from" is none: a steward says the link two ids were joined by is none).
+--
+-- The id "from" had takes its parcel back: the fresh one is redirected to it, and the lot it stands on is the first's from
+-- this edition on. Nothing is rewritten; every row is a new one, and so is undoing it. Two ids that both stand
+-- on this map are two parcels, whatever the record says, and stay so.
+CREATE OR REPLACE TEMP TABLE registry_redirects AS
+SELECT parcel_id AS interim, max(redirect_to) AS original FROM registry_region r
+WHERE status = 'redirected' AND NOT EXISTS (
+  SELECT 1 FROM registry_region n WHERE n.parcel_id = r.parcel_id
+    AND registry_key(n.valid_from, n.valid_to) > registry_key(r.valid_from, r.valid_to))
+GROUP BY parcel_id;
+CREATE OR REPLACE TEMP TABLE registry_drawn AS
+SELECT parcel_id FROM registry_current WHERE pnu IN (SELECT pnu FROM registry_after);
+CREATE OR REPLACE TEMP TABLE registry_joins AS
+WITH late AS (SELECT *, parcel_id_for("to", "of") AS interim FROM registry_late WHERE "from" IS NOT NULL), held AS (
+  SELECT l."from", l."of", arg_max(r.parcel_id, (registry_key(r.valid_from, r.valid_to), r.parcel_id)) AS original
+  FROM late l JOIN registry_region r ON r.pnu = l."from"
+  WHERE r.status = 'current' AND registry_key(r.valid_from, r.valid_to) < l."of" GROUP BY ALL
+)
+SELECT l.*, h.original FROM late l JOIN held h ON h."from" = l."from" AND h."of" = l."of"
+WHERE l.interim IN (SELECT parcel_id FROM registry_region) AND l.interim NOT IN (SELECT interim FROM registry_redirects);
+
+-- Every id another stands for, with the one at the end: an original may itself have been a fresh id of an edition before.
+CREATE OR REPLACE TEMP TABLE registry_roots AS
+WITH RECURSIVE edges AS (
+  SELECT interim, original FROM registry_joins UNION ALL SELECT interim, original FROM registry_redirects
+), walk AS (
+  SELECT interim AS id, original AS root, 1 AS hops FROM edges
+  UNION ALL SELECT w.id, e.original, w.hops + 1 FROM walk w JOIN edges e ON e.interim = w.root
+)
+SELECT id, arg_max(root, hops) AS root FROM walk GROUP BY id;
+CREATE OR REPLACE TEMP TABLE registry_settling AS
+WITH standing AS (
+  SELECT m.root, m.id IN (SELECT interim FROM registry_joins) AND m.id NOT IN (SELECT original FROM registry_joins) AS newest
+  FROM (SELECT root, id FROM registry_roots UNION SELECT root, root FROM registry_roots) m
+  JOIN registry_drawn d ON d.parcel_id = m.id
+), refused AS (SELECT root FROM standing GROUP BY root HAVING count(*) > 1 OR NOT bool_and(newest))
+SELECT j.*, r.root FROM registry_joins j JOIN registry_roots r ON r.id = j.interim
+WHERE r.root NOT IN (SELECT root FROM refused);
+CREATE OR REPLACE TEMP TABLE registry_parting AS
+SELECT arg_max(l."to", l."of") AS "to", max(l."of") AS "of", arg_max(d.interim, l."of") AS interim, c.parcel_id AS root, c.pnu,
+       arg_max(l.method, l."of") AS method
+FROM registry_late l JOIN registry_redirects d ON d.interim = parcel_id_for(l."to", l."of")
+  JOIN registry_current c ON c.parcel_id = d.original
+WHERE l."from" IS NULL GROUP BY c.parcel_id, c.pnu;
+
+-- The lots that are another id's from this edition on, and the rows that say what became of the ids.
+CREATE OR REPLACE TEMP TABLE registry_moved AS
+SELECT arg_max(pnu, newest) AS pnu, root AS parcel_id, arg_max(method, newest) AS method FROM (
+  SELECT s.root, c.pnu, s.method, {'drawn': d.parcel_id IS NOT NULL, 'of': s."of", 'pnu': c.pnu} AS newest
+  FROM registry_settling s JOIN registry_current c ON c.parcel_id = s.interim
+  LEFT JOIN registry_drawn d ON d.parcel_id = s.interim)
+GROUP BY root
+UNION ALL SELECT pnu, interim, method FROM registry_parting;
+CREATE OR REPLACE TEMP TABLE registry_settled AS
+WITH last AS (
+  SELECT parcel_id, arg_max(pnu, {'k': registry_key(valid_from, valid_to), 'current': status = 'current'}) AS pnu
+  FROM registry_region WHERE parcel_id IN (SELECT id FROM registry_roots) GROUP BY parcel_id
+)
+SELECT r.id AS parcel_id, l.pnu, 'redirected' AS status, '{to_date}' AS valid_from, NULL::VARCHAR AS valid_to, r.root AS redirect_to
+FROM registry_roots r JOIN last l ON l.parcel_id = r.id LEFT JOIN registry_redirects d ON d.interim = r.id
+WHERE r.root IN (SELECT root FROM registry_settling) AND d.original IS DISTINCT FROM r.root
+UNION ALL SELECT c.parcel_id, c.pnu, 'historic', NULL, coalesce(max(s."of") FILTER (WHERE s."from" = c.pnu), '{to_date}'), NULL
+FROM registry_current c JOIN registry_settling s ON s.root = c.parcel_id GROUP BY c.parcel_id, c.pnu
+UNION ALL SELECT root, pnu, 'historic', NULL, '{to_date}', NULL FROM registry_parting;
+DELETE FROM registry_current WHERE parcel_id IN (
+  SELECT interim FROM registry_settling UNION ALL SELECT root FROM registry_settling UNION ALL SELECT root FROM registry_parting);
+INSERT INTO registry_current (pnu, parcel_id) SELECT pnu, parcel_id FROM registry_moved;
+
 CREATE OR REPLACE TEMP TABLE registry_new AS
 SELECT pnu FROM registry_after WHERE pnu NOT IN (SELECT pnu FROM registry_current);
 CREATE OR REPLACE TEMP TABLE registry_gone AS
@@ -124,11 +198,11 @@ WITH best AS (
          bool_or(renumbered) AS renumbered
   FROM lineage_ranked GROUP BY successor_pnu
 ), candidates AS (
-  SELECT successor_pnu, predecessor_pnu, method, renumbered FROM best
+  SELECT successor_pnu, predecessor_pnu, method, renumbered, grade_rank FROM best
   WHERE relation IN ('code_change', 'registration_conversion', 'jibun_change', 'parcel_number_change')
     AND predecessor_pnu <> '' AND grade_rank <= list_position({grades}, 'evidence_strong')
 )
-SELECT successor_pnu, predecessor_pnu, method FROM candidates
+SELECT successor_pnu, predecessor_pnu, method, grade_rank FROM candidates
 -- A predecessor whose code change stands keeps its id there, whatever other lot its past records name.
 WHERE (predecessor_pnu, renumbered) IN (
   SELECT predecessor_pnu, count(*) FILTER (WHERE renumbered) = 1 FROM candidates
@@ -142,6 +216,16 @@ SELECT DISTINCT predecessor_pnu FROM lineage_resolved
 WHERE grade = 'official' AND coalesce(predecessor_pnu, '') <> ''
   AND substr(predecessor_pnu, 1, 2) IN (SELECT DISTINCT substr(pnu, 1, 2) FROM registry_region)
   AND predecessor_pnu NOT IN (SELECT pnu FROM registry_region WHERE pnu IS NOT NULL);
+
+-- step: late
+-- Of an earlier pair, what `lineage_late`(pnu, day), the lots it gave a fresh id and something was recorded of since, are
+-- now said to be. Only an official record or a steward's word joins two ids people may already have been given.
+INSERT INTO registry_late
+SELECT c.predecessor_pnu, l.pnu, l.day, c.method FROM lineage_late l JOIN registry_carry c ON c.successor_pnu = l.pnu
+WHERE c.grade_rank <= list_position({grades}, 'official') AND l.pnu NOT IN (SELECT successor_pnu FROM lineage_conflicts)
+UNION ALL
+SELECT DISTINCT NULL, l.pnu, l.day, r.evidence_kind FROM lineage_late l JOIN lineage_resolved r ON r.successor_pnu = l.pnu
+WHERE r.evidence_kind = 'steward' AND coalesce(r.predecessor_pnu, '') = '';
 
 -- step: bootstrap
 -- The first snapshot: every parcel gets its id, current from that date.
@@ -200,15 +284,21 @@ SELECT parcel_id, predecessor_pnu AS pnu, 'historic' AS status, NULL::VARCHAR AS
        '{to_date}' AS valid_to, NULL::VARCHAR AS redirect_to, NULL::VARCHAR AS method FROM registry_carried
 UNION ALL SELECT parcel_id, successor_pnu, 'current', '{to_date}', NULL, NULL, method FROM registry_carried
 UNION ALL SELECT parcel_id, pnu, 'current', '{to_date}', NULL, NULL, NULL FROM registry_issued
-UNION ALL SELECT parcel_id, pnu, 'historic', NULL, '{to_date}', NULL, NULL FROM registry_retired;
+UNION ALL SELECT parcel_id, pnu, 'historic', NULL, '{to_date}', NULL, NULL FROM registry_retired
+UNION ALL SELECT parcel_id, pnu, status, valid_from, valid_to, redirect_to, NULL FROM registry_settled
+-- A lot given to another id and then renumbered or ended in this edition has its rows above.
+UNION ALL SELECT parcel_id, pnu, 'current', '{to_date}', NULL, NULL, method FROM registry_moved
+WHERE pnu NOT IN (SELECT predecessor_pnu FROM registry_carried) AND pnu NOT IN (SELECT pnu FROM registry_retired);
 -- Every link joins two parcels of these editions or ends one: one left over was decided of other maps.
 CREATE OR REPLACE TEMP TABLE registry_counts AS
-SELECT *, links - carried - retired AS strays FROM (
+SELECT *, links - carried - retired + late - settled AS strays FROM (
   SELECT (SELECT count(*) FROM registry_after WHERE pnu IN (SELECT pnu FROM registry_current)) AS kept,
          (SELECT count(*) FROM registry_carried) AS carried,
          (SELECT count(*) FROM registry_issued) AS issued,
          (SELECT count(*) FROM registry_retired) AS retired,
          (SELECT count(*) FROM registry_missing) AS missing,
+         (SELECT count(*) FROM registry_settling) + (SELECT count(*) FROM registry_parting) AS settled,
+         (SELECT count(*) FROM registry_late) AS late,
          (SELECT count(*) FROM registry_links) AS links
 );
 
