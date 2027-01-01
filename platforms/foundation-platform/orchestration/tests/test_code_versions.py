@@ -385,6 +385,10 @@ class EveryLaneHasItsVersion(unittest.TestCase):
         family, own = found["silver.building_permit_district_zone"], found["building-permit-parking"]
         self.assertEqual(family[1], own[1])
         self.assertEqual(set(family[0]) - {"row_key"}, set(own[0]))
+        # How the daily files are laid on a land file's full ones is said beside its header.
+        land = [said for said, _ in found.values() if "header" in said]
+        self.assertEqual(["changes" in said for said in land], ["changes_source" in said["silver_refresh"] for said in land])
+        self.assertTrue(all(said["changes"]["ended_when"] for said in land if "changes" in said))
 
     def test_no_stage_module_is_counted_by_no_lane(self):
         # A *_stage module, or one that declares a CODE_VERSION, that no lane counts would leave its old rows served
