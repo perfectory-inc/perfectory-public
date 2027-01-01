@@ -33,7 +33,7 @@ use crate::{
 const PAPERS: &str =
     "member.document p WHERE p.document_id IN (c.certificate_id, c.power_of_attorney_id, c.seal_certificate_id)";
 
-/// A claim in the list, of `member.claim c` and `member.organization_standing s`.
+/// A claim in the list, of `member.claim c` and `member.organization s`.
 fn row() -> String {
     format!(
         "SELECT c.claim_id, c.member_id, \
@@ -42,7 +42,7 @@ fn row() -> String {
                 CASE WHEN c.state = 'waiting' THEN c.state_reason END AS waits_for, \
                 CASE WHEN c.state = 'refused' THEN c.state_reason END AS refusal_reason, \
                 EXISTS (SELECT FROM {PAPERS} AND {}) AS masking_waits, c.recorded_at AS claimed_at \
-         FROM member.claim c LEFT JOIN member.organization_standing s USING (organization_id) \
+         FROM member.claim c LEFT JOIN member.organization s USING (organization_id) \
          JOIN member.member v ON v.member_id = c.member_id AND v.left_at IS NULL",
         unpainted("p.document_id")
     )

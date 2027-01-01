@@ -183,7 +183,7 @@ pub async fn proposed(
 ) -> sqlx::Result<Vec<StaffDealProposal>> {
     sqlx::query_as(&format!(
         "SELECT p.listing_id, (SELECT to_jsonb(card) FROM (SELECT {card} FROM listing.offer f WHERE f.listing_id = p.listing_id) card) AS card, \
-                d.organization_id, (SELECT g.name FROM member.organization_standing g WHERE g.organization_id = d.organization_id) AS office_name, \
+                d.organization_id, (SELECT g.name FROM member.organization g WHERE g.organization_id = d.organization_id) AS office_name, \
                 p.proposed_at, EXISTS (SELECT FROM member.deal_offer o \
                     WHERE o.request_id = d.request_id AND o.listing_id = p.listing_id AND o.sent) AS sent \
          FROM member.deal_lead d JOIN listing.proposed p USING (lead_id) WHERE d.request_id = $1 \

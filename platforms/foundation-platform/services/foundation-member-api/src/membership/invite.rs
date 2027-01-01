@@ -65,7 +65,7 @@ impl Queries {
         };
         sqlx::query_as(&format!(
             "SELECT s.organization_id, s.sigungu_code, s.registration_number, s.name \
-             FROM member.invite i JOIN member.organization_standing s USING (organization_id) \
+             FROM member.invite i JOIN member.organization s USING (organization_id) \
              WHERE i.code = $1 AND {GOOD} \
                AND i.version = (SELECT max(version) FROM member.invite WHERE organization_id = i.organization_id)"
         ))

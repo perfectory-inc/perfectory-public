@@ -24,6 +24,8 @@ failure-output = "immediate-final"
 # `steward_decisions` is out until production runs the release that
 # names staff by the number they sign in as: the one before it records no review of a parcel's lineage on these tables
 # (20270101283000), and does everything else.
+# `a_query_that_takes_much_memory_to_plan_fails_the_test_that_made_it` is of the tests' own tool: the release before
+# asked it of a view that reads less from 20270101320000 on.
 # One is of what no program does: the audit record put back by hand waited for a signature, and now waits for its copy.
 [profile.before]
 inherits = "ci"
@@ -35,6 +37,7 @@ and not test(/(^|::)a_members_rows_are_read_by_their_own_service_and_rewritten_b
 and not test(/(^|::)vocabulary::/)
 and not test(/(^|::)a_listing_closed_past_its_period_leaves_whole$/)
 and not binary(steward_decisions)
+and not test(/(^|::)a_query_that_takes_much_memory_to_plan_fails_the_test_that_made_it$/)
 and not test(/(^|::)a_move_waits_until_every_row_is_in_a_witnessed_digest$/)
 """
 

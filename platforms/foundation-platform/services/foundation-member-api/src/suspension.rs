@@ -163,6 +163,7 @@ pub(crate) async fn carry(
     member_id: Uuid,
     ci_hmac: &[u8],
 ) -> sqlx::Result<()> {
+    erasure::lock(tx, member_id).await?;
     sqlx::query(
         "INSERT INTO member.member_suspension \
              (member_id, version, suspended, suspended_until, rule, staff_subject, reason) \

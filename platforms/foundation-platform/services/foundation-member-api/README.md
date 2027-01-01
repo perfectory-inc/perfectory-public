@@ -13,7 +13,7 @@ API 플랫폼 도메인 3(회원과 고객)의 서비스입니다. 첫 경로는
 - 계약 문서: [`generated/openapi/member.v1.json`](../../generated/openapi/member.v1.json) — `cargo run -p foundation-member-api --bin export-member-openapi -- generated/openapi/member.v1.json`
 - 저장소: 플랫폼 RDS `foundation` 의 `member` 스키마. 이 서비스 밖의 스키마는 읽지 않습니다. 중개사무소의 상호·영업 상태는 명부 레인이 이 스키마에 채우는 중개사 명부 사본(`member.real_estate_broker_office`)의 현재 행에서 읽습니다. 감사 사건은 같은 트랜잭션에서 플랫폼의 감사 기록 하나(`audit.event`)에 넣기만 하고 읽지 않습니다. 번호와 고른 말만 적고, 이름·연락처·사람이 쓴 글은 적지 않습니다.
 - 로그인 토큰: 플랫폼의 검증기 하나(`crates/technical/foundation-identity-token`).
-- 조직(`member.organization`): 중개사무소(`brokerage`)와 사업자(`business`)는 종류가 다른 같은 표입니다. 소속·신청·초대·서류도 표 하나씩이고, 열렸는지·멈췄는지·닫혔는지는 뷰 `member.organization_standing` 하나가 답합니다. 한 사람은 한 종류의 조직에만 속합니다(DB 가 막음).
+- 조직(`member.organization`): 중개사무소(`brokerage`)와 사업자(`business`)는 종류가 다른 같은 표입니다. 소속·신청·초대·서류도 표 하나씩이고, 열렸는지·멈췄는지·닫혔는지(`standing`)와 언제부터 일할 회원이 있는지(`acting_from`)는 그 표의 제 줄에 있습니다. 그 값은 명부, 국세청의 답, 소속, 정지가 바뀌는 트랜잭션에서 DB 가 뷰 `member.organization_standing` 으로 세어 적고, 서비스는 적지 않습니다. 한 사람은 한 종류의 조직에만 속합니다(DB 가 막음).
 - 신청 `POST /v1/me/claims`: 대표가 되거나 대표의 위임을 받은 사람만 이 길로 듭니다. 중개사무소는 명부의 대표자명으로, 사업자는 국세청 확인으로 가립니다. 결정 규칙은 `src/claim/rules.rs` 의 `decide` 하나입니다. 기계가 정하지 못한 신청만 직원에게 갑니다. 아직 명부에 없는 번호의 중개사무소는 받아 두고(`x-member.claims.roster_days`), 매일 받는 명부에 오르면 저절로 정해 알립니다(`src/claim/office.rs`).
 - 대표가 이미 있는 사업자에 새 대표가 확인되면 앞 대표의 이름으로 국세청에 다시 묻습니다. 여전히 맞으면 둘 다 대표이고, 아니라고 할 때만 앞 대표를 끝냅니다. 답이 없으면 직원이 봅니다.
 - 사업자는 회사(개인이면 그 사람의 사업) 하나이고, 사업자등록번호는 그 회사의 사업장(`member.workplace`)입니다. 한 번호는 한 회사의 것이고, 국세청이 맞다고 한 법인등록번호가 같으면 같은 회사입니다. 사업장이 늘거나 단위과세로 번호가 바뀌어도 `organization_id` 는 그대로라 매물과 대화가 남습니다. 열린 사업장이 하나라도 있으면 열린 회사입니다.

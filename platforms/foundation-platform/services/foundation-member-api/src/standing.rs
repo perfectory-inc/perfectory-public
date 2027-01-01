@@ -1,7 +1,7 @@
 //! Whether an organization still does business, and the places its closing ends (`check-standing`, every day). The same run
 //! asks buyers whether they still look ([`validity`]).
 //!
-//! - A broker office stands as the roster holds it, a business as the tax office last said (`member.organization_standing`).
+//! - A broker office stands as the roster holds it, a business as the tax office last said (`member.organization`).
 //!   One that is closed, for good, ends every place in it; one that is paused keeps its people, and only its listings
 //!   wait.
 //! - Every workplace of a business with someone in it is asked of the tax office in batches (상태조회), and what it says is
@@ -268,7 +268,7 @@ async fn end_all(
 async fn closed(store: &mut PgConnection, kind: Kind) -> sqlx::Result<Vec<PlaceOf>> {
     sqlx::query_as(
         "SELECT m.organization_id, m.member_id FROM member.membership m \
-         JOIN member.organization_standing s USING (organization_id) \
+         JOIN member.organization s USING (organization_id) \
          WHERE m.active AND s.kind = $1 AND s.standing = 'closed' ORDER BY m.organization_id, m.member_id",
     )
     .bind(kind)
@@ -377,7 +377,7 @@ async fn ask_all(
                      WHERE w.organization_id = s.organization_id AND w.standing = 'merged') \
                 AND NOT EXISTS (SELECT FROM member.workplace_current w \
                      WHERE w.organization_id = s.organization_id AND w.standing = 'open') \
-         FROM member.organization_standing s WHERE s.organization_id = ANY ($1)",
+         FROM member.organization s WHERE s.organization_id = ANY ($1)",
     )
     .bind(asked.into_iter().collect::<Vec<_>>())
     .fetch_all(&mut *store)
@@ -476,12 +476,11 @@ pub(crate) async fn ask_now(
             keep(&mut tx, &number, standing).await?;
         }
     }
-    let standing = sqlx::query_scalar(
-        "SELECT standing FROM member.organization_standing WHERE organization_id = $1",
-    )
-    .bind(organization_id)
-    .fetch_optional(&mut *tx)
-    .await?;
+    let standing =
+        sqlx::query_scalar("SELECT standing FROM member.organization WHERE organization_id = $1")
+            .bind(organization_id)
+            .fetch_optional(&mut *tx)
+            .await?;
     commit(tx).await?;
     Ok(standing)
 }

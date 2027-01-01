@@ -207,12 +207,11 @@ pub async fn join(
     .bind(place.member_id)
     .fetch_all(&mut *tx)
     .await?;
-    let organization: (Kind, Standing) = sqlx::query_as(
-        "SELECT kind, standing FROM member.organization_standing WHERE organization_id = $1",
-    )
-    .bind(place.organization_id)
-    .fetch_one(&mut *tx)
-    .await?;
+    let organization: (Kind, Standing) =
+        sqlx::query_as("SELECT kind, standing FROM member.organization WHERE organization_id = $1")
+            .bind(place.organization_id)
+            .fetch_one(&mut *tx)
+            .await?;
     let ground = match place.verified_through {
         VerifiedThrough::Staff => Ground::Staff,
         VerifiedThrough::Roster
@@ -379,7 +378,7 @@ pub async fn of_member(
         "SELECT m.member_id, {COLUMNS}, m.role, member.duties(m.kind, m.role) AS can, m.active, m.verified_through, m.joined_at, CASE WHEN NOT m.active THEN v.recorded_at END AS ended_at, \
                 v.ended_reason \
          FROM member.membership m JOIN member.membership_version v USING (organization_id, member_id, version) \
-         JOIN member.organization_standing s USING (organization_id) \
+         JOIN member.organization s USING (organization_id) \
          WHERE m.member_id = $1 AND ($2::uuid IS NULL OR m.organization_id = $2) AND (m.active OR $3) \
          ORDER BY m.active DESC, m.joined_at DESC, m.organization_id"
     ))

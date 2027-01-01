@@ -229,7 +229,11 @@ pub(crate) fn s3_prefix(url: &str, what: &str) -> anyhow::Result<(String, String
 
 /// Holds `member_id` until `tx` ends: one leaving, return or erasing of a member at a time, from reading their newest
 /// record to the store's row. An advisory lock, for the erasure role may lock no row of a member.
+///
+/// Their places are held first ([`crate::membership::store::hold`]), as whoever changes those does: the member's row and
+/// their organizations' are then written by one at a time, in whichever order each writes them.
 pub(crate) async fn lock(tx: &mut PgConnection, member_id: Uuid) -> sqlx::Result<()> {
+    crate::membership::store::hold(tx, member_id).await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('member_ledger:' || $1::text, 0))")
         .bind(member_id)
         .execute(tx)

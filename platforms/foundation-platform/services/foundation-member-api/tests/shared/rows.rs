@@ -25,7 +25,8 @@ pub async fn acting(pool: &PgPool, subject: &str) -> sqlx::Result<Option<(Uuid, 
         .map(|known| (known.member_id, known.verified)))
 }
 
-/// How many contacts and members are now something else than the newest version of their history says.
+/// How many contacts and members are now something else than the newest version of their history says, and how many
+/// organizations stand otherwise than they are counted.
 pub async fn not_the_newest(pool: &PgPool) -> sqlx::Result<i64> {
     const CONTACT: &str = "contact_id, version, member_id, name, email, phone, phone_lookup, email_lookup, by_import, recorded_at";
     const MEMBER: &str = "member_id, version, kind, contact_id, left_at";
@@ -43,8 +44,11 @@ pub async fn not_the_newest(pool: &PgPool) -> sqlx::Result<i64> {
     let emails =
         "SELECT count(*) AS n FROM member.member m LEFT JOIN member.contact c USING (contact_id) \
                   WHERE m.sign_in_email IS DISTINCT FROM c.email_lookup";
+    let organizations = "SELECT count(*) AS n FROM member.organization o JOIN member.organization_standing s USING (organization_id) \
+                         JOIN member.organization_acting a USING (organization_id) \
+                         WHERE (o.standing, o.said, o.name, o.acting_from) IS DISTINCT FROM (s.standing, s.said, s.name, a.acting_from)";
     sqlx::query_scalar(&format!(
-        "SELECT sum(n)::bigint FROM ({contacts} UNION ALL {members} UNION ALL {emails}) counted"
+        "SELECT sum(n)::bigint FROM ({contacts} UNION ALL {members} UNION ALL {emails} UNION ALL {organizations}) counted"
     ))
     .fetch_one(pool)
     .await

@@ -40,7 +40,7 @@ pub async fn notice(
     sqlx::query_as(
         "SELECT s.name, s.registration_number, f.representative_name, \
                 coalesce(f.road_address, f.jibun_address) AS address, f.phone_number AS phone \
-         FROM member.organization_standing s \
+         FROM member.organization s \
          LEFT JOIN LATERAL (SELECT * FROM member.real_estate_broker_office r \
              WHERE r.sigungu_code = s.sigungu_code AND r.registration_no = s.registration_number \
              ORDER BY r.retired_by_load_id DESC NULLS FIRST, r.id LIMIT 1) f ON true \
