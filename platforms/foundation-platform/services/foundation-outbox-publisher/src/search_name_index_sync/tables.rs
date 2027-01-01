@@ -31,7 +31,7 @@ use super::{
     IndexContract, PLACE_PART_DIGITS,
 };
 use crate::{
-    edition_tables::{self, Behind, Says, Table, WHOLE},
+    edition_tables::{self, Behind, Count, Says, Table, WHOLE},
     gold_versions_commit::code_version,
     serving_inputs::{self, NotYet},
 };
@@ -114,6 +114,7 @@ fn tables<'a>(
         edition: in_service,
         of: of.to_vec(),
         from: Vec::new(),
+        counts: Vec::new(),
         says: Says::Rows(WHOLE, query.to_owned()),
     };
     vec![
@@ -146,6 +147,11 @@ fn tables<'a>(
             edition: registry,
             of: vec![places, addresses],
             from: Vec::new(),
+            counts: vec![Count {
+                what: "parcels".to_owned(),
+                of: places,
+                query: "SELECT count(*) FROM standing".to_owned(),
+            }],
             says: Says::Rows(
                 ROADS,
                 "SELECT printf('%05d', main_no) || road_name AS key, sigungu, sub_no::BIGINT AS sub_no, \

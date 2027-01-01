@@ -1,10 +1,10 @@
--- The standing deals of the files' kinds on parcels inside an industrial complex, each once with the parcels it may be on.
+-- The standing deals of the kinds told on parcels inside an industrial complex, each once with the parcels it may be on.
 --
 -- Inputs: deal_places (place_id, the number it shows, lat, lon: the parcels whose marker point a complex takes in),
 -- placed_official (place_id: the parcels the government's record says are in 산업단지), placed_kinds (dataset_slug, kind),
 -- placed_documents (place_id, real_transaction_json: the current documents of these parcels, each deal of them named).
 --
--- Output: @target@, a deal a row: its fields, what a file says of each deal, `candidates` (how many places it may have been,
+-- Output: placed_deals, a deal a row: its fields, what is told of each deal, `candidates` (how many places it may have been,
 -- one when its lot number is whole) and `spots` (the parcels of those places that lie in a complex: the place's number, how
 -- many parcels the place has, the parcel's point, and whether the government's record says 산업단지).
 -- Which complex, or whether every parcel is in it, is the reader's to work out from the boundary.
@@ -20,7 +20,7 @@ FROM (
 JOIN placed_kinds k ON k.dataset_slug = d.deal.dataset_slug
 WHERE d.deal.cancelled IS NOT TRUE AND d.deal.deal_date IS NOT NULL AND d.deal.deal_amount_10k_krw IS NOT NULL;
 
-CREATE TABLE @target@ AS
+CREATE TEMP TABLE placed_deals AS
 WITH spotted AS (
   SELECT r.*, p.pnu, p.lat, p.lon, left(p.pnu, 10) AS legal_dong_code, o.place_id IS NOT NULL AS official,
          dense_rank() OVER (PARTITION BY row_key, legal_dong_code

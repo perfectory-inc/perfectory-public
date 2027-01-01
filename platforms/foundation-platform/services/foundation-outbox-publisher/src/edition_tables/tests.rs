@@ -44,6 +44,22 @@ const DATASETS: [&str; 16] = [
 pub(crate) struct Coming(Arc<Shelf>);
 
 impl Coming {
+    /// Gives it the `tables` of a run that reads what they are of at the snapshot `head`.
+    pub(crate) async fn give(
+        &self,
+        connection: &Connection,
+        tables: Vec<Table<'_>>,
+        head: i64,
+    ) -> anyhow::Result<()> {
+        let writer = Writer::new(Arc::clone(&self.0), "0a1b");
+        let heads = tables.iter().flat_map(|table| table.of.iter());
+        let heads = heads.map(|name| ((*name).to_owned(), head)).collect();
+        let behind = Behind::of(&writer, tables, &heads, "1").await?;
+        let work = tempfile::tempdir()?;
+        behind.spool(connection, work.path())?.put(&writer).await?;
+        Ok(())
+    }
+
     async fn open(&self) -> anyhow::Result<(Files<Arc<Shelf>>, Served)> {
         let files = Files::new(Arc::clone(&self.0), &DATASETS, 1 << 20);
         let pointer = files.pointer().await?;
@@ -107,24 +123,14 @@ fn value(column: &dyn Array, row: usize) -> anyhow::Result<String> {
     })
 }
 
-/// Gives a lane's `tables`, told of the file `path` where there is one, as its run does.
+/// Gives a lane's `tables`, as its run does.
 pub(crate) async fn given(
     connection: &Connection,
     tables: Vec<Table<'_>>,
-    path: Option<&Path>,
 ) -> anyhow::Result<Coming> {
-    let shelf = Arc::<Shelf>::default();
-    let writer = Writer::new(Arc::clone(&shelf), "0a1b");
-    let heads = tables.iter().flat_map(|table| table.of.iter());
-    let heads = heads.map(|name| ((*name).to_owned(), 1)).collect();
-    let behind = Behind::of(&writer, tables, &heads, "1").await?;
-    let work = tempfile::tempdir()?;
-    let spooled = match path {
-        Some(path) => behind.spool_of(connection, path, work.path())?,
-        None => behind.spool(connection, work.path())?,
-    };
-    spooled.put(&writer).await?;
-    Ok(Coming(shelf))
+    let edition = Coming(Arc::default());
+    edition.give(connection, tables, 1).await?;
+    Ok(edition)
 }
 
 /// A lane of one table, and the bucket.
@@ -163,6 +169,14 @@ impl Lane {
             of: vec![CODES],
             from: (dataset == REGION_MOVE)
                 .then(|| (SOURCE, "SELECT max(code) FROM moves".to_owned()))
+                .into_iter()
+                .collect(),
+            counts: (dataset == REGION_MOVE)
+                .then(|| Count {
+                    what: "moves".to_owned(),
+                    of: CODES,
+                    query: "SELECT count(*) FROM moves".to_owned(),
+                })
                 .into_iter()
                 .collect(),
             says,
@@ -265,6 +279,30 @@ async fn a_table_is_given_again_once_what_it_is_of_moved() -> anyhow::Result<()>
     let (_, put) = lane.run().await?.context("other code reads it")?;
     assert_eq!(files(&put), [REGION_MOVE]);
     assert_eq!(lane.read().await?, ["9999910100 9999910400"]);
+    Ok(())
+}
+
+/// The counts are of what the edition has, not of what the lane last made: a run that is refused changes nothing of them.
+#[tokio::test]
+async fn a_table_of_much_less_than_the_last_is_refused_and_the_last_one_stays() -> anyhow::Result<()>
+{
+    let mut lane = Lane::new("('9999910100', '9999910300'), ('9999910200', '9999910300')")?;
+    let (said, _) = lane.run().await?.context("nothing was behind")?;
+    let beside = &said[REGION_MOVE]["beside_the_last"]["moves"];
+    assert_eq!(
+        (&beside["before"], &beside["after"]),
+        (&json!(null), &json!(2))
+    );
+    let last = lane.read().await?;
+    lane.connection
+        .execute_batch("DELETE FROM moves WHERE code = '9999910100'")?;
+    lane.heads.insert(CODES.to_owned(), 2);
+    for _ in 0..2 {
+        let refused = lane.run().await.err().context("it was given")?;
+        let refused = format!("{refused:#}");
+        assert!(refused.contains("1 moves, fewer than"), "{refused}");
+    }
+    assert_eq!(lane.read().await?, last);
     Ok(())
 }
 

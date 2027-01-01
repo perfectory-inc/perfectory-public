@@ -13,7 +13,7 @@ SELECT f.legal_dong_code, f.in_complex, f.factory_count,
 FROM point_register f LEFT JOIN (SELECT * FROM (@points@) WHERE marker_lat IS NOT NULL) m USING (place_id);
 
 -- A factory that reports two industries is counted under each; one of none is under null.
-CREATE TABLE points_file.@points_table@ AS
+CREATE OR REPLACE TEMP TABLE factory_points AS
 SELECT industry, pnu, lat, lon, size, in_complex, sum(factory_count)::INTEGER AS factories
 FROM (
   SELECT * EXCLUDE (industries), unnest(CASE WHEN len(industries) > 0 THEN industries ELSE [NULL] END) AS industry
@@ -24,7 +24,7 @@ GROUP BY ALL
 ORDER BY industry NULLS FIRST, pnu, size, in_complex;
 
 -- Under its 시군구's code, or under null, where that is all its address says.
-CREATE TABLE points_file.@regions_table@ AS
+CREATE OR REPLACE TEMP TABLE factory_regions AS
 SELECT legal_dong_code AS code,
        coalesce(sum(factory_count) FILTER (len(industries) = 0), 0)::INTEGER AS unknown_industry,
        coalesce(sum(factory_count) FILTER (pnu IS NULL), 0)::INTEGER AS unplaced

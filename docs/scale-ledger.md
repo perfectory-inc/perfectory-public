@@ -128,7 +128,7 @@ last_reviewed: 2026-12-22
 | S52 | 이벤트 버스가 없다. 한 영역의 일을 다른 영역이 알아야 하면 공개 HTTP 계약으로 읽는다 | 관리형 이벤트 버스(EventBridge·MSK)나 CDC | 한 이벤트를 받는 곳이 생길 때. 지금은 받는 곳이 없어 하지 않는다 | 미정 | `ARCHITECTURE.md` |
 | S53 | Iceberg 스냅샷 30일, 지운 표 7일 복구. 고아 파일 정리는 정비 단계(`remove_orphan_files`, 안전 기간 3일)가 표가 바뀐 날마다 하지만 운영에서 지운 결과를 아직 읽지 않았다(12월은 자동 실행이 멈춰 있다) | 정기 고아 정리, 긴 창 | 전국 실행이 끝나고 사흘 안: 첫 정비 run 의 결과를 읽고 닫는다 | R2 바이트 | `platforms/foundation-platform/contracts/lakehouse/lakehouse-maintenance.contract.json`, `platforms/foundation-platform/config/lakekeeper-prod.contract.json` |
 | S94 | 레인 크기가 가장 큰 시도에 맞춰져 있다(136 레인 중 xlarge 73). 메모리 묶음은 이제 크기로 자른다: 공용 부품 하나가 시군구를, 150만 행을 넘으면 그 안을 법정동 경계로 더 자르고(`build_in_parts`), 건물 프로필의 전국 읽기는 묶음 없이 DuckDB 가 디스크로 넘기게 했다(실제의 1/10 크기 합성 자료에서만 확인, 실제 크기는 미확인). 시도 단위로 남긴 루프 둘: 장소 연결(`Part`)은 메모리 묶음이지만 패널 문서 하나가 한 장소의 시도 전체 행을 모으고 그 행이 여러 시군구에 걸칠 수 있어 시도보다 작게 못 자르고, 필지 경계 적재(`parcel_boundaries_stage`)는 메모리가 아니라 커밋 단위(시도 하나의 파일을 한 커밋이 기록)다 | 레인 크기를 묶음 목표에 맞춰 줄임 | 전국 실행이 끝나고 사흘 안: run 마다 남는 `peak_rss_mib` 로. 재지 않은 값으로 줄이지 않는다 | 큰 레인 비용 | `platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/kind_versions_parts.rs` (`PART_ROWS`), `platforms/foundation-platform/config/aws-platform.contract.json` |
-| S95 | 검색 사본은 전국 창 문장을 DuckDB 가 한 번에 못 돌려 시도 루프로 돈다 | 한 문장에 막는 연산 하나로 나누고 루프 삭제 | 전국 실행이 끝나고 사흘 안: 검색 사본의 첫 전국 실행 다음 | 넘침 재실행, 루프 코드 | `platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync.rs` |
+| S95 | 검색이 읽는 도로·산업단지 표는 전국 창 문장을 DuckDB 가 한 번에 못 돌려 시도 루프로 돈다 | 한 문장에 막는 연산 하나로 나누고 루프 삭제 | 전국 실행이 끝나고 사흘 안: 그 표의 첫 전국 실행 다음 | 넘침 재실행, 루프 코드 | `platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync.rs` |
 
 ### 백업과 복구
 

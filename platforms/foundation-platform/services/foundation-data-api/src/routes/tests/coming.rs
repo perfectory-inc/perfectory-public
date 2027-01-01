@@ -241,6 +241,7 @@ impl Run {
             version: self.snapshot.to_string(),
             closed_revision: 0,
             places: 0,
+            counts: BTreeMap::new(),
         };
         Ok(Part {
             section: section.to_owned(),

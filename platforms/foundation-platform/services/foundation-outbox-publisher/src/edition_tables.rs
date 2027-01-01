@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, path::Path};
 use anyhow::{ensure, Context as _};
 use chrono::Utc;
 use flate2::{write::GzEncoder, Compression};
-use foundation_publisher_core::serving_store::ServingStore;
+use foundation_publisher_core::{code_change, pipes, serving_store::ServingStore};
 use foundation_publisher_silver::duckdb::Connection;
 use foundation_serving_files::{
     shape::{Built, Section},
@@ -16,8 +16,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
-/// What the queries of a lane call the `DuckDB` file it wrote ([`Behind::spool_of`]).
-pub(crate) const FILE: &str = "lane_file";
+use crate::search_index_contract::beside_the_last;
 
 /// How the rows lie of a table that is read whole.
 pub(crate) const WHOLE: Cut = Cut {
@@ -36,8 +35,20 @@ pub(crate) struct Table<'a> {
     /// The official sources its answers are said to be from, and the query of the day or the month whose state each tells,
     /// which is none while it is not read; no source of what only helps to answer.
     pub(crate) from: Vec<(&'static str, String)>,
+    /// What there may not be much less of than the edition has ([`beside_the_last`]).
+    pub(crate) counts: Vec<Count<'a>>,
     /// What it is made of.
     pub(crate) says: Says,
+}
+
+/// A count of what a dataset is made of.
+pub(crate) struct Count<'a> {
+    /// What is counted.
+    pub(crate) what: String,
+    /// The table it is read from, which may lose as much of its rows.
+    pub(crate) of: &'a str,
+    /// Its query.
+    pub(crate) query: String,
 }
 
 /// What a lane's engine tells of a dataset.
@@ -66,6 +77,8 @@ struct Given {
     part: Part,
     /// How many rows, or answers.
     rows: u64,
+    /// Its counts beside those of what the edition has.
+    beside: Value,
 }
 
 /// What a run writes the editions by.
@@ -75,6 +88,16 @@ struct Given {
 pub(crate) async fn writer() -> anyhow::Result<Writer<ServingStore>> {
     let run = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
     Ok(Writer::new(ServingStore::from_env().await?, run))
+}
+
+/// Reports a run that found none behind, which settles the version it was asked to rebuild under: the editions are of it.
+///
+/// # Errors
+/// The rebuild setting holds no code version.
+pub(crate) fn unchanged(summary: Value) -> anyhow::Result<()> {
+    let summary = code_change::settled(summary, code_change::rebuild()?.as_deref());
+    pipes::outcome("unchanged", Some(&summary));
+    Ok(())
 }
 
 impl<'a> Behind<'a> {
@@ -101,9 +124,9 @@ impl<'a> Behind<'a> {
                 ..Built::default()
             };
             let held = writer.held(table.edition, table.dataset).await?;
-            let is_so = held
-                .every_built(table.dataset)
-                .any(|(_, there)| there.tables == built.tables && there.version == built.version);
+            let is_so = held.every_built(table.dataset).any(|(_, there)| {
+                there.tables == built.tables && !code_change::moved(Some(&there.version), version)
+            });
             if !is_so {
                 behind.push((table, held, built));
             }
@@ -130,7 +153,8 @@ impl<'a> Behind<'a> {
     /// Leaves what is told of each on the disk, under `work`.
     ///
     /// # Errors
-    /// The engine fails, or nothing is told of one: who reads it would take that for there being none of its kind.
+    /// The engine fails, nothing is told of one (who reads it would take that for there being none of its kind), or there
+    /// is less of what it counts than the gate admits.
     pub(crate) fn spool(self, connection: &Connection, work: &Path) -> anyhow::Result<Spooled> {
         let files = tempfile::tempdir_in(work)?;
         let spooled = self.0.into_iter().map(|(table, held, mut built)| {
@@ -148,6 +172,10 @@ impl<'a> Behind<'a> {
                 }
             };
             ensure!(rows > 0, "{dataset} has no row");
+            let before = held.every_built(dataset).next().map(|(_, built)| built);
+            let (counts, beside) = counted(connection, &table.counts, before)
+                .with_context(|| format!("counting {dataset}"))?;
+            built.counts = counts;
             let mut section = Section::default();
             for (source, day) in table.from {
                 let day = connection.query_row(&day, [], |row| row.get::<_, Option<String>>(0));
@@ -167,6 +195,7 @@ impl<'a> Behind<'a> {
                 cut,
                 part,
                 rows,
+                beside,
             })
         });
         let given = spooled.collect::<anyhow::Result<_>>()?;
@@ -175,23 +204,24 @@ impl<'a> Behind<'a> {
             _files: files,
         })
     }
+}
 
-    /// [`Self::spool`] of what is told of the `DuckDB` file `path` a lane wrote, which the queries call [`FILE`].
-    ///
-    /// # Errors
-    /// As there.
-    pub(crate) fn spool_of(
-        self,
-        connection: &Connection,
-        path: &Path,
-        work: &Path,
-    ) -> anyhow::Result<Spooled> {
-        let path = path.to_string_lossy().replace('\'', "''");
-        connection.execute_batch(&format!("ATTACH '{path}' AS {FILE} (READ_ONLY);"))?;
-        let spooled = self.spool(connection, work)?;
-        connection.execute_batch(&format!("DETACH {FILE};"))?;
-        Ok(spooled)
+/// Each of `counts`, and how it is beside that of what was there `before`.
+fn counted(
+    connection: &Connection,
+    counts: &[Count<'_>],
+    before: Option<&Built>,
+) -> anyhow::Result<(BTreeMap<String, u64>, Value)> {
+    let (mut counted, mut beside) = (BTreeMap::new(), Vec::new());
+    for Count { what, of, query } in counts {
+        let count = format!("SELECT ({query})::UBIGINT");
+        let now: u64 = connection.query_row(&count, [], |row| row.get(0))?;
+        let then = before.and_then(|before| before.counts.get(what)).copied();
+        let then = then.map(usize::try_from).transpose()?;
+        beside.push((what.as_str(), *of, usize::try_from(now)?, then));
+        counted.insert(what.clone(), now);
     }
+    Ok((counted, beside_the_last(&beside)?))
 }
 
 /// Leaves in `folder` the finished answer `key`, gzipped as it is handed on.
@@ -224,17 +254,19 @@ impl Spooled {
             let Given {
                 held,
                 section,
+                cut,
                 part,
-                ..
+                rows,
+                beside,
             } = given;
             let dataset = part.section.clone();
-            let written = match given.cut {
+            let written = match cut {
                 Some(cut) => writer.rows(&held, "", cut, &section, part).await?,
                 None => writer.files(&held, "", &section, part).await?,
             };
             said.insert(
                 dataset,
-                json!({"rows": given.rows, "files": written.files, "bytes": written.bytes}),
+                json!({"rows": rows, "files": written.files, "bytes": written.bytes, "beside_the_last": beside}),
             );
         }
         Ok(json!(said))

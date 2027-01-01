@@ -33,116 +33,69 @@ pub struct IndexContract {
     pub primary_key: String,
     pub batch_documents: usize,
     pub search_only_uid: String,
-    /// The indexes that key may ask: the names' of every edition.
-    pub search_only_indexes: String,
-    pub serving_files: ServingFiles,
     pub parcels: ParcelCopy,
     pub places: PlaceCopy,
     pub regions: RegionCopy,
     pub roads: RoadCopy,
     pub complexes: ComplexCopy,
     pub deals_by_year: DealYears,
-    pub nearby: NearbyCopy,
-    pub factory_points: FactoryPoints,
+    /// The registered factories, whose points a map draws (`factory_points_sync`).
+    pub factories: String,
     pub settings: Settings,
 }
 
-/// What the data API's task calls the files the lanes write whole.
-#[derive(Debug, Deserialize)]
-pub struct ServingFiles {
-    pub parcels: String,
-    pub nearby: String,
-    pub factory_points: String,
-}
-
-/// Which registry rows the parcel copy holds, the table their points are read from, and its table.
+/// Which registry rows are the parcels that stand, and the table their points are read from.
 #[derive(Debug, Deserialize)]
 pub struct ParcelCopy {
     pub registry: String,
     pub unit: String,
     pub status: String,
     pub markers: String,
-    pub table: String,
 }
 
-/// The registry tables the copy also holds for the place routes: every place's current row of the
-/// scope and every version the registry appended (its code history), and every parcel code's place
-/// as the one PNU-to-place rule gives it over the bridge (`place_id_join::place_ids_sql`), with the
-/// other codes of the 동 those codes are of (`place_door::other_codes_sql`).
+/// The table of every code a place has had.
 #[derive(Debug, Deserialize)]
 pub struct PlaceCopy {
-    pub current_table: String,
-    pub versions_table: String,
     pub bridge: String,
-    pub codes_table: String,
-    pub other_codes_table: String,
 }
 
-/// The regions the copy holds: the index table's region names nationwide, less the
-/// codes the code-current read model (SSOT item 1) says moved, and those moves.
+/// The kind the index table calls a region, and the code-current read model (SSOT item 1), which says the codes that moved
+/// and the status of one that became one code in force.
 #[derive(Debug, Deserialize)]
 pub struct RegionCopy {
     pub kind: String,
     pub codes: String,
     pub current_status: String,
-    pub table: String,
-    pub moves_table: String,
 }
 
-/// The building numbers of the roads the index names: the road address table they are read from,
-/// and the copy's table.
+/// The road address table the building numbers of the roads the index names are read from.
 #[derive(Debug, Deserialize)]
 pub struct RoadCopy {
     pub addresses: String,
-    pub table: String,
 }
 
-/// The complexes' boundary table, the tables that say where each is (its address, the names of the 법정동), and the copy's
-/// tables of its edges and of its 법정동.
+/// The complexes' boundary table and the tables that say where each is (its address, the names of the 법정동).
 #[derive(Debug, Deserialize)]
 pub struct ComplexCopy {
     pub shapes: String,
     pub profiles: String,
     pub dongs: String,
-    pub table: String,
-    pub regions_table: String,
 }
 
-/// The real transaction table and the data set of each kind of deal the files hold, the kind its files' table's name too
-/// (`deals_sync`).
+/// The real transaction table and the data set of each kind of deal that is told (`deals_sync`).
 #[derive(Debug, Deserialize)]
 pub struct DealYears {
     pub source: String,
     pub kinds: std::collections::BTreeMap<String, String>,
-    /// The table of the parts that hold the deals the map shows on their parcels (`deals_sync::mapped`).
-    pub mapped: String,
     pub placed: PlacedDeals,
 }
 
-/// The part of the deals' files that holds the deals on parcels inside a complex, its table's name too, and what it is
-/// read from (`deals_sync::placed`).
+/// What the deals on parcels inside a complex are read from (`deals_sync::placed`).
 #[derive(Debug, Deserialize)]
 pub struct PlacedDeals {
-    pub table: String,
     pub documents: String,
     pub zonings: String,
     pub official_zone_codes: Vec<String>,
-}
-
-/// The tables of the facilities' file (`nearby_facilities_sync`).
-#[derive(Debug, Deserialize)]
-pub struct NearbyCopy {
-    pub facilities: String,
-    pub stores: String,
-    pub highway_access_points: String,
-}
-
-/// The tables the factory points are written from and those of their file (`factory_points_sync`).
-#[derive(Debug, Deserialize)]
-pub struct FactoryPoints {
-    pub factories: String,
-    pub points_table: String,
-    pub regions_table: String,
 }
 
 /// Where the lane leaves the `kind` of file of its scope.

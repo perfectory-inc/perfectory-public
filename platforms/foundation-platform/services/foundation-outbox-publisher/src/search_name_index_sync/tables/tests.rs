@@ -78,7 +78,7 @@ async fn each_table_says_what_its_sources_do() -> anyhow::Result<()> {
     let of_the_registry = tables.iter().filter(|table| table.edition == "7");
     let of_the_registry: Vec<_> = of_the_registry.map(|table| table.dataset).collect();
     assert_eq!(of_the_registry, [ROAD_ADDRESS]);
-    let edition = given(&connection, tables, None).await?;
+    let edition = given(&connection, tables).await?;
     for (dataset, columns, rows) in [
         // Not a code that moved, nor what is no region.
         (
@@ -188,7 +188,7 @@ async fn a_day_of_new_names_reads_nothing_of_the_parcels() -> anyhow::Result<()>
     prepare(&connection, &Source::Local, &contract, &behind)?;
     let mut tables = tables(&contract, "", "7");
     tables.retain(|table| table.dataset == REGION);
-    let edition = given(&connection, tables, None).await?;
+    let edition = given(&connection, tables).await?;
     assert_eq!(edition.rows(REGION, &["key"]).await?.len(), 3);
     Ok(())
 }

@@ -1,8 +1,8 @@
 //! The switch of the edition every door answers from (`serving_edition`), the last step of the parcel lane's run.
 //!
 //! A release of the place registry starts every table of the parcels again, and each door builds its part of the new
-//! edition beside the one in service: every by-PNU lane a list of its own, the data API's lanes their files, the map the
-//! list of its tiles. When all of them are there and none shows a parcel the documents lack, the edition file is written
+//! edition beside the one in service: every by-PNU lane a list of its own, the map the list of
+//! its tiles. When all of them are there and none shows a parcel the documents lack, the edition file is written
 //! once and every door changes. Until then nothing does and the lane is not ready, so the waiting tick asks again; no
 //! person approves it.
 //!
@@ -23,8 +23,7 @@ use std::{
 use anyhow::{bail, ensure, Context as _};
 use foundation_outbox::object_storage::{
     ConditionalWrite, ObjectStorageService as _, ObjectWriteMode, PutObjectRequest,
-    R2ObjectStorage, ServingFileKind, ServingFileStore, WorkStoreSettings, DEAL_YEARS,
-    FACTORY_POINTS, PARCEL_COPY,
+    R2ObjectStorage, WorkStoreSettings,
 };
 use foundation_publisher_by_pnu::{
     building_by_pnu_serving_export::section_packs::numbers,
@@ -66,8 +65,6 @@ use crate::{
 const FIRST: &str = "first_edition";
 const PREVIOUS: &str = "previous_edition";
 const RELEASE: &str = "release_edition";
-/// The files of the data API that hold a parcel's number: an edition has its own of each.
-const COPIES: [ServingFileKind; 3] = [PARCEL_COPY, DEAL_YEARS, FACTORY_POINTS];
 /// What the first file names its edition by in the place of a release: every release's own then has lists of its own.
 const BEFORE_EVERY_RELEASE: i64 = 0;
 /// How often the data API is asked what it has open, how long it may take to open an edition (its tasks start with all
@@ -210,14 +207,6 @@ async fn newer_edition(
                 table,
                 at: served(at),
             });
-        }
-    }
-    for kind in COPIES {
-        let what = policy()?.copy(&kind);
-        if let Some(record) = stores.record(kind.of_registry(release)).await? {
-            files.insert(what, record);
-        } else if stores.record(in_service.place(&kind)?).await?.is_some() {
-            missing.push(format!("{what} is not written"));
         }
     }
     let map = stores
@@ -561,9 +550,6 @@ struct Stores {
     own: R2ObjectStorage,
     /// The bucket of the map's tiles and their lists, as this lane reads it.
     tiles: R2ObjectStorage,
-    /// Where the data API's files are: the work store, under `copies`.
-    work: WorkStoreSettings,
-    copies: String,
 }
 
 impl Stores {
@@ -572,8 +558,6 @@ impl Stores {
         Ok(Self {
             own: R2ObjectStorage::work_store(&work).await?,
             tiles: R2ObjectStorage::from_config(TileDerivativeR2Config::reader_from_env()?),
-            work,
-            copies: lane_env("COPY_PREFIX")?,
         })
     }
 
@@ -666,12 +650,6 @@ impl Stores {
         Ok(served(at))
     }
 
-    /// The record of the data API's files of `kind`, once a lane has written it.
-    async fn record(&self, kind: ServingFileKind) -> anyhow::Result<Option<String>> {
-        let store = ServingFileStore::<Value>::open(&self.work, &self.copies, &[], kind).await?;
-        Ok(store.written().await?)
-    }
-
     async fn map(&self, key: &str) -> anyhow::Result<Map> {
         Map::parse(&self.tiles.get_object_bytes(key).await?)
     }
@@ -696,10 +674,6 @@ impl Stores {
             let list = list.map_or_else(none, |(table, at)| format!("{table} {at}"));
             println!("{}: {list}", policy.documents(lane));
         }
-        for kind in COPIES {
-            let record = self.record(first.place(&kind)?).await?;
-            println!("{}: {}", policy.copy(&kind), record.unwrap_or_else(none));
-        }
         if let Some(why) = closed(&map.tile).await? {
             bail!("{}: {why}", policy.tiles());
         }
@@ -714,10 +688,10 @@ impl Stores {
         opened(&next.name).await?;
         let policy = policy()?;
         for (name, key) in &next.files {
-            let there = match COPIES.iter().find(|kind| policy.copy(kind) == *name) {
-                Some(kind) => self.record(next.place(kind)?).await?.is_some(),
-                None if name == policy.tiles() => self.tiles.object_exists(key).await?,
-                None => self.has(key).await?,
+            let there = if name == policy.tiles() {
+                self.tiles.object_exists(key).await?
+            } else {
+                self.has(key).await?
             };
             ensure!(there, "{name} of edition {} is gone ({key})", next.name);
         }

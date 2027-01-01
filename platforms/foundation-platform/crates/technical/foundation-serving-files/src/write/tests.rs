@@ -82,6 +82,7 @@ fn built(snapshot: i64) -> Built {
         version: "1".to_owned(),
         closed_revision: snapshot % 3,
         places: 0,
+        counts: BTreeMap::new(),
     }
 }
 

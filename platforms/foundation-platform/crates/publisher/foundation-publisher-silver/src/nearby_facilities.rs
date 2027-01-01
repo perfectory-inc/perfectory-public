@@ -1,6 +1,6 @@
 //! What may be near a parcel and where its source says it is.
 //!
-//! For the lane that writes the facilities' file (`nearby_facilities_sync`): the 공항, 철도역, 도시철도역, 초중등학교 and
+//! For the lane that gives the facilities (`nearby_facilities_sync`): the 공항, 철도역, 도시철도역, 초중등학교 and
 //! 대학, the 상가(상권) stores and the 고속도로
 //! 출입시설. What is near one parcel the data API measures when asked (`GET /v1/parcels/{asked}/nearby`).
 

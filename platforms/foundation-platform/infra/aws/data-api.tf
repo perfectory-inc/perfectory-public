@@ -1,7 +1,7 @@
 # The domain-1 data API (contract data_api): tasks of four containers, after the identity service's shape (identity.tf):
 #   init         `foundation-data-api init` once, from the service's own image (service-images.tf): takes the engine's
-#                snapshot of the names and the deals' files the lanes left in the work store (contract
-#                data_api.copy_prefix) and leaves them and the search-only key on the shared volume
+#                snapshot of the names the index lane left in the work store (contract
+#                data_api.copy_prefix) and leaves it and the search-only key on the shared volume
 #                (config/search-index.contract.json serving_files). It writes no index and reads no catalog.
 #   meilisearch  the engine (engine_image, mirrored by digest), started from that snapshot. The search alone needs it: it
 #                may end and start again while the task answers everything else.
@@ -197,7 +197,7 @@ resource "aws_ecs_task_definition" "data_api" {
   ])
 }
 
-# The task's copy (contract data_api.copy_prefix): the index lane's run role writes it, under the copy prefix of the work
+# The names' snapshot (contract data_api.copy_prefix): the index lane's run role writes it, under the copy prefix of the work
 # store (work.tf) alone, and deletes the one its record no longer names; a run that changed the names starts this
 # service's new deployment (contract collect lane redeploys), and nothing else of ECS.
 resource "aws_iam_role_policy" "data_api_copy_writer" {
@@ -229,8 +229,8 @@ data "aws_iam_policy_document" "data_api_copy_writer" {
   }
 }
 
-# The nation's files beside the copy (contract data_api.file_lanes): each lane writes its one kind of file of the scope
-# all, and no other copy.
+# No lane writes these files since the edition holds what they held: the rights are the release's before it, to go back to,
+# and go with the files in the next.
 resource "aws_iam_role_policy" "data_api_file_writer" {
   for_each = local.data_api.file_lanes
   name     = "data-api-${each.key}"
@@ -257,8 +257,7 @@ data "aws_iam_policy_document" "data_api_file_writer" {
   }
 }
 
-# The lane that switches the edition (contract collect.serving_edition_lane) looks whether each of those lanes left its files of
-# the next one: their records alone. A record that is not there reads as absent, not refused, only with the list.
+# As above: the lane that switches the edition (contract collect.serving_edition_lane) looks at those files no more.
 resource "aws_iam_role_policy" "data_api_edition_reader" {
   name   = "data-api-edition"
   role   = aws_iam_role.lane[local.collect.serving_edition_lane].id
@@ -283,8 +282,8 @@ data "aws_iam_policy_document" "data_api_edition_reader" {
   }
 }
 
-# The task's own role: the init and the service read the serving files (crate foundation-serving-files; the deals and the
-# names' snapshot under the contract's data_api.copy_prefix among them) in the work store, nothing else. One that is not
+# The task's own role: the init and the service read the serving files (crate foundation-serving-files; the names'
+# snapshot under the contract's data_api.copy_prefix among them) in the work store, nothing else. One that is not
 # there reads as absent, not refused, only with the list.
 resource "aws_iam_role" "data_api" {
   name                 = local.contract.data_api.task.role

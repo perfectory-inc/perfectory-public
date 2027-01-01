@@ -1,19 +1,15 @@
-//! The facilities' file (`sync-nearby-facilities`): what may be near a parcel, nationwide, a `DuckDB` file of its own
-//! in the work store, which the data API answers `GET /v1/places/{place_id}/nearby` from when asked.
+//! The facilities (`sync-nearby-facilities`): what may be near a parcel, nationwide, as three tables of the customers'
+//! edition (`edition_tables`), which the data API answers `GET /v1/places/{place_id}/nearby` from when asked.
 //!
-//! It holds the 공항, 철도역, 도시철도역, 초중등학교 and 대학 at their points, how many 상가(상권) stores stand at each
+//! They hold the 공항, 철도역, 도시철도역, 초중등학교 and 대학 at their points, how many 상가(상권) stores stand at each
 //! point, and the 고속도로 출입시설 of each 시군구 in force; the rules are
-//! `foundation_publisher_silver::nearby_facilities`'. Nothing of a parcel is in it but the points of the few parcels
-//! the 대학 stand on. A run writes it when a table it is written from moved or a code change asks it whole.
-//!
-//! The customers' edition is given the same as three tables of its own (`edition_tables`).
+//! `foundation_publisher_silver::nearby_facilities`'. Nothing of a parcel is in them but the points of the few parcels
+//! the 대학 stand on. A run gives one when a table it is read from moved or other code reads it.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::{ensure, Context as _};
-use foundation_outbox::object_storage::NEARBY_COPY;
-use foundation_publisher_core::code_change;
 use foundation_publisher_silver::duckdb::Connection;
 use foundation_publisher_silver::duckdb_parquet_stage::{
     table_at, with_contract_columns, DuckDbParquetStage, LakehouseRead,
@@ -26,103 +22,99 @@ use foundation_publisher_silver::place_door::{other_codes_sql, other_numbers_sql
 use foundation_serving_files::datasets::{FACILITY, HIGHWAY_ACCESS, STORE};
 use foundation_shared_kernel::settings;
 use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE};
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::json;
 
 use crate::{
-    edition_tables::{self, Behind, Says, Table, FILE, WHOLE},
+    edition_tables::{self, Behind, Count, Says, Table, WHOLE},
     gold_versions_commit::code_version,
     gold_versions_support::contract as table_contract,
-    search_index_contract::{
-        beside_the_last, copy_pin, index_contract, serving_store, IndexContract, NearbyCopy,
-        WORK_ENV,
-    },
+    search_index_contract::{copy_pin, index_contract, IndexContract, WORK_ENV},
 };
 
-/// What the file's record says about it.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct NearbyAbout {
-    /// The rows of each kind the file holds, by the table they are read from.
-    pub rows: BTreeMap<String, usize>,
-    /// The snapshots it is written from, by table.
-    heads: BTreeMap<String, i64>,
+/// Each kind of facility with a point and the source file's table it is read from, in the order an answer tells them in.
+fn kinds<'a>() -> impl Iterator<Item = (&'a str, &'a str)> {
+    let files = POINT_FILES.iter().map(|file| (file.key, file.table));
+    files.chain([(UNIVERSITY.0, UNIVERSITY_SOURCE.as_str())])
 }
 
-/// Every table of a source file the facilities are read from.
-fn sources<'a>() -> impl Iterator<Item = &'a str> {
-    POINT_FILES.iter().map(|file| file.table).chain([
-        UNIVERSITY_SOURCE.as_str(),
-        STORE_SOURCE.as_str(),
-        HIGHWAY_SOURCE.as_str(),
-    ])
-}
-
-/// What the customers' edition is given of the file: nothing of it is a parcel's, so it is of the edition in service.
+/// What the customers' edition is given: nothing of it is a parcel's, so it is of the edition in service.
 fn tables<'a>(contract: &'a IndexContract, edition: &'a str) -> Vec<Table<'a>> {
-    let (copy, codes) = (&contract.nearby, contract.regions.codes.as_str());
-    let table = |dataset, of, query| Table {
+    let codes = contract.regions.codes.as_str();
+    let table = |dataset, of, counts, query| Table {
         dataset,
         edition,
         of,
         from: Vec::new(),
+        counts,
         says: Says::Rows(WHOLE, query),
     };
-    let located = POINT_FILES.iter().map(|file| file.table).chain([
-        UNIVERSITY_SOURCE.as_str(),
+    // What there is of a source file, by its table.
+    let count = |of: &'a str, query| Count {
+        what: of.to_owned(),
+        of,
+        query,
+    };
+    let located = kinds().map(|(_, file)| file).chain([
         NUMBERS_SOURCE.as_str(),
         &contract.parcels.markers,
         codes,
     ]);
-    // The order an answer tells the kinds in.
-    let kinds = POINT_FILES
-        .iter()
-        .map(|file| file.key)
-        .chain([UNIVERSITY.0]);
-    let kinds: Vec<_> = kinds.map(|kind| format!("'{kind}'")).collect();
+    let counts = kinds().map(|(kind, file)| {
+        let rows = format!("SELECT count(*) FROM nearby_facilities WHERE kind = '{kind}'");
+        count(file, rows)
+    });
+    let kinds: Vec<_> = kinds().map(|(kind, _)| format!("'{kind}'")).collect();
     let [(route, _), (facility, _)] = HIGHWAY_FIELDS;
     vec![
         table(
             FACILITY,
             located.collect(),
+            counts.collect(),
             format!(
                 "SELECT (list_position([{kinds}], kind) - 1)::VARCHAR AS key, kind, row_key, name, detail, lat, lon \
-                 FROM {FILE}.{table} ORDER BY key, row_key",
+                 FROM nearby_facilities ORDER BY key, row_key",
                 kinds = kinds.join(", "),
-                table = copy.facilities,
             ),
         ),
         table(
             HIGHWAY_ACCESS,
             vec![HIGHWAY_SOURCE.as_str(), codes],
+            vec![count(
+                HIGHWAY_SOURCE.as_str(),
+                "SELECT count(*) FROM nearby_highway_access_points".to_owned(),
+            )],
             format!(
                 "SELECT sigungu AS key, {route} AS route_name, {facility} AS facility_name \
-                 FROM {FILE}.{table} ORDER BY ALL",
-                table = copy.highway_access_points,
+                 FROM nearby_highway_access_points ORDER BY ALL"
             ),
         ),
         table(
             STORE,
             vec![STORE_SOURCE.as_str()],
-            format!(
-                "SELECT printf('%04d', floor(lat * 200)::INTEGER) AS key, lat, lon, stores \
-                 FROM {FILE}.{table} ORDER BY key, lon, lat",
-                table = copy.stores,
-            ),
+            vec![count(
+                STORE_SOURCE.as_str(),
+                "SELECT coalesce(sum(stores), 0) FROM nearby_stores".to_owned(),
+            )],
+            "SELECT printf('%04d', floor(lat * 200)::INTEGER) AS key, lat, lon, stores \
+             FROM nearby_stores ORDER BY key, lon, lat"
+                .to_owned(),
         ),
     ]
 }
 
-/// Writes the file, and gives the edition its tables, where they are behind what they are read from.
+/// Gives the edition its tables where they are behind what they are read from.
 ///
 /// # Errors
-/// A setting is missing, the lakehouse or the work store refuses, or the file would hold fewer rows of a kind than the
-/// last one allows, or none.
+/// A setting is missing, the lakehouse or the work store refuses, or there would be fewer rows of a kind than the gate
+/// allows beside the edition's, or none.
 pub async fn run() -> anyhow::Result<()> {
     let contract = index_contract()?;
     let (markers, regions) = (&contract.parcels.markers, &contract.regions);
     let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
     let mut heads = BTreeMap::new();
-    for table in sources().chain([
+    for table in kinds().map(|(_, file)| file).chain([
+        STORE_SOURCE.as_str(),
+        HIGHWAY_SOURCE.as_str(),
         NUMBERS_SOURCE.as_str(),
         markers.as_str(),
         regions.codes.as_str(),
@@ -132,25 +124,16 @@ pub async fn run() -> anyhow::Result<()> {
             copy_pin(&catalog, table, "facilities").await?,
         );
     }
-    let store = serving_store::<NearbyAbout>(&[], NEARBY_COPY).await?;
-    let last = store.record().await?;
-    let is_last = !code_change::whole(code_change::rebuild()?.as_deref())
-        && last.as_ref().is_some_and(|last| last.about.heads == heads);
     let writer = edition_tables::writer().await?;
     let edition = writer.in_service().await?;
     let behind = tables(&contract, &edition);
     let behind = Behind::of(&writer, behind, &heads, &code_version()?).await?;
-    if is_last && behind.is_empty() {
-        println!(
-            "nearby-facilities {}",
-            json!({"heads": heads, "copy": null})
-        );
-        foundation_publisher_core::pipes::outcome("unchanged", Some(&json!({"heads": heads})));
-        return Ok(());
+    if behind.is_empty() {
+        println!("nearby-facilities {}", json!({"heads": heads}));
+        return edition_tables::unchanged(json!({"heads": heads}));
     }
     let work = settings::one(WORK_ENV)?.map_or_else(std::env::temp_dir, PathBuf::from);
-    let path = work.join(&contract.serving_files.nearby);
-    let (rows, told) = {
+    let told = {
         let duck = DuckDbParquetStage::open_reading_lakehouse(&work, &LakehouseRead::from_env()?)?;
         let connection = duck.connection();
         let pinned = |table: &str| -> anyhow::Result<String> {
@@ -160,76 +143,44 @@ pub async fn run() -> anyhow::Result<()> {
             let at = table_at(table, lakehouse_infrastructure::SnapshotPin::head(*head))?;
             with_contract_columns(connection, table_contract(table)?, &at)
         };
-        let file = FacilityFile {
+        let facilities = Facilities {
             connection,
-            copy: &contract.nearby,
             source: &pinned,
             markers,
             codes: &regions.codes,
             moved: &regions.current_status,
         };
-        let rows = file.write(&path)?;
-        (rows, behind.spool_of(connection, &path, &work)?)
-    };
-    let beside = held_to_the_last(&rows, last.as_ref().map(|last| &last.about))?;
-    let about = NearbyAbout {
-        rows: rows.clone(),
-        heads: heads.clone(),
-    };
-    let key = match is_last {
-        true => None,
-        false => Some(store.publish(&path, about, last.as_ref()).await?),
+        facilities.leave()?;
+        behind.spool(connection, &work)?
     };
     let told = told.put(&writer).await?;
-    let summary = json!({
-        "heads": heads, "rows": rows, "beside_the_last": beside, "copy": key, "edition": told,
-    });
+    let summary = json!({"heads": heads, "edition": told});
     println!("nearby-facilities {summary}");
     foundation_publisher_core::pipes::outcome("changed", Some(&summary));
     Ok(())
 }
 
-/// The rows of each kind, by the table they are read from, beside the last file's ([`beside_the_last`]).
-fn held_to_the_last(
-    rows: &BTreeMap<String, usize>,
-    last: Option<&NearbyAbout>,
-) -> anyhow::Result<Value> {
-    let counts: Vec<_> = rows
-        .iter()
-        .map(|(table, count)| {
-            let before = last.and_then(|last| last.rows.get(table).copied());
-            (table.as_str(), table.as_str(), *count, before)
-        })
-        .collect();
-    beside_the_last(&counts)
-}
-
-/// One writing of the file.
-pub struct FacilityFile<'a> {
-    pub connection: &'a Connection,
-    pub copy: &'a NearbyCopy,
+/// What a run reads to leave the facilities.
+struct Facilities<'a> {
+    connection: &'a Connection,
     /// The reference a table is read through.
-    pub source: &'a dyn Fn(&str) -> anyhow::Result<String>,
-    pub markers: &'a str,
-    pub codes: &'a str,
+    source: &'a dyn Fn(&str) -> anyhow::Result<String>,
+    markers: &'a str,
+    codes: &'a str,
     /// The status of a code that became one code in force.
-    pub moved: &'a str,
+    moved: &'a str,
 }
 
-impl FacilityFile<'_> {
-    /// Writes the file at `path`; returns the rows of each source table it holds.
-    pub fn write(&self, path: &Path) -> anyhow::Result<BTreeMap<String, usize>> {
-        let _ = std::fs::remove_file(path);
+impl Facilities<'_> {
+    /// Leaves the tables that the queries of [`tables`] read.
+    fn leave(&self) -> anyhow::Result<()> {
         self.connection.execute_batch(&format!(
-            "ATTACH '{file}' AS nearby_copy; \
-             CREATE OR REPLACE TEMP TABLE nearby_moves AS \
+            "CREATE OR REPLACE TEMP TABLE nearby_moves AS \
                SELECT code, current_code FROM {codes} WHERE status = '{moved}' AND current_code <> code; \
-             CREATE TABLE nearby_copy.{facilities} \
+             CREATE OR REPLACE TEMP TABLE nearby_facilities \
                (kind VARCHAR, row_key VARCHAR, name VARCHAR, detail VARCHAR, lat DOUBLE, lon DOUBLE);",
-            file = path.to_string_lossy().replace('\'', "''"),
             codes = (self.source)(self.codes)?,
             moved = self.moved,
-            facilities = self.copy.facilities,
         ))?;
         let mut rows = BTreeMap::new();
         for file in &POINT_FILES {
@@ -241,21 +192,19 @@ impl FacilityFile<'_> {
                 current = self.current(file.table, "row_key, provider_fields_json", "TRUE")?,
             );
             let held = self.insert_facilities(file.key, file.fields, &points)?;
-            rows.insert(file.table.to_owned(), held);
+            rows.insert(file.table, held);
         }
         let held =
             self.insert_facilities(UNIVERSITY.0, UNIVERSITY.1, &self.university_points()?)?;
-        rows.insert(UNIVERSITY_SOURCE.to_string(), held);
-        rows.insert(STORE_SOURCE.to_string(), self.count_stores()?);
-        rows.insert(HIGHWAY_SOURCE.to_string(), self.list_highways()?);
-        self.connection.execute_batch("DETACH nearby_copy;")?;
+        rows.insert(UNIVERSITY_SOURCE.as_str(), held);
         for (table, held) in &rows {
             ensure!(
                 *held > 0,
-                "{table} gives no located row: the file would say there is none"
+                "{table} gives no located row: an answer would say there is none"
             );
         }
-        Ok(rows)
+        self.count_stores()?;
+        self.list_highways()
     }
 
     /// `columns` of the current rows of `table` among the keys `filter` keeps, by its contract's rule.
@@ -283,9 +232,8 @@ impl FacilityFile<'_> {
         };
         Ok(self.connection.execute(
             &format!(
-                "INSERT INTO nearby_copy.{} SELECT '{kind}', row_key, {}, {}, lat, lon FROM ({points}) \
+                "INSERT INTO nearby_facilities SELECT '{kind}', row_key, {}, {}, lat, lon FROM ({points}) \
                  WHERE {} ORDER BY row_key",
-                self.copy.facilities,
                 word(0)?,
                 word(1)?,
                 inside("lat", "lon"),
@@ -332,41 +280,30 @@ impl FacilityFile<'_> {
     }
 
     /// How many of the located stores stand at each point (a building's stand at one), from south to north so that a
-    /// reader near one parcel skips the rest; returns the stores.
-    fn count_stores(&self) -> anyhow::Result<usize> {
+    /// reader near one parcel skips the rest.
+    fn count_stores(&self) -> anyhow::Result<()> {
         let (latitude, longitude) = STORE_COORDINATES;
-        self.connection.execute_batch(&format!(
-            "CREATE TABLE nearby_copy.{table} AS \
+        Ok(self.connection.execute_batch(&format!(
+            "CREATE OR REPLACE TEMP TABLE nearby_stores AS \
                SELECT lat, lon, count(*) AS stores FROM ( \
                  SELECT TRY_CAST(trim({lat}) AS DOUBLE) AS lat, TRY_CAST(trim({lon}) AS DOUBLE) AS lon FROM ({current})) \
                WHERE {inside} GROUP BY ALL ORDER BY lat, lon;",
-            table = self.copy.stores,
             lat = field(latitude)?,
             lon = field(longitude)?,
             current = self.current(STORE_SOURCE.as_str(), "provider_fields_json", "TRUE")?,
             inside = inside("lat", "lon"),
-        ))?;
-        let held: i64 = self.connection.query_row(
-            &format!(
-                "SELECT CAST(coalesce(sum(stores), 0) AS BIGINT) FROM nearby_copy.{}",
-                self.copy.stores
-            ),
-            [],
-            |row| row.get(0),
-        )?;
-        Ok(usize::try_from(held)?)
+        ))?)
     }
 
     /// The 고속도로 출입시설 of each 시군구 in force, each said once.
-    fn list_highways(&self) -> anyhow::Result<usize> {
+    fn list_highways(&self) -> anyhow::Result<()> {
         let [(route, route_header), (facility, facility_header)] = HIGHWAY_FIELDS;
-        self.connection.execute_batch(&format!(
-            "CREATE TABLE nearby_copy.{table} AS \
+        Ok(self.connection.execute_batch(&format!(
+            "CREATE OR REPLACE TEMP TABLE nearby_highway_access_points AS \
                SELECT DISTINCT left(coalesce(m.current_code, h.legal_dong_code), 5) AS sigungu, \
                       {route_field} AS {route}, {facility_field} AS {facility} \
                FROM ({current}) h LEFT JOIN nearby_moves m ON m.code = h.legal_dong_code \
                WHERE h.legal_dong_code IS NOT NULL ORDER BY ALL;",
-            table = self.copy.highway_access_points,
             route_field = field(route_header)?,
             facility_field = field(facility_header)?,
             current = self.current(
@@ -374,16 +311,7 @@ impl FacilityFile<'_> {
                 "legal_dong_code, provider_fields_json",
                 "TRUE"
             )?,
-        ))?;
-        let held: i64 = self.connection.query_row(
-            &format!(
-                "SELECT count(*) FROM nearby_copy.{}",
-                self.copy.highway_access_points
-            ),
-            [],
-            |row| row.get(0),
-        )?;
-        Ok(usize::try_from(held)?)
+        ))?)
     }
 }
 
@@ -474,12 +402,8 @@ mod tests {
         Ok(())
     }
 
-    /// The file of the tables [`all_sources`] left, at `path`.
-    fn write(
-        connection: &Connection,
-        contract: &IndexContract,
-        path: &Path,
-    ) -> anyhow::Result<BTreeMap<String, usize>> {
+    /// The facilities of the tables [`all_sources`] left.
+    fn leave(connection: &Connection, contract: &IndexContract) -> anyhow::Result<()> {
         let source = |table: &str| -> anyhow::Result<String> {
             Ok(if table == contract.parcels.markers {
                 "markers".to_owned()
@@ -489,100 +413,51 @@ mod tests {
                 table.replace('.', "_")
             })
         };
-        FacilityFile {
+        Facilities {
             connection,
-            copy: &contract.nearby,
             source: &source,
             markers: &contract.parcels.markers,
             codes: &contract.regions.codes,
             moved: &contract.regions.current_status,
         }
-        .write(path)
+        .leave()
     }
 
     /// A 대학 stands at its place's marker: one that names no place, as before its table is built again, is no point.
-    #[test]
-    fn without_the_universities_the_last_file_had_the_last_file_stays() -> anyhow::Result<()> {
+    #[tokio::test]
+    async fn without_the_universities_the_last_ones_had_the_last_ones_stay() -> anyhow::Result<()> {
         let contract = index_contract()?;
         let connection = Connection::open_in_memory()?;
         all_sources(&connection)?;
-        let dir = tempfile::tempdir()?;
-        let path = dir.path().join("nearby.duckdb");
-        let last = NearbyAbout {
-            rows: write(&connection, &contract, &path)?,
-            heads: BTreeMap::new(),
-        };
-        assert!(held_to_the_last(&last.rows, Some(&last)).is_ok());
+        leave(&connection, &contract)?;
+        let edition = given(&connection, tables(&contract, "")).await?;
+        edition.give(&connection, tables(&contract, ""), 2).await?;
         connection.execute_batch("UPDATE markers SET place_id = NULL WHERE place_id <> 'p1';")?;
-        let refused = held_to_the_last(&write(&connection, &contract, &path)?, Some(&last))
-            .expect_err("two of four")
-            .to_string();
+        leave(&connection, &contract)?;
+        let refused = edition.give(&connection, tables(&contract, ""), 3).await;
+        let refused = format!("{:#}", refused.expect_err("two of four"));
         assert!(refused.contains("2 silver.university"), "{refused}");
         connection.execute_batch("UPDATE markers SET place_id = NULL;")?;
         assert!(
-            write(&connection, &contract, &path).is_err(),
-            "a file without a 대학"
+            leave(&connection, &contract).is_err(),
+            "facilities without a 대학"
         );
         Ok(())
     }
 
     #[test]
-    fn the_file_holds_what_may_be_near_by_the_codes_in_force() -> anyhow::Result<()> {
-        let contract = index_contract()?;
+    fn a_source_of_no_located_row_is_refused() -> anyhow::Result<()> {
         let connection = Connection::open_in_memory()?;
         all_sources(&connection)?;
-        let dir = tempfile::tempdir()?;
-        let path = dir.path().join("nearby.duckdb");
-        let rows = write(&connection, &contract, &path)?;
-        assert_eq!(rows.values().sum::<usize>(), 1 + 1 + 1 + 1 + 4 + 3 + 2);
-        let copied = Connection::open(&path)?;
-        let texts = |sql: String| -> anyhow::Result<Vec<String>> {
-            Ok(copied
-                .prepare(&sql)?
-                .query_map([], |row| row.get(0))?
-                .collect::<Result<_, _>>()?)
-        };
-        assert_eq!(
-            texts(format!(
-                "SELECT concat_ws(' ', kind, name, detail, lat) FROM {} ORDER BY lat, name",
-                contract.nearby.facilities
-            ))?,
-            [
-                "railway_station R 36.2",
-                "subway_station S 1호선 36.3",
-                "school K 초등학교 36.4",
-                "airport A 36.5",
-                "university U1 대학교 36.6",
-                "university U6 36.6",
-                "university U2 36.7",
-                "university U4 36.75",
-            ]
-        );
-        assert_eq!(
-            texts(format!(
-                "SELECT concat_ws(' ', sigungu, route_name, facility_name) FROM {}",
-                contract.nearby.highway_access_points
-            ))?,
-            ["99999 가상선 가IC", "99999 가상선 나IC"]
-        );
-        assert_eq!(
-            texts(format!(
-                "SELECT concat_ws(' ', lat, stores) FROM {}",
-                contract.nearby.stores
-            ))?,
-            ["36.1235 2", "36.9 1"]
-        );
         connection.execute_batch("DELETE FROM silver_airport;")?;
-        assert!(
-            write(&connection, &contract, &path).is_err(),
-            "a file without an airport"
-        );
+        let refused = leave(&connection, &index_contract()?).expect_err("no airport");
+        assert!(refused.to_string().contains("silver.airport"), "{refused}");
         Ok(())
     }
 
     /// By the columns the data API reads, in the order its answers tell them.
     #[tokio::test]
-    async fn the_edition_is_given_what_the_file_holds() -> anyhow::Result<()> {
+    async fn the_edition_is_given_what_may_be_near_by_the_codes_in_force() -> anyhow::Result<()> {
         let contract = index_contract()?;
         let connection = Connection::open_in_memory()?;
         all_sources(&connection)?;
@@ -591,10 +466,8 @@ mod tests {
             r#"INSERT INTO silver_commercial_district BY NAME SELECT 'w' AS row_key,
                  '{"위도": "36.1245", "경도": "127.1230"}' AS provider_fields_json, TIMESTAMP '2099-01-01' AS ingested_at_utc;"#,
         )?;
-        let dir = tempfile::tempdir()?;
-        let path = dir.path().join("nearby.duckdb");
-        write(&connection, &contract, &path)?;
-        let edition = given(&connection, tables(&contract, ""), Some(&path)).await?;
+        leave(&connection, &contract)?;
+        let edition = given(&connection, tables(&contract, "")).await?;
         let of_a_point = ["key", "kind", "row_key", "name", "detail", "lat", "lon"];
         assert_eq!(
             edition.rows(FACILITY, &of_a_point).await?,

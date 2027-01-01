@@ -30,7 +30,7 @@ async fn edition(
     )?;
     let mut tables = tables(contract, "", "7");
     tables.retain(|table| datasets.contains(&table.dataset));
-    given(connection, tables, None).await
+    given(connection, tables).await
 }
 
 /// The deal under a code that became another lies with that one's, and one under a code that was divided stays under its
@@ -162,7 +162,7 @@ async fn documents_that_name_no_deal_keep_only_their_own_waiting() -> anyhow::Re
     );
     let mut tables = tables(&contract, "", "7");
     tables.retain(|table| [DEAL, DEAL_CELL].contains(&table.dataset));
-    let edition = given(&connection, tables, None).await?;
+    let edition = given(&connection, tables).await?;
     assert!(!edition.rows(DEAL, &["key"]).await?.is_empty());
     assert!(!edition.rows(DEAL_CELL, &["key"]).await?.is_empty());
     Ok(())

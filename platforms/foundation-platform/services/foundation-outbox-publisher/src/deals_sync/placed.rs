@@ -1,10 +1,5 @@
-//! The part of the deals' files that `GET /v1/deals` counts the deals inside a complex from: the deals the parcels'
-//! documents list on a parcel some complex's boundary takes in, with the parcels each may be on (`placed.sql`).
-//!
-//! Which complex a parcel is in is not written: the data API works it out from the boundary when asked. A parcel in no
-//! complex is left out only because nobody asks for it.
-
-use std::{collections::BTreeMap, path::Path};
+//! The deals inside the industrial complexes: those the parcels' documents list on a parcel some complex's boundary takes
+//! in, with the parcels each may be on (`placed.sql`).
 
 use anyhow::{ensure, Context as _};
 use foundation_publisher_silver::{
@@ -12,7 +7,7 @@ use foundation_publisher_silver::{
     real_transaction_placement_stage::place_numbers_of,
 };
 
-use super::{places_at, points, read, told_of, YearAbout};
+use super::{places_at, points, read, told_of};
 use crate::{
     gold_versions_support::contract as table_contract, search_index_contract::IndexContract,
     search_name_index_sync::complexes::shapes_into,
@@ -24,7 +19,7 @@ const PLACED_SQL: &str = include_str!("placed.sql");
 const FIELDS: &str = "kind, deal_date, deal_amount_10k_krw, land_area_m2, building_area_m2, building_type, \
                       building_use, land_use, jimok, build_year, floor, jibun_raw, share_dealing_type";
 
-/// The tables it is written from; the registry's snapshot also says which edition the files are of (`edition_place`).
+/// The tables they are read from.
 pub(super) fn inputs(contract: &IndexContract) -> [&str; 7] {
     let placed = &contract.deals_by_year.placed;
     [
@@ -86,48 +81,16 @@ fn places_inside(
     )?)
 }
 
-/// The file at `path`, `heads` the snapshots of [`inputs`]; none as [`into`] says.
+/// Leaves `placed_deals` with `point_complexes` beside it ([`places_inside`]). False, and no `placed_deals`, while a
+/// document names no deal: by such ones every deal would be one. They are written anew with the names a 시도 at a time.
 ///
 /// # Errors
 /// An input is not of its contract's shape, or no parcel lies in a complex.
-pub(super) fn write_file(
-    connection: &Connection,
-    contract: &IndexContract,
-    source: &Source<'_>,
-    heads: BTreeMap<String, i64>,
-    path: &Path,
-) -> anyhow::Result<Option<YearAbout>> {
-    let _ = std::fs::remove_file(path);
-    connection.execute_batch(&format!(
-        "ATTACH '{}' AS deal_part (ROW_GROUP_SIZE 16384);",
-        path.to_string_lossy().replace('\'', "''")
-    ))?;
-    let target = format!("deal_part.{}", contract.deals_by_year.placed.table);
-    let deals = into(connection, contract, source, &target)?;
-    connection.execute_batch("DETACH deal_part; DROP TABLE point_complexes;")?;
-    let Some(deals) = deals else {
-        return Ok(None);
-    };
-    Ok(Some(YearAbout {
-        deals: usize::try_from(deals)?,
-        left_out: 0,
-        no_dong_in_force: 0,
-        from: heads,
-    }))
-}
-
-/// Leaves the deals in the table `target` with `point_complexes` beside it ([`places_inside`]), and says how many they are.
-/// None, and no `target`, while a document names no deal: by such ones every deal would be one. They are written anew with
-/// the names a 시도 at a time.
-///
-/// # Errors
-/// As [`write_file`].
 pub(super) fn into(
     connection: &Connection,
     contract: &IndexContract,
     source: &Source<'_>,
-    target: &str,
-) -> anyhow::Result<Option<i64>> {
+) -> anyhow::Result<bool> {
     let copy = &contract.deals_by_year;
     let placed = &copy.placed;
     places_inside(connection, contract, source)?;
@@ -156,30 +119,21 @@ pub(super) fn into(
         |row| row.get(0),
     )?;
     if nameless {
-        return Ok(None);
+        return Ok(false);
     }
-    let sql = [
-        ("@target@", target),
-        ("@fields@", FIELDS),
-        ("@told@", &told_of("kind = 'land'")?),
-    ]
-    .iter()
-    .fold(PLACED_SQL.to_owned(), |sql, (name, value)| {
-        sql.replace(name, value)
-    });
+    let sql = PLACED_SQL
+        .replace("@fields@", FIELDS)
+        .replace("@told@", &told_of("kind = 'land'")?);
     connection
         .execute_batch(&sql)
         .context("the deals inside the complexes were not written")?;
-    let (deals, parcels): (i64, i64) = connection.query_row(
-        &format!("SELECT (SELECT count(*) FROM {target}), (SELECT count(*) FROM deal_places)"),
-        [],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
+    let parcels: i64 =
+        connection.query_row("SELECT count(*) FROM deal_places", [], |row| row.get(0))?;
     connection.execute_batch(
         "DROP TABLE placed_rows; DROP TABLE placed_documents; DROP TABLE placed_official; DROP TABLE placed_kinds; DROP TABLE deal_places;",
     )?;
     ensure!(parcels > 0, "no parcel's point lies in a complex");
-    Ok(Some(deals))
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -252,31 +206,24 @@ pub(super) mod tests {
         deal
     }
 
-    /// Writes the file of `deals` and says each row of it in a line.
-    fn written(deals: &[(&str, Vec<Value>)]) -> anyhow::Result<Vec<String>> {
+    /// Finds those of `deals` and says each row in a line.
+    fn placed(deals: &[(&str, Vec<Value>)]) -> anyhow::Result<Vec<String>> {
         let contract = index_contract()?;
         let connection = Connection::open_in_memory()?;
         inputs_with(&connection, &contract, deals)?;
-        let dir = tempfile::tempdir()?;
-        let path = dir.path().join("placed");
-        let about = write_file(
-            &connection,
-            &contract,
-            &Source::Local,
-            BTreeMap::new(),
-            &path,
-        )?
-        .context("a document names no deal")?;
-        let lines = Connection::open(&path)?
+        ensure!(
+            into(&connection, &contract, &Source::Local)?,
+            "a document names no deal"
+        );
+        let lines = connection
             .prepare(
                 "SELECT concat_ws(' ', kind, legal_dong_code, deal_amount_10k_krw, candidates, \
                    list_aggregate(list_transform(spots, lambda s: \
                      concat(s.candidate, '/', s.lots, '@', s.lon, CASE WHEN s.official THEN '' ELSE '!' END)), \
-                     'string_agg', ' ')) FROM placed",
+                     'string_agg', ' ')) FROM placed_deals ORDER BY rowid",
             )?
             .query_map([], |row| row.get::<_, String>(0))?
             .collect::<Result<Vec<_>, _>>()?;
-        assert_eq!(about.deals, lines.len());
         Ok(lines)
     }
 
@@ -291,7 +238,7 @@ pub(super) mod tests {
             "place_identity_grade": "inferred_score", "place_candidate_count": 1,
             "place_lots": ["9999910101100010000", "9999910101100030000"],
         });
-        let lines = written(&[
+        let lines = placed(&[
             (
                 "a",
                 vec![
@@ -336,23 +283,5 @@ pub(super) mod tests {
             fields.remove("row_key");
         }
         nameless
-    }
-
-    #[test]
-    fn no_file_is_written_of_documents_that_name_no_deal() -> anyhow::Result<()> {
-        let contract = index_contract()?;
-        let connection = Connection::open_in_memory()?;
-        // One 시도 is written anew and the other is not.
-        let deals = [
-            ("a", vec![deal("k-1", 1, &json!({}))]),
-            ("b", vec![nameless()]),
-        ];
-        inputs_with(&connection, &contract, &deals)?;
-        let dir = tempfile::tempdir()?;
-        let path = dir.path().join("placed");
-        let none = BTreeMap::new();
-        let about = write_file(&connection, &contract, &Source::Local, none, &path)?;
-        assert!(about.is_none(), "{about:?}");
-        Ok(())
     }
 }

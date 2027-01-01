@@ -8,7 +8,6 @@
 use std::{collections::BTreeMap, sync::OnceLock, time::Duration};
 
 use anyhow::{ensure, Context as _};
-use foundation_outbox::object_storage::ServingFileKind;
 use serde::{Deserialize, Serialize};
 
 use crate::by_pnu_gateway_contract::ByPnuLane;
@@ -61,7 +60,6 @@ pub struct EditionPolicy {
 #[derive(Debug, Deserialize)]
 struct EditionFiles {
     documents: String,
-    data_api: String,
     tiles: String,
 }
 
@@ -70,12 +68,6 @@ impl EditionPolicy {
     #[must_use]
     pub fn documents(&self, lane: ByPnuLane) -> String {
         format!("{}{}", self.files.documents, lane.name())
-    }
-
-    /// What it calls the record of the data API's files of `kind`.
-    #[must_use]
-    pub fn copy(&self, kind: &ServingFileKind) -> String {
-        format!("{}{}", self.files.data_api, kind.name)
     }
 
     /// What it calls the map's list.
@@ -114,15 +106,6 @@ impl Edition {
             .rsplit_once('-')
             .and_then(|(_, snapshot)| snapshot.parse().ok())
             .with_context(|| format!("the edition {} names no registry snapshot", self.name))
-    }
-
-    /// Where it has the data API's files of `kind`: the place the kind always had when it names none.
-    ///
-    /// # Errors
-    /// The contract does not read, or it names a record that is not of the kind.
-    pub fn place(&self, kind: &ServingFileKind) -> anyhow::Result<ServingFileKind> {
-        let name = policy()?.copy(kind);
-        Ok(kind.at(self.files.get(&name).map(String::as_str))?)
     }
 
     /// The manifest `lane`'s documents are read from: the one it always had when it names none.
@@ -298,28 +281,21 @@ async fn read_once(client: &reqwest::Client, url: &str) -> anyhow::Result<Option
 
 #[cfg(test)]
 mod tests {
-    use foundation_outbox::object_storage::{FACTORY_POINTS, PARCEL_COPY};
-
     use super::*;
 
     const FILE: &str = r#"{"schema_version": 1, "edition": "209912-31",
-        "files": {"data-api/parcels": "serving/data-api/all/parcels-31.json", "tiles": "tiles/31.json"},
+        "files": {"tiles": "tiles/31.json"},
         "switched_at_utc": "2099-12-01T00:00:00Z", "next": null,
         "previous": {"edition": "209911-30", "files": {}}}"#;
 
     #[test]
-    fn an_edition_says_its_registry_and_where_its_files_are() -> anyhow::Result<()> {
+    fn an_edition_says_its_registry() -> anyhow::Result<()> {
         let file = ServingEdition::parse(FILE.as_bytes())?;
         let registries: Vec<i64> = file
             .editions()
             .map(Edition::registry)
             .collect::<Result<_, _>>()?;
         assert_eq!(registries, [31, 30]);
-        assert_eq!(file.in_service.place(&PARCEL_COPY)?.name, "parcels-31");
-        assert_eq!(
-            file.in_service.place(&FACTORY_POINTS)?.name,
-            "factory-points"
-        );
         // Written as it was read: the switch puts one edition in the other's place.
         let written = serde_json::to_vec(&file)?;
         assert_eq!(ServingEdition::parse(&written)?, file);

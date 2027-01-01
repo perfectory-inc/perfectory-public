@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::Context as _;
+use anyhow::{ensure, Context as _};
 use foundation_outbox::object_storage::{
     names_snapshot, search_only_key, write_record, NamesAbout, ServingFileStore,
 };
@@ -53,12 +53,12 @@ pub async fn init(settings: &DataApiSettings, start: &InitSettings) -> anyhow::R
     snapshots.take(&names, &start.import_snapshot).await?;
     let (snapshot, bytes, held) = (names.key, names.bytes, names.about.names);
     // The words of that snapshot: the service reads a typed address by the ones its engine was given.
-    let said = names.about.said_by_index(&contract.index);
-    let said = said.get(&contract.index).filter(|said| !said.is_empty());
-    let said = said.with_context(|| {
-        format!("{snapshot} says no words for the regions: the index lane writes a new one")
-    })?;
-    write_record(said, &dir.join(&files.said_names))?;
+    let said = names.about.said;
+    ensure!(
+        !said.is_empty(),
+        "{snapshot} says no words for the regions: the index lane writes a new one"
+    );
+    write_record(&said, &dir.join(&files.said_names))?;
     let key = search_only_key(&start.engine_key, &contract.search_only_uid)?;
     let left = dir.join(&files.search_key);
     std::fs::write(&left, key).with_context(|| format!("failed to leave {}", left.display()))?;

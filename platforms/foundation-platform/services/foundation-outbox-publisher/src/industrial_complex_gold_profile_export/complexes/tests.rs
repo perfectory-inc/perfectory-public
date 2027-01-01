@@ -92,7 +92,7 @@ fn with(line: &JsonValue, more: JsonValue) -> JsonValue {
 async fn each_complex_is_its_line_of_the_list_and_its_document() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
     leave(&connection, &rows(), &facts())?;
-    let edition = given(&connection, vec![table("", vec!["gold.profile"])], None).await?;
+    let edition = given(&connection, vec![table("", vec!["gold.profile"])]).await?;
     assert_eq!(
         edition.rows(COMPLEX, &["key"]).await?,
         ["c0", "c1", "c2", "d0"],

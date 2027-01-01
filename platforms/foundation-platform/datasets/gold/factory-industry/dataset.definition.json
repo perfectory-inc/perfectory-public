@@ -26,7 +26,7 @@
       "dagster_group": "gold",
       "started_by": "inputs",
       "commits": "at_end",
-      "description": "The registered factories as points, for GET /v1/factories/points and GET /v1/industries/regions: the publisher's sync-factory-points writes how many factories of each reported industry and size band stand on each parcel, at its marker point, and how many of each 법정동 report no industry or stand at no point, into one DuckDB file in the work store when one of its tables moved; the data API's running tasks take it by themselves. The same it gives the customers' edition as files (edition_tables): the points as the finished answer.",
+      "description": "The registered factories as points, for GET /v1/factories/points and GET /v1/industries/regions: the publisher's sync-factory-points gives the customers' edition how many factories of each reported industry and size band stand on each parcel, at its marker point, and how many of each 법정동 report no industry or stand at no point, when one of its tables moved (edition_tables). The points are one finished answer.",
       "pipeline_graph_edges": [
         "gold-factory-industry-to-factory-point-file",
         "gold-parcel-marker-to-factory-point-file",
@@ -153,9 +153,9 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/edition_place.rs"
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/factory_points_sync.rs"
       ],
-      "description": "읽은 장소 등록부의 스냅샷이 파일이 속하는 판을 정한다 — 등록부가 새로 나오면 공장이 그대로여도 새 판의 자리에 쓴다."
+      "description": "공장이 선 장소의 지금 번호. 등록부가 새로 나오면 공장이 그대로여도 다시 짓는다."
     }
   ]
 }

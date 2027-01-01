@@ -14,9 +14,9 @@ use foundation_serving_files::{
     write::Cut,
 };
 
-use super::{map, mapped, placed, read, told_of, years, IN_A_FILE, SAID};
+use super::{map, mapped, placed, read, told_of, IN_A_FILE, SAID};
 use crate::{
-    edition_tables::{Says, Table},
+    edition_tables::{Count, Says, Table},
     gold_versions_support::contract as table_contract,
     search_index_contract::IndexContract,
     search_name_index_sync::tables::{moved_into, named_into},
@@ -56,14 +56,27 @@ pub(super) fn tables<'a>(
     registry: &'a str,
 ) -> Vec<Table<'a>> {
     let source = contract.deals_by_year.source.as_str();
+    let count = |what: &str, query| Count {
+        what: what.to_owned(),
+        of: source,
+        query,
+    };
+    let of_each = DealKind::ALL.map(|kind| {
+        let sold = format!(
+            "SELECT count(*) FROM sold_deals WHERE substr(key, 9, 1) = '{}'",
+            kind.letter()
+        );
+        count(kind.name(), sold)
+    });
     let on_parcels = [&[source][..], &mapped::inputs(contract)].concat();
-    let table = |dataset, edition, of, says| {
+    let table = |dataset, edition, of, counts, says| {
         let newest = DealKind::ALL.map(|kind| (kind.source(), newest_sql(kind)));
         Table {
             dataset,
             edition,
             of,
             from: newest.into(),
+            counts,
             says,
         }
     };
@@ -72,6 +85,7 @@ pub(super) fn tables<'a>(
             DEAL,
             in_service,
             vec![source, &contract.regions.codes],
+            of_each.into(),
             Says::Rows(
                 DEALS,
                 "SELECT * EXCLUDE (deal_date, legal_dong_code, row_key) FROM sold_deals \
@@ -83,6 +97,7 @@ pub(super) fn tables<'a>(
             COMPLEX_DEAL,
             registry,
             placed::inputs(contract).to_vec(),
+            Vec::new(),
             Says::Rows(
                 COMPLEX_DEALS,
                 "SELECT * FROM complex_deals ORDER BY key, code, nth".to_owned(),
@@ -92,6 +107,10 @@ pub(super) fn tables<'a>(
             DEAL_CELL,
             registry,
             on_parcels.clone(),
+            vec![count(
+                "on a parcel",
+                "SELECT count(lat) FROM mapped_rows".to_owned(),
+            )],
             Says::Rows(
                 CELLS,
                 "SELECT key, answer FROM deal_cells ORDER BY key".to_owned(),
@@ -101,6 +120,7 @@ pub(super) fn tables<'a>(
             DEAL_REGIONS,
             registry,
             [&on_parcels[..], &[contract.table.as_str()]].concat(),
+            Vec::new(),
             Says::Answers(map::regions),
         ),
     ]
@@ -151,7 +171,7 @@ pub(super) fn prepare(
            WHERE deal_date BETWEEN DATE '{today}' - 365 AND DATE '{today}' GROUP BY letter;"
     ))?;
     if behind(&[COMPLEX_DEAL]) {
-        prepared.nameless = placed::into(connection, contract, source, "placed_deals")?.is_none();
+        prepared.nameless = !placed::into(connection, contract, source)?;
         if !prepared.nameless {
             connection.execute_batch(
                 &COMPLEX_DEALS_SQL
@@ -163,9 +183,7 @@ pub(super) fn prepare(
     if !behind(&[DEAL_CELL, DEAL_REGIONS]) {
         return Ok(prepared);
     }
-    let mut years = years(connection, &contract.deals_by_year, source)?;
-    years.retain(|years| years.whole_lots);
-    mapped::rows_into(connection, contract, source, &years)?;
+    mapped::rows_into(connection, contract, source)?;
     named_into(connection, source, contract)?;
     prepared.most_of_a_cell = Some(map::cells_into(connection)?);
     Ok(prepared)

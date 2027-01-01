@@ -562,6 +562,9 @@ pub struct Built {
     /// How many places have the section.
     #[serde(default)]
     pub places: u64,
+    /// How many there were of what its run counts, by what that is: the next run is held against these.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub counts: BTreeMap<String, u64>,
 }
 
 /// One file of a list.

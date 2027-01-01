@@ -186,7 +186,7 @@
         }
       },
       "serving_edition": {
-        "purpose": "The one file that says which edition every door answers from: the documents (every by-PNU lane), the tiles and the data API's copies. It names the list each of them reads, and the step that switches editions alone writes it, once everything the next edition names is built and its numbers agree. So a number means the same parcel at every door, and all of them change at once. A door that finds no file, or no line of its own in it, reads the place it always read; one that cannot read it answers from the last it read.",
+        "purpose": "The one file that says which edition every door answers from: the documents (every by-PNU lane) and the tiles. It names the list each of them reads, and the step that switches editions alone writes it, once everything the next edition names is built and its numbers agree. So a number means the same parcel at every door, and all of them change at once. A door that finds no file, or no line of its own in it, reads the place it always read; one that cannot read it answers from the last it read.",
         "connection": "lakehouse",
         "r2_binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
         "object_key": "serving/parcel-edition.json",
@@ -200,10 +200,9 @@
         "next_header_reason": "The data API receives and opens the copies of the edition the file names next, which takes minutes, and says its name here once they are open. The switch waits for it.",
         "files": {
           "documents": "documents/",
-          "tiles": "tiles",
-          "data_api": "data-api/"
+          "tiles": "tiles"
         },
-        "files_reason": "The names in the file's `files`: documents/<by-PNU lane>, tiles, and data-api/<the copy's name>. Each holds the R2 key of a list. Those of the documents and the data API are replaced in place as today, so a daily bake never writes this file; an edition being built has lists of its own (<by-PNU root>/editions/<registry snapshot>/manifest.json, <copy>-<registry snapshot>.json), which start from those in service and name the same packs where nothing changed; the tiles' is one of the runtime manifest's immutable copies, whose parcels alone it decides (tiles_unit).",
+        "files_reason": "The names in the file's `files`: documents/<by-PNU lane> and tiles. Each holds the R2 key of a list. Those of the documents are replaced in place as today, so a daily bake never writes this file; an edition being built has lists of its own (<by-PNU root>/editions/<registry snapshot>/manifest.json), which start from those in service and name the same packs where nothing changed; the tiles' is one of the runtime manifest's immutable copies, whose parcels alone it decides (tiles_unit).",
         "tiles_unit": "parcels",
         "tiles_unit_reason": "The publication unit whose tiles wait for the edition's list. Every other unit is shown as last released, so its new tiles never wait for a parcel edition; and so are the parcels while they are of the snapshot that list names (another address, other tiles of the same parcels)."
       },

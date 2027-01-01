@@ -74,6 +74,7 @@ fn table<'a>(edition: &'a str, of: Vec<&'a str>) -> Table<'a> {
         edition,
         of,
         from: vec![(SOURCE, "SELECT max(month) FROM complexes".to_owned())],
+        counts: Vec::new(),
         says: Says::Rows(
             CUT,
             "SELECT key, summary, document FROM complexes ORDER BY key".to_owned(),

@@ -1336,7 +1336,7 @@ class ARunThatChangedNamesRedeploysItsService(unittest.TestCase):
         self.ecs = types.SimpleNamespace(update_service=lambda **call: self.calls.append(call))
 
     def test_changed_names_start_the_data_apis_new_deployment(self):
-        report = collect_lane.Report(outcome="changed", summary={"copy": "serving/data-api/28/parcels-ab.duckdb", "upserted": 1})
+        report = collect_lane.Report(outcome="changed", summary={"upserted": 1})
         service = service_redeploy.after(self.platform, self.lane, report, self.ecs)
         self.assertEqual(service, self.platform["data_api"]["service"]["name"])
         self.assertEqual(self.calls, [{"cluster": self.platform["ecs"]["cluster"], "service": service,
@@ -1345,17 +1345,16 @@ class ARunThatChangedNamesRedeploysItsService(unittest.TestCase):
     def test_changed_names_restart_every_task_too(self):
         # Each task holds its own engine and the lane's URL reaches one (coordinator 2026-12-22: the data API scales
         # out), so a run that changed names restarts them all, and each init indexes every name again.
-        for summary in ({"copy": None, "upserted": 3, "deleted": 0}, {"copy": None, "upserted": 0, "deleted": 1}):
+        for summary in ({"upserted": 3, "deleted": 0}, {"upserted": 0, "deleted": 1}):
             self.calls.clear()
             report = collect_lane.Report(outcome="changed", summary=summary)
             self.assertEqual(service_redeploy.after(self.platform, self.lane, report, self.ecs),
                              self.platform["data_api"]["service"]["name"], summary)
             self.assertEqual(len(self.calls), 1, summary)
 
-    def test_a_new_copy_alone_or_no_redeploy_asks_nothing(self):
-        for left in (None, "serving/data-api/28/parcels-ab.duckdb"):
-            report = collect_lane.Report(outcome="changed", summary={"copy": left, "upserted": 0, "deleted": 0})
-            self.assertIsNone(service_redeploy.after(self.platform, self.lane, report, self.ecs))
+    def test_new_tables_alone_or_no_redeploy_ask_nothing(self):
+        report = collect_lane.Report(outcome="changed", summary={"edition": {"region": {}}, "upserted": 0, "deleted": 0})
+        self.assertIsNone(service_redeploy.after(self.platform, self.lane, report, self.ecs))
 
     def test_the_run_s_engine_is_the_release_the_task_serves_with(self):
         image = self.platform["data_api"]["engine_image"]
@@ -1365,6 +1364,6 @@ class ARunThatChangedNamesRedeploysItsService(unittest.TestCase):
         self.assertEqual(dockerfile.count(f"COPY --from={image}@sha256:"), 2, "the engine and its loader, of that image")
         self.assertEqual(dockerfile.count("COPY --from=getmeili/meilisearch:"), 2)
         other = self.platform["collect"]["lanes"]["legal_dong_code_current"]
-        copied = collect_lane.Report(outcome="changed", summary={"copy": "x"})
-        self.assertIsNone(service_redeploy.after(self.platform, other, copied, self.ecs))
+        changed = collect_lane.Report(outcome="changed", summary={"upserted": 1})
+        self.assertIsNone(service_redeploy.after(self.platform, other, changed, self.ecs))
         self.assertEqual(self.calls, [])

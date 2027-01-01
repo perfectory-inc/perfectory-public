@@ -1,7 +1,7 @@
-//! The edges of the industrial complexes' boundaries and the 법정동 the complexes are in, in the data API's copy.
+//! The edges of the industrial complexes' boundaries and the 법정동 the complexes are in.
 //!
 //! The service asks which complex a point lies in by the even-odd rule over these edges: plain SQL, so it needs no
-//! geometry library, and a sorted table reads only the few row groups at the point's latitude.
+//! geometry library.
 
 use anyhow::Context as _;
 use foundation_publisher_core::wkb_polygons::polygons;
@@ -16,26 +16,6 @@ use crate::{
 /// The 법정동 of each complex, from its boundary, else its address and its parts'.
 const REGIONS_SQL: &str = include_str!("complex_regions.sql");
 
-/// The copy's two tables of complexes in the database `into`, each table read through the reference `source` gives: the
-/// edges of every current boundary, and the 법정동 each complex is in (`codes`: the code-current table; `parcels`: the
-/// copy's parcels). A complex drawn by its parts (반월특수지역, 구미) has no boundary of its own, only theirs, so a part's
-/// counts as a complex's does.
-pub(super) fn write(
-    connection: &Connection,
-    copy: &ComplexCopy,
-    source: &dyn Fn(&str) -> anyhow::Result<String>,
-    codes: &str,
-    parcels: &str,
-    into: &str,
-) -> anyhow::Result<()> {
-    shapes_into(connection, copy, &source(&copy.shapes)?)?;
-    edges_into(connection, &format!("{into}.{}", copy.table))?;
-    let regions = format!("{into}.{}", copy.regions_table);
-    regions_into(connection, copy, source, codes, parcels, &regions)?;
-    connection.execute_batch("DROP TABLE complex_shapes;")?;
-    Ok(())
-}
-
 /// `target`: the edges of the boundaries [`shapes_into`] left ([`write_edges`]).
 pub(super) fn edges_into(connection: &Connection, target: &str) -> anyhow::Result<()> {
     let shapes = connection
@@ -45,7 +25,10 @@ pub(super) fn edges_into(connection: &Connection, target: &str) -> anyhow::Resul
     write_edges(connection, target, &shapes)
 }
 
-/// `target`: the 법정동 of each complex, from the boundaries [`shapes_into`] left and the tables of [`write`].
+/// `target`: the 법정동 of each complex, from the boundaries [`shapes_into`] left and the tables of `copy`, each read
+/// through the reference `source` gives (`codes`: the code-current table; `parcels`: those that stand, with their points). A
+/// complex drawn by its parts (반월특수지역, 구미) has no boundary of its own, only theirs, so a part's counts as a complex's
+/// does.
 pub(super) fn regions_into(
     connection: &Connection,
     copy: &ComplexCopy,
@@ -180,8 +163,7 @@ pub(super) fn write_edges(
     Ok(())
 }
 
-/// Seven decimals, about a centimetre: whole doubles take twice the room in the copy every task downloads. Every
-/// edge's end is rounded alike, so a ring stays closed.
+/// Seven decimals, about a centimetre: whole doubles take twice the room. Every edge's end is rounded alike, so a ring stays closed.
 fn centimetre((lon, lat): (f64, f64)) -> (f64, f64) {
     let round = |degrees: f64| (degrees * 1e7).round() / 1e7;
     (round(lon), round(lat))
