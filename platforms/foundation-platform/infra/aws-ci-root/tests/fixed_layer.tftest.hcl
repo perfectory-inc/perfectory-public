@@ -373,7 +373,7 @@ run "the_fixed_layer" {
         Condition = { ArnNotLike = { "aws:PrincipalArn" = concat(["arn:aws:iam::${local.account}:role/perfectory-ci/perfectory-ci-apply"], [for each in local.contract.account.people : "arn:aws:iam::${local.account}:${each}"]) } } },
         { Sid = "OnlyItsWritersWriteSaid", Effect = "Deny", Action = "s3:PutObject", Principal = "*", Resource = "arn:aws:s3:::${local.contract.says.bucket}/said/*",
         Condition = { ArnNotLike = { "aws:PrincipalArn" = [for word in ["back", "sign_out"] : "arn:aws:iam::${local.account}:role/perfectory-platform-say-${word}-launcher"] } } },
-        { Sid = "OnlyAPersonSetsHowItKeeps", Effect = "Deny", Action = ["s3:PutLifecycleConfiguration", "s3:PutBucketVersioning", "s3:PutBucketObjectLockConfiguration", "s3:DeleteBucket"], Principal = "*", Resource = "arn:aws:s3:::${local.contract.says.bucket}",
+        { Sid = "OnlyAPersonSetsTheBucket", Effect = "Deny", Action = ["s3:PutReplicationConfiguration", "s3:PutLifecycleConfiguration", "s3:PutEncryptionConfiguration", "s3:PutBucket*", "s3:DeleteBucket*"], Principal = "*", Resource = "arn:aws:s3:::${local.contract.says.bucket}",
         Condition = { ArnNotLike = { "aws:PrincipalArn" = [for each in local.contract.account.people : "arn:aws:iam::${local.account}:${each}"] } } },
         { Sid = "OneRoleEndsARecord", Effect = "Deny", Action = ["s3:PutObjectRetention", "s3:DeleteObjectVersion", "s3:DeleteObject", "s3:BypassGovernanceRetention"], Principal = "*", Resource = "arn:aws:s3:::${local.contract.says.bucket}/*",
         Condition = { ArnNotEquals = { "aws:PrincipalArn" = "arn:aws:iam::${local.account}:role/perfectory-ci-root/perfectory-records-lift" } } },

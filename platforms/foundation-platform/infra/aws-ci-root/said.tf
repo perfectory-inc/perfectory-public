@@ -70,7 +70,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "said" {
 }
 
 # Whatever a role's own policies allow: a name is written once and by who writes its kind, only the role below deletes or
-# unlocks, and only a person sets how long the bucket keeps.
+# unlocks, and only a person sets anything of the bucket, this policy first: who could drop it would be past the rest.
 data "aws_iam_policy_document" "said" {
   statement {
     sid       = "ANameIsWrittenOnce"
@@ -106,9 +106,9 @@ data "aws_iam_policy_document" "said" {
     }
   }
   statement {
-    sid       = "OnlyAPersonSetsHowItKeeps"
+    sid       = "OnlyAPersonSetsTheBucket"
     effect    = "Deny"
-    actions   = ["s3:DeleteBucket", "s3:PutBucketObjectLockConfiguration", "s3:PutBucketVersioning", "s3:PutLifecycleConfiguration"]
+    actions   = ["s3:DeleteBucket*", "s3:PutBucket*", "s3:PutEncryptionConfiguration", "s3:PutLifecycleConfiguration", "s3:PutReplicationConfiguration"]
     resources = [local.said_bucket]
     principals {
       type        = "*"

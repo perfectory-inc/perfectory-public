@@ -74,8 +74,8 @@ class EveryoneIsSignedOut(unittest.TestCase):
         self.sign(server, "members")
         self.assertEqual((server.switched, server.off), (["deactivate", *["activate"] * 3], set()))
 
-    def test_it_is_turned_on_even_when_turning_it_off_was_never_answered_or_the_task_is_told_to_stop(self) -> None:
-        for answers in ([TimeoutError("slow")] * sign_out.TRIES, [SystemExit("told to stop")]):
+    def test_it_is_turned_on_even_when_turning_it_off_was_never_answered_or_broke_off(self) -> None:
+        for answers in ([TimeoutError("slow")] * sign_out.TRIES, [SystemExit("broke off")]):
             server = FakeZitadel(answers=tuple(answers))
             server.off.add("3")
             with self.assertRaises(SystemExit):
@@ -94,16 +94,13 @@ class EveryoneIsSignedOut(unittest.TestCase):
                 self.sign(server, "staff")
             self.assertEqual(server.switched, [])
 
-    def test_a_task_told_to_stop_leaves_by_the_way_that_turns_it_on(self) -> None:
-        heard = {}
-        environment = {"ZITADEL_URL": "http://localhost:8080", "ISSUER_HOST": "id.example", "ADMIN_TOKEN": "t"}
-        with mock.patch.object(signal, "signal", side_effect=heard.__setitem__), mock.patch.dict("os.environ", environment), \
-                mock.patch.object(sign_out.sys, "argv", ["sign_out.py", "staff"]), mock.patch.object(sign_out, "sign_out") as signed:
+    def test_a_task_told_to_stop_goes_on_to_its_end(self) -> None:
+        heard, environment = [], {"ZITADEL_URL": "http://localhost:8080", "ISSUER_HOST": "id.example", "ADMIN_TOKEN": "t"}
+        with mock.patch.object(signal, "signal", side_effect=lambda *given: heard.append(given)), mock.patch.dict("os.environ", environment), \
+                mock.patch.object(sign_out.sys, "argv", ["sign_out.py", "staff"]), \
+                mock.patch.object(sign_out, "sign_out", side_effect=lambda _call, who: heard.append(who)):
             sign_out.main()
-            self.assertEqual(signed.call_args.args[1], "staff")
-            with self.assertRaises(SystemExit):
-                heard[signal.SIGTERM](signal.SIGTERM, None)
-            self.assertEqual(heard[signal.SIGTERM], signal.SIG_IGN)
+        self.assertEqual(heard, [(signal.SIGTERM, signal.SIG_IGN), "staff"])
 
 
 class TheWords(unittest.TestCase):
@@ -125,10 +122,10 @@ class TheWords(unittest.TestCase):
     def test_who_may_be_signed_out_is_who_the_script_knows(self) -> None:
         self.assertEqual(aws_stack.contract()["says"]["words"]["sign_out"]["takes"]["who"].split("|"), list(sign_out.ORGANIZATIONS))
 
-    def test_a_task_told_to_stop_has_the_time_to_turn_the_organization_on(self) -> None:
+    def test_a_task_told_to_stop_has_the_time_for_every_try(self) -> None:
         task = aws_stack.stack(aws_stack.STACK)["resource"]["aws_ecs_task_definition"]["say_sign_out"]["container_definitions"]
         self.assertIn('dependsOn        = [{ containerName = "zitadel", condition = "HEALTHY" }]', task)
-        self.assertGreater(int(re.search(r"stopTimeout\s*= (\d+)", task)[1]), sign_out.TRIES * sign_out.PAUSE)
+        self.assertGreater(int(re.search(r"stopTimeout\s*= (\d+)", task)[1]), 2 * sign_out.TRIES * (sign_out.TIMEOUT + sign_out.PAUSE) + 2 * sign_out.TIMEOUT)
 
 
 if __name__ == "__main__":

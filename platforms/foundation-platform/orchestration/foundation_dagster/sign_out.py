@@ -6,8 +6,8 @@
 An organization that was off for a moment refuses every refresh token from before, for good (Zitadel v4.23.2
 internal/command/org_auth.go), and its sign-in page finds none of its sessions again (internal/query/projection/
 session.go), so a cookie opens nothing; an access token lives minutes. Passwords and accounts stay. Whatever happens in
-between, also a task told to stop, the organization is turned on again; saying the word once more turns on one that a
-killed task left off.
+between, the organization is turned on again: a task told to stop does not hear it, and is done before ECS kills it. Saying
+the word once more turns on one that a killed task left off.
 """
 
 from __future__ import annotations
@@ -29,7 +29,8 @@ CONTRACT = json.loads((pathlib.Path(__file__).resolve().parents[2] / "config" / 
 ORGANIZATIONS = {"staff": CONTRACT["identity"]["zitadel"]["org"], "members": CONTRACT["identity"]["zitadel"]["member_org"]}
 # What Zitadel answers of an organization that is already so (internal/command/org.go).
 ALREADY = {"deactivate": "EVENT-Dbs2g", "activate": "EVENT-bfnrh"}
-TRIES, PAUSE = 10, 3
+# Both switches, every try of them unanswered, end within the time ECS gives a task told to stop (infra/aws says.tf stopTimeout).
+TRIES, PAUSE, TIMEOUT = 7, 2, 5
 
 
 def organization(call: Callable[..., dict], name: str) -> str:
@@ -70,13 +71,8 @@ def sign_out(call: Callable[..., dict], who: str, sleep: Callable[[float], None]
 
 def main() -> None:
     [who] = sys.argv[1:]
-    # ECS stops a task with SIGTERM: an exit, which turns the organization on again, and a second one is not heard.
-    def stopped(*_: object) -> None:
-        signal.signal(signal.SIGTERM, signal.SIG_IGN)
-        sys.exit("sign-out: told to stop")
-
-    signal.signal(signal.SIGTERM, stopped)
-    sign_out(zitadel.caller(os.environ["ZITADEL_URL"], os.environ["ISSUER_HOST"], os.environ["ADMIN_TOKEN"]), who)
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    sign_out(zitadel.caller(os.environ["ZITADEL_URL"], os.environ["ISSUER_HOST"], os.environ["ADMIN_TOKEN"], timeout=TIMEOUT), who)
 
 
 if __name__ == "__main__":

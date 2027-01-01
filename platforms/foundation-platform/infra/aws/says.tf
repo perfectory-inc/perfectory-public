@@ -224,7 +224,7 @@ resource "aws_ecs_task_definition" "say_sign_out" {
       image      = var.dagster_image
       essential  = true
       entryPoint = ["python", "orchestration/foundation_dagster/sign_out.py"]
-      # A task told to stop turns the organization on again first; ECS stops its Zitadel after it (dependsOn).
+      # A task told to stop goes on until the organization is on again; ECS stops its Zitadel after it (dependsOn).
       stopTimeout = 120
       environment = [
         { name = "ZITADEL_URL", value = "http://localhost:${local.identity_service.zitadel_port}" },
