@@ -13,7 +13,8 @@ afterEach(() => vi.unstubAllEnvs());
 describe("what a signed-in browser may ask for", () => {
   it("is asked of the service that holds it", () => {
     expect(asked("GET", "/catalog/v1/pipeline-graph")).toBe("http://foundation.example.test/catalog/v1/pipeline-graph");
-    expect(asked("GET", "/v1/industrial-complexes/index/current.json")).toBe("https://api.example.test/v1/industrial-complexes/index/current.json");
+    expect(asked("GET", "/v1/complexes")).toBe("https://api.example.test/v1/complexes");
+    expect(asked("GET", `/v1/complexes/${ID}`)).toBe(`https://api.example.test/v1/complexes/${ID}`);
     expect(asked("GET", "/data-catalog/v1/lanes")).toBe("http://foundation.example.test/data-catalog/v1/lanes");
     expect(asked("GET", "/identity/v1/staff-names")).toBe("http://foundation.example.test/identity/v1/staff-names");
     expect(asked("GET", "/v1/staff/reports")).toBe("https://api.example.test/v1/staff/reports");
@@ -41,7 +42,7 @@ describe("what a signed-in browser may ask for", () => {
     "DELETE /catalog/v1/lineage-review/items",
     "POST /catalog/v1/lineage-review/items",
     "POST /catalog/v1/pipeline-graph",
-    "POST /v1/industrial-complexes/index/current.json",
+    "POST /v1/complexes",
     "POST /data-catalog/v1/lanes",
     "GET /data-catalog/v1/lanes/admin_boundary_release/run-now",
     // The chain is written by the actions it records.
@@ -57,7 +58,7 @@ describe("what a signed-in browser may ask for", () => {
     "POST /v1/staff/sessions",
     "GET /identity/v1/staff/password",
     // Another route.
-    "GET /v1/industrial-complexes/index/currentxjson",
+    "GET /v1/industrial-complexes/index/current.json",
     `POST /catalog/v1/lineage-review/items/${ID}/delete`,
     "GET /data-catalog/v1/graphql",
     "GET /data-catalog/v1/audit",
@@ -77,7 +78,7 @@ describe("what a signed-in browser may ask for", () => {
     "GET /catalog/v1/lineage-review/items/%2e%2e/%2e%2e/internal",
     "GET /catalog/v1///other.example.test/pipeline-graph",
     `GET /catalog/v1/lineage-review/items/${ID}/`,
-    `GET /v1/x/industrial-complexes/profile/${ID}.json`,
+    `GET /v1/x/complexes/${ID}`,
     `GET /catalog/v1/lineage-review/items/${ID}%0A`,
     "POST /data-catalog/v1/lanes/../run-now",
     "POST /data-catalog/v1/lanes//run-now",

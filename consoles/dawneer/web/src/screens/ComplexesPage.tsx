@@ -1,17 +1,18 @@
 /** @jsxImportSource @perfectory/ui */
-import { formatArea, formatDay, formatTime } from "@perfectory/korean";
-import { Card, InfoList, Result, SearchField, Select, Stack, Text, TextButton } from "@perfectory/ui";
+import { formatArea, formatDay } from "@perfectory/korean";
+import { complexesOptions, complexOptions } from "@perfectory/platform/data/query";
+import { Card, InfoList, SearchField, Select, Stack, Text, TextButton } from "@perfectory/ui";
 import { useRead } from "@perfectory/ui/read";
 import { useState } from "react";
 
 import { readNow } from "../lib/asks";
 import { refusal } from "../lib/refusal";
-import { type ComplexFilter, complexesFound, complexesOptions, complexProfileOptions, sidosOf, statusesOf } from "../lib/complexes";
+import { type ComplexFilter, complexesFound, sidosOf, statusesOf } from "../lib/complexes";
 import { ListAndOne, One } from "../parts/ListAndOne";
 import { Screen } from "../parts/Screen";
 import { Held, Shown } from "../parts/Shown";
 
-const LOST = { title: "산업단지를 불러오지 못했습니다", why: (error: Error) => refusal(error) };
+const LOST = { title: "산업단지를 불러오지 못했습니다", why: (error: Error) => refusal(error, { 404: "없는 산업단지입니다." }) };
 const areaText = (area: string | null | undefined) => area && formatArea(Number(area));
 const day = (date: string | null | undefined) => date && formatDay(date);
 
@@ -27,7 +28,8 @@ export function ComplexesPage({ complexId }: { complexId: string | null }) {
 
 function ComplexList({ openedId }: { openedId: string | null }) {
   const [filter, setFilter] = useState<ComplexFilter>({});
-  const read = useRead(complexesOptions());
+  // It changes with a designation.
+  const read = useRead({ ...complexesOptions(), staleTime: 300_000 }).map(({ complexes }) => complexes);
   const show = (change: ComplexFilter) => setFilter({ ...filter, ...change });
 
   return (
@@ -85,46 +87,35 @@ function ComplexList({ openedId }: { openedId: string | null }) {
 
 /** One complex, with everything its source says of it. */
 function ComplexView({ complexId }: { complexId: string }) {
-  const read = useRead(complexesOptions());
-  const listed = readNow(read)?.find((one) => one.complex_id === complexId);
-  const profile = useRead(listed ? complexProfileOptions(listed.profile_object_key) : null);
+  const read = useRead(complexOptions({ path: { complex_id: complexId } }));
   return (
-    <One title={listed?.name} href="/complexes">
-      <Shown read={read.flatMap(() => profile)} waiting="산업단지를 불러오는 중" lost={LOST}>
-        {(one) =>
-          one ? (
-            <>
-              <Text typography="body-small" color="tertiary">
-                {formatTime(one.published_at_utc)}에 바뀜
-              </Text>
-              <Card>
-                <InfoList
-                  rows={[
-                    ["단지 번호", one.official_complex_code],
-                    ["유형", one.kind_raw],
-                    ["주소", one.address_text],
-                    ["면적", areaText(one.official_area_sqm)],
-                    ["조성 단계", one.status_raw],
-                    ["조성 진행률", one.development_progress_percent && `${one.development_progress_percent}%`],
-                    ["분양", one.lot_sales_status_raw],
-                    ["유치업종", one.invited_industries_raw && <Lines key="industries">{one.invited_industries_raw}</Lines>],
-                    ["관리기관", one.management_agency_name],
-                    ["시행자", one.developer_name],
-                    ["지정일", day(one.designated_date)],
-                    ["착공일", day(one.construction_start_date)],
-                    ["준공일", day(one.completion_date)],
-                    ["사업기간", one.business_period_raw],
-                    ["근거법", one.designation_basis_law_raw],
-                    ["개발방식", one.development_method_raw],
-                    ["개발목적", one.development_purpose_raw && <Lines key="purpose">{one.development_purpose_raw}</Lines>],
-                  ]}
-                />
-              </Card>
-            </>
-          ) : (
-            <Result title="없는 산업단지입니다" />
-          )
-        }
+    <One title={readNow(read)?.name} href="/complexes">
+      <Shown read={read} waiting="산업단지를 불러오는 중" lost={LOST}>
+        {(one) => (
+          <Card>
+            <InfoList
+              rows={[
+                ["단지 번호", one.official_complex_code],
+                ["유형", one.kind_raw],
+                ["주소", one.address_text],
+                ["면적", areaText(one.official_area_sqm)],
+                ["조성 단계", one.status_raw],
+                ["조성 진행률", one.development_progress_percent && `${one.development_progress_percent}%`],
+                ["분양", one.lot_sales_status_raw],
+                ["유치업종", one.invited_industries_raw && <Lines key="industries">{one.invited_industries_raw}</Lines>],
+                ["관리기관", one.management_agency_name],
+                ["시행자", one.developer_name],
+                ["지정일", day(one.designated_date)],
+                ["착공일", day(one.construction_start_date)],
+                ["준공일", day(one.completion_date)],
+                ["사업기간", one.business_period_raw],
+                ["근거법", one.designation_basis_law_raw],
+                ["개발방식", one.development_method_raw],
+                ["개발목적", one.development_purpose_raw && <Lines key="purpose">{one.development_purpose_raw}</Lines>],
+              ]}
+            />
+          </Card>
+        )}
       </Shown>
     </One>
   );

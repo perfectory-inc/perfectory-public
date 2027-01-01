@@ -22,7 +22,6 @@
       "platforms/foundation-platform/config/audit-events.contract.json",
       "platforms/foundation-platform/config/member.contract.json",
       "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
-      "platforms/foundation-platform/contracts/schema-registry/**",
       "tools/biome/**"
     ],
     "gongzzang-web": [

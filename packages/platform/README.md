@@ -8,7 +8,6 @@ package, write it first.
 |---|---|
 | `@perfectory/platform/member`, `…/listing`, … | that service's functions and types (`myStanding()`) |
 | `@perfectory/platform/member/query`, … | the same for TanStack Query (`myStandingOptions()`, `takeInterestMutation()`) |
-| `@perfectory/platform/documents` | the types of the published documents a web reads by their schema alone |
 | `@perfectory/platform` | `PlatformError` (every refusal is thrown as one), `clientFor` (a server's client) |
 | `@perfectory/platform/relay`, `…/relay-staff` | what a web's relay passes on: the operations a member's or a staff member's token, or anyone, may call |
 

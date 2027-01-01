@@ -7,7 +7,6 @@
 !packages
 !platforms/foundation-platform/generated/openapi
 !platforms/foundation-platform/contracts/schema-registry
-!platforms/foundation-platform/config/r2-connections.contract.json
 !products/gongzzang/tsconfig.base.json
 !products/gongzzang/apps/web
 **/node_modules

@@ -1,16 +1,15 @@
+import type { ComplexLine } from "@perfectory/platform/data";
 import { describe, expect, it } from "vitest";
 
-import type { Complex } from "./complexes";
 import { complexesFound, sidosOf, statusesOf } from "./complexes";
 
-const one = (official_complex_code: string, name: string, more: Partial<Complex> = {}): Complex => ({
+const one = (official_complex_code: string, name: string, more: Partial<ComplexLine> = {}): ComplexLine => ({
   complex_id: official_complex_code,
   official_complex_code,
   name,
   kind_raw: "일반",
   status_raw: "조성완료",
-  profile_object_key: `serving/industrial_complex/profile/${official_complex_code}.json`,
-  content_sha256: "0",
+  part_complex_ids: [],
   ...more,
 });
 const ALL = [

@@ -14,8 +14,6 @@ COPY packages/web-session/package.json /repo/packages/web-session/
 RUN corepack enable && pnpm install --frozen-lockfile --filter "@perfectory/dawneer-web..."
 # What packages/platform is generated from, which the build does first.
 COPY platforms/foundation-platform/generated/openapi /repo/platforms/foundation-platform/generated/openapi
-COPY platforms/foundation-platform/contracts/schema-registry /repo/platforms/foundation-platform/contracts/schema-registry
-COPY platforms/foundation-platform/config/r2-connections.contract.json /repo/platforms/foundation-platform/config/
 COPY packages /repo/packages
 COPY consoles/dawneer/web /repo/consoles/dawneer/web
 RUN NEXT_TELEMETRY_DISABLED=1 pnpm -C consoles/dawneer/web build

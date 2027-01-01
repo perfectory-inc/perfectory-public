@@ -6,8 +6,6 @@
 !pnpm-workspace.yaml
 !packages
 !platforms/foundation-platform/generated/openapi
-!platforms/foundation-platform/contracts/schema-registry
-!platforms/foundation-platform/config/r2-connections.contract.json
 !consoles/dawneer/web
 **/node_modules
 packages/platform/generated
