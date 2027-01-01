@@ -1025,19 +1025,19 @@ async fn wrong_passwords_are_counted_by_every_copy_together() -> TestResult {
         ];
         let (name, another) = ([7; 32], [8; 32]);
         for copy in copies.iter().cycle().take(20) {
-            assert_eq!(copy.tried(&name).await?, Ok(()));
+            assert_eq!(copy.tried(&name, 10).await?, Ok(()));
             copy.not_wrong(&name).await?;
         }
         for copy in copies.iter().cycle().take(10) {
-            assert_eq!(copy.tried(&name).await?, Ok(()));
+            assert_eq!(copy.tried(&name, 10).await?, Ok(()));
         }
         for copy in &copies {
             assert_eq!(
-                copy.tried(&name).await?,
+                copy.tried(&name, 10).await?,
                 Err(Turned::Resting),
                 "it rests at both"
             );
-            assert_eq!(copy.tried(&another).await?, Ok(()));
+            assert_eq!(copy.tried(&another, 10).await?, Ok(()));
         }
         Ok(())
     })
@@ -1103,7 +1103,7 @@ async fn staff_find_a_member_by_their_phone_or_email_and_the_lookup_is_audited()
         .await?;
         assert_eq!(audited.len(), 2);
         for (action, actor, kept) in &audited {
-            assert_eq!((action.as_str(), actor.as_str()), ("staff.member_lookup", "staff:staff-1"));
+            assert_eq!((action.as_str(), actor.as_str()), ("staff.member_lookup", "staff-1"));
             assert!(!kept.contains("0000-0000") && !kept.contains('@'), "what was looked for is not kept");
         }
         Ok(())

@@ -307,7 +307,10 @@ async fn a_listing_kept_from_the_public_is_sent_to_who_asked_and_opens_to_them_a
         .fetch_all(store)
         .await?;
         assert_eq!(looks.len(), 1);
-        assert!(looks[0].contains(&request_id.to_string()) && looks[0].contains("staff:admin-1"));
+        assert!(
+            looks[0].contains(&request_id.to_string())
+                && looks[0].contains(r#""actor_subject":"admin-1""#)
+        );
         assert!(!looks[0].contains(NAME) && !looks[0].contains("010-0000-0000"));
 
         // What fits what was asked, then what is in the region.
@@ -666,7 +669,7 @@ async fn a_leavers_open_requests_go_back_to_no_one_as_far_as_they_had_come() -> 
         let [(by, whose, what)] = records.as_slice() else {
             return Err(format!("not one record: {records:?}").into());
         };
-        assert_eq!((by.as_str(), whose.as_str()), ("staff:admin-1", "agent-1"));
+        assert_eq!((by.as_str(), whose.as_str()), ("admin-1", "agent-1"));
         assert_eq!(what["request_ids"].as_array().map(Vec::len), Some(2), "{what}");
         assert_eq!(deals.staff(ended).await?["assigned_to"], "agent-1", "what is over stays as it was");
         let (_, nobodys) = deals.rig.get(&deals.colleague, &format!("{STAFF}?assigned=nobody")).await?;

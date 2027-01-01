@@ -155,11 +155,13 @@ pub enum Field {
 
 /// `body`'s SHA-256 in hexadecimal digits.
 pub(crate) fn sha256(body: &[u8]) -> String {
-    digest(&SHA256, body)
-        .as_ref()
-        .iter()
-        .fold(String::new(), |mut hex, byte| {
-            let _ = write!(hex, "{byte:02x}");
-            hex
-        })
+    hex(digest(&SHA256, body).as_ref())
+}
+
+/// `bytes` in hexadecimal digits.
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    bytes.iter().fold(String::new(), |mut hex, byte| {
+        let _ = write!(hex, "{byte:02x}");
+        hex
+    })
 }

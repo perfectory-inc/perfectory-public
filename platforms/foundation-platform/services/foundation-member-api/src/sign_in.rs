@@ -135,8 +135,9 @@ pub trait Records: Send + Sync {
     async fn signed_in(&self, user: &str) -> anyhow::Result<()>;
     /// When the member of `user` last set a password with us; none when they never did.
     async fn password_set_at(&self, user: &str) -> anyhow::Result<Option<String>>;
-    /// Counts a try of `counted` before it is checked, so tries sent together are all counted: `Err` when it rests.
-    async fn tried(&self, counted: &[u8]) -> anyhow::Result<Result<(), Turned>>;
+    /// Counts a try of `counted`, which takes `a_minute` of them in one, before it is checked, so tries sent together are
+    /// all counted: `Err` when it rests.
+    async fn tried(&self, counted: &[u8], a_minute: i32) -> anyhow::Result<Result<(), Turned>>;
     /// Takes back a try of `counted` that was not a wrong password.
     async fn not_wrong(&self, counted: &[u8]) -> anyhow::Result<()>;
 }
@@ -356,7 +357,7 @@ impl SignIn {
         }
         let user = self.user(name).await?;
         let counted = self.counted(user.as_deref(), name, known).await?;
-        if let Err(resting) = self.records.tried(&counted).await? {
+        if let Err(resting) = self.records.tried(&counted, WRONG_A_MINUTE).await? {
             return Ok(Err(resting));
         }
         // No one's: Zitadel fails on one too long, which would say whose name has a password.
@@ -515,7 +516,7 @@ impl std::error::Error for Unreachable {}
 
 /// Zitadel's session, OIDC, settings and user services as the login client.
 pub struct ZitadelDirectory {
-    api: crate::zitadel::Api,
+    pub(crate) api: crate::zitadel::Api,
 }
 
 impl ZitadelDirectory {
@@ -526,7 +527,7 @@ impl ZitadelDirectory {
     }
 
     /// Sends `request`: its JSON on success, `Err(body)` with Zitadel's error body on a 4xx.
-    async fn send(
+    pub(crate) async fn send(
         &self,
         request: reqwest::RequestBuilder,
         what: &str,
@@ -586,7 +587,7 @@ impl ZitadelDirectory {
 }
 
 /// Zitadel's error id (`COMMAND-…`), never its message: that is a sentence in the instance's language.
-fn error_id(body: &Value) -> String {
+pub(crate) fn error_id(body: &Value) -> String {
     body["details"][0]["id"]
         .as_str()
         .unwrap_or("no id")

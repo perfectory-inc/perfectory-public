@@ -507,9 +507,9 @@ async fn staff_put_a_member_in_an_organization_and_end_it_on_the_papers_they_che
         assert_eq!(
             who,
             [
-                ("membership.join", "staff:staff-1"),
-                ("membership.end", "staff:staff-2"),
-                ("membership.join", "staff:staff-1"),
+                ("membership.join", "staff-1"),
+                ("membership.end", "staff-2"),
+                ("membership.join", "staff-1"),
             ]
         );
         assert!(audited.iter().all(|(_, _, after)| !after.contains("합성")));

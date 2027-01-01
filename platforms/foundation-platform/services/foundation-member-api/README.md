@@ -24,7 +24,7 @@ API 플랫폼 도메인 3(회원과 고객)의 서비스입니다. 첫 경로는
 - 서류를 읽는 법: 읽는 엔진에서는 낱말의 글자·자리·확신도만 받고, 행은 저희가 낱말의 기울기로 만듭니다(`src/papers/rows.rs`). 값은 이름표의 오른쪽부터 다음 이름표까지이고, 서류마다 다른 것은 표 하나(`src/document/forms.rs`)입니다. 읽은 값이 아는 사실(검증 자리, 날짜, 주소 찾기, 업태 이름, 지분의 합)과 어긋나면 고치거나 막지 않고 "확인해 주세요"로 표시합니다. 규칙을 바꾸면 저장해 둔 답(`tests/reading/answers.json`)으로 `tests/reading.rs` 가 다시 잽니다. 주소는 데이터 API 에 묻습니다(`FOUNDATION_PLATFORM_MEMBER_API_DATA_API_URL`, 없으면 묻지 않음).
 - **본인인증은 한 사람에 한 번입니다.** 받은 값은 모두 회원의 열쇠로 잠가 할 때마다 한 줄(`member.identity_record`)로 남기고, 이름과 휴대폰 번호는 회원의 연락처(`member.contact_version`)가 됩니다. 이름이 있는 곳은 거기 하나입니다. 사업자·중개사 신청은 적은 이름을 그 이름과 견주고(`identity::name_is`), 합류는 그 이름을 그대로 씁니다. 이름이나 번호를 바꿨거나(`name_differs`) 본인인증한 이름이 없는 회원(`not_verified`)만 `POST /v1/me/identity` 로 다시 합니다. 사장의 시험 회원(`synthetic_member.kind = temporary`)은 표시가 본인인증을 대신합니다(`load` 는 아닙니다). 국세청·명부·직원 확인은 똑같이 합니다.
 - **로그인할 이메일과 비밀번호는 본인인증한 사람이 정합니다**(`src/account.rs`). 가입, 아이디 찾기, 비밀번호 다시 정하기, 이메일 바꾸기가 한 길입니다: 본인인증(`POST /v1/sign-in/identity`)을 끝내면(`…/finish`) 그 CI 의 회원을 찾거나 동의한 판으로 새로 만들고, 10분짜리 증거로 둘을 정합니다(`POST /v1/sign-in/password/new`). 증거는 시작한 브라우저에서만 쓰입니다. 이메일 하나는 한 회원의 것이고(`member.member.sign_in_email`), 비밀번호는 Zitadel 이 갖습니다. Zitadel 은 회원을 번호로만 압니다. 회원에게 메일은 보내지 않습니다.
-- 틀린 비밀번호(`member.password_try`): 1분에 10번, 하루에 100번까지 셉니다. 한 번이라도 들어온 브라우저(`known_browser`)는 제 셈을 따로 갖고, 나머지는 이메일마다 함께 셉니다. 그래서 남이 일부러 틀려도 회원은 쓰던 브라우저에서 들어옵니다. 막힌 브라우저도 비밀번호를 다시 정하면 바로 들어오고, 그 앞에 들어왔던 브라우저들은 모르는 브라우저가 됩니다. 셈은 하루가 지나면 지웁니다.
+- 틀린 비밀번호(`member.password_try`): 1분에 10번, 하루에 100번까지 셉니다. 한 번이라도 들어온 브라우저(`known_browser`)는 제 셈을 따로 갖고, 나머지는 이메일마다 함께 셉니다. 그래서 남이 일부러 틀려도 회원은 쓰던 브라우저에서 들어옵니다. 막힌 브라우저도 비밀번호를 다시 정하면 바로 들어오고, 그 앞에 들어왔던 브라우저들은 모르는 브라우저가 됩니다. 셈은 하루가 지나면 지웁니다. 로그인 서버의 화면에서 들어오는 직원도 같은 셈입니다(`src/hosted_sign_in.rs`. 그 화면은 한 번 친 것을 두 번 물어 1분에 20번까지): 로그인 서버가 비밀번호나 코드를 보기 앞에 여기에 묻고, 답이 없으면 보지 않습니다. 적은 값은 읽지 않습니다.
 - 접속 기록(`member.access_record`): 로그인은 끝날 때 저절로, 로그아웃은 웹이 알려 줄 때(`POST /v1/sign-out`) 한 줄씩 쌓입니다. 때와 로그인 번호만 남기고, 탈퇴와 상관없이 2년 뒤에 지웁니다. 남기지 못해도 로그인은 됩니다.
 - 거절은 회원마다 하루 상한(계약 `x-member.claims`)에 세고 감사 기록에 남습니다. 본인인증 어댑터가 없으면 가입과 본인인증 다시 하기만 503 입니다.
 - 헬스: `/healthz`
@@ -100,5 +100,6 @@ gh workflow run prod-check.yml -R perfectory-inc/perfectory-ops -f check=launch-
 - 원문은 비공개 버킷에 한 벌만 있습니다. Amazon SES 가 받아 스팸·바이러스를 검사하고 그대로 넣으며, 이 서비스는 직원이 볼 때 읽을 뿐 DB 에 옮기지 않습니다(`FOUNDATION_PLATFORM_MEMBER_API_INQUIRIES`, 없으면 503).
 - 보관: 받은 날부터 3년(`config/privacy-retention.contract.json` 의 `dispute_record`). 버킷의 수명 규칙이 지웁니다.
 - 권한: 계약 `x-member.inquiry_staff` 역할만. 목록과 읽기마다 감사 기록(`inquiry.list`·`inquiry.read`)에 메일 id 만 남습니다.
+- 끝냄: 직원이 메일마다 끝냈다고 적거나 되돌립니다(`PUT /v1/staff/inquiries/{inquiry_id}/done`). 적는 것은 메일 id 와 받은 때, 직원, 때뿐이고, 메일이 지워지는 날 함께 지워집니다.
 - 본문은 글자로만, 첨부는 이름과 크기만 보입니다. 바이러스 검사를 통과하지 못했거나 10MB 를 넘는 메일은 내용을 열지 않습니다.
 - 받을 주소는 `config/aws-platform.contract.json` 의 `member_api.inquiry.address` 하나입니다. 그 도메인의 메일은 모두 SES 로 오므로 다른 메일함을 쓰는 도메인은 고르면 안 됩니다. 답장은 직원이 회사 메일로 합니다.

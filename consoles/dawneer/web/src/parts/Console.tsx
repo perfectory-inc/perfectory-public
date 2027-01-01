@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { createContext, type ReactNode, use, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { DawneerClient, loadSession, type SessionInfo, signOut } from "../api/client";
-import { menuFor, type Right, under } from "../lib/routes";
+import { menuFor, under } from "../lib/routes";
 import { Failed } from "./Failed";
 import { Frame } from "./Frame";
 import { SignedOut, SignIn } from "./Gate";
@@ -62,15 +62,13 @@ export function Console({ first, rights, children }: { first: SessionInfo | null
   // The server makes the frame alone: the policy (proxy.ts) lets no `style` written in a page through, and the parts hide
   // what only a screen reader reads with one.
   const here = useSyncExternalStore(never, () => true, () => false);
-  // Unanswered, the menus stay: the screens behind them say why they do not open.
-  const may = (right: Right) => rights?.includes(right) ?? true;
 
   if (session.isPending || another) return <Result title="불러오는 중입니다" />;
   if (session.isError && !held)
     return <Failed title="서버에 연결하지 못했습니다" why="인터넷 연결을 확인하고 다시 시도하세요." query={session} />;
   if (!held || !client) return <SignIn />;
 
-  const menu = menuFor(held.roles, may);
+  const menu = menuFor(held.roles);
   return (
     <>
       {!now && <SignedOut />}

@@ -29,7 +29,7 @@ mod routes;
 mod search;
 mod serving;
 
-use std::{collections::BTreeMap, net::SocketAddr, path::Path, sync::Arc};
+use std::{collections::BTreeMap, path::Path, sync::Arc};
 
 use anyhow::Context;
 use axum::{
@@ -49,7 +49,6 @@ use foundation_shared_kernel::{
     industry_codes::{industry_codes, IndustryCodes},
     panics::in_background,
     settings::non_blank,
-    stop,
 };
 use meilisearch_sdk::client::Client;
 use serde::Deserialize;
@@ -709,27 +708,10 @@ async fn serving_routes(work_store: &WorkStoreSettings) -> anyhow::Result<Router
 /// The address does not parse or bind, or the server fails.
 pub async fn serve(settings: &DataApiSettings) -> anyhow::Result<()> {
     let state = AppState::open(settings)?;
-    let address: SocketAddr = settings
-        .listen
-        .parse()
-        .with_context(|| format!("{} is not an address to listen on", settings.listen))?;
-    let listener = tokio::net::TcpListener::bind(address).await?;
-    tracing::info!(%address, "the data API listens");
     let store = settings.store();
     let mut app = editions::follow(state, store.clone())?;
     if let Some(store) = store {
         app = serving_routes(&store.settings).await?.fallback_service(app);
     }
-    // As the services' shell ends each connection of a copy that was asked to stop.
-    let app = app.layer(map_response(|mut response: Response| async move {
-        if stop::leaving() {
-            let headers = response.headers_mut();
-            headers.insert(header::CONNECTION, HeaderValue::from_static("close"));
-        }
-        response
-    }));
-    axum::serve(listener, app)
-        .with_graceful_shutdown(stop::unasked()?)
-        .await?;
-    Ok(())
+    service_shell::serve(&settings.listen, app).await
 }

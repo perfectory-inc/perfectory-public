@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::{
     live,
-    sign_in::{an_id, Records, Turned, WRONG_A_DAY, WRONG_A_MINUTE},
+    sign_in::{an_id, Records, Turned, WRONG_A_DAY},
     Answer, AppState,
 };
 
@@ -41,8 +41,33 @@ const TRIED: &str = "WITH tried AS (INSERT INTO member.password_try AS w (counte
      SELECT EXISTS (SELECT FROM tried), EXISTS (SELECT FROM member.password_try \
          WHERE counted = $1 AND in_day >= $3 AND day_from > now() - interval '1 day')";
 
-/// Deletes the counts of wrong passwords whose day is over (the erasure run, every day).
-pub const PAST: &str = "DELETE FROM member.password_try WHERE day_from <= now() - interval '1 day'";
+/// Deletes the counts of wrong passwords whose day is over, a browser's own once no one came in by it for a year, as long
+/// as the login page's cookie lives (the erasure run, every day).
+pub const PAST: &str =
+    "DELETE FROM member.password_try WHERE day_from <= now() - interval '1 day' \
+     AND coalesce(came_in_at, '-infinity') <= now() - interval '1 year'";
+
+/// Whether someone came in by the browser counted as `counted`.
+pub async fn has_come_in(pool: &PgPool, counted: &[u8]) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM member.password_try WHERE counted = $1 AND came_in_at IS NOT NULL)",
+    )
+    .bind(counted)
+    .fetch_one(pool)
+    .await
+}
+
+/// Keeps that someone came in now by the browser counted as `counted`, which has a count of its own from then on.
+pub async fn came_in(pool: &PgPool, counted: &[u8]) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO member.password_try (counted, in_minute, in_day, came_in_at) VALUES ($1, 0, 0, now()) \
+         ON CONFLICT (counted) DO UPDATE SET came_in_at = now()",
+    )
+    .bind(counted)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
 
 #[async_trait]
 impl Records for PgPool {
@@ -60,10 +85,10 @@ impl Records for PgPool {
         .flatten())
     }
 
-    async fn tried(&self, counted: &[u8]) -> anyhow::Result<Result<(), Turned>> {
+    async fn tried(&self, counted: &[u8], a_minute: i32) -> anyhow::Result<Result<(), Turned>> {
         let (may, today): (bool, bool) = sqlx::query_as(TRIED)
             .bind(counted)
-            .bind(WRONG_A_MINUTE)
+            .bind(a_minute)
             .bind(WRONG_A_DAY)
             .fetch_one(self)
             .await?;

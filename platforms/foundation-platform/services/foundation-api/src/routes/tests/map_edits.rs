@@ -6,36 +6,8 @@ use catalog_application::ports::{
 };
 use foundation_shared_kernel::ids::VectorTileReleaseId;
 
-/// Grants exactly the staff map-edit capability and records what it was asked.
-#[derive(Default)]
-struct StaffMapEditAuthorization {
-    asked: Mutex<Vec<(String, String, Option<String>)>>,
-}
-
-#[async_trait]
-impl IdentityAuthorization for StaffMapEditAuthorization {
-    async fn authorize(
-        &self,
-        _bearer: &str,
-        resource: &str,
-        action: &str,
-        resource_id: Option<&str>,
-        trace_id: &str,
-    ) -> Result<AuthorizedPrincipal, IdentityAuthorizationError> {
-        self.asked.lock().await.push((
-            resource.to_owned(),
-            action.to_owned(),
-            resource_id.map(ToOwned::to_owned),
-        ));
-        if (resource, action) == ("foundation.spatial", "map_edit") {
-            return Ok(AuthorizedPrincipal {
-                principal_id: uuid::Uuid::nil(),
-                trace_id: trace_id.to_owned(),
-            });
-        }
-        Err(IdentityAuthorizationError::Forbidden)
-    }
-}
+/// The number the editor signs in by, which the store and the chain name them by.
+const EDITOR: &str = "900000000000000001";
 
 #[derive(Default)]
 struct RecordingMapEditStore {
@@ -80,44 +52,43 @@ fn edit(geometry: &str) -> String {
     )
 }
 
-fn post(body: String, bearer: bool) -> Result<Request<Body>, axum::http::Error> {
+fn post(body: String, role: Option<&str>) -> Result<Request<Body>, axum::http::Error> {
     let mut request = Request::builder()
         .method(Method::POST)
         .uri("/catalog/v1/map-edits/complex")
         .header(header::CONTENT_TYPE, "application/json");
-    if bearer {
-        request = request.header(header::AUTHORIZATION, "Bearer synthetic-staff-token");
+    if let Some(role) = role {
+        request = request.header(header::AUTHORIZATION, format!("Bearer {EDITOR}:{role}"));
     }
     request.body(Body::from(body))
 }
 
 #[tokio::test]
-async fn a_map_edit_without_a_token_is_refused_before_anything_runs() -> Result<(), Box<dyn Error>>
-{
+async fn a_map_edit_without_a_token_or_the_role_is_refused_before_anything_runs(
+) -> Result<(), Box<dyn Error>> {
     let store = Arc::new(RecordingMapEditStore::default());
-    let state = AppState::bootstrap_for_test_with_identity_authorization(Arc::new(
-        StaffMapEditAuthorization::default(),
-    ))?
-    .with_served_releases(Arc::new(OneServedRelease))
-    .with_map_edit_store(store.clone());
-    let response = router(Arc::new(state))
-        .oneshot(post(edit(SQUARE), false)?)
-        .await?;
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let state = AppState::for_test()?
+        .with_served_releases(Arc::new(OneServedRelease))
+        .with_map_edit_store(store.clone());
+    for (role, status) in [
+        (None, StatusCode::UNAUTHORIZED),
+        (Some("LineageSteward"), StatusCode::FORBIDDEN),
+    ] {
+        let response = app(&state)?.oneshot(post(edit(SQUARE), role)?).await?;
+        assert_eq!(response.status(), status, "{role:?}");
+    }
     assert!(store.records.lock().await.is_empty());
     Ok(())
 }
 
 #[tokio::test]
-async fn an_authorized_edit_is_saved_under_the_staff_spatial_map_edit_capability(
-) -> Result<(), Box<dyn Error>> {
-    let authorization = Arc::new(StaffMapEditAuthorization::default());
+async fn an_editors_edit_is_saved_under_their_number() -> Result<(), Box<dyn Error>> {
     let store = Arc::new(RecordingMapEditStore::default());
-    let state = AppState::bootstrap_for_test_with_identity_authorization(authorization.clone())?
+    let state = AppState::for_test()?
         .with_served_releases(Arc::new(OneServedRelease))
         .with_map_edit_store(store.clone());
-    let response = router(Arc::new(state))
-        .oneshot(post(edit(SQUARE), true)?)
+    let response = app(&state)?
+        .oneshot(post(edit(SQUARE), Some("MapEditor"))?)
         .await?;
     assert_eq!(response.status(), StatusCode::CREATED);
     let body: serde_json::Value =
@@ -126,22 +97,14 @@ async fn an_authorized_edit_is_saved_under_the_staff_spatial_map_edit_capability
         body,
         serde_json::json!({"unit": "complex", "change_seq": 1, "replayed": false})
     );
-    assert_eq!(
-        authorization.asked.lock().await.as_slice(),
-        [(
-            "foundation.spatial".to_owned(),
-            "map_edit".to_owned(),
-            Some("complex".to_owned())
-        )]
-    );
     let editors: Vec<String> = store
         .records
         .lock()
         .await
         .iter()
-        .map(|record| record.editor.to_string())
+        .map(|record| record.editor.clone())
         .collect();
-    assert_eq!(editors, [uuid::Uuid::nil().to_string()]);
+    assert_eq!(editors, [EDITOR]);
     Ok(())
 }
 
@@ -149,13 +112,11 @@ async fn an_authorized_edit_is_saved_under_the_staff_spatial_map_edit_capability
 async fn an_invalid_polygon_answers_422_and_never_reaches_the_store() -> Result<(), Box<dyn Error>>
 {
     let store = Arc::new(RecordingMapEditStore::default());
-    let state = AppState::bootstrap_for_test_with_identity_authorization(Arc::new(
-        StaffMapEditAuthorization::default(),
-    ))?
-    .with_served_releases(Arc::new(OneServedRelease))
-    .with_map_edit_store(store.clone());
-    let response = router(Arc::new(state))
-        .oneshot(post(edit(BOW_TIE), true)?)
+    let state = AppState::for_test()?
+        .with_served_releases(Arc::new(OneServedRelease))
+        .with_map_edit_store(store.clone());
+    let response = app(&state)?
+        .oneshot(post(edit(BOW_TIE), Some("MapEditor"))?)
         .await?;
     assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
     assert!(store.records.lock().await.is_empty());
@@ -165,12 +126,9 @@ async fn an_invalid_polygon_answers_422_and_never_reaches_the_store() -> Result<
 #[tokio::test]
 async fn without_a_configured_store_an_edit_answers_503_not_success() -> Result<(), Box<dyn Error>>
 {
-    let state = AppState::bootstrap_for_test_with_identity_authorization(Arc::new(
-        StaffMapEditAuthorization::default(),
-    ))?
-    .with_served_releases(Arc::new(OneServedRelease));
-    let response = router(Arc::new(state))
-        .oneshot(post(edit(SQUARE), true)?)
+    let state = AppState::for_test()?.with_served_releases(Arc::new(OneServedRelease));
+    let response = app(&state)?
+        .oneshot(post(edit(SQUARE), Some("MapEditor"))?)
         .await?;
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     Ok(())
@@ -182,14 +140,12 @@ async fn an_edit_is_audited_before_and_after_the_store_without_its_geometry(
     // The request before the store is asked, the store's answer after.
     let audit = Arc::new(crate::state::MemoryAuditStore::default());
     let store = Arc::new(RecordingMapEditStore::default());
-    let state = AppState::bootstrap_for_test_with_identity_authorization(Arc::new(
-        StaffMapEditAuthorization::default(),
-    ))?
-    .with_served_releases(Arc::new(OneServedRelease))
-    .with_map_edit_store(store.clone())
-    .with_audit_event_store(audit.clone());
-    let response = router(Arc::new(state))
-        .oneshot(post(edit(SQUARE), true)?)
+    let state = AppState::for_test()?
+        .with_served_releases(Arc::new(OneServedRelease))
+        .with_map_edit_store(store.clone())
+        .with_audit_event_store(audit.clone());
+    let response = app(&state)?
+        .oneshot(post(edit(SQUARE), Some("MapEditor"))?)
         .await?;
     assert_eq!(response.status(), StatusCode::CREATED);
     let appended = audit.appended.lock().map_err(|_| "poisoned")?.clone();
@@ -209,7 +165,8 @@ async fn an_edit_is_audited_before_and_after_the_store_without_its_geometry(
     assert!(appended
         .iter()
         .all(|event| event.action == "map_edit.upsert"
-            && event.actor_staff_id == Some(uuid::Uuid::nil())
+            && event.actor_subject.as_deref() == Some(EDITOR)
+            && event.request_id.is_some()
             && event.object_id.starts_with("complex/")));
     assert_eq!(appended[0].change_id, appended[1].change_id);
     let text = format!("{appended:?}");

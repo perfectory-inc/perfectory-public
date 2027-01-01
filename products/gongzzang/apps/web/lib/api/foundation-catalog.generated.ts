@@ -20,30 +20,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/healthz": {
+    "/catalog/v1/pipeline-graph": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["health"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/readyz": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ready"];
+        /** The pipeline graph the release ships (`docs/catalog/pipeline-graph.v1.json`). */
+        get: operations["pipelineGraph"];
         put?: never;
         post?: never;
         delete?: never;
@@ -117,11 +102,6 @@ export interface components {
              * @description UTC timestamp of the last canonical Catalog update.
              */
             updated_at: string;
-        };
-        HealthResponse: {
-            service: string;
-            status: string;
-            version: string;
         };
         /** @enum {string} */
         IndustrialComplexDevelopmentStageValue: "site_completed" | "site_in_progress" | "preparing" | "compensating";
@@ -351,15 +331,19 @@ export interface components {
             /** @description Korean zone name the source shipped, untranslated. Absent when the source was blank. */
             zone_name?: string | null;
         };
-        ReadinessResponse: {
-            database: string;
-            /** @description How many shipped migrations the database is missing. Zero when `schema` is not `behind`. */
-            migrations_missing: number;
-            /** @description `ok`, `behind`, or `unknown` — whether the database holds every shipped migration. */
-            schema: string;
-            service: string;
-            status: string;
-            version: string;
+        /** @description An answer that is not the one asked for. */
+        Problem: {
+            /** @description What went wrong, one word a program tells it by. It does not change; `detail` may. */
+            code: string;
+            /** @description What went wrong, for a person. */
+            detail: string;
+            /**
+             * Format: int32
+             * @description The HTTP status.
+             */
+            status: number;
+            /** @description The fields that are not right. */
+            violations?: components["schemas"]["Violation"][];
         };
         /** @description One reference-date official assessment of a registered unit. */
         UnitOfficialPriceResponse: {
@@ -537,6 +521,13 @@ export interface components {
             /** @description Complete Martin tile URL template. */
             tiles_url_template: string;
         };
+        /** @description One field that is not right. */
+        Violation: {
+            /** @description What is wrong with it, for a person. Never the value sent. */
+            detail: string;
+            /** @description The field, `a.b[0]` for one inside another. */
+            field: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -580,30 +571,18 @@ export interface operations {
                     "application/json": components["schemas"]["MapEditResponse"];
                 };
             };
-            /** @description Idempotency key reused for a different edit, or the unit needs a bake first */
-            409: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
-            };
-            /** @description The edit is invalid: operation, topology, bounds, id or properties */
-            422: {
-                headers: {
-                    [name: string]: unknown;
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
-                content?: never;
-            };
-            /** @description The edit store is not configured or not reachable; nothing was saved */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
-    health: {
+    pipelineGraph: {
         parameters: {
             query?: never;
             header?: never;
@@ -612,42 +591,21 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Service process is alive */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HealthResponse"];
+                    "application/json": Record<string, never>;
                 };
             };
-        };
-    };
-    ready: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Service dependencies are ready */
-            200: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReadinessResponse"];
-                };
-            };
-            /** @description Service dependencies are unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReadinessResponse"];
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };

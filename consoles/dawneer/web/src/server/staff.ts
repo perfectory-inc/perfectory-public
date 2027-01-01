@@ -45,6 +45,8 @@ export const staff = once(() => {
       "offline_access",
       `urn:zitadel:iam:org:project:id:${project}:aud`,
       `urn:zitadel:iam:org:id:${organization}`,
+      // The name an administrator gave (foundation-api staff_accounts).
+      "urn:zitadel:iam:user:metadata",
     ],
     audiences: [project],
     sameSite: "Lax",

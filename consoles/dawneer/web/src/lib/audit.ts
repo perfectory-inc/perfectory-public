@@ -170,6 +170,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "staff.document_mask": "서류의 번호 가림",
   "inquiry.list": "문의 목록 봄",
   "inquiry.read": "문의 열어 봄",
+  "inquiry.done": "문의 끝냄 표시",
   "listing.create": "매물 만듦",
   "listing.edit": "매물 고침",
   "listing.submit": "매물 검토 맡김",
@@ -293,18 +294,24 @@ export const appliedViaText = (kind: string, ref: string | null | undefined) =>
 
 const isUuid = (id: string) => /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id);
 
-/** Who acted: a staff account by its name, a member by its short id, else the source's own id. */
-export function actorText(
-  event: Pick<AuditEvent, "actor_kind" | "actor_staff_id" | "actor_subject" | "actor_external">,
-  staffName: StaffNameOf,
-): string {
-  if (event.actor_staff_id) return staffName(event.actor_subject ?? "", event.actor_staff_id);
+type Actor = Pick<AuditEvent, "actor_kind" | "actor_staff_id" | "actor_subject" | "actor_external">;
+
+/** The staff member who acted: the number they sign in as, or the account an event of before names alone. */
+export function staffOf(event: Actor): string | null {
+  // The member service wrote `staff:<number>` before.
+  const [, number] = /^staff:(.+)$/.exec(event.actor_subject ?? "") ?? [];
+  if (number) return number;
+  return event.actor_kind === "staff" ? (event.actor_subject ?? event.actor_staff_id ?? null) : null;
+}
+
+/** Who acted: a staff member by their name, a member by their short id, else the source's own id. */
+export function actorText(event: Actor, staffName: StaffNameOf): string {
+  const staff = staffOf(event);
+  if (staff) return staffName(staff);
+  const [, member] = /^member:(.+)$/.exec(event.actor_subject ?? "") ?? [];
+  if (member) return `회원 ${shortId(member)}`;
   // A system's external name is its own process, which says nothing to staff.
-  if (event.actor_external && event.actor_kind !== "system") {
-    const [kind, id] = event.actor_external.split(":", 2);
-    if (id && (kind === "member" || kind === "staff")) return `${kind === "member" ? "회원" : "직원"} ${shortId(id)}`;
-    return event.actor_external;
-  }
+  if (event.actor_external && event.actor_kind !== "system") return event.actor_external;
   return named(ACTOR_KIND_LABELS, event.actor_kind);
 }
 

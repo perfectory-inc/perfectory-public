@@ -37,11 +37,19 @@ for name in zitadel zitadel-login; do
   reference="$(pinned "$mirrored")"
   name_image "$name" "$reference"
 done
+# The login server's own program, for its copies (compose.yml).
+holder="$(docker create e2e-zitadel:local)"
+docker cp "$holder:/app/zitadel" "$RUN/zitadel"; docker rm "$holder" >/dev/null; chmod a+rx "$RUN/zitadel"
 # Each service's access key at AWS's stand-in is its name (role-tokens.mjs).
 export LISTING_ACCESS_KEY=listing-api WEB_ACCESS_KEY=gongzzang-web
 # What only the sign-in's configuration makes, until it has.
-export ADMIN_TOKEN=none LOGIN_TOKEN=none MEMBER_IMPORT_TOKEN=none MEMBER_LINK_TOKEN=none SIGN_IN_TOKEN=none CONSOLE_CLIENT_SECRET=none STAFF_RIGHTS=none
+export ADMIN_TOKEN=none LOGIN_TOKEN=none MEMBER_IMPORT_TOKEN=none MEMBER_LINK_TOKEN=none SIGN_IN_TOKEN=none HOSTED_SIGN_IN_KEY=none CONSOLE_CLIENT_SECRET=none STAFF_RIGHTS=none
 REGION="$(contract .region)"
+HOSTED_SIGN_IN_ADDRESS="$(contract .identity.hosted_sign_in.address)"
+HOSTED_SIGN_IN_PORT="$(contract .identity.hosted_sign_in.port)"
+HOSTED_SIGN_IN_WITHIN="$(contract .identity.hosted_sign_in.within_seconds)"
+HOSTED_SIGN_IN_DENIED="$(contract '.identity.hosted_sign_in.denied | join(",")')"
+export HOSTED_SIGN_IN_ADDRESS HOSTED_SIGN_IN_PORT HOSTED_SIGN_IN_WITHIN HOSTED_SIGN_IN_DENIED
 MEMBER_KEYS_BUCKET="$(contract .member_api.contact_keys.bucket)"
 MEMBER_PAPERS_BUCKET="$(contract .member_api.papers.bucket)"
 WORK_BUCKET="$(contract .collect.work_store.bucket)"
@@ -170,6 +178,7 @@ TF_VAR_admin_token="$ADMIN_TOKEN"
   TF_VAR_member_org_name="$(contract .identity.zitadel.member_org)"
   TF_VAR_member_project_name="$(contract .identity.zitadel.member_project)"
   TF_VAR_member_link="$(contract '.identity.zitadel | {username: .member_link_username} | tojson')"
+  TF_VAR_hosted_sign_in="$(contract '.identity.hosted_sign_in | tojson')"
   # The machine users' tokens of a period far ahead, as setup's own above.
   TF_VAR_tokens='{"period":12594,"months":2}'
   TF_VAR_administrators="$(contract '.identity.zitadel | {org: .admin_org, configuration: .configuration_username, login_pages: .login_pages_username} | tojson')"
@@ -208,10 +217,12 @@ MEMBER_LINK_TOKEN="$(link token)"
 MEMBER_IMPORT_TOKEN="$(jq -er .token "$RUN/results/member_import.json")"
 SIGN_IN_TOKEN="$(link sign_in_token)"
 SIGN_IN_CLIENTS="$(link sign_in_clients)"
+SIGN_IN_USER="$(link sign_in_user)"
+HOSTED_SIGN_IN_KEY="$(link hosted_sign_in_key)"
 SYNTHETIC="$(link synthetic)"
 STAFF_RIGHTS="$(<"$RUN/results/staff_rights.json")"
 export PROJECT_ID OWNER_SUBJECT STAFF_ORG_ID MEMBER_ORG_ID MEMBER_API_AUDIENCE LISTING_API_AUDIENCE GONGZZANG_AUDIENCE \
-  CONSOLE_CLIENT_ID CONSOLE_CLIENT_SECRET GONGZZANG_CLIENT_ID MEMBER_IMPORT_TOKEN MEMBER_LINK_TOKEN SIGN_IN_TOKEN SIGN_IN_CLIENTS SYNTHETIC STAFF_RIGHTS
+  CONSOLE_CLIENT_ID CONSOLE_CLIENT_SECRET GONGZZANG_CLIENT_ID MEMBER_IMPORT_TOKEN MEMBER_LINK_TOKEN SIGN_IN_TOKEN SIGN_IN_CLIENTS SIGN_IN_USER HOSTED_SIGN_IN_KEY SYNTHETIC STAFF_RIGHTS
 
 echo "== services"
 MEMBER_LOGIN="$(contract .identity.synthetic_members.load.username_prefix)1"; export MEMBER_LOGIN
@@ -401,6 +412,21 @@ compose stop --timeout 30 zitadel; soon unwell
 compose restart --timeout 30 login; soon unwell
 compose start zitadel; soon well
 
+echo "== a password the member service does not hear of is not looked at"
+# The code of Zitadel's refusal of the staff owner's own, or that it was right.
+typed() {
+  jq -cn '{checks: {user: {loginName: env.STAFF_LOGIN}, password: {password: env.PASSWORD}}}' |
+    at "$ISSUER_HOST" /zitadel.session.v2.SessionService/CreateSession --no-fail --header "Authorization: Bearer $LOGIN_TOKEN" --json @- | jq -r 'if .sessionToken then "right" else .code end'
+}
+right() { local code; code="$(typed)"; [[ "$code" == right ]]; }
+soon right
+compose pause member-api
+SECONDS=0; refused="$(typed)"; echo "$refused after $SECONDS s"
+# Answered by no copy in time, or by the forwarder that no copy answered.
+[[ "$refused" =~ ^(unknown|failed_precondition)$ ]]
+((SECONDS <= 5))
+compose unpause member-api; soon right
+
 # asset <key> <the words its counts follow in its log> [flags...]: a daily asset as Dagster runs it, and those counts.
 asset() {
   once asset --select "key:\"$1\"" "${@:3}" >"$RUN/asset.log" 2>&1 || { cat "$RUN/asset.log" >&2; return 1; }
@@ -530,7 +556,7 @@ none "still there when every period is over" "$left"
 found="$(files)"
 none "files of theirs" "$(grep -E "$gone|$waits|$photo" <<<"$found" || true)"
 # Nor does a row of any store or a service's log say in plain words who they were or what they wrote.
-words='길동|길순|010-?0000-?000|old[.](member|unconfirmed)@|synthetic-ci|끊긴 사이|끊긴 동안|흐름 시험 매물|합성 (물음|욕설|덧붙임|정문|대답|되물음|주고받기|답장|상호|해제)'
+words='(Staff|E2e)-[0-9a-f]{20,}!|길동|길순|010-?0000-?000|old[.](member|unconfirmed)@|synthetic-ci|끊긴 사이|끊긴 동안|흐름 시험 매물|합성 (물음|욕설|덧붙임|정문|대답|되물음|주고받기|답장|상호|해제)'
 for database in foundation "$GONGZZANG_DB" identity zitadel; do
   told="$(old_members -d "$database" --set words="$words" <<'SQL'
 SELECT format('SELECT %L, count(*) FROM %s told WHERE told::text ~ %L HAVING count(*) > 0', oid::regclass, oid::regclass, :'words')
@@ -540,6 +566,9 @@ SQL
   none "$database says it in" "$told"
 done
 compose logs --no-color >"$RUN/services.log"
+echo "what hearing of the login server's pages takes, in ms:"
+sed -n '/hosted-sign-in/s/.*"ms":\([0-9]*\).*/\1/p' "$RUN/services.log" |
+  jq -sc 'sort | {calls: length, half: .[length / 2 | floor], most: .[length * 0.95 | floor]}'
 none "logged" "$(grep -aE "$words" "$RUN/services.log" | cut -c1-300 || true)"
 
 echo "== the lanes"
