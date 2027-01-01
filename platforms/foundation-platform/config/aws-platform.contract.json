@@ -1212,21 +1212,6 @@
         ],
         "read_prefixes": []
       },
-      "gold_parcel_real_transaction_versions_build": {
-        "$comment": "B5 of the Basin move for the 실거래 kind (W129; coordinator 2026-12-10: the screen's deals stopped at 11-23 because the host build read Basin, whose Silver froze on 11-27). The shadow's one 시도 (대전, PARTITIONS 30) committed on 2026-12-10 (run 403fdd09): 151,702 keys at version 1 in 1,190 s, peak RSS 10.3 GiB of the xlarge task's 16, stage disk 7.9 GB; the run built all 17 시도 (16,679,805 rows) and committed the one, so the nation adds commits only. The national step removed PARTITIONS; a 시도 with no rows before is not judged (its first commit). Its write prefix work/<BUILD>/ is the work store folder its run keeps its spool in, so a restart of the same inputs takes it back instead of reading every input for 25 to 50 minutes again (kind_versions_spool_store, W129 2026-12-12).",
-        "role": "gold-parcel-real-transaction",
-        "command": "run-gold-versions",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "BUILD": "build-parcel-real-transaction-versions"
-        },
-        "work_dirs": [],
-        "write_prefixes": ["work/build-parcel-real-transaction-versions/"],
-        "read_prefixes": []
-      },
       "parcel_tile_bake": {
         "$comment": "The parcel tile bake as four assets (orchestration/foundation_dagster/tile_lane.py), every run of them this lane's: tiles/parcels/inputs observed in the run's own task (the served head's 시도 states, no data read), and each prefix's bake, the merge with its gates and the release in the lane's tiles task (GDAL and tippecanoe; task_lane.run). One command, run-tile-step, does the step its run names (FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP). Its runs connect as the publisher (the release writes publication revisions). Paused until the polygon edit-folding switch moves the map edits' ledger (coordinator 2026-12-09 option 1): the parcel release folds the edits it carries; its enabling PR unpauses it and backfills every prefix once (§4).",
         "role": "parcel-tiles",

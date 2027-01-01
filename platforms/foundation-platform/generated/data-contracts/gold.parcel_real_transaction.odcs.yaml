@@ -3,12 +3,12 @@
 apiVersion: "v3.1.0"
 kind: "DataContract"
 id: "gold.parcel_real_transaction"
-name: "필지 실거래 표(판을 쌓는 표)"
+name: "필지의 실거래"
 version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "실거래 문서를 장소마다 한 줄로 쌓는 표. 열쇠는 장소 번호이고 pnu 는 그 장소의 지금 번호를 적은 이름표라, 번호가 바뀌면 같은 장소의 새 판이 된다. 바뀐 장소의 행만 덧붙인다. 현재 행은 장소마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 장소의 문서는 없다. 그냥 조회하면 옛 판과 삭제 표시가 보인다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. 레인이 굽는 표다: 입력의 머리로 짓는다."
+  purpose: "거래가 놓인 장소 하나와 거기서 있은 실거래의 문서. 거래가 없는 장소는 줄이 없고, 공장·창고가 선 땅만 거래가 없어도 빈 문서가 있다"
 team:
   name: "foundation-platform"
 servers:

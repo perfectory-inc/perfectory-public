@@ -227,7 +227,8 @@ async fn nothing_closed_yet_is_no_input_to_wait_for() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn a_table_the_job_does_not_name_stops_the_opening() -> anyhow::Result<()> {
-    let refused = open(&catalog(AnyTable, "none")?, &REAL_TRANSACTION_BUILD, false).await;
+    let kind = named("build-parcel-real-transaction-versions").context("no such lane")?;
+    let refused = open(&catalog(AnyTable, "none")?, kind, false).await;
     assert!(refused
         .is_err_and(|why| format!("{why:#}").contains("is not a table this run's job names")));
     Ok(())
