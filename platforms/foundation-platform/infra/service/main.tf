@@ -89,6 +89,11 @@ variable "door" {
   description = "Where the public reaches it: the front whose load balancer it stands behind and its path patterns there (../doors), null for a service that has none."
   type        = object({ front = string, paths = list(string) })
   default     = null
+
+  validation {
+    condition     = var.next || alltrue([for path in try(var.door.paths, []) : startswith(path, "/v1/")])
+    error_message = "The public reaches an API at /v1/ alone: what our own services ask it (/internal) has no path here."
+  }
 }
 
 variable "registry" {

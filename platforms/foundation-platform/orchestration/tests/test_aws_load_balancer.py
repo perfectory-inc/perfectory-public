@@ -14,7 +14,8 @@ SECONDS = re.compile(r"Duration::from_(secs|mins)\((\d+)\)")
 
 
 def longest_answer(service: pathlib.Path) -> int:
-    """The longest a route of `service` may take: the shell's usual limit, or one its routes name."""
+    """The longest a route of `service` may take: the shell's usual limit, or one its routes name. A limit that adds a
+    file's arrival to another is named by the two it adds: the front waits for the answer alone."""
     limits = SECONDS.findall((service / "src" / "routes.rs").read_text(encoding="utf-8"))
     usual = SECONDS.search(SHELL.read_text(encoding="utf-8"), SHELL.read_text(encoding="utf-8").index("answer_within: Duration::"))
     return max(int(number) * (60 if unit == "mins" else 1) for unit, number in [*limits, usual.groups()])

@@ -3853,11 +3853,6 @@
     "reason": "Owner 2026-12-19 (items 13 and 16; config/privacy-retention.contract.json): the daily erasure run, privacy/erasure (orchestration/foundation_dagster/privacy.py), at its `beat`. Its role (infra/aws privacy.tf) reads and writes the erasure ledger in the audit bucket, reads the erasure role's database secret, and starts the state machine launcher with the subjects alone; the machine refuses anything but digits and commas and starts the one-off task zitadel_family with its command fixed (RunTask's caller could override the command or the role, so the run may not call it). The task runs Zitadel beside a container that deletes the erased members' users (DeleteUser) with the identity setup's admin token, which the run never holds, and refuses a machine user or one with a project grant (staff); at most subjects_per_task subjects ride one execution (ECS holds overrides to 8 KiB). The photos of a listing past its period (the listing API's erase-owner --photos) are deleted by this run alone: from R2 with the credential vendor's alias vend_alias, read-write on the customer photo copy lane's prefix and nothing else (infra/aws collect.tf vendor_lanes), and from the copy bucket with its role's s3:DeleteObject, which no other role holds (the copy is kept by a side that cannot delete, item 12); the copy bucket keeps the deleted version noncurrent_days, so the erasure is complete after them. A task runs only when a member was erased for the first time or again after a restore: about 0.01 USD a run."
   },
   "member_api": {
-    "health": {
-      "path": "/v1/terms",
-      "status": 200
-    },
-    "health_reason": "The one read the edge probe asks of the member API on the API edge (config/public-services.v1.json, generated): the current consent terms, which anyone may read and which come from the member schema, so a 200 says the edge, the tunnel, the service and its database answer.",
     "keys": {
       "contact": "alias/perfectory-platform-member-contact",
       "lookup": "alias/perfectory-platform-member-lookup"

@@ -3,10 +3,10 @@
 # groups are the module's (../service).
 #
 # The times below only work together: whoever is asked must outwait whoever asks, or a request meets a closed connection.
-#   a service's longest answer          30 s   service-shell's longest route behind this door
-#   CloudFront's wait for an answer     35 s   so the service's own words arrive, not CloudFront's 504
-#   a leaving server's last requests    35 s   nobody waits for an answer longer (AWS's default is 300 s, added to every deploy)
-#   after SIGTERM, before SIGKILL       35 s   calls by the private name; the drain is over by then
+#   a service's longest answer          60 s   the longest route behind this door, not counting a file on its way in
+#   CloudFront's wait for an answer     65 s   so the service's own words arrive, not CloudFront's 504
+#   a leaving server's last requests    65 s   nobody waits for an answer longer (AWS's default is 300 s, added to every deploy)
+#   after SIGTERM, before SIGKILL       65 s   calls by the private name; the drain is over by then
 #   CloudFront's idle connection        60 s   the front contract's keepalive
 #   this balancer's idle connection     75 s   longer than CloudFront's, so CloudFront never sends on a closed one; and
 #                                              longer than the 15 s an open conversation stream may be silent

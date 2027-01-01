@@ -27,8 +27,10 @@ pub const LISTING: &str = "listing-api";
 /// For work that waits on others: the verification agency, the tax office, Zitadel, a mailbox. Longer than they are
 /// waited for, so what they answered is not dropped.
 const ASKS_OTHERS: Duration = Duration::from_secs(60);
-/// For a photo: its upload over a slow line, and its reading.
-const TAKES_A_PHOTO: Duration = Duration::from_secs(120);
+/// For a file to arrive over a slow line, which the front does not count as waiting for the answer.
+const ARRIVES: Duration = Duration::from_secs(60);
+/// For a photo: its upload, and its reading.
+const TAKES_A_PHOTO: Duration = ASKS_OTHERS.saturating_add(ARRIVES);
 
 /// The staff doors, each with the roles the contract names.
 struct StaffDoors {

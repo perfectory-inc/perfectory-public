@@ -7,7 +7,8 @@
 #                A contact's columns are sealed with their member's data key, which one KMS key wraps and member-keys.tf
 #                keeps, and a phone found by the HMAC of another (keys).
 #   cloudflared  the tunnel infra/identity-edge makes, healthy only while connected.
-# The tunnel is the public's one way in; the services that call it reach the port (internal-apis.tf). It reads no lakehouse table, so it has no catalog client.
+# The public comes in by the load balancer and, until the front asks there, by the tunnel; the services that call it reach
+# the port (internal-apis.tf). It reads no lakehouse table, so it has no catalog client.
 
 locals {
   member_api         = local.contract.member_api
@@ -414,6 +415,7 @@ module "member_api" {
   # What it does to its keys, its papers and the customers' mail beside (member-keys.tf, member-papers.tf, inquiries.tf).
   policy   = { json = data.aws_iam_policy_document.erasure_ledger.json }
   tunnel   = { image = local.identity_images.cloudflared, token = data.aws_secretsmanager_secret.member_api_tunnel.arn }
+  door     = module.doors.services["member-api"]
   registry = aws_service_discovery_service.internal["member_api"].arn
   # A new configuration's secrets (a renewed member link token) reach the task at its next start, as identity's.
   restart_on = { configuration = local.identity_configuration }

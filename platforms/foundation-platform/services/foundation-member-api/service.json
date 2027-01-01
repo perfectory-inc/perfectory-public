@@ -1,6 +1,7 @@
 {
   "command": ["/opt/foundation-platform/release/foundation-member-api"],
   "port": 8080,
+  "door": "api",
   "size": { "cpu": 256, "memory": 512 },
   "scaling": { "min_tasks": 1, "max_tasks": 2, "cpu_target_percent": 60, "memory_target_percent": 70 },
   "scaling_reason": "Each open screen holds a connection to it for its member's news, so it grows on its memory too. Two are safe: every task listens to the store's notifications, so a message reaches the screens of both, and what is done once (the notices of listings and appointments, the reading of papers) is claimed in the store. What a task counts alone (open screens, the pace of the tax office's calls, that a member's claims are answered one by one) is up to twice as loose with two.",
