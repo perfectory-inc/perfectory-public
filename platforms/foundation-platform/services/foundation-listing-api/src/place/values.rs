@@ -38,6 +38,8 @@ const AT_ONCE: usize = 4;
 const LEFT_OUT_AT_ONCE: usize = 16;
 /// The most listings one round reads: about what a minute reads, so all that are out follow a new edition together.
 const MOST_A_ROUND: i64 = 1000;
+/// How long a listing a server took to read is left to it: longer than a reading takes. One that failed is read after it.
+const TAKEN: &str = "interval '2 minutes'";
 /// Which reading of the documents this is. One that tells more has a higher number, and what was read before it is read again.
 const READING: i32 = 6;
 /// A listing that is not over: out, or being made or changed.
@@ -815,7 +817,7 @@ pub async fn read(places: &Places, pool: &PgPool, listing_id: Uuid) -> anyhow::R
              point = coalesce(public.ST_SetSRID(public.ST_MakePoint($4, $5), 4326), point), \
              address = coalesce($12, address), \
              enclosing_complex_id = CASE WHEN $3 IS NULL THEN enclosing_complex_id ELSE $14 END, \
-             place_reading = $19, place_edition = $23, place_read_at = now() \
+             place_reading = $19, place_edition = $23, place_read_at = now(), place_taken_at = NULL \
          WHERE listing_id = $1 AND version = $2"
     ))
     .bind(listing_id)
@@ -871,8 +873,26 @@ async fn read_or_say(places: &Places, pool: &PgPool, listing_id: Uuid) {
     }
 }
 
+/// Takes the listing `listing_id` to read, when it is `due` still and no server has it.
+async fn take(
+    pool: &PgPool,
+    due: &str,
+    edition: Option<&str>,
+    listing_id: Uuid,
+) -> sqlx::Result<bool> {
+    let taken = sqlx::query(&format!(
+        "UPDATE listing.listing SET place_taken_at = now() WHERE listing_id = $1 AND {due} \
+           AND (place_taken_at IS NULL OR place_taken_at < now() - {TAKEN})"
+    ))
+    .bind(listing_id)
+    .bind(edition)
+    .execute(pool)
+    .await?;
+    Ok(taken.rows_affected() == 1)
+}
+
 /// [`read`]s the listings `which` names and, when the doors answer from an `edition`, the published ones read in another:
-/// the published first, and the longest unread first of them.
+/// the published first, and the longest unread first of them. Each is read by one of the servers that do this at once.
 async fn round(
     places: &Places,
     pool: &PgPool,
@@ -880,9 +900,12 @@ async fn round(
     edition: Option<String>,
     most: Option<i64>,
 ) {
+    let due = format!(
+        "(({which}) OR (publication = 'published' AND place_edition IS DISTINCT FROM coalesce($2, place_edition)))"
+    );
+    let edition = edition.as_deref();
     let ids: sqlx::Result<Vec<Uuid>> = sqlx::query_scalar(&format!(
-        "SELECT listing_id FROM listing.listing WHERE body->'parcels' @? '$[*] ? (exists(@.place_id))' \
-           AND (({which}) OR (publication = 'published' AND place_edition IS DISTINCT FROM coalesce($2, place_edition))) \
+        "SELECT listing_id FROM listing.listing WHERE body->'parcels' @? '$[*] ? (exists(@.place_id))' AND {due} \
          ORDER BY publication <> 'published', place_read_at NULLS FIRST, listing_id LIMIT $1"
     ))
     .bind(most)
@@ -891,8 +914,17 @@ async fn round(
     .await;
     match ids {
         Ok(ids) => {
+            let due = due.as_str();
             stream::iter(ids)
-                .for_each_concurrent(AT_ONCE, |listing_id| read_or_say(places, pool, listing_id))
+                .for_each_concurrent(AT_ONCE, |listing_id| async move {
+                    match take(pool, due, edition, listing_id).await {
+                        Ok(true) => read_or_say(places, pool, listing_id).await,
+                        Ok(false) => {}
+                        Err(error) => {
+                            tracing::error!(%listing_id, %error, "a listing was not taken to read its land");
+                        }
+                    }
+                })
                 .await;
         }
         Err(error) => tracing::error!(%error, "the listings to place were not read"),
