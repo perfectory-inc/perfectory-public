@@ -20,6 +20,7 @@ use foundation_member_api::{
     identity::{IdentityError, IdentityVerifier, Started, VerifiedPerson},
     openapi_document, router,
 };
+use foundation_shared_kernel::MemberId;
 use serde_json::{json, Value};
 use shared::{
     service::{
@@ -313,7 +314,7 @@ async fn service(
     admin: &PgPool,
     issuer: &MockServer,
     agency: Option<Arc<dyn IdentityVerifier>>,
-) -> TestResult<(Router, Uuid, String)> {
+) -> TestResult<(Router, MemberId, String)> {
     let pool = login(admin, "foundation_member").await?;
     let (mut state, identities) = parts(pool, &issuer.uri(), &issuer.uri())?;
     state.logins = Some(Arc::new(NoLogins));

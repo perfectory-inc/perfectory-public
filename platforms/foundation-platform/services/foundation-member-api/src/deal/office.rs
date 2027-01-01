@@ -6,11 +6,11 @@
 
 use axum::{extract::State, http::HeaderMap};
 use chrono::{DateTime, Utc};
+use foundation_shared_kernel::{DealLeadId, DealRequestId, ListingId, MemberId, OrganizationId};
 use serde::{Deserialize, Serialize};
 use service_shell::{commit, Caller, Member, Page, PageQuery, Path, Query};
 use sqlx::{types::Json, FromRow, PgConnection, PgPool};
 use utoipa::ToSchema;
-use uuid::Uuid;
 
 use super::{http::named, Card, Conditions, Purpose};
 use crate::{
@@ -45,7 +45,8 @@ pub struct NewActivityAreas {
 #[derive(Clone, Debug, Serialize, ToSchema, FromRow)]
 pub struct DealLead {
     /// 받은 의뢰. 제안할 때 매물 서비스에 보낸다(`POST /v1/listings/{listing_id}/proposals`).
-    pub lead_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub lead_id: DealLeadId,
     /// 무엇을 하려고 찾나.
     pub purpose: Purpose,
     /// 찾는 조건.
@@ -66,7 +67,8 @@ pub struct DealLead {
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
 pub struct LeadProposal {
     /// 매물.
-    pub listing_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub listing_id: ListingId,
     /// 분류(매물 계약의 `category`).
     #[schema(required = true)]
     pub category: Option<String>,
@@ -98,12 +100,14 @@ pub enum ProposalState {
 #[derive(Clone, Debug, Serialize, ToSchema, FromRow)]
 pub struct StaffDealProposal {
     /// 매물. 보내려면 `POST /v1/staff/deal-requests/{request_id}/sends`.
-    pub listing_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub listing_id: ListingId,
     /// 카드. 사무소가 공동중개를 그만두었거나 매물이 나와 있지 않아 지금 보낼 수 없으면 null.
     #[schema(value_type = Option<Card>, required = true)]
     pub card: Option<Json<Card>>,
     /// 제안한 사무소.
-    pub organization_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub organization_id: OrganizationId,
     /// 그 사무소의 이름.
     #[schema(required = true)]
     pub office_name: Option<String>,
@@ -119,8 +123,8 @@ pub struct StaffDealProposal {
 ///
 /// # Errors
 /// The store cannot be written.
-pub async fn tell(tx: &mut PgConnection, request_id: Uuid) -> sqlx::Result<u64> {
-    let offices: Vec<Uuid> = sqlx::query_scalar(
+pub async fn tell(tx: &mut PgConnection, request_id: DealRequestId) -> sqlx::Result<u64> {
+    let offices: Vec<OrganizationId> = sqlx::query_scalar(
         "SELECT a.organization_id FROM member.deal_request r CROSS JOIN member.activity_area a \
          JOIN member.organization_open USING (organization_id) \
          WHERE r.request_id = $1 \
@@ -132,7 +136,7 @@ pub async fn tell(tx: &mut PgConnection, request_id: Uuid) -> sqlx::Result<u64> 
     .bind(request_id)
     .fetch_all(&mut *tx)
     .await?;
-    let leads: Vec<Uuid> = offices.iter().map(|_| Uuid::now_v7()).collect();
+    let leads: Vec<DealLeadId> = offices.iter().map(|_| DealLeadId::now_v7()).collect();
     let told = sqlx::query(
         "INSERT INTO member.deal_lead (lead_id, request_id, organization_id) \
          SELECT lead_id, $1, organization_id FROM unnest($2::uuid[], $3::uuid[]) told (lead_id, organization_id)",
@@ -158,8 +162,8 @@ pub async fn tell(tx: &mut PgConnection, request_id: Uuid) -> sqlx::Result<u64> 
 /// The store cannot be written.
 pub async fn tell_sent(
     tx: &mut PgConnection,
-    request_id: Uuid,
-    listing_id: Uuid,
+    request_id: DealRequestId,
+    listing_id: ListingId,
 ) -> sqlx::Result<()> {
     sqlx::query(&News::DealProposalSent.sql(
         "SELECT NULL, m.member_id, d.lead_id, NULL \
@@ -179,7 +183,7 @@ pub async fn tell_sent(
 /// The store cannot be read.
 pub async fn proposed(
     reads: &mut PgConnection,
-    request_id: Uuid,
+    request_id: DealRequestId,
 ) -> sqlx::Result<Vec<StaffDealProposal>> {
     sqlx::query_as(&format!(
         "SELECT p.listing_id, (SELECT to_jsonb(card) FROM (SELECT {card} FROM listing.offer f WHERE f.listing_id = p.listing_id) card) AS card, \
@@ -199,7 +203,7 @@ pub async fn proposed(
 ///
 /// # Errors
 /// The store cannot be read.
-pub async fn unread(pool: &PgPool, member_id: Uuid) -> sqlx::Result<i64> {
+pub async fn unread(pool: &PgPool, member_id: MemberId) -> sqlx::Result<i64> {
     sqlx::query_scalar(
         "SELECT count(*) FROM member.notification n JOIN member.office_lead d ON d.lead_id::text = n.target_id AND d.open \
          JOIN member.membership_current m ON m.organization_id = d.organization_id AND m.member_id = n.member_id \
@@ -213,8 +217,8 @@ pub async fn unread(pool: &PgPool, member_id: Uuid) -> sqlx::Result<i64> {
 /// What `member_id` may do in the office `organization_id`: another's office is none.
 async fn of_office(
     reads: &mut PgConnection,
-    organization_id: Uuid,
-    member_id: Uuid,
+    organization_id: OrganizationId,
+    member_id: MemberId,
 ) -> Answer<Vec<Duty>> {
     duties(reads, organization_id, member_id)
         .await?
@@ -224,7 +228,7 @@ async fn of_office(
 /// Where the office `organization_id` works: none for what is no office.
 async fn works(
     reads: &mut PgConnection,
-    organization_id: Uuid,
+    organization_id: OrganizationId,
 ) -> sqlx::Result<Option<ActivityAreas>> {
     sqlx::query_as(
         "SELECT (SELECT coalesce(max(v.version), 0) FROM member.activity_area_version v \
@@ -260,7 +264,7 @@ fn sound(mut areas: Vec<String>) -> Option<Vec<String>> {
 pub(crate) async fn areas(
     State(state): State<AppState>,
     caller: Caller<Member>,
-    Path(organization_id): Path<Uuid>,
+    Path(organization_id): Path<OrganizationId>,
 ) -> Answer<service_shell::Json<ActivityAreas>> {
     let mut reads = state.pool.acquire().await?;
     of_office(&mut reads, organization_id, caller.member_id).await?;
@@ -290,7 +294,7 @@ pub(crate) async fn areas(
 pub(crate) async fn set_areas(
     State(state): State<AppState>,
     caller: Caller<Member>,
-    Path(organization_id): Path<Uuid>,
+    Path(organization_id): Path<OrganizationId>,
     headers: HeaderMap,
     service_shell::Json(NewActivityAreas { areas }): service_shell::Json<NewActivityAreas>,
 ) -> Answer<service_shell::Json<ActivityAreas>> {
@@ -341,10 +345,10 @@ pub(crate) async fn set_areas(
 pub(crate) async fn leads(
     State(state): State<AppState>,
     caller: Caller<Member>,
-    Path(organization_id): Path<Uuid>,
+    Path(organization_id): Path<OrganizationId>,
     Query(page): Query<PageQuery>,
 ) -> Answer<service_shell::Json<Page<DealLead>>> {
-    let after = page.after()?;
+    let after = page.after::<DealLeadId>()?;
     let mut reads = state.pool.acquire().await?;
     of_office(&mut reads, organization_id, caller.member_id).await?;
     let rows: Vec<DealLead> = sqlx::query_as(

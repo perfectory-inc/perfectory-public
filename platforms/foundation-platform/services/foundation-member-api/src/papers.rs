@@ -20,9 +20,9 @@ use std::{sync::Arc, time::Duration};
 
 use anyhow::Context as _;
 use async_trait::async_trait;
+use foundation_shared_kernel::MemberId;
 use serde::Deserialize;
 use serde_json::Value;
-use uuid::Uuid;
 
 use crate::document::{MaskingWait, UnreadReason};
 use open::{Opener, Page};
@@ -104,21 +104,30 @@ pub trait PaperStore: Send + Sync {
     async fn put(
         &self,
         area: Area,
-        member_id: Uuid,
+        member_id: MemberId,
         name: &str,
         body: Vec<u8>,
     ) -> anyhow::Result<()>;
     /// `name` of `member_id` in `area`, if it is there.
-    async fn get(&self, area: Area, member_id: Uuid, name: &str)
-        -> anyhow::Result<Option<Vec<u8>>>;
+    async fn get(
+        &self,
+        area: Area,
+        member_id: MemberId,
+        name: &str,
+    ) -> anyhow::Result<Option<Vec<u8>>>;
     /// Deletes the paper `name` of `member_id` from `area`, every page of it, or with none all their papers; what is gone
     /// already is a success.
-    async fn delete(&self, area: Area, member_id: Uuid, name: Option<&str>) -> anyhow::Result<()>;
+    async fn delete(
+        &self,
+        area: Area,
+        member_id: MemberId,
+        name: Option<&str>,
+    ) -> anyhow::Result<()>;
     /// A link that opens `name` of `member_id` in `area` for `lasts`.
     async fn view_url(
         &self,
         area: Area,
-        member_id: Uuid,
+        member_id: MemberId,
         name: &str,
         lasts: Duration,
     ) -> anyhow::Result<String>;
@@ -145,7 +154,7 @@ impl S3Papers {
         })
     }
 
-    fn key(&self, area: Area, member_id: Uuid, name: &str) -> String {
+    fn key(&self, area: Area, member_id: MemberId, name: &str) -> String {
         format!("{}{}{member_id}/{name}", self.prefix, area.folder())
     }
 }
@@ -155,7 +164,7 @@ impl PaperStore for S3Papers {
     async fn put(
         &self,
         area: Area,
-        member_id: Uuid,
+        member_id: MemberId,
         name: &str,
         body: Vec<u8>,
     ) -> anyhow::Result<()> {
@@ -175,7 +184,7 @@ impl PaperStore for S3Papers {
     async fn get(
         &self,
         area: Area,
-        member_id: Uuid,
+        member_id: MemberId,
         name: &str,
     ) -> anyhow::Result<Option<Vec<u8>>> {
         let sent = self
@@ -205,7 +214,12 @@ impl PaperStore for S3Papers {
         }
     }
 
-    async fn delete(&self, area: Area, member_id: Uuid, name: Option<&str>) -> anyhow::Result<()> {
+    async fn delete(
+        &self,
+        area: Area,
+        member_id: MemberId,
+        name: Option<&str>,
+    ) -> anyhow::Result<()> {
         // A paper's name ends in its id, so its prefix names it alone.
         let mut listed = self
             .client
@@ -232,7 +246,7 @@ impl PaperStore for S3Papers {
     async fn view_url(
         &self,
         area: Area,
-        member_id: Uuid,
+        member_id: MemberId,
         name: &str,
         lasts: Duration,
     ) -> anyhow::Result<String> {
@@ -426,7 +440,12 @@ impl Papers {
     ///
     /// # Errors
     /// A page is not kept.
-    pub async fn keep(&self, member_id: Uuid, name: &str, paper: &Masked) -> anyhow::Result<()> {
+    pub async fn keep(
+        &self,
+        member_id: MemberId,
+        name: &str,
+        paper: &Masked,
+    ) -> anyhow::Result<()> {
         let area = area(paper.waits_for.is_some());
         for (at, page) in (1..).zip(&paper.pages) {
             self.store
@@ -442,7 +461,7 @@ impl Papers {
     /// A link cannot be signed.
     pub async fn links(
         &self,
-        member_id: Uuid,
+        member_id: MemberId,
         name: &str,
         masking: Option<(i16, bool)>,
     ) -> anyhow::Result<(Vec<String>, chrono::DateTime<chrono::Utc>)> {
@@ -484,7 +503,9 @@ fn size(page: &[u8]) -> anyhow::Result<(f32, f32)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Area, Duration, PaperStore, S3Papers, Uuid, VIEW_FOR};
+    use super::{Area, Duration, PaperStore, S3Papers, VIEW_FOR};
+    use foundation_shared_kernel::MemberId;
+    use uuid::Uuid;
 
     /// S3 refuses the link once its time is over, and one any word of which was changed: the signature is of them all.
     #[tokio::test]
@@ -495,7 +516,7 @@ mod tests {
             prefix: "papers/".to_owned(),
         };
         assert_eq!(VIEW_FOR, Duration::from_secs(300));
-        let member_id = Uuid::nil();
+        let member_id = MemberId::new(Uuid::nil());
         let link = papers
             .view_url(Area::Kept, member_id, "documents/one/1.jpg", VIEW_FOR)
             .await?;

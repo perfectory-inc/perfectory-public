@@ -4,10 +4,10 @@
 //! corporation's make one business, which cannot be done once listings are theirs.
 
 use anyhow::Context as _;
+use foundation_shared_kernel::{DocumentId, MemberId, OrganizationId};
 use serde_json::json;
 use service_shell::commit;
 use sqlx::{PgConnection, PgPool};
-use uuid::Uuid;
 
 use crate::{
     document::{self, values::Values, Field},
@@ -53,14 +53,14 @@ struct Proof {
 pub(crate) async fn business_office(
     pool: &PgPool,
     checks: Checks<'_>,
-    member_id: Uuid,
+    member_id: MemberId,
     (old, verified): (&OldBusiness, &str),
     certificates: &mut ImportedReading,
 ) -> anyhow::Result<Result<(), &'static str>> {
     let Some(business_no) = old.business_no.as_deref().and_then(business_digits) else {
         return Ok(Err("business:invalid_number"));
     };
-    let held: Option<(Uuid, bool)> = sqlx::query_as(
+    let held: Option<(OrganizationId, bool)> = sqlx::query_as(
         "SELECT m.organization_id, m.verified_through = 'import' FROM member.membership_current m \
          JOIN member.workplace w USING (organization_id) WHERE m.member_id = $1 AND w.registration_number = $2",
     )
@@ -126,10 +126,10 @@ pub(crate) async fn business_office(
 /// only while no other number is the head office's: else they claim as anyone does, and are asked of.
 async fn put(
     tx: &mut PgConnection,
-    member_id: Uuid,
+    member_id: MemberId,
     (business_no, moved): (&str, bool),
     corporation: Option<&str>,
-) -> anyhow::Result<Result<Uuid, &'static str>> {
+) -> anyhow::Result<Result<OrganizationId, &'static str>> {
     places::hold_business(tx, business_no).await?;
     let mut company = organization::store::of_workplace(tx, business_no).await?;
     let new_here = company.is_none();
@@ -140,7 +140,7 @@ async fn put(
         }
     }
     if let Some(organization_id) = company {
-        let people: Vec<Uuid> = sqlx::query_scalar(
+        let people: Vec<MemberId> = sqlx::query_scalar(
             "SELECT member_id FROM member.membership_current WHERE organization_id = $1",
         )
         .bind(organization_id)
@@ -176,7 +176,7 @@ async fn put(
 /// Whether a head office is among the workplaces of `organization_id` other than `business_no`.
 async fn other_head_office(
     tx: &mut PgConnection,
-    organization_id: Uuid,
+    organization_id: OrganizationId,
     business_no: &str,
 ) -> sqlx::Result<bool> {
     let numbers: Vec<String> = sqlx::query_scalar(
@@ -194,10 +194,10 @@ async fn other_head_office(
 async fn proof(
     pool: &PgPool,
     checks: Checks<'_>,
-    (member_id, business_no, verified): (Uuid, &str, &str),
+    (member_id, business_no, verified): (MemberId, &str, &str),
     certificates: &mut ImportedReading,
 ) -> anyhow::Result<Result<Proof, &'static str>> {
-    let documents: Vec<Uuid> = sqlx::query_scalar(
+    let documents: Vec<DocumentId> = sqlx::query_scalar(
         "SELECT document_id FROM member.document WHERE member_id = $1 AND kind = 'business_certificate' \
          ORDER BY recorded_at DESC, document_id DESC",
     )
@@ -299,8 +299,8 @@ enum Raised {
 /// Raises `member_id`'s imported membership of `organization_id` to the tax office's, unless another represents it.
 async fn raise(
     tx: &mut PgConnection,
-    member_id: Uuid,
-    organization_id: Uuid,
+    member_id: MemberId,
+    organization_id: OrganizationId,
 ) -> anyhow::Result<Raised> {
     let raised = sqlx::query(
         "INSERT INTO member.membership_version (organization_id, member_id, version, role, active, verified_through) \

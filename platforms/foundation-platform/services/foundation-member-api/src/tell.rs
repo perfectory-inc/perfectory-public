@@ -5,6 +5,7 @@
 //! Its words and where a tap leads are the screen's, which holds a line for each `kind` of that document. No news hurries a
 //! member or counts down a deadline to them.
 
+use foundation_shared_kernel::MemberId;
 use sqlx::PgConnection;
 use utoipa::{
     openapi::{schema::Schema, ObjectBuilder, RefOr, Type},
@@ -162,7 +163,7 @@ impl News {
     pub async fn tell(
         self,
         tx: &mut PgConnection,
-        member_id: Uuid,
+        member_id: MemberId,
         target_id: Uuid,
         detail: Option<serde_json::Value>,
     ) -> sqlx::Result<()> {

@@ -10,15 +10,15 @@ use foundation_member_api::{
     organization::{store, Kind},
     tell_listing_news,
 };
+use foundation_shared_kernel::{DocumentId, ListingId, MemberId, OrganizationId, TermsDraftId};
 use service_shell::Standing;
 use sqlx::{PgExecutor, PgPool};
-use uuid::Uuid;
 
 /// The district of every synthetic office.
 pub const SIGUNGU: &str = "99999";
 
 /// The member who signs in as `subject`, is not suspended and has not left, and whether they are verified.
-pub async fn acting(pool: &PgPool, subject: &str) -> sqlx::Result<Option<(Uuid, bool)>> {
+pub async fn acting(pool: &PgPool, subject: &str) -> sqlx::Result<Option<(MemberId, bool)>> {
     let known = me::known(pool, subject).await?;
     Ok(known
         .filter(|known| matches!(known.standing, Standing::Acting | Standing::Unverified))
@@ -51,7 +51,7 @@ pub async fn not_the_newest(pool: &PgPool) -> sqlx::Result<i64> {
 }
 
 /// Takes the newest version of `member_id` back, as a restore of the store to before it does.
-pub async fn forget(pool: &PgPool, member_id: Uuid) -> sqlx::Result<()> {
+pub async fn forget(pool: &PgPool, member_id: MemberId) -> sqlx::Result<()> {
     sqlx::query(
         "WITH newest AS (DELETE FROM member.member_version v WHERE v.member_id = $1 AND v.version = \
              (SELECT max(version) FROM member.member_version WHERE member_id = $1) RETURNING v.version) \
@@ -84,7 +84,7 @@ pub async fn told_in_other_words(pool: &PgPool) -> TestResult<Vec<(String, Strin
 }
 
 /// What `member_id` was told became of their places, oldest first: the role after what gave them one.
-pub async fn told_of_places(pool: &PgPool, member_id: Uuid) -> TestResult<Vec<String>> {
+pub async fn told_of_places(pool: &PgPool, member_id: MemberId) -> TestResult<Vec<String>> {
     Ok(sqlx::query_scalar(
         "SELECT concat_ws(' ', target_kind, detail->>'place', detail->>'role') FROM member.notification \
          WHERE member_id = $1 AND kind = 'membership_changed' ORDER BY notification_id",
@@ -95,7 +95,7 @@ pub async fn told_of_places(pool: &PgPool, member_id: Uuid) -> TestResult<Vec<St
 }
 
 /// The office numbered `number`, or the business whose workplace `number` is, made when there is none.
-pub async fn organization(pool: &PgPool, kind: Kind, number: &str) -> TestResult<Uuid> {
+pub async fn organization(pool: &PgPool, kind: Kind, number: &str) -> TestResult<OrganizationId> {
     let mut tx = pool.begin().await?;
     let organization_id = match kind {
         Kind::Brokerage => store::office(&mut tx, SIGUNGU, number).await?,
@@ -108,8 +108,8 @@ pub async fn organization(pool: &PgPool, kind: Kind, number: &str) -> TestResult
 /// `member_id` in `organization_id` as `role` from now on, joined `through` what proved them.
 pub async fn place(
     pool: &PgPool,
-    organization_id: Uuid,
-    member_id: Uuid,
+    organization_id: OrganizationId,
+    member_id: MemberId,
     role: Role,
     through: &str,
 ) -> TestResult {
@@ -128,7 +128,11 @@ pub async fn place(
 }
 
 /// Ends `member_id`'s place in `organization_id`, as they resigned.
-pub async fn end(pool: &PgPool, organization_id: Uuid, member_id: Uuid) -> TestResult {
+pub async fn end(
+    pool: &PgPool,
+    organization_id: OrganizationId,
+    member_id: MemberId,
+) -> TestResult {
     sqlx::query(
         "INSERT INTO member.membership_version \
                 (organization_id, member_id, version, role, active, ended_reason, verified_through) \
@@ -199,10 +203,10 @@ pub async fn roster_person(
 /// for `waits_for`.
 pub async fn paper(
     pool: &PgPool,
-    member_id: Uuid,
+    member_id: MemberId,
     kind: &str,
     waits_for: Option<&str>,
-) -> TestResult<Uuid> {
+) -> TestResult<DocumentId> {
     let document_id = unread(pool, member_id, kind).await?;
     sqlx::query(
         "INSERT INTO member.document_reading (reading_id, document_id, done_by, started_at, finished_at, pages, \
@@ -217,8 +221,8 @@ pub async fn paper(
 }
 
 /// A paper of `kind` that `member_id` uploaded and nothing reads.
-pub async fn unread(pool: &PgPool, member_id: Uuid, kind: &str) -> TestResult<Uuid> {
-    let document_id = Uuid::now_v7();
+pub async fn unread(pool: &PgPool, member_id: MemberId, kind: &str) -> TestResult<DocumentId> {
+    let document_id = DocumentId::now_v7();
     sqlx::query(
         "INSERT INTO member.document (document_id, member_id, kind, object_key, sha256, media_type, bytes, stored_at) \
          VALUES ($1, $2, $3, 'documents/' || $1, encode(sha256(convert_to($1::text, 'UTF8')), 'hex'), 'image/png', 1, now())",
@@ -232,7 +236,12 @@ pub async fn unread(pool: &PgPool, member_id: Uuid, kind: &str) -> TestResult<Uu
 }
 
 /// A paper of `kind` that `member_id` uploaded and the machine was to read `hours` ago, and did not yet.
-pub async fn asked(pool: &PgPool, member_id: Uuid, kind: &str, hours: i32) -> TestResult<Uuid> {
+pub async fn asked(
+    pool: &PgPool,
+    member_id: MemberId,
+    kind: &str,
+    hours: i32,
+) -> TestResult<DocumentId> {
     let document_id = unread(pool, member_id, kind).await?;
     sqlx::query(
         "INSERT INTO member.document_reading (reading_id, document_id, done_by, recorded_at) \
@@ -246,7 +255,7 @@ pub async fn asked(pool: &PgPool, member_id: Uuid, kind: &str, hours: i32) -> Te
 }
 
 /// Puts the paper `document_id` on `listing_id`.
-pub async fn attach(pool: &PgPool, document_id: Uuid, listing_id: Uuid) -> TestResult {
+pub async fn attach(pool: &PgPool, document_id: DocumentId, listing_id: ListingId) -> TestResult {
     sqlx::query("INSERT INTO member.listing_document (document_id, listing_id) VALUES ($1, $2)")
         .bind(document_id)
         .bind(listing_id)
@@ -269,9 +278,9 @@ pub async fn one_place(to: impl PgExecutor<'_>, was: &str, now: &str) -> TestRes
 /// and `revision`, and whose it is (its owner, and the business it is listed for).
 pub async fn listing(
     to: impl PgExecutor<'_>,
-    listing_id: Uuid,
+    listing_id: ListingId,
     (version, publication, revision): (i32, &str, &str),
-    (owner, business): (Uuid, Option<Uuid>),
+    (owner, business): (MemberId, Option<OrganizationId>),
     days: i32,
 ) -> TestResult {
     sqlx::query(
@@ -303,7 +312,7 @@ pub async fn listing(
 /// Keeps `values` (`document::values::Values` as JSON) as what the machine read of the paper [`paper`] made.
 pub async fn read(
     pool: &PgPool,
-    (document_id, member_id): (Uuid, Uuid),
+    (document_id, member_id): (DocumentId, MemberId),
     values: &serde_json::Value,
 ) -> TestResult {
     sqlx::query("UPDATE member.document_reading SET read_values = $2 WHERE reading_id = $1")
@@ -311,7 +320,7 @@ pub async fn read(
         .bind(super::service::sealed(
             member_id,
             "read_values",
-            document_id,
+            document_id.as_uuid(),
             &values.to_string(),
         ))
         .execute(pool)
@@ -323,7 +332,7 @@ pub async fn read(
 /// takes an approval of a past day (the service refuses one).
 pub async fn publish(pool: &PgPool, versions: &serde_json::Value) -> TestResult {
     for version in versions.as_array().ok_or("no versions")? {
-        let draft_id = Uuid::now_v7();
+        let draft_id = TermsDraftId::now_v7();
         sqlx::query(
             "INSERT INTO member.consent_terms_draft (draft_id, revision, terms_id, kind, effective_from, body, written_by) \
              VALUES ($1, 1, $2->>'terms_id', $2->>'kind', ($2->>'effective_from')::date, $2, 'synthetic-writer')",
@@ -362,7 +371,7 @@ pub fn third_party(terms_id: &str, from: &str) -> serde_json::Value {
 pub async fn fee(
     pool: &PgPool,
     version: i32,
-    (brokerage, recipient_id): (Uuid, &str),
+    (brokerage, recipient_id): (OrganizationId, &str),
 ) -> TestResult {
     sqlx::query("INSERT INTO member.deal_notice (version, organization_id, recipient_id, fee_percent) VALUES ($1, $2, $3, 0.5)")
         .bind(version)
@@ -376,11 +385,11 @@ pub async fn fee(
 /// A listing out for sale: `organization`'s, seen by `visibility`, a `category` at `price` won.
 pub async fn out(
     pool: &PgPool,
-    (organization, kind): (Uuid, &str),
+    (organization, kind): (OrganizationId, &str),
     visibility: &str,
     (category, price): (&str, i64),
-) -> TestResult<Uuid> {
-    let listing_id = Uuid::now_v7();
+) -> TestResult<ListingId> {
+    let listing_id = ListingId::now_v7();
     sqlx::query(
         "INSERT INTO listing.listing (listing_id, version, publication, revision, published_version, organization_id, \
              organization_kind, visibility, pnu, address, area_m2, filterable, body, published_at, updated_at) \
@@ -402,9 +411,9 @@ pub async fn out(
 /// Gives `listing_id` to `owner` to answer for, in the organization `to` of that kind when it is another's now.
 pub async fn pass(
     pool: &PgPool,
-    listing_id: Uuid,
-    to: Option<(Uuid, &str)>,
-    owner: Uuid,
+    listing_id: ListingId,
+    to: Option<(OrganizationId, &str)>,
+    owner: MemberId,
 ) -> TestResult {
     let (organization, kind) = to.unzip();
     sqlx::query(
@@ -426,7 +435,7 @@ pub async fn pass(
 }
 
 /// The business `number`, open, the member `sub` acting for it.
-pub async fn business(pool: &PgPool, number: &str, sub: &str) -> TestResult<Uuid> {
+pub async fn business(pool: &PgPool, number: &str, sub: &str) -> TestResult<OrganizationId> {
     let business = organization(pool, Kind::Business, number).await?;
     let owner = super::service::member(pool, sub, "합성 주인").await?;
     place(pool, business, owner, Role::Representative, "nts").await?;
@@ -435,7 +444,11 @@ pub async fn business(pool: &PgPool, number: &str, sub: &str) -> TestResult<Uuid
 }
 
 /// The tax office says from now on that every workplace of `business` is `standing`.
-pub async fn tax_office_says(pool: &PgPool, business: Uuid, standing: &str) -> TestResult {
+pub async fn tax_office_says(
+    pool: &PgPool,
+    business: OrganizationId,
+    standing: &str,
+) -> TestResult {
     sqlx::query(
         "INSERT INTO member.workplace_standing (registration_number, standing, checked_at) \
          SELECT registration_number, $2, clock_timestamp() FROM member.workplace WHERE organization_id = $1",

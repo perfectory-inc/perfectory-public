@@ -4,12 +4,14 @@
 //! a leaving and an agent's step come one after another.
 
 use chrono::{DateTime, NaiveDate, Utc};
+use foundation_shared_kernel::{
+    ContactId, ConversationId, DealRequestId, DealStepId, ListingId, MemberId, OrganizationId,
+};
 use serde::Serialize;
 use serde_json::{json, Value};
 use service_shell::commit;
 use sqlx::{types::Json, FromRow, PgConnection, PgPool};
 use utoipa::ToSchema;
-use uuid::Uuid;
 
 use super::{
     assignee::DealAssignee,
@@ -57,15 +59,16 @@ pub struct DealNotice {
 /// The store cannot be read.
 pub async fn notice(
     reads: &mut PgConnection,
-    listing_id: Option<Uuid>,
+    listing_id: Option<ListingId>,
 ) -> sqlx::Result<Option<DealNotice>> {
-    let newest: Option<(i32, f64, Uuid, String, Json<DealNoticeWords>)> = sqlx::query_as(&format!(
-        "SELECT version, n.fee_percent::float8, organization_id, b.terms_id, {FILLED} \
+    let newest: Option<(i32, f64, OrganizationId, String, Json<DealNoticeWords>)> =
+        sqlx::query_as(&format!(
+            "SELECT version, n.fee_percent::float8, organization_id, b.terms_id, {FILLED} \
          FROM member.deal_recipient b JOIN member.deal_notice n USING (version, organization_id) \
          JOIN member.organization_open USING (organization_id)",
-    ))
-    .fetch_optional(&mut *reads)
-    .await?;
+        ))
+        .fetch_optional(&mut *reads)
+        .await?;
     let Some((version, fee_percent, organization_id, terms_id, Json(words))) = newest else {
         return Ok(None);
     };
@@ -88,7 +91,7 @@ pub async fn notice(
 ///
 /// # Errors
 /// The store cannot be read.
-pub async fn direct_only(reads: &mut PgConnection, listing_id: Uuid) -> sqlx::Result<bool> {
+pub async fn direct_only(reads: &mut PgConnection, listing_id: ListingId) -> sqlx::Result<bool> {
     sqlx::query_scalar("SELECT EXISTS (SELECT FROM listing.direct_only WHERE listing_id = $1)")
         .bind(listing_id)
         .fetch_one(reads)
@@ -99,7 +102,7 @@ pub async fn direct_only(reads: &mut PgConnection, listing_id: Uuid) -> sqlx::Re
 ///
 /// # Errors
 /// The store cannot be read.
-pub async fn callable(reads: &mut PgConnection, member_id: Uuid) -> sqlx::Result<bool> {
+pub async fn callable(reads: &mut PgConnection, member_id: MemberId) -> sqlx::Result<bool> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = $1) OR \
              EXISTS (SELECT FROM member.member m JOIN member.contact c USING (contact_id) \
@@ -114,11 +117,11 @@ pub async fn callable(reads: &mut PgConnection, member_id: Uuid) -> sqlx::Result
 #[derive(Debug, FromRow)]
 pub struct Row {
     /// Its id.
-    pub request_id: Uuid,
+    pub request_id: DealRequestId,
     /// What people call it by.
     pub number: i64,
     /// Whose.
-    pub member_id: Uuid,
+    pub member_id: MemberId,
     /// The number of its newest step: what staff name.
     pub version: i32,
     /// The number of the step that says what is asked for: what its member names.
@@ -128,7 +131,7 @@ pub struct Row {
     /// On what conditions.
     pub conditions: Json<Conditions>,
     /// The listing it sells.
-    pub listing_id: Option<Uuid>,
+    pub listing_id: Option<ListingId>,
     /// Where it stands.
     pub status: Status,
     /// Why it ended.
@@ -140,7 +143,7 @@ pub struct Row {
     /// Whether its member took back a consent since, whatever they agreed to after.
     pub taken_back: bool,
     /// Its member's conversation with the agents.
-    pub conversation_id: Uuid,
+    pub conversation_id: ConversationId,
     /// The staff member whose it is.
     pub assigned_to: Option<String>,
     /// The day its agent means to be in touch.
@@ -165,7 +168,7 @@ pub struct Row {
     pub created_at: DateTime<Utc>,
     /// When it ended.
     pub ended_at: Option<DateTime<Utc>>,
-    words_step_id: Uuid,
+    words_step_id: DealStepId,
     words: Option<Vec<u8>>,
 }
 
@@ -229,7 +232,7 @@ const ROW: &str = "SELECT r.request_id, r.number, r.member_id, r.version, said.v
 ///
 /// # Errors
 /// The store cannot be read.
-pub async fn one(reads: &mut PgConnection, request_id: Uuid) -> sqlx::Result<Option<Row>> {
+pub async fn one(reads: &mut PgConnection, request_id: DealRequestId) -> sqlx::Result<Option<Row>> {
     sqlx::query_as(&format!("{ROW} WHERE r.request_id = $1"))
         .bind(request_id)
         .fetch_optional(reads)
@@ -240,8 +243,11 @@ pub async fn one(reads: &mut PgConnection, request_id: Uuid) -> sqlx::Result<Opt
 ///
 /// # Errors
 /// The store cannot be read.
-pub async fn one_to_write(tx: &mut PgConnection, request_id: Uuid) -> sqlx::Result<Option<Row>> {
-    let whose: Option<Uuid> =
+pub async fn one_to_write(
+    tx: &mut PgConnection,
+    request_id: DealRequestId,
+) -> sqlx::Result<Option<Row>> {
+    let whose: Option<MemberId> =
         sqlx::query_scalar("SELECT member_id FROM member.deal_request WHERE request_id = $1")
             .bind(request_id)
             .fetch_optional(&mut *tx)
@@ -259,8 +265,8 @@ pub async fn one_to_write(tx: &mut PgConnection, request_id: Uuid) -> sqlx::Resu
 /// The store cannot be read.
 pub async fn of_member(
     reads: &mut PgConnection,
-    member_id: Uuid,
-    after: Option<Uuid>,
+    member_id: MemberId,
+    after: Option<DealRequestId>,
     most: i64,
 ) -> sqlx::Result<Vec<Row>> {
     sqlx::query_as(&format!(
@@ -279,7 +285,7 @@ pub async fn of_member(
 /// The store cannot be read.
 pub async fn newest_looking(
     reads: &mut PgConnection,
-    member_id: Uuid,
+    member_id: MemberId,
 ) -> sqlx::Result<Option<Row>> {
     sqlx::query_as(&format!(
         "{ROW} WHERE r.member_id = $1 AND r.side = 'buy' AND r.status IN ('received', 'working') ORDER BY r.request_id DESC LIMIT 1"
@@ -304,8 +310,8 @@ pub struct ToEntrust {
 /// The store cannot be read.
 pub async fn to_entrust(
     reads: &mut PgConnection,
-    member_id: Uuid,
-    listing_id: Uuid,
+    member_id: MemberId,
+    listing_id: ListingId,
 ) -> sqlx::Result<Option<ToEntrust>> {
     sqlx::query_as(
         "SELECT coalesce(for_sale, false) AS for_sale, published FROM listing.to_entrust WHERE listing_id = $1 AND member_id = $2",
@@ -322,8 +328,8 @@ pub async fn to_entrust(
 /// The store cannot be read.
 pub async fn sold_by(
     tx: &mut PgConnection,
-    listing_id: Uuid,
-) -> sqlx::Result<Option<(Uuid, Uuid)>> {
+    listing_id: ListingId,
+) -> sqlx::Result<Option<(DealRequestId, MemberId)>> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('deal_sells:' || $1::text, 0))")
         .bind(listing_id)
         .execute(&mut *tx)
@@ -344,7 +350,7 @@ pub struct Asked<'a> {
     /// On what conditions.
     pub conditions: &'a Conditions,
     /// The listing it sells.
-    pub listing_id: Option<Uuid>,
+    pub listing_id: Option<ListingId>,
     /// Whether it is begun to leave a listing, not theirs, to the brokerage.
     pub leaves_one: bool,
     /// What they tell the agent.
@@ -358,10 +364,10 @@ pub struct Asked<'a> {
 /// The store cannot be written.
 pub async fn ask(
     tx: &mut PgConnection,
-    member_id: Uuid,
+    member_id: MemberId,
     asked: &Asked<'_>,
     agreed: (i32, &str),
-) -> sqlx::Result<Uuid> {
+) -> sqlx::Result<DealRequestId> {
     let agent: Option<String> = sqlx::query_scalar(
         "SELECT assigned_to FROM member.deal_request \
          WHERE member_id = $1 AND status <> 'ended' AND assigned_to IS NOT NULL ORDER BY worked_at DESC LIMIT 1",
@@ -369,7 +375,7 @@ pub async fn ask(
     .bind(member_id)
     .fetch_optional(&mut *tx)
     .await?;
-    let request_id = Uuid::now_v7();
+    let request_id = DealRequestId::now_v7();
     let mut detail = json!({ "purpose": asked.purpose, "conditions": asked.conditions });
     // One begun to leave a listing to the brokerage was agreed to by that listing's words: the answer keeps them.
     if !asked.leaves_one {
@@ -413,7 +419,7 @@ pub async fn ask(
 /// The store cannot be written.
 pub async fn change(
     tx: &mut PgConnection,
-    request_id: Uuid,
+    request_id: DealRequestId,
     asked: &Asked<'_>,
 ) -> sqlx::Result<()> {
     sqlx::query(
@@ -438,7 +444,7 @@ pub async fn change(
 /// The store cannot be written.
 pub async fn agree(
     tx: &mut PgConnection,
-    request_id: Uuid,
+    request_id: DealRequestId,
     agreed: (i32, &str),
 ) -> sqlx::Result<()> {
     sqlx::query(
@@ -465,7 +471,7 @@ pub struct Step<'a> {
     /// By whom.
     pub actor: Actor<'a>,
     /// The listing it is about.
-    pub listing_id: Option<Uuid>,
+    pub listing_id: Option<ListingId>,
     /// Its particulars.
     pub detail: Value,
     /// What was written with it.
@@ -490,7 +496,11 @@ impl<'a> Step<'a> {
 ///
 /// # Errors
 /// The store cannot be written.
-pub async fn record(tx: &mut PgConnection, request_id: Uuid, step: &Step<'_>) -> sqlx::Result<()> {
+pub async fn record(
+    tx: &mut PgConnection,
+    request_id: DealRequestId,
+    step: &Step<'_>,
+) -> sqlx::Result<()> {
     sqlx::query(
         "WITH moved AS (UPDATE member.deal_request SET version = version + 1, \
                  worked_at = CASE WHEN $4 LIKE 'staff:%' THEN now() ELSE worked_at END, \
@@ -502,7 +512,7 @@ pub async fn record(tx: &mut PgConnection, request_id: Uuid, step: &Step<'_>) ->
          SELECT $1, version, $2, $3, $4, $5, $6, $7 FROM moved",
     )
     .bind(request_id)
-    .bind(step.words.map_or_else(Uuid::now_v7, |words| words.step_id))
+    .bind(step.words.map_or_else(DealStepId::now_v7, |words| words.step_id))
     .bind(step.kind)
     .bind(step.actor.to_string())
     .bind(step.listing_id)
@@ -519,7 +529,7 @@ pub async fn record(tx: &mut PgConnection, request_id: Uuid, step: &Step<'_>) ->
 /// The store cannot be written.
 pub async fn assign(
     tx: &mut PgConnection,
-    member_id: Uuid,
+    member_id: MemberId,
     agent: &str,
     actor: Actor<'_>,
 ) -> sqlx::Result<()> {
@@ -558,7 +568,7 @@ pub async fn assignees(pool: &PgPool) -> sqlx::Result<Vec<DealAssignee>> {
 /// # Errors
 /// The store cannot be written; the members done before it stay done, and asked again it goes on.
 pub async fn release(pool: &PgPool, agent: &str, by: &str) -> sqlx::Result<u64> {
-    let members: Vec<Uuid> = sqlx::query_scalar(
+    let members: Vec<MemberId> = sqlx::query_scalar(
         "SELECT DISTINCT member_id FROM member.deal_request WHERE assigned_to = $1 AND status <> 'ended'",
     )
     .bind(agent)
@@ -569,7 +579,7 @@ pub async fn release(pool: &PgPool, agent: &str, by: &str) -> sqlx::Result<u64> 
     for member_id in members {
         let mut tx = pool.begin().await?;
         lock(&mut tx, member_id).await?;
-        let moved: Vec<Uuid> = sqlx::query_scalar(
+        let moved: Vec<DealRequestId> = sqlx::query_scalar(
             "WITH moved AS (UPDATE member.deal_request SET version = version + 1, assigned_to = NULL \
                  WHERE member_id = $1 AND assigned_to = $2 AND status <> 'ended' RETURNING request_id, version) \
              INSERT INTO member.deal_request_step (request_id, version, step_id, kind, actor, detail) \
@@ -599,8 +609,8 @@ pub async fn release(pool: &PgPool, agent: &str, by: &str) -> sqlx::Result<u64> 
 /// The store cannot be written.
 pub async fn end(
     tx: &mut PgConnection,
-    member_id: Uuid,
-    only: Option<Uuid>,
+    member_id: MemberId,
+    only: Option<DealRequestId>,
     actor: Actor<'_>,
     reason: EndReason,
 ) -> sqlx::Result<()> {
@@ -630,8 +640,8 @@ pub async fn end(
 /// The store cannot be written.
 pub async fn tell_a_seller_withdraws(
     tx: &mut PgConnection,
-    member_id: Uuid,
-    only: Option<Uuid>,
+    member_id: MemberId,
+    only: Option<DealRequestId>,
 ) -> sqlx::Result<()> {
     lock(tx, member_id).await?;
     sqlx::query(&News::DealSellerWithdrew.sql(
@@ -653,7 +663,7 @@ pub async fn tell_a_seller_withdraws(
 /// The store cannot be written.
 pub async fn plan(
     tx: &mut PgConnection,
-    request_id: Uuid,
+    request_id: DealRequestId,
     on: Option<NaiveDate>,
 ) -> sqlx::Result<()> {
     sqlx::query("UPDATE member.deal_request SET next_contact_on = $2 WHERE request_id = $1")
@@ -668,7 +678,11 @@ pub async fn plan(
 ///
 /// # Errors
 /// The store cannot be written.
-pub async fn listed(tx: &mut PgConnection, request_id: Uuid, listing_id: Uuid) -> sqlx::Result<()> {
+pub async fn listed(
+    tx: &mut PgConnection,
+    request_id: DealRequestId,
+    listing_id: ListingId,
+) -> sqlx::Result<()> {
     sqlx::query("UPDATE member.deal_request SET listing_id = $2 WHERE request_id = $1")
         .bind(request_id)
         .bind(listing_id)
@@ -685,7 +699,7 @@ pub async fn listed(tx: &mut PgConnection, request_id: Uuid, listing_id: Uuid) -
 /// The store cannot be written.
 pub async fn settle(
     tx: &mut PgConnection,
-    request_id: Uuid,
+    request_id: DealRequestId,
     on: Option<NaiveDate>,
 ) -> sqlx::Result<()> {
     sqlx::query(
@@ -715,7 +729,10 @@ pub async fn to_come(reads: &mut PgConnection, day: NaiveDate) -> sqlx::Result<b
 ///
 /// # Errors
 /// The store cannot be read.
-pub async fn days_called_in_vain(reads: &mut PgConnection, request_id: Uuid) -> sqlx::Result<i64> {
+pub async fn days_called_in_vain(
+    reads: &mut PgConnection,
+    request_id: DealRequestId,
+) -> sqlx::Result<i64> {
     sqlx::query_scalar(
         "SELECT count(DISTINCT (s.recorded_at AT TIME ZONE 'Asia/Seoul')::date) FROM member.deal_request_step s \
          WHERE s.request_id = $1 AND s.kind = 'called' AND s.version > coalesce(( \
@@ -732,7 +749,7 @@ pub async fn days_called_in_vain(reads: &mut PgConnection, request_id: Uuid) -> 
 #[allow(clippy::struct_excessive_bools)]
 pub struct Sent {
     /// Which.
-    pub listing_id: Uuid,
+    pub listing_id: ListingId,
     /// Whether it still is: false once the agent took it back.
     pub sent: bool,
     /// When.
@@ -758,7 +775,7 @@ pub struct Sent {
 /// The store cannot be read.
 pub async fn sent(
     reads: &mut PgConnection,
-    request_id: Uuid,
+    request_id: DealRequestId,
     theirs: bool,
 ) -> sqlx::Result<Vec<Sent>> {
     sqlx::query_as(&format!(
@@ -781,7 +798,10 @@ pub async fn sent(
 ///
 /// # Errors
 /// The store cannot be read.
-pub async fn offered(reads: &mut PgConnection, listing_id: Uuid) -> sqlx::Result<Option<Card>> {
+pub async fn offered(
+    reads: &mut PgConnection,
+    listing_id: ListingId,
+) -> sqlx::Result<Option<Card>> {
     sqlx::query_as(&format!(
         "SELECT {CARD} FROM listing.offer f WHERE f.listing_id = $1 AND f.deal_type = 'sale'"
     ))
@@ -796,8 +816,8 @@ pub async fn offered(reads: &mut PgConnection, listing_id: Uuid) -> sqlx::Result
 /// The store cannot be read.
 pub async fn is_sent(
     reads: &mut PgConnection,
-    request_id: Uuid,
-    listing_id: Uuid,
+    request_id: DealRequestId,
+    listing_id: ListingId,
 ) -> sqlx::Result<bool> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM member.deal_offer WHERE request_id = $1 AND listing_id = $2 AND sent)",
@@ -813,7 +833,11 @@ pub async fn is_sent(
 ///
 /// # Errors
 /// The store cannot be written.
-pub async fn send(tx: &mut PgConnection, request_id: Uuid, listing_id: Uuid) -> sqlx::Result<bool> {
+pub async fn send(
+    tx: &mut PgConnection,
+    request_id: DealRequestId,
+    listing_id: ListingId,
+) -> sqlx::Result<bool> {
     let sent = sqlx::query(
         "INSERT INTO member.deal_offer AS o (request_id, listing_id, sent, sent_at) VALUES ($1, $2, true, now()) \
          ON CONFLICT (request_id, listing_id) DO UPDATE \
@@ -832,7 +856,11 @@ pub async fn send(tx: &mut PgConnection, request_id: Uuid, listing_id: Uuid) -> 
 ///
 /// # Errors
 /// The store cannot be written.
-pub async fn find(tx: &mut PgConnection, request_id: Uuid, listing_id: Uuid) -> sqlx::Result<()> {
+pub async fn find(
+    tx: &mut PgConnection,
+    request_id: DealRequestId,
+    listing_id: ListingId,
+) -> sqlx::Result<()> {
     sqlx::query(
         "INSERT INTO member.deal_offer AS o (request_id, listing_id, sent, sent_at, seen_at, by_member) \
          VALUES ($1, $2, true, now(), now(), true) ON CONFLICT (request_id, listing_id) DO UPDATE \
@@ -851,8 +879,8 @@ pub async fn find(tx: &mut PgConnection, request_id: Uuid, listing_id: Uuid) -> 
 /// The store cannot be written.
 pub async fn unsend(
     tx: &mut PgConnection,
-    request_id: Uuid,
-    listing_id: Uuid,
+    request_id: DealRequestId,
+    listing_id: ListingId,
 ) -> sqlx::Result<bool> {
     let taken_back = sqlx::query(
         "UPDATE member.deal_offer SET sent = false \
@@ -871,8 +899,8 @@ pub async fn unsend(
 /// The store cannot be read.
 pub async fn answered(
     reads: &mut PgConnection,
-    request_id: Uuid,
-    listing_id: Uuid,
+    request_id: DealRequestId,
+    listing_id: ListingId,
 ) -> sqlx::Result<Option<Said>> {
     let answer: Option<Option<Said>> = sqlx::query_scalar(
         "SELECT answer FROM member.deal_offer WHERE request_id = $1 AND listing_id = $2 AND sent",
@@ -893,10 +921,10 @@ pub async fn answered(
 /// The store cannot be written.
 pub async fn wrote_to_owner(
     tx: &mut PgConnection,
-    member_id: Uuid,
-    listing_id: Uuid,
+    member_id: MemberId,
+    listing_id: ListingId,
 ) -> sqlx::Result<()> {
-    let requests: Vec<Uuid> = sqlx::query_scalar(
+    let requests: Vec<DealRequestId> = sqlx::query_scalar(
         "SELECT o.request_id FROM member.deal_offer o JOIN member.deal_request r USING (request_id) \
          JOIN listing.offer f ON f.listing_id = o.listing_id \
          WHERE r.member_id = $1 AND r.status <> 'ended' AND o.listing_id = $2 AND o.sent AND f.handled_by = 'direct'",
@@ -926,10 +954,10 @@ pub async fn wrote_to_owner(
 /// The store cannot be written.
 pub async fn stopped(
     tx: &mut PgConnection,
-    organization_id: Uuid,
-    brokerage_id: Uuid,
+    organization_id: OrganizationId,
+    brokerage_id: OrganizationId,
 ) -> sqlx::Result<()> {
-    let left: Vec<(Uuid, Uuid)> = sqlx::query_as(
+    let left: Vec<(DealRequestId, ListingId)> = sqlx::query_as(
         "SELECT e.request_id, e.listing_id FROM member.deal_entrusted e JOIN listing.listing_of l USING (listing_id) \
          JOIN member.deal_brokerage b ON b.organization_id = $2 WHERE l.organization_id = $1 \
          ORDER BY e.request_id, e.listing_id",
@@ -956,8 +984,8 @@ pub async fn stopped(
 /// The store cannot be written.
 pub async fn answer(
     tx: &mut PgConnection,
-    request_id: Uuid,
-    listing_id: Uuid,
+    request_id: DealRequestId,
+    listing_id: ListingId,
     said: Said,
 ) -> sqlx::Result<bool> {
     let changed = sqlx::query(
@@ -976,7 +1004,11 @@ pub async fn answer(
 ///
 /// # Errors
 /// The store cannot be written.
-pub async fn seen(tx: &mut PgConnection, member_id: Uuid, request_id: Uuid) -> sqlx::Result<()> {
+pub async fn seen(
+    tx: &mut PgConnection,
+    member_id: MemberId,
+    request_id: DealRequestId,
+) -> sqlx::Result<()> {
     sqlx::query(
         "UPDATE member.deal_offer SET seen_at = now() WHERE request_id = $2 AND seen_at IS NULL AND EXISTS \
              (SELECT FROM member.deal_request r WHERE r.request_id = $2 AND r.member_id = $1)",
@@ -1009,7 +1041,11 @@ pub async fn tell_to_agree_again(pool: &PgPool) -> sqlx::Result<u64> {
 ///
 /// # Errors
 /// The store cannot be written.
-pub async fn tell_member(tx: &mut PgConnection, news: News, request_id: Uuid) -> sqlx::Result<()> {
+pub async fn tell_member(
+    tx: &mut PgConnection,
+    news: News,
+    request_id: DealRequestId,
+) -> sqlx::Result<()> {
     tell(
         tx,
         news,
@@ -1028,7 +1064,7 @@ pub async fn tell_member(tx: &mut PgConnection, news: News, request_id: Uuid) ->
 pub async fn tell_brokerage(
     tx: &mut PgConnection,
     news: News,
-    request_id: Uuid,
+    request_id: DealRequestId,
 ) -> sqlx::Result<()> {
     tell(
         tx,
@@ -1041,7 +1077,12 @@ pub async fn tell_brokerage(
 }
 
 /// Tells the members `whom` selects.
-async fn tell(tx: &mut PgConnection, news: News, request_id: Uuid, whom: &str) -> sqlx::Result<()> {
+async fn tell(
+    tx: &mut PgConnection,
+    news: News,
+    request_id: DealRequestId,
+    whom: &str,
+) -> sqlx::Result<()> {
     sqlx::query(&news.sql(whom))
         .bind(request_id)
         .execute(tx)
@@ -1053,7 +1094,8 @@ async fn tell(tx: &mut PgConnection, news: News, request_id: Uuid, whom: &str) -
 #[derive(Clone, Debug, Serialize, ToSchema, FromRow)]
 pub struct StaffDealRow {
     /// 의뢰.
-    pub request_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub request_id: DealRequestId,
     /// 사람이 부르는 의뢰 번호.
     pub number: i64,
     /// 사는 의뢰인가 파는 의뢰인가.
@@ -1065,7 +1107,8 @@ pub struct StaffDealRow {
     pub conditions: Json<Conditions>,
     /// 파는 매물. 사는 의뢰거나 아직 올린 매물이 없으면 null.
     #[schema(required = true)]
-    pub listing_id: Option<Uuid>,
+    #[schema(value_type = Option<uuid::Uuid>)]
+    pub listing_id: Option<ListingId>,
     /// 파는 매물의 카드. 매물이 없거나 지금 나와 있지 않으면 null.
     #[schema(value_type = Option<Card>, required = true)]
     pub listing: Option<Json<Card>>,
@@ -1121,7 +1164,7 @@ pub struct Listed<'a> {
     /// This staff member's alone, or no one's (`Some(None)`).
     pub assigned_to: Option<Option<&'a str>>,
     /// Those after this place and id.
-    pub after: Option<(String, Uuid)>,
+    pub after: Option<(String, DealRequestId)>,
 }
 
 /// The requests `listed` says, `most` of them.
@@ -1184,7 +1227,8 @@ pub async fn list(
 #[derive(Clone, Debug, Serialize, ToSchema, FromRow)]
 pub struct ListingUnderContract {
     /// 매물.
-    pub listing_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub listing_id: ListingId,
     /// 매물의 판. 계약을 다시 적거나 돌려줄 때 매물 서비스에 `If-Match` 로 보낸다.
     pub listing_version: i32,
     /// 매물의 카드. 지금 나와 있지 않으면 null.
@@ -1192,7 +1236,8 @@ pub struct ListingUnderContract {
     pub card: Option<Json<Card>>,
     /// 맡긴 의뢰. 지워진 의뢰면 null.
     #[schema(required = true)]
-    pub request_id: Option<Uuid>,
+    #[schema(value_type = Option<uuid::Uuid>)]
+    pub request_id: Option<DealRequestId>,
     /// 사람이 부르는 그 의뢰의 번호. 지워진 의뢰면 null.
     #[schema(required = true)]
     pub number: Option<i64>,
@@ -1211,7 +1256,7 @@ pub struct ListingUnderContract {
 /// The store cannot be read.
 pub async fn under_contract(
     reads: &mut PgConnection,
-    after: Option<(NaiveDate, Uuid)>,
+    after: Option<(NaiveDate, ListingId)>,
     most: i64,
 ) -> sqlx::Result<Vec<ListingUnderContract>> {
     let (ends_on, listing_id) = after.unzip();
@@ -1233,7 +1278,8 @@ pub async fn under_contract(
 #[derive(Clone, Copy, Debug, Serialize, ToSchema, FromRow)]
 pub struct OtherDealRequest {
     /// 의뢰.
-    pub request_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub request_id: DealRequestId,
     /// 사람이 부르는 의뢰 번호.
     pub number: i64,
 }
@@ -1244,8 +1290,8 @@ pub struct OtherDealRequest {
 /// The store cannot be read.
 pub async fn others(
     reads: &mut PgConnection,
-    member_id: Uuid,
-    request_id: Uuid,
+    member_id: MemberId,
+    request_id: DealRequestId,
 ) -> sqlx::Result<Vec<OtherDealRequest>> {
     sqlx::query_as(
         "SELECT request_id, number FROM member.deal_request \
@@ -1261,13 +1307,13 @@ pub async fn others(
 #[derive(Debug, FromRow)]
 pub struct StepRow {
     /// Its id, to which its words are sealed.
-    pub step_id: Uuid,
+    pub step_id: DealStepId,
     /// What.
     pub kind: String,
     /// By whom.
     pub actor: String,
     /// Of which listing.
-    pub listing_id: Option<Uuid>,
+    pub listing_id: Option<ListingId>,
     /// Its particulars.
     pub detail: Value,
     /// Its words, sealed.
@@ -1282,7 +1328,7 @@ pub struct StepRow {
 /// The store cannot be read.
 pub async fn steps(
     reads: &mut PgConnection,
-    request_id: Uuid,
+    request_id: DealRequestId,
     most: i64,
 ) -> sqlx::Result<Vec<StepRow>> {
     sqlx::query_as(
@@ -1313,7 +1359,8 @@ pub enum DealMatch {
 #[derive(Clone, Debug, Serialize, ToSchema, FromRow)]
 pub struct DealCandidate {
     /// 매물.
-    pub listing_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub listing_id: ListingId,
     /// 카드.
     #[sqlx(flatten)]
     pub card: Card,
@@ -1332,9 +1379,9 @@ pub struct DealCandidate {
 /// The store cannot be read.
 pub async fn candidates(
     reads: &mut PgConnection,
-    request_id: Uuid,
+    request_id: DealRequestId,
     (fits, handled_by): (DealMatch, Option<HandledBy>),
-    after: Option<Uuid>,
+    after: Option<ListingId>,
     most: i64,
 ) -> sqlx::Result<Vec<DealCandidate>> {
     // A value the listing or the request does not say keeps nothing out.
@@ -1376,7 +1423,7 @@ pub async fn candidates(
 #[derive(Debug, FromRow)]
 pub struct Contact {
     /// What its values are sealed to.
-    pub contact_id: Uuid,
+    pub contact_id: ContactId,
     /// Their name, sealed.
     pub name: Option<Vec<u8>>,
     /// Their phone, sealed.
@@ -1387,7 +1434,10 @@ pub struct Contact {
 ///
 /// # Errors
 /// The store cannot be read.
-pub async fn contact(reads: &mut PgConnection, member_id: Uuid) -> sqlx::Result<Option<Contact>> {
+pub async fn contact(
+    reads: &mut PgConnection,
+    member_id: MemberId,
+) -> sqlx::Result<Option<Contact>> {
     sqlx::query_as(
         "SELECT c.contact_id, c.name, c.phone FROM member.member m JOIN member.contact c USING (contact_id) \
          WHERE m.member_id = $1 AND m.left_at IS NULL",
@@ -1401,7 +1451,10 @@ pub async fn contact(reads: &mut PgConnection, member_id: Uuid) -> sqlx::Result<
 ///
 /// # Errors
 /// The store cannot be read.
-pub async fn seller(reads: &mut PgConnection, listing_id: Uuid) -> sqlx::Result<Option<Uuid>> {
+pub async fn seller(
+    reads: &mut PgConnection,
+    listing_id: ListingId,
+) -> sqlx::Result<Option<MemberId>> {
     sqlx::query_scalar("SELECT member_id FROM listing.seller_to_call WHERE listing_id = $1")
         .bind(listing_id)
         .fetch_optional(reads)
@@ -1416,8 +1469,8 @@ pub async fn seller(reads: &mut PgConnection, listing_id: Uuid) -> sqlx::Result<
 pub async fn look(
     tx: &mut PgConnection,
     staff_id: &str,
-    (request_id, listing_id): (Uuid, Uuid),
-    seller_id: Uuid,
+    (request_id, listing_id): (DealRequestId, ListingId),
+    seller_id: MemberId,
 ) -> sqlx::Result<bool> {
     // Two at once would each count without the other.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('seller_look:' || $1::text, 0))")

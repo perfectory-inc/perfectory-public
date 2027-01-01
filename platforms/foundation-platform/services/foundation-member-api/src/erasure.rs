@@ -19,7 +19,7 @@ use anyhow::{anyhow, bail, Context};
 use async_trait::async_trait;
 use axum::{extract::State, http::StatusCode};
 use chrono::{DateTime, TimeDelta, Utc};
-use foundation_shared_kernel::settings::non_blank;
+use foundation_shared_kernel::{settings::non_blank, ConversationPhotoId, DocumentId, MemberId};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use service_shell::{
@@ -28,7 +28,6 @@ use service_shell::{
 };
 use service_shell::{Caller, Joined, Problem};
 use sqlx::{PgConnection, PgPool};
-use uuid::Uuid;
 
 use crate::{
     audit,
@@ -80,10 +79,10 @@ pub struct Record {
 #[async_trait]
 pub trait ErasureLedger: Send + Sync {
     /// `member_id`'s newest record, or `None` for one who never left.
-    async fn newest(&self, member_id: Uuid) -> anyhow::Result<Option<Record>>;
+    async fn newest(&self, member_id: MemberId) -> anyhow::Result<Option<Record>>;
 
     /// Writes `step` as `member_id`'s record `number`, or fails: a number already there is never written again.
-    async fn append(&self, member_id: Uuid, number: u32, step: Step) -> anyhow::Result<()>;
+    async fn append(&self, member_id: MemberId, number: u32, step: Step) -> anyhow::Result<()>;
 }
 
 /// The ledger in S3: `<prefix><member_id>/<number>.json`, each written only if absent.
@@ -107,7 +106,7 @@ impl S3Ledger {
         })
     }
 
-    fn key(&self, member_id: Uuid, number: u32) -> String {
+    fn key(&self, member_id: MemberId, number: u32) -> String {
         format!("{}{member_id}/{number}.json", self.prefix)
     }
 }
@@ -115,13 +114,13 @@ impl S3Ledger {
 /// The body of a record.
 #[derive(Serialize, Deserialize)]
 struct Written {
-    member_id: Uuid,
+    member_id: MemberId,
     step: Step,
 }
 
 #[async_trait]
 impl ErasureLedger for S3Ledger {
-    async fn newest(&self, member_id: Uuid) -> anyhow::Result<Option<Record>> {
+    async fn newest(&self, member_id: MemberId) -> anyhow::Result<Option<Record>> {
         let prefix = format!("{}{member_id}/", self.prefix);
         let mut pages = self
             .client
@@ -171,7 +170,7 @@ impl ErasureLedger for S3Ledger {
         }))
     }
 
-    async fn append(&self, member_id: Uuid, number: u32, step: Step) -> anyhow::Result<()> {
+    async fn append(&self, member_id: MemberId, number: u32, step: Step) -> anyhow::Result<()> {
         self.client
             .put_object()
             .bucket(&self.bucket)
@@ -229,7 +228,7 @@ pub(crate) fn s3_prefix(url: &str, what: &str) -> anyhow::Result<(String, String
 
 /// Holds `member_id` until `tx` ends: one leaving, return or erasing of a member at a time, from reading their newest
 /// record to the store's row. An advisory lock, for the erasure role may lock no row of a member.
-pub(crate) async fn lock(tx: &mut PgConnection, member_id: Uuid) -> sqlx::Result<()> {
+pub(crate) async fn lock(tx: &mut PgConnection, member_id: MemberId) -> sqlx::Result<()> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('member_ledger:' || $1::text, 0))")
         .bind(member_id)
         .execute(tx)
@@ -240,7 +239,11 @@ pub(crate) async fn lock(tx: &mut PgConnection, member_id: Uuid) -> sqlx::Result
 /// Appends the version that makes `member_id` one who left, or one who is here, unless the newest says so already: a
 /// copy of it with `left_at` set or empty. Their requests end with their leaving, and stay ended when they come back.
 /// The version it appended, if it appended one.
-async fn follow(tx: &mut PgConnection, member_id: Uuid, leaves: bool) -> sqlx::Result<Option<i32>> {
+async fn follow(
+    tx: &mut PgConnection,
+    member_id: MemberId,
+    leaves: bool,
+) -> sqlx::Result<Option<i32>> {
     if leaves {
         // First, for the import role writes nothing of one who left.
         let reason = deal::EndReason::MemberLeft;
@@ -264,7 +267,7 @@ async fn follow(tx: &mut PgConnection, member_id: Uuid, leaves: bool) -> sqlx::R
 pub(crate) async fn leave_in(
     tx: &mut PgConnection,
     ledger: &dyn ErasureLedger,
-    member_id: Uuid,
+    member_id: MemberId,
 ) -> anyhow::Result<Option<i32>> {
     lock(tx, member_id).await?;
     let newest = ledger.newest(member_id).await?;
@@ -302,7 +305,7 @@ pub(crate) async fn leave(
 pub async fn left(
     pool: &PgPool,
     ledger: &dyn ErasureLedger,
-    member_id: Uuid,
+    member_id: MemberId,
 ) -> anyhow::Result<()> {
     let mut tx = pool.begin().await?;
     deal::store::tell_a_seller_withdraws(&mut tx, member_id, None).await?;
@@ -330,7 +333,7 @@ pub async fn left(
 pub async fn come_back(
     pool: &PgPool,
     ledger: &dyn ErasureLedger,
-    member_id: Uuid,
+    member_id: MemberId,
 ) -> anyhow::Result<bool> {
     let mut tx = pool.begin().await?;
     lock(&mut tx, member_id).await?;
@@ -393,12 +396,12 @@ pub struct EraseSettings {
     pub at_once: Vec<String>,
     /// One of `members` whose days are not over, erased because they asked for it.
     #[arg(long = "now", requires = "ordered_by")]
-    pub now: Vec<Uuid>,
+    pub now: Vec<MemberId>,
     /// The person who started that run (`github:<id>`), for the audit event.
     #[arg(long = "ordered-by", value_parser = non_blank)]
     pub ordered_by: Option<String>,
     /// Every member the erasure ledger holds a record of; with none the run only ends the kept kinds past their period.
-    pub members: Vec<Uuid>,
+    pub members: Vec<MemberId>,
 }
 
 /// The kinds this store ends by their days, by their retention contract name, and what ends each.
@@ -526,7 +529,7 @@ const LEFT_WAITING: &str = concat!(
 /// Deletes `object_key` of `member_id`, or with none all their papers, wherever they are.
 async fn end_paper(
     papers: &dyn PaperStore,
-    member_id: Uuid,
+    member_id: MemberId,
     object_key: Option<&str>,
 ) -> anyhow::Result<()> {
     for area in Area::ALL {
@@ -537,7 +540,7 @@ async fn end_paper(
 
 /// Deletes the pages staff were to paint of members who left, whose rows go with their erasure.
 async fn end_left_waiting(pool: &PgPool, papers: &dyn PaperStore) -> anyhow::Result<()> {
-    let members: Vec<Uuid> = sqlx::query_scalar(LEFT_WAITING).fetch_all(pool).await?;
+    let members: Vec<MemberId> = sqlx::query_scalar(LEFT_WAITING).fetch_all(pool).await?;
     for member_id in members {
         papers.delete(Area::Waiting, member_id, None).await?;
     }
@@ -548,7 +551,7 @@ async fn end_left_waiting(pool: &PgPool, papers: &dyn PaperStore) -> anyhow::Res
 async fn end_papers(
     pool: &PgPool,
     papers: &dyn PaperStore,
-    past: Vec<(Uuid, Uuid, String)>,
+    past: Vec<(DocumentId, MemberId, String)>,
 ) -> anyhow::Result<u64> {
     let mut ended = 0;
     for (document_id, member_id, object_key) in past {
@@ -569,7 +572,7 @@ async fn end_papers(
 
 /// Deletes the photos [`UNSEEN`] names, each one's files and then its row, and then the messages of [`UNSENT`].
 async fn end_unsent(pool: &PgPool, papers: &dyn PaperStore) -> anyhow::Result<()> {
-    let unseen: Vec<(Uuid, Uuid)> = sqlx::query_as(UNSEEN)
+    let unseen: Vec<(ConversationPhotoId, MemberId)> = sqlx::query_as(UNSEEN)
         .bind(UNSENT_KEPT_DAYS)
         .fetch_all(pool)
         .await?;
@@ -657,7 +660,7 @@ pub const ERASED: [(&str, &str); 19] = [
 
 /// Makes the store say what the ledger says of `member_id` ([`follow`]), with an audit event of source `erasure` when it
 /// did not. Whether it did not.
-async fn restore(tx: &mut PgConnection, member_id: Uuid, leaves: bool) -> sqlx::Result<bool> {
+async fn restore(tx: &mut PgConnection, member_id: MemberId, leaves: bool) -> sqlx::Result<bool> {
     let Some(version) = follow(tx, member_id, leaves).await? else {
         return Ok(false);
     };
@@ -682,14 +685,18 @@ async fn restore(tx: &mut PgConnection, member_id: Uuid, leaves: bool) -> sqlx::
 /// A person's order to erase members before their days are over.
 pub struct Order<'a> {
     /// Who asked to be erased now.
-    pub members: &'a [Uuid],
+    pub members: &'a [MemberId],
     /// Who gave it (`github:<id>`).
     pub by: &'a str,
 }
 
 /// Records `order`'s erasing of `member_id`, if the store knows them: an audit event of source `erasure`. It says no
 /// word of why: such an order has one reason, that they asked, and what is written there stays after they are erased.
-async fn ordered(tx: &mut PgConnection, member_id: Uuid, order: &Order<'_>) -> anyhow::Result<()> {
+async fn ordered(
+    tx: &mut PgConnection,
+    member_id: MemberId,
+    order: &Order<'_>,
+) -> anyhow::Result<()> {
     let known: bool =
         sqlx::query_scalar("SELECT EXISTS (SELECT FROM member.member WHERE member_id = $1)")
             .bind(member_id)
@@ -751,7 +758,7 @@ pub struct Terms<'a> {
 /// run finishes the rest).
 pub async fn settle(
     stores: &Stores<'_>,
-    members: &[Uuid],
+    members: &[MemberId],
     terms: &Terms<'_>,
 ) -> anyhow::Result<Vec<Value>> {
     let canary = crate::canary::id(stores.pool).await?;
@@ -772,7 +779,7 @@ pub async fn settle(
 /// [`settle`] for one member: their line, but its `member_id`.
 async fn settle_one(
     stores: &Stores<'_>,
-    member_id: Uuid,
+    member_id: MemberId,
     terms: &Terms<'_>,
 ) -> anyhow::Result<Value> {
     let unreadable = |error: &anyhow::Error| {
@@ -844,7 +851,7 @@ async fn settle_one(
 async fn hold(
     stores: &Stores<'_>,
     mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
-    member_id: Uuid,
+    member_id: MemberId,
     at_once: &[String],
 ) -> anyhow::Result<Value> {
     let restored = restore(&mut tx, member_id, true).await?;
@@ -864,7 +871,7 @@ async fn hold(
 /// Deletes `member_id`'s rows of [`ERASED`]: how many went from each table.
 async fn erase_rows(
     tx: &mut PgConnection,
-    member_id: Uuid,
+    member_id: MemberId,
 ) -> anyhow::Result<serde_json::Map<String, Value>> {
     // The CI's HMAC stays apart for the rejoin check (rejoin_check) before its verification goes, with a suspension that
     // has not ended (`suspension::carry`).

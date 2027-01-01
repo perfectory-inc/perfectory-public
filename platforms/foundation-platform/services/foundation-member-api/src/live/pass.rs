@@ -12,6 +12,7 @@ use axum::{
     response::IntoResponse,
 };
 use chrono::TimeDelta;
+use foundation_shared_kernel::{MemberId, OrganizationId};
 use serde::Serialize;
 use service_shell::{
     access::{signed_out, ActingMember, PassHolder},
@@ -44,7 +45,7 @@ impl Passes for StoredPasses {
             return Ok(None);
         }
         let pass = kept(pass);
-        let held: Option<(Uuid, String)> = sqlx::query_as(
+        let held: Option<(MemberId, String)> = sqlx::query_as(
             "SELECT m.member_id, m.zitadel_sub FROM member.stream_pass p JOIN member.member m USING (member_id) \
              WHERE p.pass_sha256 = $1 AND p.expires_at > now() AND m.version IS NOT NULL AND m.left_at IS NULL",
         )
@@ -131,7 +132,7 @@ pub(crate) async fn open(
     let member = caller.member.clone();
     // Listened to before the pass is used up: a sign-out takes the pass back, or is heard.
     let listening = state.live.listen(Who::Member(member.member_id))?;
-    let organizations: Option<Vec<Uuid>> = sqlx::query_scalar(
+    let organizations: Option<Vec<OrganizationId>> = sqlx::query_scalar(
         "WITH used AS (DELETE FROM member.stream_pass WHERE pass_sha256 = $1 RETURNING member_id) \
          SELECT ARRAY(SELECT m.organization_id FROM member.membership_current m WHERE m.member_id = used.member_id) FROM used",
     )

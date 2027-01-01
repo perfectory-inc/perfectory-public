@@ -5,9 +5,13 @@ mod shared;
 
 use foundation_disposable_database::{run_in_production_database, TestResult};
 use foundation_member_api::{membership::Role, nts::Registered};
+use foundation_shared_kernel::{ClaimId, ListingId, OrganizationId};
 use serde_json::{json, Value};
 use shared::{
-    claims::{business, decide, holders, id, person, placed, told, with, CLAIMS, ONE, OTHER},
+    claims::{
+        business, claim_id, decide, holders, organization_id, person, placed, told, with, CLAIMS,
+        ONE, OTHER,
+    },
     rows,
     service::{Rig, TaxOffice},
 };
@@ -65,7 +69,7 @@ async fn moved(pool: &PgPool, number: &str) -> TestResult {
 }
 
 /// Each business here and its workplaces' numbers.
-async fn businesses(pool: &PgPool) -> TestResult<Vec<(Uuid, Vec<String>)>> {
+async fn businesses(pool: &PgPool) -> TestResult<Vec<(OrganizationId, Vec<String>)>> {
     Ok(sqlx::query_as(
         "SELECT organization_id, array_agg(registration_number ORDER BY registration_number) \
          FROM member.workplace GROUP BY 1 ORDER BY 2",
@@ -75,7 +79,7 @@ async fn businesses(pool: &PgPool) -> TestResult<Vec<(Uuid, Vec<String>)>> {
 }
 
 /// How a business stands.
-async fn stands(pool: &PgPool, organization: Uuid) -> TestResult<String> {
+async fn stands(pool: &PgPool, organization: OrganizationId) -> TestResult<String> {
     Ok(sqlx::query_scalar(
         "SELECT standing FROM member.organization_standing WHERE organization_id = $1",
     )
@@ -156,7 +160,7 @@ async fn a_branch_joins_its_company_when_the_head_office_has_the_claimant_too() 
             (&json!("waiting"), &json!("authority"), &json!(null))
         );
         assert_eq!(holders(&rig.admin, HEAD).await?, [owner_id, co_id]);
-        let path = format!("/v1/staff/claims/{}", id(&waits, "claim_id")?);
+        let path = format!("/v1/staff/claims/{}", claim_id(&waits)?);
         let (_, seen) = rig.get(&staff, &path).await?;
         assert_eq!(seen["waits_for"], "head_office");
         assert_eq!(seen["joins"]["organization_id"], first["organization_id"]);
@@ -246,10 +250,10 @@ async fn a_head_office_that_comes_after_its_branch_joins_at_once_and_its_people_
             let (token, member_id) = person(&rig, sub, name).await?;
             let claim = claimed(&rig, &token, of_corporation(BRANCH, name)).await?;
             assert_eq!(claim["state"], "joined");
-            branch.push((token, member_id, id(&claim, "claim_id")?));
+            branch.push((token, member_id, claim_id(&claim)?));
         }
         let company = businesses(&rig.admin).await?[0].0;
-        let listing = Uuid::now_v7();
+        let listing = ListingId::now_v7();
         let whose = (branch[0].1, Some(company));
         rows::listing(&rig.admin, listing, (1, "published", "none"), whose, 0).await?;
 
@@ -257,7 +261,7 @@ async fn a_head_office_that_comes_after_its_branch_joins_at_once_and_its_people_
         let (owner, owner_id) = person(&rig, "sub-4", ONE).await?;
         let head = claimed(&rig, &owner, of_corporation(HEAD, ONE)).await?;
         assert_eq!(
-            (&head["state"], id(&head, "organization_id")?),
+            (&head["state"], organization_id(&head)?),
             (&json!("joined"), company)
         );
         let everyone = [branch[0].1, branch[1].1, branch[2].1, owner_id];
@@ -270,7 +274,7 @@ async fn a_head_office_that_comes_after_its_branch_joins_at_once_and_its_people_
         }
         assert_eq!(after, ["waiting", "waiting", "joined"]);
 
-        let path = |claim: Uuid| format!("/v1/staff/claims/{claim}");
+        let path = |claim: ClaimId| format!("/v1/staff/claims/{claim}");
         let (_, seen) = rig.get(&staff, &path(branch[0].2)).await?;
         assert_eq!(seen["waits_for"], "head_office");
         let approve = json!({ "decision": "approve", "end_earlier_representatives": false });
@@ -283,7 +287,7 @@ async fn a_head_office_that_comes_after_its_branch_joins_at_once_and_its_people_
             holders(&rig.admin, HEAD).await?,
             [branch[0].1, branch[2].1, owner_id]
         );
-        let whose: Option<Uuid> =
+        let whose: Option<OrganizationId> =
             sqlx::query_scalar("SELECT organization_id FROM listing.listing WHERE listing_id = $1")
                 .bind(listing)
                 .fetch_one(&rig.admin)
@@ -314,7 +318,7 @@ async fn a_head_office_staff_let_in_leaves_its_branchs_people_to_staff_too() -> 
         );
         let head = claimed(&rig, &owner, broker).await?;
         assert_eq!(head["state"], "waiting");
-        let path = format!("/v1/staff/claims/{}", id(&head, "claim_id")?);
+        let path = format!("/v1/staff/claims/{}", claim_id(&head)?);
         let approve = json!({ "decision": "approve", "end_earlier_representatives": false });
         let (status, seen) = decide(&rig, &staff, &path, approve).await?;
         assert_eq!((status, &seen["state"]), (200, &json!("joined")), "{seen}");
@@ -342,7 +346,7 @@ async fn a_business_stays_itself_when_its_workplaces_report_as_one_or_one_closes
         let (owner, _) = person(&rig, "sub-1", ONE).await?;
         let first = claimed(&rig, &owner, of_corporation(HEAD, ONE)).await?;
         claimed(&rig, &owner, of_corporation(BRANCH, ONE)).await?;
-        let company = id(&first, "organization_id")?;
+        let company = organization_id(&first)?;
 
         // One workplace closes: the business goes on.
         for (closed, stands_so) in [(&[BRANCH][..], "open"), (&[HEAD, BRANCH], "closed")] {
@@ -361,7 +365,7 @@ async fn a_business_stays_itself_when_its_workplaces_report_as_one_or_one_closes
         // Its numbers are closed into the one it reports by from now on, by which it is the same business.
         office.says(HEAD, Some(Registered::Merged));
         let now = claimed(&rig, &owner, of_corporation(AS_ONE, ONE)).await?;
-        assert_eq!((&now["state"], id(&now, "organization_id")?), (&json!("joined"), company));
+        assert_eq!((&now["state"], organization_id(&now)?), (&json!("joined"), company));
         assert_eq!(stands(&rig.admin, company).await?, "open");
         // Whom the old number's record names is no 대표 by that, at the number or at a branch.
         office.holds(HEAD, CORPORATION, &[ONE, OTHER]);
@@ -398,14 +402,14 @@ async fn a_persons_moved_number_leads_to_their_own_business_alone() -> TestResul
         ] {
             let (token, _) = person(&rig, sub, ONE).await?;
             let first = claimed(&rig, &token, theirs(was)).await?;
-            let company = id(&first, "organization_id")?;
+            let company = organization_id(&first)?;
             match sub {
                 // The 대표 let them in by a 위임장: it is another's business.
                 "sub-2" => {
                     let papers = "UPDATE member.claim SET power_of_attorney_id = $2, seal_certificate_id = $3 \
                                   WHERE claim_id = $1";
                     sqlx::query(papers)
-                        .bind(id(&first, "claim_id")?)
+                        .bind(claim_id(&first)?)
                         .bind(Uuid::now_v7())
                         .bind(Uuid::now_v7())
                         .execute(&rig.admin)
@@ -421,7 +425,7 @@ async fn a_persons_moved_number_leads_to_their_own_business_alone() -> TestResul
             moved(&rig.admin, was).await?;
             let second = claimed(&rig, &token, theirs(now)).await?;
             assert_eq!(second["state"], "joined", "{second}");
-            made.push(id(&second, "organization_id")? == company);
+            made.push(organization_id(&second)? == company);
         }
         assert_eq!(made, [true, false, false]);
         Ok(())

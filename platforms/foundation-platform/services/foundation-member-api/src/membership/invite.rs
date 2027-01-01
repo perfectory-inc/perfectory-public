@@ -1,6 +1,7 @@
 //! An office's invite code: its representative's consent to whoever joins by it.
 
 use chrono::{DateTime, Duration, Utc};
+use foundation_shared_kernel::{MemberId, OrganizationId};
 use serde_json::json;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -47,7 +48,7 @@ const GOOD: &str = "(i.recorded_at > now() - make_interval(days => $2) AND NOT E
 /// The office a code invites to.
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub(super) struct Office {
-    pub organization_id: Uuid,
+    pub organization_id: OrganizationId,
     pub sigungu_code: Option<String>,
     pub registration_number: String,
     pub name: Option<String>,
@@ -80,8 +81,8 @@ impl Queries {
     pub(super) async fn invite(
         &self,
         tx: &mut PgConnection,
-        organization_id: Uuid,
-        member_id: Uuid,
+        organization_id: OrganizationId,
+        member_id: MemberId,
         remake: bool,
     ) -> sqlx::Result<Invite> {
         // Two remakes at once: the second waits, and makes the version after the first's.

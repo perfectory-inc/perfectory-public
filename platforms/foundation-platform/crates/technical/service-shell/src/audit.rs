@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 
 use async_trait::async_trait;
-use foundation_shared_kernel::staff_address;
+use foundation_shared_kernel::{staff_address, MemberId};
 use serde_json::{json, Map, Value};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -60,7 +60,7 @@ pub struct Look {
     /// The ids of the rows the answer listed, by the same names.
     pub seen: Map<String, Value>,
     /// The members whose values were opened for it, and the one the address named.
-    pub members: BTreeSet<Uuid>,
+    pub members: BTreeSet<MemberId>,
 }
 
 impl Look {

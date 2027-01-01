@@ -26,6 +26,7 @@ use foundation_member_api::{
     vault::Vault as _,
     Consented, MemberKind, NewConsent, NewMember, PersonalReadError, Proof, Queries, SignUp,
 };
+use foundation_shared_kernel::{ContactId, ListingId, MemberId, NotificationId};
 use shared::{
     rows::{self, acting},
     service::{person, sealed, verified_as as verified, TestVault},
@@ -65,9 +66,9 @@ const fn new_person() -> NewMember {
     }
 }
 
-async fn member(pool: &PgPool, sub: &str, left: bool) -> TestResult<Uuid> {
+async fn member(pool: &PgPool, sub: &str, left: bool) -> TestResult<MemberId> {
     let email = format!("{sub}@example.com");
-    let (member_id, contact_id) = (Uuid::now_v7(), Uuid::now_v7());
+    let (member_id, contact_id) = (MemberId::now_v7(), ContactId::now_v7());
     sqlx::query("INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $2)")
         .bind(member_id)
         .bind(sub)
@@ -79,9 +80,9 @@ async fn member(pool: &PgPool, sub: &str, left: bool) -> TestResult<Uuid> {
     )
     .bind(contact_id)
     .bind(member_id)
-    .bind(sealed(member_id, "name", contact_id, "합성 회원"))
-    .bind(sealed(member_id, "email", contact_id, &email))
-    .bind(sealed(member_id, "phone", contact_id, "010-0000-0000"))
+    .bind(sealed(member_id, "name", contact_id.as_uuid(), "합성 회원"))
+    .bind(sealed(member_id, "email", contact_id.as_uuid(), &email))
+    .bind(sealed(member_id, "phone", contact_id.as_uuid(), "010-0000-0000"))
     .bind(format!("lookup:{email}").into_bytes())
     .execute(pool)
     .await?;
@@ -172,13 +173,16 @@ async fn a_member_signs_up_once() -> TestResult {
             .await?
             .is_none());
         // Stored sealed to its contact, never as written; the phone beside the value it is found by.
-        let (member_id, contact_id, phone, lookup): (Uuid, Uuid, Vec<u8>, Vec<u8>) =
+        let (member_id, contact_id, phone, lookup): (MemberId, ContactId, Vec<u8>, Vec<u8>) =
             sqlx::query_as(
                 "SELECT member_id, contact_id, phone, phone_lookup FROM member.contact_version",
             )
             .fetch_one(&admin)
             .await?;
-        assert_eq!(phone, sealed(member_id, "phone", contact_id, "01000000000"));
+        assert_eq!(
+            phone,
+            sealed(member_id, "phone", contact_id.as_uuid(), "01000000000")
+        );
         assert_eq!(lookup, b"lookup:01000000000");
         // And everything the verification gave, sealed too.
         let (record_id, given): (Uuid, Vec<u8>) = sqlx::query_as(
@@ -301,7 +305,7 @@ async fn a_member_keeps_interests_and_reads_their_notifications() -> TestResult 
         assert_eq!(i64::try_from(all.len())?, told);
         assert!(all[0]["read_at"].is_null());
 
-        let first: Uuid = all[0]["notification_id"].as_str().ok_or("no id")?.parse()?;
+        let first: NotificationId = all[0]["notification_id"].as_str().ok_or("no id")?.parse()?;
         assert!(queries.read(&pool, owner, first).await?);
         assert!(queries.read(&pool, owner, first).await?);
         assert!(!queries.read(&pool, fan, first).await?);
@@ -538,7 +542,7 @@ async fn a_leaving_members_consents_end_after_their_period() -> TestResult {
         .await?;
         erasure::end_past(&eraser, &MemoryPapers::default(), &keep()).await?;
         // Their answers now go with the ledger's rows.
-        let mut kept: Vec<Uuid> = sqlx::query_scalar(
+        let mut kept: Vec<MemberId> = sqlx::query_scalar(
             "SELECT member_id FROM member.consent JOIN member.consent_answer USING (consent_id, member_id)
              UNION SELECT member_id FROM member.consent_answer",
         )
@@ -582,7 +586,7 @@ async fn a_rejoin_check_ends_after_its_period() -> TestResult {
         .await?;
         // The run ends old checks even on a day no one is erased.
         erasure::end_past(&eraser, &MemoryPapers::default(), &keep()).await?;
-        let kept: Vec<Uuid> = sqlx::query_scalar("SELECT member_id FROM member.left_identity")
+        let kept: Vec<MemberId> = sqlx::query_scalar("SELECT member_id FROM member.left_identity")
             .fetch_all(&admin)
             .await?;
         assert_eq!(kept, [recent]);
@@ -622,7 +626,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         let business = rows::organization(&admin, Kind::Business, "9999900001").await?;
         rows::place(&admin, business, leaving, Role::Representative, "nts").await?;
         let paper = rows::paper(&admin, leaving, "title_deed", None).await?;
-        rows::attach(&admin, paper, Uuid::now_v7()).await?;
+        rows::attach(&admin, paper, ListingId::now_v7()).await?;
         sqlx::query("INSERT INTO member.paper_statement (document_id, member_id, words) VALUES ($1, $2, '2026-12-24')")
             .bind(paper)
             .bind(leaving)
@@ -637,7 +641,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         .execute(&admin)
         .await?;
         // One notification to the leaving member (read), and one to the staying member that the leaving one caused.
-        let (received, caused) = (Uuid::now_v7(), Uuid::now_v7());
+        let (received, caused) = (NotificationId::now_v7(), NotificationId::now_v7());
         sqlx::query(
             "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, actor_member_id)
              VALUES ($1, $3, 'listing_approved', 'listing', 'l-1', NULL),
@@ -732,7 +736,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             .await?;
         assert_eq!(ended, [("member_left".to_owned(), 2)], "their request ends the moment they leave, once");
 
-        let (unknown, the_canary) = (Uuid::now_v7(), canary::id(&eraser).await?);
+        let (unknown, the_canary) = (MemberId::now_v7(), canary::id(&eraser).await?);
         ledger.append(unknown, 1, Step::Left).await?;
         for left in [leaving, unknown] {
             ledger.age(left, 30);
@@ -776,12 +780,12 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         .bind(leaving)
         .fetch_one(&admin)
         .await?;
-        let said: Vec<(Uuid, i32)> = sqlx::query_as("SELECT member_id, number FROM member.conversation_message")
+        let said: Vec<(MemberId, i32)> = sqlx::query_as("SELECT member_id, number FROM member.conversation_message")
             .fetch_all(&admin)
             .await?;
         assert_eq!(said, [(staying, 2)], "what the other side wrote stays theirs, and a request's conversation goes with it, the agent's name on their words too");
         assert_eq!(went_with, 0, "the interest and the place now, a claim's decisions, a paper's readings and a request's steps go with what they are of");
-        let kept: Vec<(Uuid, String)> = sqlx::query_as(
+        let kept: Vec<(MemberId, String)> = sqlx::query_as(
             "SELECT member_id, encode(ci_hmac, 'hex') FROM member.left_identity",
         )
         .fetch_all(&admin)
@@ -945,7 +949,7 @@ async fn a_person_who_left_comes_back_as_they_were_or_joins_anew_as_suspended_as
                 anyhow::Ok(queries.sign_up_verified(pool, &TestVault, logins, sub, new, (&ci, &person)).await?)
             }
         };
-        let suspended = |member_id: Uuid| {
+        let suspended = |member_id: MemberId| {
             sqlx::query_as::<_, (bool, Option<String>)>(
                 "SELECT coalesce(suspended_until > now(), false), suspension_rule FROM member.member WHERE member_id = $1",
             )
@@ -992,7 +996,7 @@ async fn a_person_who_left_comes_back_as_they_were_or_joins_anew_as_suspended_as
             let SignUp::Joined(again) = up(sub, ci).await? else {
                 return Err("a person who left may sign up again".into());
             };
-            let again = Uuid::parse_str(again["member_id"].as_str().ok_or("no member id")?)?;
+            let again: MemberId = again["member_id"].as_str().ok_or("no member id")?.parse()?;
             assert_eq!(suspended(again).await?, expected, "{sub}");
         }
         // An imported member, suspended once, who turns out to be that person.

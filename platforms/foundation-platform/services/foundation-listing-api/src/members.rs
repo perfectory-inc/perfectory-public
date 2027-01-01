@@ -8,6 +8,7 @@
 use anyhow::{bail, Context as _};
 use async_trait::async_trait;
 use chrono::{DateTime, SecondsFormat, Utc};
+use foundation_shared_kernel::MemberId;
 use serde::{Deserialize, Serialize};
 use service_shell::{Duty, Members, RoleToken, Standing};
 use sqlx::{PgConnection, PgPool};
@@ -32,7 +33,7 @@ pub struct StoredMembers(pub PgPool);
 
 #[async_trait]
 impl Members for StoredMembers {
-    async fn known(&self, subject: &str) -> anyhow::Result<Option<(Uuid, Standing)>> {
+    async fn known(&self, subject: &str) -> anyhow::Result<Option<(MemberId, Standing)>> {
         Ok(sqlx::query_as(
             "SELECT member_id, standing FROM member.signed_in WHERE zitadel_sub = $1",
         )

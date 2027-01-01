@@ -47,7 +47,7 @@ pub(crate) async fn file(
     Path(listing_id): Path<Uuid>,
     Json(new): Json<NewReport>,
 ) -> Answer<(StatusCode, Json<FiledReport>)> {
-    let member = caller.member_id;
+    let member = caller.member_id.as_uuid();
     let rules = &state.contract.report;
     if !rules.has_reason(&new.reason) {
         return Err(Reason::BadReport("신고하는 까닭을 골라 주세요.").into());

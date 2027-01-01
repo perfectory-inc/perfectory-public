@@ -220,7 +220,13 @@ pub(crate) async fn still(
     if ask_next_on <= today || ask_next_on > in_days(validity.ask_again_at_most_days) {
         return Err(Reason::BadAskDay(validity.ask_again_at_most_days).into());
     }
-    let (listing, _) = theirs(&mut tx, listing_id, caller.member_id, Duty::WriteListings).await?;
+    let (listing, _) = theirs(
+        &mut tx,
+        listing_id,
+        caller.member_id.as_uuid(),
+        Duty::WriteListings,
+    )
+    .await?;
     if listing.state.publication != Publication::Published {
         return Err(Reason::NotShown.into());
     }
@@ -270,7 +276,7 @@ pub(crate) async fn all_still(
     let mut tx = state.pool.begin().await?;
     let seat = Seat::of(
         &mut tx,
-        caller.member_id,
+        caller.member_id.as_uuid(),
         organization_id,
         Duty::WriteListings,
     )

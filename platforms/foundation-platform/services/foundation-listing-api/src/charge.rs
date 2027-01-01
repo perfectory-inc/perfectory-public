@@ -45,9 +45,14 @@ pub async fn in_charge(
     Path(organization_id): Path<Uuid>,
 ) -> Answer<Json<Vec<ListingsInCharge>>> {
     let mut reads = state.pool.acquire().await?;
-    Seat::of(&mut reads, caller.member_id, organization_id, Duty::Oversee)
-        .await?
-        .ok_or(Reason::NotTheirOrganization)?;
+    Seat::of(
+        &mut reads,
+        caller.member_id.as_uuid(),
+        organization_id,
+        Duty::Oversee,
+    )
+    .await?
+    .ok_or(Reason::NotTheirOrganization)?;
     let counts = sqlx::query_as(
         "SELECT c.member_id, count(*) AS count FROM listing.listing l \
           CROSS JOIN LATERAL (SELECT member.in_charge(l.organization_id, l.owner_member_id) AS member_id) c \
@@ -103,9 +108,14 @@ pub async fn hand_over(
         return Err(Reason::BadHandOver.into());
     }
     let mut tx = state.pool.begin().await?;
-    let seat = Seat::of(&mut tx, caller.member_id, organization_id, Duty::Oversee)
-        .await?
-        .ok_or(Reason::NotTheirOrganization)?;
+    let seat = Seat::of(
+        &mut tx,
+        caller.member_id.as_uuid(),
+        organization_id,
+        Duty::Oversee,
+    )
+    .await?
+    .ok_or(Reason::NotTheirOrganization)?;
     may_take(&mut tx, to, organization_id).await?;
     if let Some(from) = from {
         listing_ids = sqlx::query_scalar(
@@ -124,7 +134,7 @@ pub async fn hand_over(
     let write = Write {
         action: "reassign",
         actor: Some(Actor::Member(&caller.subject)),
-        member: Some(caller.member_id),
+        member: Some(caller.member_id.as_uuid()),
         written_as: seat.written_as(),
         beside: None,
     };

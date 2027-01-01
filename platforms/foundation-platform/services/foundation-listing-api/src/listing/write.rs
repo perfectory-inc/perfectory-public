@@ -152,7 +152,7 @@ pub(crate) async fn restriction(
     caller: Caller<Member>,
     Path(organization_id): Path<Uuid>,
 ) -> Answer<Json<PostingRestriction>> {
-    let member = caller.member_id;
+    let member = caller.member_id.as_uuid();
     let mut reads = state.pool.acquire().await?;
     let (_, owner) = lister(&mut reads, member, organization_id).await?;
     let facts = members::facts(&mut reads, Some(organization_id), owner, Some(member)).await?;
@@ -182,7 +182,7 @@ pub(crate) async fn create(
     Query(Lister { organization_id }): Query<Lister>,
     Json(fields): Json<Fields>,
 ) -> Answer<Response> {
-    let member = caller.member_id;
+    let member = caller.member_id.as_uuid();
     let mut reads = state.pool.acquire().await?;
     let (seat, owner) = lister(&mut reads, member, organization_id).await?;
     drop(reads);
@@ -258,11 +258,12 @@ pub(crate) async fn edit(
     let mut found = None;
     let (mut tx, listing, written_as, mut body) = loop {
         let mut tx = state.pool.begin().await?;
-        let (listing, written_as) = held(&mut tx, listing_id, caller.member_id, &headers).await?;
+        let (listing, written_as) =
+            held(&mut tx, listing_id, caller.member_id.as_uuid(), &headers).await?;
         let before = Some(&listing.body);
         let mut body = state.contract.written(sent.clone(), before, listing.way());
         accepted(&state, before, &body)?;
-        photo::put_up(&mut tx, caller.member_id, Some(listing_id), &body).await?;
+        photo::put_up(&mut tx, caller.member_id.as_uuid(), Some(listing_id), &body).await?;
         let new = place::unplaced(&body, before);
         if new.is_empty() || found.is_some() {
             place::placed(&mut body, before, &found.unwrap_or_default());
@@ -276,7 +277,7 @@ pub(crate) async fn edit(
     let step = Step::Edit {
         reviewed_fields: state.contract.reviews_again(before, &body),
     };
-    let to = allowed(&mut tx, &listing, caller.member_id, step).await?;
+    let to = allowed(&mut tx, &listing, caller.member_id.as_uuid(), step).await?;
     if to == (Publication::Published, Revision::None) && listing.way() == Way::Brokered {
         // One put out before it was asked may lack it still; none that is out loses what it had.
         let lacked = state.contract.missing(before);
@@ -298,7 +299,7 @@ pub(crate) async fn edit(
     let write = by_member("edit", &caller, &written_as);
     commit_in(&mut tx, &state.contract, Some(&listing), &next, &write).await?;
     commit(tx).await?;
-    written(&state, listing_id, Some(caller.member_id)).await
+    written(&state, listing_id, Some(caller.member_id.as_uuid())).await
 }
 
 /// The field that says our review opened the title deed and heard every owner of it.
@@ -312,7 +313,7 @@ const fn by_member<'a>(
     Write {
         action,
         actor: Some(Actor::Member(caller.subject.as_str())),
-        member: Some(caller.member_id),
+        member: Some(caller.member_id.as_uuid()),
         written_as,
         beside: None,
     }
@@ -339,7 +340,7 @@ async fn take(
     step: Step,
     action: &str,
 ) -> Answer<Response> {
-    let member = caller.member_id;
+    let member = caller.member_id.as_uuid();
     if step == Step::Submit {
         // Only a business has a review to go to.
         if let Some(business) = of_member(state, listing_id, member).await? {

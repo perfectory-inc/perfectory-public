@@ -10,9 +10,9 @@ use std::time::Duration;
 use anyhow::{anyhow, Context as _};
 use catalog_domain::real_estate_broker::unit_key;
 use chrono::{Datelike as _, NaiveDate};
+use foundation_shared_kernel::{ClaimId, DocumentId, MemberId};
 use service_shell::{commit, commit_so_far, Problem};
 use sqlx::PgPool;
-use uuid::Uuid;
 
 use super::{
     compare::{compare, whose, Compared, Whose},
@@ -38,7 +38,7 @@ use crate::{
 /// # Errors
 /// The claim cannot be judged: too many were refused, no name is verified, a value has not its shape, or the roster, the
 /// vault or the store does not answer.
-pub(crate) async fn file(state: &AppState, member_id: Uuid, new: &NewClaim) -> Answer<Uuid> {
+pub(crate) async fn file(state: &AppState, member_id: MemberId, new: &NewClaim) -> Answer<ClaimId> {
     let _answering = state.queries.may_claim(&state.pool, member_id).await??;
     match new {
         NewClaim::Brokerage(claim) => office::claim(state, member_id, claim).await,
@@ -50,7 +50,11 @@ pub(crate) async fn file(state: &AppState, member_id: Uuid, new: &NewClaim) -> A
 ///
 /// # Errors
 /// There is none, it was decided, or the store fails.
-pub(crate) async fn withdraw(state: &AppState, member_id: Uuid, claim_id: Uuid) -> Answer<()> {
+pub(crate) async fn withdraw(
+    state: &AppState,
+    member_id: MemberId,
+    claim_id: ClaimId,
+) -> Answer<()> {
     let mut tx = state.pool.begin().await?;
     places::hold(&mut tx, member_id).await?;
     let claim = store::one(&mut tx, claim_id)
@@ -71,12 +75,12 @@ pub(crate) async fn withdraw(state: &AppState, member_id: Uuid, claim_id: Uuid) 
 /// Keeps a claim refused at once, and the fields that differ when they are why.
 pub(super) async fn refused(
     state: &AppState,
-    member_id: Uuid,
+    member_id: MemberId,
     to: (Kind, &str),
     reason: RefusalReason,
     differs: &[Field],
-) -> Answer<Uuid> {
-    let claim_id = Uuid::now_v7();
+) -> Answer<ClaimId> {
+    let claim_id = ClaimId::now_v7();
     let mut tx = state.pool.begin().await?;
     let refused = Move::Refuse(reason);
     store::decided_at_once(&mut tx, claim_id, member_id, to, refused, differs).await?;
@@ -378,7 +382,7 @@ impl Question<'_> {
 }
 
 /// The papers `claim` names, each of its kind.
-fn papers(claim: &NewBusinessClaim) -> Vec<(Uuid, document::Kind)> {
+fn papers(claim: &NewBusinessClaim) -> Vec<(DocumentId, document::Kind)> {
     let mut papers = Vec::new();
     papers.extend(
         claim
@@ -396,8 +400,8 @@ fn papers(claim: &NewBusinessClaim) -> Vec<(Uuid, document::Kind)> {
 async fn read(
     pool: &PgPool,
     vault: &dyn Vault,
-    member_id: Uuid,
-    id: Option<Uuid>,
+    member_id: MemberId,
+    id: Option<DocumentId>,
 ) -> anyhow::Result<Option<Values>> {
     Ok(match id {
         Some(id) => Some(document::store::values(pool, vault, member_id, id).await?),
@@ -411,7 +415,11 @@ async fn read(
 /// The tax office must confirm the number, the opening date and the 대표. The other fields are the certificate's word when
 /// the claim comes with one: the photo is compared once it is read. When it does not answer, the claim is kept as it is
 /// written, over the one it did not answer for before.
-async fn business(state: &AppState, member_id: Uuid, claim: &NewBusinessClaim) -> Answer<Uuid> {
+async fn business(
+    state: &AppState,
+    member_id: MemberId,
+    claim: &NewBusinessClaim,
+) -> Answer<ClaimId> {
     let written = Written::of(claim)?;
     let to = (Kind::Business, written.number);
     let mut reads = state.pool.acquire().await?;
@@ -487,7 +495,7 @@ async fn business(state: &AppState, member_id: Uuid, claim: &NewBusinessClaim) -
 }
 
 /// Takes back the claim `before`, which its member now writes under another number, unless the tax office answered for it.
-async fn put_right(state: &AppState, member_id: Uuid, before: Uuid) -> Answer<()> {
+async fn put_right(state: &AppState, member_id: MemberId, before: ClaimId) -> Answer<()> {
     let mut tx = state.pool.begin().await?;
     places::hold(&mut tx, member_id).await?;
     let silent = store::one(&mut tx, before)
@@ -505,16 +513,19 @@ async fn put_right(state: &AppState, member_id: Uuid, before: Uuid) -> Answer<()
 /// for it to be asked again, over the claim `silent` when that one is put right.
 async fn keep(
     state: &AppState,
-    (silent, member_id): (Option<Uuid>, Uuid),
+    (silent, member_id): (Option<ClaimId>, MemberId),
     claim: &NewBusinessClaim,
     question: &Question<'_>,
     said: Option<(Said, String)>,
-) -> Answer<Uuid> {
-    let claim_id = silent.unwrap_or_else(Uuid::now_v7);
+) -> Answer<ClaimId> {
+    let claim_id = silent.unwrap_or_else(ClaimId::now_v7);
     let name = said
         .as_ref()
         .map_or(question.written.name, |(_, name)| name);
-    let sealed = state.vault.seal(member_id, NAME, claim_id, name).await?;
+    let sealed = state
+        .vault
+        .seal(member_id, NAME, claim_id.as_uuid(), name)
+        .await?;
     let keeps = question.keeps(said.as_ref().map(|(said, _)| said), &sealed);
     let papers = Papers {
         certificate_id: claim.certificate_id,
@@ -567,7 +578,9 @@ impl Decider {
             .representative_name
             .as_ref()
             .context("a claim to ask of keeps its name")?;
-        let name = vault.open(member_id, NAME, claim_id, sealed).await?;
+        let name = vault
+            .open(member_id, NAME, claim_id.as_uuid(), sealed)
+            .await?;
         let question = Question {
             certificate: read(&self.pool, vault, member_id, claim.certificate_id).await?,
             written: Written::kept(claim, &name).context("a claim to ask of keeps its values")?,
@@ -583,7 +596,11 @@ impl Decider {
             answer => answer?,
         };
         let sealed = match &answer {
-            Ok((_, name)) => vault.seal(member_id, NAME, claim_id, name).await?,
+            Ok((_, name)) => {
+                vault
+                    .seal(member_id, NAME, claim_id.as_uuid(), name)
+                    .await?
+            }
             Err(_) => Vec::new(),
         };
         let mut tx = self.pool.begin().await?;
@@ -618,14 +635,16 @@ impl Decider {
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
+    use foundation_shared_kernel::DocumentId;
     use serde_json::json;
+    use uuid::Uuid;
 
-    use super::{papers, NewBusinessClaim, Uuid};
+    use super::{papers, NewBusinessClaim};
     use crate::claim::{rules, Claimant};
 
     #[test]
     fn a_claim_names_the_papers_its_claimant_is_told_of() {
-        let id = Uuid::nil();
+        let id = DocumentId::new(Uuid::nil());
         for (claimant, delegated) in [
             (Claimant::BusinessRepresentative, None),
             (

@@ -4,6 +4,7 @@
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use foundation_member_api::{schema, Decided, Decision, Drafted, Queries, TermsDecision};
 
+use foundation_shared_kernel::TermsDraftId;
 use uuid::Uuid;
 
 #[tokio::test]
@@ -20,7 +21,7 @@ async fn a_terms_draft_is_approved_once_nothing_is_left_to_confirm_and_never_cha
             .as_array()
             .and_then(|drafts| drafts.iter().find(|d| d["version"]["kind"] == "terms_of_service"))
             .ok_or("no imported terms of service")?;
-        let tos_id: Uuid = tos["draft_id"].as_str().ok_or("no id")?.parse()?;
+        let tos_id: TermsDraftId = tos["draft_id"].as_str().ok_or("no id")?.parse()?;
         let approve = |revision| TermsDecision { revision, decision: Decision::Approved };
         assert!(matches!(
             queries.decide_terms(&pool, tos_id, &approve(1), "synthetic-approver").await?,
@@ -33,7 +34,7 @@ async fn a_terms_draft_is_approved_once_nothing_is_left_to_confirm_and_never_cha
         let Drafted::Written(written) = queries.write_terms_draft(&pool, None, &version, "synthetic-writer").await? else {
             return Err("the draft was not written".into());
         };
-        let draft_id: Uuid = written["draft_id"].as_str().ok_or("no id")?.parse()?;
+        let draft_id: TermsDraftId = written["draft_id"].as_str().ok_or("no id")?.parse()?;
         assert_eq!(written["revision"], 1);
         // A value left to confirm keeps it from approval.
         assert!(matches!(
@@ -70,7 +71,7 @@ async fn a_terms_draft_is_approved_once_nothing_is_left_to_confirm_and_never_cha
         assert_eq!(queries.terms_version(&pool, "no-such-version").await?, None);
         assert_eq!(queries.terms_drafts(&pool).await?[0]["version"], titles);
         assert_eq!(queries.terms_draft(&pool, draft_id).await?, Some(approved));
-        assert_eq!(queries.terms_draft(&pool, Uuid::nil()).await?, None);
+        assert_eq!(queries.terms_draft(&pool, TermsDraftId::new(Uuid::nil())).await?, None);
         assert!(matches!(
             queries.write_terms_draft(&pool, Some(draft_id), &version, "synthetic-reviser").await?,
             Drafted::Decided
@@ -97,7 +98,7 @@ async fn a_terms_draft_is_approved_once_nothing_is_left_to_confirm_and_never_cha
         let Drafted::Written(old) = queries.write_terms_draft(&pool, None, &past, "synthetic-writer").await? else {
             return Err("the past draft was not written".into());
         };
-        let old_id: Uuid = old["draft_id"].as_str().ok_or("no id")?.parse()?;
+        let old_id: TermsDraftId = old["draft_id"].as_str().ok_or("no id")?.parse()?;
         assert!(matches!(
             queries.decide_terms(&pool, old_id, &approve(1), "synthetic-approver").await?,
             Decided::NotReady(_)

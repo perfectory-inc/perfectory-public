@@ -6,12 +6,14 @@
 
 use axum::{extract::State, http::HeaderName};
 use chrono::{DateTime, Utc};
+use foundation_shared_kernel::{
+    ConversationId, ConversationPhotoId, ConversationReportId, MemberId, MessageId,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use service_shell::{commit, Caller, Json, Member, Page, PageQuery, Path, Query, Staff};
 use sqlx::PgConnection;
 use utoipa::ToSchema;
-use uuid::Uuid;
 
 use super::{
     all_told,
@@ -73,7 +75,8 @@ pub(crate) struct NewConversationReport {
 #[derive(Clone, Copy, Debug, Serialize, ToSchema)]
 pub(crate) struct FiledConversationReport {
     /// 신고.
-    report_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    report_id: ConversationReportId,
 }
 
 /// 결정하는 직원이 보내는 것.
@@ -99,16 +102,19 @@ pub struct ConversationReportDecision {
 #[derive(Clone, Debug, Serialize, ToSchema, sqlx::FromRow)]
 pub struct ConversationReport {
     /// 신고.
-    pub report_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub report_id: ConversationReportId,
     /// 신고된 글의 순번.
     pub number: i32,
     /// 까닭.
     pub reason: ConversationReportReason,
     /// 신고한 회원.
-    pub reporter_member_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub reporter_member_id: MemberId,
     /// 신고된 글을 쓴 회원. 담당자가 썼으면 null.
     #[schema(required = true)]
-    pub writer_member_id: Option<Uuid>,
+    #[schema(value_type = Option<uuid::Uuid>)]
+    pub writer_member_id: Option<MemberId>,
     /// 신고된 글을 쓴 담당자. 회원이 썼으면 null.
     #[schema(required = true)]
     pub writer_staff_id: Option<String>,
@@ -146,7 +152,10 @@ const REPORT: &str = "SELECT r.report_id, r.number, r.reason, r.reporter_member_
      FROM member.conversation_report r LEFT JOIN member.conversation_report_decision d USING (report_id)";
 
 /// The report `report_id`.
-async fn one(reads: &mut PgConnection, report_id: Uuid) -> Answer<ConversationReport> {
+async fn one(
+    reads: &mut PgConnection,
+    report_id: ConversationReportId,
+) -> Answer<ConversationReport> {
     Ok(sqlx::query_as(&format!("{REPORT} WHERE r.report_id = $1"))
         .bind(report_id)
         .fetch_optional(reads)
@@ -174,21 +183,26 @@ async fn one(reads: &mut PgConnection, report_id: Uuid) -> Answer<ConversationRe
 pub(crate) async fn file(
     State(state): State<AppState>,
     caller: Caller<Member>,
-    Path((conversation_id, number)): Path<(Uuid, i32)>,
+    Path((conversation_id, number)): Path<(ConversationId, i32)>,
     Json(NewConversationReport { reason, memo }): Json<NewConversationReport>,
 ) -> Answer<Json<FiledConversationReport>> {
     let member_id = caller.member_id;
-    let report_id = Uuid::now_v7();
+    let report_id = ConversationReportId::now_v7();
     let memo = match memo.as_deref().map(str::trim) {
         None | Some("") => None,
         Some(memo) if memo.chars().count() > MOST_OF_MEMO => {
             return Err(Reason::ValuesInvalid.into())
         }
-        Some(memo) => Some(state.vault.seal(member_id, MEMO, report_id, memo).await?),
+        Some(memo) => Some(
+            state
+                .vault
+                .seal(member_id, MEMO, report_id.as_uuid(), memo)
+                .await?,
+        ),
     };
     let mut tx = state.pool.begin().await?;
     let row = theirs(&mut tx, Reader::Member(member_id), conversation_id).await?;
-    let (message_id, side): (Uuid, Side) = sqlx::query_as(
+    let (message_id, side): (MessageId, Side) = sqlx::query_as(
         "SELECT message_id, side FROM member.conversation_message \
          WHERE conversation_id = $1 AND number = $2 AND visit_step IS NULL",
     )
@@ -224,7 +238,7 @@ pub(crate) async fn file(
             .execute(&mut *tx)
             .await?;
     }
-    let report_id: Option<Uuid> = sqlx::query_scalar(
+    let report_id: Option<ConversationReportId> = sqlx::query_scalar(
         "SELECT report_id FROM member.conversation_report WHERE message_id = $1 AND reporter_member_id = $2",
     )
     .bind(message_id)
@@ -255,7 +269,7 @@ pub(crate) async fn waiting(
              (SELECT a.reported_at, a.report_id FROM member.conversation_report a WHERE a.report_id = $1)) \
          ORDER BY r.reported_at, r.report_id LIMIT $2"
     ))
-    .bind(page.after()?)
+    .bind(page.after::<ConversationReportId>()?)
     .bind(page.read())
     .fetch_all(&state.pool)
     .await?;
@@ -276,7 +290,7 @@ pub(crate) async fn waiting(
 pub(crate) async fn case(
     State(state): State<AppState>,
     _: Caller<Staff>,
-    Path(report_id): Path<Uuid>,
+    Path(report_id): Path<ConversationReportId>,
 ) -> Answer<Json<ConversationReportCase>> {
     let mut reads = state.pool.acquire().await?;
     let report = one(&mut reads, report_id).await?;
@@ -297,7 +311,12 @@ pub(crate) async fn case(
     let memo = match sealed {
         Some(sealed) => {
             let reporter = report.reporter_member_id;
-            Some(state.vault.open(reporter, MEMO, report_id, &sealed).await?)
+            Some(
+                state
+                    .vault
+                    .open(reporter, MEMO, report_id.as_uuid(), &sealed)
+                    .await?,
+            )
         }
         None => None,
     };
@@ -326,10 +345,10 @@ pub(crate) async fn case(
 pub(crate) async fn picture(
     State(state): State<AppState>,
     _: Caller<Staff>,
-    Path((report_id, photo_id)): Path<(Uuid, Uuid)>,
+    Path((report_id, photo_id)): Path<(ConversationReportId, ConversationPhotoId)>,
     Query(PhotoQuery { size }): Query<PhotoQuery>,
 ) -> Answer<([(HeaderName, &'static str); 1], Vec<u8>)> {
-    let owner: Option<Uuid> = sqlx::query_scalar(
+    let owner: Option<MemberId> = sqlx::query_scalar(
         "SELECT coalesce(p.member_id, c.seeker_member_id) FROM member.conversation_report r \
          JOIN member.conversation c USING (conversation_id) JOIN member.conversation_message m USING (conversation_id) \
          JOIN member.conversation_photo p ON p.message_id = m.message_id \
@@ -360,7 +379,7 @@ pub(crate) async fn picture(
 pub(crate) async fn decide(
     State(state): State<AppState>,
     caller: Caller<Staff>,
-    Path(report_id): Path<Uuid>,
+    Path(report_id): Path<ConversationReportId>,
     Json(NewConversationReportDecision { decision }): Json<NewConversationReportDecision>,
 ) -> Answer<Json<ConversationReport>> {
     let mut tx = state.pool.begin().await?;

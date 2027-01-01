@@ -2,6 +2,7 @@
 //! business's own settings, for all of them at once.
 
 use axum::extract::State;
+use foundation_shared_kernel::{ConversationId, OrganizationId};
 use serde::{Deserialize, Serialize};
 use service_shell::{commit, Caller, Json, Member, MemberEvenSuspended};
 use sqlx::PgConnection;
@@ -34,7 +35,7 @@ pub struct NewBrokerageContact {
 async fn refuse(
     tx: &mut PgConnection,
     who: Reader<'_>,
-    (organization_id, brokerage_id): (Uuid, Uuid),
+    (organization_id, brokerage_id): (OrganizationId, OrganizationId),
     refused: bool,
 ) -> sqlx::Result<()> {
     // Two of one business who press at once are one after another.
@@ -58,7 +59,7 @@ async fn refuse(
     .await?;
     if refused && said.rows_affected() > 0 {
         deal::store::stopped(tx, organization_id, brokerage_id).await?;
-        let to_meet: Vec<Uuid> = sqlx::query_scalar(
+        let to_meet: Vec<ConversationId> = sqlx::query_scalar(
             "SELECT c.conversation_id FROM member.conversation c WHERE c.for_request_id IS NOT NULL \
                AND c.holder_organization_id = $1 AND c.seeker_organization_id = $2 \
                AND EXISTS (SELECT FROM member.conversation_visit v WHERE v.conversation_id = c.conversation_id \
@@ -82,7 +83,7 @@ async fn refuse(
 pub(super) async fn refuse_of(
     tx: &mut PgConnection,
     who: Reader<'_>,
-    conversation_id: Uuid,
+    conversation_id: ConversationId,
     refused: bool,
 ) -> sqlx::Result<()> {
     let sides = sqlx::query_as(
@@ -98,9 +99,9 @@ pub(super) async fn refuse_of(
 /// What `business` said of the brokerage that takes requests, with that brokerage.
 async fn standing(
     reads: &mut PgConnection,
-    business: Option<Uuid>,
-) -> sqlx::Result<(Option<Uuid>, BrokerageContact)> {
-    let now: Option<(Uuid, Option<String>, bool)> = sqlx::query_as(
+    business: Option<OrganizationId>,
+) -> sqlx::Result<(Option<OrganizationId>, BrokerageContact)> {
+    let now: Option<(OrganizationId, Option<String>, bool)> = sqlx::query_as(
         "SELECT b.organization_id, (SELECT g.name FROM member.organization_standing g WHERE g.organization_id = b.organization_id), \
                 EXISTS (SELECT FROM member.refused_brokerage r WHERE r.organization_id = $1 AND r.brokerage_id = b.organization_id) \
          FROM member.deal_brokerage b",

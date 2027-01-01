@@ -4,13 +4,13 @@
 
 use anyhow::ensure;
 use axum::{extract::State, http::StatusCode};
+use foundation_shared_kernel::{MemberId, NotificationId};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use service_shell::{commit, Caller, Json, Member, Path, Query, Round};
 use sqlx::{PgConnection, PgPool};
 use std::time::Duration;
 use utoipa::IntoParams;
-use uuid::Uuid;
 
 use crate::{
     contract, conversation, deal, place, refusal::Reason, tell::News, Answer, AppState, Queries,
@@ -266,7 +266,7 @@ impl Queries {
     pub async fn interests(
         &self,
         pool: &PgPool,
-        member_id: Uuid,
+        member_id: MemberId,
         target_kind: Option<&str>,
     ) -> sqlx::Result<Value> {
         let parcel = place::now("k.target_id");
@@ -290,7 +290,7 @@ impl Queries {
     pub async fn take_interest(
         &self,
         pool: &PgPool,
-        member_id: Uuid,
+        member_id: MemberId,
         target_kind: &str,
         target_id: &str,
     ) -> sqlx::Result<(bool, Value)> {
@@ -340,7 +340,7 @@ impl Queries {
     pub async fn drop_interest(
         &self,
         pool: &PgPool,
-        member_id: Uuid,
+        member_id: MemberId,
         target_kind: &str,
         target_id: &str,
     ) -> sqlx::Result<()> {
@@ -365,7 +365,7 @@ impl Queries {
     pub async fn notifications(
         &self,
         pool: &PgPool,
-        member_id: Uuid,
+        member_id: MemberId,
         unread_only: bool,
         limit: i64,
     ) -> sqlx::Result<Value> {
@@ -389,7 +389,7 @@ impl Queries {
     ///
     /// # Errors
     /// The store cannot be read.
-    pub async fn unread(&self, pool: &PgPool, member_id: Uuid) -> sqlx::Result<i64> {
+    pub async fn unread(&self, pool: &PgPool, member_id: MemberId) -> sqlx::Result<i64> {
         sqlx::query_scalar(&format!(
             "SELECT count(*) FROM (SELECT 1 FROM member.notification n WHERE n.member_id = $1 AND {NOTIFIED_WITHIN} \
              AND n.read_at IS NULL LIMIT $2) s"
@@ -407,8 +407,8 @@ impl Queries {
     pub async fn read(
         &self,
         pool: &PgPool,
-        member_id: Uuid,
-        notification_id: Uuid,
+        member_id: MemberId,
+        notification_id: NotificationId,
     ) -> sqlx::Result<bool> {
         sqlx::query_scalar(
             "WITH marked AS (UPDATE member.notification SET read_at = now() \
@@ -428,7 +428,7 @@ impl Queries {
     pub async fn read_all(
         &self,
         pool: &PgPool,
-        member_id: Uuid,
+        member_id: MemberId,
         kind: Option<&str>,
     ) -> sqlx::Result<u64> {
         let marked = sqlx::query(
@@ -666,7 +666,7 @@ pub async fn unread(State(state): State<AppState>, caller: Caller<Member>) -> An
 ///
 /// # Errors
 /// The store cannot be read.
-pub async fn badges(state: &AppState, member_id: Uuid) -> sqlx::Result<Value> {
+pub async fn badges(state: &AppState, member_id: MemberId) -> sqlx::Result<Value> {
     let count = state.queries.unread(&state.pool, member_id).await?;
     let contacts = conversation::store::waiting(&state.pool, member_id).await?;
     let leads = deal::office::unread(&state.pool, member_id).await?;
@@ -678,6 +678,7 @@ pub async fn badges(state: &AppState, member_id: Uuid) -> sqlx::Result<Value> {
     post,
     path = "/v1/me/notifications/{notification_id}/read",
     operation_id = "readNotification",
+    params(("notification_id" = Uuid, Path)),
     responses(
         (status = 204, description = "읽음이다."),
         (status = 404, description = "그 회원의 알림이 아니다."),
@@ -686,7 +687,7 @@ pub async fn badges(state: &AppState, member_id: Uuid) -> sqlx::Result<Value> {
 pub async fn read(
     State(state): State<AppState>,
     caller: Caller<Member>,
-    Path(notification_id): Path<Uuid>,
+    Path(notification_id): Path<NotificationId>,
 ) -> Answer<StatusCode> {
     let mine = state
         .queries

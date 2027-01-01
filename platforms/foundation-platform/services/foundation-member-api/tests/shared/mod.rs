@@ -25,8 +25,8 @@ use foundation_member_api::{
     },
     vault::MemberKeys,
 };
+use foundation_shared_kernel::MemberId;
 use image::{Rgb, RgbImage};
-use uuid::Uuid;
 
 /// Papers kept in `store`, read by `reader` and opened by the service's own program.
 pub fn papers(store: Arc<dyn PaperStore>, reader: Arc<dyn TextReader>) -> Papers {
@@ -122,12 +122,12 @@ pub fn words(rows: &[&str]) -> Vec<Word> {
 }
 
 /// What was asked to be deleted: every paper of a member, or the one named.
-type Deleted = (Area, Uuid, Option<String>);
+type Deleted = (Area, MemberId, Option<String>);
 
 /// The papers' bucket in memory: a link names the object it opens.
 #[derive(Default)]
 pub struct MemoryPapers {
-    objects: Mutex<BTreeMap<(Area, Uuid, String), Vec<u8>>>,
+    objects: Mutex<BTreeMap<(Area, MemberId, String), Vec<u8>>>,
     deleted: Mutex<Vec<Deleted>>,
 }
 
@@ -137,7 +137,7 @@ fn locked<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl MemoryPapers {
     /// What is in `area` now, as (member, name), in order.
-    pub fn names(&self, area: Area) -> Vec<(Uuid, String)> {
+    pub fn names(&self, area: Area) -> Vec<(MemberId, String)> {
         locked(&self.objects)
             .keys()
             .filter(|key| key.0 == area)
@@ -146,7 +146,7 @@ impl MemoryPapers {
     }
 
     /// What was asked to be deleted from where painted papers are, since this was last asked.
-    pub fn deleted(&self) -> Vec<(Uuid, Option<String>)> {
+    pub fn deleted(&self) -> Vec<(MemberId, Option<String>)> {
         std::mem::take(&mut *locked(&self.deleted))
             .into_iter()
             .filter(|deleted| deleted.0 == Area::Kept)
@@ -157,16 +157,27 @@ impl MemoryPapers {
 
 #[async_trait]
 impl PaperStore for MemoryPapers {
-    async fn put(&self, area: Area, member: Uuid, name: &str, body: Vec<u8>) -> anyhow::Result<()> {
+    async fn put(
+        &self,
+        area: Area,
+        member: MemberId,
+        name: &str,
+        body: Vec<u8>,
+    ) -> anyhow::Result<()> {
         locked(&self.objects).insert((area, member, name.to_owned()), body);
         Ok(())
     }
-    async fn get(&self, area: Area, member: Uuid, name: &str) -> anyhow::Result<Option<Vec<u8>>> {
+    async fn get(
+        &self,
+        area: Area,
+        member: MemberId,
+        name: &str,
+    ) -> anyhow::Result<Option<Vec<u8>>> {
         Ok(locked(&self.objects)
             .get(&(area, member, name.to_owned()))
             .cloned())
     }
-    async fn delete(&self, area: Area, member: Uuid, name: Option<&str>) -> anyhow::Result<()> {
+    async fn delete(&self, area: Area, member: MemberId, name: Option<&str>) -> anyhow::Result<()> {
         let prefix = name.unwrap_or_default();
         locked(&self.objects)
             .retain(|key, _| !(key.0 == area && key.1 == member && key.2.starts_with(prefix)));
@@ -176,7 +187,7 @@ impl PaperStore for MemoryPapers {
     async fn view_url(
         &self,
         _: Area,
-        member: Uuid,
+        member: MemberId,
         name: &str,
         _: Duration,
     ) -> anyhow::Result<String> {
@@ -187,13 +198,13 @@ impl PaperStore for MemoryPapers {
 /// The erasure ledger in memory.
 #[derive(Default)]
 pub struct MemoryLedger {
-    records: Mutex<BTreeMap<Uuid, Vec<Record>>>,
-    dark: Mutex<BTreeSet<Uuid>>,
+    records: Mutex<BTreeMap<MemberId, Vec<Record>>>,
+    dark: Mutex<BTreeSet<MemberId>>,
 }
 
 impl MemoryLedger {
     /// What `member`'s records say, the oldest first.
-    pub fn steps(&self, member: Uuid) -> Vec<Step> {
+    pub fn steps(&self, member: MemberId) -> Vec<Step> {
         locked(&self.records)
             .get(&member)
             .map(|of| of.iter().map(|record| record.step).collect())
@@ -201,7 +212,7 @@ impl MemoryLedger {
     }
 
     /// Makes every record of `member` `days` older.
-    pub fn age(&self, member: Uuid, days: i64) {
+    pub fn age(&self, member: MemberId, days: i64) {
         locked(&self.records)
             .entry(member)
             .or_default()
@@ -210,7 +221,7 @@ impl MemoryLedger {
     }
 
     /// Whether `member`'s records do not answer from now on.
-    pub fn darken(&self, member: Uuid, dark: bool) {
+    pub fn darken(&self, member: MemberId, dark: bool) {
         if dark {
             locked(&self.dark).insert(member);
         } else {
@@ -221,7 +232,7 @@ impl MemoryLedger {
 
 #[async_trait]
 impl ErasureLedger for MemoryLedger {
-    async fn newest(&self, member: Uuid) -> anyhow::Result<Option<Record>> {
+    async fn newest(&self, member: MemberId) -> anyhow::Result<Option<Record>> {
         let dark = locked(&self.dark).contains(&member);
         anyhow::ensure!(!dark, "no answer");
         let newest = locked(&self.records)
@@ -232,7 +243,7 @@ impl ErasureLedger for MemoryLedger {
         Ok(newest)
     }
 
-    async fn append(&self, member: Uuid, number: u32, step: Step) -> anyhow::Result<()> {
+    async fn append(&self, member: MemberId, number: u32, step: Step) -> anyhow::Result<()> {
         let mut records = locked(&self.records);
         let of = records.entry(member).or_default();
         let next = of.last().map_or(1, |newest| newest.number + 1);
@@ -248,24 +259,24 @@ impl ErasureLedger for MemoryLedger {
 
 /// The members' keys: none is kept, and which were asked to be deleted.
 #[derive(Default)]
-pub struct Shredded(Mutex<Vec<Uuid>>);
+pub struct Shredded(Mutex<Vec<MemberId>>);
 
 impl Shredded {
     /// Whose key was asked to be deleted since this was last asked.
-    pub fn taken(&self) -> Vec<Uuid> {
+    pub fn taken(&self) -> Vec<MemberId> {
         std::mem::take(&mut *locked(&self.0))
     }
 }
 
 #[async_trait]
 impl MemberKeys for Shredded {
-    async fn get(&self, _: Uuid) -> anyhow::Result<Option<Vec<u8>>> {
+    async fn get(&self, _: MemberId) -> anyhow::Result<Option<Vec<u8>>> {
         Ok(None)
     }
-    async fn create(&self, _: Uuid, _: &[u8]) -> anyhow::Result<bool> {
+    async fn create(&self, _: MemberId, _: &[u8]) -> anyhow::Result<bool> {
         Ok(true)
     }
-    async fn shred(&self, member_id: Uuid) -> anyhow::Result<()> {
+    async fn shred(&self, member_id: MemberId) -> anyhow::Result<()> {
         locked(&self.0).push(member_id);
         Ok(())
     }

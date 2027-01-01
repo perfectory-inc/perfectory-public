@@ -12,9 +12,10 @@ use foundation_member_api::{
     claim::decide::Decider, document::addresses::AddressBook, membership::Role, nts::Registered,
     organization::Kind,
 };
+use foundation_shared_kernel::{DocumentId, MemberId};
 use serde_json::{json, Value};
 use shared::{
-    claims::{business, decide, holders, id, person, placed, told, with, CLAIMS, ONE, OTHER},
+    claims::{business, claim_id, decide, holders, person, placed, told, with, CLAIMS, ONE, OTHER},
     rows::{self, SIGUNGU},
     service::{ask, marked, member, verified, Rig, TaxOffice},
 };
@@ -48,7 +49,7 @@ async fn roster_office(pool: &PgPool) -> TestResult {
 }
 
 /// What `member_id` was told of a business taken over: by whom each was proved.
-async fn taken_over(pool: &PgPool, member_id: Uuid) -> TestResult<Vec<String>> {
+async fn taken_over(pool: &PgPool, member_id: MemberId) -> TestResult<Vec<String>> {
     Ok(sqlx::query_scalar(
         "SELECT detail->>'verified_by' FROM member.notification \
          WHERE member_id = $1 AND kind = 'business_taken_over' ORDER BY notification_id",
@@ -101,7 +102,7 @@ async fn a_business_is_claimed_by_its_verified_representative_while_the_tax_offi
             .execute(&rig.admin)
             .await?;
         let late = decider.late().await?;
-        assert_eq!(late.into_iter().collect::<Vec<_>>(), [(id(&claim, "claim_id")?, false)]);
+        assert_eq!(late.into_iter().collect::<Vec<_>>(), [(claim_id(&claim)?, false)]);
         // Its 대표's name is kept sealed, and a refused claim keeps nothing written but the number.
         let kept: Vec<(String, Option<String>, Option<Vec<u8>>)> = sqlx::query_as(
             "SELECT state, address_unit, representative_name FROM member.claim ORDER BY recorded_at DESC",
@@ -165,7 +166,11 @@ async fn a_business_is_claimed_by_its_verified_representative_while_the_tax_offi
 }
 
 /// A certificate `member_id` uploaded, read clearly to say each `(field, text)` of `said`.
-async fn certificate(pool: &PgPool, member_id: Uuid, said: &[(&str, &str)]) -> TestResult<Value> {
+async fn certificate(
+    pool: &PgPool,
+    member_id: MemberId,
+    said: &[(&str, &str)],
+) -> TestResult<Value> {
     let id = rows::paper(pool, member_id, "business_certificate", None).await?;
     let values: Vec<Value> = said
         .iter()
@@ -232,7 +237,7 @@ async fn a_claims_certificate_stands_for_what_the_tax_office_does_not_confirm() 
         let waits = newest().await?;
         assert_eq!((&waits["state"], &waits["next_step"]), (&json!("waiting"), &json!("retake_certificate")));
         let staff = rig.staff("staff-1")?;
-        let one = format!("/v1/staff/claims/{}", id(&unread, "claim_id")?);
+        let one = format!("/v1/staff/claims/{}", claim_id(&unread)?);
         let (_, seen) = rig.get(&staff, &one).await?;
         assert_eq!(
             (&seen["waits_for"], &seen["confirmed"]["unconfirmed"]),
@@ -332,7 +337,7 @@ async fn a_claim_the_tax_office_does_not_answer_for_is_kept_and_asked_again() ->
         let named = with(business("9999900007", OTHER), &instead);
         assert_eq!(rig.post(&other, CLAIMS, named).await?.0, 200);
         assert_eq!(rig.get(&theirs, CLAIMS).await?, theirs_now);
-        let of = |claim: &Value| TestResult::Ok(format!("{CLAIMS}/{}", id(claim, "claim_id")?));
+        let of = |claim: &Value| TestResult::Ok(format!("{CLAIMS}/{}", claim_id(claim)?));
         for (who, claim, answer) in [
             (&other, &given_up.1, (404, "no_such_claim")),
             (&theirs, &given_up.1, (204, "")),
@@ -370,7 +375,7 @@ async fn a_silent_claim_sent_again_with_other_papers_is_still_one_nobody_confirm
             .execute(&rig.admin)
             .await?;
         assert_eq!(rig.decide().await?, 1);
-        let claim_id = id(&claim, "claim_id")?;
+        let claim_id = claim_id(&claim)?;
         let path = format!("/v1/staff/claims/{claim_id}");
         let refuse = json!({ "decision": "refuse", "reason": "power_of_attorney_wrong" });
         assert_eq!(decide(&rig, &staff, &path, refuse).await?.0, 200);
@@ -433,7 +438,7 @@ async fn a_claim_taken_back_while_the_tax_office_is_asked_lets_no_one_in_and_end
             .post(&second, CLAIMS, business("9999900001", OTHER))
             .await?;
         placed(&rig.admin, &claim, None).await?;
-        let path = format!("{CLAIMS}/{}", id(&claim, "claim_id")?);
+        let path = format!("{CLAIMS}/{}", claim_id(&claim)?);
         office.slow.store(true, Ordering::Relaxed);
         let (decided, taken_back) = tokio::join!(rig.decide(), async {
             tokio::time::sleep(Duration::from_millis(100)).await;
@@ -497,7 +502,7 @@ async fn a_day_of_silence_leaves_a_claim_to_staff_or_the_tax_office_whichever_an
             let (_, claim) = rig
                 .post(&theirs, CLAIMS, with(business(number, ONE), &fields))
                 .await?;
-            paths.push(format!("/v1/staff/claims/{}", id(&claim, "claim_id")?));
+            paths.push(format!("/v1/staff/claims/{}", claim_id(&claim)?));
         }
         sqlx::query("UPDATE member.claim SET recorded_at = recorded_at - interval '25 hours'")
             .execute(&rig.admin)
@@ -608,7 +613,7 @@ async fn a_broker_office_is_found_by_its_sector_or_in_its_building_and_staff_see
         let (_, page) = rig.get(&staff, "/v1/staff/claims").await?;
         let waits: Vec<&Value> = page["items"].as_array().ok_or("no claims")?.iter().map(|one| &one["waits_for"]).collect();
         assert_eq!(waits, ["address_unchecked", "named_in_building"], "the oldest first");
-        let one = format!("/v1/staff/claims/{}", id(&page["items"][1], "claim_id")?);
+        let one = format!("/v1/staff/claims/{}", claim_id(&page["items"][1])?);
         let (_, met) = rig.get(&staff, &one).await?;
         assert_eq!(met["roster_office"], json!({ "registration_number": "합성1", "units_compared": false }));
         Ok(())
@@ -701,7 +706,7 @@ async fn staff_decide_a_claim_once_and_end_an_earlier_representative_only_with_a
         let (_, claim) = rig.post(&first, CLAIMS, business("9999900001", ONE)).await?;
         placed(&rig.admin, &claim, None).await?;
         assert_eq!(rig.decide().await?, 1);
-        let path = format!("/v1/staff/claims/{}", id(&claim, "claim_id")?);
+        let path = format!("/v1/staff/claims/{}", claim_id(&claim)?);
         let (_, seen) = rig.get(&staff, &path).await?;
         assert_eq!(seen["waits_for"], "other_representative");
         assert_eq!(
@@ -737,7 +742,7 @@ async fn staff_decide_a_claim_once_and_end_an_earlier_representative_only_with_a
         let (_, claim) = rig.post(&token, CLAIMS, second.clone()).await?;
         placed(&rig.admin, &claim, None).await?;
         assert_eq!(rig.decide().await?, 1);
-        let path = format!("/v1/staff/claims/{}", id(&claim, "claim_id")?);
+        let path = format!("/v1/staff/claims/{}", claim_id(&claim)?);
         let (_, seen) = rig.get(&staff, &path).await?;
         assert_eq!((&seen["test_member"], &seen["representatives"][0]["still_represents"]), (&json!(true), &json!("yes")));
         for (names, said, now) in [
@@ -759,14 +764,14 @@ async fn staff_decide_a_claim_once_and_end_an_earlier_representative_only_with_a
         let (_, claim) = rig.post(&first, CLAIMS, business("9999900001", ONE)).await?;
         placed(&rig.admin, &claim, None).await?;
         assert_eq!(rig.decide().await?, 1);
-        let path = format!("/v1/staff/claims/{}", id(&claim, "claim_id")?);
+        let path = format!("/v1/staff/claims/{}", claim_id(&claim)?);
         let refuse = json!({ "decision": "refuse", "reason": "other_representative" });
         let answer = decide(&rig, &staff, &path, refuse).await?;
         assert_eq!((answer.0, &answer.1["refusal_reason"]), (200, &json!("other_representative")));
         let (_, theirs) = rig.get(&first, CLAIMS).await?;
         assert_eq!((&theirs[0]["state"], &theirs[0]["next_step"]), (&json!("refused"), &json!("contact_us")));
         assert!(!theirs.to_string().contains("other_representative") && !theirs.to_string().contains("메모"));
-        let heard: Vec<(Uuid, String)> = sqlx::query_as(
+        let heard: Vec<(MemberId, String)> = sqlx::query_as(
             "SELECT member_id, kind FROM member.notification WHERE target_kind = 'business_claim' ORDER BY notification_id",
         )
         .fetch_all(&rig.admin)
@@ -804,7 +809,7 @@ async fn a_representatives_agent_claims_with_two_papers_and_sends_only_the_wrong
         let seal = rows::paper(&rig.admin, agent, "seal_certificate", Some("unsure")).await?;
         let someone_elses = rows::paper(&rig.admin, owner, "seal_certificate", None).await?;
         let plain = business("9999900001", ONE);
-        let by = |attorney: Uuid, seal: Uuid| {
+        let by = |attorney: DocumentId, seal: DocumentId| {
             let papers = json!({ "power_of_attorney_id": attorney, "seal_certificate_id": seal });
             with(business("9999900001", ONE), &[("delegated", papers)])
         };
@@ -832,7 +837,7 @@ async fn a_representatives_agent_claims_with_two_papers_and_sends_only_the_wrong
         placed(&rig.admin, &claim, None).await?;
         assert_eq!(rig.decide().await?, 1);
 
-        let claim_id = id(&claim, "claim_id")?;
+        let claim_id = claim_id(&claim)?;
         let path = format!("/v1/staff/claims/{claim_id}");
         let (_, seen) = rig.get(&staff, &path).await?;
         assert_eq!(
@@ -1094,7 +1099,7 @@ async fn an_office_the_roster_does_not_have_yet_is_claimed_by_waiting_for_it() -
         }
         assert!(rows::told_in_other_words(&rig.admin).await?.is_empty());
         assert_eq!(holders(&rig.admin, number).await?, [owner_id]);
-        assert_eq!(holders(&rig.admin, theirs).await?, Vec::<Uuid>::new());
+        assert_eq!(holders(&rig.admin, theirs).await?, Vec::<MemberId>::new());
         // An office the roster has, under another name, is refused at once.
         let known = rig.post(&late, CLAIMS, claim(theirs, ONE)).await?;
         assert_eq!(told(&known).1, "joined");

@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use foundation_shared_kernel::MemberId;
 use sqlx::PgPool;
-use uuid::Uuid;
 
 use crate::{sign_in::Emails, vault::Vault};
 
@@ -32,7 +32,10 @@ pub(crate) fn address(written: &str) -> Option<&str> {
 }
 
 /// The member whose e-mail is looked up by `email`, and their sign-in; none when it is no one's.
-pub(crate) async fn holder(pool: &PgPool, email: &[u8]) -> sqlx::Result<Option<(Uuid, String)>> {
+pub(crate) async fn holder(
+    pool: &PgPool,
+    email: &[u8],
+) -> sqlx::Result<Option<(MemberId, String)>> {
     sqlx::query_as("SELECT member_id, zitadel_sub FROM member.member WHERE sign_in_email = $1")
         .bind(email)
         .fetch_optional(pool)

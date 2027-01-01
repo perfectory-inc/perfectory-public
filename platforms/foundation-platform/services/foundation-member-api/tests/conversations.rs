@@ -16,6 +16,7 @@ use foundation_member_api::{
     organization::Kind,
     papers::{Area, PaperStore as _},
 };
+use foundation_shared_kernel::{ListingId, MemberId, OrganizationId};
 use serde_json::{json, Value};
 use shared::{
     photo, photo_held_upright, rows, says_where,
@@ -34,10 +35,10 @@ const OFFICE: &str = "99999-2099-00001";
 /// The service, an open office of a representative and a broker, its listing for anyone, and a member who looks for one.
 struct Talk {
     rig: Rig,
-    office: Uuid,
-    listing_id: Uuid,
-    buyer_id: Uuid,
-    colleague_id: Uuid,
+    office: OrganizationId,
+    listing_id: ListingId,
+    buyer_id: MemberId,
+    colleague_id: MemberId,
     buyer: String,
     broker: String,
     colleague: String,
@@ -81,7 +82,7 @@ impl Talk {
     async fn start(
         &self,
         who: &str,
-        listing_id: Uuid,
+        listing_id: ListingId,
         key: Uuid,
         text: &str,
     ) -> TestResult<(u16, Value)> {
@@ -397,7 +398,7 @@ async fn a_buyer_is_told_who_of_an_office_answers_now() -> TestResult {
         let talk = Talk::new(admin).await?;
         let store = &talk.rig.admin;
         let find = "SELECT member_id FROM member.member WHERE zitadel_sub = 'sub-broker'";
-        let broker_id: Uuid = sqlx::query_scalar(find).fetch_one(store).await?;
+        let broker_id: MemberId = sqlx::query_scalar(find).fetch_one(store).await?;
         rows::pass(store, talk.listing_id, None, talk.colleague_id).await?;
         let one = format!("{PATH}/{}", talk.begun("합성 물음").await?);
         let other = |who: String| {
@@ -515,7 +516,7 @@ async fn a_conversation_is_begun_by_who_looks_for_a_place_about_what_they_may_op
             (&talk.broker, owners, (403, "broker_begins_none")),
             (&talk.buyer, quiet, (404, "no_such_listing")),
             (&seeker, secret, (404, "no_such_listing")),
-            (&talk.buyer, Uuid::now_v7(), (404, "no_such_listing")),
+            (&talk.buyer, ListingId::now_v7(), (404, "no_such_listing")),
         ] {
             let answer = talk.start(who, listing, Uuid::now_v7(), "합성").await?;
             assert_eq!(code(&answer), refused, "{listing}");
@@ -563,7 +564,7 @@ async fn a_temporary_members_private_listing_opens_to_the_other_alone() -> TestR
         let talk = &Talk::new(admin).await?;
         let store = &talk.rig.admin;
         let firm = rows::business(store, "9999900001", "sub-owner").await?;
-        let owner: Uuid = sqlx::query_scalar(
+        let owner: MemberId = sqlx::query_scalar(
             "SELECT member_id FROM member.member WHERE zitadel_sub = 'sub-owner'",
         )
         .fetch_one(store)
@@ -572,7 +573,7 @@ async fn a_temporary_members_private_listing_opens_to_the_other_alone() -> TestR
         let load = member(store, "sub-load", "합성 부하").await?;
         let secret = rows::out(store, (firm, "business"), "private", ("factory", 1)).await?;
         rows::pass(store, secret, None, owner).await?;
-        let mark = |member_id: Uuid, kind: &'static str| {
+        let mark = |member_id: MemberId, kind: &'static str| {
             sqlx::query("INSERT INTO member.synthetic_member (member_id, kind) VALUES ($1, $2)")
                 .bind(member_id)
                 .bind(kind)
@@ -942,7 +943,7 @@ async fn a_message_taken_back_is_shut_to_both_sides_and_staff_see_it_once_report
             rows::looks(&rig.admin, &format!("{read}/photos/{{photo_id}}")).await?,
         );
         assert_eq!((case.len(), photo.len()), (1, 1));
-        let seen: BTreeSet<Uuid> = serde_json::from_value(case[0]["member_ids"].clone())?;
+        let seen: BTreeSet<MemberId> = serde_json::from_value(case[0]["member_ids"].clone())?;
         assert!(seen.len() == 2 && seen.contains(&talk.buyer_id), "whose words it shows: {seen:?}");
         assert!(seen.iter().any(|one| photo[0]["member_ids"] == json!([one])), "{photo:?}");
 
@@ -1139,7 +1140,7 @@ async fn a_message_shows_a_listing_the_other_side_may_open_and_answers_another()
             (&shown["listing"]["listing_id"], &shown["listing"]["category"]),
             (&json!(open), &json!("warehouse"))
         );
-        for (who, listing_id) in [(broker, shut), (broker, Uuid::now_v7()), (buyer, open)] {
+        for (who, listing_id) in [(broker, shut), (broker, ListingId::now_v7()), (buyer, open)] {
             let refused = says(who, json!({ "text": "합성", "listing_id": listing_id })).await?;
             assert_eq!(code(&refused), (422, "listing_not_shown"));
         }

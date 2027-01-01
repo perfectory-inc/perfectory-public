@@ -19,6 +19,7 @@ use axum::{
     response::sse::{Event, Sse},
 };
 use chrono::{DateTime, TimeDelta, Utc};
+use foundation_shared_kernel::{ConversationId, MemberId, OrganizationId};
 use futures_util::{stream, Stream, StreamExt as _};
 use serde::{Deserialize, Serialize};
 use service_shell::{access::ActingMember, Caller, Deadline, Staff, Standing};
@@ -28,7 +29,6 @@ use tokio::{
     time::{timeout, Instant},
 };
 use utoipa::{IntoParams, ToSchema};
-use uuid::Uuid;
 
 use crate::{
     conversation::{self, ConversationNow},
@@ -70,14 +70,14 @@ const BEHIND: usize = 256;
 /// Whose conversation changed.
 #[derive(Clone, Debug, Deserialize)]
 struct Changed {
-    conversation_id: Uuid,
+    conversation_id: ConversationId,
     rung_at: DateTime<Utc>,
     /// The sides that are members themselves.
-    members: Vec<Uuid>,
+    members: Vec<MemberId>,
     /// The sides that are every member of an organization.
-    organizations: Vec<Uuid>,
+    organizations: Vec<OrganizationId>,
     /// The organization whose staff read it.
-    staff_of: Option<Uuid>,
+    staff_of: Option<OrganizationId>,
     /// Set when a side read, and nothing else changed.
     #[serde(default)]
     read: Option<ReadUpTo>,
@@ -99,7 +99,7 @@ enum Rung {
     /// The other side writes in it now. Never said again: by then they may have stopped.
     Typing(Changed),
     /// This member signed out somewhere: their screens open again, each as whoever it then is.
-    SignedOut(Uuid),
+    SignedOut(MemberId),
     /// Rings may have been lost.
     Everything,
 }
@@ -161,7 +161,7 @@ impl Lately {
 /// Whose screen it is.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 enum Who {
-    Member(Uuid),
+    Member(MemberId),
     Staff(String),
 }
 
@@ -244,7 +244,7 @@ async fn follow(pool: &PgPool, bell: &Bell, heard: &mut Deadline) -> anyhow::Res
         // What changed while nobody heard: it listens again already, so none falls between.
         let from = bell.lately().heard_to - HEARD_WITHIN;
         let asked = Utc::now();
-        let left: Vec<Uuid> = sqlx::query_scalar(
+        let left: Vec<MemberId> = sqlx::query_scalar(
             "SELECT DISTINCT m.member_id FROM member.access_record a JOIN member.member m USING (zitadel_sub) \
              WHERE a.kind = 'logout' AND a.recorded_at > $1",
         )
@@ -314,13 +314,13 @@ async fn hear(store: &mut PgListener, bell: &Bell) -> anyhow::Result<bool> {
 /// Whose conversations a screen shows.
 enum Ear {
     /// A member's own, and those of the organizations they are in.
-    Member(ActingMember, Vec<Uuid>),
+    Member(ActingMember, Vec<OrganizationId>),
     /// The brokerage's that takes requests.
-    Staff(Option<Uuid>),
+    Staff(Option<OrganizationId>),
 }
 
 impl Ear {
-    fn is(&self, who: Uuid) -> bool {
+    fn is(&self, who: MemberId) -> bool {
         matches!(self, Self::Member(member, _) if member.member_id == who)
     }
 
@@ -346,14 +346,14 @@ fn still() -> Event {
     Event::default().event("still").data("{}")
 }
 
-fn typing(conversation_id: Uuid) -> Event {
+fn typing(conversation_id: ConversationId) -> Event {
     Event::default()
         .event("typing")
         .data(format!(r#"{{"conversation_id":"{conversation_id}"}}"#))
 }
 
 /// Whether whose ear it is may read `conversation_id` now.
-async fn reads(state: &AppState, ear: &Ear, conversation_id: Uuid) -> bool {
+async fn reads(state: &AppState, ear: &Ear, conversation_id: ConversationId) -> bool {
     let Ear::Member(member, _) = ear else {
         return true;
     };
@@ -377,7 +377,8 @@ fn over() -> Event {
 #[derive(Serialize, ToSchema)]
 pub(crate) struct ConversationNews {
     /// 바뀐 대화.
-    conversation_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    conversation_id: ConversationId,
     /// 그 대화를 지금 읽은 것. 회원의 신호에만 있고, 읽지 못했으면 없다. 없으면 화면이 다시 읽는다.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(required = false, nullable = false)]
@@ -559,6 +560,7 @@ pub(crate) async fn staff(
 #[cfg(test)]
 mod tests {
     use chrono::{DateTime, TimeDelta, Utc};
+    use foundation_shared_kernel::{ConversationId, MemberId};
     use service_shell::access::ActingMember;
     use uuid::Uuid;
 
@@ -570,14 +572,14 @@ mod tests {
     #[test]
     fn a_screen_is_told_what_it_missed_and_reads_everything_only_when_nobody_knows() {
         let now = Utc::now();
-        let one = Uuid::from_u128(1);
+        let one = MemberId::new(Uuid::from_u128(1));
         let member = ActingMember {
             member_id: one,
             subject: "one".to_owned(),
         };
         let ear = Ear::Member(member, Vec::new());
-        let changed = |of: Uuid, ago: TimeDelta| Changed {
-            conversation_id: Uuid::nil(),
+        let changed = |of: MemberId, ago: TimeDelta| Changed {
+            conversation_id: ConversationId::new(Uuid::nil()),
             read: None,
             rung_at: now - ago,
             members: vec![of],
@@ -592,7 +594,7 @@ mod tests {
 
         lately.from = Some(now - minute * 3);
         lately.keep(changed(one, minute * 2), now);
-        lately.keep(changed(Uuid::from_u128(2), second), now);
+        lately.keep(changed(MemberId::new(Uuid::from_u128(2)), second), now);
         assert_eq!(missed(&lately, now - minute), Some(0));
         assert_eq!(missed(&lately, now - minute * 2 - second), Some(1));
         // One timed a moment before may have been heard after.
@@ -619,7 +621,11 @@ mod tests {
         };
         assert_eq!(only_read(now), [true]);
         assert_eq!(only_read(now - minute * 2), [false]);
-        for conversation in (1..).map(Uuid::from_u128).take(MISSED) {
+        for conversation in (1..)
+            .map(Uuid::from_u128)
+            .map(ConversationId::new)
+            .take(MISSED)
+        {
             read.conversation_id = conversation;
             lately.keep(read.clone(), now);
         }
@@ -633,13 +639,15 @@ mod tests {
     #[test]
     fn one_person_keeps_no_one_else_from_opening_a_screen() {
         let bell = Bell::default();
-        let one = Who::Member(Uuid::from_u128(1));
+        let one = Who::Member(MemberId::new(Uuid::from_u128(1)));
         let mut theirs: Vec<_> = (0..OPEN_BY_ONE)
             .filter_map(|_| bell.listen(one.clone()).ok())
             .collect();
         assert_eq!(theirs.len(), OPEN_BY_ONE);
         assert!(bell.listen(one.clone()).is_err());
-        assert!(bell.listen(Who::Member(Uuid::from_u128(2))).is_ok());
+        assert!(bell
+            .listen(Who::Member(MemberId::new(Uuid::from_u128(2))))
+            .is_ok());
         // One closed is one more to open.
         theirs.pop();
         assert!(bell.listen(one).is_ok());
@@ -650,6 +658,7 @@ mod tests {
         let bell = Bell::default();
         let open: Vec<_> = (0..)
             .map(Uuid::from_u128)
+            .map(MemberId::new)
             .map_while(|member| bell.listen(Who::Member(member)).ok())
             .collect();
         assert_eq!(open.len(), OPEN_AT_ONCE);

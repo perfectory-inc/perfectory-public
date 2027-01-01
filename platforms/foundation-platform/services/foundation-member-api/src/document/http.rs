@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use axum::{extract::State as Extracted, http::StatusCode};
 use chrono::{DateTime, NaiveDate, Utc};
+use foundation_shared_kernel::{ClaimId, DocumentId, DocumentReadingId, ListingId, MemberId};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use service_shell::{commit, Bytes, Caller, Json, Member, Page, PageQuery, Path, Query, Staff};
@@ -30,7 +31,8 @@ pub struct Upload {
     #[param(inline)]
     pub kind: Kind,
     /// 이 서류를 붙일 나의 매물.
-    pub listing_id: Option<Uuid>,
+    #[param(value_type = Option<uuid::Uuid>)]
+    pub listing_id: Option<ListingId>,
     /// 위임장과 인감증명서에만, 꼭 있다. 회원이 확인하고 누른 글의 판. `2026-12-24`: "진짜 서류이고, 서류에 적힌 분이 맡긴 일이 맞아요. 사실과 다르면 제가 법적 책임을 져요."
     #[param(inline)]
     pub statement: Option<Statement>,
@@ -40,7 +42,8 @@ pub struct Upload {
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct MyDocument {
     /// 서류 id.
-    pub document_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub document_id: DocumentId,
     /// 갈래.
     pub kind: Kind,
     /// 올린 때.
@@ -120,9 +123,11 @@ pub struct StaffDocumentFilter {
     #[param(inline)]
     pub state: Option<State>,
     /// 이 신청에 낸 서류만.
-    pub claim_id: Option<Uuid>,
+    #[param(value_type = Option<uuid::Uuid>)]
+    pub claim_id: Option<ClaimId>,
     /// 이 매물에 붙은 서류만.
-    pub listing_id: Option<Uuid>,
+    #[param(value_type = Option<uuid::Uuid>)]
+    pub listing_id: Option<ListingId>,
     /// 이날부터 올린 것(서울 날짜).
     pub from: Option<NaiveDate>,
     /// 이날까지 올린 것(서울 날짜).
@@ -170,13 +175,15 @@ pub struct KindCount {
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
 pub struct StaffDocumentRow {
     /// 서류 id.
-    pub document_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub document_id: DocumentId,
     /// 갈래.
     pub kind: Kind,
     /// 올린 때.
     pub recorded_at: DateTime<Utc>,
     /// 올린 회원 id.
-    pub member_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub member_id: MemberId,
     /// 올린 회원의 이름. 회원 정보에 이름이 없으면 null.
     #[schema(required = true)]
     pub member_name: Option<String>,
@@ -193,9 +200,11 @@ pub struct StaffDocumentRow {
     #[schema(required = true)]
     pub masking_waits_for: Option<MaskingWait>,
     /// 이 서류를 낸 신청들.
-    pub claim_ids: Vec<Uuid>,
+    #[schema(value_type = Vec<uuid::Uuid>)]
+    pub claim_ids: Vec<ClaimId>,
     /// 이 서류가 붙은 매물들.
-    pub listing_ids: Vec<Uuid>,
+    #[schema(value_type = Vec<uuid::Uuid>)]
+    pub listing_ids: Vec<ListingId>,
 }
 
 /// 직원이 연 서류 하나. 볼 때마다 감사 기록 하나를 남긴다.
@@ -326,7 +335,8 @@ pub enum UnknownWhy {
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct ReadingRow {
     /// 읽기 id.
-    pub reading_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub reading_id: DocumentReadingId,
     /// 시작한 때.
     pub recorded_at: DateTime<Utc>,
     /// 직원이 번호를 가린 줄인지. 읽은 줄이 아니라 `state` 와 `reason` 은 보지 않는다.
@@ -384,6 +394,7 @@ pub(crate) async fn upload(
     get,
     path = "/v1/me/documents/{document_id}",
     operation_id = "myDocument",
+    params(("document_id" = Uuid, Path)),
     responses(
         (status = 200, description = "서류.", body = MyDocument),
         (status = 404, description = "그런 서류가 없다."),
@@ -392,13 +403,17 @@ pub(crate) async fn upload(
 pub(crate) async fn mine(
     Extracted(state): Extracted<AppState>,
     caller: Caller<Member>,
-    Path(document_id): Path<Uuid>,
+    Path(document_id): Path<DocumentId>,
 ) -> Answer<Json<MyDocument>> {
     Ok(Json(theirs(&state, caller.member_id, document_id).await?))
 }
 
 /// The paper `document_id` of `member_id` as they see it.
-async fn theirs(state: &AppState, member_id: Uuid, document_id: Uuid) -> Answer<MyDocument> {
+async fn theirs(
+    state: &AppState,
+    member_id: MemberId,
+    document_id: DocumentId,
+) -> Answer<MyDocument> {
     let (kind, recorded_at, read, reason) = store::mine(&state.pool, member_id, document_id)
         .await?
         .ok_or(Reason::NoSuchDocument)?;
@@ -456,6 +471,7 @@ pub(crate) async fn staff_list(
     get,
     path = "/v1/staff/documents/{document_id}",
     operation_id = "staffDocument",
+    params(("document_id" = Uuid, Path)),
     responses(
         (status = 200, description = "서류.", body = StaffDocument),
         (status = 404, description = "그런 서류가 없거나 지웠다."),
@@ -464,13 +480,13 @@ pub(crate) async fn staff_list(
 pub(crate) async fn staff_one(
     Extracted(state): Extracted<AppState>,
     _: Caller<Staff>,
-    Path(document_id): Path<Uuid>,
+    Path(document_id): Path<DocumentId>,
 ) -> Answer<Json<StaffDocument>> {
     Ok(Json(seen(&state, document_id).await?))
 }
 
 /// The paper `document_id` as staff see it.
-async fn seen(state: &AppState, document_id: Uuid) -> Answer<StaffDocument> {
+async fn seen(state: &AppState, document_id: DocumentId) -> Answer<StaffDocument> {
     let one = opened(state, Which::One(document_id), &PageQuery::default()).await?;
     let one = one.items.into_iter().next();
     Ok(one.ok_or(Reason::NoSuchDocument)?)
@@ -582,6 +598,7 @@ fn fields(kind: Kind, values: Values, floor: f32) -> Vec<FieldRead> {
     post,
     path = "/v1/staff/documents/{document_id}/reading",
     operation_id = "staffReadDocumentAgain",
+    params(("document_id" = Uuid, Path)),
     responses(
         (status = 202, description = "읽기를 기다린다.", body = StaffDocumentRow),
         (status = 404, description = "그런 서류가 없거나 지웠다."),
@@ -592,7 +609,7 @@ fn fields(kind: Kind, values: Values, floor: f32) -> Vec<FieldRead> {
 pub(crate) async fn staff_read_again(
     Extracted(state): Extracted<AppState>,
     caller: Caller<Staff>,
-    Path(document_id): Path<Uuid>,
+    Path(document_id): Path<DocumentId>,
 ) -> Answer<(StatusCode, Json<StaffDocumentRow>)> {
     let mut tx = state.pool.begin().await?;
     let asked = ask_again(&mut tx, &state, document_id, &caller.staff_id).await;
@@ -607,7 +624,7 @@ pub(crate) async fn staff_read_again(
 async fn ask_again(
     tx: &mut PgConnection,
     state: &AppState,
-    document_id: Uuid,
+    document_id: DocumentId,
     staff_id: &str,
 ) -> Answer<()> {
     if !store::hold(tx, document_id).await? {
@@ -641,6 +658,7 @@ async fn ask_again(
     post,
     path = "/v1/staff/documents/{document_id}/mask",
     operation_id = "staffMaskDocument",
+    params(("document_id" = Uuid, Path)),
     request_body = MaskRegions,
     responses(
         (status = 200, description = "칠한 뒤의 서류.", body = StaffDocument),
@@ -652,7 +670,7 @@ async fn ask_again(
 pub(crate) async fn staff_mask(
     Extracted(state): Extracted<AppState>,
     caller: Caller<Staff>,
-    Path(document_id): Path<Uuid>,
+    Path(document_id): Path<DocumentId>,
     Json(MaskRegions { regions }): Json<MaskRegions>,
 ) -> Answer<Json<StaffDocument>> {
     mask::paint(&state, document_id, &regions, &caller.staff_id).await?;
@@ -673,7 +691,7 @@ pub(crate) async fn staff_mask(
 pub(crate) async fn staff_of_member(
     Extracted(state): Extracted<AppState>,
     _: Caller<Staff>,
-    Path(member_id): Path<Uuid>,
+    Path(member_id): Path<MemberId>,
     Query(page): Query<PageQuery>,
 ) -> Answer<Json<Page<StaffDocument>>> {
     let mut reads = state.pool.acquire().await?;
@@ -696,12 +714,12 @@ pub(crate) async fn staff_of_member(
 pub(crate) async fn staff_ownership(
     Extracted(state): Extracted<AppState>,
     caller: Caller<Staff>,
-    Path(listing_id): Path<Uuid>,
+    Path(listing_id): Path<ListingId>,
     Query(page): Query<PageQuery>,
 ) -> Answer<Json<Page<StaffDocument>>> {
     let papers = opened(&state, Which::Listing(listing_id), &page).await?;
     // One with no page to show yet was not looked at.
-    let shown: Vec<Uuid> = papers
+    let shown: Vec<DocumentId> = papers
         .items
         .iter()
         .filter(|paper| !paper.pages.is_empty())
@@ -731,9 +749,11 @@ pub struct OwnershipOpened {
     /// 직원이 연 등기부들에서 읽은 소유자의 수. 토지와 건물의 등기부에 같은 이름이 있으면 한 사람이고, 한 등기부 안의 같은 이름은 두 사람이다. 소유자를 못 읽었거나 확실하지 않은 등기부가 있으면 null.
     pub owners: Option<usize>,
     /// 직원이 `since` 뒤에 연 위임장들.
-    pub powers_of_attorney: Vec<Uuid>,
+    #[schema(value_type = Vec<uuid::Uuid>)]
+    pub powers_of_attorney: Vec<DocumentId>,
     /// 직원이 `since` 뒤에 연 인감증명서들.
-    pub seal_certificates: Vec<Uuid>,
+    #[schema(value_type = Vec<uuid::Uuid>)]
+    pub seal_certificates: Vec<DocumentId>,
 }
 
 /// How many people own what `deeds` are of; none when one of them names no owner we read, or one that is to be checked
@@ -768,12 +788,12 @@ fn owners(deeds: &[Values], floor: f32) -> Option<usize> {
     get,
     path = "/v1/listings/{listing_id}/ownership/opened",
     operation_id = "titleDeedOpened",
-    params(Since),
+    params(("listing_id" = Uuid, Path), Since),
     responses((status = 200, description = "본 것.", body = OwnershipOpened))
 )]
 pub(crate) async fn ownership_opened(
     Extracted(state): Extracted<AppState>,
-    Path(listing_id): Path<Uuid>,
+    Path(listing_id): Path<ListingId>,
     Query(Since { since }): Query<Since>,
 ) -> Answer<Json<OwnershipOpened>> {
     let mut said = OwnershipOpened {

@@ -10,6 +10,7 @@ use axum::http::Method;
 use chrono::{SubsecRound as _, TimeDelta, Utc};
 use foundation_disposable_database::{run_in_production_database, TestResult};
 use foundation_member_api::{membership::Role, openapi_document, organization::Kind};
+use foundation_shared_kernel::{NotificationId, OrganizationId};
 use serde_json::{json, Value};
 use shared::{
     claims::{business, person, CLAIMS},
@@ -132,7 +133,7 @@ async fn asked(
 /// uploaded a paper.
 struct Held {
     rig: Rig,
-    office: Uuid,
+    office: OrganizationId,
     buyer: String,
     broker: String,
     numbers: Numbers,
@@ -169,7 +170,7 @@ impl Held {
         held.write().await?;
         held.ask().await?;
         let paper = rows::paper(&held.rig.admin, buyer_id, "power_of_attorney", None).await?;
-        let told: Uuid = sqlx::query_scalar(
+        let told: NotificationId = sqlx::query_scalar(
             "SELECT notification_id FROM member.notification WHERE member_id = $1 AND read_at IS NULL LIMIT 1",
         )
         .bind(buyer_id)
@@ -259,7 +260,7 @@ impl Held {
 }
 
 /// The office `number`, open, whose representative signs in as `sub`.
-async fn open(rig: &Rig, number: &str, sub: &str) -> TestResult<Uuid> {
+async fn open(rig: &Rig, number: &str, sub: &str) -> TestResult<OrganizationId> {
     let store = &rig.admin;
     let load = rows::load(store).await?;
     rows::roster_office(store, load, number, "영업중").await?;

@@ -4,9 +4,9 @@
 use anyhow::{anyhow, Context as _};
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
 use catalog_domain::real_estate_broker::{BrokerMatch, BrokerVerifyQuery};
+use foundation_shared_kernel::{ClaimId, MemberId, OrganizationId};
 use service_shell::{commit, Problem};
 use sqlx::{PgConnection, PgPool};
-use uuid::Uuid;
 
 use super::{
     decide::Decider,
@@ -87,9 +87,9 @@ async fn listed(
 /// The office's 대표 claims it by their verified name, which the roster must have as its 대표, the office open.
 pub(super) async fn claim(
     state: &AppState,
-    member_id: Uuid,
+    member_id: MemberId,
     claim: &NewBrokerageClaim,
-) -> Answer<Uuid> {
+) -> Answer<ClaimId> {
     let number = claim.registration_number.trim();
     let name = claim.representative_name.trim();
     let query = asked(name, number).ok_or(Reason::ValuesInvalid)?;
@@ -105,12 +105,14 @@ pub(super) async fn claim(
     let said = listed(&state.pool, &state.queries, &state.broker, &query, number)
         .await
         .map_err(|_| Problem::unavailable(anyhow!("the roster could not be asked")))?;
-    let claim_id = Uuid::now_v7();
+    let claim_id = ClaimId::now_v7();
     let found = match said {
         Listed::Represents(found) => found,
         Listed::Not(reason) => return refused(state, member_id, to, reason, &[]).await,
         Listed::NoOffice => {
-            let name = vault.seal(member_id, NAME, claim_id, name).await?;
+            let name = vault
+                .seal(member_id, NAME, claim_id.as_uuid(), name)
+                .await?;
             let mut tx = state.pool.begin().await?;
             places::hold(&mut tx, member_id).await?;
             let standing = store::standing(&mut tx, member_id, Kind::Brokerage, number).await?;
@@ -156,7 +158,7 @@ fn asked(name: &str, number: &str) -> Option<BrokerVerifyQuery> {
 }
 
 /// The organization of the roster's office `found`, made when there is none.
-async fn office(tx: &mut PgConnection, found: &BrokerMatch) -> anyhow::Result<Uuid> {
+async fn office(tx: &mut PgConnection, found: &BrokerMatch) -> anyhow::Result<OrganizationId> {
     let sigungu_code = found
         .sigungu_code
         .as_deref()
@@ -168,8 +170,8 @@ async fn office(tx: &mut PgConnection, found: &BrokerMatch) -> anyhow::Result<Uu
 /// Puts the member of the claim in the office as its 대표.
 async fn join_as(
     tx: &mut PgConnection,
-    organization_id: Uuid,
-    (claim_id, member_id): (Uuid, Uuid),
+    organization_id: OrganizationId,
+    (claim_id, member_id): (ClaimId, MemberId),
     found: &BrokerMatch,
 ) -> sqlx::Result<Result<(), JoinRefusal>> {
     let place = NewPlace {
@@ -225,7 +227,7 @@ impl Decider {
             .as_ref()
             .context("a claim that waits for the roster keeps its name")?;
         let name = vault
-            .open(claim.member_id, NAME, claim.claim_id, sealed)
+            .open(claim.member_id, NAME, claim.claim_id.as_uuid(), sealed)
             .await?;
         // They may have verified under another name since.
         if name_is(&self.pool, vault, claim.member_id, &name).await? != NameIs::Theirs {

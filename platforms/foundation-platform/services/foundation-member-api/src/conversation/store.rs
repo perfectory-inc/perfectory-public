@@ -2,6 +2,10 @@
 
 use catalog_domain::real_estate_broker::name_key;
 use chrono::{DateTime, Utc};
+use foundation_shared_kernel::{
+    ConversationId, ConversationReportId, DealRequestId, IdempotencyKey, ListingId, MemberId,
+    MessageId, OrganizationId,
+};
 use serde::Deserialize;
 use service_shell::access::StaffMember;
 use sqlx::{types::Json, FromRow, PgConnection, PgPool};
@@ -20,9 +24,9 @@ use crate::tell::News;
 #[allow(clippy::struct_excessive_bools)]
 pub struct Row {
     /// Its id.
-    pub conversation_id: Uuid,
+    pub conversation_id: ConversationId,
     /// Whose key what staff write is sealed with.
-    pub seeker_member_id: Uuid,
+    pub seeker_member_id: MemberId,
     /// The side of who reads.
     pub side: Side,
     /// Whether they read alone: an assistant of the office on that side.
@@ -52,9 +56,9 @@ pub struct Row {
     /// Whether this side may open it again.
     pub mine_to_open: bool,
     /// Its newest message, to which its words are sealed.
-    pub last_id: Option<Uuid>,
+    pub last_id: Option<MessageId>,
     /// By whose key.
-    pub last_key: Option<Uuid>,
+    pub last_key: Option<MemberId>,
     /// Which side wrote it.
     pub last_side: Option<Side>,
     /// Its words, sealed.
@@ -74,9 +78,9 @@ pub struct Row {
     /// When it is.
     pub visit_at: Option<DateTime<Utc>>,
     /// The message, to which the place is sealed.
-    pub visit_id: Option<Uuid>,
+    pub visit_id: Option<MessageId>,
     /// By whose key.
-    pub visit_key: Option<Uuid>,
+    pub visit_key: Option<MemberId>,
     /// The place, sealed.
     pub visit_words: Option<Vec<u8>>,
     /// Where it is in the list: the microsecond it was last stirred.
@@ -201,7 +205,7 @@ pub(super) fn name(reader: Reader<'_>) -> String {
 pub async fn one(
     reads: &mut PgConnection,
     reader: Reader<'_>,
-    conversation_id: Uuid,
+    conversation_id: ConversationId,
 ) -> sqlx::Result<Option<Row>> {
     sqlx::query_as(&format!(
         "{} WHERE c.conversation_id = $2 LIMIT 1",
@@ -228,10 +232,10 @@ fn is_named(named: &str) -> String {
 /// The store cannot be read.
 pub async fn of_member(
     reads: &mut PgConnection,
-    member_id: Uuid,
-    listing_id: Option<Uuid>,
+    member_id: MemberId,
+    listing_id: Option<ListingId>,
     named: Option<&str>,
-    after: Option<(i64, Uuid)>,
+    after: Option<(i64, ConversationId)>,
     most: i64,
 ) -> sqlx::Result<Vec<Row>> {
     let reader = Reader::Member(member_id);
@@ -272,7 +276,7 @@ pub async fn of_brokerage(
     staff: &StaffMember,
     listed: Listed,
     named: Option<&str>,
-    after: Option<(i64, Uuid)>,
+    after: Option<(i64, ConversationId)>,
     most: i64,
 ) -> sqlx::Result<Vec<Row>> {
     let (place, conversation_id) = after.unzip();
@@ -305,15 +309,15 @@ pub struct MessageRow {
     /// Its number.
     pub number: i32,
     /// Its id, to which its words are sealed.
-    pub message_id: Uuid,
+    pub message_id: MessageId,
     /// Which side wrote it.
     pub side: Side,
     /// Who wrote it: a member's id or a staff id, as [`name`].
     pub writer: String,
     /// The key it was written once with.
-    pub idempotency_key: Uuid,
+    pub idempotency_key: IdempotencyKey,
     /// Whose key its words are sealed with.
-    pub key_member_id: Uuid,
+    pub key_member_id: MemberId,
     /// Its words, sealed; none when it was taken back and is shut to who reads, or says what was done to a visit.
     pub words: Option<Vec<u8>>,
     /// The photos sent with it, in order.
@@ -344,11 +348,11 @@ pub struct Replied {
     /// Its number.
     pub number: i32,
     /// Its id, to which its words are sealed.
-    pub message_id: Uuid,
+    pub message_id: MessageId,
     /// Which side wrote it.
     pub side: Side,
     /// Whose key its words are sealed with.
-    pub key_member_id: Uuid,
+    pub key_member_id: MemberId,
     /// How many photos it was sent with.
     pub photos: i64,
     /// Whether it shows a listing.
@@ -393,7 +397,7 @@ fn message_row(open: &str) -> String {
 /// The store cannot be read.
 pub async fn message(
     reads: &mut PgConnection,
-    conversation_id: Uuid,
+    conversation_id: ConversationId,
     number: i32,
 ) -> sqlx::Result<Option<MessageRow>> {
     sqlx::query_as(&format!("{} AND m.number = $2", message_row(KEPT)))
@@ -409,7 +413,7 @@ pub async fn message(
 /// The store cannot be read.
 pub async fn messages_after(
     reads: &mut PgConnection,
-    conversation_id: Uuid,
+    conversation_id: ConversationId,
     after: i32,
     most: i64,
 ) -> sqlx::Result<Vec<MessageRow>> {
@@ -430,7 +434,7 @@ pub async fn messages_after(
 /// The store cannot be read.
 pub async fn messages_before(
     reads: &mut PgConnection,
-    conversation_id: Uuid,
+    conversation_id: ConversationId,
     before: Option<i32>,
     most: i64,
 ) -> sqlx::Result<Vec<MessageRow>> {
@@ -451,9 +455,9 @@ pub struct SealedWords {
     /// The message's number.
     pub number: i32,
     /// Its id, to which they are sealed.
-    pub message_id: Uuid,
+    pub message_id: MessageId,
     /// Whose key they are sealed with.
-    pub key_member_id: Uuid,
+    pub key_member_id: MemberId,
     /// The words.
     pub words: Vec<u8>,
 }
@@ -464,7 +468,7 @@ pub struct SealedWords {
 /// The store cannot be read.
 pub async fn words_before(
     reads: &mut PgConnection,
-    conversation_id: Uuid,
+    conversation_id: ConversationId,
     before: Option<i32>,
     most: i64,
 ) -> sqlx::Result<Vec<SealedWords>> {
@@ -487,7 +491,7 @@ pub async fn words_before(
 /// The store cannot be read.
 pub async fn messages_of(
     reads: &mut PgConnection,
-    conversation_id: Uuid,
+    conversation_id: ConversationId,
     numbers: &[i32],
 ) -> sqlx::Result<Vec<MessageRow>> {
     sqlx::query_as(&format!(
@@ -504,7 +508,10 @@ pub async fn messages_of(
 ///
 /// # Errors
 /// The store cannot be read.
-pub async fn unsent(reads: &mut PgConnection, conversation_id: Uuid) -> sqlx::Result<Vec<i32>> {
+pub async fn unsent(
+    reads: &mut PgConnection,
+    conversation_id: ConversationId,
+) -> sqlx::Result<Vec<i32>> {
     sqlx::query_scalar(
         "SELECT number FROM member.conversation_message WHERE conversation_id = $1 AND unsent_at IS NOT NULL ORDER BY number",
     )
@@ -520,10 +527,10 @@ pub async fn unsent(reads: &mut PgConnection, conversation_id: Uuid) -> sqlx::Re
 /// The store cannot be read.
 pub async fn reported(
     reads: &mut PgConnection,
-    report_id: Uuid,
+    report_id: ConversationReportId,
     around: i32,
 ) -> sqlx::Result<(Side, Vec<MessageRow>)> {
-    let (conversation_id, message_id, number, side): (Uuid, Uuid, i32, Side) = sqlx::query_as(
+    let (conversation_id, message_id, number, side): (ConversationId, MessageId, i32, Side) = sqlx::query_as(
         "SELECT conversation_id, message_id, number, side FROM member.conversation_report WHERE report_id = $1",
     )
     .bind(report_id)
@@ -550,7 +557,7 @@ pub async fn reported(
 pub async fn unsend(
     tx: &mut PgConnection,
     writer: Reader<'_>,
-    conversation_id: Uuid,
+    conversation_id: ConversationId,
     number: i32,
 ) -> sqlx::Result<Option<bool>> {
     let (member_id, staff_id) = apart(writer);
@@ -573,7 +580,7 @@ pub async fn unsend(
 ///
 /// # Errors
 /// The store cannot be read.
-pub async fn hold(tx: &mut PgConnection, conversation_id: Uuid) -> sqlx::Result<()> {
+pub async fn hold(tx: &mut PgConnection, conversation_id: ConversationId) -> sqlx::Result<()> {
     sqlx::query("SELECT FROM member.conversation WHERE conversation_id = $1 FOR UPDATE")
         .bind(conversation_id)
         .execute(tx)
@@ -584,7 +591,7 @@ pub async fn hold(tx: &mut PgConnection, conversation_id: Uuid) -> sqlx::Result<
 /// Words sealed for a message to be.
 pub struct Sealed {
     /// The message.
-    pub message_id: Uuid,
+    pub message_id: MessageId,
     /// Sealed.
     pub words: Vec<u8>,
 }
@@ -593,21 +600,21 @@ pub struct Sealed {
 #[derive(Clone, Copy)]
 pub struct Said<'a> {
     /// Its id.
-    pub message_id: Uuid,
+    pub message_id: MessageId,
     /// Its words, sealed.
     pub words: Option<&'a [u8]>,
     /// Or what it does to a visit.
-    pub step: Option<(Uuid, VisitStep)>,
+    pub step: Option<(MessageId, VisitStep)>,
     /// The listing it shows.
-    pub listing_id: Option<Uuid>,
+    pub listing_id: Option<ListingId>,
     /// The number of the message it answers.
     pub reply_to: Option<i32>,
     /// The key it is written once with.
-    pub idempotency_key: Uuid,
+    pub idempotency_key: IdempotencyKey,
 }
 
 /// Who wrote, as the two columns that say it.
-pub(super) const fn apart(writer: Reader<'_>) -> (Option<Uuid>, Option<&str>) {
+pub(super) const fn apart(writer: Reader<'_>) -> (Option<MemberId>, Option<&str>) {
     match writer {
         Reader::Member(member_id) => (Some(member_id), None),
         Reader::Staff(staff) => (None, Some(staff.staff_id.as_str())),
@@ -619,11 +626,15 @@ pub(super) const fn apart(writer: Reader<'_>) -> (Option<Uuid>, Option<&str>) {
 ///
 /// # Errors
 /// The store cannot be read.
-pub async fn may_show(reads: &mut PgConnection, row: &Row, listing_id: Uuid) -> sqlx::Result<bool> {
+pub async fn may_show(
+    reads: &mut PgConnection,
+    row: &Row,
+    listing_id: ListingId,
+) -> sqlx::Result<bool> {
     if row.side != Side::Holder {
         return Ok(false);
     }
-    let sides: Option<(Uuid, Option<Uuid>)> = sqlx::query_as(
+    let sides: Option<(MemberId, Option<Uuid>)> = sqlx::query_as(
         "SELECT seeker_member_id, coalesce(holder_organization_id, holder_member_id) FROM member.conversation \
          WHERE conversation_id = $1 AND listing_id IS NOT NULL AND for_request_id IS NULL",
     )
@@ -634,7 +645,7 @@ pub async fn may_show(reads: &mut PgConnection, row: &Row, listing_id: Uuid) -> 
         return Ok(false);
     };
     let contact = contact(reads, seeker, listing_id).await?;
-    Ok(contact.is_some_and(|of| of.holder_organization_id.or(of.holder_member_id) == holder))
+    Ok(contact.is_some_and(|of| of.holder() == holder))
 }
 
 /// Whether the message `number` of `conversation_id` may be answered: it says something still.
@@ -643,7 +654,7 @@ pub async fn may_show(reads: &mut PgConnection, row: &Row, listing_id: Uuid) -> 
 /// The store cannot be read.
 pub async fn may_answer(
     reads: &mut PgConnection,
-    conversation_id: Uuid,
+    conversation_id: ConversationId,
     number: i32,
 ) -> sqlx::Result<bool> {
     sqlx::query_scalar(
@@ -829,13 +840,23 @@ pub async fn alter(tx: &mut PgConnection, row: &Row, what: Move) -> sqlx::Result
 #[derive(Clone, Copy, Debug, FromRow)]
 pub struct Contact {
     /// The office or the business it is of.
-    pub holder_organization_id: Option<Uuid>,
+    pub holder_organization_id: Option<OrganizationId>,
     /// Its owner, when it is of neither.
-    pub holder_member_id: Option<Uuid>,
+    pub holder_member_id: Option<MemberId>,
     /// Whether the member is one of them.
     pub own: bool,
     /// Whether the member is of an office, which begins no conversation.
     pub broker: bool,
+}
+
+impl Contact {
+    /// The id of whichever of the two it is, as a conversation's `coalesce` of its two columns gives it.
+    fn holder(&self) -> Option<Uuid> {
+        let member = || self.holder_member_id.map(|id| id.as_uuid());
+        self.holder_organization_id
+            .map(|id| id.as_uuid())
+            .or_else(member)
+    }
 }
 
 /// Whom `member_id` may write to about `listing_id`, when they may open it now.
@@ -844,8 +865,8 @@ pub struct Contact {
 /// The store cannot be read.
 pub async fn contact(
     reads: &mut PgConnection,
-    member_id: Uuid,
-    listing_id: Uuid,
+    member_id: MemberId,
+    listing_id: ListingId,
 ) -> sqlx::Result<Option<Contact>> {
     sqlx::query_as(
         "SELECT l.holder_organization_id, l.holder_member_id, \
@@ -869,10 +890,10 @@ pub async fn contact(
 /// The store cannot be read.
 pub async fn begun(
     reads: &mut PgConnection,
-    member_id: Uuid,
-    listing_id: Uuid,
+    member_id: MemberId,
+    listing_id: ListingId,
     contact: Option<&Contact>,
-) -> sqlx::Result<Option<Uuid>> {
+) -> sqlx::Result<Option<ConversationId>> {
     let business = super::alias::business_of(reads, member_id).await?;
     sqlx::query_scalar(
         "SELECT conversation_id FROM member.conversation \
@@ -880,8 +901,8 @@ pub async fn begun(
            AND ($3::uuid IS NULL OR coalesce(holder_organization_id, holder_member_id) = $3) ORDER BY created_at DESC LIMIT 1",
     )
     .bind(listing_id)
-    .bind(business.unwrap_or(member_id))
-    .bind(contact.and_then(|contact| contact.holder_organization_id.or(contact.holder_member_id)))
+    .bind(business.map_or_else(|| member_id.as_uuid(), |business| business.as_uuid()))
+    .bind(contact.and_then(Contact::holder))
     .fetch_optional(reads)
     .await
 }
@@ -890,7 +911,7 @@ pub async fn begun(
 ///
 /// # Errors
 /// The store cannot be read.
-pub async fn begun_today(reads: &mut PgConnection, member_id: Uuid) -> sqlx::Result<i64> {
+pub async fn begun_today(reads: &mut PgConnection, member_id: MemberId) -> sqlx::Result<i64> {
     sqlx::query_scalar(
         "SELECT count(*) FROM member.conversation WHERE seeker_member_id = $1 AND listing_id IS NOT NULL AND for_request_id IS NULL \
          AND created_at >= date_trunc('day', now(), 'Asia/Seoul')",
@@ -907,8 +928,8 @@ pub async fn begun_today(reads: &mut PgConnection, member_id: Uuid) -> sqlx::Res
 /// The store cannot be written.
 pub async fn begin(
     tx: &mut PgConnection,
-    member_id: Uuid,
-    listing_id: Uuid,
+    member_id: MemberId,
+    listing_id: ListingId,
     contact: &Contact,
 ) -> sqlx::Result<()> {
     let business = super::alias::business_of(tx, member_id).await?;
@@ -917,7 +938,7 @@ pub async fn begin(
              (conversation_id, listing_id, seeker_member_id, seeker_organization_id, holder_organization_id, holder_member_id) \
          VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING",
     )
-    .bind(Uuid::now_v7())
+    .bind(ConversationId::now_v7())
     .bind(listing_id)
     .bind(member_id)
     .bind(business)
@@ -935,15 +956,15 @@ pub async fn begin(
 /// The store cannot be written.
 pub async fn begin_for_request(
     tx: &mut PgConnection,
-    member_id: Uuid,
-    request_id: Uuid,
+    member_id: MemberId,
+    request_id: DealRequestId,
 ) -> sqlx::Result<()> {
     sqlx::query(
         "INSERT INTO member.conversation (conversation_id, request_id, seeker_member_id, holder_organization_id) \
          SELECT $1, r.request_id, r.member_id, n.organization_id \
          FROM member.deal_request r JOIN member.deal_notice n ON n.version = r.notice_version WHERE r.request_id = $2",
     )
-    .bind(Uuid::now_v7())
+    .bind(ConversationId::now_v7())
     .bind(request_id)
     .execute(&mut *tx)
     .await?;
@@ -957,17 +978,17 @@ pub async fn begin_for_request(
 /// The store cannot be written.
 pub async fn begin_for_buyer(
     tx: &mut PgConnection,
-    request_id: Uuid,
-    listing_id: Uuid,
-) -> sqlx::Result<Uuid> {
-    let owners: Option<Uuid> = sqlx::query_scalar(
+    request_id: DealRequestId,
+    listing_id: ListingId,
+) -> sqlx::Result<ConversationId> {
+    let owners: Option<OrganizationId> = sqlx::query_scalar(
         "INSERT INTO member.conversation (conversation_id, listing_id, for_request_id, seeker_member_id, \
              seeker_organization_id, holder_organization_id) \
          SELECT $1, l.listing_id, r.request_id, r.member_id, b.organization_id, l.organization_id \
          FROM member.deal_request r CROSS JOIN member.deal_brokerage b CROSS JOIN listing.listing_of l \
          WHERE r.request_id = $2 AND l.listing_id = $3 ON CONFLICT DO NOTHING RETURNING holder_organization_id",
     )
-    .bind(Uuid::now_v7())
+    .bind(ConversationId::now_v7())
     .bind(request_id)
     .bind(listing_id)
     .fetch_optional(&mut *tx)
@@ -986,7 +1007,7 @@ pub async fn begin_for_buyer(
 ///
 /// # Errors
 /// The store cannot be written.
-pub async fn hand_over(tx: &mut PgConnection, request_id: Uuid) -> sqlx::Result<()> {
+pub async fn hand_over(tx: &mut PgConnection, request_id: DealRequestId) -> sqlx::Result<()> {
     sqlx::query(
         "UPDATE member.conversation c SET \
              holder_organization_id = CASE WHEN c.request_id IS NULL THEN c.holder_organization_id ELSE n.organization_id END, \
@@ -1005,7 +1026,7 @@ pub async fn hand_over(tx: &mut PgConnection, request_id: Uuid) -> sqlx::Result<
 ///
 /// # Errors
 /// The store cannot be read.
-pub async fn waiting(pool: &PgPool, member_id: Uuid) -> sqlx::Result<i64> {
+pub async fn waiting(pool: &PgPool, member_id: MemberId) -> sqlx::Result<i64> {
     sqlx::query_scalar(
         "SELECT (SELECT count(*) FROM member.conversation_side s JOIN member.conversation c USING (conversation_id) \
                  JOIN member.conversation_message m ON m.conversation_id = c.conversation_id AND m.side <> s.side \

@@ -77,7 +77,10 @@ pub(crate) async fn tile(
         return Err(Reason::NoSuchTile.into());
     }
     let filter = read(filter.as_deref(), &state.properties)?;
-    let reader = caller.member.as_ref().map(|member| member.member_id);
+    let reader = caller
+        .member
+        .as_ref()
+        .map(|member| member.member_id.as_uuid());
     let (by, told) = if z < PARCELS_FROM_ZOOM {
         (
             format!("floor(across / {CELL}), floor(down / {CELL})"),

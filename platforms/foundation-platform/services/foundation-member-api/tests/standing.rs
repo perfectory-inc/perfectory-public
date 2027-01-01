@@ -21,6 +21,7 @@ use foundation_member_api::{
     standing::{check, preview, Changed, StandingReport, Why},
     Queries,
 };
+use foundation_shared_kernel::{MemberId, OrganizationId};
 use shared::rows::{
     end, load, one_place, organization, place, roster_office, tax_office_says, SIGUNGU,
 };
@@ -54,8 +55,8 @@ impl BusinessStatus for SilentTaxOffice {
     }
 }
 
-async fn member(pool: &PgPool) -> TestResult<Uuid> {
-    let member_id = Uuid::now_v7();
+async fn member(pool: &PgPool) -> TestResult<MemberId> {
+    let member_id = MemberId::now_v7();
     sqlx::query("INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $2)")
         .bind(member_id)
         .bind(format!("sub-{member_id}"))
@@ -90,10 +91,10 @@ async fn retire(pool: &PgPool, table: &str, registration_no: &str, by: i64) -> T
 async fn office_member(
     pool: &PgPool,
     number: &str,
-    member_id: Uuid,
+    member_id: MemberId,
     row: Option<i64>,
     role: Role,
-) -> TestResult<Uuid> {
+) -> TestResult<OrganizationId> {
     let organization_id = organization(pool, Kind::Brokerage, number).await?;
     sqlx::query(
         "INSERT INTO member.membership_version (organization_id, member_id, version, role, active, verified_through, \
@@ -112,9 +113,9 @@ async fn office_member(
 async fn business_member(
     pool: &PgPool,
     number: &str,
-    member_id: Uuid,
+    member_id: MemberId,
     through: &str,
-) -> TestResult<Uuid> {
+) -> TestResult<OrganizationId> {
     let organization_id = organization(pool, Kind::Business, number).await?;
     place(
         pool,
@@ -130,8 +131,8 @@ async fn business_member(
 /// The claim `member_id` joined `organization_id` on, under `trade_name`, its address placed at `place-of-office`.
 async fn joined_claim(
     pool: &PgPool,
-    member_id: Uuid,
-    organization_id: Uuid,
+    member_id: MemberId,
+    organization_id: OrganizationId,
     trade_name: &str,
 ) -> TestResult {
     sqlx::query(
@@ -176,7 +177,7 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
         let stopped = roster_person(&admin, first, "99999-2026-00002", "합성 다").await?;
         let closed = roster_person(&admin, first, "99999-2026-00003", "합성 라").await?;
         let resting = roster_person(&admin, first, "99999-2026-00005", "합성 마").await?;
-        let m: Vec<Uuid> = {
+        let m: Vec<MemberId> = {
             let mut m = Vec::new();
             for _ in 0..12 {
                 m.push(member(&admin).await?);
@@ -248,7 +249,7 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
                 ..StandingReport::default()
             }
         );
-        let held: Vec<Uuid> = sqlx::query_scalar(
+        let held: Vec<MemberId> = sqlx::query_scalar(
             "SELECT member_id FROM member.membership_current ORDER BY 1",
         )
         .fetch_all(&admin)
@@ -386,13 +387,13 @@ async fn a_merged_number_ends_nothing_and_a_preview_says_what_the_run_does_and_k
         };
         assert_eq!(did, expected);
         let standing = stands(&runner, &[open, suspended, closed, merged]).await?;
-        let of = |id: &Uuid| standing[id].as_str();
+        let of = |id: &OrganizationId| standing[id].as_str();
         assert_eq!((of(&open), of(&suspended), of(&closed), of(&merged)), ("open", "stopped", "closed", "open"));
 
         // It is merged tomorrow too, and told of no more.
         let again = check(&runner, &TestTaxOffice, &queries).await?;
         assert_eq!((again.businesses_merged, again.businesses_changed), (1, 0));
-        let heard: Vec<(Uuid, String, String)> = sqlx::query_as(told).fetch_all(&admin).await?;
+        let heard: Vec<(MemberId, String, String)> = sqlx::query_as(told).fetch_all(&admin).await?;
         let mut whom = [first, second];
         whom.sort();
         assert_eq!(heard, whom.map(|id| (id, "business".to_owned(), merged.to_string())));
@@ -493,7 +494,7 @@ async fn a_batch_the_tax_office_does_not_answer_holds_back_no_other_and_fails_th
         let queries = Queries::from_contract(&schema()?)?;
         let failed = check(&runner, &HalfTaxOffice, &queries).await;
         assert!(failed.is_err_and(|error| error.to_string().contains("slow down")));
-        let held: Vec<Uuid> =
+        let held: Vec<OrganizationId> =
             sqlx::query_scalar("SELECT organization_id FROM member.membership_current")
                 .fetch_all(&admin)
                 .await?;
@@ -505,8 +506,11 @@ async fn a_batch_the_tax_office_does_not_answer_holds_back_no_other_and_fails_th
 }
 
 /// How each of `asked` stands to who shows or ends its listings: `open`, `closed` for good, or `stopped`.
-async fn stands(pool: &PgPool, asked: &[Uuid]) -> sqlx::Result<HashMap<Uuid, String>> {
-    let said: Vec<(Uuid, String)> = sqlx::query_as(
+async fn stands(
+    pool: &PgPool,
+    asked: &[OrganizationId],
+) -> sqlx::Result<HashMap<OrganizationId, String>> {
+    let said: Vec<(OrganizationId, String)> = sqlx::query_as(
         "SELECT id, CASE WHEN EXISTS (SELECT FROM member.organization_open o WHERE o.organization_id = id) THEN 'open' \
                          WHEN EXISTS (SELECT FROM member.organization_standing s WHERE s.organization_id = id \
                                       AND s.standing = 'closed') THEN 'closed' ELSE 'stopped' END \
@@ -553,7 +557,7 @@ async fn a_lister_is_open_only_while_the_roster_or_the_tax_office_and_its_member
             offices.push(office_member(&admin, office, member(&admin).await?, None, Role::Broker).await?);
         }
         // Office 5's only member left it.
-        let last: Uuid = sqlx::query_scalar("SELECT member_id FROM member.membership WHERE organization_id = $1")
+        let last: MemberId = sqlx::query_scalar("SELECT member_id FROM member.membership WHERE organization_id = $1")
             .bind(offices[4])
             .fetch_one(&admin)
             .await?;
@@ -561,7 +565,7 @@ async fn a_lister_is_open_only_while_the_roster_or_the_tax_office_and_its_member
         let open = business_member(&admin, "9999900001", member(&admin).await?, "nts").await?;
         let suspended = business_member(&admin, "9999900002", member(&admin).await?, "nts").await?;
         tax_office_says(&admin, suspended, "paused").await?;
-        let unknown = Uuid::now_v7();
+        let unknown = OrganizationId::now_v7();
 
         let asked = [offices.clone(), vec![open, suspended, unknown]].concat();
         let answer = stands(&runner, &asked).await?;
@@ -569,7 +573,7 @@ async fn a_lister_is_open_only_while_the_roster_or_the_tax_office_and_its_member
             assert_eq!(answer[&id], "stopped");
         }
         assert_eq!((answer[&offices[0]].as_str(), answer[&open].as_str(), answer[&offices[2]].as_str()), ("open", "open", "closed"));
-        let of = |id: Uuid| {
+        let of = |id: OrganizationId| {
             let runner = runner.clone();
             async move { stands(&runner, &[id]).await.map(|answer| answer[&id].clone()) }
         };

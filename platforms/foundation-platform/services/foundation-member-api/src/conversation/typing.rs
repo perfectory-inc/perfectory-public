@@ -1,15 +1,19 @@
 //! That a side is writing now, told to the screens of the other side and kept nowhere.
 
 use axum::{extract::State, http::StatusCode};
+use foundation_shared_kernel::ConversationId;
 use serde_json::json;
 use service_shell::{Caller, Member, Path, Staff};
-use uuid::Uuid;
 
 use super::{shut, theirs_to_answer, Reader, Side};
 use crate::{live::TYPING, refusal::Reason, Answer, AppState};
 
 /// Rings the other side's screens, as whoever may write in `conversation_id`.
-async fn tell(state: &AppState, writer: Reader<'_>, conversation_id: Uuid) -> Answer<StatusCode> {
+async fn tell(
+    state: &AppState,
+    writer: Reader<'_>,
+    conversation_id: ConversationId,
+) -> Answer<StatusCode> {
     let mut store = state.pool.acquire().await?;
     let row = theirs_to_answer(&mut store, writer, conversation_id).await?;
     if matches!(writer, Reader::Staff(_)) && row.undisclosed {
@@ -51,7 +55,7 @@ async fn tell(state: &AppState, writer: Reader<'_>, conversation_id: Uuid) -> An
 pub(crate) async fn mine(
     State(state): State<AppState>,
     caller: Caller<Member>,
-    Path(conversation_id): Path<Uuid>,
+    Path(conversation_id): Path<ConversationId>,
 ) -> Answer<StatusCode> {
     tell(&state, Reader::Member(caller.member_id), conversation_id).await
 }
@@ -72,7 +76,7 @@ pub(crate) async fn mine(
 pub(crate) async fn staffs(
     State(state): State<AppState>,
     caller: Caller<Staff>,
-    Path(conversation_id): Path<Uuid>,
+    Path(conversation_id): Path<ConversationId>,
 ) -> Answer<StatusCode> {
     tell(&state, Reader::Staff(&caller), conversation_id).await
 }

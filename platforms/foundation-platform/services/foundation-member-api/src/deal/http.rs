@@ -6,12 +6,12 @@ use axum::{
     http::{header::IF_MATCH, HeaderMap, StatusCode},
 };
 use chrono::{DateTime, Utc};
+use foundation_shared_kernel::{ConversationId, DealRequestId, DealStepId, ListingId, MemberId};
 use serde::{Deserialize, Serialize};
 use service_shell::{
     commit, Caller, Json, Member, MemberEvenSuspended, Page, PageQuery, Path, Query,
 };
 use utoipa::{IntoParams, ToSchema};
-use uuid::Uuid;
 
 use super::{
     notice::{self, DealAgreed, SeenBy},
@@ -41,7 +41,8 @@ pub struct NewDealRequest {
     pub notice_version: i32,
     /// 사는 의뢰면 중개를 맡기는 직거래 매물: 찾는 중인 의뢰가 있으면 새로 만들지 않고 가장 새 의뢰에 더하며, 그때 나머지 칸은 쓰지 않는다.
     /// 파는 의뢰면 파는 나의 매물: 매물마다 의뢰 하나라 이미 맡긴 매물이면 그 의뢰가 온다. 올린 매물이 아니면 비우고 `conditions.site` 를 적는다.
-    pub listing_id: Option<Uuid>,
+    #[schema(value_type = Option<uuid::Uuid>)]
+    pub listing_id: Option<ListingId>,
 }
 
 /// 의뢰 고치기. 보낸 것이 전부이고, 뺀 조건은 없어진다. 사는 의뢰를 파는 의뢰로 바꾸거나 파는 매물을 바꿀 수는 없다.
@@ -63,7 +64,8 @@ pub struct DealRequestChange {
 #[serde(deny_unknown_fields)]
 pub struct NewDealAnswer {
     /// 받은 매물.
-    pub listing_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub listing_id: ListingId,
     /// 답. 바꿀 수 있고 새 답이 맞다.
     pub answer: Said,
     /// 중개를 맡길 때(`broker`)만, 회원이 본 요율과 문구의 판(`GET /v1/deal-notice` 의 `version`).
@@ -82,7 +84,8 @@ pub struct DealAgreement {
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct DealRequest {
     /// 의뢰.
-    pub request_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub request_id: DealRequestId,
     /// 판. 고칠 때 `If-Match` 로 보낸다.
     pub version: i32,
     /// 사는 의뢰인가 파는 의뢰인가.
@@ -93,7 +96,8 @@ pub struct DealRequest {
     pub conditions: Conditions,
     /// 파는 매물(`GET /v1/listings/{listing_id}`). 사는 의뢰거나, 주소로 맡겨 담당자가 아직 올리지 않았으면 null.
     #[schema(required = true)]
-    pub listing_id: Option<Uuid>,
+    #[schema(value_type = Option<uuid::Uuid>)]
+    pub listing_id: Option<ListingId>,
     /// 파는 매물의 중개 계약. 아직 쓰지 않았거나, 매물이 돌아갔으면 null. 의뢰가 끝나도 계약은 끝나는 날까지 간다.
     #[schema(required = true)]
     pub contract: Option<DealContract>,
@@ -115,7 +119,8 @@ pub struct DealRequest {
     /// 담당자가 이름과 연락처를 빼고 알린 지역 중개사무소의 수.
     pub offices_told: i64,
     /// 담당자와의 대화(`GET /v1/me/conversations/{conversation_id}`). 의뢰와 함께 열린다.
-    pub conversation_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub conversation_id: ConversationId,
     /// 아직 보지 않은 받은 매물 수.
     pub new_listings: i64,
     /// 의뢰한 때.
@@ -146,7 +151,8 @@ pub struct DealRequestDetail {
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct DealListing {
     /// 매물. 카드가 있으면 `GET /v1/listings/{listing_id}` 로 연다.
-    pub listing_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub listing_id: ListingId,
     /// 카드. 거래되었거나 내렸거나 담당자가 거두어 지금은 볼 수 없으면 null.
     #[schema(required = true)]
     pub card: Option<Card>,
@@ -209,12 +215,16 @@ impl From<store::Sent> for DealListing {
 /// `said` sealed with `member_id`'s key, for a step to be.
 pub(super) async fn sealed(
     vault: &dyn Vault,
-    member_id: Uuid,
+    member_id: MemberId,
     said: Option<&str>,
 ) -> anyhow::Result<Words> {
-    let step_id = Uuid::now_v7();
+    let step_id = DealStepId::now_v7();
     let sealed = match said {
-        Some(said) => Some(vault.seal(member_id, WORDS, step_id, said).await?),
+        Some(said) => Some(
+            vault
+                .seal(member_id, WORDS, step_id.as_uuid(), said)
+                .await?,
+        ),
         None => None,
     };
     Ok(Words { step_id, sealed })
@@ -223,12 +233,12 @@ pub(super) async fn sealed(
 /// What `words` of `member_id` say.
 pub(super) async fn opened(
     vault: &dyn Vault,
-    member_id: Uuid,
+    member_id: MemberId,
     words: &Words,
 ) -> anyhow::Result<Option<String>> {
     match &words.sealed {
         Some(sealed) => vault
-            .open(member_id, WORDS, words.step_id, sealed)
+            .open(member_id, WORDS, words.step_id.as_uuid(), sealed)
             .await
             .map(Some),
         None => Ok(None),
@@ -251,7 +261,11 @@ pub(super) fn named(headers: &HeaderMap) -> Result<i32, Reason> {
 }
 
 /// `member_id`'s request `request_id`: another's is none.
-async fn theirs(state: &AppState, member_id: Uuid, request_id: Uuid) -> Answer<DealRequestDetail> {
+async fn theirs(
+    state: &AppState,
+    member_id: MemberId,
+    request_id: DealRequestId,
+) -> Answer<DealRequestDetail> {
     let mut reads = state.pool.acquire().await?;
     let row = store::one(&mut reads, request_id)
         .await?
@@ -277,7 +291,8 @@ async fn theirs(state: &AppState, member_id: Uuid, request_id: Uuid) -> Answer<D
 #[into_params(parameter_in = Query)]
 pub(crate) struct NoticeQuery {
     /// 중개를 맡기려는 직거래 매물. 있으면 `direct_only` 가 그 매물의 것이다.
-    listing_id: Option<Uuid>,
+    #[param(value_type = Option<uuid::Uuid>)]
+    listing_id: Option<ListingId>,
 }
 
 /// 의뢰를 지금 받는가.
@@ -316,7 +331,7 @@ pub(crate) async fn notice(
 async fn agreed(
     state: &AppState,
     tx: &mut sqlx::PgConnection,
-    member_id: Uuid,
+    member_id: MemberId,
     notice_version: i32,
 ) -> Answer<DealNotice> {
     let notice = store::notice(tx, None).await?.ok_or(Reason::DealsUnready)?;
@@ -340,7 +355,7 @@ async fn agreed(
 async fn leave(
     tx: &mut sqlx::PgConnection,
     row: &store::Row,
-    listing_id: Uuid,
+    listing_id: ListingId,
     notice: &DealNotice,
 ) -> Answer<bool> {
     if row.must_agree_again().is_some() {
@@ -366,7 +381,11 @@ async fn leave(
 
 /// Whether `member_id` may leave `listing_id` to the brokerage: they see it now, another lists it themselves, and it is for
 /// sale.
-async fn may_leave(tx: &mut sqlx::PgConnection, member_id: Uuid, listing_id: Uuid) -> Answer<()> {
+async fn may_leave(
+    tx: &mut sqlx::PgConnection,
+    member_id: MemberId,
+    listing_id: ListingId,
+) -> Answer<()> {
     let contact = conversation::store::contact(tx, member_id, listing_id)
         .await?
         .ok_or(Reason::NoSuchListing)?;
@@ -388,10 +407,10 @@ async fn may_leave(tx: &mut sqlx::PgConnection, member_id: Uuid, listing_id: Uui
 /// Keeps `asked` as `member_id`'s new request, agreed to with `notice`, and tells them it is here.
 async fn made(
     tx: &mut sqlx::PgConnection,
-    member_id: Uuid,
+    member_id: MemberId,
     asked: &store::Asked<'_>,
     notice: &DealNotice,
-) -> Answer<Uuid> {
+) -> Answer<DealRequestId> {
     let agreed = (notice.version, notice.terms_id.as_str());
     let request_id = store::ask(tx, member_id, asked, agreed).await?;
     store::tell_member(tx, News::DealRequestReceived, request_id).await?;
@@ -401,9 +420,9 @@ async fn made(
 /// The open request of `member_id`'s that sells `listing_id` already; with none, whether they may have it sold.
 async fn may_entrust(
     tx: &mut sqlx::PgConnection,
-    member_id: Uuid,
-    listing_id: Uuid,
-) -> Answer<Option<Uuid>> {
+    member_id: MemberId,
+    listing_id: ListingId,
+) -> Answer<Option<DealRequestId>> {
     let listing = store::to_entrust(tx, member_id, listing_id)
         .await?
         .ok_or(Reason::NoSuchListing)?;
@@ -420,10 +439,10 @@ async fn may_entrust(
 /// brokerage and they have one open, puts that listing there: one deal is one request.
 async fn begun(
     tx: &mut sqlx::PgConnection,
-    member_id: Uuid,
+    member_id: MemberId,
     asked: &store::Asked<'_>,
-    (notice, listing_id): (&DealNotice, Option<Uuid>),
-) -> Answer<(StatusCode, Uuid)> {
+    (notice, listing_id): (&DealNotice, Option<ListingId>),
+) -> Answer<(StatusCode, DealRequestId)> {
     let open = if listing_id.is_some() {
         store::newest_looking(tx, member_id).await?
     } else {
@@ -539,7 +558,7 @@ pub(crate) async fn mine(
 pub(crate) async fn my_one(
     State(state): State<AppState>,
     caller: Caller<MemberEvenSuspended>,
-    Path(request_id): Path<Uuid>,
+    Path(request_id): Path<DealRequestId>,
 ) -> Answer<Json<DealRequestDetail>> {
     Ok(Json(theirs(&state, caller.member_id, request_id).await?))
 }
@@ -547,8 +566,8 @@ pub(crate) async fn my_one(
 /// `member_id`'s request `request_id`, open and held, to write.
 async fn open_to(
     tx: &mut sqlx::PgConnection,
-    member_id: Uuid,
-    request_id: Uuid,
+    member_id: MemberId,
+    request_id: DealRequestId,
 ) -> Answer<store::Row> {
     let row = store::one_to_write(tx, request_id)
         .await?
@@ -582,7 +601,7 @@ async fn open_to(
 pub(crate) async fn change(
     State(state): State<AppState>,
     caller: Caller<Member>,
-    Path(request_id): Path<Uuid>,
+    Path(request_id): Path<DealRequestId>,
     headers: HeaderMap,
     Json(change): Json<DealRequestChange>,
 ) -> Answer<Json<DealRequestDetail>> {
@@ -630,7 +649,7 @@ pub(crate) async fn change(
 pub(crate) async fn agree(
     State(state): State<AppState>,
     caller: Caller<Member>,
-    Path(request_id): Path<Uuid>,
+    Path(request_id): Path<DealRequestId>,
     Json(DealAgreement { notice_version }): Json<DealAgreement>,
 ) -> Answer<Json<DealRequestDetail>> {
     let member_id = caller.member_id;
@@ -663,7 +682,7 @@ pub(crate) async fn agree(
 pub(crate) async fn still_looking(
     State(state): State<AppState>,
     caller: Caller<Member>,
-    Path(request_id): Path<Uuid>,
+    Path(request_id): Path<DealRequestId>,
 ) -> Answer<Json<DealRequestDetail>> {
     let member_id = caller.member_id;
     let mut tx = state.pool.begin().await?;
@@ -689,7 +708,7 @@ pub(crate) async fn still_looking(
 pub(crate) async fn see(
     State(state): State<AppState>,
     caller: Caller<Member>,
-    Path(request_id): Path<Uuid>,
+    Path(request_id): Path<DealRequestId>,
 ) -> Answer<StatusCode> {
     let mut writes = state.pool.acquire().await?;
     store::one(&mut writes, request_id)
@@ -718,7 +737,7 @@ pub(crate) async fn see(
 pub(crate) async fn answer(
     State(state): State<AppState>,
     caller: Caller<Member>,
-    Path(request_id): Path<Uuid>,
+    Path(request_id): Path<DealRequestId>,
     Json(new): Json<NewDealAnswer>,
 ) -> Answer<Json<DealRequestDetail>> {
     let (member_id, listing_id) = (caller.member_id, new.listing_id);
@@ -767,7 +786,7 @@ pub(crate) async fn answer(
 pub(crate) async fn end(
     State(state): State<AppState>,
     caller: Caller<MemberEvenSuspended>,
-    Path(request_id): Path<Uuid>,
+    Path(request_id): Path<DealRequestId>,
 ) -> Answer<Json<DealRequestDetail>> {
     let member_id = caller.member_id;
     let mut tx = state.pool.begin().await?;

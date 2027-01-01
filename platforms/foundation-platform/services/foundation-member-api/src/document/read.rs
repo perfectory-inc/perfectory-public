@@ -7,9 +7,9 @@
 use std::{sync::LazyLock, time::Duration};
 
 use anyhow::Context as _;
+use foundation_shared_kernel::{DocumentId, DocumentReadingId, MemberId};
 use service_shell::Round;
 use tokio::time::timeout;
-use uuid::Uuid;
 
 use super::{fields, sha256, values::Values, Field, Kind, MaskingWait, UnreadReason};
 use crate::{
@@ -65,9 +65,9 @@ pub async fn run(state: AppState) {
 /// A reading taken, and its paper.
 #[derive(sqlx::FromRow)]
 struct Taken {
-    reading_id: Uuid,
-    document_id: Uuid,
-    member_id: Uuid,
+    reading_id: DocumentReadingId,
+    document_id: DocumentId,
+    member_id: MemberId,
     kind: Kind,
     object_key: String,
     /// The day has room for it.

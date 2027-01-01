@@ -3,10 +3,10 @@
 //! Each version of `member.deal_notice` keeps its own, so what a request was agreed by can be read again as it was.
 
 use chrono::{DateTime, Utc};
+use foundation_shared_kernel::{DealRequestId, ListingId};
 use serde::{Deserialize, Serialize};
 use sqlx::{types::Json, FromRow, PgConnection};
 use utoipa::ToSchema;
-use uuid::Uuid;
 
 use super::{Side, Status};
 
@@ -140,7 +140,8 @@ pub struct DealAgreed {
     pub at: DateTime<Utc>,
     /// 중개를 맡긴 직거래 매물. 의뢰 전체에 한 동의면 null.
     #[schema(required = true)]
-    pub listing_id: Option<Uuid>,
+    #[schema(value_type = Option<uuid::Uuid>)]
+    pub listing_id: Option<ListingId>,
     /// 읽은 판(`GET /v1/deal-notice` 의 `version`).
     pub notice_version: i32,
     /// 그 판의 요율: 거래금액의 몇 퍼센트인가.
@@ -154,7 +155,7 @@ pub struct DealAgreed {
 #[derive(FromRow)]
 struct AgreedRow {
     at: DateTime<Utc>,
-    listing_id: Option<Uuid>,
+    listing_id: Option<ListingId>,
     notice_version: i32,
     fee_percent: f64,
     terms_id: String,
@@ -167,7 +168,7 @@ struct AgreedRow {
 /// The store cannot be read.
 pub(super) async fn read_by(
     reads: &mut PgConnection,
-    (request_id, side): (Uuid, Side),
+    (request_id, side): (DealRequestId, Side),
     status: Status,
     offices_told: i64,
 ) -> sqlx::Result<(Vec<SeenBy>, Vec<DealAgreed>)> {

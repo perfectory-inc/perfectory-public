@@ -18,6 +18,10 @@ use foundation_member_api::{
     organization::Kind,
     papers::Area,
 };
+use foundation_shared_kernel::{
+    ClaimId, ConversationId, ConversationPhotoId, ConversationReportId, DealRequestId, ListingId,
+    MemberId, OrganizationId, TermsDraftId,
+};
 use serde_json::{json, Value};
 use shared::{
     rows::{self, out},
@@ -36,8 +40,8 @@ const OFFICE: &str = "99999-2099-00001";
 /// The service with its brokerage open, its fee and its terms published, and a verified member who agreed to them.
 struct Deals {
     rig: Rig,
-    brokerage: Uuid,
-    member_id: Uuid,
+    brokerage: OrganizationId,
+    member_id: MemberId,
     /// The member's token, two agents' and the administrator's.
     theirs: String,
     agent: String,
@@ -125,13 +129,13 @@ impl Deals {
     }
 
     /// The agent looks at the contact of who asked.
-    async fn contact(&self, request_id: Uuid) -> TestResult<(u16, Value)> {
+    async fn contact(&self, request_id: DealRequestId) -> TestResult<(u16, Value)> {
         let path = format!("{STAFF}/{request_id}/contact");
         self.rig.post(&self.agent, &path, json!({})).await
     }
 
     /// The member's new request: its id.
-    async fn ask(&self) -> TestResult<Uuid> {
+    async fn ask(&self) -> TestResult<DealRequestId> {
         let (status, made) = asks(&self.rig, &self.theirs, Uuid::now_v7()).await?;
         assert_eq!(status, 201, "{made}");
         Ok(made["request"]["request_id"]
@@ -140,7 +144,7 @@ impl Deals {
             .parse()?)
     }
 
-    async fn mine(&self, request_id: Uuid) -> TestResult<Value> {
+    async fn mine(&self, request_id: DealRequestId) -> TestResult<Value> {
         let (status, body) = self
             .rig
             .get(&self.theirs, &format!("{MINE}/{request_id}"))
@@ -149,7 +153,7 @@ impl Deals {
         Ok(body)
     }
 
-    async fn staff(&self, request_id: Uuid) -> TestResult<Value> {
+    async fn staff(&self, request_id: DealRequestId) -> TestResult<Value> {
         let (status, body) = self
             .rig
             .get(&self.agent, &format!("{STAFF}/{request_id}"))
@@ -159,7 +163,12 @@ impl Deals {
     }
 
     /// `who` does `what` from the newest version of the request.
-    async fn step(&self, who: &str, request_id: Uuid, what: Value) -> TestResult<(u16, Value)> {
+    async fn step(
+        &self,
+        who: &str,
+        request_id: DealRequestId,
+        what: Value,
+    ) -> TestResult<(u16, Value)> {
         let version = self.staff(request_id).await?["version"].clone();
         let new = json!({ "what": what, "memo": null });
         self.step_from(
@@ -174,7 +183,7 @@ impl Deals {
     async fn step_from(
         &self,
         who: &str,
-        request_id: Uuid,
+        request_id: DealRequestId,
         (version, key): (&str, Uuid),
         new: &Value,
     ) -> TestResult<(u16, Value)> {
@@ -183,7 +192,11 @@ impl Deals {
         written(&self.rig, who, write, new).await
     }
 
-    async fn send(&self, request_id: Uuid, listing_id: Uuid) -> TestResult<(u16, Value)> {
+    async fn send(
+        &self,
+        request_id: DealRequestId,
+        listing_id: ListingId,
+    ) -> TestResult<(u16, Value)> {
         let path = format!("{STAFF}/{request_id}/sends");
         let write = (Method::POST, path.as_str(), None, Some(Uuid::now_v7()));
         let listing = json!({ "listing_id": listing_id });
@@ -192,8 +205,8 @@ impl Deals {
 
     async fn answer(
         &self,
-        request_id: Uuid,
-        listing_id: Uuid,
+        request_id: DealRequestId,
+        listing_id: ListingId,
         answer: &str,
     ) -> TestResult<(u16, Value)> {
         let said = json!({ "listing_id": listing_id, "answer": answer });
@@ -203,7 +216,11 @@ impl Deals {
     }
 
     /// The daily run asks a month after its member last did something for `request_id`, by `validity`: how many were asked.
-    async fn asked_after_a_month(&self, request_id: Uuid, validity: &Validity) -> TestResult<u64> {
+    async fn asked_after_a_month(
+        &self,
+        request_id: DealRequestId,
+        validity: &Validity,
+    ) -> TestResult<u64> {
         sqlx::query(
             "UPDATE member.deal_request SET confirmed_on = confirmed_on - 30 WHERE request_id = $1",
         )
@@ -214,7 +231,7 @@ impl Deals {
     }
 
     /// The last day `request_id` is worked on unanswered was yesterday.
-    async fn unanswered(&self, request_id: Uuid) -> TestResult {
+    async fn unanswered(&self, request_id: DealRequestId) -> TestResult {
         let rests = sqlx::query("UPDATE member.deal_request SET lapses_on = listing.today() - 1 WHERE request_id = $1 AND asked_at IS NOT NULL")
             .bind(request_id)
             .execute(&self.rig.admin)
@@ -224,7 +241,7 @@ impl Deals {
     }
 
     /// Whether the listing service would open `listing_id` to the member past its own rule.
-    async fn opens(&self, listing_id: Uuid) -> TestResult<bool> {
+    async fn opens(&self, listing_id: ListingId) -> TestResult<bool> {
         Ok(sqlx::query_scalar(
             "SELECT EXISTS (SELECT FROM member.shown_listing WHERE member_id = $1 AND listing_id = $2)",
         )
@@ -328,7 +345,7 @@ async fn a_listing_kept_from_the_public_is_sent_to_who_asked_and_opens_to_them_a
                         item["listing_id"]
                             .as_str()
                             .ok_or("no id")?
-                            .parse::<Uuid>()?,
+                            .parse::<ListingId>()?,
                     );
                 }
                 TestResult::Ok(ids)
@@ -1231,9 +1248,9 @@ async fn a_card_says_its_hoists_and_the_agent_what_else_is_on_the_parcel() -> Te
         let path = format!("{STAFF}/{request_id}/listings?match=any");
         let (_, page) = deals.rig.get(&deals.agent, &path).await?;
         let items = page["items"].as_array().ok_or("no listings")?;
-        let one = |listing: Uuid| items.iter().find(|one| one["listing_id"] == json!(listing));
+        let one = |listing: ListingId| items.iter().find(|one| one["listing_id"] == json!(listing));
         assert_eq!(items.len(), 3, "{page}");
-        let of = |listing: Uuid| one(listing).map(|one| one["others_on_parcel"].clone());
+        let of = |listing: ListingId| one(listing).map(|one| one["others_on_parcel"].clone());
         assert_eq!(of(hidden), Some(json!(2)), "the owner's own and the rival's that anyone sees");
         assert_eq!(of(owners), Some(json!(2)));
         assert_eq!(of(elsewhere), Some(json!(0)));
@@ -1610,7 +1627,7 @@ async fn every_read_of_staff_is_on_record_once() -> TestResult {
         let (rig, store) = (&deals.rig, &deals.rig.admin);
         let request_id = deals.ask().await?;
         let talk = deals.mine(request_id).await?["request"]["conversation_id"].take();
-        let talk: Uuid = serde_json::from_value(talk)?;
+        let talk: ConversationId = serde_json::from_value(talk)?;
         let said = format!("/v1/me/conversations/{talk}");
         let file = ("image/jpeg", shared::photo(8, 4)?);
         let (_, photo) = send(&rig.app, Method::POST, &format!("{said}/photos"), &deals.theirs, file).await?;
@@ -1618,7 +1635,7 @@ async fn every_read_of_staff_is_on_record_once() -> TestResult {
         let write = (Method::POST, said.as_str(), None, Some(Uuid::now_v7()));
         assert_eq!(written(rig, &deals.theirs, write, &new).await?.0, 200);
         let paper = rows::paper(store, deals.member_id, "seal_certificate", Some("unread")).await?;
-        let (claim, report): (Uuid, Uuid) = sqlx::query_as(
+        let (claim, report): (ClaimId, ConversationReportId) = sqlx::query_as(
             "WITH claim AS (INSERT INTO member.claim (claim_id, member_id, kind, registration_number, state, state_reason, recorded_at) \
                  VALUES (gen_random_uuid(), $1, 'brokerage', $3, 'waiting', 'delegated', now()) RETURNING claim_id), \
              report AS (INSERT INTO member.conversation_report (report_id, conversation_id, message_id, number, reason, \
@@ -1632,21 +1649,20 @@ async fn every_read_of_staff_is_on_record_once() -> TestResult {
         .bind(OFFICE)
         .fetch_one(store)
         .await?;
-        let photo_id: Uuid = serde_json::from_value(photo["photo_id"].clone())?;
-        let draft: Uuid =
+        let photo_id: ConversationPhotoId = serde_json::from_value(photo["photo_id"].clone())?;
+        let draft: TermsDraftId =
             sqlx::query_scalar("SELECT draft_id FROM member.consent_terms_draft LIMIT 1").fetch_one(store).await?;
         let ids = [
-            ("claim_id", claim),
-            ("conversation_id", talk),
-            ("document_id", paper),
-            ("draft_id", draft),
-            ("listing_id", Uuid::now_v7()),
-            ("member_id", deals.member_id),
-            ("photo_id", photo_id),
-            ("report_id", report),
-            ("request_id", request_id),
-        ]
-        .map(|(name, id)| (name, id.to_string()));
+            ("claim_id", claim.to_string()),
+            ("conversation_id", talk.to_string()),
+            ("document_id", paper.to_string()),
+            ("draft_id", draft.to_string()),
+            ("listing_id", ListingId::now_v7().to_string()),
+            ("member_id", deals.member_id.to_string()),
+            ("photo_id", photo_id.to_string()),
+            ("report_id", report.to_string()),
+            ("request_id", request_id.to_string()),
+        ];
 
         let document = foundation_member_api::openapi_document()?;
         let (mut reads, mut silent) = (0, Vec::new());

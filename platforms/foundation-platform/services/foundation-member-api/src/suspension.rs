@@ -9,12 +9,12 @@
 
 use axum::extract::State;
 use chrono::{DateTime, Utc};
+use foundation_shared_kernel::MemberId;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use service_shell::{commit, Caller, Json, Path, Staff};
 use sqlx::{PgConnection, PgPool};
 use utoipa::ToSchema;
-use uuid::Uuid;
 
 use crate::staff::evidence;
 use crate::{audit, erasure, refusal::Reason, Answer, AppState};
@@ -81,7 +81,10 @@ pub struct EndedSuspension {
 ///
 /// # Errors
 /// The store cannot be read.
-pub async fn now(reads: &mut PgConnection, member_id: Uuid) -> sqlx::Result<Option<Suspension>> {
+pub async fn now(
+    reads: &mut PgConnection,
+    member_id: MemberId,
+) -> sqlx::Result<Option<Suspension>> {
     let row: Option<(Option<DateTime<Utc>>, Option<Rule>)> = sqlx::query_as(
         "SELECT nullif(suspended_until, 'infinity'), suspension_rule FROM member.member \
          WHERE member_id = $1 AND suspended_until > now()",
@@ -100,7 +103,7 @@ pub async fn now(reads: &mut PgConnection, member_id: Uuid) -> sqlx::Result<Opti
 pub async fn decide(
     pool: &PgPool,
     staff: &str,
-    member_id: Uuid,
+    member_id: MemberId,
     suspension: Option<&Suspension>,
     note: &str,
 ) -> sqlx::Result<bool> {
@@ -160,7 +163,7 @@ pub async fn decide(
 /// The store cannot be read or written.
 pub(crate) async fn carry(
     tx: &mut PgConnection,
-    member_id: Uuid,
+    member_id: MemberId,
     ci_hmac: &[u8],
 ) -> sqlx::Result<()> {
     sqlx::query(
@@ -184,6 +187,7 @@ pub(crate) async fn carry(
     post,
     path = "/v1/staff/members/{member_id}/suspension",
     operation_id = "staffSuspendMember",
+    params(("member_id" = Uuid, Path)),
     request_body = NewSuspension,
     responses(
         (status = 200, description = "지금의 정지.", body = Suspension),
@@ -194,7 +198,7 @@ pub(crate) async fn carry(
 pub(crate) async fn suspend(
     State(state): State<AppState>,
     caller: Caller<Staff>,
-    Path(member_id): Path<Uuid>,
+    Path(member_id): Path<MemberId>,
     Json(NewSuspension { until, rule, note }): Json<NewSuspension>,
 ) -> Answer<Json<Suspension>> {
     let note = evidence(&note).ok_or(Reason::EvidenceInvalid)?;
@@ -224,6 +228,7 @@ pub(crate) async fn suspend(
     post,
     path = "/v1/staff/members/{member_id}/suspension/end",
     operation_id = "staffEndSuspension",
+    params(("member_id" = Uuid, Path)),
     request_body = EndedSuspension,
     responses(
         (status = 204, description = "정지되어 있지 않다."),
@@ -234,7 +239,7 @@ pub(crate) async fn suspend(
 pub(crate) async fn end(
     State(state): State<AppState>,
     caller: Caller<Staff>,
-    Path(member_id): Path<Uuid>,
+    Path(member_id): Path<MemberId>,
     Json(EndedSuspension { note }): Json<EndedSuspension>,
 ) -> Answer<axum::http::StatusCode> {
     let note = evidence(&note).ok_or(Reason::EvidenceInvalid)?;

@@ -2,6 +2,7 @@
 //! verification may come after the paper.
 
 use chrono::{DateTime, Months, NaiveDate, Utc};
+use foundation_shared_kernel::{ClaimId, DocumentId, ListingId, MemberId};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -36,7 +37,7 @@ const fn unknown(why: UnknownWhy) -> Outcome {
 
 /// A listing a paper is for: where it is, and the claim by which its business's 대표 joined.
 struct Listing {
-    id: Uuid,
+    id: ListingId,
     place_id: Option<String>,
     by_business: bool,
     /// Its business's 법인등록번호, when the tax office confirmed one.
@@ -70,7 +71,12 @@ async fn confirmed(vault: &dyn Vault, claim: Claim) -> anyhow::Result<Confirmed>
     let representative = match &claim.representative_name {
         Some(sealed) => Some(
             vault
-                .open(claim.member_id, claim::store::NAME, claim.claim_id, sealed)
+                .open(
+                    claim.member_id,
+                    claim::store::NAME,
+                    claim.claim_id.as_uuid(),
+                    sealed,
+                )
                 .await?,
         ),
         None => None,
@@ -84,15 +90,15 @@ async fn confirmed(vault: &dyn Vault, claim: Claim) -> anyhow::Result<Confirmed>
 /// A listing as it is, and the claim by which its business's 대표 joined.
 #[derive(sqlx::FromRow)]
 struct Listed {
-    listing_id: Uuid,
+    listing_id: ListingId,
     place_id: Option<String>,
     by_business: bool,
     corporation: Option<String>,
-    claim_id: Option<Uuid>,
+    claim_id: Option<ClaimId>,
 }
 
 /// The listings `ids` as they are now.
-async fn listings(pool: &PgPool, ids: &[Uuid]) -> sqlx::Result<Vec<Listing>> {
+async fn listings(pool: &PgPool, ids: &[ListingId]) -> sqlx::Result<Vec<Listing>> {
     let place = place::now("l.place_id");
     let rows: Vec<Listed> = sqlx::query_as(&format!(
         "SELECT l.listing_id, {place} AS place_id, l.organization_kind IS NOT DISTINCT FROM 'business' AS by_business, \
@@ -130,11 +136,11 @@ async fn known(
     pool: &PgPool,
     vault: &dyn Vault,
     paper: &StaffDocumentRow,
-    only: Option<Uuid>,
+    only: Option<ListingId>,
 ) -> anyhow::Result<Known> {
     let mut claims = Vec::new();
     // Seen from a listing, a paper is compared with that listing alone.
-    let claim_ids: &[Uuid] = if only.is_some() {
+    let claim_ids: &[ClaimId] = if only.is_some() {
         &[]
     } else {
         &paper.claim_ids
@@ -191,7 +197,11 @@ impl Known {
                     (Some(_), None) => unknown(UnknownWhy::ListingNotPlaced),
                     (Some(read), Some(listed)) => is(read.place_id.as_ref() == Some(listed)),
                 };
-                compared(ComparedWith::ListingPlace, Some(listing.id), found)
+                compared(
+                    ComparedWith::ListingPlace,
+                    Some(listing.id.as_uuid()),
+                    found,
+                )
             })
             .collect()
     }
@@ -205,15 +215,17 @@ impl Known {
             );
             compared(ComparedWith::Representative, Some(id), found)
         };
-        let claims = self
-            .claims
-            .iter()
-            .map(|business| with(business.claim.claim_id, business.claim.corporation()));
+        let claims = self.claims.iter().map(|business| {
+            with(
+                business.claim.claim_id.as_uuid(),
+                business.claim.corporation(),
+            )
+        });
         let listings = self
             .listings
             .iter()
             .filter(|(listing, _)| listing.by_business)
-            .map(|(listing, _)| with(listing.id, listing.corporation.as_deref()));
+            .map(|(listing, _)| with(listing.id.as_uuid(), listing.corporation.as_deref()));
         claims.chain(listings).collect()
     }
 
@@ -228,12 +240,12 @@ impl Known {
         let claims = self
             .claims
             .iter()
-            .map(|business| with(business.claim.claim_id, Some(business)));
+            .map(|business| with(business.claim.claim_id.as_uuid(), Some(business)));
         let listings = self
             .listings
             .iter()
             .filter(|(listing, _)| listing.by_business)
-            .map(|(listing, business)| with(listing.id, business.as_ref()));
+            .map(|(listing, business)| with(listing.id.as_uuid(), business.as_ref()));
         claims.chain(listings).collect()
     }
 
@@ -262,7 +274,7 @@ impl Known {
                 }
                 Some(compared(
                     ComparedWith::Claim,
-                    Some(claim.claim_id),
+                    Some(claim.claim_id.as_uuid()),
                     is(same),
                 ))
             })
@@ -283,7 +295,7 @@ const fn compared(with: ComparedWith, id: Option<Uuid>, (result, why): Outcome) 
 async fn lister(
     pool: &PgPool,
     vault: &dyn Vault,
-    member_id: Uuid,
+    member_id: MemberId,
     name: &str,
 ) -> anyhow::Result<Compared> {
     let found = match name_is(pool, vault, member_id, name).await? {
@@ -300,10 +312,10 @@ async fn principal(
     pool: &PgPool,
     vault: &dyn Vault,
     paper: &StaffDocumentRow,
-    only: Option<Uuid>,
+    only: Option<ListingId>,
     name: &str,
 ) -> anyhow::Result<Vec<Compared>> {
-    let beside: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
+    let beside: Vec<(Uuid, Option<DocumentId>)> = sqlx::query_as(
         "SELECT c.claim_id, (SELECT d.document_id FROM member.document d WHERE d.document_id = c.power_of_attorney_id) \
          FROM member.claim c WHERE $3::uuid IS NULL AND c.member_id = $2 AND c.seal_certificate_id = $1 \
          UNION ALL \
@@ -347,7 +359,7 @@ pub async fn compare(
     pool: &PgPool,
     vault: &dyn Vault,
     paper: &StaffDocumentRow,
-    only: Option<Uuid>,
+    only: Option<ListingId>,
     fields: &mut [FieldRead],
 ) -> anyhow::Result<()> {
     let known = known(pool, vault, paper, only).await?;

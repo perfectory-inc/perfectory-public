@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 use anyhow::Context as _;
 use async_trait::async_trait;
+use foundation_shared_kernel::{DocumentId, DocumentReadingId, MemberId};
 use serde::Serialize;
 use serde_json::{json, Value};
 use service_shell::commit;
@@ -295,7 +296,7 @@ struct File<'a> {
 }
 
 /// Whether `member_id` holds the file `sha256` as `kind` already.
-async fn held(pool: &PgPool, member_id: Uuid, kind: Kind, sha256: &str) -> sqlx::Result<bool> {
+async fn held(pool: &PgPool, member_id: MemberId, kind: Kind, sha256: &str) -> sqlx::Result<bool> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM member.document WHERE member_id = $1 AND kind = $2 AND sha256 = $3)",
     )
@@ -310,13 +311,13 @@ async fn held(pool: &PgPool, member_id: Uuid, kind: Kind, sha256: &str) -> sqlx:
 async fn keep(
     pool: &PgPool,
     tools: &Tools<'_>,
-    member_id: Uuid,
+    member_id: MemberId,
     kind: Kind,
     file: &File<'_>,
     paper: &Masked,
     values: &Values,
 ) -> anyhow::Result<()> {
-    let (document_id, reading_id) = (Uuid::now_v7(), Uuid::now_v7());
+    let (document_id, reading_id) = (DocumentId::now_v7(), DocumentReadingId::now_v7());
     let object = format!("documents/{document_id}");
     // The pages first: pages not kept leave no row; pages whose row then fails go with their member's erasure.
     tools.papers.keep(member_id, &object, paper).await?;

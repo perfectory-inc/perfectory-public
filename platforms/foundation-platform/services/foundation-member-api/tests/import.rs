@@ -42,6 +42,7 @@ use foundation_member_api::{
     schema,
     vault::{found_by, Vault},
 };
+use foundation_shared_kernel::{DocumentReadingId, ListingId, MemberId, OrganizationId};
 use serde_json::json;
 use shared::{
     claims, papers,
@@ -59,7 +60,7 @@ struct TestVault;
 impl Vault for TestVault {
     async fn seal(
         &self,
-        member_id: Uuid,
+        member_id: MemberId,
         column: &str,
         contact_id: Uuid,
         value: &str,
@@ -71,7 +72,7 @@ impl Vault for TestVault {
 
     async fn unseal(
         &self,
-        member_id: Uuid,
+        member_id: MemberId,
         column: &str,
         contact_id: Uuid,
         sealed: &[u8],
@@ -354,7 +355,7 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
         assert_eq!(report, counted(0, 0, 4, 0, 4), "a second run finds them as they were");
 
         // Member 2 verified again here under another name: it is theirs, and the copy's name does not take its place.
-        let two: Uuid = sqlx::query_scalar("SELECT member_id FROM member.gongzzang_import WHERE gongzzang_user_id = $1")
+        let two: MemberId = sqlx::query_scalar("SELECT member_id FROM member.gongzzang_import WHERE gongzzang_user_id = $1")
             .bind(Uuid::from_u128(2))
             .fetch_one(&admin)
             .await?;
@@ -389,7 +390,7 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
         assert_eq!(report, Report { merged: 0, ..counted(0, 0, 3, 1, 3) });
         let report = import::import(&importer, &vault, &directory, &ledger, &members).await?;
         assert_eq!(report, Report { merged: 0, ..counted(0, 0, 3, 0, 3) }, "a leaving is recorded once");
-        let member_id: Uuid = sqlx::query_scalar("SELECT member_id FROM member.member WHERE left_at IS NOT NULL")
+        let member_id: MemberId = sqlx::query_scalar("SELECT member_id FROM member.member WHERE left_at IS NOT NULL")
             .fetch_one(&admin)
             .await?;
         assert_eq!(ledger.steps(member_id), [Step::Left], "the ledger first, once");
@@ -570,7 +571,7 @@ async fn an_old_members_documents_are_kept_painted_once() -> TestResult {
             ]
         );
         #[allow(clippy::type_complexity, reason = "a row of the test's own query")]
-        let read: Vec<(Uuid, String, String, Option<String>, Uuid, Option<Vec<u8>>)> = sqlx::query_as(
+        let read: Vec<(MemberId, String, String, Option<String>, DocumentReadingId, Option<Vec<u8>>)> = sqlx::query_as(
             "SELECT d.member_id, d.kind, d.object_key, d.old_kind, r.reading_id, r.read_values FROM member.document d \
              JOIN member.document_reading r USING (document_id) WHERE d.source = 'import' AND d.stored_at IS NOT NULL \
              AND r.done_by = 'machine' AND r.pages = 1 AND r.waits_for IS NULL ORDER BY d.kind",
@@ -584,7 +585,7 @@ async fn an_old_members_documents_are_kept_painted_once() -> TestResult {
         };
         assert_eq!((certificate.as_str(), other.as_str(), old_kind.as_str()), ("business_certificate", "other", "license"));
         // Its number is sealed with what else was read; of the person's, not a digit is kept.
-        let values = TestVault.open(*member_id, "read_values", *reading_id, sealed).await?;
+        let values = TestVault.open(*member_id, "read_values", reading_id.as_uuid(), sealed).await?;
         assert!(values.contains("9999900001") && !values.contains("700101"), "{values}");
         let mut pages = [object, kept_document].map(|object| (*member_id, format!("{object}/1.jpg")));
         pages.sort();
@@ -917,7 +918,7 @@ async fn a_listing_of_who_was_left_out_is_theirs_alone(
     left_out: &LeftOut,
 ) -> TestResult {
     let listings = [101, 102].map(|n| OldListing {
-        listing_id: Uuid::from_u128(n),
+        listing_id: ListingId::new(Uuid::from_u128(n)),
         author: Some(Uuid::from_u128(2)),
         manager: Some(Uuid::from_u128(2)),
         office: true,
@@ -934,7 +935,7 @@ async fn a_listing_of_who_was_left_out_is_theirs_alone(
         (owners.company_of_another, owners.company_of_another_authors),
         (1, 1)
     );
-    let organization: Option<Uuid> =
+    let organization: Option<OrganizationId> =
         sqlx::query_scalar("SELECT organization_id FROM listing.listing WHERE listing_id = $1")
             .bind(listings[0].listing_id)
             .fetch_one(admin)
@@ -950,7 +951,7 @@ async fn who_was_left_out_claims_as_anyone_does(admin: PgPool) -> TestResult {
     office.holds(HEAD, CORPORATION, &["홍길동"]);
     office.holds(BRANCH_2, CORPORATION, &["김철수"]);
     let rig = Rig::with(admin, office).await?;
-    let (member_id, sub): (Uuid, String) = sqlx::query_as(
+    let (member_id, sub): (MemberId, String) = sqlx::query_as(
         "SELECT m.member_id, m.zitadel_sub FROM member.member m JOIN member.gongzzang_import i USING (member_id) \
          WHERE i.gongzzang_user_id = $1",
     )
@@ -965,7 +966,7 @@ async fn who_was_left_out_claims_as_anyone_does(admin: PgPool) -> TestResult {
     assert_eq!(claims::told(&made), (200, "checking", ""), "{}", made.1);
     claims::placed(&rig.admin, &made.1, None).await?;
     assert_eq!(rig.decide().await?, 1);
-    let path = format!("/v1/staff/claims/{}", claims::id(&made.1, "claim_id")?);
+    let path = format!("/v1/staff/claims/{}", claims::claim_id(&made.1)?);
     let approve = json!({ "decision": "approve", "end_earlier_representatives": false });
     let answer = claims::decide(&rig, &rig.staff("staff-1")?, &path, approve).await?;
     assert_eq!(claims::told(&answer).1, "joined", "{}", answer.1);
@@ -976,7 +977,7 @@ async fn who_was_left_out_claims_as_anyone_does(admin: PgPool) -> TestResult {
 }
 
 /// A listing as the old public API's import left it: published, with no owner.
-async fn an_old_listing(pool: &PgPool, listing_id: Uuid) -> TestResult {
+async fn an_old_listing(pool: &PgPool, listing_id: ListingId) -> TestResult {
     sqlx::query(
         "WITH written AS (INSERT INTO listing.listing_version \
              (listing_id, version, publication, revision, published_at, updated_at, contract, body) \
@@ -997,7 +998,7 @@ async fn an_old_user_is_bound_only_to_a_member_the_import_makes() -> TestResult 
     run_in_production_database("member_import_bind", |admin| async move {
         let importer = login(&admin, "foundation_member_import").await?;
         // A member who signed up on the new service: a member and their first version.
-        let signed_up = Uuid::now_v7();
+        let signed_up = MemberId::now_v7();
         sqlx::query(
             "INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, 'sub-signed-up')",
         )
@@ -1177,7 +1178,7 @@ async fn an_old_listing_becomes_its_authors_by_the_old_ids_alone() -> TestResult
         roster_office(&pool, roster, "99999-0000-00002", "폐업").await?;
 
         let old = |n: u128, author: Option<u128>, registration_no: Option<&str>, business_no: Option<&str>| OldListing {
-            listing_id: Uuid::from_u128(100 + n),
+            listing_id: ListingId::new(Uuid::from_u128(100 + n)),
             author: author.map(Uuid::from_u128),
             // Listing 1 alone is managed by another than its author.
             manager: if n == 1 { Some(Uuid::from_u128(2)) } else { author.map(Uuid::from_u128) },
@@ -1222,7 +1223,7 @@ async fn an_old_listing_becomes_its_authors_by_the_old_ids_alone() -> TestResult
                 company_of_another_authors: 0,
             }
         );
-        let owned: Vec<(Uuid, Uuid, bool, bool)> = sqlx::query_as(
+        let owned: Vec<(ListingId, Uuid, bool, bool)> = sqlx::query_as(
             "SELECT c.listing_id, g.gongzzang_user_id, c.organization_kind IS NOT DISTINCT FROM 'brokerage', \
                  c.organization_kind IS NOT DISTINCT FROM 'business' \
              FROM listing.listing c \
@@ -1231,7 +1232,7 @@ async fn an_old_listing_becomes_its_authors_by_the_old_ids_alone() -> TestResult
         .fetch_all(&pool)
         .await?;
         let theirs = |n: u128, member: u128, office: bool, business: bool| {
-            (Uuid::from_u128(100 + n), Uuid::from_u128(member), office, business)
+            (ListingId::new(Uuid::from_u128(100 + n)), Uuid::from_u128(member), office, business)
         };
         assert_eq!(
             owned,
@@ -1308,9 +1309,9 @@ async fn the_import_ends_the_requests_of_its_own_leaving_member_and_no_others() 
         let (vault, directory, ledger) = (TestVault, TestDirectory::default(), MemoryLedger::default());
         let mut members = [person(1, true, Some("one@example.com"), 1, 9)];
         import::import(&importer, &vault, &directory, &ledger, &members).await?;
-        let theirs: Uuid =
+        let theirs: MemberId =
             sqlx::query_scalar("SELECT member_id FROM member.gongzzang_import").fetch_one(&admin).await?;
-        let other = Uuid::now_v7();
+        let other = MemberId::now_v7();
         sqlx::query("INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, 'sub-other')")
             .bind(other)
             .execute(&admin)
@@ -1356,7 +1357,7 @@ async fn the_import_ends_the_requests_of_its_own_leaving_member_and_no_others() 
         assert_eq!(import::import(&importer, &vault, &directory, &ledger, &members).await?.left, 1);
         let open: Vec<Uuid> =
             sqlx::query_scalar("SELECT request_id FROM member.deal_request WHERE status <> 'ended'").fetch_all(&admin).await?;
-        assert_eq!(open, [other]);
+        assert_eq!(open, [other.as_uuid()]);
         Ok(())
     })
     .await

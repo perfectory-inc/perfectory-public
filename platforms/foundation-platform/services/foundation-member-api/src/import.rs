@@ -22,7 +22,7 @@ use async_trait::async_trait;
 use catalog_application::verify_real_estate_broker::BrokerRegister;
 use catalog_domain::real_estate_broker::{name_key, name_keys, BrokerVerifyQuery};
 use chrono::{DateTime, Utc};
-use foundation_shared_kernel::settings::non_blank;
+use foundation_shared_kernel::{settings::non_blank, ContactId, MemberId, OrganizationId};
 use serde_json::{json, Value};
 use service_shell::{
     audit::{record, By, Event},
@@ -398,7 +398,7 @@ fn contact_of(member: &OldMember, email: Option<&str>) -> NewContact {
 /// merged, and the user ids whose e-mail goes.
 fn settle<'a>(
     members: &'a [OldMember],
-    made: &BTreeMap<Uuid, Uuid>,
+    made: &BTreeMap<Uuid, MemberId>,
 ) -> (Vec<&'a OldMember>, u64, BTreeSet<Uuid>) {
     let mut ranked: Vec<&OldMember> = members.iter().filter(|member| member.active).collect();
     ranked.sort_by_key(|member| {
@@ -435,14 +435,16 @@ fn settle<'a>(
 
 async fn open(
     vault: &dyn Vault,
-    member_id: Uuid,
+    member_id: MemberId,
     column: &str,
-    contact_id: Uuid,
+    contact_id: ContactId,
     sealed: Option<Vec<u8>>,
 ) -> anyhow::Result<Option<String>> {
     match sealed {
         Some(sealed) => Ok(Some(
-            vault.open(member_id, column, contact_id, &sealed).await?,
+            vault
+                .open(member_id, column, contact_id.as_uuid(), &sealed)
+                .await?,
         )),
         None => Ok(None),
     }
@@ -451,7 +453,7 @@ async fn open(
 /// A contact's id and version, sealed name, email and phone, whether its email cannot be looked up yet, whether the
 /// import wrote it, and whether a verification's record is kept of its member.
 type ContactRow = (
-    Uuid,
+    ContactId,
     i32,
     Option<Vec<u8>>,
     Option<Vec<u8>>,
@@ -463,7 +465,7 @@ type ContactRow = (
 
 /// A member's contact as the import finds it.
 struct CurrentContact {
-    contact_id: Uuid,
+    contact_id: ContactId,
     version: i32,
     values: NewContact,
     /// Its email cannot be looked up yet.
@@ -489,7 +491,7 @@ impl CurrentContact {
 async fn current_contact(
     tx: &mut PgConnection,
     vault: &dyn Vault,
-    member_id: Uuid,
+    member_id: MemberId,
 ) -> anyhow::Result<Option<CurrentContact>> {
     let row: Option<ContactRow> = sqlx::query_as(
         "SELECT c.contact_id, c.version, c.name, c.email, c.phone, c.email IS NOT NULL AND c.email_lookup IS NULL, \
@@ -522,7 +524,7 @@ async fn current_contact(
 async fn write_verification(
     tx: &mut PgConnection,
     vault: &dyn Vault,
-    member_id: Uuid,
+    member_id: MemberId,
     member: &OldMember,
 ) -> anyhow::Result<bool> {
     let Some((ci, verified_at)) = &member.ci else {
@@ -561,7 +563,7 @@ async fn anothers(
     pool: &PgPool,
     vault: &dyn Vault,
     address: &str,
-    member_id: Option<&Uuid>,
+    member_id: Option<&MemberId>,
 ) -> anyhow::Result<bool> {
     Ok(sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM member.member WHERE sign_in_email = $1 AND member_id IS DISTINCT FROM $2)",
@@ -587,7 +589,7 @@ async fn held(pool: &PgPool, vault: &dyn Vault, member: &OldMember) -> anyhow::R
 
 pub(crate) async fn audit(
     tx: &mut PgConnection,
-    member_id: Uuid,
+    member_id: MemberId,
     operation: &str,
     after: &Value,
 ) -> sqlx::Result<()> {
@@ -611,7 +613,7 @@ async fn create(
     member: &OldMember,
     email: Option<&str>,
 ) -> anyhow::Result<()> {
-    let (member_id, contact_id) = (Uuid::now_v7(), Uuid::now_v7());
+    let (member_id, contact_id) = (MemberId::now_v7(), ContactId::now_v7());
     sqlx::query("INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $2)")
         .bind(member_id)
         .bind(new_number())
@@ -795,7 +797,7 @@ async fn keep_merged(
 }
 
 /// The members of whose old accounts, merged ones too, the old service holds one as active: the others leave.
-async fn staying_members(pool: &PgPool, members: &[OldMember]) -> sqlx::Result<BTreeSet<Uuid>> {
+async fn staying_members(pool: &PgPool, members: &[OldMember]) -> sqlx::Result<BTreeSet<MemberId>> {
     let active: Vec<Uuid> = members
         .iter()
         .filter(|member| member.active)
@@ -812,8 +814,8 @@ async fn staying_members(pool: &PgPool, members: &[OldMember]) -> sqlx::Result<B
 }
 
 /// The members the import made, by the old user id each was made for.
-pub(crate) async fn made_members(pool: &PgPool) -> sqlx::Result<BTreeMap<Uuid, Uuid>> {
-    Ok(sqlx::query_as::<_, (Uuid, Uuid)>(
+pub(crate) async fn made_members(pool: &PgPool) -> sqlx::Result<BTreeMap<Uuid, MemberId>> {
+    Ok(sqlx::query_as::<_, (Uuid, MemberId)>(
         "SELECT gongzzang_user_id, member_id FROM member.gongzzang_import WHERE NOT merged",
     )
     .fetch_all(pool)
@@ -1001,7 +1003,7 @@ pub(crate) fn skip(report: &mut Report, why: &str) {
 }
 
 /// The members not put in a business that is others', and its numbers they had.
-pub type LeftOut = BTreeMap<Uuid, BTreeSet<String>>;
+pub type LeftOut = BTreeMap<MemberId, BTreeSet<String>>;
 
 /// Puts the members the import made, and who have not left, in their old offices without verifying again.
 ///
@@ -1095,7 +1097,7 @@ pub async fn import_offices(
 async fn broker_office(
     pool: &PgPool,
     roster: &dyn BrokerRegister,
-    member_id: Uuid,
+    member_id: MemberId,
     broker: &OldBroker,
 ) -> anyhow::Result<Result<(), &'static str>> {
     let Some(name) = broker.verified_name.as_deref() else {
@@ -1132,8 +1134,8 @@ async fn broker_office(
 /// are in an organization already.
 pub(crate) async fn put_in(
     tx: &mut PgConnection,
-    member_id: Uuid,
-    organization_id: Uuid,
+    member_id: MemberId,
+    organization_id: OrganizationId,
     role: Role,
     person: Option<i64>,
 ) -> sqlx::Result<bool> {
@@ -1266,6 +1268,7 @@ pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
 
 #[cfg(test)]
 mod tests {
+    use foundation_shared_kernel::MemberId;
     use uuid::Uuid;
 
     fn old(n: u128, ci: &str, email: &str, day: u32) -> super::OldMember {
@@ -1312,7 +1315,8 @@ mod tests {
             "1 is merged, so its e-mail is no one else's"
         );
         // Once 1 is made it stays person a's member, and its e-mail stays its own.
-        let made = std::collections::BTreeMap::from([(Uuid::from_u128(1), Uuid::nil())]);
+        let made =
+            std::collections::BTreeMap::from([(Uuid::from_u128(1), MemberId::new(Uuid::nil()))]);
         let (kept, merged, dropped) = super::settle(&members, &made);
         let ids: Vec<u128> = kept.iter().map(|member| member.user_id.as_u128()).collect();
         assert_eq!((ids, merged), (vec![1, 3], 1));

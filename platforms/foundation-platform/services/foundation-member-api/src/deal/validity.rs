@@ -6,10 +6,10 @@
 
 use anyhow::Context as _;
 use chrono::NaiveDate;
+use foundation_shared_kernel::{ConversationId, MemberId};
 use serde::Deserialize;
 use service_shell::commit;
 use sqlx::{Acquire, PgConnection, Postgres};
-use uuid::Uuid;
 
 use crate::tell::News;
 
@@ -83,8 +83,8 @@ pub async fn ask(
 /// The store cannot be written.
 pub async fn answered_by_writing(
     tx: &mut PgConnection,
-    member_id: Uuid,
-    conversation_id: Uuid,
+    member_id: MemberId,
+    conversation_id: ConversationId,
 ) -> sqlx::Result<()> {
     sqlx::query(
         "UPDATE member.deal_request r SET confirmed_on = listing.today(), asked_at = NULL, lapses_on = NULL \

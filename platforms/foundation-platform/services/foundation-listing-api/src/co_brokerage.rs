@@ -91,7 +91,7 @@ async fn share(
     let write = Write {
         action: "co_broker",
         actor: Some(Actor::Member(&caller.subject)),
-        member: Some(caller.member_id),
+        member: Some(caller.member_id.as_uuid()),
         written_as,
         beside: Some(&beside),
     };
@@ -115,13 +115,14 @@ pub async fn agree(
     Json(CoBrokerage { agreed }): Json<CoBrokerage>,
 ) -> Answer<Response> {
     let mut tx = state.pool.begin().await?;
-    let (listing, written_as) = theirs(&mut tx, listing_id, caller.member_id, Duty::Offer).await?;
+    let (listing, written_as) =
+        theirs(&mut tx, listing_id, caller.member_id.as_uuid(), Duty::Offer).await?;
     if agreed {
         may_share(&mut tx, &listing).await?;
     }
     share(&mut tx, &state, &listing, agreed, (&caller, &written_as)).await?;
     commit(tx).await?;
-    written(&state, listing_id, Some(caller.member_id)).await
+    written(&state, listing_id, Some(caller.member_id.as_uuid())).await
 }
 
 /// 사무소가 받은 의뢰에 이 매물을 제안한다. 대표와 소속 공인중개사만 한다. 매물의 공동중개 동의도 같이 켜지며, 둘 다 되거나 둘 다 안 된다. 제안은 담당자만 보고, 이미 제안했으면 그대로다.
@@ -140,7 +141,8 @@ pub async fn propose(
     Json(NewProposal { lead_id }): Json<NewProposal>,
 ) -> Answer<Response> {
     let mut tx = state.pool.begin().await?;
-    let (listing, written_as) = theirs(&mut tx, listing_id, caller.member_id, Duty::Offer).await?;
+    let (listing, written_as) =
+        theirs(&mut tx, listing_id, caller.member_id.as_uuid(), Duty::Offer).await?;
     may_share(&mut tx, &listing).await?;
     if listing.standing.get("deal_type").and_then(Value::as_str) != Some("sale") {
         return Err(Reason::NotForSale.into());
@@ -164,5 +166,5 @@ pub async fn propose(
     .execute(&mut *tx)
     .await?;
     commit(tx).await?;
-    written(&state, listing_id, Some(caller.member_id)).await
+    written(&state, listing_id, Some(caller.member_id.as_uuid())).await
 }

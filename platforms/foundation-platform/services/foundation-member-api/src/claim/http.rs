@@ -4,10 +4,10 @@ use std::collections::BTreeSet;
 
 use axum::{extract::State as Extracted, http::StatusCode};
 use chrono::{DateTime, NaiveDate, Utc};
+use foundation_shared_kernel::{ClaimId, DocumentId, MemberId, OrganizationId};
 use serde::{Deserialize, Serialize};
 use service_shell::{commit, Caller, Json, Member, Page, PageQuery, Path, Query, Staff};
 use utoipa::{IntoParams, ToSchema};
-use uuid::Uuid;
 
 use super::{
     file, rules, staff,
@@ -73,11 +73,13 @@ pub struct NewBusinessClaim {
     #[schema(pattern = "^[0-9]{6}-?[0-9]{7}$")]
     pub corporate_registration_number: Option<String>,
     /// 올린 사업자등록증의 서류 id. 직접 적었으면 뺀다.
-    pub certificate_id: Option<Uuid>,
+    #[schema(value_type = Option<uuid::Uuid>)]
+    pub certificate_id: Option<DocumentId>,
     /// 대표를 대신하는 직원이면 낸다. 대표 본인이면 뺀다.
     pub delegated: Option<Delegation>,
     /// 국세청이 답하지 않아 받아 둔 나의 신청을 다른 번호로 고쳐 내는 것이면 그 신청의 id: 그 신청은 거둔다. 같은 번호로 고쳐 내면 빼도 그 신청이 바뀐다.
-    pub instead_of: Option<Uuid>,
+    #[schema(value_type = Option<uuid::Uuid>)]
+    pub instead_of: Option<ClaimId>,
 }
 
 /// 대표를 대신하는 직원의 서류.
@@ -85,16 +87,19 @@ pub struct NewBusinessClaim {
 #[serde(deny_unknown_fields)]
 pub struct Delegation {
     /// 올린 위임장의 서류 id.
-    pub power_of_attorney_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub power_of_attorney_id: DocumentId,
     /// 올린 대표의 인감증명서의 서류 id.
-    pub seal_certificate_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub seal_certificate_id: DocumentId,
 }
 
 /// 나의 신청 하나.
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct Claim {
     /// 신청 id.
-    pub claim_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub claim_id: ClaimId,
     /// 갈래.
     pub kind: Kind,
     /// 사무소나 회사의 이름. 바로 막힌 신청이면 null.
@@ -114,7 +119,8 @@ pub struct Claim {
     pub tax_office_silent: bool,
     /// 들어간 조직 id. `joined` 일 때만 있다.
     #[schema(required = true)]
-    pub organization_id: Option<Uuid>,
+    #[schema(value_type = Option<uuid::Uuid>)]
+    pub organization_id: Option<OrganizationId>,
     /// 신청한 때.
     pub claimed_at: DateTime<Utc>,
     /// 정해진 때. 아직이면 null.
@@ -154,9 +160,11 @@ impl From<Told> for Claim {
 #[serde(deny_unknown_fields)]
 pub struct ReplacedPapers {
     /// 새로 올린 위임장의 서류 id.
-    pub power_of_attorney_id: Option<Uuid>,
+    #[schema(value_type = Option<uuid::Uuid>)]
+    pub power_of_attorney_id: Option<DocumentId>,
     /// 새로 올린 인감증명서의 서류 id.
-    pub seal_certificate_id: Option<Uuid>,
+    #[schema(value_type = Option<uuid::Uuid>)]
+    pub seal_certificate_id: Option<DocumentId>,
 }
 
 /// 직원 목록의 거르기.
@@ -172,9 +180,11 @@ pub struct StaffClaimFilter {
 #[derive(Clone, Debug, Serialize, ToSchema, sqlx::FromRow)]
 pub struct StaffClaimRow {
     /// 신청 id.
-    pub claim_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub claim_id: ClaimId,
     /// 신청한 회원 id.
-    pub member_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub member_id: MemberId,
     /// 참이면 시험 회원의 신청이다. 본인인증 없이 신청했고, 출시일에 회원과 함께 지워진다.
     pub test_member: bool,
     /// 갈래.
@@ -220,7 +230,8 @@ pub struct StaffClaim {
     #[schema(required = true)]
     pub roster_office: Option<RosterOffice>,
     /// 낸 서류의 id: 등록증, 위임장, 인감증명서. `GET /v1/staff/documents/{document_id}` 로 연다.
-    pub document_ids: Vec<Uuid>,
+    #[schema(value_type = Vec<uuid::Uuid>)]
+    pub document_ids: Vec<DocumentId>,
     /// 지금까지의 결정, 오래된 것부터.
     pub decisions: Vec<ClaimDecision>,
     /// 받지 않을 때 고를 수 있는 까닭. 기다리는 신청이 아니면 비어 있다.
@@ -262,7 +273,8 @@ pub struct ConfirmedBusiness {
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct EarlierRepresentative {
     /// 회원 id.
-    pub member_id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub member_id: MemberId,
     /// 회원의 이름. 회원 정보에 이름이 없으면 null.
     #[schema(required = true)]
     pub member_name: Option<String>,
@@ -365,7 +377,7 @@ pub(crate) async fn new(
 }
 
 /// The claim `claim_id` of `member_id` as they see it.
-async fn told(state: &AppState, member_id: Uuid, claim_id: Uuid) -> Answer<Json<Claim>> {
+async fn told(state: &AppState, member_id: MemberId, claim_id: ClaimId) -> Answer<Json<Claim>> {
     let mut reads = state.pool.acquire().await?;
     let told = store::told(&mut reads, member_id, Some(claim_id)).await?;
     Ok(Json(
@@ -394,6 +406,7 @@ pub(crate) async fn mine(
     delete,
     path = "/v1/me/claims/{claim_id}",
     operation_id = "withdrawClaim",
+    params(("claim_id" = Uuid, Path)),
     responses(
         (status = 204, description = "거뒀다."),
         (status = 404, description = "그런 신청이 없다."),
@@ -403,7 +416,7 @@ pub(crate) async fn mine(
 pub(crate) async fn withdraw(
     Extracted(state): Extracted<AppState>,
     caller: Caller<Member>,
-    Path(claim_id): Path<Uuid>,
+    Path(claim_id): Path<ClaimId>,
 ) -> Answer<StatusCode> {
     file::withdraw(&state, caller.member_id, claim_id).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -414,6 +427,7 @@ pub(crate) async fn withdraw(
     post,
     path = "/v1/me/claims/{claim_id}/papers",
     operation_id = "replaceClaimPapers",
+    params(("claim_id" = Uuid, Path)),
     request_body = ReplacedPapers,
     responses(
         (status = 200, description = "신청과 지금 상태.", body = Claim),
@@ -425,7 +439,7 @@ pub(crate) async fn withdraw(
 pub(crate) async fn replace_papers(
     Extracted(state): Extracted<AppState>,
     caller: Caller<Member>,
-    Path(claim_id): Path<Uuid>,
+    Path(claim_id): Path<ClaimId>,
     Json(papers): Json<ReplacedPapers>,
 ) -> Answer<Json<Claim>> {
     let member_id = caller.member_id;
@@ -449,7 +463,7 @@ pub(crate) async fn replace_papers(
     {
         return Err(Reason::ValuesInvalid.into());
     }
-    let given: Vec<(Uuid, document::Kind)> = power_of_attorney_id
+    let given: Vec<(DocumentId, document::Kind)> = power_of_attorney_id
         .map(|id| (id, document::Kind::PowerOfAttorney))
         .into_iter()
         .chain(seal_certificate_id.map(|id| (id, document::Kind::SealCertificate)))
@@ -500,12 +514,12 @@ pub(crate) async fn staff_list(
 }
 
 /// The claim `claim_id` as staff see it.
-async fn opened(state: &AppState, claim_id: Uuid) -> Answer<Json<StaffClaim>> {
+async fn opened(state: &AppState, claim_id: ClaimId) -> Answer<Json<StaffClaim>> {
     let mut reads = state.pool.acquire().await?;
     let mut claim = staff::one(&mut reads, claim_id).await?;
     drop(reads);
     let earlier = claim.representatives.iter().map(|one| one.member_id);
-    let whose: BTreeSet<Uuid> = earlier.chain([claim.row.member_id]).collect();
+    let whose: BTreeSet<MemberId> = earlier.chain([claim.row.member_id]).collect();
     let names = names(&state.pool, state.vault.as_ref(), whose).await?;
     claim.member_name = names.get(&claim.row.member_id).cloned();
     for one in &mut claim.representatives {
@@ -519,6 +533,7 @@ async fn opened(state: &AppState, claim_id: Uuid) -> Answer<Json<StaffClaim>> {
     get,
     path = "/v1/staff/claims/{claim_id}",
     operation_id = "staffClaim",
+    params(("claim_id" = Uuid, Path)),
     responses(
         (status = 200, description = "신청.", body = StaffClaim),
         (status = 404, description = "그런 신청이 없거나 회원이 탈퇴했다."),
@@ -527,7 +542,7 @@ async fn opened(state: &AppState, claim_id: Uuid) -> Answer<Json<StaffClaim>> {
 pub(crate) async fn staff_one(
     Extracted(state): Extracted<AppState>,
     _: Caller<Staff>,
-    Path(claim_id): Path<Uuid>,
+    Path(claim_id): Path<ClaimId>,
 ) -> Answer<Json<StaffClaim>> {
     opened(&state, claim_id).await
 }
@@ -537,6 +552,7 @@ pub(crate) async fn staff_one(
     post,
     path = "/v1/staff/claims/{claim_id}/ask-representatives",
     operation_id = "staffAskRepresentatives",
+    params(("claim_id" = Uuid, Path)),
     responses(
         (status = 200, description = "새 답이 든 신청.", body = StaffClaim),
         (status = 404, description = "그런 신청이 없거나 회원이 탈퇴했다."),
@@ -546,7 +562,7 @@ pub(crate) async fn staff_one(
 pub(crate) async fn staff_ask(
     Extracted(state): Extracted<AppState>,
     caller: Caller<Staff>,
-    Path(claim_id): Path<Uuid>,
+    Path(claim_id): Path<ClaimId>,
 ) -> Answer<Json<StaffClaim>> {
     staff::ask_again(&state, &caller.staff_id, claim_id).await?;
     opened(&state, claim_id).await
@@ -557,6 +573,7 @@ pub(crate) async fn staff_ask(
     post,
     path = "/v1/staff/claims/{claim_id}",
     operation_id = "staffDecideClaim",
+    params(("claim_id" = Uuid, Path)),
     request_body = StaffDecision,
     responses(
         (status = 200, description = "정한 뒤의 신청.", body = StaffClaim),
@@ -568,7 +585,7 @@ pub(crate) async fn staff_ask(
 pub(crate) async fn staff_decide(
     Extracted(state): Extracted<AppState>,
     caller: Caller<Staff>,
-    Path(claim_id): Path<Uuid>,
+    Path(claim_id): Path<ClaimId>,
     Json(decision): Json<StaffDecision>,
 ) -> Answer<Json<StaffClaim>> {
     staff::decide(&state, &caller.staff_id, claim_id, &decision).await?;
