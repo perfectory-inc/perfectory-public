@@ -58,6 +58,7 @@ datasets:
   item:
     name_ko: 법원경매 물건 목록
     institution_ko: 대법원
+    published: daily
     mode:
       # 용도는 물건에 든 목록 하나의 것이다. 모든 목록을 기타(40000)로 넣는 법원이 있어 토지(10000)·건물(20000)과 같이
       # 묻는다. 차량·기계(30000)는 묻지 않는다.
@@ -70,6 +71,7 @@ datasets:
   sale_result:
     name_ko: 법원경매 매각결과 목록
     institution_ko: 대법원
+    published: daily
     mode:
       # 지난 이레의 결과만 온다.
       screens:
@@ -81,6 +83,7 @@ datasets:
   common_code:
     name_ko: 법원경매 공통코드
     institution_ko: 대법원
+    published: daily
     mode:
       screens:
         operation: sccdList
@@ -91,6 +94,7 @@ datasets:
   sale_notice:
     name_ko: 법원경매 매각공고
     institution_ko: 대법원
+    published: daily
     mode:
       # 법원마다 이달과 다음 달의 공고를 실행마다 모두 읽는다. 지난달을 물으면 답이 없다.
       screens:
@@ -116,6 +120,7 @@ datasets:
   dividend_notice:
     name_ko: 법원경매 배당요구종기공고
     institution_ko: 대법원
+    published: daily
     mode:
       # 경매계마다 목록을 실행마다 모두 읽고, 사건의 물건 목록은 한 번만 묻는다.
       screens:
@@ -152,6 +157,7 @@ datasets:
   item_detail:
     name_ko: 법원경매 물건상세
     institution_ko: 대법원
+    published: daily
     mode:
       # 답의 99.5%가 base64 사진이다. 사진은 공용 저장소에 한 번만 두고, 줄에는 그 자리에 sha256:<hex> 를 적는다.
       screens:
@@ -173,6 +179,7 @@ datasets:
   sale_specification:
     name_ko: 법원경매 매각물건명세서
     institution_ko: 대법원
+    published: daily
     mode:
       # 매각일 이레 앞부터 매각일까지만 열린다. 사건상세가 말하는 문서 번호 하나를 한 번만 묻는다: 물을 때마다 법원의 열람
       # 기록에 적힌다.
@@ -214,6 +221,7 @@ datasets:
   case_survey:
     name_ko: 법원경매 현황조사
     institution_ko: 대법원
+    published: daily
     mode:
       screens:
         operation: selectCurstExmnRletIndctLst
@@ -225,6 +233,7 @@ datasets:
   case_appraisal:
     name_ko: 법원경매 감정평가
     institution_ko: 대법원
+    published: daily
     mode:
       screens:
         operation: selectAeeWevlInfo
@@ -236,6 +245,7 @@ datasets:
   case_filing:
     name_ko: 법원경매 문건·송달
     institution_ko: 대법원
+    published: daily
     mode:
       screens:
         operation: selectDlvrOfdocDtsDtl
@@ -246,6 +256,7 @@ datasets:
   case_survey_report:
     name_ko: 법원경매 현황조사서
     institution_ko: 대법원
+    published: daily
     mode:
       screens:
         operation: selectCurstExmndc
@@ -257,6 +268,7 @@ datasets:
   case_detail:
     name_ko: 법원경매 사건상세
     institution_ko: 대법원
+    published: daily
     mode:
       screens:
         operation: selectAuctnCsSrchRslt

@@ -10,11 +10,7 @@
       "description": "The collection of the registered factory file (data.go.kr 15105482) (the publisher's collect): the portal's metadata once per file, and a file only when collect.seen does not hold its atchFileId, then the past editions it does not hold, each into its Bronze source as received. Split out of registered_factory's cycle (W109g, root switch PR-A) so that its AWS lane (config/aws-platform.contract.json collect.lanes, same id) runs beside it in overlap, Bronze only; the load follows as registered_factory, started by this job's Bronze.",
       "pipeline_graph_edges": [
         "data-go-kr-file-collection-to-source-data-go-kr-file-data"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": 10224,
-        "basis": "the factory register file is released yearly (expected_cadence yearly, 10,200 h) plus one daily turn."
-      }
+      ]
     },
     {
       "id": "registered_factory",
@@ -30,11 +26,7 @@
         "silver-juso-road-address-to-silver-registered-factory",
         "silver-administrative-dong-to-legal-dong-to-silver-registered-factory",
         "silver-building-register-title-to-silver-registered-factory"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": 10224,
-        "basis": "the factory register file is released yearly (expected_cadence yearly, 10,200 h) plus one daily turn."
-      }
+      ]
     }
   ],
   "assets": [

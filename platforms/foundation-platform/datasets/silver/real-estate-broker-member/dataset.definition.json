@@ -63,11 +63,7 @@
         "source-vworld-dataset-to-silver-real-estate-broker-member",
         "silver-legal-dong-code-to-silver-real-estate-broker-member",
         "silver-legal-dong-code-change-to-silver-real-estate-broker-member"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": 264,
-        "basis": "a daily file whose provider lists only the newest one, so this is the longest wait of the same provider's other daily files; the longest wait was 8 days, plus three days to collect and load."
-      }
+      ]
     }
   ]
 }

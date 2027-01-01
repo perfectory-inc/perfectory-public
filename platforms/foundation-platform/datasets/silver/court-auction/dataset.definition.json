@@ -190,11 +190,7 @@
         "silver-juso-road-address-to-silver-court-auction-sale-result",
         "silver-administrative-dong-to-legal-dong-to-silver-court-auction-sale-result",
         "silver-building-register-title-to-silver-court-auction-sale-result"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": 54,
-        "basis": "it loads each night's court collection; two daily turns. measured 2026-11-11 from each unit's journal, 10-12..11-11 (read-only): longest gap 435.9 h, the same refusal."
-      }
+      ]
     }
   ]
 }

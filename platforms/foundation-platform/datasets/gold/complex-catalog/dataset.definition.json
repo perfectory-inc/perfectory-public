@@ -567,11 +567,7 @@
         "silver-legal-dong-code-current-to-gold-industrial-complex-profile",
         "gold-industrial-complex-boundary-to-gold-industrial-complex-profile",
         "silver-legal-dong-code-to-gold-industrial-complex-profile"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag; a change bound here would report a source that published nothing."
-      }
+      ]
     }
   ]
 }

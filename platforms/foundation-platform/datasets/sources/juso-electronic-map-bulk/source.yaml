@@ -19,25 +19,25 @@ datasets:
   road_address_korean:
     name_ko: 도로명주소 한글 변동
     institution_ko: 행정안전부
-    published: daily
+    published: daily  # 제공처의 일변동 자료다(요청 코드 100001). 같은 날의 공개 파일이 2026-12-26 실측으로 일하는 날마다 있다
     mode:
       windows: { operation: juso_road_address_korean, code: "100001", change: D }
   building:
     name_ko: 도로명주소 건물 도형과 출입구
     institution_ko: 행정안전부
-    published: daily
+    published: daily  # 제공처의 일변동 자료다. 2026-12-22 실측으로 날마다 파일이 Bronze 에 있다
     mode:
       windows: { operation: juso_building, code: "300001", change: D }
   building_group:
     name_ko: 건물군 내 상세주소 동 도형
     institution_ko: 행정안전부
-    published: daily
+    published: daily  # 제공처의 일변동 자료다. 2026-12-22 실측으로 날마다 파일이 Bronze 에 있다
     mode:
       windows: { operation: juso_building_group, code: "300002", change: D }
   road_section:
     name_ko: 도로구간·기초구간·실폭도로
     institution_ko: 행정안전부
-    published: daily
+    published: daily  # 제공처의 일변동 자료다. 2026-12-22 실측으로 날마다 파일이 Bronze 에 있다
     mode:
       windows: { operation: juso_road_section, code: "300003", change: D }
   # 구역은 달마다 낸다. 날마다(D)로 물으면 모든 날이 "없음"이다. 한 달 치는 그달이 지난 뒤에 만들어지므로 62일이 지날 때까지는
@@ -45,6 +45,6 @@ datasets:
   area:
     name_ko: 구역의 도형(시도·시군구·읍면동·리·국가기초구역)
     institution_ko: 행정안전부
-    published: monthly
+    published: monthly  # 제공처 안내: 기초구역 관련 정보(300006)는 매달 하나인 월변동으로만 준다
     mode:
       windows: { operation: juso_area, code: "300006", change: M, settles_in_days: 62, first_day: "9999-12-31" }

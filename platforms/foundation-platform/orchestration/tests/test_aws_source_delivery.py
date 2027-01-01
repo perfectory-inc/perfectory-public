@@ -141,21 +141,24 @@ class TheReadIsAnAssetAfterTheCollectors(unittest.TestCase):
 
 
 class ASourceThatStoppedDeliveringIsNamed(unittest.TestCase):
-    def endpoint(self, slug, release):
-        return {"bronze": {"source_slug": slug}, "expected_cadence": release and {"release": release}}
-
-    def test_one_never_delivered_or_past_its_release_is_named_and_one_not_collected_is_not(self):
-        endpoints = [self.endpoint(*each) for each in (
-            ("fresh", "daily"), ("late", "daily"), ("this_month", "monthly"), ("last_month", "monthly"),
-            ("old_but_irregular", "irregular"), ("never", "irregular"), ("not_collected", None))]
+    def test_one_never_delivered_or_past_its_release_is_named(self):
+        releases = {"fresh": "daily", "late": "daily", "this_month": "monthly", "last_month": "monthly",
+                    "old_but_irregular": "irregular", "never": "irregular"}
         since = {"fresh": 0, "late": 11, "this_month": 45, "last_month": 46, "old_but_irregular": 300}
-        self.assertEqual(source_delivery.silent_sources(since, endpoints), ["last_month", "late", "never"])
+        self.assertEqual(source_delivery.silent_sources(since, releases), ["last_month", "late", "never"])
 
-    def test_every_release_of_the_catalog_has_its_bound(self):
-        endpoints = json.loads(source_delivery.ENDPOINTS.read_text(encoding="utf-8"))["endpoints"]
-        collected = {each["bronze"]["source_slug"] for each in endpoints if each.get("expected_cadence")}
-        self.assertEqual(source_delivery.silent_sources({}), sorted(collected))
-        self.assertEqual(source_delivery.silent_sources(dict.fromkeys(collected, 0)), [])
+    def test_every_source_we_receive_says_how_often_it_is_published(self):
+        received = source_delivery.published()
+        self.assertEqual(source_delivery.silent_sources({}), sorted(received))
+        self.assertEqual(source_delivery.silent_sources(dict.fromkeys(received, 0)), [])
+
+    def test_the_catalog_lists_every_source_we_receive_and_says_why_another_is_not_received(self):
+        endpoints = json.loads((collect_lane.PLATFORM_ROOT / "contracts/public-source-endpoint-catalog.v1.json")
+                               .read_text(encoding="utf-8"))["endpoints"]
+        received = source_delivery.published()
+        silent = {each["bronze"]["source_slug"] for each in endpoints
+                  if not (each.get("collection_decision") or each.get("no_longer_received_ko"))}
+        self.assertEqual(silent, set(received))
 
 
 if __name__ == "__main__":

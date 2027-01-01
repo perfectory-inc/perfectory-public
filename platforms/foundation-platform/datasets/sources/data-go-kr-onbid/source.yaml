@@ -17,7 +17,7 @@ datasets:
   onbid_real_estate_item:
     name_ko: 온비드 부동산 물건목록
     institution_ko: 한국자산관리공사
-    published: continuously
+    published: continuous
     mode:
       answers:
         path: /OnbidRlstListSrvc2/getRlstCltrList2
@@ -26,7 +26,7 @@ datasets:
   onbid_item_bid_result:
     name_ko: 온비드 물건 입찰결과상세
     institution_ko: 한국자산관리공사
-    published: continuously
+    published: continuous
     mode:
       answers:
         path: /OnbidCltrBidRsltDtlSrvc2/getCltrBidRsltDtl2
@@ -35,7 +35,7 @@ datasets:
   onbid_real_estate_item_detail:
     name_ko: 온비드 부동산 물건상세
     institution_ko: 한국자산관리공사
-    published: continuously
+    published: continuous
     mode:
       answers:
         path: /OnbidRlstDtlSrvc2/getRlstDtlInf2
@@ -44,7 +44,7 @@ datasets:
   onbid_item_bid_info:
     name_ko: 온비드 물건 입찰정보
     institution_ko: 한국자산관리공사
-    published: continuously
+    published: continuous
     mode:
       answers:
         path: /OnbidCltrBidDtlSrvc2/getCltrBidInf2
@@ -53,7 +53,7 @@ datasets:
   onbid_announcement:
     name_ko: 온비드 공고목록
     institution_ko: 한국자산관리공사
-    published: continuously
+    published: continuous
     mode:
       answers:
         path: /OnbidPbancListSrvc2/getPbancList2
@@ -64,7 +64,7 @@ datasets:
   onbid_announcement_detail:
     name_ko: 온비드 공고상세
     institution_ko: 한국자산관리공사
-    published: continuously
+    published: continuous
     mode:
       answers:
         # 원천의 표기가 Inf 가 아니라 lnf 다.
@@ -74,7 +74,7 @@ datasets:
   onbid_announcement_bid_result:
     name_ko: 온비드 공고 입찰결과목록
     institution_ko: 한국자산관리공사
-    published: continuously
+    published: continuous
     # 나흘 치만 묻는다: 긴 연휴에는 개찰이 하나도 없다.
     may_be_empty: whole
     mode:

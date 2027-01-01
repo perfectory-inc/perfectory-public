@@ -64,11 +64,7 @@
         "source-vworld-dataset-to-silver-land-transfer-history",
         "silver-legal-dong-code-to-silver-land-transfer-history",
         "silver-legal-dong-code-change-to-silver-land-transfer-history"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": 1248,
-        "basis": "the provider's list of national editions, monthly since 2026-07-24 (once 318 days before that); the longest wait was 49 days, plus three days to collect and load."
-      }
+      ]
     }
   ]
 }

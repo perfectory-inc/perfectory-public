@@ -16,10 +16,6 @@
         "gold-parcel-boundary-to-gold-parcel-marker"
       ],
       "commits": "as_it_goes",
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag."
-      },
       "disk_max": "8G"
     }
   ],
