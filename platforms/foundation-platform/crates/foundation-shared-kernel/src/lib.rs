@@ -37,8 +37,11 @@ pub mod stop;
 pub mod vector_tile_manifest;
 
 pub use ids::{
-    BuildingId, ComplexId, ParcelId, PlaceId, PrincipalId, StaffId, VectorTileDataRevisionId,
-    VectorTileReleaseId, VectorTileRuntimeManifestId,
+    BuildingId, ClaimId, ComplexId, ContactId, ConversationId, ConversationPhotoId,
+    ConversationReportId, DealLeadId, DealRequestId, DealStepId, DocumentId, DocumentReadingId,
+    IdempotencyKey, ListingId, ListingReportId, MemberId, MessageId, NotificationId,
+    OrganizationId, ParcelId, PhotoUploadId, PlaceId, PrincipalId, StaffId, TermsDraftId,
+    VectorTileDataRevisionId, VectorTileReleaseId, VectorTileRuntimeManifestId,
 };
 pub use media::{
     content_addressed_key, document_key, source_key, MediaFormat, Sha256Hex, Sha256HexError,
