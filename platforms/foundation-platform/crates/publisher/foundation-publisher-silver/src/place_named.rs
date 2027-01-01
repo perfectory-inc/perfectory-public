@@ -9,19 +9,13 @@ use duckdb::Connection;
 use crate::place_identity_stage::reference_from_current;
 
 /// The version of what this module reads in an address: raise it in the change that changes an answer.
-pub const CODE_VERSION: &str = "1";
+pub const CODE_VERSION: &str = "2";
 
 /// `place_named` as [`reads_only`](crate::dataset_stage::reads_only) names it.
 pub(crate) const NAMED: &str = "place_named()";
 
 /// The columns of the 법정동 code table's newest rows [`load`] reads.
-pub const NAME_COLUMNS: [&str; 5] = [
-    "region_cd",
-    "full_name",
-    "status",
-    "created_date",
-    "abolished_date",
-];
+pub const NAME_COLUMNS: [&str; 3] = ["region_cd", "full_name", "status"];
 
 /// Gives `connection` `place_named`.
 ///
@@ -33,8 +27,7 @@ pub fn load(connection: &Connection, names: &str, current: &str) -> anyhow::Resu
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE place_dong_names AS SELECT * FROM {names};"
     ))?;
-    let codes = include_str!("place_named/codes.sql").replace("@current@", current);
-    reference_from_current(connection, &format!("({codes})"))?;
+    reference_from_current(connection, current)?;
     connection
         .execute_batch(include_str!("place_named/named.sql"))
         .context("DuckDB failed to make place_named")

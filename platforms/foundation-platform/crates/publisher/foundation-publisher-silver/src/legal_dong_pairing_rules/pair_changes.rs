@@ -332,6 +332,17 @@ fn own_name(row: &TableRow) -> &str {
     row.full_name.split_whitespace().last().unwrap_or("")
 }
 
+/// The name a 면 takes as a 읍 and a 리 as a 동. No other ending follows one place: a 읍면 made 동 becomes several.
+fn raised_name(row: &TableRow) -> Option<String> {
+    let (name, endings) = match code_level(&row.region_cd) {
+        "eupmyeondong" => (own_name(row), ("면", "읍")),
+        "ri" => (own_name(row), ("리", "동")),
+        _ => return None,
+    };
+    let stem = name.strip_suffix(endings.0)?;
+    Some(format!("{stem}{}", endings.1))
+}
+
 /// Whether `code` lies below `ancestor` in the code's own digits.
 fn under(code: &str, ancestor: &str) -> bool {
     let width = match code_level(ancestor) {
@@ -586,7 +597,13 @@ impl<'a> Pairing<'a> {
         let (Some(old_row), Some(new_row)) = (self.row(old), self.row(new)) else {
             return false;
         };
-        let (parent, new_parent) = (parent_code(old_row), parent_code(new_row));
+        let new_parent = parent_code(new_row);
+        // A 리 made a 동 leaves its 읍면 for the 시군구.
+        let parent = if code_level(old) == "ri" && code_level(new) == "eupmyeondong" {
+            parent_at(old, "sigungu")
+        } else {
+            parent_code(old_row)
+        };
         new_parent == parent
             || self
                 .successors
@@ -595,7 +612,8 @@ impl<'a> Pairing<'a> {
     }
 
     /// The date + name rule's candidates for `old` inside one scope: the parent scope, or (`sido`)
-    /// its 시도 and every 시도 the pairs carry it onto.
+    /// its 시도 and every 시도 the pairs carry it onto. Under the parent, where nothing has the very
+    /// name, those of its raised name.
     fn name_candidates(&self, old: &str, sido: bool) -> BTreeSet<String> {
         let Some(row) = self.row(old) else {
             return BTreeSet::new();
@@ -606,7 +624,8 @@ impl<'a> Pairing<'a> {
             BTreeSet::new()
         };
         let key = (row.abolished_date.as_str(), code_level(old), own_name(row));
-        self.created
+        let same: BTreeSet<String> = self
+            .created
             .get(&key)
             .into_iter()
             .flatten()
@@ -618,6 +637,21 @@ impl<'a> Pairing<'a> {
                     self.in_parent_scope(old, new)
                 }
             })
+            .map(|new| (*new).to_owned())
+            .collect();
+        if sido || !same.is_empty() {
+            return same;
+        }
+        let Some(raised) = raised_name(row) else {
+            return same;
+        };
+        self.created
+            .get(&(row.abolished_date.as_str(), "eupmyeondong", raised.as_str()))
+            .into_iter()
+            .flatten()
+            .filter(|new| self.in_parent_scope(old, new))
+            // A code that ended the day it was made is no place's next one.
+            .filter(|new| self.abolished_date(new) != row.abolished_date)
             .map(|new| (*new).to_owned())
             .collect()
     }

@@ -449,6 +449,69 @@ fn two_changes() -> Vec<TableRow> {
     ]
 }
 
+/// A 면 raised to a 읍 takes its 리 along and a 리 made a 동 is that 동, each the one of its name made there that day.
+#[test]
+fn a_raised_name_is_paired_where_one_code_takes_it() -> anyhow::Result<()> {
+    let row = |code: &str, name: &str, created: &str, abolished: &str| TableRow {
+        region_cd: code.to_owned(),
+        status: if abolished.is_empty() {
+            "존재"
+        } else {
+            "폐지"
+        }
+        .to_owned(),
+        created_date: created.to_owned(),
+        abolished_date: abolished.to_owned(),
+        full_name: format!("가상도 가상군 {name}"),
+        parent_cd: String::new(),
+    };
+    let rows = [
+        row("9912000000", "", "20000101", ""),
+        row("9912033000", "무면", "", "20030501"),
+        row("9912033021", "무면 물리", "", "20030501"),
+        row("9912025900", "무읍", "20030501", ""),
+        row("9912025921", "무읍 물리", "20030501", ""),
+        row("9912034021", "기면 불리", "", "20150102"),
+        row("9912010100", "불동", "20150102", ""),
+        // Another 시군구's, another day's, two of the name, one that ended that day, and a 면 made a 동.
+        row("9912034022", "기면 흙리", "", "20150102"),
+        row("9913010100", "흙동", "20150102", ""),
+        row("9912034023", "기면 숲리", "", "20150102"),
+        row("9912010200", "숲동", "20150103", ""),
+        row("9912034024", "기면 돌리", "", "20150102"),
+        row("9912010300", "돌동", "20150102", ""),
+        row("9912010400", "돌동", "20150102", ""),
+        row("9912035000", "경면", "", "19880423"),
+        row("9912026000", "경읍", "19880423", "19880423"),
+        row("9912036000", "신면", "", "20150102"),
+        row("9912010500", "신동", "20150102", ""),
+    ];
+    let paired = pair_changes(
+        &rows,
+        PairingInputs {
+            decided: &[],
+            jibun: &Evidence::Off,
+            official_links: None,
+            min_share: 0.9,
+            land_tolerance: (0.0, 0.0),
+        },
+    )?;
+    let pairs: BTreeMap<&str, &str> = paired
+        .pairs
+        .iter()
+        .map(|pair| (pair.old_code.as_str(), pair.new_code.as_str()))
+        .collect();
+    assert_eq!(
+        pairs,
+        BTreeMap::from([
+            ("9912033000", "9912025900"),
+            ("9912033021", "9912025921"),
+            ("9912034021", "9912010100"),
+        ])
+    );
+    Ok(())
+}
+
 /// The editions a test's contract holds, each extracted on the tenth of its month.
 fn edition_contract(names: &[&str]) -> Value {
     let editions: serde_json::Map<String, Value> = names

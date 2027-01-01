@@ -13,6 +13,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::legal_dong_code_change_stage::PairInForce;
 
+/// The version of what these rules pair: raise it in the change that pairs a code otherwise. A lane's code version
+/// counts it, and not the rules' own files.
+pub const CODE_VERSION: &str = "1";
+
 mod evidence;
 mod inputs;
 mod pair_changes;

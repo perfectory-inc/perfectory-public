@@ -16,6 +16,9 @@
 //! service's `DuckDB` copy (`write_parcel_copy`) when the snapshots it is written from moved or a code change asks it
 //! whole: written once here, not by every start of the task (`foundation-data-api init`).
 //!
+//! The customers' edition it gives the small tables the search and the map are answered from ([`tables`]), when it runs for
+//! the whole nation.
+//!
 //! A run on a newer place registry than the edition's in service builds another edition (`edition_place`): a copy at a place
 //! of its own and an index of its own, both beside those in service, which stand as they are until the switch. The one
 //! snapshot holds the index of every edition still read, so a task has the next one's names before it is asked for them.
@@ -30,7 +33,7 @@ use anyhow::{bail, ensure, Context};
 use foundation_outbox::object_storage::{
     names_index, names_snapshot, NamesAbout, SaidNames, PARCEL_COPY,
 };
-use foundation_publisher_core::{acceptance_gates, code_change};
+use foundation_publisher_core::code_change;
 use foundation_publisher_silver::duckdb::Connection;
 use foundation_publisher_silver::duckdb_parquet_stage::{
     table_at, with_contract_columns, DuckDbParquetStage, LakehouseRead,
@@ -53,8 +56,8 @@ use crate::{
     gold_versions_support::contract as table_contract,
     search_engine::OwnEngine,
     search_index_contract::{
-        beside_the_last, copy_pin, index_contract, serving_store, IndexContract, ParcelCopy,
-        PlaceCopy, WORK_ENV,
+        beside_the_last, copy_pin, index_contract, points_are_held, scope_from, serving_store,
+        IndexContract, ParcelCopy, PlaceCopy, WORK_ENV,
     },
     search_said_names::{said_names, Region},
 };
@@ -186,29 +189,6 @@ fn document_id(name_id: &str) -> String {
         .take(16)
         .map(|byte| format!("{byte:02x}"))
         .collect()
-}
-
-/// The 시도 that the setting `name` gives as `value`, sorted; empty for every 시도.
-///
-/// # Errors
-/// It names something that is not a 시도.
-pub fn scope_from(name: &str, value: Option<&str>) -> anyhow::Result<Vec<String>> {
-    let mut scope: Vec<String> = value
-        .unwrap_or_default()
-        .split(',')
-        .map(str::trim)
-        .filter(|sido| !sido.is_empty())
-        .map(str::to_owned)
-        .collect();
-    for sido in &scope {
-        ensure!(
-            sido.len() == 2 && sido.bytes().all(|byte| byte.is_ascii_digit()),
-            "{name}: {sido:?} is not a 시도 (two digits)"
-        );
-    }
-    scope.sort();
-    scope.dedup();
-    Ok(scope)
 }
 
 /// The names of `scope` as a key filter: a filter keeps whole keys, never some versions of a key.
@@ -580,7 +560,7 @@ fn write_parcels(
     Ok(())
 }
 
-/// Refuses the copy's parcels `table` when more of a 시도's have no point than the gate [`POINT_GATE`] admits.
+/// Refuses the copy's parcels `table` when more of a 시도's have no point than the gate of points admits.
 fn parcels_have_points(connection: &Connection, table: &str) -> anyhow::Result<()> {
     let counted = connection
         .prepare(&format!(
@@ -591,32 +571,6 @@ fn parcels_have_points(connection: &Connection, table: &str) -> anyhow::Result<(
         .collect::<Result<Vec<(String, u64, u64)>, _>>()?;
     let counted = counted.iter();
     points_are_held(counted.map(|(sido, missing, all)| (sido.as_str(), *missing, *all)))
-}
-
-/// Refuses parcels when more of a 시도's have no point than the gate [`POINT_GATE`] admits. `counted` says of each how many
-/// have none, and how many there are.
-///
-/// # Errors
-/// A 시도 is past the gate's bound, or the bound is unreadable.
-#[allow(clippy::cast_precision_loss)] // counts far below 2^52
-pub fn points_are_held<'a>(
-    counted: impl IntoIterator<Item = (&'a str, u64, u64)>,
-) -> anyhow::Result<()> {
-    let bound = acceptance_gates::threshold(POINT_GATE, "parcels_without_a_point")?;
-    let refused = counted
-        .into_iter()
-        .filter(|(_, missing, _)| *missing > 0)
-        .map(|(sido, missing, all)| (sido, missing, missing as f64 / all as f64))
-        .filter(|(_, _, share)| !bound.admits(*share))
-        .map(|(sido, missing, share)| format!("{missing} parcels of 시도 {sido} ({share:.4})"))
-        .collect::<Vec<_>>();
-    ensure!(
-        refused.is_empty(),
-        "no point is held for {} (the acceptance gate {POINT_GATE} admits a share {bound}): the last ones serve; build \
-         the markers again first (gold_parcel_marker_versions_build), a parcel newer than their last build has none",
-        refused.join(", ")
-    );
-    Ok(())
 }
 
 /// The bridge read from `source` under the name `place_id_join::place_ids_sql` reads it by
@@ -640,8 +594,6 @@ fn hold_bridge(connection: &Connection, places: &PlaceCopy, source: &str) -> any
 /// nation's codes at once ran out of 15.2 GiB (runs 5ec36462, 93f71378, 2026-12-22); a statement
 /// of several blocking operators runs over one part (`duckdb_parquet_stage::open_engine`).
 const PLACE_PART_DIGITS: usize = 2;
-/// The acceptance gate the copy's parcels are held to: the share of a 시도's that have no point.
-const POINT_GATE: &str = "search_parcel_point";
 
 /// The first `digits` of every `column` of `source`, in order: the parts a nation is built in. Whatever the codes are:
 /// a run does not stop at one it did not expect.
@@ -1157,6 +1109,16 @@ pub async fn run() -> anyhow::Result<()> {
     // A run under a code change builds both files whole: neither records a code version (code_change::whole).
     let whole = code_change::whole(code_change::rebuild()?.as_deref());
     let work = settings::one(WORK_ENV)?.map_or_else(std::env::temp_dir, PathBuf::from);
+    let mut told = json!({});
+    if scope.is_empty() {
+        told = match tables::give(&catalog, &contract, &work).await? {
+            Ok(told) => told,
+            Err(not_yet) => {
+                not_yet.say();
+                return Ok(());
+            }
+        };
+    }
     let heads = CopyHeads {
         registry: copy_pin(&catalog, &contract.parcels.registry, "parcel codes").await?,
         bridge: copy_pin(&catalog, &contract.places.bridge, "places").await?,
@@ -1295,11 +1257,12 @@ pub async fn run() -> anyhow::Result<()> {
         "table": contract.table, "index": contract.index, "snapshot_id": head, "version_seq": filled.version_seq, "scope": scope,
         "mode": filled.mode, "upserted": filled.upserted, "deleted": filled.deleted, "names": filled.names,
         "parcels": copied.map(|copied| copied.parcels), "beside_the_last": beside, "copy": copy, "snapshot": snapshot,
+        "edition": told,
     });
     println!("search-sync {summary}");
     // Changed names start the data API's new deployment (lane redeploys); a new copy each task takes itself.
     foundation_publisher_core::pipes::outcome(
-        if copy.is_none() && snapshot.is_none() {
+        if copy.is_none() && snapshot.is_none() && told == json!({}) {
             "unchanged"
         } else {
             "changed"
@@ -1310,5 +1273,6 @@ pub async fn run() -> anyhow::Result<()> {
 }
 
 pub mod complexes;
+mod tables;
 #[cfg(test)]
 mod tests;

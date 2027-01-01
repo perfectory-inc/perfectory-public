@@ -3,6 +3,7 @@
 
 use anyhow::{ensure, Context};
 use foundation_outbox::object_storage::{ServingFileKind, ServingFileStore, WorkStoreSettings};
+use foundation_publisher_core::acceptance_gates;
 use foundation_shared_kernel::settings;
 use meilisearch_sdk::settings::Settings;
 use serde::{Deserialize, Serialize};
@@ -214,4 +215,56 @@ pub fn beside_the_last(counts: &[(&str, &str, usize, Option<usize>)]) -> anyhow:
 pub fn index_contract() -> anyhow::Result<IndexContract> {
     serde_json::from_str(INDEX_CONTRACT)
         .context("config/search-index.contract.json is not the index's shape")
+}
+
+/// The 시도 that the setting `name` gives as `value`, sorted; empty for every 시도.
+///
+/// # Errors
+/// It names something that is not a 시도.
+pub fn scope_from(name: &str, value: Option<&str>) -> anyhow::Result<Vec<String>> {
+    let mut scope: Vec<String> = value
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|sido| !sido.is_empty())
+        .map(str::to_owned)
+        .collect();
+    for sido in &scope {
+        ensure!(
+            sido.len() == 2 && sido.bytes().all(|byte| byte.is_ascii_digit()),
+            "{name}: {sido:?} is not a 시도 (two digits)"
+        );
+    }
+    scope.sort();
+    scope.dedup();
+    Ok(scope)
+}
+
+/// The acceptance gate the copy's parcels are held to: the share of a 시도's that have no point.
+const POINT_GATE: &str = "search_parcel_point";
+
+/// Refuses parcels when more of a 시도's have no point than the gate [`POINT_GATE`] admits. `counted` says of each how many
+/// have none, and how many there are.
+///
+/// # Errors
+/// A 시도 is past the gate's bound, or the bound is unreadable.
+#[allow(clippy::cast_precision_loss)] // counts far below 2^52
+pub fn points_are_held<'a>(
+    counted: impl IntoIterator<Item = (&'a str, u64, u64)>,
+) -> anyhow::Result<()> {
+    let bound = acceptance_gates::threshold(POINT_GATE, "parcels_without_a_point")?;
+    let refused = counted
+        .into_iter()
+        .filter(|(_, missing, _)| *missing > 0)
+        .map(|(sido, missing, all)| (sido, missing, missing as f64 / all as f64))
+        .filter(|(_, _, share)| !bound.admits(*share))
+        .map(|(sido, missing, share)| format!("{missing} parcels of 시도 {sido} ({share:.4})"))
+        .collect::<Vec<_>>();
+    ensure!(
+        refused.is_empty(),
+        "no point is held for {} (the acceptance gate {POINT_GATE} admits a share {bound}): the last ones serve; build \
+         the markers again first (gold_parcel_marker_versions_build), a parcel newer than their last build has none",
+        refused.join(", ")
+    );
+    Ok(())
 }

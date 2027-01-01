@@ -294,7 +294,7 @@ fn a_complex_is_in_the_dongs_its_boundary_its_parts_or_its_address_say() -> anyh
     let connection = Connection::open_in_memory()?;
     place_named::load(
         &connection,
-        "(SELECT *, '존재' AS status, NULL::VARCHAR AS created_date, NULL::VARCHAR AS abolished_date FROM (VALUES \
+        "(SELECT *, '존재' AS status FROM (VALUES \
            ('9900000000', '가상도'), ('9911000000', '가상도 가상시'), ('9911010100', '가상도 가상시 하나동'), \
            ('9911010200', '가상도 가상시 두울동'), ('9911010300', '가상도 가상시 세동'), ('9911010400', '가상도 가상시 네동'), \
            ('9912000000', '가상도 가상군'), ('9912025000', '가상도 가상군 갑읍'), ('9912025021', '가상도 가상군 갑읍 별리'), \
