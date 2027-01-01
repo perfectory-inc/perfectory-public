@@ -8,7 +8,7 @@ datasets:
   legal_dong_code:
     name_ko: 행정표준코드 법정동 전체 표
     institution_ko: 행정안전부
-    published: irregularly
+    published: irregular
     mode:
       table:
         operation: regCodeL

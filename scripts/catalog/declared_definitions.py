@@ -475,11 +475,6 @@ def aws_jobs_checked(root, documents, aws):
             raise DefinitionError(f"{job_id}: dagster_group must be one of {list(DAGSTER_GROUPS)}")
         if job["started_by"] not in STARTED_BY:
             raise DefinitionError(f"{job_id}: started_by must be one of {list(STARTED_BY)}")
-        outcome = job.get("expected_outcome") or {}
-        if job["started_by"] == "inputs" and not (outcome.get("changes_within_hours")
-                                                  or str(outcome.get("no_change_bound_reason") or "").strip()):
-            raise DefinitionError(f"{job_id}: a load states how long it may go unchanged (expected_outcome."
-                                  "changes_within_hours) or why no change is owed (no_change_bound_reason)")
         if job.get("commits", COMMITS_NOTHING) not in AWS_JOB_COMMITS:
             raise DefinitionError(f"{job_id}: an AWS-only job's commits is one of {list(AWS_JOB_COMMITS)} or absent")
         if "disk_max" in job:
@@ -907,11 +902,6 @@ def section_definitions(root):
                 "cannot be made, or that far fewer lands would have, stays as it was with the day it had, and the others "
                 "go on. `changed` when any document changed."),
             "pipeline_graph_edges": [f"{each['from']}-to-{each['to']}" for each in dependencies],
-            "expected_outcome": {
-                "changes_within_hours": None,
-                "no_change_bound_reason": "Each section changes when its own sources do, some in a day and some in a year. "
-                                          "That none is behind its tables is the asset reconciler's lag.",
-            },
         }],
     }
 
@@ -1052,7 +1042,6 @@ def family_definitions(contracts, read=frozenset()):
                 "The first lane that runs out of the run's time ends the run and the next run resumes it. "
                 "`changed` when any lane changed."),
             "pipeline_graph_edges": edges,
-            "expected_outcome": dict(shared["expected_outcome"]),
         }],
     }
     return definitions

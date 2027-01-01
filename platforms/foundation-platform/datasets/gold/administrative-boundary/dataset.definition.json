@@ -14,11 +14,7 @@
         "silver-legal-dong-code-to-silver-administrative-boundary",
         "silver-parcel-boundary-to-silver-administrative-boundary",
         "gold-place-id-registry-to-silver-administrative-boundary"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Its provider publishes on no fixed day (expected_cadence `irregular` in contracts/public-source-endpoint-catalog.v1.json), so a run that finds nothing new is healthy. That it keeps finishing is the done bound."
-      }
+      ]
     },
     {
       "id": "gold_place_id_versions_build",
@@ -45,11 +41,7 @@
         "silver-parcel-lineage-run-to-gold-place-number",
         "silver-land-transfer-to-gold-place-number",
         "silver-land-forest-register-to-gold-place-number"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag; a change bound here would report a source that published nothing."
-      }
+      ]
     }
   ],
   "assets": [

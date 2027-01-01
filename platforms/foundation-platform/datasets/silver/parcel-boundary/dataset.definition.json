@@ -11,11 +11,7 @@
       "pipeline_graph_edges": [
         "vworld-parcel-edition-collection-to-source-vworld-dataset",
         "source-vworld-dataset-to-silver-parcel-boundary"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": 1104,
-        "basis": "the VWorld parcel edition is released monthly (expected_cadence monthly, 1080 h) plus one daily turn."
-      }
+      ]
     },
     {
       "id": "parcel_boundaries_silver",
@@ -24,11 +20,7 @@
       "description": "Silver load of the 연속지적도 parcel boundaries (P5 #1864): the publisher's run-parcel-boundaries-silver reads the editions the collector accepted (control/parcel-editions/accepted/ laid over the source contract), converts each owed (edition, sido) ZIP with range requests and commits each sido once. The collector (vworld_parcel_edition) only collects and accepts; this was the runbook's hand step.",
       "pipeline_graph_edges": [
         "source-vworld-dataset-to-silver-parcel-boundary"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its collector wrote a notice object; that it is not behind its inputs is the asset reconciler's lag."
-      }
+      ]
     }
   ],
   "assets": [

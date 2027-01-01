@@ -112,11 +112,7 @@
         "silver-court-auction-item-to-silver-media-paper-check",
         "silver-court-auction-item-photo-to-silver-media-paper-check",
         "silver-court-auction-appraisal-report-to-silver-media-paper-check"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when a sale names a paper not looked into yet: `unchanged` otherwise."
-      }
+      ]
     }
   ]
 }

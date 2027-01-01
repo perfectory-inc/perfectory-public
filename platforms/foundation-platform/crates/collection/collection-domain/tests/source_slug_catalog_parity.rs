@@ -10,9 +10,9 @@
 use std::{error::Error, path::Path, path::PathBuf};
 
 use collection_domain::{
-    building_register_dataset_slug, file_data_dataset_slug, lh_land_notice_dataset_slug,
-    onbid_dataset_slug, provider_id, real_transaction_dataset_slug, source_slug,
-    standard_code_dataset_slug, vworld_ned_dataset_slug,
+    building_register_dataset_slug, file_data_dataset_slug, onbid_dataset_slug, provider_id,
+    real_transaction_dataset_slug, source_slug, standard_code_dataset_slug,
+    vworld_ned_dataset_slug,
 };
 use serde_json::Value;
 
@@ -85,7 +85,7 @@ fn catalog_source_slug_is_derived_from_generator() -> TestResult {
         checked += 1;
     }
 
-    // Guardrail: the in-scope / out-of-scope split must stay as authored (180 in-scope).
+    // Guardrail: the in-scope / out-of-scope split must stay as authored (177 in-scope).
     // The three ILIS entries joined when the industrial-complex address source got a collector;
     // the 124th is the data.go.kr getStanReginCdList 법정동코드 endpoint; the
     // 125th is the code.go.kr 법정동 full table (the notice board was dropped); the
@@ -114,15 +114,14 @@ fn catalog_source_slug_is_derived_from_generator() -> TestResult {
     // the 171st–173rd are three more data.go.kr files the same collector lands: 표준지공시지가,
     // 승강기 설치 현황 and 전국지식산업센터현황; the 174th is VWorld 일별 연속지적도형정보 (NA/23), the
     // provider's daily parcel change files and monthly full sets, Bronze only for now; the
-    // 175th–181st are the industrial land sale notices: the ILIS 분양공고 list and
-    // detail, the kicox.or.kr board post, the factoryon.go.kr 분양 및 처분신청 공고 (the owner's decision,
-    // §8), and the three data.go.kr LH land notice services; the 182nd–183rd are the two workplace
+    // next four are the industrial land sale notices: the ILIS 분양공고 list and
+    // detail, the kicox.or.kr board post, the factoryon.go.kr 분양 및 처분신청 공고; the 182nd–183rd are the two workplace
     // registers the data.go.kr file collector lands with every earlier edition; the 184th is
     // VWorld 토지이동정리전/후 (MK/30588), the before and after of each land movement, Bronze only (W134);
     // the 185th is VWorld 개별주택가격 (NA/7); the 186th is the juso.go.kr 도로명주소 한글 daily change;
     // the 187th is its monthly whole file. The juso.go.kr 전자지도 is one entry a file since then: its twelve
-    // names were five files, so 180.
-    assert_eq!(checked, 180, "expected 180 in-scope catalog entries");
+    // names were five files, and three LH land notice services never received are gone, so 177.
+    assert_eq!(checked, 177, "expected 177 in-scope catalog entries");
     assert_eq!(
         skipped, 0,
         "expected no skipped mixed_public_source entries"
@@ -188,7 +187,6 @@ fn operation_dataset_slug_maps_match_catalog() -> TestResult {
     let mut real_transaction_checked = 0_usize;
     let mut standard_code_checked = 0_usize;
     let mut onbid_checked = 0_usize;
-    let mut lh_land_notice_checked = 0_usize;
     let mut file_data_checked = 0_usize;
     for entry in endpoints {
         let provider = entry["provider"]
@@ -228,12 +226,6 @@ fn operation_dataset_slug_maps_match_catalog() -> TestResult {
                 "onbid operation->dataset_slug map drifted from catalog for {operation:?}"
             );
             onbid_checked += 1;
-        } else if let Some(code_slug) = lh_land_notice_dataset_slug(operation) {
-            assert_eq!(
-                code_slug, dataset_slug,
-                "LH land notice operation->dataset_slug map drifted from catalog for {operation:?}"
-            );
-            lh_land_notice_checked += 1;
         } else if let Some(code_slug) = file_data_dataset_slug(operation) {
             assert_eq!(
                 code_slug, dataset_slug,
@@ -263,10 +255,6 @@ fn operation_dataset_slug_maps_match_catalog() -> TestResult {
     assert_eq!(
         onbid_checked, 7,
         "expected all 7 onbid operations to match the catalog"
-    );
-    assert_eq!(
-        lh_land_notice_checked, 3,
-        "expected the 3 LH land notice operations to match the catalog"
     );
     // The registered factory, the nine other public bulk endpoints (the railway
     // station and station-line endpoints are one file), the three 표준데이터 and

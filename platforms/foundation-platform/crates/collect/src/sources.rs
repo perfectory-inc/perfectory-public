@@ -25,7 +25,6 @@ pub mod ilis;
 pub mod juso;
 pub mod juso_public_file;
 pub mod kicox;
-pub mod lh;
 pub mod onbid;
 pub mod real_transaction;
 pub mod vworld_dataset;
@@ -148,7 +147,6 @@ const ALL: &[(&str, &str, Make)] = &[
         Make::Sources(juso_public_file::of_dataset),
     ),
     ("kicox", kicox::SOURCE, Make::Board(kicox::board)),
-    ("lh", lh::SOURCE, Make::Board(lh::board)),
     (
         "real-transaction-open-api",
         real_transaction::SOURCE,

@@ -63,11 +63,7 @@
         "silver-industrial-complex-notice-attachment-to-gold-industrial-complex-document-fact",
         "silver-industrial-complex-notice-detail-to-gold-industrial-complex-document-fact",
         "gold-industrial-complex-profile-to-gold-industrial-complex-document-fact"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when a complex gets a new notice or its official area moves: `unchanged` otherwise."
-      }
+      ]
     }
   ]
 }
