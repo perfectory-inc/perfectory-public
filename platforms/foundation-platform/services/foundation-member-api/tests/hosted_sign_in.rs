@@ -115,8 +115,8 @@ fn right(session: &str) -> Value {
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn ten_are_looked_at_a_minute_and_a_browser_someone_came_in_by_is_counted_alone() -> TestResult
-{
+async fn twenty_are_looked_at_a_minute_and_a_browser_someone_came_in_by_is_counted_alone(
+) -> TestResult {
     run_in_production_database("member_hosted_sign_in", |admin| async move {
         let set_at = Arc::new(Mutex::new("2027-01-01T00:00:00Z".to_owned()));
         let zitadel = zitadel(set_at.clone()).await;
@@ -146,17 +146,17 @@ async fn ten_are_looked_at_a_minute_and_a_browser_someone_came_in_by_is_counted_
         // A whole sign-in makes the browser theirs; what was right is not counted, however often.
         let whole = json!({ "request": { "session": { "sessionId": MINE } }, "response": {} });
         assert_eq!(told(app, KEY, "CreateCallback", &whole).await?, looked);
-        for _ in 0..12 {
+        for _ in 0..22 {
             assert_eq!(told(app, KEY, "SetSession", &typed(MINE)).await?, looked);
             assert_eq!(told(app, KEY, "SetSession", &right(MINE)).await?, looked);
         }
 
-        // Thirty at once, by both copies, in a browser they never came in by: ten are looked at.
+        // Thirty at once, by both copies, in a browser they never came in by: twenty are looked at.
         let one = typed(THEIRS);
         let at_once = (0..30).map(|at| told(&copies[at % 2], KEY, "SetSession", &one));
         let answers = try_join_all(at_once).await?;
         let count = |wanted| answers.iter().filter(|answer| **answer == wanted).count();
-        assert_eq!((count(looked), count(rests)), (10, 20), "{answers:?}");
+        assert_eq!((count(looked), count(rests)), (20, 10), "{answers:?}");
 
         // So for every browser no one came in by, by whichever name the person is asked for.
         let new = |user: Value, browser: &str| {
@@ -207,7 +207,7 @@ async fn ten_are_looked_at_a_minute_and_a_browser_someone_came_in_by_is_counted_
         let counts = "SELECT came_in_at IS NOT NULL FROM member.password_try";
         let kept: Vec<bool> = sqlx::query_scalar(counts).fetch_all(&admin).await?;
         assert_eq!(kept, [true]);
-        for _ in 0..10 {
+        for _ in 0..20 {
             assert_eq!(told(app, KEY, "SetSession", &typed(THEIRS)).await?, looked);
         }
         assert_eq!(told(app, KEY, "SetSession", &typed(THEIRS)).await?, rests);
