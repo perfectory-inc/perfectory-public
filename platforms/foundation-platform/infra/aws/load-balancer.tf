@@ -23,6 +23,7 @@ locals {
   door_hostnames = { for front in distinct([for service in module.doors.services : service.front]) : front => local.fronts.fronts[front].public_hostname }
   # What the module makes a service's door of (local.service_platform).
   service_door = {
+    balancer       = aws_lb.door.arn_suffix
     listener       = aws_lb_listener.door.arn
     security_group = aws_security_group.door.id
     hostnames      = local.door_hostnames

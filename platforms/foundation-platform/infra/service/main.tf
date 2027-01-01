@@ -1,7 +1,7 @@
 # One always-on service of ours: its log group, its two roles, its security group, its task (the program and the tunnel
-# to it), its ECS service and its door on the load balancer. The program is one of the service shell's, or a Next server
-# (var.next). What differs from one service to the next is its folder's service.json; what only the stack knows (a
-# secret's ARN, a queue's URL) its caller passes. Every name is the folder's.
+# to it), its ECS service, its door on the load balancer and the alarms of what the public meets there. The program is one
+# of the service shell's, or a Next server (var.next). What differs from one service to the next is its folder's
+# service.json; what only the stack knows (a secret's ARN, a queue's URL) its caller passes. Every name is the folder's.
 #
 # A change here is a change of every service made of it: read in the plan how many tasks would start again.
 
@@ -126,7 +126,9 @@ variable "platform" {
     tunnel_port      = number
     tunnel_metrics   = string
     tunnel_variables = list(object({ name = string, value = string }))
+    answers          = object({ good_percent = number, fast_percent = number, write_ms = number, page_ms = number })
     door = object({
+      balancer       = string
       listener       = string
       security_group = string
       hostnames      = map(string)
@@ -294,6 +296,84 @@ resource "aws_lb_listener_rule" "this" {
     type             = "forward"
     target_group_arn = aws_lb_target_group.this[0].arn
   }
+}
+
+# What the public meets of it (config/promises.contract.json answers), counted by the load balancer: a service behind it
+# has the three from the day it has a door. A front's own alarm sees all services in one number, where the failures of a
+# quiet one drown. An answer the load balancer gives itself, for want of a server, is in no service's count: that is the third.
+locals {
+  counted = { LoadBalancer = var.platform.door.balancer, TargetGroup = one(aws_lb_target_group.this[*].arn_suffix) }
+  # Ten times the failures the promise allows, in five minutes.
+  failed_percent = 10 * (100 - var.platform.answers.good_percent)
+  # The load balancer cannot tell a read from a write: an API is held to the longer.
+  slow_ms = var.next ? var.platform.answers.page_ms : var.platform.answers.write_ms
+}
+
+resource "aws_cloudwatch_metric_alarm" "failing" {
+  count               = var.door == null ? 0 : 1
+  alarm_name          = "${local.full_name}-failing"
+  alarm_description   = "Visitors got a failure for more than ${local.failed_percent}% of what they asked ${var.name} in five minutes. Look: its ERROR lines in ${aws_cloudwatch_log_group.this.name}. Do: if it began with a deployment, go back to the release before."
+  evaluation_periods  = 1
+  threshold           = local.failed_percent
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  # One failure among a few requests is a large share and says little: a second makes it one.
+  metric_query {
+    id          = "percent"
+    label       = "failed %"
+    expression  = "IF(failed >= 2, 100 * failed / requests, 0)"
+    return_data = true
+  }
+  dynamic "metric_query" {
+    for_each = { failed = "HTTPCode_Target_5XX_Count", requests = "RequestCount" }
+    content {
+      id = metric_query.key
+      metric {
+        namespace   = "AWS/ApplicationELB"
+        metric_name = metric_query.value
+        dimensions  = local.counted
+        stat        = "Sum"
+        period      = 300
+      }
+    }
+  }
+}
+
+# A percentile of a few requests is the slowest of them (a paper being read takes seconds), so CloudWatch leaves the state
+# as it is until there are enough to say it, 200 for a 95th; until then the edge probe's walks tell of a slow service.
+resource "aws_cloudwatch_metric_alarm" "slow" {
+  count                                 = var.door == null ? 0 : 1
+  alarm_name                            = "${local.full_name}-slow"
+  alarm_description                     = "Visitors waited over ${local.slow_ms} ms for more than ${100 - var.platform.answers.fast_percent}% of what they asked ${var.name}, 15 minutes running. Look: the database's load and the service's CPU at that time. Do: find the slow statement, or raise its count in service.json."
+  namespace                             = "AWS/ApplicationELB"
+  metric_name                           = "TargetResponseTime"
+  dimensions                            = local.counted
+  extended_statistic                    = "p${var.platform.answers.fast_percent}"
+  period                                = 300
+  evaluation_periods                    = 3
+  threshold                             = local.slow_ms / 1000
+  comparison_operator                   = "GreaterThanThreshold"
+  treat_missing_data                    = "notBreaching"
+  evaluate_low_sample_count_percentiles = "ignore"
+}
+
+# The count is reported only while a server is registered, so none is no number: that breaches too. A deployment starts the
+# new server before it takes the old one away, and ECS puts a dead one's successor up within the three minutes.
+resource "aws_cloudwatch_metric_alarm" "down" {
+  count               = var.door == null ? 0 : 1
+  alarm_name          = "${local.full_name}-down"
+  alarm_description   = "Visitors got no answer of ${var.name}: it has had no healthy server for three minutes. Look: the service's events in ECS, then the last lines of ${aws_cloudwatch_log_group.this.name}. Do: if it began with a deployment, go back to the release before."
+  namespace           = "AWS/ApplicationELB"
+  metric_name         = "HealthyHostCount"
+  dimensions          = local.counted
+  statistic           = "Maximum"
+  period              = 60
+  evaluation_periods  = 3
+  threshold           = 1
+  comparison_operator = "LessThanThreshold"
+  treat_missing_data  = "breaching"
+  # Made once its first server answers, or it would ring at its making.
+  depends_on = [aws_ecs_service.this]
 }
 
 resource "aws_ecs_task_definition" "this" {

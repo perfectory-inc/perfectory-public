@@ -1,0 +1,4 @@
+{
+  "$comment": "What we promise, once each: the code that keeps one or tells of one that is broken reads it here, and a limit is worked out of it, never written beside it. answers: good_percent of what visitors ask gets an answer that is no failure of ours, and fast_percent of it within write_ms (an API's, its longest kind) or page_ms (a page's).",
+  "answers": { "good_percent": 99.5, "fast_percent": 95, "write_ms": 1000, "page_ms": 1500 }
+}

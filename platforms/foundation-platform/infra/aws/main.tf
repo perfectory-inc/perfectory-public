@@ -45,6 +45,7 @@ locals {
     tunnel_port      = local.tunnel_edge_port
     tunnel_metrics   = local.tunnel_metrics
     tunnel_variables = local.tunnel_environment
+    answers          = jsondecode(file("${path.module}/../../config/promises.contract.json")).answers
     door             = local.service_door
   }
 }
