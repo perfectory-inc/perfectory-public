@@ -638,7 +638,7 @@ def over_attached(plan: dict) -> list[str]:
     https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_iam-quotas.html), counting what the role holds now,
     whichever stack attached it, less what the plan detaches, with what it attaches. A size check cannot see this: the
     CI apply role's policies were split to stay under their size, until no slot was left (2026-12-20). Asked only of a
-    plan that attaches a policy; a role the plan makes holds nothing yet."""
+    plan that attaches a policy; a role the plan makes, or makes again under another name, holds nothing yet."""
     made: dict[str, set[str]] = {}
     gone: dict[str, set[str]] = {}
     for change in plan.get("resource_changes", []):
@@ -653,7 +653,7 @@ def over_attached(plan: dict) -> list[str]:
         return []
     quota = json.loads(aws("iam", "get-account-summary"))["SummaryMap"]["AttachedPoliciesPerRoleQuota"]
     new_roles = {(change["change"].get("after") or {}).get("name") for change in plan.get("resource_changes", [])
-                 if change.get("type") == "aws_iam_role" and change["change"]["actions"] == ["create"]}
+                 if change.get("type") == "aws_iam_role" and "create" in change["change"]["actions"]}
     found = []
     for role, attached in sorted(made.items()):
         held = set() if role in new_roles else {policy["PolicyArn"] for policy in json.loads(
