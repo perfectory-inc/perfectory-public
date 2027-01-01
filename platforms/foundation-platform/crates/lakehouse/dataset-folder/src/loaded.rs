@@ -95,6 +95,7 @@ impl<'a> Loaded<'a> {
             columns,
             key,
             sort,
+            partition,
             loads,
             pnu_from,
             ..
@@ -145,6 +146,13 @@ impl<'a> Loaded<'a> {
             .chain([load]);
         for name in every {
             ensure!(columns.contains_key(name), "{name} is no column of it");
+        }
+        for part in partition {
+            // Unquoted in YAML, `bucket(16, pk)` is two names cut at its comma.
+            ensure!(
+                columns.contains_key(partitioned(part)),
+                "{part} parts it by no column of it: a column, or \"bucket(16, column)\" or \"truncate(2, column)\", quoted"
+            );
         }
         for names in [key, sort, newest_first] {
             ensure!(
@@ -486,6 +494,18 @@ impl<'a> Loaded<'a> {
             "handoff": self.handoff(),
         })
     }
+}
+
+/// The column `part` of a partition goes by: itself, or the one its transform is of.
+fn partitioned(part: &str) -> &str {
+    let transform = ["bucket(", "truncate("].iter().find_map(|name| {
+        let (width, column) = part
+            .strip_prefix(name)?
+            .strip_suffix(')')?
+            .split_once(", ")?;
+        width.parse::<u32>().ok().map(|_| column)
+    });
+    transform.unwrap_or(part)
 }
 
 fn kind_of(column: &Column) -> Kind {

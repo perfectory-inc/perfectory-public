@@ -166,6 +166,9 @@ fn a_folder_that_leaves_its_rows_or_its_lane_unsaid_is_refused() {
         (EXPORTED, "run: {}", "run: {same_within_metres: 0.1}"),
         (EXPORTED, "run: {}\n", ""),
         (EXPORTED, "export-a", "load-a"),
+        (EXPORTED, "loads:", "partition: [elsewhere]\nloads:"),
+        (EXPORTED, "loads:", "partition: [\"bucket(16, elsewhere)\"]\nloads:"),
+        (EXPORTED, "loads:", "partition: [bucket(16, pk)]\nloads:"),
         // A number that is a parcel's says how, and only such a one.
         (EXPORTED, "loads:", "pnu_from: f\nloads:"),
         (APPENDED, "pnu_from: f\n", ""),

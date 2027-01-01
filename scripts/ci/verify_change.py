@@ -33,8 +33,10 @@ ROOT = Path(__file__).resolve().parents[2]
 PYTHON = sys.executable or "python3"
 # Every generator of a committed file, and the uncommitted declared artifacts they read.
 GENERATORS = (
-    # The one reader of the dataset folders; every generator after it reads what it writes. Five small crates.
-    ["cargo", "run", "--quiet", "--locked", "--manifest-path", "platforms/foundation-platform/Cargo.toml", "-p", "dataset-folder"],
+    # The one reader of the dataset folders; every generator after it reads what it writes. Five small crates, built in
+    # this worktree: in a target directory that worktrees share, cargo runs the reader another of them built.
+    ["cargo", "run", "--quiet", "--locked", "--manifest-path", "platforms/foundation-platform/Cargo.toml", "-p", "dataset-folder",
+     "--target-dir", "platforms/foundation-platform/target"],
     # PATH's bash: Windows looks in System32 first, where bash is WSL's and fails while WSL cannot start (2026-12-21).
     [shutil.which("bash") or "bash", "scripts/ci/generate-declared.sh"],
     # Not a writer: what generating cannot refuse by itself (a generated artifact git tracks, a bucket spelled outside
