@@ -5,8 +5,9 @@ use std::sync::Arc;
 use anyhow::bail;
 use arrow_array::{cast::AsArray as _, types::Float64Type, types::Int64Type, Array};
 use foundation_serving_files::datasets::{
-    COMPLEX, COMPLEX_EDGE, COMPLEX_REGION, FACILITY, FACTORY_POINTS, FACTORY_REGION,
-    HIGHWAY_ACCESS, OTHER_CODE, REGION, REGION_MOVE, ROAD_ADDRESS, STORE,
+    COMPLEX, COMPLEX_DEAL, COMPLEX_EDGE, COMPLEX_REGION, DEAL, DEAL_CELL, DEAL_REGIONS, FACILITY,
+    FACTORY_POINTS, FACTORY_REGION, HIGHWAY_ACCESS, OTHER_CODE, REGION, REGION_MOVE, ROAD_ADDRESS,
+    STORE,
 };
 use foundation_serving_files::read::{Files, Keys, Served};
 use foundation_serving_files::shape::{file_key, Fact};
@@ -20,10 +21,14 @@ const NAMES: &str = "silver.names";
 const SOURCE: &str = "법정동 코드";
 
 /// What the lanes give of this kind.
-const DATASETS: [&str; 12] = [
+const DATASETS: [&str; 16] = [
     COMPLEX,
     COMPLEX_EDGE,
+    COMPLEX_DEAL,
     COMPLEX_REGION,
+    DEAL,
+    DEAL_CELL,
+    DEAL_REGIONS,
     FACILITY,
     FACTORY_POINTS,
     FACTORY_REGION,
@@ -156,7 +161,10 @@ impl Lane {
             dataset,
             edition: &edition,
             of: vec![CODES],
-            from: (dataset == REGION_MOVE).then_some((SOURCE, "SELECT max(code) FROM moves")),
+            from: (dataset == REGION_MOVE)
+                .then(|| (SOURCE, "SELECT max(code) FROM moves".to_owned()))
+                .into_iter()
+                .collect(),
             says,
         };
         let moves = "SELECT code AS key, now FROM moves ORDER BY key";

@@ -14,6 +14,9 @@ use axum::{
     http::StatusCode,
     Json,
 };
+use foundation_contracts::deals::{
+    AreaPrice, DealKind, PriceBasis, SoldPart, YearDeals, ZoneDeals, ZoneGroup, ZoneGroupDeals,
+};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
@@ -56,30 +59,6 @@ pub struct DealsParams {
     pub land_use: Option<String>,
 }
 
-/// What was sold.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum DealKind {
-    /// Land alone.
-    Land,
-    /// A shop, an office or another building for business.
-    Commercial,
-    /// A factory or a warehouse.
-    Factory,
-}
-
-impl DealKind {
-    /// Its table in the copy, one of the contract's `deals_by_year.kinds`.
-    #[must_use]
-    pub const fn table(self) -> &'static str {
-        match self {
-            Self::Land => "land",
-            Self::Commercial => "commercial",
-            Self::Factory => "factory",
-        }
-    }
-}
-
 /// The deals of the 법정동, the cancelled ones left out. They are the 법정동's and not a complex's or a parcel's, but
 /// for `inside`: the source masks a deal's lot number.
 ///
@@ -110,80 +89,6 @@ pub struct DealsResponse {
     /// The deals inside the complexes themselves. None for a 법정동, or when no complex asked for has a boundary; none
     /// too until the parcels' deals have been gathered once.
     pub inside: Option<InsideDeals>,
-}
-
-/// The deals of one year.
-#[derive(Debug, Serialize, ToSchema)]
-pub struct YearDeals {
-    /// The year of the contracts.
-    pub year: i32,
-    /// How many deals.
-    pub deal_count: i64,
-    /// What sold whole, over its land.
-    pub whole_price: AreaPrice,
-    /// The same deals over their building's area; of no deal of land.
-    pub whole_price_by_building: AreaPrice,
-    /// What sold by the unit, over the unit's own area.
-    pub unit_price: AreaPrice,
-}
-
-/// What a square metre sold for.
-#[derive(Debug, Serialize, ToSchema)]
-pub struct AreaPrice {
-    /// The area it is over.
-    pub basis: PriceBasis,
-    /// How many deals it is worked out from: those that give the area and are not of a share.
-    pub deal_count: i64,
-    /// Their median in 10,000 KRW; none under five deals.
-    pub median_10k_krw_per_m2: Option<f64>,
-}
-
-/// Deals by the zoning their report gives the land.
-#[derive(Debug, Default, Serialize, ToSchema)]
-pub struct ZoneDeals {
-    /// The first day of the contracts counted.
-    pub from: String,
-    /// The last.
-    pub to: String,
-    /// Each zoning with a deal, in the order of `ZoneGroup`.
-    pub groups: Vec<ZoneGroupDeals>,
-}
-
-/// The deals of one group of zoning.
-#[derive(Debug, Serialize, ToSchema)]
-pub struct ZoneGroupDeals {
-    /// The group.
-    pub zone: ZoneGroup,
-    /// How many deals.
-    pub deal_count: i64,
-    /// What sold whole, over its land.
-    pub whole_price: AreaPrice,
-    /// What sold by the unit, over the unit's own area.
-    pub unit_price: AreaPrice,
-}
-
-/// What of a parcel a deal sold.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum SoldPart {
-    /// All of it: the land, and its building if it has one (일반).
-    Whole,
-    /// A unit of its building (집합).
-    Unit,
-    /// A share of the whole or of a unit (지분).
-    Share,
-    /// The source does not say which.
-    Unknown,
-}
-
-/// The area a price is over.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum PriceBasis {
-    /// The land's: of what sold whole.
-    Land,
-    /// The building's: of a unit, whose deal gives no land.
-    Building,
 }
 
 /// The count and the median price of the deals that sold `sold`, as SQL: [`area_price`] reads them.
@@ -224,61 +129,13 @@ pub fn named<T: serde::de::DeserializeOwned>(
     })
 }
 
-/// The zonings that are priced alike, as one.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ZoneGroup {
-    /// 전용공업, 일반공업, 준공업.
-    Industrial,
-    /// 계획관리.
-    PlannedManagement,
-    /// 생산관리, 보전관리, and 관리 before it was divided.
-    OtherManagement,
-    /// 농림, 자연환경보전.
-    AgricultureForestryNature,
-    /// 자연녹지, 생산녹지, 보전녹지, 개발제한구역.
-    Green,
-    /// 전용주거, 일반주거, 준주거.
-    Residential,
-    /// 중심상업, 일반상업, 근린상업, 유통상업.
-    Commercial,
-    /// No zoning given, or another word.
-    Other,
-}
-
-impl ZoneGroup {
-    /// The groups in the order they are shown, which is [`DealZones`]': the deals' files hold a group by its place here.
-    const PLACES: [Self; 8] = [
-        Self::Industrial,
-        Self::PlannedManagement,
-        Self::OtherManagement,
-        Self::AgricultureForestryNature,
-        Self::Green,
-        Self::Residential,
-        Self::Commercial,
-        Self::Other,
-    ];
-
-    /// The group whose [`Self::place`] is `place`.
-    #[must_use]
-    pub fn at(place: usize) -> Self {
-        Self::PLACES.get(place).copied().unwrap_or(Self::Other)
-    }
-
-    /// Its place in [`Self::PLACES`].
-    #[must_use]
-    pub const fn place(self) -> usize {
-        self as usize
-    }
-
-    /// Whether a deal is of `zone`, as SQL over its `zone`; every deal is without one.
-    #[must_use]
-    pub fn kept(zone: Option<Self>) -> String {
-        zone.map_or_else(
-            || "true".to_owned(),
-            |zone| format!("zone = {}", zone.place()),
-        )
-    }
+/// Whether a deal is of `zone`, as SQL over its `zone`; every deal is without one.
+#[must_use]
+pub fn kept(zone: Option<ZoneGroup>) -> String {
+    zone.map_or_else(
+        || "true".to_owned(),
+        |zone| format!("zone = {}", zone as usize),
+    )
 }
 
 /// The words that put a zoning in a group, by which the deals' lane writes each deal's.
@@ -392,7 +249,7 @@ pub async fn deals(
         Some(drawn) => {
             let placed = deals.placed.clone();
             let read = move |connection: &duckdb::Connection| {
-                inside(connection, &placed, drawn, kind.table(), (year, zone))
+                inside(connection, &placed, drawn, kind.name(), (year, zone))
             };
             deals.years.read(read).await?
         }
@@ -411,7 +268,7 @@ pub async fn deals(
         let codes = reported_under(&open.regions, &regions);
         let today = days(SystemTime::now());
         let read = move |connection: &duckdb::Connection| {
-            find(connection, kind.table(), &codes, (year, zone), today)
+            find(connection, kind.name(), &codes, (year, zone), today)
         };
         deals.years.read(read).await?
     };
@@ -474,7 +331,7 @@ fn find(
         .map(|(reported, code)| format!("('{reported}', '{code}')"))
         .collect::<Vec<_>>()
         .join(", ");
-    let of_zone = ZoneGroup::kept(zone);
+    let of_zone = kept(zone);
     let of_dongs = format!(
         "{table} d JOIN (VALUES {codes}) c(reported, code) ON d.legal_dong_code = c.reported"
     );
@@ -658,9 +515,9 @@ mod tests {
             .iter()
             .map(|zone| zone.zone)
             .collect();
-        assert_eq!(listed, ZoneGroup::PLACES[..ZoneGroup::Other.place()]);
+        assert_eq!(listed, ZoneGroup::PLACES[..ZoneGroup::Other as usize]);
         for zone in ZoneGroup::PLACES {
-            assert_eq!(ZoneGroup::at(zone.place()), zone);
+            assert_eq!(ZoneGroup::at(zone as usize), zone);
         }
         Ok(())
     }
@@ -718,7 +575,7 @@ mod tests {
             .map(|(_, zone)| {
                 format!(
                     "('9999910101', '2099-06-30', 100, 10, {}, NULL)",
-                    zone.place()
+                    *zone as usize
                 )
             })
             .collect();

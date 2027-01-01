@@ -49,13 +49,11 @@ use utoipa::OpenApi;
 
 pub use building_sites::{BuildingSite, BuildingSites, SiteLot};
 pub use complex_deals::InsideDeals;
-pub use deal_map::{
-    CellDeals, DealCell, DealParcels, DealRegionLevel, DealRegionsResponse, RegionDeals,
-};
 pub use deal_regions::{DealRegion, RegionChoice};
-pub use deals::{
-    AreaPrice, Deal, DealKind, DealsResponse, PriceBasis, SoldPart, YearDeals, ZoneDeals,
-    ZoneGroup, ZoneGroupDeals,
+pub use deals::{Deal, DealsResponse};
+pub use foundation_contracts::deals::{
+    AreaPrice, CellDeals, DealCell, DealKind, DealParcels, DealRegionLevel, DealRegionsResponse,
+    PriceBasis, RegionDeals, SoldPart, YearDeals, ZoneDeals, ZoneGroup, ZoneGroupDeals,
 };
 pub use foundation_contracts::factories::FactoryPoints;
 pub use init::{init, InitSettings};

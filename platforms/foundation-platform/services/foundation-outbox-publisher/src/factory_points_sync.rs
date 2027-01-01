@@ -12,7 +12,6 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context as _};
-use flate2::{write::GzEncoder, Compression};
 use foundation_contracts::factories::{FactoryPoints, Industry};
 use foundation_outbox::object_storage::FACTORY_POINTS;
 use foundation_publisher_core::{code_change, serving_store::edition_of};
@@ -74,7 +73,7 @@ fn tables<'a>(
             dataset: datasets::FACTORY_REGION,
             edition: in_service,
             of: vec![&copy.factories, &contract.parcels.markers],
-            from: None,
+            from: Vec::new(),
             // Those whose address says no region are under a code of none.
             says: Says::Rows(
                 WHOLE,
@@ -89,7 +88,7 @@ fn tables<'a>(
             dataset: datasets::FACTORY_POINTS,
             edition: registry,
             of: inputs(contract).to_vec(),
-            from: None,
+            from: Vec::new(),
             says: Says::Answers(answer),
         },
     ]
@@ -126,11 +125,7 @@ fn answer(connection: &Connection, folder: &Path) -> anyhow::Result<()> {
         points.count.push(row.get(5)?);
         points.in_complex.push(row.get(6)?);
     }
-    let file = std::fs::File::create(folder.join("all"))?;
-    let mut file = GzEncoder::new(file, Compression::best());
-    serde_json::to_writer(&mut file, &points)?;
-    file.finish()?;
-    Ok(())
+    edition_tables::finish(folder, "all", &points)
 }
 
 /// Writes the file, and gives the edition its tables, where they are behind what they are read from.

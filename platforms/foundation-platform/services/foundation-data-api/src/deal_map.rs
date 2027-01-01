@@ -14,23 +14,21 @@ use axum::{
     http::StatusCode,
     Json,
 };
-use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
+use foundation_contracts::deals::{
+    DealCell, DealKind, DealRegionLevel, DealRegionsResponse, PriceBasis, RegionDeals, ZoneGroup,
+    OF_A_CELL,
+};
+use serde::Deserialize;
+use utoipa::IntoParams;
 
 use crate::{
     copy::holds_column,
     deal_years::Deals,
-    deals::{
-        area_price, as_of, days, named, price_of, whole_by_building, AreaPrice, DealKind,
-        PriceBasis, SoldPart, ZoneGroup,
-    },
+    deals::{area_price, as_of, days, named, price_of, whole_by_building},
     refusal::Refusal,
     regions::{padded, Level, Regions},
     serving::Reading,
 };
-
-/// The most deals one square lists.
-const OF_A_CELL: i64 = 20_000;
 
 /// The query of the regions.
 #[derive(Debug, Deserialize, IntoParams)]
@@ -40,58 +38,6 @@ pub struct DealRegionsParams {
     pub kind: DealKind,
     /// How far from the ground.
     pub level: DealRegionLevel,
-}
-
-/// The regions the deals are counted by.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum DealRegionLevel {
-    /// 시군구.
-    Sigungu,
-    /// 읍면동, a 읍 or 면 with all its 리.
-    LegalDong,
-}
-
-/// Every region with a deal of the kind in the last year held.
-#[derive(Debug, Serialize, ToSchema)]
-pub struct DealRegionsResponse {
-    /// The kind asked for.
-    pub kind: DealKind,
-    /// The level asked for.
-    pub level: DealRegionLevel,
-    /// The first day of the contracts counted: a year to the last.
-    pub from: Option<String>,
-    /// The day of the newest contract of the kind held anywhere in the country, the last days not whole yet: a deal is
-    /// reported up to 30 days after its contract. None when it is over a year old.
-    pub to: Option<String>,
-    /// By code; one without a deal is left out.
-    pub regions: Vec<RegionDeals>,
-}
-
-/// The deals of one region.
-#[derive(Debug, Serialize, ToSchema)]
-pub struct RegionDeals {
-    /// The code in force: 5 digits of a 시군구, 8 of a 읍면동.
-    pub code: String,
-    /// Its name.
-    pub name: String,
-    /// The latitude (WGS 84) of its middle, as `/v1/regions` gives it; none when it has none.
-    pub lat: Option<f64>,
-    /// The longitude of the same point.
-    pub lon: Option<f64>,
-    /// How many deals, with or without a known parcel.
-    pub deal_count: i64,
-    /// What sold whole, over its land; of land, the deals of `zone` alone.
-    pub whole_price: AreaPrice,
-    /// The zoning `whole_price` is of: the one with the most of them, for land of two zonings has no price in common. None
-    /// but for land, and when no deal names a zoning.
-    pub zone: Option<ZoneGroup>,
-    /// What sold whole, over its building's area; of no deal of land.
-    pub whole_price_by_building: AreaPrice,
-    /// What sold by the unit, over the unit's own area.
-    pub unit_price: AreaPrice,
-    /// How many of them `/v1/deals/cells` has on a parcel.
-    pub placed_deal_count: i64,
 }
 
 /// What each 시군구 or 읍면동 of the country sold for in the last year held.
@@ -120,7 +66,7 @@ pub async fn deal_regions(
     let regions = Arc::clone(&reading.open().regions);
     let mapped = Arc::clone(&deals.mapped);
     let read = move |connection: &duckdb::Connection| {
-        let tables = [kind.table(), &*mapped];
+        let tables = [kind.name(), &*mapped];
         by_region(connection, tables, &regions, (kind, level), today)
     };
     deals.years.read(read).await.map(Json)
@@ -190,7 +136,7 @@ fn by_region(
             price_of("unit"),
             whole_by_building(),
             price_of("whole"),
-            ZoneGroup::Other.place()
+            ZoneGroup::Other as usize
         ))?
         .query_map([], |row| {
             Ok(RegionDeals {
@@ -219,52 +165,6 @@ fn by_region(
     answer.regions = named.collect();
     answer.from = Some(from);
     Ok(answer)
-}
-
-/// The deals on the parcels of one square of the map, each list a column: the first `deal_count` of `deals` are of the
-/// first parcel, the next of the second, and so on.
-#[derive(Debug, Default, Serialize, ToSchema)]
-pub struct DealCell {
-    /// The parcels with a deal.
-    pub parcels: DealParcels,
-    /// Their deals, the newest first on each.
-    pub deals: CellDeals,
-    /// How many deals of the square are not listed: the oldest ones past 20,000.
-    pub left_out_deal_count: i64,
-}
-
-/// The parcels of a square, a place of each list a parcel.
-#[derive(Debug, Default, Serialize, ToSchema)]
-pub struct DealParcels {
-    /// Its number, by the 법정동 code in force.
-    pub pnu: Vec<String>,
-    /// Its place, for `/v1/places/{place_id}`; none until the deals' files are written with it.
-    pub place_id: Vec<Option<String>>,
-    /// The latitude (WGS 84) of the point inside it a map marker stands on.
-    pub lat: Vec<f64>,
-    /// The longitude of that point.
-    pub lon: Vec<f64>,
-    /// How many of `deals` are its own.
-    pub deal_count: Vec<usize>,
-}
-
-/// The deals of a square, a place of each list a deal.
-#[derive(Debug, Default, Serialize, ToSchema)]
-pub struct CellDeals {
-    /// What was sold.
-    pub kind: Vec<DealKind>,
-    /// What of the parcel was sold.
-    pub sold: Vec<SoldPart>,
-    /// The contract's date.
-    pub deal_date: Vec<String>,
-    /// The price in 10,000 KRW.
-    pub amount_10k_krw: Vec<i64>,
-    /// The price over the area `price_basis` names; none when the deal does not give it.
-    pub price_10k_krw_per_m2: Vec<Option<f64>>,
-    /// The area the price is over; none when the source does not say what was sold.
-    pub price_basis: Vec<Option<PriceBasis>>,
-    /// Whether the parcel is worked out from a masked lot number, not given by the source.
-    pub estimated: Vec<bool>,
 }
 
 /// The deals on the parcels of one square of the map: `x` and `y` are a web map tile's at zoom 14, about 2 km a side.

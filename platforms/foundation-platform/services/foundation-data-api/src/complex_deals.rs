@@ -6,13 +6,14 @@
 
 use std::collections::BTreeSet;
 
+use foundation_contracts::deals::{YearDeals, ZoneGroup};
 use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::{
     complexes::Complexes,
     copy::holds,
-    deals::{deals_of, years_of, Deal, YearDeals, ZoneGroup},
+    deals::{deals_of, kept, years_of, Deal},
 };
 
 /// The deals inside the complexes, the cancelled ones left out, each once.
@@ -110,7 +111,7 @@ pub fn inside(
            SELECT s.*, t.within, t.official FROM standing s JOIN touching t ON t.deal = s.deal \
            WHERE s.kind = '{kind}' AND {of_zone}; \
          CREATE OR REPLACE TEMP TABLE asked AS SELECT * FROM of_kind WHERE within AND official;",
-        of_zone = ZoneGroup::kept(zone),
+        of_zone = kept(zone),
         crossing = crosses("p.lon", "p.lat"),
     ))?;
     let (deal_count, boundary_only_count, unknown_place_count) = connection.query_row(

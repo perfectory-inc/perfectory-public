@@ -15,7 +15,11 @@
 //! written again when one of the tables it is read from moved; [`mapped`] holds the deals whose lot number is whole at
 //! their parcel's point, of the same years as the files, and is written again when they, the points, the codes or the
 //! parcels' numbers moved. A parcel is its place in both: a number becomes one where it is read, by the documents' rules.
+//!
+//! The customers' edition is given the same as files ([`edition`]).
 
+mod edition;
+mod map;
 mod mapped;
 mod placed;
 
@@ -25,8 +29,9 @@ use std::{
 };
 
 use anyhow::{bail, ensure};
+use chrono::{TimeDelta, Utc};
 use foundation_outbox::object_storage::{ServingFile, ServingFileKind, ServingParts, DEAL_YEARS};
-use foundation_publisher_core::code_change;
+use foundation_publisher_core::{code_change, serving_store::edition_of};
 use foundation_publisher_silver::{
     duckdb::Connection,
     duckdb_parquet_stage::{
@@ -41,7 +46,8 @@ use serde_json::{json, Value};
 
 use crate::{
     edition_place::EditionPlace,
-    gold_versions_commit::current_pins,
+    edition_tables::{self, Behind},
+    gold_versions_commit::{code_version, current_pins},
     gold_versions_support::contract as table_contract,
     search_index_contract::{
         beside_the_last, copy_pin, index_contract, serving_store, DealYears, IndexContract,
@@ -65,6 +71,10 @@ const YEARS_APART: usize = 2;
 /// The deals a file can say: those with a 법정동, a date and a price.
 const IN_A_FILE: &str =
     "legal_dong_code IS NOT NULL AND deal_date IS NOT NULL AND deal_amount_10k_krw IS NOT NULL";
+
+/// What an answer says of a deal as its source gives it, and where and when it was.
+const SAID: &str = "legal_dong_code, deal_date, deal_amount_10k_krw, land_area_m2, building_area_m2, building_type, \
+                    building_use, land_use, jimok, build_year, floor, jibun_raw, share_dealing_type";
 
 /// The deals whose lot number the source gives whole (`placement::LOT_MACROS`, which [`years`] makes).
 const WHOLE_LOT: &str = "rt_lot(jibun_raw, bonbun, bubun).main IS NOT NULL";
@@ -156,11 +166,12 @@ impl KindYears {
     }
 }
 
-/// The tables the files are written from.
+/// The tables the files and the edition's are written from.
 fn inputs(contract: &IndexContract) -> BTreeSet<&str> {
     let alone = [
         contract.deals_by_year.source.as_str(),
         placement::LEGAL_DONG_SOURCE.as_str(),
+        contract.table.as_str(),
     ];
     alone
         .into_iter()
@@ -246,7 +257,8 @@ pub async fn run() -> anyhow::Result<()> {
         .write(&place.own, place.in_service.as_ref(), true)
         .await?;
     place.clear().await?;
-    let outcome = if own.is_some() || in_service.is_some() {
+    let edition = reads.give().await?;
+    let outcome = if own.is_some() || in_service.is_some() || edition.is_some() {
         "changed"
     } else {
         "unchanged"
@@ -255,6 +267,9 @@ pub async fn run() -> anyhow::Result<()> {
     summary["head"] = json!(head);
     if let Some(in_service) = in_service {
         summary["in_service"] = in_service;
+    }
+    if let Some(edition) = edition {
+        summary["edition"] = edition;
     }
     println!("deals {summary}");
     foundation_publisher_core::pipes::outcome(outcome, Some(&summary));
@@ -272,6 +287,36 @@ struct Reads {
 }
 
 impl Reads {
+    /// Gives the edition its tables of deals that are behind what the run reads, and says what it gave.
+    async fn give(&self) -> anyhow::Result<Option<Value>> {
+        let writer = edition_tables::writer().await?;
+        let in_service = writer.in_service().await?;
+        let registry = edition_of(self.heads[&self.contract.parcels.registry]);
+        let tables = edition::tables(&self.contract, &in_service, &registry);
+        let behind = Behind::of(&writer, tables, &self.heads, &code_version()?).await?;
+        if behind.is_empty() {
+            return Ok(None);
+        }
+        let (told, most_of_a_cell) = {
+            let reads = LakehouseRead::from_env()?;
+            let duck = DuckDbParquetStage::open_reading_lakehouse(&self.work, &reads)?;
+            let source = Source::Pinned {
+                catalog: LAKEHOUSE_CATALOG,
+                pins: &self.pins,
+            };
+            let today = (Utc::now() + TimeDelta::hours(9)).date_naive();
+            let connection = duck.connection();
+            let most_of_a_cell =
+                edition::prepare(connection, &self.contract, &source, today, &|any| {
+                    behind.has(any)
+                })?;
+            (behind.spool(connection, &self.work)?, most_of_a_cell)
+        };
+        let mut given = told.put(&writer).await?;
+        given["most_deals_of_a_cell"] = json!(most_of_a_cell);
+        Ok(Some(given))
+    }
+
     /// Brings the files at `place` up to what the run reads and says what it wrote; none when nothing moved. The parts that
     /// say where a deal is stay as they are unless `on_parcels`. The first files there are held beside those at `before`.
     async fn write(
@@ -538,14 +583,12 @@ fn write_file(
     years: KindYears,
     path: &Path,
 ) -> anyhow::Result<YearAbout> {
-    const COLUMNS: &str = "legal_dong_code, deal_date, deal_amount_10k_krw, land_area_m2, building_area_m2, building_type, \
-                           building_use, land_use, jimok, build_year, floor, jibun_raw, share_dealing_type";
     let _ = std::fs::remove_file(path);
     // Smaller row groups than DuckDB's 122,880: a request reads the deals of a few 법정동.
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE standing AS {standing}; \
          ATTACH '{path}' AS deal_part (ROW_GROUP_SIZE 16384); \
-         CREATE TABLE deal_part.{kind} AS SELECT {COLUMNS}, {told} \
+         CREATE TABLE deal_part.{kind} AS SELECT {SAID}, {told} \
            FROM standing WHERE {IN_A_FILE} \
            ORDER BY legal_dong_code, deal_date DESC, row_key;",
         standing = standing(
@@ -553,7 +596,7 @@ fn write_file(
             copy,
             source,
             &years,
-            &format!("{COLUMNS}, row_key")
+            &format!("{SAID}, row_key")
         )?,
         path = path.to_string_lossy().replace('\'', "''"),
         kind = years.kind,
@@ -646,7 +689,7 @@ pub mod tests {
     }
 
     /// The source's table, with rows of `land` and `factory`.
-    fn source(connection: &Connection, copy: &DealYears) -> anyhow::Result<()> {
+    pub fn source(connection: &Connection, copy: &DealYears) -> anyhow::Result<()> {
         create_contract_table(connection, table_contract(&copy.source)?, DEALS)?;
         connection.execute_batch(&format!(
             "INSERT INTO {DEALS} (dataset_slug, deal_ym, row_key, legal_dong_code, deal_date, deal_amount_10k_krw, \

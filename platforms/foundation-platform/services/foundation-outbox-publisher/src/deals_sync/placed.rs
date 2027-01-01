@@ -38,8 +38,9 @@ pub(super) fn inputs(contract: &IndexContract) -> [&str; 7] {
     ]
 }
 
-/// Leaves `deal_places` (`places_at`), the parcels whose marker point a complex takes in, and `placed_official`
-/// (`place_id`), the parcels the government's record says are in 산업단지.
+/// Leaves `deal_places` (`places_at`), the parcels whose marker point a complex takes in, `point_complexes` (`lat`, `lon`,
+/// `complexes`), the complexes that take in each of those points, and `placed_official` (`place_id`), the parcels the
+/// government's record says are in 산업단지.
 fn places_inside(
     connection: &Connection,
     contract: &IndexContract,
@@ -59,9 +60,13 @@ fn places_inside(
         .join(" OR ");
     // 1 포함, 2 저촉; 3 is 접함, a parcel only beside it.
     connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP TABLE placed_touched AS \
-           SELECT DISTINCT p.* FROM ({every_point}) p \
-           JOIN (SELECT ST_GeomFromWKB(wkb) AS shape FROM complex_shapes) s ON ST_Contains(s.shape, ST_Point(p.lon, p.lat)); \
+        "CREATE OR REPLACE TEMP TABLE placed_within AS \
+           SELECT p.*, s.complex_id FROM ({every_point}) p \
+           JOIN (SELECT complex_id, ST_GeomFromWKB(wkb) AS shape FROM complex_shapes) s \
+             ON ST_Contains(s.shape, ST_Point(p.lon, p.lat)); \
+         CREATE OR REPLACE TEMP TABLE placed_touched AS SELECT DISTINCT * EXCLUDE (complex_id) FROM placed_within; \
+         CREATE OR REPLACE TEMP TABLE point_complexes AS \
+           SELECT lat, lon, list(DISTINCT complex_id ORDER BY complex_id) AS complexes FROM placed_within GROUP BY lat, lon; \
          CREATE OR REPLACE TEMP TABLE placed_zoned AS \
            SELECT DISTINCT pnu FROM ({zonings}) WHERE inclusion_code IN ('1', '2') AND ({official});",
         every_point = points(connection, contract, source, "TRUE")?,
@@ -77,7 +82,7 @@ fn places_inside(
     Ok(connection.execute_batch(
         "CREATE OR REPLACE TEMP TABLE placed_official AS \
            SELECT DISTINCT place_id FROM placed_zoned JOIN place_numbers USING (pnu); \
-         DROP TABLE placed_touched; DROP TABLE placed_zoned; DROP TABLE place_numbers; DROP TABLE complex_shapes;",
+         DROP TABLE placed_within; DROP TABLE placed_touched; DROP TABLE placed_zoned; DROP TABLE place_numbers; DROP TABLE complex_shapes;",
     )?)
 }
 
@@ -93,6 +98,31 @@ pub(super) fn write_file(
     path: &Path,
 ) -> anyhow::Result<YearAbout> {
     let _ = std::fs::remove_file(path);
+    connection.execute_batch(&format!(
+        "ATTACH '{}' AS deal_part (ROW_GROUP_SIZE 16384);",
+        path.to_string_lossy().replace('\'', "''")
+    ))?;
+    let target = format!("deal_part.{}", contract.deals_by_year.placed.table);
+    let deals = into(connection, contract, source, &target)?;
+    connection.execute_batch("DETACH deal_part; DROP TABLE point_complexes;")?;
+    Ok(YearAbout {
+        deals: usize::try_from(deals)?,
+        left_out: 0,
+        no_dong_in_force: 0,
+        from: heads,
+    })
+}
+
+/// Leaves the deals in the table `target` with `point_complexes` beside it ([`places_inside`]), and says how many they are.
+///
+/// # Errors
+/// As [`write_file`].
+pub(super) fn into(
+    connection: &Connection,
+    contract: &IndexContract,
+    source: &Source<'_>,
+    target: &str,
+) -> anyhow::Result<i64> {
     let copy = &contract.deals_by_year;
     let placed = &copy.placed;
     places_inside(connection, contract, source)?;
@@ -103,9 +133,7 @@ pub(super) fn write_file(
         .collect::<Vec<_>>()
         .join(", ");
     connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP TABLE placed_kinds AS SELECT * FROM (VALUES {kinds}) AS t(dataset_slug, kind); \
-         ATTACH '{path}' AS deal_part (ROW_GROUP_SIZE 16384);",
-        path = path.to_string_lossy().replace('\'', "''"),
+        "CREATE OR REPLACE TEMP TABLE placed_kinds AS SELECT * FROM (VALUES {kinds}) AS t(dataset_slug, kind);"
     ))?;
     let documents = source.current_rows_sql(
         connection,
@@ -113,9 +141,8 @@ pub(super) fn write_file(
         &["place_id", "real_transaction_json"],
         "place_id IN (SELECT place_id FROM deal_places)",
     )?;
-    let target = format!("deal_part.{}", placed.table);
     let sql = [
-        ("@target@", target.as_str()),
+        ("@target@", target),
         ("@documents@", &documents),
         ("@fields@", FIELDS),
         ("@told@", &told_of("kind = 'land'")?),
@@ -133,20 +160,14 @@ pub(super) fn write_file(
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
     connection.execute_batch(
-        "DETACH deal_part; DROP TABLE placed_rows; DROP TABLE placed_official; DROP TABLE placed_kinds; \
-         DROP TABLE deal_places;",
+        "DROP TABLE placed_rows; DROP TABLE placed_official; DROP TABLE placed_kinds; DROP TABLE deal_places;",
     )?;
     ensure!(parcels > 0, "no parcel's point lies in a complex");
-    Ok(YearAbout {
-        deals: usize::try_from(deals)?,
-        left_out: 0,
-        no_dong_in_force: 0,
-        from: heads,
-    })
+    Ok(deals)
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use serde_json::{json, Value};
 
     use super::*;
@@ -155,7 +176,7 @@ mod tests {
     /// One complex about 127.1235, and three places: `a` and `b` in it, `c` beside it. The zoning lines of `b` are written
     /// under the number its 법정동's former code gave it, which only the codes tell. A document lists `deals` for each place
     /// named.
-    fn inputs_with(
+    pub fn inputs_with(
         connection: &Connection,
         contract: &IndexContract,
         deals: &[(&str, Vec<Value>)],
@@ -201,7 +222,7 @@ mod tests {
     }
 
     /// A deal of a document: its key, its price and `more` of its fields, the rest as nothing is said.
-    fn deal(key: &str, price: i64, more: &Value) -> Value {
+    pub fn deal(key: &str, price: i64, more: &Value) -> Value {
         let mut deal = json!({
             "row_key": key, "dataset_slug": "real_transaction_industrial_trade", "deal_date": "2099-01-01",
             "deal_amount_10k_krw": price, "land_area_m2": 1.5, "building_area_m2": null, "building_type": null,

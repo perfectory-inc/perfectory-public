@@ -89,7 +89,8 @@ async fn an_edition_comes_into_service_once_all_of_it_is_there() -> anyhow::Resu
     lands.run(&[]).await?;
     let early = look(&lands, &service, false).await?;
     let missing =
-        "not there of this release: complex, region, region-move, other-code, complex-edge, \
+        "not there of this release: complex, deal, complex-deal, deal-cell, deal-regions, region, \
+         region-move, other-code, complex-edge, \
                    complex-region, road-address, facility, highway-access, store, factory-region, \
                    factory-points";
     assert_eq!(early, waits(missing));
