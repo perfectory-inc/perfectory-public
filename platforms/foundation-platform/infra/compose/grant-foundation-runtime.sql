@@ -50,7 +50,7 @@ REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE catalog.data_status FROM founda
 -- `audit.record` (the doors' shared step, which checks no source) is executable by neither.
 GRANT USAGE ON SCHEMA audit TO foundation_api, foundation_audit_importer;
 REVOKE ALL ON ALL TABLES IN SCHEMA audit FROM foundation_api, foundation_audit_importer;
-GRANT SELECT ON TABLE audit.event, audit.digest, audit.digest_witness, audit.import_cursor, audit.source,
+GRANT SELECT ON TABLE audit.event, audit.digest, audit.import_cursor, audit.source,
     audit.chain_move
     TO foundation_api, foundation_audit_importer;
 GRANT EXECUTE ON FUNCTION
@@ -58,8 +58,8 @@ GRANT EXECUTE ON FUNCTION
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid, text),
     audit.advance_cursor(text, text, text)
     TO foundation_api, foundation_audit_importer;
--- The hourly digest is made and witnessed by the importer role only.
-GRANT EXECUTE ON FUNCTION audit.make_digest(), audit.witness_digest(bigint, jsonb) TO foundation_audit_importer;
+-- The hourly digest is made by the importer role only.
+GRANT EXECUTE ON FUNCTION audit.make_digest() TO foundation_audit_importer;
 
 -- The collectors append what a source gave and read it back; the table's own trigger refuses the rest.
 GRANT USAGE ON SCHEMA collect TO foundation_api;
