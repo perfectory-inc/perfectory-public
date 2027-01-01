@@ -56,6 +56,15 @@
       ],
       "caching_reason": "The map's tiles, which the data API answers behind the same Worker as the door api. A tile's address names what its map is made of, so its answer is immutable and is kept here for its year; no query, no Authorization and no write belongs to it. /v1/maps itself, which says where the tiles are now, has no slash behind it and stays with the door api."
     },
+    "answers": {
+      "front": "api",
+      "origin_hostname": "api-origin.perfectory.io",
+      "caching": "origin",
+      "paths": [
+        "/v1/answers/*"
+      ],
+      "paths_reason": "The data API's finished answers, named by their own fingerprint: they come from the API's edge like every other answer of a service, and are kept here because what one name answers never changes."
+    },
     "tiles": {
       "front": "api",
       "gateway": "vector_tile_gateway",

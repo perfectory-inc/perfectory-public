@@ -22,4 +22,10 @@ pub enum PublishError {
         /// Provider-relative object key that already existed.
         key: String,
     },
+    /// There is no such object. Whoever asks for one by its name must tell this from one that cannot be read now.
+    #[error("failed to read R2 object {key}: there is none")]
+    ObjectNotFound {
+        /// Provider-relative object key.
+        key: String,
+    },
 }

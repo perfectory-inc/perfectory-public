@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
-use arrow_array::{ArrayRef, Float64Array, RecordBatch, StringArray};
+use arrow_array::{ArrayRef, BooleanArray, Float64Array, Int64Array, RecordBatch, StringArray};
 use axum::extract::{Request, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse as _, Response};
@@ -14,15 +14,17 @@ use axum::Router;
 use bytes::Bytes;
 use foundation_outbox::object_storage::{R2KeyNamespace, R2ObjectStorage, R2ObjectStorageConfig};
 use foundation_serving_files::shape::{
-    file_key, file_of, list_key, DatasetEdition, List, Name, Next, Pointer, EDITION_KEY,
+    file_key, file_of, list_key, DatasetEdition, FileLine, List, Name, Next, Pointer, EDITION_KEY,
+    KEY,
 };
 use foundation_serving_files::shelf::Shelf as Lanes;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
 use super::{
-    Bucket, COMPLEX, COMPLEX_EDGE, OTHER_CODE, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER,
-    REGION, UNIT, UNIT_PRICE,
+    Bucket, COMPLEX, COMPLEX_EDGE, FACILITY, FACTORY_POINTS, FACTORY_REGION, HIGHWAY_ACCESS,
+    OTHER_CODE, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, REGION, REGION_MOVE, STORE, UNIT,
+    UNIT_PRICE,
 };
 
 const RUN: &str = "0a1b2c3d";
@@ -38,26 +40,68 @@ pub struct Shelf {
     pub refusing: AtomicBool,
 }
 
-/// A dataset's rows, texts in the order of their keys, and its facts.
+/// A dataset's files and its facts.
 pub struct Dataset {
-    name: &'static str,
-    rows: RecordBatch,
+    pub name: &'static str,
+    pub files: Vec<(FileLine, Bytes)>,
     facts: Value,
 }
 
-/// A dataset of these columns, the first of which is its key.
-pub fn dataset(name: &'static str, columns: &[&str], rows: &[&[&str]]) -> Result<Dataset> {
+/// A dataset of these rows, which are alike, in the order of their keys. A column is of texts unless its values are
+/// numbers or truths; one of objects or lists is of their JSON.
+pub fn dataset(name: &'static str, rows: &[Value]) -> Result<Dataset> {
     let mut rows = rows.to_vec();
-    rows.sort_unstable();
-    let columns = columns.iter().enumerate().map(|(at, column)| {
-        let texts = StringArray::from_iter_values(rows.iter().map(|row| row[at]));
-        (*column, Arc::new(texts) as ArrayRef)
+    rows.sort_by_key(|row| row[KEY].as_str().map(str::to_owned));
+    let columns = rows.first().and_then(Value::as_object).context("no row")?;
+    let columns = columns.keys().map(|column| {
+        let values = || rows.iter().map(|row| &row[column]);
+        let text = |value: &Value| match value {
+            Value::Null => None,
+            Value::String(text) => Some(text.clone()),
+            other => Some(other.to_string()),
+        };
+        let column_of: ArrayRef = if values().any(Value::is_boolean) {
+            Arc::new(values().map(Value::as_bool).collect::<BooleanArray>())
+        } else if values().any(Value::is_i64) {
+            Arc::new(values().map(Value::as_i64).collect::<Int64Array>())
+        } else if values().any(Value::is_f64) {
+            Arc::new(values().map(Value::as_f64).collect::<Float64Array>())
+        } else {
+            Arc::new(values().map(text).collect::<StringArray>())
+        };
+        (column, column_of)
     });
+    let (bytes, line) = file_of(&RecordBatch::try_from_iter(columns)?, 16, RUN)?;
     Ok(Dataset {
         name,
-        rows: RecordBatch::try_from_iter(columns)?,
+        files: vec![(line, bytes)],
         facts: json!({}),
     })
+}
+
+/// A dataset of whole files, each as it lies under its key; the keys are in order.
+pub fn whole(name: &'static str, files: &[(&str, &'static str)]) -> Dataset {
+    let files = files.iter().map(|(key, body)| {
+        let line = FileLine {
+            first_key: (*key).to_owned(),
+            last_key: (*key).to_owned(),
+            name: Name::of(body.as_bytes(), RUN),
+            bytes: body.len() as u64,
+            tail_bytes: 0,
+            made_of: String::new(),
+        };
+        (line, Bytes::from_static(body.as_bytes()))
+    });
+    Dataset {
+        name,
+        files: files.collect(),
+        facts: json!({}),
+    }
+}
+
+/// An edge of the boundary of the complex `id`, its south end first.
+pub fn edge(id: &str, name: &str, [x1, y1, x2, y2]: [f64; 4]) -> Value {
+    json!({ "key": id, "name": name, "x1": x1, "y1": y1, "x2": x2, "y2": y2 })
 }
 
 impl Dataset {
@@ -120,6 +164,16 @@ impl Shelf {
 
     /// Puts an edition of these datasets in service; one that is not among them has no parcel's row.
     pub async fn publish(&self, edition: &str, datasets: Vec<Dataset>) -> Result<()> {
+        self.publish_alone(edition, empty()?.into_iter().chain(datasets))
+            .await
+    }
+
+    /// Puts an edition of these datasets and no other in service. Of two of one name the later counts.
+    pub async fn publish_alone(
+        &self,
+        edition: &str,
+        datasets: impl IntoIterator<Item = Dataset>,
+    ) -> Result<()> {
         let datasets = self.lists(datasets).await?;
         let change = |pointer: &mut Pointer| {
             *pointer = Pointer::default();
@@ -131,76 +185,80 @@ impl Shelf {
 
     /// Builds one beside the edition in service.
     pub async fn build(&self, edition: &str, datasets: Vec<Dataset>) -> Result<()> {
-        let datasets = self.lists(datasets).await?;
+        let datasets = self.lists(empty()?.into_iter().chain(datasets)).await?;
         let edition = edition.to_owned();
         let next = Some(Next { edition, datasets });
         self.point(|pointer| pointer.next = next).await
     }
 
     /// Writes the files and the lists of an edition.
-    async fn lists(&self, datasets: Vec<Dataset>) -> Result<BTreeMap<String, DatasetEdition>> {
+    async fn lists(
+        &self,
+        datasets: impl IntoIterator<Item = Dataset>,
+    ) -> Result<BTreeMap<String, DatasetEdition>> {
         let mut lists = BTreeMap::new();
-        for empty in [
-            dataset(PARCEL, &["key", "document"], &[&["-", "{}"]])?,
-            dataset(PARCEL_DAILY, &["key", "document"], &[&["-", "{}"]])?,
-            dataset(
-                PARCEL_ID,
-                &["key", "born_in", "place_id"],
-                &[&["-", "", ""]],
-            )?,
-            dataset(
-                PARCEL_NUMBER,
-                &["key", "born_in", "place_id"],
-                &[&["-", "", ""]],
-            )?,
-            dataset(UNIT, &["key", "document"], &[&["-", "{}"]])?,
-            dataset(UNIT_PRICE, &["key", "document"], &[&["-", "{}"]])?,
-            dataset(
-                COMPLEX,
-                &["key", "summary", "document"],
-                &[&["-", "{}", "{}"]],
-            )?,
-            dataset(REGION, &["key", "name"], &[&["-", ""]])?,
-            dataset(OTHER_CODE, &["key", "code"], &[&["-", ""]])?,
-            edges(&[("-", "", [0.0; 4])])?,
-        ]
-        .into_iter()
-        .chain(datasets)
-        {
-            let (bytes, line) = file_of(&empty.rows, 16, RUN)?;
-            self.put(&file_key(empty.name, &line.name), bytes).await;
-            let facts = serde_json::from_value(empty.facts)?;
-            let list = serde_json::to_vec(&List::new(vec![line], facts)?)?;
+        for dataset in datasets {
+            let mut lines = Vec::new();
+            for (line, bytes) in dataset.files {
+                self.put(&file_key(dataset.name, &line.name), bytes).await;
+                lines.push(line);
+            }
+            let facts = serde_json::from_value(dataset.facts)?;
+            let list = serde_json::to_vec(&List::new(lines, facts)?)?;
             let name = Name::of(&list, RUN);
-            self.put(&list_key(empty.name, &name), list).await;
-            lists.insert(empty.name.to_owned(), DatasetEdition { list: name });
+            self.put(&list_key(dataset.name, &name), list).await;
+            lists.insert(dataset.name.to_owned(), DatasetEdition { list: name });
         }
         Ok(lists)
     }
 }
 
-/// The edges of complexes' boundaries: the id, the name, and the ends.
-pub fn edges(edges: &[(&str, &str, [f64; 4])]) -> Result<Dataset> {
-    let text = |of: fn(&(&str, &str, [f64; 4])) -> String| -> ArrayRef {
-        Arc::new(StringArray::from_iter_values(edges.iter().map(of)))
-    };
-    let end = |at: usize| -> ArrayRef {
-        Arc::new(Float64Array::from_iter_values(
-            edges.iter().map(move |(_, _, ends)| ends[at]),
-        ))
-    };
-    Ok(Dataset {
-        name: COMPLEX_EDGE,
-        rows: RecordBatch::try_from_iter([
-            ("key", text(|edge| edge.0.to_owned())),
-            ("name", text(|edge| edge.1.to_owned())),
-            ("x1", end(0)),
-            ("y1", end(1)),
-            ("x2", end(2)),
-            ("y2", end(3)),
-        ])?,
-        facts: json!({}),
-    })
+/// Every dataset, each of one row that is of nothing.
+pub fn empty() -> Result<Vec<Dataset>> {
+    Ok(vec![
+        dataset(PARCEL, &[json!({ "key": "-", "document": {} })])?,
+        dataset(PARCEL_DAILY, &[json!({ "key": "-", "document": {} })])?,
+        dataset(
+            PARCEL_ID,
+            &[json!({ "key": "-", "born_in": "", "place_id": "" })],
+        )?,
+        dataset(
+            PARCEL_NUMBER,
+            &[json!({ "key": "-", "born_in": "", "place_id": "" })],
+        )?,
+        dataset(UNIT, &[json!({ "key": "-", "document": {} })])?,
+        dataset(UNIT_PRICE, &[json!({ "key": "-", "document": {} })])?,
+        dataset(
+            COMPLEX,
+            &[json!({ "key": "-", "summary": {}, "document": {} })],
+        )?,
+        dataset(
+            REGION,
+            &[json!({ "key": "-", "name": "", "full_name": "", "lat": 0.5, "lon": 0.5 })],
+        )?,
+        dataset(REGION_MOVE, &[json!({ "key": "-", "now": "" })])?,
+        dataset(OTHER_CODE, &[json!({ "key": "-", "code": "" })])?,
+        dataset(COMPLEX_EDGE, &[edge("-", "", [0.5; 4])])?,
+        dataset(
+            FACILITY,
+            &[
+                json!({ "key": "-", "kind": "", "row_key": "", "name": "", "detail": "", "lat": 0.5, "lon": 0.5 }),
+            ],
+        )?,
+        dataset(
+            HIGHWAY_ACCESS,
+            &[json!({ "key": "-", "route_name": "", "facility_name": "" })],
+        )?,
+        dataset(
+            STORE,
+            &[json!({ "key": "-", "lat": 0.5, "lon": 0.5, "stores": 0 })],
+        )?,
+        dataset(
+            FACTORY_REGION,
+            &[json!({ "key": "-", "unknown_industry": 0, "unplaced": 0 })],
+        )?,
+        whole(FACTORY_POINTS, &[]),
+    ])
 }
 
 /// An object as S3 gives it: whole, or the range asked for.

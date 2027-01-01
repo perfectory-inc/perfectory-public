@@ -177,6 +177,17 @@ test("a map's tile passes as the service packed it, for the front door to keep, 
   assert.equal(empty.headers.get("cache-control"), forEver);
 });
 
+test("an answer that never changes passes as the service gave it: the caches on its way keep it", async () => {
+  const kept = new Map();
+  const store = { match: async (url) => kept.get(url), put: async (url, response) => void kept.set(url, response) };
+  const forever = "public, max-age=31536000, immutable";
+  const service = async () => new Response("{}", { status: 200, headers: { etag: '"v1"', "cache-control": forever } });
+
+  const response = await answer(new Request("https://api.example.test/v1/listings"), env(), service, store);
+  assert.equal(response.headers.get("cache-control"), forever);
+  assert.equal(kept.size, 0);
+});
+
 test("an error is never kept", async () => {
   const kept = new Map();
   const store = { match: async (url) => kept.get(url), put: async (url, response) => void kept.set(url, response) };

@@ -77,6 +77,7 @@ enum Attempt {
     Done(ReadAnswer),
     Again(String),
     Final(String),
+    Missing,
 }
 
 fn target(request: ReadRequest<'_>) -> String {
@@ -124,8 +125,11 @@ async fn attempt(client: &aws_sdk_s3::Client, bucket: &str, request: ReadRequest
     let output = match get.send().await {
         Ok(output) => output,
         Err(error) => {
+            let status = error.raw_response().map(|answer| answer.status().as_u16());
             let message = format!("failed to read R2 object {}: {error}", target(request));
-            return if request_error_is_transient(&error) {
+            return if status == Some(404) {
+                Attempt::Missing
+            } else if request_error_is_transient(&error) {
                 Attempt::Again(message)
             } else {
                 Attempt::Final(message)
@@ -179,6 +183,9 @@ fn outcome(
         Attempt::Again(message) | Attempt::Final(message) => {
             Err(PublishError::Broadcaster(message))
         }
+        Attempt::Missing => Err(PublishError::ObjectNotFound {
+            key: request.key.to_owned(),
+        }),
     }
 }
 

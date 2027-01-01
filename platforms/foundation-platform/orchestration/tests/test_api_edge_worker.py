@@ -58,13 +58,16 @@ class TheApiEdge(unittest.TestCase):
         # CloudFront asks the first door whose pattern takes the address, and the edge's is the one asked last.
         front = json.loads((PLATFORM / "config" / "cdn-front-door.contract.json").read_text(encoding="utf-8"))
         # A door on the edge's own origin asks the edge too, and only keeps the answers.
-        edge = front["doors"][front["fronts"]["api"]["default_door"]]["origin_hostname"]
-        taken = {pattern: name for name, door in front["doors"].items()
-                 if door["front"] == "api" and door["origin_hostname"] != edge for pattern in door["paths"]}
+        edge = front["doors"]["api"]["origin_hostname"]
+        taken = {pattern: name for name, door in front["doors"].items() if door["front"] == "api" for pattern in door["paths"]}
+        elsewhere = [pattern for pattern, name in taken.items() if front["doors"][name]["origin_hostname"] != edge]
         for document in CONTRACT["api_edge"]["apis"].values():
             for route in json.loads((PLATFORM / document).read_text(encoding="utf-8"))["paths"]:
                 path = re.sub(r"\{[^}]+\}", "one", route)
-                self.assertEqual([pattern for pattern in taken if fnmatch.fnmatchcase(path, pattern)], [], route)
+                self.assertEqual([pattern for pattern in elsewhere if fnmatch.fnmatchcase(path, pattern)], [], route)
+        # An answer that never changes comes from the edge too, by the door that keeps it.
+        finished = {name for pattern, name in taken.items() if fnmatch.fnmatchcase("/v1/answers/one/two", pattern)}
+        self.assertEqual({(name, front["doors"][name]["caching"]) for name in finished}, {("answers", "origin")})
         connections = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
         edition = connections["serving_edition"]["request_path"]
         for path in ("/v1/parcels/by-pnu/one", "/v1/parcels/energy/by-pnu/_capabilities", edition):

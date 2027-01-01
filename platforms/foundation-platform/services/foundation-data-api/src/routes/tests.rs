@@ -8,13 +8,17 @@ use serde_json::{json, Value};
 use tower::ServiceExt as _;
 
 use super::{router, Named};
-use crate::serving::shelf::{dataset, edges, Dataset, Shelf, CLOSED_KEY};
+use crate::serving::shelf::{dataset, edge, empty, Dataset, Shelf, CLOSED_KEY};
 use crate::serving::{
-    Keeper, COMPLEX, OTHER_CODE, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, REGION, UNIT,
-    UNIT_PRICE,
+    Keeper, COMPLEX, COMPLEX_EDGE, OTHER_CODE, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER,
+    REGION, UNIT, UNIT_PRICE,
 };
 
+mod answers;
 mod coming;
+mod industries;
+mod nearby;
+mod regions;
 
 /// A standing parcel, the 동 it was born in, its number today and one it had.
 const LAND: &str = "00000000-0000-5000-8000-000000000001";
@@ -30,7 +34,7 @@ fn key(place_id: &str) -> String {
     format!("{BORN_IN}{place_id}")
 }
 
-fn standing(category: &str) -> String {
+fn standing(category: &str) -> Value {
     let place = json!({
         "place_id": LAND, "status": "standing", "pnu": PNU,
         "numbers": [
@@ -40,21 +44,21 @@ fn standing(category: &str) -> String {
         "lon": 1.5, "lat": 1.5,
     });
     let land_register = json!({ "land_category": category });
-    json!({ "sections": { "place": place, "land_register": land_register } }).to_string()
+    json!({ "sections": { "place": place, "land_register": land_register } })
 }
 
-fn ended(place_id: &str, pnu: &str, now_at: Option<&str>) -> String {
+fn ended(place_id: &str, pnu: &str, now_at: Option<&str>) -> Value {
     let place = json!({
         "place_id": place_id, "status": "ended", "pnu": pnu,
         "numbers": [{ "pnu": pnu, "from": null, "until": "2025-03-04" }],
         "lon": null, "lat": null, "now_at": now_at,
     });
-    json!({ "sections": { "place": place } }).to_string()
+    alone("place", &place)
 }
 
 /// A document of one section.
-fn alone(section: &str, value: &Value) -> String {
-    json!({ "sections": { section: value } }).to_string()
+fn alone(section: &str, value: &Value) -> Value {
+    json!({ "sections": { section: value } })
 }
 
 /// An edition of three parcels, its sources read on `day`.
@@ -63,100 +67,85 @@ fn edition(category: &str, day: &str) -> Result<Vec<Dataset>> {
         let read = json!({ "as_of": { name: day } });
         json!({ "sources": [name], "built": { "98": read, "99": read } })
     };
-    let documents = [
-        (key(LAND), standing(category)),
-        (key(ENDED), ended(ENDED, "9999910100100120004", Some(LAND))),
-        (key(GONE), ended(GONE, "9999910100100120005", None)),
-    ];
-    let documents: Vec<[&str; 2]> = documents
-        .iter()
-        .map(|(key, text)| [key.as_str(), text.as_str()])
-        .collect();
-    let documents: Vec<&[&str]> = documents.iter().map(|row| &row[..]).collect();
-    let daily = alone("deals", &json!({ "total": 1 }));
-    let priced = |register_pk: Option<&str>, unit: i64| {
-        let building = json!({ "register_pk": register_pk, "units": [unit] });
-        alone("unit_prices", &building)
+    let id =
+        |id: &str, place_id: &str| json!({ "key": id, "born_in": BORN_IN, "place_id": place_id });
+    let row = |key: String, document: Value| json!({ "key": key, "document": document });
+    let priced = |land: &str, register_pk: &str, unit: i64| {
+        let pk = Some(register_pk).filter(|pk| !pk.is_empty());
+        let building = json!({ "register_pk": pk, "units": [unit] });
+        row(key(land) + register_pk, alone("unit_prices", &building))
     };
     let mut units = source("집합건축물대장");
     units["other_sources"] = json!(["건축물대장 전유부"]);
     let from_the_other = json!({ "sections": { "units": [] }, "other_source": ["units"] });
     Ok(vec![
-        dataset(PARCEL, &["key", "document"], &documents)?.with_facts(
+        dataset(
+            PARCEL,
+            &[
+                row(key(LAND), standing(category)),
+                row(key(ENDED), ended(ENDED, "9999910100100120004", Some(LAND))),
+                row(key(GONE), ended(GONE, "9999910100100120005", None)),
+            ],
+        )?
+        .with_facts(
             json!({ "place": source("필지 등록부"), "land_register": source("토지(임야)대장") }),
         ),
-        dataset(PARCEL_DAILY, &["key", "document"], &[&[&key(LAND), &daily]])?.with_facts(
-            json!({ "deals": source("실거래가"), "court_auction": source("법원경매정보") }),
-        ),
+        dataset(
+            PARCEL_DAILY,
+            &[row(key(LAND), alone("deals", &json!({ "total": 1 })))],
+        )?
+        .with_facts(json!({ "deals": source("실거래가"), "court_auction": source("법원경매정보") })),
         dataset(
             PARCEL_ID,
-            &["key", "born_in", "place_id"],
-            &[
-                &[LAND, BORN_IN, ""],
-                &[ENDED, BORN_IN, ""],
-                &[GONE, BORN_IN, ""],
-                &[MERGED, BORN_IN, LAND],
-            ],
+            &[id(LAND, ""), id(ENDED, ""), id(GONE, ""), id(MERGED, LAND)],
         )?,
         dataset(
             PARCEL_NUMBER,
-            &["key", "born_in", "place_id"],
             &[
-                &[PNU, BORN_IN, LAND],
-                &[FORMER_PNU, BORN_IN, LAND],
-                &["9999910100100120004", BORN_IN, ENDED],
-                &["9999910100100120005", BORN_IN, GONE],
-                &["9999940100100120005", BORN_IN, ENDED],
+                id(PNU, LAND),
+                id(FORMER_PNU, LAND),
+                id("9999910100100120004", ENDED),
+                id("9999910100100120005", GONE),
+                id("9999940100100120005", ENDED),
             ],
         )?,
-        dataset(
-            UNIT,
-            &["key", "document"],
-            &[&[&key(LAND), &from_the_other.to_string()]],
-        )?
-        .with_facts(json!({ "units": units })),
+        dataset(UNIT, &[row(key(LAND), from_the_other)])?.with_facts(json!({ "units": units })),
         dataset(
             UNIT_PRICE,
-            &["key", "document"],
             &[
-                &[&key(LAND), &priced(None, 1)],
-                &[&(key(LAND) + "7-1"), &priced(Some("7-1"), 2)],
-                &[&(key(LAND) + "7-12"), &priced(Some("7-12"), 3)],
-                &[&(key(ENDED) + "7-1"), &priced(Some("7-1"), 4)],
+                priced(LAND, "", 1),
+                priced(LAND, "7-1", 2),
+                priced(LAND, "7-12", 3),
+                priced(ENDED, "7-1", 4),
             ],
         )?
         .with_facts(json!({ "unit_prices": source("공동주택가격") })),
         dataset(
             COMPLEX,
-            &["key", "summary", "document"],
             &[
-                &[
-                    "c1",
-                    r#"{"name":"가상단지"}"#,
-                    r#"{"name":"가상단지","stage":"완료"}"#,
-                ],
-                &[
-                    "c2",
-                    r#"{"name":"다른단지"}"#,
-                    r#"{"name":"다른단지","stage":null}"#,
-                ],
+                json!({ "key": "c1", "summary": { "name": "가상단지" }, "document": { "name": "가상단지", "stage": "완료" } }),
+                json!({ "key": "c2", "summary": { "name": "다른단지" }, "document": { "name": "다른단지", "stage": null } }),
             ],
         )?
         .with_facts(json!({ "complex": source("산업단지현황") })),
         dataset(
             REGION,
-            &["key", "name"],
-            &[&["9999910100", "가상도 나상시 다상동"]],
+            &[json!({ "key": BORN_IN, "name": "다상동", "full_name": "가상도 나상시 다상동", "lat": 0.5, "lon": 0.5 })],
         )?,
         dataset(
             OTHER_CODE,
-            &["key", "code"],
-            &[&["9999930100", "9999910100"], &["9999930100", "9999940100"]],
+            &[
+                json!({ "key": "9999930100", "code": BORN_IN }),
+                json!({ "key": "9999930100", "code": "9999940100" }),
+            ],
         )?,
-        edges(&[
-            ("c1", "가상단지", [1.0, 1.0, 1.0, 2.0]),
-            ("c1", "가상단지", [2.0, 1.0, 2.0, 2.0]),
-        ])?,
+        dataset(
+            COMPLEX_EDGE,
+            &[
+                edge("c1", "가상단지", [1.0, 1.0, 1.0, 2.0]),
+                edge("c1", "가상단지", [2.0, 1.0, 2.0, 2.0]),
+            ],
+        )?,
     ])
 }
 
@@ -169,16 +158,23 @@ const fn names() -> Named {
 
 /// The service on the edition `first`, and what changes its files.
 async fn service() -> Result<(Arc<Shelf>, Keeper, Router)> {
+    service_on(edition("대", "2026-12-30")?).await
+}
+
+/// [`service`] on an edition `first` of these datasets.
+async fn service_on(datasets: Vec<Dataset>) -> Result<(Arc<Shelf>, Keeper, Router)> {
+    let (shelf, keeper, app) = opening(datasets).await?;
+    keeper.look().await;
+    Ok((shelf, keeper, app))
+}
+
+/// [`service_on`] before it has read anything.
+async fn opening(datasets: Vec<Dataset>) -> Result<(Arc<Shelf>, Keeper, Router)> {
     let (shelf, bucket) = Shelf::open().await?;
     shelf.close(&json!({})).await;
-    shelf.publish("first", edition("대", "2026-12-30")?).await?;
+    shelf.publish("first", datasets).await?;
     let (keeper, serving) = Keeper::new(bucket, CLOSED_KEY.to_owned());
     let app = router(serving, names());
-    let (status, headers, _) = ask(&app, PNU, None).await?;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
-    assert!(headers.contains_key(header::RETRY_AFTER));
-    keeper.look().await;
     Ok((shelf, keeper, app))
 }
 
@@ -213,6 +209,51 @@ async fn get(
 
 fn tag(headers: &HeaderMap) -> Result<&str> {
     Ok(headers.get(header::ETAG).context("no tag")?.to_str()?)
+}
+
+#[tokio::test]
+async fn nothing_is_answered_before_the_first_edition_was_read() -> Result<()> {
+    let (_shelf, _keeper, app) = opening(edition("대", "2026-12-30")?).await?;
+    let (status, headers, _) = ask(&app, PNU, None).await?;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    assert!(headers.contains_key(header::RETRY_AFTER));
+    Ok(())
+}
+
+/// What a lane has not written yet is refused alone, and answered from the look after it was.
+#[tokio::test]
+async fn an_edition_without_the_parcels_answers_the_rest() -> Result<()> {
+    let of_parcels = [
+        PARCEL,
+        PARCEL_DAILY,
+        PARCEL_ID,
+        PARCEL_NUMBER,
+        UNIT,
+        UNIT_PRICE,
+    ];
+    let datasets = edition("대", "2026-12-30")?;
+    let rest = empty()?.into_iter().chain(datasets);
+    let rest = rest.filter(|dataset| !of_parcels.contains(&dataset.name));
+    let (shelf, keeper, app) = opening(vec![]).await?;
+    shelf.publish_alone("first", rest).await?;
+    keeper.look().await;
+
+    let (status, _, told) = get(&app, "/v1/edition", None).await?;
+    assert_eq!(status, StatusCode::OK, "{told}");
+    let sections = told["sections"].as_object().context("no sections")?;
+    assert_eq!(sections.keys().collect::<Vec<_>>(), ["complex"]);
+    assert_eq!(get(&app, "/v1/complexes", None).await?.0, StatusCode::OK);
+    let parcel = format!("/v1/parcels/{PNU}");
+    for path in ["", "/units", "/unit-prices", "/nearby"] {
+        let (status, ..) = get(&app, &format!("{parcel}{path}"), None).await?;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{path}");
+    }
+
+    shelf.publish("first", edition("대", "2026-12-30")?).await?;
+    keeper.look().await;
+    assert_eq!(get(&app, &parcel, None).await?.0, StatusCode::OK);
+    Ok(())
 }
 
 #[tokio::test]
@@ -339,8 +380,11 @@ async fn an_answer_keeps_its_tag_in_every_edition_until_the_parcel_changes() -> 
 async fn a_closed_section_goes_and_does_not_come_back_with_an_older_edition() -> Result<()> {
     let (shelf, keeper, app) = service().await?;
     let auction = |cases: Value| {
-        let text = alone("court_auction", &cases);
-        dataset(PARCEL_DAILY, &["key", "document"], &[&[&key(LAND), &text]])
+        let document = alone("court_auction", &cases);
+        dataset(
+            PARCEL_DAILY,
+            &[json!({ "key": key(LAND), "document": document })],
+        )
     };
     let of = |left_out: i64, cases: Value| -> Result<Vec<Dataset>> {
         let read =

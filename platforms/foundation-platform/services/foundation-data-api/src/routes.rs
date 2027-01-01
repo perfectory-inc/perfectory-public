@@ -13,12 +13,17 @@ use axum::{
 use serde::Serialize;
 
 use crate::{
+    answers::answer,
     complexes::route::{complex, complexes},
     edition,
+    factory_points::factory_points,
+    industries::{industries, industry_regions},
     limits::within_limits,
     maps,
+    nearby::nearby,
     parcel::route::{parcel, unit_prices, units},
     refusal::Refusal,
+    regions::{region_lookup, regions},
     serving::{Reading, Serving},
 };
 
@@ -30,7 +35,7 @@ const DESCRIBED_BY: HeaderValue = HeaderValue::from_static(r#"</v1/edition>; rel
 
 /// Its reader may keep an answer and asks with its tag before each use. A cache on the way keeps none: told that the
 /// body is the same, it would give the headers it has, another edition's name among them.
-const KEPT: HeaderValue = HeaderValue::from_static("private, no-cache");
+pub const KEPT: HeaderValue = HeaderValue::from_static("private, no-cache");
 
 /// The headers that tell of editions.
 #[derive(Clone, Debug)]
@@ -47,8 +52,15 @@ pub fn router(serving: Serving, named: Named) -> Router {
         .route("/v1/parcels/{asked}", get(parcel))
         .route("/v1/parcels/{asked}/units", get(units))
         .route("/v1/parcels/{asked}/unit-prices", get(unit_prices))
+        .route("/v1/parcels/{asked}/nearby", get(nearby))
         .route("/v1/complexes", get(complexes))
         .route("/v1/complexes/{complex_id}", get(complex))
+        .route("/v1/regions", get(regions))
+        .route("/v1/regions:lookup", get(region_lookup))
+        .route("/v1/industries", get(industries))
+        .route("/v1/industries/regions", get(industry_regions))
+        .route("/v1/factories/points", get(factory_points))
+        .route("/v1/answers/{dataset}/{name}", get(answer))
         .route("/v1/edition", get(edition::edition))
         .route("/v1/maps", get(maps::maps))
         .route("/v1/maps/{map}/{list}/{z}/{x}/{y}", get(maps::tile))
