@@ -12,6 +12,7 @@ use foundation_shared_kernel::{
 use service_shell::{audit::InTheLog, Identities};
 
 mod map_edit_http_store;
+pub mod migrations;
 mod release;
 mod roles;
 mod routes;
@@ -24,9 +25,6 @@ pub use routes::{
 };
 pub use staff_accounts::StaffAccountsSettings;
 pub use state::DATA_STATUS_SQL;
-
-/// Every migration this binary was built with, embedded at compile time, for `foundation-migrate` to apply.
-pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 
 /// What this service says of itself: whom it calls.
 pub(crate) const SERVICE: &str = include_str!("../service.json");

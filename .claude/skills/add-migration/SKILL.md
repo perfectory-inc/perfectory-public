@@ -41,6 +41,13 @@ but `+1` versions collide when two branches add migrations in parallel;
   What that release still reads leaves in the deploy after the one that stops reading it. A new column every row must have
   gets `CHECK (<column> IS NOT NULL) NOT VALID`: without it, that release leaves the column empty and no test says so.
 
+## Folding
+
+Files are folded into one only by a baseline: `<version of the last file folded>_baseline.sql`, a `pg_dump` of the database
+they make with the rows they put in, in the same commit that deletes them. CI's `repo` job holds the two databases to be the
+same (`scripts/ci/baseline-makes-the-same.sh`), and `foundation-migrate` notes it as applied where production stands at that
+version. No other branch may hold an unmerged migration of a lower version then.
+
 ## Local DB recreate caveat
 
 Renaming existing migration files (permitted once pre-launch)

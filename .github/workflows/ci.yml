@@ -610,12 +610,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash scripts/ci/gitleaks-scan.sh
       # squawk publishes no Windows binary, so it runs here alone: no row production holds stops a migration this branch
-      # adds (.squawk.toml). A merged migration is never edited, so it is not judged again. A Worker's own (services/) are
+      # adds (.squawk.toml). A merged migration is never edited, so it is not judged again, and a baseline runs over no row. A Worker's own (services/) are
       # SQLite's, for D1.
       - name: Migrations take the rows production holds
         if: ${{ !cancelled() }}
         run: |
-          git diff --name-only -M100% --diff-filter=AM origin/main... -- ':(glob)**/migrations/*.sql' ':!*/services/*' \
+          git diff --name-only -M100% --diff-filter=AM origin/main... -- ':(glob)**/migrations/*.sql' ':!*/services/*' ':!*_baseline.sql' \
             | xargs -r python3 scripts/ci/aqua.py exec -- squawk --config .squawk.toml
       # PostgreSQL takes every area's migrations in order: on 2026-12-21 an index over a STABLE function passed its
       # branch, and every deploy stopped at the migrate step.
@@ -629,6 +629,9 @@ jobs:
               psql -d "$database" -qX -v ON_ERROR_STOP=1 --single-transaction -f "$file"
             done
           done
+      - name: A new baseline makes what the migrations it folds make
+        if: ${{ !cancelled() }}
+        run: bash scripts/ci/baseline-makes-the-same.sh
       - name: Judge the declared tables' changes against what the reconciler makes
         if: ${{ !cancelled() }}
         run: python3 scripts/ci/lakekeeper-migration-check.py

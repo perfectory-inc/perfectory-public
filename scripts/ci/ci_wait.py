@@ -51,7 +51,9 @@ LAND_ENV = "PERFECTORY_LAND"
 ROOT = Path(__file__).resolve().parents[2]
 MIGRATIONS = ":(glob)**/migrations/*.sql"
 # What a branch may add to and move whole to another folder, and never edit, rename or delete. A database that applied a migration refuses every deploy
-# once the file differs (sqlx VersionMismatch, VersionMissing: 2026-12-21, hours), and documents are served under the
+# once the file differs (sqlx VersionMismatch, VersionMissing: 2026-12-21, hours); only a folder's baseline, which folds
+# every file up to its version into one, takes their place (foundation_api::migrations; ci.yml's repo job makes both
+# databases and holds them to be the same). And documents are served under the
 # recorded by-PNU version (#746 added fields without a new one).
 KEPT = (MIGRATIONS, ":(glob)**/contracts/by-pnu-documents/**")
 
@@ -123,11 +125,15 @@ def keep_what_main_holds() -> None:
     held = run("git", "ls-files", "--", MIGRATIONS).stdout.split()
     # A folder with no migration left went with its service; the last one of a service that still runs breaks its image, which copies them.
     folders, names = ({path.rsplit("/", 1)[at] for path in held} for at in (0, 1))
+    first = {folder: min(path.rsplit("/", 1)[1] for path in held if path.rsplit("/", 1)[0] == folder) for folder in folders}
     edited = []
-    for _, path, *moved in (line.split("\t") for line in changes):
+    for change, path, *moved in (line.split("\t") for line in changes):
         folder, name = path.rsplit("/", 1)
         if moved and moved[0].rsplit("/", 1)[1] == name:
             continue  # the same bytes under the same name in another folder
+        base, _, folds = first.get(folder, "").partition("_")
+        if change == "D" and folds == "baseline.sql" and name.split("_")[0] <= base:
+            continue  # its folder's first file holds what it made
         if not name.endswith(".sql") or folder in folders or name in names:
             edited.append(path)
     if edited:
