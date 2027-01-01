@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import type { Miniflare } from "miniflare";
 import { afterEach, describe, expect, it } from "vitest";
 import connectionContract from "../../../config/r2-connections.contract.json";
-import { LANES, PAUSED, resolveLane } from "../src/lane";
+import { LANES, resolveLane } from "../src/lane";
 import { subjectOfLane } from "../src/schemas";
 import { startGateway } from "./miniflare";
 import { placesKey, placesPack } from "./places";
@@ -118,28 +118,6 @@ describe("a kind lane on the parcel host", () => {
     expect((await read(PARCEL.request_path.prefix)).status).toBe(404);
     const capabilities = await runtime.dispatchFetch(`https://catalog.example.test${ENERGY!.capabilities}`);
     expect(((await capabilities.json()) as { unit: string }).unit).toBe("parcel-energy-by-pnu");
-  });
-
-  it.each([...PAUSED])("refuses %s through generation %i with an answer nobody keeps, and serves the next", async (name, last) => {
-    const lane = LANES.find((one) => one.name === name)!;
-    const ask = () => runtime!.dispatchFetch(`https://catalog.example.test${lane.prefix}${PNU}`);
-    for (const generation of [last, last + 1]) {
-      runtime = await start();
-      await places();
-      await put(packKey(lane.packRoot, generation), await pack());
-      await put(lane.manifestObject, manifest(lane.unit, true, generation));
-      const answer = await ask();
-      if (generation === last) {
-        expect(answer.status).toBe(403);
-        expect(answer.headers.get("Cache-Control")).toBe("no-store");
-        expect(answer.headers.get(PACK_POLICY.read_path.outage_header)).toBe("paused");
-        expect(await answer.text()).toBe("");
-      } else {
-        expect(answer.status).toBe(200);
-      }
-      await runtime.dispose();
-      runtime = undefined;
-    }
   });
 
   it("never answers one lane from another lane's packs or edge copies", async () => {

@@ -35,7 +35,6 @@ import {
   OWN,
   packPolicy,
   PARCEL,
-  PAUSED,
   PNU_KEYED_FORMAT,
   policy,
   type ServedLane,
@@ -388,10 +387,6 @@ async function packResponse(
   if (closed === null) return withCors(outageResponse("closed-unavailable"), origin, allowed);
   if (closed.lanes.has(plan.lane.name)) return withCors(outageResponse("closed", 403), origin, allowed);
   const notServed = closedPlaces(closed, plan.lane.name, plan.closedRevision);
-  const paused = PAUSED.get(plan.lane.name) ?? 0;
-  if (plan.sections.some((section) => section.generation <= paused)) {
-    return withCors(outageResponse("paused", 403), origin, allowed);
-  }
   const timed = (response: Response, outcome: string): Response => {
     if (timing !== null) response.headers.set("Server-Timing", serverTiming(reads.trace, timing.started, outcome));
     return response;

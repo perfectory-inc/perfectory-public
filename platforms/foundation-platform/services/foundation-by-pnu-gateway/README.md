@@ -102,7 +102,6 @@ Worker다. 브라우저는 PNU만 알고, 현재 서빙 세대는 R2 의 serving
 - 모든 503 은 원인을 `Foundation-Outage`(계약 `read_path.outage_header`)에 적는다: `manifest-unavailable`,
   `manifest-invalid`, `no-section-packs`, `r2-unavailable`, `pack-inconsistent`, `edition-unavailable`, `unexpected`. 감시와 카나리아는
   실패를 `http-503:<원인>` 으로 기록한다(2026-10-18 감시의 503 한 건은 원인이 남지 않았다).
-- 다시 짓는 동안 닫은 레인은 `lane.ts` 의 `PAUSED` 에 적힌 묶음 번호까지 403 에 `Foundation-Outage: paused`, `no-store` 로 답하고, 그다음 번호로 통째로 구운 것부터 바로 낸다. 404 는 "없음"이라는 뜻이라 쓰지 않는다.
 - 모든 답은 자기를 만든 버전 id 를 계약 `version_header`(`Foundation-Worker-Version`)에 적는다. 값은 버전
   메타데이터 바인딩(`version_metadata_binding`)에서 오고, 카나리아 단계가 고정 읽기의 도달을 이것으로 센다.
 - PNU 부재(툼스톤 포함)는 CORS 헤더를 포함한 404 `public, max-age=60`이다. "없음"도 서빙 상태의 답이라 공유 캐시가 문서를 두는 만큼(manifest 캐시와 같은 1분) 둔다. 웹은 이를 `BuildingNotServedError`로 구분한다.
@@ -148,7 +147,7 @@ corepack pnpm@12.21.0 run build:check
 ## 어느 파일을 내주는가
 
 `media/display/` 의 그림은 `src/originals.json` 에 없으면 내준다. 서류(PDF·HWP·HWPX)는 거꾸로 `src/documents.json` 에 있는 것만
-내준다. 아무도 적지 않은 서류는 새로 들어와도 닫혀 있다. 지금 적힌 것은 산업단지 고시에서 떼어 낸 쪽이다. 새로 떼어 낸 쪽은
+내준다. 아무도 적지 않은 서류는 새로 들어와도 닫혀 있다. 지금 적힌 것은 산업단지 고시에서 떼어 낸 쪽과, 기관이 공개한 경매·공매·고시의 서류다. 새로 떼어 낸 쪽은
 `industrial_complex_edge_export` 를 돌리기 전에 여기에 더한다.
 
 ## 서류 파일 하나 내리기
