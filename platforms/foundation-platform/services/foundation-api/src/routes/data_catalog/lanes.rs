@@ -1,7 +1,7 @@
 //! The AWS lanes and an operator's run-now of one.
 //!
 //! A lane's runs and their state are Dagster's own screen; this lists only what the job list
-//! declares. A run-now is a row of the append-only ledger `catalog.operator_action`, under the
+//! declares. A run-now is a row of the append-only ledger `staff.operator_action`, under the
 //! number of who asked: the AWS code location's sensor `operator_run_now`
 //! (`orchestration/foundation_dagster/operator_requests.py`) starts `<lane_id>_job` once for it.
 

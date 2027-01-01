@@ -258,7 +258,7 @@ fn foldable(outcome: Outcome, predecessor: Option<&str>) -> super::fold::Foldabl
         decided_at: now(),
         evidence_etag: item.evidence_etag(),
         idempotency_key: "decide-key-0001".to_owned(),
-        candidates_json: item.candidates_json,
+        relation: predecessor.map(|_| "jurisdiction_transfer".to_owned()),
         from_snapshot_id: "s1".to_owned(),
         to_snapshot_id: "s2".to_owned(),
     }
@@ -294,9 +294,11 @@ fn not_a_link_folds_as_a_pending_row_that_links_nothing() -> Result<(), Stewards
 }
 
 #[test]
-fn only_lineage_decisions_on_a_listed_candidate_fold() {
+fn only_lineage_decisions_that_say_their_relation_fold() {
     assert!(super::fold::lineage_row(&foldable(Outcome::Unsure, None)).is_err());
-    assert!(super::fold::lineage_row(&foldable(Outcome::Link, Some(OTHER))).is_err());
+    let mut unsaid = foldable(Outcome::Link, Some(OLD));
+    unsaid.relation = None;
+    assert!(super::fold::lineage_row(&unsaid).is_err());
 }
 
 // Synthetic 법정동 codes in the repository-reserved 99999 namespace (public-repository-safety).

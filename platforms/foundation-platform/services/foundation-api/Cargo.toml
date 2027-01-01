@@ -29,6 +29,8 @@ uuid = { workspace = true }
 
 foundation-contracts       = { workspace = true }
 foundation-identity-token  = { workspace = true }
+foundation-outbox          = { workspace = true }
+foundation-storage-keys    = { workspace = true }
 foundation-shared-kernel   = { workspace = true }
 catalog-application              = { workspace = true }
 catalog-domain           = { workspace = true }

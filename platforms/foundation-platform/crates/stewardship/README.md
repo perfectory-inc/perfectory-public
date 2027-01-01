@@ -2,7 +2,7 @@
 status: current
 owner: foundation-platform
 doc_type: README
-last_reviewed: 2026-10-16
+last_reviewed: 2027-01-02
 ---
 
 # Foundation 스튜어드십
@@ -13,8 +13,13 @@ last_reviewed: 2026-10-16
 
 - `stewardship-domain` — 순수 규칙: 근거 지문, 결정 검사, 두 사람 승인, 멱등 키, 맡기 만료
 - `stewardship-application` — 저장소 포트(`LineageStewardshipStore`)
-- `stewardship-infrastructure` — `PostgreSQL` 구현. 결정마다 항목을 잠그고 규칙을 다시 돈다
-- 표: `migrations/20260930120000_lineage_stewardship.sql` — 결정·승인·접힘은 append-only, 자기 승인은 트리거가 거부.
+- `stewardship-infrastructure` — `PostgreSQL` 구현 둘. 직원의 것은 결정마다 항목을 번호로 잠그고 규칙을 다시 돌며,
+  레인의 것(`lanes.rs`)은 목록을 바꿔 넣고 결정을 읽기만 한다
+- 결정과 승인은 Bronze 에 먼저 한 줄씩 적는다(`perfectory__lineage_decision`, `perfectory__lineage_approval`). 못 적으면
+  결정이 안 된 것이다. 직원 서비스는 뜰 때마다 두 쪽을 맞춰, 표가 잃은 줄을 Bronze 에서 다시 넣는다.
+  같은 번호가 둘이면 앞의 것이 선다. 맡기는 시간이 지나면 끝나므로 적지 않는다
+- 표: 사람이 한 일은 `staff`(맡기·결정·승인), 레인이 다시 만드는 목록은 `lineage.review_item`. 레인의 역할은 `staff` 에
+  쓰지 못한다. 결정·승인은 append-only, 자기 승인은 트리거가 거부.
   `20261016120000_steward_review_items_have_a_kind.sql` — unit 별 코드 형식·상태, 법정동 근거(`evidence_json`)
 - 검증: `cargo test -p stewardship-domain`, Postgres 시험은 `-- --ignored`
 
@@ -33,16 +38,15 @@ last_reviewed: 2026-10-16
 
 ## 레이크하우스로 접기
 
-1. `foundation-outbox-publisher export-lineage-steward-fold` — 서 있고(대체 안 됨), 효력 있고(승인 불필요 또는 승인됨),
-   근거가 그대로이고, 아직 안 접힌 결정을 계보 행 파일로 쓴다. 행 모양은 `stewardship_domain::fold::lineage_row`.
+1. `foundation-outbox-publisher export-lineage-steward-fold` — 서 있고(대체 안 됨), 효력 있는(승인 불필요 또는 승인됨)
+   결정을 계보 행 파일로 쓴다. 결정이 제 근거(후보의 관계, 앞뒤 판, 지문)를 가지므로 목록은 보지 않는다. 행 모양은 `stewardship_domain::fold::lineage_row`.
 2. `foundation-outbox-publisher append-lineage-steward-fold` — 파일을 다시 검사하고, 발행기 안의 DuckDB 가 행을 준비해
    발행기가 `silver.parcel_lineage` 에 한 번의 Iceberg 추가 커밋으로 덧붙인다(Spark 세션을 열지 않는다).
    결정 id 로 만든 run id 라 재실행해도 두 번 쌓이지 않는다.
-3. `foundation-outbox-publisher record-lineage-steward-folds` — 요약을 읽어 접힘을 기록한다.
 
 법정동 짝은 `export-legal-dong-steward-decisions` 가 서 있는 승인을 내보내고, 짝 맞추기
 (`legal_dong_code_change_pairs.py --steward-decision-export`)가 다시 검사해 `silver.legal_dong_code_change` 에
-쌓은 뒤, 같은 `record-lineage-steward-folds` 로 접힘을 기록한다. 목록은 짝 맞추기의 `--review-handoff-output` 을
+쌓는다. 목록은 짝 맞추기의 `--review-handoff-output` 을
 `load-lineage-review-items` 가 적재한다(AWS 레인 `lineage_stewardship`). 필지와 땅을 못 찾은 원천 행의 목록은 레인
 `lineage_review_queue` 가 레이크하우스에서 셈해 바로 넣는다(원천 하나가 목록 하나라, 못 읽은 원천의 항목은 그대로 남는다).
 

@@ -1,6 +1,6 @@
 """The console's run-now requests on AWS, in this code location.
 
-foundation-api records an operator's run_now in the append-only ledger catalog.operator_action, under a staff identity
+foundation-api records an operator's run_now in the append-only ledger staff.operator_action, under a staff identity
 with a reason and a ten-minute expiry; on AWS that row is the request (it writes no file: there is no switch directory).
 The sensor operator_run_now reads the rows recorded since its cursor, as the role foundation_operator_requests, which may
 SELECT that table and nothing else (infra/aws-base foundation-runtime-grants-aws.sql), and asks for one run of each request's
@@ -10,7 +10,7 @@ lane job:
 - the run is the job's, with the job's own run tags (its lane's role, size and lane tag); the request adds only
   foundation/operator_request (the ledger row) and foundation/operator (the staff member), never a tag of the caller's;
 - a request past its expiry, or for a job this location does not define (`<job>_job`), starts nothing and is logged;
-- only the staff task's role foundation_staff may insert a row (foundation-runtime-grants-aws.sql): every lane run
+- only the staff task's role foundation_staff may insert a row (grant-foundation-runtime.sql): every lane run
   connects as the runtime role, so no run can ask for another lane's job; a row stamped in the future waits for its time.
 
 The staff task reaches no part of Dagster (2026-12-11 review: a GraphQL path from the task that holds the console's
@@ -31,11 +31,11 @@ REQUEST_TAG = "foundation/operator_request"
 ACTOR_TAG = "foundation/operator"
 # The rows read in one tick: a page, not a bound; the cursor moves past what was read.
 PAGE = 100
-QUERY = ("SELECT id::text, job_id, actor, requested_at, expires_at FROM catalog.operator_action "
+QUERY = ("SELECT id::text, job_id, actor, requested_at, expires_at FROM staff.operator_action "
          "WHERE action = 'run_now' AND (requested_at, id::text) > (%s, %s) AND requested_at <= now() "
          "ORDER BY requested_at, id::text LIMIT %s")
 # The first tick starts at the newest request: an older one has expired (ten minutes) or was the host's.
-NEWEST = "SELECT requested_at, id::text FROM catalog.operator_action ORDER BY requested_at DESC, id::text DESC LIMIT 1"
+NEWEST = "SELECT requested_at, id::text FROM staff.operator_action ORDER BY requested_at DESC, id::text DESC LIMIT 1"
 EPOCH = "1970-01-01T00:00:00+00:00"
 
 

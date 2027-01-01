@@ -65,8 +65,6 @@ pub const VALIDATE_FILE: &str = "validate.json";
 pub const PROJECTION_FILE: &str = "projection.json";
 /// `review-handoff.json`: the steward list as the steward database loads it.
 pub const REVIEW_HANDOFF_FILE: &str = "review-handoff.json";
-/// `steward-fold.json`: the database decisions the run recorded.
-pub const STEWARD_FOLD_FILE: &str = "steward-fold.json";
 /// `pairs-summary.json`: the run's summary.
 pub const SUMMARY_FILE: &str = "pairs-summary.json";
 

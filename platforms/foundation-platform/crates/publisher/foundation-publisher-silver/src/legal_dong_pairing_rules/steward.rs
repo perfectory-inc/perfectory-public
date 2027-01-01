@@ -37,6 +37,8 @@ pub struct StewardDecision {
     pub reason: String,
     /// `OLD=NEW`.
     pub approve: Vec<String>,
+    /// What the item offered when it was decided, by its fingerprint; the database's decisions name it.
+    pub evidence_etag: Option<String>,
 }
 
 /// A string as Python's `repr` writes it: single quotes unless it holds one and no double quote.
@@ -177,6 +179,61 @@ pub fn steward_rows(
     Ok(rows)
 }
 
+/// An open pair's candidates as the steward list has them, with their names and creation dates from the table.
+fn offered(by_code: &BTreeMap<&str, &TableRow>, candidates: &[String]) -> anyhow::Result<String> {
+    let listed: Vec<LegalDongCandidate> = candidates
+        .iter()
+        .map(|code| {
+            let row = by_code.get(code.as_str());
+            LegalDongCandidate {
+                code: code.clone(),
+                name: row.map(|row| row.full_name.clone()).unwrap_or_default(),
+                created_date: row.map(|row| row.created_date.clone()).unwrap_or_default(),
+            }
+        })
+        .collect();
+    python_json(&listed)
+}
+
+fn by_code(rows: &[TableRow]) -> BTreeMap<&str, &TableRow> {
+    rows.iter()
+        .map(|row| (row.region_cd.as_str(), row))
+        .collect()
+}
+
+fn review_status(status: &str) -> anyhow::Result<ReviewStatus> {
+    Ok(serde_json::from_value(serde_json::Value::String(
+        status.to_owned(),
+    ))?)
+}
+
+/// {old code: the fingerprint of what its item offers now}, of every open pair.
+///
+/// # Errors
+/// As [`review_handoff`].
+pub fn offered_now(
+    review: &[PlanReview],
+    rows: &[TableRow],
+) -> anyhow::Result<BTreeMap<String, String>> {
+    let by_code = by_code(rows);
+    review
+        .iter()
+        .filter_map(|item| match item {
+            PlanReview::Pairing(ReviewItem::Pair {
+                old_code,
+                status,
+                candidates,
+                ..
+            }) => Some((old_code, status, candidates)),
+            _ => None,
+        })
+        .map(|(old_code, status, candidates)| {
+            let etag = evidence_etag(review_status(status)?, &offered(&by_code, candidates)?);
+            Ok((old_code.clone(), etag))
+        })
+        .collect()
+}
+
 /// The steward rows of every decision that still applies, and each decision's verdict: `recorded`,
 /// or `rejected: <why>` so the operator sees what the list no longer supports.
 #[must_use]
@@ -184,6 +241,7 @@ pub fn fold_steward_decisions(
     decisions: &[(String, StewardDecision)],
     review: &[PlanReview],
     table_codes: &BTreeSet<String>,
+    offered_now: &BTreeMap<String, String>,
     now: DateTime<Utc>,
 ) -> (Vec<ChangeRow>, BTreeMap<String, String>) {
     let mut rows = Vec::new();
@@ -196,7 +254,20 @@ pub fn fold_steward_decisions(
             _ => base,
         };
         let run_id = format!("{STEWARD_SOURCE}{}:{stem}", decision.steward);
-        match steward_rows(review, decision, Some(table_codes), &run_id, now) {
+        let judged =
+            steward_rows(review, decision, Some(table_codes), &run_id, now).and_then(|recorded| {
+                match &decision.evidence_etag {
+                    Some(made_on)
+                        if recorded
+                            .iter()
+                            .any(|row| offered_now.get(&row.old_code) != Some(made_on)) =>
+                    {
+                        Err("what it was decided on has changed since; decide it again".to_owned())
+                    }
+                    _ => Ok(recorded),
+                }
+            });
+        match judged {
             Ok(recorded) => {
                 rows.extend(recorded);
                 verdicts.insert(name.clone(), "recorded".to_owned());
@@ -224,10 +295,7 @@ pub fn review_handoff(
     official_partial_moves: &BTreeMap<String, usize>,
     now: DateTime<Utc>,
 ) -> anyhow::Result<ReviewHandoff> {
-    let by_code: BTreeMap<&str, &TableRow> = rows
-        .iter()
-        .map(|row| (row.region_cd.as_str(), row))
-        .collect();
+    let by_code = by_code(rows);
     let mut items = Vec::new();
     for item in review {
         let PlanReview::Pairing(ReviewItem::Pair {
@@ -246,21 +314,7 @@ pub fn review_handoff(
         else {
             continue;
         };
-        let candidates: Vec<LegalDongCandidate> = candidates
-            .iter()
-            .map(|code| LegalDongCandidate {
-                code: code.clone(),
-                name: by_code
-                    .get(code.as_str())
-                    .map(|row| row.full_name.clone())
-                    .unwrap_or_default(),
-                created_date: by_code
-                    .get(code.as_str())
-                    .map(|row| row.created_date.clone())
-                    .unwrap_or_default(),
-            })
-            .collect();
-        let candidates_json = python_json(&candidates)?;
+        let candidates_json = offered(&by_code, candidates)?;
         let evidence = LegalDongEvidence {
             name: name.clone(),
             level: level.clone(),
@@ -283,8 +337,7 @@ pub fn review_handoff(
                 .copied()
                 .unwrap_or_default() as u64,
         };
-        let status: ReviewStatus =
-            serde_json::from_value(serde_json::Value::String(status.clone()))?;
+        let status = review_status(status)?;
         items.push(HandoffItem {
             item_id: item_id(REVIEW_UNIT, old_code),
             subject_code: old_code.clone(),

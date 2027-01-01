@@ -8,7 +8,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{Candidate, Outcome, ReasonCode, StewardshipError};
+use crate::{Outcome, ReasonCode, StewardshipError};
 
 /// The only schema the pairing run reads its 법정동 decisions in.
 pub const LEGAL_DONG_DECISIONS_SCHEMA_VERSION: &str =
@@ -20,12 +20,14 @@ pub const LEGAL_DONG_DECISIONS_SCHEMA_VERSION: &str =
 /// to `silver.legal_dong_code_change` as a `steward:<decided_by>` row.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct LegalDongDecision {
-    /// Decision id; the run reports it back so the fold is recorded.
+    /// Decision id.
     pub decision_id: Uuid,
     /// The abolished code.
     pub old_code: String,
     /// The code the steward paired it with.
     pub new_code: String,
+    /// What the item offered then, by its fingerprint: the run leaves out a pair whose item offers something else now.
+    pub evidence_etag: String,
     /// Who.
     pub decided_by: String,
     /// When.
@@ -41,11 +43,9 @@ pub struct LegalDongDecision {
 pub struct LegalDongDecisionExport {
     /// Must be [`LEGAL_DONG_DECISIONS_SCHEMA_VERSION`].
     pub schema_version: String,
-    /// How many 법정동 items the database holds: none means the steward list was never published.
-    pub review_items: usize,
     /// How many decisions follow.
     pub decision_count: usize,
-    /// Standing, unfolded approvals, oldest first.
+    /// Standing approvals, oldest first.
     pub decisions: Vec<LegalDongDecision>,
 }
 
@@ -66,6 +66,8 @@ pub struct FoldableDecision {
     pub outcome: Outcome,
     /// The linked candidate.
     pub predecessor_code: Option<String>,
+    /// The linked candidate's relation, as it was offered.
+    pub relation: Option<String>,
     /// Why.
     pub reason_code: Option<ReasonCode>,
     /// Who.
@@ -76,11 +78,9 @@ pub struct FoldableDecision {
     pub evidence_etag: String,
     /// The key that made it.
     pub idempotency_key: String,
-    /// The item's candidates, to find the linked candidate's relation.
-    pub candidates_json: String,
-    /// Earlier cadastral snapshot of the item's lineage.
+    /// Earlier cadastral snapshot of the lineage it was made on.
     pub from_snapshot_id: String,
-    /// Later cadastral snapshot of the item's lineage.
+    /// Later cadastral snapshot of the lineage it was made on.
     pub to_snapshot_id: String,
 }
 
@@ -140,34 +140,25 @@ pub struct FoldHandoff {
 /// The lineage row of one decision.
 ///
 /// # Errors
-/// Returns [`StewardshipError::InvalidState`] for an outcome that does not fold, or a link whose
-/// candidate is no longer among the item's candidates.
+/// Returns [`StewardshipError::InvalidState`] for an outcome that does not fold, or a link that does not say its
+/// candidate's relation.
 pub fn lineage_row(decision: &FoldableDecision) -> Result<StewardLineageRow, StewardshipError> {
-    let (predecessor, relation, grade) =
-        match (decision.outcome, decision.predecessor_code.as_deref()) {
-            (Outcome::Link, Some(predecessor)) => {
-                let candidates: Vec<Candidate> = serde_json::from_str(&decision.candidates_json)
-                    .map_err(|error| StewardshipError::InvalidItem(error.to_string()))?;
-                let relation = candidates
-                    .iter()
-                    .find(|c| c.predecessor_pnu == predecessor)
-                    .map(|c| c.relation.clone())
-                    .ok_or_else(|| {
-                        StewardshipError::InvalidState(format!(
-                            "decision {} links {predecessor}, which is no longer a candidate",
-                            decision.decision_id
-                        ))
-                    })?;
-                (Some(predecessor.to_owned()), relation, "official")
-            }
-            (Outcome::NotALink, None) => (None, "other".to_owned(), "pending"),
-            _ => {
-                return Err(StewardshipError::InvalidState(format!(
-                    "decision {} does not write lineage",
-                    decision.decision_id
-                )))
-            }
-        };
+    let (predecessor, relation, grade) = match (
+        decision.outcome,
+        &decision.predecessor_code,
+        &decision.relation,
+    ) {
+        (Outcome::Link, Some(predecessor), Some(relation)) => {
+            (Some(predecessor.clone()), relation.clone(), "official")
+        }
+        (Outcome::NotALink, None, _) => (None, "other".to_owned(), "pending"),
+        _ => {
+            return Err(StewardshipError::InvalidState(format!(
+                "decision {} does not write lineage",
+                decision.decision_id
+            )))
+        }
+    };
     let evidence = StewardEvidence {
         decision_id: decision.decision_id.to_string(),
         decided_by: decision.decided_by.clone(),
