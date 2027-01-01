@@ -279,9 +279,9 @@ pub struct IndustrialComplex {
     pub kind_raw: Option<String>,
     /// The source's own words for [`Self::status`], trimmed.
     pub status_raw: Option<String>,
-    /// Province-level administrative code, when the address resolution produced one.
+    /// Province-level administrative code, when the address source stated one.
     pub sido_code: Option<String>,
-    /// City/county/district administrative code, when the address resolution produced one.
+    /// City/county/district administrative code, when the address source stated one.
     pub sigungu_code: Option<String>,
     /// Address the source stated for the complex, verbatim.
     pub address_text: Option<String>,
