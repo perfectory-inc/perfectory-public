@@ -36,6 +36,18 @@ describe("DawneerClient", () => {
     ]);
   });
 
+  it("reads every page of a member's documents", async () => {
+    const asked: string[] = [];
+    const pages = [{ items: ["newest"], next_page_token: ITEM }, { items: ["oldest"], next_page_token: null }];
+    const client = new DawneerClient(SESSION, async (url) => {
+      asked.push(String(url));
+      return Response.json(pages.shift());
+    });
+    expect(await client.staffMemberDocuments(ITEM)).toEqual(["newest", "oldest"]);
+    const list = `/api/member/staff/members/${ITEM}/documents`;
+    expect(asked).toEqual([list, `${list}?page_token=${ITEM}`]);
+  });
+
   it("reads the data catalog through its own relay", async () => {
     const { calls, fetchImpl } = recording(200, { fields: [], upstream: [], downstream: [] });
     const client = new DawneerClient(SESSION, fetchImpl);

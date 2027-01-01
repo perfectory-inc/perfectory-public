@@ -602,20 +602,16 @@ export class DawneerClient {
 
 	/** Every document of a member's, newest first, each opened as [`staffDocument`] opens one. */
 	staffMemberDocuments(memberId: string): Promise<StaffDocument[]> {
-		return this.call(
+		return this.every(
 			`staff/members/${encodeURIComponent(memberId)}/documents`,
-			{},
-			"member",
 		);
 	}
 
 	/** The documents a direct listing's lister put on it, newest first, compared with this listing alone. Opening its
 	 * title deed here is what lets it be published. */
 	staffListingOwnership(listingId: string): Promise<StaffDocument[]> {
-		return this.call(
+		return this.every(
 			`staff/listings/${encodeURIComponent(listingId)}/ownership`,
-			{},
-			"member",
 		);
 	}
 
@@ -1042,6 +1038,22 @@ export class DawneerClient {
 	/** Says that an agent types in a conversation. Its member is not told which. */
 	sayTyping(id: string): Promise<void> {
 		return this.call(`staff/conversations/${encodeURIComponent(id)}/typing`, { method: "POST" }, "member");
+	}
+
+	/** Every item of the member service's list at `path`, a page after a page. */
+	private async every<T>(path: string): Promise<T[]> {
+		const items: T[] = [];
+		let next: string | null = null;
+		do {
+			const query: string = next
+				? `?${new URLSearchParams({ page_token: next })}`
+				: "";
+			const page: { items: T[]; next_page_token: string | null } =
+				await this.call(`${path}${query}`, {}, "member");
+			items.push(...page.items);
+			next = page.next_page_token;
+		} while (next);
+		return items;
 	}
 
 	/** A write of the member API that asking again, while no answer came, does once. */

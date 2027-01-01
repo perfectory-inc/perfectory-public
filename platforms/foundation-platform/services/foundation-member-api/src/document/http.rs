@@ -471,19 +471,22 @@ pub(crate) async fn staff_one(
 
 /// The paper `document_id` as staff see it.
 async fn seen(state: &AppState, document_id: Uuid) -> Answer<StaffDocument> {
-    let one = opened(state, Which::One(document_id)).await?.pop();
+    let one = opened(state, Which::One(document_id), &PageQuery::default()).await?;
+    let one = one.items.into_iter().next();
     Ok(one.ok_or(Reason::NoSuchDocument)?)
 }
 
-/// The papers `which` names as staff see them, each value beside what we know.
-async fn opened(state: &AppState, which: Which) -> anyhow::Result<Vec<StaffDocument>> {
+/// The `page` of the papers `which` names as staff see them, each value beside what we know.
+async fn opened(state: &AppState, which: Which, page: &PageQuery) -> Answer<Page<StaffDocument>> {
     let vault = state.vault.as_ref();
     let only = match which {
         Which::Listing(listing_id) => Some(listing_id),
         Which::One(_) | Which::Member(_) => None,
     };
     let mut papers = Vec::new();
-    for paper in store::open(&state.pool, vault, which).await? {
+    let rows = store::listed(&state.pool, vault, which, page.after()?, page.read()).await?;
+    let listed = page.page(rows, store::Listed::document_id);
+    for paper in store::open(&state.pool, vault, listed.items).await? {
         let store::Opened {
             row,
             object_key,
@@ -508,7 +511,10 @@ async fn opened(state: &AppState, which: Which) -> anyhow::Result<Vec<StaffDocum
             reads_left_today: u8::try_from(left.max(0)).unwrap_or(u8::MAX),
         });
     }
-    Ok(papers)
+    Ok(Page {
+        items: papers,
+        next_page_token: listed.next_page_token,
+    })
 }
 
 /// The fields a paper of `kind` shows, in the order staff see them.
@@ -653,13 +659,14 @@ pub(crate) async fn staff_mask(
     Ok(Json(seen(&state, document_id).await?))
 }
 
-/// 직원이 회원 하나의 서류들을 연다, 새것부터 100장.
+/// 직원이 회원 하나의 서류들을 연다, 새것부터.
 #[utoipa::path(
     get,
     path = "/v1/staff/members/{member_id}/documents",
     operation_id = "staffMemberDocuments",
+    params(("member_id" = Uuid, Path, description = "회원."), PageQuery),
     responses(
-        (status = 200, description = "서류들.", body = [StaffDocument]),
+        (status = 200, description = "서류 한 쪽.", body = Page<StaffDocument>),
         (status = 404, description = "그런 회원이 없거나 탈퇴했다."),
     )
 )]
@@ -667,31 +674,35 @@ pub(crate) async fn staff_of_member(
     Extracted(state): Extracted<AppState>,
     _: Caller<Staff>,
     Path(member_id): Path<Uuid>,
-) -> Answer<Json<Vec<StaffDocument>>> {
+    Query(page): Query<PageQuery>,
+) -> Answer<Json<Page<StaffDocument>>> {
     let mut reads = state.pool.acquire().await?;
     let is_member = is_member(&mut reads, member_id).await?;
     drop(reads);
     if !is_member {
         return Err(Reason::NoSuchMember.into());
     }
-    Ok(Json(opened(&state, Which::Member(member_id)).await?))
+    Ok(Json(opened(&state, Which::Member(member_id), &page).await?))
 }
 
-/// 직원이 직거래 매물의 소유 확인 서류들을 연다, 새것부터 100장. 견준 것은 이 매물의 것만 싣는다. 여기서 등기부를 열어야 매물을 게시할 수 있다. 결정은 직원이 하고, 볼 때마다 감사한다.
+/// 직원이 직거래 매물의 소유 확인 서류들을 연다, 새것부터. 견준 것은 이 매물의 것만 싣는다. 여기서 등기부를 열어야 매물을 게시할 수 있다. 결정은 직원이 하고, 볼 때마다 감사한다.
 #[utoipa::path(
     get,
     path = "/v1/staff/listings/{listing_id}/ownership",
     operation_id = "staffListingOwnership",
-    responses((status = 200, description = "그 매물에 붙은 서류들.", body = [StaffDocument]))
+    params(("listing_id" = Uuid, Path, description = "매물."), PageQuery),
+    responses((status = 200, description = "그 매물에 붙은 서류 한 쪽.", body = Page<StaffDocument>))
 )]
 pub(crate) async fn staff_ownership(
     Extracted(state): Extracted<AppState>,
     caller: Caller<Staff>,
     Path(listing_id): Path<Uuid>,
-) -> Answer<Json<Vec<StaffDocument>>> {
-    let papers = opened(&state, Which::Listing(listing_id)).await?;
+    Query(page): Query<PageQuery>,
+) -> Answer<Json<Page<StaffDocument>>> {
+    let papers = opened(&state, Which::Listing(listing_id), &page).await?;
     // One with no page to show yet was not looked at.
     let shown: Vec<Uuid> = papers
+        .items
         .iter()
         .filter(|paper| !paper.pages.is_empty())
         .map(|paper| paper.row.document_id)
