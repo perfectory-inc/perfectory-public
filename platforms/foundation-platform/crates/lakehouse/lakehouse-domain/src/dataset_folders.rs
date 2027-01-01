@@ -509,6 +509,33 @@ pub const SILVER_PARCEL_BOUNDARY: LakehouseTableContract = loaded_table(
     ],
 );
 
+/// 중개사무소 등록.
+pub const SILVER_REAL_ESTATE_BROKER_OFFICE: LakehouseTableContract = vworld_release_table(
+    TableName::new("silver.real_estate_broker_office"),
+    &["sigungu_code", "registration_no"],
+    &["sigungu_code", "registration_no"],
+    &["source_snapshot_id", "ingested_at_utc"],
+    &["sigungu_code_not_null", "registration_no_not_null"],
+    None,
+    &vworld_release_columns::<15, 19>([
+        ("sigungu_code", "string", true),
+        ("sigungu_name", "string", false),
+        ("registration_no", "string", true),
+        ("office_name", "string", false),
+        ("representative_name", "string", false),
+        ("status_code", "string", false),
+        ("status_name", "string", false),
+        ("registered_on", "string", false),
+        ("phone_number", "string", false),
+        ("guarantee_start_on", "string", false),
+        ("guarantee_end_on", "string", false),
+        ("data_reference_date", "string", false),
+        ("jibun_address", "string", false),
+        ("road_address", "string", false),
+        ("road_address_code", "string", false),
+    ]),
+);
+
 /// 실거래가.
 pub const SILVER_REAL_TRANSACTION: LakehouseTableContract = loaded_table(
     TableName::new("silver.real_transaction"),
@@ -632,6 +659,7 @@ pub const FOLDER_TABLES: &[LakehouseTableContract] = &[
     SILVER_LAND_USE_ZONE_CODE,
     SILVER_LEGAL_DONG_CODE,
     SILVER_PARCEL_BOUNDARY,
+    SILVER_REAL_ESTATE_BROKER_OFFICE,
     SILVER_REAL_TRANSACTION,
     SILVER_REAL_TRANSACTION_REJECTED,
 ];
@@ -914,6 +942,48 @@ pub const FOLDER_LANES: &[FolderLane] = &[
         delimiter: ",",
         changes: None,
         source_document: "{\"handoff_prefix\":\"work/vworldkr__land_use_zone_code\",\"handoff_suffix\":\".parquet\",\"schema_version\":1,\"silver_refresh\":{\"compare\":{\"bucket_prefix_length\":0},\"completeness\":{\"count\":1,\"load_granularity\":\"national\"},\"export\":\"export-land-use-zone-code-silver-handoff\",\"lane\":\"land-use-zone-code\",\"member_name\":\"^LART_LMISZONE\\\\.csv$\",\"source\":\"vworldkr__land_use_zone_code\",\"table\":\"silver.land_use_zone_code\"},\"source\":\"bronze/source=vworldkr__land_use_zone_code\"}",
+    },
+    FolderLane {
+        id: "real-estate-broker-office",
+        table: &SILVER_REAL_ESTATE_BROKER_OFFICE,
+        export: "export-real-estate-broker-office-silver-handoff",
+        env_prefix: "FOUNDATION_PLATFORM_REAL_ESTATE_BROKER_OFFICE",
+        member: "AL_D171_{region}_{vintage}.csv",
+        header: &[
+            "법정동코드",
+            "법정동명",
+            "등록번호",
+            "사업자상호",
+            "중개업자명",
+            "상태구분코드",
+            "상태구분명",
+            "등록일자",
+            "전화번호",
+            "보증설정시작일",
+            "보증설정종료일",
+            "데이터기준일자",
+            "지번주소",
+            "도로명주소",
+            "도로명주소코드",],
+        columns: &[
+            Some("sigungu_code"),
+            Some("sigungu_name"),
+            Some("registration_no"),
+            Some("office_name"),
+            Some("representative_name"),
+            Some("status_code"),
+            Some("status_name"),
+            Some("registered_on"),
+            Some("phone_number"),
+            Some("guarantee_start_on"),
+            Some("guarantee_end_on"),
+            Some("data_reference_date"),
+            Some("jibun_address"),
+            Some("road_address"),
+            Some("road_address_code"),],
+        delimiter: ",",
+        changes: None,
+        source_document: "{\"handoff_prefix\":\"work/vworldkr__real_estate_broker_office\",\"handoff_suffix\":\".parquet\",\"schema_version\":1,\"silver_refresh\":{\"compare\":{\"bucket_prefix_length\":2},\"completeness\":{\"load_granularity\":\"listed\",\"regions\":[\"00\"]},\"export\":\"export-real-estate-broker-office-silver-handoff\",\"lane\":\"real-estate-broker-office\",\"member_name\":\"^AL_D171_(?P<region>[0-9]{2})_(?P<vintage>[0-9]{8})\\\\.csv$\",\"source\":\"vworldkr__real_estate_broker\",\"table\":\"silver.real_estate_broker_office\"},\"source\":\"bronze/source=vworldkr__real_estate_broker\"}",
     },
 ];
 

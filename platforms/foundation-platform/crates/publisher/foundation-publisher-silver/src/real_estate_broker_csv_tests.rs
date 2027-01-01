@@ -5,6 +5,10 @@ const OFFICE_HEADER: &str = "법정동코드,법정동명,등록번호,사업자
 // every field; a name holding a comma is one field, not two.
 const OFFICE_ROW: &str = "\"99999\",\"가상도 가상군\",\"99999-2026-00001\",\"가상,공인중개사사무소\",\"홍길동\",\"1\",\"영업중\",\"2026-11-02\",\"\",\"2026-11-02\",\"2027-11-01\",\"2026-11-10\",\"가상도 가상군 가상리 1-1\",\"가상도 가상군 가상로 1\",\"99999000000000000000001\"";
 
+fn office_lane() -> &'static Lane {
+    folder_lane("export-real-estate-broker-office-silver-handoff").unwrap()
+}
+
 async fn export_csv(
     lane: &'static Lane,
     header: &str,
@@ -43,7 +47,7 @@ async fn an_office_row_keeps_its_quoted_comma_and_a_blank_number_is_refused() ->
 {
     let unnumbered = OFFICE_ROW.replace("\"99999-2026-00001\"", "\"\"");
     let (report, body) = export_csv(
-        &REAL_ESTATE_BROKER_OFFICE_LANE,
+        office_lane(),
         OFFICE_HEADER,
         &format!("{OFFICE_ROW}\r\n{unnumbered}"),
         "AL_D171_00_20261109.csv",
@@ -75,7 +79,7 @@ async fn an_office_row_keeps_its_quoted_comma_and_a_blank_number_is_refused() ->
 #[tokio::test]
 async fn the_office_lane_refuses_header_drift_and_the_member_roster_sibling() {
     let error = export_csv(
-        &REAL_ESTATE_BROKER_OFFICE_LANE,
+        office_lane(),
         &OFFICE_HEADER.replace("등록번호,사업자상호", "사업자상호,등록번호"),
         OFFICE_ROW,
         "AL_D171_00_20261109.csv",
@@ -84,7 +88,7 @@ async fn the_office_lane_refuses_header_drift_and_the_member_roster_sibling() {
     .expect_err("header drift");
     assert!(error.to_string().contains("header"), "{error}");
     let error = export_csv(
-        &REAL_ESTATE_BROKER_OFFICE_LANE,
+        office_lane(),
         OFFICE_HEADER,
         OFFICE_ROW,
         "AL_D172_00_20261109.csv",

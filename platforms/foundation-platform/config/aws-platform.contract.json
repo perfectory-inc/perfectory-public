@@ -2262,21 +2262,6 @@
           "DUCKDB_ROOT"
         ]
       },
-      "silver_refresh_real_estate_broker_office": {
-        "role": "silver-real-estate-broker-office",
-        "command": "run-silver-refresh",
-        "editions": true,
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "LANE": "real-estate-broker-office"
-        },
-        "work_dirs": [
-          "DUCKDB_ROOT"
-        ]
-      },
       "data_go_kr_file_data": {
         "role": "silver-file-data",
         "command": "run-data-go-kr-file-data-silver",

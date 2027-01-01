@@ -651,7 +651,9 @@ fn real_estate_broker_office_export_command_is_explicit() -> anyhow::Result<()> 
             "foundation-outbox-publisher",
             "export-real-estate-broker-office-silver-handoff"
         ])?,
-        Command::ExportRealEstateBrokerOfficeSilverHandoff
+        Command::ExportFolderSilverHandoff(Table(FolderExport(
+            "export-real-estate-broker-office-silver-handoff"
+        )))
     );
     Ok(())
 }
