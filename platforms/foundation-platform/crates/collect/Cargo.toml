@@ -14,6 +14,9 @@ workspace = true
 [features]
 # What the tests of the crates that use the engine share; switched on from dev-dependencies only, never in a release build.
 test-fixtures = []
+# Asks 법원경매 on browser sessions: the publisher's, which collects. Who only keeps what it decides ([`decided`]) builds no
+# browser.
+court-auction-browser = ["collection-infrastructure/court-auction-browser"]
 
 [dependencies]
 anyhow = { workspace = true }
@@ -50,10 +53,6 @@ tracing = { workspace = true }
 uuid = { workspace = true, features = ["v4", "v5", "v7"] }
 zip = { workspace = true }
 foundation-workspace-hack.workspace = true
-
-[target.'cfg(unix)'.dependencies]
-# The browser sessions of 법원경매 build on Linux only: BoringSSL needs NASM on Windows.
-collection-infrastructure = { workspace = true, features = ["court-auction-browser"] }
 
 [dev-dependencies]
 foundation-disposable-database = { workspace = true }

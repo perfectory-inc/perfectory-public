@@ -95,6 +95,7 @@ pub fn db_decisions(export: &Value) -> anyhow::Result<Vec<(String, StewardDecisi
                     steward: field("decided_by")?,
                     reason: decision["note"].as_str().unwrap_or_default().to_owned(),
                     approve: vec![format!("{}={}", field("old_code")?, field("new_code")?)],
+                    evidence_etag: Some(field("evidence_etag")?),
                 },
             ))
         })

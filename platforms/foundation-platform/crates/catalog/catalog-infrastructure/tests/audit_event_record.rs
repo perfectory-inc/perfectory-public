@@ -29,7 +29,7 @@ async fn pause(tx: &mut Transaction<'_, Postgres>) -> Result<Uuid, sqlx::Error> 
 async fn pause_by(tx: &mut Transaction<'_, Postgres>, staff: &str) -> Result<Uuid, sqlx::Error> {
     let id = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO catalog.operator_action (id, job_id, action, actor, reason)
+        "INSERT INTO staff.operator_action (id, job_id, action, actor, reason)
          VALUES ($1, 'shape_ledger_check', 'pause', $2, 'a stop for the night')",
     )
     .bind(id)

@@ -25,9 +25,8 @@ use std::{
 };
 
 use anyhow::{anyhow, bail, Context};
-use aws_credential_types::provider::{error::CredentialsError, future, ProvideCredentials};
+use aws_credential_types::provider::ProvideCredentials;
 use aws_sdk_s3::{
-    config::Credentials,
     error::DisplayErrorContext,
     operation::head_object::HeadObjectError,
     presigning::{PresignedRequest, PresigningConfig},
@@ -42,7 +41,7 @@ use foundation_shared_kernel::{MediaFormat, Sha256Hex};
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
 use hmac::{Hmac, Mac as _};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 use service_shell::{Caller, Json, Member, Path, Problem};
 use sha2::Sha256;
 use sqlx::{PgConnection, PgPool};
@@ -114,25 +113,8 @@ impl Photos {
     /// # Errors
     /// The contract or the naming contract lacks the rules or a key form, or the vendor does not answer.
     pub async fn from_vendor(function: &str, alias: &str) -> anyhow::Result<Self> {
-        let aws = aws_config::defaults(aws_config::BehaviorVersion::latest())
-            .load()
-            .await;
-        let vendor = Vendor {
-            client: aws_sdk_lambda::Client::new(&aws),
-            function: format!("{function}:{alias}"),
-            alias: alias.to_owned(),
-        };
-        let answer = vendor.answer().await?;
-        let (Some(account), Some(bucket)) =
-            (answer["account_id"].as_str(), answer["bucket"].as_str())
-        else {
-            bail!("the vendor's answer names no account or bucket");
-        };
-        Self::new(
-            bucket,
-            &format!("https://{account}.r2.cloudflarestorage.com"),
-            vendor,
-        )
+        let lent = foundation_storage_keys::lent(function, alias, "listing-api").await?;
+        Self::new(&lent.bucket, &lent.endpoint, lent.keys)
     }
 
     /// The photo store `bucket` at `endpoint`, its keys `credentials`'s.
@@ -281,81 +263,6 @@ impl Photos {
                     .find(|format| format.content_type() == media_type)
             })
             .flatten()
-    }
-}
-
-/// The R2 credential vendor (infra/aws collect.tf `r2_vend`), asked through the listing API's own alias.
-#[derive(Debug)]
-struct Vendor {
-    client: aws_sdk_lambda::Client,
-    function: String,
-    alias: String,
-}
-
-impl Vendor {
-    async fn answer(&self) -> anyhow::Result<Value> {
-        let call = json!({ "call": "credentials", "lane": self.alias, "run_id": "listing-api" });
-        let response = self
-            .client
-            .invoke()
-            .function_name(&self.function)
-            .payload(aws_sdk_lambda::primitives::Blob::new(call.to_string()))
-            .send()
-            .await
-            .map_err(|error| {
-                anyhow!(
-                    "the vendor {}: {}",
-                    self.function,
-                    aws_sdk_lambda::error::DisplayErrorContext(error)
-                )
-            })?;
-        let answer: Value = serde_json::from_slice(
-            response
-                .payload()
-                .map_or(&b"{}"[..], |payload| payload.as_ref()),
-        )
-        .context("the vendor's answer is not JSON")?;
-        if let Some(failure) = response.function_error() {
-            bail!("the vendor failed ({failure})");
-        }
-        if let Some(reason) = answer.get("refused").or_else(|| answer.get("inert")) {
-            bail!("the vendor did not mint: {reason}");
-        }
-        Ok(answer)
-    }
-}
-
-/// The writer keys of a vendor answer, expiring when it says.
-fn writer(answer: &Value) -> anyhow::Result<Credentials> {
-    let writer = &answer["writer"];
-    let field = |name: &str| {
-        writer[name]
-            .as_str()
-            .with_context(|| format!("the vendor's writer has no {name}"))
-    };
-    let expires = chrono::DateTime::parse_from_rfc3339(field("expiration")?)
-        .context("the vendor's expiration")?;
-    Ok(Credentials::new(
-        field("access_key_id")?,
-        field("secret_access_key")?,
-        Some(field("session_token")?.to_owned()),
-        Some(std::time::SystemTime::from(expires)),
-        "listing-photo-vendor",
-    ))
-}
-
-impl ProvideCredentials for Vendor {
-    fn provide_credentials<'a>(&'a self) -> future::ProvideCredentials<'a>
-    where
-        Self: 'a,
-    {
-        future::ProvideCredentials::new(async move {
-            let answer = self
-                .answer()
-                .await
-                .map_err(|error| CredentialsError::provider_error(format!("{error:#}")))?;
-            writer(&answer).map_err(|error| CredentialsError::provider_error(format!("{error:#}")))
-        })
     }
 }
 
@@ -897,20 +804,9 @@ pub(crate) async fn confirm(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use aws_credential_types::Credentials;
 
-    #[test]
-    fn a_vendor_answer_gives_its_writer_keys_until_they_expire() -> anyhow::Result<()> {
-        let answer = json!({ "writer": { "access_key_id": "a", "secret_access_key": "s", "session_token": "t", "expiration": "2099-01-01T00:00:00Z" } });
-        let keys = writer(&answer)?;
-        assert_eq!(
-            (keys.access_key_id(), keys.session_token()),
-            ("a", Some("t"))
-        );
-        assert!(keys.expiry().is_some());
-        assert!(writer(&json!({ "writer": null })).is_err());
-        Ok(())
-    }
+    use super::*;
 
     #[test]
     fn a_checksum_is_the_digests_bytes_in_base64() -> anyhow::Result<()> {

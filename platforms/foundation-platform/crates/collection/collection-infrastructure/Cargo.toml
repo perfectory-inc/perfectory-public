@@ -25,9 +25,12 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
+foundation-workspace-hack.workspace = true
+
+# The browser sessions of 법원경매 build on Linux only: BoringSSL needs NASM on Windows.
+[target.'cfg(unix)'.dependencies]
 wreq = { workspace = true, optional = true }
 wreq-util = { workspace = true, optional = true }
-foundation-workspace-hack.workspace = true
 
 [features]
 # The 법원경매 browser session pool. It builds BoringSSL (cmake and libclang), so

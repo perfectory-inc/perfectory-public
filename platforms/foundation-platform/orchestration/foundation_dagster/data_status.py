@@ -3,7 +3,7 @@ same names and the same states, from here alone.
 
 The incident sensor (alerts.alarm_on_lane_incidents) judges once a minute whether or not the automation is paused; at
 the end of a tick that judged everything it hands its facts to `judge` and writes the answer to the platform database's
-one row catalog.data_status, as the role that reads the run-now requests (operator_requests.connect). foundation-api
+one row staff.data_status, as the role that reads the run-now requests (operator_requests.connect). foundation-api
 reads that row and nothing of Dagster. `judged_at` is written by every such tick and the document only when it changed,
 so a sensor that stopped shows by its age: the screen then says it could not check, not the last good answer.
 
@@ -243,9 +243,9 @@ def write(document, state, connect):
     try:
         with connection, connection.cursor() as row:
             if state.get("written") == digest:
-                row.execute("UPDATE catalog.data_status SET judged_at = now()")
+                row.execute("UPDATE staff.data_status SET judged_at = now()")
             if state.get("written") != digest or not row.rowcount:
-                row.execute("INSERT INTO catalog.data_status (judged_at, document) VALUES (now(), %s) ON CONFLICT (singleton) "
+                row.execute("INSERT INTO staff.data_status (judged_at, document) VALUES (now(), %s) ON CONFLICT (singleton) "
                             "DO UPDATE SET judged_at = excluded.judged_at, document = excluded.document", (text,))
     finally:
         connection.close()

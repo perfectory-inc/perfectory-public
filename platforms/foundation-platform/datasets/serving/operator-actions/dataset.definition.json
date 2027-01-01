@@ -14,7 +14,7 @@
         "platforms/foundation-platform/migrations/20261019120000_operator_actions_are_an_append_only_ledger.sql"
       ],
       "tables": [
-        "catalog.operator_action"
+        "staff.operator_action"
       ]
     }
   ]

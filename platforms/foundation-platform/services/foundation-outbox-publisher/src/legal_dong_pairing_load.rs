@@ -34,7 +34,7 @@ use foundation_publisher_silver::{
         report_polygons, stage_append, stage_unit, write_append, AppendUnit, EditionParcels,
         PolygonCounts, APPENDED_FILE, CHANGE_TABLE, HELD_FILE, HISTORY_TABLE, LINKS_FILE,
         PARCEL_TABLE, PROJECTION_FILE, RECORDED_FILE, REVIEW_HANDOFF_FILE, SNAPSHOT_FILE,
-        SNAPSHOT_TABLE, STEWARD_FOLD_FILE, SUMMARY_FILE, VALIDATE_FILE,
+        SNAPSHOT_TABLE, SUMMARY_FILE, VALIDATE_FILE,
     },
     process_memory,
     vworld_parcel_editions::cadastral_sido,
@@ -398,17 +398,6 @@ fn hand_on(directory: &Path, judged: &Judged, appended: &serde_json::Value) -> a
             &plan.counts.official_partial_moves,
             judged.now,
         )?,
-    )?;
-    let decision_ids: Vec<&str> = judged
-        .judgement
-        .verdicts
-        .iter()
-        .filter(|(_, verdict)| verdict.as_str() == "recorded")
-        .filter_map(|(name, _)| name.strip_prefix("db:"))
-        .collect();
-    write_json(
-        &directory.join(STEWARD_FOLD_FILE),
-        &json!({"derivation_run_id": judged.judgement.run_id, "decision_ids": decision_ids}),
     )?;
     let mut summary = judgement_summary(&judged.judgement)?;
     summary.extend(judged.evidence_read.clone());

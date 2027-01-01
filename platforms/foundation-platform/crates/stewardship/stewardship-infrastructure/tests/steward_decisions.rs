@@ -1,7 +1,19 @@
 //! `PostgreSQL` behaviour of the steward store, against the real migrations.
 
+use std::{
+    path::Path,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    },
+};
+
+use async_trait::async_trait;
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
+use foundation_outbox::{
+    object_storage::PutObjectRequest, FileObjectStorage, ObjectStorageService, PublishError,
+};
 use sqlx::PgPool;
 use stewardship_application::{
     DecideCommand, DecideOutcome, LineageStewardshipStore, ReviewItemFilter,
@@ -9,7 +21,7 @@ use stewardship_application::{
 use stewardship_domain::{
     evidence_etag, DecisionDraft, Outcome, ReasonCode, ReviewStatus, StewardshipError,
 };
-use stewardship_infrastructure::PgLineageStewardshipStore;
+use stewardship_infrastructure::{PgLineageReviewLists, PgLineageStewardshipStore};
 use uuid::Uuid;
 
 // Synthetic parcels in the repository-reserved 99999 namespace (public-repository-safety).
@@ -21,6 +33,30 @@ fn now() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2099, 9, 30, 12, 0, 0)
         .single()
         .unwrap_or_default()
+}
+
+/// The review as its two sides have it, each under its own login: the lanes put the lists in place and read what was
+/// decided, staff read the lists and decide. What they decide is kept under `kept`.
+async fn sides(
+    admin: &PgPool,
+    kept: &Path,
+) -> TestResult<(
+    PgPool,
+    PgLineageReviewLists,
+    PgPool,
+    PgLineageStewardshipStore,
+)> {
+    let (lanes, staff) = (
+        login(admin, "foundation_api").await?,
+        login(admin, "foundation_staff").await?,
+    );
+    let originals: Arc<dyn ObjectStorageService> = Arc::new(FileObjectStorage::new(kept)?);
+    Ok((
+        lanes.clone(),
+        PgLineageReviewLists::new(lanes),
+        staff.clone(),
+        PgLineageStewardshipStore::new(staff, Some(originals)),
+    ))
 }
 
 fn candidates(in_effect: bool) -> String {
@@ -41,7 +77,7 @@ async fn item(
     let etag = evidence_etag(status, &json);
     let wire = status.to_string();
     sqlx::query(
-        "INSERT INTO catalog.lineage_review_item
+        "INSERT INTO lineage.review_item
          (item_id, unit, subject_code, status, candidates_json, evidence_etag, queue_published_at)
          VALUES ($1, 'parcel', $2, $3, $4, $5, $6)",
     )
@@ -80,8 +116,8 @@ fn decide(item_id: Uuid, etag: &str, decider: &str, key: &str, outcome: Outcome)
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_claimed_item_is_decided_once_and_a_retry_replays() -> TestResult {
     run_in_production_database("steward_decide", |admin| async move {
-        let pool = login(&admin, "foundation_staff").await?;
-        let store = PgLineageStewardshipStore::new(pool.clone());
+        let kept = tempfile::tempdir()?;
+        let (pool, _lists, _staff, store) = sides(&admin, kept.path()).await?;
         let (id, etag) = item(&pool, NEW_A, ReviewStatus::NeedsReview, false).await?;
         let (alice, bob) = ("1", "2");
 
@@ -166,8 +202,8 @@ async fn a_claimed_item_is_decided_once_and_a_retry_replays() -> TestResult {
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn stale_evidence_and_a_taken_predecessor_are_refused() -> TestResult {
     run_in_production_database("steward_refusals", |admin| async move {
-        let pool = login(&admin, "foundation_staff").await?;
-        let store = PgLineageStewardshipStore::new(pool.clone());
+        let kept = tempfile::tempdir()?;
+        let (pool, _lists, _staff, store) = sides(&admin, kept.path()).await?;
         let (a, etag_a) = item(&pool, NEW_A, ReviewStatus::NeedsReview, false).await?;
         let (b, etag_b) = item(&pool, NEW_B, ReviewStatus::NeedsReview, false).await?;
         let alice = "1";
@@ -205,8 +241,8 @@ async fn stale_evidence_and_a_taken_predecessor_are_refused() -> TestResult {
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn overturning_a_link_in_effect_waits_for_a_second_person() -> TestResult {
     run_in_production_database("steward_four_eyes", |admin| async move {
-        let pool = login(&admin, "foundation_staff").await?;
-        let store = PgLineageStewardshipStore::new(pool.clone());
+        let kept = tempfile::tempdir()?;
+        let (pool, _lists, staff, store) = sides(&admin, kept.path()).await?;
         let (id, etag) = item(&pool, NEW_A, ReviewStatus::Sample, true).await?;
         let (alice, bob) = ("1", "2");
 
@@ -221,13 +257,13 @@ async fn overturning_a_link_in_effect_waits_for_a_second_person() -> TestResult 
 
         // The table refuses it too, whoever writes to it.
         let direct = sqlx::query(
-            "INSERT INTO catalog.lineage_steward_approval (approval_id, decision_id, verdict, approved_by)
+            "INSERT INTO staff.lineage_steward_approval (approval_id, decision_id, verdict, approved_by)
              VALUES ($1, $2, 'approved', $3)",
         )
         .bind(Uuid::new_v4())
         .bind(decision.decision_id)
         .bind(alice)
-        .execute(&pool)
+        .execute(&staff)
         .await;
         assert!(direct.is_err(), "the four-eyes trigger must refuse a self-approval");
 
@@ -242,8 +278,8 @@ async fn overturning_a_link_in_effect_waits_for_a_second_person() -> TestResult 
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn decisions_cannot_be_rewritten_and_claims_expire() -> TestResult {
     run_in_production_database("steward_append_only", |admin| async move {
-        let pool = login(&admin, "foundation_staff").await?;
-        let store = PgLineageStewardshipStore::new(pool.clone());
+        let kept = tempfile::tempdir()?;
+        let (pool, _lists, staff, store) = sides(&admin, kept.path()).await?;
         let (id, etag) = item(&pool, NEW_A, ReviewStatus::Pending, false).await?;
         let (alice, bob) = ("1", "2");
 
@@ -259,12 +295,22 @@ async fn decisions_cannot_be_rewritten_and_claims_expire() -> TestResult {
         command.now = later;
         store.decide(command).await?;
         for statement in [
-            "UPDATE catalog.lineage_steward_decision SET note = 'rewritten'",
-            "DELETE FROM catalog.lineage_steward_decision",
+            "UPDATE staff.lineage_steward_decision SET note = 'rewritten'",
+            "DELETE FROM staff.lineage_steward_decision",
+        ] {
+            assert!(
+                sqlx::query(statement).execute(&staff).await.is_err(),
+                "{statement} must be refused"
+            );
+        }
+        for statement in [
+            "DELETE FROM staff.lineage_review_claim",
+            "INSERT INTO staff.lineage_steward_approval (approval_id, decision_id, verdict, approved_by)
+             SELECT gen_random_uuid(), decision_id, 'approved', '9' FROM staff.lineage_steward_decision",
         ] {
             assert!(
                 sqlx::query(statement).execute(&pool).await.is_err(),
-                "{statement} must be refused"
+                "a lane writes nothing of staff's: {statement}"
             );
         }
         Ok(())
@@ -299,10 +345,10 @@ async fn a_handoff_replaces_the_queue_whole_and_never_goes_back() -> TestResult 
     use stewardship_domain::handoff::parse_handoff;
 
     run_in_production_database("steward_handoff", |admin| async move {
-        let pool = login(&admin, "foundation_staff").await?;
-        let store = PgLineageStewardshipStore::new(pool.clone());
+        let kept = tempfile::tempdir()?;
+        let (_pool, lists, staff, store) = sides(&admin, kept.path()).await?;
         let both = [(101, NEW_A), (102, NEW_B)];
-        let first = store
+        let first = lists
             .replace_review_items(&parse_handoff(&handoff_text(
                 "2099-09-01T00:00:00Z",
                 &both,
@@ -313,7 +359,7 @@ async fn a_handoff_replaces_the_queue_whole_and_never_goes_back() -> TestResult 
             (0, 2, 2, 0)
         );
         store.claim(Uuid::from_u128(102), "1", now()).await?;
-        let second = store
+        let second = lists
             .replace_review_items(&parse_handoff(&handoff_text(
                 "2099-09-02T00:00:00Z",
                 &both[..1],
@@ -323,7 +369,7 @@ async fn a_handoff_replaces_the_queue_whole_and_never_goes_back() -> TestResult 
             (second.previous, second.loaded, second.added, second.removed),
             (2, 1, 0, 1)
         );
-        let older = store
+        let older = lists
             .replace_review_items(&parse_handoff(&handoff_text(
                 "2099-08-01T00:00:00Z",
                 &both,
@@ -347,13 +393,10 @@ async fn a_handoff_replaces_the_queue_whole_and_never_goes_back() -> TestResult 
             .map(|v| v.item.subject_code.as_str())
             .collect();
         assert_eq!(codes, [NEW_A]);
-        let claims: i64 = sqlx::query_scalar("SELECT count(*) FROM catalog.lineage_review_claim")
-            .fetch_one(&pool)
+        let claims: i64 = sqlx::query_scalar("SELECT count(*) FROM staff.lineage_review_claim")
+            .fetch_one(&staff)
             .await?;
-        assert_eq!(
-            claims, 0,
-            "a claim on an item that left the queue goes with it"
-        );
+        assert_eq!(claims, 1, "what staff hold is not the lane's to end");
         Ok(())
     })
     .await
@@ -361,15 +404,16 @@ async fn a_handoff_replaces_the_queue_whole_and_never_goes_back() -> TestResult 
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn only_standing_decisions_in_effect_fold_and_each_folds_once() -> TestResult {
+async fn only_standing_decisions_in_effect_fold_and_without_the_list_they_were_made_on(
+) -> TestResult {
     run_in_production_database("steward_fold", |admin| async move {
-        let pool = login(&admin, "foundation_staff").await?;
-        let store = PgLineageStewardshipStore::new(pool.clone());
+        let kept = tempfile::tempdir()?;
+        let (pool, lists, _staff, store) = sides(&admin, kept.path()).await?;
         for (subject, status) in [(NEW_A, ReviewStatus::NeedsReview), (NEW_B, ReviewStatus::Sample)] {
             let (id, _) = item(&pool, subject, status, status == ReviewStatus::Sample).await?;
-            sqlx::query("UPDATE catalog.lineage_review_item SET from_snapshot_id = 's1', to_snapshot_id = 's2' WHERE item_id = $1")
+            sqlx::query("UPDATE lineage.review_item SET from_snapshot_id = 's1', to_snapshot_id = 's2' WHERE item_id = $1")
                 .bind(id)
-                .execute(&pool)
+                .execute(&admin)
                 .await?;
         }
         let items = store.list_items(ReviewItemFilter { limit: 10, ..ReviewItemFilter::default() }, now()).await?;
@@ -380,17 +424,14 @@ async fn only_standing_decisions_in_effect_fold_and_each_folds_once() -> TestRes
         store.decide(decide(b.item_id, &b.evidence_etag(), alice, "fold-overturn-b-01", Outcome::NotALink)).await?;
         store.decide(decide(a.item_id, &a.evidence_etag(), alice, "fold-unsure-a-0001", Outcome::Unsure)).await?;
 
-        let foldable = store.foldable_decisions().await?;
+        let foldable = lists.foldable_decisions().await?;
         assert_eq!(foldable.iter().map(|d| d.subject_code.as_str()).collect::<Vec<_>>(), [NEW_A]);
         let row = stewardship_domain::fold::lineage_row(&foldable[0])?;
         assert_eq!((row.grade.as_str(), row.from_snapshot_id.as_str()), ("official", "s1"));
 
-        let ids = [foldable[0].decision_id];
-        assert_eq!(store.record_folds(&ids, "steward-fold-test").await?, 1);
-        assert_eq!(store.record_folds(&ids, "steward-fold-test").await?, 0, "recording twice changes nothing");
-        // A fold record does not withhold it: a table rebuilt from Bronze lost the rows earlier folds put
-        // in it, so the decision comes back, and the append leaves out the ones the table holds (W121g).
-        assert_eq!(store.foldable_decisions().await?.iter().map(|d| d.decision_id).collect::<Vec<_>>(), ids);
+        // The list goes as the item is settled, and a lineage built again from nothing takes the decision back.
+        sqlx::query("DELETE FROM lineage.review_item").execute(&pool).await?;
+        assert_eq!(lists.foldable_decisions().await?, foldable);
         Ok(())
     })
     .await
@@ -467,10 +508,9 @@ async fn legal_dong_pairs_are_decided_on_the_same_tables_and_exported_for_the_pa
     use stewardship_domain::ItemKind;
 
     run_in_production_database("steward_legal_dong", |admin| async move {
-        let pool = login(&admin, "foundation_staff").await?;
-        let store = PgLineageStewardshipStore::new(pool.clone());
-        assert_eq!(store.legal_dong_decisions().await?.review_items, 0, "nothing published yet");
-        store.replace_review_items(&parse_handoff(&legal_dong_handoff("2099-09-01T00:00:00Z"))?).await?;
+        let kept = tempfile::tempdir()?;
+        let (pool, lists, _staff, store) = sides(&admin, kept.path()).await?;
+        lists.replace_review_items(&parse_handoff(&legal_dong_handoff("2099-09-01T00:00:00Z"))?).await?;
         // A parcel item beside them: the kind filter keeps the two apart.
         let (parcel, parcel_etag) = item(&pool, NEW_A, ReviewStatus::Pending, false).await?;
         let dongs = store
@@ -503,13 +543,16 @@ async fn legal_dong_pairs_are_decided_on_the_same_tables_and_exported_for_the_pa
         };
         store.decide(pair(b, alice, "dong-approve-b-001", Some(NEW_DONG))).await?;
         // B is then rejected: its latest lineage-writing decision is no approval, so it is not exported.
-        store.decide(pair(b, alice, "dong-reject-b-0001", None)).await?;
+        let mut rejected = pair(b, alice, "dong-reject-b-0001", None);
+        rejected.now = now() + Duration::minutes(1);
+        store.decide(rejected).await?;
 
-        let export = store.legal_dong_decisions().await?;
-        assert_eq!((export.review_items, export.decision_count), (3, 1));
+        let export = lists.legal_dong_decisions().await?;
+        assert_eq!(export.decision_count, 1);
         let decision = &export.decisions[0];
         assert_eq!((decision.decision_id, decision.old_code.as_str(), decision.new_code.as_str(), decision.note.as_str()),
                    (first.decision_id, OLD_DONG_A, NEW_DONG, ""));
+        assert_eq!(decision.evidence_etag, a.evidence_etag());
         assert_eq!((decision.decided_by.as_str(), decision.decided_at, decision.reason_code), (alice, now(), None), "who and when are recorded");
 
         // A parcel decision may omit its reason too; the table no longer refuses it.
@@ -519,15 +562,10 @@ async fn legal_dong_pairs_are_decided_on_the_same_tables_and_exported_for_the_pa
             return Err("the parcel decision was not recorded".into());
         };
         assert_eq!((parcel_decision.reason_code, parcel_decision.decided_by.as_str()), (None, alice));
-        assert!(store.foldable_decisions().await?.is_empty(), "a 법정동 decision never folds into parcel lineage");
-
-        assert_eq!(store.record_folds(&[decision.decision_id], "legal-dong-pairing-test").await?, 1);
-        // Exported again: the pairing leaves out every change_key the table holds, and a table rebuilt
-        // from Bronze gets the pair back (W121g, 2026-12-08: four 인천 steward rows).
-        assert_eq!(store.legal_dong_decisions().await?.decision_count, 1, "a recorded pair is still exported");
+        assert!(lists.foldable_decisions().await?.is_empty(), "a 법정동 decision never folds into parcel lineage");
 
         let wrong_unit = sqlx::query(
-            "INSERT INTO catalog.lineage_review_item (item_id, unit, subject_code, status, candidates_json, evidence_etag, queue_published_at)
+            "INSERT INTO lineage.review_item (item_id, unit, subject_code, status, candidates_json, evidence_etag, queue_published_at)
              VALUES ($1, 'legal_dong', $2, 'pending', '[]', $3, now())",
         )
         .bind(Uuid::from_u128(299))
@@ -576,14 +614,14 @@ async fn place_references_load_beside_the_other_kinds_and_take_only_notes() -> T
     use stewardship_domain::ItemKind;
 
     run_in_production_database("steward_place_reference", |admin| async move {
-        let pool = login(&admin, "foundation_staff").await?;
-        let store = PgLineageStewardshipStore::new(pool.clone());
+        let kept = tempfile::tempdir()?;
+        let (pool, lists, _staff, store) = sides(&admin, kept.path()).await?;
         for (source, subject, status, n) in [
             ("silver.real_transaction", "silver.real_transaction|jibun_masked|9999910100", "awaiting_data", 401),
             ("silver.registered_factory", "silver.registered_factory|road_not_found|-", "steward", 402),
         ] {
             let list = parse_handoff(&place_reference_handoff(source, "1", &[(subject, status, n)]))?;
-            assert_eq!(store.replace_review_items(&list).await?.removed, 0, "the other source's item stays");
+            assert_eq!(lists.replace_review_items(&list).await?.removed, 0, "the other source's item stays");
         }
         let (_parcel, _) = item(&pool, NEW_A, ReviewStatus::Pending, false).await?;
         let listed = store
@@ -607,10 +645,10 @@ async fn place_references_load_beside_the_other_kinds_and_take_only_notes() -> T
         let mut note = decide(factory.item_id, &factory.evidence_etag(), alice, "reference-note-0001", Outcome::Escalate);
         note.draft.note = "해석기 규칙 필요".to_owned();
         assert!(matches!(store.decide(note).await?, DecideOutcome::Recorded(_)), "a note is recorded");
-        assert!(store.foldable_decisions().await?.is_empty(), "a place-reference note never folds into parcel lineage");
+        assert!(lists.foldable_decisions().await?.is_empty(), "a place-reference note never folds into parcel lineage");
 
         let wrong = sqlx::query(
-            "INSERT INTO catalog.lineage_review_item (item_id, unit, subject_code, status, candidates_json, evidence_etag, queue_published_at)
+            "INSERT INTO lineage.review_item (item_id, unit, subject_code, status, candidates_json, evidence_etag, queue_published_at)
              VALUES ($1, 'place_reference', 'real_transaction|x|-', 'steward', '{}', $2, now())",
         )
         .bind(Uuid::from_u128(499))
@@ -631,7 +669,7 @@ async fn a_source_s_list_replaces_that_source_s_items_alone() -> TestResult {
     use stewardship_domain::handoff::parse_handoff;
 
     run_in_production_database("steward_source_lists", |admin| async move {
-        let store = PgLineageStewardshipStore::new(login(&admin, "foundation_staff").await?);
+        let store = PgLineageReviewLists::new(login(&admin, "foundation_api").await?);
         let (deals, factories) = ("silver.real_transaction", "silver.registered_factory");
         let masked = (
             "silver.real_transaction|jibun_masked|9999910100",
@@ -673,6 +711,208 @@ async fn a_source_s_list_replaces_that_source_s_items_alone() -> TestResult {
             store.sources_read().await?.into_keys().collect::<Vec<_>>(),
             [factories]
         );
+        Ok(())
+    })
+    .await
+}
+
+/// The tables without what was decided, as they are when the database was lost, or an answer cut short before its row was
+/// kept.
+const LOSE: &str = "ALTER TABLE staff.lineage_steward_decision DISABLE TRIGGER USER;
+                    ALTER TABLE staff.lineage_steward_approval DISABLE TRIGGER USER;
+                    DELETE FROM staff.lineage_steward_approval;
+                    DELETE FROM staff.lineage_steward_decision;
+                    ALTER TABLE staff.lineage_steward_decision ENABLE TRIGGER USER;
+                    ALTER TABLE staff.lineage_steward_approval ENABLE TRIGGER USER;";
+
+/// What was decided is in Bronze before the table says it: a table that lost its rows has them again from there, and a row
+/// older than that is written there once.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_lost_decision_comes_back_from_bronze() -> TestResult {
+    run_in_production_database("steward_bronze", |admin| async move {
+        let kept = tempfile::tempdir()?;
+        let (pool, lists, _staff, store) = sides(&admin, kept.path()).await?;
+        let (id, etag) = item(&pool, NEW_A, ReviewStatus::Sample, true).await?;
+        let DecideOutcome::Recorded(first) = store
+            .decide(decide(id, &etag, "1", "kept-overturn-01", Outcome::NotALink))
+            .await?
+        else {
+            return Err("expected a recorded decision".into());
+        };
+        let approved = store
+            .approve(first.decision_id, "2", true, String::new())
+            .await?;
+        let mut replaced = decide(id, &etag, "1", "kept-replace-001", Outcome::Link);
+        replaced.draft.supersedes_decision_id = Some(first.decision_id);
+        replaced.now = now() + Duration::minutes(1);
+        store.decide(replaced).await?;
+        let before = store.get_item(id, now()).await?;
+        assert_eq!(store.reconcile().await?, (0, 0), "both sides have all");
+
+        sqlx::raw_sql(LOSE).execute(&admin).await?;
+        assert_eq!(store.reconcile().await?, (3, 0));
+        let after = store.get_item(id, now()).await?;
+        assert_eq!(after.decisions, before.decisions);
+        assert!(after.decisions.contains(&approved));
+
+        // A row of before the originals were written first.
+        let (other, other_etag) = item(&pool, NEW_B, ReviewStatus::Pending, false).await?;
+        sqlx::query(
+            "INSERT INTO staff.lineage_steward_decision
+             (decision_id, item_id, unit, subject_code, outcome, evidence_etag, idempotency_key, request_sha256,
+              decided_by, requires_approval)
+             VALUES ($1, $2, 'parcel', $3, 'not_a_link', $4, 'before-bronze-01', $4, '1', false)",
+        )
+        .bind(Uuid::from_u128(901))
+        .bind(other)
+        .bind(NEW_B)
+        .bind(&other_etag)
+        .execute(&admin)
+        .await?;
+        assert_eq!(store.reconcile().await?, (0, 1));
+        assert_eq!(store.reconcile().await?, (0, 0));
+        assert!(lists.foldable_decisions().await?.is_empty(), "none says the editions it was made between");
+
+        let unkept = PgLineageStewardshipStore::new(login(&admin, "foundation_staff").await?, None);
+        let refused = unkept
+            .decide(decide(other, &other_etag, "1", "kept-nowhere-001", Outcome::Unsure))
+            .await;
+        assert!(matches!(refused, Err(StewardshipError::Persistence(_))), "{refused:?}");
+        assert_eq!(
+            unkept.get_item(other, now()).await?.decisions.len(),
+            1,
+            "what Bronze does not have was not decided"
+        );
+
+        // The verdict reached Bronze and its row was not kept: whoever decides next finds it there, and gives no second.
+        sqlx::raw_sql(LOSE).execute(&admin).await?;
+        let started = PgLineageStewardshipStore::new(
+            login(&admin, "foundation_staff").await?,
+            Some(Arc::new(FileObjectStorage::new(kept.path())?)),
+        );
+        let second = started
+            .approve(first.decision_id, "3", false, String::new())
+            .await;
+        assert!(matches!(second, Err(StewardshipError::InvalidState(_))), "{second:?}");
+        assert_eq!(started.get_item(id, now()).await?.decisions, before.decisions);
+        Ok(())
+    })
+    .await
+}
+
+/// Bronze where a file of `dataset` arrives after it was listed: the first `unseen` listings have none.
+struct Late {
+    kept: FileObjectStorage,
+    dataset: &'static str,
+    unseen: AtomicUsize,
+}
+
+#[async_trait]
+impl ObjectStorageService for Late {
+    async fn put_object(&self, request: PutObjectRequest) -> Result<(), PublishError> {
+        self.kept.put_object(request).await
+    }
+
+    async fn read_object_sha256(&self, key: &str) -> Result<Option<String>, PublishError> {
+        self.kept.read_object_sha256(key).await
+    }
+
+    async fn read_object_bytes(&self, key: &str) -> Result<Vec<u8>, PublishError> {
+        self.kept.read_object_bytes(key).await
+    }
+
+    async fn list_keys_after(
+        &self,
+        prefix: &str,
+        after: &str,
+    ) -> Result<Vec<String>, PublishError> {
+        let less = |left: usize| left.checked_sub(1);
+        if prefix.contains(self.dataset)
+            && self
+                .unseen
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, less)
+                .is_ok()
+        {
+            return Ok(Vec::new());
+        }
+        self.kept.list_keys_after(prefix, after).await
+    }
+}
+
+/// Two of the service run while it is deployed. An answer that one wrote to Bronze and kept no row of is the same answer
+/// when the other gets it again, also when the other looked before it arrived; and a decision has one verdict.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn an_answer_cut_short_is_not_decided_twice() -> TestResult {
+    run_in_production_database("steward_cut_short", |admin| async move {
+        let kept = tempfile::tempdir()?;
+        let (pool, _lists, staff, store) = sides(&admin, kept.path()).await?;
+        let beside =
+            |dataset: &'static str, unseen: usize| -> TestResult<PgLineageStewardshipStore> {
+                let kept = FileObjectStorage::new(kept.path())?;
+                let late = Late {
+                    kept,
+                    dataset,
+                    unseen: AtomicUsize::new(unseen),
+                };
+                Ok(PgLineageStewardshipStore::new(
+                    staff.clone(),
+                    Some(Arc::new(late)),
+                ))
+            };
+        let (id, etag) = item(&pool, NEW_A, ReviewStatus::Sample, true).await?;
+        let pressed = |outcome: Outcome, minutes: i64| {
+            let mut command = decide(id, &etag, "1", "cut-short-00001", outcome);
+            command.now = now() + Duration::minutes(minutes);
+            command
+        };
+        let DecideOutcome::Recorded(first) = store.decide(pressed(Outcome::NotALink, 0)).await?
+        else {
+            return Err("expected a recorded decision".into());
+        };
+        for unseen in [0, 1] {
+            sqlx::raw_sql(LOSE).execute(&admin).await?;
+            let again = beside("lineage_decision", unseen)?
+                .decide(pressed(Outcome::NotALink, 9))
+                .await?;
+            assert!(
+                matches!(&again, DecideOutcome::Replayed(same) if *same == first),
+                "{again:?}"
+            );
+            sqlx::raw_sql(LOSE).execute(&admin).await?;
+            let other = beside("lineage_decision", unseen)?
+                .decide(pressed(Outcome::Unsure, 9))
+                .await;
+            assert!(
+                matches!(other, Err(StewardshipError::IdempotencyConflict)),
+                "{other:?}"
+            );
+        }
+
+        let approved = store
+            .approve(first.decision_id, "2", true, String::new())
+            .await?;
+        sqlx::raw_sql(
+            "ALTER TABLE staff.lineage_steward_approval DISABLE TRIGGER USER;
+             DELETE FROM staff.lineage_steward_approval;
+             ALTER TABLE staff.lineage_steward_approval ENABLE TRIGGER USER;",
+        )
+        .execute(&admin)
+        .await?;
+        let second = beside("lineage_approval", 1)?
+            .approve(first.decision_id, "3", false, String::new())
+            .await;
+        assert!(
+            matches!(second, Err(StewardshipError::InvalidState(_))),
+            "{second:?}"
+        );
+        assert_eq!(store.get_item(id, now()).await?.decisions, [approved]);
+
+        let originals = FileObjectStorage::new(kept.path())?;
+        for dataset in ["lineage_decision", "lineage_approval"] {
+            assert_eq!(collect::decided::read(&originals, dataset).await?.len(), 1);
+        }
         Ok(())
     })
     .await

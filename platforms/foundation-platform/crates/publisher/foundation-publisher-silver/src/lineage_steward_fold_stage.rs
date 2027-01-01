@@ -5,8 +5,7 @@
 //! commit. `export-lineage-steward-fold` wrote the decisions as lineage rows
 //! (`stewardship_domain::fold::lineage_row` decides their shape); this checks the file, computes
 //! the rows and their run id in SQL, and stages one Parquet file. The caller appends it once
-//! (`foundation_publisher_core::lakehouse_data_commit`) and writes the summary
-//! `record-lineage-steward-folds` reads back.
+//! (`foundation_publisher_core::lakehouse_data_commit`) and writes the summary.
 //!
 //! The run id is the digest of the decision ids, so staging the same file again names the same run
 //! and the append's re-run guard skips it.

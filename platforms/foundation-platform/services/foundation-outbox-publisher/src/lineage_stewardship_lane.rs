@@ -45,8 +45,7 @@ use foundation_publisher_silver::{
     land_transfer_relation_stage as relation,
     legal_dong_pairing_stage::{
         at_head, newest_snapshot, stage_crosswalk, APPENDED_FILE, CROSSWALK_TABLE, HISTORY_TABLE,
-        PROJECTION_FILE, REVIEW_HANDOFF_FILE, SNAPSHOT_TABLE, STEWARD_FOLD_FILE, SUMMARY_FILE,
-        VALIDATE_FILE,
+        PROJECTION_FILE, REVIEW_HANDOFF_FILE, SNAPSHOT_TABLE, SUMMARY_FILE, VALIDATE_FILE,
     },
 };
 use lakehouse_infrastructure::IcebergRestCatalog;
@@ -175,18 +174,6 @@ async fn pairing(work: &Path) -> anyhow::Result<()> {
     let crosswalk =
         write_crosswalk(&catalog, &out, &read_json(&pair.join(PROJECTION_FILE))?).await?;
     let pairs = read_json(&pair.join(SUMMARY_FILE))?;
-    // The database decisions the run recorded are done; the review list is what the steward reads.
-    let steward_fold = read_json(&pair.join(STEWARD_FOLD_FILE))?;
-    if !steward_fold["decision_ids"]
-        .as_array()
-        .context("the steward fold names no decision_ids")?
-        .is_empty()
-    {
-        publisher(
-            "record-lineage-steward-folds",
-            &[(FOLD_SUMMARY, pair.join(STEWARD_FOLD_FILE).into())],
-        )?;
-    }
     publisher(
         "load-lineage-review-items",
         &[
@@ -325,10 +312,6 @@ fn lineage(work: &Path, relations: &Value) -> anyhow::Result<()> {
                 (FOLD_OUTPUT, fold.into()),
                 (FOLD_SUMMARY, fold_summary.clone().into()),
             ],
-        )?;
-        publisher(
-            "record-lineage-steward-folds",
-            &[(FOLD_SUMMARY, fold_summary.clone().into())],
         )?;
         folded = count(&read_json(&fold_summary)?, "fold-summary.json", "rows")?;
     }

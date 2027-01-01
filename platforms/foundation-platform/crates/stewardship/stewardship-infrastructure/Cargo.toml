@@ -11,15 +11,19 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+anyhow = { workspace = true }
 async-trait = { workspace = true }
 chrono = { workspace = true }
+collect = { workspace = true }
+foundation-outbox = { workspace = true }
 sqlx = { workspace = true }
 stewardship-application = { workspace = true }
 stewardship-domain = { workspace = true }
-uuid = { workspace = true }
+uuid = { workspace = true, features = ["v5"] }
 foundation-workspace-hack.workspace = true
 
 [dev-dependencies]
 foundation-disposable-database = { workspace = true }
 serde_json = { workspace = true }
+tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

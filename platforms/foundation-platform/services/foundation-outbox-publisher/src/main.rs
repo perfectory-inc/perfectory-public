@@ -296,8 +296,6 @@ enum Command {
     BuildUnitOfficialPriceVersions,
     #[command(name = "export-legal-dong-steward-decisions")]
     ExportLegalDongStewardDecisions,
-    #[command(name = "record-lineage-steward-folds")]
-    RecordLineageStewardFolds,
     #[command(name = "read-source-delivery")]
     ReadSourceDelivery,
     #[command(name = "lakehouse-query")]
@@ -647,7 +645,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ExportLegalDongStewardDecisions => {
             Box::pin(lineage_steward_fold::export_legal_dong())
         }
-        Command::RecordLineageStewardFolds => Box::pin(lineage_steward_fold::record()),
         Command::ReadSourceDelivery => Box::pin(source_delivery::run()),
         // main() runs it before any runtime starts and exits with its outcome.
         Command::LakehouseQuery(answers) => Box::pin(lakehouse_query::run(answers)),

@@ -2869,7 +2869,9 @@ dependencies = [
  "foundation-contracts",
  "foundation-disposable-database",
  "foundation-identity-token",
+ "foundation-outbox",
  "foundation-shared-kernel",
+ "foundation-storage-keys",
  "foundation-workspace-hack",
  "lakehouse-domain",
  "reqwest 0.12.28",
@@ -2992,7 +2994,6 @@ dependencies = [
  "async-trait",
  "aws-config",
  "aws-credential-types",
- "aws-sdk-lambda",
  "aws-sdk-s3",
  "aws-sdk-sqs",
  "axum",
@@ -3004,6 +3005,7 @@ dependencies = [
  "foundation-identity-token",
  "foundation-outbox",
  "foundation-shared-kernel",
+ "foundation-storage-keys",
  "foundation-workspace-hack",
  "futures-util",
  "hmac 0.12.1",
@@ -3347,6 +3349,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "foundation-storage-keys"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "aws-config",
+ "aws-credential-types",
+ "aws-sdk-lambda",
+ "chrono",
+ "foundation-workspace-hack",
+ "serde_json",
+]
+
+[[package]]
 name = "foundation-workspace-hack"
 version = "0.1.0"
 dependencies = [
@@ -3414,7 +3429,6 @@ dependencies = [
  "regex-syntax",
  "reqwest 0.12.28",
  "rustix",
- "rustls-pki-types",
  "serde",
  "serde_core",
  "serde_json",
@@ -7581,14 +7595,18 @@ dependencies = [
 name = "stewardship-infrastructure"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "async-trait",
  "chrono",
+ "collect",
  "foundation-disposable-database",
+ "foundation-outbox",
  "foundation-workspace-hack",
  "serde_json",
  "sqlx",
  "stewardship-application",
  "stewardship-domain",
+ "tempfile",
  "tokio",
  "uuid",
 ]
