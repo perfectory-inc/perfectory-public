@@ -1,6 +1,7 @@
-"""A made-up map of five editions, from the release that serves the first to the one that serves the fourth: the lineage
+"""A made-up map of five editions, from an empty registry to the release that serves the fourth: the lineage
 between them, their parcels in the registry, every edition it lacks in one run, the numbers the release answers and the
-shape each place is served with. The fifth draws a 동 no record tells the origin of: the registry leaves the edition out,
+shape each place is served with. What the third edition's parcels of 99 are was decided before the registry was lost: the
+file that says so is followed, not the lineage. The fifth draws a 동 no record tells the origin of: the registry leaves the edition out,
 the lot a record renumbers with it, and says so.
 
 On the way the registry's run is killed once it wrote, and a reader finds nothing of it. The next one comes while the land
@@ -11,6 +12,7 @@ A place keeps its id through a number an official record changes (its 동 or its
 record of the provider's) and through an edition that lacks it. A lot split off another is a place of its own, and one
 merged away or gone from the ledger ends. The first three editions are the source contract's; the others were accepted since."""
 
+import gzip
 import hashlib
 import json
 import struct
@@ -52,6 +54,8 @@ KEPT = [*((SECOND, lot(old, main), lot(new, main), "code_change_official") for o
         *((since, lot(STANDS, main), lot(STANDS, 100 + main), "parcel_number_change") for since, main in ((LAST, 6), (LEFT_OUT, 11)))]
 NEW = [(THIRD, lot(STANDS, 3, 1)), (THIRD, lot(GROWN, 4)), (LAST, lot(GROWN, 5)), *((LEFT_OUT, lot(UNTOLD, main)) for main in (1, 2, 3))]
 ENDED = [(SECOND, lot(STANDS, 8), None), (LAST, lot(STANDS, 2), place(MERGED_INTO))]
+# The one link of 99 in the third edition, as the file decided before has it: by another record than the lineage reads now.
+DECIDED = {(THIRD, WOODLAND): "jibun_change"}
 # A record of long before the first edition: the number no edition drew answers too.
 FORMER = (lot(STANDS, 9, ledger=2), lot(STANDS, 9))
 
@@ -119,10 +123,6 @@ def rows():
     pairs = [(old, new, "2026-07-01") for old, new in RENUMBERED.items()]
     return {
         **boundaries(FIRST),
-        "silver.parcel_registry": [{
-            "parcel_id": held, "pnu": number, "status": "current", "valid_from": day(FIRST), "to_snapshot_id": snapshot(FIRST),
-            "id_rules_version": "parcel-identity.v2", "derivation_run_id": "e2e", "recorded_at_utc": AT}
-            for number, (held, _) in numbers(FIRST).items()],
         "silver.parcel_lineage": [{
             **BEFORE, "predecessor_pnu": FORMER[0], "successor_pnu": FORMER[1], "relation": METHOD, "cardinality": "1:1",
             "effective_date": "1995-05-05", "grade": "official", "evidence_kind": METHOD}],
@@ -168,7 +168,14 @@ def accepted(edition):
                          "region_code": "99999", "dataset_name": f"LSMD_CONT_LDREG_99999_{edition}"}]}}).encode()}
 
 
-BRONZE = accepted(LAST)
+def decided():
+    """The file of the links 99 was registered over in the third edition."""
+    lines = b"".join(json.dumps({"edition": day(since), "from": old, "to": new, "of": day(since), "method": DECIDED[since, old]}).encode()
+                     + b"\n" for since, old, new, _ in KEPT if (since, old) in DECIDED)
+    return {f"bronze/source=perfectory__parcel_link/{THIRD}-99--sha256-{hashlib.sha256(lines).hexdigest()}.gz": gzip.compress(lines)}
+
+
+BRONZE = {**accepted(LAST), **decided()}
 
 
 def said(columns, lines):
@@ -199,7 +206,7 @@ def registered(edition):
     lines = [*((number, at, "current", day(FIRST), None, None, snapshot(FIRST)) for number, (at, _) in numbers(FIRST).items()),
              *(line for since, old, new, method in KEPT for at in [numbers(since)[new][0]]
                for line in ((old, at, "historic", None, day(since), None, snapshot(since)),
-                            (new, at, "current", day(since), None, method, snapshot(since)))),
+                            (new, at, "current", day(since), None, DECIDED.get((since, old), method), snapshot(since)))),
              *((number, place(number, since), "current", day(since), None, None, snapshot(since)) for since, number in NEW),
              *((number, place(number), "historic", None, day(since), None, snapshot(since)) for since, number, _ in ENDED)]
     return {"silver.parcel_registry": said(("pnu", "parcel_id", "status", "valid_from", "valid_to", "method", "to_snapshot_id"),
@@ -219,6 +226,7 @@ def released(edition):
 
 
 RUNS = [
+    {**REGISTRY, "rows": registered(FIRST)},
     {"code": "before", "summary": {"served_edition": snapshot(FIRST), "editions_waiting": 0},
      "rows": {PLACED: len(DRAWN) + 3 * len(RENUMBERED) + 1}},
     shaped(*((number, at, snapshot(FIRST)) for number, at in SHOWN)),
