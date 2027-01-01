@@ -54,7 +54,7 @@ const CONNECTIONS: &str = include_str!("../../../config/r2-connections.contract.
 
 /// What the data API and the served documents say of a place.
 pub struct Places {
-    registry: reqwest::Client,
+    registry: service_shell::Inward,
     data_api: String,
     documents: reqwest::Client,
     parcels: String,
@@ -140,15 +140,14 @@ impl Places {
             );
             format!("{host}{path}")
         };
-        let ask = |call| {
-            let client = service_shell::outward(crate::SERVICE, call)?;
-            let client = client.user_agent("perfectory-listing-api").build();
-            client.context("the places' client")
-        };
+        let documents_client = service_shell::outward(crate::SERVICE, "api.perfectory.io")?
+            .user_agent("perfectory-listing-api")
+            .build()
+            .context("the served documents' client")?;
         Ok(Self {
             // The lookup answers 303 with the place in Location: read, not followed.
-            registry: ask("data-api")?,
-            documents: ask("api.perfectory.io")?,
+            registry: service_shell::inward(crate::SERVICE, "data-api")?,
+            documents: documents_client,
             data_api: data_api.trim_end_matches('/').to_owned(),
             edition_file: at(&parcels, &serving_edition.request_path),
             edition_header: serving_edition.header,
@@ -225,10 +224,10 @@ impl Places {
     async fn today(&self, id: &str, edition: &Edition) -> anyhow::Result<Option<Place>> {
         let at = |id: &str| format!("{}/v1/places/{id}", self.data_api);
         let mut id = id.to_owned();
-        let mut place: Option<Place> = self.read(&self.registry, &at(&id), edition).await?;
+        let mut place: Option<Place> = self.read(self.registry.get(at(&id)), edition).await?;
         // One that became another leads to a place that stands or ended itself, as the data API follows it.
         if let Some(same) = place.as_ref().and_then(|place| place.redirect_to.clone()) {
-            place = self.read(&self.registry, &at(&same), edition).await?;
+            place = self.read(self.registry.get(at(&same)), edition).await?;
             id = same;
         }
         Ok(place.map(|place| Place { id, ..place }))
@@ -240,7 +239,7 @@ impl Places {
         struct Served {
             edition: String,
         }
-        self.read::<Served>(&self.documents, &self.edition_file, &Edition::new())
+        self.read::<Served>(self.documents.get(&self.edition_file), &Edition::new())
             .await
             .inspect_err(|error| {
                 tracing::info!(
@@ -252,14 +251,13 @@ impl Places {
             .map(|served| served.edition)
     }
 
-    /// The document at `url`, as `asks` reads it, of the same `edition` as those before it; none when there is none (404).
+    /// The document `asked` for, of the same `edition` as those before it; none when there is none (404).
     async fn read<T: DeserializeOwned>(
         &self,
-        asks: &reqwest::Client,
-        url: &str,
+        asked: reqwest::RequestBuilder,
         edition: &Edition,
     ) -> anyhow::Result<Option<T>> {
-        let answer = asks.get(url).send().await?;
+        let answer = asked.send().await?;
         let named = answer.headers().get(&self.edition_header);
         if let Some(named) = named.and_then(|name| name.to_str().ok()) {
             let first = edition.get_or_init(|| named.to_owned());

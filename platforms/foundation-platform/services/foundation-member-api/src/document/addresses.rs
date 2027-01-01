@@ -22,7 +22,7 @@ static BUILDING: LazyLock<Option<Regex>> = LazyLock::new(|| {
 
 /// The addresses the data API finds.
 pub struct AddressBook {
-    client: reqwest::Client,
+    client: service_shell::Inward,
     base: String,
 }
 
@@ -79,7 +79,7 @@ impl AddressBook {
     /// The HTTP client cannot be built.
     pub fn new(base: &str) -> anyhow::Result<Self> {
         Ok(Self {
-            client: service_shell::outward(crate::SERVICE, "data-api")?.build()?,
+            client: service_shell::inward(crate::SERVICE, "data-api")?,
             base: base.trim_end_matches('/').to_owned(),
         })
     }
