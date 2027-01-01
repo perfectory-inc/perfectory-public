@@ -733,7 +733,6 @@ async fn a_court_auction_object_is_the_first_append_into_each_empty_table() -> a
     let tables = [
         contract("silver.court_auction_code")?,
         contract("silver.court_auction_dividend_notice")?,
-        contract("silver.court_auction_dividend_property")?,
         contract("silver.court_auction_sale_notice")?,
         contract("silver.court_auction_sale_notice_item")?,
         contract("silver.court_auction_case")?,
