@@ -978,7 +978,7 @@
         "cpu": 1024,
         "memory": 2048
       },
-      "budget_requests": 20,
+      "budget_requests": 21,
       "executor": "constant-arrival-rate",
       "rate": 1,
       "timeUnit": "1s",
@@ -1237,7 +1237,7 @@
   },
   "cost_round_3": {
     "cap_usd": 5,
-    "request_budget": 156826,
+    "request_budget": 156827,
     "worst_case_usd_per_million_requests": 1.5,
     "aws_usd_estimate": 1.0,
     "reason": "Round 3, run with rounds 1 and 2 at one start after the freeze (orca-coord load-test-launch-plan.md: 25 USD worst for the three, 3 to 5 expected). request_budget is the most round 3's scenarios together may send. Its worst case per million requests, as round 2's: the API edge Worker's requests and CPU 0.40 and the answers' transfer out, written 1.5 (the login's go through the NAT instance, which bills no GB). The AWS part: the load task's hour and the services' scale-out while a step holds them over their target, about 1 USD. Computed, not measured."
