@@ -3,7 +3,8 @@
 //! as macros and its edition id.
 
 use std::{
-    io::{BufRead as _, BufReader, Read as _},
+    fs::File,
+    io::{BufRead as _, BufReader},
     path::Path,
 };
 
@@ -28,34 +29,45 @@ fn py_strip(text: &str) -> &str {
     text.trim_matches(py_space)
 }
 
-/// `bytes` read strictly in `encoding`, as Python's codec of that name reads them.
-pub fn decode(bytes: &[u8], encoding: &str) -> anyhow::Result<String> {
-    let strict_utf8 = |bytes: &[u8]| {
-        std::str::from_utf8(bytes)
-            .map(str::to_owned)
-            .context("a byte is not UTF-8")
-    };
-    match encoding {
-        "cp949" => encoding_rs::EUC_KR
-            .decode_without_bom_handling_and_without_replacement(bytes)
-            .map(std::borrow::Cow::into_owned)
-            .context("a byte is not cp949"),
-        "utf-8" => strict_utf8(bytes),
-        "utf-8-sig" => strict_utf8(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes)),
+/// The decoder of `encoding`, a name Python's codecs have.
+fn decoder(encoding: &str) -> anyhow::Result<encoding_rs::Decoder> {
+    Ok(match encoding {
+        "cp949" => encoding_rs::EUC_KR.new_decoder_without_bom_handling(),
+        "utf-8" => encoding_rs::UTF_8.new_decoder_without_bom_handling(),
+        "utf-8-sig" => encoding_rs::UTF_8.new_decoder_with_bom_removal(),
         other => bail!("no reader of the encoding {other:?}"),
-    }
+    })
 }
 
-/// `bytes` read in `encoding`: a codec's name, or a list of them of which the first that reads every byte is taken (a
-/// zip whose members differ).
-fn decode_in(bytes: &[u8], encoding: &Value) -> anyhow::Result<String> {
-    let Some(names) = encoding.as_array() else {
-        return decode(bytes, text(encoding, "encoding")?);
-    };
-    names
-        .iter()
-        .find_map(|name| decode(bytes, name.as_str()?).ok())
-        .with_context(|| format!("the bytes are text in none of {encoding}"))
+/// `bytes` read strictly in `encoding`, as Python's codec of that name reads them.
+pub fn decode(bytes: &[u8], encoding: &str) -> anyhow::Result<String> {
+    let mut text = Vec::new();
+    ensure!(
+        provider_csv::transcode_strict(bytes, decoder(encoding)?, &mut text)?,
+        "a byte is not {encoding}"
+    );
+    Ok(String::from_utf8(text)?)
+}
+
+/// The zip's member at `index` as a UTF-8 file in `directory`, read in `encoding`: a codec's name, or a list of them
+/// of which the first that reads every byte is taken (a zip whose members differ).
+fn stage_member(
+    directory: &Path,
+    archive: &mut zip::ZipArchive<File>,
+    index: usize,
+    encoding: &Value,
+) -> anyhow::Result<tempfile::TempPath> {
+    let names = encoding
+        .as_array()
+        .map_or_else(|| std::slice::from_ref(encoding), Vec::as_slice);
+    for name in names {
+        let decoder = decoder(text(name, "encoding")?)?;
+        if let Some(part) = provider_csv::stage_text(directory, archive.by_index(index)?, decoder)?
+        {
+            return Ok(part);
+        }
+    }
+    bail!("the bytes are text in none of {encoding}")
 }
 
 /// How a CSV part of a file is laid out.
@@ -111,7 +123,7 @@ impl FileEntry {
             return Ok(self.clone());
         };
         let mut first = Vec::new();
-        BufReader::new(std::fs::File::open(path)?).read_until(b'\n', &mut first)?;
+        BufReader::new(File::open(path)?).read_until(b'\n', &mut first)?;
         let layouts = earlier.as_array().context("earlier_layouts is no list")?;
         let mut read_as = Vec::new();
         for layout in std::iter::once(&self.entry).chain(layouts) {
@@ -162,7 +174,7 @@ pub fn newest_period_rows(
     current(stage, file, contract, compared_with, &newest)
 }
 
-/// One data part, `text` decoded, read by `DuckDB`'s CSV reader (`provider_csv`): refused unless its
+/// One data part, the UTF-8 file `part`, read by `DuckDB`'s CSV reader (`provider_csv`): refused unless its
 /// header is the layout's exactly, but for `optional` columns it may leave out and one column without a
 /// title at its end, and every row has its width (or less, when `short_as_empty`: the missing cells are
 /// then empty). A row's cell of a column left out is empty; a cell under no title is refused unless
@@ -171,21 +183,20 @@ pub fn newest_period_rows(
 fn push_csv(
     stage: &DuckDbParquetStage,
     sink: &mut RowSink<'_>,
-    text: &str,
+    part: &Path,
     layout: &CsvLayout,
     name: &str,
 ) -> anyhow::Result<()> {
     let CsvLayout {
         header, optional, ..
     } = layout;
-    let part = provider_csv::stage_text(stage.directory(), text)?;
     // The appender holds the stage's connection; the records stream on a second one.
     let reader = clone_engine(stage.connection())?;
     let mut header_read = false;
     let mut left_out = Vec::new();
     let mut untitled = false;
     // Two cells more than the header: a column without a title, and a longer row then shows as one.
-    provider_csv::for_each_record(&reader, &part, b',', header.len() + 2, |record, mut row| {
+    provider_csv::for_each_record(&reader, part, b',', header.len() + 2, |record, mut row| {
         if record == 1 {
             let mut found = row.iter().map(|cell| py_strip(cell)).collect::<Vec<_>>();
             untitled = found.len() > 1 && found.last() == Some(&"");
@@ -243,7 +254,7 @@ fn push_csv(
     Ok(())
 }
 
-/// One data part split at `delimiter` with no quoting (`member.quoting: none`).
+/// One data part, the UTF-8 file `part`, split at `delimiter` with no quoting (`member.quoting: none`).
 ///
 /// Its lines are as Python's `str.splitlines` gives them: refused unless the first line (without a
 /// byte order mark) is `header` exactly and every other line has the header's width. A line of
@@ -251,36 +262,42 @@ fn push_csv(
 /// line 1).
 fn push_split(
     sink: &mut RowSink<'_>,
-    text: &str,
+    part: &Path,
     header: &[String],
     delimiter: &str,
     name: &str,
 ) -> anyhow::Result<()> {
-    let mut lines = py_splitlines(text).into_iter();
-    let found = lines.next().map(|line| {
-        line.trim_start_matches('\u{feff}')
-            .split(delimiter)
-            .collect::<Vec<_>>()
-    });
-    ensure!(
-        found.as_deref().is_some_and(|found| found == header),
-        "{name}: the header is not {}",
-        header.join(delimiter)
-    );
-    for (offset, line) in lines.enumerate() {
-        let number = offset + 2;
-        if py_strip(line).is_empty() {
-            continue;
+    let mut file = BufReader::new(File::open(part)?);
+    let (mut number, mut read) = (0, String::new());
+    // A `\n` always ends a line, so the text up to one holds whole lines.
+    while file.read_line(&mut read)? > 0 {
+        for line in py_splitlines(&read) {
+            number += 1;
+            if number == 1 {
+                ensure!(
+                    line.trim_start_matches('\u{feff}')
+                        .split(delimiter)
+                        .eq(header),
+                    "{name}: the header is not {}",
+                    header.join(delimiter)
+                );
+                continue;
+            }
+            if py_strip(line).is_empty() {
+                continue;
+            }
+            let cells = line.split(delimiter).collect::<Vec<_>>();
+            ensure!(
+                cells.len() == header.len(),
+                "{name}: line {number} has {} fields, the header {}",
+                cells.len(),
+                header.len()
+            );
+            sink.push(number, &cells)?;
         }
-        let cells = line.split(delimiter).collect::<Vec<_>>();
-        ensure!(
-            cells.len() == header.len(),
-            "{name}: line {number} has {} fields, the header {}",
-            cells.len(),
-            header.len()
-        );
-        sink.push(number, &cells)?;
+        read.clear();
     }
+    ensure!(number > 0, "{name}: the file has no header");
     Ok(())
 }
 
@@ -311,7 +328,7 @@ fn py_splitlines(text: &str) -> Vec<&str> {
 }
 
 /// A zip member's name as written: zips from Windows tools store UTF-8 names without the flag.
-pub fn member_name(member: &zip::read::ZipFile<'_, std::fs::File>) -> anyhow::Result<String> {
+pub fn member_name(member: &zip::read::ZipFile<'_, File>) -> anyhow::Result<String> {
     match std::str::from_utf8(member.name_raw()) {
         Ok(name) => Ok(name.to_owned()),
         Err(_) => Ok(member.name()?.into_owned()),
@@ -332,17 +349,15 @@ fn page_cell(value: Option<&Value>) -> anyhow::Result<String> {
 /// `rows` answer (a JSON array of rows keyed by column code). A row's fields go in header order
 /// (an absent or null field is empty); row n is numbered n + 1, as a CSV line would be.
 fn push_pages(sink: &mut RowSink<'_>, path: &Path, header: &[String]) -> anyhow::Result<()> {
-    let mut text = String::new();
-    flate2::read::GzDecoder::new(std::fs::File::open(path)?)
-        .read_to_string(&mut text)
-        .context("the pass is not gzip UTF-8 text")?;
+    let pass = BufReader::new(flate2::read::GzDecoder::new(File::open(path)?));
     let mut total = None;
     let mut rows = 0_usize;
-    for line in text.lines() {
-        if py_strip(line).is_empty() {
+    for line in pass.lines() {
+        let line = line.context("the pass is not gzip UTF-8 text")?;
+        if py_strip(&line).is_empty() {
             continue;
         }
-        let answer: Value = serde_json::from_str(line)?;
+        let answer: Value = serde_json::from_str(&line)?;
         let body: Value = serde_json::from_str(
             answer["body"]
                 .as_str()
@@ -414,8 +429,10 @@ pub fn read_file(
         }
         "csv" => {
             let encoding = text(&file.entry["encoding"], "encoding")?;
-            let text = decode(&std::fs::read(path)?, encoding).with_context(|| slug.clone())?;
-            push_csv(stage, &mut sink, &text, &layout, slug)?;
+            let part =
+                provider_csv::stage_text(stage.directory(), File::open(path)?, decoder(encoding)?)?
+                    .with_context(|| format!("{slug}: a byte is not {encoding}"))?;
+            push_csv(stage, &mut sink, &part, &layout, slug)?;
         }
         "zip" => {
             let member = &file.entry["member"];
@@ -423,12 +440,11 @@ pub fn read_file(
             let every = member["every_match"].as_bool().unwrap_or(false);
             let only = member["only_member"].as_bool().unwrap_or(false);
             let pattern = regex::Regex::new(pattern)?;
-            let mut archive = zip::ZipArchive::new(std::fs::File::open(path)?)?;
+            let mut archive = zip::ZipArchive::new(File::open(path)?)?;
             let mut found = 0_usize;
             let mut names = Vec::new();
             for index in 0..archive.len() {
-                let mut entry = archive.by_index(index)?;
-                let name = member_name(&entry)?;
+                let name = member_name(&archive.by_index(index)?)?;
                 if !name.ends_with('/') {
                     names.push(name.clone());
                 }
@@ -436,18 +452,16 @@ pub fn read_file(
                     continue;
                 }
                 found += 1;
-                let mut bytes = Vec::new();
-                entry.read_to_end(&mut bytes)?;
-                let text = decode_in(&bytes, &member["encoding"])
-                    .with_context(|| format!("{slug} {name}"))?;
-                drop(bytes);
-                let part = format!("{slug} {name}");
+                let label = format!("{slug} {name}");
+                let part =
+                    stage_member(stage.directory(), &mut archive, index, &member["encoding"])
+                        .with_context(|| label.clone())?;
                 sink.before = sink.last;
                 match file.split_by()? {
                     Some(delimiter) => {
-                        push_split(&mut sink, &text, &layout.header, &delimiter, &part)?;
+                        push_split(&mut sink, &part, &layout.header, &delimiter, &label)?;
                     }
-                    None => push_csv(stage, &mut sink, &text, &layout, &part)?,
+                    None => push_csv(stage, &mut sink, &part, &layout, &label)?,
                 }
                 connection.execute_batch(&format!(
                     "CREATE OR REPLACE TEMP MACRO member_name() AS {}; \

@@ -330,7 +330,7 @@ pub async fn run() -> anyhow::Result<()> {
 /// file (null when the collector recorded none; the 필지고유번호변동연혁 load names its edition by
 /// them), whether the provider had replaced it before it was received, the year it is of when the
 /// collector recorded one, where the plan put it and its size.
-fn plan_entry(object: &LedgerObject, local_path: &str, size_bytes: usize) -> JsonValue {
+fn plan_entry(object: &LedgerObject, local_path: &str, size_bytes: u64) -> JsonValue {
     json!({
         "object_key": object.key,
         "source_slug": object.source_slug,
@@ -416,12 +416,7 @@ pub(crate) async fn plan(request: &PlanRequest<'_>) -> anyhow::Result<Planned> {
             std::fs::create_dir_all(parent)
                 .with_context(|| format!("failed to create {}", parent.display()))?;
         }
-        let bytes = storage
-            .get_object_bytes(key)
-            .await
-            .with_context(|| format!("failed to read {key}"))?;
-        std::fs::write(&path, &bytes)
-            .with_context(|| format!("failed to write {}", path.display()))?;
+        let size_bytes = storage.download(key, &path).await?;
         // What the ledger knows of it: when its run collected it (the object's snapshot) and when it
         // landed (the edition of a source whose key names no run).
         let object = listed
@@ -440,7 +435,7 @@ pub(crate) async fn plan(request: &PlanRequest<'_>) -> anyhow::Result<Planned> {
                 .unwrap_or(&path)
                 .to_string_lossy()
                 .replace('\\', "/"),
-            bytes.len(),
+            size_bytes,
         ));
     }
     let plan = json!({
