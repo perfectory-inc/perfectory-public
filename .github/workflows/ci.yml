@@ -462,7 +462,6 @@ jobs:
         run: |
           set -euo pipefail
           cp -r apps/web/.next/static apps/web/.next/standalone/products/gongzzang/apps/web/.next/static
-          cp -r apps/web/public apps/web/.next/standalone/products/gongzzang/apps/web/public
           # A production build takes no loopback database (lib/env.ts): the service, by a name of its own.
           sudo tee --append /etc/hosts >/dev/null <<<"127.0.0.1 db.gongzzang.invalid"
           pnpm --dir "$GITHUB_WORKSPACE/e2e" run test:screens

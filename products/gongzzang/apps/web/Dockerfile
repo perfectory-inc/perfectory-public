@@ -40,7 +40,6 @@ WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0 KEEP_ALIVE_TIMEOUT=125000
 COPY --from=builder /repo/products/gongzzang/apps/web/.next/standalone /app
 COPY --from=builder /repo/products/gongzzang/apps/web/.next/static /app/products/gongzzang/apps/web/.next/static
-COPY --from=builder /repo/products/gongzzang/apps/web/public /app/products/gongzzang/apps/web/public
 # One executable, which the release's start check runs with no settings (scripts/deploy/image_checks.py).
 RUN printf '#!/bin/sh\nexec node /app/products/gongzzang/apps/web/server.js "$@"\n' >/usr/local/bin/gongzzang-web \
     && chmod 0755 /usr/local/bin/gongzzang-web

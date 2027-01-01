@@ -5,9 +5,10 @@
   "license": "UNLICENSED",
   "scripts": {
     "platform": "pnpm --filter @perfectory/platform run generate",
-    "predev": "pnpm run platform",
+    "fonts": "node ../../../../packages/ui/fonts/build.mjs fonts lib/i18n/messages",
+    "predev": "pnpm run platform && pnpm run fonts",
     "dev": "next dev",
-    "prebuild": "pnpm run platform",
+    "prebuild": "pnpm run platform && pnpm run fonts",
     "build": "next build",
     "start": "next start",
     "lint": "biome check . && stylelint \"parts/*.css\"",

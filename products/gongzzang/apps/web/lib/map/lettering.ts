@@ -6,7 +6,7 @@
 
 /** How high a line is: for the map, the size of its text. */
 export const LINE = 14;
-export const LETTER_FONT = '"Pretendard Variable", Pretendard, sans-serif';
+export const LETTER_FONT = '"Perfectory Sans", sans-serif';
 
 export interface MapImage {
   readonly image: ImageData;

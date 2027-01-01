@@ -11,6 +11,7 @@
 !products/gongzzang/apps/web
 **/node_modules
 packages/platform/generated
+products/gongzzang/apps/web/fonts
 **/.next
 **/coverage
 **/test-results
