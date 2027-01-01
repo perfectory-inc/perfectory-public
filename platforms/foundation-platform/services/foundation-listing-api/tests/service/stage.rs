@@ -385,7 +385,7 @@ impl Stage {
         Ok(())
     }
 
-    /// One request, with `headers` beside the caller's token.
+    /// One request, with `headers` beside the caller's token; a write that names no key has one of its own.
     pub async fn send(
         &self,
         who: As,
@@ -410,6 +410,9 @@ impl Stage {
         }
         for (name, value) in headers {
             request = request.header(name, *value);
+        }
+        if !headers.iter().any(|(name, _)| name == "idempotency-key") {
+            request = request.header("idempotency-key", Uuid::now_v7().to_string());
         }
         let body = body.map_or_else(Body::empty, |body| Body::from(body.to_string()));
         let response = self.app.clone().oneshot(request.body(body)?).await?;
@@ -750,7 +753,7 @@ fn identities(issuer: &str, pool: &PgPool) -> TestResult<Identities> {
         members: Some(Arc::new(StoredMembers(pool.clone()))),
         looks: Some(Arc::new(foundation_listing_api::audit::looks(pool.clone()))),
         answers: Some(service_shell::Answers {
-            store: pool.clone(),
+            store: Arc::new(pool.clone()),
             seal: None,
         }),
         ..Identities::default()

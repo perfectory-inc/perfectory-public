@@ -169,7 +169,7 @@ pub fn parts(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<(AppState,
         })),
         looks: Some(Arc::new(StaffLooks::of(pool.clone()))),
         answers: Some(service_shell::Answers {
-            store: pool.clone(),
+            store: Arc::new(pool.clone()),
             seal: Some(Arc::new(SealedAnswers(Arc::new(TestVault)))),
         }),
     };
@@ -495,7 +495,7 @@ pub async fn ask(
     send(app, method, path, token, ("application/json", body)).await
 }
 
-/// The status and body `token`'s holder gets for `method` of `path` with a body of the type named.
+/// The status and body `token`'s holder gets for `method` of `path` with a body of the type named, under a key of its own.
 pub async fn send(
     app: &Router,
     method: Method,
@@ -508,6 +508,7 @@ pub async fn send(
         .uri(path)
         .header(header::AUTHORIZATION, format!("Bearer {token}"))
         .header(header::CONTENT_TYPE, media_type)
+        .header("idempotency-key", Uuid::now_v7().to_string())
         .body(Body::from(body))?;
     let answer = app.clone().oneshot(request).await?;
     let status = answer.status().as_u16();

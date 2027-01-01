@@ -23,7 +23,11 @@ interface StaffAccount {
 async function ask(token: string, method: string, path: string, body?: unknown) {
   const answer = await fetch(`http://127.0.0.1:18082/identity/v1/${path}`, {
     method,
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      "idempotency-key": crypto.randomUUID(),
+    },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   return { status: answer.status, body: await answer.json() };

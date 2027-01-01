@@ -23,12 +23,12 @@ use serde_json::{json, Value};
 use service_shell::{
     access::{ActingMember, PassHolder},
     audit::{Look, Looks},
+    once::{Kept, Row},
     request::met,
-    routes, Api, At, Behind, Caller, GuestOrMember, Identities, Joined, Json, Limits, Member,
-    MemberEvenSuspended, Members, Passes, Path, Problem, Public, Query, RequestId, Service,
+    routes, Answers, Api, At, Behind, Caller, GuestOrMember, Identities, Joined, Json, Limits,
+    Member, MemberEvenSuspended, Members, Passes, Path, Problem, Public, Query, RequestId, Service,
     Services, SignedIn, Staff, Standing, Tokens, WithPass,
 };
-use sqlx::PgPool;
 use tower::ServiceExt as _;
 use uuid::Uuid;
 
@@ -242,6 +242,20 @@ fn api() -> Api<App> {
         .route_within(Duration::from_millis(50), ANYONE, routes!(slow))
 }
 
+/// Where no answer is found: what is kept, and given again, is in `once.rs`.
+struct NoAnswers;
+
+#[async_trait]
+impl Kept for NoAnswers {
+    async fn row(&self, _: &[u8]) -> sqlx::Result<Option<Row>> {
+        Ok(None)
+    }
+
+    async fn keep(&self, _: &[u8], _: &[u8], _: &[u8]) -> sqlx::Result<()> {
+        Ok(())
+    }
+}
+
 fn identities() -> Identities {
     identities_of("web", SECRET)
 }
@@ -258,10 +272,10 @@ fn identities_of(service: &str, secret: &str) -> Identities {
             secrets: [(service.to_owned(), secret.to_owned())].into(),
         })),
         looks: Some(Arc::new(TestLooks(Some(Arc::default())))),
-        // No request here brings a key, so nothing is asked of it.
-        answers: PgPool::connect_lazy("postgres://nowhere.invalid/none")
-            .ok()
-            .map(|store| service_shell::Answers { store, seal: None }),
+        answers: Some(Answers {
+            store: Arc::new(NoAnswers),
+            seal: None,
+        }),
     }
 }
 
@@ -477,10 +491,18 @@ async fn staff_are_answered_once_it_is_on_record() -> anyhow::Result<()> {
     }
     for case_id in ["one", "shown"] {
         let end = Request::post(format!("/v1/cases/{case_id}/end"))
-            .header("authorization", "Bearer reviewer");
+            .header("authorization", "Bearer reviewer")
+            .header("idempotency-key", Uuid::now_v7().to_string());
         let ended = ask(&open, end.body(Body::empty())?).await?;
         assert_eq!(ended.status(), StatusCode::OK);
     }
+    let unnamed = Request::post("/v1/cases/one/end").header("authorization", "Bearer reviewer");
+    let unnamed = ask(&open, unnamed.body(Body::empty())?).await?;
+    assert_eq!(
+        problem(unnamed, 400).await?["code"],
+        "bad_idempotency_key",
+        "a person's write names itself"
+    );
     assert_eq!(get(&open, "/v1/cases", None).await?.status(), 401);
 
     let said: Vec<Value> = kept

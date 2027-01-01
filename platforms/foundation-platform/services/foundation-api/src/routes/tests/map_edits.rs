@@ -56,7 +56,8 @@ fn post(body: String, role: Option<&str>) -> Result<Request<Body>, axum::http::E
     let mut request = Request::builder()
         .method(Method::POST)
         .uri("/catalog/v1/map-edits/complex")
-        .header(header::CONTENT_TYPE, "application/json");
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("idempotency-key", uuid::Uuid::now_v7().to_string());
     if let Some(role) = role {
         request = request.header(header::AUTHORIZATION, format!("Bearer {EDITOR}:{role}"));
     }

@@ -155,7 +155,7 @@ impl<S: Clone + Send + Sync + 'static> Api<S> {
         for item in paths.paths.values_mut() {
             if let Some(post) = &mut item.post {
                 writes = true;
-                once::describe(post);
+                once::describe(post, door.needs_key());
             }
             for operation in [
                 &mut item.get,
@@ -335,7 +335,8 @@ async fn admitted<D: Door>(door: &D, known: &Known, request: Request, next: Next
     parts.extensions.insert(Caller::<D>::new(who));
     let request = Request::from_parts(parts, body);
     let answers = known.identities.answers.as_ref();
-    let mut response = once::answered(name.as_deref(), answers, request, next).await;
+    let mut response =
+        once::answered(name.as_deref(), door.needs_key(), answers, request, next).await;
     if let Some(look) = look {
         response = kept(look, known, response)
             .await
