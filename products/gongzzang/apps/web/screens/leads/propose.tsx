@@ -2,13 +2,13 @@
 "use client";
 
 import type { DealLead } from "@perfectory/platform/member";
-import { Alert, Button, Form, Panel, PanelSection, RadioCards, Text, toast } from "@perfectory/ui";
+import { Button, Form, Panel, PanelSection, RadioCards, Text, toast } from "@perfectory/ui";
 import { useWhole } from "@perfectory/ui/read";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { refusalDetail } from "@/lib/api/not-done";
+import { detailOf } from "@/lib/api/refusal";
 import { fits, usePropose } from "@/lib/data/leads";
 import { type MyListing, myListingsQuery } from "@/lib/listings/mutations";
 import { useDealPrice } from "@/lib/listings/price";
@@ -47,7 +47,12 @@ export function Propose({
   const { name, said } = useSaidConditions(conditions.regions ?? []);
   /** `shared` 는 공동중개를 이미 켠 매물이에요. */
   const [picked, setPicked] = useState<{ readonly id: string; readonly shared: boolean }>();
-  const propose = usePropose(office);
+  const propose = usePropose(office, {
+    tells: "here",
+    title: t("failed"),
+    failed: t("failedWhat"),
+    why: detailOf,
+  });
   const had = new Set(proposals.map(({ listing_id }) => listing_id));
   // 맞는 매물이 뒤의 쪽에 있을 수 있어서 끝까지 읽어요.
   const read = useWhole(myListingsQuery("office")).map((pages) =>
@@ -59,12 +64,12 @@ export function Propose({
   );
 
   const submit = () => {
-    if (!picked || propose.isPending) return;
+    if (!picked) return;
     if (picked.id === NEW) return router.push(ROUTES.listings.newForLead(lead_id) as Route);
-    propose.mutate(
+    propose.send(
       { lead_id, listing_id: picked.id },
       {
-        onSuccess: () => {
+        done: () => {
           toast(t("done"));
           router.push(ROUTES.me.lead(lead_id) as Route);
         },
@@ -77,22 +82,15 @@ export function Propose({
         title={t("title")}
         {...way}
         note={
-          propose.error ? (
-            <div role="alert">
-              <Alert color="red" icon="warning" title={t("failed")}>
-                {refusalDetail(propose.error, t("failedWhat"))}
-              </Alert>
-            </div>
-          ) : (
-            !picked?.shared && (
-              <Text typography="caption" color="tertiary">
-                {t("agree")}
-              </Text>
-            )
-          )
+          propose.alert ??
+          (!picked?.shared && (
+            <Text typography="caption" color="tertiary">
+              {t("agree")}
+            </Text>
+          ))
         }
         footer={
-          <Button block size="l" type="submit" loading={propose.isPending}>
+          <Button block size="l" type="submit" loading={propose.busy}>
             {t(picked?.id === NEW ? "sendNew" : "send")}
           </Button>
         }
@@ -110,7 +108,7 @@ export function Propose({
                 onChange={(to) => {
                   const of = listings.find(({ held }) => held.listing.listing_id === to);
                   setPicked({ id: to, shared: of?.held.state.co_brokerage ?? false });
-                  propose.reset();
+                  propose.forget();
                 }}
                 items={[
                   ...listings.map(({ held: { listing, address }, fit }) => ({

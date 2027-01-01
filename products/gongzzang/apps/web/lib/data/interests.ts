@@ -3,34 +3,31 @@
 import { dropInterest, type Interest, takeInterest } from "@perfectory/platform/member";
 import { interestsOptions } from "@perfectory/platform/member/query";
 import { type Read, useRead } from "@perfectory/ui/read";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { shownIn } from "@perfectory/ui/send";
 import { useState } from "react";
+import { useSend } from "@/lib/send";
 import { useSignedIn } from "@/lib/session/signed-in";
 
 type Target = Pick<Interest, "target_kind" | "target_id">;
 
-/** 하트 하나. 누르면 답을 기다리지 않고 바뀌고, 거절되면 돌아와요. `on` 은 로그인하지 않았으면 `undefined` 예요. */
-export function useInterest({ target_kind, target_id }: Target) {
-  const queryClient = useQueryClient();
+/** 하트 하나. `failed` 는 못 바꿨다는 말이에요. `on` 은 로그인하지 않았으면 `undefined` 예요. */
+export function useInterest({ target_kind, target_id }: Target, failed: string) {
   const options = interestsOptions({ query: { target_kind } });
   const { queryKey } = options;
   const kept = useRead(useSignedIn() ? options : null);
-  const toggle = useMutation({
-    mutationFn: async (keep: boolean) => {
+  const toggle = useSend({
+    send: async (keep: boolean) => {
       await (keep ? takeInterest : dropInterest)({ path: { target_kind, target_id } });
     },
-    onMutate: async (keep) => {
-      await queryClient.cancelQueries({ queryKey });
-      const before = queryClient.getQueryData(queryKey);
-      queryClient.setQueryData(queryKey, (now) => {
-        const others = now?.filter((each) => each.target_id !== target_id) ?? [];
+    shows: (keep) => [
+      shownIn(queryKey, (now) => {
+        const others = now.filter((each) => each.target_id !== target_id);
         const since = new Date().toISOString();
         return keep ? [{ target_kind, target_id, since }, ...others] : others;
-      });
-      return before;
-    },
-    onError: (_error, _keep, before) => queryClient.setQueryData(queryKey, before),
-    onSettled: () => queryClient.invalidateQueries({ queryKey }),
+      }),
+    ],
+    tells: "toast",
+    failed,
   });
   return { on: kept.map((all) => all?.some((each) => each.target_id === target_id)), toggle };
 }

@@ -14,11 +14,11 @@ import {
 } from "@perfectory/ui";
 import { Read, useRead } from "@perfectory/ui/read";
 import { TALK_LIMITS } from "@perfectory/ui/talk";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { notDone } from "@/lib/api/not-done";
 import { refusalOf } from "@/lib/api/refusal";
 import { useAside } from "@/lib/aside";
@@ -31,6 +31,7 @@ import { useDealPrice } from "@/lib/listings/price";
 import { lotOf } from "@/lib/listings/said";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { ROUTES } from "@/lib/routes";
+import { useSend } from "@/lib/send";
 import { ReadPanel } from "../frame/read-panel";
 import { Inquiry } from "../inquiry";
 import { useWayOut } from "../me/way-out";
@@ -82,8 +83,6 @@ function First({
   const { listing_id } = listing;
   const kept = `gongzzang:talk:new:${listing_id}` as const;
   const [text, setText] = useKeptText(kept, t("talk.hello"));
-  // 답을 못 받아 다시 보내도 대화와 글은 하나예요.
-  const key = useRef({ text: "", key: "" });
   const brokered = listing.transaction_method === "brokerage";
   const office = useAside(
     useRead(
@@ -91,19 +90,21 @@ function First({
     ),
     "office",
   )?.name;
-  const send = useMutation({
-    mutationFn: async (said: string) => {
-      if (key.current.text !== said) key.current = { text: said, key: crypto.randomUUID() };
-      const headers = { "Idempotency-Key": key.current.key };
+  const send = useSend({
+    shows: "after",
+    tells: "apart",
+    // 답을 못 받아 다시 보내도 대화와 글은 하나예요.
+    send: async (said: string, key) => {
+      const headers = { "Idempotency-Key": key };
       return (await startConversation({ body: { listing_id, text: said }, headers })).data;
     },
-    onSuccess: ({ conversation_id }) => {
+    done: ({ conversation_id }) => {
       sessionStorage.removeItem(kept);
       void client.invalidateQueries({ queryKey: TALKS_KEY });
       router.replace(ROUTES.me.talk(conversation_id) as Route);
     },
     // 다른 창에서 시작한 대화가 있으면 그리로 가요.
-    onError: () => void client.invalidateQueries({ queryKey: talkOfQuery(listing_id).queryKey }),
+    refused: () => void client.invalidateQueries({ queryKey: talkOfQuery(listing_id).queryKey }),
   });
   const role = t(`role.${brokered ? "brokerage" : "business"}`);
   const who = office ?? role;
@@ -145,15 +146,15 @@ function First({
           value={text}
           onChange={setText}
           maxLength={TALK_LIMITS.text}
-          onSend={() => send.isPending || send.mutate(text.trim())}
+          onSend={() => send.send(text.trim())}
         />
       }
     >
       <ChatBubbles
         who={who}
         items={
-          send.isPending
-            ? [{ id: "first", text: send.variables, when: "", mine: true, state: "sending" }]
+          send.sent !== undefined
+            ? [{ id: "first", text: send.sent, when: "", mine: true, state: "sending" }]
             : []
         }
         onResend={nothing}

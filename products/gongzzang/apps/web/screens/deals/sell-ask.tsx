@@ -302,7 +302,8 @@ function Questions({
   const change = useChangeDeal();
   const dealing = useDealing(
     notice,
-    async (notice_version) => {
+    { give, held, mountain },
+    async ({ give, held, mountain }, notice_version, key) => {
       const how = held ? held.listing.leaseback && "leaseback" : howOf(give);
       const body = {
         purpose: how || "plain",
@@ -310,12 +311,8 @@ function Questions({
         note: give.note.trim() || null,
       };
       return editing && before
-        ? change.mutateAsync({ of: before, body })
-        : add.mutateAsync({
-            ...body,
-            notice_version,
-            listing_id: held?.listing.listing_id ?? null,
-          });
+        ? change(before, body)
+        : add({ ...body, notice_version, listing_id: held?.listing.listing_id ?? null }, key);
     },
     ({ request }) => {
       forget();

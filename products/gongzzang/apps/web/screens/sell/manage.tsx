@@ -120,7 +120,7 @@ function Change({ held }: { readonly held: MyListing }) {
   const send = (again: boolean) => {
     const lacking = firstLacking(answers);
     if (lacking) return go(ROUTES.me.listingEdit(id, lacking));
-    act.mutate({ to: { step: nextOf(held) }, again });
+    act.send({ to: { step: nextOf(held) }, again });
   };
   const see = () => go(ROUTES.listings.detail(id));
   const press = {
@@ -142,7 +142,7 @@ function Change({ held }: { readonly held: MyListing }) {
         asking &&
         askOf(asking, (to) => {
           setAsking(undefined);
-          if (to) act.mutate({ to });
+          if (to) act.send({ to });
         })
       }
       footer={
@@ -154,7 +154,7 @@ function Change({ held }: { readonly held: MyListing }) {
                 size="l"
                 color="neutral"
                 variant="weak"
-                loading={act.isPending && !main}
+                loading={act.busy && !main}
                 onPress={() => setAsking(side)}
               >
                 {t(`act.${side}`)}
@@ -165,7 +165,7 @@ function Change({ held }: { readonly held: MyListing }) {
                 block
                 size="l"
                 variant={main === "see" ? "weak" : "fill"}
-                loading={act.isPending}
+                loading={act.busy}
                 onPress={press[main]}
               >
                 {t(`act.${main}`)}

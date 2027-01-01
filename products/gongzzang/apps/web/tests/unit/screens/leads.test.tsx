@@ -53,6 +53,9 @@ beforeEach(() => {
     if (call.startsWith(`GET ${OFFICE}/deal-leads`)) {
       return Response.json(leads[call.split("page_token=")[1] ?? ""]);
     }
+    if (call.startsWith("PUT") && call.endsWith("/activity-areas")) {
+      areas = { areas: (body as typeof areas).areas, version: areas.version + 1 };
+    }
     if (call.startsWith("GET /me/notifications?")) return Response.json(NEWS);
     if (call.endsWith("/proposals")) return propose();
     const said = {
@@ -60,7 +63,7 @@ beforeEach(() => {
       "GET /me/claims": [],
       "GET /deal-notice": { notice: NOTICE },
       [`GET ${OFFICE}/activity-areas`]: areas,
-      [`PUT ${OFFICE}/activity-areas`]: { ...(body as object), version: areas.version + 1 },
+      [`PUT ${OFFICE}/activity-areas`]: areas,
       "GET /listings?view=organization": { items: listings, next_page_token: null },
     }[call];
     return said && Response.json(said);

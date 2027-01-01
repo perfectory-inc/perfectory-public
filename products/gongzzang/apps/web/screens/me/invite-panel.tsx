@@ -2,12 +2,8 @@
 "use client";
 
 import { formatDay } from "@perfectory/korean";
-import type { Invite } from "@perfectory/platform/member";
-import {
-  inviteOptions,
-  inviteQueryKey,
-  remakeInviteMutation,
-} from "@perfectory/platform/member/query";
+import { type Invite, remakeInvite } from "@perfectory/platform/member";
+import { inviteOptions, inviteQueryKey } from "@perfectory/platform/member/query";
 import {
   Button,
   InfoList,
@@ -20,12 +16,12 @@ import {
   toast,
 } from "@perfectory/ui";
 import { useRead } from "@perfectory/ui/read";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { inviteLink } from "@/lib/data/business";
-import { useRefusal } from "@/lib/members/use-refusal";
 import { ROUTES } from "@/lib/routes";
+import { useSend } from "@/lib/send";
 import { ReadPanel } from "./read-panel";
 import { useWayOut } from "./way-out";
 
@@ -49,15 +45,17 @@ function One({
 }): React.ReactElement {
   const t = useTranslations("business.invite");
   const wayOut = useWayOut(ROUTES.me.organization(id));
-  const refusal = useRefusal();
   const queryClient = useQueryClient();
   const [asking, setAsking] = useState(false);
   const [notCopied, setNotCopied] = useState(false);
   const link = inviteLink(window.location.origin, code);
   const path = { organization_id: id };
-  const remake = useMutation({
-    ...remakeInviteMutation(),
-    onSuccess: (made) => {
+  const remake = useSend({
+    shows: "after",
+    tells: "here",
+    failed: t("ask.failed"),
+    send: async () => (await remakeInvite({ path })).data,
+    done: (made) => {
       queryClient.setQueryData(inviteQueryKey({ path }), made);
       setAsking(false);
       toast(t("remade"));
@@ -101,17 +99,8 @@ function One({
               onClose: () => setAsking(false),
               children: (
                 <Stack gap="8">
-                  {remake.isError && (
-                    <Text as="p" typography="body-small" color="danger" role="alert">
-                      {refusal(remake.error, t("ask.failed"))}
-                    </Text>
-                  )}
-                  <Button
-                    block
-                    size="l"
-                    loading={remake.isPending}
-                    onPress={() => remake.mutate({ path })}
-                  >
+                  {remake.line}
+                  <Button block size="l" loading={remake.busy} onPress={() => remake.send()}>
                     {t("remake")}
                   </Button>
                   <Button

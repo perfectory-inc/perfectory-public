@@ -1,13 +1,10 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import {
-  handOverListingsMutation,
-  listingsInChargeOptions,
-} from "@perfectory/platform/listing/query";
+import { type HandOver as Handed, handOverListings } from "@perfectory/platform/listing";
+import { listingsInChargeOptions } from "@perfectory/platform/listing/query";
 import type { Membership, Organization } from "@perfectory/platform/member";
 import {
-  Alert,
   Button,
   Form,
   Panel,
@@ -19,16 +16,17 @@ import {
   toast,
 } from "@perfectory/ui";
 import { Read, useRead } from "@perfectory/ui/read";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { refusalDetail } from "@/lib/api/not-done";
+import { detailOf } from "@/lib/api/refusal";
 import { useAside } from "@/lib/aside";
 import { organizationName } from "@/lib/data/business";
 import { type MyListing, rereadListings } from "@/lib/listings/mutations";
 import { ROUTES } from "@/lib/routes";
+import { useSend } from "@/lib/send";
 import { Split } from "@/parts/card";
 import { OwnThumb } from "@/parts/photos";
 import { ReadPanel } from "../frame/read-panel";
@@ -136,16 +134,21 @@ function Handing({
   const taker = takers.find(({ member_id }) => member_id === to);
   const moving = taker ? picked.filter((each) => !isOf(taker.member_id)(each)) : picked;
 
-  const give = useMutation({
-    ...handOverListingsMutation(),
-    onSuccess: ({ count }) => {
+  const give = useSend({
+    shows: "after",
+    leaves: true,
+    tells: "here",
+    failed: t("failed"),
+    why: detailOf,
+    send: async (body: Handed) => (await handOverListings({ path, body })).data,
+    done: ({ count }) => {
       const name = taker?.called ?? "";
       toast(held ? t("doneOne", { name }) : t("done", { count, name }));
       router.push(
         (held ? ROUTES.me.listing(held.listing.listing_id) : ROUTES.me.listings) as Route,
       );
     },
-    onSettled: () =>
+    reread: () =>
       Promise.all([
         rereadListings(queryClient),
         queryClient.invalidateQueries({ queryKey: listingsInChargeOptions({ path }).queryKey }),
@@ -159,23 +162,15 @@ function Handing({
         setPressed(true);
         if (!taker || moving.length === 0) return;
         const listing_ids = moving.map(({ listing }) => listing.listing_id);
-        give.mutate({ path, body: { to: taker.member_id, listing_ids } });
+        give.send({ to: taker.member_id, listing_ids });
       }}
     >
       <Panel
         title={t("title")}
         {...way}
-        note={
-          give.isError && (
-            <div role="alert">
-              <Alert color="red" icon="warning">
-                {refusalDetail(give.error, t("failed"))}
-              </Alert>
-            </div>
-          )
-        }
+        note={give.alert}
         footer={
-          <Button block size="l" type="submit" loading={give.isPending || give.isSuccess}>
+          <Button block size="l" type="submit" loading={give.busy}>
             {held || moving.length === 0 ? t("title") : t("give", { count: moving.length })}
           </Button>
         }

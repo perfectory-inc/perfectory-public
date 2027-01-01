@@ -14,6 +14,7 @@
     "./photo": "./photo.ts",
     "./photo-src": "./photo-src.ts",
     "./read": "./read.tsx",
+    "./send": "./send.ts",
     "./talk": "./talk.ts",
     "./typing": "./typing.ts",
     "./styles.css": "./styles.css",

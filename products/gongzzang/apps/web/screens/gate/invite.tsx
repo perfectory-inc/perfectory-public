@@ -1,10 +1,11 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { invitedToOptions, joinMutation } from "@perfectory/platform/member/query";
+import { join } from "@perfectory/platform/member";
+import { invitedToOptions } from "@perfectory/platform/member/query";
 import { Button, InfoList, Stack } from "@perfectory/ui";
 import { useRead } from "@perfectory/ui/read";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -12,6 +13,7 @@ import { refusalOf } from "@/lib/api/refusal";
 import { businessChanged } from "@/lib/data/business";
 import { usePostPage } from "@/lib/http/post-page";
 import { API, ROUTES } from "@/lib/routes";
+import { useSend } from "@/lib/send";
 import { ReadPart } from "../frame/read-panel";
 import { Inquiry } from "../inquiry";
 import { withReturn } from "./login";
@@ -71,9 +73,11 @@ export function Invited({
     retry: false,
     staleTime: Number.POSITIVE_INFINITY,
   });
-  const join = useMutation({
-    ...joinMutation(),
-    onSuccess: () => businessChanged(queryClient),
+  const joining = useSend({
+    shows: "after",
+    tells: "apart",
+    send: async () => (await join({ path: { code } })).data,
+    done: () => businessChanged(queryClient),
   });
   const toMine = (id?: string) => (
     <Button
@@ -87,7 +91,7 @@ export function Invited({
 
   const fine = () => undefined;
   const refused = invited.match({ waiting: fine, lost: ({ error }) => error, read: fine });
-  const stopped = STOPPED[String(refusalOf(join.error ?? refused).code)];
+  const stopped = STOPPED[String(refusalOf(joining.error ?? refused).code)];
   if (stopped) {
     return (
       <>
@@ -106,15 +110,16 @@ export function Invited({
     <ReadPart read={invited}>
       {({ name: known }) => {
         const office = known ?? t("noName");
-        if (join.data) {
+        const joined = joining.answer;
+        if (joined) {
           return (
             <>
               <Head
                 title={t("done.title", { office })}
-                description={t("done.what", { role: role(join.data.role) })}
+                description={t("done.what", { role: role(joined.role) })}
                 asset={{ icon: "check" }}
               />
-              {toMine(join.data.organization.organization_id)}
+              {toMine(joined.organization.organization_id)}
             </>
           );
         }
@@ -131,14 +136,9 @@ export function Invited({
                 [t("role"), t("byList")],
               ]}
             />
-            <Failure of={join.error} fallback={t("failed")} />
+            <Failure of={joining.error} fallback={t("failed")} />
             <Stack gap="8">
-              <Button
-                block
-                size="l"
-                loading={join.isPending}
-                onPress={() => join.mutate({ path: { code } })}
-              >
+              <Button block size="l" loading={joining.busy} onPress={() => joining.send()}>
                 {t("submit")}
               </Button>
               <Button

@@ -1,0 +1,29 @@
+# A Gongzzang screen sends through useSend of @/lib/send.
+#
+# Prevents: a press that shows nothing until the answer comes, sends twice, or fails without its reason and its request
+# number. `useMutation` leaves each of these to the screen; `useSend` asks once, by type, what is shown before the answer
+# and where a failure is told.
+rules:
+  - id: gongzzang-sends-through-one-part
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      This press settles by hand what shows before the answer and what is told when it fails. Send with useSend
+      (@/lib/send); say `shows: "after"` for what cannot be taken back.
+    paths:
+      include:
+        - /products/gongzzang/apps/web/**/*.ts
+        - /products/gongzzang/apps/web/**/*.tsx
+        - /tools/semgrep/rules/gongzzang-sends-through-one-part.ts
+      exclude:
+        - /products/gongzzang/apps/web/lib/send.tsx
+        - /products/gongzzang/apps/web/tests/**
+        - "*.test.ts"
+        - "*.test.tsx"
+    pattern-either:
+      - patterns:
+          - pattern: $HOOK(...)
+          - metavariable-regex:
+              metavariable: $HOOK
+              regex: ^(.*\.)?useMutation$
+      - pattern: import { useSend } from "@perfectory/ui/send"

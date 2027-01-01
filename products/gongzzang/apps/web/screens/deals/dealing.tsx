@@ -5,11 +5,12 @@ import type { ConsentAction, DealNotice } from "@perfectory/platform/member";
 import { myActionConsentTermsOptions } from "@perfectory/platform/member/query";
 import type { PanelProps } from "@perfectory/ui";
 import { isWaiting, useRead } from "@perfectory/ui/read";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { refusalOf } from "@/lib/api/refusal";
 import { dealNoticeQuery } from "@/lib/data/deals";
 import { answerTerms, chosenOf } from "@/lib/data/membership";
+import { useSend } from "@/lib/send";
 import { useMembership } from "../frame/member";
 import { Failed } from "../frame/read-panel";
 import { Agree } from "../gate/agree";
@@ -31,28 +32,36 @@ type Dealing = {
 };
 
 /** 중개법인에 맡기는 일 하나: 본인인증과 동의를 먼저 받고, 회원이 본 요율의 판과 함께 보내요. */
-export function useDealing<Sent>(
+export function useDealing<What, Sent>(
   { version }: DealNotice,
-  send: (notice_version: number) => Promise<Sent>,
+  what: What,
+  /** `key` 는 `what` 과 요율이 같은 동안 같아서, 답을 못 받아 다시 보내도 의뢰는 하나예요. */
+  send: (what: What, notice_version: number, key: string) => Promise<Sent>,
   onSent: (sent: Sent) => void,
 ): Dealing {
   const client = useQueryClient();
   const membership = useMembership();
   const terms = useRead(DEAL_TERMS);
   const [on, onChange] = useState<ReadonlySet<string>>(new Set());
-  const sending = useMutation({
-    mutationFn: async (asked: ConsentAction) => {
+  const sending = useSend({
+    shows: "after",
+    leaves: true,
+    tells: "apart",
+    send: async (
+      { asked, what, version }: { asked: ConsentAction; what: What; version: number },
+      key,
+    ) => {
       const agreed = chosenOf({ ...asked, offered: [] }, on);
       if (agreed.length > 0) {
         await answerTerms(agreed.map((terms_id) => ({ terms_id, given: true })));
       }
-      return send(version);
+      return send(what, version, key);
     },
-    onSuccess: (sent) => {
+    done: (sent) => {
       void client.invalidateQueries({ queryKey: DEAL_TERMS.queryKey });
       onSent(sent);
     },
-    onError: (error) => {
+    refused: (error) => {
       const { code } = refusalOf(error);
       if (code === "notice_changed") {
         void client.invalidateQueries({ queryKey: dealNoticeQuery().queryKey.slice(0, 1) });
@@ -62,7 +71,7 @@ export function useDealing<Sent>(
       }
     },
   });
-  const identity = useIdentityAgain(sending.reset);
+  const identity = useIdentityAgain(sending.forget);
   const unverified =
     membership?.identity_verified === false || refusalOf(sending.error).code === "not_verified";
   const error = identity.error ?? (unverified ? null : sending.error);
@@ -82,9 +91,9 @@ export function useDealing<Sent>(
       : terms.match<() => void>({
           waiting: () => () => {},
           lost: ({ again }) => again,
-          read: (asked) => () => sending.isPending || sending.mutate(asked),
+          read: (asked) => () => sending.send({ asked, what, version }),
         }),
-    busy: sending.isPending || sending.isSuccess || identity.busy || isWaiting(terms),
+    busy: sending.busy || identity.busy || isWaiting(terms),
     refused: error ? <Refused of={error} /> : null,
     ask: identity.ask,
   };

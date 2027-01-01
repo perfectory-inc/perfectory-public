@@ -2,12 +2,13 @@
 "use client";
 
 import { formatDay } from "@perfectory/korean";
-import type { Duty, OrganizationMember } from "@perfectory/platform/member";
 import {
-  endMembershipMutation,
-  organizationMembersOptions,
-  setMemberRoleMutation,
-} from "@perfectory/platform/member/query";
+  type Duty,
+  endMembership,
+  type OrganizationMember,
+  setMemberRole,
+} from "@perfectory/platform/member";
+import { organizationMembersOptions } from "@perfectory/platform/member/query";
 import {
   Alert,
   Button,
@@ -17,18 +18,17 @@ import {
   PanelSection,
   RadioCards,
   Stack,
-  Text,
   toast,
 } from "@perfectory/ui";
 import { useRead } from "@perfectory/ui/read";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { peopleChanged } from "@/lib/data/business";
-import { useRefusal } from "@/lib/members/use-refusal";
 import { ROUTES } from "@/lib/routes";
+import { useSend } from "@/lib/send";
 import { ReadPanel } from "./read-panel";
 import { useWayOut } from "./way-out";
 
@@ -77,7 +77,6 @@ function One({
   const router = useRouter();
   const back = ROUTES.me.organization(id);
   const wayOut = useWayOut(back);
-  const refusal = useRefusal();
   const queryClient = useQueryClient();
   const [role, setRole] = useState(person.role);
   const [asking, setAsking] = useState(false);
@@ -88,38 +87,38 @@ function One({
     router.push(back as Route);
     await peopleChanged(queryClient, id);
   };
-  const change = useMutation({
-    ...setMemberRoleMutation(),
-    onSuccess: () => done(t("changed", { name, role: roleOf(role) })),
+  const change = useSend({
+    shows: "after",
+    leaves: true,
+    tells: "here",
+    failed: t("changeFailed"),
+    send: () => setMemberRole({ path, body: { role } }),
+    done: () => done(t("changed", { name, role: roleOf(role) })),
   });
-  const remove = useMutation({
-    ...endMembershipMutation(),
-    onSuccess: () => done(t("removed", { name })),
+  const remove = useSend({
+    shows: "after",
+    leaves: true,
+    tells: "here",
+    failed: t("removeFailed"),
+    send: () => endMembership({ path }),
+    done: () => done(t("removed", { name })),
   });
   const same = role === person.role;
   const { roster } = person;
   // 대표가 정한 직위는 막지 않아요. 손님에게는 명부의 구분이 보인다는 것만 알려요.
   const differs = role === "broker" && (!roster || roster.role === "assistant");
   return (
-    <Form
-      onSubmit={() => (same ? router.push(back as Route) : change.mutate({ path, body: { role } }))}
-    >
+    <Form onSubmit={() => (same ? router.push(back as Route) : change.send())}>
       <Panel
         title={name}
         {...wayOut}
-        note={
-          change.isError && (
-            <Text as="p" typography="body-small" color="danger" role="alert">
-              {refusal(change.error, t("changeFailed"))}
-            </Text>
-          )
-        }
+        note={change.line}
         footer={
           <>
             <Button size="l" color="neutral" variant="weak" onPress={() => setAsking(true)}>
               {t("remove")}
             </Button>
-            <Button block size="l" type="submit" loading={change.isPending || change.isSuccess}>
+            <Button block size="l" type="submit" loading={change.busy}>
               {t(same ? "keep" : "change")}
             </Button>
           </>
@@ -132,17 +131,13 @@ function One({
                 onClose: () => setAsking(false),
                 children: (
                   <Stack gap="8">
-                    {remove.isError && (
-                      <Text as="p" typography="body-small" color="danger" role="alert">
-                        {refusal(remove.error, t("removeFailed"))}
-                      </Text>
-                    )}
+                    {remove.line}
                     <Button
                       block
                       size="l"
                       color="danger"
-                      loading={remove.isPending || remove.isSuccess}
-                      onPress={() => remove.mutate({ path })}
+                      loading={remove.busy}
+                      onPress={() => remove.send()}
                     >
                       {t("remove")}
                     </Button>

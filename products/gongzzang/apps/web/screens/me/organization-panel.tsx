@@ -2,12 +2,13 @@
 "use client";
 
 import { formatDay } from "@perfectory/korean";
-import type { Membership } from "@perfectory/platform/member";
 import {
-  changeBrokerageContactMutation,
-  endMembershipMutation,
+  changeBrokerageContact,
+  endMembership,
+  type Membership,
+} from "@perfectory/platform/member";
+import {
   myBrokerageContactOptions,
-  myBrokerageContactQueryKey,
   organizationMembersOptions,
 } from "@perfectory/platform/member/query";
 import {
@@ -23,18 +24,18 @@ import {
   toast,
 } from "@perfectory/ui";
 import { useRead } from "@perfectory/ui/read";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { shownIn } from "@perfectory/ui/send";
+import { useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { notDone } from "@/lib/api/not-done";
 import { useAside } from "@/lib/aside";
 import { businessChanged, formatBusinessNo, organizationName } from "@/lib/data/business";
 import { TALKS_KEY } from "@/lib/data/talks-key";
 import { wordOf } from "@/lib/i18n/word-of";
-import { useRefusal } from "@/lib/members/use-refusal";
 import { ROUTES } from "@/lib/routes";
+import { useSend } from "@/lib/send";
 import { ReadPart } from "../frame/read-panel";
 import { ReadPanel } from "./read-panel";
 import { useAlias } from "./use-alias";
@@ -95,7 +96,6 @@ function One({
   const roleOf = useTranslations("business.role");
   const router = useRouter();
   const queryClient = useQueryClient();
-  const refusal = useRefusal();
   const wayOut = useWayOut();
   const [asking, setAsking] = useState(false);
   const { organization, role, can, joined_at, member_id } = mine;
@@ -104,9 +104,13 @@ function One({
   const only = workplaces.length === 1 ? workplaces[0] : undefined;
   const open = standing === "open";
   const alias = useAlias("business", named);
-  const leaving = useMutation({
-    ...endMembershipMutation(),
-    onSuccess: async () => {
+  const leaving = useSend({
+    shows: "after",
+    leaves: true,
+    tells: "here",
+    failed: t("leave.failed"),
+    send: () => endMembership({ path: { organization_id, member_id } }),
+    done: async () => {
       toast(t("left", { name }));
       router.push(ROUTES.me.index as Route);
       await businessChanged(queryClient);
@@ -132,17 +136,13 @@ function One({
               onClose: () => setAsking(false),
               children: (
                 <Stack gap="8">
-                  {leaving.isError && (
-                    <Text as="p" typography="body-small" color="danger" role="alert">
-                      {refusal(leaving.error, t("leave.failed"))}
-                    </Text>
-                  )}
+                  {leaving.line}
                   <Button
                     block
                     size="l"
                     color="danger"
-                    loading={leaving.isPending || leaving.isSuccess}
-                    onPress={() => leaving.mutate({ path: { organization_id, member_id } })}
+                    loading={leaving.busy}
+                    onPress={() => leaving.send()}
                   >
                     {t("leave.confirm")}
                   </Button>
@@ -210,15 +210,18 @@ function Brokerage(): React.ReactElement | null {
   const t = useTranslations("business.brokerage");
   const client = useQueryClient();
   const contact = useAside(useRead(myBrokerageContactOptions()), "brokerage");
-  const change = useMutation({
-    ...changeBrokerageContactMutation(),
-    onSuccess: (now) => {
-      client.setQueryData(myBrokerageContactQueryKey(), now);
+  const change = useSend({
+    send: () => changeBrokerageContact({ body: { refused: false } }),
+    shows: () => [
+      shownIn(myBrokerageContactOptions().queryKey, (now) => ({ ...now, refused: false })),
+    ],
+    tells: "toast",
+    failed: t("failed"),
+    done: () => {
       // 막혔던 대화도 함께 풀려요.
       for (const queryKey of [TALKS_KEY, ["talk"]]) void client.invalidateQueries({ queryKey });
       toast(t("again"));
     },
-    onError: (error) => toast(notDone(error, t("failed")), { done: false }),
   });
   if (!contact?.refused) return null;
   return (
@@ -226,9 +229,8 @@ function Brokerage(): React.ReactElement | null {
       <Switch
         label={t("label", { firm: contact.brokerage ?? t("firm") })}
         help={t("help")}
-        on={change.isPending}
-        disabled={change.isPending}
-        onChange={() => change.mutate({ body: { refused: false } })}
+        on={false}
+        onChange={() => change.send()}
       />
     </PanelSection>
   );

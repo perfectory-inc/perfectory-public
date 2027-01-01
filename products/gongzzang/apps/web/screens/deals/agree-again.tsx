@@ -4,7 +4,7 @@
 import type { DealNotice, DealRequest, DealSide } from "@perfectory/platform/member";
 import { Alert, Button, Stack } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
-import { useDealAct } from "@/lib/data/deals";
+import { useAgreeAgain } from "@/lib/data/deals";
 import { useDealing } from "./dealing";
 import { Money } from "./terms";
 
@@ -21,10 +21,11 @@ export function Again({
   readonly notice: DealNotice;
 }): React.ReactElement {
   const t = useTranslations("deals.deal.again");
-  const act = useDealAct(id);
+  const agreeAgain = useAgreeAgain(id);
   const { agree, submit, busy, refused } = useDealing(
     notice,
-    (notice_version) => act.mutateAsync({ do: "agree", notice_version }),
+    null,
+    (_, notice_version) => agreeAgain(notice_version),
     () => {},
   );
   return (

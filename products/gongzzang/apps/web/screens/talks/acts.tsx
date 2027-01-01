@@ -42,10 +42,10 @@ export function useActs(talk: Conversation, block: Block) {
   const [asked, setAsked] = useState<Asked>();
   const onClose = () => setAsked(undefined);
   const unsay = useUnsay(talk.conversation_id);
-  const failed = (error: unknown, of: "unsay" | "report") => {
-    const why = `${of}.refused.${refusalOf(error).code}`;
+  const unsayFailed = (error: unknown) => {
+    const why = `unsay.refused.${refusalOf(error).code}`;
     const known = wordOf(t, why, { hours: TALK_LIMITS.unsendHours });
-    toast(notDone(error, t(`${of}.failed`), known), { done: false });
+    toast(notDone(error, t("unsay.failed"), known), { done: false });
   };
 
   const actsOf = (said: ConversationMessage): NonNullable<ChatBubble["acts"]> => {
@@ -69,7 +69,6 @@ export function useActs(talk: Conversation, block: Block) {
             talk={talk.conversation_id}
             number={number}
             onDone={() => setAsked({ to: "reported", number })}
-            onFail={(error) => failed(error, "report")}
           />
         ),
       };
@@ -115,7 +114,7 @@ export function useActs(talk: Conversation, block: Block) {
           onPress={() =>
             unsay.mutate(number, {
               onSuccess: () => toast(t("unsay.done")),
-              onError: (error) => failed(error, "unsay"),
+              onError: unsayFailed,
               onSettled: onClose,
             })
           }
@@ -133,21 +132,23 @@ function Report({
   talk,
   number,
   onDone,
-  onFail,
 }: {
   readonly talk: string;
   readonly number: number;
   readonly onDone: () => void;
-  readonly onFail: (error: unknown) => void;
 }) {
   const t = useTranslations("talks.acts.report");
-  const report = useReport(talk);
+  const report = useReport(talk, {
+    tells: "toast",
+    failed: t("failed"),
+    why: (error) => wordOf(t, `refused.${refusalOf(error).code}`),
+  });
   const [reason, setReason] = useState<ConversationReportReason>();
   const [memo, setMemo] = useState("");
   const send = () => {
     if (!reason) return;
     const said = reason === "other" ? memo.trim() || null : null;
-    report.mutate({ number, reason, memo: said }, { onSuccess: onDone, onError: onFail });
+    report.send({ number, reason, memo: said }, { done: onDone });
   };
   return (
     <Form onSubmit={send}>
@@ -172,7 +173,7 @@ function Report({
             maxLength={TALK_LIMITS.memo}
           />
         )}
-        <Button block size="l" type="submit" loading={report.isPending}>
+        <Button block size="l" type="submit" loading={report.busy}>
           {t("do")}
         </Button>
       </Stack>

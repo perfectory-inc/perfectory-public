@@ -5,7 +5,6 @@ import {
   agreeToDealBrokerage,
   answerDealListing,
   changeDealRequest,
-  type DealAnswer,
   type DealNotice,
   type DealRequest,
   type DealRequestChange,
@@ -14,6 +13,7 @@ import {
   endDealRequest,
   myDealRequest,
   myDealRequests,
+  type NewDealAnswer,
   type NewDealRequest,
   newDealRequest,
   type PageDealRequest,
@@ -22,14 +22,15 @@ import {
 } from "@perfectory/platform/member";
 import { unreadNotificationsQueryKey } from "@perfectory/platform/member/query";
 import { type Read, useWhole } from "@perfectory/ui/read";
+import { shownIn } from "@perfectory/ui/send";
 import {
   infiniteQueryOptions,
   type QueryClient,
   queryOptions,
-  useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
+import { useSend } from "@/lib/send";
 import { TALKS_KEY } from "./talks-key";
 
 const DEALS_KEY = ["deals"] as const;
@@ -90,83 +91,80 @@ function changed(client: QueryClient, detail: DealRequestDetail): void {
   }
 }
 
-/** 새로 의뢰해요. 답을 못 받아 같은 것을 다시 보내도 의뢰는 하나예요. */
+/** 새로 의뢰하는 일. 답을 못 받아 같은 `key` 로 다시 보내도 의뢰는 하나예요. */
 export function useNewDeal() {
   const client = useQueryClient();
-  const sent = useRef({ body: "", key: "" });
-  return useMutation({
-    mutationFn: async (body: NewDealRequest) => {
-      const now = JSON.stringify(body);
-      if (sent.current.body !== now) sent.current = { body: now, key: crypto.randomUUID() };
-      const headers = { "Idempotency-Key": sent.current.key };
-      return (await newDealRequest({ body, headers })).data;
-    },
-    onSuccess: (detail) => changed(client, detail),
-  });
+  return async (body: NewDealRequest, key: string): Promise<DealRequestDetail> => {
+    const { data } = await newDealRequest({ body, headers: { "Idempotency-Key": key } });
+    changed(client, data);
+    return data;
+  };
 }
 
+/** 이미 한 의뢰를 바꾸는 일. 안 됐으면 다른 곳에서 먼저 바뀐 것일 수 있어 지금 모습을 다시 읽어요. */
+async function change(
+  client: QueryClient,
+  id: string,
+  asked: Promise<{ data: DealRequestDetail }>,
+): Promise<DealRequestDetail> {
+  try {
+    const { data } = await asked;
+    changed(client, data);
+    return data;
+  } catch (error) {
+    void client.invalidateQueries({ queryKey: dealKey(id) });
+    throw error;
+  }
+}
+
+/** 의뢰의 내용을 고치는 일. */
 export function useChangeDeal() {
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: async ({
-      of,
-      body,
-    }: {
-      readonly of: DealRequest;
-      readonly body: DealRequestChange;
-    }) =>
-      (
-        await changeDealRequest({
-          ...at(of.request_id),
-          body,
-          headers: { "If-Match": `"${of.version}"` },
-        })
-      ).data,
-    onSuccess: (detail) => changed(client, detail),
-    // 다른 창에서 먼저 고쳤으면 지금 모습을 다시 읽어요.
-    onError: (_error, { of }) =>
-      void client.invalidateQueries({ queryKey: dealKey(of.request_id) }),
+  return ({ request_id: id, version }: DealRequest, body: DealRequestChange) =>
+    change(
+      client,
+      id,
+      changeDealRequest({ ...at(id), body, headers: { "If-Match": `"${version}"` } }),
+    );
+}
+
+/** 바뀐 약관이나 요율에 다시 동의하는 일. */
+export function useAgreeAgain(id: string) {
+  const client = useQueryClient();
+  return (notice_version: number) =>
+    change(client, id, agreeToDealBrokerage({ ...at(id), body: { notice_version } }));
+}
+
+/** 받은 매물에 답해요. `broker` 는 회원이 본 요율의 판(`notice_version`)과 함께예요. */
+export function useAnswerDeal(id: string) {
+  const client = useQueryClient();
+  return useSend({
+    send: async (body: NewDealAnswer) => (await answerDealListing({ ...at(id), body })).data,
+    done: (detail) => changed(client, detail),
+    shows: ({ listing_id, answer }) => [
+      shownIn(
+        dealQuery(id).queryKey,
+        (now) =>
+          now && {
+            ...now,
+            listings: now.listings.map((one) =>
+              one.listing_id === listing_id ? { ...one, answer } : one,
+            ),
+          },
+      ),
+    ],
+    tells: "apart",
   });
 }
 
-/** 의뢰에 하는 한 가지: 답하기, 아직 찾는다고 알리기, 그만두기, 다시 동의하기. */
-export type DealAct =
-  | { readonly do: "answer"; readonly listing_id: string; readonly answer: DealAnswer }
-  | { readonly do: "entrust"; readonly listing_id: string; readonly notice_version: number }
-  | { readonly do: "still" }
-  | { readonly do: "end" }
-  | { readonly do: "agree"; readonly notice_version: number };
-
+/** 아직 찾는다고 알리거나 그만둬요. */
 export function useDealAct(id: string) {
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: async (act: DealAct): Promise<DealRequestDetail> => {
-      switch (act.do) {
-        case "answer": {
-          const { listing_id, answer } = act;
-          return (await answerDealListing({ ...at(id), body: { listing_id, answer } })).data;
-        }
-        case "entrust": {
-          const { listing_id, notice_version } = act;
-          const body = { listing_id, answer: "broker", notice_version } as const;
-          return (await answerDealListing({ ...at(id), body })).data;
-        }
-        case "still":
-          return (await stillLooking(at(id))).data;
-        case "end":
-          return (await endDealRequest(at(id))).data;
-        case "agree":
-          return (
-            await agreeToDealBrokerage({
-              ...at(id),
-              body: { notice_version: act.notice_version },
-            })
-          ).data;
-      }
-    },
-    onSuccess: (detail) => changed(client, detail),
-    // 그사이 끝났거나 볼 수 없게 된 매물이면 지금 모습을 다시 읽어요.
-    onError: () => void client.invalidateQueries({ queryKey: dealKey(id) }),
+  return useSend({
+    send: (act: "still" | "end") =>
+      change(client, id, (act === "still" ? stillLooking : endDealRequest)(at(id))),
+    shows: "after",
+    tells: "apart",
   });
 }
 

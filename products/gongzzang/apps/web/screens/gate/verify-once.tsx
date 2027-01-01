@@ -2,35 +2,37 @@
 "use client";
 
 import { Button, List, ListRow } from "@perfectory/ui";
-import { useMutation } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { refusalOf } from "@/lib/api/refusal";
 import { comeBack, type ReturnDays, recordIdentity, verifyMe } from "@/lib/data/membership";
 import { identityToken } from "@/lib/members/identity";
+import { useSend } from "@/lib/send";
 import { Leave } from "./leave";
 import { Failure, Head, Linked, LogOut, LookAround } from "./pieces";
 
 /** 한 번 본인인증하고 `next` 로. 다른 회원의 로그인이었으면 그 회원에 이어졌다고 말해요. */
 function useVerified(record: (token: string) => ReturnType<typeof recordIdentity>, next: string) {
   const router = useRouter();
-  const verified = useMutation({
-    mutationFn: async (verification: Promise<string | null>) =>
-      record(await identityToken(verification)),
-    onSuccess: (result) => {
+  const verified = useSend({
+    shows: "after",
+    leaves: true,
+    tells: "apart",
+    send: async (verification: Promise<string | null>) => record(await identityToken(verification)),
+    done: (result) => {
       if (result === "linked") return;
       router.replace(next as Route);
       router.refresh();
     },
   });
   return {
-    linked: verified.data === "linked",
+    linked: verified.answer === "linked",
     error: verified.error,
     code: refusalOf(verified.error).code,
-    loading: verified.isPending || verified.isSuccess,
+    loading: verified.busy,
     // 본인인증 창은 누른 그 자리에서 열어야 브라우저가 막지 않아요.
-    verify: () => verified.mutate(verifyMe()),
+    verify: () => verified.send(verifyMe()),
   };
 }
 

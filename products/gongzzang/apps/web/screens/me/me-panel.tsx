@@ -16,18 +16,17 @@ import {
   useNarrow,
 } from "@perfectory/ui";
 import { useRead } from "@perfectory/ui/read";
-import { useMutation } from "@tanstack/react-query";
 import type { Route } from "next";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { notDone } from "@/lib/api/not-done";
 import { useAside } from "@/lib/aside";
 import { signOutEverywhere } from "@/lib/auth/account";
 import { useLogOut } from "@/lib/auth/log-out";
 import { useInquiryAddress } from "@/lib/inquiry";
 import { phoneText } from "@/lib/members/phone-text";
 import { ROUTES } from "@/lib/routes";
+import { useSend } from "@/lib/send";
 import { HeldNote } from "../frame/held";
 import { useMembership } from "../frame/member";
 import { ReadPart } from "../frame/read-panel";
@@ -166,9 +165,13 @@ function Ways(): React.ReactElement {
   const t = useTranslations("me.out");
   const { sending, logOut } = useLogOut();
   const [asking, setAsking] = useState(false);
-  const everywhere = useMutation({
-    mutationFn: signOutEverywhere,
-    onSuccess: (signedOutAt) => window.location.assign(signedOutAt),
+  const everywhere = useSend({
+    shows: "after",
+    leaves: true,
+    tells: "here",
+    failed: t("ask.failed"),
+    send: signOutEverywhere,
+    done: (signedOutAt) => window.location.assign(signedOutAt),
   });
   return (
     <Stack row wrap gap="16">
@@ -188,9 +191,9 @@ function Ways(): React.ReactElement {
         description={t("ask.what")}
         confirm={t("ask.confirm")}
         cancel={t("ask.close")}
-        onConfirm={() => everywhere.mutate()}
-        loading={everywhere.isPending || everywhere.isSuccess}
-        error={everywhere.isError && notDone(everywhere.error, t("ask.failed"))}
+        onConfirm={() => everywhere.send()}
+        loading={everywhere.busy}
+        error={everywhere.said}
       />
     </Stack>
   );
