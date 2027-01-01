@@ -45,6 +45,8 @@ impl Api {
     pub fn new(url: String, issuer_host: String, token: String) -> anyhow::Result<Self> {
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(30))
+            // A Zitadel that stops ends the connections kept to it unannounced, under a request that is on its way.
+            .pool_max_idle_per_host(0)
             .build()?;
         Ok(Self {
             client,

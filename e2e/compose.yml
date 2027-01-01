@@ -9,6 +9,9 @@ x-service: &service
 # Every service that may run more than one copy runs two here, asked in turns (Caddyfile): what one copy alone knows fails
 # the flow.
 x-two: &two { replicas: 2 }
+# Who asks a service by its private name (<service>.e2e.internal) asks `names` for it.
+# run.sh starts it first and says where it is.
+x-names: &names ["${NAMES_ADDRESS:-127.0.0.1}"]
 x-trust: &trust
   # The one certificate authority: a call to a host nobody stands in for fails.
   SSL_CERT_FILE: /e2e/ca.pem
@@ -61,8 +64,15 @@ services:
     <<: *service
     image: motoserver/moto:5.2.7@sha256:9d6a02f85c40484818cece7a5f54cb27ca4a5eabcfe395c8da1462dcd4997219
 
+  names:
+    <<: *service
+    image: coredns/coredns:1.15.0@sha256:0a9d8c8ddf34347eb59aad9a8784f0710de88d6d112726d11d271f9bc6daca26
+    command: [-conf, /e2e/Corefile]
+    volumes: ["./Corefile:/e2e/Corefile:ro", "${RUN}/names:/e2e/names:ro"]
+
   edge:
     <<: *service
+    dns: *names
     image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "${RUN}/edge.pem:/e2e/edge.pem:ro", "${RUN}/edge.key:/e2e/edge.key:ro", "${RUN}/tax:/e2e/tax:ro"]
     environment: { ISSUER_HOST: "${ISSUER_HOST}", API_HOST: "${API_HOST}", WEB_HOST: "${WEB_HOST}", CONSOLE_HOST: "${CONSOLE_HOST}", R2_BUCKET: "${R2_BUCKET}", REGION: "${REGION}", MEMBER_KEYS_BUCKET: "${MEMBER_KEYS_BUCKET}", LEDGER_BUCKET: "${LEDGER_BUCKET}", MEMBER_PAPERS_BUCKET: "${MEMBER_PAPERS_BUCKET}", WORK_BUCKET: "${WORK_BUCKET}", COPY_BUCKET: "${COPY_BUCKET}" }
@@ -145,14 +155,17 @@ services:
 
   login:
     <<: *service
+    dns: *names
     deploy: *two
     image: e2e-zitadel-login:local
     environment:
-      ZITADEL_API_URL: http://zitadel:8080
+      ZITADEL_API_URL: http://zitadel.e2e.internal:8080
       NEXT_PUBLIC_BASE_PATH: /ui/v2/login
       PORT: "3000"
       HOSTNAME: "::"
       CUSTOM_REQUEST_HEADERS: Host:${ISSUER_HOST},X-Forwarded-Proto:https
+      NEXT_MANUAL_SIG_HANDLE: "true"
+      NODE_OPTIONS: "--import=data:text/javascript,process.on('SIGTERM',()=>setTimeout(process.exit,${STILL_ASKED}000))"
       ZITADEL_SERVICE_USER_TOKEN: ${LOGIN_TOKEN:?run.sh sets it}
       ZITADEL_SESSION_COOKIE_SECRET: ${LONG_SECRET:?run.sh sets it}
 
@@ -173,6 +186,7 @@ services:
   # for the calls whose screens are not there yet (staff.spec.ts).
   identity-api: &identity-api
     <<: *service
+    dns: *names
     image: e2e-identity:local
     ports: ["127.0.0.1:18082:18082"]
     environment:
@@ -182,7 +196,7 @@ services:
       PGPASSWORD: ${SECRET:?run.sh sets it}
       IDENTITY_ZITADEL_ISSUER_URL: https://${ISSUER_HOST}
       IDENTITY_API_AUDIENCE: ${PROJECT_ID:-}
-      IDENTITY_ZITADEL_INTERNAL_URL: http://zitadel:8080
+      IDENTITY_ZITADEL_INTERNAL_URL: http://zitadel.e2e.internal:8080
       IDENTITY_STAFF_DIRECTORY: ${STAFF_RIGHTS:?run.sh sets it}
       IDENTITY_AUDIT_READER: ${SECRET:?run.sh sets it}
       # Production's first staff member came by the ledger's move; an empty ledger takes its first one from here.
@@ -216,7 +230,7 @@ services:
       NODE_OPTIONS: --max-old-space-size=128
       DAWNEER_PUBLIC_BASE_URL: https://${CONSOLE_HOST}
       DAWNEER_ZITADEL_ISSUER_URL: https://${ISSUER_HOST}
-      DAWNEER_ZITADEL_INTERNAL_URL: http://zitadel:8080
+      DAWNEER_ZITADEL_INTERNAL_URL: http://zitadel.e2e.internal:8080
       DAWNEER_FOUNDATION_API_BASE_URL: http://127.0.0.1:8080
       DAWNEER_IDENTITY_API_BASE_URL: http://127.0.0.1:18082
       DAWNEER_LISTING_API_BASE_URL: https://${API_HOST}
@@ -238,7 +252,7 @@ services:
     deploy: *two
     image: e2e-code-location:local
     command: [/opt/foundation-platform/release/foundation-member-api]
-    networks: { default: { aliases: [member-api.e2e.internal] } }
+    dns: *names
     environment:
       <<: [*trust, *aws]
       FOUNDATION_PLATFORM_MEMBER_API_LISTEN: 0.0.0.0:8080
@@ -253,7 +267,7 @@ services:
       FOUNDATION_PLATFORM_MEMBER_API_PAPERS: s3://${MEMBER_PAPERS_BUCKET}/papers/
       FOUNDATION_PLATFORM_MEMBER_API_LISTING_CALLER: ${SECRET:?run.sh sets it}
       FOUNDATION_PLATFORM_MEMBER_API_ERASURE_LEDGER: s3://${LEDGER_BUCKET}/${LEDGER_PREFIX}
-      FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_URL: http://zitadel:8080
+      FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_URL: http://zitadel.e2e.internal:8080
       FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_TOKEN: ${MEMBER_LINK_TOKEN:?run.sh sets it}
       FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_ORGANIZATION: ${MEMBER_ORG_ID:-}
       FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_TOKEN: ${SIGN_IN_TOKEN:?run.sh sets it}
@@ -288,7 +302,7 @@ services:
     deploy: *two
     image: e2e-code-location:local
     command: [/opt/foundation-platform/release/foundation-listing-api]
-    networks: { default: { aliases: [listing-api.e2e.internal] } }
+    dns: *names
     environment:
       <<: [*trust, *aws]
       FOUNDATION_PLATFORM_LISTING_API_LISTEN: 0.0.0.0:8080
@@ -298,7 +312,7 @@ services:
       FOUNDATION_PLATFORM_LISTING_API_OIDC_ISSUER: https://${ISSUER_HOST}
       FOUNDATION_PLATFORM_LISTING_API_OIDC_AUDIENCE: ${LISTING_API_AUDIENCE:-}
       FOUNDATION_PLATFORM_LISTING_API_STAFF_AUDIENCE: ${PROJECT_ID:-}
-      FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_URL: http://member-api:8080
+      FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_URL: http://member-api.e2e.internal:8080
       FOUNDATION_PLATFORM_LISTING_API_MEMBER_CALLER: ${SECRET:?run.sh sets it}
       FOUNDATION_PLATFORM_LISTING_API_DATA_API_URL: https://${API_HOST}
       FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR: r2-vend
@@ -346,6 +360,7 @@ services:
 
   gongzzang-web:
     <<: *service
+    dns: *names
     deploy: *two
     image: e2e-gongzzang-web:local
     environment:

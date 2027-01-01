@@ -666,7 +666,10 @@ resource "aws_ecs_task_definition" "identity" {
         # Each sign-in writes the person's login name twice: an info line, and console.log, which has no switch of its own
         # (v4.23.2 apps/login/src/lib/actions). Warnings and errors stay.
         { name = "LOG_LEVEL", value = "warn" },
-        { name = "NODE_OPTIONS", value = "--import=data:text/javascript,console.log=()=>{}" },
+        # It stays while the other services may still hold this task's address: Zitadel, which they ask, is asked to stop only
+        # once this has (dependsOn), and from then on it answers nothing new. Next.js' own handling would end it at once.
+        { name = "NEXT_MANUAL_SIG_HANDLE", value = "true" },
+        { name = "NODE_OPTIONS", value = "--import=data:text/javascript,console.log=()=>{};process.on('SIGTERM',()=>setTimeout(process.exit,${local.still_asked_seconds * 1000}))" },
       ]
       secrets = [
         { name = "ZITADEL_SERVICE_USER_TOKEN", valueFrom = "${aws_secretsmanager_secret.identity_tokens.arn}:login::" },
@@ -708,7 +711,9 @@ resource "aws_ecs_task_definition" "identity" {
       # Its metrics listener: the loopback, named (its default is 0.0.0.0:20241 on the task's interface).
       environment = local.tunnel_environment
       secrets     = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.identity_tunnel.arn }]
-      dependsOn   = [{ containerName = "sign-in-proof", condition = "SUCCESS" }]
+      # The proof alone lets it start. ECS asks a container to stop once those that depend on it directly have, so naming Login
+      # too keeps Login until this has let go of its visitors.
+      dependsOn = [{ containerName = "sign-in-proof", condition = "SUCCESS" }, { containerName = "login", condition = "HEALTHY" }]
       # Healthy only while the tunnel holds a connection to Cloudflare's edge: `cloudflared tunnel ready` asks the metrics
       # listener's /ready, which answers 200 once a connection is registered (cloudflared 2026.12.2
       # cmd/cloudflared/tunnel/subcommands.go readyCommand). Without it the service was 1/1 with the tunnel unproven

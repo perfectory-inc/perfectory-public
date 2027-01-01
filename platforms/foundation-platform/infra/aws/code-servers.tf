@@ -18,7 +18,7 @@ resource "aws_service_discovery_service" "code_location" {
     routing_policy = "MULTIVALUE"
     dns_records {
       type = "A"
-      ttl  = 10
+      ttl  = local.internal_names.held_seconds
     }
   }
   # ECS registers a task once it runs and deregisters it when it stops; the container's own health check

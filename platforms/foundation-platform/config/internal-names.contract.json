@@ -1,0 +1,5 @@
+{
+  "held_seconds": 10,
+  "spare_seconds": 5,
+  "reason": "How long a service may still ask a copy that is going: its private name's record (infra/aws) is held for held_seconds, and the record goes as ECS asks the copy to stop. So whatever answers by a private name takes new requests for both together after that: our services by foundation-shared-kernel stop.rs, Zitadel because the login page beside it, which stops first, stays that long. With the 10 seconds a request may take, that is within the 30 between ECS's SIGTERM to a container and its SIGKILL."
+}

@@ -98,6 +98,8 @@ impl Directory {
         Ok(Self {
             client: reqwest::Client::builder()
                 .timeout(Duration::from_secs(5))
+                // A Zitadel that stops ends the connections kept to it unannounced, under a request that is on its way.
+                .pool_max_idle_per_host(0)
                 .build()?,
             url: url.trim_end_matches('/').to_owned(),
             issuer,
