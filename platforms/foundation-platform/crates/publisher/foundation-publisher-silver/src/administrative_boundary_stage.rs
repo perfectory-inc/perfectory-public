@@ -25,6 +25,7 @@ use lakehouse_domain::LakehouseTableContract;
 use crate::duckdb_parquet_stage::{create_contract_table, DuckDbParquetStage};
 pub use crate::legal_dong_code_change_stage::PairInForce;
 use crate::legal_dong_code_snapshot_stage::EXISTS;
+use crate::place_number_rule::legal_dong;
 
 /// The table the lane appends to.
 pub const TABLE: lakehouse_domain::TableName =
@@ -38,7 +39,6 @@ pub const ROUND_ROWS: &str = "ab_round";
 /// The levels parcels are numbered under (the 읍면동 in a city, the 리 in the country).
 pub const LEAF_LEVELS: [&str; 2] = ["eupmyeondong", "ri"];
 const SCOPE_KIND: &str = "legal_dong";
-const SEED_PREFIX: &str = "scope:legal-dong:";
 const GEOMETRY_SRID: i32 = 4326;
 /// About 5,100 legal dongs are collected; two orders of magnitude more is another source.
 const MAX_ROWS: usize = 100_000;
@@ -144,16 +144,6 @@ pub fn zip_features(bytes: Vec<u8>) -> anyhow::Result<Vec<BoundaryFeature>> {
         Ok(())
     })?;
     Ok(features)
-}
-
-/// The lakehouse id of a legal dong: RFC 4122 v5 of its stable key under `NAMESPACE_URL`.
-#[must_use]
-pub fn administrative_unit_id(canonical_code: &str) -> String {
-    uuid::Uuid::new_v5(
-        &uuid::Uuid::NAMESPACE_URL,
-        format!("{SEED_PREFIX}{canonical_code}").as_bytes(),
-    )
-    .to_string()
 }
 
 /// {old 동·리: {new 동·리: source}} for every changed leaf code of the pairs in force (`leaf_pairs`
@@ -328,26 +318,26 @@ pub fn resolve_unit_ids(
     let mut ids = BTreeMap::new();
     let mut taken = BTreeSet::new();
     let mut counts = IdCounts::default();
-    let pick = |code: &str| -> (String, How) {
+    let pick = |code: &str| -> anyhow::Result<(String, How)> {
         if let Some(id) = moved.get(code) {
-            return ((*id).to_owned(), How::Corrected);
+            return Ok(((*id).to_owned(), How::Corrected));
         }
         if let Some(id) = previous_ids.get(code).filter(|_| !released.contains(code)) {
-            return (id.clone(), How::Kept);
+            return Ok((id.clone(), How::Kept));
         }
         if let Some(old) = predecessor_of.get(code) {
-            let id = previous_ids
-                .get(old)
-                .cloned()
-                .unwrap_or_else(|| administrative_unit_id(old));
-            return (id, How::Inherited);
+            let id = match previous_ids.get(old) {
+                Some(id) => id.clone(),
+                None => legal_dong(old)?,
+            };
+            return Ok((id, How::Inherited));
         }
-        (administrative_unit_id(code), How::New)
+        Ok((legal_dong(code)?, How::New))
     };
     for code in ordered {
-        let (mut candidate, mut how) = pick(code);
+        let (mut candidate, mut how) = pick(code)?;
         if taken.contains(&candidate) {
-            candidate = administrative_unit_id(code);
+            candidate = legal_dong(code)?;
             ensure!(
                 !taken.contains(&candidate),
                 "no free id for legal dong {code}"

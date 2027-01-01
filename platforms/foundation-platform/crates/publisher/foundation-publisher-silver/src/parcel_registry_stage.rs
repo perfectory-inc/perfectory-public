@@ -32,6 +32,7 @@ use crate::duckdb_parquet_stage::{
     column_names, count, epoch, literal, with_contract_columns, DuckDbParquetStage,
 };
 use crate::lineage_steward_read::GRADES;
+use crate::place_number_rule::{first_map, of_parcels};
 
 /// The table this step appends to.
 pub const TABLE: lakehouse_domain::TableName = lakehouse_domain::SILVER_PARCEL_REGISTRY.table_name;
@@ -62,6 +63,11 @@ const STEWARD: &str = "steward";
 /// The part of `step.sql` named `name`.
 fn step(name: &str) -> anyhow::Result<&'static str> {
     sql_step(STEP_SQL, name)
+}
+
+/// The registry's readers, and the rule of a parcel's number.
+fn macros() -> anyhow::Result<String> {
+    of_parcels(step("macros")?)
 }
 
 /// The part named `name` of an SQL text whose parts are split by `-- step:` lines.
@@ -119,8 +125,8 @@ pub fn editions_through(editions: &[String], edition: &str) -> Vec<String> {
         .collect()
 }
 
-/// The editions `boundaries` (`silver.parcel_boundary` as a relation) holds, oldest first: a
-/// snapshot id ends in its `YYYYMM`, so the ids order as their editions do.
+/// The editions `boundaries` (`silver.parcel_boundary` as a relation) holds from the chain's first map on
+/// ([`first_map`]), oldest first: a snapshot id ends in its `YYYYMM`, so the ids order as their editions do.
 ///
 /// # Errors
 /// `DuckDB` fails the read, or an id is not spelled as an edition's.
@@ -128,7 +134,8 @@ pub fn editions(connection: &duckdb::Connection, boundaries: &str) -> anyhow::Re
     let editions = connection
         .prepare(&format!(
             "SELECT DISTINCT source_snapshot_id FROM {boundaries} \
-             WHERE source_snapshot_id IS NOT NULL ORDER BY 1"
+             WHERE right(source_snapshot_id, 6) >= {} ORDER BY 1",
+            literal(&first_map()?)
         ))?
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()
@@ -201,7 +208,7 @@ pub fn served(
     from: Option<&str>,
     max_loss: f64,
 ) -> anyhow::Result<Served> {
-    connection.execute_batch(step("macros")?)?;
+    connection.execute_batch(&macros()?)?;
     let registry = &format!(
         "(SELECT * FROM {registry} WHERE id_rules_version = {})",
         literal(ID_RULES_VERSION)
@@ -1246,7 +1253,7 @@ fn read_inputs(
 ) -> anyhow::Result<RegionRead> {
     let connection = stage.connection();
     connection
-        .execute_batch(step("macros")?)
+        .execute_batch(&macros()?)
         .context("DuckDB refused the registry's readers")?;
     let through_list = through
         .iter()
