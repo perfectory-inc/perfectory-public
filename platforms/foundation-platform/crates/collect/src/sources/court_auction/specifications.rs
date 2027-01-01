@@ -25,7 +25,7 @@ use super::{
     text, PARTS,
 };
 use crate::{
-    bronze::Bronze,
+    bronze::{Bronze, LineWriter},
     media_store::{spool_response, store_spooled_document, MediaStore, Stored},
     seen::Seen,
     sources::onbid,
@@ -38,12 +38,9 @@ pub struct SaleSpecifications {
     pub dataset_slug: String,
     pub operation: String,
     pace_group: String,
-    /// Where a 물건상세 names it.
-    spec_object: String,
-    /// A field of its line, and the field of `spec_object` it is read from.
+    /// A field of its line, and the field of a 사건상세's row for a property that it is read from.
     key_fields: BTreeMap<String, String>,
     document_id_field: String,
-    written_field: String,
     orv_field: String,
     real_kind_field: String,
     real_kind_value: String,
@@ -90,14 +87,13 @@ pub(super) struct Viewer {
     watermark_template: String,
 }
 
-/// A version a property's answer offers.
+/// A version a case's answer offers of one of its properties.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Offered {
     court_office_code: String,
     case_no: String,
     item_seq: String,
     document_id: String,
-    written: Option<String>,
     orv_param: String,
     /// The first day the screen opens it.
     opens_on: NaiveDate,
@@ -116,10 +112,9 @@ impl Offered {
     }
 }
 
-/// The version a 물건상세 offers, when the screen would show its button: a real property with a document, whose bid kind
-/// says when it opens.
-pub fn offered(specs: &SaleSpecifications, result: &JsonValue) -> Option<Offered> {
-    let spec = &result[&specs.spec_object];
+/// The version `spec`, a 사건상세's row for a property, offers, when the screen would show its button: a real property with a
+/// document, whose bid kind says when it opens.
+pub fn offered(specs: &SaleSpecifications, spec: &JsonValue) -> Option<Offered> {
     if text(&spec[&specs.real_kind_field]).as_ref() != Some(&specs.real_kind_value) {
         return None;
     }
@@ -140,7 +135,6 @@ pub fn offered(specs: &SaleSpecifications, result: &JsonValue) -> Option<Offered
         case_no: key("case_no")?,
         item_seq: key("item_seq")?,
         document_id: text(&spec[&specs.document_id_field])?,
-        written: text(&spec[&specs.written_field]),
         orv_param: text(&spec[&specs.orv_field])?,
         opens_on,
     })
@@ -181,11 +175,9 @@ fn says_gone(status: StatusCode) -> bool {
     matches!(status, StatusCode::NOT_FOUND | StatusCode::GONE)
 }
 
-/// What a run read of the specifications.
+/// What a run read of the specifications; their lines went to Bronze as they came.
 #[derive(Debug, Default, Serialize)]
 pub struct Specifications {
-    #[serde(skip)]
-    pub lines: Vec<String>,
     owed: usize,
     asked: usize,
     stored: usize,
@@ -205,16 +197,16 @@ struct Viewing<'a> {
     refused: AtomicBool,
 }
 
-/// Asks `wanted` until `until`, or until the viewer refuses.
+/// Asks `wanted` until `until`, or until the viewer refuses, and lands the lines as they come.
 ///
 /// # Errors
-/// The store refuses.
+/// The store or the ledger refuses; what was read lands all the same.
 pub async fn read(
     spec: &Spec,
     specs: &SaleSpecifications,
     asking: &Asking<'_>,
     wanted: &[Offered],
-    out: &Bronze<'_>,
+    out: &mut Bronze<'_>,
     until: Instant,
 ) -> anyhow::Result<Specifications> {
     let viewing = Viewing {
@@ -228,12 +220,25 @@ pub async fn read(
         store: out.media.context("the documents have no store")?,
         refused: AtomicBool::new(false),
     };
+    let mut lines = out.parts(&specs.operation)?;
+    let read = into(&viewing, asking, wanted, &mut lines, until).await;
+    out.came(&lines.finish().await?);
+    read
+}
+
+async fn into(
+    viewing: &Viewing<'_>,
+    asking: &Asking<'_>,
+    wanted: &[Offered],
+    lines: &mut LineWriter<'_>,
+    until: Instant,
+) -> anyhow::Result<Specifications> {
     // Built here, run only as the stream polls them: a closure held by the stream is not general enough to be sent.
     let reads: Vec<_> = wanted
         .iter()
         .map(|spec| viewing.one(asking, spec, until))
         .collect();
-    let mut answers = stream::iter(reads).buffered(specs.at_once.max(1));
+    let mut answers = stream::iter(reads).buffered(viewing.specs.at_once.max(1));
     let mut read = Specifications {
         owed: wanted.len(),
         ..Specifications::default()
@@ -252,7 +257,7 @@ pub async fn read(
             Some(Stored::Deduplicated(_)) => read.deduplicated += 1,
             _ => {}
         }
-        read.lines.push(line);
+        lines.push_group(&[line]).await?;
     }
     drop(answers);
     read.refused = viewing.refused.load(Ordering::SeqCst);
@@ -293,7 +298,6 @@ impl Viewing<'_> {
                 "case_no": spec.case_no,
                 "item_seq": spec.item_seq,
                 "document_id": spec.document_id,
-                "written_date": spec.written,
             },
             "requested_at_utc": at.to_rfc3339(),
             "outcome": outcome,
@@ -524,12 +528,12 @@ mod tests {
     use super::*;
     use crate::sources::court_auction::Court;
 
-    fn result(bid_kind: &str, sale: &str, document: &str) -> JsonValue {
-        json!({"dspslGdsDxdyInfo": {
-            "cortOfcCd": "B999999", "csNo": "20990130099999", "dspslGdsSeq": "1",
-            "realMulKind": "1", "bidDvsCd": bid_kind, "dspslDxdyYmd": sale, "bidBgngYmd": "20991201",
-            "orvParam": "opaque", "dspslGdsSpcfcEcdocId": document, "gdsSpcfcWrtYmd": "20991026"
-        }})
+    fn row(bid_kind: &str, sale: &str, document: &str) -> JsonValue {
+        json!({
+            "cortOfcCd": "B999999", "csNo": "20990130099999", "dspslGdsSeq": 1,
+            "realGdsProgStat": "1", "bidDvsCd": bid_kind, "dspslDxdyYmd": sale, "bidBgngYmd": "20991201",
+            "orvParam": "opaque", "dspslGdsSpcfcEcdocId": document
+        })
     }
 
     fn day(text: &str) -> NaiveDate {
@@ -546,22 +550,22 @@ mod tests {
     #[test]
     fn a_specification_opens_seven_days_before_its_sale() {
         let specs = Court::compiled().unwrap().sale_specifications;
-        let offer = |bid_kind, sale, document| offered(&specs, &result(bid_kind, sale, document));
+        let offer = |bid_kind, sale, document| offered(&specs, &row(bid_kind, sale, document));
         let spec = offer("000331", "20991119", "DOC1").unwrap();
         assert_eq!(spec.opens_on, day("2099-11-12"));
         // A 기간입찰 opens before its bids start.
         let spec = offer("000332", "20991219", "DOC1").unwrap();
         assert_eq!(spec.opens_on, day("2099-11-24"));
         assert!(offer("000331", "20991119", "").is_none());
-        let mut other = result("000331", "20991119", "DOC1");
-        other["dspslGdsDxdyInfo"]["realMulKind"] = json!("2");
+        let mut other = row("000331", "20991119", "DOC1");
+        other["realGdsProgStat"] = json!("2");
         assert!(offered(&specs, &other).is_none());
     }
 
     #[tokio::test]
     async fn a_version_is_asked_once_and_a_new_document_is_a_new_version() -> anyhow::Result<()> {
         let specs = Court::compiled()?.sale_specifications;
-        let offer = |sale, document| offered(&specs, &result("000331", sale, document));
+        let offer = |sale, document| offered(&specs, &row("000331", sale, document));
         let offers = [
             offer("20991119", "DOC1"),
             offer("20991119", "DOC2"),
@@ -599,7 +603,7 @@ mod tests {
     #[test]
     fn the_log_step_sends_the_key_the_document_and_orv_param() {
         let specs = Court::compiled().unwrap().sale_specifications;
-        let spec = offered(&specs, &result("000331", "20991119", "DOC1")).unwrap();
+        let spec = offered(&specs, &row("000331", "20991119", "DOC1")).unwrap();
         let expected = json!({"dma_dspslGdsSpecLog": {
             "cortOfcCd": "B999999", "csNo": "20990130099999", "dspslGdsSeq": "1", "orvParam": "opaque",
             "dspslGdsSpcfcEcdocId": "DOC1", "cortAuctnMbrsId": "NONUSER", "docFlag": "1",

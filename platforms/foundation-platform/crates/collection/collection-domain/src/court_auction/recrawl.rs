@@ -1,11 +1,12 @@
-use chrono::NaiveDate;
+use chrono::{Duration, NaiveDate};
 use serde::Deserialize;
 
 /// When a case's detail is due again, from the contract.
 ///
 /// A court auction case moves on a known schedule, so its detail need not be re-read every night.
 /// A case is due when it has never been read, when its list row changed since it was last read, or
-/// on the days around its sale date; a closed case is never due again.
+/// on the days around its sale date, the first run after such a day making it up when none ran on it;
+/// a closed case is never due again.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 pub struct RecrawlRule {
     /// Days before the sale date on which the detail is due.
@@ -50,16 +51,13 @@ pub fn due(rule: &RecrawlRule, case: &CaseView<'_>, today: NaiveDate) -> bool {
     if (today - last_read).num_days() >= rule.max_age_days {
         return true;
     }
-    if let Some(sale) = case.sale_date {
-        let offset = (today - sale).num_days();
-        let on_a_before_day = rule.days_before_sale.iter().any(|d| offset == -d);
-        let on_an_after_day = rule.days_after_sale.contains(&offset);
-        // Only when the detail was not already read on or after that marker day.
-        if (on_a_before_day || on_an_after_day) && last_read < today {
-            return true;
-        }
-    }
-    false
+    case.sale_date.is_some_and(|sale| {
+        let before = rule.days_before_sale.iter().map(|days| -days);
+        before
+            .chain(rule.days_after_sale.iter().copied())
+            .filter_map(|days| sale.checked_add_signed(Duration::days(days)))
+            .any(|day| last_read < day && day <= today)
+    })
 }
 
 #[cfg(test)]
@@ -118,6 +116,14 @@ mod tests {
         assert!(!due(&rule(), &open(Some("2099-02-09")), day("2099-02-09")));
         // An ordinary day away from the sale: not due.
         assert!(!due(&rule(), &open(Some("2099-02-01")), day("2099-02-05")));
+    }
+
+    #[test]
+    fn a_day_no_run_asked_on_is_made_up_by_the_next() {
+        // None ran on the day before the sale, nor on the day after it.
+        assert!(due(&rule(), &open(Some("2099-02-01")), day("2099-02-10")));
+        assert!(due(&rule(), &open(Some("2099-02-09")), day("2099-02-13")));
+        assert!(!due(&rule(), &open(Some("2099-02-13")), day("2099-02-14")));
     }
 
     #[test]

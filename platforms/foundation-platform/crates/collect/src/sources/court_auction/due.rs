@@ -3,15 +3,16 @@
 
 use std::collections::BTreeMap;
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use collection_domain::court_auction::{due as is_due, fingerprint, CaseView, RecrawlRule};
 use foundation_shared_kernel::Sha256Hex;
+use serde::Serialize;
 use serde_json::{json, Value as JsonValue};
 
 use super::{
     details::ItemDetail,
     text,
-    told::{result_of, Known, State},
+    told::{result_of, Detail, Known, Property},
     Court, Outs, Site, PARTS,
 };
 use crate::{data_go_kr::kst_date, seen::Seen};
@@ -22,6 +23,8 @@ pub struct Listed {
     /// Its parts, in the order a request names them, joined by [`PARTS`].
     pub key: String,
     pub sale_date: Option<NaiveDate>,
+    /// The day the court ordered it sold again.
+    pub resale_ordered: Option<NaiveDate>,
     pub status_code: String,
     /// What the list says of it, hashed.
     pub print: String,
@@ -65,6 +68,7 @@ pub fn listed(lines: &[String], detail: &ItemDetail, changed_by: &[String]) -> V
         let property = Listed {
             key: key.clone(),
             sale_date: ymd(&row[&detail.sale_date_field]),
+            resale_ordered: ymd(&row[&detail.resale_order_field]),
             status_code: text(&row[&detail.status_field]).unwrap_or_default(),
             print: String::from(fingerprint(&row, changed_by)),
         };
@@ -111,48 +115,107 @@ pub fn cases_of(properties: &[Listed]) -> Vec<Listed> {
         .collect()
 }
 
-/// What of `listed` is asked: never read first, then what is due, each soonest sale first (an undated one last). One whose
+/// The cases of `listed` that are asked: never read first, then those due, each soonest sale first. One whose last read
+/// failed is asked again on the next day.
+pub fn cases(
+    listed: Vec<Listed>,
+    cases: &Seen,
+    rule: &RecrawlRule,
+    today: NaiveDate,
+) -> Vec<Listed> {
+    first_things_first(listed, |one| {
+        let known = Known::of(cases, &one.key);
+        let view = CaseView {
+            status_code: &one.status_code,
+            sale_date: one.sale_date,
+            last_read: known.as_ref().map(|known| known.day),
+            row_changed: known.as_ref().is_some_and(|known| known.print != one.print),
+        };
+        let again = known
+            .as_ref()
+            .is_some_and(|known| known.failed && known.day < today);
+        (again || is_due(rule, &view, today)).then_some(known.is_some())
+    })
+}
+
+/// The properties of `listed` whose 물건상세 is asked: never read first, then those whose case has since named another
+/// 매각물건명세서 or another appraisal, or whose resale was ordered since (the buyer did not pay, and only it says so), each
+/// soonest sale first. Its photos come with every answer, so nothing else asks it again: `cases` says the rest. One whose
 /// last read failed is asked again on the next day.
-pub fn due(listed: Vec<Listed>, seen: &Seen, rule: &RecrawlRule, today: NaiveDate) -> Vec<Listed> {
-    let mut due: Vec<_> = listed
+pub fn details(
+    listed: Vec<Listed>,
+    details: &Seen,
+    cases: Option<&Seen>,
+    today: NaiveDate,
+) -> Vec<Listed> {
+    first_things_first(listed, |one| {
+        let Some(read) = Detail::of(details, &one.key) else {
+            return Some(false);
+        };
+        let day = kst_date(read.at);
+        let told = cases.and_then(|cases| Property::of(cases, &one.key));
+        let renewed = told.is_some_and(|told| told.at > read.at && told.papers != read.papers);
+        let resold = one
+            .resale_ordered
+            .is_some_and(|ordered| day <= ordered && ordered <= today);
+        (renewed || (day < today && (read.failed || resold))).then_some(true)
+    })
+}
+
+/// Those of `listed` that `due` says are asked, by whether each was read before: those that were not come first, then the
+/// soonest sale (an undated one last).
+fn first_things_first(listed: Vec<Listed>, due: impl Fn(&Listed) -> Option<bool>) -> Vec<Listed> {
+    let mut asked: Vec<_> = listed
         .into_iter()
-        .filter_map(|one| {
-            let known = Known::of(seen, &one.key);
-            let view = CaseView {
-                status_code: &one.status_code,
-                sale_date: one.sale_date,
-                last_read: known.as_ref().map(|known| known.day),
-                row_changed: known.as_ref().is_some_and(|known| known.print != one.print),
-            };
-            let again = known
-                .as_ref()
-                .is_some_and(|known| known.failed && known.day < today);
-            (again || is_due(rule, &view, today)).then_some((known.is_some(), one))
-        })
+        .filter_map(|one| Some((due(&one)?, one)))
         .collect();
-    due.sort_by(|(read, one), (other_read, other)| {
+    asked.sort_by(|(read, one), (other_read, other)| {
         let order = |read: bool, one: &Listed| (read, one.sale_date.is_none(), one.sale_date);
         order(*read, one)
             .cmp(&order(*other_read, other))
             .then_with(|| one.key.cmp(&other.key))
     });
-    due.into_iter().map(|(_, one)| one).collect()
+    asked.into_iter().map(|(_, one)| one).collect()
 }
 
 /// What left the list with its end still to come.
 #[derive(Debug, Default)]
 pub struct Left {
-    /// Properties whose last sale has no result yet, by that sale's day.
-    pub properties: Vec<Listed>,
-    /// Cases not closed.
+    /// The cases asked for their 사건상세 alone.
     pub cases: Vec<Listed>,
+    /// The properties of them whose last sale has no result yet, and the day of that sale.
+    pub waiting: Vec<(String, NaiveDate)>,
+}
+
+/// Of the properties that waited for the result of one day's sale.
+#[derive(Debug, Default, Eq, PartialEq, Serialize)]
+pub struct Results {
+    /// Those whose case answered.
+    pub asked: usize,
+    /// Those of them whose sale it says the end of.
+    pub came: usize,
 }
 
 impl Left {
+    /// How many of the results waited for came with what `cases` was told `at` this run, by the day of the sale.
+    pub fn results(&self, cases: &Seen, at: DateTime<Utc>) -> BTreeMap<NaiveDate, Results> {
+        let mut results = BTreeMap::<_, Results>::new();
+        for (property, sale) in &self.waiting {
+            let told = Property::of(cases, property).filter(|told| told.at == at);
+            if let Some(told) = told {
+                let day = results.entry(*sale).or_default();
+                day.asked += 1;
+                day.came += usize::from(told.sale != Some(*sale));
+            }
+        }
+        results
+    }
+
     /// What is asked today of what `outs` knows and `listed` lacks; nothing when the list was not read `whole`.
     ///
-    /// A property is asked every day of the days after its sale the site may name the result on, then as rarely as anything
-    /// is; but not when the results of `result_lines`, or of an earlier run, already say how that sale ended.
+    /// A case is asked once after a sale of its properties, on every day of those the site may name the result on, then as
+    /// rarely as anything is, and so until it is closed; but not for a sale whose result the rows of `result_lines`, or of an
+    /// earlier run, already told.
     pub fn of(
         court: &Court,
         site: &Site,
@@ -162,58 +225,30 @@ impl Left {
         result_lines: &[String],
         today: NaiveDate,
     ) -> anyhow::Result<Self> {
-        let mut left = Self::default();
-        let (Some(details), Some(cases), Some(results)) = (
-            outs.known(&court.item_detail.dataset_slug),
+        let (true, Some(cases), Some(results)) = (
+            whole,
             outs.known(&court.case_documents.case_detail()?.dataset_slug),
             outs.known(&court.sale_result_search.dataset_slug),
         ) else {
-            return Ok(left);
+            return Ok(Self::default());
         };
-        if !whole {
-            return Ok(left);
-        }
         let ended: BTreeMap<_, _> = result_lines
             .iter()
             .flat_map(|line| rows_of(line))
             .filter_map(|row| result_of(&row))
             .collect();
-        let rarely = |known: &Known| (today - known.day).num_days() >= site.recrawl.max_age_days;
-        let open = |case: &str| {
-            Known::of(&cases.seen, case).is_none_or(|known| known.state != State::Closed)
+        let has_result = |property: &str, sale: NaiveDate| {
+            let results = [
+                ended.get(property).map(String::as_str),
+                results.seen.get(property),
+            ];
+            let last = results.into_iter().flatten().max();
+            last.is_some_and(|day| *day >= *sale.format("%Y%m%d").to_string())
         };
-        let is_listed = |key: &str| listed.binary_search_by(|one| one.key.as_str().cmp(key));
-        for (key, _, at) in details.seen.items() {
-            let Some(known) = Known::of(&details.seen, key) else {
-                continue;
-            };
-            let State::Sale(sale) = known.state else {
-                continue;
-            };
-            let result = ended
-                .get(key)
-                .map(String::as_str)
-                .into_iter()
-                .chain(results.seen.get(key))
-                .max();
-            let daily =
-                (today - sale).num_days() <= site.result_within_days && kst_date(at) < today;
-            if sale < today
-                && (daily || rarely(&known))
-                && is_listed(key).is_err()
-                && result.is_none_or(|day| *day < *sale.format("%Y%m%d").to_string())
-                && case_of(key).is_some_and(open)
-            {
-                left.properties.push(Listed {
-                    key: key.to_owned(),
-                    sale_date: Some(sale),
-                    print: known.print,
-                    ..Listed::default()
-                });
-            }
-        }
-        left.properties
-            .sort_by(|one, other| (other.sale_date, &one.key).cmp(&(one.sale_date, &other.key)));
+        let is_listed = |property: &str| {
+            let found = listed.binary_search_by(|one| one.key.as_str().cmp(property));
+            found.is_ok()
+        };
         let is_listed_case = |case: &str| {
             let properties = format!("{case}{PARTS}");
             let first = listed.partition_point(|one| one.key < properties);
@@ -221,18 +256,41 @@ impl Left {
                 .get(first)
                 .is_some_and(|one| one.key.starts_with(&properties))
         };
-        for (key, _, _) in cases.seen.items() {
-            let Some(known) = Known::of(&cases.seen, key) else {
+        let rarely = |case: &Known| (today - case.day).num_days() >= site.recrawl.max_age_days;
+        let mut waiting = Vec::new();
+        let mut asked = BTreeMap::new();
+        for (name, _, _) in cases.seen.items() {
+            if let Some(case) = Known::of(&cases.seen, name) {
+                if !case.closed && rarely(&case) && !is_listed_case(name) {
+                    asked.insert(name, case.print);
+                }
+                continue;
+            }
+            let sale = Property::of(&cases.seen, name).and_then(|property| property.sale);
+            let (Some(sale), Some(case)) = (sale, case_of(name)) else {
                 continue;
             };
-            if known.state != State::Closed && rarely(&known) && !is_listed_case(key) {
-                left.cases.push(Listed {
-                    key: key.to_owned(),
-                    print: known.print,
-                    ..Listed::default()
-                });
+            let Some(read) = Known::of(&cases.seen, case).filter(|read| !read.closed) else {
+                continue;
+            };
+            let daily = (today - sale).num_days() <= site.result_within_days && read.day < today;
+            if sale < today
+                && (read.day <= sale || daily || rarely(&read))
+                && !is_listed(name)
+                && !has_result(name, sale)
+            {
+                waiting.push((name.to_owned(), sale));
+                asked.insert(case, read.print);
             }
         }
-        Ok(left)
+        let cases = asked.into_iter().map(|(case, print)| Listed {
+            key: case.to_owned(),
+            print,
+            ..Listed::default()
+        });
+        Ok(Self {
+            cases: cases.collect(),
+            waiting,
+        })
     }
 }

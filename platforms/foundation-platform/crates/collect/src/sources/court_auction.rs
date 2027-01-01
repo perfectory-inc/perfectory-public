@@ -1,9 +1,10 @@
 //! 법원경매정보 (courtauction.go.kr), asked as the site's own screens ask it.
 //!
-//! One run asks the lists, the 공통코드, the 매각공고 and the 배당요구종기공고 whole, then what is due of the 물건상세, the
-//! 매각물건명세서 and the case documents, on one pool of sessions and until one deadline ([`asking`]). What is due is told from
-//! the lines Bronze holds ([`told`]). A listed property is due by the site's list; one that left the list is asked until
-//! the result of its last sale came, and its case until it is closed ([`due`]).
+//! One run asks the lists, the 공통코드, the 매각공고 and the 배당요구종기공고 whole, then what is due of the case documents, the
+//! 물건상세 and the 매각물건명세서, on one pool of sessions and until one deadline ([`asking`]). What is due is told from the
+//! lines Bronze holds ([`told`]). A case is due by the site's list; one that left the list is asked until the results of its
+//! last sales came, and until it is closed. Its 사건상세 says of each property what changes with a sale, so a 물건상세, which
+//! brings its photos every time, is asked when the property is new or its case names new papers of it ([`due`]).
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -23,7 +24,7 @@ use crate::{
     bronze::Bronze,
     data_go_kr::kst_date,
     run::Failed,
-    seen::Told,
+    seen::Rule,
     spec::{Dataset, Mode, Spec},
 };
 
@@ -89,8 +90,9 @@ pub struct Budgets {
     pub run: u64,
     pub notices: u64,
     pub dividends: u64,
-    pub specifications: u64,
     pub cases: u64,
+    pub details: u64,
+    pub specifications: u64,
 }
 
 /// The source: its `source.yaml` and what it shares with the Silver load, each dataset's two halves as one.
@@ -165,13 +167,19 @@ fn asked_by(spec: &Spec, section: &mut JsonValue) -> anyhow::Result<()> {
 
 /// How the landed lines of `dataset` are read back; none of a dataset asked whole every run.
 #[must_use]
-pub fn told(dataset: &Dataset) -> Option<Told> {
+pub fn rule(dataset: &Dataset) -> Option<Rule> {
     match dataset.slug.as_str() {
-        "case_detail" => Some(told::cases),
-        "dividend_notice" => Some(told::dividends),
-        "item_detail" => Some(told::details),
-        "sale_result" => Some(told::sale_results),
-        "sale_specification" => Some(told::specifications),
+        "case_detail" => Some(Rule {
+            told: told::cases,
+            version: 2,
+        }),
+        "item_detail" => Some(Rule {
+            told: told::details,
+            version: 2,
+        }),
+        "dividend_notice" => Some(Rule::first(told::dividends)),
+        "sale_result" => Some(Rule::first(told::sale_results)),
+        "sale_specification" => Some(Rule::first(told::specifications)),
         _ => None,
     }
 }
@@ -242,8 +250,6 @@ async fn steps(
     let budgets = site.budget_seconds;
     let seconds = Duration::from_secs;
     let end = Instant::now() + seconds(budgets.run);
-    let specifications_end = end - seconds(budgets.cases);
-    let details_end = specifications_end - seconds(budgets.specifications);
     let today = kst_date(at);
 
     // The lists land as soon as they are read: a run killed later keeps them.
@@ -298,7 +304,7 @@ async fn steps(
         .await?;
 
     let listed = due::listed(&items.lines, &court.item_detail, &site.changed_by);
-    let left = due::Left::of(
+    let mut left = due::Left::of(
         &court,
         site,
         outs,
@@ -308,42 +314,68 @@ async fn steps(
         today,
     )?;
     drop((items, results));
-    let cases = due::cases_of(&listed);
 
+    let documents = &court.case_documents;
+    let case_detail = &documents.case_detail()?.dataset_slug;
     let mut offered = Vec::new();
-    if let Some(out) = outs.known_mut(&court.item_detail.dataset_slug) {
-        let mut asked = due::due(listed, &out.seen, &site.recrawl, today);
-        let still_listed = asked.len();
-        asked.extend(left.properties);
-        let read = details::read(&court, &asking, &asked, still_listed, out, details_end).await?;
+    if let Some(details) = outs.known(case_detail) {
+        let asked = due::cases(due::cases_of(&listed), &details.seen, &site.recrawl, today);
+        let whole: BTreeSet<_> = asked.iter().map(|case| case.key.as_str()).collect();
+        left.cases.retain(|case| !whole.contains(case.key.as_str()));
+        let until = (Instant::now() + seconds(budgets.cases)).min(end);
+        let mut into = Vec::new();
+        for document in &documents.documents {
+            let out = outs.lands(&document.dataset_slug)?;
+            into.push(out.parts(&document.operation)?);
+        }
+        // What the cases say decides what is asked of their properties.
+        let seen = &mut outs.lands(case_detail)?.seen;
+        let mut said = |line: &str| {
+            let line = serde_json::from_str(line)?;
+            for property in told::properties_of(&line) {
+                offered.extend(specifications::offered(
+                    &court.sale_specifications,
+                    &property,
+                ));
+            }
+            seen.hear(&mut std::iter::once(Ok(line)), told::cases, at)?;
+            Ok(())
+        };
+        let left_cases = &left.cases;
+        let read = cases::read(
+            documents, &asking, &asked, left_cases, &mut into, &mut said, until,
+        )
+        .await;
+        for (document, lines) in documents.documents.iter().zip(into) {
+            let out = outs.lands(&document.dataset_slug)?;
+            out.came(&lines.finish().await?);
+        }
+        report.steps.insert("case_documents", json!(read?));
+        let results = left.results(&outs.lands(case_detail)?.seen, at);
+        report.steps.insert("results_waited_for", json!(results));
+    }
+
+    let asked = outs.known(&court.item_detail.dataset_slug).map(|details| {
+        let cases = outs.known(case_detail).map(|cases| &cases.seen);
+        due::details(listed, &details.seen, cases, today)
+    });
+    if let (Some(asked), Some(out)) = (asked, outs.known_mut(&court.item_detail.dataset_slug)) {
+        let until =
+            (Instant::now() + seconds(budgets.details)).min(end - seconds(budgets.specifications));
+        let read = details::read(&court, &asking, &asked, out, until).await?;
         report.steps.insert("item_detail", json!(read));
-        offered = read.specifications;
     }
 
     if let Some(out) = outs.known_mut(&court.sale_specifications.dataset_slug) {
         let wanted = specifications::owed(offered, &out.seen, today);
         let specs = &court.sale_specifications;
-        let read = specifications::read(spec, specs, &asking, &wanted, out, specifications_end);
-        let read = read.await?;
+        let read = specifications::read(spec, specs, &asking, &wanted, out, end).await?;
         report.steps.insert("sale_specifications", json!(read));
-        out.screen(&specs.operation, &read.lines).await?;
         if read.refused {
             failed.push(left_over(
                 "sale_specifications",
                 "the court's document viewer refused the run",
             ));
-        }
-    }
-
-    let documents = &court.case_documents;
-    if let Some(details) = outs.known(&documents.case_detail()?.dataset_slug) {
-        let asked = due::due(cases, &details.seen, &site.recrawl, today);
-        let read = cases::read(documents, &asking, &asked, &left.cases, end).await?;
-        report.steps.insert("case_documents", json!(read));
-        for (document, lines) in documents.documents.iter().zip(&read.lines) {
-            outs.lands(&document.dataset_slug)?
-                .screen(&document.operation, lines)
-                .await?;
         }
     }
 

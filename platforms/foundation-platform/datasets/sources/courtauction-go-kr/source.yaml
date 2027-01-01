@@ -35,18 +35,22 @@ site:
     item_search: { start: 2, min: 1, max: 3, increase_after: 5, decrease_divisor: 2, slow_response_millis: 3000 }
     case_detail: { start: 4, min: 1, max: 10, increase_after: 5, decrease_divisor: 2, slow_response_millis: 3000 }
     goods_detail: { start: 2, min: 1, max: 6, increase_after: 5, decrease_divisor: 2, slow_response_millis: 6000 }
-  # 실행 전체의 시간과, 그 안에서 차례마다 떼어 둔 시간. 물건상세가 남은 시간을 모두 쓴다.
-  budget_seconds: { run: 16000, notices: 900, dividends: 1200, specifications: 1800, cases: 3600 }
-  # 물건과 사건을 다시 묻는 때: 처음 볼 때, 목록의 changed_by 칸이 바뀔 때, 매각일 앞뒤, 그리고 max_age_days 마다.
-  # closed_status_codes 는 끝난 물건의 jinstatCd 이고, 재지 않아 비어 있다.
+  # 실행 전체의 시간과, 그 안에서 차례마다 쓰는 가장 긴 시간. 명세서의 시간은 물건상세가 다 써도 남는다.
+  budget_seconds: { run: 16000, notices: 900, dividends: 1200, cases: 7200, details: 10600, specifications: 1800 }
+  # 사건을 다시 묻는 때: 처음 볼 때, 목록에서 그 물건의 changed_by 칸이 바뀔 때, 매각일 이레 앞(명세서가 열리는 날)과 하루
+  # 앞뒤(그날 돌지 못했으면 다음 실행), 그리고 max_age_days 마다. minmaePrice 는 마지막으로 치른 기일의 최저가이고, 다음
+  # 기일의 것은 notifyMinmaePrice1 이다. closed_status_codes 는 끝난 물건의 jinstatCd 이고, 재지 않아 비어 있다.
+  # 물건상세는 답의 99.5%가 사진이라 다시 묻지 않는다: 처음 볼 때와, 사건상세가 새 명세서나 새 감정가를 말할 때, 목록이
+  # 재매각명령을 말할 때만 묻는다. 기일을 따라 바뀌는 값은 모두 사건상세에 있다. 사이트가 바쁘면 빈 답을 주는데, 못 읽은
+  # 것으로 세어 다음 날 다시 묻는다.
   recrawl:
-    days_before_sale: [1]
+    days_before_sale: [7, 1]
     days_after_sale: [1]
     closed_status_codes: []
     max_age_days: 30
-  changed_by: [jinstatCd, maeGiil, minmaePrice, gamevalAmt, maeAmt, flbdNcnt]
-  # 목록에서 빠진 물건은 지난 기일의 결과가 올 때까지 이 날 동안 날마다, 그 뒤로는 max_age_days 마다 묻는다. 매각결과
-  # 목록이 이미 준 결과는 묻지 않는다. 목록에서 빠진 사건은 종국될 때까지 max_age_days 마다 사건상세만 묻는다.
+  changed_by: [jinstatCd, maeGiil, notifyMinmaePrice1, gamevalAmt, maeAmt, flbdNcnt]
+  # 목록에서 빠진 사건은 종국될 때까지 사건상세만 묻는다: 그 물건의 매각일이 지난 뒤 한 번, 결과가 올 때까지 이 날 동안
+  # 날마다, 그 뒤로는 max_age_days 마다. 매각결과 목록이 이미 준 결과는 기다리지 않는다.
   result_within_days: 14
   # 종국되지 않은 사건의 ultmtDvsCd.
   open_case_code: "000"
@@ -161,6 +165,7 @@ datasets:
         in_progress_field: mulJinYn
         in_progress_value: "Y"
         sale_date_field: maeGiil
+        resale_order_field: remaeordDay
         status_field: jinstatCd
         photo_file_field: picFile
         photo_max_bytes: 52428800
@@ -169,18 +174,17 @@ datasets:
     name_ko: 법원경매 매각물건명세서
     institution_ko: 대법원
     mode:
-      # 매각일 이레 앞부터 매각일까지만 열린다. 문서 번호 하나를 한 번만 묻는다: 물을 때마다 법원의 열람 기록에 적힌다.
+      # 매각일 이레 앞부터 매각일까지만 열린다. 사건상세가 말하는 문서 번호 하나를 한 번만 묻는다: 물을 때마다 법원의 열람
+      # 기록에 적힌다.
       # CAPTCHA 나 로그인 화면이 오면 풀지 않고 그 실행의 명세서를 그만 묻는다. 워터마크에는 누구의 이름도 넣지 않는다.
       # 법원이 누구에게나 열어 둔 문서라 공용 저장소에 둔다(2026-11-28).
       screens:
         operation: saleSpecificationPdf
         pace_group: case_detail
-        spec_object: dspslGdsDxdyInfo
         key_fields: { court_office_code: cortOfcCd, case_no: csNo, item_seq: dspslGdsSeq }
         document_id_field: dspslGdsSpcfcEcdocId
-        written_field: gdsSpcfcWrtYmd
         orv_field: orvParam
-        real_kind_field: realMulKind
+        real_kind_field: realGdsProgStat
         real_kind_value: "1"
         bid_kind_field: bidDvsCd
         opens:
