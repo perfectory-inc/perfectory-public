@@ -1,41 +1,35 @@
-//! `GET /v1/places/{place_id}/nearby`: the nearest facilities to a parcel, the stores around it and the highway access
-//! points of its 시군구. Computed from the facilities' file when asked, by the rules of
-//! `foundation_publisher_silver::nearby_facilities`.
+//! `GET /v1/parcels/{asked}/nearby`: the nearest facilities to a parcel, the stores around it and the highway access
+//! points of its 시군구. All that may be near one lies in memory, and what is near this one is measured when asked.
 
 use std::collections::BTreeMap;
 
+use anyhow::ensure;
+use arrow_array::{Array as _, Float64Array, Int64Array, RecordBatch, StringArray};
 use axum::{
-    extract::{Path, Query, State},
+    extract::{Path, Query},
     http::StatusCode,
-    Json,
+    response::Response,
+    Extension,
 };
-use foundation_publisher_silver::nearby_facilities::{
-    POINT_FILES, RECORD_BOUND, STORE_REACHES_METRES, UNIVERSITY,
-};
+use foundation_serving_files::shape::{texts, KEY};
 use geo::{Distance as _, Geodesic, Point};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
 use crate::{
-    places::{parcel_of, with, with_copy},
+    parcel::route::{no_such_parcel, standing, Asked},
     refusal::Refusal,
-    AppState,
+    routes::{told, Named},
+    serving::{numbers, Of, Reading, Table, FACILITY, HIGHWAY_ACCESS, STORE},
 };
 
-/// The file's tables.
-#[derive(Debug, Deserialize)]
-pub struct NearbyCopy {
-    facilities: String,
-    stores: String,
-    highway_access_points: String,
-}
-
-impl NearbyCopy {
-    /// Every table of the file: one without any of them is not served.
-    pub fn tables(&self) -> [&str; 3] {
-        [&self.facilities, &self.stores, &self.highway_access_points]
-    }
-}
+/// The stores around a parcel are counted within each of these many metres of its point, the nearest reach first: the
+/// visitor picks one.
+const STORE_REACHES_METRES: [u32; 3] = [500, 1000, 3000];
+/// At most this many highway access points are told; how many there are always is.
+const RECORD_BOUND: usize = 20;
+/// A metre, where the earth's radius is one.
+const METRE: f64 = 1.0 / 6_371_008.8;
 
 /// How far the stores are asked for.
 #[derive(Debug, Deserialize, IntoParams)]
@@ -48,7 +42,7 @@ pub struct NearbyParams {
     pub store_reach_m: Option<String>,
 }
 
-/// What is near a parcel, measured from the point inside it a map marker stands on (`lat`, `lon` of the place).
+/// What is near a parcel, measured from the point inside it a map marker stands on (`lat`, `lon` of the parcel).
 #[derive(Debug, Serialize, ToSchema)]
 pub struct Nearby {
     /// Whether the parcel's point is known. False: where the parcel is, is not known yet, which does not say there is
@@ -87,7 +81,7 @@ pub struct StoresWithin {
 }
 
 /// The highway access points of a 시군구.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Clone, Debug, Default, Serialize, ToSchema)]
 pub struct HighwayAccessPoints {
     /// How many there are.
     pub total: usize,
@@ -96,7 +90,7 @@ pub struct HighwayAccessPoints {
 }
 
 /// One highway access point.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct HighwayAccessPoint {
     /// The highway.
     pub route_name: Option<String>,
@@ -104,45 +98,313 @@ pub struct HighwayAccessPoint {
     pub facility_name: Option<String>,
 }
 
+/// All that may be near a parcel.
+#[derive(Debug)]
+pub struct Surroundings {
+    /// The facilities by kind, in the order an answer tells the kinds.
+    kinds: Vec<Kind>,
+    /// The highway access points by 시군구.
+    access_points: BTreeMap<String, HighwayAccessPoints>,
+    stores: Stores,
+}
+
+#[derive(Debug)]
+struct Kind {
+    kind: String,
+    facilities: Vec<Facility>,
+}
+
+#[derive(Debug)]
+struct Facility {
+    /// Its key in its source.
+    row_key: String,
+    name: Option<String>,
+    detail: Option<String>,
+    at: Point,
+    /// `at` on a sphere of radius one.
+    on_sphere: [f64; 3],
+}
+
+/// How many stores stand at each point of the country, by bands of latitude.
+#[derive(Debug)]
+struct Stores(Vec<Band>);
+
+#[derive(Debug)]
+struct Band {
+    /// The least and the greatest latitude of its points.
+    south: f64,
+    north: f64,
+    /// From west to east.
+    points: Vec<StorePoint>,
+}
+
+#[derive(Debug)]
+struct StorePoint {
+    lat: f64,
+    lon: f64,
+    stores: i64,
+}
+
+impl Table<3> for Surroundings {
+    const OF: [Of; 3] = [
+        (
+            FACILITY,
+            &[KEY, "kind", "row_key", "name", "detail", "lat", "lon"],
+        ),
+        (HIGHWAY_ACCESS, &[KEY, "route_name", "facility_name"]),
+        (STORE, &[KEY, "lat", "lon", "stores"]),
+    ];
+
+    fn of([facilities, access_points, stores]: [Vec<RecordBatch>; 3]) -> anyhow::Result<Self> {
+        Ok(Self {
+            kinds: kinds_of(&facilities)?,
+            access_points: by_sigungu(&access_points)?,
+            stores: Stores::of(&stores)?,
+        })
+    }
+}
+
+fn kinds_of(facilities: &[RecordBatch]) -> anyhow::Result<Vec<Kind>> {
+    let mut kinds: BTreeMap<String, Kind> = BTreeMap::new();
+    for rows in facilities {
+        let (keys, names_of_kinds) = (texts(rows, KEY)?, texts(rows, "kind")?);
+        let row_keys = texts(rows, "row_key")?;
+        let (names, details) = (texts(rows, "name")?, texts(rows, "detail")?);
+        let [lat, lon] = degrees(rows)?;
+        for row in 0..rows.num_rows() {
+            let kind = kinds
+                .entry(keys.value(row).to_owned())
+                .or_insert_with(|| Kind {
+                    kind: names_of_kinds.value(row).to_owned(),
+                    facilities: Vec::new(),
+                });
+            let at = Point::new(lon.value(row), lat.value(row));
+            kind.facilities.push(Facility {
+                row_key: row_keys.value(row).to_owned(),
+                name: text(names, row),
+                detail: text(details, row),
+                at,
+                on_sphere: on_sphere(at),
+            });
+        }
+    }
+    Ok(kinds.into_values().collect())
+}
+
+fn by_sigungu(
+    access_points: &[RecordBatch],
+) -> anyhow::Result<BTreeMap<String, HighwayAccessPoints>> {
+    let mut by_sigungu: BTreeMap<String, HighwayAccessPoints> = BTreeMap::new();
+    for rows in access_points {
+        let keys = texts(rows, KEY)?;
+        let (routes, names) = (texts(rows, "route_name")?, texts(rows, "facility_name")?);
+        for row in 0..rows.num_rows() {
+            let points = by_sigungu.entry(keys.value(row).to_owned()).or_default();
+            points.total += 1;
+            if points.total <= RECORD_BOUND {
+                points.records.push(HighwayAccessPoint {
+                    route_name: text(routes, row),
+                    facility_name: text(names, row),
+                });
+            }
+        }
+    }
+    Ok(by_sigungu)
+}
+
+/// The text of a row, if it has one.
+fn text(column: &StringArray, row: usize) -> Option<String> {
+    column.is_valid(row).then(|| column.value(row).to_owned())
+}
+
+/// The latitudes and the longitudes of rows.
+fn degrees(rows: &RecordBatch) -> anyhow::Result<[&Float64Array; 2]> {
+    Ok([numbers(rows, "lat")?, numbers(rows, "lon")?])
+}
+
+fn on_sphere(at: Point) -> [f64; 3] {
+    let (lon, lat) = (at.x().to_radians(), at.y().to_radians());
+    [lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin()]
+}
+
+/// The square of the straight line between two points of the sphere.
+fn apart(one: [f64; 3], other: [f64; 3]) -> f64 {
+    let axes = one.into_iter().zip(other);
+    axes.map(|(one, other)| (one - other).powi(2)).sum()
+}
+
+impl Kind {
+    /// The one nearest to `here`, exactly on the spheroid; an equal distance goes to the smaller `row_key`.
+    ///
+    /// The straight line through the sphere is within half a percent of the way on the spheroid, so the true nearest is
+    /// always among those within two percent of the shortest line.
+    fn nearest(&self, here: Point) -> Option<NearestFacility> {
+        let centre = on_sphere(here);
+        let lines = || {
+            self.facilities
+                .iter()
+                .map(|facility| (apart(centre, facility.on_sphere), facility))
+        };
+        let shortest = lines().map(|(line, _)| line).fold(f64::INFINITY, f64::min);
+        let limit = shortest.sqrt().mul_add(1.02, METRE).powi(2);
+        let (metres, facility) = lines()
+            .filter(|(line, _)| *line <= limit)
+            .map(|(_, facility)| (Geodesic.distance(here, facility.at), facility))
+            .min_by(|(near, one), (far, other)| {
+                near.total_cmp(far)
+                    .then_with(|| one.row_key.cmp(&other.row_key))
+                    .then_with(|| (&one.name, &one.detail).cmp(&(&other.name, &other.detail)))
+            })?;
+        // A distance inside Korea is under a million metres.
+        #[allow(clippy::cast_possible_truncation)]
+        let distance_m = metres.round() as i64;
+        Some(NearestFacility {
+            kind: self.kind.clone(),
+            name: facility.name.clone(),
+            detail: facility.detail.clone(),
+            distance_m,
+        })
+    }
+}
+
+impl Band {
+    fn of(key: &str, mut points: Vec<StorePoint>) -> anyhow::Result<Self> {
+        let ordered = points.is_sorted_by(|west, east| west.lon <= east.lon);
+        ensure!(
+            ordered,
+            "the stores of band {key} do not lie from west to east"
+        );
+        points.shrink_to_fit();
+        let latitudes = || points.iter().map(|point| point.lat);
+        Ok(Self {
+            south: latitudes().fold(f64::INFINITY, f64::min),
+            north: latitudes().fold(f64::NEG_INFINITY, f64::max),
+            points,
+        })
+    }
+}
+
+impl Stores {
+    fn of(stores: &[RecordBatch]) -> anyhow::Result<Self> {
+        let mut bands: Vec<(String, Vec<StorePoint>)> = Vec::new();
+        for rows in stores {
+            let (keys, [lat, lon]) = (texts(rows, KEY)?, degrees(rows)?);
+            let stores: &Int64Array = numbers(rows, "stores")?;
+            for row in 0..rows.num_rows() {
+                let key = keys.value(row);
+                if bands.last().is_none_or(|(last, _)| last != key) {
+                    bands.push((key.to_owned(), Vec::new()));
+                }
+                if let Some((_, points)) = bands.last_mut() {
+                    points.push(StorePoint {
+                        lat: lat.value(row),
+                        lon: lon.value(row),
+                        stores: stores.value(row),
+                    });
+                }
+            }
+        }
+        let bands = bands
+            .into_iter()
+            .map(|(key, points)| Band::of(&key, points));
+        Ok(Self(bands.collect::<anyhow::Result<_>>()?))
+    }
+
+    /// How many lie within each of `reaches` (metres) of `here`.
+    ///
+    /// Over so short a reach the spheroid is flat to about a metre at three kilometres and a few centimetres at 500 m: what
+    /// a degree is worth here is measured on it, and the points are told apart on that plane.
+    fn within(&self, here: Point, reaches: &[u32]) -> Vec<StoresWithin> {
+        const STEP: f64 = 0.001;
+        let (lon, lat) = here.x_y();
+        let north = Geodesic.distance(here, Point::new(lon, lat + STEP)) / STEP;
+        let east = Geodesic.distance(here, Point::new(lon + STEP, lat)) / STEP;
+        let farthest = f64::from(reaches.iter().copied().fold(0, u32::max));
+        let (tall, wide) = (farthest / north, farthest / east);
+        let mut counts: Vec<(f64, i64)> = reaches
+            .iter()
+            .map(|&reach| (f64::from(reach).powi(2), 0))
+            .collect();
+        let level = |band: &&Band| band.south <= lat + tall && band.north >= lat - tall;
+        for Band { points, .. } in self.0.iter().filter(level) {
+            let west = points.partition_point(|point| point.lon < lon - wide);
+            let near = points[west..].iter();
+            for point in near.take_while(|point| point.lon <= lon + wide) {
+                let (up, along) = ((point.lat - lat) * north, (point.lon - lon) * east);
+                let squared = up.mul_add(up, along * along);
+                for (reach, count) in &mut counts {
+                    if squared <= *reach {
+                        *count += point.stores;
+                    }
+                }
+            }
+        }
+        let counts = reaches.iter().zip(counts);
+        counts
+            .map(|(&reach_m, (_, count))| StoresWithin { reach_m, count })
+            .collect()
+    }
+}
+
+impl Surroundings {
+    /// What is near the parcel `pnu` that stands at `here`, the stores within each of `reaches`.
+    fn near(&self, pnu: &str, here: Option<Point>, reaches: &[u32]) -> Nearby {
+        let (nearest, stores) = here.map_or_else(Default::default, |here| {
+            let nearest = self.kinds.iter().filter_map(|kind| kind.nearest(here));
+            (nearest.collect(), self.stores.within(here, reaches))
+        });
+        // The access points and a parcel's number of today both say the 시군구 by the code in force.
+        let sigungu = pnu.get(..5).unwrap_or_default();
+        Nearby {
+            located: here.is_some(),
+            nearest,
+            stores,
+            highway_access_points: self.access_points.get(sigungu).cloned().unwrap_or_default(),
+        }
+    }
+}
+
 /// What is near a parcel.
 ///
 /// # Errors
-/// A reach that is not one (400), no such parcel standing today (404), or a copy did not answer or is not there yet (503).
+/// A reach that is not one, or neither a number nor an id (400), no standing parcel has it (404), or the files cannot be
+/// read now (503).
 #[utoipa::path(
     get,
-    path = "/v1/places/{place_id}/nearby",
+    path = "/v1/parcels/{asked}/nearby",
     security(()),
-    params(("place_id" = String, Path, description = "A parcel's place id"), NearbyParams),
+    params(
+        ("asked" = String, Path, description = "The parcel's number (PNU, 19 digits), today's or an earlier one, or its id"),
+        NearbyParams
+    ),
     responses(
         (status = 200, description = "The nearest facilities, the stores around and the highway access points; `located` false when the parcel's point is not known yet", body = Nearby),
-        (status = 400, description = "`store_reach_m` is not a whole number from 1 to 3000"),
-        (status = 404, description = "No such place, or not a parcel standing today"),
-        (status = 503, description = "The registry copy or the facilities' file is missing or did not answer")
+        (status = 400, description = "Neither a number nor an id, or `store_reach_m` is not a whole number from 1 to 3000"),
+        (status = 404, description = "No standing parcel has it"),
+        (status = 503, description = "The files cannot be read now")
     )
 )]
 pub async fn nearby(
-    State(state): State<AppState>,
-    Path(place_id): Path<String>,
+    reading: Reading,
+    Extension(named): Extension<Named>,
+    Path(asked): Path<String>,
     Query(params): Query<NearbyParams>,
-) -> Result<Json<Nearby>, Refusal> {
+) -> Result<Response, Refusal> {
     let reaches = params
         .store_reach_m
         .as_deref()
         .map_or_else(|| Ok(STORE_REACHES_METRES.to_vec()), reach_of)?;
-    let (pnu, point) = with_copy(&state, move |state, connection| {
-        parcel_of(connection, state, &place_id)
-    })
-    .await?
-    .ok_or_else(|| Refusal(StatusCode::NOT_FOUND, "no such parcel".to_owned()))?;
-    with(&state, &state.nearby, move |state, connection| {
-        near(connection, &state.nearby_tables, &pnu, point, &reaches)
-    })
-    .await
-    .map(Json)
+    let asked = Asked::read(&asked)?;
+    let parcel = standing(&reading, &asked).await;
+    let (pnu, here) = parcel
+        .map_err(|error| Refusal::unread(&error))?
+        .ok_or_else(no_such_parcel)?;
+    let near = reading.open().surroundings.near(&pnu, here, &reaches);
+    Ok(told(&reading, named, near))
 }
 
 /// The one reach asked for. Written one way only (no sign, no leading zero), as each spelling is an address of its own
-/// to the CDN.
+/// to a cache.
 fn reach_of(asked: &str) -> Result<Vec<u32>, Refusal> {
     let farthest = STORE_REACHES_METRES.into_iter().fold(0, u32::max);
     asked
@@ -156,156 +418,4 @@ fn reach_of(asked: &str) -> Result<Vec<u32>, Refusal> {
                 format!("store_reach_m must be a whole number of metres from 1 to {farthest}"),
             )
         })
-}
-
-/// What is near the parcel `pnu` whose point (latitude, longitude) is `point`, the stores within each of `reaches`.
-fn near(
-    connection: &duckdb::Connection,
-    tables: &NearbyCopy,
-    pnu: &str,
-    point: Option<(f64, f64)>,
-    reaches: &[u32],
-) -> anyhow::Result<Nearby> {
-    let (nearest, stores) = match point {
-        Some(point) => (
-            nearest_of(connection, &tables.facilities, point)?,
-            stores_around(connection, &tables.stores, point, reaches)?,
-        ),
-        None => (Vec::new(), Vec::new()),
-    };
-    // The file and a parcel's current code both say the 시군구 by the code in force.
-    let mut records = connection
-        .prepare(&format!(
-            "SELECT route_name, facility_name FROM {} WHERE sigungu = left(?, 5) ORDER BY ALL",
-            tables.highway_access_points
-        ))?
-        .query_map([pnu], |row| {
-            Ok(HighwayAccessPoint {
-                route_name: row.get(0)?,
-                facility_name: row.get(1)?,
-            })
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    let total = records.len();
-    records.truncate(RECORD_BOUND as usize);
-    Ok(Nearby {
-        located: point.is_some(),
-        nearest,
-        stores,
-        highway_access_points: HighwayAccessPoints { total, records },
-    })
-}
-
-/// The nearest facility of each kind to (`lat`, `lon`), exactly on the spheroid; an equal distance goes to the smaller
-/// `row_key`.
-///
-/// The query measures on a plane, whose error inside Korea is under half a percent, and keeps every facility within two
-/// percent of its kind's nearest: the true nearest is always among them.
-fn nearest_of(
-    connection: &duckdb::Connection,
-    table: &str,
-    (lat, lon): (f64, f64),
-) -> anyhow::Result<Vec<NearestFacility>> {
-    let mut statement = connection.prepare(&format!(
-        "SELECT kind, row_key, name, detail, lat, lon FROM ( \
-           SELECT *, sqrt(pow(111000 * (lat - ?1), 2) + pow(111320 * cos(radians((lat + ?1) / 2)) * (lon - ?2), 2)) AS d \
-           FROM {table}) \
-         QUALIFY d <= 1.02 * min(d) OVER (PARTITION BY kind) + 1"
-    ))?;
-    let mut rows = statement.query(duckdb::params![lat, lon])?;
-    let mut nearest: BTreeMap<String, (f64, [Option<String>; 3])> = BTreeMap::new();
-    while let Some(row) = rows.next()? {
-        let at = Point::new(row.get(5)?, row.get(4)?);
-        let found = (
-            Geodesic.distance(Point::new(lon, lat), at),
-            [row.get(1)?, row.get(2)?, row.get(3)?],
-        );
-        let kind: String = row.get(0)?;
-        let nearer = nearest.get(&kind).is_none_or(|held| {
-            found
-                .0
-                .total_cmp(&held.0)
-                .then_with(|| found.1.cmp(&held.1))
-                .is_lt()
-        });
-        if nearer {
-            nearest.insert(kind, found);
-        }
-    }
-    let kinds = POINT_FILES
-        .iter()
-        .map(|file| file.key)
-        .chain([UNIVERSITY.0]);
-    Ok(kinds
-        .filter_map(|kind| {
-            let (metres, [_, name, detail]) = nearest.remove(kind)?;
-            // A distance inside Korea is under a million metres.
-            #[allow(clippy::cast_possible_truncation)]
-            let distance_m = metres.round() as i64;
-            Some(NearestFacility {
-                kind: kind.to_owned(),
-                name,
-                detail,
-                distance_m,
-            })
-        })
-        .collect())
-}
-
-/// The stores within each of `reaches` (metres) of (`lat`, `lon`), read once for the farthest.
-///
-/// Over so short a reach the spheroid is flat to about a metre at three kilometres and a few centimetres at 500 m: what a
-/// degree is worth here is measured on it, and the points are told apart on that plane.
-fn stores_around(
-    connection: &duckdb::Connection,
-    table: &str,
-    (lat, lon): (f64, f64),
-    reaches: &[u32],
-) -> anyhow::Result<Vec<StoresWithin>> {
-    const STEP: f64 = 0.001;
-    let here = Point::new(lon, lat);
-    let north = Geodesic.distance(here, Point::new(lon, lat + STEP)) / STEP;
-    let east = Geodesic.distance(here, Point::new(lon + STEP, lat)) / STEP;
-    let farthest = reaches.iter().copied().map(f64::from).fold(0.0, f64::max);
-    let counts = reaches
-        .iter()
-        .copied()
-        .map(f64::from)
-        .map(|reach| {
-            format!(
-                "CAST(coalesce(sum(stores) FILTER (squared <= {}), 0) AS BIGINT)",
-                reach * reach
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
-    Ok(connection.query_row(
-        &format!(
-            "SELECT {counts} FROM ( \
-               SELECT stores, pow((lat - ?) * ?, 2) + pow((lon - ?) * ?, 2) AS squared FROM {table} \
-               WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?)"
-        ),
-        duckdb::params![
-            lat,
-            north,
-            lon,
-            east,
-            lat - farthest / north,
-            lat + farthest / north,
-            lon - farthest / east,
-            lon + farthest / east
-        ],
-        |row| {
-            reaches
-                .iter()
-                .enumerate()
-                .map(|(at, &reach_m)| {
-                    Ok(StoresWithin {
-                        reach_m,
-                        count: row.get(at)?,
-                    })
-                })
-                .collect()
-        },
-    )?)
 }

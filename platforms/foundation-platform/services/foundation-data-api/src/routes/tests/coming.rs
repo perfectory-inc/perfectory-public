@@ -6,7 +6,7 @@ use std::future::ready;
 use std::sync::Arc;
 
 use anyhow::{bail, ensure, Context as _, Result};
-use arrow_array::{ArrayRef, BooleanArray, Float64Array, RecordBatch, StringArray};
+use arrow_array::{ArrayRef, BooleanArray, RecordBatch, StringArray};
 use axum::body::{to_bytes, Body};
 use axum::http::{header, HeaderMap, Request, StatusCode};
 use axum::Router;
@@ -14,8 +14,8 @@ use bytes::Bytes;
 use foundation_serving_files::customer::Service;
 use foundation_serving_files::read::{Files, Keys};
 use foundation_serving_files::shape::{
-    file_key, file_of, list_key, texts, Built, DatasetEdition, List, Name, Pointer, Section,
-    DOCUMENT, KEY, PLACE,
+    file_key, file_of, list_key, texts, Built, DatasetEdition, FileLine, List, Name, Pointer,
+    Section, DOCUMENT, KEY, PLACE,
 };
 use foundation_serving_files::shelf::Shelf as Lanes;
 use foundation_serving_files::write::{Cut, Part, Release, Switched, Writer};
@@ -27,10 +27,10 @@ use super::{
     ask, edition, get, key, names, service, BORN_IN, ENDED, FORMER_PNU, GONE, LAND, MERGED, PNU,
 };
 use crate::routes::router;
-use crate::serving::shelf::{Shelf, CLOSED_KEY};
+use crate::serving::shelf::{dataset, edge, empty, Dataset, Shelf, CLOSED_KEY};
 use crate::serving::{
-    Keeper, COMPLEX, COMPLEX_EDGE, DATASETS, OTHER_CODE, PARCEL, PARCEL_DAILY, PARCEL_ID,
-    PARCEL_NUMBER, REGION, UNIT, UNIT_PRICE,
+    Keeper, COMPLEX, COMPLEX_EDGE, DATASETS, FACILITY, FACTORY_REGION, HIGHWAY_ACCESS, OTHER_CODE,
+    PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, REGION, REGION_MOVE, STORE, UNIT, UNIT_PRICE,
 };
 
 /// The answer to `path` of the edition in this `state`, and the edition it says it is of.
@@ -231,8 +231,7 @@ impl Run {
         })
     }
 
-    fn part(&self, section: &str, whole: bool, columns: Vec<(&str, ArrayRef)>) -> Result<Part> {
-        let (bytes, line) = file_of(&RecordBatch::try_from_iter(columns)?, 16, "lane")?;
+    fn part(&self, section: &str, whole: bool, (bytes, line): (Bytes, FileLine)) -> Result<Part> {
         let rows = self.folder.path().join(line.name.to_string());
         std::fs::write(&rows, bytes)?;
         let built = Built {
@@ -264,7 +263,8 @@ impl Run {
                 ("value", of(|row| &row.1)),
                 ("other_source", other),
             ];
-            parts.push(self.part(section, whole, columns)?);
+            let rows = file_of(&RecordBatch::try_from_iter(columns)?, 16, "lane")?;
+            parts.push(self.part(section, whole, rows)?);
             sections.insert((*section).to_owned(), source());
         }
         let edition = self.snapshot.to_string();
@@ -281,11 +281,12 @@ impl Run {
             ))
         };
         let columns = columns.iter().enumerate();
-        let columns = columns.map(|(at, column)| (*column, of(at))).collect();
-        self.put(dataset, columns).await
+        let columns = columns.map(|(at, column)| (*column, of(at)));
+        let rows = file_of(&RecordBatch::try_from_iter(columns)?, 16, "lane")?;
+        self.put(dataset, rows).await
     }
 
-    async fn put(&self, dataset: &str, columns: Vec<(&str, ArrayRef)>) -> Result<()> {
+    async fn put(&self, dataset: &str, rows: (Bytes, FileLine)) -> Result<()> {
         let edition = self.snapshot.to_string();
         let held = self.writer.held(&edition, dataset).await?;
         // A town's numbers lie in files of their own.
@@ -293,7 +294,7 @@ impl Run {
             group: if dataset == PARCEL_NUMBER { 10 } else { 0 },
             rows_a_block: 16,
         };
-        let part = self.part(dataset, true, columns)?;
+        let part = self.part(dataset, true, rows)?;
         self.writer.rows(&held, "", cut, &source(), part).await?;
         Ok(())
     }
@@ -305,7 +306,7 @@ impl Run {
             table: REGISTRY,
             snapshot: self.snapshot,
             datasets: &[PARCEL, PARCEL_ID, PARCEL_NUMBER],
-            unasked: &[REGION, OTHER_CODE, COMPLEX_EDGE],
+            unasked: IN_MEMORY,
             rehearsal: false,
         };
         let standing = ready(Ok(BTreeMap::from([("99".to_owned(), 2)])));
@@ -375,6 +376,18 @@ fn says(place_id: &str, text: &str) -> (String, String) {
     (key(place_id), text.to_owned())
 }
 
+/// What lies in memory, of which no single row can be asked for.
+const IN_MEMORY: &[&str] = &[
+    REGION,
+    REGION_MOVE,
+    OTHER_CODE,
+    COMPLEX_EDGE,
+    FACILITY,
+    HIGHWAY_ACCESS,
+    STORE,
+    FACTORY_REGION,
+];
+
 /// What lanes say of everything but the parcels themselves, which is the same in every edition here.
 async fn all_else(run: &Run) -> Result<()> {
     let deals = [says(LAND, r#"{"total":1}"#)];
@@ -425,25 +438,28 @@ async fn all_else(run: &Run) -> Result<()> {
         &[&["c1", line, whole]],
     )
     .await?;
-    run.rows(
-        REGION,
-        &[KEY, "name"],
-        &[&[BORN_IN, "가상도 나상시 다상동"]],
-    )
-    .await?;
-    run.rows(OTHER_CODE, &[KEY, "code"], &[&["9999930100", BORN_IN]])
-        .await?;
-    let text = |text: &str| -> ArrayRef { Arc::new(StringArray::from(vec![text])) };
-    let end = |end: f64| -> ArrayRef { Arc::new(Float64Array::from(vec![end])) };
-    let edge = [
-        (KEY, text("c1")),
-        ("name", text("가상단지")),
-        ("x1", end(1.0)),
-        ("y1", end(1.0)),
-        ("x2", end(1.0)),
-        ("y2", end(2.0)),
+    let region = json!({ "key": BORN_IN, "name": "다상동", "full_name": "가상도 나상시 다상동", "lat": 0.5, "lon": 0.5 });
+    let small = [
+        dataset(REGION, &[region])?,
+        dataset(
+            OTHER_CODE,
+            &[json!({ "key": "9999930100", "code": BORN_IN })],
+        )?,
+        dataset(
+            COMPLEX_EDGE,
+            &[edge("c1", "가상단지", [1.0, 1.0, 1.0, 2.0])],
+        )?,
     ];
-    run.put(COMPLEX_EDGE, edge.into()).await
+    let given = small.each_ref().map(|dataset| dataset.name);
+    let others = empty()?
+        .into_iter()
+        .filter(|dataset| IN_MEMORY.contains(&dataset.name) && !given.contains(&dataset.name));
+    for Dataset { name, files, .. } in others.chain(small) {
+        for (line, bytes) in files {
+            run.put(name, (bytes, line)).await?;
+        }
+    }
+    Ok(())
 }
 
 /// Names the list of the parcels' documents in the edition to come.
