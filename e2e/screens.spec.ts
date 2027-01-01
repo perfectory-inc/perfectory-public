@@ -65,6 +65,14 @@ test("패널: 주소 그대로 열리고, 뒤로 가기·새로 고침·닫기�
   expect(stack(page)).toBeNull();
 });
 
+test("첫 매물은 지도의 프로그램을 기다리지 않고 묻는다", async ({ page }) => {
+  // It neither comes nor fails, as on a slow phone. The map's own patience runs out at 20 seconds.
+  await page.route((url) => url.hostname.endsWith("map.naver.com"), () => {});
+  const asked = page.waitForRequest((request) => new URL(request.url()).pathname === "/v1/listings", { timeout: 10_000 });
+  await page.goto("/listings", { waitUntil: "commit" });
+  await asked;
+});
+
 test("화면의 파일을 못 받으면 어느 화면의 무엇인지 서버에 알린다", async ({ page }) => {
   // Playwright does not show what a beacon carries in WebKit, so the page keeps it.
   const lines: string[] = [];
