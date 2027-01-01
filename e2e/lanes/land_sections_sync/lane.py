@@ -38,6 +38,9 @@ LOTS: dict[str, str] = {}
 def given(table, rows):
     """`rows` of a table with what it must have besides."""
     must = {each["name"]: FILLED[each["logical_type"]] for each in CONTRACTS[table]["columns"] if each["required"]}
+    # Another lane's run may have said of the same lots that they are gone: what is given here is the newer word.
+    if "source_snapshot_id" in must:
+        must["source_snapshot_id"] = "z-e2e"
     return [{**must, **{name: value for name, value in row.items() if value not in ("", None)}} for row in rows]
 
 
@@ -98,12 +101,25 @@ SIDOS = release.SIDOS
 # Its rows are in tables the others write and count.
 COMES_LAST = True
 HELD = {REGISTRY: len(release.released(release.LAST)[REGISTRY])}
-SECTION_COUNT = len(list(SECTIONS.glob("*/dataset.yaml")))
+# {section: the dataset of the files it lies in}
+FILE = {path.parent.name: {"slow": "parcel", "daily": "parcel-daily", "unit": "unit", "unit_price": "unit-price"}[
+    re.search(r"^file: (\w+)$", path.read_text(encoding="utf-8"), re.M)[1]] for path in SECTIONS.glob("*/dataset.yaml")}
+
+
+def made():
+    """What a reader finds of each dataset: the sections some land says something in."""
+    datasets = sorted(set(FILE.values()))
+    return {"tables": [], "served": datasets, "questions": [
+        [f"SELECT list(DISTINCT name ORDER BY name) AS says FROM (SELECT unnest(json_keys(document, '$.sections')) AS name "
+         f"FROM served.\"{dataset}\")", [{"says": sorted([name for name, file in FILE.items() if file == dataset]
+                                                         + ["place"] * (dataset == "parcel"))}]] for dataset in datasets]}
+
+
 RUNS = [
-    # A land whose place is not there has no document to say anything in.
-    {"unmet": ["ready"] * SECTION_COUNT, "rows": HELD},
+    # A land whose place is not there has no document to say anything in. Each section says so of each 시도.
+    {"unmet": ["ready"] * len(FILE) * len(SIDOS), "rows": HELD},
     {"lane": "parcel_places_sync", "summary": {"unnamed": 0}, "rows": HELD},
-    {"summary": {"held": []}, "rows": HELD},
+    {"summary": {"held": []}, "rows": HELD, "asks": [made()]},
     {"summary": {"held": [], "sections": {}, "files": 0}, "rows": HELD},
     {"arrived": priced(), "summary": {"held": [], "files": 1}, "rows": HELD},
 ]
