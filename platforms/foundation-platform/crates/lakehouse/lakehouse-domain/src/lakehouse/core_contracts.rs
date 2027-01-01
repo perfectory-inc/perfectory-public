@@ -7,8 +7,8 @@ use super::building_and_gold_columns::{
 };
 use super::{
     LakehouseCurrentRowLatest, LakehouseEditionRead, LakehouseLayer, LakehouseLoadUnit,
-    LakehousePhysicalFormat, LakehouseRowKey, LakehouseRowVersions, LakehouseServingRole,
-    LakehouseTableContract, LakehouseWriteDistribution, SILVER_INDUSTRIAL_COMPLEXES_COLUMNS,
+    LakehousePhysicalFormat, LakehouseRowVersions, LakehouseServingRole, LakehouseTableContract,
+    LakehouseWriteDistribution, SILVER_INDUSTRIAL_COMPLEXES_COLUMNS,
     SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES_COLUMNS, SILVER_LAND_INDIVIDUAL_PRICE_COLUMNS,
     SILVER_LAND_USE_PLAN_COLUMNS, SILVER_LAND_USE_ZONE_CODES_COLUMNS,
 };
