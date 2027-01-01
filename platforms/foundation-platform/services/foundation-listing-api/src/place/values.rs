@@ -39,7 +39,7 @@ const LEFT_OUT_AT_ONCE: usize = 16;
 /// The most listings one round reads: about what a minute reads, so all that are out follow a new edition together.
 const MOST_A_ROUND: i64 = 1000;
 /// Which reading of the documents this is. One that tells more has a higher number, and what was read before it is read again.
-const READING: i32 = 5;
+const READING: i32 = 6;
 /// A listing that is not over: out, or being made or changed.
 const NOT_OVER: &str = "NOT (publication = 'closed' AND revision = 'none')";
 /// The one table of 지목: a category's legal name and its code.
@@ -184,6 +184,8 @@ struct Unit {
     exclusive_area_m2: Option<f64>,
     building_name: Option<String>,
     floor_label: Option<String>,
+    dong_name: Option<String>,
+    ho_name: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -231,9 +233,10 @@ struct Told {
     /// The two of a building's alone: its year, and whether it is an annex.
     built_year: Option<i32>,
     is_annex: Option<bool>,
-    /// The two of a unit's alone.
+    /// The three of a unit's alone; its name is its number after its building's: `가동 701`.
     building_name: Option<String>,
     floor_label: Option<String>,
+    unit_name: Option<String>,
 }
 
 /// One thing a listing offers of a building.
@@ -254,6 +257,7 @@ struct Offer {
     built_year: Option<i32>,
     building_name: Option<String>,
     floor_label: Option<String>,
+    unit_name: Option<String>,
 }
 
 /// What a listing is found by.
@@ -347,7 +351,8 @@ fn whole_site(offered: &[Offered<'_>], parcels: &[Parcel]) -> Option<f64> {
 
 /// What `offered` is together. The floor area is the `site`'s when that is offered whole, else a whole building's, a unit's
 /// own, and what the lister wrote of a part no register tells: none when one of them is not known. The year is the largest
-/// building's of those offered whole; the name and the floor are the units', when every one says the same.
+/// building's of those offered whole; the building's name and the floor are the units', when every one says the same, and
+/// the unit's name is the first one's.
 fn offer(offered: &[Offered<'_>], site: Option<f64>) -> Offer {
     let main_offered_on = |parcel: &Parcel| {
         offered.iter().any(|one| {
@@ -393,6 +398,10 @@ fn offer(offered: &[Offered<'_>], site: Option<f64>) -> Offer {
         built_year: largest.and_then(|told| told.built_year),
         building_name: every(|told| told.building_name.as_ref()),
         floor_label: every(|told| told.floor_label.as_ref()),
+        unit_name: match offered.first() {
+            Some(Offered::Unit(told)) => told.unit_name.clone(),
+            _ => None,
+        },
     }
 }
 
@@ -634,10 +643,13 @@ impl Places {
                 told.insert(building.register_pk, of);
             }
             told.extend(units.into_iter().map(|unit| {
+                let dong = said(unit.dong_name);
                 let of = Told {
                     area_m2: known(unit.exclusive_area_m2),
                     building_name: said(unit.building_name),
                     floor_label: said(unit.floor_label),
+                    unit_name: said(unit.ho_name)
+                        .map(|ho| dong.map_or_else(|| ho.clone(), |dong| format!("{dong} {ho}"))),
                     ..Told::default()
                 };
                 (unit.id, of)
@@ -782,6 +794,7 @@ pub async fn read(places: &Places, pool: &PgPool, listing_id: Uuid) -> anyhow::R
         ("built_year", 16),
         ("building_name", 17),
         ("floor_label", 18),
+        ("unit_name", 24),
     ]
     .map(|(column, at)| {
         format!("{column} = CASE WHEN $20 THEN ${at} ELSE coalesce({column}, ${at}) END, ")
@@ -818,6 +831,7 @@ pub async fn read(places: &Places, pool: &PgPool, listing_id: Uuid) -> anyhow::R
     .bind(&land.now_at)
     .bind(&land.number_there)
     .bind(edition.get())
+    .bind(offer.unit_name)
     .execute(pool)
     .await?;
     Ok(())
@@ -1043,24 +1057,25 @@ mod tests {
     }
 
     #[test]
-    fn the_year_is_the_largest_buildings_and_a_name_and_a_floor_are_what_every_unit_says() {
+    fn a_listings_building_is_told_by_its_largest_and_by_what_its_units_say() {
         let building = |area_m2, built_year| Told {
             area_m2,
             built_year,
             ..Told::default()
         };
-        let unit = |name: &str, floor: &str| Told {
+        let unit = |name: &str, floor: &str, called: &str| Told {
             building_name: Some(name.to_owned()),
             floor_label: Some(floor.to_owned()),
+            unit_name: Some(called.to_owned()),
             ..Told::default()
         };
         let told: BTreeMap<String, Told> = [
             ("small", building(Some(100.0), Some(2020))),
             ("large", building(Some(900.0), Some(1998))),
             ("unmeasured", building(None, Some(1970))),
-            ("701", unit("가 테크타워", "7층")),
-            ("702", unit("가 테크타워", "7층")),
-            ("801", unit("가 테크타워", "8층")),
+            ("701", unit("가 테크타워", "7층", "가동 701")),
+            ("702", unit("가 테크타워", "7층", "가동 702")),
+            ("801", unit("가 테크타워", "8층", "가동 801")),
         ]
         .map(|(id, told)| (id.to_owned(), told))
         .into();
@@ -1075,21 +1090,27 @@ mod tests {
                 built_year,
                 building_name,
                 floor_label,
+                unit_name,
                 ..
             } = offer(&offered(&fields, &parcels), None);
-            (built_year, building_name, floor_label)
+            (built_year, building_name, floor_label, unit_name)
         };
         let whole = |ids: &[&str]| offers("building_register_key", ids);
         assert_eq!(
             whole(&["small", "large", "unmeasured"]),
-            (Some(1998), None, None)
+            (Some(1998), None, None, None)
         );
-        assert_eq!(whole(&["nowhere"]), (None, None, None));
+        assert_eq!(whole(&["nowhere"]), (None, None, None, None));
         let rooms = |ids: &[&str]| offers("unit_id", ids);
         let (name, floor) = (Some("가 테크타워".to_owned()), Some("7층".to_owned()));
-        assert_eq!(rooms(&["701", "702"]), (None, name.clone(), floor));
-        assert_eq!(rooms(&["701", "801"]), (None, name, None));
-        assert_eq!(rooms(&["701", "nowhere"]), (None, None, None));
+        // The first one's alone: the rest are told by how many they are.
+        let called = Some("가동 701".to_owned());
+        assert_eq!(
+            rooms(&["701", "702"]),
+            (None, name.clone(), floor, called.clone())
+        );
+        assert_eq!(rooms(&["701", "801"]), (None, name, None, called.clone()));
+        assert_eq!(rooms(&["701", "nowhere"]), (None, None, None, called));
     }
 
     #[test]

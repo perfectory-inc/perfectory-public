@@ -49,6 +49,11 @@ export function Seen({
             organization_id: null,
             point: null,
             unit_price: null,
+            pnu: null,
+            offered: null,
+            excerpt: null,
+            photo: null,
+            violation_on_register: false,
           },
           { onPress: () => {}, own: <Own photo={photo} /> },
         ).children

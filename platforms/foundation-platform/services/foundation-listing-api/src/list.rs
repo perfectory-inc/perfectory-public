@@ -9,8 +9,8 @@ use std::str::FromStr;
 use axum::extract::State as Shared;
 use chrono::{DateTime, Utc};
 use foundation_shared_kernel::pnu::is_pnu;
-use serde::Deserialize;
-use service_shell::{Caller, GuestOrMember, Json, Page, PageQuery, Query};
+use serde::{Deserialize, Serialize};
+use service_shell::{Caller, GuestOrMember, Json, PageQuery, Query};
 use sqlx::{Postgres, QueryBuilder};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -20,6 +20,7 @@ use crate::{
     refusal::Reason,
     visible, Answer, AppState,
 };
+use count::ListingCount;
 use filter::{Filter, Properties};
 
 /// 누구의 매물을 볼까.
@@ -213,20 +214,33 @@ fn of_member(
     }
 }
 
+/// 매물 목록의 한 쪽.
+#[derive(Debug, Serialize, ToSchema)]
+pub(crate) struct ListingPage {
+    /// 이 쪽의 매물.
+    items: Vec<ListingView>,
+    /// 다음 쪽을 부르는 말. 마지막 쪽이면 null.
+    #[schema(required = true)]
+    next_page_token: Option<String>,
+    /// 모두 몇인가. 공개된 매물의 첫 쪽에만 있고, 다음 쪽과 `view` 나 `pnu` 로 물은 목록에서는 null.
+    #[schema(required = true)]
+    count: Option<ListingCount>,
+}
+
 /// 매물의 목록: 공개된 것은 `sort` 의 차례로, 내 것은 마지막에 고친 것부터.
 #[utoipa::path(
     get,
     path = "/v1/listings",
     operation_id = "listings",
     params(Asked, PageQuery),
-    responses((status = 200, description = "한 쪽. 부른 사람만 쓰는 사진 주소는 첫 사진만 있다.", body = Page<ListingView>))
+    responses((status = 200, description = "한 쪽.", body = ListingPage))
 )]
 pub(crate) async fn list(
     Shared(state): Shared<AppState>,
     caller: Caller<GuestOrMember>,
     Query(asked): Query<Asked>,
     Query(page): Query<PageQuery>,
-) -> Answer<Json<Page<ListingView>>> {
+) -> Answer<Json<ListingPage>> {
     let reader = caller.member.as_ref().map(|member| member.member_id);
     let filter = read(asked.filter.as_deref(), &state.properties)?;
     let within = bounds(asked.bbox.as_deref())?;
@@ -255,9 +269,10 @@ pub(crate) async fn list(
         for row in page.items {
             items.push(row.view(&state, 1).await?);
         }
-        return Ok(Json(Page {
+        return Ok(Json(ListingPage {
             items,
             next_page_token: page.next_page_token,
+            count: None,
         }));
     }
     view::select_public(&mut sql);
@@ -282,14 +297,21 @@ pub(crate) async fn list(
     sql.push(format!(" ORDER BY {by} {way}, l.listing_id {way} LIMIT "))
         .push_bind(page.read());
     let rows: Vec<PublicRow> = sql.build_query_as().fetch_all(&state.pool).await?;
+    // Of a parcel no one is told that there are locked ones: they are told of by the squares of a grid alone.
+    let count = if page.page_token.is_none() && asked.pnu.is_none() {
+        Some(ListingCount::of(&state.pool, reader, within, filter.as_ref()).await?)
+    } else {
+        None
+    };
     let page = page.page(rows, |row| sort.at(row));
     let mut items = Vec::with_capacity(page.items.len());
     for row in page.items {
         items.push(row.view(&state, 1).await?);
     }
-    Ok(Json(Page {
+    Ok(Json(ListingPage {
         items,
         next_page_token: page.next_page_token,
+        count,
     }))
 }
 

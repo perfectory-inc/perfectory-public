@@ -2,13 +2,13 @@ import { clientFor, PlatformError, RELAY_BASE } from "@perfectory/platform";
 import {
   type Listing,
   type ListingCount,
+  type ListingPage,
   type ListingsData,
   type ListingView,
   listing as listingCall,
   listingComplexCounts,
   listingCount,
   listings,
-  type PageListingView,
   type Parcel,
   type Space,
 } from "@perfectory/platform/listing";
@@ -17,8 +17,7 @@ import { type ListingFilters, toCql2 } from "@/lib/listings/filters";
 import { env } from "@/lib/public-env";
 import { isSignedIn } from "@/lib/session/signed-in";
 
-export type { Listing, ListingCount, ListingView, Parcel, Space };
-export type ListingPage = PageListingView;
+export type { Listing, ListingCount, ListingPage, ListingView, Parcel, Space };
 
 const PUBLIC_BASE = env.NEXT_PUBLIC_PLATFORM_API_BASE_URL;
 const anyone = clientFor(PUBLIC_BASE, publicRead);
