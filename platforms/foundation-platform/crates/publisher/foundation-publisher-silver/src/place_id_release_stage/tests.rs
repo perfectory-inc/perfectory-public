@@ -536,7 +536,6 @@ fn what_a_release_of_a_later_edition_left_is_taken_back() -> anyhow::Result<()> 
          INSERT INTO bridge BY NAME SELECT 'parcel' AS unit, '98' AS scope, 'x' AS place_id, code, \
            '2099-09-01' AS valid_from, 11 AS version_seq \
            FROM (VALUES ('9999910200100070000'), ('9999910200100990000')) AS t(code); \
-         CREATE TEMP TABLE redirected_births (parcel_id VARCHAR, redirect_to VARCHAR, code VARCHAR, day VARCHAR);
          CREATE OR REPLACE VIEW registry_rows AS SELECT *, '99' AS scope FROM silver_parcel_registry;",
     )?;
     assert_eq!(regions_held(&connection, "bridge")?, ["98", "99"]);
@@ -830,7 +829,8 @@ fn without_pairs_the_bridge_is_the_periods() -> anyhow::Result<()> {
     assert!(bridge
         .values()
         .all(|(from, _)| from.as_deref() != Some(PAIR_SOURCE)));
-    assert_eq!(bridge.len(), 9);
+    // Nine periods, and the number the redirected id was given.
+    assert_eq!(bridge.len(), 10);
     Ok(())
 }
 
