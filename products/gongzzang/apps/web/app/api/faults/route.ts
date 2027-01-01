@@ -2,7 +2,6 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { FAULTS, type FaultLine, SCREENS, SHAPE } from "@/lib/fault-line";
 import { readWhole } from "@/lib/platform/body";
-import { fromOurSite } from "@/lib/site-origin";
 
 // What a browser says went wrong on its screen (lib/faults.ts), kept as one line of the log. Anyone may send one, so
 // every field is one of our own names or a number, and anything else refuses the whole. proxy.ts counts the requests.
@@ -37,7 +36,6 @@ async function lineOf(
 }
 
 export async function POST(req: NextRequest): Promise<Response> {
-  if (!fromOurSite(req)) return answer(403);
   const size = Number(req.headers.get("content-length") ?? Number.NaN);
   if (!(size > 0)) return answer(411);
   if (size > LIMIT) return answer(413);

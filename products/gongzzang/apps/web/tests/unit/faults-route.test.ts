@@ -25,7 +25,6 @@ function send(line: unknown, headers: Record<string, string> = {}) {
       method: "POST",
       body,
       headers: {
-        origin: siteOrigin(),
         "content-length": String(new TextEncoder().encode(body).length),
         ...headers,
       },
@@ -57,8 +56,7 @@ it.each([
   expect(said).not.toHaveBeenCalled();
 });
 
-it("refuses another site, a body of no said length and one past 2 KB", async () => {
-  expect((await send(LINE, { origin: "https://elsewhere.example" })).status).toBe(403);
+it("refuses a body of no said length and one past 2 KB", async () => {
   expect((await send(LINE, { "content-length": "" })).status).toBe(411);
   expect((await send(" ".repeat(2049))).status).toBe(413);
   expect(said).not.toHaveBeenCalled();
