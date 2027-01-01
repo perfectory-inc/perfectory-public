@@ -4,7 +4,7 @@
 
 use lakehouse_domain::{SILVER_REAL_ESTATE_BROKER_MEMBER, SILVER_REAL_ESTATE_BROKER_OFFICE};
 
-use super::{run_lane, Lane};
+use super::{run_lane, Lane, Member};
 
 // The national AL_D171 CSV of the 부동산중개업 source; its AL_D172 (members) and AL_D170 (SHP)
 // siblings are other datasets of the same prefix. Quoted fields carry commas
@@ -47,7 +47,7 @@ pub(super) const REAL_ESTATE_BROKER_OFFICE_LANE: Lane = Lane {
         Some("road_address"),
         Some("road_address_code"),
     ],
-    member_matches: |name| name.starts_with("AL_D171_") && name.ends_with(".csv"),
+    member: Member::Named("AL_D171_{region}_{vintage}.csv"),
     pnu_position: None,
     delimiter: None,
     changes: None,
@@ -86,7 +86,7 @@ pub(super) const REAL_ESTATE_BROKER_MEMBER_LANE: Lane = Lane {
         Some("position_name"),
         Some("data_reference_date"),
     ],
-    member_matches: |name| name.starts_with("AL_D172_") && name.ends_with(".csv"),
+    member: Member::Named("AL_D172_{region}_{vintage}.csv"),
     pnu_position: None,
     delimiter: None,
     changes: None,

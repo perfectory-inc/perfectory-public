@@ -162,7 +162,7 @@ def resolve(document, pointer: str):
 
 
 def _said(file: str, text: str):
-    """What `text`, a JSON contract's or a dataset folder's definition's (YAML), says; ValueError when it is neither."""
+    """What `text`, a JSON contract's or a source's own (YAML), says; ValueError when it is neither."""
     if file.endswith(".json"):
         return json.loads(text)
     import yaml  # which a task's image has not: it is given its lane's version and makes none
@@ -175,7 +175,7 @@ def _said(file: str, text: str):
 
 @functools.cache
 def _lane_digest(platform: pathlib.Path, relative: str) -> str:
-    """A lane file's digest: its bytes', or for a JSON contract or a dataset folder's definition (YAML) its content's
+    """A lane file's digest: its bytes', or for a JSON contract or a source's own (YAML) its content's
     without the row-neutral fields the rebuild contract declares (a description, a reason, a gate's number, what a
     column means), so editing one re-runs no lane.
 

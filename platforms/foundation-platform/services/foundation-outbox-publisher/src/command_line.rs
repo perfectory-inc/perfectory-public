@@ -1,7 +1,7 @@
 //! The publisher's command line, parsed by clap.
 //!
 //! Every command takes its settings from the environment, so a command line is one word. `describe-checks` takes the commands it describes. A command
-//! whose name a contract spells (a HUB family lane's export) is a `Table`:
+//! whose name a contract spells (a HUB family lane's export, a dataset folder's) is a `Table`:
 //! clap learns its names from that contract, so they are listed in `--help`, an unknown word is
 //! clap's error, and two commands of the same name fail `Cli::command().debug_assert()`.
 
@@ -86,6 +86,19 @@ impl Spelled for HubFamilyExport {
         lakehouse_domain::hub_family_lanes()
             .iter()
             .map(|lane| (lane.export.to_owned(), Self(lane.id)))
+            .collect()
+    }
+}
+
+/// A dataset folder's lane's Silver export, `export-<table>-silver-handoff`, by that command.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FolderExport(pub &'static str);
+
+impl Spelled for FolderExport {
+    fn table() -> Vec<(String, Self)> {
+        lakehouse_domain::FOLDER_LANES
+            .iter()
+            .map(|lane| (lane.export.to_owned(), Self(lane.export)))
             .collect()
     }
 }

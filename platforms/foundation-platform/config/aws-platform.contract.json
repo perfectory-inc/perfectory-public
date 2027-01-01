@@ -2089,20 +2089,6 @@
           "DUCKDB_ROOT"
         ]
       },
-      "silver_refresh_building_permit_parking": {
-        "role": "silver-building-permit-parking",
-        "command": "run-silver-refresh",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "LANE": "building-permit-parking"
-        },
-        "work_dirs": [
-          "DUCKDB_ROOT"
-        ]
-      },
       "silver_refresh_building_maintenance_regular_inspection_history": {
         "role": "silver-building-maintenance-regular-inspection-history",
         "command": "run-silver-refresh",
@@ -2239,21 +2225,6 @@
         "secrets": [],
         "environment": {
           "LANE": "hub-lane-family"
-        },
-        "work_dirs": [
-          "DUCKDB_ROOT"
-        ]
-      },
-      "silver_refresh_land_characteristic": {
-        "role": "silver-land-characteristic",
-        "command": "run-silver-refresh",
-        "editions": true,
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "LANE": "land-characteristic"
         },
         "work_dirs": [
           "DUCKDB_ROOT"

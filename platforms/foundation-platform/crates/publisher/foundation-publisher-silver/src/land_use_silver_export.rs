@@ -2,7 +2,7 @@
 //!
 //! Seven lanes share this module: the D155 per-parcel land-use plan attribute CSV (`silver.land_use_plan`), the LMIS zone code table
 //! (`silver.land_use_zone_code`), and the D151 per-parcel official land price CSV (`silver.land_individual_price`), plus the named
-//! AL_D195 CSV (`silver.land_characteristic`) and AL_D003 forest ledger CSV (`silver.land_forest_register`), and the AL_D157 event
+//! AL_D003 forest ledger CSV (`silver.land_forest_register`), and the AL_D157 event
 //! timeline and AL_D006 land rights, and the AL_D401 land ownership (`silver.land_ownership`), and the AL_D171 register of brokerage
 //! offices (`silver.real_estate_broker_office`) and the AL_D172 roster of their people (`silver.real_estate_broker_member`). Either
 //! end may be a local path or an R2 object key; an R2 source is read by ranged request. The member is made UTF-8 by `encoding_rs` into
@@ -17,6 +17,7 @@ use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
+    sync::OnceLock,
     time::Instant,
 };
 
@@ -25,10 +26,9 @@ use chrono::Utc;
 use foundation_outbox::{object_storage::WorkStoreSettings, R2ObjectStorage};
 use foundation_publisher_core::lakehouse_data_commit::{row_account::UNREAD_VALUES, Cells};
 use lakehouse_domain::{
-    LakehouseColumn, LakehouseTableContract, SILVER_LAND_CHARACTERISTIC,
-    SILVER_LAND_FOREST_REGISTER, SILVER_LAND_INDIVIDUAL_PRICE, SILVER_LAND_OWNERSHIP,
-    SILVER_LAND_RIGHT_REGISTRATION, SILVER_LAND_TRANSFER, SILVER_LAND_USE_PLAN,
-    SILVER_LAND_USE_ZONE_CODES,
+    FolderLane, LakehouseColumn, LakehouseTableContract, FOLDER_LANES, SILVER_LAND_FOREST_REGISTER,
+    SILVER_LAND_INDIVIDUAL_PRICE, SILVER_LAND_OWNERSHIP, SILVER_LAND_RIGHT_REGISTRATION,
+    SILVER_LAND_TRANSFER, SILVER_LAND_USE_PLAN, SILVER_LAND_USE_ZONE_CODES,
 };
 use serde_json::json;
 
@@ -63,6 +63,30 @@ const SUMMARY_SCHEMA_VERSION: &str = "foundation-platform.land_use_silver_handof
 #[cfg(test)]
 const LINEAGE_COLUMNS: [&str; 3] = ["source_record_id", "source_snapshot_id", "ingested_at_utc"];
 
+/// The ZIP member a lane reads.
+#[derive(Clone, Copy)]
+enum Member {
+    /// The one of this name, where a part in braces is each file's own.
+    Named(&'static str),
+    /// One its own export knows.
+    Known(fn(&str) -> bool),
+}
+
+impl Member {
+    fn is(self, name: &str) -> bool {
+        match self {
+            Self::Named(member) => {
+                let (start, rest) = member.split_once('{').unwrap_or((member, ""));
+                let end = rest.rsplit_once('}').map(|(_, end)| end);
+                end.map_or(name == start, |end| {
+                    name.starts_with(start) && name.ends_with(end)
+                })
+            }
+            Self::Known(is) => is(name),
+        }
+    }
+}
+
 /// One lane = one source layout bound to one Silver contract.
 struct Lane {
     env_prefix: &'static str,
@@ -71,8 +95,8 @@ struct Lane {
     expected_header: &'static [&'static str],
     /// Contract column for each CSV position; `None` explicitly discards a source field.
     csv_columns: &'static [Option<&'static str>],
-    /// Whether the member name is the lane's (the prefix also holds other datasets).
-    member_matches: fn(&str) -> bool,
+    /// The member that is the lane's (the prefix also holds other datasets).
+    member: Member,
     /// Which CSV position carries a PNU that must parse, if any.
     pnu_position: Option<usize>,
     /// Defaults to comma; provider-specific separators only change field boundaries.
@@ -118,7 +142,7 @@ const PLAN_LANE: Lane = Lane {
         Some("source_sigungu_code"),
         Some("remark"),
     ],
-    member_matches: |name| name.starts_with("AL_D155_") && name.ends_with(".csv"),
+    member: Member::Named("AL_D155_{region}_{vintage}.csv"),
     pnu_position: Some(0),
     delimiter: None,
     changes: None,
@@ -165,7 +189,7 @@ const ZONE_CODE_LANE: Lane = Lane {
         Some("first_registered_date"),
         Some("last_updated_date"),
     ],
-    member_matches: |name| name == "LART_LMISZONE.csv",
+    member: Member::Named("LART_LMISZONE.csv"),
     pnu_position: None,
     delimiter: None,
     changes: None,
@@ -205,73 +229,7 @@ const PRICE_LANE: Lane = Lane {
         Some("data_reference_date"),
         Some("source_sigungu_code"),
     ],
-    member_matches: |name| name.starts_with("AL_D151_") && name.ends_with(".csv"),
-    pnu_position: Some(0),
-    delimiter: None,
-    changes: None,
-};
-
-// AL_D194 SHP siblings stay in Bronze; only the named AL_D195 CSV is ingested.
-const LAND_CHARACTERISTIC_LANE: Lane = Lane {
-    env_prefix: "FOUNDATION_PLATFORM_LAND_CHARACTERISTIC",
-    contract: &SILVER_LAND_CHARACTERISTIC,
-    expected_header: &[
-        "고유번호",
-        "법정동코드",
-        "법정동명",
-        "대장구분코드",
-        "대장구분명",
-        "지번",
-        "토지일련번호",
-        "기준연도",
-        "기준월",
-        "지목코드",
-        "지목명",
-        "토지면적",
-        "용도지역코드1",
-        "용도지역명1",
-        "용도지역코드2",
-        "용도지역명2",
-        "토지이용상황코드",
-        "토지이용상황",
-        "지형높이코드",
-        "지형높이",
-        "지형형상코드",
-        "지형형상",
-        "도로접면코드",
-        "도로접면",
-        "공시지가",
-        "데이터기준일자",
-    ],
-    csv_columns: &[
-        Some("pnu"),
-        Some("legal_dong_code"),
-        Some("legal_dong_name"),
-        Some("ledger_kind_code"),
-        Some("ledger_kind_name"),
-        Some("jibun"),
-        Some("land_serial_no"),
-        Some("base_year"),
-        Some("base_month"),
-        Some("land_category_code"),
-        Some("land_category"),
-        Some("area_m2"),
-        Some("zone_code_1"),
-        Some("zone_name_1"),
-        Some("zone_code_2"),
-        Some("zone_name_2"),
-        Some("land_use_situation_code"),
-        Some("land_use_situation"),
-        Some("terrain_height_code"),
-        Some("terrain_height"),
-        Some("terrain_shape_code"),
-        Some("terrain_shape"),
-        Some("road_contact_code"),
-        Some("road_contact"),
-        None, // 공시지가: catalog.parcel_price owns the price fact.
-        Some("data_reference_date"),
-    ],
-    member_matches: |name| name.starts_with("AL_D195_") && name.ends_with(".csv"),
+    member: Member::Named("AL_D151_{region}_{vintage}.csv"),
     pnu_position: Some(0),
     delimiter: None,
     changes: None,
@@ -316,7 +274,7 @@ const LAND_FOREST_LANE: Lane = Lane {
         Some("data_reference_date"),
         Some("source_sigungu_code"),
     ],
-    member_matches: |name| name.starts_with("AL_D003_") && name.ends_with(".csv"),
+    member: Member::Named("AL_D003_{region}_{vintage}.csv"),
     pnu_position: Some(0),
     delimiter: None,
     changes: Some(land_changes::Changes {
@@ -370,7 +328,7 @@ const LAND_TRANSFER_LANE: Lane = Lane {
         Some("data_reference_date"),
         Some("source_sigungu_code"),
     ],
-    member_matches: |name| name.starts_with("AL_D157_") && name.ends_with(".csv"),
+    member: Member::Named("AL_D157_{region}_{vintage}.csv"),
     pnu_position: Some(0),
     delimiter: None,
     changes: Some(land_changes::Changes {
@@ -425,7 +383,7 @@ const LAND_RIGHT_LANE: Lane = Lane {
         Some("data_reference_date"),
         Some("source_sigungu_code"),
     ],
-    member_matches: |name| name.starts_with("AL_D006_") && name.ends_with(".csv"),
+    member: Member::Named("AL_D006_{region}_{vintage}.csv"),
     pnu_position: Some(0),
     delimiter: Some(b'|'),
     changes: Some(land_changes::Changes {
@@ -501,7 +459,7 @@ const LAND_OWNERSHIP_LANE: Lane = Lane {
         Some("data_reference_date"),
         Some("source_sigungu_code"),
     ],
-    member_matches: |name| name.starts_with("AL_D401_") && name.ends_with(".csv"),
+    member: Member::Named("AL_D401_{region}_{vintage}.csv"),
     pnu_position: Some(0),
     delimiter: None,
     changes: None,
@@ -537,14 +495,6 @@ pub async fn run_land_transfer_history() -> anyhow::Result<()> {
 /// Refuses header drift and failed IO; invalid rows are counted by reason.
 pub async fn run_land_forest() -> anyhow::Result<()> {
     run_lane(&LAND_FOREST_LANE).await
-}
-
-/// Runs the `AL_D195` CSV export using the shared handoff transport.
-///
-/// # Errors
-/// Refuses schema drift and failed reads or writes; counts invalid rows by reason.
-pub async fn run_land_characteristic() -> anyhow::Result<()> {
-    run_lane(&LAND_CHARACTERISTIC_LANE).await
 }
 
 /// Runs the D155 per-parcel land-use plan export.
@@ -590,7 +540,7 @@ pub struct ExportCommand {
     pub table: &'static str,
     /// What its handoff is named with: the format it writes, which the lane's contract states.
     pub handoff_suffix: &'static str,
-    member_matches: fn(&str) -> bool,
+    member: Member,
     /// The export reads every member it converts, not the one there may be of a ZIP.
     pub reads_every_member: bool,
     /// Its table keeps what an ended key last was, so the changes are read from the source's first day.
@@ -599,12 +549,12 @@ pub struct ExportCommand {
 }
 
 impl ExportCommand {
-    fn of_juso(table: &juso::Table, member_matches: fn(&str) -> bool) -> Self {
+    fn of_juso(table: &juso::Table, is: fn(&str) -> bool) -> Self {
         Self {
             env_prefix: table.env_prefix,
             table: table.contract.table_name.as_str(),
             handoff_suffix: juso::HANDOFF_SUFFIX,
-            member_matches,
+            member: Member::Known(is),
             reads_every_member: true,
             keeps_ended: table.keeps_ended,
             changes: None,
@@ -628,7 +578,7 @@ impl ExportCommand {
 
     /// Whether the export would convert a ZIP member of this name.
     pub fn converts_member(&self, name: &str) -> bool {
-        (self.member_matches)(name)
+        self.member.is(name)
     }
 }
 
@@ -638,7 +588,6 @@ pub fn export_command(command: &str) -> Option<ExportCommand> {
         "export-land-use-plan-silver-handoff" => &PLAN_LANE,
         "export-land-use-zone-code-silver-handoff" => &ZONE_CODE_LANE,
         "export-land-individual-price-silver-handoff" => &PRICE_LANE,
-        "export-land-characteristic-silver-handoff" => &LAND_CHARACTERISTIC_LANE,
         "export-land-forest-silver-handoff" => &LAND_FOREST_LANE,
         "export-land-transfer-history-silver-handoff" => &LAND_TRANSFER_LANE,
         "export-land-right-registration-silver-handoff" => &LAND_RIGHT_LANE,
@@ -652,7 +601,7 @@ pub fn export_command(command: &str) -> Option<ExportCommand> {
                 env_prefix: crate::land_use_zone_area_silver_export::ENV_PREFIX,
                 table: lakehouse_domain::SILVER_REGULATION_ZONE.table_name.as_str(),
                 handoff_suffix: crate::land_use_zone_area_silver_export::HANDOFF_SUFFIX,
-                member_matches: crate::land_use_zone_area_silver_export::converts_member,
+                member: Member::Known(crate::land_use_zone_area_silver_export::converts_member),
                 reads_every_member: false,
                 keeps_ended: false,
                 changes: None,
@@ -670,17 +619,57 @@ pub fn export_command(command: &str) -> Option<ExportCommand> {
                 juso::RELATED_LOT.converts_member(name)
             }))
         }
-        _ => return None,
+        other => of_folders()
+            .iter()
+            .find(|(export, _)| *export == other)
+            .map(|(_, lane)| lane)?,
     };
     Some(ExportCommand {
         env_prefix: lane.env_prefix,
         table: lane.contract.table_name.as_str(),
         handoff_suffix: HANDOFF_SUFFIX,
-        member_matches: lane.member_matches,
+        member: lane.member,
         reads_every_member: false,
         keeps_ended: false,
         changes: lane.changes.as_ref(),
     })
+}
+
+/// The lanes of the folders whose files have a header, each by its export.
+fn of_folders() -> &'static [(&'static str, Lane)] {
+    static LANES: OnceLock<Vec<(&'static str, Lane)>> = OnceLock::new();
+    LANES.get_or_init(|| {
+        let lanes = FOLDER_LANES.iter().filter(|lane| !lane.header.is_empty());
+        lanes.map(|lane| (lane.export, of_folder(lane))).collect()
+    })
+}
+
+fn of_folder(lane: &FolderLane) -> Lane {
+    Lane {
+        env_prefix: lane.env_prefix,
+        contract: lane.table,
+        expected_header: lane.header,
+        csv_columns: lane.columns,
+        member: Member::Named(lane.member),
+        pnu_position: lane
+            .columns
+            .iter()
+            .position(|column| *column == Some("pnu")),
+        delimiter: None,
+        changes: None,
+    }
+}
+
+/// Runs the export `export` of a folder's lane.
+///
+/// # Errors
+/// No folder has it; or as the other exports here: header drift, ambiguous members and failed IO.
+pub async fn run_folder(export: &str) -> anyhow::Result<()> {
+    let mut lanes = of_folders().iter();
+    let (_, lane) = lanes
+        .find(|(of, _)| *of == export)
+        .with_context(|| format!("no folder's lane is exported by {export}"))?;
+    run_lane(lane).await
 }
 
 async fn run_lane(lane: &'static Lane) -> anyhow::Result<()> {
@@ -879,7 +868,7 @@ fn convert(
         &stage,
         source,
         &member_utf8,
-        lane.member_matches,
+        |name| lane.member.is(name),
         lane.expected_header,
         lane,
     )?;
@@ -1450,10 +1439,12 @@ mod tests {
             &PLAN_LANE,
             &ZONE_CODE_LANE,
             &PRICE_LANE,
-            &LAND_CHARACTERISTIC_LANE,
             &LAND_FOREST_LANE,
             &LAND_TRANSFER_LANE,
-        ] {
+        ]
+        .into_iter()
+        .chain(of_folders().iter().map(|(_, lane)| lane))
+        {
             assert_eq!(lane.expected_header.len(), lane.csv_columns.len());
             let mapped: Vec<&str> = lane
                 .csv_columns

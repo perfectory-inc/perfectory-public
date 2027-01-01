@@ -74,7 +74,7 @@ class ASectionIsAnAssetOfItsOwn(unittest.TestCase):
         return dict(pair.split("=") for pair in env[f"{self.lane['env_prefix']}_SECTIONS"].split(","))
 
     def test_it_starts_on_the_tables_its_folder_reads_and_holds_its_own_checks(self):
-        folders = {path.parent.name for path in (base.PLATFORM / "datasets" / self.lane["sections"]).glob("*/dataset.yaml")}
+        folders = {path.parent.name for path in (base.PLATFORM / "datasets" / self.lane["sections"]).glob("*/document.sql")}
         self.assertEqual({key.path[-1] for key in self.asset.keys}, folders)
         starts = {key.path[-1]: {dep.to_user_string() for dep in deps} for key, deps in self.asset.asset_deps.items()}
         gas = "iceberg/silver/building_energy_monthly_gas"

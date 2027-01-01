@@ -39,7 +39,7 @@ variable "documents_image" {
 locals {
   # Each lane with a task of its own (its whole run's, `task`, or its files', `files.task`), to that task in one shape:
   # the lane's role, and its agent and its disk beyond Fargate's default, or null.
-  task_lane_declared = { for id, lane in local.collect.lanes : id => merge(try(lane.task, lane.files.task), { role = lane.role }) if try(lane.task, lane.files.task, null) != null }
+  task_lane_declared = { for id, lane in local.lanes : id => merge(try(lane.task, lane.files.task), { role = lane.role }) if try(lane.task, lane.files.task, null) != null }
   task_lanes = { for id, task in local.task_lane_declared : id => {
     family                = task.family
     container             = task.container
@@ -50,7 +50,7 @@ locals {
     role                  = task.role
     ephemeral_storage_gib = try(task.ephemeral_storage_gib, null)
     agent                 = try(task.agent, null)
-    whole_run             = can(local.collect.lanes[id].task)
+    whole_run             = can(local.lanes[id].task)
   } }
   # Each task's image, by the name the contract gives it.
   task_lane_images = { raon = var.raon_image, tiles = var.tiles_image, documents = var.documents_image }
@@ -181,7 +181,7 @@ data "aws_iam_policy_document" "task_lane" {
     }
   }
   dynamic "statement" {
-    for_each = length(local.collect.lanes[each.key].secrets) > 0 ? [local.collect.lanes[each.key].secrets] : []
+    for_each = length(local.lanes[each.key].secrets) > 0 ? [local.lanes[each.key].secrets] : []
     content {
       sid       = "ReadItsSourceKeys"
       actions   = ["secretsmanager:GetSecretValue"]

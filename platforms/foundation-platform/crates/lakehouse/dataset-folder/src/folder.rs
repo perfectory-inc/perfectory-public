@@ -152,8 +152,8 @@ pub fn rust(folders: &[Folder]) -> anyhow::Result<String> {
          hub_lane_family::{{hub_release_columns, hub_release_table}},\n    \
          lakehouse::LakehouseTableContract,\n    TableName,\n}};\n\n\
          {constants}\
-         /// Every one of them.\npub(super) const TABLES: &[LakehouseTableContract] = &[\n{names}];\n\n\
-         /// The lanes that read a source's file into one.\npub(super) const LANES: &[FolderLane] = &[\n{lanes}];\n"
+         /// Every one of them.\npub const FOLDER_TABLES: &[LakehouseTableContract] = &[\n{names}];\n\n\
+         /// The lanes that read a source's file into one.\npub const FOLDER_LANES: &[FolderLane] = &[\n{lanes}];\n"
     ))
 }
 

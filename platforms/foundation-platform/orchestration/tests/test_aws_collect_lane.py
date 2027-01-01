@@ -620,14 +620,17 @@ class TheLaneAsDeclared(unittest.TestCase):
         """SSOT item 35: the prefix is the command's, in collect.command_env_prefixes; no lane states it, none is left
         over, and a lane whose command has none is refused."""
         raw = json.loads(collect_lane.CONTRACT.read_text(encoding="utf-8"))["collect"]
+        folders = json.loads(collect_lane.FOLDERS.read_text(encoding="utf-8"))["lanes"]
+        self.assertEqual(set(raw["lanes"]) & set(folders), set(), "a lane its dataset's folder makes is said there alone")
+        raw["lanes"].update(folders)
         prefixes = raw["command_env_prefixes"]
         self.assertEqual([job_id for job_id, lane in raw["lanes"].items() if "env_prefix" in lane], [])
         self.assertEqual(set(prefixes), {lane["command"] for lane in raw["lanes"].values()})
         for lane in LANES.values():
             self.assertEqual(lane["env_prefix"], prefixes[lane["command"]])
         with mock.patch.object(collect_lane.json, "loads", return_value={
-                "collect": {"command_env_prefixes": {}, "lanes": {"x": {"command": "run-nothing"}}}}), \
-                self.assertRaises(KeyError):
+                "collect": {"command_env_prefixes": {}, "lanes": {"x": {"command": "run-nothing"}}},
+                "lanes": {}}), self.assertRaisesRegex(KeyError, "run-nothing"):
             collect_lane.contract({"aws_jobs": []})
 
     def test_a_paused_lane_runs_nowhere_and_says_why(self):

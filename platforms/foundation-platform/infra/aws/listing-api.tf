@@ -154,7 +154,7 @@ resource "aws_iam_role_policy" "listing_api" {
 
 # A lane told the queue sends it the keys of the files whose copies are to go.
 resource "aws_iam_role_policy" "lane_purge" {
-  for_each = { for id, lane in local.collect.lanes : id => lane if contains(keys(try(lane.environment, {})), "PURGE_QUEUE") }
+  for_each = { for id, lane in local.lanes : id => lane if contains(keys(try(lane.environment, {})), "PURGE_QUEUE") }
   name     = "purge-files"
   role     = aws_iam_role.lane[each.key].id
   policy   = data.aws_iam_policy_document.lane_purge.json

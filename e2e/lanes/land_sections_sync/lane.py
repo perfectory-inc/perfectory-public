@@ -14,6 +14,9 @@ import re
 HERE = pathlib.Path(__file__).resolve().parent
 PLATFORM = HERE.parents[2] / "platforms" / "foundation-platform"
 SECTIONS = PLATFORM / "datasets" / "parcel"
+# {section: what its folder says}
+DEFINITIONS = {place.removeprefix("parcel/"): folder["definition"] for place, folder in json.loads(
+    (PLATFORM / "config" / "dataset-folders.v1.json").read_text(encoding="utf-8"))["folders"].items() if place.startswith("parcel/")}
 CONTRACTS = json.loads((PLATFORM / "contracts" / "lakehouse" / "industrial_complex_lakehouse_contracts.json")
                        .read_text(encoding="utf-8"))["contracts"]
 
@@ -64,8 +67,10 @@ def moved(row, places):
 def sources():
     """{table: its rows} of the first case of every section, the small ones first: the lots are fewer than the cases name."""
     cases = {}
-    for folder in sorted(path.parent for path in SECTIONS.glob("*/dataset.yaml")):
-        tables = dict(re.findall(r"(\w+):\s*\n\s+table: (\S+)", (folder / "dataset.yaml").read_text(encoding="utf-8")))
+    for name, definition in sorted(DEFINITIONS.items()):
+        folder = SECTIONS / name
+        tables = {name: read["table"] for part in (definition, *definition.get("steps", {}).values())
+                  for name, read in part.get("reads", {}).items()}
         [case] = [path for path in (folder / "tests").iterdir() if path.name in ("one_edition", "listed")]
         read = {path.stem: list(csv.DictReader(path.open(encoding="utf-8"))) for path in (case / "in").glob("*.csv")}
         places = {row["place_id"]: row["pnu"] for row in read.pop("places")}
@@ -102,8 +107,8 @@ SIDOS = release.SIDOS
 COMES_LAST = True
 HELD = {REGISTRY: len(release.released(release.LAST)[REGISTRY])}
 # {section: the dataset of the files it lies in}
-FILE = {path.parent.name: {"slow": "parcel", "daily": "parcel-daily", "unit": "unit", "unit_price": "unit-price"}[
-    re.search(r"^file: (\w+)$", path.read_text(encoding="utf-8"), re.M)[1]] for path in SECTIONS.glob("*/dataset.yaml")}
+FILE = {name: {"slow": "parcel", "daily": "parcel-daily", "unit": "unit", "unit_price": "unit-price"}[definition["file"]]
+        for name, definition in DEFINITIONS.items()}
 
 
 def made():

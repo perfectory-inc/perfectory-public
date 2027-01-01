@@ -57,6 +57,9 @@ from foundation_dagster import schedule  # noqa: E402
 
 PLATFORM_ROOT = HERE.parents[1]
 CONTRACT = "config/aws-platform.contract.json"
+# What every dataset folder says and the lanes they make, as the one program that reads them writes it
+# (crates/lakehouse/dataset-folder).
+FOLDERS = "config/dataset-folders.v1.json"
 MAIN = "services/foundation-outbox-publisher/src/main.rs"
 ENTRY_CRATE = "services/foundation-outbox-publisher"
 KIND_REGISTRY = "services/foundation-outbox-publisher/src/kind_versions_build/kinds.rs"
@@ -71,9 +74,6 @@ DATASET_ENGINES = {split: ("crates/publisher/foundation-publisher-silver", (modu
 SECTION_ENGINE = ("crates/publisher/foundation-publisher-silver", ("dataset_stage", "section"))
 # The lanes that load dataset folders from Bronze: each its command and its folders.
 OBJECT_LANES = "services/foundation-outbox-publisher/src/dataset_object_load.rs"
-SPLIT = re.compile(r"^split: (\w+)$", re.M)
-# A file a dataset.yaml names by its path under the platform: the last word of its line, as build.rs finds it.
-NAMED_FILE = re.compile(r"^(?! *#).*?(\S+/\S+\.(?:sql|json))$", re.M)
 # The list of every folder: what names it (the build registry, and all that reaches it) runs none of them by that.
 DATASET_LIST = ("crates/publisher/foundation-publisher-silver", ("dataset_folders",))
 # Where the release image bakes every lane's version (the image carries no Rust sources to compute it from).
@@ -380,12 +380,23 @@ def _object_folders(platform: pathlib.Path) -> dict[str, list[str]]:
             re.findall(r'\bcommand:\s*"([^"]+)"[^}]*?\bfolders:\s*&\[([^\]]*)\]', _code(platform, OBJECT_LANES), flags=re.S)}
 
 
+@functools.cache
+def _said(platform: pathlib.Path) -> dict:
+    """FOLDERS; nothing in a tree from before it."""
+    return json.loads(_read(platform, FOLDERS) or '{"folders": {}, "lanes": {}}')
+
+
+def _definition(folder: str) -> str:
+    """Where FOLDERS has the definition of the folder at `folder` (job_code_version.split)."""
+    return f"{FOLDERS}#/folders/{folder.replace('/', '~1')}/definition"
+
+
 def _folders(platform: pathlib.Path, lane: dict) -> list[str]:
     """The paths under datasets/ of the folders `lane` builds its rows from; none for a lane built by a stage. Of a lane
     that makes the sections of a document, every section's, or that of the one its entry names (specs)."""
     if within := lane.get("sections"):
-        return [f"{within}/{name}" for name in ([lane["section"]] if "section" in lane else sorted(
-            path.parent.name for path in (platform / DATASETS / within).glob("*/dataset.yaml")))]
+        return [f"{within}/{lane['section']}"] if "section" in lane else sorted(
+            folder for folder in _said(platform)["folders"] if folder.startswith(f"{within}/"))
     built = _kind_folders(platform).get(lane.get("environment", {}).get(SELECTOR))
     return [built] if built else _object_folders(platform).get(lane.get("command"), [])
 
@@ -394,12 +405,11 @@ def _folders(platform: pathlib.Path, lane: dict) -> list[str]:
 def _ranges(platform: pathlib.Path) -> dict[str, dict[str, str]]:
     """{table: {each column its folder gives a range: the range, by its place there (job_code_version.split)}}."""
     found = {}
-    for path in sorted((platform / DATASETS).glob("*/*/dataset.yaml")):
-        relative = path.relative_to(platform).as_posix()
-        folder = job_code_version._said(relative, _read(platform, relative))
-        for column, said in folder.get("columns", {}).items():
+    for place, folder in _said(platform)["folders"].items():
+        table = folder.get("table") or folder["definition"].get("table")
+        for column, said in folder["definition"].get("columns", {}).items():
             if "range" in said:
-                found.setdefault(folder["table"], {})[column] = f"{relative}#/columns/{column}/range"
+                found.setdefault(table, {})[column] = f"{_definition(place)}/columns/{column}/range"
     return found
 
 
@@ -408,11 +418,9 @@ def _folder_files(platform: pathlib.Path, lane: dict) -> set[str]:
     are given: who reads one as written counts none."""
     files = set()
     for folder in _folders(platform, lane):
-        directory = f"{DATASETS}/{folder}"
-        text = _read(platform, f"{directory}/dataset.yaml")
-        files |= {f"{directory}/dataset.yaml", *NAMED_FILE.findall(text),
-                  *(path.relative_to(platform).as_posix() for path in (platform / directory).glob("*.sql"))}
-        definition = job_code_version._said("dataset.yaml", text)
+        said = _said(platform)["folders"][folder]
+        files |= {_definition(folder), *said["files"]}
+        definition = said["definition"]
         for part in (definition, *definition.get("steps", {}).values()):
             for read in part.get("reads", {}).values():
                 ranges = _ranges(platform).get(read.get("table"), {})
@@ -519,8 +527,7 @@ def entry(platform: pathlib.Path, lane: dict) -> set[tuple]:
         return {SECTION_ENGINE}
     build = lane.get("environment", {}).get(SELECTOR)
     if folders := _folders(platform, lane):
-        return {DATASET_ENGINES[SPLIT.search(_read(platform, f"{DATASETS}/{folder}/dataset.yaml"))[1]]
-                for folder in folders}
+        return {DATASET_ENGINES[_said(platform)["folders"][folder]["definition"]["split"]] for folder in folders}
     if build:
         stage = _kind_stages(platform).get(build)
         defining = _defining_module(platform, stage) if stage else None
@@ -717,7 +724,8 @@ def uncovered_stages(platform: pathlib.Path = PLATFORM_ROOT) -> list[str]:
 
 
 def lanes(platform: pathlib.Path) -> dict:
-    return json.loads(_read(platform, CONTRACT))["collect"]["lanes"]
+    """Every lane's entry: the contract's, and those the dataset folders make."""
+    return json.loads(_read(platform, CONTRACT))["collect"]["lanes"] | _said(platform)["lanes"]
 
 
 def specs(platform: pathlib.Path) -> dict:

@@ -108,7 +108,10 @@ fn every_lane_writes_the_rows_it_wrote() -> anyhow::Result<()> {
             lanes::PERMIT_FLOOR_OVERVIEW.layout()?,
         ),
         ("PERMIT_MAJOR_REPAIR", lanes::PERMIT_MAJOR_REPAIR.layout()?),
-        ("PERMIT_PARKING", lanes::PERMIT_PARKING.layout()?),
+        (
+            "PERMIT_PARKING",
+            crate::hub_family_silver_export::folder_layout_of("building-permit-parking")?,
+        ),
         (
             "PERMIT_SITE_LOCATION",
             lanes::PERMIT_SITE_LOCATION.layout()?,
@@ -259,6 +262,16 @@ fn a_release_loaded_again_appends_nothing_to_a_lane_named_in_code() -> anyhow::R
 fn a_release_loaded_again_appends_nothing_to_a_lane_of_a_family() -> anyhow::Result<()> {
     for lane in lakehouse_domain::hub_family_lanes() {
         let layout = crate::hub_family_silver_export::layout(lane)?;
+        appends_only_what_it_reads(&layout, lane.source_document)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_release_loaded_again_appends_nothing_to_a_lane_of_a_folder() -> anyhow::Result<()> {
+    let lanes = lakehouse_domain::FOLDER_LANES.iter();
+    for lane in lanes.filter(|lane| lane.header.is_empty()) {
+        let layout = crate::hub_family_silver_export::folder_layout(lane)?;
         appends_only_what_it_reads(&layout, lane.source_document)?;
     }
     Ok(())

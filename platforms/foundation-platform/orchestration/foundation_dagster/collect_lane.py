@@ -108,6 +108,7 @@ LAKEHOUSE_CONTRACTS = PLATFORM_ROOT / "contracts" / "lakehouse"
 # What the Lakekeeper catalog holds and which lane holds which grant (generated), and the catalog's
 # production contract (its name names the principal slots).
 LAKEKEEPER = PLATFORM_ROOT / "config" / "lakekeeper-declaration.v1.json"
+FOLDERS = PLATFORM_ROOT / code_versions.FOLDERS  # the lanes the dataset folders make (generated)
 LANE_PREFIXES = PLATFORM_ROOT / "config" / "collect-lane-prefixes.v1.json"  # each lane's R2 prefixes (generated)
 LAKEKEEPER_CONTRACT = PLATFORM_ROOT / "config" / "lakekeeper-prod.contract.json"
 CONTRACTS = PLATFORM_ROOT / "generated" / "data-contracts"
@@ -166,7 +167,8 @@ def _contract():
 
 
 def _contract_of(job_list):
-    platform, generated = (json.loads(path.read_text(encoding="utf-8")) for path in (CONTRACT, LANE_PREFIXES))
+    platform, folders, generated = (json.loads(path.read_text(encoding="utf-8")) for path in (CONTRACT, FOLDERS, LANE_PREFIXES))
+    platform["collect"]["lanes"] = {**folders["lanes"], **platform["collect"]["lanes"]}
     started = {entry["id"]: entry.get("started_by") for entry in all_jobs(job_list)}
     prefixes = platform["collect"]["command_env_prefixes"]
     for job_id, lane in platform["collect"]["lanes"].items():

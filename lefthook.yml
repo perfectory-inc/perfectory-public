@@ -61,7 +61,7 @@ pre-commit:
 
 # Local hooks are a fast pre-filter; the merge gate is CI.
 # Budget: each step finishes in seconds and the whole hook in under two minutes on a 16 GB
-# laptop — no Rust build, no Docker, no full guard sweep, no JS build/test runner. Every step
+# laptop — no Rust build but the five small crates that read the dataset folders, no Docker, no full guard sweep, no JS build/test runner. Every step
 # here also runs in a required CI job; a green hook is a convenience, never a verification
 # claim. To add a check: put it in CI first, then optionally mirror it here.
 pre-push:

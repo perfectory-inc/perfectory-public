@@ -47,6 +47,9 @@ def handoff_prefixes():
         for lane, entry in json.loads(path.read_text(encoding="utf-8"))["lanes"].items():
             snake = lane.replace("-", "_")
             found[entry.get("table", f"silver.{snake}")] = f"work/hubgokr__{snake}/"
+    for folder in json.loads(collect_lane.FOLDERS.read_text(encoding="utf-8"))["folders"].values():
+        if "lane" in folder:
+            found[folder["table"]] = folder["lane"]["handoff"] + "/"
     return found
 
 
@@ -147,7 +150,7 @@ class ALaneRoleReachesOnlyItsOwn(unittest.TestCase):
         self.assertEqual({role: re.search(r"aws_secretsmanager_secret\.foundation_(\w+)\.arn", secret).group(1)
                           for role, secret in local["lane_database_secrets"].items()},
                          {role: role for role in ("runtime", "publisher", "listing_import", "broker_roster")})
-        lanes = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))["collect"]["lanes"]
+        lanes = collect_lane.contract()["collect"]["lanes"]
         self.assertEqual({job_id: lane["database"] for job_id, lane in lanes.items()
                           if lane.get("database", "publisher") != "publisher"},
                          {"gongzzang_listing_import": "listing_import", "gongzzang_member_import": "listing_import",
@@ -165,7 +168,7 @@ class ALaneRoleReachesOnlyItsOwn(unittest.TestCase):
 
     def test_lane_roles_sit_under_the_contract_s_run_path(self) -> None:
         self.assertEqual(body("aws_iam_role.lane")["path"], "${local.contract.ecs.run_role_path}")
-        self.assertEqual(body("aws_iam_role.lane")["for_each"], "${local.collect.lanes}")
+        self.assertEqual(body("aws_iam_role.lane")["for_each"], "${local.lanes}")
 
     def test_a_lane_role_name_fits_iam_s_64(self) -> None:
         # Incident: B2's plan refused perfectory-platform-silver-building-maintenance-regular-inspection-history (74).

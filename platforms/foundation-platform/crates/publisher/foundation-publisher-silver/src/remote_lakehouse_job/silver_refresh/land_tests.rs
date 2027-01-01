@@ -1411,15 +1411,8 @@ fn the_editions_line_changes_only_while_the_table_lacks_an_edition() {
 fn every_land_lane_on_aws_runs_by_edition() -> anyhow::Result<()> {
     // W144: a land lane runs the step Dagster names (land_step refuses none), so an AWS lane of a land contract
     // without `editions` would run no step, and one of another contract with it would be asked for steps it lacks.
-    // Read at run time, not compiled in: the AWS contract changes often and is no input of this crate's build.
-    let platform: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../config/aws-platform.contract.json"),
-    )?)?;
-    let lanes = platform["collect"]["lanes"]
-        .as_object()
-        .context("the contract lists its lanes")?;
     let mut land = 0;
-    for (id, lane) in lanes {
+    for (id, lane) in &super::tests::aws_lanes()? {
         let Some(name) = lane["environment"]["LANE"].as_str() else {
             continue;
         };

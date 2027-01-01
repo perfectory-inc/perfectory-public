@@ -1,4 +1,4 @@
-use super::{parse_command, run_usage_line, Command};
+use super::{parse_command, run_usage_line, Command, FolderExport, Table};
 
 mod command_line;
 mod gold_versions;
@@ -245,7 +245,9 @@ fn permit_parking_streaming_export_command_is_explicit() -> anyhow::Result<()> {
             "foundation-outbox-publisher",
             "export-building-permit-parking-silver-handoff"
         ])?,
-        Command::ExportBuildingPermitParkingSilverHandoff
+        Command::ExportFolderSilverHandoff(Table(FolderExport(
+            "export-building-permit-parking-silver-handoff"
+        )))
     );
     Ok(())
 }

@@ -43,8 +43,6 @@ import sys
 from functools import partial
 from pathlib import Path
 
-import yaml
-
 AREA = "platforms/foundation-platform"
 # The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / AREA / "orchestration" / "redaction"))
@@ -69,7 +67,7 @@ TABLE_CONTRACTS = f"{AREA}/crates/lakehouse/lakehouse-domain/src"
 # Where a reader of a column lives: code and the definitions consumers declare their reads in. A generated contract
 # artifact, a data contract and a document name a column without reading it.
 READER_FILES = ["*.rs", "*.py", "*.sql", "*.ts", "*.tsx", "*.js", f"{JOB_DEFINITIONS}/*.definition.json",
-                f"{DATASETS}/*/dataset.definition.json", f"{DATASETS}/*/dataset.yaml"]
+                f"{DATASETS}/*/dataset.definition.json"]
 # A quoted text of a code file: a column's name, or SQL.
 QUOTED = r'\bb?r(?P<hashes>#*)".*?"(?P=hashes)|"{3}.*?"{3}|"(?:\\.|[^"\\])*"'
 
@@ -154,11 +152,6 @@ def together(path: str, text: str, names: set[str], column: str) -> bool:
     table = re.compile(rf"\b(?:{'|'.join(map(re.escape, names))})\b")
     if not table.search(text):
         return False
-    if path.endswith(".yaml"):
-        folder = yaml.safe_load(text)
-        reads = (read for part in (folder, *folder.get("steps", {}).values()) for read in part.get("reads", {}).values())
-        return any(said.get("table") in names and column in (*said.get("columns", ()), *said.get("as_written", ()))
-                   for said in (folder, *reads))
     # Not part of a hyphened word, nor a key of a JSON text.
     word = re.compile(rf'(?<![\w-]){re.escape(column)}(?![\w-]|\\?"\s*:)')
     if path.endswith(".sql"):
@@ -176,6 +169,16 @@ def together(path: str, text: str, names: set[str], column: str) -> bool:
                for item in re.split(r"\n(?=[^\s)\]}])", said))
 
 
+def given(definition: dict, names: set[str] | None, column: str) -> bool:
+    """Whether the `definition` of a dataset folder reads `column` of a table (one of `names`; None: of any), its steps'
+    reads too, or says of it what it can mean."""
+    reads = (read for part in (definition, *definition.get("steps", {}).values()) for read in part.get("reads", {}).values()
+             if "table" in read)
+    own = (definition,) if definition.get("table") else ()
+    return any(column in (*said.get("columns", ()), *said.get("as_written", ())) and (names is None or said["table"] in names)
+               for said in (*own, *reads))
+
+
 def readers(root: Path, column: str, table: str | None = None) -> list[str]:
     """The tracked code files and definitions that name `column`, a whole word: what still reads it. Of a column
     another table has too, `table` says whose is meant: the files that say the two together."""
@@ -184,12 +187,18 @@ def readers(root: Path, column: str, table: str | None = None) -> list[str]:
     if listed.returncode not in (0, 1):
         raise SystemExit(f"lakekeeper-migration-check: git grep failed: {redact(listed.stderr).strip()}")
     files = listed.stdout.split()
+
+    def folders(names: set[str] | None) -> list[str]:
+        held = declared_definitions.dataset_folders(root)["folders"].items()
+        return [f"{DATASETS}/{place}/{declared_definitions.FOLDER_FILE}" for place, folder in held
+                if given(folder["definition"], names, column)]
+
     if table is None:
-        return files
+        return files + folders(None)
     declared = "".join(path.read_text(encoding="utf-8") for path in sorted((root / TABLE_CONTRACTS).rglob("*.rs")))
     constants = re.findall(rf'(?:const|static) (\w+): LakehouseTableContract\b[^"]*"{re.escape(table)}"', declared)
     names = {table, f"{table}__current", *constants}
-    return [path for path in files if together(path, (root / path).read_text(encoding="utf-8"), names, column)]
+    return [path for path in files if together(path, (root / path).read_text(encoding="utf-8"), names, column)] + folders(names)
 
 
 def refusals(base: dict, head: dict, base_rebuild: dict, head_rebuild: dict, declared: set[str],
@@ -255,8 +264,8 @@ def at_base(root: Path, base: str, path: str) -> dict | None:
 def held_at(root: Path, base: str) -> set[str]:
     """The tables the Lakekeeper declaration held at commit `base`, read from the commit, not generated again: the
     declaration's `tables` are the graph's `catalog: lakekeeper` tables (scripts/catalog/declared_definitions.py
-    lakekeeper_declaration), which are its definitions' marked assets and every HUB family lane's Silver table
-    (family_definitions marks them all)."""
+    lakekeeper_declaration), which are its definitions' marked assets, every HUB family lane's Silver table
+    (family_definitions marks them all) and the table of every dataset folder's lane (folder_definitions)."""
     def git(*args: str, stdin: bytes | None = None) -> bytes:
         shown = subprocess.run(["git", *args], cwd=root, input=stdin, capture_output=True, check=False)
         if shown.returncode != 0:
@@ -285,6 +294,8 @@ def held_at(root: Path, base: str) -> set[str]:
             for asset in definition.get("assets", []) if asset.get("catalog") == "lakekeeper"} - {None}
     families = documents(FAMILIES, lambda name: name.startswith("hub-lane-family-") and name.endswith(".v1.json"))
     held |= {entry.get("table", f"silver.{lane.replace('-', '_')}") for family in families for lane, entry in family["lanes"].items()}
+    held |= {folder["table"] for folder in (at_base(root, base, declared_definitions.FOLDERS) or {"folders": {}})["folders"].values()
+             if "lane" in folder}
     # A versioned table's current table is held with it, a family lane's too (declared_definitions.current_tables).
     return held | {contracts[table]["current_table"] for table in held if (contracts.get(table) or {}).get("current_table")}
 
@@ -308,6 +319,7 @@ def main(argv: list[str] | None = None) -> int:
     base_contracts = (at_base(args.root, base, CONTRACTS) or {}).get("contracts", {})
     contracts = {path.name.removesuffix(".odcs.yaml") for path in (args.root / DATA_CONTRACTS).glob("*.odcs.yaml")}
     platform = json.loads((args.root / PLATFORM).read_text(encoding="utf-8"))
+    platform["collect"]["lanes"].update(declared_definitions.dataset_folders(args.root)["lanes"])
     # What starts a lane is its job's started_by, said by its definition only (SSOT item 5): the generated job list's.
     listed = json.loads((args.root / JOBS).read_text(encoding="utf-8"))
     started = {job["id"]: job.get("started_by") for job in listed.get("aws_jobs", [])}
