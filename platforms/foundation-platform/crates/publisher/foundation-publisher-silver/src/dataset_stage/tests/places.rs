@@ -11,8 +11,8 @@ use crate::{
     input_source::Source,
     kind_versions_parts::{build_cut, build_in_parts, Cut},
     kind_versions_stage::{
-        account_for_test, changed_for_test, load_region, partial_for_test, read_for_test, spool,
-        sql_dir, KindVersionsStage,
+        account_for_test, changed_for_test, forget, load_region, partial_for_test, read_for_test,
+        spool, spool_door, spool_rows, sql_dir, KindVersionsStage,
     },
     place_door::{test_codes, test_places, NUMBERS_SOURCE},
     place_id_join::PLACES_SOURCE,
@@ -384,8 +384,110 @@ value:";
     // The same rows on both sides: no place is named.
     assert_eq!(run(LINKS, OTHER, OTHER)?.1, 0);
     assert_eq!(run(FACTORIES, OTHER, OTHER)?.0.compared, ["factories"]);
-    // A move of the places reads the whole base side again.
-    let (whole, _) = run(PLACES_SOURCE.as_str(), OTHER, OTHER)?;
-    assert!(whole.compared.iter().any(|name| name == "served"));
+    // A move of the places reads the places of the base again, and of its rows none: no step here follows the door.
+    let (places, named) = run(PLACES_SOURCE.as_str(), OTHER, OTHER)?;
+    assert_eq!(places.sidos.len(), 1);
+    assert_eq!(
+        (places.compared.as_slice(), named),
+        (&["other_numbers".to_owned()][..], 0)
+    );
+    Ok(())
+}
+
+/// A place that took another number is named though no row moved, and a step that follows the door is read again.
+#[test]
+fn a_partial_run_finds_the_places_whose_number_moved_without_their_rows() -> anyhow::Result<()> {
+    const MOVED_TO: &str = "9999910200100020000";
+    const THIRD: &str = "9999910300100010000";
+    let steps = "\
+steps:
+  links:
+    reads:
+      sub_parcels: {table: silver.building_register_sub_parcel, columns: [pnu, sub_pnu]}
+    sql: links.sql
+    columns: [shown]
+value:";
+    let sql = "SELECT place_id, list(said ORDER BY said) AS value FROM ( \
+           SELECT place_id, company_name AS said FROM factories UNION ALL SELECT place_id, shown FROM links) \
+         GROUP BY place_id";
+    let follows =
+        "SELECT s.pnu, d.shown_pnu AS shown FROM sub_parcels s JOIN door d ON d.pnu = s.sub_pnu";
+    let stage = DatasetStage::of(
+        &NAMES.replacen("value:", steps, 1),
+        &[("document.sql", sql), ("links.sql", follows)],
+    )?;
+    let connection = open_engine(None, None)?;
+    put(
+        &connection,
+        "silver.building_register_sub_parcel",
+        "mgmt_key, pnu, sub_pnu",
+        &[["1", LOT, OTHER]],
+    )?;
+    list(&connection, &[[LOT, "가"], [OTHER, "나"], [THIRD, "다"]])?;
+    let standing = |numbers: &[&str]| {
+        connection.execute_batch(&test_places(&[
+            ("lot", &LOT[..10], &[LOT]),
+            ("other", &OTHER[..10], numbers),
+            ("third", &THIRD[..10], &[THIRD]),
+        ]))?;
+        Ok(())
+    };
+    let (base, new) = (|| standing(&[OTHER]), || standing(&[MOVED_TO, OTHER]));
+    let moved = [PLACES_SOURCE.as_str(), NUMBERS_SOURCE.as_str()];
+    let (read, named) = partial_for_test(&stage, &connection, EDITION, &moved, &base, &new)?;
+    assert_eq!(read.compared, ["links", "other_numbers"]);
+    // The lot whose number moved, and the one whose row tells of it.
+    assert_eq!(named, 2);
+    assert_eq!(
+        given(&stage, &connection, false)?,
+        told(&[
+            ("lot", &format!("[\"{MOVED_TO}\",\"가\"]")),
+            ("other", "[\"나\"]")
+        ])
+    );
+    Ok(())
+}
+
+/// The kinds of a run read their rows beside one door, and none reads another's: here two whose inputs have one name, and
+/// whose sources write a number under the code its 동 had before.
+#[test]
+fn the_kinds_of_a_run_share_the_door_and_no_row() -> anyhow::Result<()> {
+    const FORMER: &str = "9999910900";
+    let owners = NAMES
+        .replace(FACTORIES, "silver.land_ownership")
+        .replace("company_name", "ownership_kind_name");
+    let sql = "SELECT place_id, list(ownership_kind_name ORDER BY ownership_kind_name) AS value \
+               FROM factories GROUP BY place_id";
+    let kinds = [
+        names()?,
+        DatasetStage::of(&owners, &[("document.sql", sql)])?,
+    ];
+    let connection = open_engine(None, None)?;
+    connection.execute_batch(&test_places(&[("lot", &LOT[..10], &[LOT])]))?;
+    connection.execute_batch(&test_codes(&[(&LOT[..10], &[FORMER])]))?;
+    let written = format!("{FORMER}{}", &LOT[10..]);
+    list(&connection, &[[&written, "가"]])?;
+    put(
+        &connection,
+        "silver.land_ownership",
+        "pnu, ownership_kind_name",
+        &[[written.as_str(), "법인"]],
+    )?;
+    let held = tempfile::tempdir()?;
+    let (dir, source) = (held.path(), Source::Local);
+    spool_door(&connection, &source, "", dir)?;
+    let mut values = Vec::new();
+    for kind in &kinds {
+        spool_rows(kind, &connection, &source, EDITION, None, "", dir)?;
+        load_region(kind, &connection, dir, "", "99")?;
+        values.push(given(kind, &connection, true)?);
+        forget(kind, &connection, dir)?;
+        assert!(!dir.join("factories").exists());
+        assert!(connection.prepare("FROM factories").is_err());
+    }
+    assert_eq!(
+        values,
+        [told(&[("lot", "[\"가\"]")]), told(&[("lot", "[\"법인\"]")])]
+    );
     Ok(())
 }

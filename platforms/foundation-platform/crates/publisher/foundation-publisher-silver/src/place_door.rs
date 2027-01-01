@@ -23,7 +23,7 @@ use crate::{
     input_source::Source,
     kind_versions_stage::{
         contract, elapsed, fill, holds_parquet, insert_changed_keys, is_plain, range_of, sidos_of,
-        spool_by, sql_dir, KindVersionsStage, RowSet, BASE_SUFFIX,
+        spool_anew, sql_dir, KindVersionsStage, RowSet, BASE_SUFFIX,
     },
     legal_dong_code_change_stage::former_codes_sql,
     place_id_join::{current_lines_sql, PLACES_SOURCE},
@@ -45,9 +45,13 @@ pub const SERVED: &str = "served";
 pub(crate) const NUMBERS: &str = "numbers";
 
 /// [`other_codes_sql`] of the read, and the numbers it adds: each no place has held as written, with the one place that has
-/// it under the 동's codes the registry knows (the columns of [`NUMBERS`]).
+/// it under the 동's codes the registry knows (the columns of [`NUMBERS`]). A kind's spool of that name holds those its rows
+/// were written under ([`keep_other_numbers`]).
 const OTHER_CODES: &str = "other_codes";
-const OTHER_NUMBERS: &str = "other_numbers";
+pub(crate) const OTHER_NUMBERS: &str = "other_numbers";
+
+/// The places whose shown number or numbers the two sides of a partial run hold differently ([`leave_moved_places`]).
+const MOVED: &str = "moved_places";
 
 /// The numbers of the places that have held more than one, each with its place and whether the place shows it.
 const SEVERAL: &str = "several";
@@ -62,17 +66,32 @@ const PASSED: &str = "passed_rows";
 const WRITTEN: &str = "written";
 
 /// What this module leaves beside a build's inputs: no input takes one's name.
-pub(crate) const DOOR_NAMES: [&str; 9] = [
+pub(crate) const DOOR_NAMES: [&str; 10] = [
     SERVED,
     NUMBERS,
     OTHER_CODES,
     OTHER_NUMBERS,
+    MOVED,
     SEVERAL,
     OLDER,
     PASSED,
     WRITTEN,
     DOOR,
 ];
+
+/// The tables the door is read from.
+pub(crate) const TABLES: [lakehouse_domain::TableName; 3] =
+    [PLACES_SOURCE, NUMBERS_SOURCE, CODES_SOURCE];
+
+/// Whether `table` is one the door is read from.
+pub(crate) fn is_of_door(table: &str) -> bool {
+    TABLES.iter().any(|of| of.as_str() == table)
+}
+
+/// Whether the door of a partial run's base is another one: `moved` names a table of it, or nothing.
+pub(crate) fn has_moved(moved: &BTreeSet<String>) -> bool {
+    moved.is_empty() || moved.iter().any(|table| is_of_door(table))
+}
 
 /// What a step reads to follow another lot its row names: each number a standing place has held (`pnu`), its `place_id`,
 /// the `place_unit` it was born in and `shown_pnu`, the number that place shows.
@@ -225,13 +244,12 @@ pub(crate) fn spool_places(
         ),
     ] {
         let at = Instant::now();
-        spool_by(
+        spool_anew(
             connection,
             &query,
             born,
             dir_text,
             &format!("{name}{suffix}"),
-            "data",
         )?;
         read_millis.insert(table.to_string(), elapsed(at));
     }
@@ -302,8 +320,8 @@ pub(crate) fn parts_of(
     })
 }
 
-/// Adds to the numbers of `side` those of [`OTHER_NUMBERS`] (as `read` left them) that the rows of `spools` were written
-/// under: what a 시도's load places a row by, and a partial run finds a changed row's place by.
+/// Spools beside the numbers of `side` those of [`OTHER_NUMBERS`] (as `read` left them) that the rows of `spools` were
+/// written under: what a 시도's load places a row by, and a partial run finds a changed row's place by.
 ///
 /// # Errors
 /// Returns an error when `DuckDB` cannot read a spool or write the numbers.
@@ -320,21 +338,41 @@ pub(crate) fn keep_other_numbers(
         .filter(|name| holds_parquet(&dir.join(name)))
         .map(|name| format!("SELECT pnu FROM {}", spooled(&dir_text, name)))
         .collect::<Vec<_>>();
-    if written.is_empty() {
-        return Ok(());
-    }
-    spool_by(
-        connection,
-        &format!(
-            "SELECT * FROM {OTHER_NUMBERS}{read} WHERE pnu IN (\
-               SELECT pnu FROM ({written}) WHERE substr(pnu, 1, 10) IN (SELECT code FROM {OTHER_CODES}{read}))",
+    let wanted = if written.is_empty() {
+        "FALSE".to_owned()
+    } else {
+        format!(
+            "pnu IN (SELECT pnu FROM ({written}) WHERE substr(pnu, 1, 10) IN (SELECT code FROM {OTHER_CODES}{read}))",
             written = written.join(" UNION ALL ")
-        ),
+        )
+    };
+    spool_anew(
+        connection,
+        &format!("SELECT * FROM {OTHER_NUMBERS}{read} WHERE {wanted}"),
         "place_unit",
         &dir_text,
-        &format!("{NUMBERS}{side}"),
-        "other",
+        &format!("{OTHER_NUMBERS}{side}"),
     )
+}
+
+/// Leaves [`MOVED`] from the two sides' spools of [`spool_places`]: empty unless the door `moved`.
+///
+/// # Errors
+/// Returns an error when `DuckDB` cannot read a spool.
+pub(crate) fn leave_moved_places(
+    connection: &Connection,
+    dir: &Path,
+    moved: bool,
+) -> anyhow::Result<()> {
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TABLE {MOVED} (place_id VARCHAR);"
+    ))?;
+    if moved {
+        for name in [SERVED, NUMBERS] {
+            insert_changed_keys(connection, dir, name, "place_id", MOVED)?;
+        }
+    }
+    Ok(())
 }
 
 /// Leaves [`DOOR`] over the spools of [`spool_places`]. A row's own number needs none of it: the 시도's load places it.
@@ -388,7 +426,7 @@ pub fn load_region(
         )
     };
     connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP VIEW {NUMBERS}{suffix} AS {numbers}; \
+        "CREATE OR REPLACE TEMP VIEW {NUMBERS}{suffix} AS {numbers} UNION ALL {others}; \
          CREATE OR REPLACE TABLE {SERVED}{suffix} AS \
            SELECT s.place_id, n.place_unit, s.pnu FROM ({served}) s \
            LEFT JOIN {NUMBERS}{suffix} n ON n.pnu = s.pnu AND n.place_id = s.place_id; \
@@ -398,6 +436,7 @@ pub fn load_region(
              WHERE n.pnu <> s.pnu) \
            SELECT pnu, place_id, false AS own FROM former UNION ALL SELECT DISTINCT shown, place_id, true FROM former;",
         numbers = rows_of(NUMBERS, &["pnu", "place_id", "place_unit"]),
+        others = rows_of(OTHER_NUMBERS, &["pnu", "place_id", "place_unit"]),
         served = rows_of(SERVED, &["place_id", "pnu"]),
     ))?;
     let apart: i64 = connection.query_row(
@@ -568,10 +607,11 @@ fn one_number_a_place(set: &RowSet) -> anyhow::Result<bool> {
     ))
 }
 
-/// A `SELECT` of no row with `columns` of the spool `name`, of the types its rows have or would have.
+/// A `SELECT` of no row with `columns` of the spool `name`, of the types its rows have or would have; in parentheses,
+/// for the limit of a bare one is the whole `UNION`'s it stands in.
 fn none_of(dir_text: &str, name: &str, columns: &[&str]) -> String {
     format!(
-        "SELECT {} FROM {} LIMIT 0",
+        "(SELECT {} FROM {} LIMIT 0)",
         columns.join(", "),
         spooled(dir_text, name)
     )
@@ -584,7 +624,8 @@ fn none_of(dir_text: &str, name: &str, columns: &[&str]) -> String {
 /// gives every number of it. The two sides of a 시도 are compared by [`crate::row_fold::changed_keys_sql`]; one whose two
 /// sides hold the same rows gives none, and the build never loads it. The stage's own rule
 /// ([`KindVersionsStage::changed_keys_sql`]) adds its numbers. A place is named when a number it has on either side is,
-/// or when its own label or numbers changed. For a kind whose current rows a 시도's load chooses the spools hold every
+/// or when its own label or numbers changed (`moved_places`: [`crate::kind_versions_stage::spool_base_door`]). For a kind
+/// whose current rows a 시도's load chooses the spools hold every
 /// version, so the set may be more than the changed places: one named for nothing builds the document it had and appends
 /// nothing. Returns the places named.
 ///
@@ -597,13 +638,13 @@ pub fn targets_from_spools(
     compared: &[String],
 ) -> anyhow::Result<u64> {
     let dir_text = sql_dir(dir)?;
-    connection.execute_batch(
+    connection.execute_batch(&format!(
         "CREATE OR REPLACE TABLE changed_numbers (pnu VARCHAR); \
-         CREATE OR REPLACE TABLE changed_places (place_id VARCHAR);",
-    )?;
+         CREATE OR REPLACE TABLE changed_places AS FROM {MOVED};"
+    ))?;
     for name in compared {
         ensure!(is_plain(name), "{name:?} is not a plain spool name");
-        let (key, into) = if [SERVED, NUMBERS].contains(&name.as_str()) {
+        let (key, into) = if name == OTHER_NUMBERS {
             ("place_id", "changed_places")
         } else {
             ("pnu", "changed_numbers")
@@ -618,9 +659,9 @@ pub fn targets_from_spools(
             ))
             .context("the stage's own rule of changed keys")?;
     }
-    let numbers = ["", BASE_SUFFIX]
+    let numbers = [NUMBERS, OTHER_NUMBERS]
         .into_iter()
-        .map(|side| format!("{NUMBERS}{side}"))
+        .flat_map(|name| ["", BASE_SUFFIX].map(|side| format!("{name}{side}")))
         .filter(|name| holds_parquet(&dir.join(name)))
         .map(|name| {
             format!(
