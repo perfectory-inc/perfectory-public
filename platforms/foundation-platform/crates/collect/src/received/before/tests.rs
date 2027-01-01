@@ -115,7 +115,7 @@ async fn what_the_old_ledgers_held_lies_in_bronze_and_makes_the_tables_again() -
             .split_once("INSERT INTO collect.zip")
             .context("the migration moves what the ledgers held")?
             .1;
-        sqlx::raw_sql(&format!("INSERT INTO collect.zip{moves}"))
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!("INSERT INTO collect.zip{moves}")))
             .execute(&admin)
             .await?;
         let tables = login(&admin, "foundation_api").await?;

@@ -77,9 +77,9 @@ async fn roster_person(pool: &PgPool, load: i64, office: &str, name: &str) -> Te
 }
 
 async fn retire(pool: &PgPool, table: &str, registration_no: &str, by: i64) -> TestResult {
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE member.{table} SET retired_by_load_id = $1 WHERE registration_no = $2 AND retired_by_load_id IS NULL"
-    ))
+    )))
     .bind(by)
     .bind(registration_no)
     .execute(pool)
@@ -150,7 +150,7 @@ async fn joined_claim(
     Ok(())
 }
 
-async fn count(pool: &PgPool, query: &str) -> sqlx::Result<i64> {
+async fn count(pool: &PgPool, query: &'static str) -> sqlx::Result<i64> {
     sqlx::query_scalar(query).fetch_one(pool).await
 }
 

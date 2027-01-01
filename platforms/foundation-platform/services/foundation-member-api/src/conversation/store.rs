@@ -203,10 +203,10 @@ pub async fn one(
     reader: Reader<'_>,
     conversation_id: Uuid,
 ) -> sqlx::Result<Option<Row>> {
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{} WHERE c.conversation_id = $2 LIMIT 1",
         row(reader)
-    ))
+    )))
     .bind(name(reader))
     .bind(conversation_id)
     .fetch_optional(reads)
@@ -236,13 +236,13 @@ pub async fn of_member(
 ) -> sqlx::Result<Vec<Row>> {
     let reader = Reader::Member(member_id);
     let (place, conversation_id) = after.unzip();
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT * FROM ({}) listed WHERE ($2::bigint IS NULL OR (place, conversation_id) < ($2, $3)) \
          AND ($5::uuid IS NULL OR listing->>'listing_id' = $5::text) AND {} \
          ORDER BY place DESC, conversation_id DESC LIMIT $4",
         row(reader),
         is_named("$6")
-    ))
+    )))
     .bind(name(reader))
     .bind(place)
     .bind(conversation_id)
@@ -276,7 +276,7 @@ pub async fn of_brokerage(
     most: i64,
 ) -> sqlx::Result<Vec<Row>> {
     let (place, conversation_id) = after.unzip();
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT * FROM ({}) listed WHERE last_id IS NOT NULL AND ($2::bigint IS NULL OR (place, conversation_id) < ($2, $3)) \
          AND (NOT $5 OR unread > 0) \
          AND (NOT $6 OR $1 = CASE WHEN request IS NULL \
@@ -287,7 +287,7 @@ pub async fn of_brokerage(
          ORDER BY place DESC, conversation_id DESC LIMIT $4",
         row(Reader::Staff(staff)),
         is_named("$7")
-    ))
+    )))
     .bind(&staff.staff_id)
     .bind(place)
     .bind(conversation_id)
@@ -396,11 +396,14 @@ pub async fn message(
     conversation_id: Uuid,
     number: i32,
 ) -> sqlx::Result<Option<MessageRow>> {
-    sqlx::query_as(&format!("{} AND m.number = $2", message_row(KEPT)))
-        .bind(conversation_id)
-        .bind(number)
-        .fetch_optional(reads)
-        .await
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{} AND m.number = $2",
+        message_row(KEPT)
+    )))
+    .bind(conversation_id)
+    .bind(number)
+    .fetch_optional(reads)
+    .await
 }
 
 /// The messages of `conversation_id` past `after`, in order.
@@ -413,10 +416,10 @@ pub async fn messages_after(
     after: i32,
     most: i64,
 ) -> sqlx::Result<Vec<MessageRow>> {
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{} AND m.number > $2 ORDER BY m.number LIMIT $3",
         message_row(KEPT)
-    ))
+    )))
     .bind(conversation_id)
     .bind(after)
     .bind(most)
@@ -434,10 +437,10 @@ pub async fn messages_before(
     before: Option<i32>,
     most: i64,
 ) -> sqlx::Result<Vec<MessageRow>> {
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{} AND ($2::integer IS NULL OR m.number < $2) ORDER BY m.number DESC LIMIT $3",
         message_row(KEPT)
-    ))
+    )))
     .bind(conversation_id)
     .bind(before)
     .bind(most)
@@ -468,12 +471,12 @@ pub async fn words_before(
     before: Option<i32>,
     most: i64,
 ) -> sqlx::Result<Vec<SealedWords>> {
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT m.number, m.message_id, coalesce(m.member_id, c.seeker_member_id) AS key_member_id, m.words \
          FROM member.conversation_message m JOIN member.conversation c USING (conversation_id) \
          WHERE m.conversation_id = $1 AND ($2::integer IS NULL OR m.number < $2) AND m.words IS NOT NULL AND {KEPT} \
          ORDER BY m.number DESC LIMIT $3"
-    ))
+    )))
     .bind(conversation_id)
     .bind(before)
     .bind(most)
@@ -490,10 +493,10 @@ pub async fn messages_of(
     conversation_id: Uuid,
     numbers: &[i32],
 ) -> sqlx::Result<Vec<MessageRow>> {
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{} AND m.number = ANY($2) ORDER BY m.number",
         message_row(KEPT)
-    ))
+    )))
     .bind(conversation_id)
     .bind(numbers)
     .fetch_all(reads)
@@ -529,10 +532,10 @@ pub async fn reported(
     .bind(report_id)
     .fetch_one(&mut *reads)
     .await?;
-    let rows = sqlx::query_as(&format!(
+    let rows = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{} AND abs(m.number - $3) <= $4 ORDER BY m.number",
         message_row("m.unsent_at IS NULL OR m.message_id = $2")
-    ))
+    )))
     .bind(conversation_id)
     .bind(message_id)
     .bind(number)
@@ -733,10 +736,12 @@ pub(super) fn across(side: &str) -> String {
 /// # Errors
 /// The store cannot be written.
 pub async fn tell_other_side(tx: &mut PgConnection, row: &Row) -> sqlx::Result<()> {
-    sqlx::query(&News::ConversationMessage.sql(&format!(
-        "SELECT NULL, whom.member_id, c.conversation_id, NULL \
+    sqlx::query(sqlx::AssertSqlSafe(News::ConversationMessage.sql(
+        &format!(
+            "SELECT NULL, whom.member_id, c.conversation_id, NULL \
          FROM member.conversation c {across} WHERE c.conversation_id = $1",
-        across = across("$2")
+            across = across("$2")
+        ),
     )))
     .bind(row.conversation_id)
     .bind(row.side)
@@ -761,9 +766,9 @@ pub async fn read_up_to(
         Side::Holder => "holder_read",
     };
     if !row.read_only {
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE member.conversation SET {column} = least($2, last_number) WHERE conversation_id = $1 AND {column} < $2"
-        ))
+        )))
         .bind(row.conversation_id)
         .bind(number)
         .execute(&mut *tx)
@@ -815,9 +820,9 @@ pub async fn alter(tx: &mut PgConnection, row: &Row, what: Move) -> sqlx::Result
         Move::Reopen => "coalesce(closed_by = $2, true)",
         _ => "$2::text IS NOT NULL",
     };
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE member.conversation SET {change} WHERE conversation_id = $1 AND {only}"
-    ))
+    )))
     .bind(row.conversation_id)
     .bind(row.side)
     .execute(tx)

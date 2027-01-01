@@ -100,10 +100,10 @@ impl PgLineageStewardshipStore {
             let named = decided::names(originals, dataset)
                 .await
                 .map_err(|error| lost(&error))?;
-            let lacked: Vec<String> = sqlx::query_scalar(&format!(
+            let lacked: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                 "SELECT name FROM UNNEST($1::text[]) AS file(name)
                  WHERE NOT EXISTS (SELECT 1 FROM {table} t WHERE t.{id}::text = file.name)"
-            ))
+            )))
             .bind(&named)
             .fetch_all(&mut **tx)
             .await
@@ -112,24 +112,25 @@ impl PgLineageStewardshipStore {
                 .await
                 .map_err(|error| lost(&error))?;
             // One statement: a decision may name another of them that it replaces.
-            rows += sqlx::query(&format!(
+            rows += sqlx::query(sqlx::AssertSqlSafe(format!(
                 "INSERT INTO {table}
                  SELECT (jsonb_populate_record(NULL::{table}, file.text::jsonb)).*
                  FROM UNNEST($1::text[]) AS file(text)"
-            ))
+            )))
             .bind(&lines)
             .execute(&mut **tx)
             .await
             .map_err(map_sqlx)?
             .rows_affected();
-            let unwritten: Vec<(Uuid, String, DateTime<Utc>)> = sqlx::query_as(&format!(
-                "SELECT t.{id}, to_jsonb(t)::text, t.{at} FROM {table} t
+            let unwritten: Vec<(Uuid, String, DateTime<Utc>)> =
+                sqlx::query_as(sqlx::AssertSqlSafe(format!(
+                    "SELECT t.{id}, to_jsonb(t)::text, t.{at} FROM {table} t
                  WHERE t.{id}::text <> ALL($1::text[])"
-            ))
-            .bind(&named)
-            .fetch_all(&mut **tx)
-            .await
-            .map_err(map_sqlx)?;
+                )))
+                .bind(&named)
+                .fetch_all(&mut **tx)
+                .await
+                .map_err(map_sqlx)?;
             files += unwritten.len();
             for (number, line, when) in unwritten {
                 self.keep(dataset, number, &line, when).await?;
@@ -321,13 +322,13 @@ async fn decisions_of<'e, E>(
 where
     E: sqlx::Executor<'e, Database = Postgres>,
 {
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {DECISION_COLUMNS}
          FROM staff.lineage_steward_decision d
          LEFT JOIN staff.lineage_steward_approval a USING (decision_id)
          WHERE d.item_id = ANY($1)
          ORDER BY d.decided_at DESC, d.decision_id DESC"
-    ))
+    )))
     .bind(item_ids)
     .fetch_all(executor)
     .await
@@ -339,12 +340,12 @@ async fn decision_by_id(
     tx: &mut Transaction<'_, Postgres>,
     decision_id: Uuid,
 ) -> Result<Option<DecisionRecord>, StewardshipError> {
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {DECISION_COLUMNS}
          FROM staff.lineage_steward_decision d
          LEFT JOIN staff.lineage_steward_approval a USING (decision_id)
          WHERE d.decision_id = $1"
-    ))
+    )))
     .bind(decision_id)
     .fetch_optional(&mut **tx)
     .await
@@ -385,7 +386,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
     ) -> Result<Vec<ReviewItemView>, StewardshipError> {
         // An item is decided when a lineage-writing decision on its current evidence stands:
         // not superseded, and not refused by a second person.
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {ITEM_COLUMNS}
              FROM lineage.review_item i
              WHERE ($1::text IS NULL OR i.status = $1)
@@ -405,7 +406,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
                           WHERE s.supersedes_decision_id = d.decision_id)))
              ORDER BY i.subject_code
              LIMIT $5"
-        ))
+        )))
         .bind(filter.status.map(|status| status.to_string()))
         .bind(filter.code_prefix)
         .bind(filter.after_subject_code)
@@ -461,9 +462,9 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
         item_id: Uuid,
         now: DateTime<Utc>,
     ) -> Result<ReviewItemView, StewardshipError> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {ITEM_COLUMNS} FROM lineage.review_item i WHERE i.item_id = $1"
-        ))
+        )))
         .bind(item_id)
         .fetch_optional(&self.pool)
         .await
@@ -779,9 +780,9 @@ async fn lock_item(
     item_id: Uuid,
 ) -> Result<ReviewItem, StewardshipError> {
     lock(tx, &item_id.to_string()).await?;
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {ITEM_COLUMNS} FROM lineage.review_item i WHERE i.item_id = $1"
-    ))
+    )))
     .bind(item_id)
     .fetch_optional(&mut **tx)
     .await

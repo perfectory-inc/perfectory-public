@@ -324,12 +324,12 @@ impl Ledger<'_> {
             .map(|(name, body)| (name.as_str(), body.as_str()))
             .unzip();
         let mut table = self.locked(tables).await?;
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "INSERT INTO collect.received (source, record, line, item, now, object_key, sha256, bytes, content_type, day,
                                            said, run, collected_at, landed_at)
              {LINES}
              ON CONFLICT DO NOTHING"
-        ))
+        )))
         .bind(&self.source)
         .bind(&names)
         .bind(&bodies)

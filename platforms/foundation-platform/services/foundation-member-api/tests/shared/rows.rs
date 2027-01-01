@@ -47,9 +47,9 @@ pub async fn not_the_newest(pool: &PgPool) -> sqlx::Result<i64> {
     let organizations = "SELECT count(*) AS n FROM member.organization o JOIN member.organization_standing s USING (organization_id) \
                          JOIN member.organization_acting a USING (organization_id) \
                          WHERE (o.standing, o.said, o.name, o.acting_from) IS DISTINCT FROM (s.standing, s.said, s.name, a.acting_from)";
-    sqlx::query_scalar(&format!(
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT sum(n)::bigint FROM ({contacts} UNION ALL {members} UNION ALL {emails} UNION ALL {organizations}) counted"
-    ))
+    )))
     .fetch_one(pool)
     .await
 }

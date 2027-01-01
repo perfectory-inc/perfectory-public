@@ -339,12 +339,12 @@ pub(in crate::remote_lakehouse_job) async fn read_ledger(
     roles: &BTreeMap<String, String>,
 ) -> anyhow::Result<Vec<LedgerObject>> {
     let slugs: Vec<String> = roles.values().cloned().collect();
-    let objects: Vec<LedgerObject> = sqlx::query_as(&format!(
+    let objects: Vec<LedgerObject> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {LEDGER_COLUMNS} FROM collect.landed
           WHERE source = ANY($1) AND {ONCE_EACH}
           ORDER BY snapshot_date DESC, object_key
           LIMIT $2"
-    ))
+    )))
     .bind(&slugs)
     .bind(MAX_LEDGER_ROWS + 1)
     .fetch_all(pool)

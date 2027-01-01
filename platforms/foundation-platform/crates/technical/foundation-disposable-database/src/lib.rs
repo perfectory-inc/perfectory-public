@@ -139,7 +139,10 @@ impl DisposableDatabaseUrl {
     pub async fn drop_database(self) -> TestResult {
         let mut admin = PgConnection::connect_with(&self.admin_options).await?;
         admin
-            .execute(format!(r#"DROP DATABASE "{}" WITH (FORCE)"#, self.name).as_str())
+            .execute(sqlx::AssertSqlSafe(format!(
+                r#"DROP DATABASE "{}" WITH (FORCE)"#,
+                self.name
+            )))
             .await?;
         Ok(())
     }
@@ -195,13 +198,10 @@ async fn create_database(
     let name = format!("{}_{}", database_label(label)?, Uuid::new_v4().simple());
     let mut admin = PgConnection::connect_with(admin_options).await?;
     admin
-        .execute(
-            format!(
-                r#"CREATE DATABASE "{name}" TEMPLATE "{}""#,
-                template.unwrap_or("template1")
-            )
-            .as_str(),
-        )
+        .execute(sqlx::AssertSqlSafe(format!(
+            r#"CREATE DATABASE "{name}" TEMPLATE "{}""#,
+            template.unwrap_or("template1")
+        )))
         .await?;
     Ok(name)
 }
@@ -209,7 +209,9 @@ async fn create_database(
 async fn drop_database(admin_options: &PgConnectOptions, name: &str) -> TestResult {
     let mut admin = PgConnection::connect_with(admin_options).await?;
     admin
-        .execute(format!(r#"DROP DATABASE "{name}" WITH (FORCE)"#).as_str())
+        .execute(sqlx::AssertSqlSafe(format!(
+            r#"DROP DATABASE "{name}" WITH (FORCE)"#
+        )))
         .await?;
     Ok(())
 }

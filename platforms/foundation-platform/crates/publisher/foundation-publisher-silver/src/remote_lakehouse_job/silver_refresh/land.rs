@@ -1103,13 +1103,13 @@ pub(in crate::remote_lakehouse_job) async fn read_measured(
     pool: &PgPool,
     source: &str,
 ) -> anyhow::Result<Vec<MeasuredObject>> {
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {LEDGER_COLUMNS}, said ->> 'edition_title' AS edition_title, outcome, members
            FROM collect.landed LEFT JOIN collect.zip USING (object_key)
           WHERE source = $1 AND {ONCE_EACH}
           ORDER BY object_key
           LIMIT $2"
-    ))
+    )))
     .bind(source)
     .bind(MAX_LEDGER_ROWS + 1)
     .fetch_all(pool)

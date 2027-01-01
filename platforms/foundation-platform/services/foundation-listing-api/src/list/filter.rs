@@ -148,7 +148,7 @@ impl Filter {
 
     /// Adds this filter as a condition on `l`. It is true of a listing the filter is true of and of no other: one that
     /// does not say a property makes SQL's unknown, `not` or no `not`.
-    pub fn condition(&self, sql: &mut QueryBuilder<'_, Postgres>) {
+    pub fn condition(&self, sql: &mut QueryBuilder<Postgres>) {
         match self {
             Self::And(all) => joined(all, " AND ", sql),
             Self::Or(any) => joined(any, " OR ", sql),
@@ -186,7 +186,7 @@ impl Filter {
     }
 }
 
-fn joined(filters: &[Filter], by: &str, sql: &mut QueryBuilder<'_, Postgres>) {
+fn joined(filters: &[Filter], by: &str, sql: &mut QueryBuilder<Postgres>) {
     for (at, filter) in filters.iter().enumerate() {
         sql.push(if at == 0 { "(" } else { by });
         filter.condition(sql);
@@ -289,7 +289,7 @@ mod tests {
         let properties = Properties::declared(&contract).map_err(|error| error.to_string())?;
         let mut sql = QueryBuilder::new("");
         Filter::parse(&filter.to_string(), &properties)?.condition(&mut sql);
-        Ok(sql.build().sql().to_owned())
+        Ok(sql.build().sql().as_str().to_owned())
     }
 
     #[test]

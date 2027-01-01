@@ -59,13 +59,14 @@ pub async fn notice(
     reads: &mut PgConnection,
     listing_id: Option<Uuid>,
 ) -> sqlx::Result<Option<DealNotice>> {
-    let newest: Option<(i32, f64, Uuid, String, Json<DealNoticeWords>)> = sqlx::query_as(&format!(
-        "SELECT version, n.fee_percent::float8, organization_id, b.terms_id, {FILLED} \
+    let newest: Option<(i32, f64, Uuid, String, Json<DealNoticeWords>)> =
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT version, n.fee_percent::float8, organization_id, b.terms_id, {FILLED} \
          FROM member.deal_recipient b JOIN member.deal_notice n USING (version, organization_id) \
          JOIN member.organization_open USING (organization_id)",
-    ))
-    .fetch_optional(&mut *reads)
-    .await?;
+        )))
+        .fetch_optional(&mut *reads)
+        .await?;
     let Some((version, fee_percent, organization_id, terms_id, Json(words))) = newest else {
         return Ok(None);
     };
@@ -230,10 +231,12 @@ const ROW: &str = "SELECT r.request_id, r.number, r.member_id, r.version, said.v
 /// # Errors
 /// The store cannot be read.
 pub async fn one(reads: &mut PgConnection, request_id: Uuid) -> sqlx::Result<Option<Row>> {
-    sqlx::query_as(&format!("{ROW} WHERE r.request_id = $1"))
-        .bind(request_id)
-        .fetch_optional(reads)
-        .await
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{ROW} WHERE r.request_id = $1"
+    )))
+    .bind(request_id)
+    .fetch_optional(reads)
+    .await
 }
 
 /// The request `request_id` with its member locked, to write.
@@ -263,9 +266,9 @@ pub async fn of_member(
     after: Option<Uuid>,
     most: i64,
 ) -> sqlx::Result<Vec<Row>> {
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{ROW} WHERE r.member_id = $1 AND ($2::uuid IS NULL OR r.request_id < $2) ORDER BY r.request_id DESC LIMIT $3"
-    ))
+    )))
     .bind(member_id)
     .bind(after)
     .bind(most)
@@ -281,9 +284,9 @@ pub async fn newest_looking(
     reads: &mut PgConnection,
     member_id: Uuid,
 ) -> sqlx::Result<Option<Row>> {
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{ROW} WHERE r.member_id = $1 AND r.side = 'buy' AND r.status IN ('received', 'working') ORDER BY r.request_id DESC LIMIT 1"
-    ))
+    )))
     .bind(member_id)
     .fetch_optional(reads)
     .await
@@ -634,12 +637,12 @@ pub async fn tell_a_seller_withdraws(
     only: Option<Uuid>,
 ) -> sqlx::Result<()> {
     lock(tx, member_id).await?;
-    sqlx::query(&News::DealSellerWithdrew.sql(
+    sqlx::query(sqlx::AssertSqlSafe(News::DealSellerWithdrew.sql(
         "SELECT NULL, m.member_id, r.request_id, NULL \
            FROM member.deal_request r JOIN listing.entrusted e USING (request_id) \
            JOIN member.membership_current m ON m.organization_id = e.organization_id \
           WHERE NOT e.ended AND r.member_id = $1 AND r.status <> 'ended' AND ($2::uuid IS NULL OR r.request_id = $2)",
-    ))
+    )))
     .bind(member_id)
     .bind(only)
     .execute(tx)
@@ -761,7 +764,7 @@ pub async fn sent(
     request_id: Uuid,
     theirs: bool,
 ) -> sqlx::Result<Vec<Sent>> {
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT o.listing_id, o.sent, o.sent_at, o.by_member, o.seen_at IS NOT NULL AS seen, o.answer, o.answered_at, \
                 EXISTS (SELECT FROM listing.direct_only d WHERE d.listing_id = o.listing_id) AS direct_only, \
                 (SELECT to_jsonb(card) FROM (SELECT {CARD} FROM listing.offer f WHERE f.listing_id = o.listing_id \
@@ -770,7 +773,7 @@ pub async fn sent(
                         OR member.may_open(r.member_id, o.listing_id))))) card) AS card \
          FROM member.deal_offer o JOIN member.deal_request r USING (request_id) \
          WHERE o.request_id = $1 ORDER BY o.sent_at DESC, o.listing_id"
-    ))
+    )))
     .bind(request_id)
     .bind(theirs)
     .fetch_all(reads)
@@ -782,9 +785,9 @@ pub async fn sent(
 /// # Errors
 /// The store cannot be read.
 pub async fn offered(reads: &mut PgConnection, listing_id: Uuid) -> sqlx::Result<Option<Card>> {
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {CARD} FROM listing.offer f WHERE f.listing_id = $1 AND f.deal_type = 'sale'"
-    ))
+    )))
     .bind(listing_id)
     .fetch_optional(reads)
     .await
@@ -994,12 +997,12 @@ pub async fn seen(tx: &mut PgConnection, member_id: Uuid, request_id: Uuid) -> s
 /// # Errors
 /// The store cannot be written.
 pub async fn tell_to_agree_again(pool: &PgPool) -> sqlx::Result<u64> {
-    let told = sqlx::query(&News::DealMustAgreeAgain.sql(
+    let told = sqlx::query(sqlx::AssertSqlSafe(News::DealMustAgreeAgain.sql(
         "SELECT md5(r.request_id || ':' || b.version || ':' || t.terms_id)::uuid, r.member_id, r.request_id, NULL \
          FROM member.deal_request r JOIN member.deal_again USING (request_id) CROSS JOIN member.deal_brokerage b \
          JOIN member.consent_terms_current t ON t.kind = 'third_party' \
          WHERE r.status <> 'ended'",
-    ))
+    )))
     .execute(pool)
     .await?;
     Ok(told.rows_affected())
@@ -1042,7 +1045,7 @@ pub async fn tell_brokerage(
 
 /// Tells the members `whom` selects.
 async fn tell(tx: &mut PgConnection, news: News, request_id: Uuid, whom: &str) -> sqlx::Result<()> {
-    sqlx::query(&news.sql(whom))
+    sqlx::query(sqlx::AssertSqlSafe(news.sql(whom)))
         .bind(request_id)
         .execute(tx)
         .await?;
@@ -1135,7 +1138,7 @@ pub async fn list(
     most: i64,
 ) -> sqlx::Result<Vec<StaffDealRow>> {
     let (place, request_id) = listed.after.clone().unzip();
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT * FROM (SELECT r.request_id, r.number, r.side, r.purpose, r.conditions, r.listing_id, \
                 (SELECT to_jsonb(card) FROM (SELECT {CARD} FROM listing.offer f WHERE f.listing_id = r.listing_id) card) AS listing, \
                 r.status, r.end_reason, r.assigned_to, \
@@ -1167,7 +1170,7 @@ pub async fn list(
                  THEN r.request_id IN (SELECT w.item::uuid FROM member.staff_waiting w WHERE w.queue = 'deal_request') \
                  ELSE r.assigned_to IS NOT DISTINCT FROM $2 END)) listed \
          WHERE $3::text IS NULL OR (place, request_id) > ($3, $4) ORDER BY place, request_id LIMIT $5"
-    ))
+    )))
     .bind(listed.status)
     .bind(listed.assigned_to.flatten())
     .bind(place)
@@ -1215,13 +1218,13 @@ pub async fn under_contract(
     most: i64,
 ) -> sqlx::Result<Vec<ListingUnderContract>> {
     let (ends_on, listing_id) = after.unzip();
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT e.listing_id, l.version AS listing_version, e.request_id, r.number, r.assigned_to, e.starts_on, e.ends_on, \
                 (SELECT to_jsonb(card) FROM (SELECT {CARD} FROM listing.offer f WHERE f.listing_id = e.listing_id) card) AS card \
          FROM listing.entrusted e JOIN listing.listing_of l ON l.listing_id = e.listing_id \
          LEFT JOIN member.deal_request r ON r.request_id = e.request_id \
          WHERE NOT e.ended AND ($1::date IS NULL OR (e.ends_on, e.listing_id) > ($1, $2)) ORDER BY e.ends_on, e.listing_id LIMIT $3"
-    ))
+    )))
     .bind(ends_on)
     .bind(listing_id)
     .bind(most)
@@ -1353,7 +1356,7 @@ pub async fn candidates(
             "building_area_max_m2",
         ),
     );
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT f.listing_id, {CARD}, f.others_on_parcel, coalesce(o.sent, false) AS sent, CASE WHEN o.sent THEN o.answer END AS answer \
          FROM member.deal_request r CROSS JOIN listing.offer f \
          LEFT JOIN member.deal_offer o ON o.request_id = r.request_id AND o.listing_id = f.listing_id \
@@ -1362,7 +1365,7 @@ pub async fn candidates(
          AND ($2 <> 'all' OR ((r.conditions->'categories' = '[]' OR (r.conditions->'categories' ? f.category) IS NOT FALSE) \
              AND {price} AND {land} AND {building})) \
          ORDER BY f.listing_id DESC LIMIT $4"
-    ))
+    )))
     .bind(request_id)
     .bind(fits)
     .bind(after)

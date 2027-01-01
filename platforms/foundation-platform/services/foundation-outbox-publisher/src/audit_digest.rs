@@ -58,10 +58,10 @@ pub async fn prepare() -> anyhow::Result<()> {
         }
         let verify = dir.join("verify");
         std::fs::create_dir_all(&verify)?;
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT d.digest_no, {DIGEST_TEXT} AS text, w.rekor_inclusion_proof AS bundle
              FROM audit.digest d JOIN audit.digest_witness w USING (digest_no) ORDER BY d.digest_no"
-        ))
+        )))
         .fetch_all(&mut conn)
         .await?;
         for row in &rows {
@@ -85,11 +85,11 @@ pub async fn prepare() -> anyhow::Result<()> {
         Some((no, rows)) => println!("audit-digest made digest {no} over {rows} rows"),
         None => println!("audit-digest no new row since the last digest"),
     }
-    let pending = sqlx::query(&format!(
+    let pending = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT digest_no, {DIGEST_TEXT} AS text FROM audit.digest
          WHERE NOT EXISTS (SELECT FROM audit.digest_witness w WHERE w.digest_no = digest.digest_no)
          ORDER BY digest_no"
-    ))
+    )))
     .fetch_all(&mut conn)
     .await?;
     if !pending.is_empty() {

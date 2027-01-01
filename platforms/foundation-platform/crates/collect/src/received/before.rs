@@ -112,14 +112,14 @@ pub async fn write(
             written += 1;
         }
         let back = text_of(&key, storage.read_object_bytes(&key).await?)?;
-        let differs: i64 = sqlx::query_scalar(&format!(
+        let differs: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "WITH told AS ({LINES}), held AS (
                  SELECT source, record, line, item, now, object_key, sha256, bytes, content_type, day, said, run, collected_at,
                         landed_at
                    FROM collect.received WHERE source = $1 AND record = ANY($2))
              SELECT (SELECT count(*) FROM (TABLE told EXCEPT ALL TABLE held) AS more)
                   + (SELECT count(*) FROM (TABLE held EXCEPT ALL TABLE told) AS fewer)"
-        ))
+        )))
         .bind(&source)
         .bind([&record])
         .bind([&back])

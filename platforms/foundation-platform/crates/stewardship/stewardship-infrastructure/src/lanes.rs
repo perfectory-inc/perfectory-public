@@ -154,10 +154,10 @@ impl PgLineageReviewLists {
             .execute(&mut *tx)
             .await
             .map_err(map_sqlx)?;
-        let loaded = sqlx::query(&format!(
+        let loaded = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT max(queue_published_at) AS published, array_agg(item_id) AS ids
              FROM lineage.review_item WHERE {OF_THE_LIST}"
-        ))
+        )))
         .bind(&handoff.unit)
         .bind(&handoff.source)
         .fetch_one(&mut *tx)
@@ -177,9 +177,9 @@ impl PgLineageReviewLists {
         let incoming: HashSet<Uuid> = handoff.items.iter().map(|item| item.item_id).collect();
         let kept = previous.iter().filter(|id| incoming.contains(id)).count();
 
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "DELETE FROM lineage.review_item WHERE {OF_THE_LIST}"
-        ))
+        )))
         .bind(&handoff.unit)
         .bind(&handoff.source)
         .execute(&mut *tx)

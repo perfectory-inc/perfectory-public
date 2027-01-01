@@ -141,9 +141,9 @@ pub async fn one(
     reads: &mut PgConnection,
     organization_id: Uuid,
 ) -> sqlx::Result<Option<Organization>> {
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM member.organization s WHERE s.organization_id = $1"
-    ))
+    )))
     .bind(organization_id)
     .fetch_optional(&mut *reads)
     .await

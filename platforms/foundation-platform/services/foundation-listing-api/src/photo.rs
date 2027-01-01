@@ -429,12 +429,16 @@ pub async fn shown_photos(
         visible::PUBLIC
     );
     let shown: Vec<String> = match keys {
-        None => sqlx::query_scalar(&every).fetch_all(reads).await?,
+        None => {
+            sqlx::query_scalar(sqlx::AssertSqlSafe(every.as_str()))
+                .fetch_all(reads)
+                .await?
+        }
         // The listings that name one are found by the index `listing_photo`.
         Some(keys) => {
-            sqlx::query_scalar(&format!(
+            sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                 "{every} AND l.body->'photos' ?| $1 AND photo = ANY($1)"
-            ))
+            )))
             .bind(keys)
             .fetch_all(reads)
             .await?
@@ -481,14 +485,15 @@ pub async fn mark(photos: &Photos, pool: &PgPool, listing_id: Uuid) -> anyhow::R
     let mut done: Option<BTreeSet<String>> = None;
     for _ in 0..LOOKS {
         let mut tx = pool.begin().await?;
-        let look: Option<(Option<i32>, Option<i32>, bool)> = sqlx::query_as(&format!(
+        let look: Option<(Option<i32>, Option<i32>, bool)> =
+            sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {}, l.photos_marked_version, coalesce(l.photos_marking_until > now(), false) \
              FROM listing.listing l WHERE l.listing_id = $1 FOR UPDATE OF l",
             served_version()
-        ))
-        .bind(listing_id)
-        .fetch_optional(&mut *tx)
-        .await?;
+        )))
+            .bind(listing_id)
+            .fetch_optional(&mut *tx)
+            .await?;
         let Some((served, marked, taken)) = look else {
             return Ok(());
         };
@@ -559,11 +564,11 @@ pub async fn keep(photos: Arc<Photos>, pool: PgPool) {
     let mut every = tokio::time::interval(Duration::from_secs(60));
     loop {
         every.tick().await;
-        let waiting: sqlx::Result<Vec<Uuid>> = sqlx::query_scalar(&format!(
+        let waiting: sqlx::Result<Vec<Uuid>> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT l.listing_id FROM listing.listing l WHERE l.photos_marked_version IS DISTINCT FROM ({}) \
              ORDER BY random() LIMIT 500",
             served_version()
-        ))
+        )))
         .fetch_all(&pool)
         .await;
         match waiting {

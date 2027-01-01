@@ -94,7 +94,7 @@ pub const PUBLIC: &str = concat!(
 ///
 /// Anyone sees a public one, a representative of a business a `verified_business` one (a member of an office alone is not one: a rival office would read what an owner sells
 /// quietly), and its own lister any.
-pub fn to(reader: Option<Uuid>, out: &'static str, sql: &mut QueryBuilder<'_, Postgres>) {
+pub fn to(reader: Option<Uuid>, out: &'static str, sql: &mut QueryBuilder<Postgres>) {
     sql.push(out);
     let Some(member) = reader else {
         sql.push(" AND l.visibility = 'public'");
@@ -109,7 +109,7 @@ pub fn to(reader: Option<Uuid>, out: &'static str, sql: &mut QueryBuilder<'_, Po
 
 /// Whether the listing is out for businesses alone and `reader`, who is of none, does not see it: they are told how many
 /// such there are, and nothing of any one.
-pub fn locked(reader: Option<Uuid>, sql: &mut QueryBuilder<'_, Postgres>) {
+pub fn locked(reader: Option<Uuid>, sql: &mut QueryBuilder<Postgres>) {
     sql.push(OUT)
         .push(" AND l.visibility = 'verified_business'");
     if let Some(member) = reader {
@@ -122,7 +122,7 @@ pub fn locked(reader: Option<Uuid>, sql: &mut QueryBuilder<'_, Postgres>) {
 }
 
 /// Whether `member` represents a business.
-fn of_a_business(member: Uuid, sql: &mut QueryBuilder<'_, Postgres>) {
+fn of_a_business(member: Uuid, sql: &mut QueryBuilder<Postgres>) {
     sql.push(
         "EXISTS (SELECT FROM member.membership_current m WHERE m.kind = 'business' AND m.member_id = ",
     )
@@ -134,7 +134,7 @@ fn of_a_business(member: Uuid, sql: &mut QueryBuilder<'_, Postgres>) {
 ///
 /// What they see ([`to`]), and what the brokerage's agent sent them for their request for help buying or the other
 /// temporary member keeps private (`member.shown_listing`, the member service's), which no list and no map has.
-pub fn opened_by(reader: Option<Uuid>, sql: &mut QueryBuilder<'_, Postgres>) {
+pub fn opened_by(reader: Option<Uuid>, sql: &mut QueryBuilder<Postgres>) {
     let Some(member) = reader else {
         return to(None, OUT, sql);
     };
@@ -151,7 +151,7 @@ pub fn opened_by(reader: Option<Uuid>, sql: &mut QueryBuilder<'_, Postgres>) {
 
 /// Whether the listing is `member`'s to see and to change: of an office or a business they are in now, or their own when
 /// it is of neither. One who left the office keeps no hold on its listings.
-pub fn held_by(member: Uuid, sql: &mut QueryBuilder<'_, Postgres>) {
+pub fn held_by(member: Uuid, sql: &mut QueryBuilder<Postgres>) {
     sql.push(
         "CASE WHEN l.organization_id IS NOT NULL THEN EXISTS (SELECT FROM member.membership_current h \
          WHERE h.organization_id = l.organization_id AND h.member_id = ",
@@ -163,7 +163,7 @@ pub fn held_by(member: Uuid, sql: &mut QueryBuilder<'_, Postgres>) {
 }
 
 /// Whether the brokerage has the listing from `member`, who reads what it does with it and changes nothing.
-pub fn entrusted_by(member: Uuid, sql: &mut QueryBuilder<'_, Postgres>) {
+pub fn entrusted_by(member: Uuid, sql: &mut QueryBuilder<Postgres>) {
     sql.push("l.listing_id = ANY (ARRAY(SELECT e.listing_id FROM listing.entrusted_by e WHERE e.member_id = ")
         .push_bind(member)
         .push("))");

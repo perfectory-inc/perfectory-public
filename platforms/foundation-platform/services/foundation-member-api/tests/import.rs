@@ -229,7 +229,7 @@ impl BusinessStatus for TestTaxOffice {
     }
 }
 
-async fn count(pool: &PgPool, query: &str) -> sqlx::Result<i64> {
+async fn count(pool: &PgPool, query: &'static str) -> sqlx::Result<i64> {
     sqlx::query_scalar(query).fetch_one(pool).await
 }
 

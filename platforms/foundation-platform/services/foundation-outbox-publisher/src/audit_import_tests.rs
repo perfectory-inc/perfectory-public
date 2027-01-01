@@ -132,7 +132,7 @@ async fn a_service_adds_its_own_events_to_the_log_and_does_nothing_else_there(
                      NULL, NULL, 'succeeded', NULL, NULL, 'synthetic-request')"
                 )
             };
-            sqlx::query(&event("append", source)).execute(&pool).await?;
+            sqlx::query(sqlx::AssertSqlSafe(event("append", source))).execute(&pool).await?;
             for refused in [
                 event("append", "dawneer"),
                 event("record", source),
@@ -141,7 +141,7 @@ async fn a_service_adds_its_own_events_to_the_log_and_does_nothing_else_there(
                 "DELETE FROM audit.event".to_owned(),
                 "TRUNCATE audit.event".to_owned(),
             ] {
-                let answer = sqlx::query(&refused).execute(&pool).await;
+                let answer = sqlx::query(sqlx::AssertSqlSafe(refused.as_str())).execute(&pool).await;
                 let code = answer.as_ref().err().and_then(|error| error.as_database_error()?.code());
                 assert_eq!(code.as_deref(), Some("42501"), "{role}: {refused}: {answer:?}");
             }

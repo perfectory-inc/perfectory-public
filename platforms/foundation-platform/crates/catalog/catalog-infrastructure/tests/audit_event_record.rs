@@ -42,7 +42,9 @@ async fn pause_by(tx: &mut Transaction<'_, Postgres>, staff: &str) -> Result<Uui
 
 async fn refused(tx: &mut Transaction<'_, Postgres>, sql: &str) -> Result<bool, sqlx::Error> {
     sqlx::query("SAVEPOINT attempt").execute(&mut **tx).await?;
-    let outcome = sqlx::query(sql).execute(&mut **tx).await;
+    let outcome = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .execute(&mut **tx)
+        .await;
     sqlx::query("ROLLBACK TO SAVEPOINT attempt")
         .execute(&mut **tx)
         .await?;
@@ -85,14 +87,14 @@ const FIXED_ROWS: &str = "
 #[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
 async fn the_hash_of_fixed_rows_is_fixed() -> Result<(), sqlx::Error> {
     let pool = pool().await?;
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT audit.canon(t.first) AS canon,
                 encode(sha256(convert_to(audit.canon(t.first), 'UTF8')), 'hex') AS one,
                 encode(audit.rows_sha256(ARRAY[t.second, t.first]), 'hex') AS two,
                 encode(audit.rows_sha256('{{}}'), 'hex') AS none,
                 audit.canon(jsonb_populate_record(t.first, '{{\"request_id\": \"r-1\"}}'))::jsonb ->> 'request_id' AS request
          FROM ({FIXED_ROWS}) AS t"
-    ))
+    )))
     .fetch_one(&pool)
     .await?;
     let canon: String = row.get("canon");

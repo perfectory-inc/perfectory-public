@@ -21,7 +21,7 @@ Gongzzang has none: its web's own tables are one file, applied whole before each
 
 ## Command
 
-From the area root (sqlx-cli 0.8.6):
+From the area root (sqlx-cli 0.9.1):
 
 ```bash
 sqlx migrate add --timestamp <snake_case_intent>

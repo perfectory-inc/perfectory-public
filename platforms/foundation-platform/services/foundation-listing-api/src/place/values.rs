@@ -741,8 +741,8 @@ impl Places {
 /// # Errors
 /// The data API or a document did not answer, or not all of one edition, or the store refuses the read or the write.
 pub async fn read(places: &Places, pool: &PgPool, listing_id: Uuid) -> anyhow::Result<()> {
-    let row: Option<(i32, sqlx::types::Json<Fields>)> = sqlx::query_as(&format!(
-        "SELECT version, body FROM listing.listing WHERE listing_id = $1 AND {NOT_OVER}"
+    let row: Option<(i32, sqlx::types::Json<Fields>)> = sqlx::query_as(sqlx::AssertSqlSafe(
+        format!("SELECT version, body FROM listing.listing WHERE listing_id = $1 AND {NOT_OVER}"),
     ))
     .bind(listing_id)
     .fetch_optional(pool)
@@ -797,14 +797,14 @@ pub async fn read(places: &Places, pool: &PgPool, listing_id: Uuid) -> anyhow::R
         format!("{column} = CASE WHEN $20 THEN ${at} ELSE coalesce({column}, ${at}) END, ")
     })
     .concat();
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE listing.listing SET {columns} now_at = $21, pnu = coalesce($3, $22, pnu), \
              point = coalesce(public.ST_SetSRID(public.ST_MakePoint($4, $5), 4326), point), \
              address = coalesce($12, address), \
              enclosing_complex_id = CASE WHEN $3 IS NULL THEN enclosing_complex_id ELSE $14 END, \
              place_reading = $19, place_edition = $23, place_read_at = now() \
          WHERE listing_id = $1 AND version = $2"
-    ))
+    )))
     .bind(listing_id)
     .bind(version)
     .bind(pnu)
@@ -866,11 +866,11 @@ async fn round(
     edition: Option<String>,
     most: Option<i64>,
 ) {
-    let ids: sqlx::Result<Vec<Uuid>> = sqlx::query_scalar(&format!(
+    let ids: sqlx::Result<Vec<Uuid>> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT listing_id FROM listing.listing WHERE body->'parcels' @? '$[*] ? (exists(@.place_id))' \
            AND (({which}) OR (publication = 'published' AND place_edition IS DISTINCT FROM coalesce($2, place_edition))) \
          ORDER BY publication <> 'published', place_read_at NULLS FIRST, listing_id LIMIT $1"
-    ))
+    )))
     .bind(most)
     .bind(edition)
     .fetch_all(pool)

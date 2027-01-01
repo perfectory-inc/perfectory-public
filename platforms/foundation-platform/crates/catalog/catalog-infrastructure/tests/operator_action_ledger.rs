@@ -40,7 +40,7 @@ async fn refused(
     id: Option<Uuid>,
 ) -> Result<bool, sqlx::Error> {
     sqlx::query("SAVEPOINT attempt").execute(&mut **tx).await?;
-    let query = sqlx::query(sql);
+    let query = sqlx::query(sqlx::AssertSqlSafe(sql));
     let outcome = match id {
         Some(id) => query.bind(id).execute(&mut **tx).await,
         None => query.execute(&mut **tx).await,
@@ -205,12 +205,12 @@ async fn a_window_override_names_its_window_and_lasts_at_most_a_week() -> Result
         assert_eq!(!refused(&mut tx, &sql, Some(id)).await?, accepted, "{sql}");
     }
     let id = Uuid::new_v4();
-    sqlx::query(&insert(
+    sqlx::query(sqlx::AssertSqlSafe(insert(
         "set_window",
         "now() + interval '3 hours'",
         "'09:00'",
         "'18:00'",
-    ))
+    )))
     .bind(id)
     .execute(&mut *tx)
     .await?;
@@ -366,7 +366,10 @@ async fn a_cut_over_approval_and_a_full_bake_name_their_lanes_and_keep_them(
         "'parcel-ownership'",
         "1",
     );
-    sqlx::query(&approval).bind(id).execute(&mut *tx).await?;
+    sqlx::query(sqlx::AssertSqlSafe(approval.as_str()))
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
     for sql in [
         "UPDATE staff.operator_action SET lanes = 'lanes' WHERE id = $1",
         "UPDATE staff.operator_action SET generation = 2 WHERE id = $1",

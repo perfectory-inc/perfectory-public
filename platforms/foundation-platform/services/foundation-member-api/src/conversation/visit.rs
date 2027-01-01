@@ -476,12 +476,12 @@ pub async fn remind(pool: &PgPool) -> sqlx::Result<u64> {
              CROSS JOIN (VALUES ('seeker'), ('holder')) AS s (side) {}",
             store::across("s.side")
         ));
-        told += sqlx::query(&format!(
+        told += sqlx::query(sqlx::AssertSqlSafe(format!(
             "WITH due AS (UPDATE member.conversation_visit v SET {column} = now() FROM member.conversation_state t \
                  WHERE t.conversation_id = v.conversation_id AND t.state = 'open' AND v.state = 'agreed' AND v.{column} IS NULL \
                    AND v.starts_at > now() + interval '{before}' / 2 AND v.starts_at <= now() + interval '{before}' \
                    AND v.agreed_at <= v.starts_at - interval '{before}' RETURNING v.conversation_id) {tell}"
-        ))
+        )))
         .execute(pool)
         .await?
         .rows_affected();

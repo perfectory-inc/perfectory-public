@@ -213,10 +213,10 @@ fn row(b: &str) -> String {
 
 /// `draft_id` as it now stands, in `tx`.
 async fn draft(tx: &mut PgConnection, draft_id: Uuid) -> sqlx::Result<Option<Value>> {
-    sqlx::query_scalar(&format!(
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT {DRAFT} FROM member.consent_terms_draft_current r \
          LEFT JOIN member.consent_terms_decision d USING (draft_id) WHERE r.draft_id = $1"
-    ))
+    )))
     .bind(draft_id)
     .fetch_optional(&mut *tx)
     .await
@@ -265,11 +265,11 @@ impl Queries {
     /// # Errors
     /// The store cannot be read.
     pub async fn terms_versions(&self, pool: &PgPool) -> sqlx::Result<Value> {
-        sqlx::query_scalar(&format!(
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT COALESCE(jsonb_agg({} ORDER BY t.effective_from DESC, t.recorded_at DESC, t.terms_id), '[]'::jsonb) \
              FROM member.consent_terms t",
             row("t.body")
-        ))
+        )))
         .fetch_one(pool)
         .await
     }
@@ -335,11 +335,11 @@ impl Queries {
     /// # Errors
     /// The store cannot be read.
     pub async fn consents(&self, pool: &PgPool, member_id: Uuid) -> sqlx::Result<Value> {
-        sqlx::query_scalar(&format!(
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT COALESCE(jsonb_agg({CONSENT} ORDER BY g.recorded_at DESC, g.terms_id), '[]'::jsonb) \
              FROM member.consent_answer g JOIN member.consent_terms t ON t.terms_id = g.terms_id \
              WHERE g.member_id = $1"
-        ))
+        )))
         .bind(member_id)
         .fetch_one(pool)
         .await
@@ -391,10 +391,10 @@ impl Queries {
             deal::store::tell_a_seller_withdraws(&mut tx, member_id, None).await?;
             deal::store::end(&mut tx, member_id, None, deal::Actor::Member, reason).await?;
         }
-        let consent = sqlx::query_scalar(&format!(
+        let consent = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT {CONSENT} FROM member.consent_answer g JOIN member.consent_terms t ON t.terms_id = g.terms_id \
              WHERE g.member_id = $1 AND g.terms_id = $2"
-        ))
+        )))
         .bind(member_id)
         .bind(&new.terms_id)
         .fetch_one(&mut *tx)
@@ -417,7 +417,7 @@ impl Queries {
     /// # Errors
     /// The store cannot be read.
     pub async fn terms_drafts(&self, pool: &PgPool) -> sqlx::Result<Value> {
-        sqlx::query_scalar(&format!(
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT COALESCE(jsonb_agg({DRAFT} || jsonb_build_object('version', {}, 'members', \
                  (SELECT count(*) FROM member.member m WHERE m.version IS NOT NULL AND m.left_at IS NULL \
                   AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id)), \
@@ -432,7 +432,7 @@ impl Queries {
                  ORDER BY r.recorded_at DESC, r.draft_id), '[]'::jsonb) \
              FROM member.consent_terms_draft_current r LEFT JOIN member.consent_terms_decision d USING (draft_id)",
             row("r.body")
-        ))
+        )))
         .fetch_one(pool)
         .await
     }

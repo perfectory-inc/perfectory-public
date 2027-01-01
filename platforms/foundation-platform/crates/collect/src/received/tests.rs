@@ -153,7 +153,9 @@ async fn rows(admin: &PgPool, columns: &str, from: &str) -> TestResult<Vec<Strin
     let rows = format!(
         "SELECT concat_ws(' ', {columns}) FROM collect.{from} ORDER BY source, record, line, 1"
     );
-    Ok(sqlx::query_scalar(&rows).fetch_all(admin).await?)
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(rows.as_str()))
+        .fetch_all(admin)
+        .await?)
 }
 
 /// What a run and a load are told, without the names of the records.

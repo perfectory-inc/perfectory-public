@@ -166,7 +166,7 @@ impl News {
         target_id: Uuid,
         detail: Option<serde_json::Value>,
     ) -> sqlx::Result<()> {
-        sqlx::query(&self.sql("SELECT $1, $2, $3, $4"))
+        sqlx::query(sqlx::AssertSqlSafe(self.sql("SELECT $1, $2, $3, $4")))
             .bind(Uuid::now_v7())
             .bind(member_id)
             .bind(target_id)

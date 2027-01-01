@@ -142,10 +142,10 @@ pub async fn tell(tx: &mut PgConnection, request_id: Uuid) -> sqlx::Result<u64> 
     .bind(&offices)
     .execute(&mut *tx)
     .await?;
-    sqlx::query(&News::DealLeadNew.sql(
+    sqlx::query(sqlx::AssertSqlSafe(News::DealLeadNew.sql(
         "SELECT NULL, m.member_id, d.lead_id, NULL \
          FROM member.deal_lead d JOIN member.membership_current m USING (organization_id) WHERE d.lead_id = ANY ($1)",
-    ))
+    )))
     .bind(&leads)
     .execute(tx)
     .await?;
@@ -161,11 +161,11 @@ pub async fn tell_sent(
     request_id: Uuid,
     listing_id: Uuid,
 ) -> sqlx::Result<()> {
-    sqlx::query(&News::DealProposalSent.sql(
+    sqlx::query(sqlx::AssertSqlSafe(News::DealProposalSent.sql(
         "SELECT NULL, m.member_id, d.lead_id, NULL \
          FROM member.deal_lead d JOIN listing.proposed p USING (lead_id) JOIN member.membership_current m USING (organization_id) \
          WHERE d.request_id = $1 AND p.listing_id = $2",
-    ))
+    )))
     .bind(request_id)
     .bind(listing_id)
     .execute(tx)
@@ -181,7 +181,7 @@ pub async fn proposed(
     reads: &mut PgConnection,
     request_id: Uuid,
 ) -> sqlx::Result<Vec<StaffDealProposal>> {
-    sqlx::query_as(&format!(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT p.listing_id, (SELECT to_jsonb(card) FROM (SELECT {card} FROM listing.offer f WHERE f.listing_id = p.listing_id) card) AS card, \
                 d.organization_id, (SELECT g.name FROM member.organization g WHERE g.organization_id = d.organization_id) AS office_name, \
                 p.proposed_at, EXISTS (SELECT FROM member.deal_offer o \
@@ -189,7 +189,7 @@ pub async fn proposed(
          FROM member.deal_lead d JOIN listing.proposed p USING (lead_id) WHERE d.request_id = $1 \
          ORDER BY p.proposed_at DESC, p.listing_id",
         card = super::store::CARD
-    ))
+    )))
     .bind(request_id)
     .fetch_all(reads)
     .await

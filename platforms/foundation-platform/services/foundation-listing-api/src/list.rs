@@ -147,7 +147,7 @@ pub(crate) fn read(text: Option<&str>, properties: &Properties) -> Result<Option
 }
 
 /// Narrows the listings `l` to those in the box `within`.
-fn in_box(within: Option<[f64; 4]>, sql: &mut QueryBuilder<'_, Postgres>) {
+fn in_box(within: Option<[f64; 4]>, sql: &mut QueryBuilder<Postgres>) {
     if let Some(corners) = within {
         sql.push(" AND l.point OPERATOR(public.&&) public.ST_MakeEnvelope(");
         for corner in corners {
@@ -162,7 +162,7 @@ fn narrowed(
     places: Option<Vec<String>>,
     within: Option<[f64; 4]>,
     filter: Option<&Filter>,
-    sql: &mut QueryBuilder<'_, Postgres>,
+    sql: &mut QueryBuilder<Postgres>,
 ) {
     in_box(within, sql);
     if let Some(places) = places {
@@ -179,7 +179,7 @@ fn of_member(
     whose: Whose,
     member: Uuid,
     after: Option<At<DateTime<Utc>>>,
-    sql: &mut QueryBuilder<'_, Postgres>,
+    sql: &mut QueryBuilder<Postgres>,
 ) {
     sql.push("WHERE (");
     visible::entrusted_by(member, sql);

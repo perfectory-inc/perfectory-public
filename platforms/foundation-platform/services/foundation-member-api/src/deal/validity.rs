@@ -49,14 +49,14 @@ pub async fn ask(
     validity: &Validity,
 ) -> sqlx::Result<u64> {
     let mut tx = store.begin().await?;
-    let asked = sqlx::query(&format!(
+    let asked = sqlx::query(sqlx::AssertSqlSafe(format!(
         "WITH due AS (UPDATE member.deal_request r SET asked_at = now() FROM member.acting_member m \
              WHERE m.member_id = r.member_id AND r.side = 'buy' AND r.status IN ('received', 'working') \
                AND r.asked_at IS NULL AND r.confirmed_on + $1::int <= listing.today() \
                AND NOT EXISTS (SELECT FROM member.deal_again a WHERE a.request_id = r.request_id) \
              RETURNING r.request_id, r.member_id) {}",
         News::DealStillLooking.sql("SELECT NULL, member_id, request_id, NULL FROM due")
-    ))
+    )))
     .bind(validity.ask_again_days)
     .execute(&mut *tx)
     .await?

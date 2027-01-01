@@ -367,11 +367,12 @@ async fn count(
         .await?;
     let mut counts = serde_json::Map::new();
     for (name, query) in profile {
-        let found: Option<Value> =
-            sqlx::query_scalar(&format!("SELECT json_agg(p) FROM ({query}) p"))
-                .fetch_one(&mut *conn)
-                .await
-                .with_context(|| format!("the profile {name} cannot be read"))?;
+        let found: Option<Value> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT json_agg(p) FROM ({query}) p"
+        )))
+        .fetch_one(&mut *conn)
+        .await
+        .with_context(|| format!("the profile {name} cannot be read"))?;
         counts.insert((*name).to_owned(), found.unwrap_or_else(|| json!([])));
     }
     Ok(counts)

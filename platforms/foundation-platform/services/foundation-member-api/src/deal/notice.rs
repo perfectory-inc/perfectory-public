@@ -171,19 +171,19 @@ pub(super) async fn read_by(
     status: Status,
     offices_told: i64,
 ) -> sqlx::Result<(Vec<SeenBy>, Vec<DealAgreed>)> {
-    let Json(now): Json<DealNoticeWords> = sqlx::query_scalar(&format!(
+    let Json(now): Json<DealNoticeWords> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT {FILLED} FROM member.deal_request r JOIN member.deal_notice n ON n.version = r.notice_version \
          WHERE r.request_id = $1"
-    ))
+    )))
     .bind(request_id)
     .fetch_one(&mut *reads)
     .await?;
-    let agreed: Vec<AgreedRow> = sqlx::query_as(&format!(
+    let agreed: Vec<AgreedRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT s.recorded_at AS at, s.listing_id, n.version AS notice_version, n.fee_percent::float8 AS fee_percent, \
                 s.detail->>'terms_id' AS terms_id, {FILLED} \
          FROM member.deal_request_step s JOIN member.deal_notice n ON n.version = (s.detail->>'notice_version')::integer \
          WHERE s.request_id = $1 ORDER BY s.version DESC"
-    ))
+    )))
     .bind(request_id)
     .fetch_all(reads)
     .await?;
