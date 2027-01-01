@@ -11,7 +11,7 @@ the owner's January list (prod_check code-changed-lanes).
 
 Dagster-free: the default CI runner's tests (test_aws_*) import it."""
 
-from foundation_dagster import collect_lane
+from foundation_dagster import code_versions, collect_lane
 
 REBUILD_ENV = collect_lane.env_name("REBUILD_CODE_VERSION")
 NOT_REBUILT = "not_rebuilt"
@@ -49,9 +49,9 @@ def awaited(versions):
 
 
 def together(lane, versions):
-    """`versions` of a document's sections (collect_lane.sections) as of one thing: what the owner approves, and the
+    """`versions` of a document's sections (collect_lane.sections), or of the HUB families' tables, as of one thing: what the owner approves, and the
     command is told, is the lane's version of them all, however many moved. One that settled under its own stands at it."""
-    if "sections" not in lane:
+    if "sections" not in lane and not code_versions.by_table(lane):
         return versions
     whole = collect_lane.code_version(lane)
     return [(whole, whole if before == now else before) for now, before in versions]

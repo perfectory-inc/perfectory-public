@@ -61,18 +61,6 @@ mod test_table_pass;
 mod vworld_parcel_edition_collect;
 use foundation_publisher_core::industrial_complex_gold_profile_store;
 mod answers_file;
-mod lakehouse_ask;
-mod lakehouse_candidate;
-mod lakehouse_catalog_reconcile;
-mod lakehouse_catalog_writes_check;
-mod lakehouse_query;
-mod lakehouse_reader;
-mod lakehouse_rebuild_publish;
-mod lakehouse_release;
-mod lakehouse_table_copy;
-#[cfg(test)]
-mod test_crosswalk;
-use foundation_publisher_silver::land_use_silver_export;
 mod customer_photo_copy;
 mod edge_copy;
 mod factory_points_sync;
@@ -83,6 +71,15 @@ mod gold_versions_support;
 mod handoff_object_support;
 mod industrial_complex_silver_load;
 mod kind_versions_build;
+mod lakehouse_ask;
+mod lakehouse_candidate;
+mod lakehouse_catalog_reconcile;
+mod lakehouse_catalog_writes_check;
+mod lakehouse_query;
+mod lakehouse_reader;
+mod lakehouse_rebuild_publish;
+mod lakehouse_release;
+mod lakehouse_table_copy;
 mod land_documents;
 mod land_sections_sync;
 mod lineage_review_items_load;
@@ -98,6 +95,8 @@ mod parcel_lineage_derive;
 mod parcel_places_sync;
 mod place_id_versions_build;
 mod polygon_handoff_export;
+#[cfg(test)]
+mod test_crosswalk;
 use foundation_publisher_core::public_data_control_support;
 mod source_delivery;
 use foundation_publisher_core::r2_layout;
@@ -600,38 +599,40 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ExportBuildingRegisterApartmentPriceSilverHandoff => {
             Box::pin(foundation_publisher_silver::hub_register_lanes::APARTMENT_PRICE.run())
         }
-        Command::ExportLandUsePlanSilverHandoff => Box::pin(land_use_silver_export::run_plan()),
+        Command::ExportLandUsePlanSilverHandoff => {
+            Box::pin(foundation_publisher_silver::land_use_silver_export::run_plan())
+        }
         Command::ExportLandUseZoneCodeSilverHandoff => {
-            Box::pin(land_use_silver_export::run_zone_code())
+            Box::pin(foundation_publisher_silver::land_use_silver_export::run_zone_code())
         }
         Command::ExportLandUseZoneAreaSilverHandoff => {
             Box::pin(foundation_publisher_silver::land_use_zone_area_silver_export::run())
         }
         Command::ExportJusoRoadAddressSilverHandoff => Box::pin(juso::run(&juso::ROAD_ADDRESS)),
         Command::ExportJusoRelatedLotSilverHandoff => Box::pin(juso::run(&juso::RELATED_LOT)),
-        Command::ExportLandRightRegistrationSilverHandoff => {
-            Box::pin(land_use_silver_export::run_land_right_registration())
-        }
+        Command::ExportLandRightRegistrationSilverHandoff => Box::pin(
+            foundation_publisher_silver::land_use_silver_export::run_land_right_registration(),
+        ),
         Command::ExportLandOwnershipSilverHandoff => {
-            Box::pin(land_use_silver_export::run_land_ownership())
+            Box::pin(foundation_publisher_silver::land_use_silver_export::run_land_ownership())
         }
-        Command::ExportRealEstateBrokerOfficeSilverHandoff => {
-            Box::pin(land_use_silver_export::run_real_estate_broker_office())
-        }
-        Command::ExportRealEstateBrokerMemberSilverHandoff => {
-            Box::pin(land_use_silver_export::run_real_estate_broker_member())
-        }
-        Command::ExportLandTransferHistorySilverHandoff => {
-            Box::pin(land_use_silver_export::run_land_transfer_history())
-        }
+        Command::ExportRealEstateBrokerOfficeSilverHandoff => Box::pin(
+            foundation_publisher_silver::land_use_silver_export::run_real_estate_broker_office(),
+        ),
+        Command::ExportRealEstateBrokerMemberSilverHandoff => Box::pin(
+            foundation_publisher_silver::land_use_silver_export::run_real_estate_broker_member(),
+        ),
+        Command::ExportLandTransferHistorySilverHandoff => Box::pin(
+            foundation_publisher_silver::land_use_silver_export::run_land_transfer_history(),
+        ),
         Command::ExportLandForestSilverHandoff => {
-            Box::pin(land_use_silver_export::run_land_forest())
+            Box::pin(foundation_publisher_silver::land_use_silver_export::run_land_forest())
         }
         Command::ExportLandCharacteristicSilverHandoff => {
-            Box::pin(land_use_silver_export::run_land_characteristic())
+            Box::pin(foundation_publisher_silver::land_use_silver_export::run_land_characteristic())
         }
         Command::ExportLandIndividualPriceSilverHandoff => {
-            Box::pin(land_use_silver_export::run_price())
+            Box::pin(foundation_publisher_silver::land_use_silver_export::run_price())
         }
         Command::RunSilverRefresh => {
             Box::pin(foundation_publisher_silver::remote_lakehouse_job::run_silver_refresh())

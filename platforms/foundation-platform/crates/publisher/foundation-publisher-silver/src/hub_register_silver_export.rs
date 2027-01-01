@@ -68,6 +68,12 @@ use crate::{
 use foundation_shared_kernel::settings::{self, setting};
 pub use layout::Layout;
 
+/// The version of the rows this engine writes.
+///
+/// Raise it in the change that changes a row of any HUB lane: the lanes that load them count it,
+/// and each its own source contract.
+pub const CODE_VERSION: &str = "1";
+
 /// Every HUB handoff part is Parquet (W138).
 const HANDOFF_SUFFIX: &str = ".parquet";
 

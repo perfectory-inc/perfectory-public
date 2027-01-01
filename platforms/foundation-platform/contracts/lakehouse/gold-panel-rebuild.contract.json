@@ -11,7 +11,13 @@
         "*_reason": "The reason of the field it names (max_rejected_share_reason, full_reason); read only by validations and readers.",
         "description": "A column's or an entry's description for readers and the catalog, never a row.",
         "purpose": "A contract's purpose, for readers.",
-        "decision": "The ADR a contract or an entry follows, for readers (a string; a structured decision is hashed)."
+        "decision": "The ADR a contract or an entry follows, for readers (a string; a structured decision is hashed).",
+        "release_rule": "How a source contract's release is chosen, in words: the lane does it by the fields of silver_refresh.",
+        "field_layout_authority": "Where a source contract's column order comes from, for readers.",
+        "why_this_file_exists": "For readers.",
+        "how_measured": "How the numbers of a source contract were measured, for readers.",
+        "measured_at_utc": "When they were.",
+        "pending_regions_means": "What a list of a source contract means, for readers."
       },
       "columns": {
         "meaning": "What the source calls a column; an entry of a `columns` mapping says it, for readers and the catalog.",
@@ -25,6 +31,29 @@
         "x-unit": "The unit of a field's numbers, for the schema's readers."
       },
       "fields": {
+        "*-source-objects.json": {
+          "unused": "What a source's file holds at the indexes its table does not have: read by the check that every index is said (every_column_is_said)."
+        },
+        "hub-lane-family-*.json": {
+          "defaults.job": "What the lane's job is given (its time, its memory), for the declared definitions.",
+          "lanes.*.first_run": "How long the first load was expected to take, for the declared definitions.",
+          "lanes.*.title": "What the source calls the file.",
+          "lanes.*.unused": "As a source contract's `unused`."
+        },
+        "silver-refresh-source": {
+          "source": "Where the source's files lie in Bronze: `silver_refresh` names the same source.",
+          "dataset_series": "What the provider calls the files, for readers.",
+          "load_granularity": "For readers: the lane cuts a release by silver_refresh.completeness.",
+          "unused": "As a source contract's `unused`.",
+          "handoff_*": "How a run names and lays out its working files.",
+          "pending_regions": "What the map does not draw yet.",
+          "rows_per_part": "How many rows a working file holds.",
+          "max_row_bytes": "The longest row the export reads before it refuses the file.",
+          "parcel_link": "How a reader joins the rows to a lot, in words.",
+          "silver_refresh.lane": "What the lane is called.",
+          "silver_refresh.export_chunk_rows": "How many rows a working file holds.",
+          "silver_refresh.compare": "Which of a release's rows are written again, and in how many pieces: the rows themselves are the export's."
+        },
         "vworld-parcel-source-objects.json": {
           "new_edition_bounds.max_sido_set_difference": "How far a proposed edition's 시도 may differ before the proposal is refused: read by vworld_parcel_editions::check_not_partial, which no Gold producer reaches.",
           "new_edition_bounds.max_sigungu_count_change_share": "How far a proposed edition's 시군구 count may move before the proposal is refused: read by vworld_parcel_editions::check_not_partial only."

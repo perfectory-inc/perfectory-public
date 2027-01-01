@@ -373,13 +373,15 @@ def by_edition(lane):
 
 
 def asset_code_version(lane, key):
-    """The code version of the lane's asset `key` (its path: the catalog, then the table): the lane's and, for a table, its declared rebuild's (code_version); of a document's section, that of its own folder (code_versions.specs). The asset's spec and the judgment of a rebuild
+    """The code version of the lane's asset `key` (its path: the catalog, then the table): the lane's and, for a table, its declared rebuild's (code_version); of a document's section, that of its own folder, and of a table of the HUB families that of its own source (code_versions.specs). The asset's spec and the judgment of a rebuild
     (code_change.environment) both take it from here, so the version a run materializes under is the one the next run
     compares with: one version of a rebuilt table, not two that differ on every run (W121g)."""
     if "sections" in lane:
         return code_version({**lane, "section": key.path[-1]})
-    rebuild = rebuilds().get(".".join(key.path[1:])) if key.path[0] == "iceberg" else None
-    return code_version(lane, rebuild)
+    table = ".".join(key.path[1:]) if key.path[0] == "iceberg" else None
+    # A table and the one of its current rows are written together, from the one source.
+    own = {"table": table.removesuffix("__current")} if table and code_versions.by_table(lane) else {}
+    return code_version({**lane, **own}, rebuilds().get(table))
 
 
 # The run's list of tables: its job's entry of the generated job-tables.v1.json (both ends of
