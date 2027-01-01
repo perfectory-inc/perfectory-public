@@ -731,7 +731,7 @@ class TheConditionStartsIt(unittest.TestCase):
     def test_a_load_starts_when_its_input_s_readers_moved_and_not_after_a_run_that_moved_no_row(self):
         module, _ = load()
         job, table = "gold_complex_catalog_versions_build", "gold.industrial_complex_profile"
-        key = dagster.AssetKey(["collect", "industrial_complex_canonical_load"])
+        key = dagster.AssetKey(["collect", "search_name_index_sync"])
         self.assertIn(module.table_key(table), module.defs.resolve_asset_graph().get(key).parent_keys)
         now = datetime.datetime.now(datetime.timezone.utc)
         behind = [{"behind": {"table": table, "because": "readers are held"}}]
