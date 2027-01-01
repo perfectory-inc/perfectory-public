@@ -65,9 +65,6 @@ WIRE_STRING_ALLOWED = (
     ":(exclude)platforms/foundation-platform/jobs/**",
     ":(exclude)platforms/foundation-platform/datasets/**",
     ":(exclude)platforms/foundation-platform/contracts/by-pnu-documents/**",
-    ":(exclude)*.generated.ts",
-    # Written from the registry by the console's api:generate, and held to it by its api:check.
-    ":(exclude)consoles/dawneer/web/src/api/*.d.ts",
     ":(exclude)*test*",
     ":(exclude)*.md",
 )
