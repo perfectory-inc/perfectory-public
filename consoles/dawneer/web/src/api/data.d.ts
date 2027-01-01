@@ -4,6 +4,27 @@
  */
 
 export interface paths {
+    "/v1/answers/{dataset}/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A finished answer, by the name a question told. It never changes.
+         * @description # Errors
+         *     No answer has such a name (404), or it cannot be read now (503).
+         */
+        get: operations["answer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/complexes": {
         parameters: {
             query?: never;
@@ -141,7 +162,7 @@ export interface paths {
         /**
          * Every registered factory on the map, with the industry its company reports to the employment and accident insurance.
          * @description # Errors
-         *     The factory points are not there yet or did not answer (503).
+         *     The factory points are not there yet (503).
          */
         get: operations["factory_points"];
         put?: never;
@@ -159,7 +180,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The industries of 한국표준산업분류 11차 and the words people say for them. */
+        /**
+         * The industries of 한국표준산업분류 11차 and the words people say for them.
+         * @description # Errors
+         *     The contract in the program is not one (500).
+         */
         get: operations["industries"];
         put?: never;
         post?: never;
@@ -179,8 +204,7 @@ export interface paths {
         /**
          * How many registered factories of each region have no known industry or no place on the map.
          * @description # Errors
-         *     Not a level, or `under` is not a 시군구 code or stands without `level=dong` (400), or a copy is not there yet or did
-         *     not answer (503).
+         *     Not a level, or `under` is not a 시군구 code or stands without `level=dong` (400), or no edition was read yet (503).
          */
         get: operations["industry_regions"];
         put?: never;
@@ -207,6 +231,28 @@ export interface paths {
          *     Neither a number nor an id (400), none has it (404), or the files cannot be read now (503).
          */
         get: operations["parcel"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/parcels/{asked}/nearby": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What is near a parcel.
+         * @description # Errors
+         *     A reach that is not one, or neither a number nor an id (400), no standing parcel has it (404), or the files cannot be
+         *     read now (503).
+         */
+        get: operations["nearby"];
         put?: never;
         post?: never;
         delete?: never;
@@ -299,27 +345,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/places/{place_id}/nearby": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * What is near a parcel.
-         * @description # Errors
-         *     A reach that is not one (400), no such parcel standing today (404), or a copy did not answer or is not there yet (503).
-         */
-        get: operations["nearby"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/places:lookup": {
         parameters: {
             query?: never;
@@ -368,8 +393,7 @@ export interface paths {
         /**
          * The regions under a parent.
          * @description # Errors
-         *     Not a 시도, 시군구 or 읍면동 code (400), no such region or one that split (404), or the copy did
-         *     not answer (503).
+         *     Not a 시도, 시군구 or 읍면동 code (400), no such region or one that split (404), or no edition was read yet (503).
          */
         get: operations["regions"];
         put?: never;
@@ -390,7 +414,7 @@ export interface paths {
         /**
          * The regions many codes stand for today.
          * @description # Errors
-         *     No code, too many, or one that is not 10 digits (400), or the copy did not answer (503).
+         *     No code, too many, or one that is not 10 digits (400), or no edition was read yet (503).
          */
         get: operations["region_lookup"];
         put?: never;
@@ -1000,7 +1024,7 @@ export interface components {
             /** @description Its 시군구 code. */
             sigungu?: string | null;
         };
-        /** @description What is near a parcel, measured from the point inside it a map marker stands on (`lat`, `lon` of the place). */
+        /** @description What is near a parcel, measured from the point inside it a map marker stands on (`lat`, `lon` of the parcel). */
         Nearby: {
             /** @description The highway access points (고속도로 출입시설) of the parcel's 시군구, whether or not its point is known. */
             highway_access_points: components["schemas"]["HighwayAccessPoints"];
@@ -1456,6 +1480,45 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    answer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description What it answers */
+                dataset: string;
+                /** @description Its fingerprint and the run that wrote it */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answer to the question that told its name, gzipped whatever is asked for */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description No answer has this name */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It cannot be read now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     complexes: {
         parameters: {
             query?: never;
@@ -1696,7 +1759,14 @@ export interface operations {
                     "application/json": components["schemas"]["FactoryPoints"];
                 };
             };
-            /** @description The factory points are missing or did not answer */
+            /** @description Where that answer lies */
+            307: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The factory points are not there yet */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1755,7 +1825,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The registry copy or the factory points are missing or did not answer */
+            /** @description No edition was read yet */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1793,6 +1863,56 @@ export interface operations {
                 content?: never;
             };
             /** @description No parcel has it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The files cannot be read now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    nearby: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Count the stores within this many metres alone, in a straight line from the parcel's point: a whole number from
+                 *     1 to 3000. Without it, within 500, 1000 and 3000.
+                 */
+                store_reach_m?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The parcel's number (PNU, 19 digits), today's or an earlier one, or its id */
+                asked: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The nearest facilities, the stores around and the highway access points; `located` false when the parcel's point is not known yet */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Nearby"];
+                };
+            };
+            /** @description Neither a number nor an id, or `store_reach_m` is not a whole number from 1 to 3000 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No standing parcel has it */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1976,56 +2096,6 @@ export interface operations {
             };
         };
     };
-    nearby: {
-        parameters: {
-            query?: {
-                /**
-                 * @description Count the stores within this many metres alone, in a straight line from the parcel's point: a whole number from
-                 *     1 to 3000. Without it, within 500, 1000 and 3000.
-                 */
-                store_reach_m?: number;
-            };
-            header?: never;
-            path: {
-                /** @description A parcel's place id */
-                place_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The nearest facilities, the stores around and the highway access points; `located` false when the parcel's point is not known yet */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Nearby"];
-                };
-            };
-            /** @description `store_reach_m` is not a whole number from 1 to 3000 */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No such place, or not a parcel standing today */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The registry copy or the facilities' file is missing or did not answer */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
     lookup: {
         parameters: {
             query: {
@@ -2123,7 +2193,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The registry copy is missing or did not answer */
+            /** @description The files cannot be read now */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -2160,7 +2230,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The registry copy is missing or did not answer */
+            /** @description The files cannot be read now */
             503: {
                 headers: {
                     [name: string]: unknown;

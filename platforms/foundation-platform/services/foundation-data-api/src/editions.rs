@@ -16,9 +16,7 @@ use axum::{
     response::Response,
     Router,
 };
-use foundation_outbox::object_storage::{
-    keep_editions_in, write_record, DEAL_YEARS, FACTORY_POINTS, PARCEL_COPY,
-};
+use foundation_outbox::object_storage::{keep_editions_in, write_record, DEAL_YEARS, PARCEL_COPY};
 use foundation_publisher_core::serving_edition::{self, Edition, ServingEdition};
 use foundation_publisher_silver::process_memory::ecs_task_headroom;
 use foundation_shared_kernel::panics::in_background;
@@ -236,12 +234,8 @@ impl Editions {
         let deal_years: Vec<_> = kept()
             .map(|places| places.deal_years.edition_of(&DEAL_YEARS))
             .collect();
-        let factory_points: Vec<_> = kept()
-            .map(|places| places.factory_points.edition_of(&FACTORY_POINTS))
-            .collect();
         keep_editions_in(dir, &files.parcels, &parcels)?;
         keep_editions_in(dir, &files.deals_by_year, &deal_years)?;
-        keep_editions_in(dir, &files.factory_points, &factory_points)?;
         Ok(())
     }
 }
@@ -276,9 +270,6 @@ mod tests {
              CREATE TABLE regions AS SELECT '9900000000' AS code, '{sido}' AS name, '{sido}' AS full_name, \
                NULL::DOUBLE AS lat, NULL::DOUBLE AS lon;"
         ))?;
-        open(format!("factory-points{ending}.duckdb"))?.execute_batch(
-            "CREATE TABLE factory_points (n INT); CREATE TABLE factory_regions (n INT);",
-        )?;
         let years = dir.join(format!("deals-by-year{ending}"));
         std::fs::create_dir(&years)?;
         let mut parts = serde_json::Map::new();
@@ -299,7 +290,7 @@ mod tests {
 
     /// An edition whose records are at places of their own, each with `ending`.
     fn edition(name: &str, ending: &str) -> Value {
-        let files: serde_json::Map<_, _> = ["parcels", "deals-by-year", "factory-points"]
+        let files: serde_json::Map<_, _> = ["parcels", "deals-by-year"]
             .iter()
             .map(|kind| {
                 (
