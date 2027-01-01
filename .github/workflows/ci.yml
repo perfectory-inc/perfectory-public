@@ -139,7 +139,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cargo-timings
-          path: platforms/foundation-platform/target/cargo-timings/
+          path: target/cargo-timings/
           if-no-files-found: ignore
           retention-days: 7
 
@@ -150,7 +150,7 @@ jobs:
     timeout-minutes: 30
     env:
       PNPM_AREA: foundation
-      PNPM_LOCK: platforms/foundation-platform/services/pnpm-lock.yaml
+      PNPM_LOCK: apps/edge/pnpm-lock.yaml
     steps:
       - *checkout
       - *generate
@@ -182,8 +182,8 @@ jobs:
       - name: Install pytest, Splink and DuckDB
         run: >-
           python3 -m pip install --user --break-system-packages --quiet --only-binary=:all: --require-hashes
-          -r platforms/foundation-platform/services/foundation-provider-acquisition-worker/requirements-test.txt
-          -r platforms/foundation-platform/orchestration/deploy/requirements-matching.txt
+          -r apps/foundation-provider-acquisition-worker/requirements-test.txt
+          -r orchestration/deploy/requirements-matching.txt
       - name: Verify (Python and Node suites)
         run: cargo xtask verify foundation --part suites
       - name: Save pnpm store
@@ -376,7 +376,7 @@ jobs:
     timeout-minutes: 20
     defaults:
       run:
-        working-directory: products/gongzzang
+        working-directory: apps/gongzzang
     services:
       # The gongzzang database the web keeps its sessions in (lib/session/db.ts).
       postgres:
@@ -426,7 +426,7 @@ jobs:
         run: pnpm run test
       # Twice: each deployment applies the same files to the tables that are there.
       - name: The web's tables
-        run: for _ in 1 2; do psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f ../../packages/web-session/session.sql -f apps/web/db/limits.sql; done
+        run: for _ in 1 2; do psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f ../../packages/web-session/session.sql -f web/db/limits.sql; done
       - name: Database-backed integration tests
         run: pnpm --filter=@gongzzang/web run test:integration
       - name: Build
@@ -452,14 +452,14 @@ jobs:
           docker run --pull=never --detach --init --ipc=host --network=host --volume "$PWD:/e2e:ro" --workdir /e2e \
             "$image@$digest" node_modules/.bin/playwright run-server --host 127.0.0.1 --port 3001
           curl --silent --show-error --output /dev/null --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:3001/
-      # The build just made, started as the image starts it (apps/web/Dockerfile), in Chrome and in an iPhone's Safari.
+      # The build just made, started as the image starts it (web/Dockerfile), in Chrome and in an iPhone's Safari.
       # What needs a service behind it runs on the release's images (e2e/run.sh).
       - name: The screens on the production build
         shell: bash
         run: |
           set -euo pipefail
-          cp -r apps/web/.next/static apps/web/.next/standalone/products/gongzzang/apps/web/.next/static
-          cp -r apps/web/public apps/web/.next/standalone/products/gongzzang/apps/web/public
+          cp -r web/.next/static web/.next/standalone/apps/gongzzang/web/.next/static
+          cp -r web/public web/.next/standalone/apps/gongzzang/web/public
           # A production build takes no loopback database (lib/env.ts): the service, by a name of its own.
           sudo tee --append /etc/hosts >/dev/null <<<"127.0.0.1 db.gongzzang.invalid"
           pnpm --dir "$GITHUB_WORKSPACE/e2e" run test:screens
@@ -488,7 +488,7 @@ jobs:
     timeout-minutes: 30
     defaults:
       run:
-        working-directory: platforms/identity-platform
+        working-directory: apps/identity
     services:
       identity_postgres:
         image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
@@ -514,7 +514,7 @@ jobs:
         uses: ./.github/actions/rust-setup
         with:
           workspaces: |
-            platforms/identity-platform
+            apps/identity
             tools/xtask
           shared-key: identity-dependencies
           save: main
@@ -525,7 +525,7 @@ jobs:
       - *api-documents-upload
       - *cargo-deny
       - name: cargo-deny
-        run: cargo xtask ci cargo-deny platforms/identity-platform --locked
+        run: cargo xtask ci cargo-deny apps/identity --locked
         working-directory: .
       - name: Migrate the identity contract database
         run: cargo run --locked -p identity-database-migrator
@@ -567,7 +567,7 @@ jobs:
       - name: Lint, typecheck and test what the webs share
         run: for script in lint typecheck test; do pnpm -r --filter "./packages/*" run "$script"; done
       - name: The console's lint, types, API types, tests and build
-        run: for script in lint typecheck api:check test build; do pnpm -C consoles/dawneer/web run "$script"; done
+        run: for script in lint typecheck api:check test build; do pnpm -C apps/dawneer/web run "$script"; done
       - *pnpm-save
 
   # A worker branch's push plans every stack with the plan role, which trusts only such a push (contract
@@ -666,14 +666,14 @@ jobs:
       - name: Migrations take the rows production holds
         if: ${{ !cancelled() }}
         run: |
-          git diff --name-only -M100% --diff-filter=AM origin/main... -- ':(glob)**/migrations/*.sql' ':!*/services/*' \
+          git diff --name-only -M100% --diff-filter=AM origin/main... -- ':(glob)**/migrations/*.sql' ':!*/apps/*' \
             | xargs -r python3 scripts/ci/aqua.py exec -- squawk --config .squawk.toml
       # PostgreSQL takes every area's migrations in order: on 2026-12-21 an index over a STABLE function passed its
       # branch, and every deploy stopped at the migrate step.
       - name: Apply each area's migrations to an empty database
         if: ${{ !cancelled() }}
         run: |
-          for folder in $(git ls-files ':(glob)**/migrations/*.sql' ':!*/services/*' | xargs -n1 dirname | sort -u); do
+          for folder in $(git ls-files ':(glob)**/migrations/*.sql' ':!*/apps/*' | xargs -n1 dirname | sort -u); do
             database="$(basename "$(dirname "$folder")" | tr - _)"
             createdb "$database"
             for file in "$folder"/*.sql; do
@@ -694,8 +694,8 @@ jobs:
           python3 -m unittest discover -s scripts/ci -p 'test_*.py'
           python3 -m unittest discover -s scripts/catalog -p 'test_*.py'
           for test in scripts/*/*-self-test.sh; do bash "$test"; done
-          PYTHONPATH=platforms/intelligence-platform/jobs/document_text \
-            python3 -m unittest discover -s platforms/intelligence-platform/jobs/document_text/tests -p 'test_*.py'
+          PYTHONPATH=apps/document-text \
+            python3 -m unittest discover -s apps/document-text/tests -p 'test_*.py'
       - name: xtask's own checks
         if: ${{ !cancelled() }}
         run: cargo xtask verify tooling

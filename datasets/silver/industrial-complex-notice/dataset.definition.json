@@ -1,0 +1,95 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "industrial-complex-notice",
+  "aws_jobs": [
+    {
+      "id": "industrial_complex_notice_collect",
+      "dagster_group": "collect",
+      "started_by": "schedule",
+      "description": "산업입지정보시스템(ILIS) 산업단지 고시와 그 첨부: the notice list in one answer, then the detail and the attachments of every notice not read yet, newest first. A read notice is never asked again: like a gazette it is not corrected, a change is a new notice. Reads nothing inside the files: extraction is the intelligence platform's. The collection engine's posts shape (command collect): a post is asked when it was never read, when its listed row changed, or when its last read was not settled on an earlier day; what was read is told by the Bronze lines themselves. Each attachment is stored once, whatever its format, in the shared content-addressed media store, and the answers land in Bronze as received, each attachment with its hash and outcome. Five failures in a row end the run as failed after what it read has landed.",
+      "pipeline_graph_edges": [
+        "source-ilis-to-silver-industrial-complex-notice-detail",
+        "source-ilis-to-silver-industrial-complex-notice-attachment"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "The provider publishes notices on no fixed day (endpoint catalog expected_cadence irregular, ilis-industrial_complex_notice_detail); that the job runs and finishes is its done expectation.",
+        "landed_within_hours": 30,
+        "landed_basis": "the board keeps a notice only while its provider lists it (endpoint catalog provider_retention, group ilis). 30 h is one daily turn, its run and room for a late start; how soon a post leaves the board is not measured."
+      }
+    },
+    {
+      "id": "industrial_complex_notice_silver",
+      "dagster_group": "silver",
+      "started_by": "inputs",
+      "description": "Silver load of the ILIS notice reads and attachments: the contract files' one Silver part runs industryland-or-kr.contract.json's silver_files entry (run-data-go-kr-file-data-silver with JOB=industrial_complex_notice, DuckDB inside the publisher and its own Iceberg append). The notice detail objects no commit of silver.industrial_complex_notice_detail records (plan-silver-load-objects, R2 alone), oldest first: the entry's one SQL makes the attachments in the store and one read row per notice, each table appends its new or changed keys, and each pass commits silver.industrial_complex_notice_attachment, then silver.industrial_complex_notice_detail. `unchanged` without starting the load when nothing is owed; no Spark.",
+      "pipeline_graph_edges": [
+        "source-ilis-to-silver-industrial-complex-notice-detail",
+        "source-ilis-to-silver-industrial-complex-notice-attachment"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when its collector wrote a notice object; that it is not behind its inputs is the asset reconciler's lag."
+      }
+    }
+  ],
+  "assets": [
+    {
+      "id": "silver-industrial-complex-notice-detail",
+      "type": "silver_table",
+      "title": "산업단지 고시 읽은 기록",
+      "description": "ILIS 고시 상세를 읽을 때마다(실패 포함) 고시 하나에 한 행을 쌓는다: 고시 번호·단지 코드·제목·고시일·종류·첨부 수.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
+        "datasets/silver/industrial-complex-notice/industryland-or-kr.contract.json"
+      ],
+      "catalog": "lakekeeper"
+    },
+    {
+      "id": "silver-industrial-complex-notice-attachment",
+      "type": "silver_table",
+      "title": "산업단지 고시 첨부",
+      "description": "고시마다 그 첨부(PDF·HWP·HWPX·ZIP·그림, 그 밖은 bin)를 내용 해시로 한 번씩 쌓는다: 파일 이름·제공자 크기·출처 URL·받은 시각·형식·바이트 수. 바이트는 공용 content-addressed 미디어 저장소에 한 번만 있다. 용지별 면적은 complex_document_facts 가 이 표로 저장소를 찾아 읽는다",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
+        "datasets/silver/industrial-complex-notice/industryland-or-kr.contract.json"
+      ],
+      "catalog": "lakekeeper"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "source-ilis",
+      "to": "silver-industrial-complex-notice-detail",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "datasets/sources/ilis/source.yaml",
+        "crates/foundation-publisher-silver/src/data_go_kr_file_data_stage/lines.rs"
+      ],
+      "source_slugs": [
+        "industrylandorkr__industrial_complex_notice_detail"
+      ],
+      "description": "아직 끝나지 않은 고시의 상세를 새 것부터 묻고 읽은 기록을 쌓는다."
+    },
+    {
+      "from": "source-ilis",
+      "to": "silver-industrial-complex-notice-attachment",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "datasets/sources/ilis/source.yaml",
+        "crates/foundation-publisher-silver/src/data_go_kr_file_data_stage/lines.rs"
+      ],
+      "source_slugs": [
+        "industrylandorkr__industrial_complex_notice_detail"
+      ],
+      "description": "고시의 첨부를 형식에 상관없이 받아 공용 미디어 저장소에 내용 해시로 한 번만 담고, 색인을 쌓는다."
+    }
+  ]
+}

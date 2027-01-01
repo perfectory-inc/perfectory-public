@@ -10,7 +10,7 @@ rules:
       `{ loading: ... }` with what stands in its place (`() => null` for nothing).
     paths:
       include:
-        - "/products/gongzzang/apps/web/**"
+        - "/apps/gongzzang/web/**"
     pattern-either:
       - pattern: dynamic($LOAD)
       - patterns:

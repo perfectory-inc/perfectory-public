@@ -14,7 +14,7 @@ rules:
       `none`, or, in an example, leave the name as a comment (`# NAME=`).
     paths:
       include:
-        - /platforms/foundation-platform/.env.example
-        - /platforms/foundation-platform/.env.local.example
+        - /.env.example
+        - /.env.local.example
         - /tools/semgrep/rules/settings-are-never-blank.sh
     pattern-regex: (?m)^FOUNDATION_[A-Z0-9_]+=[ \t]*$

@@ -1,0 +1,75 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "serving-tile-manifest",
+  "assets": [
+    {
+      "id": "serving-tile-manifest",
+      "type": "serving_group",
+      "title": "타일 매니페스트",
+      "description": "마이그레이션이 선언한 서빙 또는 운영 원장이다. 표 존재만으로 원천 적재 완료를 뜻하지 않는다.",
+      "status": "schema_defined",
+      "owner": "foundation-platform",
+      "evidence_refs": [],
+      "tables": [
+        "catalog.vector_tile_manifest",
+        "catalog.vector_tile_patch",
+        "catalog.vector_tile_runtime_manifest",
+        "catalog.vector_tile_runtime_manifest_pointer",
+        "catalog.vector_tile_runtime_manifest_unit"
+      ]
+    },
+    {
+      "id": "tile-runtime-manifest",
+      "type": "serving_surface",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "title": "타일 런타임 매니페스트",
+      "description": "지도가 먼저 읽는 활성 v2 런타임 매니페스트다. 판의 활성 릴리스를 옮기는 단계(release, address) 뒤에 Dagster 자산 tiles/manifest 하나가 Catalog 의 활성 행을 타일 버킷의 gold/vector-tiles/runtime-manifest.json(과 불변 사본)으로 쓰고, 타일 엣지가 https://api.perfectory.io/v1/tiles/runtime-manifest 로 낸다.",
+      "evidence_refs": [
+        "orchestration/foundation_dagster/tile_manifest.py",
+        "crates/foundation-publisher-tiles/src/lakehouse_tile_bake_assets.rs",
+        "apps/edge/foundation-tile-gateway/src/index.ts"
+      ],
+      "surface_kind": "tile_runtime_manifest"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "parcel-tiles",
+      "to": "tile-runtime-manifest",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "run-tile-step"
+      ]
+    },
+    {
+      "from": "admin-tiles",
+      "to": "tile-runtime-manifest",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "run-tile-step"
+      ]
+    },
+    {
+      "from": "complex-tiles",
+      "to": "tile-runtime-manifest",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "run-tile-step"
+      ]
+    },
+    {
+      "from": "zoning-overlay-tiles",
+      "to": "tile-runtime-manifest",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "run-tile-step"
+      ]
+    }
+  ]
+}

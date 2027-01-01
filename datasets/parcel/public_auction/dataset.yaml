@@ -1,0 +1,577 @@
+# 온비드가 목록에 올려 둔 회차는 하나도 빼지 않는다. 입찰이 끝난 물건도 수의계약으로 살 수 있다.
+title: 공매
+file: daily
+contracts:
+  onbid: datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json
+  unserved_files: apps/edge/foundation-by-pnu-gateway/src/originals.json
+functions:
+  auction_lot: datasets/functions/auction_lot.sql
+  homes_hidden: datasets/functions/homes_hidden.sql
+  html_plain: datasets/functions/html_plain.sql
+  if_disagrees: datasets/functions/if_disagrees.sql
+  not_served: datasets/functions/not_served.sql
+  onbid_list: datasets/functions/onbid_list.sql
+  onbid_paper_kind: datasets/functions/onbid_paper_kind.sql
+  one_value: datasets/functions/one_value.sql
+  person_name: datasets/functions/person_name.sql
+  personal_numbers_hidden: datasets/functions/personal_numbers_hidden.sql
+steps:
+  rounds:
+    reads:
+      items:
+        table: silver.onbid_real_estate_item
+        columns:
+          - cltr_mng_no
+          - pbct_cdtn_no
+          - pnu
+          - ltno_pnu_raw
+          - onbid_pbanc_no
+          - pbct_no
+          - pbct_nsq
+          - item_name
+          - bid_begins_at
+          - bid_ends_at
+          - pbct_stat_nm
+          - appraisal_amount_krw
+          - first_bid_price_krw
+          - lowest_bid_price_krw
+          - apsl_prc_ctrs_lowst_bid_rto
+          - frst_ctrs_lowst_bid_prc_rto
+          - fee_rate
+          - totalamt_unpc_div_nm
+          - usbd_nft
+          - bid_prgn_nft
+          - land_area_m2
+          - building_area_m2
+          - cltr_usg_lcls_ctgr_nm
+          - cltr_usg_mcls_ctgr_nm
+          - cltr_usg_scls_ctgr_nm
+          - prpt_div_nm
+          - dsps_mthod_nm
+          - cptn_mthod_nm
+          - bid_mthod_nm
+          - bid_div_nm
+          - org_name
+          - rqst_org_nm
+          - dtbt_rqr_edtm_cont
+          - evc_rsby_trgt_cont
+          - rent_mthod_nm
+          - rent_perd_cont
+          - share_item_yn
+          - pvct_trgt_yn
+          - batc_bid_yn
+          - crtn_yn
+          - eltr_grpr_use_yn
+          - collb_bid_psbl_yn
+          - subt_bid_psbl_yn
+          - twtm_gthr_bid_psbl_yn
+      photos:
+        table: silver.onbid_real_estate_item_photo
+        columns: [cltr_mng_no, sha256, media_kind, sequence, title, media_format, size_bytes, ingested_at_utc]
+      paper_checks:
+        table: silver.media_paper_check
+        columns: [sha256, shown_sha256, shown_size_bytes]
+      closings:
+        table: silver.public_closing
+        columns: [kind, cltr_mng_no, file_hash]
+      details:
+        table: silver.onbid_real_estate_item_detail
+        columns:
+          - cltr_mng_no
+          - zadr_nm
+          - cltr_radr
+          - loc_vnty_pscd_cont
+          - utlz_pscd_cont
+          - icdl_cdtn_cont
+          - pytn_mtrs_cont
+          - dspl_vld_cont
+          - purr_qlfc_cont
+          - cltr_etc_cont
+          - frst_pbanc_ymd
+          - sqms_list_json
+          - apsl_evl_clg_list_json
+          - leas_inf_list_json
+          - rgst_prmr_inf_list_json
+          - dtbt_rqr_mtrs_list_json
+          - ocpy_rel_list_json
+          - paps_inf_json
+          - batc_bid_cltr_clg_list_json
+          - crtn_lst_clg_list_json
+      bid_infos:
+        table: silver.onbid_item_bid_info
+        columns:
+          - cltr_mng_no
+          - pbct_tdps_cont
+          - pcmt_pay_mtd_cont
+          - pcmt_pay_term_cont
+          - bid_vld_crtr_cont
+          - qlfc_lmt_cdtn_cont
+          - rgn_lmt_cdtn_cont
+          - etc_lmt_cdtn_cont
+          - ptct_cmsn
+          - bid_rltn_dcmt_cont
+          - bid_rltn_dcmt_sbmsn_term_nm
+          - bid_rltn_dcmt_sbmsn_mthod_nm
+          - nrnk_aply_psbl_yn
+          - tdps_sbtn_dcmt_yn
+          - tdps_sbtn_dcmt_cont
+          - tdps_sbtn_dcmt_sbmsn_term_nm
+          - tdps_sbtn_dcmt_sbmsn_mthod_nm
+          - bid_ptct_aply_yn
+          - bid_ptct_aply_dcmt_cont
+          - bid_ptct_aply_term_nm
+          - bid_ptct_dcmt_sbmsn_mthod_nm
+          - collb_mthod_dcmt_cont
+          - collb_dcmt_sbmsn_mthod_nm
+          - collb_dcmt_sbmsn_term_nm
+          - subt_bid_dcmt_cont
+          - subt_bid_dcmt_sbmsn_mthod_nm
+          - subt_bid_dcmt_sbmsn_term_nm
+          - smns_ip_dpcn_bid_blckt_yn
+          - opsn_cltr_bid_psbl_yn
+          - bid_psbl_cltr_qnty
+          - prcn_nsq_bid_rslt_nm
+          - prcn_nsq_lowst_bid_prc
+          - pytn_mtrs_cont
+          - evl_ptdb_clg_cont
+          - evl_perd_cont
+          - bid_prc_asmc_calcw_cont
+          - crtr_amt_bid_nm
+          - min_esure_amt
+          - min_esure_rate
+          - crtr_amt
+          - crtr_rate
+          - rsv_prc_rng_cont
+          - rsv_prc_chc_num
+          - rsv_prc_etmt_num
+          - tplm_crrt
+          - rsnb_hghprc_cfct
+          - prpsl_evl_item_clg_list_json
+          - prcn_bid_clg_list_json
+          - cseq_bid_inf_clg_list_json
+      results:
+        table: silver.onbid_item_bid_result
+        columns:
+          - cltr_mng_no
+          - pbct_cdtn_no
+          - pbct_nsq
+          - pbct_stat_nm
+          - opened_at
+          - lowest_bid_price_krw
+          - winning_bid_amount_krw
+          - valid_bidder_count
+          - invalid_bidder_count
+          - apsl_prc_ctrs_scfb_prc_rto
+          - lowst_bid_ctrs_scfb_prc_rto
+          - rtrcn_rsn_cont
+          - afsb_rtrcn_rsn_cont
+      announcements:
+        table: silver.onbid_announcement
+        columns:
+          - onbid_pbanc_no
+          - pbct_no
+          - cltr_opbd_dt
+          - pbanc_mng_no
+          - onbid_pbanc_nm
+          - pbanc_kind_nm
+          - pbanc_ymd
+          - org_nm
+          - rspb_sbr_nm
+      openings:
+        table: silver.onbid_announcement_bid_result
+        columns:
+          - onbid_pbanc_no
+          - pbct_no
+          - cltr_opbd_dt
+          - exct_stat_nm
+          - pbanc_mng_no
+          - onbid_pbanc_nm
+          - pbanc_kind_nm
+          - pbanc_ymd
+          - org_nm
+          - rspb_sbr_nm
+      announcement_details:
+        table: silver.onbid_announcement_detail
+        columns:
+          - onbid_pbanc_no
+          - pbct_no
+          - pbanc_mng_no
+          - onbid_pbanc_nm
+          - pbanc_kind_nm
+          - pbanc_ymd
+          - pbanc_nsq_nm
+          - pbanc_org_nm
+          - bid_amt_rls_yn
+          - pbanc_ptct_qlfc_cont
+          - ptct_cmsn
+          - pbanc_rtrcn_rsn_cont
+          - rltn_pbanc_mng_no
+          - rltn_pbanc_nm
+          - anncm_al_cont
+          - atch_file_list_json
+          - source_snapshot_id
+    sql: rounds.sql
+    columns: [onbid_pbanc_no, cltr_mng_no, pbct_cdtn_no, bid_ends_at, round, item, announcement, disagrees]
+documents_of: [rounds]
+value:
+  type: object
+  properties:
+    announcements:
+      title: 공고
+      description: 이 땅에 놓인 물건을 부른 공고. 일찍 마감하는 것부터. 물건이 두 공고에 걸치면 두 곳에 다 싣는다.
+      type: array
+      items:
+        type: object
+        properties:
+          onbid_pbanc_no: {title: 온비드공고번호, type: [integer, "null"]}
+          pbanc_mng_no: {title: 공고관리번호, type: [string, "null"]}
+          onbid_pbanc_nm: {title: 공고명, type: [string, "null"]}
+          pbanc_kind_nm: {title: 공고유형, type: [string, "null"]}
+          pbanc_ymd: {title: 공고일자, type: [string, "null"]}
+          pbanc_nsq_nm: {title: 공고회차, type: [string, "null"]}
+          org_nm: {title: 기관명, type: [string, "null"]}
+          pbanc_org_nm: {title: 공고기관명, type: [string, "null"]}
+          rspb_sbr_nm: {title: 담당부점명, type: [string, "null"]}
+          bid_amt_rls_yn: {title: 입찰금액공개여부, type: [string, "null"]}
+          pbanc_ptct_qlfc_cont: {title: 참가자격, type: [string, "null"]}
+          ptct_cmsn: {title: 참가수수료, type: [integer, "null"], x-unit: 원}
+          pbanc_rtrcn_rsn_cont: {title: 공고취소사유, type: [string, "null"]}
+          rltn_pbanc_mng_no: {title: 관련공고관리번호, type: [string, "null"]}
+          rltn_pbanc_nm: {title: 관련공고명, type: [string, "null"]}
+          anncm_al_cont: {title: 공고문전문, type: [string, "null"]}
+          anncm_al_cont_omitted: {title: 공고문을 싣지 않았는가, description: 2만 자가 넘는 공고문은 첨부파일로만 본다., type: boolean}
+          atch_file_list:
+            title: 첨부파일
+            type: array
+            items:
+              type: object
+              properties:
+                paper_kind: {title: 서류 종류, type: [string, "null"], enum: [appraisal, register, contract, notice, map, ledger, null]}
+                sha256: {title: 파일, type: [string, "null"], description: 검사를 지나지 못한 서류는 비어 있다.}
+                media_format: {title: 파일 형식, type: [string, "null"]}
+          items:
+            title: 물건
+            description: 이 땅에 놓인 물건. 일찍 마감하는 것부터.
+            type: array
+            items:
+              type: object
+              properties:
+                cltr_mng_no: {title: 물건관리번호, type: string}
+                detail:
+                  title: 물건 상세정보
+                  type: [object, "null"]
+                  properties:
+                    zadr_nm: {title: 소재지 지번주소, type: [string, "null"]}
+                    cltr_radr: {title: 소재지 도로명주소, type: [string, "null"]}
+                    loc_vnty_pscd_cont: {title: 위치 및 부근현황, type: [string, "null"]}
+                    utlz_pscd_cont: {title: 이용현황, type: [string, "null"]}
+                    icdl_cdtn_cont: {title: 부대조건, type: [string, "null"]}
+                    pytn_mtrs_cont: {title: 유의사항, type: [string, "null"]}
+                    dspl_vld_cont: {title: 매각유효내용, type: [string, "null"]}
+                    purr_qlfc_cont: {title: 매수인자격, type: [string, "null"]}
+                    cltr_etc_cont: {title: 기타사항, type: [string, "null"]}
+                    frst_pbanc_ymd: {title: 최초공고일자, type: [string, "null"]}
+                    sqms_list:
+                      title: 면적 정보
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          cland_cont: {title: 종별(지목), type: [string, "null"]}
+                          sqms_cont: {title: 면적, type: [string, "null"]}
+                          purs_alc_cont: {title: 지분, type: [string, "null"]}
+                          dtl_cltr_nm: {title: 비고, type: [string, "null"]}
+                    apsl_evl_clg_list:
+                      title: 감정평가서 정보
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          apsl_evl_org_nm: {title: 감정평가기관, type: [string, "null"]}
+                          apsl_appr_nm: {title: 감정평가사, type: [string, "null"]}
+                          apsl_evl_ymd: {title: 평가일자, type: [string, "null"]}
+                          apsl_evl_amt: {title: 감정평가금액, type: [string, "null"]}
+                          sha256: {title: 파일, type: [string, "null"], description: 검사를 지나지 못한 서류는 비어 있다.}
+                          media_format: {title: 파일 형식, type: [string, "null"]}
+                    leas_inf_list:
+                      title: 임대차 정보
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          cltr_inpr_nm: {title: 성명, type: [string, "null"]}
+                          irst_div_nm: {title: 임대차내용, type: [string, "null"]}
+                          bid_grtee_amt: {title: 보증금액, type: [string, "null"]}
+                          mthr_amt: {title: 차임(월세금액), type: [string, "null"]}
+                          conv_grtee_amt: {title: 환산보증금액, type: [string, "null"]}
+                          cfmtn_ymd: {title: 확정(설정)일자, type: [string, "null"]}
+                          mvin_ymd: {title: 전입일자, type: [string, "null"]}
+                    rgst_prmr_inf_list:
+                      title: 등기사항증명서 주요정보
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          cltr_inpr_nm: {title: 권리자명, type: [string, "null"]}
+                          irst_div_nm: {title: 권리종류, type: [string, "null"]}
+                          rgst_ymd: {title: 등기(설정)일자, type: [string, "null"]}
+                          inpr_stng_amt: {title: 설정금액, type: [string, "null"]}
+                    dtbt_rqr_mtrs_list:
+                      title: 배분요구 및 채권신고 현황
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          acpm_prpt_bond_dcl_flnm: {title: 권리자명, type: [string, "null"]}
+                          rgt_rel_cd_nm: {title: 권리종류, type: [string, "null"]}
+                          stng_ymd: {title: 설정일자, type: [string, "null"]}
+                          bond_dclr_stng_amt: {title: 설정금액, type: [string, "null"]}
+                          dtbt_rqr_yn: {title: 배분요구여부, type: [string, "null"]}
+                          dtbt_rqr_ymd: {title: 배분요구일자, type: [string, "null"]}
+                          dtbt_rqr_amt: {title: 배분요구채권금액, type: [string, "null"]}
+                          ersr_psbl_yn: {title: 말소가능여부, type: [string, "null"]}
+                          etc_cont: {title: 기타내용, type: [string, "null"]}
+                    ocpy_rel_list:
+                      title: 점유관계
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          acpm_prpt_ocpy_irps_flnm: {title: 점유관계인 성명, type: [string, "null"]}
+                          ocpy_rel_cd_nm: {title: 점유관계, type: [string, "null"]}
+                          ctrt_ymd: {title: 계약일자, type: [string, "null"]}
+                          mvin_ymd: {title: 전입일자, type: [string, "null"]}
+                          cfmtn_ymd: {title: 확정(설정)일자, type: [string, "null"]}
+                          acpm_grtee_amt: {title: 보증금액, type: [string, "null"]}
+                          rnt_amt: {title: 차임금액, type: [string, "null"]}
+                          lsd_part_cont: {title: 임차부분, type: [string, "null"]}
+                    paps_inf:
+                      title: 공매재산명세서
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          dlgt_org_nm: {title: 처분청, type: [string, "null"]}
+                          mng_no: {title: 관리번호, type: [string, "null"]}
+                          pbanc_ymd: {title: 공매공고일자, type: [string, "null"]}
+                          dtbt_rqr_edtm_ymd: {title: 배분요구의 종기, type: [string, "null"]}
+                          pbct_tdps: {title: 공매보증금, type: [string, "null"]}
+                          zadr: {title: 지번주소, type: [string, "null"]}
+                          alc_cont: {title: 지분내용, type: [string, "null"]}
+                          pbct_espc: {title: 공매(매각)예정가격, type: [string, "null"]}
+                          bid_perd: {title: 입찰서제출(입찰기간), type: [string, "null"]}
+                          opbd_ymd: {title: 개찰일자, type: [string, "null"]}
+                          dodisp_dudt: {title: 매각결정기일, type: [string, "null"]}
+                          ersr_excl_rgt_cont: {title: 말소제외권리, type: [string, "null"]}
+                          stty_ebr_vld_cont: {title: 법정지상권유효내용, type: [string, "null"]}
+                          pytn_mtrs_cont: {title: 유의사항, type: [string, "null"]}
+                          prcv_ymd: {title: 현황조사일자, type: [string, "null"]}
+                          etc_smry_cont: {title: 기타요약내용, type: [string, "null"]}
+                          szr_prpt_indct_cont: {title: 압류재산표시내용, type: [string, "null"]}
+                    batc_bid_cltr_clg_list:
+                      title: 함께 파는 물건
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          cltr_mng_no: {title: 물건관리번호, type: [string, "null"]}
+                          onbid_cltr_nm: {title: 물건명, type: [string, "null"]}
+                          prpt_div_nm: {title: 재산유형, type: [string, "null"]}
+                          dsps_mthod_nm: {title: 처분방식, type: [string, "null"]}
+                          cltr_usg_scls_ctgr_nm: {title: 용도 소분류, type: [string, "null"]}
+                          usbd_nft: {title: 유찰횟수, type: [string, "null"]}
+                          apsl_evl_amt: {title: 감정평가금액, type: [string, "null"]}
+                          land_sqms: {title: 토지면적, type: [string, "null"]}
+                          bld_sqms: {title: 건물면적, type: [string, "null"]}
+                    crtn_lst_clg_list:
+                      title: 정정내역
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          crtn_ymd: {title: 정정일자, type: [string, "null"]}
+                          crtn_item_cont: {title: 변경항목, type: [string, "null"]}
+                          bfmdf_lst_cont: {title: 변경전, type: [string, "null"]}
+                          afmdf_lst_cont: {title: 변경후, type: [string, "null"]}
+                bid_info:
+                  title: 입찰 정보
+                  type: [object, "null"]
+                  properties:
+                    pbct_tdps_cont: {title: 입찰보증금, type: [string, "null"]}
+                    pcmt_pay_mtd_cont: {title: 잔대금납부방법, type: [string, "null"]}
+                    pcmt_pay_term_cont: {title: 잔대금납부기한, type: [string, "null"]}
+                    bid_vld_crtr_cont: {title: 입찰성립기준, type: [string, "null"]}
+                    qlfc_lmt_cdtn_cont: {title: 자격제한조건, type: [string, "null"]}
+                    rgn_lmt_cdtn_cont: {title: 지역제한조건, type: [string, "null"]}
+                    etc_lmt_cdtn_cont: {title: 기타제한조건, type: [string, "null"]}
+                    ptct_cmsn: {title: 참가수수료, type: [number, "null"], x-unit: 원}
+                    bid_rltn_dcmt_cont: {title: 입찰관련서류, type: [string, "null"]}
+                    bid_rltn_dcmt_sbmsn_term_nm: {title: 입찰관련서류제출기한, type: [string, "null"]}
+                    bid_rltn_dcmt_sbmsn_mthod_nm: {title: 입찰관련서류제출방식, type: [string, "null"]}
+                    nrnk_aply_psbl_yn: {title: 차순위신청가능여부, type: [string, "null"]}
+                    tdps_sbtn_dcmt_yn: {title: 입찰보증금대체서류제출가능여부, type: [string, "null"]}
+                    tdps_sbtn_dcmt_cont: {title: 입찰보증금대체서류명, type: [string, "null"]}
+                    tdps_sbtn_dcmt_sbmsn_term_nm: {title: 입찰보증금대체서류제출기한, type: [string, "null"]}
+                    tdps_sbtn_dcmt_sbmsn_mthod_nm: {title: 입찰보증금대체서류제출방법, type: [string, "null"]}
+                    bid_ptct_aply_yn: {title: 입찰참가신청필요여부, type: [string, "null"]}
+                    bid_ptct_aply_dcmt_cont: {title: 입찰참가신청서류, type: [string, "null"]}
+                    bid_ptct_aply_term_nm: {title: 입찰참가신청서류제출기한, type: [string, "null"]}
+                    bid_ptct_dcmt_sbmsn_mthod_nm: {title: 입찰참가신청서류제출방식, type: [string, "null"]}
+                    collb_mthod_dcmt_cont: {title: 공동방식서류, type: [string, "null"]}
+                    collb_dcmt_sbmsn_mthod_nm: {title: 공동방식서류제출방식, type: [string, "null"]}
+                    collb_dcmt_sbmsn_term_nm: {title: 공동방식서류제출기한, type: [string, "null"]}
+                    subt_bid_dcmt_cont: {title: 대리입찰서류, type: [string, "null"]}
+                    subt_bid_dcmt_sbmsn_mthod_nm: {title: 대리입찰서류제출방식, type: [string, "null"]}
+                    subt_bid_dcmt_sbmsn_term_nm: {title: 대리입찰서류제출기한, type: [string, "null"]}
+                    smns_ip_dpcn_bid_blckt_yn: {title: 동일IP중복입찰가능여부, type: [string, "null"]}
+                    opsn_cltr_bid_psbl_yn: {title: 공고 내 다수물건 추첨신청 가능여부, type: [string, "null"]}
+                    bid_psbl_cltr_qnty: {title: 입찰가능물건수량, type: [number, "null"], x-unit: 개}
+                    prcn_nsq_bid_rslt_nm: {title: 이전입찰결과, type: [string, "null"]}
+                    prcn_nsq_lowst_bid_prc: {title: 이전입찰최저입찰가격, type: [integer, "null"], x-unit: 원}
+                    pytn_mtrs_cont: {title: 유의사항, type: [string, "null"]}
+                    evl_ptdb_clg_cont: {title: 평가배점, type: [string, "null"]}
+                    evl_perd_cont: {title: 평가기간, type: [string, "null"]}
+                    bid_prc_asmc_calcw_cont: {title: 입찰가격평점산식, type: [string, "null"]}
+                    crtr_amt_bid_nm: {title: 기준금액입찰명, type: [string, "null"]}
+                    min_esure_amt: {title: 최소보장금액, type: [number, "null"], x-unit: 원}
+                    min_esure_rate: {title: 최소보장요율, type: [number, "null"], x-unit: "%"}
+                    crtr_amt: {title: 기준금액, type: [number, "null"], x-unit: 원}
+                    crtr_rate: {title: 기준요율, type: [number, "null"], x-unit: "%"}
+                    rsv_prc_rng_cont: {title: 예비가격범위, type: [string, "null"]}
+                    rsv_prc_chc_num: {title: 예비가격선택개수, type: [number, "null"], x-unit: 개}
+                    rsv_prc_etmt_num: {title: 예비가격산정개수, type: [number, "null"], x-unit: 개}
+                    tplm_crrt: {title: 상한기준율, type: [number, "null"], x-unit: "%"}
+                    rsnb_hghprc_cfct: {title: 적정최고가계수, type: [number, "null"], x-unit: "%"}
+                    prpsl_evl_item_clg_list:
+                      title: 제안평가항목
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          evl_item_cont: {title: 평가항목, type: [string, "null"]}
+                          evl_item_ptdb_scr: {title: 배점, type: [string, "null"]}
+                          evl_item_desc_cont: {title: 평가요소, type: [string, "null"]}
+                          evl_item_rmk_cont: {title: 비고, type: [string, "null"]}
+                    prcn_bid_clg_list:
+                      title: 이전 회차 입찰결과
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          pbct_nsq: {title: 회차, type: [string, "null"]}
+                          cltr_opbd_dt: {title: 개찰일시, type: [string, "null"]}
+                          pbct_stat_nm: {title: 입찰결과, type: [string, "null"]}
+                          lowst_bid_prc_indct_cont: {title: 최저입찰가격, type: [string, "null"]}
+                          scfb_amt: {title: 낙찰금액, type: [string, "null"]}
+                          apsl_prc_ctrs_lowst_bid_rto: {title: 감정가격대비낙찰가격비율, type: [string, "null"]}
+                          frst_ctrs_lowst_bid_prc_rto: {title: 최저입찰대비낙찰가격비율, type: [string, "null"]}
+                    cseq_bid_inf_clg_list:
+                      title: 회차별 입찰 일정
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          pbct_nsq: {title: 회차, type: [string, "null"]}
+                          bid_div_nm: {title: 입찰구분, type: [string, "null"]}
+                          cltr_bid_bgng_dt: {title: 입찰시작일시, type: [string, "null"]}
+                          cltr_bid_end_dt: {title: 입찰종료일시, type: [string, "null"]}
+                          cltr_opbd_dt: {title: 개찰일시, type: [string, "null"]}
+                          pbct_opbd_plc_cont: {title: 개찰장소, type: [string, "null"]}
+                          lowst_bid_prc_indct_cont: {title: 최저입찰가격, type: [string, "null"]}
+                          cltr_dodisp_dt: {title: 매각결정일시, type: [string, "null"]}
+                history:
+                  title: 이전 회차 입찰결과
+                  description: 먼저 연 것부터.
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      pbct_nsq: {title: 회차, type: [string, "null"]}
+                      pbct_stat_nm: {title: 입찰결과구분, type: [string, "null"]}
+                      opened_at: {title: 개찰일시, type: [string, "null"]}
+                      lowest_bid_price_krw: {title: 최저입찰가격, type: [integer, "null"], x-unit: 원}
+                      winning_bid_amount_krw: {title: 낙찰금액, type: [integer, "null"], x-unit: 원}
+                      valid_bidder_count: {title: 유효입찰자수, type: [integer, "null"], x-unit: 명}
+                      invalid_bidder_count: {title: 무효입찰자수, type: [integer, "null"], x-unit: 명}
+                      apsl_prc_ctrs_scfb_prc_rto: {title: 감정평가금액대비낙찰가율, type: [number, "null"], x-unit: "%"}
+                      lowst_bid_ctrs_scfb_prc_rto: {title: 최저입찰가격대비낙찰가율, type: [number, "null"], x-unit: "%"}
+                      rtrcn_rsn_cont: {title: 유찰취소사유, type: [string, "null"]}
+                      afsb_rtrcn_rsn_cont: {title: 낙찰후취소사유, type: [string, "null"]}
+                photos:
+                  title: 사진과 감정평가서
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      sha256: {title: 파일, type: string}
+                      media_kind: {title: 사진인가 감정평가서인가, type: string, enum: [photo, appraisal]}
+                      sequence: {title: 차례, type: [integer, "null"]}
+                      title: {title: 제목, type: [string, "null"]}
+                      media_format: {title: 파일 형식, type: string}
+                      size_bytes: {title: 파일 크기, type: integer, x-unit: B}
+                      original:
+                        title: 원본
+                        description: 목록 사진은 축소본이다. 받아 둔 원본이 없으면 비어 있다.
+                        type: [object, "null"]
+                        properties:
+                          sha256: {title: 파일, type: string}
+                          media_format: {title: 파일 형식, type: string}
+                media:
+                  title: 위치도·지적도·360도사진
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      sha256: {title: 파일, type: string}
+                      media_kind: {title: 종류, type: string}
+                      sequence: {title: 차례, type: [integer, "null"]}
+                      media_format: {title: 파일 형식, type: string}
+                rounds:
+                  title: 회차
+                  description: 일찍 마감하는 것부터.
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      pbct_no: {title: 공매번호, type: [integer, "null"]}
+                      pbct_nsq: {title: 회차, type: [string, "null"]}
+                      item_name: {title: 물건명, type: [string, "null"]}
+                      bid_begins_at: {title: 입찰 시작, type: [string, "null"]}
+                      bid_ends_at: {title: 입찰 마감, type: string}
+                      cltr_opbd_dt: {title: 개찰일시, type: [string, "null"]}
+                      exct_stat_nm: {title: 집행상태, type: [string, "null"]}
+                      pbct_stat_nm: {title: 입찰결과구분, type: [string, "null"]}
+                      settled: {title: 결과가 나온 회차인가, description: 입찰이 마감된 뒤에 같은 회차의 결과가 열렸다. 온비드는 그 뒤에도 목록에 남겨 둔다., type: boolean}
+                      appraisal_amount_krw: {title: 감정평가금액, type: [integer, "null"], x-unit: 원}
+                      first_bid_price_krw: {title: 최초예정가액, type: [integer, "null"], x-unit: 원}
+                      lowest_bid_price_krw: {title: 최저입찰가, type: [integer, "null"], x-unit: 원}
+                      apsl_prc_ctrs_lowst_bid_rto: {title: 감정평가금액 대비 현재 최저입찰가격, type: [number, "null"], x-unit: "%"}
+                      frst_ctrs_lowst_bid_prc_rto: {title: 최초최저입찰가격 대비 현재 최저입찰가격, type: [number, "null"], x-unit: "%"}
+                      fee_rate: {title: 할인율, type: [number, "null"], x-unit: "%"}
+                      totalamt_unpc_div_nm: {title: 총액단가구분, type: [string, "null"]}
+                      usbd_nft: {title: 유찰횟수, type: [integer, "null"], x-unit: 회}
+                      bid_prgn_nft: {title: 입찰진행횟수, type: [integer, "null"], x-unit: 회}
+                      land_area_m2: {title: 토지면적, type: [number, "null"], x-unit: ㎡}
+                      building_area_m2: {title: 건물면적, type: [number, "null"], x-unit: ㎡}
+                      usg_lcls_ctgr_name: {title: 용도 대분류, type: [string, "null"]}
+                      usg_mcls_ctgr_name: {title: 용도 중분류, type: [string, "null"]}
+                      usg_scls_ctgr_name: {title: 용도 소분류, type: [string, "null"]}
+                      prpt_div_nm: {title: 재산유형, type: [string, "null"]}
+                      dsps_mthod_nm: {title: 처분방식, type: [string, "null"]}
+                      cptn_mthod_nm: {title: 입찰방식, type: [string, "null"]}
+                      bid_mthod_nm: {title: 세부입찰방식, type: [string, "null"]}
+                      bid_div_nm: {title: 입찰구분, type: [string, "null"]}
+                      org_name: {title: 공고기관, type: [string, "null"]}
+                      rqst_org_nm: {title: 의뢰기관, type: [string, "null"]}
+                      dtbt_rqr_edtm_cont: {title: 배분요구종기, type: [string, "null"]}
+                      evc_rsby_trgt_cont: {title: 인도인수책임, type: [string, "null"]}
+                      rent_mthod_nm: {title: 임대방식, type: [string, "null"]}
+                      rent_perd_cont: {title: 임대기간내용, type: [string, "null"]}
+                      share_item_yn: {title: 지분물건여부, type: [string, "null"]}
+                      pvct_trgt_yn: {title: 수의계약가능여부, type: [string, "null"]}
+                      batc_bid_yn: {title: 일괄입찰여부, type: [string, "null"]}
+                      crtn_yn: {title: 정정여부, type: [string, "null"]}
+                      eltr_grpr_use_yn: {title: 전자보증서가능여부, type: [string, "null"]}
+                      collb_bid_psbl_yn: {title: 공동입찰가능여부, type: [string, "null"]}
+                      subt_bid_psbl_yn: {title: 대리입찰가능여부, type: [string, "null"]}
+                      twtm_gthr_bid_psbl_yn: {title: 2회이상입찰가능여부, type: [string, "null"]}

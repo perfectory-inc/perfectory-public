@@ -96,9 +96,9 @@ def workspaces(changed: list[str], root: Path = ROOT) -> list[str]:
 
 # The folders the tests import from: outside them a changed test stops at "No module named".
 TEST_PATHS = (
-    "platforms/foundation-platform/orchestration",
-    "platforms/foundation-platform/orchestration/tests",
-    "platforms/intelligence-platform/jobs/document_text",
+    "orchestration",
+    "orchestration/tests",
+    "apps/document-text",
 )
 
 

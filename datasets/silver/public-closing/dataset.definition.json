@@ -1,0 +1,157 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "public-closing",
+  "assets": [
+    {
+      "id": "silver-public-closing",
+      "type": "silver_table",
+      "title": "지금 싣지 않는 것",
+      "description": "공개 화면에서 뺀 사건·필지 문서·파일·문서 레인을 한 번에 한 판(revision)씩 쌓는다. 같은 것의 가장 늦은 판이 지금 값이고, 다시 연 것은 row_state 가 removed 라 지금 줄에 없다. 사건을 빼면 그 사건, 문서가 놓인 자리마다, 그 사건이 부르는 파일마다 같은 판의 줄이 생긴다. 문서를 짓는 표들은 닫힌 사건과 파일을 빼고, 앞문은 여기서 뽑은 파일 하나를 읽는다. 까닭은 적지 않는다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "catalog": "lakekeeper",
+      "evidence_refs": [
+        "apps/foundation-outbox-publisher/src/public_closing_lane.rs",
+        "contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "silver-court-auction-item",
+      "to": "silver-public-closing",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/public_closing_lane.rs"
+      ],
+      "description": "그 사건의 물건과 놓인 필지를 찾는다."
+    },
+    {
+      "from": "silver-court-auction-sale-result",
+      "to": "silver-public-closing",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/public_closing_lane.rs"
+      ],
+      "description": "매각결과에만 남은 사건을 찾는다."
+    },
+    {
+      "from": "silver-court-auction-item-photo",
+      "to": "silver-public-closing",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/public_closing_lane.rs"
+      ],
+      "description": "그 사건의 사진 칸에 온 파일을 찾는다."
+    },
+    {
+      "from": "silver-court-auction-appraisal-report",
+      "to": "silver-public-closing",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/public_closing_lane.rs"
+      ],
+      "description": "그 사건의 감정평가서를 찾는다."
+    },
+    {
+      "from": "silver-onbid-real-estate-item",
+      "to": "silver-public-closing",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/public_closing_lane.rs"
+      ],
+      "description": "그 물건과 공고를 찾는다."
+    },
+    {
+      "from": "silver-onbid-real-estate-item-photo",
+      "to": "silver-public-closing",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/public_closing_lane.rs"
+      ],
+      "description": "그 물건의 사진과 감정평가서를 찾는다."
+    },
+    {
+      "from": "silver-onbid-real-estate-item-detail",
+      "to": "silver-public-closing",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/public_closing_lane.rs"
+      ],
+      "description": "그 물건 상세에 달린 파일을 찾는다."
+    },
+    {
+      "from": "silver-onbid-announcement-detail",
+      "to": "silver-public-closing",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/public_closing_lane.rs"
+      ],
+      "description": "그 물건의 공고에 달린 파일을 찾는다."
+    },
+    {
+      "from": "silver-media-paper-check",
+      "to": "silver-public-closing",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/public_closing_lane.rs"
+      ],
+      "description": "서류 대신 화면이 여는 파일을 찾는다."
+    },
+    {
+      "from": "gold-parcel-court-auction",
+      "to": "silver-public-closing",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/public_closing_lane.rs"
+      ],
+      "description": "그 사건이 실린 필지 문서의 자리를 찾는다."
+    },
+    {
+      "from": "gold-parcel-public-auction",
+      "to": "silver-public-closing",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/public_closing_lane.rs"
+      ],
+      "description": "그 물건이 실린 필지 문서의 자리를 찾는다."
+    }
+  ],
+  "aws_jobs": [
+    {
+      "id": "public_closing",
+      "dagster_group": "silver",
+      "started_by": "inputs",
+      "description": "What the public pages do not carry (publisher close-public): a run asked for one sale, document, file or lane appends one revision to silver.public_closing with everything it came to name, writes the one file the edge reads what is closed from, and has the copies kept at the edge dropped. A run asked for nothing looks the closed sales up again and closes what they came to name since. The log says counts alone.",
+      "pipeline_graph_edges": [
+        "silver-court-auction-item-to-silver-public-closing",
+        "silver-court-auction-sale-result-to-silver-public-closing",
+        "silver-court-auction-item-photo-to-silver-public-closing",
+        "silver-court-auction-appraisal-report-to-silver-public-closing",
+        "silver-onbid-real-estate-item-to-silver-public-closing",
+        "silver-onbid-real-estate-item-photo-to-silver-public-closing",
+        "silver-onbid-real-estate-item-detail-to-silver-public-closing",
+        "silver-onbid-announcement-detail-to-silver-public-closing",
+        "silver-media-paper-check-to-silver-public-closing",
+        "gold-parcel-court-auction-to-silver-public-closing",
+        "gold-parcel-public-auction-to-silver-public-closing"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when something is asked to be closed or opened, or a closed sale names something new: `unchanged` otherwise."
+      }
+    }
+  ]
+}

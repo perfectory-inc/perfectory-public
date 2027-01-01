@@ -8,7 +8,7 @@ live table is the contract of the last apply, and each contract main carries sin
 takes. This judges the step from the base commit (--base, else CHANGE_SCOPE_BASE: the pull request's base, the merge
 group's, or the pushed range's) to this tree; steps it allows one by one, the reconciler takes in one apply.
 
-The reconciler takes a step in two ways (services/foundation-outbox-publisher/src/lakehouse_catalog_reconcile.rs):
+The reconciler takes a step in two ways (apps/foundation-outbox-publisher/src/lakehouse_catalog_reconcile.rs):
 it adds the optional primitive columns the contract declares, each at its declared place (the live columns keep their
 order), it makes optional a required column the contract has optional (2026-12-11 addendum 4, Iceberg's
 makeColumnOptional), it removes a column the contract dropped, required or not, that no partition spec or sort order
@@ -64,7 +64,7 @@ PLATFORM = f"{AREA}/config/aws-platform.contract.json"
 JOBS = f"{AREA}/orchestration/jobs.v1.json"
 DATA_CONTRACTS = f"{AREA}/generated/data-contracts"
 # Where the table contracts are declared, and with one the constant that code may name the table by.
-TABLE_CONTRACTS = f"{AREA}/crates/lakehouse/lakehouse-domain/src"
+TABLE_CONTRACTS = f"{AREA}/crates/lakehouse-domain/src"
 # Where a reader of a column lives: code and the definitions consumers declare their reads in. A generated contract
 # artifact, a data contract and a document name a column without reading it.
 READER_FILES = ["*.rs", "*.py", "*.sql", "*.ts", "*.tsx", "*.js", f"{JOB_DEFINITIONS}/*.definition.json",

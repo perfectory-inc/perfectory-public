@@ -1,5 +1,5 @@
 # A screen names a stored photo or its display sizes only through the web's one URL builder,
-# products/gongzzang/apps/web/lib/media/photo-src.ts. It builds the stored file's URL
+# apps/gongzzang/web/lib/media/photo-src.ts. It builds the stored file's URL
 # and the edge's resized URLs from the contract's parcel_media.display, the same list the zone's WAF rule
 # lets through (infra/cdn/photos.tf); moving to another resizer (imgproxy) changes that file only.
 #
@@ -16,16 +16,16 @@ rules:
       photoSrcSet), which builds it from the contract's parcel_media.display.
     paths:
       include:
-        - /products/gongzzang/apps/web/**/*.ts
-        - /products/gongzzang/apps/web/**/*.tsx
-        - /consoles/dawneer/**/*.ts
-        - /consoles/dawneer/**/*.tsx
+        - /apps/gongzzang/web/**/*.ts
+        - /apps/gongzzang/web/**/*.tsx
+        - /apps/dawneer/**/*.ts
+        - /apps/dawneer/**/*.tsx
         - /tools/semgrep/rules/photo-urls-through-the-builder.ts
       exclude:
         # The builder itself.
-        - /products/gongzzang/apps/web/lib/media/photo-src.ts
+        - /apps/gongzzang/web/lib/media/photo-src.ts
         # Tests assert the URLs the builder makes.
         - "*.test.ts"
         - "*.test.tsx"
-        - /products/gongzzang/apps/web/tests/
+        - /apps/gongzzang/web/tests/
     pattern-regex: display/sha256|/cdn-cgi/image

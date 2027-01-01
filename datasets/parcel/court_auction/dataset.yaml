@@ -1,0 +1,451 @@
+# 사이트가 진행 중으로 올려 둔 목록은 하나도 빼지 않는다. 매각기일이 지난 것도 매각결과가 나오기 전까지는 남아 있다.
+title: 법원경매
+file: daily
+contracts:
+  court_site: datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json
+  unserved_files: apps/edge/foundation-by-pnu-gateway/src/originals.json
+functions:
+  auction_lot: datasets/functions/auction_lot.sql
+  homes_hidden: datasets/functions/homes_hidden.sql
+  html_plain: datasets/functions/html_plain.sql
+  not_served: datasets/functions/not_served.sql
+  person_name: datasets/functions/person_name.sql
+  personal_numbers_hidden: datasets/functions/personal_numbers_hidden.sql
+steps:
+  rounds:
+    reads:
+      items:
+        table: silver.court_auction_item
+        columns:
+          - court_office_code
+          - case_no
+          - property_seq
+          - item_seq
+          - user_case_no
+          - court_name
+          - department_name
+          - appraisal_amount_krw
+          - minimum_bid_price_krw
+          - sale_date
+          - sale_time_raw
+          - sale_place
+          - failed_bid_count
+          - sale_amount_krw
+          - item_in_progress_yn
+          - building_name
+          - print_address_raw
+          - pnu
+          - source_code_pnu_raw
+      sales:
+        table: silver.court_auction_sale_result
+        columns: [court_office_code, case_no, property_seq, sale_date]
+      closings:
+        table: silver.public_closing
+        columns: [kind, court_office_code, case_no, file_hash]
+      codes:
+        table: silver.court_auction_code
+        columns: [system_code, owner_code, group_code, code, name]
+      paper_checks:
+        table: silver.media_paper_check
+        columns: [sha256, shown_sha256, shown_size_bytes]
+      photos:
+        table: silver.court_auction_item_photo
+        columns: [court_office_code, case_no, sha256, photo_kind_code, sequence, title, media_format]
+      cases:
+        table: silver.court_auction_case
+        columns:
+          - court_office_code
+          - case_no
+          - user_case_no
+          - case_name
+          - case_received_date
+          - commencement_date
+          - claim_amount_krw
+          - dividend_demand_deadline
+      specs:
+        table: silver.court_auction_item_spec
+        columns:
+          - court_office_code
+          - case_no
+          - property_seq
+          - item_usage_code
+          - bid_kind_code
+          - sale_decision_date
+          - deposit_rate_percent
+          - spec_written_date
+          - assumed_rights
+          - superficies
+          - spec_remarks
+          - first_rank_setting
+          - item_remarks
+      schedules:
+        table: silver.court_auction_item_schedule
+        columns:
+          - court_office_code
+          - case_no
+          - property_seq
+          - schedule_seq
+          - schedule_date
+          - schedule_time_raw
+          - schedule_kind_code
+          - schedule_place
+          - result_code
+          - minimum_bid_price_krw
+      objects:
+        table: silver.court_auction_item_property
+        columns:
+          - court_office_code
+          - case_no
+          - property_seq
+          - object_seq
+          - list_kind_code
+          - realty_kind
+          - building_structure
+          - area_raw
+          - land_category
+          - appraisal_amount_krw
+      case_objects:
+        table: silver.court_auction_case_property
+        columns: [court_office_code, case_no, object_seq, closure_kind_name]
+      annexes:
+        table: silver.court_auction_item_annex
+        columns: [court_office_code, case_no, property_seq, object_seq, annex_seq, usage_raw, structure_raw, area_raw]
+      notices:
+        table: silver.court_auction_sale_notice_item
+        columns: [court_office_code, list, list_seq, user_case_no, property_seq, change_text, change_date]
+      appraisal_points:
+        table: silver.court_auction_appraisal_point
+        columns: [court_office_code, case_no, point_seq, item_code, content]
+      related_cases:
+        table: silver.court_auction_related_case
+        columns: [court_office_code, case_no, related_seq, list, related_user_case_no, relation_kind_name]
+      parties:
+        table: silver.court_auction_case_party
+        columns: [court_office_code, case_no, party_seq, party_kind_name, party_name]
+      surveys:
+        table: silver.court_auction_survey
+        columns: [court_office_code, case_no, round_seq, surveyed_raw, possession_summary, lease_text]
+      survey_objects:
+        table: silver.court_auction_survey_property
+        columns: [court_office_code, case_no, round_seq, object_seq, possession_text, lease_count]
+      tenants:
+        table: silver.court_auction_survey_tenant
+        columns:
+          - court_office_code
+          - case_no
+          - round_seq
+          - tenant_seq
+          - tenant_name
+          - object_seq
+          - usage_raw
+          - deposit_raw
+          - monthly_rent_raw
+          - move_in_raw
+          - fixed_date_raw
+          - leased_part_raw
+      appraisals:
+        table: silver.court_auction_appraisal
+        columns:
+          - court_office_code
+          - case_no
+          - round_seq
+          - appraisal_no
+          - price_basis_date
+          - written_date
+          - appraiser_name
+          - opinion
+      appraisal_reports:
+        table: silver.court_auction_appraisal_report
+        columns: [court_office_code, case_no, round_seq, appraisal_no, written_date, sha256, media_format]
+      filings:
+        table: silver.court_auction_case_filing
+        columns: [court_office_code, case_no, filing_seq, received_date, filer_role, document_kind, action, result]
+      deliveries:
+        table: silver.court_auction_case_delivery
+        columns:
+          - court_office_code
+          - case_no
+          - delivery_seq
+          - registered_date
+          - reached_date
+          - delivery_result
+          - recipient_role
+          - document_kind
+          - action
+      dividend_notices:
+        table: silver.court_auction_dividend_notice
+        columns: [court_office_code, case_no, commencement_date, notice_date, deadline_date]
+    sql: rounds.sql
+    columns: [court_office_code, case_no, property_seq, item_seq, sale_date, round, item, court_case]
+  sale_results:
+    reads:
+      sales:
+        table: silver.court_auction_sale_result
+        columns:
+          - court_office_code
+          - case_no
+          - property_seq
+          - item_seq
+          - user_case_no
+          - court_name
+          - department_name
+          - appraisal_amount_krw
+          - minimum_bid_price_krw
+          - sale_date
+          - failed_bid_count
+          - sale_amount_krw
+          - building_name
+          - print_address_raw
+          - pnu
+      closings:
+        table: silver.public_closing
+        columns: [kind, court_office_code, case_no]
+    sql: sale_results.sql
+    columns: [court_office_code, case_no, property_seq, item_seq, sale_date, sale]
+documents_of: [rounds, sale_results]
+value:
+  type: object
+  properties:
+    cases:
+      title: 진행 중인 사건
+      description: 이 땅에 놓인 물건이 하나라도 진행 중인 사건. 매각기일이 이른 것부터.
+      type: array
+      items:
+        type: object
+        properties:
+          court_office_code: {title: 법원 코드, type: string}
+          case_no: {title: 사건 열쇠, type: string}
+          user_case_no: {title: 사건번호, type: [string, "null"]}
+          court_name: {title: 법원, type: [string, "null"]}
+          department_name: {title: 담당계, type: [string, "null"]}
+          case_name: {title: 사건명, type: [string, "null"]}
+          case_received_date: {title: 사건접수일, type: [string, "null"]}
+          commencement_date: {title: 경매개시일, type: [string, "null"]}
+          claim_amount_krw: {title: 청구금액, type: [integer, "null"], x-unit: 원}
+          dividend_demand_deadline: {title: 배당요구종기, type: [string, "null"]}
+          dividend_notice:
+            title: 배당요구종기 공고
+            type: [object, "null"]
+            properties:
+              commencement_date: {title: 경매개시일, type: [string, "null"]}
+              notice_date: {title: 공고일, type: [string, "null"]}
+              deadline_date: {title: 배당요구종기, type: [string, "null"]}
+          parties:
+            title: 당사자내역
+            type: array
+            items:
+              type: object
+              properties:
+                kind_name: {title: 당사자 구분, type: [string, "null"]}
+                count: {title: 사람 수, type: integer, x-unit: 명}
+                names: {title: 이름, type: array, items: {type: string}}
+          related_cases:
+            title: 관련사건내역
+            type: array
+            items:
+              type: object
+              properties:
+                related_user_case_no: {title: 사건번호, type: [string, "null"]}
+                relation_kind_name: {title: 관련 구분, type: [string, "null"]}
+          photos:
+            title: 사진
+            type: array
+            items:
+              type: object
+              properties:
+                sha256: {title: 파일, type: string}
+                media_format: {title: 파일 형식, type: string}
+                title: {title: 사진 제목, type: [string, "null"]}
+          appraisal:
+            title: 감정평가
+            description: 가장 나중 차수의 것.
+            type: [object, "null"]
+            properties:
+              price_basis_date: {title: 가격시점, type: [string, "null"]}
+              written_date: {title: 작성일, type: [string, "null"]}
+              appraiser_name: {title: 감정인, type: [string, "null"]}
+              opinion: {title: 평가의견, type: [string, "null"]}
+              report:
+                title: 감정평가서
+                type: [object, "null"]
+                properties:
+                  sha256: {title: 파일, type: string}
+                  media_format: {title: 파일 형식, type: string}
+                  size_bytes: {title: 파일 크기, type: [integer, "null"], x-unit: B}
+          appraisal_points:
+            title: 감정평가요항표
+            type: array
+            items:
+              type: object
+              properties:
+                item_name: {title: 항목, type: [string, "null"]}
+                content: {title: 내용, type: [string, "null"]}
+          survey:
+            title: 현황조사서
+            description: 가장 나중 차수의 것.
+            type: [object, "null"]
+            properties:
+              surveyed_raw: {title: 조사일시, type: [string, "null"]}
+              possession_summary: {title: 점유관계, type: [string, "null"]}
+              lease_text: {title: 임대차관계, type: [string, "null"]}
+              objects:
+                title: 목록별 점유관계
+                type: array
+                items:
+                  type: object
+                  properties:
+                    object_seq: {title: 목록번호, type: integer}
+                    possession_text: {title: 점유관계, type: [string, "null"]}
+                    lease_count: {title: 임차인 수, type: [integer, "null"], x-unit: 명}
+              tenants:
+                title: 임차인
+                type: array
+                items:
+                  type: object
+                  properties:
+                    name: {title: 이름, type: [string, "null"]}
+                    object_seq: {title: 목록번호, type: [integer, "null"]}
+                    usage_raw: {title: 용도, type: [string, "null"]}
+                    deposit_raw: {title: 보증(전세)금, type: [string, "null"]}
+                    monthly_rent_raw: {title: 차임, type: [string, "null"]}
+                    move_in_raw: {title: 전입일자, type: [string, "null"]}
+                    fixed_date_raw: {title: 확정일자, type: [string, "null"]}
+                    leased_part_raw: {title: 점유부분, type: [string, "null"]}
+          filings:
+            title: 문건처리내역
+            type: array
+            items:
+              type: object
+              properties:
+                received_date: {title: 접수일, type: [string, "null"]}
+                filer_role: {title: 낸 사람의 자격, type: [string, "null"]}
+                document_kind: {title: 문건, type: [string, "null"]}
+                action: {title: 처리, type: [string, "null"]}
+                result: {title: 결과, type: [string, "null"]}
+          deliveries:
+            title: 송달내역
+            type: array
+            items:
+              type: object
+              properties:
+                registered_date: {title: 송달일, type: [string, "null"]}
+                reached_date: {title: 도달일, type: [string, "null"]}
+                delivery_result: {title: 송달결과, type: [string, "null"]}
+                recipient_role: {title: 받는 사람의 자격, type: [string, "null"]}
+                document_kind: {title: 문건, type: [string, "null"]}
+                action: {title: 처리, type: [string, "null"]}
+          items:
+            title: 물건
+            description: 이 땅에 놓인 물건. 매각기일이 이른 것부터.
+            type: array
+            items:
+              type: object
+              properties:
+                property_seq: {title: 물건번호, type: integer}
+                spec:
+                  title: 매각물건명세서
+                  type: [object, "null"]
+                  properties:
+                    item_usage_name: {title: 물건 용도, type: [string, "null"]}
+                    bid_kind_name: {title: 입찰방법, type: [string, "null"]}
+                    spec_written_date: {title: 작성일자, type: [string, "null"]}
+                    sale_decision_date: {title: 매각결정기일, type: [string, "null"]}
+                    deposit_rate_percent:
+                      title: 매수신청보증금
+                      description: 최저매각가격에 대한 비율.
+                      type: [integer, "null"]
+                      x-unit: "%"
+                    first_rank_setting: {title: 최선순위 설정, type: [string, "null"]}
+                    assumed_rights: {title: 매각으로 소멸되지 아니하는 것, type: [string, "null"]}
+                    superficies: {title: 지상권의 개요, type: [string, "null"]}
+                    spec_remarks: {title: 비고란, type: [string, "null"]}
+                    item_remarks: {title: 물건비고, type: [string, "null"]}
+                schedule:
+                  title: 기일내역
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      schedule_date: {title: 기일, type: [string, "null"]}
+                      schedule_time_raw: {title: 기일 시각, type: [string, "null"]}
+                      schedule_kind_name: {title: 기일종류, type: [string, "null"]}
+                      schedule_place: {title: 기일장소, type: [string, "null"]}
+                      result_name: {title: 기일결과, type: [string, "null"]}
+                      minimum_bid_price_krw: {title: 최저매각가격, type: [integer, "null"], x-unit: 원}
+                objects:
+                  title: 목록내역
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      object_seq: {title: 목록번호, type: integer}
+                      list_kind_name: {title: 목록 구분, type: [string, "null"]}
+                      realty_kind: {title: 부동산 종류, type: [string, "null"]}
+                      building_structure: {title: 구조, type: [string, "null"]}
+                      area_raw: {title: 면적, type: [string, "null"]}
+                      land_category: {title: 지목, type: [string, "null"]}
+                      appraisal_amount_krw: {title: 감정평가액, type: [integer, "null"], x-unit: 원}
+                      closure_kind_name: {title: 종국결과, type: [string, "null"]}
+                annexes:
+                  title: 제시외건물
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      object_seq: {title: 목록번호, type: integer}
+                      usage_raw: {title: 용도, type: [string, "null"]}
+                      structure_raw: {title: 구조, type: [string, "null"]}
+                      area_raw: {title: 면적, type: [string, "null"]}
+                notice_changes:
+                  title: 매각공고 정정·취소
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      list: {title: 공고 구분, type: string, enum: [correction, cancellation]}
+                      change_date: {title: 공고일, type: [string, "null"]}
+                      change_text: {title: 바뀐 내용, type: [string, "null"]}
+                rounds:
+                  title: 회차
+                  description: 이 땅에 놓인 목록마다 하나. 매각기일이 이른 것부터.
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      item_seq: {title: 목록번호, type: integer}
+                      sale_date: {title: 매각기일, type: string}
+                      sale_time_raw: {title: 매각 시각, type: [string, "null"]}
+                      sale_place: {title: 매각장소, type: [string, "null"]}
+                      building_name: {title: 건물 이름, type: [string, "null"]}
+                      print_address_raw: {title: 소재지, type: [string, "null"]}
+                      appraisal_amount_krw: {title: 감정평가액, type: [integer, "null"], x-unit: 원}
+                      minimum_bid_price_krw: {title: 최저매각가격, type: [integer, "null"], x-unit: 원}
+                      minimum_bid_percent:
+                        title: 최저가 비율
+                        description: 감정평가액에 대한 최저매각가격의 비율.
+                        type: [integer, "null"]
+                        x-unit: "%"
+                      sale_amount_krw: {title: 매각가, type: [integer, "null"], x-unit: 원}
+                      failed_bid_count: {title: 유찰, type: [integer, "null"], x-unit: 회}
+                      settled: {title: 매각결과가 나왔는지, type: boolean}
+    sale_results:
+      title: 매각결과
+      description: 새로운 것부터 50건.
+      type: array
+      items:
+        type: object
+        properties:
+          court_office_code: {title: 법원 코드, type: string}
+          case_no: {title: 사건 열쇠, type: string}
+          user_case_no: {title: 사건번호, type: [string, "null"]}
+          property_seq: {title: 물건번호, type: integer}
+          court_name: {title: 법원, type: [string, "null"]}
+          department_name: {title: 담당계, type: [string, "null"]}
+          building_name: {title: 건물 이름, type: [string, "null"]}
+          print_address_raw: {title: 소재지, type: [string, "null"]}
+          appraisal_amount_krw: {title: 감정평가액, type: [integer, "null"], x-unit: 원}
+          minimum_bid_price_krw: {title: 최저매각가격, type: [integer, "null"], x-unit: 원}
+          sale_amount_krw: {title: 매각가, type: [integer, "null"], x-unit: 원}
+          sale_date: {title: 매각기일, type: [string, "null"]}
+          failed_bid_count: {title: 유찰, type: [integer, "null"], x-unit: 회}
+    sale_result_total: {title: 매각결과 수, type: integer, x-unit: 건}

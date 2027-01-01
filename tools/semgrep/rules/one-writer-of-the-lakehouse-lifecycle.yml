@@ -27,5 +27,5 @@ rules:
         - /scripts/**
         - /tools/semgrep/rules/one-writer-of-the-lakehouse-lifecycle.py
       exclude:
-        - /platforms/foundation-platform/infra/lakehouse-bucket/
+        - /infra/lakehouse-bucket/
     pattern-regex: cloudflare_r2_bucket_lifecycle|put_bucket_lifecycle|PutBucketLifecycleConfiguration|r2/buckets/[^\s"'`]*/lifecycle|r2 bucket lifecycle (?:add|set|remove)

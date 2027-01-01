@@ -36,7 +36,7 @@ checks the part of `verify` that token can see, and the symptom of the part it c
 5. Renovate's ready pull requests that stay red. It merges them itself once green, so nobody opens them: on
    2026-12-22 the cargo patches had been red since 2026-11-22 and the lockfile maintenance since 2026-12-06.
    So do the green ones only a person merges: base images waited five weeks in one (2026-11-22 to 12-25).
-6. The name inside Naver's map program that our map layers hang on (products/gongzzang listing-map-runtime.ts). Naver
+6. The name inside Naver's map program that our map layers hang on (apps/gongzzang listing-map-runtime.ts). Naver
    gives no version to pin, so a new program reaches the visitors by itself: without the name every listing, parcel and
    deal is gone from the map, and nothing fails.
 
@@ -59,7 +59,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/redaction"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "orchestration" / "redaction"))
 from redact import redact  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -194,7 +194,7 @@ def map_name_gone(program: str) -> list[str]:
     if f"{MAP_NAME}=" in program:
         return []
     return [f"Naver's map program no longer sets `{MAP_NAME}`: the site's map has lost its listings, parcels and deals "
-            f"(products/gongzzang/apps/web/lib/map/listing-map-runtime.ts waitForMapbox, {MAP_PROGRAM})"]
+            f"(apps/gongzzang/web/lib/map/listing-map-runtime.ts waitForMapbox, {MAP_PROGRAM})"]
 
 
 def read_map_program() -> str:

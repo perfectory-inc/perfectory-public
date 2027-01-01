@@ -7,8 +7,8 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 const [, , directory, issuer] = process.argv;
 const root = new URL("../", import.meta.url);
 const services = {
-  "gongzzang-web": "products/gongzzang/apps/web",
-  "listing-api": "platforms/foundation-platform/services/foundation-listing-api",
+  "gongzzang-web": "apps/gongzzang/web",
+  "listing-api": "apps/foundation-listing-api",
 };
 const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-384" });
 const written = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");

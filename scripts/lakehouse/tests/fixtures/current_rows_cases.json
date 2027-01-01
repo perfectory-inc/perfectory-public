@@ -1,0 +1,38 @@
+{
+  "purpose": "One set of versions per case, and the rows that are current among them. The Rust rule over scanned rows (crates/lakehouse-domain/tests/lakehouse_contract_artifact.rs) and the SQL the contract artifact carries (scripts/lakehouse/tests/test_current_rows_sql.py, run in SQLite) must both pick `current`. Synthetic keys only.",
+  "cases": [
+    {
+      "case": "the newest version wins, a removed key has no row, a key removed and written again has its newest",
+      "table": "gold.unit_official_price",
+      "rows": [
+        {"place_id": "99999-0", "building_id": "a", "version_seq": 1, "row_state": null},
+        {"place_id": "99999-0", "building_id": "a", "version_seq": 2, "row_state": null},
+        {"place_id": "99999-0", "building_id": "b", "version_seq": 1, "row_state": null},
+        {"place_id": "99999-0", "building_id": "b", "version_seq": 2, "row_state": "removed"},
+        {"place_id": "99999-0", "building_id": "b", "version_seq": 10, "row_state": null},
+        {"place_id": "99999-1", "building_id": "a", "version_seq": 1, "row_state": null},
+        {"place_id": "99999-1", "building_id": "a", "version_seq": 2, "row_state": "removed"},
+        {"place_id": "99999-2", "building_id": "a", "version_seq": 1, "row_state": null},
+        {"place_id": "99999-2", "building_id": "a", "version_seq": null, "row_state": null}
+      ],
+      "current": [
+        {"place_id": "99999-0", "building_id": "a", "version_seq": 2, "row_state": null},
+        {"place_id": "99999-0", "building_id": "b", "version_seq": 10, "row_state": null},
+        {"place_id": "99999-2", "building_id": "a", "version_seq": 1, "row_state": null}
+      ]
+    },
+    {
+      "case": "a table that never removes: the newest run per key",
+      "table": "gold.industrial_complex_document_fact",
+      "rows": [
+        {"official_complex_code": "99999", "run_id": "run-1"},
+        {"official_complex_code": "99999", "run_id": "run-2"},
+        {"official_complex_code": "99998", "run_id": "run-1"}
+      ],
+      "current": [
+        {"official_complex_code": "99998", "run_id": "run-1"},
+        {"official_complex_code": "99999", "run_id": "run-2"}
+      ]
+    }
+  ]
+}

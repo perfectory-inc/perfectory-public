@@ -17,8 +17,8 @@ rules:
       self.with_catalog_headers(...) (or self.attempt_headers(...) in a retried call).
     paths:
       include:
-        - /platforms/foundation-platform/crates/lakehouse/lakehouse-infrastructure/src/iceberg_rest_catalog.rs
-        - /platforms/foundation-platform/crates/lakehouse/lakehouse-infrastructure/src/iceberg_rest_catalog/
+        - /crates/lakehouse-infrastructure/src/iceberg_rest_catalog.rs
+        - /crates/lakehouse-infrastructure/src/iceberg_rest_catalog/
         - /tools/semgrep/rules/lakehouse-catalog-calls-carry-the-session.rs
     patterns:
       - pattern: self.client.$METHOD(...)

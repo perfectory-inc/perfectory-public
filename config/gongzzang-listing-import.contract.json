@@ -1,0 +1,120 @@
+{
+  "$comment": "One-off (one-off: 옛 공짱 매물 이전 완료): the old Gongzzang's published listings, read through its public API and nothing else (owner 2026-12-17: read-only, its settings and deployments untouched, no personal data), mapped to config/listing.contract.json and appended to the listing store, then each read back through the listing API's own read and compared field by field. The AWS lane gongzzang_listing_import runs import-gongzzang-listings (apps/foundation-outbox-publisher/src/gongzzang_listing_import.rs). The markers name every parcel with a public listing, asked area by area (markers_within, markers_at_most); one request a parcel returns its listings whole (a parcel may hold several; the markers only count business-member-only listings: they are in the old database's copy alone, which the members' import restores, compares listing by listing with this API and writes them from: src/gongzzang_listing_import.rs `from_copy`). A field is mapped by its name: personal_fields are dropped where they are read; ignored_fields are not carried: the old site's own state, and what only this service's review says of a listing; official_asset_fields are an asset's copies of official facts (addresses, areas, floors, the building's names), which a listing does not hold: its place_id joins the newest official values (a unit's ho, area and floor are read, and kept of one the register does not know: src/gongzzang_listing_import.rs `name_units`); renamed maps a name the generic rule (camelCase to snake_case, Sqm to m2, nested ids dropped) does not; lowercased fields hold code values, and renamed_codes the ones the contract calls by another word; verbatim fields are taken as they are (the description is a ProseMirror document). left_empty names what the contract has no word of the same meaning for. A field none of these name and the contract lacks stops the run before it writes, every listing's told at once, so nothing new passes unseen. places_url: our own data API, asked what the land of each listing is now; the counts by its answer are in the run's summary (land).",
+  "base_url": "https://api.gongzzang.com",
+  "places_url": "https://api.perfectory.io",
+  "markers_path": "/api/public/unified-map/markers/bbox?minLat={south}&minLon={west}&maxLat={north}&maxLon={east}&zoom=7",
+  "markers_within": { "south": 33, "west": 124, "north": 39, "east": 132 },
+  "markers_at_most": 100,
+  "markers_reason": "One answer holds at most 100 listing markers and says nothing of the rest (read 2026-12-28: the whole country answers 100, its quarters 120), so an area whose answer holds that many is asked again in quarters. pnuPropertyCount is the public listings of a parcel and hiddenBusinessMemberOnlyCount those the area hides: the listings read must be as many, or the run stops before it writes.",
+  "marker_type": "SALE_PROPERTY",
+  "listings_at_parcel_path": "/api/public/sale-properties/pnu/{pnu}",
+  "user_agent": "perfectory-listing-import/1",
+  "request_timeout_seconds": 30,
+  "published_when": { "reviewStatus": "APPROVED", "active": true },
+  "personal_fields": [
+    "authorUserId",
+    "brokerOfficeInfo",
+    "businessOfficeInfo",
+    "contactName",
+    "contactPhone",
+    "createdBy",
+    "effectiveContactName",
+    "effectiveContactPhone",
+    "effectiveContactType",
+    "externalSellerMemo",
+    "externalSellerName",
+    "externalSellerPhone",
+    "lastModifiedBy",
+    "managerUserId",
+    "officeId"
+  ],
+  "ignored_fields": ["active", "documents", "isRestricted", "officeType", "realOwnershipVerified", "reviewStatus", "version"],
+  "official_asset_fields": [
+    "areaSqm",
+    "basementFloors",
+    "buildingAreaSqm",
+    "buildingName",
+    "dongName",
+    "elevatorCount",
+    "jibunAddress",
+    "roadAddress",
+    "siteAreaSqm",
+    "totalFloorAreaSqm",
+    "totalFloors"
+  ],
+  "renamed": {
+    "id": "listing_id",
+    "createdAt": "published_at",
+    "lastModifiedAt": "updated_at",
+    "descriptionJson": "description",
+    "salePrice": "sale_price_krw",
+    "deposit": "deposit_krw",
+    "monthlyRent": "monthly_rent_krw",
+    "managementFee": "management_fee_krw",
+    "isPriceNegotiable": "price_negotiable",
+    "isMoveInDateNegotiable": "move_in_negotiable"
+  },
+  "renamed_options": {
+    "DIRECTION": "directions",
+    "SEWAGE_TREATMENT_METHOD": "sewageTreatmentMethods",
+    "VEHICLE_ACCESS": "vehicleAccessTypes",
+    "WAREHOUSE_PURPOSE": "warehousePurposes"
+  },
+  "renamed_options_reason": "The old database names an option in upper case, most behind the asset's kind (BUILDING_CONTRACT_POWER_KW, UNIT_DIRECTION); its API answers it in camelCase without the kind (contractPowerKw), and these four by another word. So read, each name the copy holds is one name of the API and no two are the same one. A name our contract does not know is refused by its name.",
+  "lowercased": [
+    "asset_type",
+    "building_register_type",
+    "category",
+    "directions",
+    "drive_in_structure",
+    "drive_in_vehicle_type",
+    "facility_type",
+    "floor_type",
+    "installation_type",
+    "insulation_ventilation_cooling",
+    "lifting_type",
+    "listing_source",
+    "move_in_type",
+    "occupancy_status",
+    "operation_type",
+    "power_rate_type",
+    "sewage_treatment_methods",
+    "structure_type",
+    "transaction_method",
+    "vehicle_access_types",
+    "warehouse_purposes"
+  ],
+  "renamed_codes": {
+    "floor_type": { "ground": "above_ground", "underground": "basement" },
+    "occupancy_status": { "partial_occupied": "partly_occupied" },
+    "warehouse_purposes": { "cold_storage": "frozen_storage" }
+  },
+  "renamed_codes_reason": "The old site's two cold stores are what the label their lister picked says, and the listing's page after it: COLD_STORAGE is 냉동창고 and REFRIGERATED_STORAGE 냉장창고. The small line under each label in the old form alone says the other's.",
+  "left_empty": {
+    "fields": ["allowed_parking_count", "heating_type", "supply_voltage_v"],
+    "codes": {
+      "category": ["apt", "detached", "multi_household", "officetel"],
+      "drive_in_structure": ["direct", "dock", "elevator"],
+      "operation_type": ["four_point"],
+      "power_rate_type": ["high_voltage_a", "high_voltage_b", "low_voltage"],
+      "structure_type": ["gantry", "other"],
+      "warehouse_purposes": ["automated_warehouse", "bonded_warehouse", "hazardous_material", "other"]
+    },
+    "reason": "What an old listing says and the listing contract has no word of the same meaning for is left empty, never guessed at and never read out of the listing's text, and the run's summary counts each (contract.left_empty). These are every code of the old site's own public screens the contract lacks (read 2026-12-28), so one no listing says today is decided too."
+  },
+  "not_carried_without": ["monthly_rent_krw"],
+  "not_carried_reason": "A lease that says a deposit and no rent is no lease our contract has, and no number is made up for it: it is not written, and the run's summary names it (contract.not_carried_without) for its lister to list again.",
+  "verbatim": ["descriptionJson"],
+  "visibility": {
+    "from": "businessMemberOnly",
+    "when_true": "verified_business",
+    "otherwise": "public",
+    "reason": "The listing contract's visibility, which the old listings do not name: the old site's flag that only business members saw a listing becomes verified_business, and every other listing, which the old public API served to anyone, public."
+  },
+  "photos": {
+    "base_url": "https://static.gongzzang.com/",
+    "key_form_from": "naming.contract.json#/areas/media/forms/listing_photo",
+    "max_file_bytes": 52428800,
+    "reason": "The old listings name their photos by the old site's object key (sale-properties/photos/<id>.jpg, media/images/<id>.jpg); the old web app serves them from base_url (read 2026-12-17 in its public bundle; two keys fetched, 200 image/jpeg, 72 KB and 575 KB). They are customers' photos, so each is fetched once a run and stored as received (an image no screen reads, a BMP named .jpg, as its lossless PNG) at the listing photo key of its bytes (key_form_from: the naming contract's form listing_photo, media/listing-photo/sha256/, private, never the edge-served media/display/; coordinator 2026-12-20, item 12), where an upload the platform listing service confirms lands too, and the listing names the stored key (photos: object keys, config/listing.contract.json). A key that is not a plain relative path is refused; a photo the old site no longer serves, over max_file_bytes (the court-auction photos' cap), or no image a screen reads (sniffed, never the declared type; BMP and TIFF too) is left out and counted (photos_missing)."
+  }
+}

@@ -21,8 +21,8 @@ rules:
         - /platforms/**/*.rs
         - /tools/semgrep/rules/sido-batches-go-through-the-shared-parts.rs
       exclude:
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/kind_versions_stage.rs
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_lineage_schedule.rs
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_registry_stage.rs
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs
+        - /crates/foundation-publisher-silver/src/kind_versions_stage.rs
+        - /crates/foundation-publisher-silver/src/parcel_lineage_schedule.rs
+        - /crates/foundation-publisher-silver/src/parcel_registry_stage.rs
+        - /apps/foundation-outbox-publisher/src/kind_versions_build.rs
     pattern-regex: (?i)SELECT\s+DISTINCT\s+(substr|substring)\(\s*[a-z_.]*pnu\s*,\s*1\s*,\s*2\s*\)|SELECT\s+DISTINCT\s+left\(\s*[a-z_.]*pnu\s*,\s*2\s*\)

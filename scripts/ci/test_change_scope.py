@@ -495,7 +495,7 @@ class MainOnlyTest(unittest.TestCase):
             # A crate with a database test, one such a crate is built from, and the test frame itself.
             f"{area}/crates/object-store/src/lib.rs",
             f"{area}/crates/foundation-shared-kernel/src/lib.rs",
-            f"{area}/crates/technical/foundation-disposable-database/src/production.rs",
+            f"{area}/crates/foundation-disposable-database/src/production.rs",
         )
         for path in reached:
             with self.subTest(path=path):
@@ -504,7 +504,7 @@ class MainOnlyTest(unittest.TestCase):
         self.assertTrue(cs.reaches_database_tests(area, None), "unknown paths run")
         self.assertFalse(cs.reaches_database_tests(area, [
             f"{area}/README.md", f"{area}/Cargo.lock", f"{area}/config/aws-platform.contract.json",
-            f"{area}/infra/aws-base/foundation-database.tf", "products/gongzzang/apps/web/page.tsx",
+            f"{area}/infra/aws-base/foundation-database.tf", "apps/gongzzang/web/page.tsx",
         ]))
 
     def test_a_job_started_by_hand_runs_on_no_other_event(self) -> None:
@@ -745,7 +745,7 @@ class CratesTest(unittest.TestCase):
         generated = "platforms/ws/orchestration/jobs.v1.json"
         self.assertEqual(cs.member_reads(root, self.WS, self.MEMBERS, [source])["tool"], set())
         self.assertEqual(cs.member_reads(root, self.WS, self.MEMBERS, [source, generated])["tool"], {generated})
-        self.assertIn("platforms/foundation-platform/orchestration/jobs.v1.json", cs.checkout_files(cs.ROOT))
+        self.assertIn("orchestration/jobs.v1.json", cs.checkout_files(cs.ROOT))
 
     def test_a_test_that_walks_every_crate_reads_every_crate(self) -> None:
         root = Path(tempfile.mkdtemp())

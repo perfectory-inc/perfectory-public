@@ -16,11 +16,11 @@ Forward-only: a merged migration file is immutable; fix mistakes with a new
 
 Each area owns one `migrations/` directory:
 
-- `platforms/foundation-platform/migrations/`
-- `platforms/identity-platform/migrations/`
+- `migrations/`
+- `apps/identity/migrations/`
 
 Gongzzang has none: its web's own tables are two files, applied whole before each deployment
-(`packages/web-session/session.sql`, `products/gongzzang/apps/web/db/limits.sql`).
+(`packages/web-session/session.sql`, `apps/gongzzang/web/db/limits.sql`).
 
 ## Command
 
