@@ -100,7 +100,7 @@ class SecondLookTest(unittest.TestCase):
                 for of_a_notice in closes:
                     self.assertTrue(told(f"{text}\n{whole}", "임꺽정", of_a_notice=of_a_notice), text)
         self.assertFalse(told("월세 참고\n관리상태 ○ 양호 ○ 다소양호"))
-        for whole in ("임 꺽 정*", "임꺽정*", "임꺽정 ○", "○임꺽정", "이 상 주*", "김 이수*", "김 정 주*", "김합 ○"):
+        for whole in ("임 꺽 정*", "임꺽정*", "임꺽정 ○", "○임꺽정", "이 상 주*", "김 이수*", "김  이수*", "김\n이수*", "김 정 주*", "김합 ○"):
             self.assertTrue(told(f"월세 {whole}", whole.strip("*○ ")), whole)
 
     def test_a_list_of_land_that_goes_on_shows_no_home_near_a_name(self):

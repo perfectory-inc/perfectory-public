@@ -59,11 +59,9 @@ _RARER_SURNAMES = "갈감경공국금기단맹명모목반복빈사소승시어�
 _LOT = r"[^\S\n]*(?:산\s*)?\d{1,4}(?:\s?-\s?\d{1,4})?(?![\d,.\-]|\s?[호동층세㎡%])"
 # What an office writes over the letters of a name it hides.
 _HIDDEN = "*＊ㅇ○◯〇●"
-# A name its office hides the end of: of one it hides more of, or the middle, no two letters stand together to be taken for
-# one. After a surname alone stands the rest of a whole one written apart, and the mark is not of it.
-_HALF_A_NAME = re.compile(
-    rf"(?<![가-힣{_HIDDEN}])(?<!(?<![가-힣])[{_SURNAMES}][ \t])[{_SURNAMES}][ \t]?[가-힣][{_HIDDEN}]{{1,3}}(?![{_HIDDEN}])[가-힣]?(?![가-힣])"
-)
+# A name its office hides the end of: of one it hides more of, or the middle, no two letters stand together to be taken for one.
+_HALF_A_NAME = re.compile(rf"(?<![가-힣{_HIDDEN}])[{_SURNAMES}][ \t]?[가-힣][{_HIDDEN}]{{1,3}}(?![{_HIDDEN}])[가-힣]?(?![가-힣])")
+_A_SURNAME_ALONE = re.compile(rf"(?<![가-힣])[{_SURNAMES}]\s+\Z")
 # A row of a list of land: a lot, what the land is, or was and is, and how much of it.
 _KINDS = "(?:전|답|대|임야?|도로?|구거?|목|목장용지|잡|잡종지|장|공장용지|하?천|유지?|제방?|과|과수원|묘지?|종|창|창고용지|주|주차장|체|공원?|수|철|학|사|광|염|양)"
 _LAND = re.compile(rf"\d\s*{_KINDS}(?:\s+{_KINDS})?\s+[\d*]")
@@ -190,7 +188,12 @@ def lives_beside_land(names: Collection[str], text: str) -> bool:
 
 def without_the_half_named(text: str) -> str:
     """A text without the names its office has hidden the end of: whom it hid is told to no one."""
-    return _HALF_A_NAME.sub("*", text)
+
+    def hidden(found: re.Match[str]) -> str:
+        # After a surname alone stands the rest of a whole one written apart, and the mark is not of it.
+        return found[0] if _A_SURNAME_ALONE.search(text[: found.start()][-20:]) else "*"
+
+    return _HALF_A_NAME.sub(hidden, text)
 
 
 def _is_of_land(text: str) -> bool:
