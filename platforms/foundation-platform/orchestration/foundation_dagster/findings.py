@@ -17,7 +17,8 @@ or rows its contract refuses, or that shrank past its bound) or loaded one a per
 link below its bound); and when the broker roster's load (ROSTER_COMMAND)
 found that its file left out much of a district at once, whose offices keep what the roster last said; and when a notice of
 an industrial complex did not come (FACTS_COMMAND), whose row stays as it was, or a paper of a sale (PAPERS_COMMAND); and
-when a versions build of a table cut into 시도 refused the rows of one (kind_versions_build `hold`). Every other object
+when a versions build of a table cut into 시도 refused the rows of one (kind_versions_build `hold`), or a document's
+section was refused in one (land_sections_sync; its lane has no contract step, so its own step judges it). Every other object
 of the run is loaded, and its tables are published, once their contracts hold, before the check fails the run
 (load_specs; the gate that refused the object warns in the load step, lanes.past_what_it_left_out), so what reads them
 starts (coordinator 2026-12-22: one bad file stopped every file of its lane). The load reports `to_see` in its findings,
@@ -116,7 +117,7 @@ def load_results(key, summary, pause=None):
     to_see, late = (found.get("to_see"), found.get("late")) if isinstance(found, dict) else (None, None)
     refused = summary.get("held") if isinstance(summary, dict) else None
     if isinstance(refused, list):
-        to_see = {f"시도 {each['sido']}": each["why"] for each in refused}
+        to_see = {" ".join(filter(None, [each.get("section"), f"시도 {each['sido']}"])): each["why"] for each in refused}
     results = [AssetCheckResult(
         check_name=LOAD_CLEAN, asset_key=key, passed=not to_see, severity=AssetCheckSeverity.ERROR,
         metadata={NAMES: ", ".join(sorted(to_see)), "reasons": MetadataValue.json(to_see), "readers": KEPT} if to_see else {},

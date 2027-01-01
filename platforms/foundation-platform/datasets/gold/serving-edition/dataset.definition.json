@@ -20,7 +20,11 @@
         "parcel-tiles-to-serving-edition",
         "admin-tiles-to-serving-edition",
         "complex-tiles-to-serving-edition",
-        "zoning-overlay-tiles-to-serving-edition"
+        "zoning-overlay-tiles-to-serving-edition",
+        "parcel-document-to-serving-edition",
+        "parcel-daily-document-to-serving-edition",
+        "parcel-units-to-serving-edition",
+        "parcel-unit-prices-to-serving-edition"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -153,6 +157,46 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_bake_assets.rs"
       ],
       "description": "규제 구역 지도의 칸과 그 조각의 목록을 그 판의 파일로 낸다."
+    },
+    {
+      "from": "parcel-document",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/technical/foundation-serving-files/src/customer.rs"
+      ],
+      "description": "갈래마다 지은 줄 백 개를 손님의 길로 묻고, 받은 답이 그 줄과 같은지 견준다."
+    },
+    {
+      "from": "parcel-daily-document",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/technical/foundation-serving-files/src/customer.rs"
+      ],
+      "description": "갈래마다 지은 줄 백 개를 손님의 길로 묻고, 받은 답이 그 줄과 같은지 견준다."
+    },
+    {
+      "from": "parcel-units",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/technical/foundation-serving-files/src/customer.rs"
+      ],
+      "description": "갈래마다 지은 줄 백 개를 손님의 길로 묻고, 받은 답이 그 줄과 같은지 견준다."
+    },
+    {
+      "from": "parcel-unit-prices",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/technical/foundation-serving-files/src/customer.rs"
+      ],
+      "description": "갈래마다 지은 줄 백 개를 손님의 길로 묻고, 받은 답이 그 줄과 같은지 견준다."
     }
   ]
 }

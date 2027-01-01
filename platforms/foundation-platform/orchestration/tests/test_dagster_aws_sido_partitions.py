@@ -12,21 +12,23 @@ import test_dagster_aws_collectors as base
 
 @unittest.skipIf(base.dagster is None, "Dagster is not installed here")
 class SidoPartitions(unittest.TestCase):
-    def test_only_the_gold_builds_that_commit_a_sido_at_a_time_are_partitioned_into_the_contract_s_sido(self):
+    def test_only_the_builds_that_commit_a_sido_at_a_time_are_partitioned_into_the_contract_s_sido(self):
         module, collect_lane = base.load()
         platform = collect_lane.contract()
         codes = platform["collect"]["sido_partitions"]["codes"]
         self.assertEqual(len(codes), len(set(codes)))
         self.assertIn(platform["collect"]["probe"]["sido"], codes, "the probe's 시도 is a partition")
         expected = {name for name, lane in platform["collect"]["lanes"].items()
-                    if lane["command"] == "run-gold-versions" and collect_lane.job(name).get("commits") == collect_lane.AS_IT_GOES}
+                    if (lane["command"] == "run-gold-versions" or "sections" in lane)
+                    and collect_lane.job(name).get("commits") == collect_lane.AS_IT_GOES}
         lanes = {definition.node_def.name: definition for definition in module.defs.assets
                  if getattr(definition, "node_def", None) and definition.node_def.name in platform["collect"]["lanes"]}
         partitioned = {name for name, definition in lanes.items() if definition.partitions_def is not None}
         self.assertEqual(partitioned, expected)
         self.assertTrue(expected, "no Gold build commits a 시도 at a time")
         in_one_run = collect_lane.in_one_run(platform, platform["collect"]["lanes"])
-        self.assertLessEqual({"gold_parcel_boundary_served_versions_build", "gold_parcel_marker_versions_build"}, set(in_one_run))
+        self.assertLessEqual({"gold_parcel_boundary_served_versions_build", "gold_parcel_marker_versions_build",
+                              "land_sections_sync"}, set(in_one_run))
         self.assertEqual({tuple(tags.values()) for tags in in_one_run.values()}, {(codes[0], codes[-1])})
         told = json.loads((Path(__file__).parents[4] / "consoles/dawneer/web/src/lib/sido-lanes.json").read_text(encoding="utf-8"))
         self.assertEqual((told["runs"], set(told["lanes"])), (len(codes), partitioned - set(in_one_run)),

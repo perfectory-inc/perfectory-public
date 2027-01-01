@@ -74,6 +74,8 @@ LANE_COMMANDS = {
     "sync-factory-points": {},
     # The files of where every land is read their tables through the catalog and write the work store: no database work.
     "sync-parcel-places": {},
+    # Nor do the files of what the sections say of every land, which are made from their tables the same way.
+    "sync-land-sections": {},
     # Nor does the switch of the edition, which reads the registry through the catalog and moves one file.
     "switch-serving-edition": {},
     # The customer photo copy lists and copies objects, R2 to S3: no database work.
