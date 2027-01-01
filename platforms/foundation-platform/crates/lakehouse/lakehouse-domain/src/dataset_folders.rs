@@ -6,14 +6,38 @@ use crate::{
         built_table, column, vworld_release_columns, vworld_release_table, FolderBuild, FolderLane,
     },
     hub_lane_family::{hub_release_columns, hub_release_table},
-    lakehouse::LakehouseTableContract,
+    lakehouse::{LakehouseTableContract, LakehouseWriteDistribution},
     TableName,
 };
+
+/// 필지 마커 점.
+pub const GOLD_PARCEL_MARKER: LakehouseTableContract = built_table(
+    TableName::new("gold.parcel_marker"),
+    &["pnu"],
+    &["pnu"],
+    LakehouseWriteDistribution::Range,
+    &[
+        "one row per pnu",
+        "pnu matches the cadastral grammar",
+        "the point lies inside the parcel's boundary",
+    ],
+    &[
+        column(("place_id", "string", false)),
+        column(("place_unit", "string", false)),
+        column(("pnu", "string", true)),
+        column(("marker_lon", "double", false)),
+        column(("marker_lat", "double", false)),
+        column(("source_snapshot_id", "string", true)),
+        column(("published_at_utc", "string", true)),
+    ],
+);
 
 /// 검색이 찾는 이름.
 pub const GOLD_SEARCH_NAME: LakehouseTableContract = built_table(
     TableName::new("gold.search_name"),
     &["name_id"],
+    &["name_id"],
+    LakehouseWriteDistribution::Hash,
     &[
         "name_id is kind:<source key>",
         "kind is complex, region, factory or road",
@@ -99,7 +123,7 @@ pub const FOLDER_TABLES: &[LakehouseTableContract] =
     &[SILVER_BUILDING_PERMIT_PARKING, SILVER_LAND_CHARACTERISTIC];
 
 /// What a current row is of each built from other tables.
-pub const FOLDER_SHAPES: &[&LakehouseTableContract] = &[&GOLD_SEARCH_NAME];
+pub const FOLDER_SHAPES: &[&LakehouseTableContract] = &[&GOLD_PARCEL_MARKER, &GOLD_SEARCH_NAME];
 
 /// The lanes that read a source's file into one.
 pub const FOLDER_LANES: &[FolderLane] = &[
@@ -178,8 +202,17 @@ pub const FOLDER_LANES: &[FolderLane] = &[
 ];
 
 /// The builds of those built from other tables.
-pub const FOLDER_BUILDS: &[FolderBuild] = &[FolderBuild {
-    table: "gold.search_name",
-    job: "build-search-name-versions",
-    folder: "gold/search_name",
-}];
+pub const FOLDER_BUILDS: &[FolderBuild] = &[
+    FolderBuild {
+        table: "gold.parcel_marker",
+        job: "build-parcel-marker-versions",
+        folder: "gold/parcel_marker",
+        stage: Some("parcel_marker"),
+    },
+    FolderBuild {
+        table: "gold.search_name",
+        job: "build-search-name-versions",
+        folder: "gold/search_name",
+        stage: None,
+    },
+];

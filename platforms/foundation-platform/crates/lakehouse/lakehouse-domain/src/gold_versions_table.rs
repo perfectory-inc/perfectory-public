@@ -36,7 +36,7 @@ pub const PLACE_UNIT_COLUMN: &str = "place_unit";
 pub const PLACE_UNIT_DIGITS: usize = 10;
 /// The partition column a shape may name per commit, which its table drops.
 const PER_COMMIT_PARTITION: &str = "source_snapshot_id";
-/// The Golds with no partition beside those a dataset folder builds whole ([`crate::FOLDER_SHAPES`]): not keyed by PNU,
+/// The Golds with no partition beside those of the dataset folders ([`crate::FOLDER_SHAPES`]): not keyed by PNU,
 /// partitioned per commit only, and small enough that every reader reads them whole and a build commits them in one
 /// pass. The industrial-complex profiles: 1,442 rows, about 0.6 MB (2026-11-22). The
 /// administrative boundaries: one row per 읍면동, about 3,600. The
@@ -56,12 +56,12 @@ fn leak_slice<T>(values: Vec<T>) -> &'static [T] {
     Box::leak(values.into_boxed_slice())
 }
 
-/// Whether a table may have no partition: a folder builds it in one pass, or it is declared small enough.
+/// Whether a table no PNU keys may have no partition: a folder builds it, in one pass, or it is declared small enough.
 fn stands_unpartitioned(name: crate::TableName) -> bool {
-    let built_in_one_pass = crate::FOLDER_SHAPES
+    let of_a_folder = crate::FOLDER_SHAPES
         .iter()
         .any(|built| built.table_name == name);
-    built_in_one_pass || UNPARTITIONED.contains(&name.as_str())
+    of_a_folder || UNPARTITIONED.contains(&name.as_str())
 }
 
 /// The table of `shape`, under the same name.
@@ -184,7 +184,7 @@ pub fn gold_versions_table(
 /// id); its numbers are the door of the place, read by every
 /// table of the parcels. The industrial-complex profile is read whole by the edge export. The
 /// administrative and complex boundaries are read by their tile bakes and the map-edit fold lane.
-/// The parcels' marker points are read by the listings' map, and the factories' industries by their file's sync.
+/// The factories' industries are read by their file's sync.
 const VERSIONED: &[&LakehouseTableContract] = &[
     &crate::lakehouse::GOLD_PARCEL_BOUNDARY,
     &crate::parcel_real_transaction::GOLD_PARCEL_REAL_TRANSACTION,
@@ -195,7 +195,6 @@ const VERSIONED: &[&LakehouseTableContract] = &[
     &crate::lakehouse::GOLD_ADMINISTRATIVE_BOUNDARY,
     &crate::lakehouse::GOLD_INDUSTRIAL_COMPLEX_BOUNDARY,
     &crate::factory_industry::GOLD_FACTORY_INDUSTRY,
-    &crate::parcel_marker::GOLD_PARCEL_MARKER,
 ];
 
 /// The Golds of appended row versions, each made from its shape; empty when one cannot be

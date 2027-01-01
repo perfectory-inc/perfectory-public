@@ -39,7 +39,6 @@ mod land_ownership;
 mod land_right_registration;
 mod land_transfer;
 mod onbid_public_auction;
-mod parcel_marker;
 mod parcel_number_change_history;
 mod parcel_real_transaction;
 mod public_closing;
@@ -148,7 +147,6 @@ pub use lakehouse::{
     SILVER_REGULATION_ZONE, SILVER_SIGUNGU_CROSSWALK,
 };
 pub use media_paper_check::SILVER_MEDIA_PAPER_CHECK;
-pub use parcel_marker::GOLD_PARCEL_MARKER;
 pub use parcel_real_transaction::GOLD_PARCEL_REAL_TRANSACTION;
 pub use public_closing::SILVER_PUBLIC_CLOSING;
 pub use real_estate_broker::{SILVER_REAL_ESTATE_BROKER_MEMBER, SILVER_REAL_ESTATE_BROKER_OFFICE};

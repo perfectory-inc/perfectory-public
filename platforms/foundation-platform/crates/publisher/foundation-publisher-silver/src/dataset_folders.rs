@@ -64,6 +64,10 @@ impl Dataset {
                 bail!("the folder says what its table's columns are, and no stage is built of it")
             }
             None => Self::Section(DatasetStage::of(definition, files)?),
+            _ if read.stage.is_some() => {
+                bail!("the publisher's registry of builds lists no such stage")
+            }
+            Some(Split::Sido) => bail!("no SQL builds a table by 시도: a stage does"),
             Some(Split::Whole) => Self::Whole(WholeDataset::of(place, definition, files)?),
             Some(Split::Object) => Self::Object(ObjectDataset::of(definition, files)?),
         })

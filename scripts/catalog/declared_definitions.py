@@ -949,13 +949,15 @@ PLACE_DOOR_VIA = "platforms/foundation-platform/crates/publisher/foundation-publ
 
 
 def built_definition(place, folder):
-    """The definition of a table a dataset folder's SQL builds from other tables: the table, its edges and its job."""
+    """The definition of a table a dataset folder builds from other tables, by its SQL or by a stage of the publisher: the
+    table, its edges and its job."""
     said, lane = folder["definition"], folder["lane"]
+    made_by, staged, by_sido = f"platforms/foundation-platform/{lane['made_by']}", "stage" in said, said["split"] == "sido"
     node, here = kebab(folder["table"].replace(".", "-")), f"{DATASETS}/{place}/{FOLDER_FILE}"
     edges = [{"from": kebab(table.replace(".", "-")), "to": node, "relation": "feeds", "status": "implemented",
               "via": [via], "description": description}
              for tables, via, description in (
-                 (sorted(tables_read(said)), here, f"{said['title']}: 지금 줄을 읽어 짓는다."),
+                 (sorted(tables_read(said)), made_by if staged else here, f"{said['title']}: 지금 줄을 읽어 짓는다."),
                  (lane["reads"], PLACE_DOOR_VIA, f"{said['title']}: 원천이 적은 번호가 지금 어느 장소인지 읽는다."))
              for table in tables]
     return {
@@ -963,16 +965,20 @@ def built_definition(place, folder):
         "group": lane["job"].replace("_", "-"),
         "assets": [{"id": node, "type": "gold_table", "title": said["title"], "description": said["row"],
                     "status": "implemented", "owner": "foundation-platform",
-                    "evidence_refs": [here, f"{DATASETS}/{place}/{said.get('sql', 'document.sql')}"], "catalog": CATALOG_LAKEKEEPER}],
+                    "evidence_refs": [here, made_by], "catalog": CATALOG_LAKEKEEPER}],
         "dependencies": edges,
         "aws_jobs": [{
             "id": lane["job"],
             "dagster_group": "gold",
             "started_by": "inputs",
             "description": (
-                f"{folder['table']} ({said['title']}), built whole by its folder's SQL ({place}) in DuckDB inside the publisher "
+                f"{folder['table']} ({said['title']}), built {'a 시도 at a time' if by_sido else 'whole'} by "
+                f"{made_by if staged else f'the SQL of its folder ({place})'} in DuckDB inside the publisher "
                 f"({lane['build']} through run-gold-versions): each table it reads at its pin, by its contract's current rows. "
-                "The build appends the rows whose content moved and a removal marker for each key that left, in one commit."),
+                "The build appends the rows whose content moved and a removal marker for each key that left, in one commit"
+                + (" a 시도; a 시도 a run left unbuilt is built by the next." if by_sido else ".")),
+            # A stage that reads the shapes or the deals of a 시도 spills to its disk.
+            **({"commits": "as_it_goes", "disk_max": "8G"} if by_sido else {}),
             "pipeline_graph_edges": [edge_id(edge) for edge in edges],
             "expected_outcome": {
                 "changes_within_hours": None,

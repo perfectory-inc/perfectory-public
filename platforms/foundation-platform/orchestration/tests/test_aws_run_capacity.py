@@ -27,6 +27,7 @@ PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 GRAPH = PLATFORM / "docs" / "catalog" / "pipeline-graph.v1.json"
 CONTRACTS = PLATFORM / "contracts" / "lakehouse"
 # The kind builds of run-gold-versions, each its job (its lane's BUILD) and its partitioning.
+FOLDERS = PLATFORM / "config" / "dataset-folders.v1.json"
 KINDS = PLATFORM / "services/foundation-outbox-publisher/src/kind_versions_build/kinds.rs"
 # One kind as rustfmt writes it: `pub(crate) const NAME: KindBuild = KindBuild { ... };`.
 KIND = re.compile(r"const \w+: KindBuild = KindBuild \{(.*?)\n\};", re.S)
@@ -53,7 +54,7 @@ def refresh_units():
             units[refresh["table"]] = ("batches" if "member_name" in refresh
                                        else "buckets" if refresh.get("compare", {}).get("bucket_prefix_length") else None)
     # A dataset folder's lane compares by buckets too, and a file a region of its source is staged as a land release's is.
-    for folder in json.loads((PLATFORM / "config" / "dataset-folders.v1.json").read_text(encoding="utf-8"))["folders"].values():
+    for folder in json.loads(FOLDERS.read_text(encoding="utf-8"))["folders"].values():
         if "export" in folder.get("lane", {}):
             units[folder["table"]] = "batches" if "{region}" in folder["definition"]["reads"]["file"]["member"] else "buckets"
     for path in sorted(CONTRACTS.glob("hub-lane-family-*.v1.json")):
@@ -67,9 +68,16 @@ def refresh_units():
 
 def sido_commits():
     """Each kind build's job and whether it commits a 시도 at a time (the head records each 시도's state and the next run
-    builds the rest); a whole-table kind is the one commit of the whole table."""
+    builds the rest), those of the registry and of the dataset folders; a whole-table kind is the one commit of the whole
+    table."""
     return {re.search(r'\bjob: "([^"]+)"', block).group(1): "Partitioning::Sido(" in block
-            for block in KIND.findall(KINDS.read_text(encoding="utf-8"))}
+            for block in KIND.findall(KINDS.read_text(encoding="utf-8"))} | folder_commits()
+
+
+def folder_commits():
+    """Of sido_commits, those of the dataset folders, as each says it is cut."""
+    return {folder["lane"]["build"]: folder["definition"]["split"] == "sido"
+            for folder in json.loads(FOLDERS.read_text(encoding="utf-8"))["folders"].values() if "build" in folder.get("lane", {})}
 
 
 def resumes(lane, job, graph, units, kinds):
@@ -193,7 +201,8 @@ class RunCapacityTest(unittest.TestCase):
 
     def test_every_kind_build_is_read_with_its_commits(self):
         kinds = sido_commits()
-        self.assertEqual(len(kinds), KINDS.read_text(encoding="utf-8").count("KindBuild = KindBuild {"), kinds)
+        self.assertEqual(len(kinds) - len(folder_commits()),
+                         KINDS.read_text(encoding="utf-8").count("KindBuild = KindBuild {"), kinds)
         self.assertTrue(any(kinds.values()), "a kind commits a 시도 at a time")
         self.assertFalse(all(kinds.values()), "a kind commits the whole table once")
         builds = {lane.get("environment", {}).get("BUILD") for lane in aws_stack.contract()["collect"]["lanes"].values()

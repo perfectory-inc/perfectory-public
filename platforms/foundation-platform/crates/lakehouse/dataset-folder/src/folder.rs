@@ -23,7 +23,7 @@ pub struct Folder {
     pub definition: Definition,
     /// The text of its statement; empty of a folder that has none.
     pub sql: String,
-    /// Its own SQL files and the files it names, each by its path under the platform.
+    /// Its own SQL files, the files it names and that of its stage, each by its path under the platform.
     pub files: BTreeSet<String>,
 }
 
@@ -53,6 +53,7 @@ fn read_folder(platform: &Path, folder: &Path, file: &Path) -> anyhow::Result<Fo
     let definition = Definition::read(&text)?;
     let path = under(platform, folder)?;
     let mut files = named_files(&definition);
+    files.extend(definition.stage_file());
     for file in held(folder)? {
         if file.extension().is_some_and(|kind| kind == "sql") {
             files.insert(under(platform, &file)?);
@@ -129,7 +130,9 @@ pub fn document(folders: &[Folder]) -> anyhow::Result<Value> {
         let (table, lane, runs) = match made(folder)? {
             Some(Made::Loaded(table)) => (table.name(), table.lane(), table.runs()),
             Some(Made::Built(table)) => {
-                entry["build"] = table.shapes(&entry["definition"]);
+                if let Some(shapes) = table.shapes(&entry["definition"]) {
+                    entry["build"] = shapes;
+                }
                 (table.name(), Some(table.lane()), table.runs())
             }
             None => (String::new(), None, Value::Null),
@@ -178,7 +181,7 @@ pub fn rust(folders: &[Folder]) -> anyhow::Result<String> {
          //! `crates/lakehouse/dataset-folder`; never edit.\n\n\
          use crate::{{\n    folder_lane::{{\n        built_table, column, vworld_release_columns, vworld_release_table, FolderBuild, FolderLane,\n    }},\n    \
          hub_lane_family::{{hub_release_columns, hub_release_table}},\n    \
-         lakehouse::LakehouseTableContract,\n    TableName,\n}};\n\n\
+         lakehouse::{{LakehouseTableContract, LakehouseWriteDistribution}},\n    TableName,\n}};\n\n\
          {constants}\
          /// Those that take a source's files.\npub const FOLDER_TABLES: &[LakehouseTableContract] = &[\n{names}];\n\n\
          /// What a current row is of each built from other tables.\n\

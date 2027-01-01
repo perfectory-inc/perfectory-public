@@ -1,0 +1,28 @@
+title: 필지 마커 점
+row: 장소 하나가 지도에 표시될 점. 점은 필지 안에 들어가는 가장 큰 원의 중심이라 굽거나 뚫린 필지에서도 필지 안이다
+absent:
+  - what: 필지의 모양. 여기에는 점만 있다
+    table: gold.parcel_boundary
+  - what: 경계를 아직 받지 못한 장소. 점이 빈 줄이 아니라 줄이 없다
+    table: gold.place_id_registry
+key: [pnu]
+split: sido
+stage: parcel_marker
+reads:
+  # 점은 이 표의 그 장소 줄에서 셈하고, 다른 커밋이 쓴 줄이 된 장소만 다시 셈한다.
+  boundaries: {table: gold.parcel_boundary}
+columns:
+  # 장소마다 쌓기 전에 쓴 줄에서만 비어 있다.
+  place_id: {}
+  place_unit: {}
+  pnu: {required: true}
+  marker_lon: {type: double, meaning: "점의 경도(WGS84). 모양이 빈 필지는 비어 있다", unit: 도}
+  marker_lat: {type: double, meaning: 점의 위도(WGS84). 경도와 같이 읽는다, unit: 도}
+  source_snapshot_id: {required: true}
+  published_at_utc: {required: true}
+rules:
+  - one row per pnu
+  - pnu matches the cadastral grammar
+  - the point lies inside the parcel's boundary
+# 모든 필지의 모양을 시도마다 읽는다. 필지 경계의 레인과 같은 크기이고 재지 않았다.
+run: {size: xlarge}
