@@ -107,7 +107,7 @@ const MAP_PROGRAM = `
   const over = (own) => new Proxy(own, { get: (_, name) => (name in own ? own : any)[name] });
   const bounds = { getWest: () => 127.123, getEast: () => 127.123, getSouth: () => 36.123, getNorth: () => 36.123 };
   const mapbox = over({
-    addSource: () => {}, isStyleLoaded: () => true, queryRenderedFeatures: () => [], getZoom: () => 15, getBounds: () => bounds,
+    addSource: () => {}, getStyle: () => ({}), queryRenderedFeatures: () => [], getZoom: () => 15, getBounds: () => bounds,
     getSource: () => undefined, getLayer: () => ({}), isMoving: () => false,
   });
   const map = over({ _mapbox: mapbox, getElement: () => document.createElement("div"), getZoom: () => 15 });

@@ -55,7 +55,7 @@ it("does not blame the device of one whose map is on a slow way", async () => {
   ).catch(failed);
   await vi.advanceTimersByTimeAsync(20_000);
   expect(failed).not.toHaveBeenCalled();
-  map._mapbox = { addSource: nothing, addLayer: nothing, isStyleLoaded: () => true };
+  map._mapbox = { addSource: nothing, addLayer: nothing, getStyle: () => ({}) };
   await vi.advanceTimersByTimeAsync(1_000);
   expect(ready).toHaveBeenCalled();
 
@@ -69,12 +69,13 @@ it("calls every other failure a map that did not come up", () => {
 });
 
 /** A map whose style is, or is not, there when it says it is not done loading. */
-function building(style: { _loaded: boolean }) {
+function building(style: { read: boolean }) {
   vi.useFakeTimers();
   vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
   const element = document.createElement("div");
   element.append(document.createElement("canvas"));
-  const mapbox = { addSource: vi.fn(), addLayer: vi.fn(), isStyleLoaded: () => false, style };
+  const getStyle = () => (style.read ? {} : undefined);
+  const mapbox = { addSource: vi.fn(), addLayer: vi.fn(), isStyleLoaded: () => false, getStyle };
   const map = { getElement: () => element, _mapbox: mapbox } as unknown as naver.maps.Map;
   const ready = vi.fn();
   const failed = vi.fn((error: unknown) => faultOf(error, element));
@@ -84,7 +85,7 @@ function building(style: { _loaded: boolean }) {
 }
 
 it("puts nothing on a map whose style never came: it would throw", async () => {
-  const { mapbox, ready, failed } = building({ _loaded: false });
+  const { mapbox, ready, failed } = building({ read: false });
   await vi.advanceTimersByTimeAsync(10_000);
   expect(failed).toHaveReturnedWith("map_layers_missing");
   expect(ready).not.toHaveBeenCalled();
@@ -92,20 +93,20 @@ it("puts nothing on a map whose style never came: it would throw", async () => {
 });
 
 it("goes on as soon as the style is there, without the tiles still on their way", async () => {
-  const { ready } = building({ _loaded: true });
+  const { ready } = building({ read: true });
   await vi.advanceTimersByTimeAsync(100);
   expect(ready).toHaveBeenCalled();
 });
 
 it("waits for as long as the tab is hidden, where no map gets on", async () => {
   const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
-  const style = { _loaded: false };
+  const style = { read: false };
   const { ready, failed } = building(style);
   await vi.advanceTimersByTimeAsync(60_000);
   expect(ready).not.toHaveBeenCalled();
   hidden.mockReturnValue(false);
   await vi.advanceTimersByTimeAsync(1_000);
-  style._loaded = true;
+  style.read = true;
   await vi.advanceTimersByTimeAsync(1_000);
   expect(ready).toHaveBeenCalled();
   expect(failed).not.toHaveBeenCalled();
