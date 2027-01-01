@@ -1352,21 +1352,6 @@
         "write_prefixes": [],
         "read_prefixes": []
       },
-      "gold_factory_industry_versions_build": {
-        "$comment": "the industry each registered factory reports (gold.factory_industry), built whole from the factory register and the insurance workplaces by company name and place, appended as the factories that moved. medium: 2.6 million and 0.22 million rows in 7 s and 400 MB on a laptop (2026-12-26).",
-        "role": "gold-factory-industry-versions",
-        "command": "run-gold-versions",
-        "size": "medium",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "BUILD": "build-factory-industry-versions"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": []
-      },
       "customer_photo_copy": {
         "role": "customer-photo-copy",
         "command": "copy-customer-photos",

@@ -25,7 +25,6 @@ mod court_auction;
 mod data_go_kr_file_data;
 mod dataset_folders;
 mod employment_insurance_workplace;
-mod factory_industry;
 mod folder_lane;
 mod gold_versions_table;
 mod housing_permit_basis_outline;
@@ -91,7 +90,6 @@ pub use dataset_folders::{
     SILVER_PARCEL_BOUNDARY as SILVER_PARCEL_BOUNDARIES,
 };
 pub use errors::LakehouseError;
-pub use factory_industry::GOLD_FACTORY_INDUSTRY;
 pub use folder_lane::{folder_lane_by_export, FolderBuild, FolderLane, FolderRefresh};
 pub use gold_versions_table::{
     gold_versions_table, GOLD_VERSIONS_PNU_PARTITION, GOLD_VERSIONS_REMOVAL_COLUMN,

@@ -54,22 +54,13 @@ pub(crate) const COMPLEX_BOUNDARY_BUILD: KindBuild = KindBuild {
     ),
 };
 
-/// The industry each registered factory reports: one partition, keyed by the factory. The factories' map file reads
-/// its current rows.
-pub(crate) const FACTORY_INDUSTRY_BUILD: KindBuild = KindBuild {
-    table: "gold.factory_industry",
-    job: "build-factory-industry-versions",
-    partitioning: Partitioning::Folder("national/factory-industries"),
-};
-
 /// The lanes written here.
-const KIND_BUILDS: [&KindBuild; 6] = [
+const KIND_BUILDS: [&KindBuild; 5] = [
     &REAL_TRANSACTION_BUILD,
     &BOUNDARY_SERVED_BUILD,
     &COMPLEX_CATALOG_BUILD,
     &ADMINISTRATIVE_BOUNDARY_BUILD,
     &COMPLEX_BOUNDARY_BUILD,
-    &FACTORY_INDUSTRY_BUILD,
 ];
 
 /// The stages the dataset folders name, each by its module's name less `_stage` (`dataset.yaml` `stage`).

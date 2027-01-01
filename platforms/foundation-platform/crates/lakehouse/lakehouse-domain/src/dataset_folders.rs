@@ -14,6 +14,28 @@ use crate::{
     TableName,
 };
 
+/// 공장의 신고된 업종.
+pub const GOLD_FACTORY_INDUSTRY: LakehouseTableContract = built_table(
+    TableName::new("gold.factory_industry"),
+    &["factory_id"],
+    &["factory_id"],
+    LakehouseWriteDistribution::Hash,
+    &["factory_id is <place_id>:<company name>, or :<company name>:<address> where no place was found", "company_name is not empty"],
+    &[
+        column(("factory_id", "string", true)),
+        column(("place_id", "string", false)),
+        column(("legal_dong_code", "string", false)),
+        column(("company_name", "string", true)),
+        column(("in_complex", "boolean", true)),
+        column(("factory_count", "int", true)),
+        column(("industry_codes_json", "string", true)),
+        column(("industry_basis", "string", false)),
+        column(("worker_count", "int", false)),
+        column(("source_snapshot_id", "string", true)),
+        column(("published_at_utc", "timestamp", true)),
+    ],
+);
+
 /// 필지 마커 점.
 pub const GOLD_PARCEL_MARKER: LakehouseTableContract = built_table(
     TableName::new("gold.parcel_marker"),
@@ -251,7 +273,11 @@ pub const FOLDER_TABLES: &[LakehouseTableContract] = &[
 ];
 
 /// What a current row is of each built from other tables.
-pub const FOLDER_SHAPES: &[&LakehouseTableContract] = &[&GOLD_PARCEL_MARKER, &GOLD_SEARCH_NAME];
+pub const FOLDER_SHAPES: &[&LakehouseTableContract] = &[
+    &GOLD_FACTORY_INDUSTRY,
+    &GOLD_PARCEL_MARKER,
+    &GOLD_SEARCH_NAME,
+];
 
 /// The lanes that read a source's file into one.
 pub const FOLDER_LANES: &[FolderLane] = &[
@@ -339,6 +365,12 @@ pub const FOLDER_REFRESHES: &[FolderRefresh] = &[
 
 /// The builds of those built from other tables.
 pub const FOLDER_BUILDS: &[FolderBuild] = &[
+    FolderBuild {
+        table: "gold.factory_industry",
+        job: "build-factory-industry-versions",
+        folder: "gold/factory_industry",
+        stage: None,
+    },
     FolderBuild {
         table: "gold.parcel_marker",
         job: "build-parcel-marker-versions",

@@ -1,0 +1,56 @@
+title: 공장의 신고된 업종
+# 등록부에는 업종이 없어, 고용·산재보험에 신고한 같은 회사의 것을 붙인다.
+row: 등록공장 하나(한 장소의 한 회사)와 그 회사가 고용·산재보험에 신고한 업종. 장소를 못 찾은 공장은 등록부의 주소가 자리다
+absent:
+  - what: 생산품. 업종을 생산품으로 짐작하지 않는다
+    table: silver.registered_factory
+  - what: 보험에 신고한 사업장마다의 업종과 사람 수
+    table: silver.employment_insurance_workplace
+  - what: 공장이 선 필지의 점
+    table: gold.parcel_marker
+key: [factory_id]
+split: whole
+reads:
+  factories:
+    table: silver.registered_factory
+    columns: [company_name, complex_name, factory_address_raw, pnu]
+  workplaces:
+    table: silver.employment_insurance_workplace
+    columns:
+      - company_name
+      - workplace_address_raw
+      - industry_code
+      - employment_worker_count
+      - accident_worker_count
+      - business_first_line
+      - source_line_number
+      - pnu
+  # 필지를 못 찾은 줄의 주소에서 시군구를 읽는다.
+  dongs:
+    table: silver.legal_dong_code
+    columns: [region_cd, full_name, status]
+  # 옛 코드마다 지금 쓰는 코드 하나.
+  dong_moves:
+    table: silver.legal_dong_code_current
+    columns: [code, current_code]
+sql: document.sql
+columns:
+  factory_id: {meaning: "장소의 번호:회사 이름. 장소를 못 찾은 공장은 :회사 이름:주소", required: true}
+  place_id: {meaning: 공장이 선 장소의 번호. 장소를 못 찾은 공장은 비어 있다}
+  legal_dong_code: {meaning: "지금 쓰는 법정동 코드 열 자리. 장소를 못 찾아 시군구까지만 아는 공장은 시군구 코드에 0 다섯 개를 붙이고, 그것도 모르면 비어 있다"}
+  company_name: {required: true}
+  in_complex: {type: boolean, meaning: 등록부가 산업단지의 이름을 적었는가, required: true}
+  factory_count: {type: int, meaning: 등록부가 그 장소의 그 회사를 적은 줄의 수, unit: 줄, required: true}
+  industry_codes_json: {meaning: "신고된 업종의 목록(JSON). 한국표준산업분류 11차의 다섯 자리 코드이고, 찾은 신고가 없으면 []", required: true}
+  industry_basis:
+    meaning: 신고한 사업장이 이 공장이라고 본 까닭. 찾은 사업장이 없으면 비어 있다
+    codes:
+      same_place: 같은 장소이거나 같은 길의 같은 건물번호
+      one_business_in_country: 그 이름의 사업자가 전국에 하나뿐이고 시군구가 같음
+      same_dong_or_road: 그 이름의 사업자가 그 시군구에 하나뿐이고 읍면동이나 길 이름이 같음
+  worker_count: {type: int, meaning: 찾은 사업장이 신고한 상시근로자 가운데 가장 많은 수. 찾은 사업장이 없으면 비어 있다, unit: 명}
+rules:
+  - "factory_id is <place_id>:<company name>, or :<company name>:<address> where no place was found"
+  - company_name is not empty
+# 등록부 22만 줄과 보험 260만 줄을 노트북에서 7초에 400 MB 로 셈했다(2026-12-26).
+run: {}
