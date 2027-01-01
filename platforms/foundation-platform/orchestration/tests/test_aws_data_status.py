@@ -58,6 +58,11 @@ class WhatEachSourceSays(unittest.TestCase):
         states = data_status.lane_states(facts(stale={"w_copy": AFTER, "x_collect": AFTER}), kept, (BEFORE, "멈춤"))
         self.assertEqual([states[name][0] for name in kept], ["late", "late", "paused", "ok", "paused"])
 
+    def test_a_lane_stopped_by_its_own_contract_is_paused_whatever_it_last_did(self):
+        states = data_status.lane_states(facts(failed={"x_collect": "r1"}, stale={"y_collect": AFTER}), {
+            "x_collect": {"beat": {"every": "day"}, "paused": True}, "y_collect": {"beat": {"every": "day"}, "paused": True}}, None)
+        self.assertEqual({state for state, _ in states.values()}, {"paused"})
+
     def test_only_a_load_late_since_the_pause_is_the_pause_s(self):
         self.assertEqual(self.judged(PAUSED, behind={"x_load": AFTER})[0]["x__port"], "paused")
         self.assertEqual(self.judged(PAUSED, behind={"x_load": BEFORE})[0]["x__station"], "late")

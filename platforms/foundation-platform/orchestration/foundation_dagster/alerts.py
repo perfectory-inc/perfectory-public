@@ -15,7 +15,8 @@ that is not fresh:
 - an asset whose freshness state turned FAIL (every collector's `FreshnessPolicy`, by its source contract's days or its
   beat, lanes.freshness_policy, and what keeps the platform itself, by its beat, instigators.each_beat;
   `get_freshness_state_records`), unless the pause is why, as the console says
-  (data_status.of_the_pause); what is late still when the pause ends is one then;
+  (data_status.of_the_pause); what is late still when the pause ends is one then. A lane the contract stops by its own
+  `paused`, which says why, has no open incident: whoever wrote it knows (let_go);
 - a load behind its inputs for a day (Dagster's stale status, the UI's "Unsynced": an input's data version moved past
   the one its last materialization read, and no materialization of it followed for BEHIND_FOR; read every BEHIND_EVERY).
   A load runs when its inputs change, so its age says nothing; that it has not caught up does (coordinator 2026-12-10:
@@ -466,8 +467,10 @@ def alarm_on_lane_incidents(context: SensorEvaluationContext):
             sent += publish(lane_failed(name, run_id, why + refused(instance, run), blocked))
     platform = collect_lane.contract()
     lanes, paused = platform["collect"]["lanes"], data_status.pause(platform)
+    let_go(lanes, state)
     if any(kind == DagsterEventType.RUN_SUCCESS for _, kind, _ in changes):
-        sent += judge_made(instance, context.repository_def.asset_graph, state)
+        sent += judge_made(instance, context.repository_def, state)
+    sent += judge_gone(context.repository_def.asset_graph, state)
     for key, record in sorted(freshness.items(), key=lambda item: item[0].to_user_string()):
         asset, at = key.to_user_string(), record.updated_at.timestamp()
         if at <= state["seen"].get(asset, float("-inf")):
@@ -479,9 +482,11 @@ def alarm_on_lane_incidents(context: SensorEvaluationContext):
         if record.freshness_state.value == "FAIL" and name not in opened:
             opened[name] = asset
             sent += publish(lane_stale(name, asset))
-        elif record.freshness_state.value == "PASS" and opened.get(name) == asset:
-            del opened[name]
-            sent += publish(lane_recovered(name, f"asset `{asset}` is fresh"))
+        elif record.freshness_state.value == "PASS":
+            # By the asset: the lane that made it since may be another than the one it was late under.
+            for name in [name for name, why in opened.items() if why == asset]:
+                del opened[name]
+                sent += publish(lane_recovered(name, f"asset `{asset}` is fresh"))
     for judge in (lambda: judge_findings(instance, context.repository_def.asset_graph, state),
                   lambda: judge_behind(instance, context.repository_def.asset_graph, state, get_current_timestamp()),
                   lambda: judge_drift(instance, context.repository_def, state)):
@@ -502,15 +507,44 @@ def alarm_on_lane_incidents(context: SensorEvaluationContext):
     return None
 
 
-def judge_made(instance, asset_graph, state):
-    """The incidents of failed runs of no lane, after a tick that saw a run succeed: one ends once every asset its run planned
-    was materialized since it ended, by whatever run, or is no longer defined. Answers how many it sent."""
+def let_go(lanes, state):
+    """Forgets the open incidents of the lanes the contract stops by their own `paused`, and says nothing: nothing runs to
+    end them, and the contract says why. A lane late still when it starts again is judged then, as new."""
+    opened = state["open"]
+    for name in [name for name in opened if lanes.get(name, {}).get("paused")]:
+        why = opened.pop(name)
+        state["failures"].pop(name, None)
+        state["seen"].pop(why, None)
+
+
+def judge_gone(asset_graph, state):
+    """Ends the incidents of what the code no longer defines, which nothing judges again: a late asset, a findings check.
+    Answers how many it sent."""
     opened, sent = state["open"], 0
+    checks = {key.to_user_string() for key in asset_graph.asset_check_keys}
+    for kept in (state.get("check_failed", {}), state.get("named_by", {}), state.get("named", {})):
+        for check in set(kept) - checks:
+            del kept[check]
+    for name, why in sorted(opened.items()):
+        if (why in state["seen"] and not asset_graph.has(AssetKey.from_user_string(why))
+                or why.startswith(CHECK_INCIDENT) and why.removeprefix(CHECK_INCIDENT) not in checks):
+            del opened[name]
+            sent += publish(lane_recovered(name, "what it was of is no longer defined"))
+    return sent
+
+
+def judge_made(instance, repository_def, state):
+    """The incidents of failed runs of no lane, after a tick that saw a run succeed: one ends once every asset its run planned
+    was materialized since it ended, by whatever run, or is no longer defined, as is the job of a run that planned none.
+    Answers how many it sent."""
+    opened, sent, asset_graph = state["open"], 0, repository_def.asset_graph
     lanes = collect_lane.contract()["collect"]["lanes"]
     for name, run_id in sorted(opened.items()):
         run = instance.get_run_record_by_id(run_id) if name not in lanes and kind_of(run_id) == "run" else None
-        keys = planned(instance, run.dagster_run) if run is not None else ()
-        if not keys:
+        if run is None:
+            continue
+        keys = planned(instance, run.dagster_run)
+        if not keys and repository_def.has_job(run.dagster_run.job_name):
             continue
         made = {record.asset_entry.asset_key: record.asset_entry.last_materialization
                 for record in instance.get_asset_records([key for key in keys if asset_graph.has(key)])}

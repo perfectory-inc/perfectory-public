@@ -10,7 +10,7 @@ so a sensor that stopped shows by its age: the screen then says it could not che
 Of a source, the first that holds: failed (its collector or a load of its files failed past its retries, or a check of
 them did), late (nothing new for longer than its release allows; its daily check did not run; its files wait unread for
 a day), paused, unjudged (a sensor that started over and has not read this yet), ok. A lateness that began under the
-pause is the pause's. A pause hides no failure. A lane a person rolled back is paused, with that person's reason: the
+pause is the pause's. A pause hides no failure; a lane's own `paused` does, whose reason the contract holds. A lane a person rolled back is paused, with that person's reason: the
 screen's alone, never an alarm's. A source nothing collects is not_collected, with the catalog's reason.
 """
 
@@ -147,9 +147,9 @@ def pause(platform):
 
 
 def of_the_pause(lane, since, paused):
-    """Whether contract lane `lane` is late since `since` only because of the pause, which holds what builds data alone
-    (instigators.lane_status)."""
-    return paused is not None and collect_lane.builds(lane) and since >= paused[0]
+    """Whether contract lane `lane` is late since `since` only because it was stopped: by its own `paused`, or by the
+    pause, which holds what builds data alone (instigators.lane_status)."""
+    return bool(lane.get("paused")) or paused is not None and collect_lane.builds(lane) and since >= paused[0]
 
 
 def lane_states(facts, lanes, paused):
@@ -161,7 +161,9 @@ def lane_states(facts, lanes, paused):
         why = COLLECT_FAILED if slugs(lane, "write_prefixes") else LOAD_FAILED if load else STEP_FAILED
         late = [(facts["stale"].get(name), UNCHECKED), (facts["behind"].get(name), BEHIND)]
         late = [text for since, text in late if since is not None and not of_the_pause(lane, since, paused)]
-        if name in facts["failed"] or name in facts["check_failed"].values():
+        if lane.get("paused"):
+            states[name] = PAUSED, "멈춰 두었습니다."
+        elif name in facts["failed"] or name in facts["check_failed"].values():
             states[name] = FAILED, why
         elif name in facts["held"]:
             states[name] = PAUSED, facts["held"][name]
@@ -169,8 +171,6 @@ def lane_states(facts, lanes, paused):
             states[name] = LATE, late[0]
         elif paused is not None and collect_lane.builds(lane):
             states[name] = PAUSED, paused[1]
-        elif lane.get("paused"):
-            states[name] = PAUSED, "멈춰 두었습니다."
         elif name in facts["unread"]:
             states[name] = UNJUDGED, NOT_YET
         else:

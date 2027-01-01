@@ -392,6 +392,75 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         [text] = self.texts()
         self.assertIn("x_load", text)
 
+    def test_a_lane_stopped_by_its_own_contract_has_no_open_incident_and_is_judged_anew_when_it_starts(self):
+        _, cursor, _ = self.late_lane()
+        repository = self.repository
+        stopped = {**CONTRACT, "collect": {**CONTRACT["collect"], "lanes": {
+            **CONTRACT["collect"]["lanes"], "x_collect": {**CONTRACT["collect"]["lanes"]["x_collect"], "paused": True}}}}
+        with mock.patch.object(self.alerts.collect_lane, "contract", return_value=stopped):
+            for _ in range(2):
+                cursor = self.tick(repository, cursor)
+                self.assertEqual(json.loads(cursor)["open"], {})
+        self.assertEqual(len(self.topic.messages), 1, "the contract says it, no message does")
+        for _ in range(2):
+            cursor = self.tick(repository, cursor)
+        self.assertEqual(len(self.topic.messages), 2, "late still: told once")
+
+    def test_a_late_asset_fresh_again_ends_its_incident_whatever_made_it(self):
+        from dagster import AssetKey, materialize
+        from dagster._core.definitions.freshness import FreshnessState
+
+        _, cursor, _ = self.late_lane()
+        materialize([self.table], instance=self.instance)
+        self.change(AssetKey(["collect", "x_collect"]), FreshnessState.PASS, FreshnessState.FAIL, 2.0)
+        cursor = self.tick(self.repository, cursor)
+        self.assertEqual(json.loads(cursor)["open"], {})
+        self.assertIn("lane `x_collect`", self.texts()[-1])
+
+    def nothing_open_without(self, cursor):
+        """Whether code that defines another asset alone leaves nothing open, once a run of it succeeded."""
+        from dagster import Definitions
+
+        other, state = self.lane_asset("x_left")
+        state["fails"] = False
+        self.launch(other, "x_load")
+        cursor = json.loads(self.tick(Definitions(assets=[other]).get_repository_def(), cursor))
+        self.assertEqual((cursor["open"], cursor["check_failed"]), ({}, {}))
+
+    def test_a_late_asset_no_longer_defined_has_no_open_incident(self):
+        self.nothing_open_without(self.late_lane()[1])
+
+    def test_a_failed_check_no_longer_defined_has_no_open_incident(self):
+        check = sorted(self.alerts.findings.CHECKS)[0]
+        state, cursor, run_and_tick = self.late_lane([check])
+        cursor = json.dumps({**json.loads(cursor), "open": {}})
+        state["bad"] = {check}
+        cursor, _, _ = run_and_tick(cursor)
+        self.assertIn("check:", json.dumps(json.loads(cursor)["open"]))
+        self.nothing_open_without(cursor)
+
+    def test_a_failed_job_no_longer_defined_has_no_open_incident(self):
+        from dagster import Definitions, job, op
+
+        @op
+        def fails():
+            raise RuntimeError("no")
+
+        @job
+        def moved_once():
+            fails()
+
+        other, state = self.lane_asset("x_right")
+        state["fails"] = False
+        both = Definitions(assets=[other], jobs=[moved_once]).get_repository_def()
+        cursor = self.tick(both)
+        moved_once.execute_in_process(instance=self.instance, raise_on_error=False)
+        cursor = self.tick(both, cursor)
+        self.launch(other, "x_load")
+        cursor = self.tick(both, cursor)
+        self.assertEqual(list(json.loads(cursor)["open"]), ["moved_once"], "defined still")
+        self.nothing_open_without(cursor)
+
     def late_lane(self, checks=()):
         """A lane whose asset is late (its incident open) and says `state["says"]` when it fails, or fails the `checks` in
         `state["bad"]`."""
@@ -407,7 +476,8 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
             yield MaterializeResult()
             yield from (AssetCheckResult(check_name=name, passed=name not in state["bad"]) for name in checks)
 
-        repository = Definitions(assets=[table]).get_repository_def()
+        self.table = table
+        repository = self.repository = Definitions(assets=[table]).get_repository_def()
         self.launch(table, "x_collect")
         cursor = self.tick(repository)
         self.change(key, FreshnessState.FAIL, FreshnessState.PASS, 1.0)
