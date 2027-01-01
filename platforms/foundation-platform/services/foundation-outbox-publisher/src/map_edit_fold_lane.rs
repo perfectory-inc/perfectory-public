@@ -46,7 +46,6 @@ use uuid::Uuid;
 use crate::{
     gold_versions_commit::base,
     gold_versions_support::contract,
-    kind_versions_build::{KindBuild, ADMINISTRATIVE_BOUNDARY_BUILD, COMPLEX_BOUNDARY_BUILD},
     map_edit_handoff_export::{self, EditHandoffRow},
     silver_load_lane::{head, seconds},
 };
@@ -54,11 +53,11 @@ use crate::{
 /// The lane's settings (its contract `env_prefix`).
 const ENV: &str = "FOUNDATION_PLATFORM_MAP_EDIT_FOLD";
 
-/// A polygon unit: its Silver CRS, its served versions build and the stage that reads its inputs.
+/// A polygon unit: its Silver CRS, its served versions table and the stage that reads its inputs.
 struct Unit {
     name: &'static str,
     srid: i32,
-    served: &'static KindBuild,
+    served: lakehouse_domain::TableName,
     silver: &'static str,
     load: fn(&Connection, &BTreeMap<String, i64>) -> anyhow::Result<()>,
 }
@@ -68,14 +67,14 @@ fn unit(name: &str) -> anyhow::Result<Unit> {
         administrative_boundary_served_stage::UNIT => Unit {
             name: administrative_boundary_served_stage::UNIT,
             srid: administrative_boundary_served_stage::GEOMETRY_SRID,
-            served: &ADMINISTRATIVE_BOUNDARY_BUILD,
+            served: lakehouse_domain::GOLD_ADMINISTRATIVE_BOUNDARY.table_name,
             silver: administrative_boundary_served_stage::SILVER.as_str(),
             load: administrative_boundary_served_stage::load,
         },
         industrial_complex_boundary_served_stage::UNIT => Unit {
             name: industrial_complex_boundary_served_stage::UNIT,
             srid: industrial_complex_boundary_served_stage::GEOMETRY_SRID,
-            served: &COMPLEX_BOUNDARY_BUILD,
+            served: lakehouse_domain::GOLD_INDUSTRIAL_COMPLEX_BOUNDARY.table_name,
             silver: industrial_complex_boundary_served_stage::SILVER.as_str(),
             load: industrial_complex_boundary_served_stage::load,
         },
@@ -445,7 +444,7 @@ async fn fold(
     std::fs::create_dir_all(work)
         .with_context(|| format!("failed to create {}", work.display()))?;
     let stage = DuckDbParquetStage::open_reading_lakehouse(work, read)?;
-    let served = foundation_publisher_core::lakehouse_catalog::contract_table(unit.served.table)?;
+    let served = unit.served;
     let history = catalog
         .load_main_snapshot_history(served)
         .await?

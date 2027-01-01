@@ -16,12 +16,12 @@ use foundation_publisher_silver::{
     input_source::{InputPins, Source},
     parcel_boundary_served_stage::{handoff_line, GEOMETRY_SRID, UNIT},
 };
-use lakehouse_domain::PLACE_UNIT_COLUMN;
+use lakehouse_domain::{GOLD_PARCEL_BOUNDARY, PLACE_UNIT_COLUMN};
 use serde_json::json;
 
 use crate::{
     gold_versions_support::contract,
-    kind_versions_build::{sido_range, BOUNDARY_SERVED_BUILD},
+    kind_versions_build::sido_range,
     served_handoff::{Parts, SUMMARY_SCHEMA},
 };
 
@@ -75,8 +75,7 @@ pub(crate) async fn export(request: Request) -> anyhow::Result<serde_json::Value
         sido,
     } = request;
     ensure!(parts_wanted > 0, "a handoff needs at least one part");
-    let table =
-        foundation_publisher_core::lakehouse_catalog::contract_table(BOUNDARY_SERVED_BUILD.table)?;
+    let table = GOLD_PARCEL_BOUNDARY.table_name;
     let versions = contract(table.as_str())?;
     // The snapshot's current rows are read through their current table there, never by the rule over
     // the table's history.

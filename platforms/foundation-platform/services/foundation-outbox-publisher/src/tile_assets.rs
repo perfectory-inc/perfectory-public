@@ -38,7 +38,6 @@ use foundation_publisher_tiles::static_release_readdress;
 use uuid::Uuid;
 
 use crate::gold_versions_commit::PartitionStates;
-use crate::kind_versions_build::BOUNDARY_SERVED_BUILD;
 use crate::parcel_boundary_handoff_export::{self, Request};
 use crate::polygon_handoff_export::{self, polygon_unit};
 use crate::public_data_control_support::required_env_value;
@@ -98,7 +97,10 @@ fn served_table() -> anyhow::Result<&'static str> {
     if unit == zoning_handoff_export::UNIT {
         return Ok(zoning_handoff_export::TABLE.as_str());
     }
-    Ok(polygon_unit(&unit).map_or(BOUNDARY_SERVED_BUILD.table, |unit| unit.build.table))
+    Ok(polygon_unit(&unit).map_or(
+        lakehouse_domain::GOLD_PARCEL_BOUNDARY.table_name.as_str(),
+        |unit| unit.table,
+    ))
 }
 
 /// A fresh directory under the lane's work root for `label`'s scratch files.

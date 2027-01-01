@@ -15,14 +15,14 @@ use serde_json::{json, Map, Value};
 
 use crate::{
     gold_versions_support::contract,
-    kind_versions_build::{KindBuild, ADMINISTRATIVE_BOUNDARY_BUILD, COMPLEX_BOUNDARY_BUILD},
+    kind_versions_build::kind_builds,
     served_handoff::{Parts, SUMMARY_SCHEMA},
 };
 
 /// A polygon unit baked whole, as one prefix.
 pub(crate) struct PolygonUnit {
     pub unit: &'static str,
-    pub build: &'static KindBuild,
+    pub table: &'static str,
     pub id_column: &'static str,
     pub properties: &'static [&'static str],
     pub srid: i32,
@@ -36,7 +36,9 @@ pub(crate) fn polygon_unit(unit: &str) -> Option<PolygonUnit> {
     match unit {
         administrative_boundary_served_stage::UNIT => Some(PolygonUnit {
             unit: administrative_boundary_served_stage::UNIT,
-            build: &ADMINISTRATIVE_BOUNDARY_BUILD,
+            table: lakehouse_domain::GOLD_ADMINISTRATIVE_BOUNDARY
+                .table_name
+                .as_str(),
             id_column: "administrative_unit_id",
             properties: &administrative_boundary_served_stage::TILE_PROPERTIES,
             srid: administrative_boundary_served_stage::GEOMETRY_SRID,
@@ -44,7 +46,9 @@ pub(crate) fn polygon_unit(unit: &str) -> Option<PolygonUnit> {
         }),
         industrial_complex_boundary_served_stage::UNIT => Some(PolygonUnit {
             unit: industrial_complex_boundary_served_stage::UNIT,
-            build: &COMPLEX_BOUNDARY_BUILD,
+            table: lakehouse_domain::GOLD_INDUSTRIAL_COMPLEX_BOUNDARY
+                .table_name
+                .as_str(),
             id_column: "complex_id",
             properties: &industrial_complex_boundary_served_stage::TILE_PROPERTIES,
             srid: industrial_complex_boundary_served_stage::GEOMETRY_SRID,
@@ -81,7 +85,7 @@ pub(crate) fn handoff_line(
 /// handoff and its summary read. The level is judged on the current rows, never before them: an older row of
 /// a complex that became a part would come back.
 fn tiled_rows(unit: &PolygonUnit, source: &str) -> anyhow::Result<String> {
-    let table = unit.build.table;
+    let table = unit.table;
     let mut columns = vec![unit.id_column];
     columns.extend(unit.properties.iter().copied());
     columns.extend([
@@ -114,7 +118,10 @@ pub(crate) fn export(
     output: &Path,
     summary_path: &Path,
 ) -> anyhow::Result<Value> {
-    let table = unit.build.table;
+    let table = unit.table;
+    let build = kind_builds()
+        .find(|build| build.table == table)
+        .with_context(|| format!("no lane builds {table}"))?;
     let work: PathBuf = output
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -183,7 +190,7 @@ pub(crate) fn export(
     );
     let summary = json!({
         "schema_version": SUMMARY_SCHEMA,
-        "job": unit.build.job,
+        "job": build.job,
         "engine": "duckdb",
         "generated_at_utc": chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
         "status": "ready",

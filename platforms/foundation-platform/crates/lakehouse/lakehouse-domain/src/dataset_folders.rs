@@ -10,6 +10,89 @@ use crate::{
     TableName,
 };
 
+/// 지금 법정동의 경계.
+pub const GOLD_ADMINISTRATIVE_BOUNDARY: LakehouseTableContract = built_table(
+    TableName::new("gold.administrative_boundary"),
+    &["administrative_unit_id"],
+    &["administrative_unit_id"],
+    LakehouseWriteDistribution::Hash,
+    &[
+        "geometry_srid = 4326",
+        "one row per administrative_unit_id",
+        "(scope_kind, canonical_code) unique",
+        "origin is source or edit",
+        "geometry_checksum_sha256 is 64 lowercase hex",
+    ],
+    &[
+        column(("administrative_unit_id", "string", true)),
+        column(("scope_kind", "string", true)),
+        column(("canonical_code", "string", true)),
+        column(("display_name", "string", true)),
+        column(("geometry_wkb", "binary", true)),
+        column(("geometry_srid", "int", true)),
+        column(("geometry_checksum_sha256", "string", true)),
+        column(("origin", "string", true)),
+        column(("source_snapshot_id", "string", true)),
+        column(("silver_iceberg_snapshot_id", "string", true)),
+        column(("edits_through_change_seq", "long", true)),
+        column(("published_at_utc", "timestamp", true)),
+    ],
+);
+
+/// 지금 산업단지의 경계.
+pub const GOLD_INDUSTRIAL_COMPLEX_BOUNDARY: LakehouseTableContract = built_table(
+    TableName::new("gold.industrial_complex_boundary"),
+    &["complex_id"],
+    &["complex_id"],
+    LakehouseWriteDistribution::Hash,
+    &[
+        "geometry_srid = 5186",
+        "one row per complex_id",
+        "origin is source or edit",
+        "geometry_checksum_sha256 is 64 lowercase hex",
+    ],
+    &[
+        column(("complex_id", "string", true)),
+        column(("official_complex_code", "string", true)),
+        column(("geometry_wkb", "binary", true)),
+        column(("geometry_srid", "int", true)),
+        column(("geometry_checksum_sha256", "string", true)),
+        column(("origin", "string", true)),
+        column(("source_snapshot_id", "string", true)),
+        column(("silver_iceberg_snapshot_id", "string", true)),
+        column(("edits_through_change_seq", "long", true)),
+        column(("published_at_utc", "timestamp", true)),
+        column(("hierarchy_level", "int", false)),
+    ],
+);
+
+/// 지금 필지의 경계.
+pub const GOLD_PARCEL_BOUNDARY: LakehouseTableContract = built_table(
+    TableName::new("gold.parcel_boundary"),
+    &["pnu"],
+    &["pnu"],
+    LakehouseWriteDistribution::Range,
+    &[
+        "geometry_srid = 4326",
+        "one row per pnu",
+        "origin is source or edit",
+        "geometry_checksum_sha256 is 64 lowercase hex",
+    ],
+    &[
+        column(("place_id", "string", false)),
+        column(("place_unit", "string", false)),
+        column(("pnu", "string", true)),
+        column(("geometry_wkb", "binary", true)),
+        column(("geometry_srid", "int", true)),
+        column(("geometry_checksum_sha256", "string", true)),
+        column(("origin", "string", true)),
+        column(("source_snapshot_id", "string", true)),
+        column(("silver_iceberg_snapshot_id", "string", true)),
+        column(("edits_through_change_seq", "long", true)),
+        column(("published_at_utc", "timestamp", true)),
+    ],
+);
+
 /// 필지 마커 점.
 pub const GOLD_PARCEL_MARKER: LakehouseTableContract = built_table(
     TableName::new("gold.parcel_marker"),
@@ -123,7 +206,13 @@ pub const FOLDER_TABLES: &[LakehouseTableContract] =
     &[SILVER_BUILDING_PERMIT_PARKING, SILVER_LAND_CHARACTERISTIC];
 
 /// What a current row is of each built from other tables.
-pub const FOLDER_SHAPES: &[&LakehouseTableContract] = &[&GOLD_PARCEL_MARKER, &GOLD_SEARCH_NAME];
+pub const FOLDER_SHAPES: &[&LakehouseTableContract] = &[
+    &GOLD_ADMINISTRATIVE_BOUNDARY,
+    &GOLD_INDUSTRIAL_COMPLEX_BOUNDARY,
+    &GOLD_PARCEL_BOUNDARY,
+    &GOLD_PARCEL_MARKER,
+    &GOLD_SEARCH_NAME,
+];
 
 /// The lanes that read a source's file into one.
 pub const FOLDER_LANES: &[FolderLane] = &[
@@ -203,6 +292,24 @@ pub const FOLDER_LANES: &[FolderLane] = &[
 
 /// The builds of those built from other tables.
 pub const FOLDER_BUILDS: &[FolderBuild] = &[
+    FolderBuild {
+        table: "gold.administrative_boundary",
+        job: "build-administrative-boundary-versions",
+        folder: "gold/administrative_boundary",
+        stage: Some("administrative_boundary_served"),
+    },
+    FolderBuild {
+        table: "gold.industrial_complex_boundary",
+        job: "build-industrial-complex-boundary-versions",
+        folder: "gold/industrial_complex_boundary",
+        stage: Some("industrial_complex_boundary_served"),
+    },
+    FolderBuild {
+        table: "gold.parcel_boundary",
+        job: "build-parcel-boundary-served-versions",
+        folder: "gold/parcel_boundary",
+        stage: Some("parcel_boundary_served"),
+    },
     FolderBuild {
         table: "gold.parcel_marker",
         job: "build-parcel-marker-versions",

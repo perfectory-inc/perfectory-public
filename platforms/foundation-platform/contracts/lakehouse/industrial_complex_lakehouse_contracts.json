@@ -8577,7 +8577,7 @@
       "sort_order": [
         "pnu"
       ],
-      "write_distribution": "hash",
+      "write_distribution": "range",
       "quality_gates": [
         "append_only",
         "(place_id, version_seq) unique",

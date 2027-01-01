@@ -60,9 +60,8 @@ const BUILD_SQL: &str = "INSERT INTO built \
 
 /// The served parcel boundaries as the shared driver builds them.
 ///
-/// `kind_versions_build` `BOUNDARY_SERVED_BUILD`: the shapes read a 시도 at a time by its key ranges,
-/// and each 시군구 built from them. A moved edition or parcels pin builds every place, a moved place
-/// table the places it moved.
+/// The shapes are read a 시도 at a time by its key ranges, and each 시군구 is built from them. A moved edition or parcels
+/// pin builds every place, a moved place table the places it moved.
 #[derive(Clone, Copy, Debug)]
 pub struct ServedBoundaries;
 

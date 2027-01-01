@@ -52,20 +52,6 @@
         "platforms/foundation-platform/orchestration/foundation_dagster/alerts.py"
       ],
       "surface_kind": "alert"
-    },
-    {
-      "id": "gold-administrative-boundary",
-      "type": "gold_table",
-      "title": "행정경계 서빙본 (판을 쌓는 표)",
-      "description": "최신 읍면동 경계 판(silver.administrative_boundary)에 지도 편집 원장(silver.map_edit_ledger)의 적용되는 편집을 모두 얹은 서빙본을 판을 쌓는 표로: 내용이 바뀐 행정구역만 덧붙인다. 발행기 안의 DuckDB 가 표 전체를 한 번에 짓는다. 행정경계 타일 레인과 접기 레인이 이 표의 머리를 읽는다.",
-      "status": "implemented",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/administrative_boundary_served_stage.rs",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
-      ],
-      "catalog": "lakekeeper"
     }
   ],
   "dependencies": [
@@ -101,38 +87,6 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/map_edit_fold_lane.rs"
       ],
       "description": "새로 stale 이 된 편집 수가 접기 레인의 요약 검사 newly_stale 이고, 실패하면 공용 검사 경보가 알린다."
-    },
-    {
-      "from": "silver-administrative-boundary",
-      "to": "gold-administrative-boundary",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/administrative_boundary_served_stage.rs",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
-      ],
-      "description": "가장 새 읍면동 경계 판을 고정해 읽는다. 판이 바뀌면 표 전체를 다시 짓고 내용이 바뀐 행정구역만 덧붙인다."
-    },
-    {
-      "from": "silver-map-edit-ledger",
-      "to": "gold-administrative-boundary",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/administrative_boundary_served_stage.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/map_edit_fold_stage.rs"
-      ],
-      "description": "admin 편집을 읽어 그 편집이 얹힌 원천 상태가 그대로일 때만 적용한다."
-    },
-    {
-      "from": "silver-legal-dong-code",
-      "to": "gold-administrative-boundary",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/administrative_boundary_served_stage.rs"
-      ],
-      "description": "현재 효력 있는 법정동 코드만 서빙한다(편집의 코드도 그 목록으로 확인한다)."
     },
     {
       "from": "gold-administrative-boundary",
@@ -246,21 +200,6 @@
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when a served build moved an edit's outcome: `unchanged` is its normal outcome."
-      }
-    },
-    {
-      "id": "gold_administrative_boundary_versions_build",
-      "dagster_group": "gold",
-      "started_by": "inputs",
-      "description": "The served administrative boundaries as a table of appended row versions (W135; publisher build-administrative-boundary-versions through run-gold-versions): gold.administrative_boundary, the newest 읍면동 boundary round with every applied admin edit of silver.map_edit_ledger (map_edit_fold_stage), computed whole by DuckDB inside the publisher on the shared Gold versions driver and appended as the units whose content changed, its commit recording its pins. Its readers are the admin tile lane and the fold lane's judgment. Nothing to do when the base commit was built from the same pins and code.",
-      "pipeline_graph_edges": [
-        "silver-administrative-boundary-to-gold-administrative-boundary",
-        "silver-map-edit-ledger-to-gold-administrative-boundary",
-        "silver-legal-dong-code-to-gold-administrative-boundary"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved (a new round, an edit, a code list). That it is not behind them is the asset reconciler's lag."
       }
     },
     {

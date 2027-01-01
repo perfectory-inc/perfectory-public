@@ -1,0 +1,35 @@
+title: 지금 필지의 경계
+row: 지금 있는 장소 하나의 경계. 원천이 그린 그대로이고, 가장 새 지적도가 그 장소를 그리지 않았으면 그 장소를 마지막으로 그린 지적도의 것이다
+absent:
+  - what: 지난 지적도가 그린 경계
+    table: silver.parcel_boundary
+  - what: 어느 지적도도 그린 적이 없는 장소. 경계가 빈 줄이 아니라 줄이 없다
+    table: gold.place_id_registry
+  - what: 지도에 표시를 세울 점
+    table: gold.parcel_marker
+key: [pnu]
+split: sido
+stage: parcel_boundary_served
+reads:
+  # 시도마다 열쇠의 범위로 읽는다. 새 지적도가 들어오면 그 시도의 장소를 모두 다시 짓는다.
+  editions: {table: silver.parcel_boundary}
+columns:
+  # 장소마다 쌓기 전에 쓴 줄에서만 비어 있다.
+  place_id: {}
+  place_unit: {}
+  pnu: {required: true}
+  geometry_wkb: {type: binary, meaning: "경계의 모양(WKB)", required: true}
+  geometry_srid: {type: int, meaning: "모양의 좌표계 번호. 언제나 4326(WGS84 경위도)이다", required: true}
+  geometry_checksum_sha256: {meaning: "모양의 SHA-256(소문자 16진수 64자). 모양이 바뀌었는지는 이것으로 견준다", required: true}
+  origin: {meaning: 누가 그린 모양인가, codes: {source: 원천}, required: true}
+  source_snapshot_id: {required: true}
+  silver_iceberg_snapshot_id: {meaning: 이 줄을 지을 때 읽은 필지 경계 표의 판 번호, required: true}
+  edits_through_change_seq: {type: long, meaning: "이 줄까지 반영한 지도 편집의 차례 번호. 필지는 편집을 받지 않아 언제나 0이다", required: true}
+  published_at_utc: {type: timestamp, required: true}
+rules:
+  - geometry_srid = 4326
+  - one row per pnu
+  - origin is source or edit
+  - geometry_checksum_sha256 is 64 lowercase hex
+# 모든 필지의 모양을 시도마다 읽는다. 작업의 이름은 지난 기록이 달린 것을 그대로 둔다.
+run: {called: parcel_boundary_served, size: xlarge}

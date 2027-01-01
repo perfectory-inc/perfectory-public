@@ -1324,34 +1324,6 @@
           }
         }
       },
-      "gold_administrative_boundary_versions_build": {
-        "role": "gold-administrative-boundary-versions",
-        "command": "run-gold-versions",
-        "size": "large",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "BUILD": "build-administrative-boundary-versions"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": []
-      },
-      "gold_industrial_complex_boundary_versions_build": {
-        "role": "gold-industrial-complex-boundary-versions",
-        "command": "run-gold-versions",
-        "size": "medium",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "BUILD": "build-industrial-complex-boundary-versions"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": []
-      },
       "gold_factory_industry_versions_build": {
         "$comment": "the industry each registered factory reports (gold.factory_industry), built whole from the factory register and the insurance workplaces by company name and place, appended as the factories that moved. medium: 2.6 million and 0.22 million rows in 7 s and 400 MB on a laptop (2026-12-26).",
         "role": "gold-factory-industry-versions",
@@ -1795,20 +1767,6 @@
           "retry": {"every": "day"},
           "retry_reason": "After a failed bake or merge, asked again the next day: the zones change with a monthly edition the Silver lane loads. Its inputs are observed once that lane materialized them, and a layer whose version did not move starts nothing."
         }
-      },
-      "gold_parcel_boundary_served_versions_build": {
-        "role": "gold-parcel-boundary",
-        "command": "run-gold-versions",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "BUILD": "build-parcel-boundary-served-versions"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": []
       },
       "gold_place_id_versions_build": {
         "role": "gold-place-id",
