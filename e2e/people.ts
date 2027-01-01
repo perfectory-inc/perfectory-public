@@ -127,6 +127,8 @@ const still = async () => {
 /** What every screen owes everyone: axe finds nothing, and nothing is cut off at the side. */
 export async function accessible(page: Page): Promise<void> {
   await page.evaluate(still);
+  // A page reached by a link shows its words before its title has come.
+  await expect(page).toHaveTitle(/\S/);
   const { violations } = await new AxeBuilder({ page }).analyze();
   expect(violations).toEqual([]);
   expect(await page.evaluate(outside), "what the side of the screen cuts off").toEqual([]);
