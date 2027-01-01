@@ -4,10 +4,38 @@ file: slow
 contracts:
   building_unit_handoff: contracts/lakehouse/building-unit-handoff.json
   person_name_words: config/person-name-words.contract.json
-reads:
+steps:
   titles:
-    table: silver.building_register_title
-    source: 건축물대장
+    reads:
+      titles:
+        table: silver.building_register_title
+        source: 건축물대장
+        columns:
+          - pnu
+          - mgm_bldrgst_pk
+          - register_kind_name_raw
+          - main_or_annex_kind
+          - dong_name_raw
+          - purpose_name_raw
+          - structure_name_raw
+          - floor_area_m2
+          - ground_floor_count
+          - basement_floor_count
+          - approval_year
+          - approval_date_raw
+          - indoor_mechanical_parking_count
+          - outdoor_mechanical_parking_count
+          - indoor_self_parking_count
+          - outdoor_self_parking_count
+          - building_coverage_ratio
+          - floor_area_ratio
+          - height_m
+          - passenger_elevator_count
+          - emergency_elevator_count
+      register_floors:
+        table: silver.building_register_floor
+        columns: [mgm_bldrgst_pk, area_m2, area_excluded_raw]
+    sql: datasets/silver/building-register-titles/beside_its_floors.sql
     columns:
       - mgm_bldrgst_pk
       - register_kind_name_raw
@@ -15,7 +43,6 @@ reads:
       - dong_name_raw
       - purpose_name_raw
       - structure_name_raw
-      - building_area_m2
       - floor_area_m2
       - ground_floor_count
       - basement_floor_count
@@ -30,17 +57,25 @@ reads:
       - height_m
       - passenger_elevator_count
       - emergency_elevator_count
+      - odd
   # 총괄표제부. 카드가 여럿인 땅도 있어 열쇠를 함께 읽는다.
   registers:
-    table: silver.building_register_recap_title
-    columns:
-      - mgmt_key
-      - building_area_m2
-      - total_floor_area_m2
-      - parking_count
-      - building_coverage_ratio
-      - floor_area_ratio
-steps:
+    reads:
+      masters:
+        table: silver.building_register_recap_title
+        columns:
+          - pnu
+          - mgmt_key
+          - total_floor_area_m2
+          - parking_count
+          - building_coverage_ratio
+          - floor_area_ratio
+      titles:
+        table: silver.building_register_title
+        columns: [pnu, main_or_annex_kind]
+        as_written: [floor_area_m2]
+    sql: datasets/silver/building-register-master/beside_its_buildings.sql
+    columns: [mgmt_key, total_floor_area_m2, parking_count, building_coverage_ratio, floor_area_ratio, odd]
   floors:
     reads:
       titles:
@@ -76,7 +111,7 @@ steps:
         table: silver.building_register_sewage_facility
         columns: [mgm_bldrgst_pk, mode_cd_nm, unit_gb_cd_nm, capa_psper, capa_lube]
     sql: sewage.sql
-    columns: [register_pk, mode_cd_nm, unit_gb_cd_nm, capa_psper, capa_lube]
+    columns: [register_pk, mode_cd_nm, unit_gb_cd_nm, capa_psper, capa_lube, odd]
   # 세는 호실은 「호실」 갈래가 내는 호실이다.
   units:
     reads:
@@ -113,7 +148,7 @@ functions:
   if_unread: datasets/functions/if_unread.sql
   names_a_person: datasets/functions/names_a_person.sql
   number_of: datasets/functions/number_of.sql
-  stated_floor_area: datasets/functions/stated_floor_area.sql
+  point_shifted: datasets/functions/point_shifted.sql
   written_twice: datasets/functions/written_twice.sql
 value:
   type: object
