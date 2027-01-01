@@ -7599,9 +7599,9 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "chrono",
+ "foundation-shared-kernel",
  "foundation-workspace-hack",
  "stewardship-domain",
- "uuid",
 ]
 
 [[package]]
@@ -7609,6 +7609,7 @@ name = "stewardship-domain"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "foundation-shared-kernel",
  "foundation-workspace-hack",
  "serde",
  "serde_json",
@@ -7624,6 +7625,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "foundation-disposable-database",
+ "foundation-shared-kernel",
  "foundation-workspace-hack",
  "serde_json",
  "sqlx",

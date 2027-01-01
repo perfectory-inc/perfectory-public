@@ -17,6 +17,7 @@ use chrono::{DateTime, Utc};
 use foundation_contracts::data_catalog::{
     AuditDigestView, AuditEventPage, AuditEventView, AuditImportSource, AuditImportStatusPage,
 };
+use foundation_shared_kernel::{AuditChangeId, AuditEventId};
 use serde::Deserialize;
 use serde_json::json;
 use service_shell::{request::answering, Caller, Json, Problem, Query, Staff};
@@ -127,7 +128,7 @@ impl AuditEventQuery {
             Some(id) => Some(parse_uuid("actor", id)?.to_string()),
         };
         let change_id = word("change_id", self.change_id.as_ref())?
-            .map(|id| parse_uuid("change_id", &id))
+            .map(|id| parse_uuid("change_id", &id).map(AuditChangeId::new))
             .transpose()?;
         Ok(AuditEventFilter {
             actor,
@@ -376,7 +377,7 @@ pub(super) async fn export_audit_events(
     }
     let events: Vec<AuditEventView> = events.into_iter().map(view).collect();
 
-    let export_id = Uuid::new_v4();
+    let export_id = AuditEventId::now_v7();
     record_export(
         &state,
         &caller.staff_id,
@@ -424,7 +425,7 @@ async fn record_export(
     filter: &AuditEventFilter,
     events: &[AuditEventView],
     csv: bool,
-    export_id: Uuid,
+    export_id: AuditEventId,
     cursor: &str,
 ) -> Answer<()> {
     let filters = json!({

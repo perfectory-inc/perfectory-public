@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 async-trait = { workspace = true }
 chrono = { workspace = true }
+foundation-shared-kernel = { workspace = true, features = ["sqlx"] }
 sqlx = { workspace = true }
 stewardship-application = { workspace = true }
 stewardship-domain = { workspace = true }

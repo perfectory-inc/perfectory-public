@@ -6,10 +6,10 @@ use std::sync::Arc;
 use catalog_application::ports::{AuditAppend, AuditEventStore as _};
 use catalog_infrastructure::PgAuditEventStore;
 use chrono::{DateTime, Utc};
+use foundation_shared_kernel::{AuditChangeId, AuditEventId};
 use serde_json::{json, Value};
 use sqlx::{PgPool, Postgres, Transaction};
 use tokio::sync::{Mutex, OwnedMutexGuard};
-use uuid::Uuid;
 
 use super::account::Rights;
 
@@ -28,7 +28,7 @@ pub struct Actor {
 /// What is done to one account, from its asking to its end: two rows of one `change_id`.
 #[derive(Debug, Clone)]
 pub struct Entry {
-    pub change_id: Uuid,
+    pub change_id: AuditChangeId,
     /// None is this program's own daily look.
     pub actor: Option<Actor>,
     pub action: &'static str,
@@ -105,7 +105,7 @@ impl Ledger {
             Outcome::Succeeded => ("succeeded", None),
             Outcome::Failed(error) => ("failed", Some(error.chars().take(1000).collect())),
         };
-        let event_id = Uuid::now_v7();
+        let event_id = AuditEventId::now_v7();
         let (number, request) = entry
             .actor
             .clone()
@@ -196,7 +196,7 @@ impl Ledger {
 
     /// Writes that the record was held against Zitadel: how many accounts, and how many of them differed.
     pub async fn looked(&self, accounts: usize, differed: usize) -> anyhow::Result<()> {
-        let event_id = Uuid::now_v7();
+        let event_id = AuditEventId::now_v7();
         self.write(&AuditAppend {
             event_id,
             occurred_at: Utc::now(),
@@ -214,7 +214,7 @@ impl Ledger {
             applied_via: None,
             result: "succeeded".to_owned(),
             error: None,
-            change_id: Some(event_id),
+            change_id: Some(AuditChangeId::new(event_id.as_uuid())),
             request_id: None,
         })
         .await
@@ -250,8 +250,8 @@ fn said(
 mod tests {
     use chrono::DateTime;
     use foundation_disposable_database::{login, run_in_production_database, TestResult};
+    use foundation_shared_kernel::AuditChangeId;
     use serde_json::json;
-    use uuid::Uuid;
 
     use super::{said, Actor, Entry, Ledger, Outcome, Recorded};
     use crate::staff_accounts::account::Rights;
@@ -274,7 +274,7 @@ mod tests {
                 ("staff.password_link", "execute", None),
             ] {
                 let entry = Entry {
-                    change_id: Uuid::now_v7(),
+                    change_id: AuditChangeId::now_v7(),
                     actor: Some(Actor {
                         number: "900000000000000001".to_owned(),
                         request: None,

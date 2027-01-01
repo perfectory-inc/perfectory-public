@@ -9,6 +9,7 @@ use axum::{extract::State, http::StatusCode};
 use catalog_application::ports::{AuditAppend, MapEditStoreError};
 use catalog_application::{AppendMapEditError, AppendMapEditInput};
 use foundation_contracts::catalog::{MapEditRequest, MapEditResponse};
+use foundation_shared_kernel::{AuditChangeId, AuditEventId};
 use service_shell::{request::answering, Caller, Json, Path, Problem, Staff};
 use uuid::Uuid;
 
@@ -62,7 +63,7 @@ impl EditShape {
             map.insert("change_seq".to_owned(), serde_json::json!(seq));
         }
         AuditAppend {
-            event_id: Uuid::new_v4(),
+            event_id: AuditEventId::now_v7(),
             occurred_at: chrono::Utc::now(),
             source: "dawneer".to_owned(),
             source_event_id: format!("map_edit:{}:{}:{step}", self.unit, self.idempotency_key),
@@ -87,10 +88,10 @@ impl EditShape {
             result: result.to_owned(),
             error: error.map(|why| why.chars().take(1000).collect()),
             // One change per edit, its request and answer and a retry of it alike.
-            change_id: Some(Uuid::new_v5(
+            change_id: Some(AuditChangeId::new(Uuid::new_v5(
                 &Uuid::NAMESPACE_URL,
                 format!("map_edit:{}:{}", self.unit, self.idempotency_key).as_bytes(),
-            )),
+            ))),
             request_id: answering(),
         }
     }

@@ -10,10 +10,10 @@ use std::time::Duration;
 
 use anyhow::anyhow;
 use chrono::{DateTime, TimeDelta, Utc};
+use foundation_shared_kernel::AuditChangeId;
 use serde_json::{json, Value};
 use service_shell::Round;
 use sqlx::PgPool;
-use uuid::Uuid;
 
 use super::account::{last_admin, Account, Rights};
 use super::ledger::{Entry, Outcome, Recorded};
@@ -251,7 +251,7 @@ impl StaffAccounts {
         reason: &str,
     ) -> Result<(), Refusal> {
         let entry = Entry {
-            change_id: Uuid::now_v7(),
+            change_id: AuditChangeId::now_v7(),
             actor: None,
             action,
             operation,

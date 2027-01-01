@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use catalog_domain::operator_action::{check_reason, OperatorActionError, RUN_NOW_EXPIRY_MINUTES};
 use chrono::{DateTime, Duration, Utc};
-use uuid::Uuid;
+use foundation_shared_kernel::OperatorActionId;
 
 use crate::ports::{OperatorActionLedger, OperatorActionLedgerError, OperatorActionRecord};
 
@@ -58,7 +58,7 @@ impl RecordOperatorAction {
     ) -> Result<OperatorActionRecord, RecordOperatorActionError> {
         check_reason(&input.reason)?;
         let record = OperatorActionRecord {
-            id: Uuid::new_v4(),
+            id: OperatorActionId::now_v7(),
             lane_id: input.lane_id,
             actor: input.actor,
             reason: input.reason,
