@@ -24,7 +24,7 @@ use std::{
     time::Duration,
 };
 
-use anyhow::{anyhow, bail, Context};
+use anyhow::{anyhow, bail, ensure, Context};
 use aws_credential_types::provider::{error::CredentialsError, future, ProvideCredentials};
 use aws_sdk_s3::{
     config::Credentials,
@@ -43,7 +43,7 @@ use futures_util::{stream, StreamExt as _, TryStreamExt as _};
 use hmac::{Hmac, Mac as _};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use service_shell::{commit_so_far, Caller, Json, Member, Path, Problem};
+use service_shell::{commit_so_far, Caller, Json, Member, Path, Problem, Round};
 use sha2::Sha256;
 use sqlx::{PgConnection, PgPool};
 use tokio::sync::OnceCell;
@@ -644,32 +644,39 @@ pub async fn mark_one(state: &AppState, listing_id: Uuid) {
     }
 }
 
+const MARKS: Round = Round {
+    name: "listing.photo_marks",
+    every: Duration::from_mins(1),
+    late: Duration::from_mins(30),
+};
+
 /// Every minute, [`mark`]s the listings whose photos are not marked as they are seen now.
 ///
 /// They are what a write failed to mark, and those of an office that stopped or opened again, which no write tells. In no
-/// order, so each task of the service takes others.
+/// order, so one that fails keeps no other waiting; a round with one is not done.
 pub async fn keep(photos: Arc<Photos>, pool: PgPool) {
-    let mut every = tokio::time::interval(Duration::from_secs(60));
-    loop {
-        every.tick().await;
-        let waiting: sqlx::Result<Vec<Uuid>> = sqlx::query_scalar(&format!(
+    let again = || async {
+        let waiting: Vec<Uuid> = sqlx::query_scalar(&format!(
             "SELECT l.listing_id FROM listing.listing l WHERE l.photos_marked_version IS DISTINCT FROM ({}) \
              ORDER BY random() LIMIT 500",
             served_version()
         ))
         .fetch_all(&pool)
-        .await;
-        match waiting {
-            Ok(waiting) => {
-                for listing_id in waiting {
-                    if let Err(error) = mark(&photos, &pool, listing_id).await {
-                        tracing::error!(%listing_id, error = format!("{error:#}"), "the photos were not marked");
-                    }
-                }
+        .await?;
+        let mut failed = 0;
+        for listing_id in waiting {
+            if let Err(error) = mark(&photos, &pool, listing_id).await {
+                failed += 1;
+                tracing::warn!(%listing_id, error = format!("{error:#}"), "the photos were not marked");
             }
-            Err(error) => tracing::error!(%error, "the photos to mark were not read"),
         }
-    }
+        ensure!(
+            failed == 0,
+            "the photos of {failed} listings were not marked"
+        );
+        Ok(None)
+    };
+    MARKS.run(pool.clone(), again).await;
 }
 
 /// What opens the display sizes of `photo` at the parcel edge until `ends`, in Unix seconds, signed with `key` (the R2

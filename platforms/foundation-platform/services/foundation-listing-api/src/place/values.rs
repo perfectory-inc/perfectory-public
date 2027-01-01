@@ -16,11 +16,12 @@ use std::{
     time::Duration,
 };
 
-use anyhow::Context as _;
+use anyhow::{ensure, Context as _};
 use foundation_shared_kernel::ids::PlaceId;
-use futures_util::{stream, StreamExt as _, TryStreamExt as _};
+use futures_util::{future::ready, stream, StreamExt as _, TryStreamExt as _};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use service_shell::Round;
 use sqlx::PgPool;
 use tokio::time::Instant;
 use utoipa::ToSchema;
@@ -851,22 +852,25 @@ pub(crate) fn read_soon(state: &AppState, listing_id: Uuid) {
     });
 }
 
-async fn read_or_say(places: &Places, pool: &PgPool, listing_id: Uuid) {
-    if let Err(error) = read(places, pool, listing_id).await {
+/// Whether it was.
+async fn read_or_say(places: &Places, pool: &PgPool, listing_id: Uuid) -> bool {
+    let read = read(places, pool, listing_id).await;
+    if let Err(error) = &read {
         tracing::warn!(%listing_id, error = format!("{error:#}"), "a listing's land was not read");
     }
+    read.is_ok()
 }
 
 /// [`read`]s the listings `which` names and, when the doors answer from an `edition`, the published ones read in another:
-/// the published first, and the longest unread first of them.
+/// the published first, and the longest unread first of them. One that fails keeps no other waiting, and the round fails.
 async fn round(
     places: &Places,
     pool: &PgPool,
     which: &str,
     edition: Option<String>,
     most: Option<i64>,
-) {
-    let ids: sqlx::Result<Vec<Uuid>> = sqlx::query_scalar(&format!(
+) -> anyhow::Result<()> {
+    let ids: Vec<Uuid> = sqlx::query_scalar(&format!(
         "SELECT listing_id FROM listing.listing WHERE body->'parcels' @? '$[*] ? (exists(@.place_id))' \
            AND (({which}) OR (publication = 'published' AND place_edition IS DISTINCT FROM coalesce($2, place_edition))) \
          ORDER BY publication <> 'published', place_read_at NULLS FIRST, listing_id LIMIT $1"
@@ -874,15 +878,15 @@ async fn round(
     .bind(most)
     .bind(edition)
     .fetch_all(pool)
-    .await;
-    match ids {
-        Ok(ids) => {
-            stream::iter(ids)
-                .for_each_concurrent(AT_ONCE, |listing_id| read_or_say(places, pool, listing_id))
-                .await;
-        }
-        Err(error) => tracing::error!(%error, "the listings to place were not read"),
-    }
+    .await?;
+    let failed = stream::iter(ids)
+        .map(|listing_id| read_or_say(places, pool, listing_id))
+        .buffer_unordered(AT_ONCE)
+        .filter(|read| ready(!read))
+        .count()
+        .await;
+    ensure!(failed == 0, "the land of {failed} listings was not read");
+    Ok(())
 }
 
 /// Reads the published listings never read, or not by this [`READING`], so that the map and the box find them from the first answer: before the
@@ -891,10 +895,8 @@ pub(crate) async fn first_round(places: &Places, pool: &PgPool, within: Duration
     let which = format!(
         "publication = 'published' AND (place_read_at IS NULL OR place_reading < {READING})"
     );
-    if tokio::time::timeout(within, round(places, pool, &which, None, None))
-        .await
-        .is_err()
-    {
+    let read = tokio::time::timeout(within, round(places, pool, &which, None, None)).await;
+    if !matches!(read, Ok(Ok(()))) {
         tracing::warn!("opened before every published listing's land was read");
     }
 }
@@ -903,23 +905,29 @@ pub(crate) async fn first_round(places: &Places, pool: &PgPool, within: Duration
 ///
 /// They are those never read, or not by this [`READING`], and the published ones read in another edition of the parcels
 /// than the doors answer from now, or a day ago; one whose place has no point yet, an hour ago.
-pub async fn read_again(places: &Places, pool: &PgPool) {
+///
+/// # Errors
+/// The land of one was not read: the others' was.
+pub async fn read_again(places: &Places, pool: &PgPool) -> anyhow::Result<()> {
     // Once a day too: trades, prices, buildings and complexes change within an edition.
     let which = format!(
         "((place_read_at IS NULL OR place_reading < {READING}) AND {NOT_OVER}) OR (publication = 'published' \
              AND place_read_at < now() - CASE WHEN point IS NULL THEN interval '1 hour' ELSE interval '1 day' END)"
     );
     let edition = places.served().await;
-    round(places, pool, &which, edition, Some(MOST_A_ROUND)).await;
+    round(places, pool, &which, edition, Some(MOST_A_ROUND)).await
 }
+
+const READS: Round = Round {
+    name: "listing.land",
+    every: Duration::from_mins(1),
+    late: Duration::from_hours(1),
+};
 
 /// [`read_again`] every minute.
 pub(crate) async fn keep(places: Arc<Places>, pool: PgPool) {
-    let mut every = tokio::time::interval(Duration::from_secs(60));
-    loop {
-        every.tick().await;
-        read_again(&places, &pool).await;
-    }
+    let again = || async { read_again(&places, &pool).await.map(|()| None) };
+    READS.run(pool.clone(), again).await;
 }
 
 #[cfg(test)]

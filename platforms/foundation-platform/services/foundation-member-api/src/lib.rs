@@ -32,7 +32,6 @@ mod consent;
 pub mod contact;
 mod contract;
 pub mod conversation;
-mod daily;
 pub mod deal;
 pub mod document;
 pub mod email;

@@ -7,6 +7,7 @@
 use std::{sync::LazyLock, time::Duration};
 
 use anyhow::Context as _;
+use service_shell::Round;
 use tokio::time::timeout;
 use uuid::Uuid;
 
@@ -38,10 +39,17 @@ pub struct DaysReading {
     pub each: i64,
 }
 
-/// How often a task looks for a paper when none waited.
-const EVERY: Duration = Duration::from_secs(5);
-/// How many papers a task of the service reads at once, so one long deed keeps no certificate waiting.
-const AT_ONCE: usize = 2;
+/// The looks for a paper that waits, each reading one: two, so one long deed keeps no certificate waiting.
+const LOOKS: [Round; 2] = [looks("member.papers_1"), looks("member.papers_2")];
+
+const fn looks(name: &'static str) -> Round {
+    Round {
+        name,
+        every: Duration::from_secs(5),
+        late: Duration::from_mins(15),
+    }
+}
+
 /// The most a reading takes, well under the five minutes after which another task takes it.
 const WITHIN: Duration = Duration::from_secs(270);
 /// The most opening a file takes of it.
@@ -49,22 +57,9 @@ const OPENS_WITHIN: Duration = Duration::from_secs(120);
 
 /// Reads papers while the service runs.
 pub async fn run(state: AppState) {
-    let tasks = (0..AT_ONCE).map(|_| async {
-        loop {
-            match next(&state).await {
-                Ok(true) => {}
-                Ok(false) => tokio::time::sleep(EVERY).await,
-                Err(error) => {
-                    tracing::warn!(
-                        error = format!("{error:#}"),
-                        "the papers that wait cannot be read"
-                    );
-                    tokio::time::sleep(EVERY).await;
-                }
-            }
-        }
-    });
-    futures_util::future::join_all(tasks).await;
+    let read = || async { next(&state).await.map(|_| None) };
+    let looks = LOOKS.map(|looks| looks.run(state.pool.clone(), read));
+    futures_util::future::join_all(looks).await;
 }
 
 /// A reading taken, and its paper.

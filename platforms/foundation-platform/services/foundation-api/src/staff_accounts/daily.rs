@@ -6,9 +6,13 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Duration;
 
+use anyhow::anyhow;
 use chrono::{DateTime, TimeDelta, Utc};
-use serde_json::json;
+use serde_json::{json, Value};
+use service_shell::Round;
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::account::{last_admin, Account, Rights};
@@ -18,8 +22,12 @@ use super::{Refusal, StaffAccounts};
 use crate::roles::ADMIN;
 
 const DAY: TimeDelta = TimeDelta::hours(24);
-/// How long after a look that failed the next one is.
-const AGAIN: std::time::Duration = std::time::Duration::from_mins(5);
+/// Oftener than once a day: a database that was put back is found by it.
+const LOOKS: Round = Round {
+    name: "staff.rights",
+    every: Duration::from_mins(5),
+    late: Duration::from_mins(30),
+};
 /// How far a row of the record and Zitadel's own time of one call may be apart.
 const APART: TimeDelta = TimeDelta::minutes(2);
 
@@ -106,29 +114,21 @@ fn strange<'a>(
 
 impl StaffAccounts {
     /// Looks once a day for as long as the program runs, from a day after the last look, whichever copy made it.
-    pub async fn look_daily(self: Arc<Self>) {
-        loop {
-            let wait = match self.look_when_due().await {
-                Ok(wait) => wait,
-                Err(refusal) => {
-                    tracing::error!(cause = ?refusal, "staff rights were not held against their record");
-                    AGAIN
-                }
-            };
-            tokio::time::sleep(wait).await;
-        }
+    pub async fn look_daily(self: Arc<Self>, pool: PgPool) {
+        let look = || async {
+            let looked = self.look_when_due().await;
+            looked.map_err(|refusal| anyhow!("{refusal:?}"))
+        };
+        LOOKS.run(pool, look).await;
     }
 
-    /// Looks when a day has passed, and answers how long until the next.
-    async fn look_when_due(&self) -> Result<std::time::Duration, Refusal> {
+    /// Looks when a day has passed, and says what it held against the record.
+    async fn look_when_due(&self) -> Result<Option<Value>, Refusal> {
         let _alone = self.ledger.alone().await?;
         let last = self.ledger.last_look().await?;
         let put_back = self.take_again_if_put_back(last).await?;
-        let left = last.map_or(TimeDelta::zero(), |last| last + DAY - Utc::now());
-        if let (false, Ok(left)) = (put_back, left.to_std()) {
-            if !left.is_zero() {
-                return Ok(left);
-            }
+        if !put_back && last.is_some_and(|last| Utc::now() < last + DAY) {
+            return Ok(None);
         }
         let accounts = self.directory.accounts().await?;
         let mut differed = self.compare(&accounts).await?;
@@ -136,13 +136,9 @@ impl StaffAccounts {
         let since = last.unwrap_or_else(|| Utc::now() - DAY) - APART;
         differed += self.passwords(&accounts, since).await?;
         self.ledger.looked(accounts.len(), differed).await?;
-        tracing::info!(
-            accounts = accounts.len(),
-            differed,
-            "staff rights held against their record"
-        );
-        DAY.to_std()
-            .map_err(|error| Refusal::Unavailable(error.to_string()))
+        Ok(Some(
+            json!({ "accounts": accounts.len(), "differed": differed }),
+        ))
     }
 
     /// Takes every right away that the record says was taken, or never given, when the database was put back since the

@@ -5,15 +5,24 @@
 //! An old member's password came with the user (`import_logins.rs`) and a hash made anew at a sign-in is another line of
 //! the history: neither is a password set.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::Duration,
+};
 
 use anyhow::{ensure, Context as _};
 use chrono::{DateTime, TimeDelta, Utc};
 use serde_json::{json, Value};
+use service_shell::Round;
 use sqlx::PgPool;
 
-use crate::{daily::every_day, zitadel::Api};
+use crate::zitadel::Api;
 
+const LOOKS: Round = Round {
+    name: "member.passwords",
+    every: Duration::from_hours(24),
+    late: Duration::from_hours(25),
+};
 /// How far back a look goes: over the last one, so that a restart leaves no gap.
 const BACK: TimeDelta = TimeDelta::days(2);
 /// How far a password and its audit row may be apart.
@@ -41,11 +50,13 @@ impl PasswordWatch {
 
     /// Looks every day for as long as the service runs.
     pub async fn run(self) {
-        every_day("members' passwords held against the audit", || async {
+        let look = || async {
             let (changed, strange) = self.look(Utc::now()).await?;
-            Ok(json!({ "changed": changed, "strange": strange.len() }))
-        })
-        .await;
+            Ok(Some(
+                json!({ "changed": changed, "strange": strange.len() }),
+            ))
+        };
+        LOOKS.run(self.pool.clone(), look).await;
     }
 
     /// The users whose password changed in the days before `now`, counted, and those of them it was set for elsewhere.

@@ -21,7 +21,7 @@ use axum::{
 use chrono::{DateTime, TimeDelta, Utc};
 use futures_util::{stream, Stream, StreamExt as _};
 use serde::{Deserialize, Serialize};
-use service_shell::{access::ActingMember, Caller, Staff, Standing};
+use service_shell::{access::ActingMember, Caller, Deadline, Staff, Standing};
 use sqlx::{postgres::PgListener, Executor as _, PgPool};
 use tokio::{
     sync::broadcast,
@@ -52,6 +52,8 @@ const QUIET: Duration = Duration::from_secs(60);
 const ANSWERS: Duration = Duration::from_secs(10);
 /// How long after the store was lost it is looked for again.
 const LOOKS_AGAIN: Duration = Duration::from_secs(2);
+/// How long the store may go unheard before someone is told.
+const UNHEARD: Duration = Duration::from_mins(5);
 /// How long what changed is kept for a screen that comes back. One away for longer reads everything.
 const KEPT_FOR: TimeDelta = TimeDelta::minutes(6);
 /// How long after a change was timed it may still be heard: its transaction commits after.
@@ -227,14 +229,15 @@ impl Drop for Listening {
 /// Rings `bell` for what the store says, while the service runs. It holds one connection of `pool`.
 pub async fn follow_the_store(pool: PgPool, bell: Bell) {
     bell.lately().heard_to = Utc::now() - KEPT_FOR;
+    let mut heard = Deadline::of("member.rings", UNHEARD);
     loop {
-        let Err(error) = follow(&pool, &bell).await;
-        tracing::warn!(%error, "the store's rings are not heard");
+        let Err(error) = follow(&pool, &bell, &mut heard).await;
+        heard.missed(&error);
         tokio::time::sleep(LOOKS_AGAIN).await;
     }
 }
 
-async fn follow(pool: &PgPool, bell: &Bell) -> anyhow::Result<Infallible> {
+async fn follow(pool: &PgPool, bell: &Bell, heard: &mut Deadline) -> anyhow::Result<Infallible> {
     let mut store = PgListener::connect_with(pool).await?;
     store.listen_all([CHANNEL, SIGNED_OUT, TYPING]).await?;
     loop {
@@ -272,8 +275,11 @@ async fn follow(pool: &PgPool, bell: &Bell) -> anyhow::Result<Infallible> {
             // Whoever opened a screen before was not heard for.
             bell.ring(Rung::Everything);
         }
+        heard.done();
         // Until the connection was lost and made anew.
-        while hear(&mut store, bell).await? {}
+        while hear(&mut store, bell).await? {
+            heard.done();
+        }
     }
 }
 

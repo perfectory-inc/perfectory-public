@@ -166,7 +166,7 @@ fn identities(settings: &ListingApiSettings, pool: &PgPool) -> anyhow::Result<Id
 
 /// The photo purge, its queue taken in the background, or `None` when the settings name none of it (a setting missing
 /// or wrong is logged: photos then stay in the edge cache until it expires them).
-async fn photo_purge(settings: &ListingApiSettings) -> Option<Arc<purge::Purge>> {
+async fn photo_purge(settings: &ListingApiSettings, pool: &PgPool) -> Option<Arc<purge::Purge>> {
     let (Some(queue), Some(zone), Some(token), Some(prefixes)) = (
         &settings.photo_purge_queue,
         &settings.photo_purge_zone,
@@ -180,7 +180,8 @@ async fn photo_purge(settings: &ListingApiSettings) -> Option<Arc<purge::Purge>>
         Ok(purge) => {
             let purge = Arc::new(purge);
             let taking = Arc::clone(&purge);
-            in_background(async move { taking.run().await });
+            let pool = pool.clone();
+            in_background(async move { taking.run(pool).await });
             Some(purge)
         }
         Err(error) => {
@@ -191,14 +192,14 @@ async fn photo_purge(settings: &ListingApiSettings) -> Option<Arc<purge::Purge>>
 }
 
 /// The photo store, or `None` when the settings name none or it does not answer: every upload is then refused.
-async fn photos(settings: &ListingApiSettings) -> Option<Arc<Photos>> {
+async fn photos(settings: &ListingApiSettings, pool: &PgPool) -> Option<Arc<Photos>> {
     let (vendor, alias) = settings
         .photo_vendor
         .as_ref()
         .zip(settings.photo_vendor_alias.as_ref())?;
     match Photos::from_vendor(vendor, alias).await {
         Ok(mut photos) => {
-            photos.purge = photo_purge(settings).await;
+            photos.purge = photo_purge(settings, pool).await;
             Some(Arc::new(photos))
         }
         Err(error) => {
@@ -232,7 +233,7 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
             .as_deref()
             .map(|data_api| Places::new(data_api, settings.documents_url.as_deref()).map(Arc::new))
             .transpose()?,
-        photos: photos(settings).await,
+        photos: photos(settings, &pool).await,
         pool: pool.clone(),
     };
     if let Some(places) = state.places.clone() {

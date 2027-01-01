@@ -14,6 +14,8 @@ use outbound_http_infrastructure::{
     ResiliencePolicy,
 };
 use serde_json::{json, Value};
+use service_shell::Round;
+use sqlx::PgPool;
 
 /// SQS's batch calls take at most this many messages.
 const SQS_BATCH: usize = 10;
@@ -26,6 +28,13 @@ const RETRY: ResiliencePolicy = ResiliencePolicy {
     initial_backoff: Duration::from_secs(1),
     max_backoff: Duration::from_secs(8),
     ..outbound_http_infrastructure::ICEBERG
+};
+
+/// Each is one long poll, so the next is due at once.
+const TAKES: Round = Round {
+    name: "listing.photo_purge",
+    every: Duration::ZERO,
+    late: Duration::from_mins(10),
 };
 
 /// The queue of the keys to purge, which whatever hides a file sends to.
@@ -128,14 +137,9 @@ impl Purge {
     }
 
     /// Takes the queue's keys and purges them, for as long as the service runs.
-    pub async fn run(&self) {
-        loop {
-            if let Err(error) = self.once().await {
-                tracing::error!(error = format!("{error:#}"), "a photo purge failed");
-                // The messages come back after the queue's visibility timeout; wait a long poll before asking again.
-                tokio::time::sleep(Duration::from_secs(20)).await;
-            }
-        }
+    pub async fn run(&self, pool: PgPool) {
+        let take = || async { self.once().await.map(|()| None) };
+        TAKES.run(pool, take).await;
     }
 
     /// One long poll (the queue's receive wait): purges every URL of the keys it takes, then deletes their messages.

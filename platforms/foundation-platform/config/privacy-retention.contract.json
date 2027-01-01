@@ -103,6 +103,7 @@
   ],
   "not_personal": {
     "service.answered": "What a request sent again is told from, for a day: a hash of who asked and what, and the answer sealed with a key that only the request sent again brings, and with the member's own key when it shows a value of theirs. No row says whose it is, and none opens without its sender.",
+    "service.round": "When each thing a service does again and again is next due, and when it was last done: no row is of a person.",
     "member.organization": "A broker office or a business by its registration number, and a corporation's own, alone, which the public registries confirm to anyone who asks; who is in it is in its membership versions.",
     "member.stream_pass": "The hash of a pass that opens a member's news once, beside the member's id: used, taken back by a sign-out or over in a minute, it is deleted.",
     "member.workplace": "A workplace of a business by its registration number alone, which the National Tax Service confirms to anyone who asks.",

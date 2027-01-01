@@ -3,7 +3,8 @@
 //! A service writes its routes, each with the [`Door`] its callers come through, and its handlers; the rest is here
 //! once: who the caller is ([`access`]), the one error every refusal is ([`problem`]), one log line a request
 //! ([`request`]), the one door to the audit log ([`audit`]), the one way out ([`outward`]), the one way to its database
-//! ([`store`]), a write sent again done once ([`once`]), the limits and the start ([`run`]). A route without a door,
+//! ([`store`]), a write sent again done once ([`once`]), what it does again and again
+//! beside its requests ([`rounds`]), the limits and the start ([`run`]). A route without a door,
 //! and a handler that takes a caller its door does not let in, do not compile.
 //!
 //! ```compile_fail
@@ -40,6 +41,7 @@ pub mod page;
 pub mod problem;
 pub mod request;
 pub mod role_token;
+pub mod rounds;
 pub mod run;
 pub mod store;
 
@@ -55,6 +57,7 @@ pub use page::{Page, PageQuery};
 pub use problem::{Bytes, Json, Path, Problem, Query, Refused, Violation};
 pub use request::RequestId;
 pub use role_token::RoleToken;
+pub use rounds::{Deadline, Round};
 pub use run::{healthy, log, serve, Limits};
 pub use store::{store, store_with};
 pub use utoipa_axum::{router::UtoipaMethodRouterExt, routes};
