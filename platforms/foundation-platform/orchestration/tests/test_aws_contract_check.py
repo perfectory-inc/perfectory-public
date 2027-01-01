@@ -28,7 +28,8 @@ class TheRunReadsAsTheReaderAndWritesNothing(unittest.TestCase):
         policy = aws_stack.statements("data.aws_iam_policy_document.contract_check")
         self.assertEqual({sid: each["actions"] for sid, each in policy.items()},
                          {"ReadTheReadersCatalogClient": ["ssm:GetParameters"], "DecryptItsClientSecret": ["kms:Decrypt"],
-                          "KeepItsAnswers": ["s3:AbortMultipartUpload", "s3:GetObject", "s3:PutObject"], "ListItsAnswers": ["s3:ListBucket"]})
+                          "KeepItsAnswers": ["s3:AbortMultipartUpload", "s3:GetObject", "s3:PutObject"], "ListItsAnswers": ["s3:ListBucket"],
+                          "ReadWhatCustomersRead": ["s3:GetObject"]})
         self.assertTrue(CONTRACT["contract_check"]["kept_prefix"].startswith(CONTRACT["collect"]["work_store"]["expiring_prefix"]))
         writes = {lane for lane, grants in collect_lane.lakekeeper_declaration()["lanes"].items() if grants.get("write")}
         self.assertNotIn(CONTRACT["checks"]["catalog_principal"], writes)
@@ -57,12 +58,12 @@ class TheRunReadsAsTheReaderAndWritesNothing(unittest.TestCase):
 
         with mock.patch.object(collect_lane, "run_catalog_client", side_effect=lambda _, principal: {"READS_AS": principal}), \
                 mock.patch.object(contract_check.subprocess, "run", publisher):
-            answers = contract_check.ask(TABLES, ["SELECT 1"], CONTRACT, None, "before")
+            answers = contract_check.ask(TABLES, ["SELECT 1"], CONTRACT, None, "before", served=["parcel/36"])
         self.assertEqual(answers, [{"rows": [{"n": 3}]}])
         [(command, given, env)] = asked
         self.assertEqual((command, given, env["READS_AS"]),
                          ("lakehouse-ask", {"tables": TABLES, "questions": ["SELECT 1"], "rows": CONTRACT["contract_check"]["answer_rows"],
-                                            "folder": CONTRACT["contract_check"]["kept_prefix"], "keep": "before"},
+                                            "folder": CONTRACT["contract_check"]["kept_prefix"], "keep": "before", "served": ["parcel/36"]},
                           CONTRACT["checks"]["catalog_principal"]))
 
     def test_a_launch_names_tables_a_contract_step_judges(self):
@@ -78,7 +79,11 @@ class TheRunReadsAsTheReaderAndWritesNothing(unittest.TestCase):
         of_kept = {"questions": ["SELECT count(*) AS n FROM kept('before-1/1')"]}
         self.assertEqual(contract_check.run_config("contract_check", of_kept)["ops"]["contract_check_judge"],
                          {"config": {**of_kept, "tables": []}})
-        for lane, args in (("contract_check", {}), ("contract_check", {"tables": []}), ("contract_check", {"tables": "gold.search_name"}),
+        of_served = {"questions": ["SELECT count(*) AS n FROM served.\"parcel/36\""], "served": ["parcel/36", "parcel-daily"]}
+        self.assertEqual(contract_check.run_config("contract_check", of_served)["ops"]["contract_check_judge"],
+                         {"config": {**of_served, "tables": []}})
+        for lane, args in (("contract_check", {**of_served, "served": ["parcel/../edition.json"]}), ("contract_check", {"served": ["parcel"]}),
+                           ("contract_check", {}), ("contract_check", {"tables": []}), ("contract_check", {"tables": "gold.search_name"}),
                            ("contract_check", {"tables": ["gold.no_such_table"]}), ("search_name_index_sync", {"tables": TABLES}),
                            ("contract_check", {**asked, "keep": "../serving"}), ("contract_check", {"tables": TABLES, "keep": "before"}), ("contract_check", {**asked, "questions": []}),
                            ("contract_check", {**asked, "questions": [" "]}), ("contract_check", {**asked, "tables": ["gold.no_such_table"]}),
