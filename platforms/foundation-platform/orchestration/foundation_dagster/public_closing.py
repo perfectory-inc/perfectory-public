@@ -2,8 +2,8 @@
 public_closing_lane.rs): launch-run's `close` or `open`, one thing by the columns of silver.public_closing that name it.
 
 It is the run's config, which its command reads as `<env_prefix>_REQUEST` (sido_partitions.RunScope), and never a tag, a
-log line or a result: what was closed is in the run and the table alone. Such a run waits for no code version's approval
-(code_change.held), since it builds nothing anew: what must close closes under any code.
+log line or a result: what was closed is in the run, its file of Bronze and the table alone. Such a run waits for no
+code version's approval (code_change.held), since it builds nothing anew: what must close closes under any code.
 
 Dagster-free: launch-run and the default CI runner's tests (test_aws_*) import it."""
 

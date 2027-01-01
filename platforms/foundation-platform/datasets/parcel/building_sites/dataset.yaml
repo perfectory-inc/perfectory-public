@@ -6,6 +6,7 @@ steps:
     reads:
       sub_parcels:
         table: silver.building_register_sub_parcel
+        source: 부속지번 대장
         columns:
           - mgmt_key
           - register_kind_name

@@ -2,12 +2,6 @@
 
 use super::*;
 
-/// What a test reads back: the served parcels and the kind's rows of its one 시도.
-pub struct TestRead {
-    pub served_parcels: u64,
-    pub rows: u64,
-}
-
 /// Spools the connection's local tables to a temporary directory and loads their one 시도, as the
 /// build does for each.
 pub fn read_for_test(
@@ -15,7 +9,7 @@ pub fn read_for_test(
     connection: &Connection,
     edition: &str,
     suffix: &str,
-) -> anyhow::Result<TestRead> {
+) -> anyhow::Result<()> {
     let dir = test_spool_dir()?;
     // This side's spools of an earlier read go: a spool no row is written to leaves no directory.
     for entry in std::fs::read_dir(&dir)? {
@@ -48,11 +42,8 @@ pub fn read_for_test(
         spooled.sidos
     );
     let sido = spooled.sidos.iter().next().context("one 시도")?;
-    let rows = load_region(stage, connection, &dir, suffix, sido)?;
-    Ok(TestRead {
-        served_parcels: spooled.served_parcels,
-        rows,
-    })
+    load_region(stage, connection, &dir, suffix, sido)?;
+    Ok(())
 }
 
 thread_local! {

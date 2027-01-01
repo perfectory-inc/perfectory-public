@@ -5,7 +5,7 @@
 #
 # Lakekeeper reads no AWS secret: the reconciler (reconciler.tf) hands the credential
 # to Lakekeeper once, in POST /management/v1/warehouse, and Lakekeeper keeps it encrypted in its own database with the
-# catalog's encryption key (catalog.tf). So its execution role (the acceptance and Basin tasks run under it too) is the slot's only reader, and the slot's
+# catalog's encryption key (catalog.tf). So its execution role (the acceptance task runs under it too) is the slot's only reader, and the slot's
 # own policy refuses every other principal, the applier included. The warehouse is the contract's (warehouse). Until
 # the owner puts the value, a task that injects it cannot start: no warehouse is made before then.
 

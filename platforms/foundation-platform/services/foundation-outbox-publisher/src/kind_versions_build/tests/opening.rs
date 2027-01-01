@@ -9,7 +9,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use lakehouse_domain::{LakehouseError, CURRENT_OF_PROPERTY, CURRENT_SNAPSHOT_PROPERTY};
 use lakehouse_infrastructure::{
-    AllowedTables, LakehouseCatalogConfig, LakehouseCatalogProvider, TableMetadataSource,
+    AllowedTables, IcebergRestCatalog, LakehouseCatalogConfig, LakehouseCatalogProvider,
+    TableMetadataSource,
 };
 
 use super::super::{plan::open, *};
@@ -147,7 +148,7 @@ async fn every_lane_opens_only_the_tables_its_job_names() -> anyhow::Result<()> 
             refused.push(format!("{lane}: {why:#}"));
         }
         // What the run reads later: its inputs in DuckDB, and the table it holds its rows against.
-        let held_against = kind.sido_stage()?.and_then(KindVersionsStage::same_rows_as);
+        let held_against = kind.sido_stage().and_then(KindVersionsStage::same_rows_as);
         refused.extend(
             kind.inputs()?
                 .into_iter()
@@ -164,38 +165,34 @@ async fn every_lane_opens_only_the_tables_its_job_names() -> anyhow::Result<()> 
     Ok(())
 }
 
-/// The sales' documents are built before anything was ever closed. Once something was, a run that finds no closing fails
+/// The sales' sections are built before anything was ever closed. Once something was, a run that finds no closing fails
 /// rather than show every closed sale again, and any other input that holds no row is waited for.
 #[tokio::test]
 async fn nothing_closed_yet_is_no_input_to_wait_for() -> anyhow::Result<()> {
     let closings = lakehouse_domain::SILVER_PUBLIC_CLOSING.table_name.as_str();
     let numbers = foundation_publisher_silver::place_door::NUMBERS_SOURCE.as_str();
-    let mut sales = 0;
-    for kind in KIND_BUILDS {
-        if !kind.inputs()?.contains(&closings) {
-            continue;
-        }
-        sales += 1;
-        let tables = job_of(kind)?.1.join(",");
-        let opened = |table, written| {
-            let source = catalog(Empty { table, written }, &tables);
-            async move { open(&source?, kind, false).await }
+    for sales in ["parcel/court_auction", "parcel/public_auction"] {
+        let inputs = dataset_folders::dataset(sales)?.inputs();
+        assert!(inputs.contains(&closings) && inputs.contains(&numbers));
+        let pinned = |table, written| {
+            let source = catalog(Empty { table, written }, &inputs.join(","));
+            let inputs = &inputs;
+            async move { versions::input_pins(&source?, inputs).await }
         };
-        let pins = opened(closings, false).await?.pins;
+        let pins = pinned(closings, false).await?;
         assert!(!pins.contains_key(closings) && pins.contains_key(numbers));
-        let lost = opened(closings, true).await.err().context("it opened")?;
+        let lost = pinned(closings, true).await.err().context("it was read")?;
         assert!(!lost.is::<versions::InputNotReady>(), "{lost:#}");
         assert!(format!("{lost:#}").contains("holds no row now"), "{lost:#}");
-        let waits = opened(numbers, false).await.err().context("it opened")?;
+        let waits = pinned(numbers, false).await.err().context("it was read")?;
         assert!(waits.is::<versions::InputNotReady>(), "{waits:#}");
     }
-    assert_eq!(sales, 2, "the court's and Onbid's sales");
     Ok(())
 }
 
 #[tokio::test]
 async fn a_table_the_job_does_not_name_stops_the_opening() -> anyhow::Result<()> {
-    let refused = open(&catalog(AnyTable, "none")?, &DEMOLITIONS_BUILD, false).await;
+    let refused = open(&catalog(AnyTable, "none")?, &REAL_TRANSACTION_BUILD, false).await;
     assert!(refused
         .is_err_and(|why| format!("{why:#}").contains("is not a table this run's job names")));
     Ok(())

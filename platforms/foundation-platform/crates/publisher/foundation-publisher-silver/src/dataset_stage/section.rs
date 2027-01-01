@@ -18,7 +18,7 @@ use foundation_shared_kernel::pnu::sido_range;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{parsed, DatasetStage, Definition, Output, Split};
+use super::{parsed, DatasetStage, Definition};
 use crate::{
     duckdb_parquet_stage::{each_json_row, open_engine},
     kind_versions_parts::build_in_parts,
@@ -129,13 +129,50 @@ pub struct Section {
     pub title: String,
     /// The file it goes to.
     pub file: DocumentFile,
-    /// The inputs a value is from when its row says `other_source`.
-    pub other_sources: Vec<String>,
+    /// The sources every value is from, by the official name: the table whose as-of day is the source's.
+    pub sources: BTreeMap<String, String>,
+    /// Those a value is from when its row says `other_source`.
+    pub other_sources: BTreeMap<String, String>,
     /// Whether the source has a row of every lot.
     pub every_parcel: bool,
     /// The JSON Schema of the value.
     value: Value,
     schema: jsonschema::Validator,
+}
+
+/// [`Section::sources`] and [`Section::other_sources`] of a folder, from what its inputs and its steps' name.
+fn sources_of(
+    definition: &Definition,
+) -> anyhow::Result<(BTreeMap<String, String>, BTreeMap<String, String>)> {
+    let (mut sources, mut other_sources) = (BTreeMap::new(), BTreeMap::new());
+    let own = definition
+        .reads
+        .iter()
+        .map(|(name, read)| (definition.other_sources.contains(name), read));
+    let of_steps = definition
+        .steps
+        .values()
+        .flat_map(|step| step.reads.values());
+    for (other, read) in own.chain(of_steps.map(|read| (false, read))) {
+        let (Some(source), Some(table)) = (&read.source, &read.table) else {
+            ensure!(!other, "an input of another source names it");
+            continue;
+        };
+        let held = if other {
+            &mut other_sources
+        } else {
+            &mut sources
+        };
+        ensure!(
+            held.insert(source.clone(), table.clone()).is_none(),
+            "{source} is the source of two inputs: one of them has its as-of day"
+        );
+    }
+    ensure!(
+        !sources.is_empty(),
+        "no input names the source of the values"
+    );
+    Ok((sources, other_sources))
 }
 
 /// What a 시도 of a section came to.
@@ -159,17 +196,16 @@ fn has_field(schema: &Value, name: &str) -> bool {
 
 impl Section {
     /// # Errors
-    /// The definition names what only a table has, an other source that is no input, or a `value` that is no JSON Schema.
+    /// The definition names what only a table has, no source, an other source that is no input, or a `value` that is no
+    /// JSON Schema.
     pub(super) fn of(definition: &Definition) -> anyhow::Result<Self> {
         let title = definition.title.clone().context("a section has a title")?;
         let file = definition.file.context("a section goes to a file")?;
         let value = definition.value.as_ref().context("a section has a value")?;
         ensure!(
             definition.key.is_empty()
-                && definition.split == Split::Sido
                 && definition.removed_when.is_none()
-                && definition.parcel.is_none()
-                && definition.renumbering_reissues.is_empty(),
+                && definition.parcel.is_none(),
             "{title} is a section of a document: its key is the place, and no table holds it"
         );
         for name in &definition.other_sources {
@@ -178,12 +214,14 @@ impl Section {
                 "{title}: the other source {name} is no input"
             );
         }
+        let (sources, other_sources) = sources_of(definition).with_context(|| title.clone())?;
         let schema = jsonschema::validator_for(value)
             .map_err(|error| anyhow::anyhow!("{title}: its value is no JSON Schema: {error}"))?;
         Ok(Self {
             title,
             file,
-            other_sources: definition.other_sources.clone(),
+            sources,
+            other_sources,
             every_parcel: definition.every_parcel,
             value: value.clone(),
             schema,
@@ -263,13 +301,10 @@ impl Section {
 }
 
 impl DatasetStage {
-    /// What the folder says of its section; `None` of one that writes a table.
+    /// What the folder says of its section.
     #[must_use]
-    pub const fn section(&self) -> Option<&Section> {
-        match &self.output {
-            Output::Section(section) => Some(section),
-            Output::Table { .. } => None,
-        }
+    pub const fn section(&self) -> &Section {
+        &self.section
     }
 
     /// Builds the section of the places born in `sido`, as `load_region` left them, and writes its rows to the Parquet
@@ -281,8 +316,8 @@ impl DatasetStage {
     /// place of all the place had, its members' too.
     ///
     /// # Errors
-    /// Refuses, writing nothing, a folder that writes a table, a place or a member of it with two values, one the schema
-    /// refuses and what the folder's own checks do.
+    /// Refuses, writing nothing, a place or a member of it with two values, one the schema refuses and what the folder's
+    /// own checks do.
     pub fn section_rows(
         &self,
         connection: &Connection,
@@ -290,11 +325,8 @@ impl DatasetStage {
         whole: bool,
         file: &Path,
     ) -> anyhow::Result<SectionRows> {
-        let Output::Section(section) = &self.output else {
-            bail!("{} is a table, not a section", self.output.name());
-        };
+        let section = &self.section;
         let title = &section.title;
-        // The stamps are a table's: a document's files say what they were built from once, for every row.
         build_in_parts(self, connection, whole, "0", "0")?;
         let twice: i64 = connection.query_row(
             "SELECT count(*) - count(DISTINCT (place_id, member)) FROM built",

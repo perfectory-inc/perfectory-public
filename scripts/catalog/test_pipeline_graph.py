@@ -47,7 +47,7 @@ def pnu_resolution_off_a_parcel_edge(graph: dict) -> None:
 
 def drop_place_edge(graph: dict) -> None:
     """A parcel source Gold stops reading its places."""
-    graph["edges"] = [e for e in graph["edges"] if e["id"] != "gold-place-number-to-gold-parcel-court-auction"]
+    graph["edges"] = [e for e in graph["edges"] if e["id"] != "gold-place-number-to-gold-parcel-real-transaction"]
 
 
 class TheGraphCoversEveryDataset(unittest.TestCase):
@@ -89,7 +89,7 @@ def plant_faults() -> None:
             ("empty pnu_resolution", "empty pnu_resolution", blank_pnu_resolution),
             ("pnu_resolution off a parcel edge", "non-parcel-source edge", pnu_resolution_off_a_parcel_edge),
             ("parcel source Gold without its places",
-             "from none of gold.place_number, gold.place_id_bridge: gold.parcel_court_auction", drop_place_edge),
+             "from none of gold.place_number, gold.place_id_bridge: gold.parcel_real_transaction", drop_place_edge),
             ("wrong source selector", "edge source selector", lambda g: next(e for e in g["edges"] if "source_slugs" in e).update(source_slugs=["nonexistent-source"])),
             # W101c 2026-12-02: a collector that lands only some of its group's Bronze names it, from that group.
             ("wrong scheduler selector", "edge source selector", lambda g: next(e for e in g["edges"] if e["relation"] == "schedules" and "source_slugs" in e).update(source_slugs=["nonexistent-source"])),
@@ -115,10 +115,10 @@ def plant_faults() -> None:
 
         # A parcel source's Gold that loses its place_id column is refused.
         contracts = load_json(root / CONTRACTS)
-        court = contracts["contracts"]["gold.parcel_court_auction"]
-        court["columns"] = [c for c in court["columns"] if c["name"] != "place_id"]
+        deals = contracts["contracts"]["gold.parcel_real_transaction"]
+        deals["columns"] = [c for c in deals["columns"] if c["name"] != "place_id"]
         write_json(root / CONTRACTS, contracts)
-        check("parcel source Gold without place_id", "carries no place_id: gold.parcel_court_auction")
+        check("parcel source Gold without place_id", "carries no place_id: gold.parcel_real_transaction")
         shutil.copyfile(ROOT / CONTRACTS, root / CONTRACTS)
 
         endpoints = load_json(root / ENDPOINTS)
@@ -157,6 +157,22 @@ def plant_faults() -> None:
         write_json(root / CONTRACTS, contracts)
         check("(b) new contract owner table", "lakehouse tables")
         shutil.copyfile(ROOT / CONTRACTS, root / CONTRACTS)
+        # Code that names a table no contract declares, once a language; a comment or a test may.
+        gone = "silver.gone_table"
+        for name, code, aside in [
+            ("crates/self-test/src/lib.rs", f'const READS: &str = "{gone}";\n',
+             f'// "{gone}"\n#[cfg(test)]\nmod tests {{\n    const READS: &str = "{gone}";\n}}\n'),
+            ("orchestration/foundation_dagster/self_test.py", f'READS = "{gone}"\n', f'# "{gone}"\n'),
+            ("datasets/self-test/document.sql", f"SELECT * FROM {gone}__current\n", f"-- {gone}\n"),
+            ("datasets/self-test/dataset.yaml", f"reads:\n  rows:\n    table: {gone}\n", f"# table: {gone}\n"),
+        ]:
+            path = root / FOUNDATION / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(aside, encoding="utf-8", newline="")
+            check(f"an aside of {path.name} names a table that is gone")
+            path.write_text(code, encoding="utf-8", newline="")
+            check(f"{path.name} names a table that is gone", f"{name} names {gone}")
+            path.unlink()
         migration = root / FOUNDATION / "migrations/99990101000000_graph_self_test.sql"
         migration.write_text('CREATE\nUNLOGGED TABLE IF NOT EXISTS catalog.new_owner_table (id integer);\n', encoding="utf-8", newline="")
         check("(c) new migration owner table", "serving tables")

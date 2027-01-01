@@ -1,0 +1,27 @@
+mgm_bldrgst_pk,pnu,building_mgm_bldrgst_pk,unit_row_id,building_link_method,building_link_source_record_id,building_link_input_sha256,building_link_reason,normalization_application_id,row_state
+u10,9999910100100010000,o1,row u10,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+u1,9999910100100010000,o1,row u1,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+ub,9999910100100010000,o1,row ub,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+ur,9999910100100010000,o1,row ur,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+uw,9999910100100010000,o1,row uw,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+um,9999910100100010000,o1,row um,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+ux,9999910100100010000,o1,row ux,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+uo,9999910100100010000,o2,row uo,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+t101b,9999910100100030000,,row t101b,,,,,,active
+t102,9999910100100030000,t1,row t102,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+t102b,9999910100100030000,,row t102b,,,,,,active
+t103,9999910100100030000,t1,row t103,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+t103b,9999910100100030000,,row t103b,,,,,,active
+t0,9999910100100030000,t1,row t0,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+t0b,9999910100100030000,,row t0b,,,,,,active
+t201,9999910100100030000,,row t201,,,,,,active
+t201b,9999910100100030000,,row t201b,,,,,,active
+l2,9999910100100040000,o1,row l2,parent_key,record,short,,,active
+l3,9999910100100040000,o1,row l3,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,application,active
+l4,9999910100100040000,missing,row l4,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+n1,9999910900100010000,nowhere,row n1,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+n2,,o1,row n2,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+u2,9999910100100010000,o1,row u2,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active
+ue,9999910100100020000,o1,row ue,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,refused,,active
+t101,9999910100100030000,t1,row t101,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,removed
+l1,9999910100100040000,o1,row l1,parent_key,record,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,,,active

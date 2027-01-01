@@ -405,6 +405,23 @@ fn lakehouse_query_answers_in_the_file_it_is_given() -> anyhow::Result<()> {
 }
 
 #[test]
+fn lakehouse_ask_answers_in_the_file_it_is_given() -> anyhow::Result<()> {
+    assert_eq!(
+        parse_command([
+            "foundation-outbox-publisher",
+            "lakehouse-ask",
+            "--answers",
+            "answers.jsonl"
+        ])?,
+        Command::LakehouseAsk(crate::answers_file::AnswersFile {
+            path: "answers.jsonl".into()
+        })
+    );
+    assert!(parse_command(["foundation-outbox-publisher", "lakehouse-ask"]).is_err());
+    Ok(())
+}
+
+#[test]
 fn copy_lakehouse_tables_names_its_tables_and_the_region_they_go_to() -> anyhow::Result<()> {
     let (program, command) = ("foundation-outbox-publisher", "copy-lakehouse-tables");
     let to = ["--answers", "answers.jsonl", "--region", "xx-fixture-1"];
@@ -468,7 +485,6 @@ fn the_silver_lane_commands_are_explicit() -> anyhow::Result<()> {
             Command::RunComputedCurrentTable,
         ),
         ("run-gold-versions", Command::RunGoldVersions),
-        ("run-by-pnu-bake", Command::RunByPnuBake),
         ("run-court-auction-silver", Command::RunCourtAuctionSilver),
         (
             "run-onbid-public-auction-silver",
@@ -525,26 +541,6 @@ fn export_industrial_complex_gold_profiles_command_is_explicit() -> anyhow::Resu
             "export-industrial-complex-gold-profiles",
         ])?,
         Command::ExportIndustrialComplexGoldProfiles
-    );
-    Ok(())
-}
-
-/// The scheduled by-PNU bakes ask these before scanning anything.
-#[test]
-fn show_by_pnu_serving_state_commands_are_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "show-parcel-by-pnu-serving-state",
-        ])?,
-        Command::ShowParcelByPnuServingState
-    );
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "show-building-by-pnu-serving-state",
-        ])?,
-        Command::ShowBuildingByPnuServingState
     );
     Ok(())
 }

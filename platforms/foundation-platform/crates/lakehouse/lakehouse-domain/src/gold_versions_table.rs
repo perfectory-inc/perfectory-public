@@ -33,6 +33,8 @@ pub const PLACE_ID_COLUMN: &str = "place_id";
 /// The 법정동 a parcel table's place was born in, which nothing moves: its leading digits say in which 시도 and part a row is
 /// built and packed.
 pub const PLACE_UNIT_COLUMN: &str = "place_unit";
+/// How many leading digits of the number a place was born under its [`PLACE_UNIT_COLUMN`] is: a 법정동's code.
+pub const PLACE_UNIT_DIGITS: usize = 10;
 /// The partition column a shape may name per commit, which its table drops.
 const PER_COMMIT_PARTITION: &str = "source_snapshot_id";
 /// The Golds with no partition: not keyed by PNU, partitioned per
@@ -197,8 +199,7 @@ fn versioned_columns(shape: &LakehouseTableContract) -> (Vec<LakehouseColumn>, b
 /// read by the parcel tile bake through its handoff (with the geometry handoff). The
 /// unit prices and the parcel profile are their lanes' Golds, which the lanes name as
 /// constants, not by a kind line (`by_pnu_lanes`), as is the building profile, whose building lane
-/// names it. The steward queue is read by the steward database through its handoff, which the
-/// queue's producer writes. The place-id release's registry and bridge are keyed by (unit, scope,
+/// names it. The place-id release's registry and bridge are keyed by (unit, scope,
 /// id); its numbers are read by the parcel lane's index bake and, as the door of the place, by every
 /// table of the parcels. The industrial-complex profile is read whole by the canonical load and the
 /// profile and edge exports. The administrative and complex boundaries are read by their tile bakes

@@ -188,6 +188,19 @@
       "catalog": "lakekeeper"
     },
     {
+      "id": "silver-court-auction-case-schedule",
+      "type": "silver_table",
+      "title": "법원경매 사건상세의 기일",
+      "description": "사건상세가 말하는 물건마다의 기일: 다음 매각기일과 그 최저가·보증금 비율, 마지막으로 치른 기일의 결과. 답마다 마지막과 다음만 말하므로 들은 날을 모두 남긴다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
+      ],
+      "catalog": "lakekeeper"
+    },
+    {
       "id": "silver-court-auction-case-party",
       "type": "silver_table",
       "title": "법원경매 당사자 구분",
@@ -584,6 +597,21 @@
     },
     {
       "from": "source-courtauction-go-kr",
+      "to": "silver-court-auction-case-schedule",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
+        "run-court-auction-silver",
+        "platforms/foundation-platform/datasets/silver/court-auction-case-schedule/dataset.yaml"
+      ],
+      "source_slugs": [
+        "courtauctiongokr__case_detail"
+      ],
+      "description": "사건상세가 말하는 물건마다의 기일: 다음 매각기일과 그 최저가·보증금 비율, 마지막으로 치른 기일의 결과. 답마다 마지막과 다음만 말하므로 들은 날을 모두 남긴다."
+    },
+    {
+      "from": "source-courtauction-go-kr",
       "to": "silver-court-auction-case-party",
       "relation": "feeds",
       "status": "implemented",
@@ -751,14 +779,16 @@
       "from": "source-courtauction-go-kr",
       "to": "silver-court-auction-appraisal-report",
       "relation": "feeds",
-      "status": "disabled",
+      "status": "implemented",
       "via": [
-        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
+        "run-court-auction-silver",
+        "platforms/foundation-platform/datasets/silver/court-auction-appraisal-report/dataset.yaml"
       ],
       "source_slugs": [
         "courtauctiongokr__appraisal_report"
       ],
-      "description": "꺼짐: 더 싣지 않는다. 쌓인 줄은 그대로 둔다. 감정평가 회차마다의 감정평가서 PDF 를 공용 내용주소 저장소(media/display/sha256)에 한 번 담고, 저장된 것만 회차 열쇠(법원·사건·회차·평가번호·작성일)와 해시로 싣는다. 미디어 대조기의 색인이다."
+      "description": "저장한 감정평가서 PDF 를 감정평가(법원·사건·회차·평가번호·작성일)마다 해시로 싣는다. 제공처에 새로 묻지는 않는다. 미디어 대조기의 색인이다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -787,24 +817,34 @@
       "description": "꺼짐: 더 싣지 않는다. 쌓인 줄은 그대로 둔다. 매각물건명세서 판(문서 ID)마다 물은 한 행(저장·캡차 건너뜀·없음·실패). 판마다 한 번만 묻고, 법원 열람 기록도 판마다 한 번이다. PDF 는 미디어 저장소의 media/document/sha256 에 두고 필지 경계가 서빙한다. 행에는 이름이 없다."
     },
     {
-      "from": "silver-court-auction-sale-specification-fetch-attempt",
-      "to": "gold-parcel-court-auction",
+      "from": "silver-court-auction-dividend-property",
+      "to": "parcel-daily-document",
       "relation": "feeds",
       "status": "planned",
       "via": [
-        "platforms/foundation-platform/datasets/by-pnu/court-auction/document.sql"
+        "platforms/foundation-platform/datasets/parcel/court_auction/dataset.yaml"
       ],
-      "description": "매각물건명세서 PDF 의 색인. 필지별 경매 자료는 아직 읽지 않는다."
+      "description": "배당요구종기공고 물건의 등기 고유번호. 땅 문서의 경매 갈래는 아직 읽지 않는다."
     },
     {
-      "from": "silver-court-auction-dividend-property",
-      "to": "gold-parcel-court-auction",
+      "from": "silver-court-auction-sale-notice",
+      "to": "parcel-daily-document",
       "relation": "feeds",
       "status": "planned",
       "via": [
-        "platforms/foundation-platform/datasets/by-pnu/court-auction/document.sql"
+        "platforms/foundation-platform/datasets/parcel/court_auction/dataset.yaml"
       ],
-      "description": "배당요구종기공고 물건의 등기 고유번호. 필지별 경매 자료는 아직 읽지 않는다."
+      "description": "계획: 매각공고의 머리(장소·시각·담당계 전화)를 땅 문서의 경매 갈래에 싣는다. 지금은 어느 빌드도 이 표를 읽지 않는다."
+    },
+    {
+      "from": "silver-court-auction-sale-specification-fetch-attempt",
+      "to": "parcel-daily-document",
+      "relation": "feeds",
+      "status": "planned",
+      "via": [
+        "platforms/foundation-platform/datasets/parcel/court_auction/dataset.yaml"
+      ],
+      "description": "매각물건명세서 PDF 의 색인. 땅 문서의 경매 갈래는 아직 읽지 않는다."
     }
   ],
   "aws_jobs": [
@@ -822,6 +862,7 @@
         "source-courtauction-go-kr-to-silver-court-auction-case-document-fetch-attempt",
         "source-courtauction-go-kr-to-silver-court-auction-related-case",
         "source-courtauction-go-kr-to-silver-court-auction-case-property",
+        "source-courtauction-go-kr-to-silver-court-auction-case-schedule",
         "source-courtauction-go-kr-to-silver-court-auction-case-party",
         "source-courtauction-go-kr-to-silver-court-auction-survey",
         "source-courtauction-go-kr-to-silver-court-auction-survey-property",

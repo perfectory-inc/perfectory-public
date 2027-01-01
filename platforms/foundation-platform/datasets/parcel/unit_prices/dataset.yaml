@@ -1,0 +1,61 @@
+# 땅에 놓이는 호실의 공시가격. 큰 단지의 이력은 땅 하나에 담기에 커서 건물마다 한 문서로 낸다.
+title: 호별 공시가격
+file: slow
+contracts:
+  building_unit_handoff: contracts/lakehouse/building-unit-handoff.json
+steps:
+  prices:
+    reads:
+      titles:
+        table: silver.building_register_title
+        columns: [pnu, mgm_bldrgst_pk]
+      register_units:
+        table: silver.building_register_unit
+        columns:
+          - pnu
+          - mgm_bldrgst_pk
+          - building_mgm_bldrgst_pk
+          - unit_row_id
+          - building_link_method
+          - building_link_source_record_id
+          - building_link_input_sha256
+          - building_link_reason
+          - normalization_application_id
+      register_prices:
+        table: silver.building_register_apartment_price
+        source: 공동주택가격
+        columns: [mgmt_key, base_date, notice_date, price_won]
+    sql: prices.sql
+    columns: [unit_pk, register_pk, base_date, notice_date, price_won]
+functions:
+  catalog_id: datasets/functions/catalog_id.sql
+  checked_register: datasets/functions/checked_register.sql
+  day_of: datasets/functions/day_of.sql
+  evidenced_building: datasets/functions/evidenced_building.sql
+  if_disagrees: datasets/functions/if_disagrees.sql
+  if_unread: datasets/functions/if_unread.sql
+  number_of: datasets/functions/number_of.sql
+  one_value: datasets/functions/one_value.sql
+value:
+  type: object
+  properties:
+    register_pk:
+      title: 건물의 관리건축물대장PK
+      description: 비었으면 대장이 어느 건물인지 말하지 않은 호실들이다.
+      type: [string, "null"]
+    units:
+      title: 공시가격이 있는 호실
+      type: array
+      items:
+        type: object
+        properties:
+          id: {title: 호실의 번호, description: 「호실」 갈래의 번호와 같다., type: string}
+          official_price_history:
+            title: 기준일마다의 공시가격
+            description: 새 기준일부터. 같은 기준일을 다시 공시했으면 가장 늦은 공시의 값이다.
+            type: array
+            items:
+              type: object
+              properties:
+                base_date: {title: 기준일, type: string}
+                price_won: {title: 공시가격, type: integer, x-unit: 원}

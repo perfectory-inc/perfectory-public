@@ -1,6 +1,6 @@
 court_office_code,case_no,property_seq,sale_date,item_seq,user_case_no,court_name,department_name,appraisal_amount_krw,minimum_bid_price_krw,failed_bid_count,sale_amount_krw,building_name,print_address_raw,pnu
-B000001,20990130000001,2,2099-02-02,1,sales.user_case_no,sales.court_name,sales.department_name,97,98,99,100,sales.building_name,sales.print_address_raw,9999910100100010000
-B000001,20990130000001,1,2099-01-05,1,sales.user_case_no,sales.court_name,sales.department_name,0,0,106,0,sales.building_name,sales.print_address_raw,9999910100100030000
-B000002,20990130000001,9,,1,sales.user_case_no,sales.court_name,sales.department_name,112,113,114,115,sales.building_name,sales.print_address_raw,9999910100100010000
-B000002,20990130000001,8,2099-02-02,1,sales.user_case_no,sales.court_name,sales.department_name,121,122,123,124,sales.building_name,sales.print_address_raw,9999910100100020000
-B000002,20990130000001,7,2099-02-02,1,sales.user_case_no,sales.court_name,sales.department_name,130,131,132,133,sales.building_name,sales.print_address_raw,9999910100100040000
+B000001,20990130000001,2,2099-02-02,1,sales.user_case_no,sales.court_name,sales.department_name,145,146,147,148,sales.building_name,sales.print_address_raw,9999910100100010000
+B000001,20990130000001,1,2099-01-05,1,sales.user_case_no,sales.court_name,sales.department_name,0,0,154,0,sales.building_name,sales.print_address_raw,9999910100100030000
+B000002,20990130000001,9,,1,sales.user_case_no,sales.court_name,sales.department_name,160,161,162,163,sales.building_name,sales.print_address_raw,9999910100100010000
+B000002,20990130000001,8,2099-02-02,1,sales.user_case_no,sales.court_name,sales.department_name,169,170,171,172,sales.building_name,sales.print_address_raw,9999910100100020000
+B000002,20990130000001,7,2099-02-02,1,sales.user_case_no,sales.court_name,sales.department_name,178,179,180,181,sales.building_name,sales.print_address_raw,9999910100100040000

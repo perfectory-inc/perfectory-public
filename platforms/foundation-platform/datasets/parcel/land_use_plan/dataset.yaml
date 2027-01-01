@@ -5,6 +5,7 @@ every_parcel: true
 reads:
   zonings:
     table: silver.land_use_plan
+    source: 토지이용계획
     columns: [inclusion_code, zone_code, zone_name, remark]
   zone_anchors:
     table: silver.land_use_zone_code

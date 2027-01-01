@@ -57,20 +57,6 @@ def documents(marked=True):
             declared.R2: {}}
 
 
-def with_bake(**fields):
-    """documents() with a by-PNU lane `x-kind` whose bake serves silver.x_file (a Gold in production)."""
-    docs = documents()
-    docs[declared.R2] = {"by_pnu_lanes": {"x-kind": {"kind": "x", "section": "x"}}}
-    docs[declared.GRAPH]["nodes"].append({"id": "x-kind-by-pnu-section-packs", "type": "serving_surface"})
-    docs[declared.GRAPH]["edges"].append({"id": "silver-x-file-to-x-kind-by-pnu-section-packs", "from": "silver-x-file",
-                                          "to": "x-kind-by-pnu-section-packs", "relation": "feeds"})
-    job = {"id": "x_bake", "dagster_group": "gold", "description": "a bake", "started_by": "inputs",
-           "commits": "as_it_goes", "pipeline_graph_edges": ["silver-x-file-to-x-kind-by-pnu-section-packs"]}
-    job.update(fields)
-    docs[declared.JOBS]["aws_jobs"].append(job)
-    return docs
-
-
 AWS = {"collect": {"lanes": {
     "x_collect": {"handover": "none", "write_prefixes": ["bronze/source=xorkr__x_detail/", "media/display/"]},
     "x_silver": {"handover": "none", "write_prefixes": []},
@@ -78,15 +64,6 @@ AWS = {"collect": {"lanes": {
 
 
 class TheDeclaration(unittest.TestCase):
-
-    def test_a_by_pnu_bake_pins_what_it_serves_and_loads_nothing(self):
-        # 2026-12-10 (W129): six bakes holding select alone were refused 403 on the tag that pins the Gold they
-        # serve. The pin is its own grant, not `write`, which names the table's one load.
-        aws = {"collect": {"lanes": {**AWS["collect"]["lanes"], "x_bake": {"write_prefixes": ["serving/x/"]}}}}
-        made = declared.lakekeeper_declaration(with_bake(), aws)
-        self.assertEqual(made["lanes"]["x_bake"], {"select": ["silver.x_file"], "pin": ["silver.x_file"]})
-        self.assertEqual(made["lanes"]["x_silver"], {"write": ["silver.x_attempt", "silver.x_file"]})
-        self.assertNotIn("pin", declared.lakekeeper_declaration(with_bake(commits="nothing"), aws)["lanes"]["x_bake"])
     def test_a_load_reads_the_code_tables_its_contract_step_reads_without_an_edge(self):
         # 2026-12-19: the complex lane's rows check said the code change table was "not read" (no edge, no grant).
         docs = documents()

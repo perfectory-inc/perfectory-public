@@ -100,7 +100,7 @@ resource "aws_security_group" "catalog" {
   }
 }
 
-# Who may call the catalog: the reconciler, and the acceptance and Basin tasks. Lanes come with their component.
+# Who may call the catalog: the reconciler, and the acceptance task. Lanes come with their component.
 # The platform's Dagster service and run tasks (infra/aws dagster.tf), whose lanes call the catalog: only while the
 # declaration grants a lane a table.
 data "aws_security_group" "platform_tasks" {

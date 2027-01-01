@@ -9,9 +9,9 @@ use serde_json::{json, Value};
 mod court;
 mod onbid;
 
-use super::{collected_day, LandedObject, ObjectDataset, ObjectRows, CHANGES, ROWS};
+use super::{LandedObject, ObjectDataset, ObjectRows, CHANGES, ROWS};
 use crate::{
-    dataset_folders::{listed_tables, object},
+    dataset_folders::object,
     duckdb_parquet_stage::{contract_table, DuckDbParquetStage, PYTHON_VALUES_SQL},
     place_identity_stage,
     silver_load_pass::PassRows,
@@ -21,40 +21,6 @@ const DEFINITION: &str =
     include_str!("../../../../../datasets/silver/onbid-item-bid-result/dataset.yaml");
 const OBJECT_KEY: &str = "bronze/source=synthetic/onbid-20990102t030405z.gz";
 const RUN: &str = "20990102T030405Z";
-
-#[test]
-fn the_lists_of_both_auctions_say_when_they_were_collected() -> anyhow::Result<()> {
-    let mut tables = listed_tables()?;
-    tables.sort_unstable();
-    assert_eq!(
-        tables,
-        ["silver.court_auction_item", "silver.onbid_real_estate_item"]
-    );
-    for path in ["silver/court-auction-item", "silver/onbid-item-list"] {
-        let latest = object(path)?.contract().current_row_latest();
-        let order = latest
-            .context("the table keeps no newest row")?
-            .newest_first;
-        assert_eq!(order.first(), Some(&"source_snapshot_id"), "{path}");
-    }
-    Ok(())
-}
-
-#[test]
-fn a_night_s_collection_is_of_the_korean_day() -> anyhow::Result<()> {
-    let connection = duckdb::Connection::open_in_memory()?;
-    let day = |instants: &str| -> anyhow::Result<Option<String>> {
-        let rows = format!("(SELECT unnest({instants}::VARCHAR[]) AS source_snapshot_id)");
-        Ok(collected_day(&connection, &rows)?.map(|day| day.to_string()))
-    };
-    assert_eq!(
-        day("['20990102T150000Z', '20990102T145959Z']")?,
-        Some("2099-01-03".to_owned())
-    );
-    assert_eq!(day("['20990102T145959Z']")?, Some("2099-01-02".to_owned()));
-    assert_eq!(day("[]")?, None);
-    Ok(())
-}
 
 #[test]
 fn a_folder_read_from_bronze_names_one_source_its_fields_and_its_sql() {
@@ -92,10 +58,7 @@ fn a_folder_read_from_bronze_names_one_source_its_fields_and_its_sql() {
     assert!(ObjectDataset::of(DEFINITION, &files).is_ok());
     for (from, to) in [
         ("split: object", "split: whole"),
-        (
-            "split: object",
-            "split: object\nrenumbering_reissues: [body]",
-        ),
+        ("split: object", "split: object\ndocuments_of: [answers]"),
         // The table keeps every round's result: its contract names no removal column.
         ("sql: rows.sql", "sql: rows.sql\nremoved_when: rows.sql"),
         ("key: [cltr_mng_no, pbct_cdtn_no]", "key: [cltr_mng_no]"),
@@ -199,6 +162,33 @@ fn parcels(stage: &DuckDbParquetStage) -> anyhow::Result<Vec<String>> {
         ))?
         .query_map([], |row| row.get(0))?
         .collect::<Result<_, _>>()?)
+}
+
+/// `columns` of [`ROWS`] as the expected rows are written: each as text on one line, `NULL` for none, a time as UTC to the
+/// microsecond, joined by `|`, sorted.
+fn texts(
+    stage: &DuckDbParquetStage,
+    columns: impl IntoIterator<Item = impl AsRef<str>>,
+) -> anyhow::Result<Vec<String>> {
+    let columns = columns
+        .into_iter()
+        .map(|name| {
+            let name = name.as_ref();
+            format!(
+                "coalesce(CASE WHEN typeof({name}) = 'TIMESTAMP WITH TIME ZONE' \
+                 THEN strftime(make_timestamp(epoch_us(TRY_CAST({name} AS TIMESTAMPTZ))), '%Y-%m-%d %H:%M:%S.%f') \
+                 ELSE replace(CAST({name} AS VARCHAR), chr(10), '\\n') END, 'NULL')"
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut found = stage
+        .connection()
+        .prepare(&format!("SELECT concat_ws('|', {columns}) FROM {ROWS}"))?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<Vec<String>, _>>()?;
+    found.sort();
+    Ok(found)
 }
 
 /// [`placed_folder`] of a list that is always whole.

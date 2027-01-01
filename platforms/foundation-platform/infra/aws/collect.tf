@@ -14,8 +14,8 @@ locals {
   lane_role_suffix = { for id, lane in local.collect.lanes : id => length("${local.project}-${lane.role}") <= 64 ? lane.role : "${substr(lane.role, 0, 54 - length(local.project))}-${substr(sha256("${local.project}-${lane.role}"), 0, 8)}" }
   lakehouse_bucket = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).connections.lakehouse.expected_values.FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET
   tile_bucket      = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).connections.tile_derivatives.expected_values.FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_BUCKET
-  # The runtime manifest the tile edge serves, its pointer and immutable copies: every tile lane's release writes it, and
-  # the lane that switches the edition reads it (contract collect.serving_edition_lane), so no lane names them.
+  # The runtime manifest the tile edge serves, its pointer and immutable copies: every tile lane's release writes it, so
+  # no lane names them.
   tile_runtime_manifest = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).vector_tile_gateway.runtime_manifest
   tile_lists            = [local.tile_runtime_manifest.object_key, local.tile_runtime_manifest.copies_prefix]
   # A lane's own state prefix is generated from its id, beside the prefixes it declares (contract collect.state_reason).
@@ -24,23 +24,18 @@ locals {
   # The production checks' r2-list is another, read-only on its areas alone (contract checks.r2_list).
   # A tile lane's tile prefixes (its unit's releases and merges, and the runtime manifest its release writes) are on
   # the tile derivatives bucket; every other lane has none.
-  # A by-PNU bake lane may also be minted read-only on the one Basin table its packs still answer from, as the resolver
-  # wrote it (basin_reads; infra/aws-lakekeeper/basin.tf); none once Basin is off.
   # Each lane's prefixes, a Silver refresh lane's from its source contract (generated, SSOT item 35).
   lane_prefixes = jsondecode(file("${path.module}/../../config/collect-lane-prefixes.v1.json")).lanes
-  # All a lane writes: a by-PNU bake also its lane's gate sample, which the edge probe reads.
-  lane_writes = { for id, lane in local.collect.lanes : id => concat(local.lane_prefixes[id].write_prefixes,
-  ["${local.collect.state_prefix}${id}/"], lane.command == "run-by-pnu-bake" ? ["${local.gate_samples}${lane.environment.LANE}/"] : []) }
+  # All a lane writes: what it declares, and its own state.
+  lane_writes = { for id in keys(local.collect.lanes) : id => concat(local.lane_prefixes[id].write_prefixes, ["${local.collect.state_prefix}${id}/"]) }
   # Which of them are in the work store (contract collect.work_store.prefixes), where the run's own role reaches them
   # (lane_work), and which are on R2.
   in_work_store = { for prefix in distinct(flatten([values(local.lane_writes), [for lane in values(local.lane_prefixes) : lane.read_prefixes]])) :
   prefix => anytrue([for stored in local.collect.work_store.prefixes : startswith(prefix, stored)]) }
   vendor_lanes = merge({ for id, lane in local.collect.lanes : id => {
-    write_prefixes     = [for prefix in local.lane_writes[id] : prefix if !local.in_work_store[prefix] || contains(local.collect.work_store.copied_to_r2, prefix)]
-    read_prefixes      = [for prefix in local.lane_prefixes[id].read_prefixes : prefix if !local.in_work_store[prefix]]
-    tile_prefixes      = try(concat(lane.tiles.r2_prefixes, local.tile_lists), [])
-    tile_read_prefixes = id == local.collect.serving_edition_lane ? local.tile_lists : []
-    basin_reads        = local.basin_on && lane.command == "run-by-pnu-bake"
+    write_prefixes = [for prefix in local.lane_writes[id] : prefix if !local.in_work_store[prefix] || contains(local.collect.work_store.copied_to_r2, prefix)]
+    read_prefixes  = [for prefix in local.lane_prefixes[id].read_prefixes : prefix if !local.in_work_store[prefix]]
+    tile_prefixes  = try(concat(lane.tiles.r2_prefixes, local.tile_lists), [])
     } }, {
     (local.by_pnu_smoke) = {
       write_prefixes = []
@@ -77,7 +72,7 @@ locals {
   } }
   # Its callers are infra/aws-ci's role perfectory-ci-cloudflare (the Worker deploy's smoke) and the edge probe's Lambda
   # (edge-probe.tf), each of which may invoke this alias alone.
-  # The key's root is the publisher's (foundation-publisher-core r2_layout/by_pnu.rs gate_sample_key).
+  # What the last bake of each by-PNU document left there is what both hold the gateways to.
   gate_samples = "control/by-pnu-gate-sample/"
   by_pnu_smoke = local.contract.ci.cloudflare.vend_alias
   # The production checks' r2-list (contract checks.r2_list, W134d): read-only on its areas' prefixes; its caller is the
@@ -91,9 +86,6 @@ locals {
   lakekeeper_name       = jsondecode(file("${path.module}/../../config/lakekeeper-prod.contract.json")).name
   lakekeeper_parameters = "arn:aws:ssm:${local.contract.region}:${local.contract.account.id}:parameter/${local.lakekeeper_name}"
   lakekeeper_catalog    = [for field in ["token_uri", "scope", "catalog_uri", "warehouse"] : "${local.lakekeeper_parameters}/catalog/${field}"]
-  # Basin, until A9: the served tables the Lakekeeper stack's resolver writes (infra/aws-lakekeeper/basin.tf).
-  basin_on        = contains(["live", "retiring"], try(jsondecode(file("${path.module}/../../config/naming.contract.json")).areas.r2_data_catalog.status, "retired"))
-  basin_parameter = "/${local.lakekeeper_name}/basin/served_tables"
   # The database role each lane's runs connect as (the contract's lane `database`, collect_lane.database_url): the
   # runtime role, the publisher for a lane that publishes tile releases, or the lane's own.
   lane_database_secrets = {
@@ -245,15 +237,6 @@ data "aws_iam_policy_document" "r2_vend" {
     actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
     resources = ["${aws_cloudwatch_log_group.r2_vend.arn}:*"]
   }
-  # The Basin table each bake lane still serves, and nothing else of the Lakekeeper stack's parameters.
-  dynamic "statement" {
-    for_each = local.basin_on ? [local.basin_parameter] : []
-    content {
-      sid       = "ReadTheServedBasinTables"
-      actions   = ["ssm:GetParameter"]
-      resources = ["${local.lakekeeper_parameters}/basin/served_tables"]
-    }
-  }
 }
 
 resource "aws_iam_role_policy" "r2_vend" {
@@ -299,7 +282,6 @@ resource "aws_lambda_function" "r2_vend" {
       BUCKET                  = local.lakehouse_bucket
       TILE_DERIVATIVES_BUCKET = local.tile_bucket
       CREDENTIAL_TTL_SECONDS  = tostring(local.collect.credential_ttl_seconds)
-      BASIN_PARAMETER         = local.basin_on ? local.basin_parameter : ""
     }
   }
   logging_config {

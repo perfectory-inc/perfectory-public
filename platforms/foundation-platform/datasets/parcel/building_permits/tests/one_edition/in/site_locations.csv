@@ -1,0 +1,6 @@
+mgmt_key,permit_mgmt_key,pnu,representative_flag,main_building_name,land_category_name,row_state
+s1,p1,9999910100100010000,1,주건축물,공장용지,active
+s2,p2a,9999910100100010000,0,주건축물,공장용지,active
+s3,p2,9999910100100010000,0,주건축물,공장용지,active
+s4,,9999910100100010000,,부속건축물,,active
+s5,l1,9999910100100110000,0,주건축물,대,active

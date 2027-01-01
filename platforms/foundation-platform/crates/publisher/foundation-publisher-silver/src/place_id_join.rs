@@ -7,7 +7,9 @@
 
 use anyhow::Context;
 use duckdb::Connection;
-use lakehouse_domain::{industrial_complex_lakehouse_contracts, PLACE_ID_BRIDGE_UNKNOWN_START};
+use lakehouse_domain::{
+    industrial_complex_lakehouse_contracts, PLACE_ID_BRIDGE_UNKNOWN_START, PLACE_UNIT_DIGITS,
+};
 
 use crate::input_source::Source;
 
@@ -70,8 +72,6 @@ pub fn place_ids_sql(
         let keys = format!("unit = 'parcel' AND ({keys})");
         current_lines_sql(connection, source, BRIDGE_SOURCE, columns, &keys)
     };
-    let unit_length = foundation_publisher_core::by_pnu_gateway_contract::section_pack_policy()?
-        .unit_prefix_length;
     Ok(format!(
         "WITH own AS (SELECT code AS pnu, place_id FROM ( \
            SELECT code, place_id, row_number() OVER (PARTITION BY code \
@@ -79,7 +79,7 @@ pub fn place_ids_sql(
            FROM ({asked})) \
          WHERE newest = 1), \
          births AS (SELECT place_id, substr(arg_min(code, {{'from': coalesce(valid_from, ''), 'code': code}}) \
-             FILTER (WHERE valid_from <> '{unknown}'), 1, {unit_length}) AS place_unit \
+             FILTER (WHERE valid_from <> '{unknown}'), 1, {PLACE_UNIT_DIGITS}) AS place_unit \
            FROM ({of_places}) GROUP BY place_id) \
          SELECT own.pnu, own.place_id, births.place_unit \
          FROM own LEFT JOIN births USING (place_id)",
@@ -148,10 +148,7 @@ mod place_unit_tests {
                 Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
             })?
             .collect::<Result<Vec<_>, _>>()?;
-        let unit_length =
-            foundation_publisher_core::by_pnu_gateway_contract::section_pack_policy()?
-                .unit_prefix_length;
-        let born = |code: &str| Some(code[..unit_length].to_owned());
+        let born = |code: &str| Some(code[..PLACE_UNIT_DIGITS].to_owned());
         assert_eq!(
             units,
             [

@@ -557,6 +557,14 @@ fn parse_baseline(raw: &str) -> anyhow::Result<Baseline> {
     serde_json::from_str(raw).with_context(|| format!("{BASELINE_FILE} is not valid baseline JSON"))
 }
 
+/// The hub's placeholder codes alone: all a register line's own number asks for. A code is never
+/// rewritten, so a load that only composes numbers reads no crosswalk from the catalog.
+pub(crate) fn hub_placeholders() -> anyhow::Result<SigunguCrosswalk> {
+    SigunguCrosswalk::identity()
+        .with_placeholders(parse_hub_feed(HUB_FEED_JSON)?.placeholder_sigungu.codes)
+        .with_context(|| format!("{HUB_FEED_FILE} declares placeholder codes that are refused"))
+}
+
 fn parse_hub_feed(raw: &str) -> anyhow::Result<HubFeed> {
     serde_json::from_str(raw).with_context(|| format!("{HUB_FEED_FILE} is not valid JSON"))
 }

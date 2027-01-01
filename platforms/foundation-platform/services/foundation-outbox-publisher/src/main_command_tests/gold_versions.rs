@@ -6,10 +6,6 @@ use crate::{parse_command, Command, KindVersions, Table};
 #[test]
 fn build_versions_commands_are_explicit() -> anyhow::Result<()> {
     for (name, command) in [
-        (
-            "build-lineage-review-queue-versions",
-            Command::BuildLineageReviewQueueVersions,
-        ),
         ("build-place-id-versions", Command::BuildPlaceIdVersions),
         (
             "build-unit-official-price-versions",
@@ -29,28 +25,13 @@ fn build_versions_commands_are_explicit() -> anyhow::Result<()> {
 }
 
 #[test]
-fn a_gold_versions_build_and_its_change_set_are_commands() -> anyhow::Result<()> {
+fn a_gold_versions_build_is_a_command() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
             "foundation-outbox-publisher",
-            "build-parcel-factories-versions"
+            "build-factory-industry-versions"
         ])?,
-        Command::KindVersions(Table(KindVersions("build-parcel-factories-versions")))
-    );
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "export-gold-versions-change-set"
-        ])?,
-        Command::ExportGoldVersionsChangeSet
-    );
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "check-parcel-numbers"])?,
-        Command::CheckParcelNumbers
-    );
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "switch-parcel-edition"])?,
-        Command::SwitchParcelEdition
+        Command::KindVersions(Table(KindVersions("build-factory-industry-versions")))
     );
     Ok(())
 }

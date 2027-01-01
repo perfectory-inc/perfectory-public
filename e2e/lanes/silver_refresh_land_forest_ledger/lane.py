@@ -3,6 +3,9 @@ The last commits under the changes' name, for the full file by itself is older t
 is then the new code's, whether a day named it or not. Then a full file older than all of them: read by no run but the one
 that names it, which leaves every row a reader finds as it was, and the day after is laid on them as ever.
 
+A person then asks of the rows a reader finds alone: a table the lane reads too, a file of the machine and a setting are
+refused. An answer kept is a table of the next question.
+
 No image holds two codes, so the files are what changes: the new ones say another owner, leave out a parcel the old code
 kept (5) and hold one it did not read (6)."""
 
@@ -11,6 +14,7 @@ import io
 import zipfile
 
 TABLE = "silver.land_forest_ledger"
+CURRENT = f"{TABLE}__current"
 OLDER, FULL, DAY, NEXT, LAST = "20261101", "20261201", "20261203", "20261204", "20261205"
 HEADER = ["고유번호", "법정동코드", "법정동명", "지번", "대장구분코드", "대장구분명", "지목코드", "지목명", "면적", "소유구분코드",
           "소유구분명", "소유(공유)인수", "축척구분코드", "축척구분명", "데이터기준일자", "원천시도시군구코드"]
@@ -58,6 +62,19 @@ def owned(owners):
 
 
 REBUILT = {1: "새 하나", 2: "새 셋", 4: "새 둘", 6: "새 하나", 7: "새 셋"}
+AT_LAST = {**REBUILT, 1: "넷", 8: "넷"}
+ASKS = [{"tables": [CURRENT], "questions": [
+    (f"SELECT count(*) AS n FROM lakehouse.{CURRENT}", [{"n": len(AT_LAST)}]),
+    ("SELECT count(*) AS n FROM lakehouse.silver.legal_dong_code", None),
+    ("SELECT count(*) AS n FROM read_text('/etc/hostname')", None),
+    ("SET lock_configuration = false", None),
+    (f"SELECT count(DISTINCT pnu) AS n FROM lakehouse.{CURRENT}", [{"n": len(AT_LAST)}]),
+]}, {"tables": [CURRENT], "keep": "e2e", "questions": [
+    (f"SELECT * FROM lakehouse.{CURRENT}", [{"rows": len(AT_LAST)}]),
+]}, {"tables": [], "questions": [
+    ("SELECT count(DISTINCT pnu) AS n FROM kept('e2e/*')", [{"n": len(AT_LAST)}]),
+    ("SELECT count(*) AS n FROM kept('e2e/2')", None),
+]}]
 ENVIRONMENT = {}
 BRONZE = {
     key(FULL): (FULL, full({1: "하나", 2: "하나", 3: "하나", 5: "하나"})),
@@ -81,7 +98,7 @@ RUNS = [
     {"code": "new", "past": [OLDER], "summary": {"committed": [OLDER], "waits_for_export": None}, "rows": owned(REBUILT)},
     {"code": "new", "bronze": {key(LAST): (LAST, changes(LAST, 7, [(8, "I", "넷"), (1, "U", "넷")]))},
      "summary": {"committed": [f"{FULL}n{LAST}n00003"], "waits_for_export": None},
-     "rows": owned({**REBUILT, 1: "넷", 8: "넷"})},
+     "rows": owned(AT_LAST), "asks": ASKS},
 ]
 
 

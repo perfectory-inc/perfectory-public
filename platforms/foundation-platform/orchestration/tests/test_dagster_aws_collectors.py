@@ -44,7 +44,7 @@ PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 def switched(collect_lane, lanes):
     """The lanes load() defines: every one but a load lane with no Lakekeeper grant yet, which stays paused until its
     switch, as on AWS (definitions.lane_keys refuses it; the lineage lane failed the merge queue, #1888). A lane that
-    only reads the catalog and writes serving objects (a by-PNU bake, W129) is its own asset."""
+    only reads the catalog and writes serving objects (a map bake) is its own asset."""
     granted = collect_lane.lakekeeper_declaration()["lanes"]
     return {job_id: lane for job_id, lane in lanes.items()
             if not collect_lane.started_by_inputs(lane) or granted.get(job_id, {}).get("write")
@@ -312,12 +312,12 @@ def built_before(module):
 
 
 def ran_through_its_contract(job_id, collect, verdict=passes, instance=None, settled=None, step_retry=ONE_ATTEMPT, tags=None,
-                             partition=None, patched=None):
+                             partition=None, patched=None, beside=()):
     """A run of load `job_id` as its job runs it, the load step and then the contract step. `verdict(table)`: (passed,
     severity, findings) of each rule of a table, as contract_checks reports every rule of each table it judges.
     `settled(passed)`: what the publisher answers when the contract step settles the run's candidates
     (collect_lane.settle_candidates; by default it does as asked). `patched`: other names of collect_lane the run finds.
-    The result, every verdict reported, and the calls in their order, the approval of a first build before the judging and
+    `beside`: the verdicts contract_checks gives that are no rule's. The result, every verdict reported, and the calls in their order, the approval of a first build before the judging and
     the publish it goes with."""
     module, collect_lane = load(step_retry=step_retry)
     from foundation_dagster import contract_rules
@@ -330,8 +330,8 @@ def ran_through_its_contract(job_id, collect, verdict=passes, instance=None, set
         if module.FIRST_BUILD_ENV in settings:
             calls.append(("first build", settings[module.FIRST_BUILD_ENV]))
         calls.append(("judged", candidates))
-        reported[:] = [(table, check, *verdict(table)) for table in tables for check in rules[table]
-                       if region or check != contract_rules.REGION_CODES_PAIRED]
+        reported[:] = [*((table, check, *verdict(table)) for table in tables for check in rules[table]
+                         if region or check != contract_rules.REGION_CODES_PAIRED), *beside]
         return list(reported)
 
     def settles(_job_id, candidates, passed, _parameters, settings):
@@ -676,7 +676,7 @@ class TheConditionStartsIt(unittest.TestCase):
 
     def test_what_a_lane_cut_into_sido_reads_starts_it_once_a_day_every_sido_in_one_run(self):
         module, collect_lane = load()
-        platform, key = collect_lane.contract(), module.table_key("gold.parcel_factory")
+        platform, key = collect_lane.contract(), module.table_key("gold.parcel_marker")
         declared = platform["collect"]["sido_partitions"]
         node, every = module.defs.resolve_asset_graph().get(key), len(declared["codes"])
         self.assertEqual(node.backfill_policy, dagster.BackfillPolicy.single_run())
@@ -697,7 +697,7 @@ class TheConditionStartsIt(unittest.TestCase):
 
     def test_each_sido_of_a_run_that_waited_is_asked_for_again(self):
         module, collect_lane = load()
-        job, key = "gold_parcel_factories_versions_build", module.table_key("gold.parcel_factory")
+        job, key = "gold_parcel_marker_versions_build", module.table_key("gold.parcel_marker")
         codes = collect_lane.contract()["collect"]["sido_partitions"]["codes"]
         now = datetime.datetime.now(datetime.timezone.utc)
         times = [now + datetime.timedelta(minutes=minutes) for minutes in (0, 1, 17, 33)]
@@ -715,37 +715,6 @@ class TheConditionStartsIt(unittest.TestCase):
                     self.assertTrue(run.success)
 
             self.assertEqual(self.requests(module, key, times, runs), [len(codes), 0, last - first + 1, 0])
-
-    def test_a_lane_a_rollback_holds_is_started_once_by_its_release_though_its_input_changed_meanwhile(self):
-        # The hold ends its run held, its ready check passed: no tick starts it. An input's change starts one held run,
-        # which records the input's version, so only the release's failed ready check is left to ask for the bake, and
-        # the bake compares Gold with the manifest (section_packs/tests/rollback.rs), not with what a run recorded.
-        module, collect_lane = load()
-        key = dagster.AssetKey(["collect", "by_pnu_parcel_energy_bake"])
-        gold = dagster.AssetKey(["iceberg", "gold", "parcel_energy_use"])
-        self.assertIn(gold, module.defs.resolve_asset_graph().get(key).parent_keys)
-        start = datetime.datetime(2026, 11, 27, 0, 1 + waiting_minute(collect_lane), tzinfo=datetime.timezone.utc)
-        times = [start + datetime.timedelta(minutes=minutes) for minutes in (0, 5, 16, 20, 31, 46, 50, 61)]
-
-        def ready(instance, passed):
-            instance.report_runless_asset_event(dagster.AssetCheckEvaluation(asset_key=key, check_name=module.READY, passed=passed))
-
-        def changed(instance, asset, version, partition=None):
-            instance.report_runless_asset_event(dagster.AssetMaterialization(
-                asset, partition=partition, tags={"dagster/data_version": version}))
-
-        def happens(index, instance):
-            if index == 0:
-                changed(instance, gold, "as rolled back", "11")
-            if index in (1, 4):  # the runs asked at 00:01 and 00:21 end held
-                changed(instance, key, "before the rollback")
-                ready(instance, True)
-            elif index == 3:
-                changed(instance, gold, "changed while held", "11")
-            elif index == 6:  # the release
-                ready(instance, False)
-
-        self.assertEqual(self.requests(module, key, times, happens), [1, 0, 0, 1, 0, 0, 0, 1])
 
     def test_a_load_whose_run_failed_is_asked_again_at_each_waiting_tick_and_one_a_rule_stopped_is_not(self):
         # Coordinator 2026-12-10 (W134): the catalog's 503s failed the HUB family and RT on every run from 2026-12-09
@@ -877,7 +846,7 @@ class TheConditionStartsIt(unittest.TestCase):
 
     def test_a_new_release_asks_a_lane_cut_into_sido_for_the_one_that_spent_its_budget(self):
         (first, collect_lane), (second, _) = self.released("release-1", "release-2")
-        job, state = "gold_parcel_energy_versions_build", {"instance": dagster.DagsterInstance.ephemeral()}
+        job, state = "gold_parcel_marker_versions_build", {"instance": dagster.DagsterInstance.ephemeral()}
         keys = first.lane_keys(job, {"started_by": "inputs"}, collect_lane.lakekeeper_declaration())
         codes = first.sido_partitions.codes(collect_lane.contract())
         for code in codes:
@@ -1121,7 +1090,7 @@ class TheContractHoldsTheLoad(unittest.TestCase):
 
     def test_a_table_rebuilt_a_sido_a_run_settles_every_sido_when_the_last_one_publishes_it(self):
         module, _ = load()
-        job, table, instance = "gold_parcel_factories_versions_build", "gold.parcel_factory", dagster.DagsterInstance.ephemeral()
+        job, table, instance = "gold_parcel_marker_versions_build", "gold.parcel_marker", dagster.DagsterInstance.ephemeral()
         waits = {"table": table, "branch": "rebuild-x", "published": None, "waits_for": ["11"]}
         for sido, answer, readable in (("36", waits, []), ("11", {"published": {"table": table}}, ["11", "36"])):
             run, *_ = ran_through_its_contract(
@@ -1133,7 +1102,7 @@ class TheContractHoldsTheLoad(unittest.TestCase):
 
     def test_one_run_of_several_sido_publishes_each_it_built_then_fails_for_the_one_refused(self):
         module, collect_lane = load()
-        job, table = "gold_parcel_factories_versions_build", "gold.parcel_factory"
+        job, table = "gold_parcel_marker_versions_build", "gold.parcel_marker"
         key, codes = module.table_key(table), collect_lane.contract()["collect"]["sido_partitions"]["codes"]
         tags = dict(zip(collect_lane.PARTITION_RANGE_TAGS, (codes[1], codes[3]), strict=True))
         plain, rebuilds = {"rebuild_branches": lambda *_: {}}, {
@@ -1323,6 +1292,17 @@ class TheContractHoldsTheLoad(unittest.TestCase):
             return not read.passed
 
         self.assertEqual([warned(2), warned(3), warned(40)], [False, False, True])
+
+    def test_a_sale_day_the_court_load_missed_is_told_and_its_tables_are_published(self):
+        module, collect_lane = load()
+        job, days, names = "court_auction_silver", module.court_sale_days, module.findings.NAMES
+        tables = collect_lane.judged_tables(job, collect_lane.contract()["collect"]["lanes"][job])
+        run, _, calls = ran_through_its_contract(job, lambda *a, **k: ran("changed", committed=tables), beside=[
+            (days.SCHEDULE, days.CHECK, False, "WARN", {names: "2099-01-06"})])
+        self.assertEqual((run.success, [step for step, _ in calls]), (True, ["judged", "published"]))
+        [told] = [each for each in run.get_asset_check_evaluations() if each.check_name == days.CHECK]
+        self.assertEqual((told.passed, told.severity.value, told.metadata[names].value), (False, "WARN", "2099-01-06"))
+        self.assertIn(told.asset_check_key, module.alerts.alarmed_checks(module.defs.get_repository_def().asset_graph))
 
     def test_a_table_s_row_account_is_this_run_s_commits_of_it(self):
         # W121g, coordinator 2026-12-16: the rows check holds a table to what this run's commits said became of the

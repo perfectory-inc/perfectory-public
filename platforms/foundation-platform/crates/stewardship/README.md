@@ -44,7 +44,7 @@ last_reviewed: 2026-10-16
 (`legal_dong_code_change_pairs.py --steward-decision-export`)가 다시 검사해 `silver.legal_dong_code_change` 에
 쌓은 뒤, 같은 `record-lineage-steward-folds` 로 접힘을 기록한다. 목록은 짝 맞추기의 `--review-handoff-output` 을
 `load-lineage-review-items` 가 적재한다(AWS 레인 `lineage_stewardship`). 필지와 땅을 못 찾은 원천 행의 목록은 레인
-`lineage_review_queue` 가 같은 명령으로 적재한다.
+`lineage_review_queue` 가 레이크하우스에서 셈해 바로 넣는다(원천 하나가 목록 하나라, 못 읽은 원천의 항목은 그대로 남는다).
 
 계보를 읽는 넷(검토 목록·검문·패널 속성 붙이기·필지 ID 원장)은 모두 `lineage_review_queue.steward_resolved` 로 읽는다:
 근거가 그대로인 결정은 그 필지의 도출 행을 대신하고, 근거가 바뀐 결정은 효력을 잃어 필지가 검토 목록에 다시 오른다.

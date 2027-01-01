@@ -37,7 +37,6 @@ foundation-shared-kernel = { workspace = true }
 iceberg = { workspace = true }
 iceberg-catalog-rest = { workspace = true }
 iceberg-storage-opendal = { workspace = true }
-jsonschema = { workspace = true }
 lakehouse-domain = { workspace = true }
 lakehouse-infrastructure = { workspace = true }
 parquet = { workspace = true }

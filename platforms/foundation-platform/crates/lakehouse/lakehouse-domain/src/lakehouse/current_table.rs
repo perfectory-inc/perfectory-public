@@ -8,8 +8,7 @@
 //! this contract, written by the parent's lane.
 
 use super::{
-    industrial_complex_lakehouse_contracts, LakehouseTableContract, GOLD_NUMBER_WITHOUT_PLACE,
-    SILVER_LEGAL_DONG_CODE_CURRENT,
+    industrial_complex_lakehouse_contracts, LakehouseTableContract, SILVER_LEGAL_DONG_CODE_CURRENT,
 };
 use crate::TableName;
 
@@ -75,36 +74,18 @@ pub struct ComputedCurrentTable {
     pub result: &'static str,
     /// Whether the batch reads `{today}`: only then do its rows move with the day.
     pub follows_day: bool,
-    /// A column whose rows the run counts by 시도 and value, in its log.
-    pub counted_by: Option<&'static str>,
 }
 
 /// The computed current tables. Each is its own Dagster asset, its lane's one table (owner
 /// 2026-12-17): it starts when an input moves and, where it follows the day, when that moves
 /// ([`COMPUTED_DAY_CRON`]).
-pub const COMPUTED_CURRENT_TABLES: &[ComputedCurrentTable] = &[
-    ComputedCurrentTable {
-        contract: &SILVER_LEGAL_DONG_CODE_CURRENT,
-        inputs: &[crate::REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name],
-        compute: "legal_dong_code_current",
-        result: "code_current",
-        follows_day: true,
-        counted_by: None,
-    },
-    ComputedCurrentTable {
-        contract: &GOLD_NUMBER_WITHOUT_PLACE,
-        inputs: &[
-            TableName::new("gold.place_id_bridge__current"),
-            TableName::new("silver.land_forest_ledger__current"),
-            TableName::new("silver.building_register_title__current"),
-            TableName::new("silver.building_register_unit__current"),
-        ],
-        compute: "number_without_place",
-        result: "number_without_place",
-        follows_day: false,
-        counted_by: Some("reason"),
-    },
-];
+pub const COMPUTED_CURRENT_TABLES: &[ComputedCurrentTable] = &[ComputedCurrentTable {
+    contract: &SILVER_LEGAL_DONG_CODE_CURRENT,
+    inputs: &[crate::REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name],
+    compute: "legal_dong_code_current",
+    result: "code_current",
+    follows_day: true,
+}];
 
 /// When `{today}` moves: midnight in Korea (KST, UTC+9, no daylight saving).
 ///

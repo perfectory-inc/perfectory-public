@@ -6,6 +6,7 @@ steps:
     reads:
       own:
         table: silver.juso_road_address
+        source: 도로명주소
         columns: [road_address_management_no, pnu, road_name, underground, building_main_no, building_sub_no]
       related_lots:
         table: silver.juso_related_lot

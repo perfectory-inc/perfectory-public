@@ -269,7 +269,7 @@ pub const SILVER_BUILDING_REGISTER_FLOORS: LakehouseTableContract = LakehouseTab
     }),
     columns: SILVER_BUILDING_REGISTER_FLOORS_COLUMNS,
     partition_spec: &["bucket(16, mgm_bldrgst_pk)"],
-    sort_order: &["mgm_bldrgst_pk", "floor_index", "floor_row_id"],
+    sort_order: &["pnu", "mgm_bldrgst_pk", "floor_index", "floor_row_id"],
     write_distribution: LakehouseWriteDistribution::Hash,
     quality_gates: &[
         "floor_row_id_not_null",
@@ -406,7 +406,13 @@ pub const SILVER_BUILDING_REGISTER_UNIT_AREAS: LakehouseTableContract = Lakehous
     }),
     columns: SILVER_BUILDING_REGISTER_UNIT_AREAS_COLUMNS,
     partition_spec: &["bucket(32, mgm_bldrgst_pk)"],
-    sort_order: &["mgm_bldrgst_pk", "area_kind", "floor_index", "area_row_id"],
+    sort_order: &[
+        "pnu",
+        "mgm_bldrgst_pk",
+        "area_kind",
+        "floor_index",
+        "area_row_id",
+    ],
     write_distribution: LakehouseWriteDistribution::Hash,
     quality_gates: &[
         "area_row_id_not_null",

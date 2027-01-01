@@ -6,10 +6,10 @@ use anyhow::Context;
 use chrono::DateTime;
 use serde_json::{json, Value};
 
-use super::{landed, load_reference, read};
+use super::{landed, load_reference, read, texts};
 use crate::{
     dataset_folders::object,
-    dataset_object::{LandedObject, ObjectDataset, CHANGES, ROWS},
+    dataset_object::{LandedObject, ObjectDataset, CHANGES},
     dataset_stage::contract,
     duckdb_parquet_stage::DuckDbParquetStage,
     silver_changes::is_load_column,
@@ -22,7 +22,7 @@ const OBJECT_KEY: &str =
 const RUN: &str = "20990102T030405Z";
 
 /// Each folder with the synthetic object it reads.
-const FOLDERS: [(&str, &str); 21] = [
+const FOLDERS: [(&str, &str); 23] = [
     ("code", "common_codes"),
     ("dividend-notice", "dividend_notices"),
     ("dividend-property", "dividend_notices"),
@@ -31,11 +31,13 @@ const FOLDERS: [(&str, &str); 21] = [
     ("case", "case_detail"),
     ("related-case", "case_detail"),
     ("case-property", "case_detail"),
+    ("case-schedule", "case_detail"),
     ("case-party", "case_detail"),
     ("survey", "case_survey"),
     ("survey-property", "case_survey"),
     ("survey-tenant", "case_survey_report"),
     ("appraisal", "case_appraisal"),
+    ("appraisal-report", "appraisal_reports"),
     ("case-filing", "case_filings"),
     ("case-delivery", "case_filings"),
     ("item-photo", "item_detail"),
@@ -73,24 +75,6 @@ fn staged(
     )
 }
 
-/// `columns` of [`ROWS`] as the expected rows are written: joined by `|`, sorted.
-fn texts<'a>(
-    stage: &DuckDbParquetStage,
-    columns: impl Iterator<Item = &'a str>,
-) -> anyhow::Result<Vec<String>> {
-    let columns = columns
-        .map(|name| format!("coalesce(replace(CAST({name} AS VARCHAR), chr(10), '\\n'), 'NULL')"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let mut found = stage
-        .connection()
-        .prepare(&format!("SELECT concat_ws('|', {columns}) FROM {ROWS}"))?
-        .query_map([], |row| row.get(0))?
-        .collect::<Result<Vec<String>, _>>()?;
-    found.sort();
-    Ok(found)
-}
-
 #[test]
 fn the_rows_are_those_the_spark_job_built() -> anyhow::Result<()> {
     for (name, source) in FOLDERS {
@@ -112,7 +96,7 @@ fn the_rows_are_those_the_spark_job_built() -> anyhow::Result<()> {
 /// then by the road.
 #[test]
 fn a_listed_item_is_the_spark_jobs_and_stands_on_its_parcel() -> anyhow::Result<()> {
-    let expected = fixture("court_item_search_rows.txt")?;
+    let expected = fixture("court_auction_item.txt")?;
     let (header, expected) = expected.split_once('\n').context("a header")?;
     let header: Vec<_> = header.trim_start_matches("# ").split('|').collect();
     for (name, first) in [
@@ -152,7 +136,7 @@ fn a_listed_item_is_the_spark_jobs_and_stands_on_its_parcel() -> anyhow::Result<
             "legal_dong_code",
         ];
         assert_eq!(
-            texts(&stage, parcel.into_iter())?,
+            texts(&stage, parcel)?,
             [
                 format!("20990130000001|9999910100100070000|{first}|1|9999910100"),
                 "20990130000002|parcel_absent|NULL|NULL|9999910100".to_owned(),
@@ -162,6 +146,39 @@ fn a_listed_item_is_the_spark_jobs_and_stands_on_its_parcel() -> anyhow::Result<
             ],
             "{name}"
         );
+    }
+    Ok(())
+}
+
+/// The list says the price of the last sale held and that of the coming one: an item in progress is sold at the second, a
+/// result is of the first.
+#[test]
+fn a_listed_item_says_what_its_coming_sale_is_held_under() -> anyhow::Result<()> {
+    let row = json!({
+        "boCd": "B999999", "saNo": "20990130000001", "maemulSer": "1", "mokmulSer": "1", "maeGiil": "20990315",
+        "minmaePrice": "70000000", "notifyMinmaePrice1": "49000000", "maemulUtilCd": "07", "ipchalGbncd": "000332",
+        "ipgiganFday": "20990301", "ipgiganTday": "20990308", "mulBigo": "일괄매각",
+    });
+    let body = json!({"data": {"dlt_srchResult": [row]}}).to_string();
+    let line = json!({"request": {}, "http_status": 200, "body": body}).to_string();
+    for (name, columns, said) in [
+        (
+            "item",
+            "minimum_bid_price_krw item_usage_code bid_kind_code bid_start_date bid_end_date item_remarks",
+            "49000000|07|000332|2099-03-01|2099-03-08|일괄매각",
+        ),
+        ("sale-result", "minimum_bid_price_krw", "70000000"),
+    ] {
+        let directory = tempfile::tempdir()?;
+        let stage = DuckDbParquetStage::open(directory.path())?;
+        load_reference(&stage)?;
+        stage.connection().execute_batch(
+            "CREATE TEMP TABLE place_parcels AS SELECT '9999910100100070000' AS pnu;",
+        )?;
+        let folder = object(&format!("silver/court-auction-{name}"))?;
+        let path = landed(stage.directory(), &line)?;
+        read(&stage, folder, &path).with_context(|| name.to_owned())?;
+        assert_eq!(texts(&stage, columns.split(' '))?, [said], "{name}");
     }
     Ok(())
 }

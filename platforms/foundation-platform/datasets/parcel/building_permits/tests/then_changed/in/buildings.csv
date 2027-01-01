@@ -1,0 +1,8 @@
+mgmt_key,permit_mgmt_key,pnu,main_annex_name,main_purpose_name,structure_name,roof_name,building_area_m2,total_floor_area_m2,far_floor_area_m2,unit_count,family_count,household_count,passenger_elevator_count,emergency_elevator_count,row_state
+b1,p1,9999910100100010000,주건축물,공장,일반철골구조,기타지붕,900,1000,950,1,2,3,4,5,active
+b2,p2,,주건축물,공장,일반철골구조,기타지붕,1000,1700,1500,0,0,0,0,0,active
+b2x,p2,,부속건축물,창고시설,벽돌구조,슬레이트,100,100,100,0,0,0,0,0,active
+db2,d2,9999910100100020000,주건축물,공장,일반철골구조,기타지붕,,1200,,0,0,0,0,0,active
+lb1,l1,9999910100100100000,주건축물,공장,일반철골구조,기타지붕,,300,,0,0,0,0,0,active
+lb2,nobody,9999910100100100000,주건축물,공장,일반철골구조,기타지붕,,,,0,0,0,0,0,active
+nb1,n1,9999910200100010000,주건축물,공장,일반철골구조,기타지붕,,200,,0,0,0,0,0,active

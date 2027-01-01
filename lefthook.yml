@@ -42,8 +42,6 @@ pre-commit:
       # Every workspace is edition 2021 with rustfmt's defaults.
       glob: "*.rs"
       exclude:
-        # Generated text the schema registry check holds byte for byte; its `mod` is #[rustfmt::skip].
-        - "platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/host_document_schemas.rs"
         # A rule's fixture: its annotation sits on the line before the match.
         - "tools/semgrep/rules/**"
       run: rustfmt --edition 2021 {staged_files}

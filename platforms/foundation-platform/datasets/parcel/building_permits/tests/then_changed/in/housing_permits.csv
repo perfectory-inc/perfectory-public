@@ -1,0 +1,3 @@
+mgmt_key,pnu,row_state,purpose_name,structure_name,main_building_count,total_floor_area_m2,total_household_count,approval_date,start_scheduled_date,start_actual_date,use_inspection_scheduled_date,use_inspection_date
+h1,9999910100100010000,active,공동주택,철근콘크리트구조,3,9000,120,19990101,19990201,19990301,20010101,20010201
+h2,9999910100100010000,active,공동주택,철근콘크리트구조,3,9000,120,19990101,19990201,19990301,20010101,20010201

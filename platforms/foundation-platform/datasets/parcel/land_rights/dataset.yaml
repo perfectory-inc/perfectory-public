@@ -4,6 +4,7 @@ file: slow
 reads:
   land_rights:
     table: silver.land_right_registration
+    source: 대지권등록부
     columns: [right_serial_no, dong_name, floor_name, ho_name, room_name]
 value:
   type: object

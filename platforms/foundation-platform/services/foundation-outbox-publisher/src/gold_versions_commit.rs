@@ -296,211 +296,6 @@ impl Diff {
     }
 }
 
-/// What a diff holds of changed places that show another number than before.
-///
-/// The provider re-issues every row of a renumbered code with its new release's dates (광주·전남 on
-/// 2026-10-25: every renumbered parcel's ownership changed its dates, 94-96% nothing else), so each such
-/// place's document changes though its content may not. A place whose document differs only in the
-/// fields its kind declares a renumbering re-issues ([`KindVersionsStage::renumbering_reissues`]),
-/// and in no other content column, does not count against the bound on changed keys; any other
-/// difference does, as on every other place.
-///
-/// [`KindVersionsStage::renumbering_reissues`]: foundation_publisher_silver::kind_versions_stage::KindVersionsStage::renumbering_reissues
-#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize)]
-pub(crate) struct Renumbered {
-    /// Changed places that show another number.
-    pub changed: u64,
-    /// Of them, those whose document differs only in the re-issued fields.
-    pub reissued: u64,
-    /// For each document field (`<section>.<field>`) and each other content column, how many of
-    /// `changed` differ in it: the gate's evidence.
-    pub columns: BTreeMap<String, u64>,
-}
-
-impl std::ops::AddAssign for Renumbered {
-    fn add_assign(&mut self, other: Self) {
-        self.changed += other.changed;
-        self.reissued += other.reissued;
-        for (column, count) in other.columns {
-            *self.columns.entry(column).or_default() += count;
-        }
-    }
-}
-
-/// What the range [`diff`] last left holds of changed places that show another number than before.
-///
-/// Read from `appended` and `current_rows`, when the kind declares the fields a renumbering
-/// re-issues of its `section` document (`reissued`); `None` when it declares none.
-///
-/// # Errors
-/// Refuses a declaration on a table not keyed by the place alone and a name that is no plain
-/// identifier; returns an error when `DuckDB` refuses a statement.
-pub(crate) fn renumbered(
-    connection: &Connection,
-    commit: &Commit<'_>,
-    section: &str,
-    reissued: &[&str],
-) -> anyhow::Result<Option<Renumbered>> {
-    if reissued.is_empty() {
-        return Ok(None);
-    }
-    ensure!(
-        commit.key()? == ["place_id"],
-        "{} declares the fields a renumbering re-issues, but its key is not the place alone",
-        commit.table
-    );
-    let plain = |name: &str| {
-        !name.is_empty()
-            && name
-                .bytes()
-                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
-    };
-    ensure!(
-        plain(section) && reissued.iter().all(|field| plain(field)),
-        "the document {section:?} or a re-issued field of {reissued:?} is no plain name"
-    );
-    let others = commit
-        .content_columns
-        .iter()
-        .filter(|column| {
-            !["pnu", "row_digest", section].contains(*column)
-                && !PER_COMMIT_STAMPS.contains(*column)
-        })
-        .map(|column| {
-            format!("CASE WHEN a.{column} IS DISTINCT FROM c.{column} THEN '{column}' END")
-        })
-        .collect::<Vec<_>>();
-    let other_columns = if others.is_empty() {
-        "CAST([] AS VARCHAR[])".to_owned()
-    } else {
-        format!(
-            "list_filter([{}], lambda name: name IS NOT NULL)",
-            others.join(", ")
-        )
-    };
-    // RFC 7386: a field the patch sets to null is left out.
-    let patch = format!(
-        "'{{{}}}'::JSON",
-        reissued
-            .iter()
-            .map(|field| format!("\"{field}\":null"))
-            .collect::<Vec<_>>()
-            .join(",")
-    );
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP TABLE renumbered_changes AS \
-         SELECT CAST(c.{section} AS JSON) AS old_document, CAST(a.{section} AS JSON) AS new_document, \
-                {other_columns} AS other_columns \
-         FROM appended a JOIN current_rows c USING (place_id) \
-         WHERE a.change = 'changed' AND a.pnu <> c.pnu;"
-    ))?;
-    let (changed, only_reissued): (i64, i64) = connection.query_row(
-        &format!(
-            "SELECT count(*), count(*) FILTER (WHERE len(other_columns) = 0 \
-               AND json_merge_patch(old_document, {patch}) = json_merge_patch(new_document, {patch})) \
-             FROM renumbered_changes"
-        ),
-        [],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
-    let columns = connection
-        .prepare(&format!(
-            "SELECT name, count(*) FROM ( \
-               SELECT '{section}.' || field AS name \
-               FROM renumbered_changes, \
-                 unnest(list_distinct(list_concat(json_keys(old_document), json_keys(new_document)))) AS fields(field) \
-               WHERE json_extract(old_document, '$.\"' || field || '\"') \
-                 IS DISTINCT FROM json_extract(new_document, '$.\"' || field || '\"') \
-               UNION ALL SELECT unnest(other_columns) AS name FROM renumbered_changes) \
-             GROUP BY name ORDER BY name"
-        ))?
-        .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))?
-        .map(|row| {
-            let (name, count) = row?;
-            Ok((name, u64::try_from(count)?))
-        })
-        .collect::<anyhow::Result<BTreeMap<_, _>>>()?;
-    Ok(Some(Renumbered {
-        changed: u64::try_from(changed)?,
-        reissued: u64::try_from(only_reissued)?,
-        columns,
-    }))
-}
-
-/// A document's reference periods: the date a value is of, as each provider's field spells it, wherever the
-/// document holds it (`@document@` is the document). The ownership's `base_year_month` is not read: a new release of
-/// it moves few of the parcels, so its share stays under the limit without it.
-const REFERENCE_PERIODS: [&str; 2] = [
-    "json_extract_string(@document@, '$..base_date')",
-    "list_transform(list_zip(json_extract_string(@document@, '$..base_year'), \
-       json_extract_string(@document@, '$..base_month')), lambda pair: pair[1] || lpad(pair[2], 2, '0'))",
-];
-
-/// Of the changed keys the range [`diff`] last left, those whose document's newest reference period is later than the
-/// document it replaces had ([`REFERENCE_PERIODS`]), and which holds no fewer periods than that one.
-///
-/// A price published once a year adds its date to every document of a 시도 in one commit: the source moved on, and the
-/// share of the keys that changed says nothing of a defect. A document that had no period, or keeps its own, is not one;
-/// nor is one whose history shrank as the new date came. The document's columns are counted together, so that a value
-/// that moves from one to another is no loss.
-///
-/// # Errors
-/// Returns an error when `DuckDB` refuses the statement.
-pub(crate) fn advanced(connection: &Connection, commit: &Commit<'_>) -> anyhow::Result<u64> {
-    let periods: Vec<String> = commit
-        .content_columns
-        .iter()
-        .filter(|column| column.ends_with("_json"))
-        .flat_map(|column| {
-            REFERENCE_PERIODS.map(|period| period.replace("@document@", &format!("{column}::JSON")))
-        })
-        .collect();
-    if periods.is_empty() {
-        return Ok(0);
-    }
-    let key = commit.key()?.join(", ");
-    let of = |side: &str| {
-        let named = periods.iter().enumerate();
-        named
-            .map(|(at, period)| {
-                format!(
-                    "list_max({period}) AS {side}_{at}, coalesce(len({period}), 0) AS {side}_held_{at}"
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    let later = (0..periods.len())
-        .map(|at| format!("coalesce(new_{at} > old_{at}, FALSE)"))
-        .collect::<Vec<_>>()
-        .join(" OR ");
-    let held = |side: &str, field: usize| {
-        (field..periods.len())
-            .step_by(REFERENCE_PERIODS.len())
-            .map(|at| format!("{side}_held_{at}"))
-            .collect::<Vec<_>>()
-            .join(" + ")
-    };
-    let kept = (0..REFERENCE_PERIODS.len())
-        .map(|field| format!("{} >= {}", held("new", field), held("old", field)))
-        .collect::<Vec<_>>()
-        .join(" AND ");
-    // Each side is cut to its periods before the join: the documents of a 시도 are not held side by side.
-    let count: i64 = connection.query_row(
-        &format!(
-            "SELECT count(*) FROM (SELECT {key}, {new} FROM appended WHERE change = 'changed') \
-             JOIN (SELECT {key}, {old} FROM current_rows \
-                   SEMI JOIN (SELECT {key} FROM appended WHERE change = 'changed') USING ({key})) \
-             USING ({key}) WHERE ({later}) AND {kept}",
-            new = of("new"),
-            old = of("old"),
-        ),
-        [],
-        |row| row.get(0),
-    )?;
-    Ok(u64::try_from(count)?)
-}
-
 /// How a run's rows reach the table.
 pub(crate) struct Commit<'a> {
     pub table: lakehouse_domain::TableName,
@@ -517,11 +312,6 @@ pub(crate) struct Commit<'a> {
     /// The columns worked out only for the rows it appends.
     pub appended_columns: Option<AppendedColumns>,
 }
-
-/// The columns each build stamps on the rows it writes: the source edition
-/// and the run's start (`appended_sql` stamps both on a removal marker). They differ on every commit
-/// and say nothing of the content, so no digest reads them.
-pub(crate) const PER_COMMIT_STAMPS: [&str; 2] = ["source_snapshot_id", "published_at_utc"];
 
 impl Commit<'_> {
     /// The key: the versions table's current-row key (`pnu` for a by-PNU table).
@@ -724,9 +514,7 @@ fn assert_coverage(connection: &Connection, commit: &Commit<'_>) -> anyhow::Resu
         .copied()
         .filter(|column| column.ends_with("_json"))
         .collect();
-    // The sections are a parcel's: a table whose key does not start with its place serves no parcel a section. A table
-    // whose documents are its input's places is held to them instead (`input_places_check`): the gate's list does not
-    // name it.
+    // The sections are a parcel's: a table whose key does not start with its place serves no parcel a section.
     if commit.key()?.first() != Some(&PLACE_ID_COLUMN)
         || sections.is_empty()
         || commit.head.is_none()
@@ -821,15 +609,6 @@ pub(crate) fn after_digests(
         .checked_sub(digests.hidden)
         .context("the commit hides digests the base fingerprint does not hold")?;
     Ok(((rows, total), rows))
-}
-
-/// [`after_digests`] of one range: the fingerprint and the current rows after the commit.
-pub(crate) fn after(
-    connection: &Connection,
-    commit: &Commit<'_>,
-    diff: &Diff,
-) -> anyhow::Result<((u64, u128), u64)> {
-    after_digests(commit, diff, digests(connection, commit)?)
 }
 
 /// The SQL a partition entry of a versions table splits rows by: the 시도 of a table keyed by PNU

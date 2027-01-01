@@ -1,26 +1,25 @@
 //! What closing a sale closes: itself, the places its documents are under and the files it names.
 //!
 //! A sale is a court's case or an Onbid item. The tables keep everything of it; `silver.public_closing` says what of it is
-//! not shown, from the rows [`closes_sql`] answers. [`left_out_sql`] asks a Gold which closings its documents leave out.
+//! not shown, from the rows [`closes_sql`] answers: a sale's rows say its lots, and the lots' numbers their places.
 
 use std::collections::HashMap;
 
 use anyhow::Context as _;
-use foundation_publisher_core::by_pnu_gateway_contract::ByPnuLane;
 use lakehouse_domain::{
-    LakehouseTableContract, SILVER_COURT_AUCTION_APPRAISAL_REPORT, SILVER_COURT_AUCTION_ITEM,
-    SILVER_COURT_AUCTION_ITEM_PHOTO, SILVER_COURT_AUCTION_SALE_RESULT, SILVER_MEDIA_PAPER_CHECK,
-    SILVER_ONBID_ANNOUNCEMENT_DETAIL, SILVER_ONBID_REAL_ESTATE_ITEM,
-    SILVER_ONBID_REAL_ESTATE_ITEM_DETAIL, SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO,
-    SILVER_PUBLIC_CLOSING,
+    LakehouseTableContract, GOLD_PLACE_NUMBER, SILVER_COURT_AUCTION_APPRAISAL_REPORT,
+    SILVER_COURT_AUCTION_ITEM, SILVER_COURT_AUCTION_ITEM_PHOTO, SILVER_COURT_AUCTION_SALE_RESULT,
+    SILVER_LEGAL_DONG_CODE_CURRENT, SILVER_MEDIA_PAPER_CHECK, SILVER_ONBID_ANNOUNCEMENT_DETAIL,
+    SILVER_ONBID_REAL_ESTATE_ITEM, SILVER_ONBID_REAL_ESTATE_ITEM_DETAIL,
+    SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO,
 };
 use serde::{Deserialize, Serialize};
 
-use crate::duckdb_parquet_stage::literal;
+use crate::{duckdb_parquet_stage::literal, legal_dong_code_change_stage::former_codes_sql};
 
 /// The lanes whose documents hold sales.
-const COURT: &str = "parcel-court-auction";
-const ONBID: &str = "parcel-public-auction";
+pub(crate) const COURT: &str = "parcel-court-auction";
+pub(crate) const ONBID: &str = "parcel-public-auction";
 /// A case as one value: two courts may number a case alike.
 const CASE: &str = "court_office_code || '/' || case_no";
 
@@ -63,30 +62,19 @@ pub struct Closes {
 }
 
 /// The tables [`closes_sql`] reads.
-///
-/// # Errors
-/// The contract of the by-PNU lanes cannot be read.
-pub fn reads() -> anyhow::Result<Vec<&'static LakehouseTableContract>> {
-    let mut tables = vec![
-        &SILVER_COURT_AUCTION_ITEM,
-        &SILVER_COURT_AUCTION_SALE_RESULT,
-        &SILVER_COURT_AUCTION_ITEM_PHOTO,
-        &SILVER_COURT_AUCTION_APPRAISAL_REPORT,
-        &SILVER_ONBID_REAL_ESTATE_ITEM,
-        &SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO,
-        &SILVER_ONBID_REAL_ESTATE_ITEM_DETAIL,
-        &SILVER_ONBID_ANNOUNCEMENT_DETAIL,
-        &SILVER_MEDIA_PAPER_CHECK,
-    ];
-    tables.extend([gold(COURT)?, gold(ONBID)?]);
-    Ok(tables)
-}
-
-fn gold(lane: &str) -> anyhow::Result<&'static LakehouseTableContract> {
-    Ok(ByPnuLane::named(lane)?
-        .with_context(|| format!("the contract names no lane {lane}"))?
-        .gold())
-}
+pub const READS: [&LakehouseTableContract; 11] = [
+    &SILVER_COURT_AUCTION_ITEM,
+    &SILVER_COURT_AUCTION_SALE_RESULT,
+    &SILVER_COURT_AUCTION_ITEM_PHOTO,
+    &SILVER_COURT_AUCTION_APPRAISAL_REPORT,
+    &SILVER_ONBID_REAL_ESTATE_ITEM,
+    &SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO,
+    &SILVER_ONBID_REAL_ESTATE_ITEM_DETAIL,
+    &SILVER_ONBID_ANNOUNCEMENT_DETAIL,
+    &SILVER_MEDIA_PAPER_CHECK,
+    &GOLD_PLACE_NUMBER,
+    &SILVER_LEGAL_DONG_CODE_CURRENT,
+];
 
 /// The rows `at` answers of `table`.
 fn rows_of<'a, S: std::hash::BuildHasher>(
@@ -99,30 +87,12 @@ fn rows_of<'a, S: std::hash::BuildHasher>(
         .with_context(|| format!("{name} is not read"))
 }
 
-/// The sales the documents of `lane` in `documents` hold, by place; `None` for a lane whose documents hold none.
-fn held_sql(lane: &str, documents: &str) -> Option<String> {
-    let cases = r#"[{"court_office_code": "VARCHAR", "case_no": "VARCHAR"}]"#;
-    match lane {
-        COURT => Some(format!(
-            "SELECT DISTINCT place_id, {CASE} AS sale FROM (
-               SELECT place_id, unnest(list_concat(said.rounds, said.items, said.cases, said.sale_results), recursive := true)
-               FROM (SELECT place_id, from_json(court_auction_json, '{{\"rounds\": {cases}, \"items\": {cases}, \"cases\": {cases}, \"sale_results\": {cases}}}') AS said
-                 FROM {documents}))"
-        )),
-        // At any depth: an item's document lists the items sold together with it.
-        ONBID => Some(format!(
-            "SELECT DISTINCT place_id, unnest(json_extract_string(public_auction_json, '$..cltr_mng_no')) AS sale FROM {documents}"
-        )),
-        _ => None,
-    }
-}
-
 /// The function [`lots_sql`] calls, for its session to make first: the rule a document's SQL places a sale by.
 pub const LOT_RULE: &str = include_str!("../../../../datasets/functions/auction_lot.sql");
 
 /// The lots the sales of `lane` lie on, as rows of `pnu` and `sale` (a case as [`CASE`] writes it, or an item's number).
 ///
-/// `at` answers a table's rows by its name ([`reads`]). Of the rows in force these are the lots a document made of them is
+/// `at` answers a table's rows by its name ([`READS`]). Of the rows in force these are the lots a document made of them is
 /// found by; of every row, those of each document still served that was made of an earlier one.
 ///
 /// # Errors
@@ -156,8 +126,9 @@ pub fn lots_sql<S: std::hash::BuildHasher>(
 
 /// What closing `sales` closes, as rows of [`Closes`]. A sale no table names has no row; every other has one of itself.
 ///
-/// `at` answers a table's rows, the superseded ones among them, by its name ([`reads`]): a document or a file an earlier
-/// row named may still be served.
+/// `at` answers a table's rows, the superseded ones among them, by its name ([`READS`]): a document or a file an earlier
+/// row named may still be served. So a lot's number closes every place that has ever had it, under whichever code of its
+/// 동; one whose document never held the sale opens with the next. The session has made [`LOT_RULE`].
 ///
 /// # Errors
 /// `at` answers no rows of a table.
@@ -171,10 +142,6 @@ pub fn closes_sql<S: std::hash::BuildHasher>(
             .current_row_latest()
             .with_context(|| format!("{} keeps no newest row per key", table.table_name.as_str()))?
             .current_rows_sql(rows(table)?, columns, "TRUE"))
-    };
-    let held = |lane: &str| -> anyhow::Result<String> {
-        held_sql(lane, rows(gold(lane)?)?)
-            .with_context(|| format!("the documents of {lane} hold no sale"))
     };
     Ok(format!(
         "WITH asked AS (
@@ -204,9 +171,17 @@ pub fn closes_sql<S: std::hash::BuildHasher>(
            UNION SELECT sale, sha256, shown_sha256 FROM received JOIN {checks} USING (sha256) WHERE shown_sha256 IS NOT NULL
          ), shared AS (
            SELECT DISTINCT file_hash FROM files SEMI JOIN on_show USING (sale) ANTI JOIN sales USING (sale)
+         ), lots AS (
+           SELECT '{COURT}' AS lane, sale, pnu FROM ({court}) SEMI JOIN sales USING (sale)
+           UNION ALL SELECT '{ONBID}', sale, pnu FROM ({onbid}) SEMI JOIN sales USING (sale)
+         ), codes AS (
+           SELECT old_code AS code, current_code FROM ({former}) UNION SELECT current_code, current_code FROM ({former})
+         ), numbers AS (
+           SELECT lane, sale, pnu FROM lots
+           UNION SELECT lane, sale, another.code || substr(pnu, 11, 9)
+           FROM lots JOIN codes AS written ON written.code = substr(pnu, 1, 10) JOIN codes AS another USING (current_code)
          ), held AS (
-           SELECT '{COURT}' AS lane, place_id, sale FROM ({court})
-           UNION ALL SELECT '{ONBID}', place_id, sale FROM ({onbid})
+           SELECT DISTINCT lane, place_id, sale FROM numbers JOIN {places} USING (pnu)
          )
          SELECT * EXCLUDE (sale) FROM (
            SELECT sales.*, coalesce(shared_files, 0) AS shared_files
@@ -236,27 +211,10 @@ pub fn closes_sql<S: std::hash::BuildHasher>(
         details = rows(&SILVER_ONBID_REAL_ESTATE_ITEM_DETAIL)?,
         announcements = rows(&SILVER_ONBID_ANNOUNCEMENT_DETAIL)?,
         checks = rows(&SILVER_MEDIA_PAPER_CHECK)?,
-        court = held(COURT)?,
-        onbid = held(ONBID)?,
-    ))
-}
-
-/// The last `revision` of `closings` up to which `documents` leave every closed sale out; `None` for a lane whose documents
-/// hold no sale.
-///
-/// `documents` are the rows a bake serves, and `closings` every row of `silver.public_closing`. A sale opened again counts
-/// as none.
-#[must_use]
-pub fn left_out_sql(lane: ByPnuLane, documents: &str, closings: &str) -> Option<String> {
-    let held = held_sql(lane.name(), documents)?;
-    let closed = SILVER_PUBLIC_CLOSING
-        .current_row_latest()?
-        .current_rows_sql(closings, &["*"], "kind = 'case'");
-    Some(format!(
-        "SELECT coalesce(
-           (SELECT min(revision) - 1 FROM (SELECT revision, coalesce({CASE}, cltr_mng_no) AS sale FROM ({closed}))
-             SEMI JOIN ({held}) USING (sale)),
-           (SELECT max(revision) FROM {closings}), 0) AS revision"
+        court = lots_sql(COURT, at)?,
+        onbid = lots_sql(ONBID, at)?,
+        former = former_codes_sql(rows(&SILVER_LEGAL_DONG_CODE_CURRENT)?),
+        places = rows(&GOLD_PLACE_NUMBER)?,
     ))
 }
 

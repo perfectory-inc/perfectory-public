@@ -77,6 +77,14 @@ impl Lakehouse {
         relation(&*locked(&self.stage)?, contract(table.as_str())?, head)
     }
 
+    /// Makes `functions`, which the SQL of [`Self::rows`] calls.
+    pub(crate) fn make(&self, functions: &str) -> anyhow::Result<()> {
+        locked(&self.stage)?
+            .connection()
+            .execute_batch(functions)
+            .context("DuckDB made no function")
+    }
+
     /// The rows `sql` answers.
     pub(crate) fn rows<T: serde::de::DeserializeOwned>(&self, sql: &str) -> anyhow::Result<Vec<T>> {
         locked(&self.stage)?

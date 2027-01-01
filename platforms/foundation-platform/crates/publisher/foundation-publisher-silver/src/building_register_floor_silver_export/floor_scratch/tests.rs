@@ -55,6 +55,17 @@ fn floor_line(pk: &str) -> String {
     fields.join("|")
 }
 
+fn floor_row(line: &str, key: &str, number: u64) -> anyhow::Result<BuildingRegisterFloorSourceRow> {
+    Ok(
+        parse_building_register_floor_source_row_from_hub_bulk_text_line(
+            &crate::sigungu_crosswalk::hub_placeholders()?,
+            line,
+            key,
+            number,
+        )?,
+    )
+}
+
 fn title_line(pk: &str, ground: &str, basement: &str) -> String {
     let mut fields = vec![String::new(); 45];
     fields[0] = pk.to_owned();
@@ -147,13 +158,7 @@ fn interleaved_rows_preserve_exact_export_bytes() -> anyhow::Result<()> {
         .iter()
         .enumerate()
         .filter(|(_, line)| !line.is_empty())
-        .map(|(index, line)| {
-            parse_building_register_floor_source_row_from_hub_bulk_text_line(
-                line,
-                key,
-                (index + 1) as u64,
-            )
-        })
+        .map(|(index, line)| floor_row(line, key, (index + 1) as u64))
         .collect::<Result<Vec<_>, _>>()?;
     let mut config = config(root.path())?;
     let expected_rows = normalize_building_register_floor_silver_rows_with_title_counts(
@@ -266,7 +271,7 @@ fn complete_group_budget_rejects_before_hydration_or_output() -> anyhow::Result<
     let line = floor_line("building-a");
     zip(&path, &format!("{line}\n{line}\n"))?;
     let key = "bronze/source=hubgokr__building_register_floor_overview/OPN20990920FLOOR.zip";
-    let row = parse_building_register_floor_source_row_from_hub_bulk_text_line(&line, key, 1)?;
+    let row = floor_row(&line, key, 1)?;
     let each = accounted_source_bytes(&row)?;
     let config = config(root.path())?;
     let mut scratch = FloorScratch::new_with_cursor_bytes(&config.output_path, each + 1)?;
@@ -300,8 +305,8 @@ fn small_resolved_building_groups_preserve_output() -> anyhow::Result<()> {
     let second = floor_line("building-b");
     zip(&path, &format!("{first}\n{second}\n"))?;
     let key = "bronze/source=hubgokr__building_register_floor_overview/OPN20990920FLOOR.zip";
-    let a = parse_building_register_floor_source_row_from_hub_bulk_text_line(&first, key, 1)?;
-    let b = parse_building_register_floor_source_row_from_hub_bulk_text_line(&second, key, 2)?;
+    let a = floor_row(&first, key, 1)?;
+    let b = floor_row(&second, key, 2)?;
     assert!(
         accounted_source_bytes(&a)? + accounted_source_bytes(&b)? < CURSOR_BYTES,
         "both small buildings must fit one byte batch"
@@ -330,9 +335,8 @@ fn owned_string_bytes_make_one_wide_row_cost_more_than_three_narrow_rows() -> an
     let key = "bronze/source=hubgokr__building_register_floor_overview/OPN20990920FLOOR.zip";
     let narrow = floor_line("building-a");
     let wide = narrow.replace("1층", &"x".repeat(8192));
-    let narrow_row =
-        parse_building_register_floor_source_row_from_hub_bulk_text_line(&narrow, key, 1)?;
-    let wide_row = parse_building_register_floor_source_row_from_hub_bulk_text_line(&wide, key, 1)?;
+    let narrow_row = floor_row(&narrow, key, 1)?;
+    let wide_row = floor_row(&wide, key, 1)?;
     let narrow_bytes = accounted_source_bytes(&narrow_row)?;
     let wide_bytes = accounted_source_bytes(&wide_row)?;
     assert_eq!(wide_bytes - narrow_bytes, 8192 - "1층".len());
@@ -373,7 +377,7 @@ fn single_record_budget_rejects_before_stage_write() -> anyhow::Result<()> {
     let line = floor_line("building-a");
     zip(&path, &line)?;
     let key = "bronze/source=hubgokr__building_register_floor_overview/OPN20990920FLOOR.zip";
-    let row = parse_building_register_floor_source_row_from_hub_bulk_text_line(&line, key, 1)?;
+    let row = floor_row(&line, key, 1)?;
     let limit = accounted_source_bytes(&row)? - 1;
     let output = root.path().join("silver/floor.jsonl");
     let scratch = FloorScratch::new_with_cursor_bytes(&output, limit)?;
@@ -406,7 +410,7 @@ fn silver_row_byte_budget_rejects_before_resolved_stage_write() -> anyhow::Resul
     let line = fields.join("|");
     zip(&path, &line)?;
     let key = "bronze/source=hubgokr__building_register_floor_overview/OPN20990920FLOOR.zip";
-    let source = parse_building_register_floor_source_row_from_hub_bulk_text_line(&line, key, 1)?;
+    let source = floor_row(&line, key, 1)?;
     let config = config(root.path())?;
     let rows = normalize_building_register_floor_silver_rows_with_title_counts(
         &BuildingRegisterFloorSilverRowsInput {

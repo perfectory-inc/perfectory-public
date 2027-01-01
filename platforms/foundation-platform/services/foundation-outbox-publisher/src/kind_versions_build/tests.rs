@@ -41,52 +41,13 @@ fn a_run_is_asked_for_sido_by_their_two_digits_or_for_none() -> anyhow::Result<(
     Ok(())
 }
 
-/// Every lane on the shared driver.
-const LANES: [&KindBuild; 15] = [
-    &REGISTER_MASTERS_BUILD,
-    &DEMOLITIONS_BUILD,
-    &ENERGY_BUILD,
-    &SUB_PARCELS_BUILD,
-    &BUILDING_PERMITS_BUILD,
-    &PARCEL_PANEL_BUILD,
-    &BUILDING_PROFILE_BUILD,
-    &OWNERSHIP_BUILD,
-    &FACTORIES_BUILD,
-    &PUBLIC_AUCTION_BUILD,
-    &REAL_TRANSACTION_BUILD,
-    &UNIT_PRICE_BUILD,
-    &COURT_AUCTION_BUILD,
-    &BOUNDARY_SERVED_BUILD,
-    &PARCEL_MARKER_BUILD,
-];
-
+/// A ranged read has no spool a partial run could compare: its input is whole-table.
 #[test]
-fn what_a_lane_declares_beyond_its_sql_fits_how_it_commits() -> anyhow::Result<()> {
-    for kind in LANES {
-        let stage = kind
-            .sido_stage()?
-            .context("a lane of LANES is partitioned by 시도")?;
-        let per_sido_commits = !matches!(
-            kind.partitioning,
-            Partitioning::FolderAtOnce(_)
-                | Partitioning::Sido {
-                    per_sido_commits: false,
-                    ..
-                }
-        );
-        if !per_sido_commits {
-            // W143: a table committed whole holds every 시도's staged files on the task's disk until
-            // its one commit, and a run that dies keeps nothing (the parcel profile's partial runs
-            // filled the disk, 2026-12-12..15). Only a kind that places its national inputs
-            // itself stays whole: a run of one 시도 would read them all.
-            assert!(
-                stage.whole_table_inputs() == stage.inputs()
-                    || stage.row_sets().iter().any(|set| set.prepared.is_some()),
-                "{} is committed whole though its inputs are split by 시도: it commits a 시도 at a time",
-                kind.table
-            );
-        }
-        // A ranged read has no spool a partial run could compare: its input is whole-table.
+fn what_a_lane_reads_by_its_ranges_is_a_whole_table_input() {
+    for kind in KIND_BUILDS {
+        let Some(stage) = kind.sido_stage() else {
+            continue;
+        };
         for read in stage.ranged_reads() {
             assert!(
                 stage.whole_table_inputs().contains(&read.input),
@@ -96,7 +57,6 @@ fn what_a_lane_declares_beyond_its_sql_fits_how_it_commits() -> anyhow::Result<(
             );
         }
     }
-    Ok(())
 }
 
 #[test]
@@ -133,14 +93,12 @@ fn a_table_is_held_to_the_rows_of_the_places_that_stand() -> anyhow::Result<()> 
             ended,
             ..versions::Diff::default()
         };
-        whole_table_bounds(
-            "gold.parcel_sub_parcel",
+        plan::whole_table_bounds(
+            "gold.search_name",
             Some(&hundred_rows()),
             (95, &diff),
             0.01,
             None,
-            || Ok(None),
-            || Ok(0),
         )
     };
     assert_eq!(left(5)?, None);
@@ -154,39 +112,32 @@ fn a_table_is_held_to_the_rows_of_the_places_that_stand() -> anyhow::Result<()> 
     Ok(())
 }
 
-/// The whole table's commit, as a 시도's: a new reference date on most of its documents is no unexplained change, and a
-/// change of what most of them say of the same date is refused. What the code explains is never counted.
+/// The whole table's commit, as a 시도's: a change of what most of its rows say is refused, but for the one the code
+/// explains.
 #[test]
-fn a_table_committed_whole_admits_a_new_reference_date_alone() -> anyhow::Result<()> {
+fn a_table_committed_whole_admits_only_the_change_that_is_explained() -> anyhow::Result<()> {
     let base = hundred_rows();
     let changed = versions::Diff {
         changed: 90,
         ..versions::Diff::default()
     };
-    let bounds = |explained: Option<&str>, advanced: &dyn Fn() -> anyhow::Result<u64>| {
-        whole_table_bounds(
-            "gold.unit_official_price",
+    let bounds = |explained: Option<&str>| {
+        plan::whole_table_bounds(
+            "gold.search_name",
             Some(&base),
             (100, &changed),
             0.01,
-            None,
-            || Ok(explained.map(str::to_owned)),
-            advanced,
+            explained.map(str::to_owned),
         )
     };
-    assert_eq!(bounds(None, &|| Ok(90))?, None);
-    let refused = bounds(None, &|| Ok(0)).err().map(|why| why.to_string());
+    let refused = bounds(None).err().map(|why| why.to_string());
     assert!(
         refused
             .as_ref()
-            .is_some_and(|why| why.contains("90 of gold.unit_official_price's 100 current rows")),
+            .is_some_and(|why| why.contains("90 of gold.search_name's 100 current rows")),
         "{refused:?}"
     );
-    let uncounted = || anyhow::bail!("counted");
-    assert_eq!(
-        bounds(Some("the code"), &uncounted)?.as_deref(),
-        Some("the code")
-    );
+    assert_eq!(bounds(Some("the code"))?.as_deref(), Some("the code"));
     Ok(())
 }
 
@@ -222,11 +173,8 @@ fn the_gate_list_names_every_kind_table_for_the_gates_its_commit_judges() -> any
             );
         }
         // The coverage is judged on a table keyed by the parcel's place first that serves
-        // sections (`*_json`), but for one held to its input's places (`input_places_check`).
+        // sections (`*_json`).
         let versions = contract(kind.table)?;
-        let held_to_input = kind.result_checks()?.iter().any(|check| {
-            check.name == foundation_publisher_silver::kind_versions_stage::INPUT_PLACES_CHECK
-        });
         let sections = content_columns(versions)
             .iter()
             .any(|column| column.ends_with("_json"));
@@ -235,22 +183,11 @@ fn the_gate_list_names_every_kind_table_for_the_gates_its_commit_judges() -> any
             .is_some_and(|latest| latest.key.first() == Some(&PLACE_ID_COLUMN));
         assert_eq!(
             judges(COVERAGE_GATE, kind.table)?,
-            sections && by_parcel && !held_to_input,
+            sections && by_parcel,
             "{COVERAGE_GATE} on {}",
             kind.table
         );
     }
-    Ok(())
-}
-
-/// The unit prices' registers follow the building profile's build.
-#[test]
-fn the_unit_prices_follow_the_building_profile_s_build() -> anyhow::Result<()> {
-    let contract: Value = serde_json::from_str(REBUILD_CONTRACT)?;
-    assert_eq!(
-        contract["tables"][UNIT_PRICE_BUILD.table]["pins_from"]["gold_table"],
-        BUILDING_PROFILE_BUILD.table
-    );
     Ok(())
 }
 
@@ -264,7 +201,6 @@ fn only_a_sido_built_from_the_same_parcels_is_compared_with_the_other_table() {
             .into(),
         code_version: code.to_owned(),
         served_edition: "edition-b".to_owned(),
-        editions: BTreeMap::new(),
     };
     let states = |code: &str, sidos: &[(&str, i64, u64, Option<u128>)]| {
         let mut states = versions::PartitionStates::default();

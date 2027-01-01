@@ -41,6 +41,7 @@ mod first_load;
 mod kept_records;
 mod legal_dong_first_load;
 mod lineage_run_first_load;
+mod locked;
 mod object_secret;
 mod pinned_head;
 mod r2_read;
@@ -739,10 +740,12 @@ async fn a_court_auction_object_is_the_first_append_into_each_empty_table() -> a
         contract("silver.court_auction_case")?,
         contract("silver.court_auction_related_case")?,
         contract("silver.court_auction_case_property")?,
+        contract("silver.court_auction_case_schedule")?,
         contract("silver.court_auction_case_party")?,
         contract("silver.court_auction_survey")?,
         contract("silver.court_auction_survey_property")?,
         contract("silver.court_auction_appraisal")?,
+        contract("silver.court_auction_appraisal_report")?,
         contract("silver.court_auction_case_filing")?,
         contract("silver.court_auction_case_delivery")?,
         contract("silver.court_auction_survey_tenant")?,

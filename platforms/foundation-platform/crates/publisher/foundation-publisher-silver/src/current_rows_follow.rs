@@ -82,15 +82,11 @@ impl CurrentRows for DuckDbCurrentRows {
     }
 }
 
-/// The batch of `gold.number_without_place`.
-const NUMBER_WITHOUT_PLACE_SQL: &str = include_str!("number_without_place.sql");
-
 /// The batch a computed current table is named by (`ComputedCurrentTable::compute`): the publisher
 /// holds each, written by the stage that owns its meaning.
 fn compute_batch(name: &str) -> anyhow::Result<String> {
     Ok(match name {
         "legal_dong_code_current" => crate::legal_dong_code_change_stage::code_current_compute(),
-        "number_without_place" => NUMBER_WITHOUT_PLACE_SQL.to_owned(),
         other => bail!("no computed current table is named {other}"),
     })
 }
@@ -145,14 +141,6 @@ fn compute(
     // and a new snapshot of the same rows (each day the answer did not change) would rebuild every
     // reader (SSOT item 1: the place-id release rebuilds both units when its pin moves).
     let rows = rows_by_group(connection, "foundation_next", group)?;
-    if let Some(column) = computed.counted_by {
-        let counts = rows_by_group(
-            connection,
-            "foundation_next",
-            &format!("{group} || ' ' || {column}"),
-        )?;
-        tracing::info!("current-table-count table={table} {counts:?}");
-    }
     let answer = digest(connection, "foundation_next", &columns)?;
     let unchanged = match held {
         Some(held) => {
@@ -402,8 +390,6 @@ mod tests {
         Ok(())
     }
 
-    /// A number a place has held is in no row; of the rest the ledger's are missing from the map, and
-    /// a building register's alone are in no ledger.
     #[test]
     #[allow(clippy::literal_string_with_formatting_args)] // The batch's own placeholder.
     fn a_table_follows_the_day_when_its_batch_reads_it() -> anyhow::Result<()> {
@@ -415,51 +401,6 @@ mod tests {
                 computed.compute
             );
         }
-        Ok(())
-    }
-
-    #[test]
-    #[allow(clippy::literal_string_with_formatting_args)] // The batch's own placeholders.
-    fn a_number_without_a_place_says_why() -> anyhow::Result<()> {
-        let connection = Connection::open_in_memory()?;
-        connection.execute_batch(
-            "CREATE TABLE bridge (code VARCHAR, unit VARCHAR); CREATE TABLE ledger (pnu VARCHAR); \
-             CREATE TABLE titles (pnu VARCHAR); CREATE TABLE units (pnu VARCHAR); \
-             INSERT INTO bridge VALUES ('9999900000100010000', 'parcel'), ('9999900000100020000', 'admin'); \
-             INSERT INTO ledger VALUES ('9999900000100010000'), ('9999900000100020000'), \
-               ('9999900000100020000'), ('9999900000100030000'); \
-             INSERT INTO titles VALUES ('9999900000100010000'), ('9999900000100030000'), (NULL), (''); \
-             INSERT INTO units VALUES ('9999900000100040000'), ('9999900000100040000');",
-        )?;
-        let batch = [
-            ("{gold.place_id_bridge__current}", "bridge"),
-            ("{silver.land_forest_ledger__current}", "ledger"),
-            ("{silver.building_register_title__current}", "titles"),
-            ("{silver.building_register_unit__current}", "units"),
-        ]
-        .iter()
-        .fold(
-            compute_batch("number_without_place")?,
-            |sql, (input, table)| sql.replace(input, table),
-        );
-        connection.execute_batch(&batch)?;
-        let rows: Vec<(String, String, bool)> = connection
-            .prepare("SELECT pnu, reason, has_building FROM number_without_place ORDER BY pnu")?
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
-            .collect::<Result<_, _>>()?;
-        assert_eq!(
-            rows,
-            [
-                ("9999900000100020000", "not_on_map", false),
-                ("9999900000100030000", "not_on_map", true),
-                ("9999900000100040000", "not_in_ledger", true),
-            ]
-            .map(|(pnu, reason, building)| (
-                pnu.to_owned(),
-                reason.to_owned(),
-                building
-            ))
-        );
         Ok(())
     }
 }

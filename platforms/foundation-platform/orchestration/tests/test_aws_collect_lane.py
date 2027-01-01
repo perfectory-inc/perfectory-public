@@ -422,12 +422,6 @@ class ATableStateLane(unittest.TestCase):
         self.assertNotIn("industrial_complex_notice_collect", declared["lanes"])
         self.assertEqual(declared["lanes"]["industrial_complex_notice_silver"], {"write": kept(*ilis), "select": codes})
         for job_id in declared["lanes"]:
-            # A by-PNU bake reads its Gold and owes the served manifest, not a table: what a cut run leaves to resume
-            # (its target, shard plan and shard summaries) is its state object (W129, run-by-pnu-bake).
-            if LANES[job_id]["command"] == "run-by-pnu-bake":
-                self.assertNotIn("state", LANES[job_id], job_id)
-                self.assertNotIn("write", declared["lanes"][job_id], job_id)
-                continue
             self.assertEqual(LANES[job_id].get("state"), collect_lane.TABLE_STATE, job_id)
 
     def test_it_keeps_no_state_object_and_a_command_that_waits_asks_nothing(self):
@@ -659,27 +653,12 @@ class TheLaneAsDeclared(unittest.TestCase):
         onbid = LANES["onbid_public_auction_collect"]
         self.assertIn("12 of 2,227 (0.54 %)", onbid["beat"]["reason"])
 
-    def test_an_attended_run_s_full_bake_reason_reaches_its_command_and_nothing_else_does(self):
-        lane = {"env_prefix": "FOUNDATION_PLATFORM_BY_PNU_BAKE"}
-        reason = {collect_lane.FULL_BAKE_REASON_TAG: " the table was rebuilt in Lakekeeper "}
-        self.assertEqual(collect_lane.attended_environment(lane, reason),
-                         {"FOUNDATION_PLATFORM_BY_PNU_BAKE_FORCE_FULL_REASON": "the table was rebuilt in Lakekeeper"})
-        self.assertEqual(collect_lane.attended_environment(lane, {collect_lane.FULL_BAKE_REASON_TAG: "  "}), {})
-        self.assertEqual(collect_lane.attended_environment(lane, {"dagster/priority": "5"}), {})
-
-    def test_an_attended_takeover_bakes_one_sido_first(self):
-        # W129 (coordinator 2026-12-16): a taken-over lane's first publish is one 시도, then all.
-        lane = {"env_prefix": "FOUNDATION_PLATFORM_BY_PNU_BAKE"}
-        tags = {collect_lane.FULL_BAKE_REASON_TAG: "takeover from Basin", collect_lane.BAKE_PREFIXES_TAG: " 30 "}
-        self.assertEqual(collect_lane.attended_environment(lane, tags),
-                         {"FOUNDATION_PLATFORM_BY_PNU_BAKE_FORCE_FULL_REASON": "takeover from Basin",
-                          "FOUNDATION_PLATFORM_BY_PNU_BAKE_PREFIXES": "30"})
-        self.assertEqual(collect_lane.attended_environment(lane, {collect_lane.BAKE_PREFIXES_TAG: ""}), {})
-
-    def test_an_attended_bake_verifies_the_sido_its_tag_names(self):
-        lane = {"env_prefix": "FOUNDATION_PLATFORM_BY_PNU_BAKE"}
+    def test_an_attended_run_verifies_the_sido_its_tag_names_and_no_other_tag_reaches_its_command(self):
+        lane = {"env_prefix": "X"}
         self.assertEqual(collect_lane.attended_environment(lane, {collect_lane.VERIFY_SIDO_TAG: " 99 "}),
-                         {"FOUNDATION_PLATFORM_BY_PNU_BAKE_VERIFY_SIDO": "99"})
+                         {"X_VERIFY_SIDO": "99"})
+        self.assertEqual(collect_lane.attended_environment(lane, {collect_lane.VERIFY_SIDO_TAG: "  "}), {})
+        self.assertEqual(collect_lane.attended_environment(lane, {"dagster/priority": "5"}), {})
 
     def test_the_rt_lane_s_code_version_is_its_derivation_s_texts_and_moves_with_the_address_key(self):
         # Coordinator 2026-12-10 (msg_8b2e04e71312): the 실거래 lane's version hashes the texts it derives rows with,
@@ -704,7 +683,7 @@ class TheLaneAsDeclared(unittest.TestCase):
             role = json.loads(tags["ecs/task_overrides"])["taskRoleArn"]
             self.assertTrue(role.endswith(f":role{CONTRACT['ecs']['run_role_path']}{collect_lane.lane_role_name(CONTRACT, lane)}"))
             # A lane's kind is its job's group, a label of its runs (dagster.yaml has no tag limit): a
-            # load started by its inputs is a Silver or, since B5 of the Basin move, a Gold build or its bake.
+            # load started by its inputs is a Silver or a Gold build.
             expected = {"silver", "gold"} if collect_lane.started_by_inputs(lane) else {"collect"}
             self.assertIn(tags[collect_lane.KIND_TAG], expected, job_id)
             # A tile lane is held to its cost (test_every_tile_run_has_a_ceiling_at_its_own_cost), a lane approved to
@@ -1098,7 +1077,7 @@ class LoadsAfterLoads(unittest.TestCase):
     def test_the_real_lanes_have_no_cycle_and_a_gold_build_follows_its_silver_loads(self):
         self.assertIsNone(collect_lane.load_cycle())
         self.assertLessEqual({"silver_refresh_land_ownership", "gold_place_id_versions_build"},
-                             set(collect_lane.producers("gold_parcel_ownership_versions_build")))
+                             set(collect_lane.producers("gold_parcel_real_transaction_versions_build")))
 
     def test_no_load_above_the_place_release_places_its_rows_by_the_edition_it_chooses(self):
         # Above the release such a load would read the edition before, and every edition would wait for its source before
@@ -1195,8 +1174,8 @@ class ADeclaredRebuild(unittest.TestCase):
 
     def test_a_load_writes_a_candidate_of_each_table_it_is_judged_on(self):
         lanes = collect_lane.contract()["collect"]["lanes"]
-        load = "gold_parcel_ownership_versions_build"
-        self.assertEqual(collect_lane.candidate_setting(load, "run-1"), "gold.parcel_ownership=candidate-run-1",
+        load = "gold_parcel_marker_versions_build"
+        self.assertEqual(collect_lane.candidate_setting(load, "run-1"), "gold.parcel_marker=candidate-run-1",
                          "its current table follows once that is published")
         written = collect_lane.lakekeeper_declaration()["lanes"]
         for job_id, lane in lanes.items():
@@ -1236,7 +1215,7 @@ class ADeclaredRebuild(unittest.TestCase):
                                 ("lakehouse-candidate-discard", "silver.x=candidate-r", 900, None, None)])
 
     def test_its_id_gives_the_table_s_asset_a_new_code_version(self):
-        lane = collect_lane.contract()["collect"]["lanes"]["gold_parcel_ownership_versions_build"]
+        lane = collect_lane.contract()["collect"]["lanes"]["gold_parcel_marker_versions_build"]
         version = collect_lane.code_version(lane)
         self.assertRegex(version, r"^[0-9a-f]{64}$")
         rebuilt = collect_lane.code_version(lane, rebuild="2099-01-01")
@@ -1250,7 +1229,7 @@ class ADeclaredRebuild(unittest.TestCase):
     def test_the_asset_and_the_re_derivation_read_one_version(self):
         """W121g: the spec counted the rebuild and the re-derivation's judgment did not, so a rebuilt table's lane
         would re-derive on every run (its last materialization's version never equal to the one it compared)."""
-        lane = collect_lane.contract()["collect"]["lanes"]["gold_parcel_ownership_versions_build"]
+        lane = collect_lane.contract()["collect"]["lanes"]["gold_parcel_marker_versions_build"]
         table = types.SimpleNamespace(path=["iceberg", "silver", "a_rebuilt_table"])
         bronze = types.SimpleNamespace(path=["bronze", "silver", "a_rebuilt_table"])
         with mock.patch.object(collect_lane, "rebuilds", return_value={"silver.a_rebuilt_table": "2099-01-01"}):
@@ -1271,8 +1250,8 @@ class ALaneWithAPlaceInTheWorkStoreGetsIt(unittest.TestCase):
         lanes = platform["collect"]["lanes"]
         store = {"FOUNDATION_PLATFORM_WORK_BUCKET": platform["collect"]["work_store"]["bucket"],
                  "FOUNDATION_PLATFORM_WORK_REGION": platform["region"]}
-        # A handoff between two steps, a by-PNU bake's documents, the closed list, a tile lane's pieces.
-        for name in ("silver_refresh_land_ownership", "by_pnu_parcel_energy_bake", "public_closing", "parcel_tile_bake"):
+        # A handoff between two steps, the closed list, a tile lane's pieces.
+        for name in ("silver_refresh_land_ownership", "public_closing", "parcel_tile_bake"):
             self.assertEqual(collect_lane.work_environment(platform, lanes[name]), store, name)
         self.assertEqual(collect_lane.work_environment(platform, lanes["court_auction_collect"]), {})
 

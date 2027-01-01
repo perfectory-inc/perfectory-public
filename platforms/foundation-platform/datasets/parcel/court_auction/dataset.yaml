@@ -16,6 +16,7 @@ steps:
     reads:
       items:
         table: silver.court_auction_item
+        source: 법원경매정보
         columns:
           - court_office_code
           - case_no
@@ -29,8 +30,14 @@ steps:
           - sale_date
           - sale_time_raw
           - sale_place
+          - sale_decision_date
           - failed_bid_count
           - sale_amount_krw
+          - item_usage_code
+          - bid_kind_code
+          - bid_start_date
+          - bid_end_date
+          - item_remarks
           - item_in_progress_yn
           - building_name
           - print_address_raw
@@ -68,29 +75,42 @@ steps:
           - court_office_code
           - case_no
           - property_seq
-          - item_usage_code
-          - bid_kind_code
           - sale_decision_date
-          - deposit_rate_percent
+          - sale_decision_time_raw
+          - sale_decision_place
           - spec_written_date
           - assumed_rights
           - superficies
           - spec_remarks
           - first_rank_setting
-          - item_remarks
       schedules:
         table: silver.court_auction_item_schedule
         columns:
           - court_office_code
           - case_no
           - property_seq
-          - schedule_seq
           - schedule_date
           - schedule_time_raw
           - schedule_kind_code
           - schedule_place
           - result_code
           - minimum_bid_price_krw
+          - sale_amount_krw
+      case_schedules:
+        table: silver.court_auction_case_schedule
+        columns:
+          - court_office_code
+          - case_no
+          - property_seq
+          - list
+          - schedule_date
+          - schedule_time_raw
+          - schedule_kind_code
+          - schedule_place
+          - result_code
+          - minimum_bid_price_krw
+          - deposit_rate_percent
+          - sale_amount_krw
       objects:
         table: silver.court_auction_item_property
         columns:
@@ -342,26 +362,28 @@ value:
               type: object
               properties:
                 property_seq: {title: 물건번호, type: integer}
+                item_usage_name: {title: 물건 용도, type: [string, "null"]}
+                bid_kind_name: {title: 입찰방법, type: [string, "null"]}
+                bid_start_date: {title: 입찰 시작일, type: [string, "null"]}
+                bid_end_date: {title: 입찰 마감일, type: [string, "null"]}
+                deposit_rate_percent:
+                  title: 매수신청보증금
+                  description: 최저매각가격에 대한 비율.
+                  type: [integer, "null"]
+                  x-unit: "%"
+                item_remarks: {title: 물건비고, type: [string, "null"]}
                 spec:
                   title: 매각물건명세서
                   type: [object, "null"]
                   properties:
-                    item_usage_name: {title: 물건 용도, type: [string, "null"]}
-                    bid_kind_name: {title: 입찰방법, type: [string, "null"]}
                     spec_written_date: {title: 작성일자, type: [string, "null"]}
-                    sale_decision_date: {title: 매각결정기일, type: [string, "null"]}
-                    deposit_rate_percent:
-                      title: 매수신청보증금
-                      description: 최저매각가격에 대한 비율.
-                      type: [integer, "null"]
-                      x-unit: "%"
                     first_rank_setting: {title: 최선순위 설정, type: [string, "null"]}
                     assumed_rights: {title: 매각으로 소멸되지 아니하는 것, type: [string, "null"]}
                     superficies: {title: 지상권의 개요, type: [string, "null"]}
                     spec_remarks: {title: 비고란, type: [string, "null"]}
-                    item_remarks: {title: 물건비고, type: [string, "null"]}
                 schedule:
                   title: 기일내역
+                  description: 치른 기일과 다음 기일. 이른 것부터.
                   type: array
                   items:
                     type: object
@@ -372,6 +394,7 @@ value:
                       schedule_place: {title: 기일장소, type: [string, "null"]}
                       result_name: {title: 기일결과, type: [string, "null"]}
                       minimum_bid_price_krw: {title: 최저매각가격, type: [integer, "null"], x-unit: 원}
+                      sale_amount_krw: {title: 매각가, type: [integer, "null"], x-unit: 원}
                 objects:
                   title: 목록내역
                   type: array

@@ -87,6 +87,7 @@ from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import instigators  # noqa: E402
 from foundation_dagster import contract_judge  # noqa: E402
 from foundation_dagster import contract_rules  # noqa: E402
+from foundation_dagster import court_sale_days  # noqa: E402
 from foundation_dagster import data_status  # noqa: E402
 from foundation_dagster import edition_lane  # noqa: E402
 from foundation_dagster import findings  # noqa: E402
@@ -99,7 +100,7 @@ from foundation_dagster import event_log_cleanup  # noqa: E402
 from foundation_dagster import member_standing  # noqa: E402
 from foundation_dagster import privacy  # noqa: E402
 from foundation_dagster import approved_rebuilds  # noqa: E402
-from foundation_dagster import by_pnu_rollback, contract_check, refetch, rehearsal_lane, table_move  # noqa: E402
+from foundation_dagster import contract_check, refetch, rehearsal_lane, table_move  # noqa: E402
 from foundation_dagster import restored_database  # noqa: E402
 from foundation_dagster import sido_partitions  # noqa: E402
 from foundation_dagster import source_delivery  # noqa: E402
@@ -389,7 +390,7 @@ def freshness_policy(lane, entry=None):
     (judge_behind, which also counts one never made though its inputs were). A load whose job entry `entry` states how
     often its outcome changes (`expected_outcome.changes_within_hours`: its sources change that often) is also held to
     that window, so a served output whose inputs stop moving altogether is late too (coordinator 2026-12-16, W136: a
-    served output had no producer for 20 days and nothing noticed). A load that states none (a by-PNU bake) has the
+    served output had no producer for 20 days and nothing noticed). A load that states none has the
     behind judge alone. dagster 1.13 freshness_evaluator.py; alerts.py posts a FAIL."""
     if collect_lane.started_by_inputs(lane) or lane.get("started_by") == collect_lane.HAND:
         hours = ((entry or {}).get("expected_outcome") or {}).get("changes_within_hours")
@@ -487,8 +488,8 @@ def step_retry_policy(platform):
 
 def lane_keys(job_id, lane, declaration):
     """The lane's assets: a collector's own key; a load's tables (its write grants in the Lakekeeper declaration); a lane
-    started by its inputs that writes no table of the catalog (a by-PNU bake and the profile export, which read it and
-    write serving objects, W129; the old Gongzzang's listing import, which writes the listing store), its own key; a tile lane, its five (tile_lane.py)."""
+    started by its inputs that writes no table of the catalog (the profile export, which reads it and writes serving
+    objects, W129; the old Gongzzang's listing import, which writes the listing store), its own key; a tile lane, its five (tile_lane.py)."""
     if "tiles" in lane:
         return tile_lane.keys(lane)
     if not collect_lane.started_by_inputs(lane):
@@ -804,7 +805,7 @@ def fetching_files(instance, job_id, added):
 def lane_inputs(job_id, lane, platform, job_list, granted):
     """What a lane reads, as its assets' deps, and the tables of them: a load depends on what its producers write that it
     reads (a load producer's tables it selects, the sources of a collector's files it reads (bronze_key), else the
-    producer's own asset: a collector's, a bake's), and a lane on each observed source it reads (observed.py: a sensor records the store's head when it moves, W135)."""
+    producer's own asset: a collector's), and a lane on each observed source it reads (observed.py: a sensor records the store's head when it moves, W135)."""
     lanes = platform["collect"]["lanes"]
     reads = {table_key(table) for table in collect_lane.input_tables(job_id, lane, granted)}
 
@@ -1009,9 +1010,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             code_change.refuse_in_plan(context, job_id, text)
             return
         try:
-            # An attended plan run's limit of the files its task takes (task_lane.MAX_TASK_FILES_TAG), an attended
-            # bake's reason for a full generation (collect_lane.FULL_BAKE_REASON_TAG), a load's code version while
-            # it rebuilds (code_change.environment: the selected assets' code versions against what they last
+            # An attended plan run's limit of the files its task takes (task_lane.MAX_TASK_FILES_TAG), what else a
+            # person asked of the run (collect_lane.attended_environment), a load's code version while it rebuilds (code_change.environment: the selected assets' code versions against what they last
             # settled, Dagster's provenance), and the log filter of the publisher's DuckDB engine
             # line (collect_lane.engine_log_environment).
             first_build = first_build_environment(approved or context.run.tags.get(collect_lane.PLAN_TAG, ""), config.sido)
@@ -1077,10 +1077,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                 *reached(None, {"not run": str(waiting)}), *unstopped(True, {"not run": str(waiting)})],
                 {}, unchanged if materializes else None), unjudged=str(waiting))
             code_change.refuse_unrebuilt(context, job_id, lane, approved, versions, f"it waits for {waiting}")
-            # The lane that switches the edition is asked for once more when the edition's parts are built
-            # (approved_rebuilds.SWITCH), so its own run may wait for them.
-            if not context.run.tags.get(collect_lane.PLAN_TAG, "").startswith(f"{platform['collect']['serving_edition_lane']}@"):
-                code_change.refuse_in_plan(context, job_id, f"it waits for {waiting}")
+            code_change.refuse_in_plan(context, job_id, f"it waits for {waiting}")
             # A load waits too: its failed ready check starts it again at the waiting cron's tick (start_condition,
             # contract collect.waiting_load_reason); a collector waits for its beat.
             return
@@ -1212,13 +1209,9 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
 
         text = f"the command reported {word}"
         if word == HELD:
-            # An input's current table is not built yet, or a rollback holds a by-PNU lane until a person releases it:
-            # shown as a hold and judged nothing; it settles nothing (alerts.settled), so a day of it is the lane's
-            # "behind its inputs" incident (alerts.waited).
-            held = result["report"].summary or {}
-            text = held.get(collect_lane.CURRENT_TABLE_UNBUILT) or held.get(by_pnu_rollback.ROLLED_BACK) or "current-table-unbuilt"
-            if by_pnu_rollback.ROLLED_BACK in held:
-                metadata[by_pnu_rollback.ROLLED_BACK] = text
+            # An input's current table is not built yet: shown as a hold and judged nothing; it settles nothing
+            # (alerts.settled), so a day of it is the lane's "behind its inputs" incident (alerts.waited).
+            text = (result["report"].summary or {}).get(collect_lane.CURRENT_TABLE_UNBUILT) or "current-table-unbuilt"
             context.log.warning(f"{job_id}: held: {text}")
             done_result = AssetCheckResult(check_name=done, asset_key=key, passed=False, severity=AssetCheckSeverity.WARN,
                                            metadata={**metadata, alerts.NOT_JUDGED: text, HELD: text})
@@ -1649,7 +1642,7 @@ def contract_definitions(job_id, lane, platform, declaration):
         AssetCheckSpec(check, asset=table_key(table), blocking=True,
                        description=f"{check} of the data contract of {table} (contract_rules.py), in each run of its lane.")
         for table, check in pairs] + findings.load_specs(load_key, lane["command"], collect_lane.cut_into_sido(job_id, lane))
-        + findings.value_specs(load_key, lane["command"]))
+        + findings.value_specs(load_key, lane["command"]) + court_sale_days.specs(tables, table_key))
     def contract(context):
         import boto3
 
@@ -1688,6 +1681,7 @@ def contract_definitions(job_id, lane, platform, declaration):
         judged = [(table, check, *found.get((table, check), (
             False, "ERROR", {"reason": "the catalog has no such table, though the load just materialized it"})))
             for table, check in pairs]
+        judged += [(*key, *rest) for key, rest in found.items() if key[1] == court_sale_days.CHECK]
         if lane["command"] in findings.VALUE_COMMANDS:
             judged.append(findings.values_read(tables[0], accounts, latest_evaluations(context.instance)))
         failed = [(table, check, metadata) for table, check, passed, severity, metadata in judged
@@ -1816,9 +1810,7 @@ def definitions():
     sensors.extend(operator_requests.sensors(jobs, platform, collect_lane.in_one_run(platform, lanes, job_list)))
     collectors = Definitions(assets=[*assets, *read_assets(set(lanes), job_list)], asset_checks=checks, sensors=sensors,
                              jobs=[*jobs, contract_check.contract_check_job(platform, latest_evaluations), *table_move.jobs(platform),
-                                   *rehearsal_lane.jobs(lanes, platform, job_list, pipes_launcher),
-                                   *by_pnu_rollback.jobs(lanes, platform, job_list, pipes_launcher,
-                                                         lambda job_id: AssetCheckKey(asset_key(job_id), READY))])
+                                   *rehearsal_lane.jobs(lanes, platform, job_list, pipes_launcher)])
     # Each Lakekeeper table a lane here writes (its write grants: one writer each) is maintained the day
     # it changed, after the asset that materializes it.
     tables = sorted({table for job_id in lanes for table in declaration["lanes"].get(job_id, {}).get("write", [])})

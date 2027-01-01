@@ -278,13 +278,12 @@ class IdentityOnAws(unittest.TestCase):
     def test_each_api_inside_the_vpc_answers_the_contract_s_callers_alone(self) -> None:
         contract = aws_stack.contract()
         self.assertEqual({api: contract[api]["internal"]["callers"] for api in ("data_api", "listing_api", "member_api")},
-                         {"data_api": ["listing_api", "member_api", "runs"], "listing_api": ["gongzzang_app"], "member_api": ["listing_api", "gongzzang_app"]})
+                         {"data_api": ["listing_api", "member_api"], "listing_api": ["gongzzang_app"], "member_api": ["listing_api", "gongzzang_app"]})
         rule = body("aws_vpc_security_group_ingress_rule.internal")
         self.assertEqual((rule["for_each"], rule["security_group_id"], rule["referenced_security_group_id"]),
                          ("${local.internal_calls}", "${local.internal_groups[each.value.api]}", "${local.internal_groups[each.value.caller]}"))
         self.assertEqual((rule["from_port"], rule["to_port"]), ("${local.internal_apis[each.value.api].port}",) * 2)
-        self.assertEqual(body("local.internal_groups"), {name: f"${{aws_security_group.{name.removesuffix('_app')}.id}}" for name in ("data_api", "gongzzang_app", "listing_api", "member_api")}
-                         | {"runs": "${aws_security_group.tasks.id}"})
+        self.assertEqual(body("local.internal_groups"), {name: f"${{aws_security_group.{name.removesuffix('_app')}.id}}" for name in ("data_api", "gongzzang_app", "listing_api", "member_api")})
         for api in ("data_api", "listing_api", "member_api"):
             # Nothing else comes in.
             self.assertFalse([address for address, value in blocks() if address.startswith("aws_vpc_security_group_ingress_rule.")

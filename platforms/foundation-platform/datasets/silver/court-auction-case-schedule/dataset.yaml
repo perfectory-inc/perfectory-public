@@ -1,0 +1,15 @@
+# 법원경매 물건의 기일 가운데 사건상세가 말하는 것: 다음 매각기일과 그 값, 마지막으로 치른 기일의 결과. 답마다 마지막과 다음만
+# 말하므로 한 번 들은 날은 지우지 않는다.
+table: silver.court_auction_case_schedule
+key: [court_office_code, case_no, property_seq, list, schedule_date, schedule_kind_code]
+split: object
+reads:
+  answers:
+    bronze: courtauctiongokr__case_detail
+    columns: [request, read_outcome, body]
+functions:
+  court_blank_zero: datasets/functions/court_blank_zero.sql
+  court_data: datasets/functions/court_data.sql
+  court_items: datasets/functions/court_items.sql
+  court_whole: datasets/functions/court_whole.sql
+sql: rows.sql

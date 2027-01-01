@@ -408,7 +408,7 @@ class ALanesWholeRunInItsTask(unittest.TestCase):
 
     def test_the_run_starts_the_lane_s_family_with_the_runner_and_no_releases(self):
         params = task_lane.lane_task_params(TILES_LANE, "synthetic_tile_bake", "run-1", {"cluster": "c"},
-                                            {"FOUNDATION_PLATFORM_SYNTHETIC_TILES_FORCE_FULL_REASON": "first"})
+                                            {"FOUNDATION_PLATFORM_SYNTHETIC_TILES_PREFIXES": "first"})
         self.assertEqual((params["cluster"], params["taskDefinition"]), ("c", "perfectory-platform-synthetic-tiles"))
         [override] = params["overrides"]["containerOverrides"]
         self.assertEqual(override["name"], "tiles")
@@ -417,7 +417,7 @@ class ALanesWholeRunInItsTask(unittest.TestCase):
         self.assertEqual(override["command"][2:], ["synthetic_tile_bake", "run-1"])
         version = task_lane.version_environment(TILES_LANE)
         self.assertEqual(override["environment"],
-                         [*version, {"name": "FOUNDATION_PLATFORM_SYNTHETIC_TILES_FORCE_FULL_REASON", "value": "first"}])
+                         [*version, {"name": "FOUNDATION_PLATFORM_SYNTHETIC_TILES_PREFIXES", "value": "first"}])
         [plain] = task_lane.lane_task_params(TILES_LANE, "j", "r", {}, {})["overrides"]["containerOverrides"]
         self.assertEqual(plain["environment"], version, "the tiles image holds no baked versions: the run gives it")
 

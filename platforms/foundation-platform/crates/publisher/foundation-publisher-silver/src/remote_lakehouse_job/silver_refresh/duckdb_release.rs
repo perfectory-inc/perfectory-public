@@ -1039,7 +1039,7 @@ pub async fn append_release(
     }
     let mut properties = BTreeMap::new();
     if let Some(edition) = &edition {
-        // The commit's own field is what the table stands at (`source_editions::edition_at`).
+        // The commit's own field is what the table stands at.
         let field = if release.past {
             lakehouse_domain::PAST_EDITION_PROPERTY
         } else {

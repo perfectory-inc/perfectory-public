@@ -109,7 +109,6 @@ pub mod connected_groups;
 pub mod dataset_folders;
 /// A dataset folder whose rows are read from Bronze objects.
 pub mod dataset_object;
-/// A dataset folder (`dataset.yaml` and its SQL) as a stage of the parcel kinds' driver.
 pub mod dataset_stage;
 pub mod dataset_whole;
 pub mod input_source;

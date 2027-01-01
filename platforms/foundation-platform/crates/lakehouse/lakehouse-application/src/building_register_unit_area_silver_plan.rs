@@ -16,7 +16,7 @@ use foundation_normalization_domain::{
 };
 use foundation_shared_kernel::pnu::SigunguCrosswalk;
 
-use crate::building_register_line::{RegisterLine, MGM_BLDRGST_PK_INDEX};
+use crate::building_register_line::{RegisterLine, LOT_COLUMNS, MGM_BLDRGST_PK_INDEX};
 use crate::building_register_unit_silver_plan::{
     validate_pnu_block_invariant, BuildingRegisterUnitSilverPlanError,
 };
@@ -201,6 +201,7 @@ pub fn parse_building_register_unit_area_source_row_from_hub_bulk_text_line_via(
     let fields = RegisterLine::read(
         "전유공용면적",
         MIN_FIELD_COUNT,
+        LOT_COLUMNS,
         line,
         bronze_object_key,
         one_based_line_number,

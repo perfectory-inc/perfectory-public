@@ -24,7 +24,7 @@ LANE_COMMANDS = {
     # Its children open the steward database one step at a time.
     "run-lineage-stewardship": {f"{SERVICE}/lineage_review_items_load.rs": {"connect"},
                                 f"{SERVICE}/lineage_steward_fold.rs": {"connect"}},
-    "run-lineage-review-queue": {f"{SERVICE}/lineage_review_items_load.rs": {"connect"}},
+    "run-lineage-review-queue": {f"{SERVICE}/lineage_review_queue_lane.rs": {"connect"}},
     # The engine's own landing, one step at a time.
     "collect-vworld-parcel-edition": {f"{SERVICE}/vworld_parcel_edition_collect.rs": {"connect"}},
     # A lane by release: its plan and its landings one step at a time, then its member measurement (config.concurrency).
@@ -65,8 +65,6 @@ LANE_COMMANDS = {
     "run-gold-versions": {},
     # A computed current table from its inputs at their heads: the catalog only, no database.
     "run-computed-current-table": {},
-    # A by-PNU bake reads its Gold through the catalog and writes serving objects (B5): no database work.
-    "run-by-pnu-bake": {},
     # The search name index sync reads gold.search_name through the catalog and writes Meilisearch: no
     # database work.
     "sync-search-names": {},
@@ -82,8 +80,8 @@ LANE_COMMANDS = {
     "run-complex-document-facts": {},
     # So does the check of the sales' papers.
     "check-media-papers": {},
-    # A closing appends to the catalog and writes the doors' file.
-    "close-public": {},
+    # A closing or an opening writes what was asked to Bronze, and so its row in the ledger.
+    "close-public": {f"{SERVICE}/public_closing_lane.rs": {"connect"}},
     # The industrial-complex profile export reads its Gold through the catalog and writes serving objects (W129).
     "export-industrial-complex-gold-profiles": {},
     # A tile step: a prefix's bake and the merge read the active release, the release writes

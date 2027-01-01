@@ -46,21 +46,16 @@ artifact, where a worker reads them with gh.
   시도 from `sido` to `last_sido`, in the contract's order (collect.sido_partitions). A `whole` lane is small, its run cost approved
   (`max_cost_usd`, `approved`): it takes no 시도, succeeds at most once a day from here under each code version of its
   job (CODE_VERSION_TAG: a new version is built the day it lands; a failed run is retried, checks.launch.whole_per_day)
-  and is failed at the time its cost allows (`dagster/max_runtime`). `verify_sido` (a 시도's or one 시군구's digits) asks a by-PNU bake to hold that area's Gold sample to what it serves, baking nothing,
-  and the industrial-complex profile export to hold that area's served documents to Gold,
+  and is failed at the time its cost allows (`dagster/max_runtime`). `verify_sido` (a 시도's or one 시군구's digits) asks
+  the industrial-complex profile export to hold that area's served documents to Gold,
   writing nothing (collect_lane.VERIFY_SIDO_TAG, the served_matches_gold check). A verifying lane checks.launch.lanes
   does not name is launched as a whole run for the January launch check (checks.acceptance: its 시도 alone, at its cost)
   once the acceptance names the owner's approval. `refetch` true downloads again the files the lane's ledger holds
   (refetch.py), for a lane whose command reads that switch alone. `count_only` true asks a board's list alone, for a
   collector of posts: the run says how many it would read, reads none, and does not spend the day. An entry's `tables`
-  are the tables of the lane its run builds, and no other of them. An entry's `bakes` true lets a by-PNU bake be started
-  whole, as a new generation that is published. An entry's `jobs` (a tile lane's `address` and `manifest`, a versions
-  build's `rehearsal`: rehearsal_lane.py) are launched by `job`, the first by default. `job` rollback, of any by-PNU
-  bake, moves its manifest back and holds the lane there, or with `to` release lets it publish again, and of the lane that
-  switches the edition writes the first edition file or puts the edition before back in service (by_pnu_rollback.py:
-  `to`, and `dry_run`, true by default). `job` prefixes, of any tile
-  lane, bakes the one `prefix` it names (checks.launch.prefixes); `prefix` of a by-PNU bake, one 시도, bakes that 시도 of
-  a new generation and publishes nothing (collect_lane.BAKE_PREFIXES_TAG). `job` files_job, of a collect lane by provider file,
+  are the tables of the lane its run builds, and no other of them. An entry's `jobs` (a tile lane's `address` and
+  `manifest`, a versions build's `rehearsal`: rehearsal_lane.py) are launched by `job`, the first by default. `job`
+  prefixes, of any tile lane, bakes the one `prefix` it names (checks.launch.prefixes). `job` files_job, of a collect lane by provider file,
   receives the one `release` it names (checks.launch.files), no plan before it, or with `last_release` the files its plan
   added from the one to the other, once checks.launch.files.range names their approval. `erase_now` and `ordered_by` name members who left and
   asked not to wait, for privacy_erasure alone (privacy.py run_config). `rows` ({table: [rows before, rows now]}) accepts,
@@ -68,12 +63,13 @@ artifact, where a worker reads them with gh.
   says them: their rows check passes at exactly these counts and refuses any other (collect_lane.ACCEPTED_ROWS_TAG), and
   no other check takes such a word. `past_editions` names the editions older than those the table holds that the run of a
   Silver lane by release sets under them, changing no current row (collect_lane.PAST_EDITIONS_TAG): months (YYYYMM), or
-  days (YYYYMMDD) of a lane whose source comes in editions, given to its jobs `editions` and `job` alike. `tables` names what contract_check judges as it stands, writing no row
-  (contract_check.py), or what table_move takes to AWS Glue's catalog (table_move.py). `close` or `open` names the one thing the closing lane hides from the public or shows again, by the
+  days (YYYYMMDD) of a lane whose source comes in editions, given to its jobs `editions` and `job` alike. `tables` names what contract_check judges as it stands, writing no row;
+  with `questions`, the SELECTs it answers of them (`keep` names the files their answers stay in), and `compare` the two editions of a table it holds key against key, over
+  the rows of `where` (contract_check.py); or what table_move takes to AWS Glue's catalog (table_move.py). ECS takes 8,192 characters of a task's overrides, so a question of about 7,000. `close` or `open` names the one thing the closing lane hides from the public or shows again, by the
   columns of silver.public_closing (public_closing.py), and waits for no approval. A lane whose source comes in editions is launched as the approved plan asks for it: its jobs
   `editions`, `exports` once for each edition the first one listed (`edition`), then `job` (edition_stage), each under the
   entry's cost and counted for the day on its own. Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY; a lane already queued
-  or going is refused. `retry` (a run's id), with its reason alone, runs a failed run of the owner's approved plan once more
+  or going is refused. While the code server is away the launch is asked again for three minutes (AWAY_WAITS). `retry` (a run's id), with its reason alone, runs a failed run of the owner's approved plan once more
   (relaunch): nothing else does, for the plan asks for each lane once (approved_rebuilds.py). Its mutations are a launch
   (LAUNCH_MUTATION; no national run of a 시도 lane), before one of a provider file that file's partition
   (ADD_PARTITION_MUTATION), and that retry (RELAUNCH_MUTATION).
@@ -164,7 +160,7 @@ from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import current_tables  # noqa: E402
 from foundation_dagster import january_preview  # noqa: E402
 from foundation_dagster import matching  # noqa: E402
-from foundation_dagster import alarm_checks, by_pnu_rollback, contract_check, database_load, lanes_unproven, log_groups, privacy, public_closing, refetch, release_read, run_usage, secret_reads, table_move, token_requests  # noqa: E402
+from foundation_dagster import alarm_checks, contract_check, database_load, lanes_unproven, log_groups, privacy, public_closing, refetch, release_read, run_usage, secret_reads, table_move, token_requests  # noqa: E402
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CONTRACT = PLATFORM_ROOT / "config" / "aws-platform.contract.json"
@@ -223,6 +219,10 @@ class Refused(Exception):
 
 class Unfinished(Exception):
     """A check that started and could not finish."""
+
+
+class CodeServerAway(Unfinished):
+    """The webserver answered and could not reach its code server, so it launched nothing."""
 
 
 def contract():
@@ -846,15 +846,10 @@ def acceptance_entry(lane, args, context):
 
 
 def prefix_entry(lane, args, platform):
-    """The launch entry of one prefix of a tile lane or one 시도 of a by-PNU bake (contract checks.launch.prefixes), or
-    None for any other launch."""
-    if "prefix" in args and platform["collect"]["lanes"].get(lane, {}).get("command") == collect_lane.BAKE_COMMAND:
-        if not isinstance(args["prefix"], str) or not SIDO.match(args["prefix"]) or not set(args) <= {"lane", "prefix", "reason"}:
-            raise Refused("a bake takes lane, prefix (one 시도's two digits) and reason")
-        return {"scope": "bake_prefix", "max_cost_usd": platform["checks"]["launch"][PREFIXES]["max_cost_usd"]}
+    """The launch entry of one prefix of a tile lane (contract checks.launch.prefixes), or None for any other launch."""
     if args.get("job") != PREFIXES or "tiles" not in platform["collect"]["lanes"].get(lane, {}):
         if "prefix" in args:
-            raise Refused(f"prefix is a tile lane's (job {PREFIXES}) or a by-PNU bake's")
+            raise Refused(f"prefix is a tile lane's (job {PREFIXES})")
         return None
     if not isinstance(args.get("prefix"), str) or not TILE_PREFIX.match(args["prefix"]):
         raise Refused("prefix is one of the lane's: a 시도's two digits, a zoning layer's four characters, or all")
@@ -936,6 +931,8 @@ def job_now(context, job, url):
     repositories = (data.get("repositoriesOrError") or {}).get("nodes")
     if repositories is None:
         raise Unfinished(f"the Dagster webserver did not list its repositories: {data}")
+    if not repositories:
+        raise CodeServerAway("the Dagster webserver lists no repository: its code server is away")
     holding = [repo for repo in repositories if any(found["name"] == job for found in repo["jobs"])]
     if len(holding) != 1:
         raise Unfinished(f"{len(holding)} repositories hold {job}, not one")
@@ -946,10 +943,18 @@ def job_now(context, job, url):
     return holding[0], tags
 
 
+# What Dagster says of a code server that is gone or not back yet. It asks that server for the run's plan before it records
+# the run, so such an answer launched nothing.
+CODE_SERVER_AWAY = re.compile("user code server|Failure loading |is still loading", re.IGNORECASE)
+# AWS takes the code server's Spot task back several times a day, and the next one answers in about two minutes.
+AWAY_WAITS = (15,) * 12
+
+
 def launched(answer, job):
     """The run a launch's or a retry's `answer` names."""
     if answer.get("__typename") != "LaunchRunSuccess":
-        raise Unfinished(f"Dagster did not launch {job}: {answer.get('__typename')} "
+        away = answer.get("__typename") == "PythonError" and CODE_SERVER_AWAY.search(answer.get("message") or "")
+        raise (CodeServerAway if away else Unfinished)(f"Dagster did not launch {job}: {answer.get('__typename')} "
                          f"{answer.get('message') or answer.get('errors')}")
     return answer["run"]
 
@@ -983,16 +988,27 @@ def relaunch(args, context):
 
 
 def launch_run(args, context):
+    """One launch, asked again while the code server is away and for nothing else. Each time it is asked whole, so a run
+    that stands after all is the "already has run" of the next one."""
+    for wait in AWAY_WAITS:
+        try:
+            yield from launch_now(args, context)
+            return
+        except CodeServerAway:
+            context.sleep(wait)
+    yield from launch_now(args, context)
+
+
+def launch_now(args, context):
     if "retry" in args:
         yield from relaunch(args, context)
         return
     launch = context.contract["checks"]["launch"]
     lanes = {**launch["lanes"], **launch["jobs"]}
     lane = args.get("lane")
-    back = by_pnu_rollback.launch_entry(lane, args, context.contract) if isinstance(lane, str) else None
     one = prefix_entry(lane, args, context.contract) if isinstance(lane, str) else None
     file = file_entry(lane, args, context.contract) if isinstance(lane, str) else None
-    entry = back or one or file or (lanes.get(lane) or acceptance_entry(lane, args, context) if isinstance(lane, str) else None)
+    entry = one or file or (lanes.get(lane) or acceptance_entry(lane, args, context) if isinstance(lane, str) else None)
     if entry is None:
         raise Refused(f"lane is one of {sorted(lanes)} (contract checks.launch.lanes), or a verifying lane for the "
                       "approved launch check's 시도 (checks.acceptance)")
@@ -1029,14 +1045,9 @@ def launch_run(args, context):
         raise Refused(f"refetch is for a lane that collects the source {refetch.SOURCE}")
     if count_only and command != "collect":
         raise Refused(f"count_only is for a lane that collects posts; {lane} does not collect")
-    whole_bake = bool(entry.get("bakes")) and verify is None
-    if command == collect_lane.BAKE_COMMAND and verify is None and back is None and one is None and not whole_bake:
-        raise Refused(f"{lane} is launched here only to verify a 시도 (verify_sido), which bakes nothing, or to bake one "
-                      "(prefix), which publishes nothing: a bake starts by its inputs")
     try:
-        back_config = by_pnu_rollback.run_config(lane, args, back is not None) | privacy.run_config(lane, args) \
-            | (table_move.run_config(args) if lane == table_move.NAME else contract_check.run_config(lane, args)) \
-            | public_closing.run_config(lane, args)
+        config = privacy.run_config(lane, args) | public_closing.run_config(lane, args) \
+            | (table_move.run_config(args) if lane == table_move.NAME else contract_check.run_config(lane, args))
     except ValueError as error:
         raise Refused(str(error)) from None
     stages, edition = edition_stage(lane, args, collector)
@@ -1054,7 +1065,7 @@ def launch_run(args, context):
     holder, tags = job_now(context, job, url)
     version = ",".join(sorted({node["opVersion"] for node in holder.get("assetNodes") or []
                                if job in node["jobNames"] and node.get("opVersion")}))
-    if entry["scope"] == "whole" and back is None:  # a rollback follows its dry run the same day
+    if entry["scope"] == "whole":
         # Contract checks.launch.whole_per_day: the runs that succeeded under the job's code version spend its day (a
         # job with none: every run that succeeded); those that failed, under any version, are retried, a few. One held
         # for its new code, or that waited for an input, built nothing, so the run after it is the day's first.
@@ -1081,7 +1092,6 @@ def launch_run(args, context):
     tags |= {OPERATOR_REASON_TAG: reason.strip(), LAUNCHED_BY["key"]: LAUNCHED_BY["value"]}
     if version:
         tags[CODE_VERSION_TAG] = version
-    config = back_config
     if entry["scope"] == "sido":
         config = {"ops": {lane: {"config": {"sido": args["sido"]}}}}
     elif entry["scope"] == "partition" and last is not None:
@@ -1090,16 +1100,12 @@ def launch_run(args, context):
         tags[PARTITION_TAG] = args["sido"]
     elif entry["scope"] == "prefix":
         tags[PARTITION_TAG] = args["prefix"]
-    elif entry["scope"] == "bake_prefix":
-        tags |= {collect_lane.FULL_BAKE_REASON_TAG: reason.strip(), collect_lane.BAKE_PREFIXES_TAG: args["prefix"]}
     elif entry["scope"] == "file":
         tags[PARTITION_TAG] = args["release"]
     elif entry["scope"] == "files":
         tags |= dict(zip(PARTITION_RANGE_TAGS, (args["release"], args["last_release"]), strict=True))
     if edition:
         tags[PARTITION_TAG] = edition
-    if whole_bake:  # a new generation, never a patch of the packs served now
-        tags[collect_lane.FULL_BAKE_REASON_TAG] = reason.strip()
     if "max_cost_usd" in entry:
         # The approved cost (every whole lane's, a partition lane's when given) is a ceiling on its run's time, and a
         # retry would spend it again.
@@ -1783,8 +1789,8 @@ CHECKS = {
     "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),
     "release-read": (release, ("image",)),
     "code-changed-lanes": (code_changed_lanes, ()),
-    "launch-run": (launch_run, ("lane", "job", "sido", "last_sido", "reason", "approved", "verify_sido", "refetch", "count_only", "to", "dry_run",
-                                "prefix", "release", "last_release", "edition", "past_editions", "erase_now", "ordered_by", "rows", "tables",
+    "launch-run": (launch_run, ("lane", "job", "sido", "last_sido", "reason", "approved", "verify_sido", "refetch", "count_only",
+                                "prefix", "release", "last_release", "edition", "past_editions", "erase_now", "ordered_by", "rows", *contract_check.ASKING,
                                 "retry", *public_closing.WORDS)),
     "launch-training": (launch_training, ("reason", "retry")),
     "instigators": (instigators, ("action", "name")),
