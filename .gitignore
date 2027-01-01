@@ -72,4 +72,3 @@ docs/superpowers/
 # The web's font, cut by packages/ui/fonts/build.mjs.
 /products/gongzzang/apps/web/fonts/
 /products/gongzzang/apps/web/**/*.generated.ts
-!/products/gongzzang/apps/web/lib/complexes/catalog-values.generated.ts

@@ -4,7 +4,7 @@
 //! attribute row per polygon in the same order, `DAM_DAN.prj` declares the CRS, and `DAM_DAN.cpg`
 //! declares the attribute encoding. Only `DAN_ID` is read, in ASCII: the official industrial-complex
 //! code and the join key. `DANJI_TYPE` is the *complex* kind, which
-//! `silver.industrial_complex.complex_kind` already carries, not the row's `boundary_kind`.
+//! `silver.industrial_complex.complex_kind_raw` already carries, not the row's `boundary_kind`.
 //!
 //! The CRS is checked rather than assumed. The rows declare `geometry_srid = 5186`,
 //! so a `.prj` that stops saying Korea 2000 Central Belt 2010 has to stop the run: relabelling a

@@ -25,8 +25,6 @@ pub(super) struct IndexEntry {
     pub(super) complex_id: String,
     pub(super) official_complex_code: String,
     pub(super) name: String,
-    pub(super) kind: String,
-    pub(super) status: String,
     /// The source's own words for the kind, the site and the sale: what a list shows.
     #[serde(default)]
     pub(super) kind_raw: Option<String>,
@@ -34,7 +32,6 @@ pub(super) struct IndexEntry {
     pub(super) status_raw: Option<String>,
     #[serde(default)]
     pub(super) lot_sales_status_raw: Option<String>,
-    pub(super) development_stage: Option<String>,
     pub(super) sido_code: Option<String>,
     pub(super) sido_name: Option<String>,
     pub(super) sigungu_code: Option<String>,
@@ -45,8 +42,6 @@ pub(super) struct IndexEntry {
     #[serde(default)]
     pub(super) lat: Option<f64>,
     pub(super) official_area_sqm: Option<String>,
-    #[serde(default)]
-    pub(super) lot_sales_status: Option<String>,
     /// ILIS's level in its tree: a list counts level 0 or none, not a complex and its parts twice.
     #[serde(default)]
     pub(super) hierarchy_level: Option<i64>,
@@ -178,12 +173,9 @@ pub(super) fn entry(
         complex_id: required("complex_id")?,
         official_complex_code: required("official_complex_code")?,
         name: required("name")?,
-        kind: required("kind")?,
-        status: required("status")?,
         kind_raw: text("kind_raw"),
         status_raw: text("status_raw"),
         lot_sales_status_raw: text("lot_sales_status_raw"),
-        development_stage: text("development_stage"),
         sido_code: text("sido_code"),
         sido_name: text("sido_name"),
         sigungu_code: text("sigungu_code"),
@@ -191,7 +183,6 @@ pub(super) fn entry(
         lon: row.get("lon").and_then(JsonValue::as_f64),
         lat: row.get("lat").and_then(JsonValue::as_f64),
         official_area_sqm: text("official_area_sqm"),
-        lot_sales_status: text("lot_sales_status"),
         hierarchy_level: row.get("hierarchy_level").and_then(JsonValue::as_i64),
         parent_official_complex_code: text("parent_official_complex_code"),
         parent_method: text("parent_method"),
@@ -212,8 +203,6 @@ mod tests {
             "complex_id": "0196e7e0-3c20-7000-8000-100000000002",
             "official_complex_code": "999991",
             "name": name,
-            "kind": "general",
-            "status": "operating",
             "kind_raw": "일반",
             "status_raw": "조성완료",
             "lot_sales_status_raw": "분양중",
@@ -222,7 +211,6 @@ mod tests {
             "lon": 127.1232,
             "lat": 36.1232,
             "official_area_sqm": "1234.56",
-            "lot_sales_status": "in_progress",
             "hierarchy_level": 1,
             "parent_official_complex_code": "999990",
             "parent_method": "inferred_code_scheme",
@@ -307,7 +295,6 @@ mod tests {
         assert_eq!(part.parent_official_complex_code.as_deref(), Some("999990"));
         assert_eq!(part.parent_method.as_deref(), Some("inferred_code_scheme"));
         assert_eq!((part.lon, part.lat), (Some(127.1232), Some(36.1232)));
-        assert_eq!(part.lot_sales_status.as_deref(), Some("in_progress"));
         assert_eq!(part.kind_raw.as_deref(), Some("일반"));
         assert_eq!(part.status_raw.as_deref(), Some("조성완료"));
         assert_eq!(part.lot_sales_status_raw.as_deref(), Some("분양중"));

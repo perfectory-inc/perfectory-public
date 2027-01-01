@@ -5,11 +5,6 @@
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::catalog::{
-    IndustrialComplexDevelopmentStageValue, IndustrialComplexKindValue,
-    IndustrialComplexLotSalesStatusValue,
-};
-
 /// An industrial complex, or a part of one, as the list of them has it.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, ToSchema)]
 pub struct ComplexLine {
@@ -19,12 +14,10 @@ pub struct ComplexLine {
     pub official_complex_code: String,
     /// Its name.
     pub name: String,
-    /// What kind of complex it is.
-    #[schema(value_type = IndustrialComplexKindValue)]
-    pub kind: String,
-    /// How far the making of its site is: made (`site_completed`), being made, being prepared, or its land being bought.
-    #[schema(value_type = Option<IndustrialComplexDevelopmentStageValue>)]
-    pub development_stage: Option<String>,
+    /// What kind of complex it is, in its source's words.
+    pub kind_raw: Option<String>,
+    /// How far the making of its site is, in its source's words.
+    pub status_raw: Option<String>,
     /// The code of its 시도.
     pub sido_code: Option<String>,
     /// The name of its 시도.
@@ -39,9 +32,8 @@ pub struct ComplexLine {
     pub lat: Option<f64>,
     /// Its area in square metres, as exact decimal text.
     pub official_area_sqm: Option<String>,
-    /// How far the sale of its lots is, apart from `development_stage`.
-    #[schema(value_type = Option<IndustrialComplexLotSalesStatusValue>)]
-    pub lot_sales_status: Option<String>,
+    /// How far the sale of its lots is, in its source's words.
+    pub lot_sales_status_raw: Option<String>,
     /// Its level in the tree of 산업입지정보시스템: 0 a complex, 1 or 2 a part of one. Who counts or sums complexes takes
     /// those of 0 and null, for a complex counts its parts.
     pub hierarchy_level: Option<i64>,
@@ -58,14 +50,8 @@ pub struct Complex {
     /// What the list has of it.
     #[serde(flatten)]
     pub line: ComplexLine,
-    /// Its source's own word for `kind`.
-    pub kind_raw: Option<String>,
-    /// Its source's own word for `development_stage`.
-    pub status_raw: Option<String>,
     /// How much of its site is made, in percent, as exact decimal text; `0.00` is one not begun.
     pub development_progress_percent: Option<String>,
-    /// Its source's own word for `lot_sales_status`.
-    pub lot_sales_status_raw: Option<String>,
     /// Who manages it.
     pub management_agency_name: Option<String>,
     /// Who made it.

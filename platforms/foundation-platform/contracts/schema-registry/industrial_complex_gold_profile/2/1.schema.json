@@ -1,12 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "foundation-platform.industrial_complex_gold_profile major 1 revision 10",
+  "title": "foundation-platform.industrial_complex_gold_profile major 2 revision 1",
   "description": "One industrial complex's Gold profile (gold.complex_catalog's row, verbatim in attributes), written create-only at gold/industrial-complex/profiles/<artifact_id>.json and served immutable on the parcel edge. Decimals (official_area_sqm, calculated_area_sqm, development_progress_percent) are exact decimal text. A field that is not required may be absent or null.",
   "type": "object",
   "properties": {
     "schema_version": {
       "type": "string",
       "enum": [
+        "foundation-platform.industrial_complex_gold_profile.v2",
         "foundation-platform.industrial_complex_gold_profile.v1"
       ]
     },
@@ -51,18 +52,6 @@
         },
         "name": {
           "type": "string"
-        },
-        "kind": {
-          "type": "string"
-        },
-        "status": {
-          "type": "string"
-        },
-        "development_stage": {
-          "type": [
-            "string",
-            "null"
-          ]
         },
         "kind_raw": {
           "type": [
@@ -137,12 +126,6 @@
           ]
         },
         "development_progress_percent": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "lot_sales_status": {
           "type": [
             "string",
             "null"
@@ -265,8 +248,6 @@
         "complex_id",
         "official_complex_code",
         "name",
-        "kind",
-        "status",
         "parcel_count",
         "source_snapshot_id",
         "iceberg_snapshot_id",

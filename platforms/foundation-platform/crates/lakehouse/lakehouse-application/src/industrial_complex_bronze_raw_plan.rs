@@ -16,11 +16,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, NaiveDate, Utc};
-use lakehouse_domain::{
-    bronze_industrial_complexes_raw_jsonl_columns,
-    INDUSTRIAL_COMPLEX_DEVELOPMENT_STAGE_WIRE_VALUES, INDUSTRIAL_COMPLEX_KIND_WIRE_VALUES,
-    INDUSTRIAL_COMPLEX_LOT_SALES_STATUS_WIRE_VALUES, INDUSTRIAL_COMPLEX_STATUS_WIRE_VALUES,
-};
+use lakehouse_domain::bronze_industrial_complexes_raw_jsonl_columns;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 use thiserror::Error;
 
@@ -32,90 +28,6 @@ const MISSING_ADDRESS_SAMPLE_LIMIT: usize = 5;
 
 /// Length of the city/county/district prefix inside a ten-digit administrative code.
 const SIGUNGU_CODE_LEN: usize = 5;
-
-/// Snapshot month whose full table backs every `*_OBSERVED` label list below.
-///
-/// The tables are evidence for this month and no other. A run over a different snapshot matches
-/// labels against a table nobody has counted for it, so the answer belongs in the export summary
-/// rather than in a comment — see [`industrial_complex_labels_measured_for`].
-pub const INDUSTRIAL_COMPLEX_LABELS_MEASURED_SNAPSHOT_PERIOD: &str = "202506";
-
-/// Whether the `*_OBSERVED` label tables were measured against `snapshot_period`.
-///
-/// `false` does not stop an export: a later month is still decodable, and an unmapped label fails
-/// loudly on its own. It means the run leans on label mappings that no snapshot has confirmed for
-/// the month in hand, which the producer records as an evidence limitation.
-#[must_use]
-pub fn industrial_complex_labels_measured_for(snapshot_period: &str) -> bool {
-    snapshot_period.trim() == INDUSTRIAL_COMPLEX_LABELS_MEASURED_SNAPSHOT_PERIOD
-}
-
-/// `lrstt_ty` labels counted in the whole [`INDUSTRIAL_COMPLEX_LABELS_MEASURED_SNAPSHOT_PERIOD`] table
-/// (1,442 rows).
-///
-/// These four are the entire observed domain; the counts are the measurement, not an estimate.
-const COMPLEX_KIND_LABELS_OBSERVED: &[(&str, &str)] = &[
-    ("국가", "national"),            // 94 rows
-    ("일반", "general"),             // 812 rows
-    ("도시첨단", "urban_high_tech"), // 51 rows
-    ("농공", "agricultural"),        // 485 rows
-];
-
-/// `make_sttus_nm` labels counted in the whole [`INDUSTRIAL_COMPLEX_LABELS_MEASURED_SNAPSHOT_PERIOD`] table
-/// (1,442 rows).
-///
-/// `준비중` and `보상중` map to `planned` on measured evidence rather than on the wording of the
-/// label. Per-status counts of `strwrk_de` (착공일자), `compet_cnfm_de` (준공인가일자), and the mean
-/// `make_procs_rt` (조성공정율) in that table:
-///
-/// | `make_sttus_nm` | rows | `strwrk_de` | `compet_cnfm_de` | mean `make_procs_rt` |
-/// |---|---:|---:|---:|---:|
-/// | `조성완료` | 1069 | 1069 | 1069 | 100.0 |
-/// | `조성중` | 289 | 289 | 1 | 59.9 |
-/// | `준비중` | 47 | 43 | 0 | 0.0 |
-/// | `보상중` | 37 | 37 | 0 | 0.0 |
-///
-/// Nothing has been built under either label: site-formation progress is 0% and no complex has a
-/// completion approval. `developing` is reserved for `조성중`, whose progress is 59.9%; calling a
-/// 0%-progress complex `developing` would assert site works that the source says have not started.
-///
-/// Known tension: most `준비중`/`보상중` rows do carry a `strwrk_de`. With `make_procs_rt` at 0 that
-/// column reads as a planned or designated date rather than an actual start, so it does not move
-/// the mapping. A later snapshot that shows progress under these labels should reopen this.
-const COMPLEX_STATUS_LABELS_OBSERVED: &[(&str, &str)] = &[
-    ("조성완료", "operating"), // 1069 rows
-    ("조성중", "developing"),  // 289 rows
-    ("준비중", "planned"),     // 47 rows
-    ("보상중", "planned"),     // 37 rows
-];
-
-/// `lttot_sttus_nm` labels counted in the whole
-/// [`INDUSTRIAL_COMPLEX_LABELS_MEASURED_SNAPSHOT_PERIOD`] table (1,442 rows).
-///
-/// Three labels, every row filled. This is the only one of the eight columns this producer took
-/// from the profile source that is an enumeration; the counts are the measurement, not an estimate.
-///
-/// Like every label table here it lists measured words only; an unseen word stops the export
-/// rather than being guessed at.
-const COMPLEX_LOT_SALES_STATUS_LABELS_OBSERVED: &[(&str, &str)] = &[
-    ("분양완료", "completed"), // 992 rows
-    ("분양중", "in_progress"), // 294 rows
-    ("분양계획", "planned"),   // 156 rows
-];
-
-/// `make_sttus_nm` labels as the source states them, one code each.
-///
-/// The same four measured words as [`COMPLEX_STATUS_LABELS_OBSERVED`], but no two share a code
-/// and each code says what its word says. `준비중` and `보상중` are different stages in the source
-/// and stay different here; the legacy `status` merged them into `planned` and is deprecated.
-/// A word not in this table stops the export with its row number: a person confirms what it
-/// means and adds it with its evidence. Nothing is listed on the chance that a month might use it.
-const COMPLEX_DEVELOPMENT_STAGE_LABELS_OBSERVED: &[(&str, &str)] = &[
-    ("조성완료", "site_completed"), // 1069 rows
-    ("조성중", "site_in_progress"), // 289 rows
-    ("준비중", "preparing"),        // 47 rows
-    ("보상중", "compensating"),     // 37 rows
-];
 
 /// How precise the administrative code an address source supplied actually is.
 ///
@@ -505,18 +417,10 @@ pub struct IndustrialComplexBronzeRawRow {
     pub official_complex_code: String,
     /// Official industrial-complex name.
     pub complex_name: String,
-    /// `complex_kind` wire value.
-    pub complex_kind: String,
-    /// `status` wire value. Deprecated: it merges `준비중` and `보상중`.
-    pub status: String,
-    /// `development_stage` wire value: one code per site-formation word.
-    pub development_stage: String,
-    /// `lrstt_ty` as the source wrote it, trimmed: the words a person is shown for
-    /// `complex_kind`.
-    pub complex_kind_raw: Option<String>,
-    /// `make_sttus_nm` as the source wrote it, trimmed. `준비중` and `보상중` share one `status`
-    /// code, and only this column still tells them apart.
-    pub status_raw: Option<String>,
+    /// `lrstt_ty` as the source wrote it, trimmed. The source states it for every complex.
+    pub complex_kind_raw: String,
+    /// `make_sttus_nm` as the source wrote it, trimmed. The source states it for every complex.
+    pub status_raw: String,
     /// Sourced administrative location; a row without one cannot be built.
     pub address: IndustrialComplexAddress,
     /// Managing agency name.
@@ -533,8 +437,6 @@ pub struct IndustrialComplexBronzeRawRow {
     pub official_area_sqm: Option<String>,
     /// Site-formation progress percentage with two decimal places, `0.00` to `100.00`.
     pub development_progress_percent: Option<String>,
-    /// `lot_sales_status` wire value.
-    pub lot_sales_status: Option<String>,
     /// `lttot_sttus_nm` as the source wrote it, trimmed; `None` when the cell was blank.
     pub lot_sales_status_raw: Option<String>,
     /// Business period exactly as the source wrote it.
@@ -607,7 +509,7 @@ pub enum IndustrialComplexBronzeRawPlanError {
 ///
 /// # Errors
 /// Returns [`IndustrialComplexBronzeRawPlanError`] when the source is empty, mixes snapshot
-/// months, repeats an `official_complex_code`, carries a label or date the contract does not
+/// months, repeats an `official_complex_code`, carries a date the contract does not
 /// admit, or when any row has no injected address.
 pub fn normalize_industrial_complex_bronze_raw_rows(
     input: &IndustrialComplexBronzeRawRowsInput<'_>,
@@ -688,17 +590,6 @@ fn normalize_one_row(
     // Parsed once and destructured, so the two derived columns cannot come from two different
     // readings of the same text: they are the halves of one parse or they are both absent.
     let business_period = business_period_months(record.business_period_raw.as_deref());
-    let lot_sales_status = optional_text(record.lot_sales_status_label.as_deref())
-        .map(|label| {
-            map_label(
-                record,
-                "lot_sales_status",
-                label.as_str(),
-                &[COMPLEX_LOT_SALES_STATUS_LABELS_OBSERVED],
-                INDUSTRIAL_COMPLEX_LOT_SALES_STATUS_WIRE_VALUES,
-            )
-        })
-        .transpose()?;
     let bronze_object_key = lineage.bronze_object_key;
 
     Ok(IndustrialComplexBronzeRawRow {
@@ -706,31 +597,14 @@ fn normalize_one_row(
             "foundation-platform:bronze:{bronze_object_key}#{official_complex_code}"
         ),
         complex_name: require_row_text(record, "complex_name", record.complex_name.as_str())?,
-        complex_kind: map_label(
+        // The source's words as they are: a word not seen before is a fact about the complex, so it
+        // reaches the screen rather than stopping the load.
+        complex_kind_raw: require_row_text(
             record,
-            "complex_kind",
+            "complex_kind_raw",
             record.complex_kind_label.as_str(),
-            &[COMPLEX_KIND_LABELS_OBSERVED],
-            INDUSTRIAL_COMPLEX_KIND_WIRE_VALUES,
         )?,
-        status: map_label(
-            record,
-            "status",
-            record.status_label.as_str(),
-            &[COMPLEX_STATUS_LABELS_OBSERVED],
-            INDUSTRIAL_COMPLEX_STATUS_WIRE_VALUES,
-        )?,
-        development_stage: map_label(
-            record,
-            "development_stage",
-            record.status_label.as_str(),
-            &[COMPLEX_DEVELOPMENT_STAGE_LABELS_OBSERVED],
-            INDUSTRIAL_COMPLEX_DEVELOPMENT_STAGE_WIRE_VALUES,
-        )?,
-        // The words the codes above were mapped from, kept beside them. Mapping succeeded, so
-        // each is the trimmed label the tables matched.
-        complex_kind_raw: optional_text(Some(record.complex_kind_label.as_str())),
-        status_raw: optional_text(Some(record.status_label.as_str())),
+        status_raw: require_row_text(record, "status_raw", record.status_label.as_str())?,
         official_complex_code,
         address,
         management_agency_name: optional_text(record.management_agency_name.as_deref()),
@@ -761,7 +635,6 @@ fn normalize_one_row(
             record,
             record.development_progress_percent_raw.as_deref(),
         )?,
-        lot_sales_status,
         lot_sales_status_raw: optional_text(record.lot_sales_status_label.as_deref()),
         business_period_start_month: business_period.as_ref().map(|(start, _)| start.clone()),
         business_period_end_month: business_period.map(|(_, end)| end),
@@ -803,11 +676,8 @@ fn column_value(row: &IndustrialComplexBronzeRawRow, column: &str) -> Option<Jso
     let value = match column {
         "official_complex_code" => JsonValue::String(row.official_complex_code.clone()),
         "complex_name" => JsonValue::String(row.complex_name.clone()),
-        "complex_kind" => JsonValue::String(row.complex_kind.clone()),
-        "status" => JsonValue::String(row.status.clone()),
-        "development_stage" => JsonValue::String(row.development_stage.clone()),
-        "complex_kind_raw" => optional_string_json(row.complex_kind_raw.as_ref()),
-        "status_raw" => optional_string_json(row.status_raw.as_ref()),
+        "complex_kind_raw" => JsonValue::String(row.complex_kind_raw.clone()),
+        "status_raw" => JsonValue::String(row.status_raw.clone()),
         // All three are `null` when no source stated an administrative code, and `sido_code` and
         // `sigungu_code` carry only what a real code derives into. `primary_bjdong_code` is `null`
         // even when a code exists, unless that code actually names a dong. Never `""` and never a
@@ -826,7 +696,6 @@ fn column_value(row: &IndustrialComplexBronzeRawRow, column: &str) -> Option<Jso
         "development_progress_percent" => {
             optional_string_json(row.development_progress_percent.as_ref())
         }
-        "lot_sales_status" => optional_string_json(row.lot_sales_status.as_ref()),
         "lot_sales_status_raw" => optional_string_json(row.lot_sales_status_raw.as_ref()),
         "business_period_raw" => optional_string_json(row.business_period_raw.as_ref()),
         "business_period_start_month" => {
@@ -919,38 +788,6 @@ fn snapshot_period_start_utc(
         .and_then(|date| date.and_hms_opt(0, 0, 0))
         .map(|naive| naive.and_utc())
         .ok_or_else(invalid)
-}
-
-/// Resolves a source label through the observed table first, then the presumed one.
-///
-/// Both are searched, but they stay separate values so a reader can tell a measured mapping from
-/// an unconfirmed one without trusting a comment.
-fn map_label(
-    record: &IndustrialComplexBronzeSourceRecord,
-    column: &str,
-    label: &str,
-    tables: &[&[(&str, &str)]],
-    domain: &[&str],
-) -> Result<String, IndustrialComplexBronzeRawPlanError> {
-    let label = label.trim();
-    let wire = tables
-        .iter()
-        .flat_map(|table| table.iter())
-        .find(|(source_label, _)| *source_label == label)
-        .map(|(_, wire)| (*wire).to_owned())
-        .ok_or_else(|| {
-            IndustrialComplexBronzeRawPlanError::InvalidInput(format!(
-                "row {} official_complex_code {}: {column} has no mapping for source label {label:?}",
-                record.source_row_number,
-                record.official_complex_code.trim()
-            ))
-        })?;
-    if !domain.contains(&wire.as_str()) {
-        return Err(IndustrialComplexBronzeRawPlanError::InvalidInput(format!(
-            "{column} wire value {wire:?} is outside the exported value domain"
-        )));
-    }
-    Ok(wire)
 }
 
 fn normalize_optional_date(
@@ -1122,123 +959,4 @@ fn require_address_part(
         ));
     }
     Ok(value.to_owned())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{
-        industrial_complex_labels_measured_for, COMPLEX_DEVELOPMENT_STAGE_LABELS_OBSERVED,
-        COMPLEX_KIND_LABELS_OBSERVED, COMPLEX_STATUS_LABELS_OBSERVED,
-        INDUSTRIAL_COMPLEX_LABELS_MEASURED_SNAPSHOT_PERIOD,
-    };
-
-    /// The whole `202506` table, measured by reading the Bronze object: every distinct `lrstt_ty`
-    /// and `make_sttus_nm` with its row count. A label may only move into an `OBSERVED` list when a
-    /// snapshot has actually produced it, and this is that record.
-    const MEASURED_KIND_LABELS: &[(&str, u32)] =
-        &[("국가", 94), ("일반", 812), ("도시첨단", 51), ("농공", 485)];
-    const MEASURED_STATUS_LABELS: &[(&str, u32)] = &[
-        ("조성완료", 1069),
-        ("조성중", 289),
-        ("준비중", 47),
-        ("보상중", 37),
-    ];
-    const MEASURED_ROW_COUNT: u32 = 1442;
-
-    /// The snapshot month the row counts below were read from. `MEASURED_*` and
-    /// `INDUSTRIAL_COMPLEX_LABELS_MEASURED_SNAPSHOT_PERIOD` must name the same month, or the tables
-    /// claim evidence from a table nobody counted.
-    const MEASURED_PERIOD: &str = "202506";
-
-    #[test]
-    fn the_measured_period_is_the_one_the_label_tables_claim() {
-        assert!(industrial_complex_labels_measured_for(MEASURED_PERIOD));
-        assert!(industrial_complex_labels_measured_for(&format!(
-            "  {MEASURED_PERIOD}  "
-        )));
-        // Any other month is outside the measurement, which the producer has to say out loud.
-        for unmeasured in ["202505", "202507", "202606", ""] {
-            assert!(
-                !industrial_complex_labels_measured_for(unmeasured),
-                "{unmeasured} is not the measured snapshot"
-            );
-        }
-    }
-
-    #[test]
-    fn observed_label_tables_hold_exactly_what_the_measured_snapshot_produced() {
-        assert_eq!(
-            INDUSTRIAL_COMPLEX_LABELS_MEASURED_SNAPSHOT_PERIOD,
-            MEASURED_PERIOD
-        );
-        assert_eq!(
-            COMPLEX_KIND_LABELS_OBSERVED
-                .iter()
-                .map(|(label, _)| *label)
-                .collect::<Vec<_>>(),
-            MEASURED_KIND_LABELS
-                .iter()
-                .map(|(label, _)| *label)
-                .collect::<Vec<_>>()
-        );
-        assert_eq!(
-            COMPLEX_STATUS_LABELS_OBSERVED
-                .iter()
-                .map(|(label, _)| *label)
-                .collect::<Vec<_>>(),
-            MEASURED_STATUS_LABELS
-                .iter()
-                .map(|(label, _)| *label)
-                .collect::<Vec<_>>()
-        );
-        for measured in [MEASURED_KIND_LABELS, MEASURED_STATUS_LABELS] {
-            assert_eq!(
-                measured.iter().map(|(_, count)| count).sum::<u32>(),
-                MEASURED_ROW_COUNT
-            );
-        }
-    }
-
-    #[test]
-    fn zero_progress_statuses_are_planned_not_developing() {
-        // `준비중`/`보상중` carry mean make_procs_rt 0.0 and no compet_cnfm_de in the measured
-        // table; only `조성중` (59.9%) is site work in progress.
-        let mapping = |label: &str| {
-            COMPLEX_STATUS_LABELS_OBSERVED
-                .iter()
-                .find(|(source_label, _)| *source_label == label)
-                .map(|(_, wire)| *wire)
-        };
-        assert_eq!(mapping("준비중"), Some("planned"));
-        assert_eq!(mapping("보상중"), Some("planned"));
-        assert_eq!(mapping("조성중"), Some("developing"));
-        assert_eq!(mapping("조성완료"), Some("operating"));
-    }
-
-    #[test]
-    fn development_stage_names_each_measured_word_with_its_own_code() {
-        let words: Vec<&str> = COMPLEX_DEVELOPMENT_STAGE_LABELS_OBSERVED
-            .iter()
-            .map(|(label, _)| *label)
-            .collect();
-        let measured: Vec<&str> = MEASURED_STATUS_LABELS
-            .iter()
-            .map(|(label, _)| *label)
-            .collect();
-        assert_eq!(
-            words, measured,
-            "exactly the measured words, nothing presumed"
-        );
-        let mut codes: Vec<&str> = COMPLEX_DEVELOPMENT_STAGE_LABELS_OBSERVED
-            .iter()
-            .map(|(_, code)| *code)
-            .collect();
-        codes.sort_unstable();
-        codes.dedup();
-        assert_eq!(
-            codes.len(),
-            COMPLEX_DEVELOPMENT_STAGE_LABELS_OBSERVED.len(),
-            "no two source words share a development_stage code"
-        );
-    }
 }

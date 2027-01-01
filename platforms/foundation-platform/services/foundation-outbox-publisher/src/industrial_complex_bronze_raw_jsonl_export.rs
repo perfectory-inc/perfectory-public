@@ -23,9 +23,8 @@ use anyhow::{bail, Context};
 use chrono::Utc;
 use collect::complex_profile::{read_profile, DecodedProfileSheet};
 use lakehouse_application::{
-    industrial_complex_bronze_raw_row_to_jsonl, industrial_complex_labels_measured_for,
-    normalize_industrial_complex_bronze_raw_rows, IndustrialComplexBronzeRawRow,
-    IndustrialComplexBronzeRawRowsInput, INDUSTRIAL_COMPLEX_LABELS_MEASURED_SNAPSHOT_PERIOD,
+    industrial_complex_bronze_raw_row_to_jsonl, normalize_industrial_complex_bronze_raw_rows,
+    IndustrialComplexBronzeRawRow, IndustrialComplexBronzeRawRowsInput,
 };
 use lakehouse_domain::BRONZE_INDUSTRIAL_COMPLEXES_RAW_JSONL;
 
@@ -63,8 +62,6 @@ struct BronzeRawJsonlExportReport {
     source_snapshot_id: String,
     /// `sta_ym` of the decoded table; the normalizer has already proven it is single-valued.
     snapshot_period: String,
-    /// Whether the label tables were counted against [`Self::snapshot_period`].
-    labels_measured_for_snapshot: bool,
     /// How many rows each resolution tier accounts for, keyed by tier wire name.
     ///
     /// One of the three tiers is a heuristic, so an export that could not say how many of its rows
@@ -187,15 +184,6 @@ fn export_bronze_raw_jsonl(
         .first()
         .map(|record| record.snapshot_period.trim().to_owned())
         .context("decoded zero rows")?;
-    let labels_measured_for_snapshot = industrial_complex_labels_measured_for(&snapshot_period);
-    if !labels_measured_for_snapshot {
-        tracing::warn!(
-            snapshot_period = %snapshot_period,
-            measured_snapshot_period = INDUSTRIAL_COMPLEX_LABELS_MEASURED_SNAPSHOT_PERIOD,
-            "industrial-complex label tables were not counted for this snapshot month; \
-             kind and status mappings for it are unconfirmed"
-        );
-    }
 
     let report = BronzeRawJsonlExportReport {
         row_count: rows.len(),
@@ -203,7 +191,6 @@ fn export_bronze_raw_jsonl(
         bronze_object_key,
         source_snapshot_id,
         snapshot_period,
-        labels_measured_for_snapshot,
         resolution_tier_counts: resolution.tier_counts,
         address_granularity_counts: resolution.granularity_counts,
         absent_optional_headers: sheet.absent_optional_headers,
@@ -390,14 +377,12 @@ fn write_summary(
     let mut rows_with_a_business_period = 0_u64;
     let mut rows_with_unparsed_business_period = Vec::<&str>::new();
     for row in rows {
-        *kind_counts.entry(row.complex_kind.clone()).or_insert(0) += 1;
-        *status_counts.entry(row.status.clone()).or_insert(0) += 1;
+        *kind_counts.entry(row.complex_kind_raw.clone()).or_insert(0) += 1;
+        *status_counts.entry(row.status_raw.clone()).or_insert(0) += 1;
         // Counted only over the rows that state one: a bucket named for a missing value is the
         // same invention the row itself refuses to make.
-        if let Some(lot_sales_status) = &row.lot_sales_status {
-            *lot_sales_status_counts
-                .entry(lot_sales_status.clone())
-                .or_insert(0) += 1;
+        if let Some(words) = &row.lot_sales_status_raw {
+            *lot_sales_status_counts.entry(words.clone()).or_insert(0) += 1;
         }
         if row.business_period_raw.is_some() {
             rows_with_a_business_period += 1;
@@ -425,11 +410,6 @@ fn write_summary(
         "address_resolution_is_only_as_good_as_its_injected_source",
         "does_not_approve_production_cutover",
     ];
-    if !report.labels_measured_for_snapshot {
-        // The kind/status tables are counted evidence for one month only. Saying so in the
-        // artifact is the difference between a mapping that was verified and one that was assumed.
-        evidence_limitations.push("label_tables_not_measured_for_this_snapshot_period");
-    }
     if !rows_without_an_administrative_code.is_empty() {
         // Region is not a requirement of this pipeline, so these rows are exported
         // with `null` region columns rather than dropped or filled. A consumer that needs a region
@@ -503,10 +483,6 @@ fn write_summary(
             "rows_without_an_administrative_code": rows_without_an_administrative_code.len(),
             "official_complex_codes_without_an_administrative_code":
                 rows_without_an_administrative_code,
-        },
-        "label_tables": {
-            "measured_snapshot_period": INDUSTRIAL_COMPLEX_LABELS_MEASURED_SNAPSHOT_PERIOD,
-            "measured_for_this_snapshot_period": report.labels_measured_for_snapshot,
         },
         "output": {
             "path": config.output_path.display().to_string(),
@@ -668,75 +644,6 @@ mod tests {
     }
 
     #[test]
-    fn a_snapshot_month_the_label_tables_never_counted_is_named_in_the_summary(
-    ) -> anyhow::Result<()> {
-        let root = temp_root("foundation-platform-industrial-complex-bronze-jsonl-unmeasured");
-        let mut rows = profile_rows();
-        // Same table, a month nobody has counted the kind/status labels for.
-        let unmeasured = [
-            "209912",
-            "111010",
-            "구로디지털단지",
-            "국가",
-            "조성완료",
-            "한국산업단지공단",
-            "",
-            "19640415",
-            "19730101",
-            "1925368.7",
-            "19650312",
-            "100",
-            "분양완료",
-            "1964-04~1974-11",
-            "산업입지 및 개발에 관한 법률",
-            "공영개발",
-            "수출산업 육성",
-            "전자부품",
-        ];
-        rows[1] = &unmeasured;
-        write_profile_zip(
-            &root
-                .join("bronze")
-                .join(format!("source={DEFAULT_SOURCE_SLUG}"))
-                .join(SYNTHETIC_OBJECT_NAME),
-            &rows,
-        )?;
-        let address_source_path = root.join("addresses.jsonl");
-        fs::write(&address_source_path, format!("{ADDRESS_LINE_111010}\n"))?;
-        let config = config(&root, address_source_path);
-
-        let report = export_bronze_raw_jsonl(&config)?;
-
-        assert_eq!(report.snapshot_period, "209912");
-        assert!(!report.labels_measured_for_snapshot);
-
-        let summary_path = config
-            .summary_path
-            .as_ref()
-            .context("summary path was configured")?;
-        let summary =
-            serde_json::from_str::<serde_json::Value>(&fs::read_to_string(summary_path)?)?;
-        assert_eq!(summary["source"]["snapshot_period"], "209912");
-        assert_eq!(
-            summary["label_tables"]["measured_snapshot_period"],
-            INDUSTRIAL_COMPLEX_LABELS_MEASURED_SNAPSHOT_PERIOD
-        );
-        assert_eq!(
-            summary["label_tables"]["measured_for_this_snapshot_period"],
-            false
-        );
-        let limitations = summary["evidence_limitations"]
-            .as_array()
-            .context("evidence_limitations must be an array")?;
-        assert!(limitations
-            .iter()
-            .any(|value| value == "label_tables_not_measured_for_this_snapshot_period"));
-
-        fs::remove_dir_all(root)?;
-        Ok(())
-    }
-
-    #[test]
     fn exports_one_jsonl_record_per_profile_row() -> anyhow::Result<()> {
         let root = staged_root("foundation-platform-industrial-complex-bronze-jsonl")?;
         let address_source_path = root.join("addresses.jsonl");
@@ -768,8 +675,8 @@ mod tests {
             expected_columns
         );
         assert_eq!(record["official_complex_code"], "111010");
-        assert_eq!(record["complex_kind"], "national");
-        assert_eq!(record["status"], "operating");
+        assert_eq!(record["complex_kind_raw"], "국가");
+        assert_eq!(record["status_raw"], "조성완료");
         assert_eq!(record["sido_code"], "11");
         assert_eq!(record["sigungu_code"], "11530");
         // The resolution named a district, so the dong column is null rather than the district code
@@ -780,7 +687,7 @@ mod tests {
         assert_eq!(record["valid_from_utc"], "2025-06-01T00:00:00Z");
         assert_eq!(record["construction_start_date"], "1965-03-12");
         assert_eq!(record["development_progress_percent"], "100.00");
-        assert_eq!(record["lot_sales_status"], "completed");
+        assert_eq!(record["lot_sales_status_raw"], "분양완료");
         assert_eq!(record["business_period_raw"], "1964-04~1974-11");
         assert_eq!(record["business_period_start_month"], "1964-04");
         assert_eq!(record["business_period_end_month"], "1974-11");
@@ -798,7 +705,7 @@ mod tests {
             BRONZE_INDUSTRIAL_COMPLEXES_RAW_JSONL
         );
         assert_eq!(summary["output"]["row_count"], 1);
-        assert_eq!(summary["output"]["lot_sales_status_counts"]["completed"], 1);
+        assert_eq!(summary["output"]["lot_sales_status_counts"]["분양완료"], 1);
         assert_eq!(summary["source"]["snapshot_period"], "202506");
         assert_eq!(
             summary["source"]["absent_optional_headers"],
@@ -807,10 +714,6 @@ mod tests {
         assert_eq!(summary["business_period"]["rows_with_a_business_period"], 1);
         assert_eq!(summary["business_period"]["rows_with_parsed_months"], 1);
         assert_eq!(summary["business_period"]["rows_without_parsed_months"], 0);
-        assert_eq!(
-            summary["label_tables"]["measured_for_this_snapshot_period"],
-            true
-        );
         assert_eq!(
             summary["address_resolution"]["tier_counts"]["source_code_in_authority"],
             1

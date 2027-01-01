@@ -16,10 +16,7 @@ use duckdb::Connection;
 use foundation_shared_kernel::ids::ComplexId;
 use lakehouse_domain::{
     industrial_complex_jsonl_transport::{
-        bronze_industrial_complexes_raw_jsonl_columns,
-        INDUSTRIAL_COMPLEX_DEVELOPMENT_STAGE_WIRE_VALUES, INDUSTRIAL_COMPLEX_KIND_WIRE_VALUES,
-        INDUSTRIAL_COMPLEX_LOT_SALES_STATUS_WIRE_VALUES,
-        INDUSTRIAL_COMPLEX_PARENT_METHOD_WIRE_VALUES, INDUSTRIAL_COMPLEX_STATUS_WIRE_VALUES,
+        bronze_industrial_complexes_raw_jsonl_columns, INDUSTRIAL_COMPLEX_PARENT_METHOD_WIRE_VALUES,
     },
     LakehouseTableContract,
 };
@@ -96,22 +93,11 @@ fn gates(contract: &LakehouseTableContract) -> Vec<(String, String)> {
             format!("{} must not be empty", column.name),
         ));
     }
-    let domain = |column: &str, values: &[&str], required: bool| {
-        let off = format!("{column} NOT IN ({})", sql_list(values));
-        if required {
-            off
-        } else {
-            format!("({column} IS NOT NULL AND {off})")
-        }
-    };
     gates.extend([
         (
-            domain("complex_kind", INDUSTRIAL_COMPLEX_KIND_WIRE_VALUES, true),
-            "complex_kind is outside the allowed domain".to_owned(),
-        ),
-        (
-            domain("status", INDUSTRIAL_COMPLEX_STATUS_WIRE_VALUES, true),
-            "status is outside the allowed domain".to_owned(),
+            "complex_kind_raw IS NULL OR status_raw IS NULL".to_owned(),
+            "complex_kind_raw and status_raw must be stated: the source states both for every complex"
+                .to_owned(),
         ),
         (
             "official_area_sqm IS NOT NULL AND official_area_sqm <= 0".to_owned(),
@@ -136,27 +122,12 @@ fn gates(contract: &LakehouseTableContract) -> Vec<(String, String)> {
             "a region code that is present must be all digits of its own width and must not be all zeros; an unknown region is null".to_owned(),
         ),
         (
-            domain(
-                "lot_sales_status",
-                INDUSTRIAL_COMPLEX_LOT_SALES_STATUS_WIRE_VALUES,
-                false,
-            ),
-            "lot_sales_status is outside the allowed domain".to_owned(),
-        ),
-        (
-            domain(
-                "development_stage",
-                INDUSTRIAL_COMPLEX_DEVELOPMENT_STAGE_WIRE_VALUES,
-                false,
-            ),
-            "development_stage is outside the allowed domain".to_owned(),
-        ),
-        (
             format!(
-                "{} OR (parent_official_complex_code IS NULL) <> (parent_method IS NULL) \
+                "parent_method NOT IN ({}) \
+                 OR (parent_official_complex_code IS NULL) <> (parent_method IS NULL) \
                  OR parent_official_complex_code = official_complex_code \
                  OR hierarchy_level < 0 OR hierarchy_level > 9",
-                domain("parent_method", INDUSTRIAL_COMPLEX_PARENT_METHOD_WIRE_VALUES, false)
+                sql_list(INDUSTRIAL_COMPLEX_PARENT_METHOD_WIRE_VALUES)
             ),
             "parent_method is outside the allowed domain, or the tree breaks its rules: a parent and how it is known are stated together, a complex is not its own parent, and a level is one digit".to_owned(),
         ),

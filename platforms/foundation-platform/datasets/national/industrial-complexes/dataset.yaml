@@ -9,9 +9,6 @@ reads:
       - complex_id
       - official_complex_code
       - complex_name
-      - complex_kind
-      - status
-      - development_stage
       - complex_kind_raw
       - status_raw
       - sido_code
@@ -25,7 +22,6 @@ reads:
       - completion_date
       - official_area_sqm
       - development_progress_percent
-      - lot_sales_status
       - lot_sales_status_raw
       - business_period_raw
       - business_period_start_month

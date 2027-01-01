@@ -9,11 +9,10 @@ const complexes = Array.from({ length: 51 }, (_, at) => ({
   complex_id: id(at),
   official_complex_code: String(999000 + at),
   name: `합성단지 ${String(at).padStart(2, "0")}`,
-  kind: "national",
-  status: "operating",
+  kind_raw: "국가",
+  status_raw: "준비중",
   sido_code: "99",
   sido_name: "합성시",
-  development_stage: "preparing",
   official_area_sqm: "3305.50",
   profile_object_key: `serving/industrial_complex/profile/${id(at)}.json`,
   content_sha256: "0",
@@ -21,7 +20,7 @@ const complexes = Array.from({ length: 51 }, (_, at) => ({
 
 const show = (complexId: string | null) => {
   const index = vi.fn(() => ({ complexes }));
-  const profile = vi.fn((_document: string) => ({ attributes: { ...complexes[7], kind_raw: "국가산업단지", published_at_utc: "2099-01-01T00:00:00Z" } }));
+  const profile = vi.fn((_document: string) => ({ attributes: { ...complexes[7], lot_sales_status_raw: "분양중", published_at_utc: "2099-01-01T00:00:00Z" } }));
   serves({ industrialComplexDocument: ({ path }: Asked) => (path?.document === "index/current.json" ? index() : profile(path?.document ?? "")) });
   shows(<ComplexesPage complexId={complexId} />);
   return { index, profile };
@@ -40,7 +39,7 @@ it("shows more of a list it read once", async () => {
 
 it("opens one by the document its line names", async () => {
   const { profile } = show(id(7));
-  expect(await screen.findByText("국가산업단지")).toBeTruthy();
+  expect(await screen.findByText("분양중")).toBeTruthy();
   expect(profile).toHaveBeenCalledExactlyOnceWith(`profile/${id(7)}.json`);
 });
 

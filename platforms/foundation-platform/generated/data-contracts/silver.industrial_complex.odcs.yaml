@@ -39,53 +39,6 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: true
-      - name: "complex_kind"
-        physicalType: "string"
-        logicalType: "string"
-        required: true
-        quality:
-          - type: "library"
-            metric: "invalidValues"
-            arguments:
-              validValues:
-                - "national"
-                - "general"
-                - "agricultural"
-                - "urban_high_tech"
-            mustBe: 0
-            description: "complex_kind is one of the domain wire values"
-      - name: "status"
-        physicalType: "string"
-        logicalType: "string"
-        required: true
-        quality:
-          - type: "library"
-            metric: "invalidValues"
-            arguments:
-              validValues:
-                - "planned"
-                - "developing"
-                - "operating"
-                - "changed"
-                - "abolished"
-                - "unknown"
-            mustBe: 0
-            description: "status is one of the domain wire values"
-      - name: "development_stage"
-        physicalType: "string"
-        logicalType: "string"
-        required: false
-        quality:
-          - type: "library"
-            metric: "invalidValues"
-            arguments:
-              validValues:
-                - "site_completed"
-                - "site_in_progress"
-                - "preparing"
-                - "compensating"
-            mustBe: 0
-            description: "development_stage is one of the domain wire values"
       - name: "complex_kind_raw"
         physicalType: "string"
         logicalType: "string"
@@ -138,20 +91,6 @@ schema:
         physicalType: "decimal(5,2)"
         logicalType: "number"
         required: false
-      - name: "lot_sales_status"
-        physicalType: "string"
-        logicalType: "string"
-        required: false
-        quality:
-          - type: "library"
-            metric: "invalidValues"
-            arguments:
-              validValues:
-                - "planned"
-                - "in_progress"
-                - "completed"
-            mustBe: 0
-            description: "lot_sales_status is one of the domain wire values"
       - name: "lot_sales_status_raw"
         physicalType: "string"
         logicalType: "string"
@@ -233,11 +172,9 @@ schema:
       - type: "text"
         description: "complex_name non-empty"
       - type: "text"
-        description: "complex_kind is a supported domain wire value"
+        description: "complex_kind_raw and status_raw are stated"
       - type: "text"
         description: "official_area_sqm > 0 when present"
-      - type: "text"
-        description: "lot_sales_status is a supported domain wire value when present"
       - type: "text"
         description: "development_progress_percent is between 0 and 100 when present"
       - type: "text"

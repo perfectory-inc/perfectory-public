@@ -9,11 +9,10 @@ type Row = JsonMap<String, JsonValue>;
 fn row(id: &str, code: &str, more: JsonValue) -> Row {
     let (JsonValue::Object(mut row), JsonValue::Object(more)) = (
         json!({
-            "complex_id": id, "official_complex_code": code, "name": "가단지", "kind": "general", "status": "operating",
-            "development_stage": null, "kind_raw": "일반", "status_raw": null, "sido_code": null, "sigungu_code": null,
+            "complex_id": id, "official_complex_code": code, "name": "가단지", "kind_raw": "일반", "status_raw": null, "sido_code": null, "sigungu_code": null,
             "sido_name": null, "address_text": null, "management_agency_name": null, "developer_name": null,
             "designated_date": null, "construction_start_date": null, "completion_date": null, "official_area_sqm": null,
-            "development_progress_percent": null, "lot_sales_status": null, "lot_sales_status_raw": null,
+            "development_progress_percent": null, "lot_sales_status_raw": null,
             "business_period_raw": null, "business_period_start_month": null, "business_period_end_month": null,
             "designation_basis_law_raw": null, "development_method_raw": null, "development_purpose_raw": null,
             "invited_industries_raw": null, "hierarchy_level": null, "parent_official_complex_code": null,
@@ -47,7 +46,7 @@ fn rows() -> [Row; 4] {
             "c0",
             "999990",
             json!({
-                "development_stage": "site_completed", "status_raw": "조성완료", "sido_code": "99", "sido_name": "가상도",
+                "status_raw": "조성완료", "sido_code": "99", "sido_name": "가상도",
                 "address_text": "가상도 가상시", "official_area_sqm": "1234.56", "hierarchy_level": 0,
                 "lon": 127.1232, "lat": 36.1232, "designated_date": "2089-01-02"
             }),
@@ -105,10 +104,10 @@ async fn each_complex_is_its_line_of_the_list_and_its_document() -> anyhow::Resu
     };
     let lines = of(texts(&["summary"]).await?)?;
     let line = json!({
-        "complex_id": "c0", "official_complex_code": "999990", "name": "가단지", "kind": "general",
-        "development_stage": "site_completed", "sido_code": "99", "sido_name": "가상도", "sigungu_code": null,
+        "complex_id": "c0", "official_complex_code": "999990", "name": "가단지", "kind_raw": "일반",
+        "status_raw": "조성완료", "sido_code": "99", "sido_name": "가상도", "sigungu_code": null,
         "address_text": "가상도 가상시", "lon": 127.1232, "lat": 36.1232, "official_area_sqm": "1234.56",
-        "lot_sales_status": null, "hierarchy_level": 0, "parent_official_complex_code": null, "part_complex_ids": ["c1", "c2"]
+        "lot_sales_status_raw": null, "hierarchy_level": 0, "parent_official_complex_code": null, "part_complex_ids": ["c1", "c2"]
     });
     assert_eq!(lines[0], line);
     assert_eq!(lines[1]["part_complex_ids"], json!([]), "a part has none");
@@ -123,14 +122,13 @@ async fn each_complex_is_its_line_of_the_list_and_its_document() -> anyhow::Resu
         "notice_number": null, "notice_title": "새 고시", "notice_date": null, "url": null, "because": "unread"
     });
     let unsaid = json!({
-        "kind_raw": "일반", "status_raw": null, "development_progress_percent": null, "lot_sales_status_raw": null,
-        "management_agency_name": null, "developer_name": null, "designated_date": null, "construction_start_date": null,
+        "development_progress_percent": null, "management_agency_name": null, "developer_name": null, "designated_date": null, "construction_start_date": null,
         "completion_date": null, "business_period_raw": null, "business_period_start_month": null,
         "business_period_end_month": null, "designation_basis_law_raw": null, "development_method_raw": null,
         "development_purpose_raw": null, "invited_industries_raw": null, "parent_method": null, "document_facts": null
     });
     let said = json!({
-        "status_raw": "조성완료", "designated_date": "2089-01-02",
+        "designated_date": "2089-01-02",
         "document_facts": {
             "land_use": {
                 "notice": notice, "newer_unread_notice": null, "standing": "official", "plan": "land_use_plan",

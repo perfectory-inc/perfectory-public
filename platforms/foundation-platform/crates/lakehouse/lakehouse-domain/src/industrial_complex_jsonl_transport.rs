@@ -18,57 +18,6 @@ pub const BRONZE_INDUSTRIAL_COMPLEXES_RAW_JSONL: &str = "bronze.industrial_compl
 pub const INDUSTRIAL_COMPLEX_SILVER_JOB_DERIVED_COLUMNS: &[&str] =
     &["complex_id", "complex_name_normalized", "valid_to_utc"];
 
-/// Wire values allowed in the `silver.industrial_complex` `complex_kind` column.
-///
-/// `crates/lakehouse/lakehouse-application/tests/industrial_complex_bronze_raw_rows.rs` pins this
-/// list to `catalog_domain::IndustrialComplexKind`, which owns the classification.
-pub const INDUSTRIAL_COMPLEX_KIND_WIRE_VALUES: &[&str] =
-    &["national", "general", "agricultural", "urban_high_tech"];
-
-/// Wire values allowed in the `silver.industrial_complex` `status` column.
-///
-/// `crates/lakehouse/lakehouse-application/tests/industrial_complex_bronze_raw_rows.rs` pins this
-/// list to `catalog_domain::IndustrialComplexStatus`, which owns the lifecycle domain — the same
-/// arrangement as the classification above. Until the canonical table carried a status this list
-/// had no owner to be pinned to.
-pub const INDUSTRIAL_COMPLEX_STATUS_WIRE_VALUES: &[&str] = &[
-    "planned",
-    "developing",
-    "operating",
-    "changed",
-    "abolished",
-    "unknown",
-];
-
-/// Wire values allowed in the `silver.industrial_complex` `development_stage` column.
-///
-/// One per site-formation word the source has been measured to state, named after what that word
-/// says: `조성완료` `site_completed`, `조성중` `site_in_progress`, `준비중` `preparing`,
-/// `보상중` `compensating`. No value stands for a word nobody has seen. `crates/lakehouse/
-/// lakehouse-application/tests/industrial_complex_bronze_raw_rows.rs` pins this list to
-/// `catalog_domain::IndustrialComplexDevelopmentStage`, which owns the domain.
-pub const INDUSTRIAL_COMPLEX_DEVELOPMENT_STAGE_WIRE_VALUES: &[&str] = &[
-    "site_completed",
-    "site_in_progress",
-    "preparing",
-    "compensating",
-];
-
-/// Wire values allowed in the `silver.industrial_complex` `lot_sales_status` column.
-///
-/// `lttot_sttus_nm` (분양상태) is the one label column of the eight this contract took from the
-/// profile source that is an enumeration at all: three distinct values across the whole 1,442-row
-/// table. `appn_basis_law` (48 distinct) and `devlop_mth` (232) are free text and stay free text —
-/// mapping spelling variants onto codes would invent a classification the source never published.
-///
-/// There is no `unknown` member. An absent cell is `null`, and a label outside this domain fails
-/// the export loudly with its row number rather than being folded into a bucket, which is the same
-/// treatment `complex_kind` gets. `crates/lakehouse/lakehouse-application/tests/\
-/// industrial_complex_bronze_raw_rows.rs` pins this list to
-/// `catalog_domain::IndustrialComplexLotSalesStatus`, which owns the domain.
-pub const INDUSTRIAL_COMPLEX_LOT_SALES_STATUS_WIRE_VALUES: &[&str] =
-    &["planned", "in_progress", "completed"];
-
 /// How `silver.industrial_complex` knows a complex's `parent_official_complex_code`.
 ///
 /// The one list of the methods (owner 2026-12-09 "official first, a marked inference, replaced

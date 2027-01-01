@@ -29,8 +29,8 @@ def rows():
         notices = {0: [AREA, AREA_AND_INDUSTRIES], 1: [NEITHER], 2: [WORDLESS, AREA_AND_INDUSTRIES]}.get(number, [AREA_AND_INDUSTRIES])
         source = {"source_record_id": code, "source_snapshot_id": "e2e"}
         complexes.append({
-            "complex_id": f"e2e-{code}", "official_complex_code": code, "name": f"합성 {number}", "kind": "general",
-            "status": "active", "official_area_sqm": "1000000.00", "parcel_count": 0, "source_snapshot_id": "e2e",
+            "complex_id": f"e2e-{code}", "official_complex_code": code, "name": f"합성 {number}", "kind_raw": "일반",
+            "status_raw": "완료", "official_area_sqm": "1000000.00", "parcel_count": 0, "source_snapshot_id": "e2e",
             "iceberg_snapshot_id": "1", "published_at_utc": AT, "row_digest": f"{number:064}", "version_seq": 1})
         for older, notice in enumerate(notices):
             sequence = 990000 + number - 1000 * older
